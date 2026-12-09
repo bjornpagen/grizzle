@@ -26,7 +26,7 @@ import * as rangesApi from "#test/support/fixtures/api/ranges.ts"
 import * as searchApi from "#test/support/fixtures/api/search.ts"
 import * as workApi from "#test/support/fixtures/api/work.ts"
 import {
-	type GeneratedDraft,
+	type GeneratedDrafting,
 	generatedDrafting,
 	installGenerated
 } from "#test/support/install-migrate.ts"
@@ -213,7 +213,7 @@ const draftsAt = (
 ) =>
 	Effect.gen(function* () {
 		const installation = identity.schema(parsedSchemaName(name))
-		const drafts: Array<Omit<GeneratedDraft, "folder" | "snapshot">> = []
+		const drafts: Array<GeneratedDrafting> = []
 		let previous: Previous = fromEmpty
 		for (const [i, version] of history.versions.entries()) {
 			const drafted = yield* Effect.orDie(

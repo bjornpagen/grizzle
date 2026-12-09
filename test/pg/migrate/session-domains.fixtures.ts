@@ -27,7 +27,8 @@ import {
 	generatedHistory,
 	noPlaceholders,
 	type Review,
-	type Version
+	type Version,
+	folderOf
 } from "#test/support/install-migrate.ts"
 import { migrated, noObservation } from "#test/support/installed.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
@@ -279,7 +280,7 @@ export const sessionDomainCase = ({ change }: DomainCase, c: Case<SessionDomainF
 		assert.ok(second !== undefined, "the second version was drafted")
 		const migration = apply(
 			migrator,
-			{ snapshot: second.snapshot, folders: Arr.map(steps, (s) => s.folder) },
+			{ snapshot: second.snapshot, folders: Arr.map(steps, folderOf) },
 			noFurther
 		)
 		const table = m.installation.names.relation("Note")

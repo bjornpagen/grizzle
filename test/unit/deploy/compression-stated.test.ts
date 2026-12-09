@@ -58,7 +58,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	generate,
-	noDeclarations
+	noDeclarations,
+	stepsOf
 } from "#test/support/migrate/kit.ts"
 
 /** A text of no byte bound: a document. */
@@ -303,8 +304,8 @@ export const aCrossedInstallationsNextMigrationSetsLz4OnEachCompressibleColumnAn
 							)
 							break
 					}
-					assert.ok(first.plan.steps.length > 0, "the first migration installs the schema")
-					const statements = Arr.flatMap(next.plan.steps, (s) => draftedStatements(s.draft))
+					assert.ok(stepsOf(first).length > 0, "the first migration installs the schema")
+					const statements = Arr.flatMap(stepsOf(next), (s) => draftedStatements(s.draft))
 					const set = Arr.flatMap(statements, (s) =>
 						s.kind === "alterTable"
 							? Arr.map(s.actions, (a) =>

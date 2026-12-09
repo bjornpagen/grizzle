@@ -90,7 +90,8 @@ import {
 	loginFileFindings,
 	migrationFolders,
 	parsedMigrationName,
-	parsedOrdinal
+	parsedOrdinal,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import {
 	cliOver,
@@ -1333,14 +1334,14 @@ const runGenerate = (
 				declarations,
 				abandoned
 			)
-			assert.equal(name, draft.folder.name)
-			yield* confirmFolder(dir, draft.folder)
+			assert.equal(name, asChange(draft).folder.name)
+			yield* confirmFolder(dir, asChange(draft).folder)
 			assert.deepEqual(
 				Option.map(text, textsOf),
 				Option.some(textsOf(succeeded(writeSnapshot(draft), "the draft's snapshot files"))),
 				"the snapshot's files are the draft's"
 			)
-			const placeholders = Arr.flatMap(draft.folder.files, (f) =>
+			const placeholders = Arr.flatMap(asChange(draft).folder.files, (f) =>
 				Arr.filter(findMarkers(new ChunkView(f.text)), (m) => m.kind === "placeholder")
 			).length
 			assert.equal(
@@ -1351,7 +1352,7 @@ const runGenerate = (
 			if (placeholders > 0) {
 				r.c.note("a placeholder drafted")
 			}
-			const losses = Arr.flatMap(draft.folder.meta.files, (f) =>
+			const losses = Arr.flatMap(asChange(draft).folder.meta.files, (f) =>
 				Arr.filter(f.steps, (step) => step.kind === "loss")
 			).length
 			assert.equal(

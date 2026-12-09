@@ -89,8 +89,11 @@ export {
 	type GenerateResult,
 	type MigrationDraft,
 	planMigration,
+	type PlannedChange,
 	type PlannedDraft,
-	renderMigration
+	renderMigration,
+	type ChangedDraft,
+	type UnchangedDraft
 } from "#compiler/deploy/render/generate.ts"
 export type { History } from "#compiler/ir/codes.ts"
 export {

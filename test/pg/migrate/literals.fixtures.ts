@@ -19,7 +19,8 @@ import {
 	draftedAt,
 	fromEmpty,
 	generate,
-	noDeclarations
+	noDeclarations,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import {
@@ -365,7 +366,7 @@ export const runCase = (c: LiteralCase, note: (feature: LiteralFeature) => void)
 					)
 				)
 		)
-		for (const file of g.folder.files) {
+		for (const file of asChange(g).folder.files) {
 			assert.ok(
 				rewritten(joined(file.text)) === joined(file.text),
 

@@ -4,7 +4,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import { identity } from "#compiler/core/identity.ts"
-import { planFiles } from "#compiler/deploy/phases/files.ts"
+import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { type LawChecks, lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
@@ -28,6 +28,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { draftFiles } from "#test/support/migrate/review.ts"
 
 /**
  * A law of the schema, each over what no other reads: Positive over D1, Small over D2, Tiered over the closed tiers;
@@ -220,8 +221,8 @@ export const lawOf = (id: string): Law =>
 	)
 
 /** The laws a draft checks over the rows it finds: each violation step of its plan, by its law. */
-const checkedLaws = (plan: Parameters<typeof planFiles>[0]): ReadonlyArray<Law> =>
-	Arr.flatMap(planFiles(plan), (file) =>
+const checkedLaws = (g: GenerateResult): ReadonlyArray<Law> =>
+	Arr.flatMap(draftFiles(g), (file) =>
 		Arr.flatMap(file.drafts, (d) => (d.kind === "violation" ? [lawOf(d.law)] : []))
 	)
 
@@ -237,8 +238,8 @@ export const drafted = (
 		fromEmpty
 	)
 	return {
-		first: checkedLaws(defined(first, "the first migration").plan),
-		second: checkedLaws(defined(second, "the second migration").plan)
+		first: checkedLaws(defined(first, "the first migration")),
+		second: checkedLaws(defined(second, "the second migration"))
 	}
 }
 

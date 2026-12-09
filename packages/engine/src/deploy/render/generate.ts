@@ -94,16 +94,23 @@ interface GenerateInput extends DraftInput {
 	readonly ordinal: FolderOrdinal
 }
 
-/** What a draft changes: nothing, so the folder holds no file and the snapshot is the previous one; or the schema or
- * workload. */
-type DraftChange = "none" | "schema"
+/**
+ * A draft that changes nothing (`none`): what the snapshot's files hold (SnapshotFile), the previous snapshot as the
+ * schemas compile it, and the installation's derived facts and report, which `grizzle generate` writes again where they
+ * moved and `grizzle check` holds the committed files to. It has no folder, no plan and no record: nothing renders or
+ * seals a folder of no file.
+ */
+export interface UnchangedDraft extends SnapshotFile {
+	readonly change: "none"
+}
 
-/** A draft whose folder is `F`: what it changes, its folder, the folder's decision record, what the new snapshot's
- * files hold (SnapshotFile), the snapshot and the installation's derived runtime facts snapshot.json records beside it,
- * and the plan the folder's files render. The snapshot's files are written from them where they are written
- * (deploy/snapshot/build.ts writeSnapshot), and snapshot.json alone where it is read (writeRuntimeSnapshot). */
-interface DraftOf<F> extends SnapshotFile {
-	readonly change: DraftChange
+/** A draft whose folder is `F`, one that changes the schema or a workload (`schema`): its folder, the folder's
+ * decision record, what the new snapshot's files hold (SnapshotFile), the snapshot and the installation's derived
+ * runtime facts snapshot.json records beside it, and the plan the folder's files render. The snapshot's files are
+ * written from them where they are written (deploy/snapshot/build.ts writeSnapshot), and snapshot.json alone where it is
+ * read (writeRuntimeSnapshot). */
+export interface ChangedDraft<F> extends SnapshotFile {
+	readonly change: "schema"
 	readonly folder: F
 	/** The folder's decisions, as `grizzle check` reads them from its meta.json, of the one reading that proves them
 	 * (provedRecord). */
@@ -113,6 +120,9 @@ interface DraftOf<F> extends SnapshotFile {
 	 * records (render/advise.ts AdvisedFile): the plans the advice is printed of, every data step's bound. */
 	readonly files: ReadonlyArray<AdvisedFile>
 }
+
+/** A draft whose folder, where it changes something, is `F` (UnchangedDraft, ChangedDraft). */
+type DraftOf<F> = UnchangedDraft | ChangedDraft<F>
 
 /** A draft before its folder is named: the folder's meta.json and files, as a test renders the plan (draftOf). */
 export type MigrationDraft = DraftOf<Omit<DraftedFolder, "name">>
@@ -187,8 +197,8 @@ const folderLaws = (
  * installation is compiled under the codes drafted from `previous`'s (ir/codes.ts draftCodebook over snapshot/build.ts
  * codebookOf): codes that give a code `previous` recorded another meaning are a defect of the caller, never drafted.
  *
- * A schema whose target equals its previous snapshot drafts nothing: the change is none, the snapshot is the previous
- * one and the folder holds no file, so the CLI can report that there is nothing to generate. */
+ * A schema whose target equals its previous snapshot drafts nothing (UnchangedDraft): the snapshot is the previous
+ * one and no folder is rendered, so the CLI can report that there is nothing to generate. */
 export const draftMigration = (
 	input: DraftInput,
 	phases: Phases
@@ -288,23 +298,24 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		 * schemas compile it, where it is the same, since the fingerprint digests the whole content. */
 		const content = unwrap(withAttnums(state, applied.previous, plan, tableMaxColumns))
 		const snapshot = unwrap(finishSnapshot(content))
-		const change: DraftChange =
-			plan.steps.length > 0 || snapshot.fingerprint !== previous.fingerprint ? "schema" : "none"
-		const planned: PlannedDraft = {
-			change,
+		const facts: SnapshotFile = {
 			snapshot,
 			derived: derivedOf(installation),
-			report: reportOf(installation),
+			report: reportOf(installation)
+		}
+		if (plan.steps.length === 0 && snapshot.fingerprint === previous.fingerprint) {
+			return { change: "none", ...facts }
+		}
+		return {
+			change: "schema",
+			...facts,
 			plan,
-			files:
-				change === "schema"
-					? advisedFiles(
-							planFiles(plan),
-							stepReading(installation, plan.swaps),
-							new StandingIndexes(previous),
-							bound
-						)
-					: [],
+			files: advisedFiles(
+				planFiles(plan),
+				stepReading(installation, plan.swaps),
+				new StandingIndexes(previous),
+				bound
+			),
 			rendering: {
 				previous,
 				schema: installation.names.schema,
@@ -312,7 +323,6 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 				declared: input.declared
 			}
 		}
-		return planned
 	})
 
 /**
@@ -335,8 +345,12 @@ interface FolderInput {
  * served files compile between the plan and the folder's rendering (renderMigration), neither the installation nor what
  * the rendering makes held beside what they compile over, and the rendering runs once they are written.
  */
-export interface PlannedDraft extends SnapshotFile {
-	readonly change: DraftChange
+export type PlannedDraft = UnchangedDraft | PlannedChange
+
+/** A planned draft that changes the schema or a workload (PlannedDraft): its plan, its files and what its folder is
+ * rendered from. */
+export interface PlannedChange extends SnapshotFile {
+	readonly change: "schema"
 	readonly plan: MigrationPlan
 	/** The plan's files, each as it writes its drafts and with the advice its transaction runs under (render/advise.ts). */
 	readonly files: ReadonlyArray<AdvisedFile>
@@ -356,19 +370,19 @@ interface RenderedFolder<F> {
  * by its digest, and gives the draft's decisions of that one reading, and the meta sealed over it, so `grizzle check`
  * and `grizzle migrate` read it (render/folder.ts readMeta) without proving it again; every function the folder creates
  * is held to the snapshot's record of its source by the text the folder writes (render/sources.ts
- * assertSourcesAsRecorded), an internal compiler error where they differ. A draft that changes nothing renders a folder
- * of no file. The rendering is the `render` phase, reported to `phases` by the one function that renders a folder, so
- * every rendering is reported, whoever asks for it.
+ * assertSourcesAsRecorded), an internal compiler error where they differ. Only a draft that changes something has a
+ * folder (PlannedChange). The rendering is the `render` phase, reported to `phases` by the one function that renders a
+ * folder, so every rendering is reported, whoever asks for it.
  */
 const renderFolder = (
-	planned: PlannedDraft,
+	planned: PlannedChange,
 	phases: Phases
 ): Result.Result<RenderedFolder<Omit<DraftedFolder, "name">>, CompileError> =>
 	phased(phases, { name: "render", of: [] }, () => renderedFolder(planned))
 
 /** A planned draft's folder rendered, unnamed, and its decision record (renderFolder). */
 const renderedFolder = (
-	planned: PlannedDraft
+	planned: PlannedChange
 ): Result.Result<RenderedFolder<Omit<DraftedFolder, "name">>, CompileError> =>
 	catchRefusal(() => {
 		const { snapshot, rendering } = planned
@@ -412,7 +426,7 @@ const renderedFolder = (
 	})
 
 /** A planned draft whole: its folder `rendered` beside its plan and its snapshot. */
-const drafted = <F>(planned: PlannedDraft, rendered: RenderedFolder<F>): DraftOf<F> => ({
+const drafted = <F>(planned: PlannedChange, rendered: RenderedFolder<F>): ChangedDraft<F> => ({
 	change: planned.change,
 	folder: rendered.folder,
 	record: rendered.record,
@@ -423,13 +437,20 @@ const drafted = <F>(planned: PlannedDraft, rendered: RenderedFolder<F>): DraftOf
 	files: planned.files
 })
 
-/** A planned draft whole, its folder rendered unnamed (renderFolder, its phase reported to `phases`): draftMigration's
- * rendering, and a test's of the plan the CLI makes (cli/generate.ts draftSchema). */
+/** A planned draft whole: an unchanged one as it is, a change with its folder rendered unnamed (renderFolder, its phase
+ * reported to `phases`): draftMigration's rendering, and a test's of the plan the CLI makes (cli/generate.ts
+ * draftSchema). */
 export const draftOf = (
 	planned: PlannedDraft,
 	phases: Phases
-): Result.Result<MigrationDraft, CompileError> =>
-	Result.map(renderFolder(planned, phases), (rendered) => drafted(planned, rendered))
+): Result.Result<MigrationDraft, CompileError> => {
+	switch (planned.change) {
+		case "none":
+			return Result.ok(planned)
+		case "schema":
+			return Result.map(renderFolder(planned, phases), (rendered) => drafted(planned, rendered))
+	}
+}
 
 /** The name a draft's folder of the ordinal `ordinal` is named by: the name `--name` gives, or the one derived from its
  * change, cut to the room the ordinal leaves. */
@@ -454,7 +475,7 @@ const draftName = (
  * (ledger/ordinal.ts ordinalAfter), so the folder is a function of its input alone.
  */
 export const renderMigration = (
-	planned: PlannedDraft,
+	planned: PlannedChange,
 	naming: FolderNaming,
 	ordinal: FolderOrdinal,
 	phases: Phases
@@ -474,11 +495,17 @@ export const generateMigration = (
 	input: GenerateInput,
 	phases: Phases
 ): Result.Result<GenerateResult, CompileError> =>
-	Result.flatMap(planMigration(input), (planned) =>
-		Result.map(renderMigration(planned, input.naming, input.ordinal, phases), (rendered) =>
-			drafted(planned, rendered)
-		)
-	)
+	Result.flatMap(planMigration(input), (planned): Result.Result<GenerateResult, CompileError> => {
+		switch (planned.change) {
+			case "none":
+				return Result.ok(planned)
+			case "schema":
+				return Result.map(
+					renderMigration(planned, input.naming, input.ordinal, phases),
+					(rendered) => drafted(planned, rendered)
+				)
+		}
+	})
 
 /** `grizzle generate --custom` as a pure function: an empty migration for hand-written data steps, whose source and
  * target are both the current snapshot. */

@@ -14,6 +14,7 @@ import {
 	grizzleFirstSession
 } from "#test/support/ambient.ts"
 import { installedSchemas } from "#test/support/install-migrate.ts"
+import { asChange } from "#test/support/migrate/kit.ts"
 import type { ValueFacts } from "#test/support/oracle/gen/facts.ts"
 import {
 	aliasedKeyDrawGen,
@@ -180,7 +181,8 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 				yield* refusedAs({
 					v: defined(p.successors[k], "the refused step's version").version,
 					schema: x,
-					folder: defined(w.steps[k + 1], "the refused step's draft").generated.folder.name,
+					folder: asChange(defined(w.steps[k + 1], "the refused step's draft").generated).folder
+						.name,
 					laws: end.laws,
 					failure,
 					what: `(d) step ${k + 1}`
@@ -200,7 +202,7 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 				yield* refusedAs({
 					v: direct,
 					schema: y,
-					folder: defined(dy[1], "the direct migration's draft").generated.folder.name,
+					folder: asChange(defined(dy[1], "the direct migration's draft").generated).folder.name,
 					laws: w.walk.direct.laws,
 					failure,
 					what: "(d) the first version to the last directly"

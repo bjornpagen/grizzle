@@ -73,7 +73,7 @@ import {
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { draftChain, fromEmpty, noDeclarations, asChange } from "#test/support/migrate/kit.ts"
 import { specifiedReplay } from "#test/support/migrate/proofs.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
 import {
@@ -401,7 +401,7 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 				}
 				const g = defined(folders[reached - 1], "the reached folder")
 				const source = defined(sources[reached - 1], "the reached folder's source")
-				const meta = succeeded(readMeta(g.folder.metaText))
+				const meta = succeeded(readMeta(asChange(g).folder.metaText))
 				const files = Arr.map(source.files, (f) => {
 					const standing = standingOfText(meta, f)
 					assertVariant(standing, "kind", "asWritten", `${f.name} states its locks`)

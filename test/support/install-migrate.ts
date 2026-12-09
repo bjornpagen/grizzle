@@ -18,8 +18,12 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
-import { folderName } from "#compiler/deploy/render/folder.ts"
-import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
+import { type DraftedFolder, folderName } from "#compiler/deploy/render/folder.ts"
+import type {
+	ChangedDraft,
+	GenerateResult,
+	UnchangedDraft
+} from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -51,7 +55,8 @@ import {
 	generate,
 	noDeclarations,
 	parsedMigrationName,
-	type Previous
+	type Previous,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import {
 	type Decisions,
@@ -607,14 +612,15 @@ export const draftVersion = (
 				declared: version.declarations
 			})
 		)
-		const reviewed = review(g, { decide: takeEvery, value: reviewValue(options.review) })
+		const drafted = asChange(g)
+		const reviewed = review(drafted, { decide: takeEvery, value: reviewValue(options.review) })
 		return {
 			plan,
-			migration: g.plan,
+			migration: drafted.plan,
 			planned: (fresh) => fromEngine(plannedUnder(identity.schema(parsedSchemaName(fresh)))),
 			folder: {
-				name: g.folder.name,
-				metaText: g.folder.metaText,
+				name: drafted.folder.name,
+				metaText: drafted.folder.metaText,
 				files: Arr.map(reviewed.files, (f) => ({
 					name: f.name,
 					text: reviewedText(options.review, at.step, f)
@@ -916,14 +922,29 @@ interface GeneratedHistory {
 
 /** One version of a generated history as its migration drafts it: its plan and reviewed folder, the snapshot it
  * reaches, and each login's served file of it, by declared name. */
-export interface GeneratedDraft {
+export interface GeneratedDrafting {
 	readonly plan: RealInstallPlan
 	/** The draft as generate wrote it, its folder named at its step, before any review: its change among it. */
 	readonly generated: GenerateResult
-	readonly folder: FolderTexts
-	readonly snapshot: DeploySnapshot
 	readonly served: ReadonlyMap<string, unknown>
 }
+
+/**
+ * A version drafted and reviewed (generatedDraft): one that changes nothing, which generate writes no folder for; or
+ * one that changes the schema, with its folder reviewed. folderOf reads a change's folder.
+ */
+export type GeneratedDraft =
+	| (GeneratedDrafting & {
+			readonly change: "none"
+			readonly generated: UnchangedDraft
+			readonly snapshot: DeploySnapshot
+	  })
+	| (GeneratedDrafting & {
+			readonly change: "schema"
+			readonly generated: ChangedDraft<DraftedFolder>
+			readonly folder: FolderTexts
+			readonly snapshot: DeploySnapshot
+	  })
 
 /** Where a generated installation's configuration stands, for its directories alone: nothing is read from it. */
 const generatedConfig = `${repoRoot}app/grizzle.config.ts`
@@ -950,7 +971,7 @@ const draftedCompiled = (
 	codes: Codebook,
 	at: DraftAt,
 	declarations: Declarations
-): Effect.Effect<Omit<GeneratedDraft, "folder" | "snapshot">, CompileError> =>
+): Effect.Effect<GeneratedDrafting, CompileError> =>
 	Effect.gen(function* () {
 		const { draft, entries } = yield* asCompiler(
 			Effect.gen(function* () {
@@ -976,7 +997,8 @@ const draftedCompiled = (
 			folderName(draftedAt(at.step), parsedMigrationName(installName)),
 			"a version's folder name"
 		)
-		const generated: GenerateResult = { ...draft, folder: { name: folderAt, ...draft.folder } }
+		const generated: GenerateResult =
+			draft.change === "none" ? draft : { ...draft, folder: { name: folderAt, ...draft.folder } }
 		const plan = yield* installedPlan(schema, draft.installation, at.installation, codes)
 		return {
 			plan,
@@ -997,7 +1019,7 @@ const draftedCompiled = (
 export const generatedDrafting = (
 	version: GeneratedVersion,
 	at: DraftAt
-): Effect.Effect<Omit<GeneratedDraft, "folder" | "snapshot">, CompileError> =>
+): Effect.Effect<GeneratedDrafting, CompileError> =>
 	Effect.gen(function* () {
 		const desc = yield* fromEngine(schemaDescIn(version.schema))
 		const codes = yield* fromEngine(draftCodes(desc, at.previous, version.declarations))
@@ -1031,20 +1053,35 @@ export const generatedDraft = (
 	reviewing: Review
 ): Effect.Effect<GeneratedDraft, CompileError> =>
 	Effect.map(generatedDrafting(version, at), (drafted) => {
-		const reviewed = review(drafted.generated, { decide: takeEvery, value: reviewValue(reviewing) })
+		const g = drafted.generated
+		if (g.change === "none") {
+			return { ...drafted, change: "none", generated: g, snapshot: g.snapshot }
+		}
+		const reviewed = review(g, { decide: takeEvery, value: reviewValue(reviewing) })
 		return {
 			...drafted,
+			change: "schema",
+			generated: g,
 			folder: {
-				name: drafted.generated.folder.name,
-				metaText: drafted.generated.folder.metaText,
+				name: g.folder.name,
+				metaText: g.folder.metaText,
 				files: Arr.map(reviewed.files, (f) => ({
 					name: f.name,
 					text: reviewedText(reviewing, at.step, f)
 				}))
 			},
-			snapshot: drafted.generated.snapshot
+			snapshot: g.snapshot
 		}
 	})
+
+/** The folder a draft that changes the schema adds (GeneratedDraft `folders`): a draft of no change, which adds none, is
+ * the test's own fault. */
+export const folderOf = (draft: GeneratedDraft): FolderTexts => {
+	if (draft.change === "none") {
+		throw new Error("the folder of a draft that changes the schema; this one changes nothing")
+	}
+	return draft.folder
+}
 
 /**
  * Every version of `versions` as `grizzle generate` drafts and serves it under the name `name` (generatedDraft), each
@@ -1120,19 +1157,19 @@ export const installGeneratedThrough = (
 		const history = yield* generatedHistory(versions, name, noPlaceholders)
 		const first = Arr.headNonEmpty(history)
 		const last = Arr.lastNonEmpty(history)
-		const folders = Arr.map(history, (d) => d.folder)
+		const folders = Arr.map(history, folderOf)
 		/** Each version's migration as the runner applies it: the snapshot it reaches and every folder through it. */
 		const applies = Arr.map(history, (draft, step) => ({
 			snapshot: draft.snapshot,
 			folders: Arr.take(folders, step + 1)
 		}))
 		const owner = yield* ambientOwner(options.ambient, installedSchemas(last.plan.installation))
-		yield* applyFolders(owner, substrate.database, first.snapshot, [first.folder])
+		yield* applyFolders(owner, substrate.database, first.snapshot, [folderOf(first)])
 		const credentials = yield* loginCredentials(first.plan, first.served, new Map())
 		return {
 			first: yield* generatedAt(first, {
 				declared: name,
-				folders: [first.folder],
+				folders: [folderOf(first)],
 				ambientOwner: owner,
 				credentials
 			}),
@@ -1268,7 +1305,7 @@ export const appliedGenerated = (
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const last = Arr.lastNonEmpty(history)
-		const folders = Arr.map(history, (d) => d.folder)
+		const folders = Arr.map(history, folderOf)
 		const owner = yield* ambientOwner(ambient, installedSchemas(last.plan.installation))
 		for (const [step, draft] of history.entries()) {
 			yield* applyFolders(owner, substrate.database, draft.snapshot, Arr.take(folders, step + 1))
@@ -1297,7 +1334,7 @@ export const templateGenerated = (
 			{
 				plan: last.plan,
 				declared: names.schema,
-				folders: Arr.map(history, (d) => d.folder),
+				folders: Arr.map(history, folderOf),
 				snapshot: last.snapshot,
 				ambientOwner: templateAmbientOwner(ambient, templateLogin(binding, names.ownerLogin)),
 				files: last.served,

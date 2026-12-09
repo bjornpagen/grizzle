@@ -47,7 +47,8 @@ import {
 	draftedAt,
 	fromSnapshot,
 	generate,
-	noDeclarations
+	noDeclarations,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { openMigrator, type TextTarget, writtenTexts } from "#test/support/pg/migrate/support.ts"
@@ -266,7 +267,7 @@ export const prepare = (
 			})
 		)
 		/** Every folder the schema has, the installing one as it ran, then the new one. */
-		const drafted = writtenTexts(g.folder)
+		const drafted = writtenTexts(asChange(g).folder)
 		const target: TextTarget = { snapshot: g.snapshot, folders: [...done.folders, drafted] }
 		const migrator = yield* openMigrator(s, s.owner)
 		const owner = (statement: string) => s.admin.query(statement, [])

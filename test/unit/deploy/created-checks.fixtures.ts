@@ -30,7 +30,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	generate,
-	noDeclarations
+	noDeclarations,
+	asChange
 } from "#test/support/migrate/kit.ts"
 
 /** A rule's law over each D: a containment of S into it, a check over its facts, or a key over a projection of them. */
@@ -216,7 +217,7 @@ export const secondDraft = (shape: Shape) =>
 			0,
 			(n, [, k]) => n + k
 		)
-		const checked = Arr.flatMap(planFiles(drafted.plan), (file) =>
+		const checked = Arr.flatMap(planFiles(asChange(drafted).plan), (file) =>
 			Arr.flatMap(file.drafts, (d) => (d.kind === "violation" ? [d.law] : []))
 		)
 		const bindings = Arr.reduce(
@@ -224,7 +225,7 @@ export const secondDraft = (shape: Shape) =>
 			0,
 			(n, [, k]) => n + k
 		)
-		const bound = Arr.flatMap(drafted.files, (f) =>
+		const bound = Arr.flatMap(asChange(drafted).files, (f) =>
 			Arr.filter(f.drafts, (d) => d.kind === "step" || d.kind === "violation")
 		).length
 		return { checked: checked.length, compiles, bindings, bound }

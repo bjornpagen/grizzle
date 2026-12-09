@@ -50,7 +50,13 @@ import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { judgedStatementsOf } from "#test/support/judge.ts"
-import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import {
+	asDrafted,
+	draftChain,
+	fromEmpty,
+	noDeclarations,
+	asChange
+} from "#test/support/migrate/kit.ts"
 import {
 	blocksReads,
 	caseGen,
@@ -202,7 +208,7 @@ export const aLawsFullViolationQueryRunsEachRulesCheckInValidateAfterEveryPrimar
 					],
 					fromEmpty
 				)
-				const plan = defined(drafted[1], "the second migration").plan
+				const plan = asChange(defined(drafted[1], "the second migration")).plan
 				const steps = plan.steps
 				for (const file of planFiles(plan)) {
 					const last = Arr.findLastIndex(file.drafts, (d) => d.kind === "violation")

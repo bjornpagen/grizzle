@@ -35,7 +35,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	generate,
-	type Previous
+	type Previous,
+	stepsOf
 } from "#test/support/migrate/kit.ts"
 import { draftActions } from "#test/support/migrate/review.ts"
 
@@ -541,7 +542,7 @@ const drafted = (
 			`${at}: the codes of roster ${nameOf(r)} are its history's`
 		)
 	}
-	const placeholders = Arr.flatMap(g.value.plan.steps, (s) =>
+	const placeholders = Arr.flatMap(stepsOf(g.value), (s) =>
 		Arr.flatMap(draftActions(s.draft), (a) =>
 			a.kind === "fill"
 				? Arr.map(a.fields, (f) => ({ column: f.column.name, reason: f.reason }))

@@ -16,7 +16,7 @@ import {
 import { counted, fin, fold, Monoid, on, relation, schema } from "#compiler/public/schema.ts"
 import type { Update } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
-import { migrated } from "#test/support/installed.ts"
+import { changedMigration, migrated } from "#test/support/installed.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { Placeholder } from "#test/support/migrate/review.ts"
@@ -185,7 +185,7 @@ export const heldAt = (owners: number) =>
 				)
 			}
 			const { table } = namesOf(state.declared)
-			const third = defined(m.migrations[2], "the third version's migration")
+			const third = changedMigration(defined(m.migrations[2], "the third version's migration"))
 			const updates = Arr.flatMap(third.steps, (step) =>
 				slotFile(step.slot).phase === "structure"
 					? Arr.flatMap(draftedStatements(step.draft), (st) =>

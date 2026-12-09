@@ -72,7 +72,9 @@ import {
 	fromSnapshot,
 	generate,
 	installedStatements,
-	noDeclarations
+	noDeclarations,
+	asChange,
+	stepsOf
 } from "#test/support/migrate/kit.ts"
 import {
 	missingKeyChecks,
@@ -196,7 +198,7 @@ interface Rows {
 
 /** What `m`'s second draft leaves on the model when it runs over `state`. */
 const continued = (m: Migration, state: State): State => {
-	const run = interpret(m.second.names.schema, state, plainPlan(m.secondDraft), (p) => {
+	const run = interpret(m.second.names.schema, state, plainPlan(asChange(m.secondDraft)), (p) => {
 		throw new Error(`the migration asks no placeholder, but drafted a ${p.kind}`)
 	})
 	if (Result.isFailure(run)) {
@@ -672,7 +674,7 @@ const foldColumns = (c: FoldCase): ReadonlyArray<string> => {
 /** The plan's order of a backfill: every drawn column added under its placeholder in Structure, no placeholder asked
  * of the reviewer, every UPDATE and every DROP DEFAULT in structure.backfill, and every constraint after. */
 const assertBackfillOrder = (m: Migration, columns: ReadonlyArray<string>): void => {
-	const steps = m.secondDraft.plan.steps
+	const steps = stepsOf(m.secondDraft)
 	assert.ok(
 		!Arr.some(
 			steps,
@@ -1619,7 +1621,7 @@ const placedMigration = declaredMigrationOf(
  */
 const placedLevelUpdates = (): ReadonlyArray<string> => {
 	const m = declaredMigrationOf(placedBeforeIn(true), placedAfterIn(true), placedDrops)
-	return Arr.flatMap(m.secondDraft.plan.steps, (step) =>
+	return Arr.flatMap(stepsOf(m.secondDraft), (step) =>
 		step.slot === "structure.backfill" &&
 		step.draft.kind === "statement" &&
 		step.draft.statement.kind === "update"
@@ -1697,7 +1699,7 @@ const judgePlaces = (
 		"each value holds its attempt's place, which its containment carries"
 	)
 	assert.deepEqual(
-		rederived(m.secondDraft.plan.steps),
+		rederived(stepsOf(m.secondDraft)),
 		[],
 		"each place and each carried column is drawn by one statement of the migration, every later UPDATE reading it as stored"
 	)
@@ -2234,7 +2236,7 @@ const foldCaseOf = (family: Extract<Backfill, { readonly kind: "fold" }>["family
  * statement the file holds commented, a loss undecided, is no statement. */
 const spelledAdds = (draft: GenerateResult): ReadonlyMap<string, number> => {
 	const out = new Map<string, number>()
-	for (const file of draft.folder.files) {
+	for (const file of asChange(draft).folder.files) {
 		for (const statement of splitStatements(new ChunkView(file.text))) {
 			const tokens = statementTokens(statement)
 			const [alter, table, , dot, name] = tokens
@@ -2339,7 +2341,7 @@ export const judgeBackfill = (b: Backfill): void => {
 		case "stored key":
 			return judgeStoredKey(b.fate, b.owners, b.stored)
 		case "keyed tree": {
-			const steps = keyedTree.draft.plan.steps
+			const steps = stepsOf(keyedTree.draft)
 			assert.notDeepEqual(
 				owedKeyChecks(keyedTree.installation, keyedTree.previous, steps),
 				[],

@@ -16,7 +16,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	generate,
-	noDeclarations
+	noDeclarations,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import { draftActions, draftFiles, planStatements } from "#test/support/migrate/review.ts"
 
@@ -224,9 +225,9 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 	/** The retyped field: each key over it keeps its name, dropped before the conversion and added again right after it
 	 * in Structure, never built under a swap name or concurrently. */
 	const r = draftTo(value, "retyped")
-	const changed = new Set(keysOver(r.after.statements, retyped))
+	const kept = new Set(keysOver(r.after.statements, retyped))
 	unorderedEqual(
-		[...changed],
+		[...kept],
 		[...keysOver(r.before.statements, retyped)],
 		"a key over the retyped field keeps its name"
 	)
@@ -246,10 +247,10 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 					: x.kind === "addConstraint" && x.constraint.name === name && !x.notValid
 			)
 		)
-	const built = Arr.flatMap(planStatements(r.g.plan), (s) =>
+	const built = Arr.flatMap(planStatements(asChange(r.g).plan), (s) =>
 		s.kind === "createIndex" ? [s.name] : []
 	)
-	for (const name of changed) {
+	for (const name of kept) {
 		const dropped = at(name, "dropConstraint")
 		const added = at(name, "addConstraint")
 		assert.ok(
@@ -262,11 +263,11 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 			`${name} is built by no CREATE INDEX of its own`
 		)
 	}
-	if (changed.size > 0) {
+	if (kept.size > 0) {
 		c.note("a key over the retyped field added again")
 	}
 	assert.deepEqual(
-		strays(r.g.plan, r.after.statements, changed),
+		strays(asChange(r.g).plan, r.after.statements, kept),
 		[],
 		`the draft names a key it does not change`
 	)
@@ -278,7 +279,7 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 	if (pk === undefined) {
 		throw new Error("a relation without a primary key")
 	}
-	const plan = planStatements(m.g.plan)
+	const plan = planStatements(asChange(m.g).plan)
 	const swap = swapName(pk)
 	assert.ok(
 		Arr.some(plan, (s) => s.kind === "createIndex" && s.name === swap),
@@ -301,7 +302,7 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 		c.note("a swap beside the key its suffix spelling would name")
 	}
 	assert.deepEqual(
-		strays(m.g.plan, m.after.statements, new Set([pk, swap])),
+		strays(asChange(m.g).plan, m.after.statements, new Set([pk, swap])),
 		[],
 		`the draft names a key it does not change`
 	)
@@ -314,7 +315,7 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 	const a = draftTo(value, "aliased")
 	const was = keysOf(a.before.statements)
 	const now = keysOf(a.after.statements)
-	const aliased = planStatements(a.g.plan)
+	const aliased = planStatements(asChange(a.g).plan)
 	unorderedEqual(
 		[...was.keys()],
 		[...now.keys()],
@@ -360,7 +361,7 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 	if (movedPk === undefined) {
 		throw new Error("a relation without a primary key")
 	}
-	const amPlan = planStatements(am.g.plan)
+	const amPlan = planStatements(asChange(am.g).plan)
 	assert.ok(
 		Arr.some(amPlan, (s) => s.kind === "createIndex" && s.name === movedPk),
 		`${movedPk} is built under its own name`

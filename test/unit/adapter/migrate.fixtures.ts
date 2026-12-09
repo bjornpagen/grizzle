@@ -55,7 +55,8 @@ import {
 	draftedAt,
 	fromEmpty,
 	noDeclarations,
-	parsedMigrationName
+	parsedMigrationName,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import { draftFiles } from "#test/support/migrate/review.ts"
 import { shopV1, shopV2, shopV3, shopV3Declared } from "#test/support/unit/deploy/schemas.ts"
@@ -743,14 +744,16 @@ export const plantedFolders = (
 		case "foreignMeta": {
 			const meta = succeeded(
 				writeMeta({
-					...defined(
-						Arr.findFirst(
-							shopChain,
-							(g) =>
-								parseFolderName(g.folder.name)?.migration ===
-								parseFolderName(folder.name)?.migration
-						).pipe(Option.getOrUndefined),
-						"the folder's draft"
+					...asChange(
+						defined(
+							Arr.findFirst(
+								shopChain,
+								(g) =>
+									parseFolderName(asChange(g).folder.name)?.migration ===
+									parseFolderName(folder.name)?.migration
+							).pipe(Option.getOrUndefined),
+							"the folder's draft"
+						)
 					).folder.meta,
 					schema: "other"
 				}),
@@ -1036,7 +1039,7 @@ const shopStops = (
 	nonEmpty(
 		Arr.flatMap(shopChain, (g, complete) =>
 			Arr.flatMap(draftFiles(g), (next, recorded) =>
-				holds(Arr.take(g.folder.files, recorded), next) ? [{ complete, recorded }] : []
+				holds(Arr.take(asChange(g).folder.files, recorded), next) ? [{ complete, recorded }] : []
 			)
 		),
 		what

@@ -38,7 +38,15 @@ import {
 	treePlaceholder,
 	withDataStep
 } from "#test/support/migrate/keyed-tree.ts"
-import { asDrafted, compile, draftedAt, fromSnapshot, generate } from "#test/support/migrate/kit.ts"
+import {
+	asDrafted,
+	compile,
+	draftedAt,
+	fromSnapshot,
+	generate,
+	asChange,
+	stepsOf
+} from "#test/support/migrate/kit.ts"
 import { review, standingOfText, takeEvery, unterminated } from "#test/support/migrate/review.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
@@ -95,7 +103,7 @@ const costText = (c: Cost): string =>
 /** The statement texts of `steps`'s backfill UPDATEs, as a folder spells them. */
 const backfillTexts = (g: ReturnType<typeof keyedDraft>): ReadonlySet<string> => {
 	const backfills = new Set<Draft>(
-		Arr.flatMap(g.plan.steps, (s) =>
+		Arr.flatMap(stepsOf(g), (s) =>
 			s.slot === "structure.backfill" &&
 			s.draft.kind === "statement" &&
 			s.draft.statement.kind === "update"
@@ -104,7 +112,7 @@ const backfillTexts = (g: ReturnType<typeof keyedDraft>): ReadonlySet<string> =>
 		)
 	)
 	return new Set(
-		Arr.flatMap(g.files, (f) =>
+		Arr.flatMap(asChange(g).files, (f) =>
 			Arr.flatMap(f.drafts, (bound, at) => {
 				const drafted = f.file.drafts[at]
 				return drafted !== undefined && backfills.has(drafted) && bound.kind === "step"
@@ -167,7 +175,10 @@ export const costAt = (shape: Shape, size: number) =>
 				decide: takeEvery,
 				value: treePlaceholder
 			})
-			const meta = succeeded(readMeta(g.folder.metaText), "the keyed tree's meta.json read")
+			const meta = succeeded(
+				readMeta(asChange(g).folder.metaText),
+				"the keyed tree's meta.json read"
+			)
 			/** The reviewed folder's statements as the runner sends them, each file's under the advice its record states
 			 * (adapter/migrate/apply.ts fileSteps): its record's set first, set off around the reviewer's data step. */
 			const sent = Arr.flatMap(reviewed.files, (f): ReadonlyArray<Sent> => {

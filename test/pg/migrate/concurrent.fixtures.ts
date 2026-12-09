@@ -19,7 +19,8 @@ import {
 	installedSchemas,
 	loginCredentials,
 	migrateFolders,
-	noPlaceholders
+	noPlaceholders,
+	folderOf
 } from "#test/support/install-migrate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
@@ -151,7 +152,7 @@ const sent = (p: Prepared) =>
 		switch (p.drawn.door) {
 			case "runner":
 				return yield* migrateFolders(p.owner, substrate.database, p.version.snapshot, [
-					p.version.folder
+					folderOf(p.version)
 				]).pipe(
 					Effect.mapError((e) => e.message),
 					Effect.asVoid
@@ -236,7 +237,7 @@ export const walk = (c: ConcurrentCase, note: (feature: Feature) => void) =>
 			const installed = yield* installedOf({
 				plan: p.version.plan,
 				declared: p.declared,
-				folders: [p.version.folder],
+				folders: [folderOf(p.version)],
 				snapshot: p.version.snapshot,
 				ambientOwner: p.owner,
 				files: p.version.served,

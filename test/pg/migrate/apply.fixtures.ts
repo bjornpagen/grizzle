@@ -59,7 +59,8 @@ import {
 	generate,
 	noDeclarations,
 	parsedMigrationName,
-	parsedOrdinal
+	parsedOrdinal,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import {
 	containedFieldDraw,
@@ -734,21 +735,24 @@ type Place = Readonly<{ folder: string; file: string }>
 
 /** The markers a drafted folder's files hold, and the losses of stored data its meta.json records, each drafted
  * commented, so unreviewed every one is unresolved. */
-const unreviewedOf = (g: GenerateResult) => ({
-	markers: Arr.flatMap(g.folder.files, (f) =>
-		Arr.map(findMarkers(new ChunkView(f.text)), (mk) => ({
-			folder: g.folder.name,
-			file: f.name,
-			kind: mk.kind,
-			line: mk.line
-		}))
-	),
-	losses: Arr.flatMap(g.folder.meta.files, (f) =>
-		Arr.flatMap(f.steps, (s): ReadonlyArray<Place> =>
-			s.kind === "loss" ? [{ folder: g.folder.name, file: f.name }] : []
+const unreviewedOf = (draft: GenerateResult) => {
+	const g = asChange(draft)
+	return {
+		markers: Arr.flatMap(g.folder.files, (f) =>
+			Arr.map(findMarkers(new ChunkView(f.text)), (mk) => ({
+				folder: g.folder.name,
+				file: f.name,
+				kind: mk.kind,
+				line: mk.line
+			}))
+		),
+		losses: Arr.flatMap(g.folder.meta.files, (f) =>
+			Arr.flatMap(f.steps, (s): ReadonlyArray<Place> =>
+				s.kind === "loss" ? [{ folder: g.folder.name, file: f.name }] : []
+			)
 		)
-	)
-})
+	}
+}
 
 /** A folder's texts as a comparison reads them: its meta.json's and each file's, by name. */
 const textsOf = (f: FolderTexts) => ({
@@ -789,7 +793,7 @@ const unreviewedApplied = (
 		if (!Arr.isReadonlyArrayNonEmpty(markers) && !Arr.isReadonlyArrayNonEmpty(losses)) {
 			notes.note("apply unreviewed without markers")
 			assert.deepEqual(
-				textsOf(writtenTexts(g.folder)),
+				textsOf(writtenTexts(asChange(g).folder)),
 				textsOf(reviewed),
 				"a folder of no marker and no loss is its reviewed texts"
 			)
@@ -1001,7 +1005,7 @@ const refusedThere = (
 					schema,
 					g,
 					next,
-					{ ...target, folders: [...applied.folders, writtenTexts(g.folder)] },
+					{ ...target, folders: [...applied.folders, writtenTexts(asChange(g).folder)] },
 					notes
 				)
 				return
@@ -1119,7 +1123,7 @@ const unreviewedFirstInstall = (
 		schema,
 		g,
 		defined(directory(w.steps, 0).folders[0], "the first install's folder"),
-		{ snapshot: g.snapshot, folders: [writtenTexts(g.folder)] },
+		{ snapshot: g.snapshot, folders: [writtenTexts(asChange(g).folder)] },
 		notes
 	)
 }
@@ -1400,9 +1404,10 @@ const firstHeld = (w: DraftedWalk, first: FirstInstall): DraftedWalk => {
 		case "stopped past its drafted files": {
 			const [step, ...rest] = w.steps
 			const installed = defined(step, "the first install")
+			const generated = asChange(installed.generated)
 			const folder = redrafted({
-				name: installed.generated.folder.name,
-				metaText: installed.generated.folder.metaText,
+				name: generated.folder.name,
+				metaText: generated.folder.metaText,
 				files: installed.files
 			})
 			return {
@@ -1411,8 +1416,8 @@ const firstHeld = (w: DraftedWalk, first: FirstInstall): DraftedWalk => {
 					{
 						...installed,
 						generated: {
-							...installed.generated,
-							folder: { ...installed.generated.folder, metaText: folder.metaText }
+							...generated,
+							folder: { ...generated.folder, metaText: folder.metaText }
 						},
 						files: [...installed.files, trailingFile(w, "SELECT 1;\n")]
 					},
@@ -1469,7 +1474,7 @@ const firstInstalled = (
 				)
 				yield* apply(m, target, noFurther)
 				if (
-					Arr.some(installed.generated.files, ({ file }) =>
+					Arr.some(asChange(installed.generated).files, ({ file }) =>
 						Arr.some(Arr.flatMap(file.drafts, draftedStatements), (st) => commandsOf(st).length > 1)
 					)
 				) {

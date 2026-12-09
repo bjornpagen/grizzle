@@ -79,7 +79,7 @@ import {
 } from "#test/support/closed/generate.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
-import { generatedDraft, noPlaceholders, type Version } from "#test/support/install-migrate.ts"
+import { generatedDrafting, type Version } from "#test/support/install-migrate.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromSnapshot, noDeclarations, type Previous } from "#test/support/migrate/kit.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
@@ -91,7 +91,7 @@ import {
 	kept,
 	noFurther,
 	openMigrator,
-	reviewedSource
+	reviewedFolders
 } from "#test/support/pg/migrate/support.ts"
 import { checking, owning } from "#test/support/policy.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
@@ -816,21 +816,20 @@ export const removedHandles = (before: Declaration, after: Declaration): Declara
 
 /**
  * The next draft from the system's snapshot to `built`, declaring `declared`, as `grizzle generate` drafts it
- * (install-migrate.ts generatedDraft), its desk's served workload certified and planned, at its step's instant: the
+ * (install-migrate.ts generatedDrafting), its desk's served workload certified and planned, at its step's instant: the
  * draft as generate wrote it, unreviewed, which the caller reviews, and the physical names of the installation it drafts.
  */
 export const draftNext = (sys: System, built: Built, declared: Declarations) =>
 	Effect.gen(function* () {
 		sys.drafts += 1
 		const drafted = yield* Effect.orDie(
-			generatedDraft(
+			generatedDrafting(
 				{ schema: built.version.schema, logins: built.version.logins, declarations: declared },
 				{
 					installation: identity.schema(parsedSchemaName(sys.m.declared)),
 					previous: sys.previous,
 					step: sys.drafts
-				},
-				noPlaceholders
+				}
 			)
 		)
 		const installation = drafted.plan.installation
@@ -866,9 +865,12 @@ const migrateTo = (sys: System, proposed: Model, after: Model, declared: Declara
 			builtOf(sys.m.declared, proposed, liveOf(proposed.tier)),
 			declared
 		)
-		const folder = reviewedSource(g, kept)
-		yield* applyWith(sys, [folder], g.snapshot)
-		sys.folders.push(folder)
+		/** A model drafted unchanged adds no folder, as generate writes none. */
+		const folders = reviewedFolders(g, kept)
+		yield* applyWith(sys, folders, g.snapshot)
+		for (const f of folders) {
+			sys.folders.push(f)
+		}
 		sys.previous = fromSnapshot(g.snapshot)
 		sys.names = names
 		yield* sameAsModel(sys, after)
@@ -1343,8 +1345,8 @@ export const real = (
 				noDeclarations
 			)
 			assert.deepEqual(
-				{ change: g.change, files: g.folder.files.length, fingerprint: g.snapshot.fingerprint },
-				{ change: "none", files: 0, fingerprint: snapshotOf(sys).fingerprint },
+				{ change: g.change, fingerprint: g.snapshot.fingerprint },
+				{ change: "none", fingerprint: snapshotOf(sys).fingerprint },
 				"a draft with no change drafts nothing: a generated field's expression is one snapshot text"
 			)
 			return took

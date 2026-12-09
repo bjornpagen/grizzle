@@ -63,6 +63,7 @@ import {
 import { Id } from "#test/support/ids.ts"
 import { aliasGroups } from "#test/support/kernel/dict.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { stepsOf } from "#test/support/migrate/kit.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The names a dimension's operations range over: the box's bound of three. */
@@ -898,8 +899,8 @@ export const judge = (box: Box, note: (feature: Feature) => void): void => {
 	if (Result.isFailure(drafted)) {
 		return assert.fail(`${at}: a fully declared draft drafts: ${drafted.failure.message}`)
 	}
-	const { snapshot, plan } = drafted.success
-	const statements = statementsOf(plan.steps)
+	const { snapshot } = drafted.success
+	const statements = statementsOf(stepsOf(drafted.success))
 	for (const t of box.tracks) {
 		judgeTrack(box, t, previous, snapshot, statements)
 	}
@@ -1307,7 +1308,7 @@ export const judgeLevelMove = (move: LevelMove, note: (f: LevelMoveFeature) => v
 			if (Result.isFailure(drafted)) {
 				return assert.fail(`${at}: a declared drop drafts: ${drafted.failure.message}`)
 			}
-			const statements = statementsOf(drafted.success.plan.steps)
+			const statements = statementsOf(stepsOf(drafted.success))
 			const was = holderAt(previous, "B")
 			const now = holderAt(drafted.success.snapshot, "B")
 			assert.ok(was !== now, `${at}: B stands at another level's schema`)

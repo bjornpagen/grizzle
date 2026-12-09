@@ -11,7 +11,7 @@ import { draftedStatements, slotFile } from "#compiler/deploy/diff/plan.ts"
 import { drawn as drawnField, natural, int4 } from "#compiler/public/fields.ts"
 import { counted, fin, on, relation, schema } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
-import { migrated } from "#test/support/installed.ts"
+import { changedMigration, migrated } from "#test/support/installed.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { PropertyFailed } from "#test/support/oracle/runner.ts"
@@ -193,7 +193,7 @@ export const sharedCase = (c: SharedCase, notes: Case<Feature>) =>
 				)
 			})
 			const { table, column } = namesOf(state.declared)
-			const second = defined(m.migrations[1], "the second version's migration")
+			const second = changedMigration(defined(m.migrations[1], "the second version's migration"))
 			const memberUpdates = Arr.filter(
 				Arr.flatMap(second.steps, (s) =>
 					slotFile(s.slot).phase === "structure" ? draftedStatements(s.draft) : []

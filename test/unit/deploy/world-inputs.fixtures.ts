@@ -19,7 +19,7 @@ import { loginDescOf } from "#compiler/schema/world.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
-import { noDeclarations } from "#test/support/migrate/kit.ts"
+import { noDeclarations, stepsOf } from "#test/support/migrate/kit.ts"
 import { owning } from "#test/support/policy.ts"
 
 /**
@@ -125,7 +125,7 @@ export const secondDraft = (turn: Turn): Drafted => {
 		one.snapshot
 	)
 	return {
-		steps: two.plan.steps.length,
-		worldSteps: Arr.filter(two.plan.steps, (s) => worldSlots.has(s.slot)).length
+		steps: stepsOf(two).length,
+		worldSteps: Arr.filter(stepsOf(two), (s) => worldSlots.has(s.slot)).length
 	}
 }

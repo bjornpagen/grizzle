@@ -487,7 +487,9 @@ const draftedRowSteps = (
 				)
 		)
 	)
-	return Arr.map(generated.files, (advised) => {
+	/** A draft that changes nothing has no file, so no row step. */
+	const files = generated.change === "none" ? [] : generated.files
+	return Arr.map(files, (advised) => {
 		const relationOf = (table: ObjectName): string => {
 			const relation = tables.get(nameKey(table))
 			if (relation === undefined) {

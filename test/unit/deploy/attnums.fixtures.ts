@@ -18,6 +18,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
+import { asChange } from "#test/support/migrate/kit.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The commands: a field added under the next fresh name, the first field dropped, the first renamed to a fresh name. */
@@ -263,7 +264,7 @@ export const judge = (
 			`${at}: attribute numbers only grow`
 		)
 		const { fingerprint: _, ...content } = drafted.snapshot
-		const bounded = withAttnums(content, snapshot, drafted.plan, box.limit)
+		const bounded = withAttnums(content, snapshot, asChange(drafted).plan, box.limit)
 		const past = next.attnums > box.limit
 		note(past ? "past the bound" : "within the bound")
 		assert.equal(

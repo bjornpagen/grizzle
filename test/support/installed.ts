@@ -77,8 +77,9 @@ type AnyVersion = Version | DescribedVersion
 interface Migrated extends Installed {
 	/** A raw session of the migration identity, which owns the schema, for SQL a test runs as the owner. */
 	readonly owner: RawSession
-	/** The migration each version's draft drafts, in the history's order, beside its folder. */
-	readonly migrations: Arr.NonEmptyReadonlyArray<MigrationPlan>
+	/** Each version's migration, in the history's order (MigratedVersion): its plan beside its folder, or none for a
+	 * version that changes nothing. */
+	readonly migrations: Arr.NonEmptyReadonlyArray<MigratedVersion>
 	/** Applies the folders applied so far again, nothing pending: the runner's drift check of the catalog alone. */
 	readonly reapply: Effect.Effect<SchemaApplyReport, MigrateError>
 	/** `$S` replaced by the quoted schema, run as the owner. */
@@ -340,7 +341,7 @@ export const migrated = (options: MigrateOptions) =>
 			})
 		}
 		const { plan, snapshot, served } = Arr.lastNonEmpty(steps)
-		const history = Arr.map(steps, (step) => step.folder)
+		const history = foldersThrough(steps, steps.length - 1)
 		const installed = yield* installedOf({
 			plan,
 			declared: name,
@@ -354,7 +355,7 @@ export const migrated = (options: MigrateOptions) =>
 		const result: Migrated = {
 			...installed,
 			owner: session,
-			migrations: Arr.map(steps, (step) => step.migration),
+			migrations: Arr.map(steps, (step) => step.version),
 			reapply: Effect.suspend(() => apply(migrator, { snapshot, folders: history }, noFurther)),
 			sql: (text) => Effect.asVoid(session.query(Str.replaceAll("$S", quoted)(text), []))
 		}
@@ -365,14 +366,28 @@ export const migrated = (options: MigrateOptions) =>
 type MigratedDraft = Pick<MigrateOptions, "label" | "first" | "later" | "apply" | "declared">
 
 /**
- * One version of a migration as migrated applies it: its plan, its reviewed folder, the snapshot it reaches, and each
- * login's served file of it, by declared name.
+ * What one version of a migration migrates: nothing, for a version that changes nothing (generate writes no folder);
+ * or the migration its draft drafts, its steps by slot, beside its reviewed folder.
+ */
+export type MigratedVersion =
+	| { readonly change: "none" }
+	| { readonly change: "schema"; readonly plan: MigrationPlan; readonly folder: FolderTexts }
+
+/** The migration of a version that changes the schema (MigratedVersion): one of no change is the test's own fault. */
+export const changedMigration = (version: MigratedVersion): MigrationPlan => {
+	if (version.change === "none") {
+		throw new Error("a version that changes the schema; this one changes nothing")
+	}
+	return version.plan
+}
+
+/**
+ * One version of a migration as migrated applies it: its plan, what it migrates (MigratedVersion), the snapshot it
+ * reaches, and each login's served file of it, by declared name.
  */
 interface MigratedStep {
 	readonly plan: RealInstallPlan
-	/** The migration the version's draft drafts, its steps by slot. */
-	readonly migration: MigrationPlan
-	readonly folder: FolderTexts
+	readonly version: MigratedVersion
 	readonly snapshot: DeploySnapshot
 	readonly served: ReadonlyMap<string, unknown>
 }
@@ -403,21 +418,34 @@ const migratedHistory = (
 				const at = { installation, previous, step }
 				const drafted: MigratedStep =
 					"described" in v
-						? {
-								...(yield* draftVersion(
-									{ schema: v.described, declarations: options.declared(step) },
-									at,
-									{ extensions: [], compile: fixtureInstallation, review: options.apply }
-								)),
-								served: new Map()
-							}
+						? yield* Effect.map(
+								draftVersion({ schema: v.described, declarations: options.declared(step) }, at, {
+									extensions: [],
+									compile: fixtureInstallation,
+									review: options.apply
+								}),
+								(d): MigratedStep => ({
+									plan: d.plan,
+									version: { change: "schema", plan: d.migration, folder: d.folder },
+									snapshot: d.snapshot,
+									served: new Map()
+								})
+							)
 						: yield* Effect.map(
 								generatedDraft(
 									{ schema: v.schema, logins: v.logins, declarations: options.declared(step) },
 									at,
 									options.apply
 								),
-								(g) => ({ ...g, migration: g.generated.plan })
+								(g): MigratedStep => ({
+									plan: g.plan,
+									version:
+										g.change === "none"
+											? { change: "none" }
+											: { change: "schema", plan: g.generated.plan, folder: g.folder },
+									snapshot: g.snapshot,
+									served: g.served
+								})
 							)
 				steps.push(drafted)
 				previous = fromSnapshot(drafted.snapshot)
@@ -432,7 +460,9 @@ const foldersThrough = (
 	at: number
 ): Arr.NonEmptyReadonlyArray<FolderTexts> =>
 	nonEmpty(
-		Arr.map(steps.slice(0, at + 1), (step) => step.folder),
+		Arr.flatMap(steps.slice(0, at + 1), (step) =>
+			step.version.change === "none" ? [] : [step.version.folder]
+		),
 		"a migration through a version"
 	)
 
@@ -478,7 +508,7 @@ export const migratedOnceTemplate = (spec: {
 				names,
 				{
 					plan: last.plan,
-					folders: Arr.map(steps, (step) => step.folder),
+					folders: foldersThrough(steps, steps.length - 1),
 					snapshot: last.snapshot
 				},
 				ordinarySession,

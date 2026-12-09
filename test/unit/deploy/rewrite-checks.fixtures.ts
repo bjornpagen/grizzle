@@ -3,7 +3,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
-import { planFiles } from "#compiler/deploy/phases/files.ts"
+import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
 import {
@@ -33,6 +33,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { draftFiles } from "#test/support/migrate/review.ts"
 
 /**
  * A rule over a query of the schema, each over a column no other reads: Capped, Gs' `g`, T1's generated cap of its
@@ -261,8 +262,9 @@ interface Drafted {
 	readonly created: ReadonlyArray<View>
 }
 
-const draftedOf = (plan: Parameters<typeof planFiles>[0], snapshot: DeploySnapshot): Drafted => {
-	const drafts = Arr.flatMap(planFiles(plan), (file) => file.drafts)
+const draftedOf = (g: GenerateResult): Drafted => {
+	const { snapshot } = g
+	const drafts = Arr.flatMap(draftFiles(g), (file) => file.drafts)
 	return {
 		checked: Arr.flatMap(drafts, (d) => (d.kind === "violation" ? [lawOf(d.law)] : [])),
 		created: Arr.flatMap(drafts, (d) =>
@@ -285,7 +287,7 @@ export const drafted = (change: Change): { readonly first: Drafted; readonly sec
 	const firstDraft = defined(first, "the first migration")
 	const secondDraft = defined(second, "the second migration")
 	return {
-		first: draftedOf(firstDraft.plan, firstDraft.snapshot),
-		second: draftedOf(secondDraft.plan, secondDraft.snapshot)
+		first: draftedOf(firstDraft),
+		second: draftedOf(secondDraft)
 	}
 }

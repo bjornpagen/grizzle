@@ -42,6 +42,7 @@ import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
+import { asChange } from "#test/support/migrate/kit.ts"
 import { draftFiles } from "#test/support/migrate/review.ts"
 import {
 	chainOf,
@@ -156,14 +157,14 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 				const drafts = Arr.take(shopChain, c.versions)
 				/** The folder name of the version at `i`, renumbered to its place from the case's first ordinal. */
 				const renumbered = (i: number) => {
-					const drafted = defined(drafts[i], "a version's draft").folder.name
+					const drafted = asChange(defined(drafts[i], "a version's draft")).folder.name
 					const migration = defined(parseFolderName(drafted), "a draft's folder name").migration
 					return defined(parseFolderName(`${c.first + i}_${migration}`), "a renumbered name").name
 				}
 				const handed = Arr.map(c.order, (i) => {
 					const g = defined(drafts[i], "a version's draft")
 					return {
-						...source(g.folder, c.reviewed[i] === true ? reviewedText : unedited),
+						...source(asChange(g).folder, c.reviewed[i] === true ? reviewedText : unedited),
 						name: renumbered(i)
 					}
 				})
@@ -294,7 +295,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				const partial = partialOf(c)
 				/** Every folder as the reviewer left it, the extra statement of the partial folder's file in it. */
 				const sources = Arr.map(chain, (g, i) => {
-					const reviewed = reviewedSource(g.folder)
+					const reviewed = reviewedSource(asChange(g).folder)
 					const extra = partial?.index === i ? partial.extra : Option.none()
 					return Option.match(extra, {
 						onNone: () => reviewed,

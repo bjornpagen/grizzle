@@ -43,6 +43,7 @@ import {
 	draftedAt,
 	fromEmpty,
 	fromSnapshot,
+	stepsOf,
 	generate,
 	noDeclarations
 } from "#test/support/migrate/kit.ts"
@@ -520,16 +521,18 @@ const renamedOver = (
 	const declared: Declarations = { writes: [], renames: [rename], drops: [] }
 	const codes = succeeded(draftCodes(schema, fromSnapshot(first.snapshot), declared))
 	const installation = compile(schema, { ...asDrafted, codes: installedCodes(codes) })
-	const { plan } = succeeded(
-		generate({
-			installation,
-			ordinal: draftedAt(2),
-			previous: fromSnapshot(first.snapshot),
-			declared,
-			name: "renamed"
-		})
+	const steps = stepsOf(
+		succeeded(
+			generate({
+				installation,
+				ordinal: draftedAt(2),
+				previous: fromSnapshot(first.snapshot),
+				declared,
+				name: "renamed"
+			})
+		)
 	)
-	return { statements: statementsOf(plan.steps), rowSteps: rowStepsOf(plan.steps), installation }
+	return { statements: statementsOf(steps), rowSteps: rowStepsOf(steps), installation }
 }
 
 /** The declared rename of T's field u to `to`. */

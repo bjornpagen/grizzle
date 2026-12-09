@@ -920,12 +920,16 @@ export const tamper = (
 		return { kind: "ok" }
 	})
 
-/** What a migration installs: its plan, the folder it applies as `how` says, and the snapshot it reaches. */
-interface Drafted {
-	readonly plan: RealInstallPlan
-	readonly folder: FolderTexts
-	readonly snapshot: DeploySnapshot
-}
+/** What a migration installs: its plan and the snapshot it reaches, and the folder it applies as `how` says, none where
+ * the draft changes nothing (render/generate.ts UnchangedDraft), for which `grizzle generate` writes no folder. */
+type Drafted =
+	| { readonly change: "none"; readonly plan: RealInstallPlan; readonly snapshot: DeploySnapshot }
+	| {
+			readonly change: "schema"
+			readonly plan: RealInstallPlan
+			readonly folder: FolderTexts
+			readonly snapshot: DeploySnapshot
+	  }
 
 /** The version a migration continues: the snapshot it drafts from and the folders the ledger has applied. */
 interface Continued {
@@ -1103,6 +1107,9 @@ export const draftNext = (
 			previous.snapshot,
 			previous.folders.length
 		)
+		if (g.change === "none") {
+			return { change: "none", plan, snapshot: g.snapshot }
+		}
 		const reviewed = review(g, {
 			decide: takeEvery,
 			value: (placeholder) => {
@@ -1113,6 +1120,7 @@ export const draftNext = (
 		})
 		const files = Arr.map(reviewed.files, (f) => ({ name: f.name, text: f.text }))
 		return {
+			change: "schema",
 			plan,
 			folder: { name: g.folder.name, metaText: g.folder.metaText, files },
 			snapshot: g.snapshot
@@ -1139,9 +1147,9 @@ export const draftedPhases = (
 		})
 		const next = yield* draftNext(after.base, after.drafting, schema, {
 			snapshot: first.snapshot,
-			folders: [first.folder]
+			folders: first.change === "none" ? [] : [first.folder]
 		})
-		return Arr.map(next.folder.files, (f) => Str.slice(3, -4)(f.name))
+		return next.change === "none" ? [] : Arr.map(next.folder.files, (f) => Str.slice(3, -4)(f.name))
 	})
 
 /**
@@ -1186,20 +1194,21 @@ interface FolderList {
 }
 
 /**
- * The folders a migration hands the runner, its new folder whole after the directory's (applied, then pending): as
+ * The folders a migration hands the runner, its new folder, where its draft writes one (Drafted), whole after the
+ * directory's (applied, then pending): as
  * written, or, edited by hand, with the last applied folder's first file a person edited after it ran, which the runner
  * refuses before it runs anything (an edit to a folder not yet applied is legal, docs/operations.md "Migrations", so a pending
  * folder is never the one edited).
  */
 export const landedFolders = (
 	directory: FolderList,
-	folder: FolderTexts,
+	added: ReadonlyArray<FolderTexts>,
 	how: MigrationHow
 ): ReadonlyArray<FolderTexts> => {
 	switch (how) {
 		case "complete":
 		case "half-applied":
-			return [...directory.applied, ...directory.pending, folder]
+			return [...directory.applied, ...directory.pending, ...added]
 		case "hand-edited":
 			return [
 				...Arr.map(directory.applied, (applied, i) =>
@@ -1211,7 +1220,7 @@ export const landedFolders = (
 						: applied
 				),
 				...directory.pending,
-				folder
+				...added
 			]
 	}
 }
@@ -1236,3 +1245,17 @@ export const runEndOf = (folder: FolderTexts, how: MigrationHow): Effect.Effect<
 		}
 	}
 }
+
+/**
+ * How a migration whose draft changes nothing ends, as `how` says: as the runner ends it, since generate writes no
+ * folder for it to stop in. A half-applied migration is drawn only to an installation that differs, so one to the
+ * installation it continues is a defect of the run.
+ */
+export const unchangedEnd = (how: MigrationHow): Effect.Effect<RunEnd> =>
+	how === "half-applied"
+		? Effect.die(
+				new Error(
+					"a half-applied migration to the installation it continues, which no folder holds"
+				)
+			)
+		: Effect.succeed({ kind: "runner" })

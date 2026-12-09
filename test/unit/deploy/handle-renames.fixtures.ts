@@ -28,6 +28,7 @@ import {
 	draftedAt,
 	fromEmpty,
 	fromSnapshot,
+	stepsOf,
 	generate,
 	noDeclarations
 } from "#test/support/migrate/kit.ts"
@@ -286,16 +287,18 @@ export const renamedDraft = (
 	readonly rowSteps: ReadonlyArray<string>
 } => {
 	const { snapshot, declared, renamed } = renamedOver(r, derives)
-	const { plan } = succeeded(
-		generate({
-			installation: renamed,
-			ordinal: draftedAt(2),
-			previous: fromSnapshot(snapshot),
-			declared,
-			name: "renamed"
-		})
+	const steps = stepsOf(
+		succeeded(
+			generate({
+				installation: renamed,
+				ordinal: draftedAt(2),
+				previous: fromSnapshot(snapshot),
+				declared,
+				name: "renamed"
+			})
+		)
 	)
-	return { statements: statementsOf(plan.steps), rowSteps: rowStepsOf(plan.steps) }
+	return { statements: statementsOf(steps), rowSteps: rowStepsOf(steps) }
 }
 
 /**

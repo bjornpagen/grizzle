@@ -149,7 +149,7 @@ export const recordedDrift = property.exhaust(caseSpace, {
 							),
 							"the edited function's installed source digest"
 						)
-						const definedBy = definingStatement(m.folders, m.migrations, edit.create)
+						const definedBy = definingStatement(m.migrations, edit.create)
 						if (kase.history === "two folders" && definedBy.kind === "statement") {
 							c.note(
 								definedBy.folder === m.folders[1]?.name

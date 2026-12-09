@@ -32,7 +32,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	noDeclarations,
-	type Previous
+	type Previous,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import { readsBack, review, takeEvery } from "#test/support/migrate/review.ts"
 import { int4Type, int8Type, scalarOfSpec } from "#test/support/oracle/gen/domain.ts"
@@ -1144,17 +1145,17 @@ const step = (h: History, before: Model, after: Model, note: (f: Feature) => voi
 			const { plan, generated: g } = yield* Effect.orDie(
 				draftOf(built, h.schema, declarations, h.previous, h.steps)
 			)
-			const reviewed = review(g, {
-				decide: takeEvery,
-				value: typedValue({ plan, version: v })
-			})
-			assert.deepEqual(
-				readsBack(g, reviewed.files),
-				[],
-				`step ${h.steps}: the review reads back as made`
-			)
 			noteDeclared(declarations, before, after, note)
 			if (g.change !== "none") {
+				const reviewed = review(g, {
+					decide: takeEvery,
+					value: typedValue({ plan, version: v })
+				})
+				assert.deepEqual(
+					readsBack(g, reviewed.files),
+					[],
+					`step ${h.steps}: the review reads back as made`
+				)
 				h.folders.push({ name: g.folder.name, metaText: g.folder.metaText, files: reviewed.files })
 			}
 			yield* apply(m, { snapshot: g.snapshot, folders: [...h.folders] }, noFurther)
@@ -1306,7 +1307,11 @@ export const history = (steps: Program<Params>, note: (f: Feature) => void) =>
 				draftOf(built, schema, noDeclarations, fromEmpty, 0)
 			)
 			const folders = [
-				{ name: first.folder.name, metaText: first.folder.metaText, files: first.folder.files }
+				{
+					name: asChange(first).folder.name,
+					metaText: asChange(first).folder.metaText,
+					files: asChange(first).folder.files
+				}
 			]
 			yield* apply(m, { snapshot: first.snapshot, folders: [...folders] }, noFurther)
 			const facts = firstFacts(initial)

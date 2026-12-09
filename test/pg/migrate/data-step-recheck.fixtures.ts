@@ -39,9 +39,9 @@ import type { recheckRows, steps } from "#test/pg/migrate/data-step-recheck.dict
 import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked } from "#test/support/chunked.ts"
-import { generatedDraft, type Version } from "#test/support/install-migrate.ts"
+import { generatedDraft, type Version, folderOf } from "#test/support/install-migrate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { customDataStep, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
+import { customDataStep, fromSnapshot, noDeclarations, stepsOf } from "#test/support/migrate/kit.ts"
 import { standingOfText, writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
 import { installFirst, serverOf } from "#test/support/pg/closed/codes.fixtures.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
@@ -568,7 +568,7 @@ export const recheckCase = (step: Step) =>
 					)
 				}
 				const expected = draftedOf[change]
-				const steps = next.generated.plan.steps
+				const steps = stepsOf(next.generated)
 				/** The steps of the draft in `phase`'s file, each with the statements it runs. */
 				const inPhase = (phase: "structure" | "validate") =>
 					Arr.filter(steps, (s) => slotFile(s.slot).phase === phase)
@@ -611,14 +611,15 @@ export const recheckCase = (step: Step) =>
 						`${name}, re-checked in Structure, is checked in Validate no more`
 					)
 				}
+				const reviewed = folderOf(next)
 				const folder = (() => {
 					switch (step.kind) {
 						case "none":
-							return next.folder
+							return reviewed
 						case "written":
-							return writtenAtDataStepSlot(next.folder, step.statements)
+							return writtenAtDataStepSlot(reviewed, step.statements)
 						case "recheckDeleted":
-							return recheckDeleted(next.folder)
+							return recheckDeleted(reviewed)
 					}
 				})()
 				if (step.kind === "none" && expected.slot) {

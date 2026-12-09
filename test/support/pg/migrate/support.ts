@@ -66,7 +66,8 @@ import {
 	fromSnapshot,
 	generate,
 	type Previous,
-	draftedAt
+	draftedAt,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import { type Decisions, review, takeEvery } from "#test/support/migrate/review.ts"
 import { typedLiteralDesc } from "#test/support/oracle/gen/domain.ts"
@@ -170,7 +171,8 @@ export const keeping = (value: string): Decisions => ({
 export const kept: Reviewer = { decisions: () => keeping("'0'"), edit: unedited }
 
 /** A drafted folder reviewed, its texts as the command line reads them. */
-export const reviewedSource = (g: GenerateResult, reviewer: Reviewer): FolderTexts => {
+export const reviewedSource = (draft: GenerateResult, reviewer: Reviewer): FolderTexts => {
+	const g = asChange(draft)
 	const reviewed = review(g, reviewer.decisions(g))
 	return {
 		name: g.folder.name,
@@ -181,6 +183,13 @@ export const reviewedSource = (g: GenerateResult, reviewer: Reviewer): FolderTex
 		}))
 	}
 }
+
+/** The folders a draft adds to the directory, reviewed (reviewedSource): none for a draft that changes nothing, for which
+ * generate writes no folder. */
+export const reviewedFolders = (
+	g: GenerateResult,
+	reviewer: Reviewer
+): ReadonlyArray<FolderTexts> => (g.change === "none" ? [] : [reviewedSource(g, reviewer)])
 
 /** A folder as written, a custom migration or a draft applied with its markers: its texts. */
 export const writtenTexts = (folder: MigrationFolder): FolderTexts => ({
@@ -763,11 +772,15 @@ export const drafted = (
 		}
 		previous = fromSnapshot(g.value.snapshot)
 		const after = planOf(step.version, schema)
-		const reviewed = review(g.value, {
-			decide: takeEvery,
-			value: typedValue({ plan: after, version: step.version })
-		})
-		steps.push({ generated: g.value, files: reviewed.files, installation })
+		/** A version drafted unchanged has no folder, so nothing to review. */
+		const files =
+			g.value.change === "none"
+				? []
+				: review(g.value, {
+						decide: takeEvery,
+						value: typedValue({ plan: after, version: step.version })
+					}).files
+		steps.push({ generated: g.value, files, installation })
 	}
 	return Result.succeed(steps)
 }
@@ -780,13 +793,10 @@ export const directory = (steps: ReadonlyArray<Step>, i: number): TextTarget => 
 	}
 	return {
 		snapshot: step.generated.snapshot,
-		folders: Arr.map(
-			Arr.filter(steps.slice(0, i + 1), (s) => s.generated.change !== "none"),
-			({ generated: { folder }, files }) => ({
-				name: folder.name,
-				metaText: folder.metaText,
-				files
-			})
+		folders: Arr.flatMap(steps.slice(0, i + 1), ({ generated, files }) =>
+			generated.change === "none"
+				? []
+				: [{ name: generated.folder.name, metaText: generated.folder.metaText, files }]
 		)
 	}
 }

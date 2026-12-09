@@ -6,7 +6,7 @@ import { identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { versionOf } from "#test/pg/migrate/data-step-recheck.fixtures.ts"
-import { generatedDraft } from "#test/support/install-migrate.ts"
+import { generatedDraft, folderOf } from "#test/support/install-migrate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { customDataStep, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import { writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
@@ -79,7 +79,7 @@ export const borrowsCase = (c: BorrowsCase) =>
 						Effect.orDie,
 						Effect.map((next) => ({
 							snapshot: next.snapshot,
-							folder: writtenAtDataStepSlot(next.folder, statements)
+							folder: writtenAtDataStepSlot(folderOf(next), statements)
 						}))
 					)
 		const migrator = yield* openMigrator(substrate, m.ambientOwner.credentials)

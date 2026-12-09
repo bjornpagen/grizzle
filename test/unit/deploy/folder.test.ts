@@ -73,7 +73,8 @@ import {
 	draftChain,
 	draftedAt,
 	fromEmpty,
-	noDeclarations
+	noDeclarations,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
 import {
@@ -323,10 +324,10 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 		budget: { floor: 15 },
 		check: (_, c: Case<LabelFeature>) => (l) =>
 			Effect.sync(() => {
-				const changed = Arr.some(l.before, (label, i) => l.after[i] !== label)
+				const relabelled = Arr.some(l.before, (label, i) => l.after[i] !== label)
 				const grown = l.after.length > l.before.length
 				c.note(
-					changed && grown
+					relabelled && grown
 						? "both at once"
 						: grown
 							? "a handle appended"
@@ -352,9 +353,12 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 					)
 				)
 				assert.equal(g.change, "schema")
-				const name = Str.slice(`${draftedAt(2)}_`.length)(g.folder.name)
-				assert.ok(parseFolderName(g.folder.name) !== undefined, g.folder.name)
-				assert.ok(Str.startsWith(`${draftedAt(2)}_`)(g.folder.name), g.folder.name)
+				const name = Str.slice(`${draftedAt(2)}_`.length)(asChange(g).folder.name)
+				assert.ok(parseFolderName(asChange(g).folder.name) !== undefined, asChange(g).folder.name)
+				assert.ok(
+					Str.startsWith(`${draftedAt(2)}_`)(asChange(g).folder.name),
+					asChange(g).folder.name
+				)
 				assert.ok(
 					name === "update" || regex("^(add|drop|change)_[a-z0-9_-]+$").test(name),
 					`${name} leads with its change's verb`
@@ -621,10 +625,10 @@ export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFi
 		budget: { floor: 5 },
 		check: (_, c: Case<LabelFeature>) => (l) =>
 			Effect.sync(() => {
-				const changed = Arr.some(l.before, (label, i) => l.after[i] !== label)
+				const relabelled = Arr.some(l.before, (label, i) => l.after[i] !== label)
 				const grown = l.after.length > l.before.length
 				c.note(
-					changed && grown
+					relabelled && grown
 						? "both at once"
 						: grown
 							? "a handle appended"
@@ -644,16 +648,19 @@ export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFi
 				for (const [i, again] of redrafted.entries()) {
 					const first = defined(drafted[i], "the first draft of the redraft's folder")
 					assert.equal(
-						joined(again.folder.metaText),
-						joined(first.folder.metaText),
-						`${again.folder.name}'s meta.json`
+						joined(asChange(again).folder.metaText),
+						joined(asChange(first).folder.metaText),
+						`${asChange(again).folder.name}'s meta.json`
 					)
-					assertVariant(first.folder.meta, "kind", "drafted", "a drafted folder's meta")
-					const read = succeeded(readMeta(first.folder.metaText), "the first draft's meta.json")
-					for (const file of again.folder.files) {
+					assertVariant(asChange(first).folder.meta, "kind", "drafted", "a drafted folder's meta")
+					const read = succeeded(
+						readMeta(asChange(first).folder.metaText),
+						"the first draft's meta.json"
+					)
+					for (const file of asChange(again).folder.files) {
 						const recorded = defined(
 							Option.getOrUndefined(
-								Arr.findFirst(first.folder.meta.files, (f) => f.name === file.name)
+								Arr.findFirst(asChange(first).folder.meta.files, (f) => f.name === file.name)
 							),
 							`${file.name}, a file the first draft records`
 						)
@@ -736,7 +743,7 @@ export const aDraftThatAddsOneFieldIsNamedAfterTheFieldWhateverLevelItsRelationS
 				)
 				const relationName = f.at === "the root's relation" ? "note" : "memo"
 				assert.equal<string>(
-					defined(parseFolderName(g.folder.name), "a drafted folder").migration,
+					defined(parseFolderName(asChange(g).folder.name), "a drafted folder").migration,
 					`add_${relationName}_${f.field}`
 				)
 			}),

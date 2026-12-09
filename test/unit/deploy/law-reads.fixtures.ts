@@ -20,7 +20,13 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
-import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import {
+	asDrafted,
+	draftChain,
+	fromEmpty,
+	noDeclarations,
+	asChange
+} from "#test/support/migrate/kit.ts"
 
 /** A rule's law over D: a containment of S into it, a check over its facts, or a key over a projection of them. */
 type Law = "contained" | "check" | "key"
@@ -146,7 +152,7 @@ export const drafted = (
 		fromEmpty
 	)
 	return {
-		first: checkedLaws(defined(first, "the first migration").plan),
-		second: checkedLaws(defined(second, "the second migration").plan)
+		first: checkedLaws(asChange(defined(first, "the first migration")).plan),
+		second: checkedLaws(asChange(defined(second, "the second migration")).plan)
 	}
 }

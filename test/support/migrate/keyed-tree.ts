@@ -13,7 +13,8 @@ import { Array as Arr, Option } from "effect"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
-import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
+import type { DraftedFolder } from "#compiler/deploy/render/folder.ts"
+import type { ChangedDraft, GenerateResult } from "#compiler/deploy/render/generate.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { Logic } from "#compiler/public/compute.ts"
@@ -40,7 +41,8 @@ import {
 	draftedAt,
 	fromEmpty,
 	generate,
-	noDeclarations
+	noDeclarations,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import {
 	holdsDataStepSlot,
@@ -188,15 +190,16 @@ export const docTree = (): DocTree => {
 		}),
 		"the stored tree drafts from nothing"
 	)
+	const drafted = asChange(g)
 	const [next, ...more] = filledLawColumns(g.snapshot)
 	assert.ok(more.length === 0, "the stored tree's one filled law column, its successor")
 	return {
 		snapshot: g.snapshot,
 		next: defined(next, "the stored tree's successor"),
 		folder: {
-			name: g.folder.name,
-			metaText: g.folder.metaText,
-			files: review(g, { decide: takeEvery, value: treePlaceholder }).files
+			name: drafted.folder.name,
+			metaText: drafted.folder.metaText,
+			files: review(drafted, { decide: takeEvery, value: treePlaceholder }).files
 		}
 	}
 }
@@ -431,15 +434,19 @@ export const treeDataStep = (tree: DocTree, c: TreeCase): ReadonlyArray<string> 
  * before every set-aside column's fill, the backfill and the constraints that read what the data step writes. A data
  * step the draft gives no such place to is a failure of the property.
  */
-export const withDataStep = (g: GenerateResult, step: ReadonlyArray<string>): GenerateResult => {
+export const withDataStep = (
+	g: GenerateResult,
+	step: ReadonlyArray<string>
+): ChangedDraft<DraftedFolder> => {
+	const drafted = asChange(g)
 	if (step.length === 0) {
-		return g
+		return drafted
 	}
 	assert.ok(
-		Arr.some(g.folder.files, holdsDataStepSlot),
-		`the draft ${g.folder.name} drafts no data-step slot for its data step to follow`
+		Arr.some(drafted.folder.files, holdsDataStepSlot),
+		`the draft ${drafted.folder.name} drafts no data-step slot for its data step to follow`
 	)
-	return { ...g, folder: writtenAtDataStepSlot(g.folder, ["", ...step]) }
+	return { ...drafted, folder: writtenAtDataStepSlot(drafted.folder, ["", ...step]) }
 }
 
 /**

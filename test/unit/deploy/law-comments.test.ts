@@ -36,7 +36,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	generate,
-	noDeclarations
+	noDeclarations,
+	stepsOf
 } from "#test/support/migrate/kit.ts"
 import { statementsOf } from "#test/unit/deploy/renames.fixtures.ts"
 
@@ -320,7 +321,7 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 						name: "installed"
 					})
 				)
-				const installedStatements = statementsOf(installed.plan.steps)
+				const installedStatements = statementsOf(stepsOf(installed))
 				const first = textsOf(lawComments(installedStatements, lawConstraints(installedStatements)))
 				const overUTexts = commentsOver(shape, "u")
 				assert.ok(
@@ -340,7 +341,7 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 						name: "renamed"
 					})
 				)
-				const statements = statementsOf(draft.plan.steps)
+				const statements = statementsOf(stepsOf(draft))
 				const restated = textsOf(
 					lawComments(statements, lawConstraints([...installedStatements, ...statements]))
 				)

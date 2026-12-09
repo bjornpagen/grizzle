@@ -28,6 +28,7 @@ import {
 	type FillSpec,
 	noGeneration
 } from "#test/support/families/fill.ts"
+import { stepsOf } from "#test/support/migrate/kit.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The most relations a drawn specification holds. */
@@ -93,7 +94,7 @@ export const installationOf = (spec: FillSpec): Installation => {
 
 /** Every statement of a plan's steps, each table's alteration as the one ALTER TABLE it runs. */
 const statementsOf = (steps: ReturnType<typeof draftMigration>): ReadonlyArray<SqlStatement> =>
-	Arr.flatMap(succeeded(steps).plan.steps, (step): ReadonlyArray<SqlStatement> => {
+	Arr.flatMap(stepsOf(succeeded(steps)), (step): ReadonlyArray<SqlStatement> => {
 		const d = step.draft
 		switch (d.kind) {
 			case "statement":

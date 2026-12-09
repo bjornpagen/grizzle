@@ -7,7 +7,7 @@ import type { refusalText } from "#cli/refusals.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { handleRenames } from "#compiler/deploy/diff/declared.ts"
-import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
+import type { AbandonedSchema, Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import {
 	compareOrdinals,
 	type FolderOrdinal,
@@ -19,7 +19,9 @@ import {
 	parseMigrationName
 } from "#compiler/deploy/render/folder.ts"
 import {
+	type ChangedDraft,
 	customMigration,
+	type UnchangedDraft,
 	type GenerateResult,
 	generateMigration
 } from "#compiler/deploy/render/generate.ts"
@@ -320,6 +322,19 @@ interface DraftInput {
 	readonly name: string
 }
 
+/** `g` as the change a test drafted: a draft that changes nothing, which has no folder, is the test's own fault. */
+export const asChange = <F>(g: UnchangedDraft | ChangedDraft<F>): ChangedDraft<F> => {
+	if (g.change === "none") {
+		throw new Error("a draft that changes the schema; this one changes nothing")
+	}
+	return g
+}
+
+/** The steps of a draft's plan: an unchanged draft has no plan, so it runs no step. */
+export const stepsOf = (g: UnchangedDraft | ChangedDraft<unknown>): MigrationPlan["steps"] =>
+	g.change === "none" ? [] : g.plan.steps
+
+/** The draft of `input` as generate makes it: a change (ChangedDraft), or one that changes nothing, which has no folder. */
 export const generate = (input: DraftInput): Result.Result<GenerateResult, CompileError> =>
 	generateMigration(
 		{

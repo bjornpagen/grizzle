@@ -29,7 +29,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	generate,
-	noDeclarations
+	noDeclarations,
+	stepsOf
 } from "#test/support/migrate/kit.ts"
 import { rowStepsOf, statementsOf } from "#test/unit/deploy/renames.fixtures.ts"
 
@@ -161,16 +162,18 @@ const draftedBetween = (first: SchemaDesc, second: SchemaDesc, declared: Declara
 		})
 	)
 	const codes = succeeded(draftCodes(second, fromSnapshot(snapshot), declared))
-	const { plan } = succeeded(
-		generate({
-			installation: compile(second, { ...asDrafted, codes: installedCodes(codes) }),
-			ordinal: draftedAt(2),
-			previous: fromSnapshot(snapshot),
-			declared,
-			name: "renamed"
-		})
+	const steps = stepsOf(
+		succeeded(
+			generate({
+				installation: compile(second, { ...asDrafted, codes: installedCodes(codes) }),
+				ordinal: draftedAt(2),
+				previous: fromSnapshot(snapshot),
+				declared,
+				name: "renamed"
+			})
+		)
 	)
-	return { statements: statementsOf(plan.steps), rowSteps: rowStepsOf(plan.steps) }
+	return { statements: statementsOf(steps), rowSteps: rowStepsOf(steps) }
 }
 
 /**

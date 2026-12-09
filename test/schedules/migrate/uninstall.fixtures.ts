@@ -15,7 +15,7 @@ import { int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { ordinarySession, ambientOwner } from "#test/support/ambient.ts"
 import { Id } from "#test/support/ids.ts"
-import { generatedDraft, noPlaceholders } from "#test/support/install-migrate.ts"
+import { generatedDraft, noPlaceholders, folderOf } from "#test/support/install-migrate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import {
@@ -223,7 +223,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 				noPlaceholders
 			)
 		)
-		const texts = { snapshot: drafted.snapshot, folders: [drafted.folder] }
+		const texts = { snapshot: drafted.snapshot, folders: [folderOf(drafted)] }
 		const target = committedOf(texts)
 		const installed: MigrationTarget = parsedTarget(texts)
 		const owner = yield* ambientOwner(ordinarySession, [root])
@@ -349,7 +349,7 @@ export const uninstallFirstStepLost = (way: LostFeature) =>
 				noPlaceholders
 			)
 		)
-		const texts = { snapshot: drafted.snapshot, folders: [drafted.folder] }
+		const texts = { snapshot: drafted.snapshot, folders: [folderOf(drafted)] }
 		const target = committedOf(texts)
 		const installed: MigrationTarget = parsedTarget(texts)
 		const owner = yield* ambientOwner(ordinarySession, [root])

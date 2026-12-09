@@ -45,7 +45,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	generate,
-	noDeclarations
+	noDeclarations,
+	asChange
 } from "#test/support/migrate/kit.ts"
 
 /** A column of S beside ref: each the second column of one of S's keys over ref. */
@@ -265,7 +266,7 @@ const draftedReads = (
 	)
 	return {
 		installation,
-		through: Arr.flatMap(drafted.folder.meta.files, (f) =>
+		through: Arr.flatMap(asChange(drafted).folder.meta.files, (f) =>
 			Arr.flatMap(
 				Option.getOrElse(Str.match(adviceItem)(f.advice), () => []),
 				(item) =>

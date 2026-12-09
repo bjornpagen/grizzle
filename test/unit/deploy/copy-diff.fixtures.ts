@@ -43,7 +43,8 @@ import {
 	fromSnapshot,
 	generate,
 	installedStatements,
-	noDeclarations
+	noDeclarations,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import { plainPlan } from "#test/support/migrate/review.ts"
 
@@ -617,7 +618,7 @@ const freshState = (installation: Installation): State => {
 
 /** The migration's statements, each alteration as the one ALTER TABLE it prints as. */
 const statementsOf = (draft: GenerateResult): ReadonlyArray<SqlStatement> =>
-	Arr.flatMap(plainPlan(draft), (file) =>
+	Arr.flatMap(plainPlan(asChange(draft)), (file) =>
 		Arr.flatMap(file.actions, (a): ReadonlyArray<SqlStatement> => {
 			switch (a.kind) {
 				case "statement":
@@ -840,9 +841,14 @@ const judgedAtTheRoot = (c: CopyCase): void => {
 	const d = drafted(c)
 	const first = catalogFor(d.first)
 	const second = catalogFor(d.second)
-	const run = interpret(d.second.names.schema, freshState(d.first), plainPlan(d.draft), (p) => {
-		throw new Error(`the migration asks no placeholder, but drafted a ${p.kind}`)
-	})
+	const run = interpret(
+		d.second.names.schema,
+		freshState(d.first),
+		plainPlan(asChange(d.draft)),
+		(p) => {
+			throw new Error(`the migration asks no placeholder, but drafted a ${p.kind}`)
+		}
+	)
 	if (Result.isFailure(run)) {
 		return assert.fail(
 			`the migration fails on the model: ${run.failure.file} #${run.failure.action}, ${run.failure.reason}`

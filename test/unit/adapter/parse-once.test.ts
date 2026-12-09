@@ -23,6 +23,7 @@ import { readMeta } from "#compiler/deploy/render/folder.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
+import { asChange } from "#test/support/migrate/kit.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
 import { reviewedText, shopChain, source } from "#test/unit/adapter/migrate.fixtures.ts"
 
@@ -35,7 +36,7 @@ const passes = Object.freeze({
 })
 
 /** The shop's three folders as a reviewer leaves them, as the command line hands their texts over. */
-const folders = () => Arr.map(shopChain, (g) => source(g.folder, reviewedText))
+const folders = () => Arr.map(shopChain, (g) => source(asChange(g).folder, reviewedText))
 
 /** The passes over the texts of `handed`, parsed once, that `applies` parses of them make, with the last parse. */
 const passesOf = (handed: ReturnType<typeof folders>, applies: number) =>

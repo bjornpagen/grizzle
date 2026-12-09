@@ -14,7 +14,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	generate,
-	noDeclarations
+	noDeclarations,
+	stepsOf
 } from "#test/support/migrate/kit.ts"
 import { statementsOf } from "#test/unit/deploy/renames.fixtures.ts"
 
@@ -100,18 +101,20 @@ export const swapDraft = (
 			name: "installed"
 		})
 	)
-	const { plan } = succeeded(
-		generate({
-			installation: compile(desc, asDrafted),
-			ordinal: draftedAt(2),
-			previous: fromSnapshot(snapshot),
-			declared: declarationsOf(kind),
-			name: "swapped"
-		})
+	const steps = stepsOf(
+		succeeded(
+			generate({
+				installation: compile(desc, asDrafted),
+				ordinal: draftedAt(2),
+				previous: fromSnapshot(snapshot),
+				declared: declarationsOf(kind),
+				name: "swapped"
+			})
+		)
 	)
 	const table = installation.names.relation("Member").name
 	const lawColumns = Arr.flatMap(installation.laws.natives, (n) =>
 		n.namespace === "column" && n.owner === table ? [n.object.column] : []
 	)
-	return { statements: statementsOf(plan.steps), table, lawColumns }
+	return { statements: statementsOf(steps), table, lawColumns }
 }

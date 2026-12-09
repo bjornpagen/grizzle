@@ -82,7 +82,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { type Declaration, holesOf } from "#test/support/closed/generate.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftCodes, fromEmpty, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
-import { kept, reviewedSource } from "#test/support/pg/migrate/support.ts"
+import { kept, reviewedFolders } from "#test/support/pg/migrate/support.ts"
 import {
 	baseSubstrate,
 	claimsOfNoFact,
@@ -171,9 +171,11 @@ export const generatedFieldsOnPostgreSQL19EveryGeneratedColumnHoldsWhatTheHostEv
 										defined(declarations[i], "the version's declaration")
 									)
 						)
-						const folder = reviewedSource(g, kept)
-						yield* applyWith(installing, [folder], g.snapshot)
-						installing.folders.push(folder)
+						const folders = reviewedFolders(g, kept)
+						yield* applyWith(installing, folders, g.snapshot)
+						for (const f of folders) {
+							installing.folders.push(f)
+						}
 						installing.previous = fromSnapshot(g.snapshot)
 						installing.names = names
 					}

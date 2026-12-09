@@ -75,7 +75,7 @@ import {
 	openMigrator,
 	refusedIn,
 	migrationRefusedLaws,
-	reviewedSource
+	reviewedFolders
 } from "#test/support/pg/migrate/support.ts"
 import { owning } from "#test/support/policy.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -983,7 +983,9 @@ const migrateHistory = <A>(
 					}
 					folders.push(customDataStep(previous.snapshot, 2 * i + 1, steps))
 				}
-				folders.push(reviewedSource(g, kept))
+				for (const f of reviewedFolders(g, kept)) {
+					folders.push(f)
+				}
 				yield* apply(
 					m,
 					{ snapshot: g.snapshot, folders: [...folders] },

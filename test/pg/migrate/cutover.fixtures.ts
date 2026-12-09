@@ -85,7 +85,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	noDeclarations,
-	type Previous
+	type Previous,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import {
 	actionPlaceholders,
@@ -1307,7 +1308,7 @@ const fileFindings = (
 	g: GenerateResult,
 	files: ReadonlyArray<{ readonly name: string; readonly text: TextChunks }>
 ): ReadonlyArray<string> => [
-	...Arr.map(readsBack(g, files), (fault) => Formatter.format(fault)),
+	...Arr.map(readsBack(asChange(g), files), (fault) => Formatter.format(fault)),
 	...Arr.flatMap(files, (f) => [
 		...Arr.map(
 			findMarkers(new ChunkView(f.text)),
@@ -1498,7 +1499,11 @@ const migration = (
 				`${what}: the draft asks a value of exactly the caller fields the version adds to stored relations`
 			)
 			assert.deepEqual(fileFindings(g, reviewed.files), [], `${what}: grizzle check's findings`)
-			h.folders.push({ name: g.folder.name, metaText: g.folder.metaText, files: reviewed.files })
+			h.folders.push({
+				name: asChange(g).folder.name,
+				metaText: asChange(g).folder.metaText,
+				files: reviewed.files
+			})
 			const m = yield* openMigrator(substrate, h.installed.ambientOwner.credentials)
 			const { rewrites } = yield* observer.during(
 				h.schema,
@@ -1611,9 +1616,9 @@ export const history = (c: Cutover, note: (f: Feature) => void) =>
 				draftOf(built, declared, noDeclarations, fromEmpty, 0)
 			)
 			const folder: FolderTexts = {
-				name: first.folder.name,
-				metaText: first.folder.metaText,
-				files: first.folder.files
+				name: asChange(first).folder.name,
+				metaText: asChange(first).folder.metaText,
+				files: asChange(first).folder.files
 			}
 			yield* apply(
 				m,

@@ -35,10 +35,15 @@ import {
 	sizeOf
 } from "#test/support/closed/generate.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
-import { generatedDraft, type Installed, type Version } from "#test/support/install-migrate.ts"
+import {
+	generatedDraft,
+	type Installed,
+	type Version,
+	folderOf
+} from "#test/support/install-migrate.ts"
 import { migrated, noObservation } from "#test/support/installed.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
+import { fromSnapshot, noDeclarations, asChange } from "#test/support/migrate/kit.ts"
 import { planStatements } from "#test/support/migrate/review.ts"
 import { type RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
@@ -87,8 +92,8 @@ export const draftNext = (
 		Effect.map((drafted): Drafted => ({
 			plan: drafted.plan,
 			snapshot: drafted.snapshot,
-			folder: drafted.folder,
-			statements: planStatements(drafted.generated.plan),
+			folder: folderOf(drafted),
+			statements: planStatements(asChange(drafted.generated).plan),
 			codes: codebookOf(drafted.snapshot)
 		}))
 	)

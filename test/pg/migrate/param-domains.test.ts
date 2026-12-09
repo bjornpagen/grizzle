@@ -53,14 +53,15 @@ import {
 	paramOf,
 	required
 } from "#test/pg/migrate/param-domains.fixtures.ts"
-import { generatedDraft } from "#test/support/install-migrate.ts"
+import { generatedDraft, folderOf } from "#test/support/install-migrate.ts"
 import { fullVersion } from "#test/support/installed.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import {
 	fromEmpty,
 	fromSnapshot,
 	noDeclarations,
-	type Previous
+	type Previous,
+	stepsOf
 } from "#test/support/migrate/kit.ts"
 import {
 	firstStored,
@@ -111,7 +112,7 @@ export const paramDomains = property.exhaust(finite(caseGen), {
 					const allocated = yield* substrate.schema({ create: false, label: "param_domains" })
 					const first = yield* draftedVersion(firstStored, allocated, fromEmpty, 1, noDeclarations)
 					const m = yield* openMigrator(substrate, substrate.owner)
-					yield* apply(m, { snapshot: first.snapshot, folders: [first.folder] }, noFurther)
+					yield* apply(m, { snapshot: first.snapshot, folders: [folderOf(first)] }, noFurther)
 					const second = yield* draftedVersion(
 						t,
 						allocated,
@@ -120,7 +121,7 @@ export const paramDomains = property.exhaust(finite(caseGen), {
 						declaredFor(t)
 					)
 					const installation = second.plan.installation
-					const statements = Arr.flatMap(second.generated.plan.steps, (s) =>
+					const statements = Arr.flatMap(stepsOf(second.generated), (s) =>
 						s.draft.kind === "statement" ? [s.draft.statement] : []
 					)
 					assert.deepEqual(
@@ -198,7 +199,7 @@ export const paramDomains = property.exhaust(finite(caseGen), {
 						m,
 						{
 							snapshot: second.snapshot,
-							folders: [first.folder, second.folder]
+							folders: [folderOf(first), folderOf(second)]
 						},
 						checkedAdmission(installation, substrate.admin)
 					)
@@ -206,7 +207,7 @@ export const paramDomains = property.exhaust(finite(caseGen), {
 					const freshDraft = yield* draftedVersion(t, fresh, fromEmpty, 1, noDeclarations)
 					yield* apply(
 						m,
-						{ snapshot: freshDraft.snapshot, folders: [freshDraft.folder] },
+						{ snapshot: freshDraft.snapshot, folders: [folderOf(freshDraft)] },
 						noFurther
 					)
 					yield* sameCatalog(installation, freshDraft.plan.installation, "the target")

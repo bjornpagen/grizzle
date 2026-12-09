@@ -29,7 +29,8 @@ import {
 	fromEmpty,
 	fromSnapshot,
 	generate,
-	noDeclarations
+	noDeclarations,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import { plainPlan } from "#test/support/migrate/review.ts"
 
@@ -228,7 +229,7 @@ export const judge = (c: DrawingsCase): void => {
 			name: "second"
 		})
 	)
-	const statements = Arr.flatMap(plainPlan(draft), (file) =>
+	const statements = Arr.flatMap(plainPlan(asChange(draft)), (file) =>
 		Arr.flatMap(file.actions, (a): ReadonlyArray<SqlStatement> =>
 			a.kind === "statement" ? [a.statement] : []
 		)

@@ -6,9 +6,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { DefinedBy, DriftMismatch } from "#adapter/admission/drift.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
-import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import type { MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import { filed } from "#compiler/deploy/render/filed.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import { installed, type ManifestObject } from "#compiler/deploy/snapshot/objects.ts"
@@ -33,6 +31,7 @@ import { str } from "#compiler/public/text.ts"
 import type { ObjectName, PlFunction } from "#compiler/sql/ast.ts"
 import { printObjectName, printStatement } from "#compiler/sql/print.ts"
 import { Id } from "#test/support/ids.ts"
+import type { MigratedVersion } from "#test/support/installed.ts"
 import { planStatements } from "#test/support/migrate/review.ts"
 
 /**
@@ -214,10 +213,11 @@ interface Edit {
 	readonly create: PlFunction
 }
 
-/** Whether `plan` creates a function of `fn`'s schema and name. */
-const creates = (plan: MigrationPlan, fn: PlFunction): boolean =>
+/** Whether `version` creates a function of `fn`'s schema and name: one that changes nothing creates none. */
+const creates = (version: MigratedVersion, fn: PlFunction): boolean =>
+	version.change !== "none" &&
 	Arr.some(
-		planStatements(plan),
+		planStatements(version.plan),
 		(s) =>
 			s.kind === "createFunction" &&
 			s.name.schema === fn.name.schema &&
@@ -238,7 +238,7 @@ const plFunctionsOf = (installation: Installation, kind: PhysicalKind): Readonly
  * its name by the second; left, created by the first alone; or new, created by the second alone.
  */
 const standingOf = (
-	migrations: ReadonlyArray<MigrationPlan>,
+	migrations: ReadonlyArray<MigratedVersion>,
 	fn: PlFunction
 ): "defined again" | "left" | "new" => {
 	const first = creates(defined(migrations[0], "the first migration's plan"), fn)
@@ -249,7 +249,7 @@ const standingOf = (
 /** The kinds of PL/pgSQL function `installation` installs, each once, of which two migrations define one again. */
 export const redefinedKindsOf = (
 	installation: Installation,
-	migrations: ReadonlyArray<MigrationPlan>
+	migrations: ReadonlyArray<MigratedVersion>
 ): ReadonlyArray<EditedKind> =>
 	Arr.filter(editedKinds, (kind) =>
 		Arr.some(
@@ -265,7 +265,7 @@ export const redefinedKindsOf = (
  */
 export const editOf = (
 	installation: Installation,
-	migrations: ReadonlyArray<MigrationPlan>,
+	migrations: ReadonlyArray<MigratedVersion>,
 	edited: EditedCase
 ): Edit => {
 	if (edited.history === "one folder") {
@@ -298,23 +298,16 @@ export const constantPlants = {
  * it, its number counted from 1 in its file.
  */
 export const definingStatement = (
-	folders: ReadonlyArray<FolderTexts>,
-	migrations: ReadonlyArray<MigrationPlan>,
+	migrations: ReadonlyArray<MigratedVersion>,
 	create: PlFunction
 ): DefinedBy => {
-	const last = Arr.findLastIndex(migrations, (plan) =>
-		Arr.some(
-			planStatements(plan),
-			(s) =>
-				s.kind === "createFunction" &&
-				s.name.schema === create.name.schema &&
-				s.name.name === create.name.name
-		)
-	)
+	/** The migrations that change the schema, each its plan beside its folder: one of no change has neither. */
+	const changed = Arr.flatMap(migrations, (m) => (m.change === "none" ? [] : [m]))
+	const last = Arr.findLastIndex(changed, (m) => creates(m, create))
 	if (Option.isNone(last)) {
 		return { kind: "none" }
 	}
-	const folder = defined(folders[last.value], `the folder of migration ${last.value + 1}`)
+	const { folder } = defined(changed[last.value], `the changed migration ${last.value + 1}`)
 	const text = filed(printStatement(create))
 	const defining = Arr.flatMap(folder.files, (file) =>
 		Arr.flatMap(splitStatements(new ChunkView(file.text)), (s, n): ReadonlyArray<DefinedBy> =>

@@ -21,6 +21,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
+import { stepsOf } from "#test/support/migrate/kit.ts"
 
 /** A unit's header. */
 const H = relation("H", { g: int4 }, ["g"])
@@ -419,6 +420,4 @@ export const versionOf = (discharge: MigrationCase["before"]): AnySchema =>
 
 /** The laws a drafted migration checks over every row in its Validate steps. */
 export const checkedLaws = (drafted: GenerateResult): ReadonlyArray<LawId> =>
-	Arr.flatMap(drafted.plan.steps, (step) =>
-		step.draft.kind === "violation" ? [step.draft.law] : []
-	)
+	Arr.flatMap(stepsOf(drafted), (step) => (step.draft.kind === "violation" ? [step.draft.law] : []))

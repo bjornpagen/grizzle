@@ -74,6 +74,7 @@ import { hexOfText, setText, setWidth } from "#test/support/closed/bit-text.ts"
 import { oracleLiteral, oracleCells, oraclePayloads } from "#test/support/closed/codes.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
+import { asChange } from "#test/support/migrate/kit.ts"
 import { ownedInput, owning } from "#test/support/policy.ts"
 import {
 	codeConstantOf,
@@ -163,7 +164,7 @@ export const aDraftedMigrationWritesEveryBitStringAsOneHexConstantAndEveryArrayO
 					})
 				)
 				const domains = new Set(widths.keys())
-				for (const file of draft.folder.files) {
+				for (const file of asChange(draft).folder.files) {
 					assert.deepEqual(fileViolations(joined(file.text), domains), [], file.name)
 				}
 				assert.deepEqual(

@@ -23,7 +23,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
-import type { DeploySubject } from "#test/support/migrate/kit.ts"
+import { stepsOf, type DeploySubject } from "#test/support/migrate/kit.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The relations a version holds beside A and B: none, or C as well. */
@@ -273,7 +273,7 @@ const statementsOf = (
 	}
 	return {
 		snapshot: drafted.value.snapshot,
-		statements: Arr.flatMap(drafted.value.plan.steps, (s): ReadonlyArray<SqlStatement> =>
+		statements: Arr.flatMap(stepsOf(drafted.value), (s): ReadonlyArray<SqlStatement> =>
 			s.draft.kind === "statement"
 				? [s.draft.statement]
 				: s.draft.kind === "alteration"

@@ -106,6 +106,7 @@ import {
 	migrationRefused,
 	type RunEnd,
 	runEndOf,
+	unchangedEnd,
 	type RunOutcome,
 	runFolders,
 	tamper
@@ -1704,18 +1705,22 @@ const worldOver = (
 				}
 				const drafted = next_.success
 				const next: Next = { spec: action.to, plan: drafted.plan, snapshot: drafted.snapshot }
-				const end = yield* runEndOf(drafted.folder, action.how)
+				/** The new folder, pending until it applies: none where the draft changes nothing, for which generate
+				 * writes no folder, so the run is the directory's as it stands. */
+				const added: ReadonlyArray<PendingFolder> =
+					drafted.change === "none" ? [] : [{ folder: drafted.folder, next }]
+				const end =
+					drafted.change === "none"
+						? yield* unchangedEnd(action.how)
+						: yield* runEndOf(drafted.folder, action.how)
 				const outcome = yield* runTo(
-					{
-						applied: state.directory.applied,
-						pending: [...state.directory.pending, { folder: drafted.folder, next }]
-					},
+					{ applied: state.directory.applied, pending: [...state.directory.pending, ...added] },
 					landedFolders(
 						{
 							applied: state.directory.applied,
 							pending: Arr.map(state.directory.pending, (p) => p.folder)
 						},
-						drafted.folder,
+						Arr.map(added, (p) => p.folder),
 						action.how
 					),
 					end

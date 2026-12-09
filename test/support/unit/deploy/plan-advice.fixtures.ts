@@ -86,9 +86,12 @@ const draftOf = (installation: Installation, previous: PriorSnapshot): Migration
 		)
 	)
 
-/** Every SQL file of a draft's folder, whole, by its name. */
+/** Every SQL file of a draft's folder, whole, by its name: none for a draft that changes nothing, which has no folder. */
 const filesOf = (draft: MigrationDraft): ReadonlyArray<readonly [string, string]> =>
-	Arr.map(draft.folder.files, (f) => [f.name, Arr.join(f.text, "")] as const)
+	Arr.map(
+		draft.change === "none" ? [] : draft.folder.files,
+		(f) => [f.name, Arr.join(f.text, "")] as const
+	)
 
 /** The CREATE FUNCTION of every routine an installation installs, as its printer prints it. */
 const routinesOf = (installation: Installation): ReadonlyArray<string> =>

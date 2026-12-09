@@ -23,7 +23,7 @@ import { type FixtureSchema, testArtifacts, testCompile } from "#test/support/co
 import { servedInstallation, servedOver } from "#test/support/compiled-served.ts"
 import { Cents } from "#test/support/fixtures/api/domains.ts"
 import { Id } from "#test/support/ids.ts"
-import { asDrafted, type CompileOver } from "#test/support/migrate/kit.ts"
+import { asDrafted, type CompileOver, stepsOf } from "#test/support/migrate/kit.ts"
 
 /**
  * The books: each account's budget entries, keyed by the account first, so the account is the unit a stored relation
@@ -145,7 +145,7 @@ export const planned = (
 	g: GenerateResult
 ): ReadonlyArray<{ readonly slot: string; readonly statement: SqlStatement }> =>
 	Arr.flatMap(
-		g.plan.steps,
+		stepsOf(g),
 		(step): ReadonlyArray<{ readonly slot: string; readonly statement: SqlStatement }> =>
 			step.draft.kind === "statement"
 				? [{ slot: step.slot, statement: step.draft.statement }]

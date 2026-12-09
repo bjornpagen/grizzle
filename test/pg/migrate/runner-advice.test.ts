@@ -47,7 +47,7 @@ import {
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { draftChain, fromEmpty, noDeclarations, asChange } from "#test/support/migrate/kit.ts"
 import {
 	apply,
 	kept,
@@ -110,7 +110,7 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 							const advice = openingAdvice(t)
 							return advice === undefined ? [] : [advice]
 						})
-						const advised = Arr.filter(g.files, (f) => f.advice !== "")
+						const advised = Arr.filter(asChange(g).files, (f) => f.advice !== "")
 						/** The advised files that run a data step (fileScope), every one but a Setup file, whose advice is
 						 * its ledger's foreign keys' validation's alone. */
 						const stepped = Arr.filter(advised, (f) =>

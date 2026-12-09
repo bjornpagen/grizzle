@@ -159,10 +159,12 @@ export const declaredFunctions = property.explore(functionCaseSpace, {
 					declaredSignatures(second, rowTypeNamed(contents)),
 					"every declared function's signature, as PostgreSQL holds it, is its declared one: whether it returns a set, its result's type and each argument's, a heading's row type the one PostgreSQL holds of the heading's attributes, the attributes of a field of rows an array of the row type its heading holds"
 				)
-				const drafted = Arr.flatMap(
-					defined(m.migrations[1], "the second version's migration").steps,
-					(s) => draftedStatements(s.draft)
-				)
+				const secondMigration = defined(m.migrations[1], "the second version's migration")
+				/** A second version that changes nothing migrates nothing: it drafts no statement. */
+				const drafted =
+					secondMigration.change === "none"
+						? []
+						: Arr.flatMap(secondMigration.plan.steps, (s) => draftedStatements(s.draft))
 				const dropped = new Set(
 					Arr.flatMap(drafted, (st) =>
 						st.kind === "dropFunction" && st.name.schema === schemaName ? [st.name.name] : []

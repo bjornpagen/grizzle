@@ -29,6 +29,7 @@ import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import type { Named } from "#compiler/core/errors.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
+import { stepsOf } from "#test/support/migrate/kit.ts"
 import {
 	boxGen,
 	type CanonicalOp,
@@ -155,7 +156,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				if (Result.isFailure(drafted)) {
 					return assert.fail(`the respelled names draft: ${drafted.failure.message}`)
 				}
-				const statements = statementsOf(drafted.success.plan.steps)
+				const statements = statementsOf(stepsOf(drafted.success))
 				const drops = Arr.filter(
 					statements,
 					(st) =>
@@ -181,7 +182,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 					"a respelling creates no trigger, row type or marker of the rule judge's, the row probes' or the immutability guards' anew"
 				)
 				const held = new Set(
-					Arr.flatMap(statementsOf(previous.success.plan.steps), (st) =>
+					Arr.flatMap(statementsOf(stepsOf(previous.success)), (st) =>
 						st.kind === "createFunction" ? [st.name.name] : []
 					)
 				)
@@ -191,7 +192,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 					"a respelling creates no function anew: each it creates replaces one the previous installation holds"
 				)
 				assert.deepEqual(
-					rowStepsOf(drafted.success.plan.steps),
+					rowStepsOf(stepsOf(drafted.success)),
 					[],
 					"a respelling checks no stored row against a law again"
 				)

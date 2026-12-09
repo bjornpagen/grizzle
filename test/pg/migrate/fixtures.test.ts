@@ -82,8 +82,8 @@ export const workedExamples = property.explore(historySpace, {
 		{
 			file: "packages/engine/src/deploy/render/generate.ts",
 			original:
-				'\t\t\tplan.steps.length > 0 || snapshot.fingerprint !== previous.fingerprint ? "schema" : "none"',
-			replacement: '\t\t\tplan.steps.length > 0 || snapshot !== previous ? "schema" : "none"',
+				"\t\tif (plan.steps.length === 0 && snapshot.fingerprint === previous.fingerprint) {",
+			replacement: "\t\tif (plan.steps.length === 0 && snapshot === previous) {",
 			why: "A version drafted again after itself reports a schema change: generate compares the finished snapshot with the previous one as objects, never by content."
 		},
 		{

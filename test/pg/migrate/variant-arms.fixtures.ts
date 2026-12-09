@@ -26,7 +26,8 @@ import {
 	installedOf,
 	loginCredentials,
 	noPlaceholders,
-	type Version
+	type Version,
+	folderOf
 } from "#test/support/install-migrate.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
@@ -314,7 +315,7 @@ const migrateToSecond = (m: Installed) =>
 		)
 		const substrate = yield* Substrate
 		const migrator = yield* openMigrator(substrate, m.ambientOwner.credentials)
-		const folders = Arr.append(m.folders, drafted.folder)
+		const folders = Arr.append(m.folders, folderOf(drafted))
 		const migration = apply(migrator, { snapshot: drafted.snapshot, folders }, noFurther)
 		return { second, drafted, folders, migration }
 	})
@@ -694,7 +695,7 @@ export const subsetCase = (k: SubsetCase, c: Case<SubsetFeature>) =>
 		)
 		const substrate = yield* Substrate
 		const migrator = yield* openMigrator(substrate, m.ambientOwner.credentials)
-		const folders = Arr.append(m.folders, drafted.folder)
+		const folders = Arr.append(m.folders, folderOf(drafted))
 		const migration = apply(migrator, { snapshot: drafted.snapshot, folders }, noFurther)
 		if (Arr.some(k.held, (value) => value.tag === "beta")) {
 			const refusedMigration = yield* refusal(migration)

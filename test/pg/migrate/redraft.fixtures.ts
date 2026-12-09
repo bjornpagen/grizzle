@@ -53,7 +53,8 @@ import {
 	fromSnapshot,
 	generate,
 	noDeclarations,
-	type Previous
+	type Previous,
+	asChange
 } from "#test/support/migrate/kit.ts"
 import {
 	apply,
@@ -605,7 +606,7 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 			ran,
 			held,
 			completed,
-			regeneration.g.folder.meta.source === original.folder.meta.source
+			asChange(regeneration.g).folder.meta.source === asChange(original).folder.meta.source
 		)
 		/** A refusal that runs nothing: the ledger and the catalog read back unchanged. */
 		const unchanged = (e: MigrateError, stage: MigrateError["stage"]) =>
@@ -682,7 +683,7 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 					kind: "complete",
 					folder: held.name,
 					ordinal: defined(parseFolderName(held.name), "the held folder's name").ordinal,
-					source: regeneration.g.folder.meta.source,
+					source: asChange(regeneration.g).folder.meta.source,
 					target,
 					meta: sha256ChunksHex(held.metaText),
 					completed: Arr.map(held.files, (f, i) => ({
@@ -724,7 +725,7 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 		if (redrafted) {
 			k.note("a regeneration resumed")
 			if (
-				Arr.some(Arr.take(regeneration.g.files, completed), ({ file }) =>
+				Arr.some(Arr.take(asChange(regeneration.g).files, completed), ({ file }) =>
 					Arr.some(Arr.flatMap(file.drafts, draftedStatements), (st) => commandsOf(st).length > 1)
 				)
 			) {

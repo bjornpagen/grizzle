@@ -13,6 +13,7 @@ import {
 } from "#compiler/deploy/diff/plan.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
 import {
+	type DraftedFolder,
 	type LossDecided,
 	lossDecisions,
 	type ReadMeta,
@@ -20,7 +21,7 @@ import {
 	type RecordedStanding,
 	recordedStanding
 } from "#compiler/deploy/render/folder.ts"
-import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
+import type { ChangedDraft, GenerateResult } from "#compiler/deploy/render/generate.ts"
 import {
 	confirmMarker,
 	findMarkers,
@@ -158,8 +159,11 @@ export const draftFiles = (g: GenerateResult): ReadonlyArray<DraftFile> =>
 
 /** The plan of a generated folder reviewed as `decide` decides each marked step, file by file: a loss left is no
  * statement, and a group, confirmed or left, keeps its statements in the text. */
-const reviewPlan = (g: GenerateResult, decide: Decisions["decide"]): ReadonlyArray<ReviewedFile> =>
-	Arr.map(draftFiles(g), (draft) => ({
+/** A draft that changes the schema: the only kind with a folder to review (render/generate.ts ChangedDraft). */
+type Drafted = ChangedDraft<DraftedFolder>
+
+const reviewPlan = (g: Drafted, decide: Decisions["decide"]): ReadonlyArray<ReviewedFile> =>
+	Arr.map(planFiles(g.plan), (draft) => ({
 		draft,
 		actions: Arr.flatMap(draft.drafts, (d): ReadonlyArray<Action> => {
 			switch (d.kind) {
@@ -178,8 +182,7 @@ const reviewPlan = (g: GenerateResult, decide: Decisions["decide"]): ReadonlyArr
 	}))
 
 /** The reviewed plan of a folder, each marked step taken. */
-export const plainPlan = (g: GenerateResult): ReadonlyArray<ReviewedFile> =>
-	reviewPlan(g, takeEvery)
+export const plainPlan = (g: Drafted): ReadonlyArray<ReviewedFile> => reviewPlan(g, takeEvery)
 
 /** The placeholders of a reviewed file, in order. */
 const placeholdersOf = (file: ReviewedFile): ReadonlyArray<Placeholder> =>
@@ -329,14 +332,15 @@ interface Reviewed {
  * The review of a generated folder: its text decided step by step as the draft marks it, its placeholders given the
  * values `decisions` gives the placeholders of the statements it writes; its plan, the decided one.
  */
-export const review = (g: GenerateResult, decisions: Decisions): Reviewed => {
+export const review = (g: Drafted, decisions: Decisions): Reviewed => {
 	const plan = reviewPlan(g, decisions.decide)
-	if (g.folder.files.length !== plan.length) {
+	const drafted = g.folder.files
+	if (drafted.length !== plan.length) {
 		throw new DraftTextDefect({
-			defect: `the folder holds ${g.folder.files.length} files, the plan ${plan.length}`
+			defect: `the folder holds ${drafted.length} files, the plan ${plan.length}`
 		})
 	}
-	const files = Arr.map(g.folder.files, (f, n) => {
+	const files = Arr.map(drafted, (f, n) => {
 		const reviewed = plan[n]
 		if (reviewed === undefined || reviewed.draft.name !== f.name) {
 			throw new DraftTextDefect({ defect: `${f.name}: the folder's files are not the plan's` })
@@ -378,7 +382,7 @@ type ReadBackFault =
  * any of its files (findMarkers). Every fault found, none when it reads back.
  */
 export const readsBack = (
-	g: GenerateResult,
+	g: Drafted,
 	files: ReadonlyArray<{ readonly name: string; readonly text: TextChunks }>
 ): ReadonlyArray<ReadBackFault> => {
 	const meta = readMeta(g.folder.metaText)

@@ -6,6 +6,7 @@ import { Array as Arr, Number as Num, Option, Order } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
 import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
 import type { Slot, Step } from "#compiler/deploy/diff/plan.ts"
+import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import type {
 	DeploySnapshot,
@@ -26,7 +27,8 @@ import {
 	draftChain,
 	fromEmpty,
 	fromSnapshot,
-	noDeclarations
+	noDeclarations,
+	stepsOf
 } from "#test/support/migrate/kit.ts"
 
 /** A stored derived relation of the schema: Ones and Twos over T, at level 1, and Fives over Ones, at level 2. */
@@ -205,6 +207,10 @@ export const indexOfA = (snapshot: DeploySnapshot): string =>
 		"an index of T whose first key is a"
 	).name
 
+/** The advice each file of a draft's folder records: none for a draft that changes nothing, which has no folder. */
+const advicesOf = (g: GenerateResult): ReadonlyArray<string> =>
+	g.change === "none" ? [] : Arr.map(g.folder.meta.files, (f) => f.advice)
+
 const viewDraft = (
 	previous: PriorSnapshot,
 	snapshot: DeploySnapshot,
@@ -266,16 +272,16 @@ export const viewDrafts = (
 		first: viewDraft(
 			one.snapshot,
 			one.snapshot,
-			one.plan.steps,
+			stepsOf(one),
 			identitiesOf(schemaOf(change, "first")),
-			Arr.map(one.folder.meta.files, (f) => f.advice)
+			advicesOf(one)
 		),
 		second: viewDraft(
 			previous,
 			two.snapshot,
-			two.plan.steps,
+			stepsOf(two),
 			identitiesOf(schemaOf(change, "second")),
-			Arr.map(two.folder.meta.files, (f) => f.advice)
+			advicesOf(two)
 		)
 	}
 }

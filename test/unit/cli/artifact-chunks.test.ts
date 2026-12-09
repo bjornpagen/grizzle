@@ -54,7 +54,7 @@ import { defineConfig } from "#index.ts"
 import { Reports, Work } from "#test/support/agreement/changeset-schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { joined } from "#test/support/chunked.ts"
-import { noDeclarations } from "#test/support/migrate/kit.ts"
+import { noDeclarations, asChange } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
 import { agreesWithParse, cutAt, cutsGen } from "#test/support/unit/text/chunks.fixtures.ts"
 import {
@@ -204,7 +204,7 @@ export const generatesArtifactsReadAsTheirChunksAreReadAsTheirWholeTexts = prope
 					Effect.succeed
 				)
 				const json: ReadonlyArray<readonly [string, TextChunks, Layout]> = [
-					["meta.json", draft.folder.metaText, "lines"],
+					["meta.json", asChange(draft).folder.metaText, "lines"],
 					["snapshot.json", files.snapshot, "lines"],
 					["manifest.json", files.manifest, "lines"],
 					...Arr.flatMap(served, (e) => [
@@ -233,7 +233,7 @@ export const generatesArtifactsReadAsTheirChunksAreReadAsTheirWholeTexts = prope
 					)
 					holdsItsBytes(text, whole, c.changed, what)
 				}
-				for (const f of draft.folder.files) {
+				for (const f of asChange(draft).folder.files) {
 					const whole = holdsItsWriter(f.text, "sql", f.name)
 					holdsItsBytes(f.text, whole, c.changed, f.name)
 					const view = new ChunkView(f.text)

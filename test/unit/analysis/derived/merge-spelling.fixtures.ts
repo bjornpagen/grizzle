@@ -20,7 +20,8 @@ import {
 	compile,
 	draftChain,
 	fromEmpty,
-	noDeclarations
+	noDeclarations,
+	asChange
 } from "#test/support/migrate/kit.ts"
 
 /**
@@ -213,7 +214,7 @@ export const keyedDraftOf = (): {
 	)
 	const [unkeyed, keyedTop] = [defined(tops[0], "Top unkeyed"), defined(tops[1], "Top keyed")]
 	return {
-		sql: folderText(defined(added, "the draft that adds the key").folder.files),
+		sql: folderText(asChange(defined(added, "the draft that adds the key")).folder.files),
 		holdings: [unkeyed.holding.kind, keyedTop.holding.kind],
 		settled: [
 			unwrap(new CanonicalDigests().of(unkeyed.definition.checked.dag.root)),

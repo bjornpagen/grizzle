@@ -51,7 +51,8 @@ import {
 	fromSnapshot,
 	generate,
 	noDeclarations,
-	type Previous
+	type Previous,
+	stepsOf
 } from "#test/support/migrate/kit.ts"
 import { defaultGenConfig, type QueryCase, queryCaseGen } from "#test/support/oracle/gen/case.ts"
 import { genParamDecls } from "#test/support/oracle/gen/query.ts"
@@ -498,7 +499,7 @@ const draftedMigrations = (
 			}),
 			"the drafter drafts the step"
 		)
-		out.push(Arr.flatMap(drafted.plan.steps, (s) => draftStatements(s.draft)))
+		out.push(Arr.flatMap(stepsOf(drafted), (s) => draftStatements(s.draft)))
 		previous = fromSnapshot(drafted.snapshot)
 	}
 	return out

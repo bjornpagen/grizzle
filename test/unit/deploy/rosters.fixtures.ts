@@ -1,4 +1,3 @@
-/** What the properties of rosters.test.ts read: its spaces, models and helpers. */
 import { assert } from "@bjornpagen/testing/assert"
 import {
 	accepted,
@@ -67,6 +66,8 @@ import {
 	type SchemaDesc
 } from "#test/support/fixtures/ir/desc.ts"
 import { lawNamesOf, parsedName } from "#test/support/kernel/naming.ts"
+/** What the properties of rosters.test.ts read: its spaces, models and helpers. */
+import { stepsOf } from "#test/support/migrate/kit.ts"
 import { noBindings, Reference, unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
 import { owning } from "#test/support/policy.ts"
@@ -836,7 +837,7 @@ const judged = (
 	const { draft, installation } = drafted.success
 	const rowsChanged = declared.rows !== before.rows
 	const checked = Arr.some(
-		draft.plan.steps,
+		stepsOf(draft),
 		(s) => s.slot === "setup" && s.draft.kind === "violation" && s.draft.law === prepared.pairLaw
 	)
 	assert.equal(
@@ -850,7 +851,7 @@ const judged = (
 	if (declared.rows === "broken") {
 		return assert.fail(`${at}: rows that break the closed law are judged broken`)
 	}
-	const seen = seenOf(draft.plan.steps)
+	const seen = seenOf(stepsOf(draft))
 	const named = new Set(
 		Arr.flatMap([before.codes, after.codes], (codes) => {
 			const o = rosterObjects(codes)

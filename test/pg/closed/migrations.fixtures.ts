@@ -77,7 +77,7 @@ import {
 } from "#test/support/closed/generate.ts"
 import { asDataStep } from "#test/support/data-step.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
-import { generatedDraft, noPlaceholders, type Version } from "#test/support/install-migrate.ts"
+import { generatedDrafting, type Version } from "#test/support/install-migrate.ts"
 import { migrated } from "#test/support/installed.ts"
 import { statementLawId, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { customDataStep, fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
@@ -87,6 +87,7 @@ import {
 	kept,
 	noFurther,
 	openMigrator,
+	reviewedFolders,
 	reviewedSource,
 	type Reviewer
 } from "#test/support/pg/migrate/support.ts"
@@ -560,21 +561,20 @@ const draftNext = (sys: System, built: Built, reviewer: Reviewer, declared: Decl
 
 /**
  * The next draft from the system's snapshot to `built`, declaring `declared`, as `grizzle generate` drafts it
- * (install-migrate.ts generatedDraft), its desk's served workload certified and planned: generate's answer, unreviewed,
+ * (install-migrate.ts generatedDrafting), its desk's served workload certified and planned: generate's answer, unreviewed,
  * a refusal included, and the physical names of the installation it drafts.
  */
 const drafting = (sys: System, built: Built, declared: Declarations) =>
 	Effect.gen(function* () {
 		sys.drafts += 1
 		const answered = yield* Effect.result(
-			generatedDraft(
+			generatedDrafting(
 				{ schema: built.version.schema, logins: built.version.logins, declarations: declared },
 				{
 					installation: identity.schema(parsedSchemaName(sys.m.declared)),
 					previous: fromSnapshot(sys.snapshot),
 					step: sys.drafts
-				},
-				noPlaceholders
+				}
 			)
 		)
 		const drafted: EngineResult.Result<GenerateResult, CompileError> = Result.isSuccess(answered)
@@ -792,14 +792,18 @@ export const sameAsModel = (sys: System, after: Model) =>
 /** A migration to `after` the model accepts: drafted, reviewed by `reviewer`, applied, and judged against the model. */
 const migrateTo = (sys: System, after: Model, reviewer: Reviewer) =>
 	Effect.gen(function* () {
-		const { g, folder, names } = yield* draftNext(
+		const { drafted, names } = yield* drafting(
 			sys,
 			builtOf(sys.m.declared, after, liveOf(after.tier)),
-			reviewer,
 			noDeclarations
 		)
-		yield* applyWith(sys, [folder], g.snapshot)
-		sys.folders.push(folder)
+		const g = succeeded(drafted, "the next migration")
+		/** A model drafted unchanged adds no folder, as generate writes none. */
+		const folders = reviewedFolders(g, reviewer)
+		yield* applyWith(sys, folders, g.snapshot)
+		for (const f of folders) {
+			sys.folders.push(f)
+		}
 		sys.snapshot = g.snapshot
 		sys.names = names
 		yield* sameAsModel(sys, after)
@@ -1054,15 +1058,15 @@ export const real = (
 	regenerate: (_p, before) =>
 		Effect.gen(function* () {
 			note("nothing drafted")
-			const { g } = yield* draftNext(
+			const { drafted } = yield* drafting(
 				sys,
 				builtOf(sys.m.declared, before, liveOf(before.tier)),
-				kept,
 				noDeclarations
 			)
+			const g = succeeded(drafted, "the next migration")
 			assert.deepEqual(
-				{ change: g.change, files: g.folder.files.length, fingerprint: g.snapshot.fingerprint },
-				{ change: "none", files: 0, fingerprint: sys.snapshot.fingerprint },
+				{ change: g.change, fingerprint: g.snapshot.fingerprint },
+				{ change: "none", fingerprint: sys.snapshot.fingerprint },
 				"a draft with no change drafts nothing"
 			)
 			return took

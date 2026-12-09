@@ -68,7 +68,13 @@ import { succeeded } from "#test/support/assert.ts"
 import { fixtureInstallation } from "#test/support/compile.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { namesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { draftedAt, fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
+import {
+	draftedAt,
+	fromEmpty,
+	generate,
+	noDeclarations,
+	asChange
+} from "#test/support/migrate/kit.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
@@ -490,7 +496,7 @@ const stepFiles = (migrated: Installed): ReadonlyArray<StepFile> => {
 				return assert.fail(`${planned}: a draft of no data step, which plans nothing`)
 		}
 	}
-	return Arr.flatMap(drafted.files, (file): ReadonlyArray<StepFile> => {
+	return Arr.flatMap(asChange(drafted).files, (file): ReadonlyArray<StepFile> => {
 		const steps = Arr.flatMap(file.drafts, (d) =>
 			draftPlanned(d).pipe(
 				Option.toArray,

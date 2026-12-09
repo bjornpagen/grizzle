@@ -75,6 +75,9 @@ export const whatCheckKeepsOfASchemasPlanHoldsItsSnapshotAndNeitherItsPlanItsFil
 						abandoned: []
 					})
 				)
+				if (planned.change === "none") {
+					return assert.fail("a first migration from nothing changes the schema")
+				}
 				const owner = {
 					declared: "Whole",
 					root: "Whole",
