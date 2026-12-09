@@ -1,4 +1,5 @@
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { containmentEvidence } from "#compiler/analysis/physical/evidence.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
@@ -27,7 +28,7 @@ import {
 	keyedRegionChain,
 	valueFixings
 } from "#compiler/lower/optimize/cte-policy/index.ts"
-import { boundThrough, exactlyOne } from "#compiler/lower/optimize/eliminate/index.ts"
+import { boundThrough } from "#compiler/lower/optimize/eliminate/index.ts"
 import {
 	bothSides,
 	type FieldBounds,
@@ -49,7 +50,7 @@ import { nativeOp } from "#compiler/scalar/compute/registry.ts"
  *
  * Rule: let R be a stored occurrence of D's region (the driver), K its key, and read the region along the chain from
  * the call's values (cte-policy keyedRegionChain over P, each step bound on a declared key's prefix by the values the
- * call fixes and the steps before it): A, the occurrences exactly one per row of R; G, its guards; P, the rest, which
+ * call fixes and the steps before it): A, the occurrences at least one per row of R; G, its guards; P, the rest, which
  * the chain reads before R, binding R's classes c̄; F_R, the call's values of R's columns (its points); and S =
  * π_c̄(σ_F(⋈P)) × F_R, the rows of the prefix (F_R's columns, then c̄) the call reads: F_R's one row where P is empty.
  * Where P is empty and D passes through an existence test of R's columns c̄ whose right side is a value set
@@ -58,10 +59,11 @@ import { nativeOp } from "#compiler/scalar/compute/registry.ts"
  * existence test where D reads none of its columns (lower/optimize/existence), the email's users beside the tab's
  * entries, and D ⋉_c̄ right is σ_{c̄ ∈ S}(D). Where
  *
- * - (i) every occurrence of A is exactly one per row of R: reached from R by a chain, each step a containment from an
- *   occurrence already reached onto the step's fields (at least one row, R03.elimination's existence) among which lies
- *   a key of the step's relation (at most one), the step binding no other variable already bound and no constant but
- *   one restating F_R (eliminate/index.ts exactlyOne, boundThrough); every occurrence of G binds no variable another
+ * - (i) every occurrence of A is at least one per row of R: reached from R by a chain, each step a containment from an
+ *   occurrence already reached onto the step's fields (R03.elimination's existence, physical/evidence.ts
+ *   containmentEvidence), the step binding no other variable already bound and no constant but one restating F_R
+ *   (eliminate/index.ts boundThrough); a step needs no key of its relation, a row of R meeting at most one row of D by
+ *   (iii) alone (see the proof); every occurrence of G binds no variable another
  *   occurrence binds or D's heading reads, of statement values alone, as a context or a permitted program matched at a
  *   constant (`guards`);
  * - (ii) what the driver may be filtered by: every class P binds is R's, fixed by the call, or bound by no step of A
@@ -81,24 +83,26 @@ import { nativeOp } from "#compiler/scalar/compute/registry.ts"
  * heading never reads, so a set of D's columns holds the same rows over R ⋈ P ⋈ A ⋈ G as over (R ⋉ S) ⋈ A ⋈ G: P's
  * several rows beside one row of R differ only in columns D drops, and A's match reads none of them; where P is a value
  * set's test, D's rows are those of (R ⋈ A ⋈ G) ⋉_c̄ right, which are those of (R ⋉ S) ⋈ A ⋈ G, the test's condition
- * reading R's columns c̄ alone. By (i), extending each row r of σ_{c̄ ∈ S}(R) by its one match in each occurrence of A,
- * in the chain's order, is a map e onto those rows that keeps r's columns, total (each step has a match) and injective
- * (it keeps r). The filters keep exactly e(σ_{F_R ∧ c ∈ I}(R ⋉ S)): a fixing or a comparison of R's column reads r's
- * columns alone, which e keeps, and a fixing of P's class is S's; an existence test whose columns only a guard binds
- * reads no row of R: it holds for every row or for none, σ_G the identity or empty, the same for every row. By (iv) D's
- * projection keeps R's key, so it is injective on e's image: h = π ∘ e is a bijection from the driver's rows σ =
- * σ_{prefix ∈ S ∧ c ∈ I}(R) onto D (or onto nothing, where a guard fails). By (iii) O and the seek read R's columns
- * alone, so h keeps the order and the seek: O(h(r)) = O(r), and O, total over D (the page's completion), is total over
- * σ. The parts σ_s = σ_{prefix = s ∧ c ∈ I}(R), one per row s of S, are disjoint, two rows of S differing in a prefix
+ * reading R's columns c̄ alone. By (i), extending each row r of σ_{c̄ ∈ S}(R) by its matches in each occurrence of A,
+ * in the chain's order, gives r a nonempty set e(r) of rows (each step has a match), each keeping r's columns, and two
+ * rows r differ in e(r). The filters keep exactly e(σ_{F_R ∧ c ∈ I}(R ⋉ S)): a fixing or a comparison of R's column
+ * reads r's columns alone, which e keeps, and a fixing of P's class is S's; an existence test whose columns only a guard
+ * binds reads no row of R: it holds for every row or for none, σ_G the identity or empty, the same for every row. By
+ * (iii) O reads R's columns alone, and O is total over D (the page's completion), so the rows of D that π(e(r)) holds
+ * agree on O and are one: h(r) = π(e(r)) is one row, several matches of a step reaching D only through columns its
+ * projection drops; by (iv) D's projection keeps R's key, so h is injective, a bijection from the driver's rows σ =
+ * σ_{prefix ∈ S ∧ c ∈ I}(R) onto D (or onto nothing, where a guard fails). By (iii) the seek reads R's columns alone too,
+ * so h keeps the order and the seek: O(h(r)) = O(r), and O, total over D, is total over σ. The parts σ_s = σ_{prefix = s ∧ c ∈ I}(R), one per row s of S, are disjoint, two rows of S differing in a prefix
  * column, and their union is σ; the first k rows of a disjoint union in O lie among the first k of each part, so the
  * first k of the parts' first k rows, merged in O, are σ's first k, and past a seek, which reads O's columns alone, the
  * same holds of each part past it. Past an offset o, σ's rows from o + 1 to o + k lie among each part's first o + k, so
  * the merge's rows past o are σ's. The first k rows of an order-preserving bijection's image are the image of the first
  * k rows: take_k^O(σ_seek(D)) = h(take_k^O(σ_seek(σ))), and h(T) = D ⋉_K T since h keeps K. Each condition is needed: a
- * join of several rows per driver row (no key) repeats a driver row past the limit; one of none (no containment) drops
- * a driver row after the limit, which then answers fewer rows than the window holds; a class of P that D's heading
+ * join of no row per driver row (no containment) drops a driver row after the limit, which then answers fewer rows than the window holds; a class of P that D's heading
  * reads repeats a row once for each of P's rows, and one a step of A binds makes A's match hang on P's row; a filter of
- * A's column drops rows after the limit; an order column outside R orders the take otherwise than D; a projection
+ * A's column drops rows after the limit; an order column outside R orders the take otherwise than D, and lets a row of R
+ * meet several rows of D, which the take of R counts once (a join of several rows a driver row whose heading keeps a
+ * column of them, the order completed over it); a projection
  * dropping K merges rows; a part cut at k without the merge's order delivers another part's rows first.
  *
  * Where it holds the window reads each part by an index on the prefix's columns then O (physical/access/extract.ts, the
@@ -479,7 +483,7 @@ const restates = (
 }
 
 /**
- * The occurrences of `region` other than `driver` and its guards that are exactly one per row of the driver (rule (i)),
+ * The occurrences of `region` other than `driver` and its guards that are at least one per row of the driver (rule (i)),
  * A, each reached by a step from the driver or an occurrence reached before it, with the grounds of each step. A constant
  * of a step restates the value F_R fixes its column's class to (`restates`), as a parameter's propagation states it at
  * every occurrence of the class: it filters nothing the driver's row has not. An occurrence no step reaches is left to
@@ -529,8 +533,8 @@ const chainFrom = (
 								) {
 									return []
 								}
-								const one = exactlyOne(c, facts.keyAmong(source, targetFields(c)), facts.context)
-								return one === undefined ? [] : [joined([one.key.grounds, one.existence])]
+								const existence = containmentEvidence(c, facts.context)
+								return existence === undefined ? [] : [existence]
 							})
 				})
 				.at(0)

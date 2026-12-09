@@ -564,9 +564,9 @@ const emailOf = query(Ops).rule((r) => {
  * (`grade`), one joining each student's person and email in its body, which no containment proves every person holds
  * and no chain from the call reads (`email`: a person's email is contained in the people, never the people in the
  * emails), and one joining each sitting's marks in its body, several a sitting, each with its tag's definitions, several
- * a tag, which no chain from the call reads (`marked`): no key of a definition is its tag alone, so the definitions stay
- * beside the marks in the region, where definitions keyed by the tag would be one a mark and gone (R03.elimination), and
- * the marks alone an existence test (lower/optimize/existence), and the driver finds the marks several a sitting.
+ * a tag (`marked`): D reads no column of either, so the existence pass leaves the marks, their definitions a semi-join
+ * of them, an existence test each sitting passes (lower/optimize/existence), which tests no value set, and no driver
+ * drives the window (driver.ts rule (ii)).
  */
 type SittingWindow = "all" | "status" | "student" | "grade" | "email" | "marked"
 

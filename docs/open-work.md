@@ -616,13 +616,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 - **HELDBY-KILL.** `write/frontend/compile.ts`'s owner-copy need (`heldBy(f.owner, to)`) has no witness: a fill-order
   case whose members copy an owner's generated column in the stratum that inserts the owner, orderable only by reading
   the generation's inputs from the owner's input rows.
-- **PAGE-KEYS-CONTAINMENT-KILL.** `test/pg/lower-shapes/page-keys.test.ts`'s kill of `lower/shapes/page/driver.ts`'s
-  containment step reading a key among all of the target's fields, not its containment's target fields
-  (`facts.keyAmong(source, targetFields(c))`), survives: its marked window (each sitting's marks with their tags'
-  definitions, several a tag) no longer reaches the step, and a 40-minute fuzz of the property with the mutant applied
-  (4,133 cases) found no case it decides. The line is reached (every driven window's chain steps through it), so it
-  stays. Witness: a window driven through a containment whose target fields hold no key of the target, where any key
-  of the target's heading would claim one row per source row; a case of its own or a unit test of driverOf.
 - **COPY-ORDER-KILL.** `write/family/copies.ts` `copyOrder`'s order has no witness: reading a copy flow's relations
   in the flow's order, not each after every relation whose copies into it feed a column its own hops carry (`feeds`),
   passes every kept case, `test/pg/write/fill-order/fill-order.test.ts`'s `:-:f` (a put of R0 whose hop into R2 comes

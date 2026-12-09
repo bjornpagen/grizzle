@@ -89,10 +89,9 @@ export const boundThrough = <V>(
 /**
  * The proof that each row of a containment's source meets exactly one row of its target at the containment's fields: a
  * key of the target among them (`key`, at most one) and the containment's evidence in the context (at least one).
- * R03.elimination removes an occurrence so met that nothing else reads; a page's window driver reads one per driver row
- * (lower/shapes/page/driver.ts).
+ * R03.elimination removes an occurrence so met that nothing else reads.
  */
-export const exactlyOne = <K>(
+const exactlyOne = <K>(
 	containment: ExistenceConstraint,
 	key: K | undefined,
 	context: TemplateContext

@@ -285,14 +285,6 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			why: "A containment is read either way, a person's email in the people taken for every person's email: the email window is driven, its take holds sittings of people with no email, which D at their keys drops after the limit, and it holds fewer rows than the baseline's."
 		},
 		{
-			file: "packages/engine/src/lower/shapes/page/driver.ts",
-			original:
-				"\t\t\t\t\t\t\t\tconst one = exactlyOne(c, facts.keyAmong(source, targetFields(c)), facts.context)\n",
-			replacement:
-				"\t\t\t\t\t\t\t\tconst one = exactlyOne(c, facts.keyAmong(source, source.heading.map((h) => h.name)), facts.context)\n",
-			why: "A join of several rows per driver row, each sitting's marks with their tags' definitions, several a tag, is taken for one: the marked window is driven, and each window row reads every mark of its sitting and every label of its tags."
-		},
-		{
 			file: "packages/engine/src/analysis/schema.ts",
 			original: "\t\t\t\t\t\t\t\t\t? storedRead(owned, r.name, relation.definition.read)\n",
 			replacement: "\t\t\t\t\t\t\t\t\t? relation.definition.read\n",
