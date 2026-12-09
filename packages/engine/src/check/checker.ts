@@ -442,12 +442,7 @@ type ScalarBinding =
 			readonly stated: Typing
 			readonly loc: SourceLoc
 	  }
-	| {
-			readonly kind: "column"
-			readonly node: NodeId
-			readonly name: string
-			readonly type: ScalarType
-	  }
+	| ({ readonly kind: "column" } & Outer)
 
 /** How a scope reads the terms of a bind map written in it: each term, by the parameter it binds, at its location. */
 type Binder = (term: ResolvedBound, param: string, loc: SourceLoc) => BindValue
@@ -641,12 +636,10 @@ interface StatedOrderDesc {
 	readonly at: SourceLoc
 }
 
-/** The first match column a slot is bound to: the slot takes its type. */
-interface Binding {
-	readonly type: ScalarType
-}
-
-/** An outer value a slot is correlated to: a column of the attachment parent or of the importer. */
+/**
+ * An outer value a slot is correlated to or a parameter is bound to (ScalarBinding `column`): a column of the attachment
+ * parent or of the importer, read through its node.
+ */
 interface Outer {
 	readonly node: NodeId
 	readonly name: string
@@ -668,11 +661,13 @@ interface SlotOf<Kind extends string> {
  * a binding fixes its column to by the filter.
  */
 type ReservedUser = SlotOf<"user">
-type UserSlot = ReservedUser & { readonly binding: Binding }
+/** A rule variable's slot, of the type of the first match column bound to it until it is settled (RuleCheck #settle). */
+type UserSlot = ReservedUser & { readonly type: ScalarType }
 /** A parent variable's slot: its parent column (`outer`), and the head of the parent's chain of attachments. */
 type ParentSlot = SlotOf<"parent"> & { readonly outer: Outer; readonly head: NodeId }
 type ParamSlot = SlotOf<"param"> & { readonly outer: Outer }
-type HiddenSlot = SlotOf<"hidden"> & { readonly binding: Binding }
+/** A hidden variable's slot, of the type of the column bound to it. */
+type HiddenSlot = SlotOf<"hidden"> & { readonly type: ScalarType }
 type Slot = UserSlot | ParentSlot | ParamSlot | HiddenSlot
 
 type AggregateHead = Extract<ResolvedHead, { readonly kind: "aggregate" }>
@@ -727,11 +722,6 @@ type HeadLiteral =
 			readonly value: LiteralDesc
 			readonly loc: SourceLoc
 	  }
-
-/** How a head literal is typed in its rule: fixed at the type it states or writes, or bare, at its value's default. */
-type LiteralTyping =
-	| { readonly kind: "fixed"; readonly type: ScalarType }
-	| { readonly kind: "bare" }
 
 /** A head term: its expression, its type, and the literal a literal term is, undefined for any other term. */
 interface TermOut {
@@ -1034,19 +1024,13 @@ const groupColumnType = (
 	column: HeadingColumn,
 	loc: SourceLoc,
 	patterns: PatternDfas
-): ScalarType => {
-	if (sameTypes(types)) {
-		return types[0]
-	}
-	if (compatibleTypes(types)) {
-		return refinement.common(types, patterns)
-	}
-	return refuse(
+): ScalarType =>
+	agreedType(types, patterns) ??
+	refuse(
 		"MalformedDescription",
 		loc,
 		`arms of one heading with one type per column; ${column.name} is ${types.map(typeLabel).join(" and ")}`
 	)
-}
 
 /** The type arms agree on: the one they share, or the guarantees common to them; none when they are incompatible. */
 const agreedType = (
@@ -1069,26 +1053,29 @@ const bareOf = (head: HeadLiteral | undefined): BareLiteral | undefined =>
 	head?.kind === "bare" ? head : undefined
 
 /**
- * The columns every group delivers, in the first heading's order, each with the guarantees common to all that every
- * group's target widens it to, or undefined when every group delivers it at one type. Groups deliver every column they
- * share at compatible types (Checker.union refuses any other).
+ * The columns every group delivers, in the first heading's order, each at the type the groups' targets agree on
+ * (agreedType), which every group's target widens it to: the one they share, or the guarantees common to them. Groups
+ * deliver every column they share at compatible types (Checker.union refuses any other).
  */
 const commonColumnsOf = (
 	firstHeading: Heading,
 	groups: NonEmptyReadonlyArray<{ readonly target: ReadonlyMap<string, ScalarType> }>,
 	patterns: PatternDfas
-): ReadonlyArray<{ readonly name: string; readonly widen: ScalarType | undefined }> =>
-	firstHeading.flatMap(
-		(c): ReadonlyArray<{ readonly name: string; readonly widen: ScalarType | undefined }> => {
-			const known = everyDefined(mapNonEmpty(groups, (g) => g.target.get(c.name)))
-			if (known === undefined) {
-				return []
-			}
-			return [
-				{ name: c.name, widen: sameTypes(known) ? undefined : refinement.common(known, patterns) }
-			]
-		}
-	)
+): Heading =>
+	firstHeading.flatMap((c): Heading => {
+		const known = everyDefined(mapNonEmpty(groups, (g) => g.target.get(c.name)))
+		return known === undefined
+			? []
+			: [
+					{
+						name: c.name,
+						type: defined(
+							agreedType(known, patterns),
+							"a type the groups agree on, every two of them compatible, which Checker.union refused otherwise"
+						)
+					}
+				]
+	})
 
 /** Every element of a non-empty list, when none is undefined. */
 const everyDefined = <A>(
@@ -1926,12 +1913,9 @@ export class Checker {
 		const firstHeading = first.heading
 		const commonColumns =
 			groups.length > 1 ? commonColumnsOf(firstHeading, targets, this.patterns) : []
-		const widenings = commonColumns.flatMap(({ name, widen }) =>
-			widen === undefined ? [] : [{ name, widen }]
-		)
-		for (const { name, widen } of widenings) {
+		for (const { name, type } of commonColumns) {
 			for (const g of targets) {
-				g.target.set(name, widen)
+				g.target.set(name, type)
 			}
 		}
 		const common = commonColumns.map(({ name }) => name)
@@ -4179,7 +4163,7 @@ class RuleCheck {
 	 * The type of each parent variable a match binds: its first column's, provisionally, until it is settled (#settle),
 	 * then the one its every column's guarantees.
 	 */
-	readonly #parentBindings = new Map<VarId, Binding>()
+	readonly #parentBindings = new Map<VarId, ScalarType>()
 	/**
 	 * The matches that bind each rule variable, by the description's variable id (#matches): the bindings its type
 	 * settles on, of those resolved before a term first reads it.
@@ -4318,18 +4302,18 @@ class RuleCheck {
 	}
 
 	/**
-	 * The type of a slot: a rule variable's and a hidden slot's binding, a parent variable's binding or else its parent
-	 * column's, a parameter's outer value's.
+	 * The type of a slot: a rule variable's and a hidden slot's own, a parent variable's binding's (`#parentBindings`) or
+	 * else its parent column's, a parameter's outer value's.
 	 */
 	slotType(slot: Slot): ScalarType {
 		switch (slot.kind) {
 			case "param":
 				return slot.outer.type
 			case "parent":
-				return this.#parentBindings.get(slot.id)?.type ?? slot.outer.type
+				return this.#parentBindings.get(slot.id) ?? slot.outer.type
 			case "hidden":
 			case "user":
-				return slot.binding.type
+				return slot.type
 		}
 	}
 
@@ -4442,7 +4426,7 @@ class RuleCheck {
 	/** The slot of a rule variable a term reads, its type settled first (#settle): no term reads a type it then changes. */
 	#userSlot(id: string, loc: SourceLoc): UserSlot {
 		const slot = this.user.get(id) ?? this.#unboundVariable(id, loc)
-		this.#settle(slot, slot.binding.type, loc)
+		this.#settle(slot, slot.type, loc)
 		return this.user.get(id) ?? slot
 	}
 
@@ -4478,11 +4462,11 @@ class RuleCheck {
 	): SlotBinding {
 		const bound = this.user.get(id)
 		if (bound === undefined) {
-			const slot: UserSlot = { ...reserved, binding: { type: column.type } }
+			const slot: UserSlot = { ...reserved, type: column.type }
 			this.user.set(id, slot)
 			return { column: column.name, var: slot }
 		}
-		return this.#rebind(bound, bound.binding.type, column, loc)
+		return this.#rebind(bound, bound.type, column, loc)
 	}
 
 	/**
@@ -4492,12 +4476,12 @@ class RuleCheck {
 	 */
 	#bindParent(slot: ParentSlot, column: HeadingColumn, loc: SourceLoc): SlotBinding {
 		comparable(column, "no parent's column correlates with it", loc)
-		const binding = this.#parentBindings.get(slot.id)
-		if (binding !== undefined) {
-			return this.#rebind(slot, binding.type, column, loc)
+		const bound = this.#parentBindings.get(slot.id)
+		if (bound !== undefined) {
+			return this.#rebind(slot, bound, column, loc)
 		}
 		this.#compatibleBinding(slot, slot.outer.type, column, loc)
-		this.#parentBindings.set(slot.id, { type: column.type })
+		this.#parentBindings.set(slot.id, column.type)
 		return { column: column.name, var: slot }
 	}
 
@@ -4543,7 +4527,7 @@ class RuleCheck {
 			kind: "hidden",
 			id: this.cx.b.ids.var(),
 			name: this.fresh(`__${column.name}`),
-			binding: { type: column.type }
+			type: column.type
 		}
 		this.hidden.push(slot)
 		return slot
@@ -4572,7 +4556,7 @@ class RuleCheck {
 					b.var === slot
 						? [{ at: o.loc.label, column: b.column, type: provisional }]
 						: twinned(b.var)
-							? [{ at: o.loc.label, column: b.column, type: b.var.binding.type }]
+							? [{ at: o.loc.label, column: b.column, type: b.var.type }]
 							: []
 				)
 			)
@@ -4593,8 +4577,7 @@ class RuleCheck {
 		if (sameScalarType(settled, provisional)) {
 			return
 		}
-		const retyped: UserSlot | ParentSlot =
-			slot.kind === "user" ? { ...slot, binding: { type: settled } } : slot
+		const retyped: UserSlot | ParentSlot = slot.kind === "user" ? { ...slot, type: settled } : slot
 		if (retyped.kind === "user") {
 			for (const [id, bound] of this.user) {
 				if (bound === slot) {
@@ -4602,7 +4585,7 @@ class RuleCheck {
 				}
 			}
 		} else {
-			this.#parentBindings.set(slot.id, { type: settled })
+			this.#parentBindings.set(slot.id, settled)
 		}
 		/** The hidden variables of the settled type, whose columns the variable binds itself from now on. */
 		const absorbed = new Set<HiddenSlot>()
@@ -4615,7 +4598,7 @@ class RuleCheck {
 					added.push({ left: retyped, right: twin })
 					return { column: b.column, var: twin }
 				}
-				if (twinned(b.var) && sameScalarType(b.var.binding.type, settled)) {
+				if (twinned(b.var) && sameScalarType(b.var.type, settled)) {
 					absorbed.add(b.var)
 					return { column: b.column, var: retyped }
 				}
@@ -4764,12 +4747,12 @@ class RuleCheck {
 		}
 		this.#occurrences = this.#occurrences.toSorted((a, b) => a.index - b.index)
 		for (const slot of this.user.values()) {
-			this.#settle(slot, slot.binding.type, this.loc)
+			this.#settle(slot, slot.type, this.loc)
 		}
 		for (const slot of this.parents.values()) {
-			const binding = this.#parentBindings.get(slot.id)
-			if (binding !== undefined) {
-				this.#settle(slot, binding.type, this.loc)
+			const bound = this.#parentBindings.get(slot.id)
+			if (bound !== undefined) {
+				this.#settle(slot, bound, this.loc)
 			}
 		}
 		this.#occurrences = this.#occurrences.map((occ) => this.#withConstants(occ))
@@ -5073,9 +5056,9 @@ class RuleCheck {
 			}
 			case "parent": {
 				const slot = this.#parentSlot(desc.column, loc)
-				const binding = this.#parentBindings.get(slot.id)
-				if (binding !== undefined) {
-					this.#settle(slot, binding.type, loc)
+				const bound = this.#parentBindings.get(slot.id)
+				if (bound !== undefined) {
+					this.#settle(slot, bound, loc)
 				}
 				return { name: slot.name, type: this.slotType(slot) }
 			}
@@ -5913,15 +5896,15 @@ class RuleCheck {
 			type: c.type,
 			literal: undefined
 		})
-		const literal = (value: LiteralDesc, typing: LiteralTyping, at: SourceLoc): TermOut => {
-			const admitted = typing.kind === "fixed" ? typing.type : this.cx.bareLiteralType(value, at)
+		const literal = (value: LiteralDesc, typing: Typing, at: SourceLoc): TermOut => {
+			const admitted = typing.kind === "typed" ? typing.type : this.cx.bareLiteralType(value, at)
 			const lit = this.cx.schema.literal(value, admitted, at, this.cx.patterns, "stored")
 			const type =
 				lit.kind === "numeric" && isComputedNumeric(admitted)
 					? literalNumeric(lit.value.parts)
 					: admitted
 			const head: HeadLiteral =
-				typing.kind === "fixed"
+				typing.kind === "typed"
 					? { kind: "fixed", literal: lit }
 					: { kind: "bare", literal: lit, value, loc: at }
 			return { expr: this.cx.emit(literalSpec(lit, type)), type, literal: head }
@@ -5974,19 +5957,19 @@ class RuleCheck {
 	}
 
 	/**
-	 * How a literal head term is typed: fixed at the type it states (X.handle, Type.literal), else at the written
-	 * column's; else bare, at its value's JavaScript default, which a union retypes by its position (Checker
-	 * #positionedTypes). What the rule's matches fix never types it: its value carries its type.
+	 * How a literal head term is typed: at the type it states (X.handle, Type.literal), else at the written column's, a
+	 * fixed literal (HeadLiteral); else untyped, a bare literal, at its value's JavaScript default, which a union retypes
+	 * by its position (Checker #positionedTypes). What the rule's matches fix never types it: its value carries its type.
 	 */
 	#literalTermType(
 		h: Extract<ResolvedExpr, { readonly kind: "literal" }>,
 		targetType: ScalarType | undefined,
 		loc: SourceLoc
-	): LiteralTyping {
+	): Typing {
 		if (h.type !== undefined) {
-			return { kind: "fixed", type: this.cx.fieldType(h.type, loc) }
+			return typed(this.cx.fieldType(h.type, loc))
 		}
-		return targetType === undefined ? { kind: "bare" } : { kind: "fixed", type: targetType }
+		return targetType === undefined ? untyped : typed(targetType)
 	}
 
 	/**
@@ -5998,7 +5981,7 @@ class RuleCheck {
 		param: ParamExpr,
 		loc: SourceLoc,
 		column: (c: HeadingColumn) => TermOut,
-		literal: (value: LiteralDesc, typing: LiteralTyping, at: SourceLoc) => TermOut
+		literal: (value: LiteralDesc, typing: Typing, at: SourceLoc) => TermOut
 	): TermOut {
 		const resolved = this.cx.resolveParam(param.cell, this.scope, loc)
 		const role: ParamRole = writtenTarget(this.scope.origin) === undefined ? "emit" : "write"
@@ -6015,13 +5998,9 @@ class RuleCheck {
 			case "literal":
 				return literal(
 					resolved.value,
-					{
-						kind: "fixed",
-						type:
-							resolved.stated.kind === "typed"
-								? resolved.stated.type
-								: this.cx.paramType(param, loc)
-					},
+					typed(
+						resolved.stated.kind === "typed" ? resolved.stated.type : this.cx.paramType(param, loc)
+					),
 					resolved.loc
 				)
 			case "column":
