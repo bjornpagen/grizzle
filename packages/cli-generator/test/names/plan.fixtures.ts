@@ -31,13 +31,13 @@ import {
 	isWireName,
 	stripUnsafeText
 } from "#model/brands.ts"
-import type { Api, Body, Operation, Origin, Parameter } from "#model/entities.ts"
+import type { Api, Body, Operation, Origin, Parameter, ResponseCase } from "#model/entities.ts"
 import { formatPointer } from "#model/pointer.ts"
 import { fixedNamespaces, groupModuleNames, rootModuleNames } from "#names/domain.ts"
 import { foldIdentifier, isSafeFileSegment, isSafeIdentifier } from "#names/fold.ts"
 import { planNames } from "#names/index.ts"
 import type { NamePlan, PlannedCommand } from "#names/index.ts"
-import { familyOf } from "#names/plan.ts"
+import { apiNameList } from "#names/plan.ts"
 import { reservedFlagNames, reservedIdentifiers } from "#names/reserved.ts"
 import { branded } from "#test/support/brands.ts"
 
@@ -61,6 +61,7 @@ type OperationSketch = Readonly<{
 	tags: ReadonlyArray<string>
 	parameters: ReadonlyArray<ParameterSketch>
 	body: Option.Option<Readonly<{ codec: "json" | "multipart" | "binary"; schema: string }>>
+	stream: boolean
 }>
 
 /** A drawn API and its author config's naming. */
@@ -164,6 +165,29 @@ const bodyOf = (
 	}
 }
 
+/** A 200 response streaming server-sent events of one named type: its api module declares the operation's event table. */
+const streamOf = (home: ReadonlyArray<string>): ResponseCase => ({
+	alternatives: [
+		{
+			codec: "sse",
+			encoding: [],
+			events: {
+				events: [{ data: "text", name: "tick", role: "item" }],
+				otherwise: { _tag: "Closed" }
+			},
+			mediaType: fixedMediaRange("text/event-stream"),
+			origin: origin([...home, "responses", "200", "content", "text/event-stream"]),
+			prefixEncoding: [],
+			rows: []
+		}
+	],
+	docs: {},
+	headers: [],
+	key: { _tag: "Code", code: 200 },
+	origin: origin([...home, "responses", "200"]),
+	rows: []
+})
+
 const operationOf = (op: OperationSketch): Operation => {
 	const home = operationTokens(op)
 	return {
@@ -172,7 +196,7 @@ const operationOf = (op: OperationSketch): Operation => {
 		key: { method: branded(isMethodToken, op.method), path: branded(isPathTemplate, op.path) },
 		origin: origin(home),
 		parameters: Arr.map(op.parameters, (parameter, index) => parameterOf(home, parameter, index)),
-		responses: [],
+		responses: op.stream ? [streamOf(home)] : [],
 		rows: [],
 		security: { alternatives: [], declared: false, origin: origin(home), rows: [] },
 		servers: [],
@@ -262,6 +286,27 @@ export const planOf = (c: PlanCase) =>
 		}
 	})
 
+/**
+ * The names an api module declares for a primary command `id`, written from design 4.4's roster: the builder, its
+ * `Meta`, `Media`, `Security` and `Events`, its `Input` and `Bodies`, and its multipart body's `Form` (the drawn
+ * bodies have one alternative, and no part whose Encoding lists several content types).
+ */
+const rosterOf = (id: string, command: PlannedCommand): ReadonlyArray<string> => {
+	const capitalized = `${Str.toUpperCase(Str.slice(0, 1)(id))}${Str.slice(1)(id)}`
+	return [
+		id,
+		`${id}Meta`,
+		`${id}Media`,
+		`${id}Security`,
+		`${id}Events`,
+		`${capitalized}Input`,
+		`${capitalized}Bodies`,
+		...(Arr.some(command.operation.body?.alternatives ?? [], (a) => a.codec === "multipart")
+			? [`${capitalized}Form`]
+			: [])
+	]
+}
+
 const commandsOf = (plan: NamePlan): ReadonlyArray<PlannedCommand> => [
 	...plan.root,
 	...Arr.flatMap(plan.groups, (g) => g.commands)
@@ -311,7 +356,7 @@ export const brokenLawsOf = (
 ): ReadonlyArray<string> => {
 	const { plan, domainText, emitFailure } = planned
 	const commands = commandsOf(plan)
-	const primaries = Arr.filter(commands, (command) => command.alias === undefined)
+	const primaries = Arr.filter(commands, (command) => command.role._tag === "Primary")
 	const refusedAt = (pointer: string): boolean =>
 		Arr.some(
 			plan.diagnostics,
@@ -345,34 +390,47 @@ export const brokenLawsOf = (
 		const root = index === 0
 		const names = Arr.map(moduleCommands, (command) => command.name)
 		const identifiers = Arr.map(moduleCommands, (command) => command.identifier)
-		const families = Arr.flatMap(identifiers, familyOf)
+		const declared = Arr.flatMap(moduleCommands, (command) =>
+			command.role._tag === "Primary" ? rosterOf(command.identifier, command) : [command.identifier]
+		)
 		return [
 			...Arr.map(duplicates(names), (name) => `command name ${name} twice in one module`),
-			...Arr.map(duplicates(identifiers), (id) => `identifier ${id} twice in one module`),
-			...Arr.flatMap(identifiers, (id) => [
-				...(reservedIdentifiers.has(id) || !isSafeIdentifier(id)
+			...Arr.map(duplicates(declared), (name) => `${name} declared twice in one module`),
+			...Arr.flatMap(identifiers, (id) =>
+				reservedIdentifiers.has(id) || !isSafeIdentifier(id)
 					? [`identifier ${id} is no safe identifier`]
-					: []),
-				...(held(root).has(id) ? [`identifier ${id} is a name the module holds`] : []),
-				...(Arr.contains(families, id)
-					? [`identifier ${id} is another command's family member`]
-					: [])
-			]),
-			...Arr.flatMap(moduleCommands, (command) => {
+					: []
+			),
+			...Arr.flatMap(declared, (name) =>
+				held(root).has(name) ? [`${name} is a name the module holds`] : []
+			),
+			...Arr.flatMap(moduleCommands, (command) =>
+				command.role._tag === "Primary" &&
+				Arr.join(apiNameList(command.role.api), ",") !==
+					Arr.join(rosterOf(command.identifier, command), ",")
+					? [`${command.identifier}'s api names are not the roster's`]
+					: []
+			),
+			...Arr.flatMap(moduleCommands, (command, position) => {
 				const base = camelOf(command.name)
 				const id = command.identifier
-				const others = Arr.filter(moduleCommands, (other) => other !== command)
-				const taken =
-					held(root).has(base) ||
-					Arr.some(
-						others,
-						(other) => other.identifier === base || Arr.contains(familyOf(other.identifier), base)
+				const claimed = new Set([
+					...held(root),
+					...Arr.flatMap(Arr.take(moduleCommands, position), (earlier) =>
+						earlier.role._tag === "Primary"
+							? rosterOf(earlier.identifier, earlier)
+							: [earlier.identifier]
 					)
+				])
+				const taken = Arr.some(
+					command.role._tag === "Primary" ? rosterOf(base, command) : [base],
+					(name) => claimed.has(name)
+				)
 				const noticed = Arr.some(
 					plan.diagnostics,
 					(d) => d.code === "OPR-06/renamed" && d.pointer === command.operation.origin.pointer
 				)
-				return id === base || command.alias !== undefined
+				return id === base
 					? []
 					: [
 							...(taken ? [] : [`identifier ${id} suffixed though ${base} is free`]),
@@ -463,6 +521,7 @@ export const brokenLawsOf = (
 const IDS = [
 	"users-update",
 	"users-update-meta",
+	"users-update-events",
 	"users-group",
 	"users-set-avatar",
 	"users-set-avatar-input",
@@ -554,7 +613,8 @@ const operationGen =
 									)
 					}
 				})
-			)
+			),
+			stream: false
 		}
 	}
 
@@ -699,6 +759,7 @@ const fixed = (
 				tags: [],
 				parameters: [],
 				body: Option.none(),
+				stream: false,
 				...op
 			}))
 		)
@@ -746,8 +807,9 @@ export const planSpace: Steered<PlanCase, Feature> = steeredAt(
 			}
 		]),
 		"an identifier suffixed": fixed([
-			get("users-update", "/u1", ["users"]),
+			{ ...get("users-update", "/u1", ["users"]), stream: true },
 			get("users-update-meta", "/u2", ["users"]),
+			get("users-update-events", "/u4", ["users"]),
 			get("users-group", "/u3", ["users"]),
 			get("users-set-avatar-input", "/u5", ["users"])
 		]),

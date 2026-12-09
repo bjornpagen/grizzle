@@ -432,8 +432,8 @@ const commandName = ({ command, path }: CommandAt): CommandName => {
 		path,
 		pointer: command.operation.origin.pointer
 	}
-	if (command.alias !== undefined) {
-		name.alias = command.alias
+	if (command.role._tag === "Alias") {
+		name.alias = command.role.index
 	}
 
 	return name

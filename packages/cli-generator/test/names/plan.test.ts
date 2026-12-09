@@ -78,6 +78,12 @@ export const namePlan = property.explore(planSpace, {
 	budget: { floor: 13, steered: 34 },
 	kills: [
 		{
+			file: "packages/cli-generator/src/names/plan.ts",
+			original: "\tnames.events,\n",
+			replacement: "",
+			why: "A command claims no `<cmd>Events`, so a command named `<cmd>-events` beside a streaming `<cmd>` keeps that identifier and its api module declares it twice; the property fails (neon-r2 cg-emit#6, case F)."
+		},
+		{
 			file: "packages/cli-generator/src/names/index.ts",
 			original: "\t\t\tfirst.set(own.value, candidate)",
 			replacement: "{}",
@@ -91,11 +97,9 @@ export const namePlan = property.explore(planSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/index.ts",
-			original:
-				"\t\tconst identifier = used(base.name) ? suffixedIdentifier(base.name, clash) : base.name\n\t\tif (identifier !== base.name) {\n\t\t\tfor (const member of familyOf(identifier)) {",
-			replacement:
-				"\t\tconst identifier = used(base.name) ? suffixedIdentifier(base.name, clash) : base.name\n\t\tif (identifier === base.name) {\n\t\t\tfor (const member of familyOf(identifier)) {",
-			why: "A command identifier is suffixed when its fold is free and kept when it is taken, so two commands share an identifier or one is renamed for nothing; the property fails (CATCH's evidence, mutant 557cb2426e)."
+			original: "Option.getOrElse(claim(base.name), () =>",
+			replacement: "Option.getOrElse(Option.none<Claim>(), () =>",
+			why: "A command identifier is suffixed even when its fold and every name it declares are free, so it is renamed for nothing; the property fails (CATCH's evidence, mutant 557cb2426e)."
 		},
 		{
 			file: "packages/cli-generator/src/names/index.ts",

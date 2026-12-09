@@ -69,9 +69,11 @@ import { constantOf } from "#names/constant.ts"
 import type { ConstantValue } from "#names/constant.ts"
 import { domainSchemasNamespace } from "#names/domain.ts"
 import { isPositionalBody } from "#names/flatten.ts"
-import { foldIdentifier, fixedIdentifier, isIdentifier, type Identifier } from "#names/fold.ts"
+import { foldIdentifier, fixedIdentifier, type Identifier } from "#names/fold.ts"
 import type { SafeIdentifier } from "#names/fold.ts"
 import type {
+	ApiNames,
+	FormNames,
 	NamePlan,
 	PlannedCertificate,
 	PlannedCommand,
@@ -237,9 +239,6 @@ export const scalarTypeOf = (
 
 const refuse = (reason: ApiEmitError["reason"], subject: string) =>
 	new ApiEmitError({ reason, subject })
-
-const identifier = (name: string): Effect.Effect<Identifier, ApiEmitError> =>
-	isIdentifier(name) ? Effect.succeed(name) : Effect.fail(refuse("unprintable-name", name))
 
 const memberName = (name: string): Effect.Effect<MemberName, ApiEmitError> =>
 	isMemberName(name) ? Effect.succeed(name) : Effect.fail(refuse("unprintable-name", name))
@@ -893,37 +892,6 @@ export interface FormPart {
 	readonly positions?: NestedPositions
 }
 
-/**
- * The keys in the builder's form of the parts that travel as a `Serialize.ChosenPart` (ENC-10,
- * ENC-03), by part name: each multipart part whose Encoding `contentType` lists several types or
- * whose rule declares a header, folded to camel case and renamed by numeric suffix past `fields`
- * and each other. Keys never depend on flag spelling.
- */
-const keyedPartKeys = (operation: Operation): ReadonlyMap<string, string> => {
-	const taken = new Set(["fields"])
-	const keys = new Map<string, string>()
-	for (const alternative of operation.body?.alternatives ?? []) {
-		for (const { contentType, headers, target } of alternative.encoding) {
-			if (
-				alternative.codec !== "multipart" ||
-				target.kind !== "property" ||
-				(contentType.length < 2 && headers.length === 0) ||
-				keys.has(target.name)
-			) {
-				continue
-			}
-
-			const folded = foldIdentifier(target.name, "camel")
-			const base = Result.isSuccess(folded) ? folded.success.name : "part"
-			const key = taken.has(base) ? suffixed(base, (candidate) => taken.has(candidate)) : base
-			taken.add(key)
-			keys.set(target.name, key)
-		}
-	}
-
-	return keys
-}
-
 type PartFlag = PlannedFlag & { readonly source: Extract<FlagSource, { readonly _tag: "Body" }> }
 
 const isPartFlag = (flag: PlannedFlag, mediaType: string): flag is PartFlag =>
@@ -1287,7 +1255,7 @@ export const formParts = (
 	const context: PartContext = {
 		alternative,
 		flags: command.flags,
-		keys: keyedPartKeys(command.operation),
+		keys: command.partKeys,
 		schemas: objectSchemas(bodyNodes(defs, alternative))
 	}
 	const parts: OrderedPart[] = []
@@ -1519,8 +1487,26 @@ interface EncoderContext {
 	readonly command: PlannedCommand
 	readonly defs: JsonObject
 	readonly media: Identifier
+	readonly names: ApiNames
 	readonly required: Expr
 }
+
+/**
+ * The names the plan gave a multipart alternative's form (`apiNamesOf` names every multipart alternative that is not
+ * positional), so one it did not name is a defect.
+ */
+const formNamesOf = (names: ApiNames, alternative: MediaAlternative): Effect.Effect<FormNames> =>
+	Option.match(Option.fromUndefinedOr(names.forms.get(alternative.mediaType)), {
+		onNone: () => Effect.die(`the plan names no form for ${alternative.mediaType}`),
+		onSome: Effect.succeed
+	})
+
+/** The alias of a part's chosen content types (the plan names one for each part whose Encoding lists several). */
+const contentTypeAliasOf = (names: FormNames, part: string): Effect.Effect<SafeIdentifier> =>
+	Option.match(Option.fromUndefinedOr(names.contentTypes.get(part)), {
+		onNone: () => Effect.die(`the plan names no content type alias for the part ${part}`),
+		onSome: Effect.succeed
+	})
 
 /**
  * A positional `multipart/mixed` body's encoder (HT:B15): its part bodies in order, sent by
@@ -1593,12 +1579,12 @@ const nestingForm = (part: Pick<FormPart, "flag" | "nested" | "positions">): Exp
  * and a chosen type's union is its own alias, named after the form and the part's key, so the field
  * line stays short however many types it lists. Any other body is an `HttpBody` that
  * `Serialize.body` sends. A multipart body the writer cannot send has no encoder (`None`); `cli/`
- * refuses its operation. A multipart body with a chosen part type is the `formName` interface.
+ * refuses its operation. A multipart body with a chosen part type is its form's interface, under the
+ * names the plan gave the alternative (FormNames).
  */
 const encoderOf = (
 	context: EncoderContext,
-	alternative: MediaAlternative,
-	formName: string
+	alternative: MediaAlternative
 ): Effect.Effect<Option.Option<Encoder>, ApiEmitError> =>
 	Effect.gen(function* encoder() {
 		const { command, defs, media, required } = context
@@ -1633,6 +1619,8 @@ const encoderOf = (
 			return Option.none()
 		}
 
+		const names = yield* formNamesOf(context.names, alternative)
+
 		const aliases: Statement[] = []
 		const keyed: Field[] = []
 		const sends: ((form: Expr) => Expr)[] = []
@@ -1655,7 +1643,7 @@ const encoderOf = (
 			if (contentType._tag === "Declared") {
 				typeArgument = typeLiteral(contentType.mediaType)
 			} else {
-				const alias = yield* identifier(`${formName}${Str.capitalize(formKey)}ContentType`)
+				const alias = yield* contentTypeAliasOf(names, name)
 				aliases.push({
 					_tag: "TypeAlias",
 					doc: yield* docText("The content types the operator may choose for one multipart part."),
@@ -1692,7 +1680,7 @@ const encoderOf = (
 			})
 		}
 
-		const name = yield* identifier(formName)
+		const { form: name } = names
 		const doc = yield* docText(
 			"The multipart parts: fields holds each part with one listed content type and no declared header; each other part carries its content type and header values, or is absent when not sent."
 		)
@@ -1720,20 +1708,13 @@ const encoderOf = (
  * alternative the writer cannot send is left out, so no builder sends multipart without its
  * boundary; `cli/` refuses that operation.
  */
-const chosenParts = (
-	context: EncoderContext,
-	alternatives: readonly MediaAlternative[],
-	name: Identifier,
-	formName: string
-) =>
+const chosenParts = (context: EncoderContext, alternatives: readonly MediaAlternative[]) =>
 	Effect.gen(function* chosen() {
 		const declarations: Statement[] = []
 		const fields: Field[] = []
 		const table: (readonly [string, Expr])[] = []
 		for (const alternative of alternatives) {
-			const forms = declarations.length
-			const numbered = forms === 0 ? formName : `${formName}${forms + 1}`
-			const found = yield* encoderOf(context, alternative, numbered)
+			const found = yield* encoderOf(context, alternative)
 			if (Option.isNone(found)) {
 				continue
 			}
@@ -1763,7 +1744,7 @@ const chosenParts = (
 		const value = member(ident(fixedIdentifier("input")), fixedMemberName("body"))
 
 		return {
-			declarations: [...declarations, { _tag: "Interface", fields, name }],
+			declarations: [...declarations, { _tag: "Interface", fields, name: context.names.bodies }],
 			entry: ["body", fn("alternatives", [value, obj(table)])],
 			fields: [
 				{
@@ -1772,7 +1753,7 @@ const chosenParts = (
 					type: typeApply(
 						fixedIdentifier("Serialize"),
 						[fixedMemberName("Chosen")],
-						[typeName(name)]
+						[typeName(context.names.bodies)]
 					)
 				}
 			]
@@ -1784,14 +1765,13 @@ const chosenParts = (
  * no input is `HttpBody.empty`, which `Serialize.request` sends without `Content-Type`. A lone
  * alternative is sent by its own encoder under its media type. The content type is an input when
  * the operator chooses it among bytes alternatives, or under a range key; a body with a form or
- * multipart alternative among several is encoded per key (`chosenParts`). `formName` names a
- * multipart body with a chosen part type.
+ * multipart alternative among several is encoded per key (`chosenParts`). `names` holds the
+ * `Bodies` interface's name and each multipart alternative's form names.
  */
 const bodyParts = (
 	command: PlannedCommand,
 	defs: JsonObject,
-	bodies: Identifier,
-	formName: string,
+	names: ApiNames,
 	media: Identifier
 ): Effect.Effect<BodyParts, ApiEmitError> =>
 	Effect.gen(function* parts() {
@@ -1804,8 +1784,8 @@ const bodyParts = (
 			}
 			case "Single": {
 				const { alternative, required } = selection
-				const context: EncoderContext = { command, defs, media, required: bool(required) }
-				const found = yield* encoderOf(context, alternative, formName)
+				const context: EncoderContext = { command, defs, media, names, required: bool(required) }
+				const found = yield* encoderOf(context, alternative)
 				const encoder = Option.getOrElse(found, () => bytesEncoder)
 
 				return {
@@ -1816,9 +1796,9 @@ const bodyParts = (
 			}
 			case "Select": {
 				const { alternatives, required } = selection
-				const context: EncoderContext = { command, defs, media, required: bool(required) }
+				const context: EncoderContext = { command, defs, media, names, required: bool(required) }
 				if (encodesByKey(alternatives)) {
-					return yield* chosenParts(context, alternatives, bodies, formName)
+					return yield* chosenParts(context, alternatives)
 				}
 
 				const types = mediaTypes(alternatives)
@@ -1978,24 +1958,22 @@ interface CommandContext extends ParameterContext {
  * parameter fail the package's own lint.
  */
 const commandStatements = (
-	command: PlannedCommand,
+	{ command, names }: Primary,
 	path: string,
 	context: CommandContext
 ): Effect.Effect<readonly Statement[], ApiEmitError> =>
 	Effect.gen(function* statements() {
 		const { operation } = command
-		const name = command.identifier
-		const capitalized = Str.capitalize(name)
-		const inputName = yield* identifier(`${capitalized}Input`)
-		const mediaName = yield* identifier(`${name}Media`)
-		const securityName = yield* identifier(`${name}Security`)
-		const eventsName = yield* identifier(`${name}Events`)
+		const name = names.builder
+		const inputName = names.input
+		const mediaName = names.media
+		const securityName = names.security
+		const eventsName = names.events
 		const eventTable = yield* eventTableOf(operation.responses, context.domain)
 		const parameters = yield* Effect.forEach(inputKeys(operation), (entry) =>
 			parameterParts(entry, context)
 		)
-		const bodies = yield* identifier(`${capitalized}Bodies`)
-		const body = yield* bodyParts(command, context.defs, bodies, `${capitalized}Form`, mediaName)
+		const body = yield* bodyParts(command, context.defs, names, mediaName)
 		const callsIn = (list: ParameterList): readonly Expr[] =>
 			Arr.flatMap(parameters, (part) => (part.list === list ? [part.call] : []))
 		const cookies = callsIn("cookies")
@@ -2078,7 +2056,7 @@ const commandStatements = (
 		]
 		const builderDoc = yield* docText(`Request builder for ${path}, not an HttpApi definition.`)
 		const requirement = yield* requirementOf(operation, context.schemes)
-		const metaName = yield* identifier(`${name}Meta`)
+		const metaName = names.meta
 
 		return [
 			...declarations,
@@ -2118,44 +2096,40 @@ const commandStatements = (
 		]
 	})
 
+/** A primary command and the names its api module declares for its operation. */
+interface Primary {
+	readonly command: PlannedCommand
+	readonly names: ApiNames
+}
+
 /**
  * An operation's builder, `Meta`, `Media`, `Security` and `Input` belong to its primary command
  * alone; its alias commands call them (design 4.4). An operation with a parameter this layer does
  * not build has none: `emitCli` refuses it.
  */
-const primaries = (commands: readonly PlannedCommand[]): readonly PlannedCommand[] =>
-	Arr.filter(
-		commands,
-		(command) =>
-			command.alias === undefined && Arr.every(command.operation.parameters, buildsParameter)
+const primariesOf = (commands: readonly PlannedCommand[]): readonly Primary[] =>
+	Arr.flatMap(commands, (command) =>
+		command.role._tag === "Primary" && Arr.every(command.operation.parameters, buildsParameter)
+			? [{ command, names: command.role.api }]
+			: []
 	)
 
 /**
- * One `api/` module: the statements of each of its primary commands. Declaration names are composed
- * from command identifiers and form keys; two compositions that spell the same name are refused
- * rather than printed twice.
+ * One `api/` module: the statements of each of its primary commands, each declaration under the
+ * name the plan gave it (ApiNames), which the plan claimed for that command alone.
  */
 const moduleFile = (
 	segment: string,
-	commands: readonly PlannedCommand[],
+	primaries: readonly Primary[],
 	prefix: string,
 	context: CommandContext
 ) =>
 	Effect.gen(function* file() {
-		const byCommand = yield* Effect.forEach(commands, (command) =>
-			commandStatements(command, `${prefix}${command.name}`, context)
+		const byCommand = yield* Effect.forEach(primaries, (primary) =>
+			commandStatements(primary, `${prefix}${primary.command.name}`, context)
 		)
 		const statements = Arr.flatten(byCommand)
-		const declared = new Set<string>()
-		for (const statement of statements) {
-			if (statement._tag !== "Expression") {
-				if (declared.has(statement.name)) {
-					return yield* refuse("unprintable-name", statement.name)
-				}
-
-				declared.add(statement.name)
-			}
-		}
+		const commands = Arr.map(primaries, (primary) => primary.command)
 
 		const content = yield* printModule({
 			imports: [
@@ -2382,11 +2356,11 @@ export const emitApi = (
 			)
 		}
 		const byTag = new Map(Arr.map(plan.groups, (group) => [group.tag, group] as const))
-		const withPrimaries = Arr.filter(plan.groups, (group) => primaries(group.commands).length > 0)
+		const withPrimaries = Arr.filter(plan.groups, (group) => primariesOf(group.commands).length > 0)
 		const groups = yield* Effect.forEach(withPrimaries, (group) =>
-			moduleFile(group.segment, primaries(group.commands), groupPrefix(group, byTag), context)
+			moduleFile(group.segment, primariesOf(group.commands), groupPrefix(group, byTag), context)
 		)
-		const rootPrimaries = primaries(plan.root)
+		const rootPrimaries = primariesOf(plan.root)
 		const root =
 			rootPrimaries.length === 0 ? [] : [yield* moduleFile("root", rootPrimaries, "", context)]
 		const security = yield* securityFile(api, plan)

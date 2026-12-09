@@ -24,7 +24,7 @@ import { formatPointer, rootPointer } from "#model/pointer.ts"
 import type { JsonPointer } from "#model/pointer.ts"
 import { foldKebab, words } from "#names/fold.ts"
 import { planNames } from "#names/index.ts"
-import type { NamePlan, PlannedGroup } from "#names/index.ts"
+import type { NamePlan, PlannedCommand, PlannedGroup } from "#names/index.ts"
 import type { CommandNameSource, GroupNameSource } from "#names/plan.ts"
 import { branded } from "#test/support/brands.ts"
 
@@ -238,19 +238,23 @@ const visiblePath = (
 /** What the plan names: every command with its path, alias and sources, and its refusals' codes. */
 type Answer = Readonly<{ commands: ReadonlyArray<Named>; refusals: ReadonlyArray<string> }>
 
+/** A command's alias index, none for its operation's primary. */
+const commandAlias = (command: PlannedCommand): Option.Option<number> =>
+	command.role._tag === "Alias" ? Option.some(command.role.index) : Option.none()
+
 const answerOf = (plan: NamePlan): Answer => ({
 	commands: Arr.sort(
 		[
 			...Arr.map(plan.root, (command): Named => ({
 				path: command.name,
-				alias: Option.fromUndefinedOr(command.alias),
+				alias: commandAlias(command),
 				command: command.sources.command,
 				group: command.sources.group
 			})),
 			...Arr.flatMap(plan.groups, (group) =>
 				Arr.map(group.commands, (command): Named => ({
 					path: Arr.join([...visiblePath(group, plan.groups), command.name], " "),
-					alias: Option.fromUndefinedOr(command.alias),
+					alias: commandAlias(command),
 					command: command.sources.command,
 					group: command.sources.group
 				}))

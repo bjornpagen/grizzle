@@ -26,10 +26,16 @@ import type { JsonObject } from "#model/json-tree.ts"
 import { escapeToken, formatPointer, parsePointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { constantOf } from "#names/constant.ts"
-import { flattenBody } from "#names/flatten.ts"
+import { flattenBody, isPositionalBody } from "#names/flatten.ts"
 import type { BodyFlag, BodyFlagKind, SkippedProperty } from "#names/flatten.ts"
 import type { EmptyFold, FoldNote, Folded, SafeFileSegment, SafeIdentifier } from "#names/fold.ts"
-import { fixedSafeIdentifier, foldKebab, isSafeIdentifier, words } from "#names/fold.ts"
+import {
+	fixedSafeIdentifier,
+	foldIdentifier,
+	foldKebab,
+	isSafeIdentifier,
+	words
+} from "#names/fold.ts"
 import { reservedFlagNames } from "#names/reserved.ts"
 import { envName, schemeSlug } from "#runtime-src/runtime/auth.ts"
 import type { MutualTlsScheme, SecurityScheme as RuntimeScheme } from "#runtime-src/runtime/auth.ts"
@@ -133,14 +139,50 @@ interface NameSources {
  * sending the same request (design 4.4).
  */
 export interface PlannedCommand {
-	readonly alias?: number
 	readonly configKey: string
 	readonly flags: readonly PlannedFlag[]
 	readonly identifier: SafeIdentifier
 	readonly name: string
 	readonly operation: Operation
+	/** Each multipart part's key in its builder's form, by part name: the parts sent as a `Serialize.ChosenPart`. */
+	readonly partKeys: ReadonlyMap<string, string>
 	readonly positionals: readonly PlannedPositional[]
+	readonly role: CommandRole
 	readonly sources: NameSources
+}
+
+/**
+ * Whether a command is its operation's primary, whose api module declares the operation's builder and every name
+ * derived from it, or an alias, the index of its `aliases` entry, which calls its primary's (design 4.4).
+ */
+export type CommandRole =
+	| { readonly _tag: "Primary"; readonly api: ApiNames }
+	| { readonly _tag: "Alias"; readonly index: number }
+
+/**
+ * A multipart alternative's names in its api module: the interface of its builder's form, and the type alias of each
+ * part's chosen content types, by part name.
+ */
+export interface FormNames {
+	readonly contentTypes: ReadonlyMap<string, SafeIdentifier>
+	readonly form: SafeIdentifier
+}
+
+/**
+ * Every name a primary command's api module declares for its operation, composed from the command identifier by one
+ * roster (`apiNamesOf`): the builder, its `Meta`, `Media`, `Security` and `Events` tables, the `Input` and `Bodies`
+ * interfaces, and each multipart alternative's form names by media type. The plan claims them together, so no two
+ * commands of a module declare one name.
+ */
+export interface ApiNames {
+	readonly bodies: SafeIdentifier
+	readonly builder: SafeIdentifier
+	readonly events: SafeIdentifier
+	readonly forms: ReadonlyMap<string, FormNames>
+	readonly input: SafeIdentifier
+	readonly media: SafeIdentifier
+	readonly meta: SafeIdentifier
+	readonly security: SafeIdentifier
 }
 
 /**
@@ -537,14 +579,111 @@ export const reservedEnvNames = (
 	])
 
 /**
- * The api-module identifier families a command identifier owns (`<cmd>Meta`, `<cmd>Media`,
- * `<cmd>Security`, `<Cmd>Input`).
+ * The keys in the builder's form of the parts that travel as a `Serialize.ChosenPart` (ENC-10,
+ * ENC-03), by part name: each multipart part whose Encoding `contentType` lists several types or
+ * whose rule declares a header, folded to camel case and renamed by numeric suffix past `fields`
+ * and each other. Keys never depend on flag spelling.
  */
-export const familyOf = (identifier: string): readonly string[] => [
-	`${identifier}Meta`,
-	`${identifier}Media`,
-	`${identifier}Security`,
-	`${Str.toUpperCase(Str.slice(0, 1)(identifier))}${Str.slice(1)(identifier)}Input`
+export const partKeysOf = (operation: Operation): ReadonlyMap<string, string> => {
+	const taken = new Set(["fields"])
+	const keys = new Map<string, string>()
+	for (const alternative of operation.body?.alternatives ?? []) {
+		for (const { contentType, headers, target } of alternative.encoding) {
+			if (
+				alternative.codec !== "multipart" ||
+				target.kind !== "property" ||
+				(contentType.length < 2 && headers.length === 0) ||
+				keys.has(target.name)
+			) {
+				continue
+			}
+
+			const folded = foldIdentifier(target.name, "camel")
+			const base = Result.isSuccess(folded) ? folded.success.name : "part"
+			const key = taken.has(base) ? suffixed(base, (candidate) => taken.has(candidate)) : base
+			taken.add(key)
+			keys.set(target.name, key)
+		}
+	}
+
+	return keys
+}
+
+/** A composed name as a SafeIdentifier, or none when the composition is a reserved word. */
+const composed = (name: string): Option.Option<SafeIdentifier> =>
+	Option.liftPredicate(name, isSafeIdentifier)
+
+/**
+ * The names a primary command `identifier` declares in its api module for `operation` (ApiNames), or none when one
+ * composition is no SafeIdentifier: the plan then takes the next suffix. Each multipart alternative that is not
+ * positional is a form, the first `<Cmd>Form`, the n-th `<Cmd>Form<n>`, and each of its parts whose Encoding lists
+ * several content types names their alias `<Form><Key>ContentType` after its form key (`partKeys`, which holds every
+ * such part).
+ */
+export const apiNamesOf = (
+	identifier: SafeIdentifier,
+	operation: Operation,
+	partKeys: ReadonlyMap<string, string>
+): Option.Option<ApiNames> => {
+	const capitalized = Str.capitalize(identifier)
+	const forms = Arr.filter(
+		operation.body?.alternatives ?? [],
+		(alternative) => alternative.codec === "multipart" && !isPositionalBody(alternative)
+	)
+	const formNames = Option.all(
+		Arr.map(forms, (alternative, index) =>
+			Option.gen(function* () {
+				const form = yield* composed(`${capitalized}Form${index === 0 ? "" : String(index + 1)}`)
+				const choices = Arr.flatMap(alternative.encoding, ({ contentType, target }) => {
+					if (target.kind !== "property" || contentType.length < 2) {
+						return []
+					}
+
+					const key = partKeys.get(target.name)
+
+					return key === undefined ? [] : [[target.name, key] as const]
+				})
+				const contentTypes = yield* Option.all(
+					Arr.map(choices, ([part, key]) =>
+						Option.map(
+							composed(`${form}${Str.capitalize(key)}ContentType`),
+							(alias) => [part, alias] as const
+						)
+					)
+				)
+
+				return [alternative.mediaType, { contentTypes: new Map(contentTypes), form }] as const
+			})
+		)
+	)
+
+	return Option.gen(function* () {
+		return {
+			bodies: yield* composed(`${capitalized}Bodies`),
+			builder: identifier,
+			events: yield* composed(`${identifier}Events`),
+			forms: new Map(yield* formNames),
+			input: yield* composed(`${capitalized}Input`),
+			media: yield* composed(`${identifier}Media`),
+			meta: yield* composed(`${identifier}Meta`),
+			security: yield* composed(`${identifier}Security`)
+		}
+	})
+}
+
+/** Every name an api module declares for one primary command, in one list. */
+export const apiNameList = (names: ApiNames): readonly SafeIdentifier[] => [
+	names.builder,
+	names.meta,
+	names.media,
+	names.security,
+	names.events,
+	names.input,
+	names.bodies,
+	...Arr.flatMap([...names.forms.values()], ({ contentTypes, form }) => [
+		form,
+		...contentTypes.values()
+	])
 ]
 
 /** The first `<base><n>` for `n >= 2` that `admit` admits (design D-NAME1: fold plus a numeric suffix). */
@@ -578,8 +717,17 @@ export const suffixedIdentifier = (
 	base: SafeIdentifier,
 	taken: (candidate: string) => boolean
 ): SafeIdentifier =>
+	suffixedAdmitted(base, (free) => Option.liftPredicate(free, (name) => !taken(name)))
+
+/**
+ * What `admit` gives the first `<base><n>` for `n >= 2` it admits, each candidate a SafeIdentifier (design D-NAME1).
+ */
+export const suffixedAdmitted = <Admitted>(
+	base: SafeIdentifier,
+	admit: (candidate: SafeIdentifier) => Option.Option<Admitted>
+): Admitted =>
 	firstSuffixed(base, (candidate) =>
-		Option.filter(Option.liftPredicate(candidate, isSafeIdentifier), (free) => !taken(free))
+		Option.flatMap(Option.liftPredicate(candidate, isSafeIdentifier), admit)
 	)
 
 const byName = Order.mapInput(Order.String, (flag: { readonly name: string }) => flag.name)

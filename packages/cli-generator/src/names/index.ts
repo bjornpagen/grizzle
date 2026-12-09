@@ -29,21 +29,25 @@ import {
 	commandName,
 	credentialNames,
 	draftFlags,
+	apiNameList,
+	apiNamesOf,
 	envPrefixOf,
-	familyOf,
 	isWholeBodyFlag,
 	makeCollector,
 	overrideSite,
 	reservedEnvNames,
 	rootNamespace,
 	siteOf,
+	partKeysOf,
 	skipHint,
+	suffixedAdmitted,
 	suffixedIdentifier
 } from "#names/plan.ts"
 import type {
 	Code,
 	Collector,
 	CommandNameSource,
+	CommandRole,
 	CredentialNames,
 	Draft,
 	DraftContext,
@@ -62,6 +66,8 @@ import type {
 import { reservedCommandNames, reservedEnvSuffixes, reservedFlagNames } from "#names/reserved.ts"
 
 export type {
+	ApiNames,
+	FormNames,
 	PlannedCertificate,
 	PlannedCommand,
 	PlannedFlag,
@@ -1049,9 +1055,11 @@ const planFlags = (
 
 /**
  * Command identifiers of one emitted module. The scope reserves the names its module holds (the
- * fixed namespaces, and the root's own names or a group's `group`), the api namespace aliases (its own and those its alias commands call) and
- * every command's `<cmd>Meta`, `<cmd>Media`, `<cmd>Security` and `<Cmd>Input`; identifiers compare
- * exactly and a clash renames by suffix (SM-6). Visible names never change.
+ * fixed namespaces, and the root's own names or a group's `group`) and the api namespace aliases
+ * (its own and those its alias commands call). Commands claim names in module order: an alias its
+ * identifier, a primary its identifier with every name its api module declares for it (`apiNamesOf`),
+ * all at once, so a base is kept only when its whole family is free and a clash renames the whole
+ * family by suffix (SM-6). Identifiers compare exactly. Visible names never change.
  */
 const planModule = (
 	entries: readonly Named[],
@@ -1060,27 +1068,42 @@ const planModule = (
 	flagPlans: FlagPlans,
 	collector: Collector
 ): readonly PlannedCommand[] => {
-	const bases = Arr.map(entries, (entry) => identifierOf(entry.name, "camel"))
-	const taken = new Set([...reserved, ...Arr.flatMap(bases, ({ name }) => familyOf(name))])
-	const assigned = new Set<string>()
-	const used = (candidate: string): boolean => taken.has(candidate) || assigned.has(candidate)
-	const clash = (candidate: string): boolean =>
-		used(candidate) || Arr.some(familyOf(candidate), used)
+	const taken = new Set(reserved)
 
-	return Arr.map(entries, (entry, index) => {
-		const base = bases[index] ?? identifierOf(entry.name, "camel")
+	return Arr.map(entries, (entry) => {
+		const base = identifierOf(entry.name, "camel")
 		const { operation } = entry
 		collector.folded(operation, "OPR-06", "Operation", operation.origin.pointer, [
 			...entry.notes,
 			...base.notes
 		])
 
-		const identifier = used(base.name) ? suffixedIdentifier(base.name, clash) : base.name
-		if (identifier !== base.name) {
-			for (const member of familyOf(identifier)) {
-				taken.add(member)
-			}
+		const flags = flagPlans.of(entry, drafts)
+		const claim = (identifier: SafeIdentifier): Option.Option<Claim> =>
+			Option.filter(
+				Option.map(
+					entry.alias === undefined
+						? Option.map(apiNamesOf(identifier, operation, flags.partKeys), (api): CommandRole => ({
+								_tag: "Primary",
+								api
+							}))
+						: Option.some<CommandRole>({ _tag: "Alias", index: entry.alias }),
+					(role): Claim => ({
+						identifier,
+						names: role._tag === "Primary" ? apiNameList(role.api) : [identifier],
+						role
+					})
+				),
+				({ names }) => !Arr.some(names, (name) => taken.has(name))
+			)
+		const { identifier, names, role } = Option.getOrElse(claim(base.name), () =>
+			suffixedAdmitted(base.name, claim)
+		)
+		for (const name of names) {
+			taken.add(name)
+		}
 
+		if (identifier !== base.name) {
 			collector.report(
 				operation,
 				code("OPR-06", "renamed"),
@@ -1093,25 +1116,26 @@ const planModule = (
 			)
 		}
 
-		assigned.add(identifier)
-
-		const command: Mutable<PlannedCommand> = {
+		return {
 			configKey: entry.site.configKey,
 			identifier,
 			name: entry.name,
 			operation,
+			role,
 			sources: { command: entry.commandSource, group: entry.groupSource },
-			...flagPlans.of(entry, drafts)
+			...flags
 		}
-		if (entry.alias !== undefined) {
-			command.alias = entry.alias
-		}
-
-		return command
 	})
 }
 
-type CommandFlags = Pick<PlannedCommand, "flags" | "positionals">
+/** A command's identifier, the names it claims in its module, and its role, which names them. */
+interface Claim {
+	readonly identifier: SafeIdentifier
+	readonly names: readonly SafeIdentifier[]
+	readonly role: CommandRole
+}
+
+type CommandFlags = Pick<PlannedCommand, "flags" | "partKeys" | "positionals">
 
 interface FlagPlans {
 	readonly of: (entry: Named, drafts: ReadonlyMap<Operation, Draft>) => CommandFlags
@@ -1132,7 +1156,10 @@ const makeFlagPlans = (collector: Collector): FlagPlans => {
 			}
 
 			const draft = drafts.get(entry.operation) ?? { flags: [], positionals: [] }
-			const planned = planFlags(entry, draft, collector)
+			const planned = {
+				...planFlags(entry, draft, collector),
+				partKeys: partKeysOf(entry.operation)
+			}
 			plans.set(entry.operation, planned)
 
 			return planned

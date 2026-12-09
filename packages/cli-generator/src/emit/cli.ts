@@ -74,14 +74,9 @@ import {
 } from "#names/domain.ts"
 import type { BodyConstant } from "#names/flatten.ts"
 import { flattenBody, isPositionalBody } from "#names/flatten.ts"
-import {
-	fixedIdentifier,
-	foldIdentifier,
-	type Identifier,
-	isIdentifier,
-	type SafeIdentifier
-} from "#names/fold.ts"
+import { fixedIdentifier, foldIdentifier, type Identifier, isIdentifier } from "#names/fold.ts"
 import type {
+	ApiNames,
 	NamePlan,
 	PlannedCommand,
 	PlannedFlag,
@@ -526,7 +521,7 @@ const bodyField = (operation: Operation, source: BodyFlagSource, store: FieldSto
  */
 interface Target {
 	readonly api: Binding
-	readonly identifier: SafeIdentifier
+	readonly names: ApiNames
 }
 
 interface CommandContext extends FieldStore {
@@ -2132,7 +2127,7 @@ const commandStatement = (
 
 		const namespace = ident(target.api.name)
 		const name = command.identifier
-		const metaName = yield* memberName(`${target.identifier}Meta`)
+		const metaName = yield* memberName(target.names.meta)
 		const meta = member(namespace, metaName)
 		const choices = choicesOf(command.operation)
 		const selection = bodySelection(command.operation)
@@ -2142,7 +2137,7 @@ const commandStatement = (
 			...Option.match(body, { onNone: () => [], onSome: (plan) => plan.args }),
 			...(yield* parameterInputs(command, context))
 		]
-		const builderName = yield* memberName(target.identifier)
+		const builderName = yield* memberName(target.names.builder)
 		const builder = member(namespace, builderName)
 		const built = call(builder, inputs.length === 0 ? [] : [obj(inputs)])
 		const send = fn(
@@ -2419,8 +2414,8 @@ const targetsOf = (plan: NamePlan): Effect.Effect<ReadonlyMap<Operation, Target>
 		return new Map(
 			Arr.flatMap(modules, ([commands, api]) =>
 				Arr.flatMap(commands, (command) =>
-					command.alias === undefined
-						? [[command.operation, { api, identifier: command.identifier }] as const]
+					command.role._tag === "Primary"
+						? [[command.operation, { api, names: command.role.api }] as const]
 						: []
 				)
 			)
