@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main f7467cd2: 74 fixed, 20 wrong, 292 open.
+the tables below read the last such line of each finding at main a37d2e6b: 79 fixed, 22 wrong, 285 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -158,7 +158,7 @@ the tables below read the last such line of each finding at main f7467cd2: 74 fi
 | [cli.5](cli.5.md) | N-MIGRATE | 1 | 0 | 1 | 0 | 1 | 0 | 0 |
 | [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 1 | 0 | 7 |
 | [cligen.2](cligen.2.md) | N-CLIGEN-EMIT | 8 | 4 | 3 | 1 | 1 | 0 | 7 |
-| [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 0 | 0 | 6 |
+| [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 1 | 0 | 5 |
 | [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 0 | 0 | 6 |
 | [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 0 | 0 | 7 |
 | [deploy-rest.1](deploy-rest.1.md) | N-SNAPSHOT | 2 | 0 | 1 | 1 | 0 | 0 | 2 |
@@ -169,10 +169,10 @@ the tables below read the last such line of each finding at main f7467cd2: 74 fi
 | [deploy-rest.4](deploy-rest.4.md) | N-LEDGER | 6 | 2 | 4 | 0 | 2 | 0 | 4 |
 | [fields.1](fields.1.md) | N-FIELDS | 5 | 1 | 1 | 3 | 4 | 1 | 0 |
 | [laws.1](laws.1.md) | N-LAWS-MODEL | 4 | 1 | 2 | 1 | 2 | 1 | 1 |
-| [laws.2-r2](laws.2-r2.md) | N-LAWS-MODEL | 5 | 2 | 2 | 1 | 0 | 0 | 5 |
-| [laws.2](laws.2.md) | N-LAWS-MODEL | 1 | 0 | 0 | 1 | 0 | 0 | 1 |
+| [laws.2-r2](laws.2-r2.md) | N-LAWS-MODEL | 5 | 2 | 2 | 1 | 0 | 1 | 4 |
+| [laws.2](laws.2.md) | N-LAWS-MODEL | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
 | [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 4 | 0 | 8 |
-| [laws.4](laws.4.md) | N-LAWS-MODEL | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| [laws.4](laws.4.md) | N-LAWS-MODEL | 1 | 1 | 0 | 0 | 1 | 0 | 0 |
 | [lower-exist.4](lower-exist.4.md) | N-LOWER-EXIST | 7 | 1 | 6 | 0 | 3 | 0 | 4 |
 | [roles.2](roles.2.md) | N-SCHEMA | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
 | [schema.1](schema.1.md) | N-SCHEMA | 4 | 0 | 0 | 4 | 0 | 4 | 0 |
@@ -196,8 +196,8 @@ the tables below read the last such line of each finding at main f7467cd2: 74 fi
 | [tc-runner2.2-r3](tc-runner2.2-r3.md) | N-TC-RUNNER | 9 | 5 | 4 | 0 | 0 | 0 | 9 |
 | [tc-runner2.2](tc-runner2.2.md) | N-TC-RUNNER | 10 | 7 | 1 | 2 | 0 | 0 | 10 |
 | [tc-runner2.3](tc-runner2.3.md) | N-TC-RUNNER | 3 | 2 | 1 | 0 | 0 | 0 | 3 |
-| [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 5 | 2 | 4 |
-| [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 8 | 1 | 4 |
+| [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 6 | 2 | 3 |
+| [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 10 | 1 | 2 |
 | [tests-oracle.3](tests-oracle.3.md) | N-ORACLE-RUNNER | 7 | 4 | 3 | 0 | 1 | 0 | 6 |
 | [tests-oracle.4](tests-oracle.4.md) | N-ORACLE-REF | 10 | 4 | 5 | 1 | 0 | 0 | 10 |
 | [tests-oracle.5](tests-oracle.5.md) | N-ORACLE-REF | 5 | 0 | 4 | 1 | 0 | 0 | 5 |
@@ -224,17 +224,17 @@ the tables below read the last such line of each finding at main f7467cd2: 74 fi
 | N-CHECKER | checker.1 | 8 | 2 | 1 | 5 |
 | N-CLI-GENERATE | cli.2 | 2 | 1 | 0 | 1 |
 | N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 2 | 0 | 14 |
-| N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 0 | 0 | 12 |
+| N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 1 | 0 | 11 |
 | N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 4 | 2 | 9 |
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
 | N-FIELDS | fields.1 | 5 | 4 | 1 | 0 |
-| N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 2 | 1 | 8 |
+| N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 3 | 3 | 5 |
 | N-LAWS-REPR | laws.3 | 12 | 4 | 0 | 8 |
 | N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 2 | 0 | 12 |
 | N-LOWER-EXIST | lower-exist.4 | 7 | 3 | 0 | 4 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
 | N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 0 | 0 | 33 |
-| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 14 | 3 | 14 |
+| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 17 | 3 | 11 |
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
 | N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 2 | 0 | 17 |
 | N-SQL | sql.1, sql.2 | 12 | 5 | 0 | 7 |
@@ -262,7 +262,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [borrows.4#3](borrows.4.md) | Key fields partly FK-carried and partly guard-pinned are refused | ADAPTED | S-ISO | N-BORROWS | small | 2 | fixed 854e3595 |
 | [cli.5#1](cli.5.md) | NOT VALID NOT NULL constraint passes drift as a valid one | ADAPTED | S-PLAN | N-MIGRATE | small | 2 | fixed 7c11ddd6 |
 | [cligen.1#5](cligen.1.md) | Schemaless JSON/form body fails the whole emitCli package | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 2 | fixed 0d6e8bfc |
-| [laws.4#1](laws.4.md) | Variant restatement skips field-op handles and misrewrites nested arm handles | ACCEPTED | S-PLAN | N-LAWS-MODEL | small | 2 | open |
+| [laws.4#1](laws.4.md) | Variant restatement skips field-op handles and misrewrites nested arm handles | ACCEPTED | S-PLAN | N-LAWS-MODEL | small | 2 | fixed d69d161a |
 | [lower-exist.4#1](lower-exist.4.md) | Fence plain check misses aggregate, window, SRF and volatile targets | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 2 | fixed bb935056 |
 | [lower-exist.4#2](lower-exist.4.md) | Partly held among tuple is stated only as per-column marginals | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 2 | fixed c7b8a6f5 |
 | [tc-gate1-r3#1](tc-gate1-r3.md) | Alias-spelled rejected rules silently disable standard, testing and Tailwind rules | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 2 | open |
@@ -351,7 +351,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [write-runtime.4#4](write-runtime.4.md) | writeRows rescans every row per part on the write hot path | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 3 | open |
 | [checker.1#4](checker.1.md) | QueryRead duplicates RootRole and splits the closed-import cache by read | ACCEPTED | S-LOWER | N-CHECKER | large | 3 | open |
 | [cligen.3#1](cligen.3.md) | Finding bag; buildRule keeps going after headersOf refuses | ACCEPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | open |
-| [cligen.3#2](cligen.3.md) | $ref siblings ignored by flatten and requirementOf | ADAPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | open |
+| [cligen.3#2](cligen.3.md) | $ref siblings ignored by flatten and requirementOf | ADAPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a2301e34 |
 | [deploy-rest.1#2](deploy-rest.1.md) | operations.md contradicts itself on GRANT TEMPORARY ON DATABASE and DBNAME | ADAPTED | S-PLAN | N-SNAPSHOT | large | 3 | open |
 | [tc-runner1.1#1](tc-runner1.1.md) | Proc stat parsed repeatedly; startedMillis 0 sentinel keeps raced helpers live | ACCEPTED | TOOLCHAIN | N-TC-TESTING | large | 3 | open |
 | [tc-runner2.2-r3#2](tc-runner2.2-r3.md) | One weigher computes every kill edit on run and verified, rehashing per runner | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 3 | open |
@@ -481,14 +481,14 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-oracle.1#6](tests-oracle.1.md) | Flat OracleFailure forces a dummy side on setup stages | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.1#7](tests-oracle.1.md) | Placement choice split across Placement and RunOptions with an unparsed name | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.1#8](tests-oracle.1.md) | Staged widens stage tags to string, defeating exhaustive mapping | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
-| [tests-oracle.1#9](tests-oracle.1.md) | SentProgram duplicates PartedStatement and drops the audit proof | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.1#9](tests-oracle.1.md) | SentProgram duplicates PartedStatement and drops the audit proof | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 20f12a63 |
 | [tests-oracle.1#10](tests-oracle.1.md) | CaseName home-rolls Option and LabelledCase mixes metadata into cases | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.2#4](tests-oracle.2.md) | secondPlan keeps the multiplier after the scaled reference gave up | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.2#5](tests-oracle.2.md) | Rollback failure on the reused owner session is silently ignored | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.2#7](tests-oracle.2.md) | Right side torn into undefined locals and ?? [] fallbacks | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.2#9](tests-oracle.2.md) | pattern TypedLiteral arm forces a runtime throw in inputText | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
-| [tests-oracle.2#10](tests-oracle.2.md) | OracleFailure misuses side for setup; fused parts checked after execution | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
-| [tests-oracle.2#11](tests-oracle.2.md) | slotValue collapses its failure modes into undefined | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.2#10](tests-oracle.2.md) | OracleFailure misuses side for setup; fused parts checked after execution | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 20f12a63 |
+| [tests-oracle.2#11](tests-oracle.2.md) | slotValue collapses its failure modes into undefined | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 20f12a63 |
 | [tests-oracle.2#13](tests-oracle.2.md) | runOracle doc describes per-statement runs, not one multiplexed statement | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.3#3](tests-oracle.3.md) | Duplicated oracle property builders with inconsistent Scope handling | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
 | [tests-oracle.3#4](tests-oracle.3.md) | ComparisonFailed eager report, unexported, duplicated by KillVerdict | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
@@ -609,8 +609,8 @@ The lanes judge these too; status as above.
 | [fields.1#2](fields.1.md) | domain<typeof key>() brand can be forged through OwnKeyOf | N-FIELDS | fixed 13066664 |
 | [fields.1#4](fields.1.md) | closedId/variant subset column duplication and holdsEvery predicate | N-FIELDS | fixed 12fc53be |
 | [laws.1#3](laws.1.md) | lawPatterns skips law columns and domain predicates | N-LAWS-MODEL | wrong |
-| [laws.2-r2#2](laws.2-r2.md) | compared/readsOf mishandle multi-field terms and guards over law columns | N-LAWS-MODEL | open |
-| [laws.2#1](laws.2.md) | FK merge loses laws or splits immediate and deferred copies | N-LAWS-MODEL | open |
+| [laws.2-r2#2](laws.2-r2.md) | compared/readsOf mishandle multi-field terms and guards over law columns | N-LAWS-MODEL | wrong |
+| [laws.2#1](laws.2.md) | FK merge loses laws or splits immediate and deferred copies | N-LAWS-MODEL | wrong |
 | [roles.2#1](roles.2.md) | Broken DDL dependency graph for filter functions, probes and policies (truncated) | N-SCHEMA | wrong |
 | [schema.1#1](schema.1.md) | Not a finding: attachment AGENTS.md listed as received | N-SCHEMA | wrong |
 | [schema.1#2](schema.1.md) | Not a finding: attachment SKILL.md listed as received | N-SCHEMA | wrong |
