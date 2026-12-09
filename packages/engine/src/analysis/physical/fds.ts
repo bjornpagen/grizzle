@@ -644,13 +644,7 @@ export class Dependencies {
 			...implications.map((i) => i.just.context),
 			...points.map((p) => p.just.context)
 		])
-		this.stages = evidenceContexts
-			.filter((c) => used.has(c))
-			.toSorted((a, b) => (lessDemanding(a, b) ? -1 : lessDemanding(b, a) ? 1 : 0))
-			.filter((c, i, all) => {
-				const prior = all[i - 1]
-				return prior === undefined || lessDemanding(prior, c)
-			})
+		this.stages = evidenceContexts.filter((c) => used.has(c))
 	}
 
 	/**

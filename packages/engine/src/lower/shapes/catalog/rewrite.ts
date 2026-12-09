@@ -5,7 +5,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { type CatalogRule, type Certificate, makeCertificate } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
-import type { EvidenceContext, Grounds } from "#compiler/ir/evidence.ts"
+import { type Grounds, strongest } from "#compiler/ir/evidence.ts"
 import type { OpId } from "#compiler/ir/expr.ts"
 import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
@@ -30,26 +30,6 @@ interface Applied extends Grounds {
 
 type Recognizer = (cx: CatalogContext, cell: Cell) => Applied
 
-/**
- * The context a rewrite needs: the narrowest its premises hold in (immediate facts hold at every statement, query-local
- * deductions only in this query).
- */
-const weakest = (contexts: ReadonlyArray<EvidenceContext>): EvidenceContext => {
-	const order: ReadonlyArray<EvidenceContext> = [
-		"queryLocal",
-		"validatedTx",
-		"committedSnapshot",
-		"immediate"
-	]
-	let narrowest: EvidenceContext = "immediate"
-	for (const c of contexts) {
-		if (order.indexOf(c) < order.indexOf(narrowest)) {
-			narrowest = c
-		}
-	}
-	return contexts.length === 0 ? "queryLocal" : narrowest
-}
-
 const families: ReadonlyArray<{
 	readonly name: string
 	readonly kinds: ReadonlyArray<RelKind>
@@ -65,7 +45,7 @@ const families: ReadonlyArray<{
 				inputs: r.inputs,
 				outputs: r.outputs,
 				premises: r.keys.flatMap((k) => k.premises),
-				context: weakest(r.keys.map((k) => k.context)),
+				context: strongest(r.keys.map((k) => k.context)),
 				equality: []
 			}
 		}
@@ -83,7 +63,7 @@ const families: ReadonlyArray<{
 					r.premises.length === 0
 						? [{ kind: "node", node: cell.id }]
 						: r.premises.flatMap((k) => k.premises),
-				context: weakest(r.premises.map((k) => k.context)),
+				context: strongest(r.premises.map((k) => k.context)),
 				equality: []
 			}
 		}

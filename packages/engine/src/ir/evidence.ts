@@ -2,13 +2,13 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import type { ConstraintName, LawId, NodeId, ParamId } from "#compiler/core/ids.ts"
 import type { KeySet } from "#compiler/ir/rel.ts"
 
-/** The validity contexts evidence can hold in, from strongest to weakest scope. */
-export const evidenceContexts = [
-	"immediate",
-	"committedSnapshot",
-	"validatedTx",
-	"queryLocal"
-] as const
+/**
+ * The validity contexts evidence can hold in, least demanding first, the one order every consumer reads: a query's own
+ * facts hold wherever it runs, an immediate constraint at every statement, and a committed-snapshot fact (a deferred
+ * law's, which holds at COMMIT) only in a snapshot of committed facts. A claim resting on several needs the last of them
+ * (strongest).
+ */
+export const evidenceContexts = ["queryLocal", "immediate", "committedSnapshot"] as const
 export type EvidenceContext = (typeof evidenceContexts)[number]
 
 /**
@@ -155,34 +155,25 @@ export const samePremise = (a: Premise, b: Premise): boolean => {
 	}
 }
 
+/** A context's place in the one order (evidenceContexts), least demanding first. */
+const rank = (context: EvidenceContext): number => evidenceContexts.indexOf(context)
+
 /**
- * The validity contexts an execution context admits. A snapshot read may rely on lawful committed-snapshot facts; a
- * transaction (a read-back) relies only on immediate constraints, because every deferred law may
- * still be false before COMMIT. Validated-transaction evidence needs a defined validation point,
- * which no execution context provides, so neither admits it.
+ * The most demanding context an execution context admits; it admits every context before it in the one order. A
+ * snapshot read may rely on lawful committed-snapshot facts; a transaction (a read-back) relies only on immediate
+ * constraints, because every deferred law may still be false before COMMIT.
  */
-const admits: Readonly<Record<TemplateContext, ReadonlyArray<EvidenceContext>>> = {
-	snapshot: ["immediate", "committedSnapshot", "queryLocal"],
-	transaction: ["immediate", "queryLocal"]
+const ceiling: Readonly<Record<TemplateContext, EvidenceContext>> = {
+	snapshot: "committedSnapshot",
+	transaction: "immediate"
 }
 
 export const contextAdmits = (execution: TemplateContext, item: EvidenceContext): boolean =>
-	admits[execution].includes(item)
+	rank(item) <= rank(ceiling[execution])
 
-const contextRank: Readonly<Record<EvidenceContext, number>> = {
-	queryLocal: 0,
-	immediate: 1,
-	validatedTx: 2,
-	committedSnapshot: 3
-}
-
-/** The most demanding of several evidence contexts: what a claim resting on all of them needs. */
+/** The most demanding of several evidence contexts: what a claim resting on all of them needs, query-local of none. */
 export const strongest = (contexts: ReadonlyArray<EvidenceContext>): EvidenceContext =>
-	contexts.reduce<EvidenceContext>(
-		(a, b) => (contextRank[b] > contextRank[a] ? b : a),
-		"queryLocal"
-	)
+	contexts.reduce<EvidenceContext>((a, b) => (rank(b) > rank(a) ? b : a), "queryLocal")
 
 /** Whether a claim resting on context `a` holds wherever one resting on `b` does, and somewhere more. */
-export const lessDemanding = (a: EvidenceContext, b: EvidenceContext): boolean =>
-	contextRank[a] < contextRank[b]
+export const lessDemanding = (a: EvidenceContext, b: EvidenceContext): boolean => rank(a) < rank(b)

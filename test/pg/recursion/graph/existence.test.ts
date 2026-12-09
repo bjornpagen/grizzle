@@ -100,9 +100,9 @@ export const endpointExistenceDuringDeferredViolationsTheTransactionArtifactOfEa
 		kills: [
 			{
 				file: "packages/engine/src/ir/evidence.ts",
-				original: '\ttransaction: ["immediate", "queryLocal"]',
-				replacement: '\ttransaction: ["immediate", "committedSnapshot", "queryLocal"]',
-				why: "A transaction admits committed-snapshot evidence (ir/evidence.ts admits), so a deferred containment, which may be false before COMMIT, proves existence inside a transaction."
+				original: '\ttransaction: "immediate"',
+				replacement: '\ttransaction: "committedSnapshot"',
+				why: "A transaction admits committed-snapshot evidence (ir/evidence.ts ceiling), so a deferred containment, which may be false before COMMIT, proves existence inside a transaction."
 			}
 		]
 	})

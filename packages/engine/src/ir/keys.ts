@@ -870,7 +870,6 @@ const ownGrounding = (
 const premiseless: Readonly<Record<EvidenceContext, Grounding>> = {
 	immediate: { premises: new Map(), context: "immediate" },
 	committedSnapshot: { premises: new Map(), context: "committedSnapshot" },
-	validatedTx: { premises: new Map(), context: "validatedTx" },
 	queryLocal: { premises: new Map(), context: "queryLocal" }
 }
 
