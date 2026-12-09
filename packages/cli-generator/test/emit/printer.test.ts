@@ -186,6 +186,14 @@ export const printedModule = property.explore(moduleSpace, {
 			reason:
 				"a call statement of 101 columns whose last argument is an arrow with the body `({})`: nothing in the hugged arrow breaks, so the formatter breaks the argument list one per line, where the printer hugged the arrow on one line past column 100 (found by FIX01's rotating stream, red on eocg main)",
 			since: "2026-11-20"
+		},
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/emit/printer.test.ts#printedModule:-:0.1.0.1.0.0.0.1.1.1.0.2.4.0.1.1.0.0.3.0.4.0.0.9.0.5.0.2.0.1.1.2.0.8.0.0.0"
+			),
+			reason:
+				'a property of a 33-column key whose value, `new a.pipe(Serialize, import("effect"), [1.0000000000000001e23])`, does not fit beside it: the formatter hugs no array of numbers after other arguments, one number as much as several, and breaks the argument list one per line, where the printer hugged the array of one number (found by N-CLIGEN-EMIT\'s rotating stream at seed 0x6c23da49, red on main f285d3fc)',
+			since: "2026-12-09"
 		}
 	],
 	budget: { floor: 75, steered: 1500 },
@@ -229,6 +237,12 @@ export const printedModule = property.explore(moduleSpace, {
 			replacement:
 				'\texpr._tag === "Boolean" ||\n\t(expr._tag === "Object" && expr.entries.length === 0)\n\n/**\n * A chain the formatter cannot break well',
 			why: "An empty object reads as a short argument, so a chain taking `{}` that does not fit beside `=` moves below it whole, where the formatter breaks its argument list beside `=`; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/printer.ts",
+			original: '\t\tArr.every(last.elements, (element) => element._tag === "Number")\n\t)',
+			replacement: "\t\tisNumberList(last.elements)\n\t)",
+			why: "Only an array of two or more numbers is kept from hugging, the count that fills an array, so a call whose last argument is an array of one number hugs it where the formatter breaks the argument list one per line; the property fails."
 		}
 	]
 })

@@ -842,6 +842,10 @@ const huggable = (expr: Expr): boolean => {
 	)
 }
 
+/**
+ * Whether the last argument hugs (measured): it is huggable and the argument before it is not of its kind; an array
+ * beside one arrow does not, nor does an array of numbers after other arguments, one number as much as several.
+ */
 const canHug = (args: readonly Expr[]): boolean => {
 	const last = args.at(-1)
 	const before = args.at(-2)
@@ -853,7 +857,11 @@ const canHug = (args: readonly Expr[]): boolean => {
 		return false
 	}
 
-	return !(args.length > 1 && last._tag === "Array" && isNumberList(last.elements))
+	return !(
+		args.length > 1 &&
+		last._tag === "Array" &&
+		Arr.every(last.elements, (element) => element._tag === "Number")
+	)
 }
 
 const renderMovedBody = (expr: ArrowExpr, indent: number, tail: number, render: Render) => {
