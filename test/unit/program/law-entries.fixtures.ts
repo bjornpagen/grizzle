@@ -1,7 +1,6 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { boolean, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { encode, withoutSourceLocs } from "#compiler/core/canonical.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
@@ -125,7 +124,7 @@ const cataloguedDomain = "Catalogued_units"
 const declaredAs = <S extends object>(at: Option.Option<number>, declaration: S): S =>
 	Option.match(at, {
 		onNone: () => declaration,
-		onSome: (i) => lawBuilder(catalogAt(i), declaration)
+		onSome: (i) => lawBuilder(catalogAt(i), declaration, [])
 	})
 
 const domainKey = Symbol("domain")
@@ -236,23 +235,16 @@ export const cataloguedEntries = (c: Catalogued): ReadonlyArray<readonly [string
 /** The catalog entry of index `at`, as law(...) takes it. */
 export const catalogAt = (at: number) => defined(catalog[at], "a catalog entry")
 
-/**
- * The text every copy of an unsealed unit statement shares, its description's canonical text apart from source
- * locations: an unsealed unit states no law, but law(...) gives it an entry, one over its copies, so two copies that
- * declare two entries are refused as two statements of one law are. None for every other statement, a sealed unit's
- * among them, whose entry is its seal law's.
- */
-export const unitText = (statement: Statement): Option.Option<string> => {
-	const desc = statementDescOf(statement)
-	return desc?.kind === "unit" && !desc.sealed
-		? Option.some(succeeded(encode(desc, withoutSourceLocs), "a unit's canonical text"))
-		: Option.none()
-}
-
-/** Whether a statement value states laws a catalog entry can name: every statement but a mutable and a race. */
+/** Whether a statement value states laws a catalog entry can name: every statement but a mutable, a race and an unsealed
+ * unit. */
 export const statesLaws = (statement: Statement): boolean => {
-	const kind = statementDescOf(statement)?.kind
-	return kind !== "mutable" && kind !== "race" && ownedKind(statement) !== undefined
+	const desc = statementDescOf(statement)
+	return (
+		desc?.kind !== "mutable" &&
+		desc?.kind !== "race" &&
+		!(desc?.kind === "unit" && !desc.sealed) &&
+		ownedKind(statement) !== undefined
+	)
 }
 
 /**
@@ -270,7 +262,7 @@ export const namedSubjectOf = (
 	const name = (s: Statement, at: number): Statement =>
 		Option.match(c.declared[at] ?? Option.none<number>(), {
 			onNone: () => s,
-			onSome: (i) => (statesLaws(s) ? lawBuilder(catalogAt(i), s) : s)
+			onSome: (i) => (statesLaws(s) ? lawBuilder(catalogAt(i), s, []) : s)
 		})
 	const baseStatements = Arr.map(base.statements, name)
 	const catalogued = cataloguedOf(c.catalogued)

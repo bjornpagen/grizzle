@@ -9,7 +9,7 @@ import { quoteString } from "#compiler/core/text.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
@@ -40,7 +40,7 @@ const Tag = relation(
 const Content = schema(
 	"FoundingNeeds",
 	[Item, Part, Tag],
-	[sealed(unit("Package", { package: int4 }))]
+	[unit.sealed("Package", { package: int4 })]
 )
 
 /** Each item's parts: a join of Item and Part, which needs a row of each at a package to derive one there. */

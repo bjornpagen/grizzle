@@ -28,7 +28,7 @@ import { baseArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts
 import { Fn } from "#compiler/public/compute.ts"
 import { int2, int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
-import { fn, relation, row, rows, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { fn, relation, row, rows, schema, unit } from "#compiler/public/schema.ts"
 import { fullRoleDesc, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { servedImportsOf } from "#compiler/schema/reach.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
@@ -154,7 +154,7 @@ const contentOf = (sealing: Sealing) =>
 		[Node, Attribute, Visit, Seen, admitLesson, admitPaths, admitPackages],
 		[
 			sealing === "sealed"
-				? sealed(unit("Package", { package: int4 }))
+				? unit.sealed("Package", { package: int4 })
 				: unit("Package", { package: int4 })
 		]
 	)

@@ -130,7 +130,7 @@ export const derivedEntry = (law: StatedLaw): LawEntry => {
 				`relation.generated(${quoted(law.relation)}, …) field ${quoted(law.field)}`
 			)
 		case "sealed":
-			return derived(`sealed ${law.unit}`, `sealed(unit(${quoted(law.unit)}, …))`)
+			return derived(`sealed ${law.unit}`, `unit.sealed(${quoted(law.unit)}, …)`)
 	}
 }
 

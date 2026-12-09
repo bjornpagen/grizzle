@@ -8,7 +8,7 @@ import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query } from "#compiler/public/query.ts"
-import { login, relation, role, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { login, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Generated, generatedTemplate, type Installed } from "#test/support/install-migrate.ts"
@@ -34,8 +34,10 @@ const Note = relation("Note", { sheet: int4, line: int4 }, ["sheet", "line"])
  */
 const sheetsShape = (name: string, sealedUnit: boolean) => {
 	const relations = { Sheet, Cover, Cell, Note } as const
-	const declared = unit("Sheet", { sheet: int4 })
-	const base = schema(name, [Sheet, Cover, Cell, Note], [sealedUnit ? sealed(declared) : declared])
+	const declared = sealedUnit
+		? unit.sealed("Sheet", { sheet: int4 })
+		: unit("Sheet", { sheet: int4 })
+	const base = schema(name, [Sheet, Cover, Cell, Note], [declared])
 	const writer = role(base, "writer", relations, {
 		writes: { Sheet: "insert", Cover: "insert", Cell: "insert", Note: "insert" },
 		contexts: [],

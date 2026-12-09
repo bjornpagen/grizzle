@@ -290,12 +290,14 @@ export const raceBuilder = <R>(relation: R): Race<R> =>
 const admitUnit = (
 	name: unknown,
 	heading: unknown,
+	sealed: boolean,
 	extra: ReadonlyArray<unknown>
 ): StatementDesc => {
-	const label = `unit ${typeof name === "string" ? name : "?"}`
+	const builder = sealed ? "unit.sealed" : "unit"
+	const label = `${builder} ${typeof name === "string" ? name : "?"}`
 	const unitName = requireName(name, label, "a unit's name")
 	if (extra.length > 0) {
-		throw malformed(label, "unit(name, heading): two arguments")
+		throw malformed(label, `${builder}(name, heading): two arguments`)
 	}
 	if (!isPlainRecord(heading)) {
 		throw malformed(label, "a heading, a record of field descriptors")
@@ -321,61 +323,27 @@ const admitUnit = (
 		kind: "unit",
 		name: unitName,
 		heading: fields,
-		sealed: false,
+		sealed,
 		loc: builderLoc(label, [unitName, "unit"])
 	})
 }
 
-/** The value holds its name and a frozen copy of its heading, unsealed. */
-export const unitBuilder = <const Name extends string, const Heading extends object>(
+/**
+ * unit(name, heading) and unit.sealed(name, heading): the value holds its name, a frozen copy of its heading, and
+ * whether it is sealed at founding, as its builder states it.
+ */
+export const unitBuilder = <
+	const Name extends string,
+	const Heading extends object,
+	const Sealed extends boolean
+>(
 	name: Name,
 	heading: Heading,
+	sealed: Sealed,
 	extra: ReadonlyArray<unknown>
-): Unit<Name, Heading, false> => {
-	const desc = admitUnit(name, heading, extra)
-	return ownedStatement({ kind: "unit", name, heading: frozenCopy(heading), sealed: false }, desc)
-}
-
-/**
- * The admission core of sealed(...): a unit statement unit(...) made, unsealed, its Description the unit's sealed. That
- * its relations are closed is ownership's, which sees every relation under it (schema/own.ts ownUnits).
- */
-const admitSealed = (
-	target: unknown,
-	extra: ReadonlyArray<unknown>
-): { readonly desc: StatementDesc; readonly entry: CanonicalStatement["entry"] } => {
-	const stated = ownedEntry(target, "statement")
-	const desc = stated?.desc
-	if (stated === undefined || desc?.kind !== "unit") {
-		throw malformed("sealed", "sealed(unit): a unit, unit(name, heading)'s value")
-	}
-	const label = `sealed unit ${desc.name}`
-	if (extra.length > 0) {
-		throw malformed(label, "sealed(unit): one argument")
-	}
-	if (desc.sealed) {
-		throw malformed(label, "a unit sealed once: sealed(unit(name, heading))")
-	}
-	return {
-		desc: admitted({ ...desc, sealed: true, loc: builderLoc(label, [desc.name, "unit"]) }),
-		entry: stated.content.canonical.entry
-	}
-}
-
-/**
- * sealed(unit): the unit, sealed at founding; the value holds the unit's name and heading, and the catalog entry the
- * unit carries (law(...)), so a law's entry and the seal are given in either order.
- */
-export const sealedBuilder = <const Name extends string, const Heading>(
-	target: Unit<Name, Heading, false>,
-	extra: ReadonlyArray<unknown>
-): Unit<Name, Heading, true> => {
-	const { desc, entry } = admitSealed(target, extra)
-	return ownedCanonical(
-		{ kind: "unit", name: target.name, heading: target.heading, sealed: true },
-		desc,
-		{ ...canonicalStatementOf(desc), entry }
-	)
+): Unit<Name, Heading, Sealed> => {
+	const desc = admitUnit(name, heading, sealed, extra)
+	return ownedStatement({ kind: "unit", name, heading: frozenCopy(heading), sealed }, desc)
 }
 
 /**

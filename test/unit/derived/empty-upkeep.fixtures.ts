@@ -17,7 +17,6 @@ import {
 	on,
 	relation,
 	schema,
-	sealed,
 	unit
 } from "#compiler/public/schema.ts"
 import { ownedInput } from "#test/support/policy.ts"
@@ -61,8 +60,11 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 		["use"],
 		Arr.map(uses, (use) => ({ lexical: 1n, use }))
 	)
-	const kid = unit("Kid", { child: int8 })
-	const units = { founded: [sealed(kid)], delta: [kid], view: [] }[shape.held]
+	const units = {
+		founded: [unit.sealed("Kid", { child: int8 })],
+		delta: [unit("Kid", { child: int8 })],
+		view: []
+	}[shape.held]
 	const base = schema("Base", [Item, Held, Roster, Use], units)
 	const definition = query(base).rule((r) => {
 		const { child, number, lexical } = v(Item, "i")

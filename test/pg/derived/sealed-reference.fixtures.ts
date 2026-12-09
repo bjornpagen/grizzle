@@ -12,16 +12,7 @@ import { Array as Arr, Effect, Formatter, Order } from "effect"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { domain, bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import {
-	contained,
-	derived,
-	mutable,
-	on,
-	relation,
-	schema,
-	sealed,
-	unit
-} from "#compiler/public/schema.ts"
+import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { asDataStep } from "#test/support/data-step.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
@@ -89,7 +80,7 @@ const Base = schema(
 	[
 		unit("Learner", { child: Child }),
 		mutable(Note),
-		sealed(unit("Package", { package: PackageNo })),
+		unit.sealed("Package", { package: PackageNo }),
 		contained(on(Item, "package"), on(Package, "package")),
 		contained(on(Hint, "package", "item"), on(Item, "package", "item")),
 		contained(on(Attempt, "package", "item"), on(Item, "package", "item")),

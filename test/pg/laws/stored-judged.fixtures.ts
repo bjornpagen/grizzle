@@ -16,7 +16,6 @@ import {
 	on,
 	relation,
 	schema,
-	sealed,
 	unit
 } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -98,11 +97,12 @@ type Seal = "sealed" | "unsealed"
  * among them.
  */
 const judgedSchema = (seal: Seal) => {
-	const Package = unit("Package", { pkg: int4 })
+	const Package =
+		seal === "sealed" ? unit.sealed("Package", { pkg: int4 }) : unit("Package", { pkg: int4 })
 	const Base = schema(
 		seal === "sealed" ? "SealedJudged" : "UnsealedJudged",
 		[BaseType, Mappable, Node, Decl, Allowed, Anchor],
-		[seal === "sealed" ? sealed(Package) : Package]
+		[Package]
 	)
 	const Mapped = derived(
 		"Mapped",

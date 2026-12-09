@@ -2224,7 +2224,7 @@ export type RefusingObject =
  *   whichever domain PostgreSQL reports, the variant's own or the domain's or pattern's domain of an arm's field;
  * - `generated`: a generated field, by its relation and field: its term has a value at every row, which a closed read
  *   `C.at` at a key its closed relation holds no row at does not, so PostgreSQL refuses the row by the column's NOT NULL;
- * - `sealed`: a sealed unit's seal, sealed(unit(name, heading)), by the unit's name: every row of every relation under
+ * - `sealed`: a sealed unit's seal, unit.sealed(name, heading), by the unit's name: every row of every relation under
  *   it at a key is inserted by the one transaction that founds it there, which each member's seal trigger refuses
  *   otherwise at the statement that inserts the row.
  *

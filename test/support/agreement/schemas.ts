@@ -2617,6 +2617,7 @@ const statementValue = (
 			return unitBuilder(
 				s.heading.name,
 				{ [s.heading.field]: fieldValue(s.heading.type, rosters, domains) },
+				false,
 				[]
 			)
 	}

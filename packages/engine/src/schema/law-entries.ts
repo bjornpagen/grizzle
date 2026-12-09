@@ -20,7 +20,7 @@ const anEntry = "a catalog entry { name, source }, each a nonempty storable text
 
 /** What law(...) takes for the declaration it names. */
 const aDeclaration =
-	"a declaration a law comes from: a statement built by key, check, contained, mirrors, series, ordered, counted, tree or fold, a relation, a field generated(type, term) made, a str.regex, str.and or str.bytes type, or a domain"
+	"a declaration a law comes from: a statement built by key, check, contained, mirrors, series, ordered, counted, tree, fold or unit.sealed, a relation, a field generated(type, term) made, a str.regex, str.and or str.bytes type, or a domain"
 
 /** A catalog entry its author declares, read once, here: a plain record of a name and a source, nonempty texts. */
 const admitEntry = (entry: unknown): DeclaredEntry => {
@@ -92,11 +92,19 @@ const held = <S extends object>(
  * - a domain, for its law.
  *
  * law(...) returns a copy of the declaration owned or registered as the declaration is, with the entry, and leaves the
- * declaration as it was (`declared`). A mutable and a race state no law; a value of any other kind declares none; and a
- * declaration given an entry already is refused (MalformedDescription).
+ * declaration as it was (`declared`). A mutable, a race and an unsealed unit state no law; a value of any other kind
+ * declares none; and a declaration given an entry already, or a JavaScript caller's argument past the declaration, is
+ * refused (MalformedDescription).
  */
 
-export const lawBuilder = <S extends object>(entry: unknown, declaration: S): S => {
+export const lawBuilder = <S extends object>(
+	entry: unknown,
+	declaration: S,
+	extra: ReadonlyArray<unknown>
+): S => {
+	if (extra.length > 0) {
+		throw malformed("law", "law(entry, declaration): two arguments")
+	}
 	const named = admitEntry(entry)
 	const expansion = ownedEntry(declaration, "expansion")
 	if (expansion !== undefined) {
@@ -111,7 +119,11 @@ export const lawBuilder = <S extends object>(entry: unknown, declaration: S): S 
 	}
 	const stated = ownedEntry(declaration, "statement")
 	if (stated !== undefined) {
-		if (stated.desc.kind === "mutable" || stated.desc.kind === "race") {
+		if (
+			stated.desc.kind === "mutable" ||
+			stated.desc.kind === "race" ||
+			(stated.desc.kind === "unit" && !stated.desc.sealed)
+		) {
 			throw malformed("law", aDeclaration)
 		}
 		return ownedCopy(declaration, {

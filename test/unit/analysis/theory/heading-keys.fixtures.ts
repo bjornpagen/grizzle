@@ -8,16 +8,7 @@ import { identifierOf } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import {
-	derived,
-	key,
-	on,
-	relation,
-	schema,
-	sealed,
-	select,
-	unit
-} from "#compiler/public/schema.ts"
+import { derived, key, on, relation, schema, select, unit } from "#compiler/public/schema.ts"
 import type { Carrier } from "#compiler/types/core/phantom.ts"
 import type { RuleReadDerived } from "#compiler/types/derived/derived.ts"
 import type { Showing } from "#compiler/types/schema/statements.ts"
@@ -112,7 +103,7 @@ const baseOf = (holding: Holding) =>
 	schema(
 		"HeadingKeysBase",
 		[Own, Carried],
-		holding === "stored" ? [sealed(unit("Book", { number: int4 }))] : []
+		holding === "stored" ? [unit.sealed("Book", { number: int4 })] : []
 	)
 
 /** Start's heading: the columns every arm delivers, an int4 each, or an aggregate's count as its generation. */

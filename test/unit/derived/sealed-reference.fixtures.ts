@@ -17,16 +17,7 @@ import {
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { domain, bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import {
-	contained,
-	derived,
-	on,
-	relation,
-	schema,
-	sealed,
-	select,
-	unit
-} from "#compiler/public/schema.ts"
+import { contained, derived, on, relation, schema, select, unit } from "#compiler/public/schema.ts"
 
 const childKey = Symbol("Child")
 /** A learner, by a number of its own type, so no package's number leads a learner's key. */
@@ -178,7 +169,7 @@ const baseOf = (c: ReferenceCase) =>
 		[
 			unit("Learner", { child: Child }),
 			c.sealing === "sealed"
-				? sealed(unit("Package", { package: PackageNo }))
+				? unit.sealed("Package", { package: PackageNo })
 				: unit("Package", { package: PackageNo }),
 			contained(on(Item, "package"), on(Package, "package")),
 			contained(on(Hint, "package", "item"), on(Item, "package", "item")),

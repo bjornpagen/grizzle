@@ -32,7 +32,6 @@ import {
 	relation,
 	role,
 	schema,
-	sealed,
 	unit,
 	wholeEntriesOf
 } from "#compiler/public/schema.ts"
@@ -75,7 +74,7 @@ export const builtOf = (name: string) => {
 		[Package, Item, Attempt, Grant],
 		[
 			unit("Learner", { child: Child }),
-			sealed(unit("Package", { package: PackageNo })),
+			unit.sealed("Package", { package: PackageNo }),
 			contained(on(Item, "package"), on(Package, "package")),
 			contained(on(Attempt, "package", "item"), on(Item, "package", "item"))
 		]

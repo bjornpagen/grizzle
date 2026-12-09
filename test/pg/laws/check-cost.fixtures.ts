@@ -36,7 +36,6 @@ import {
 	on,
 	relation,
 	schema,
-	sealed,
 	select,
 	unit
 } from "#compiler/public/schema.ts"
@@ -983,7 +982,7 @@ const naming = {
 const Manifest = schema(
 	"NamingFill",
 	[ManifestNode, RecordNode, Attribute, HrefPath, ListedDocument],
-	[sealed(unit("Package", { pkg: int4 }))]
+	[unit.sealed("Package", { pkg: int4 })]
 )
 
 /** A resource's type, by its place: its `type` attribute's value, as pantry's resourceTypes (attributeCodes). */

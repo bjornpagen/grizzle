@@ -11,7 +11,7 @@ import { sameScalarType, type ScalarType } from "#compiler/ir/scalar.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { natural, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { plainType } from "#compiler/scalar/native.ts"
@@ -164,7 +164,7 @@ export const observedOf = (c: CountCase): Observed =>
 		]
 		/** Sealed at founding, so Tallied, a count over a kind's whole unit, is stored, upkept at the founding write alone
 		 * (analysis/derived/storage.ts), and its count is read from its table's column. */
-		const Counts = schema("Counts", own, [sealed(unit("Kinds", { kind: int4 }))])
+		const Counts = schema("Counts", own, [unit.sealed("Kinds", { kind: int4 })])
 		const counted = query(Counts).rule((q) => {
 			const { id, kind } = v(Item, "item")
 			return q.match(Item, { id, kind }).find({ kind, n: q.count() })

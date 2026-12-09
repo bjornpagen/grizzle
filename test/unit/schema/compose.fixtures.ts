@@ -95,7 +95,7 @@ export const statedGen = (
  * The unit of a relation's id, which every relation of the pool, keyed by its id, sits in: the root states it wherever
  * some level lists a relation, since a unit holding no relation is refused (schema/own.ts).
  */
-export const entity = unitBuilder("Entity", { id: Id }, [])
+export const entity = unitBuilder("Entity", { id: Id }, false, [])
 
 /** A relation of the name `name` in the variant `variant`: an id, and in the second variant a count beside it. */
 export const relationOf = (name: string, variant: 0 | 1): AnyRelation =>

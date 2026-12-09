@@ -756,7 +756,7 @@ export const buildWSchema = (w: WSchema, name: string): WBuiltSchema => {
 			Arr.map(all, (r) => relationValue(r.name)),
 			(type, at) => typeLabel(describedField(type, at).scalar)
 		),
-		(h) => unitBuilder(h.name, { [h.field]: h.type }, [])
+		(h) => unitBuilder(h.name, { [h.field]: h.type }, false, [])
 	)
 	appendAll(statements, units)
 	appendAll(

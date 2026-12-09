@@ -8,7 +8,7 @@ import { readWork } from "#bench/harness/explain.ts"
 import { Num, Type } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, key, on, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
 	fullWorldRole,
@@ -41,7 +41,7 @@ const Session = relation("Session", { child: i, n: i, package: i, path: i, stage
 	"child",
 	"n"
 ])
-const Package = sealed(unit("Package", { package: i }))
+const Package = unit.sealed("Package", { package: i })
 const Content = schema(
 	"DerivedKeyOrder",
 	[Node, Session],

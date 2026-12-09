@@ -702,8 +702,8 @@ export const foldSchema = (kind: FamilyKind): FoldSchema => {
 			? statements
 			: [
 					...statements,
-					unitBuilder("Owner", { owner: int4 }, []),
-					unitBuilder("Member", { id: int4 }, []),
+					unitBuilder("Owner", { owner: int4 }, false, []),
+					unitBuilder("Member", { id: int4 }, false, []),
 					mutableBuilder(owner)
 				]
 	return {

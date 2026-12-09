@@ -529,7 +529,7 @@ export interface OpenUnit extends UnitParts {
 }
 
 /**
- * A unit sealed at founding (sealed(unit(...))): every row of every relation under it at a key is inserted by one
+ * A unit sealed at founding (unit.sealed(...)): every row of every relation under it at a key is inserted by one
  * transaction, the one that inserted the first of them there, which founds the unit at the key, its relations closed
  * (analysis/theory/frozen.ts foundedAt), a law PostgreSQL holds (physical/ddl/seal.ts). Its entry is the catalog entry
  * its statement's author declares for the seal's law (law(...)), or none.
@@ -635,7 +635,7 @@ const ownUnits = (
 					b.st.loc,
 					a.st.sealed === b.st.sealed
 						? `unit ${b.st.name} over one heading; it is stated over two, (${a.st.heading.map((f) => f.field).join(", ")}) and (${b.st.heading.map((f) => f.field).join(", ")})`
-						: `unit ${b.st.name} stated one way, sealed or not; it is stated both, unit(...) and sealed(unit(...))`
+						: `unit ${b.st.name} stated one way, sealed or not; it is stated both, unit(...) and unit.sealed(...)`
 				)
 			}
 			if (nests(a.st.heading, b.st.heading)) {

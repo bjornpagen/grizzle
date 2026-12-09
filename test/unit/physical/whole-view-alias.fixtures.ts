@@ -26,7 +26,7 @@ import { installationOver } from "#compiler/program/install.ts"
 import { baseArtifacts, roleArtifacts } from "#compiler/program/schema.ts"
 import { int2, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { fullRoleDesc, installationsOf, own, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { EmittedSql } from "#compiler/sql/ast.ts"
@@ -74,7 +74,7 @@ const Visit = relation("Visit", { child: int4, stage: int4 }, ["child", "stage"]
 const Seen = relation("Seen", { child: int4, identifier: int4 }, ["child", "identifier"])
 const Note = relation("Note", { child: int4, body: int4 }, ["child"])
 
-const root = schema("Root", [Node, Attribute], [sealed(unit("Package", { package: int4 }))])
+const root = schema("Root", [Node, Attribute], [unit.sealed("Package", { package: int4 })])
 const first = schema.extend([root], "First", [Visit], [])
 const second = schema.extend([first], "Second", [Seen], [])
 const top = schema.extend([second], "Top", [Note], [])

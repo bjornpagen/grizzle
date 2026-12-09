@@ -7,7 +7,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { natural, int8 } from "#compiler/public/fields.ts"
-import { relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -89,12 +89,8 @@ export const installationOf = (
 		"change"
 	])
 	const Held = relation("Held", { child: int8, number: int8 }, ["child", "number"])
-	const kid = unit("Kid", { child: int8 })
-	const base = schema(
-		"Base",
-		[Change, Lifted, Held],
-		stored ? [shape.sealed ? sealed(kid) : kid] : []
-	)
+	const kid = shape.sealed ? unit.sealed("Kid", { child: int8 }) : unit("Kid", { child: int8 })
+	const base = schema("Base", [Change, Lifted, Held], stored ? [kid] : [])
 	const literal = shape.column.literal
 	const termArm = (r: RuleValue) => {
 		const { child, number, change } = varsOver(Change, "c")

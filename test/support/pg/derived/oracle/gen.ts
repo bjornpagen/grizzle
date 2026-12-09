@@ -959,7 +959,7 @@ export const buildSchema = (sketch: CaseSketch, options: BuildOptions): GenSchem
 	let current: AnySchema = schema(
 		options.name,
 		Rec.values(Rec.fromEntries(Arr.map(stored, (s) => [s.name, s.value]))),
-		sketch.unit ? [unitBuilder("U", { f0: descriptor("int8") }, [])] : [],
+		sketch.unit ? [unitBuilder("U", { f0: descriptor("int8") }, false, [])] : [],
 		[]
 	)
 	const derivedRelations: Array<GenDerived> = []

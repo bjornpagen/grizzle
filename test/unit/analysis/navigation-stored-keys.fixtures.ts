@@ -8,7 +8,7 @@ import type { InferredRule } from "#compiler/ir/desc.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { checking } from "#test/support/policy.ts"
 
@@ -36,7 +36,7 @@ export type Reached = `${Fold} over ${Over}`
 
 const Part = relation("Part", { number: int4, start: int4, size: int4 }, ["number", "start"])
 
-const Base = schema("StoredKeysBase", [Part], [sealed(unit("Book", { number: int4 }))])
+const Base = schema("StoredKeysBase", [Part], [unit.sealed("Book", { number: int4 })])
 
 /** Part's starts of a positive size: no copy of Part's key (storage.ts copiedRelation), so stored. */
 const Start = derived(

@@ -8,7 +8,7 @@ import { descentsOf, type PlanNode, planNodes, rowsRead } from "#bench/harness/e
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { contained, derived, on, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { pgClassStates, standIn } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
@@ -42,7 +42,7 @@ const Content = schema(
 	"ImportUpkeep",
 	[Node, Named],
 	[
-		sealed(unit("Package", { package: i })),
+		unit.sealed("Package", { package: i }),
 		contained(on(Named, "package", "path", "start"), on(Node, "package", "path", "start"))
 	]
 )

@@ -24,7 +24,6 @@ import {
 	on,
 	relation,
 	schema,
-	sealed,
 	select,
 	unit
 } from "#compiler/public/schema.ts"
@@ -69,7 +68,7 @@ const marksUpkeepAt = (name: string) => {
 		[Sitting, Extended, Mark, Plain, Form, Member, Sheet],
 		[
 			unit("Child", { child: int4 }),
-			sealed(unit("Package", { pkg: int4 })),
+			unit.sealed("Package", { pkg: int4 }),
 			mutable(Sitting),
 			mutable(Extended),
 			mutable(Mark),

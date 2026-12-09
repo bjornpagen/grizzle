@@ -1,35 +1,31 @@
 /**
  * The declarations law-places.test.ts exhausts: a law's catalog entry given at a domain wherever a relation's field
- * holds it, and at a unit before or after its seal.
+ * holds it, and at a sealed unit.
  */
 
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { domain, int4, int8, range, variant } from "#compiler/public/fields.ts"
-import { closed, law, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { closed, law, relation, schema, unit } from "#compiler/public/schema.ts"
 import { levelOf } from "#compiler/schema/level.ts"
 import type { AnyVariant } from "#compiler/types/fields/field.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 
-/** Where a law's entry is given: at a domain a field holds at each depth, or at a unit before or after its seal. */
+/** Where a law's entry is given: at a domain a field holds at each depth, or at a sealed unit, whose law is its seal. */
 export type LawPlace =
 	| "a field's domain"
 	| "another domain's base"
 	| "a range's endpoint"
 	| "a variant's arm's field"
-	| "an open unit"
-	| "a unit sealed after its entry"
-	| "a unit sealed before its entry"
+	| "a sealed unit"
 
 const placeGen: Gen<LawPlace> = element([
 	"a field's domain",
 	"another domain's base",
 	"a range's endpoint",
 	"a variant's arm's field",
-	"an open unit",
-	"a unit sealed after its entry",
-	"a unit sealed before its entry"
+	"a sealed unit"
 ] as const)
 
 export const lawPlaces = finite(placeGen)
@@ -60,7 +56,6 @@ export const placedOf = (place: LawPlace): Placed => {
 			[]
 		)
 	})
-	const learner = unit("Learner", { child: int4 })
 	const units = (statement: Statement): Placed => ({
 		kind: "unit",
 		schema: schema(
@@ -80,12 +75,8 @@ export const placedOf = (place: LawPlace): Placed => {
 			const Mark = variant("Mark", Side, { least: { tick: Tick }, most: {} })
 			return held({ mark: Mark }, [Mark])
 		}
-		case "an open unit":
-			return units(law(placedEntry, learner))
-		case "a unit sealed after its entry":
-			return units(sealed(law(placedEntry, learner)))
-		case "a unit sealed before its entry":
-			return units(law(placedEntry, sealed(learner)))
+		case "a sealed unit":
+			return units(law(placedEntry, unit.sealed("Learner", { child: int4 })))
 	}
 }
 

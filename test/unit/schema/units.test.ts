@@ -1,5 +1,5 @@
 /**
- * unit(name, heading), sealed(unit(...)) and series(R) at the schema door (schema/own.ts ownUnits): a unit holds exactly
+ * unit(name, heading), unit.sealed(...) and series(R) at the schema door (schema/own.ts ownUnits): a unit holds exactly
  * the stored relations whose primary key leads with its heading's fields, by name and type, in any order, each relation under
  * one unit at most, stated at or below its members' level; every relation under a sealed unit is closed, it is stated
  * one way, sealed or not, and it states its seal law;

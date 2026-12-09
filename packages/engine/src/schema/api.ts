@@ -31,7 +31,6 @@ import {
 	predBuilder,
 	raceBuilder,
 	selectBuilder,
-	sealedBuilder,
 	seriesBuilder,
 	treeBuilder,
 	unitBuilder
@@ -53,11 +52,13 @@ import type {
 } from "#compiler/types/core/phantom.ts"
 import type { AnyDerived, RuleReadDerived } from "#compiler/types/derived/derived.ts"
 import type {
+	AnyDomain,
 	AnyVariant,
 	FieldBase,
 	GeneratedField,
 	NamedIds,
 	StoredOnlySql,
+	TextField,
 	WritingTag
 } from "#compiler/types/fields/field.ts"
 import type {
@@ -706,24 +707,29 @@ type UnitFields<Heading> = [Exclude<keyof Heading, KeyFieldOf<Heading>>] extends
  * written. A unit's key is a named domain, a domain or a bounded text of its own, so no field of another meaning
  * leads a key with it.
  */
-export const unit = <const Name extends string, const Heading extends Record<string, FieldBase>>(
+const openUnit = <const Name extends string, const Heading extends Record<string, FieldBase>>(
 	name: Name,
 	heading: Heading & NamedIds<Heading> & UnitFields<Heading>,
 	...extra: ReadonlyArray<never>
-): Unit<Name, Heading, false> => unitBuilder<Name, Heading>(name, heading, extra)
+): Unit<Name, Heading, false> => unitBuilder<Name, Heading, false>(name, heading, false, extra)
 
 /**
- * sealed(unit(name, heading)): the unit, sealed at founding, listed among the statements in its place: every row of
- * every relation under it at a key is inserted by one transaction, the one that inserts the first of them there and so
- * founds the unit at the key, a law PostgreSQL holds against every insert, a role's direct SQL's included
- * (physical/ddl/seal.ts). Every relation under it is closed, so its rows at a key are its founding transaction's and
- * stay as it wrote them: a package put whole, say. A founding write still borrows its unit. A unit is stated one way,
- * sealed or not, and sealed once.
+ * unit.sealed(name, heading): a unit sealed at founding, listed among the statements in its place as an unsealed one
+ * is: every row of every relation under it at a key is inserted by one transaction, the one that inserts the first of
+ * them there and so founds the unit at the key, a law PostgreSQL holds against every insert, a role's direct SQL's
+ * included (physical/ddl/seal.ts). Every relation under it is closed, so its rows at a key are its founding
+ * transaction's and stay as it wrote them: a package put whole, say. A founding write still borrows its unit. Its seal
+ * is its law, whose catalog entry law(entry, unit.sealed(name, heading)) declares.
  */
-export const sealed = <const Name extends string, const Heading>(
-	target: Unit<Name, Heading, false>,
+const sealedUnit = <const Name extends string, const Heading extends Record<string, FieldBase>>(
+	name: Name,
+	heading: Heading & NamedIds<Heading> & UnitFields<Heading>,
 	...extra: ReadonlyArray<never>
-): Unit<Name, Heading, true> => sealedBuilder<Name, Heading>(target, extra)
+): Unit<Name, Heading, true> => unitBuilder<Name, Heading, true>(name, heading, true, extra)
+
+export const unit: typeof openUnit & { readonly sealed: typeof sealedUnit } = Object.freeze(
+	Object.assign(openUnit, { sealed: sealedUnit })
+)
 
 /**
  * series(R): R's one primary key field, natural or a domain over an integer, whose own CHECK refuses a number past its
@@ -947,18 +953,32 @@ export const fold = <
  * texts: a catalog's name for the law, say, and the specification section it reads. The entry is no part of the law's
  * identity, so a changed entry is no migration. One law takes one entry. Its type states the name (LawNamed), which
  * the schema's laws are named by (LawNameOf), so a refusal's law is compared with a name its schema declares alone.
+ * A declaration that states no law takes none: a mutable, a race, an unsealed unit, and a field type of no law of its
+ * own (LawDeclaration).
  */
-export const law = <
-	const N extends string,
-	const S extends
-		| Exclude<Statement, Mutable<unknown> | Race<unknown>>
-		| AnyRelation
-		| GeneratedField<FieldBase>
-		| FieldBase
->(
+export const law = <const N extends string, const S extends LawDeclaration>(
 	entry: { readonly name: N; readonly source: string },
-	declaration: S
-): S & LawNamed<N> => lawBuilder<S>(entry, declaration)
+	declaration: S & StatesLaw<S>,
+	...extra: ReadonlyArray<never>
+): S & LawNamed<N> => lawBuilder<S>(entry, declaration, extra)
+
+/**
+ * What law(entry, declaration) takes: a declaration that states a law of its own (scalar/registry.ts statesLaw): a
+ * statement but a mutable and a race, a relation, a generated(type, term) field, a str.regex, str.and or str.bytes
+ * text, or a domain.
+ */
+type LawDeclaration =
+	| Exclude<Statement, Mutable<unknown> | Race<unknown>>
+	| AnyRelation
+	| GeneratedField<FieldBase>
+	| TextField<string>
+	| AnyDomain
+
+/** An unsealed unit states no law: the seal is a sealed unit's law, law(entry, unit.sealed(name, heading)). */
+type StatesLaw<S> =
+	S extends Unit<string, unknown, false>
+		? Refusal<"an unsealed unit states no law: the seal is a sealed unit's, law(entry, unit.sealed(name, heading))">
+		: unknown
 
 /** The closed set of monoids a fold combines by: count, sum, or, twos (two planes) and max. */
 export const Monoid: { readonly [M in MonoidName]: MonoidOf<M> } = monoids

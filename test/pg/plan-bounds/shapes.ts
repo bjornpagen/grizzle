@@ -29,7 +29,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record as Rec, Result } from "effect"
 import { int8 } from "#compiler/public/fields.ts"
-import { contained, key, mutable, on, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { contained, key, mutable, on, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder, relationBuilder } from "#compiler/schema/relation.ts"
@@ -560,7 +560,7 @@ export const built = (s: ShapeSketch, name: string) => {
 		[...members, owner, ...(s.content ? [items, modes, seen] : [])],
 		[
 			unit("Doc", { doc: int8 }),
-			...(s.content ? [sealed(unit("Pkg", { pkg: int8 }))] : []),
+			...(s.content ? [unit.sealed("Pkg", { pkg: int8 })] : []),
 			...Arr.flatMap(s.members, (m, at) => (m.mutable ? [mutable(member(at))] : [])),
 			...Arr.map(globallyKeyed(s), (at) => key(on(member(at), "k0"))),
 			...Arr.flatMap(s.members, (m, at) =>

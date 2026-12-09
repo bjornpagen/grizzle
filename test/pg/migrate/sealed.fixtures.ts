@@ -5,7 +5,7 @@ import { Array as Arr, Effect, Option } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { type Version } from "#test/support/install-migrate.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -21,9 +21,11 @@ const Cell = relation("Cell", { sheet: int4, place: int4 }, ["sheet", "place"])
 
 /** The version over Sheet and Cell under the unit Sheet, sealed or not, written by no login. */
 const versionOf = (name: string, sealedUnit: boolean): Version => {
-	const declared = unit("Sheet", { sheet: int4 })
+	const declared = sealedUnit
+		? unit.sealed("Sheet", { sheet: int4 })
+		: unit("Sheet", { sheet: int4 })
 	return {
-		schema: schema(name, [Sheet, Cell], [sealedUnit ? sealed(declared) : declared]),
+		schema: schema(name, [Sheet, Cell], [declared]),
 		logins: []
 	}
 }

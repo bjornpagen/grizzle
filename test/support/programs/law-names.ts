@@ -21,7 +21,6 @@ export {
 	relation,
 	role,
 	schema,
-	sealed,
 	unit,
 	wholeEntriesOf
 } from "#compiler/public/schema.ts"

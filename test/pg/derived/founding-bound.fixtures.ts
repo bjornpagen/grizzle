@@ -8,7 +8,7 @@ import { readWork } from "#bench/harness/explain.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { closed, derived, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { closed, derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import {
@@ -52,7 +52,7 @@ const Node = relation("Node", { package: i, path: i, start: i, kind: closedId(Ki
 const Content = schema(
 	"FoundingBound",
 	[Kind, DeclarationKind, Node],
-	[sealed(unit("Package", { package: i }))]
+	[unit.sealed("Package", { package: i })]
 )
 
 /**

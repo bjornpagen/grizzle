@@ -1668,7 +1668,7 @@ export interface KeySlotDesc {
  *   never refused for differing from it (ir/law.ts Inserts).
  * - unit(name, heading) declares a unit: a key a family of rows sits under, each value of it one lock. It names no
  *   relation: every stored relation whose primary key leads with its heading's fields, by name and type in order, sits
- *   under it (schema/own.ts OwnedUnit), and states no law. sealed(unit(name, heading)) declares it sealed at founding:
+ *   under it (schema/own.ts OwnedUnit), and states no law. unit.sealed(name, heading) declares it sealed at founding:
  *   every row of every relation under it at a key is inserted by one transaction, the one that inserts the first of
  *   them there and so founds the unit at the key, the seal's one law (physical/ddl/seal.ts).
  * - series(R) declares R's one primary key field, natural or a domain over an integer (ir/desc.ts isDrawnType),
@@ -1712,7 +1712,7 @@ export type StatementDesc<L = Located> = L &
 				readonly name: string
 				/** The unit's key: its fields in order, each with its type, which every member's primary key leads with. */
 				readonly heading: NonEmptyReadonlyArray<UnitFieldDesc>
-				/** Whether it is sealed at founding (sealed(unit(...))): every row under it at a key is inserted by the one
+				/** Whether it is sealed at founding (unit.sealed(...)): every row under it at a key is inserted by the one
 				 * transaction that founds it there. */
 				readonly sealed: boolean
 		  }

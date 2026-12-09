@@ -10,7 +10,9 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * Each site is a cell, a schema of its own whose one declared entry stands there: a key, a check, a containment, a
  * counted family, a sealed unit, a relation (its primary key), a field's type, a generated field, a domain, a statement
  * of a fragment the schema lists, and a statement of the level below it. The oracle: the schema's LawNameOf is exactly
- * the cell's name, so a site whose name a schema's type drops, or keeps under another, fails. Two more cells read a
+ * the cell's name, so a site whose name a schema's type drops, or keeps under another, fails. Two cells declare an
+ * entry where no law stands, law(...) refusing it: over an unsealed unit and over a field type of no law of its own
+ * (int4), so a declaration law(...) admits that states nothing fails. Two more cells read a
  * refusal: refusedBy over a refusal of the schema's laws admits the name it declares and refuses one it does not; and a
  * Db over a role of the schema fails its once with a refusal whose own laws are named by the schema's names
  * (BrokenLaws<LawNameOf<S>>), no wider.
@@ -27,6 +29,8 @@ const sites = [
 	"domain",
 	"fragment",
 	"below",
+	"unsealed",
+	"plain type",
 	"refusedBy",
 	"db"
 ] as const
@@ -64,7 +68,7 @@ const schemaLines = (site: Site, i: number): ReadonlyArray<string> => {
 			]
 		case "sealed":
 			return [
-				`export const S${i} = schema("S${i}", [Item], [law(${e}, sealed(unit("Item", { id: Id })))])`
+				`export const S${i} = schema("S${i}", [Item], [law(${e}, unit.sealed("Item", { id: Id }))])`
 			]
 		case "relation":
 			return [
@@ -97,6 +101,16 @@ const schemaLines = (site: Site, i: number): ReadonlyArray<string> => {
 			return [
 				`export const B${i} = schema("B${i}", [Item], [law(${e}, key(on(Item, "n")))])`,
 				`export const S${i} = schema.extend([B${i}], "S${i}", [Tag], [])`
+			]
+		case "unsealed":
+			return [
+				"// @ts-expect-error -- refusal: an unsealed unit states no law: the seal is a sealed unit's, law(entry, unit.sealed(name, heading))",
+				`export const U${i} = law(${e}, unit("Item", { id: Id }))`
+			]
+		case "plain type":
+			return [
+				"// @ts-expect-error -- refused: int4 states no law of its own",
+				`export const T${i} = law(${e}, int4)`
 			]
 	}
 }
@@ -131,6 +145,9 @@ const probeLines = (site: Site, i: number): ReadonlyArray<string> => {
 		case "fragment":
 		case "below":
 			return [`export type n${i} = Expect<Equals<LawNameOf<typeof S${i}>, "n${i}">>`]
+		case "unsealed":
+		case "plain type":
+			return []
 	}
 }
 

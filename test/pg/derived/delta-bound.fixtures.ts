@@ -14,7 +14,7 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { Type } from "#compiler/public/compute.ts"
 import { domain, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { contained, derived, on, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { contained, derived, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { logOf, touched } from "#test/pg/laws/rule-log.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { asDataStep } from "#test/support/data-step.ts"
@@ -170,7 +170,7 @@ const Base = schema(
 	],
 	[
 		unit("Learner", { child: Child }),
-		sealed(unit("Package", { package: PackageNo })),
+		unit.sealed("Package", { package: PackageNo }),
 		contained(on(MemberControl, "package", "test"), on(Test, "package", "test")),
 		contained(on(MemberControl, "package", "item"), on(Item, "package", "item")),
 		contained(on(ExternalOutcome, "package", "item"), on(Item, "package", "item")),

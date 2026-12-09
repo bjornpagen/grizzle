@@ -10,7 +10,7 @@ import { compareOps } from "#compiler/ir/desc.ts"
 import { type Installation } from "#compiler/physical/install/compile.ts"
 import { natural, numeric } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import type { IndexKey, SqlStatement } from "#compiler/sql/ast.ts"
@@ -29,7 +29,7 @@ import { asDrafted, type CompileOver } from "#test/support/migrate/kit.ts"
  * the installation stores it (analysis/derived/storage.ts).
  */
 const Entry = relation("Entry", { account: Id, at: natural, budget: Cents }, ["account", "at"])
-const Book = sealed(unit("Book", { account: Id }))
+const Book = unit.sealed("Book", { account: Id })
 const Books = schema("Books", [Entry], [Book])
 
 /** Each account's entries, counted, and their budgets summed. */

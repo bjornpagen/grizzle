@@ -28,7 +28,7 @@ import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { login } from "#compiler/program/workload/login.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { ownLogin } from "#compiler/schema/own.ts"
@@ -40,7 +40,7 @@ import { asDrafted, compilation } from "#test/support/migrate/kit.ts"
 /** A session's items: the chain's source. */
 const Item = relation("Item", { session: int4, k: int8, v: int8 }, ["session", "k"])
 
-const Base = schema("DefinitionAnalyses", [Item], [sealed(unit("Session", { session: int4 }))])
+const Base = schema("DefinitionAnalyses", [Item], [unit.sealed("Session", { session: int4 })])
 
 /** Every item: the chain's bottom. */
 const items = queryOver(Base).rule((r: RuleValue) => {

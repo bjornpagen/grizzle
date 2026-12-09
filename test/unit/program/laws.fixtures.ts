@@ -46,7 +46,6 @@ import {
 	mirrorsBuilder,
 	mutableBuilder,
 	onBuilder,
-	sealedBuilder,
 	selectBuilder,
 	statementDescOf,
 	unitBuilder
@@ -557,7 +556,7 @@ const Victor = relation("Victor", { victor: Id, note: int4 }, ["victor"], [])
 const Whiskey = relation("Whiskey", { victor: Id, at: int4 }, ["victor", "at"], [])
 
 /** The sealed unit over Victor and Whiskey, whose seal law lawsOf lists last. */
-const victorUnit = sealedBuilder(unitBuilder("Victor", { victor: Id }, []), [])
+const victorUnit = unitBuilder("Victor", { victor: Id }, true, [])
 
 /** A level's relations by name and its statements, in the order the case declares them. */
 interface Level {

@@ -12,16 +12,7 @@ import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { Type } from "#compiler/public/compute.ts"
 import { domain, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import {
-	contained,
-	derived,
-	mutable,
-	on,
-	relation,
-	schema,
-	sealed,
-	unit
-} from "#compiler/public/schema.ts"
+import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 
 const childKey = Symbol("Child")
 /** A learner, by a number of its own type, so no package's number leads a learner's key. */
@@ -188,7 +179,7 @@ const DeltaBase = schema(
 		unit("Learner", { child: Child }),
 		mutable(Membership),
 		mutable(Visit),
-		sealed(unit("Package", { package: PackageNo })),
+		unit.sealed("Package", { package: PackageNo }),
 		contained(on(MemberControl, "package", "test"), on(Test, "package", "test")),
 		contained(on(MemberControl, "package", "item"), on(Item, "package", "item")),
 		contained(on(TestSession, "package", "test"), on(Test, "package", "test")),

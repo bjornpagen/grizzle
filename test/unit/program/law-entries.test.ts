@@ -65,8 +65,7 @@ import {
 	sameEntry,
 	statedText,
 	statementsOf,
-	statesLaws,
-	unitText
+	statesLaws
 } from "#test/unit/program/law-entries.fixtures.ts"
 import { lawKinds, statedBy, subjectOf } from "#test/unit/program/laws.fixtures.ts"
 
@@ -77,6 +76,7 @@ type EntriesFeature =
 	| "one entry declared at two statements of one law"
 	| "two entries for one law refused"
 	| "a mutable refused"
+	| "an unsealed unit refused"
 	| "an entry given twice refused"
 	| "lawsOf"
 	| "lawIdOf"
@@ -141,6 +141,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 			"one entry declared at two statements of one law",
 			"two entries for one law refused",
 			"a mutable refused",
+			"an unsealed unit refused",
 			"an entry given twice refused",
 			"lawsOf",
 			"lawIdOf",
@@ -178,25 +179,20 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						}
 						if (!statesLaws(statement)) {
 							throwsRefused(
-								() => lawBuilder(catalogAt(declared.value), statement),
+								() => lawBuilder(catalogAt(declared.value), statement, []),
 								"MalformedDescription",
 								"law(...) of a statement that states no law is refused"
 							)
-							k.note("a mutable refused")
+							k.note(statement.kind === "unit" ? "an unsealed unit refused" : "a mutable refused")
 							continue
 						}
-						/** What its entry is keyed by: a unit's own text, its copies' alike, since a unit states no law; else each
-						 * law's identity text. */
-						const keyed = Option.match(unitText(statement), {
-							onSome: (text): ReadonlyArray<string> => [text],
-							onNone: () =>
-								stated(statement).pipe(
-									Option.getOrThrowWith(
-										() => new Error(`the installation states the case's ${statement.kind}`)
-									),
-									Arr.map(statedText)
-								)
-						})
+						/** What its entry is keyed by: each law's identity text. */
+						const keyed = stated(statement).pipe(
+							Option.getOrThrowWith(
+								() => new Error(`the installation states the case's ${statement.kind}`)
+							),
+							Arr.map(statedText)
+						)
 						for (const text of keyed) {
 							const known = declaredBy.get(text) ?? new Set<number>()
 							if (known.has(declared.value)) {
@@ -285,7 +281,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 					}
 					for (const declaration of cataloguedDeclarations(c.catalogued)) {
 						throwsRefused(
-							() => lawBuilder(catalogAt(0), declaration),
+							() => lawBuilder(catalogAt(0), declaration, []),
 							"MalformedDescription",
 							"law(...) of a declaration law(...) has named is refused"
 						)
@@ -317,7 +313,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 					const lawful = Arr.findFirst(statements, statesLaws)
 					if (Option.isSome(lawful)) {
 						throwsRefused(
-							() => lawBuilder(catalogAt(0), lawBuilder(catalogAt(1), lawful.value)),
+							() => lawBuilder(catalogAt(0), lawBuilder(catalogAt(1), lawful.value, []), []),
 							"MalformedDescription",
 							"law(...) of a statement law(...) has named is refused"
 						)

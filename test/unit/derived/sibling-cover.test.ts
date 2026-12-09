@@ -31,7 +31,6 @@ import {
 	on,
 	relation,
 	schema,
-	sealed,
 	unit
 } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -68,7 +67,7 @@ const schemaOf = (c: CoverCase) => {
 		[Pkg, Picked, Compiled, Member],
 		[
 			c.sealing === "sealed"
-				? sealed(unit("Pkg", { package: int4 }))
+				? unit.sealed("Pkg", { package: int4 })
 				: unit("Pkg", { package: int4 }),
 			unit("Owner", { owner: int4 }),
 			contained(on(Picked, "package"), on(Compiled, "package")),

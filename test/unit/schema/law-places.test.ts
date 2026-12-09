@@ -1,8 +1,8 @@
 /**
  * A law's catalog entry, law({ name, source }, declaration), reaches the law wherever the declaration stands
- * (schema/law-entries.ts declaredEntriesOf, schema/statements.ts sealedBuilder): a domain's at every depth of a field's
- * type a relation declares, a field's own type, another domain's base, a range's endpoint or a variant's arm's field;
- * and a unit's whether it is sealed before law(...) names it or after.
+ * (schema/law-entries.ts declaredEntriesOf and lawBuilder): a domain's at every depth of a field's type a relation
+ * declares, a field's own type, another domain's base, a range's endpoint or a variant's arm's field; and a sealed
+ * unit's, the entry of its seal.
  *
  * The box is law-places.fixtures.ts: each place, one schema. The oracle is the rule restated: the domain's law in the
  * schema's laws (program/laws.ts lawsOf), or the unit's statement in its level's content, carries the entry given,
@@ -33,9 +33,7 @@ export const aLawsCatalogEntryReachesItsLawWhereverItsDeclarationStands = proper
 			"another domain's base",
 			"a range's endpoint",
 			"a variant's arm's field",
-			"an open unit",
-			"a unit sealed after its entry",
-			"a unit sealed before its entry"
+			"a sealed unit"
 		] satisfies ReadonlyArray<Reached<LawPlace>>,
 		check: (_, c: Case<LawPlace>) => (place) =>
 			Effect.sync(() => {
@@ -70,7 +68,7 @@ export const aLawsCatalogEntryReachesItsLawWhereverItsDeclarationStands = proper
 			kind: "specification",
 			name: "a law's declared entry is the law's wherever its declaration stands"
 		},
-		box: "a domain's entry at a field's type, a domain's base, a range's endpoint and a variant's arm's field; a unit's before and after its seal",
+		box: "a domain's entry at a field's type, a domain's base, a range's endpoint and a variant's arm's field; a sealed unit's",
 		kept: [],
 		kills: [
 			{
@@ -80,10 +78,11 @@ export const aLawsCatalogEntryReachesItsLawWhereverItsDeclarationStands = proper
 				why: "A domain a variant's arm's field holds declares no entry: its law takes a derived one though its author named it."
 			},
 			{
-				file: "packages/engine/src/schema/statements.ts",
-				original: "\t\t{ ...canonicalStatementOf(desc), entry }\n",
-				replacement: "\t\tcanonicalStatementOf(desc)\n",
-				why: "A unit sealed after law(...) named it drops the entry: its copies' law takes a derived one."
+				file: "packages/engine/src/schema/law-entries.ts",
+				original:
+					"\t\t\tcontent: { ...stated.content, canonical: declaredIn(stated.content.canonical, named) }\n",
+				replacement: "\t\t\tcontent: stated.content\n",
+				why: "A statement law(...) names drops the entry, a sealed unit's among them: its seal takes a derived one."
 			}
 		]
 	}

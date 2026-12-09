@@ -6,7 +6,7 @@ import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { bytea, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { everyRow } from "#compiler/sql/requests.ts"
 import { accessKeys } from "#test/support/access-keys.ts"
@@ -19,7 +19,7 @@ const Note = relation("Note", { account: Id, at: natural, body: bytea, label: by
 	"account",
 	"at"
 ])
-const Book = sealed(unit("Book", { account: Id }))
+const Book = unit.sealed("Book", { account: Id })
 const Notes = schema("Notes", [Note], [Book])
 
 /** Every note counted, as a derived relation the installation stores (no copy of Note: its count is no field of Note),

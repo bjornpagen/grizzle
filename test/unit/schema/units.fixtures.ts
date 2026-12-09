@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { SideDesc } from "#compiler/ir/desc.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { domain, natural, uuid, bool, int4, int8 } from "#compiler/public/fields.ts"
-import { mutable, relation, schema, sealed, series, unit } from "#compiler/public/schema.ts"
+import { mutable, relation, schema, series, unit } from "#compiler/public/schema.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type { Statement } from "#compiler/types/schema/statements.ts"
 import { Id } from "#test/support/ids.ts"
@@ -151,7 +151,7 @@ const seriesS = (key: (typeof seriesKeys)[number]) =>
 	)
 
 /** The sealed unit every sealed case states, over { k: Id }. */
-const sealedU = sealed(unit("U", { k: Id }))
+const sealedU = unit.sealed("U", { k: Id })
 
 /** The relations of a sealed case: R and Q, each keyed (k) alone; S and T, keyed (k, n). */
 const sealedRelations = {
