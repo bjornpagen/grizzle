@@ -2922,7 +2922,7 @@ export type OwnedWrite =
 			readonly name: string
 			readonly mode: WriteMode
 			readonly entry: OwnedWorldEntry
-			readonly writable: WritableEntry<string, string>
+			readonly writable: WritableEntry<string, string, LiteralDesc>
 			readonly loc: SourceLoc
 	  }
 

@@ -119,7 +119,11 @@ import {
 import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import type { ClosedTable } from "#compiler/runtime/write/fill.ts"
 import { admitLiteral, literalRefusalReason, refined } from "#compiler/scalar/compute/evaluate.ts"
-import { admittedLiteral, type LiteralMeeting } from "#compiler/scalar/compute/literal.ts"
+import {
+	admittedLiteral,
+	irLiteral,
+	type LiteralMeeting
+} from "#compiler/scalar/compute/literal.ts"
 import { exprEmitter, lowerTerm } from "#compiler/scalar/compute/lower.ts"
 import { binaryCoercion } from "#compiler/scalar/compute/registry.ts"
 import { schemaEnvOf } from "#compiler/scalar/compute/total.ts"
@@ -235,7 +239,14 @@ export type RoleEntry =
 	| WorldRelation
 
 /** A writable entry over its base's handles: its target's RelationInfo and its fields' handles (schema/entry.ts). */
-export type CheckedEntry = WritableEntry<RelationInfo, LawField>
+export type CheckedEntry = WritableEntry<RelationInfo, LawField, EntryLiteral>
+
+/** A fixed field's literal as a checked entry holds it: as its definition states it, and typed at its field, parsed once
+ * when the entry is checked (`checkedEntryOf`). */
+export interface EntryLiteral {
+	readonly desc: LiteralDesc
+	readonly typed: TypedLiteral
+}
 
 /**
  * One entry of a role's insert or write list over its base's handles, under its mode (schema/own.ts OwnedWrite), and
@@ -383,10 +394,19 @@ const noClaimed: ReadonlyMap<string, ClaimsMembership> = new Map()
 const ordinaryOf = (base: CheckedSchema, name: string): RelationInfo =>
 	defined(base.relations.get(name), `the ordinary relation ${name} of the base ownership read`)
 
+/** A fixed field's literal typed at `field`, which the query builder already admitted at it (query/build/terms.ts
+ * literalAgainst), so one it would not type is a defect. */
+const entryLiteral = (desc: LiteralDesc, field: LawField): EntryLiteral => {
+	const typed = irLiteral(desc, field.type)
+	return typed.ok
+		? { desc, typed: typed.value }
+		: defect(`the literal fixing ${field.name}, admitted at its type: ${typed.error}`)
+}
+
 /** A writable entry as ownership analyzed it (schema/entry.ts writableEntry) over `base`'s handles, each a field of
  * its target ownership named (`field`). */
 const checkedEntryOf = (
-	owned: WritableEntry<string, string>,
+	owned: WritableEntry<string, string, LiteralDesc>,
 	base: CheckedSchema
 ): CheckedEntry => {
 	const target = ordinaryOf(base, owned.target)
@@ -402,7 +422,17 @@ const checkedEntryOf = (
 		head: new Map(
 			[...owned.head].map(([head, h]) => [head, { field: field(h.field), kind: h.kind }] as const)
 		),
-		fixed: owned.fixed.map((f) => ({ field: field(f.field), value: f.value }))
+		fixed: owned.fixed.map((f) => {
+			const at = field(f.field)
+			const value = f.value
+			return {
+				field: at,
+				value:
+					value.kind === "literal"
+						? { kind: "literal" as const, value: entryLiteral(value.value, at) }
+						: value
+			}
+		})
 	}
 	switch (owned.kind) {
 		case "unfiltered":

@@ -17,7 +17,6 @@ import type {
 import type { Heading } from "#compiler/ir/rel.ts"
 import type { HostChecks, HostKeyField } from "#compiler/runtime/write/normalize.ts"
 import type { EntryKey, WitnessEntry } from "#compiler/runtime/write/witness.ts"
-import { irLiteral } from "#compiler/scalar/compute/literal.ts"
 import type { WritableEntry } from "#compiler/schema/entry.ts"
 import type { SlotFacts } from "#compiler/write/frontend/compile.ts"
 
@@ -32,8 +31,8 @@ export type EntryClaims =
 	| { readonly kind: "facts"; readonly present: ReadonlySet<string> }
 
 /** The contexts an entry's fixed fields read, by name, each once. */
-const fixedContexts = <Target, F>(
-	entry: WritableEntry<Target, F>
+const fixedContexts = <Target, F, Literal>(
+	entry: WritableEntry<Target, F, Literal>
 ): ReadonlyMap<string, ContextDesc> => {
 	const out = new Map<string, ContextDesc>()
 	for (const f of entry.fixed) {
@@ -62,23 +61,29 @@ export const entryRelation = (entry: CheckedEntry): MemberRelation => ({
 
 const varOf = (id: string): ExprDesc => ({ kind: "var", var: id })
 
-/** The fill of `entry` over a relation parameter carrying `input`, the head fields its source delivers, as a query
- * over the base (see `entryFacts`). An entry of no head field declares `entryRows` of no field, the unit relation. */
+/**
+ * The fill of `entry` over a relation parameter carrying `input`, the head fields its source delivers, as a query
+ * over the base (see `entryFacts`). An entry of no head field declares `entryRows` of no field, the unit relation. Its
+ * variables are minted by position, never from a name: `entry_h<i>` the i-th head field's, `entry_b<n>` a column's the
+ * source carries beside the head, `entry_c<n>` a context field's that its fixed fields read, n its variable's position,
+ * so no two are one whatever their names hold; each context's bindings are kept by field in a Map, which no field's
+ * name reads past.
+ */
 export const fillQuery = (entry: CheckedEntry, input: Heading, loc: SourceLoc): QueryDesc => {
 	const carried = new Set(input.map((c) => c.name))
-	const heading: Record<string, FieldDesc> = {}
-	const rowBindings: Record<string, ExprDesc> = {}
+	const heading: Array<readonly [string, FieldDesc]> = []
+	const rowBindings: Array<readonly [string, ExprDesc]> = []
 	const vars: Array<VarDesc> = []
-	const head: Record<string, HeadTermDesc> = {}
-	for (const [headField, { field }] of entry.head) {
+	const head: Array<readonly [string, HeadTermDesc]> = []
+	for (const [at, [headField, { field }]] of [...entry.head].entries()) {
 		if (!carried.has(headField)) {
 			continue
 		}
-		const id = `entry_${headField}`
-		heading[headField] = field.desc
-		rowBindings[headField] = varOf(id)
+		const id = `entry_h${at}`
+		heading.push([headField, field.desc])
+		rowBindings.push([headField, varOf(id)])
 		vars.push({ loc, id, origin: undefined })
-		head[field.name] = varOf(id)
+		head.push([field.name, varOf(id)])
 	}
 	/** Each column the source carries beside the head, an owner's count or end its insert writes (write/frontend/compile.ts
 	 * `owned`), written at its own field of T. */
@@ -88,47 +93,64 @@ export const fillQuery = (entry: CheckedEntry, input: Heading, loc: SourceLoc): 
 			entry.target.fields.find((f) => f.name === c.name),
 			`the field ${entry.target.name}.${c.name} an entry's source carries beside its head`
 		)
-		const id = `entry_${c.name}`
-		heading[c.name] = field.desc
-		rowBindings[c.name] = varOf(id)
+		const id = `entry_b${vars.length}`
+		heading.push([c.name, field.desc])
+		rowBindings.push([c.name, varOf(id)])
 		vars.push({ loc, id, origin: undefined })
-		head[field.name] = varOf(id)
+		head.push([field.name, varOf(id)])
 	}
-	/** Each context the fixed fields read, by name, with the variables its match binds. */
+	/** Each context the fixed fields read, by name, with the variable each of its fields its match binds. */
 	const contextBindings = new Map<
 		string,
-		{ readonly context: ContextDesc; readonly bindings: Record<string, ExprDesc> }
+		{ readonly context: ContextDesc; readonly bindings: Map<string, string> }
 	>()
 	for (const fixed of entry.fixed) {
 		const value = fixed.value
 		if (value.kind === "literal") {
-			head[fixed.field.name] = { kind: "literal", value: value.value }
+			head.push([fixed.field.name, { kind: "literal", value: value.value.desc }])
 			continue
 		}
-		const id = `entry_${value.context.name}_${value.field}`
-		const bindings = contextBindings.get(value.context.name)?.bindings ?? {}
-		if (bindings[value.field] === undefined) {
-			bindings[value.field] = varOf(id)
+		const bindings = contextBindings.get(value.context.name)?.bindings ?? new Map<string, string>()
+		const bound = bindings.get(value.field)
+		const id = bound ?? `entry_c${vars.length}`
+		if (bound === undefined) {
+			bindings.set(value.field, id)
 			vars.push({ loc, id, origin: undefined })
 		}
 		contextBindings.set(value.context.name, { context: value.context, bindings })
-		head[fixed.field.name] = varOf(id)
+		head.push([fixed.field.name, varOf(id)])
 	}
 	const matches: Array<MatchDesc> = [
-		{ loc, source: { kind: "param", name: entryRowsParam, heading }, bindings: rowBindings },
+		{
+			loc,
+			source: { kind: "param", name: entryRowsParam, heading: Object.fromEntries(heading) },
+			bindings: Object.fromEntries(rowBindings)
+		},
 		...[...contextBindings]
 			.toSorted(([a], [b]) => compareStrings(a, b))
 			.map(([, { context, bindings }]): MatchDesc => ({
 				loc,
 				source: { kind: "context", context },
-				bindings
+				bindings: Object.fromEntries(
+					[...bindings].map(([field, id]) => [field, varOf(id)] as const)
+				)
 			}))
 	]
 	return {
 		stage: {
 			kind: "rules",
 			loc,
-			arms: [{ loc, vars, matches, where: [], head, interiors: [], attach: [] }]
+			arms: [
+				{
+					loc,
+					vars,
+					matches,
+					where: [],
+					head: Object.fromEntries(head),
+					interiors: [],
+					attach: []
+				}
+			]
 		}
 	}
 }
@@ -151,18 +173,14 @@ export const claimsKeyOf = (membership: ClaimsMembership): EntryKey => ({
 })
 
 /** A query entry as the host reads its facts back into facts of its target (runtime/write/witness.ts WitnessEntry): its
- * key (`entryKeyOf`), and each literal-fixed target field with its literal. */
+ * key (`entryKeyOf`), and each literal-fixed target field with its literal, typed when the entry was checked. */
 const witnessEntry = (entry: CheckedEntry): WitnessEntry => ({
 	...entryKeyOf(entry),
-	fixed: entry.fixed.flatMap((fixed) => {
-		if (fixed.value.kind !== "literal") {
-			return []
-		}
-		const literal = irLiteral(fixed.value.value, fixed.field.type)
-		return literal.ok
-			? [{ field: fixed.field.name, type: fixed.field.type, literal: literal.value }]
+	fixed: entry.fixed.flatMap((fixed) =>
+		fixed.value.kind === "literal"
+			? [{ field: fixed.field.name, type: fixed.field.type, literal: fixed.value.value.typed }]
 			: []
-	})
+	)
 })
 
 /** The host's view of a query entry's facts (`SlotFacts`): stated in the entry's words, and each same-key check of the
@@ -232,11 +250,11 @@ export const entryFacts = (entry: CheckedEntry, target: HostChecks): SlotFacts =
  * ChangeSet compiled once, ahead of the Dbs it runs on (a workload's, at startup), is compiled for each set of them that
  * may hold a fact.
  */
-export const fillContexts = <Target, F>(
+export const fillContexts = <Target, F, Literal>(
 	writes: ReadonlyMap<
 		string,
 		| { readonly kind: "whole" }
-		| { readonly kind: "rows"; readonly writable: WritableEntry<Target, F> }
+		| { readonly kind: "rows"; readonly writable: WritableEntry<Target, F, Literal> }
 	>,
 	changeSet: ChangeSetDesc
 ): ReadonlyArray<string> => {

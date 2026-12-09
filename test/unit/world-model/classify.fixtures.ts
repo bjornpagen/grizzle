@@ -324,7 +324,7 @@ const valueOfLiteral = (v: LiteralDesc): HostValue => {
 	throw new Error("a fixed literal no field of the small base holds")
 }
 
-export const fillOfFixed = (value: FixedValue): Fill =>
+export const fillOfFixed = (value: FixedValue<LiteralDesc>): Fill =>
 	value.kind === "literal"
 		? { kind: "literal", value: valueOfLiteral(value.value) }
 		: { kind: "context", context: value.context.name, field: value.field }

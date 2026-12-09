@@ -27,15 +27,16 @@ export interface EntryDefinition {
 	readonly query: QueryDesc
 }
 
-/** What fills a fixed field of T: its literal, or the field of the context fact the definition fixes it to. */
-export type FixedValue =
-	| { readonly kind: "literal"; readonly value: LiteralDesc }
+/** What fills a fixed field of T: its literal, as `Literal` holds it, or the field of the context fact the definition
+ * fixes it to. */
+export type FixedValue<Literal> =
+	| { readonly kind: "literal"; readonly value: Literal }
 	| { readonly kind: "context"; readonly context: ContextDesc; readonly field: string }
 
-/** A field of T outside the head, as `F` refers to it, and its fill. */
-export interface FixedField<F> {
+/** A field of T outside the head, as `F` refers to it, and its fill, its literal as `Literal` holds it. */
+export interface FixedField<F, Literal> {
 	readonly field: F
-	readonly value: FixedValue
+	readonly value: FixedValue<Literal>
 }
 
 /**
@@ -99,10 +100,12 @@ export interface EntryFilter<F> {
  * An entry is `unfiltered` where every row of T is in it, its filter `fixed ∧ w` true of each, and `filtered`
  * otherwise, the rows of T its filter holds (EntryFilter).
  *
- * T is `Target` and each of its fields `F`: ownership's analysis names them (`writableEntry`), and a role's checked
- * schema holds the base's handles for them (analysis/schema.ts CheckedEntry), which every write and the installation read.
+ * T is `Target`, each of its fields `F` and each fixed field's literal `Literal`: ownership's analysis names them and
+ * holds each literal as the definition states it (`writableEntry`), and a role's checked schema holds the base's handles
+ * for them, each literal typed at its field (analysis/schema.ts CheckedEntry), which every write and the installation
+ * read.
  */
-export type WritableEntry<Target, F> = {
+export type WritableEntry<Target, F, Literal> = {
 	/** The entry's name in its role. */
 	readonly entry: EntryName
 	/** T, the ordinary relation of the base every write into the entry targets. */
@@ -110,7 +113,7 @@ export type WritableEntry<Target, F> = {
 	/** Each head field of the entry, the field of T it writes and its standing, in the entry's canonical field order. */
 	readonly head: ReadonlyMap<string, HeadField<F>>
 	/** Every field of T outside the head with its fill, in T's canonical field order. */
-	readonly fixed: ReadonlyArray<FixedField<F>>
+	readonly fixed: ReadonlyArray<FixedField<F, Literal>>
 } & (
 	| { readonly kind: "unfiltered" }
 	| { readonly kind: "filtered"; readonly filter: EntryFilter<F> }
@@ -275,7 +278,7 @@ const suppliers = (
 export const writableEntry = (
 	base: SchemaDesc,
 	entry: EntryDefinition
-): Result.Result<WritableEntry<string, string>, WritabilityRefused> => {
+): Result.Result<WritableEntry<string, string, LiteralDesc>, WritabilityRefused> => {
 	const name = EntryName(entry.name)
 	const stage = unnamed(entry.query.stage)
 	if (stage.kind !== "rules" || stage.arms.length !== 1) {
@@ -348,7 +351,7 @@ export const writableEntry = (
 	 * fix several. A field T's family draws is in the head or nowhere: the filter below refuses one it reads.
 	 */
 	const fields = Object.keys(target.fields).toSorted(compareStrings)
-	const fixed: Array<FixedField<string>> = []
+	const fixed: Array<FixedField<string, LiteralDesc>> = []
 	const fieldOfVar = new Map<string, string>()
 	for (const field of fields) {
 		const binding = occurrence.bindings[field]
