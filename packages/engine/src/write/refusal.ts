@@ -25,6 +25,7 @@ import type {
 } from "#compiler/sql/ast.ts"
 import {
 	asc,
+	binary,
 	call,
 	cast,
 	col,
@@ -200,36 +201,37 @@ export interface SourcedArm extends Omit<RefusalArm, "when"> {
 
 const breachTag = "d"
 
-/** A value as the JSON string of the text its column's codec decodes: money through numeric (codec resultTextCasts). */
+/** A value as the text its column's codec decodes: money through numeric (codec resultTextCasts). */
 const valueText = (v: RefusedValue): Expr =>
-	call("to_jsonb", [
-		resultTextCasts(v.type).reduce<Expr>(
-			(acc, t) => cast(acc, t === "numeric" ? types.numeric : types.text),
-			v.expr
-		)
-	])
+	resultTextCasts(v.type).reduce<Expr>(
+		(acc, t) => cast(acc, t === "numeric" ? types.numeric : types.text),
+		v.expr
+	)
 
 /**
- * `<tag>[<components...>,[<field>,...],[<text>,...]]`: its constant text, the tag, the leading components and the
+ * `<tag>[<components...>,[<field>,...],[<text>, ...]]`: its constant text, the tag, the leading components and the
  * fields, alone where the key holds no value, a literal its readers read as it is (a moved lookup's, write/borrow); else
- * one `format` call, its template `%s,[%s,...]]`, a `%s` for the constant text and one for each value, and its arguments
- * that text and the values, each the JSON string to_jsonb writes, which `%s` writes as its text. No name stands in the
- * template, so none is read as a format directive. A key of k values costs one call and k to_jsonb, never a
- * concatenation of 2k + 1 texts, and the DETAIL is the text that concatenation wrote.
+ * that text, then one json_build_array of the values' texts, each the JSON string escape_json writes, as to_jsonb does,
+ * a space after each comma (core/json-strings.ts strings reads it), then `]`. A key of k values costs one call, never a
+ * concatenation of 2k + 1 texts.
  */
 const detailExpr = (
 	tag: string,
 	leading: ReadonlyArray<string>,
 	key: ReadonlyArray<RefusedValue>
 ): Expr => {
-	const constant = `${tag}${JSON.stringify([...leading, key.map((v) => v.field)]).slice(0, -1)}`
+	const constant = `${tag}${JSON.stringify([...leading, key.map((v) => v.field)]).slice(0, -1)},`
 	return isNonEmpty(key)
-		? call("format", [
-				lit.text(`%s,[${key.map(() => "%s").join(",")}]]`, types.text),
-				lit.text(constant, types.text),
-				...key.map(valueText)
-			])
-		: lit.text(`${constant},[]]`, types.text)
+		? binary(
+				"||",
+				binary(
+					"||",
+					lit.text(constant, types.text),
+					cast(call("json_build_array", key.map(valueText)), types.text)
+				),
+				lit.text("]", types.text)
+			)
+		: lit.text(`${constant}[]]`, types.text)
 }
 
 /** A law refusal's DETAIL, `k["<relation>",["<field>",...],["<text>",...]]`: the fact of `relation` at `key`. */
@@ -376,7 +378,7 @@ interface RefusalGuardInput {
  *   set no claims reads no world of no facts by mistake. Only a direct writer's claims, hand-set or never set, meet it:
  *   a Db's setting is a claims document by construction, `{}` where it holds no fact (adapter/db/claims.ts).
  *
- * Each DETAIL is one builtin `format` call over the constant text and `to_jsonb(<value>::text)` for each value. JSON string escaping is the escape. readLawDetail and readChangeDetail convert a DETAIL without a check, each
+ * Each DETAIL is its constant text, then one builtin `json_build_array(<value>::text, ...)` of its values. JSON string escaping is the escape. readLawDetail and readChangeDetail convert a DETAIL without a check, each
  * under the SQLSTATE that raises it: the runtime reads one only under grizzle's own SQLSTATEs, from grizzle's own
  * statements, so the text is this encoding's, and a 23000 DETAIL under no tag of grizzle's is reported unclassified. */
 export const refusalGuard = (cx: LowerContext, input: RefusalGuardInput): Guarded => {

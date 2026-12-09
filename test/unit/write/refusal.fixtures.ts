@@ -156,7 +156,7 @@ export const spelledGen =
 		)}"`
 
 /** What a case reaches: each spelling of a character, an escaped supplementary-plane character. */
-export type DetailFeature = `spelled ${Spelling}` | "an escaped surrogate pair"
+export type DetailFeature = `spelled ${Spelling}` | "an escaped surrogate pair" | "spaced"
 
 /** What a foreign DETAIL starts with: another tag of grizzle's, the law's tag without its bracket, or none. */
 export const foreignTags = ["a[", "o[", "w[", "c[", "K[", "k", ""] as const

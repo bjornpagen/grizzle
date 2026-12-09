@@ -247,6 +247,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane B-LOCKID made a lock kind's class its identity, append-only and recorded in the theory (theory.locks, core/certificate.ts LockClasses), apart from its rank (derived.borrows.order.ranked): each kind's class is its rank in the order the old compile recorded, the number its ids held",
 		step: classesFromRanks
+	},
+	{
+		pin: "f180b7432a540b9189df23bee8bcd3f0130a7b3b",
+		from: "14:f61e9ce72c5cde9fafcaaef0e9a800c767325f31650a452ccfb33f448e8d1863",
+		to: "14:68edfe5a2f983aa76b25d823812e05aaee92831de60fbd10891cb20d298344c3",
+		change:
+			"lane G-WRITE-COLD9 added the builtin json_build_array (sql/ast.ts builtinFunctions), which a refusal's DETAIL calls, which moved the record's type and no record: a committed record names only builtins its grizzle had, and none had json_build_array",
+		step: unchanged
 	}
 ]
 

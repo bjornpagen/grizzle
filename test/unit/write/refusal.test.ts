@@ -17,7 +17,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element, oneOf } from "@bjornpagen/testing/gen"
+import { boolean, element, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { readChangeDetail, readLawDetail } from "#compiler/runtime/write/refusal.ts"
@@ -55,6 +55,11 @@ export const theWriteRefusalChannelItsDETAILReadsBackALawsRefusalAndAConcurrentC
 						spelled.push(`spelled ${spelling}`)
 					})
 				)
+			/** The texts' separator: a comma, as jsonb_out writes one, or a comma and a space, as json_build_array does. */
+			const spaced = source.draw(boolean)
+			if (spaced && key.length > 1) {
+				spelled.push("spaced")
+			}
 			const respelled = (leading: ReadonlyArray<string>): string =>
 				`[${Arr.join(
 					[
@@ -65,7 +70,7 @@ export const theWriteRefusalChannelItsDETAILReadsBackALawsRefusalAndAConcurrentC
 						)}]`,
 						`[${Arr.join(
 							Arr.map(key, (k) => spell(k.text)),
-							","
+							spaced ? ", " : ","
 						)}]`
 					],
 					","
@@ -82,7 +87,8 @@ export const theWriteRefusalChannelItsDETAILReadsBackALawsRefusalAndAConcurrentC
 				"spelled short",
 				"spelled lower hex",
 				"spelled upper hex",
-				"an escaped surrogate pair"
+				"an escaped surrogate pair",
+				"spaced"
 			] satisfies ReadonlyArray<Reached<DetailFeature>>,
 			check:
 				(_, c: Case<DetailFeature>) =>
@@ -116,6 +122,13 @@ export const theWriteRefusalChannelItsDETAILReadsBackALawsRefusalAndAConcurrentC
 					original: "\t\t\t\tvalue += escapeChar(code)",
 					replacement: "\t\t\t\tvalue += String.fromCharCode(code)",
 					why: "A short escape read as its letter (core/json-strings.ts), so `\\n` reads back as `n`; the round trip fails."
+				},
+				{
+					file: "packages/engine/src/core/json-strings.ts",
+					original: "\t\t} while (text.charCodeAt(this.#at++) === 0x2c)\n",
+					replacement:
+						"\t\t} while (text.charCodeAt(this.#at++) === 0x2c && text.charCodeAt(this.#at) === 0x22)\n",
+					why: "An array's strings read only while a quote follows each comma, as jsonb_out writes them (core/json-strings.ts strings): a DETAIL json_build_array spaces reads back its first key text alone; the spaced round trip fails."
 				}
 			]
 		}

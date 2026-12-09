@@ -59,14 +59,21 @@ export class JsonStrings {
 		}
 	}
 
-	/** The strings of the next array of strings: only structure lies between the reader and the array's bracket. */
+	/**
+	 * The strings of the next array of strings: only structure lies between the reader and the array's bracket, and
+	 * between a comma and the string after it only the whitespace its writer puts there, none from jsonb_out, a space
+	 * from json_build_array, which `string` skips with the rest.
+	 */
 	strings(): ReadonlyArray<string> {
+		const text = this.#text
 		const out: Array<string> = []
-		this.#at = this.#text.indexOf("[", this.#at) + 1
-		while (this.#text.charCodeAt(this.#at) === 0x22) {
-			out.push(this.string())
-			this.#at += 1
+		this.#at = text.indexOf("[", this.#at) + 1
+		if (text.charCodeAt(this.#at) === 0x5d) {
+			return out
 		}
+		do {
+			out.push(this.string())
+		} while (text.charCodeAt(this.#at++) === 0x2c)
 		return out
 	}
 }
