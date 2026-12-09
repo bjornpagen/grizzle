@@ -1,12 +1,12 @@
 /**
- * The isolation facts of an installation are total (program/isolation/input.ts isolationInput): one RelationFacts for
- * every relation its owned schema states and one RoleFacts for every role it is given, each part the answer of the
- * function that owns it, and the keys and counted groups the law model holds.
+ * The relation facts of an installation are total (program/isolation/input.ts relationFacts): one RelationFacts for
+ * every relation its owned schema states, its trigger laws the answer of the function that owns them, and the keys and
+ * counted groups the law model holds.
  *
  * Over drawn schemas of families the reference admits (test/support/families/fill.ts: relations keyed by `id`, a tree's
  * by its root fields and start, ordered and counted families and trees between them, each relation mutable or not,
- * admitted by construction: admittedFillSpecGen, with no copy), compiled to their law model, and drawn roles of drawn
- * change members, each function of the sources a recorder:
+ * admitted by construction: admittedFillSpecGen, with no copy), compiled to their law model, triggerLawsOver a
+ * recorder:
  *
  * - Relations: exactly one fact for each relation the owned schema states, by its declared name, and triggerLawsOver
  *   asked once for each, its answer the fact's triggerLaws.
@@ -33,20 +33,17 @@
  *   twice its own slot, successor and end past its guarded parent (`d<f>`, `d<f>p`, the parent's start, `i<f>`, the
  *   successor, `end`, then the fold's accumulator where it folds); every reference NO ACTION, since no family carries a
  *   copy.
- * - Roles: one fact for each role, in order, its privileges grantedPrivileges' answer for its own input, and its
- *   writes served by memberFacts' answers for its members in order, every variant of each, or unknown where it has no
- *   change member, so it writes by direct SQL alone, reading what readableRelations answers for its own input.
  *
- * Features: an immutable and a mutable owner's family, an immutable tree, a role with no change member, a member of
- * several variants, a relation some trigger law reads, a member's reference to its owner.
+ * Features: an immutable and a mutable owner's family, an immutable tree, a relation some trigger law reads, a member's
+ * reference to its owner.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { caseGen, type Feature, run } from "#test/unit/program/isolation/input.fixtures.ts"
 
-/** Isolation facts give one fact for every relation and every member, each its builder's answer, every key enforced, law columns among them, and the counted groups of immutable owners. Its budget is its suite's before it was a property (test/unit/program/isolation/input.test.ts at 4ca3036a): 120 runs and 120 steered cases. */
-export const isolationFactsGiveOneFactForEveryRelationAndEveryMemberEachItsBuildersAnswerEveryKeyEnforcedLawColumnsAmongThemAndTheCountedGroupsOfImmutableOwners =
+/** Relation facts give one fact for every relation, its trigger laws their builder's answer, every key enforced, law columns among them, and the counted groups of immutable owners. Its budget is its suite's before it was a property (test/unit/program/isolation/input.test.ts at 4ca3036a): 120 runs and 120 steered cases. */
+export const relationFactsGiveOneFactForEveryRelationItsTriggerLawsTheirBuildersAnswerEveryKeyEnforcedLawColumnsAmongThemAndTheCountedGroupsOfImmutableOwners =
 	property.explore(caseGen, {
 		needs: {},
 		budget: { floor: 30, steered: 120 },
@@ -54,15 +51,13 @@ export const isolationFactsGiveOneFactForEveryRelationAndEveryMemberEachItsBuild
 			"an immutable owner's family",
 			"a mutable owner's family",
 			"an immutable tree",
-			"a role with no change member",
-			"a member of several variants",
 			"a relation some trigger law reads",
 			"a member's reference to its owner"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, notes: CaseOf<Feature>) => (c) => run(c, notes.note),
 		oracle: {
 			kind: "second-implementation",
-			name: "the family specification's own counted groups and enforced keys, and each builder's own answers"
+			name: "the family specification's own counted groups and enforced keys, and triggerLawsOver's own answers"
 		},
 		kept: [],
 		kills: [
@@ -93,13 +88,6 @@ export const isolationFactsGiveOneFactForEveryRelationAndEveryMemberEachItsBuild
 				replacement:
 					'\t\t\t\t})).filter((p) => !p.to.startsWith("__")),\n\t\t\t\tchecked: object.deferrable ? "deferrable" : "immediate"',
 				why: "A foreign key's law columns left out of its referenced columns, so its check by a selected side's or a family slot's key binds no whole key."
-			},
-			{
-				file: "packages/engine/src/program/isolation/input.ts",
-				original:
-					'\t\t\t\t? { kind: "unknown", readable: sources.readableRelations(model, role.checked) }',
-				replacement: '\t\t\t\t? { kind: "unknown", readable: [...relations.keys()] }',
-				why: "A role with no change member read as reading every relation regardless of its grants (a17decc0's bound), so a ChangeSet-less writer keeps every writing role SERIALIZABLE, met's and the write races' READ COMMITTED inserters among them."
 			}
 		]
 	})

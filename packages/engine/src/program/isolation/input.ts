@@ -5,16 +5,12 @@ import type {
 	FamilyGroup,
 	GeneratedLawColumn,
 	InsertsFact,
-	IsolationInput,
-	MemberFacts,
 	PinnedField,
 	Reference,
 	RelationFacts,
-	RoleFacts,
 	TriggerLaw
 } from "#compiler/analysis/isolation/facts.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import { columnKey, type NativeColumn } from "#compiler/ir/law.ts"
@@ -24,63 +20,6 @@ import { equalityOperands } from "#compiler/logical/props.ts"
 import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import type { OwnedRelation } from "#compiler/schema/own.ts"
 import { printExpr } from "#compiler/sql/print.ts"
-
-/**
- * One role of one login as the isolation facts read it: the login's and the role's names, what its grant plan is read
- * from (`checked`, its checked schema), the names its members' statements are resolved through, and its change
- * members, each by its name with its compile as the extractor takes it. The builder reads none of them but the names:
- * each goes to the function that reads it.
- */
-export interface RoleSource<Checked, Names, Compiled> {
-	readonly login: string
-	readonly role: string
-	readonly checked: Checked
-	readonly names: Names
-	readonly members: SourceMembers<Compiled>
-}
-
-/**
- * A role's change members as the builder takes them: `served`, each by its name with its compile; or `none`, where it
- * has no change member, so its writes are unknown (RoleWrites).
- */
-export type SourceMembers<Compiled> =
-	| {
-			readonly kind: "served"
-			readonly members: ReadonlyArray<{ readonly name: string; readonly compiled: Compiled }>
-	  }
-	| { readonly kind: "none" }
-
-/**
- * What an installation's isolation facts are built from: its law model, over every relation, and its names, every
- * role of every login over its base, and the function that gives each part of the facts, each its owner's:
- *
- * - `triggerLawsOver` (laws/model/model.ts): the laws a relation's rule-over-query triggers still discharge, each with
- *   its rule's witnesses;
- * - `grantedPrivileges` (physical/ddl/roles.ts): a role's table privileges by relation, as its grant plan holds them;
- * - `readableRelations` (physical/ddl/roles.ts): every relation a statement of a role can read, as its grants let it,
- *   which bounds the reads of a role with no change member;
- * - `memberFacts` (program/isolation/extract.ts): a change member's statements, one set per variant of it that sends
- *   any.
- *
- * Each is required, so a fact no builder gives is a type error, never a default.
- */
-export interface IsolationSources<Checked, Names, Compiled> {
-	readonly model: LawModel
-	/** The installation's names, which each law column's guard's constants are lowered over (generatedColumns). */
-	readonly names: PhysicalNames
-	readonly roles: ReadonlyArray<RoleSource<Checked, Names, Compiled>>
-	readonly triggerLawsOver: (model: LawModel, relation: string) => ReadonlyArray<TriggerLaw>
-	readonly grantedPrivileges: (
-		model: LawModel,
-		checked: Checked
-	) => ReadonlyMap<string, ReadonlySet<TablePrivilege>>
-	readonly readableRelations: (model: LawModel, checked: Checked) => ReadonlyArray<string>
-	readonly memberFacts: (
-		name: string,
-		compiled: Compiled,
-		names: Names
-	) => ReadonlyArray<MemberFacts>
-}
 
 /** Values by the declared name of the relation each belongs to, each relation's in the order given. */
 const byRelation = <V>(
@@ -399,8 +338,7 @@ const derivedKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Readonl
  * (`derivedKeys`), its law columns generated from a field, each guard's constants lowered over the installation's
  * `names` (`generatedColumns`), its primary key (`primaryKeys`), its counted groups, the families it is the member of
  * (`familyGroups`), its references, what an insertion into it meets, and the stored relations a write of it keeps
- * (`upkeptOf`). The relation half of isolationInput, which the borrow rules' installation reads too
- * (program/isolation/borrows.ts borrowInstallationOf).
+ * (`upkeptOf`), which the borrow rules' installation reads (program/isolation/borrows.ts installedBorrows).
  */
 export const relationFacts = (
 	model: LawModel,
@@ -440,35 +378,4 @@ export const relationFacts = (
 			isCanonicalName(d.name) ? [factsOf(d.name, derivedInserts)] : []
 		)
 	])
-}
-
-/**
- * The isolation facts of an installation (analysis/isolation/facts.ts IsolationInput), total by construction: one
- * RelationFacts for every relation it holds (relationFacts), each its owned schema states, at every level, stored,
- * closed and derived alike, by its declared name, and each stored canonical relation no declaration names, by its
- * canonical name, and one RoleFacts for every role of `sources`, in their order, its privileges its grant plan's and its
- * members' facts the extractor's for each of its change members, in member order, every variant's: its writes served,
- * or unknown where it has no change member, so it writes by direct SQL alone, bounded by what its grants let it read
- * (RoleWrites).
- */
-export const isolationInput = <Checked, Names, Compiled>(
-	sources: IsolationSources<Checked, Names, Compiled>
-): IsolationInput => {
-	const { model } = sources
-	const relations = relationFacts(model, sources.names, sources.triggerLawsOver)
-	const roles = sources.roles.map((role): RoleFacts => ({
-		login: role.login,
-		role: role.role,
-		privileges: sources.grantedPrivileges(model, role.checked),
-		writes:
-			role.members.kind === "none"
-				? { kind: "unknown", readable: sources.readableRelations(model, role.checked) }
-				: {
-						kind: "served",
-						members: role.members.members.flatMap((member) =>
-							sources.memberFacts(member.name, member.compiled, role.names)
-						)
-					}
-	}))
-	return { relations, roles }
 }

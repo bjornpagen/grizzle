@@ -13,7 +13,6 @@ import type { FieldContainment } from "#compiler/analysis/theory/unit.ts"
 import type { KeySource, ReadMode } from "#compiler/core/certificate.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
 /**
  * One relation of the installation: the laws the installation's law model still discharges by deferred constraint
@@ -636,38 +635,4 @@ export const proposesItsKey = (s: StatementFacts, write: number): boolean =>
 export interface MemberFacts {
 	readonly name: string
 	readonly statements: NonEmptyReadonlyArray<StatementFacts>
-}
-
-/**
- * What a role writes, as its facts know it: `served`, by its change members, whose facts, compiled at READ COMMITTED,
- * are every statement a call of them sends; or `unknown`, where it has no change member, so it writes, if at all, by
- * direct SQL alone, which grizzle never sees. A fact grizzle cannot know is no fact that is absent: unknown writes are
- * not writes of nothing, but any transaction its privileges permit. Its grants are a fact grizzle knows, which PostgreSQL holds a direct transaction to as it holds a
- * member: `readable`, by declared name, is every relation a statement of the role can read (physical/ddl/roles.ts
- * readableRelations), and a read of any other is refused with 42501 before its plan reads a row.
- */
-export type RoleWrites =
-	| { readonly kind: "served"; readonly members: ReadonlyArray<MemberFacts> }
-	| { readonly kind: "unknown"; readonly readable: ReadonlyArray<string> }
-
-/**
- * One role of one login: the privileges its grant plan holds, by relation, and what it writes (RoleWrites), its change
- * members compiled at READ COMMITTED. Its read members state no fact: a read writes nothing, and each runs as one
- * statement READ COMMITTED READ ONLY, one snapshot.
- */
-export interface RoleFacts {
-	readonly login: string
-	readonly role: string
-	readonly privileges: ReadonlyMap<string, ReadonlySet<TablePrivilege>>
-	readonly writes: RoleWrites
-}
-
-/**
- * Every relation's facts by name, and every role of every login over the installation's base: built whole by
- * isolationInput (input.ts) from the compiled installation and logins, so no relation a role reads or writes and no
- * change member lacks its fact; a relation the borrow rules find no fact of is a fault (`facts`), never a pass.
- */
-export interface IsolationInput {
-	readonly relations: ReadonlyMap<string, RelationFacts>
-	readonly roles: ReadonlyArray<RoleFacts>
 }

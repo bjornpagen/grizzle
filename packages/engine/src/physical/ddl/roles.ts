@@ -1424,9 +1424,8 @@ export const anonymousTables = (
  * table privilege on (grantedPrivileges), what it writes and the owners of the families
  * whose members it writes. Its filter functions and key and unique probes, the one other way it reads, read a relation
  * it writes and its entry's membership, which its view reads. PostgreSQL refuses a statement's read of any other
- * relation with 42501 as its executor starts (ExecCheckPermissions), before it reads a row. What certification reads of
- * a role with no change member (analysis/isolation/facts.ts RoleWrites `readable`); the reads its writes' foreign key
- * checks and rule triggers make as the owner are its writes' own, which certification reads off them.
+ * relation with 42501 as its executor starts (ExecCheckPermissions), before it reads a row. The reads its writes'
+ * foreign key checks and rule triggers make as the owner are its writes' own, which certification reads off them.
  */
 export const readableRelations = (
 	model: LawModel,

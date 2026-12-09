@@ -1,14 +1,12 @@
 /** What the properties of input.test.ts read: its spaces, models and helpers. */
 
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
-import { array, type Gen, int } from "@bjornpagen/testing/gen"
+import type { Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf, unorderedElementsAre } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
-import type { MemberFacts, StatementFacts, TriggerLaw } from "#compiler/analysis/isolation/facts.ts"
-import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import type { TriggerLaw } from "#compiler/analysis/isolation/facts.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
-import { isolationInput } from "#compiler/program/isolation/input.ts"
+import { relationFacts } from "#compiler/program/isolation/input.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 import {
@@ -21,44 +19,26 @@ import {
 	treeRootOf
 } from "#test/support/families/fill.ts"
 import { judgedInto } from "#test/support/laws/model.ts"
-import { upTo } from "#test/support/up-to.ts"
-
-/** A drawn role: how many variants each of its change members compiles to. */
-interface RoleSketch {
-	readonly members: ReadonlyArray<number>
-}
 
 interface Case {
 	readonly spec: FillSpec
-	readonly roles: ReadonlyArray<RoleSketch>
 }
 
 export const caseGen: Gen<Case> = (source) => ({
-	spec: source.draw(admittedFillSpecGen({ relations: 4, families: 4, copies: 0 })),
-	roles: source.draw(
-		array((role): RoleSketch => ({ members: role.draw(array(int(1, 3), { min: 0, max: 3 })) }), {
-			min: 0,
-			max: 3
-		})
-	)
+	spec: source.draw(admittedFillSpecGen({ relations: 4, families: 4, copies: 0 }))
 })
 
 export type Feature =
 	| "an immutable owner's family"
 	| "a mutable owner's family"
 	| "an immutable tree"
-	| "a role with no change member"
-	| "a member of several variants"
 	| "a relation some trigger law reads"
 	| "a member's reference to its owner"
 
-/** What the recorders were handed and answered: each relation's laws, each role's privileges, each member's facts. */
+/** What the recorder was handed and answered: each relation it was asked of, and its laws. */
 interface Recorded {
 	readonly laws: Map<string, ReadonlyArray<TriggerLaw>>
 	readonly asked: Array<string>
-	readonly privileges: Map<number, ReadonlyMap<string, ReadonlySet<TablePrivilege>>>
-	readonly readable: Map<number, ReadonlyArray<string>>
-	readonly facts: Map<string, NonEmptyReadonlyArray<MemberFacts>>
 }
 
 /**
@@ -187,18 +167,6 @@ const referencesOracle = (spec: FillSpec): ReadonlyMap<string, ReadonlyArray<str
 	return references
 }
 
-/** A statement that writes and reads nothing: the builder hands the extractor's facts on without reading them. */
-const nothing: StatementFacts = {
-	writes: [],
-	reads: [],
-	probes: [],
-	cores: [],
-	uses: [],
-	ctes: [],
-	stashes: false,
-	fills: []
-}
-
 export const run = (c: Case, note: (feature: Feature) => void) =>
 	Effect.sync(() => {
 		const built = buildFill(c.spec)
@@ -208,79 +176,26 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 		)
 		const model = artifacts.laws
 		const lawIds = [...artifacts.described.keys()]
-		const recorded: Recorded = {
-			laws: new Map(),
-			asked: [],
-			privileges: new Map(),
-			readable: new Map(),
-			facts: new Map()
-		}
-		const input = isolationInput({
-			model,
-			names: artifacts.names,
-			roles: Arr.map(c.roles, (role, r) => ({
-				login: "app",
-				role: `role${r}`,
-				checked: r,
-				names: r,
-				members: Arr.isReadonlyArrayNonEmpty(role.members)
-					? {
-							kind: "served" as const,
-							members: Arr.map(role.members, (variants, m) => ({
-								name: `r${r}m${m}`,
-								compiled: variants
-							}))
-						}
-					: { kind: "none" as const }
-			})),
-			triggerLawsOver: (given: LawModel, relation: string) => {
-				assert.equal(given, model, "triggerLawsOver is asked over the installation's model")
-				recorded.asked.push(relation)
-				const laws = Arr.map(
-					lawIds.slice(0, recorded.asked.length % (lawIds.length + 1)),
-					(law): TriggerLaw => ({
-						law,
-						witnesses: [
-							{ rows: [{ relation, fields: new Map(), reads: new Set() }], present: [], absent: [] }
-						],
-						held: { kind: "probed" }
-					})
-				)
-				recorded.laws.set(relation, laws)
-				return laws
-			},
-			grantedPrivileges: (given: LawModel, checked: number) => {
-				assert.equal(given, model, "grantedPrivileges is asked over the installation's model")
-				const privileges = new Map<string, ReadonlySet<TablePrivilege>>([
-					[
-						relationName(checked % c.spec.relations.length),
-						new Set<TablePrivilege>(["SELECT", "INSERT"])
-					]
-				])
-				recorded.privileges.set(checked, privileges)
-				return privileges
-			},
-			readableRelations: (given: LawModel, checked: number) => {
-				assert.equal(given, model, "readableRelations is asked over the installation's model")
-				const readable = [relationName((checked + 1) % c.spec.relations.length)]
-				recorded.readable.set(checked, readable)
-				return readable
-			},
-			memberFacts: (name: string, compiled: number, names: number) => {
-				const facts: NonEmptyReadonlyArray<MemberFacts> = [
-					{ name, statements: [nothing] },
-					...upTo(compiled - 1, (v): MemberFacts => ({
-						name: `${name}/variant${v}/${names}`,
-						statements: [nothing]
-					}))
-				]
-				recorded.facts.set(name, facts)
-				return facts
-			}
+		const recorded: Recorded = { laws: new Map(), asked: [] }
+		const relations = relationFacts(model, artifacts.names, (given: LawModel, relation: string) => {
+			assert.equal(given, model, "triggerLawsOver is asked over the installation's model")
+			recorded.asked.push(relation)
+			const laws = Arr.map(
+				lawIds.slice(0, recorded.asked.length % (lawIds.length + 1)),
+				(law): TriggerLaw => ({
+					law,
+					witnesses: [
+						{ rows: [{ relation, fields: new Map(), reads: new Set() }], present: [], absent: [] }
+					],
+					held: { kind: "probed" }
+				})
+			)
+			recorded.laws.set(relation, laws)
+			return laws
 		})
 		const owned = Rec.keys(model.owned.relations)
 		unorderedEqual(
-			[...input.relations.keys()],
+			[...relations.keys()],
 			owned,
 			"one fact for each relation the owned schema states"
 		)
@@ -296,7 +211,7 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 		const primaries = new Map(
 			Arr.map(c.spec.relations, (_, r) => [relationName(r), keyOfRelation(c.spec, r)] as const)
 		)
-		for (const [name, facts] of input.relations) {
+		for (const [name, facts] of relations) {
 			assert.deepEqual(
 				facts.primary,
 				defined(primaries.get(name), `the primary key of ${name}`),
@@ -356,43 +271,6 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 			note(mutable ? "a mutable owner's family" : "an immutable owner's family")
 			if (family.kind === "tree" && !mutable) {
 				note("an immutable tree")
-			}
-		}
-		assert.equal(input.roles.length, c.roles.length, "one fact for each role")
-		for (const [r, role] of input.roles.entries()) {
-			const sketch = defined(c.roles[r], `role ${r}`)
-			assert.equal(role.role, `role${r}`, "roles keep their order")
-			assert.ok(
-				role.privileges === recorded.privileges.get(r),
-				`role ${r}'s privileges are grantedPrivileges' answer`
-			)
-			const expected = Arr.flatMap(sketch.members, (_, m) =>
-				defined(recorded.facts.get(`r${r}m${m}`), `member ${m} of role ${r}`)
-			)
-			const members = role.writes.kind === "served" ? role.writes.members : []
-			assert.equal(
-				role.writes.kind,
-				sketch.members.length > 0 ? "served" : "unknown",
-				`role ${r}'s writes are served by its members' facts, unknown where it has no change member`
-			)
-			if (role.writes.kind === "unknown") {
-				assert.ok(
-					role.writes.readable === recorded.readable.get(r),
-					`role ${r}'s unknown writes read what readableRelations answers, never more`
-				)
-			}
-			assert.equal(members.length, expected.length, `role ${r}: every variant of every member`)
-			for (const [i, member] of members.entries()) {
-				assert.ok(
-					member === expected[i],
-					`role ${r}'s member facts are memberFacts' answers, in order`
-				)
-			}
-			if (sketch.members.length === 0) {
-				note("a role with no change member")
-			}
-			if (Arr.some(sketch.members, (variants) => variants > 1)) {
-				note("a member of several variants")
 			}
 		}
 	})
