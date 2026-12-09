@@ -67,7 +67,9 @@
 			"verdict": "DISPROVED",
 			"evidence": "Sub-claim 1: every constructor of factors gives a partition of key. unionKey and keyWithin pass soleFactor(key). logical/props.ts:2669 passes rowsKey(key, ..., soleFactor(key)), and props.ts:2326 builds key as the chosen factors' columns over the heading (attributeNames(attributes, intersect(chosen, heading))) beside those same factors (found). No caller with empty factors and a non-empty key exists, and no KeyProof literal exists outside ir/keys.ts. Sub-claim 2: KeyClaim's JSDoc states that its proof is \"relative to the node it was proved at\", and that claimsWithin keeps only the choices narrowed. The one reader of claim.proof in src is write/insert/input.ts keyUniqueByEvidence, which reads claim.proof.context and checks columns through heldKey(claim.choices, ...). It returns the proof only as a kind tag (keyUniqueBy reads u.kind). Nothing reads claim.proof.key, factors or members on a narrowed node.",
 			"disposition": "Drop",
-			"files": ["packages/engine/src/ir/keys.ts"]
+			"files": [
+				"packages/engine/src/ir/keys.ts"
+			]
 		},
 		{
 			"n": 6,
@@ -76,7 +78,10 @@
 			"verdict": "OPEN",
 			"evidence": "The proof kernel (test/support/oracle/proof.ts checkProof) treats interval, octets, scale and language premises as axioms. It checks only that the premises imply the precondition, as proof.ts's doc says (\"re-derives every precondition from its own premises\"), so the code matches its own contract. PreconditionProof's premises are deliberately mixed: a finite precondition holds by a fact premise or by an interval premise (checkProof's first case). So a per-precondition union would still need several arms per precondition. Sub-claim factsSorted is disproved: it is the boundary parser's check of a domain's declared fact list (ir/desc.ts:3511, ir/scalar-shape.ts), which is parsing, not internal re-validation.",
 			"disposition": "Owner decision",
-			"files": ["packages/engine/src/ir/proof.ts", "test/support/oracle/proof.ts"],
+			"files": [
+				"packages/engine/src/ir/proof.ts",
+				"test/support/oracle/proof.ts"
+			],
 			"options": "(a) Keep premises as stated bounds: the kernel checks only that premises imply preconditions, and that each premise holds of its operand is left to the bound analysis and the differential oracle. The types stay small, and nothing re-runs analysis in tests. A wrong premise is caught only by the oracle's runs. (b) Give each premise its derivation (the operand-bound analysis's provenance, as FactSource does for facts) and type PreconditionProof per precondition kind with the premise kinds that can discharge it. The kernel then checks premises too. This costs a larger proof IR, provenance threaded through scalar/compute/bounds.ts and inclusion, and kernel code to check every derivation."
 		},
 		{
@@ -113,7 +118,10 @@
 			"verdict": "PROVED",
 			"evidence": "Proved for sub-claim 5. ir/law.ts textDigestsOf maps each text to a digest with `if (!digests.has(text.name)) digests.set(text.name, digest.name)`, so a relation that declares two sha256 digests of one text (two generated or keyGenerated fields over Crypto.sha256(row.t)) gets the one declared first. No admission rule refuses a second digest of a text (no such refusal in analysis/schema.ts, check/generated.ts or check/carry.ts). The map is read once into StoredRelationOf.digests (analysis/schema.ts:1738), and every consumer binds by it: check/carry.ts, check/checker.ts #stateDigests, sql/bind.ts, physical/ddl/context.ts and lower/optimize/cte-policy. So declared field order silently decides which digest every read seeks by, possibly an unkeyed one over the keyed digest. That is the silent first-wins fallback representation-first #3 forbids and the action at a distance the settled no-silent-hashing decision names. Round-1 laws.3 #3 (fixed c4297e85) made the computation one pass but kept first-wins. Other sub-claims: the parallel key fields and KeyName's flag (sub-claim 1, 2) duplicate round-1 laws.3 #1 (ACCEPTED, open). The range natives' types are fixed at eda37a90 (laws.3 #2). ForeignKey's parallel columns (sub-claim 3) duplicate laws.3 #4 (ACCEPTED, open). NormalizedLaw (sub-claim 4) is disproved: it is the law's metadata by design, and the law's IR is analysis/theory/laws.ts TheoryLaw. KeyConstraint's ranges overlapping columns are not shown reachable.",
 			"disposition": "Land",
-			"files": ["packages/engine/src/ir/law.ts", "packages/engine/src/analysis/schema.ts"],
+			"files": [
+				"packages/engine/src/ir/law.ts",
+				"packages/engine/src/analysis/schema.ts"
+			],
 			"fix": "Refuse at schema admission a second SHA-256 digest of one text (one declared digest per text, the refusal naming both fields), so textDigestsOf's map is total by construction and the first-wins branch is deleted."
 		},
 		{
@@ -168,7 +176,16 @@
 			"verdict": "PROVED",
 			"evidence": "R2-IR-KEYS (2a64ee7b) fixed the rest of #12. Decoding into grizzle's own carriers changes IR values (a Numeric 0.00 becomes 0), and test/unit/ir/desc.test.ts pins that the caller's object is kept.",
 			"disposition": "Land",
-			"fix": "Main's ruling (2026-12-09): decode into owned carriers that keep Numeric scale exactly as written (0.00 stays 0.00, as PostgreSQL distinguishes them); give the carrier a scale field if it lacks one; desc.test's kept object stays."
+			"fix": "Landed f4bbde8d: canonicalTagged deleted; literals decode into grizzle-owned carriers spelling exactly their payload; trailing-zero caller payloads refused (ruling: see 12.4-scale)."
+		},
+		{
+			"n": "12.4-scale",
+			"title": "Numeric scale: main's ruling vs the documented value-only contract",
+			"location": "packages/engine/src/core/canonical.ts canonicalParsed; Numeric; docs/reads-and-writes.md \"A value is only its value\"",
+			"verdict": "PROVED",
+			"evidence": "f4bbde8d landed owned carriers that spell exactly the written payload and refuse a caller's trailing-zero payload; main had ruled to keep scale (0.00 distinct from 0), but the documented contract says 1, 1.0 and 1.00 are one value.",
+			"disposition": "Land",
+			"fix": "Ruled (a) by main, following Bjorn's 2026-11-28 precedent for text (refuse non-NFC, never rewrite): a non-canonical spelling of a value is refused at the boundary and never rewritten; Numeric stays value-only per the documented contract. Landed f4bbde8d. Consumer-facing: a caller sending \"1.50\" is refused at the repin (pin notes)."
 		}
 	]
 }
