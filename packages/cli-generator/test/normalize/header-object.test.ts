@@ -47,7 +47,8 @@ export const headerMarksRead = property.explore(headerSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: "sites.push({ base, kind: item.kind, member, node, pointer, ref })",
+			original:
+				"sites.push({ base, kind: item.kind, member, node, pointer, position: item.position, ref })",
 			replacement: "{}",
 			why: "Reference sites are never recorded, so a header behind a `$ref` reads as unmarked; the property fails (CATCH's evidence, mutant 1e272f42af)."
 		}

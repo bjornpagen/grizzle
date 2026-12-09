@@ -76,17 +76,27 @@ interface Docs {
 }
 
 /**
- * One resolved use site. `target` is the end of the chain and `via` the intermediate Reference
- * Objects in order. A schema reference is one hop, never a chain: its target is lifted under
- * `defsKey`. `summary` and `description` are the use-site overrides, nearest first.
+ * A non-schema use site resolved across its chain: `target` is the chain's end and `via` the intermediate Reference
+ * Objects in order; `summary` and `description` are the use-site overrides, nearest first.
  */
-export interface ResolvedReference extends Docs {
-	readonly defsKey?: string
-	readonly kind: ReferenceKind
+export interface ChainReference extends Docs {
+	readonly kind: Exclude<ReferenceKind, "schema">
 	readonly site: CanonicalKey
 	readonly target: CanonicalKey
 	readonly via: readonly CanonicalKey[]
 }
+
+/**
+ * A schema use site, one hop, never a chain: its target lifted under `defsKey`, or (`documentRoot`) the root of an
+ * OpenAPI document, which is no schema (D-AD12), so nothing is lifted and normalization refuses the site (REF-02,
+ * SCH-03). A schema site has no use-site overrides.
+ */
+export type SchemaReference = Docs &
+	Readonly<{ kind: "schema"; site: CanonicalKey; target: CanonicalKey }> &
+	(Readonly<{ defsKey: string; lift: "defs" }> | Readonly<{ lift: "documentRoot" }>)
+
+/** One resolved use site: a non-schema chain, or a schema reference. */
+export type ResolvedReference = ChainReference | SchemaReference
 
 /**
  * A resolved use site as the resolver holds it: the reference, its site, and the node its chain ends at, as places of
@@ -119,6 +129,11 @@ export interface ComponentSchema {
  */
 export interface Resolution {
 	readonly allOfReferrers: ReadonlyMap<string, readonly CanonicalKey[]>
+	/**
+	 * Each Path Item under the entry's `paths` whose reference ends in another document of the set (PTH-10), as the
+	 * walk met it there: Path Items are read from the entry document only.
+	 */
+	readonly pathItemsElsewhere: ReadonlyArray<Readonly<{ site: CanonicalKey; target: CanonicalKey }>>
 	readonly bases: ReadonlyMap<DocumentUri, string>
 	readonly componentSchemas: ReadonlyMap<string, ComponentSchema>
 	readonly defs: ReadonlyMap<string, string>
@@ -631,19 +646,34 @@ interface Place {
 /**
  * `via` is the place that reached the node: the reference site, or for a node reached by its position, its own place.
  */
+/**
+ * Where the grammar puts a node, as far as a later reader asks: a Path Item that is a member of `paths`, a schema
+ * that is a member of an `allOf`, or anywhere else.
+ */
+type Position = "allOfMember" | "other" | "pathsMember"
+
 interface Visit extends Place {
 	readonly base: string
 	readonly kind: Kind
 	readonly node: Json
+	readonly position: Position
 	readonly via: Place
 }
 
-interface Site extends Place {
+interface SiteFields extends Place {
 	readonly base: string
-	readonly kind: ReferenceKind
 	readonly node: JsonObject
+	readonly position: Position
 	readonly ref: string
 }
+
+/** A reference site: a schema's, resolved in one hop, or a non-schema chain's. */
+type Site =
+	| (SiteFields & Readonly<{ kind: "schema" }>)
+	| (SiteFields & Readonly<{ kind: ChainReference["kind"] }>)
+
+/** A site whose reference is a non-schema chain. */
+type ChainSite = Extract<Site, Readonly<{ kind: ChainReference["kind"] }>>
 
 interface Located extends Place {
 	readonly node: Json
@@ -770,13 +800,14 @@ const childrenOf = (place: Place, kind: Kind, node: JsonObject, base: string): V
 	const members = memberKinds.get(kind)
 	const childBase = kind === "schema" ? base : member.base
 	const queued: Visit[] = []
-	const enqueue = (childKind: Kind, value: Json, at: string): void => {
+	const enqueue = (childKind: Kind, value: Json, at: string, position: Position): void => {
 		queued.push({
 			base: childBase,
 			kind: childKind,
 			member,
 			node: value,
 			pointer: at,
+			position,
 			via: { member, pointer: at }
 		})
 	}
@@ -785,16 +816,17 @@ const childrenOf = (place: Place, kind: Kind, node: JsonObject, base: string): V
 		const at = childPointer(pointer, name)
 		const field = fieldOf(member.line, kind, name)
 		if (members !== undefined && !Str.startsWith("x-")(name)) {
-			enqueue(members, value, at)
+			enqueue(members, value, at, kind === "paths" ? "pathsMember" : "other")
 		} else if (field?.[2] === "one") {
-			enqueue(field[1], value, at)
+			enqueue(field[1], value, at, "other")
 		} else if (field?.[2] === "list" && isArray(value)) {
+			const position = kind === "schema" && name === "allOf" ? "allOfMember" : "other"
 			for (const [index, item] of value.entries()) {
-				enqueue(field[1], item, childPointer(at, `${index}`))
+				enqueue(field[1], item, childPointer(at, `${index}`), position)
 			}
 		} else if (field?.[2] === "map" && isObject(value)) {
 			for (const [entry, item] of Record.toEntries(value)) {
-				enqueue(field[1], item, childPointer(at, entry))
+				enqueue(field[1], item, childPointer(at, entry), "other")
 			}
 		}
 	}
@@ -811,6 +843,10 @@ class Resolver {
 	 */
 	readonly added = new Set<string>()
 	readonly all: readonly Member[]
+	/** Each schema reference at an `allOf` member, by its site and target, in the order resolved. */
+	readonly allOf: { readonly site: CanonicalKey; readonly target: CanonicalKey }[] = []
+	/** Each Path Item of the entry's `paths` whose chain ends in another document, in the order resolved. */
+	readonly elsewhere: { readonly site: CanonicalKey; readonly target: CanonicalKey }[] = []
 	readonly anchors = new Map<string, Place>()
 	readonly defs = new Map<string, string>()
 	/**
@@ -899,7 +935,7 @@ class Resolver {
 
 		const ref = stringMember(node, "$ref")
 		if (ref !== undefined && isReferenceKind(item.kind)) {
-			sites.push({ base, kind: item.kind, member, node, pointer, ref })
+			sites.push({ base, kind: item.kind, member, node, pointer, position: item.position, ref })
 			if (!this.walksSiblings(place, item.kind, node)) {
 				return undefined
 			}
@@ -963,6 +999,7 @@ class Resolver {
 					member,
 					node: member.value,
 					pointer: "",
+					position: "other",
 					via: { member, pointer: "" }
 				}
 			]
@@ -1298,9 +1335,13 @@ class Resolver {
 			})
 		}
 
+		if (site.position === "allOfMember") {
+			this.allOf.push({ site: siteKey, target })
+		}
+
 		if (isDocumentRoot(found)) {
 			this.references.set(keyOf(siteKey), {
-				reference: { kind: "schema", site: siteKey, target, via: [] },
+				reference: { kind: "schema", lift: "documentRoot", site: siteKey, target },
 				site,
 				target: found
 			})
@@ -1311,7 +1352,7 @@ class Resolver {
 		const key = defsKey(this.entry.document, target)
 		this.defs.set(keyOf(target), key)
 		this.references.set(keyOf(siteKey), {
-			reference: { defsKey: key, kind: "schema", site: siteKey, target, via: [] },
+			reference: { defsKey: key, kind: "schema", lift: "defs", site: siteKey, target },
 			site,
 			target: found
 		})
@@ -1321,6 +1362,7 @@ class Resolver {
 			member: found.member,
 			node: found.node,
 			pointer: found.pointer,
+			position: "other",
 			via: site
 		})
 
@@ -1333,7 +1375,7 @@ class Resolver {
 	 * new to it: a hop already on the chain closes a cycle, refused as DOC-23, and a document set
 	 * holds finitely many nodes.
 	 */
-	chainSite(site: Site): SiteOutcome {
+	chainSite(site: ChainSite): SiteOutcome {
 		const siteKey = keyAt(site)
 		const onChain = new Set([keyOf(siteKey)])
 		const via: CanonicalKey[] = []
@@ -1362,7 +1404,11 @@ class Resolver {
 
 			const known = this.references.get(keyOf(hop))
 			const next = stringMember(found.node, "$ref")
-			if (known?.reference.kind === site.kind) {
+			if (
+				known !== undefined &&
+				known.reference.kind !== "schema" &&
+				known.reference.kind === site.kind
+			) {
 				this.settle(
 					site,
 					known.target,
@@ -1386,19 +1432,27 @@ class Resolver {
 		}
 	}
 
-	settle(site: Site, target: Located, via: readonly CanonicalKey[], docs: Docs): void {
+	settle(site: ChainSite, target: Located, via: readonly CanonicalKey[], docs: Docs): void {
 		const siteKey = keyAt(site)
 		this.references.set(keyOf(siteKey), {
 			reference: { ...docs, kind: site.kind, site: siteKey, target: keyAt(target), via },
 			site,
 			target
 		})
+		if (
+			site.position === "pathsMember" &&
+			site.member === this.entry &&
+			target.member !== this.entry
+		) {
+			this.elsewhere.push({ site: siteKey, target: keyAt(target) })
+		}
 		this.stack.push({
 			base: target.member.base,
 			kind: site.kind,
 			member: target.member,
 			node: target.node,
 			pointer: target.pointer,
+			position: "other",
 			via: site
 		})
 	}
@@ -1517,6 +1571,7 @@ class Resolver {
 			member: this.entry,
 			node: this.entry.value,
 			pointer: "",
+			position: "other",
 			via: { member: this.entry, pointer: "" }
 		})
 
@@ -1551,8 +1606,8 @@ class Resolver {
 				...Arr.map(found, (site, index) => ({ order: offset + index, site }))
 			]
 			for (const entry of pending) {
-				const outcome =
-					entry.site.kind === "schema" ? this.schemaSite(entry.site) : this.chainSite(entry.site)
+				const { site } = entry
+				const outcome = site.kind === "schema" ? this.schemaSite(site) : this.chainSite(site)
 				switch (outcome.kind) {
 					case "settled":
 						break
@@ -1627,17 +1682,6 @@ const prepare = (
 	})
 }
 
-const arrayIndex = regex("^[0-9]+$", "u")
-
-/**
- * A use site that is an `allOf` member: its pointer ends in `allOf` and an array index.
- */
-const isAllOfMember = (site: CanonicalKey): boolean => {
-	const tokens = Result.getOrElse(parsePointerResult(site.pointer), (): readonly string[] => [])
-
-	return tokens.at(-2) === "allOf" && arrayIndex.test(tokens.at(-1) ?? "")
-}
-
 /**
  * The entry document's component schemas, by `keyOf` of their place, in document key order.
  */
@@ -1662,21 +1706,19 @@ const componentSchemasOf = (
 	)
 }
 
+/** Each target's `allOf` member use sites, in the order they were resolved. */
 const referrersOf = (
-	references: ReadonlyMap<string, ResolvedReference>
+	allOf: ReadonlyArray<Readonly<{ site: CanonicalKey; target: CanonicalKey }>>
 ): ReadonlyMap<string, readonly CanonicalKey[]> => {
 	/**
 	 * Target keys hold `#`, never an integer-like key, so the record keeps insertion order.
 	 */
-	const grouped = Arr.groupBy(
-		Arr.filter(Arr.fromIterable(references.values()), (reference) => isAllOfMember(reference.site)),
-		(reference) => keyOf(reference.target)
-	)
+	const grouped = Arr.groupBy(allOf, (member) => keyOf(member.target))
 
 	return new Map(
 		Arr.map(Record.toEntries(grouped), ([key, list]): [string, readonly CanonicalKey[]] => [
 			key,
-			Arr.map(list, (reference) => reference.site)
+			Arr.map(list, (member) => member.site)
 		])
 	)
 }
@@ -1721,7 +1763,7 @@ export const resolve = Effect.fn("resolve.resolve")(function* resolve(
 	)
 
 	return {
-		allOfReferrers: referrersOf(references),
+		allOfReferrers: referrersOf(resolver.allOf),
 		bases: new Map(Arr.map(resolver.all, (member) => [member.document, member.base])),
 		componentSchemas: componentSchemasOf(input.document, input.value),
 		defs: resolver.defs,
@@ -1734,6 +1776,7 @@ export const resolve = Effect.fn("resolve.resolve")(function* resolve(
 		line: input.line,
 		openapi: Option.getOrElse(declaredOpenapi(input.value), () => patchVersion[input.line]),
 		operationIds: resolver.operationIds,
+		pathItemsElsewhere: resolver.elsewhere,
 		references,
 		resources: new Map(
 			Arr.map(Arr.fromIterable(resolver.documents), ([resource, member]) => [

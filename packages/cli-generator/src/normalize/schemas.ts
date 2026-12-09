@@ -439,7 +439,7 @@ const rewriteReferences = (resolution: Resolution, node: Json, at: CanonicalKey)
 			return flattened
 		}
 
-		if (reference.defsKey === undefined) {
+		if (reference.kind !== "schema" || reference.lift === "documentRoot") {
 			return Record.filter(flattened, (_, key) => key !== "$ref")
 		}
 
@@ -548,13 +548,16 @@ const sitesOf = (resolution: Resolution): ReadonlyMap<string, CanonicalKey> => {
 	const sites = new Map(
 		Arr.map(roots, (root): [string, CanonicalKey] => [defsKey(entry, root), root])
 	)
-	for (const { defsKey: key, kind, target } of resolution.references.values()) {
+	for (const reference of resolution.references.values()) {
+		const { target } = reference
 		const structural =
 			target.document === entry ? layout.structural : members.get(target.document)?.structural
-		const lifted =
-			kind === "schema" && key !== undefined && structural?.has(target.pointer) !== true
-		if (lifted) {
-			sites.set(key, target)
+		if (
+			reference.kind === "schema" &&
+			reference.lift === "defs" &&
+			structural?.has(target.pointer) !== true
+		) {
+			sites.set(reference.defsKey, target)
 		}
 	}
 	for (const at of Arr.fromIterable(sites.values())) {
@@ -620,17 +623,19 @@ const asserts = (keyword: string): boolean =>
  */
 export const schemaKeyAt = (resolution: Resolution, site: CanonicalKey): string => {
 	const own = defsKey(resolution.document, site)
-	const target = referenceIn(resolution, site)?.defsKey
-	if (target === undefined || resolution.line === "3.0") {
-		return target ?? own
+	const reference = referenceIn(resolution, site)
+	if (reference?.kind !== "schema" || reference.lift === "documentRoot") {
+		return own
 	}
 
-	const asserting = Option.exists(
-		nodeOption(resolution, site),
-		(node) => isObject(node) && Arr.some(Record.keys(node), asserts)
-	)
+	const asserting =
+		resolution.line !== "3.0" &&
+		Option.exists(
+			nodeOption(resolution, site),
+			(node) => isObject(node) && Arr.some(Record.keys(node), asserts)
+		)
 
-	return asserting ? own : target
+	return asserting ? own : reference.defsKey
 }
 
 /**
@@ -1496,7 +1501,7 @@ const diagnosticsOf = (
 	}
 
 	for (const reference of resolution.references.values()) {
-		if (reference.kind === "schema" && reference.defsKey === undefined) {
+		if (reference.kind === "schema" && reference.lift === "documentRoot") {
 			report(
 				{ row: resolution.line === "3.0" ? "REF-02" : "SCH-03", rule: "non-schema-target" },
 				reference.site

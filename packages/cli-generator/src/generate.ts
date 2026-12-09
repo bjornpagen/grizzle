@@ -1,5 +1,4 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
-import { regex } from "arkregex"
 import { Array as Arr, Data, Effect, FileSystem, Option, Order } from "effect"
 import type { Path, PlatformError, Stream, Types } from "effect"
 import type { Digest } from "effect/crypto"
@@ -25,7 +24,7 @@ import { isDocumentRefusal, isRefusal, makeDiagnostic, sortDiagnostics } from "#
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { sha256Hex } from "#model/digest.ts"
 import type { Api, Operation } from "#model/entities.ts"
-import { declaredOpenapi, patchVersion, specSectionUrl } from "#model/spec-section.ts"
+import { declaredOpenapi, specSectionUrl } from "#model/spec-section.ts"
 import { planNames } from "#names/index.ts"
 import type { NamePlan, PlannedCommand, PlannedGroup } from "#names/index.ts"
 import { normalize } from "#normalize/index.ts"
@@ -293,28 +292,14 @@ export const frontEnd = (
 	)
 }
 
-const pathItemSite = regex("^/paths/[^/]+$", "u")
-
 /**
  * Design 3.3, `PTH-10`: a Path Item under `paths` whose `$ref` ends in another document of the set
  * is refused at element scope. Assembly and the spec-text checks walk the entry's sites only, so
- * without this its operations would be left out with no diagnostic.
+ * without this its operations would be left out with no diagnostic. The resolver records each such Path Item as its
+ * walk meets it under `paths` (Resolution pathItemsElsewhere).
  */
-const otherDocumentPathItems = (resolution: Resolution): Effect.Effect<readonly Diagnostic[]> => {
-	const openapi = Option.getOrElse(
-		declaredOpenapi(resolution.value),
-		() => patchVersion[resolution.line]
-	)
-	const references = Arr.filter(
-		[...resolution.references.values()],
-		(reference) =>
-			reference.kind === "pathItem" &&
-			reference.site.document === resolution.document &&
-			pathItemSite.test(reference.site.pointer) &&
-			reference.target.document !== resolution.document
-	)
-
-	return Effect.forEach(references, (reference) =>
+const otherDocumentPathItems = (resolution: Resolution): Effect.Effect<readonly Diagnostic[]> =>
+	Effect.forEach(resolution.pathItemsElsewhere, (reference) =>
 		makeDiagnostic({
 			code: "PTH-10/other-document",
 			document: resolution.document,
@@ -322,7 +307,7 @@ const otherDocumentPathItems = (resolution: Resolution): Effect.Effect<readonly 
 			hint: "Path Items are read from the entry document only; move this one into it.",
 			message:
 				"The Path Item is a reference into another document of the set; its operations are not generated.",
-			openapi,
+			openapi: resolution.openapi,
 			pointer: reference.site.pointer,
 			related: [reference.target],
 			scope: "element",
@@ -330,7 +315,6 @@ const otherDocumentPathItems = (resolution: Resolution): Effect.Effect<readonly 
 			specSection: specSectionUrl(resolution.line, "path-item-ref")
 		})
 	)
-}
 
 const sameKey = (operation: Operation, method: string, path: string): boolean =>
 	operation.key.method === method && operation.key.path === path

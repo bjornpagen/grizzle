@@ -359,7 +359,7 @@ export const chainResolved = (chain: Chain) =>
 			),
 			via: Option.match(Option.fromNullishOr(referenceAt(resolution, SITE)), {
 				onNone: () => [],
-				onSome: (found) => found.via
+				onSome: (found) => (found.kind === "schema" ? [] : found.via)
 			}),
 			documents: Arr.sort(Arr.fromIterable(resolution.documents.keys()), Order.String)
 		})),

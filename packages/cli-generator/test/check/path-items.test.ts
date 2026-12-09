@@ -93,7 +93,8 @@ export const entryPathItems = property.explore(itemsSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: "sites.push({ base, kind: item.kind, member, node, pointer, ref })",
+			original:
+				"sites.push({ base, kind: item.kind, member, node, pointer, position: item.position, ref })",
 			replacement: "{}",
 			why: "The resolver records no reference site, so a referenced path item stands for its own Reference Object rather than the item it names; the property fails (TESTPOLICY2's census, mutant 1e272f42af)."
 		},

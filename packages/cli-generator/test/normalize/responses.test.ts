@@ -97,8 +97,8 @@ export const responsesRules = property.explore(responsesSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/schemas.ts",
-			original: "\treturn asserting ? own : target",
-			replacement: "\treturn target",
+			original: "\treturn asserting ? own : reference.defsKey",
+			replacement: "\treturn reference.defsKey",
 			why: "A 3.1 or later `$ref` beside an asserting keyword takes its target's key, so the response is checked without the keyword its use site asserts; the property fails on its kept case."
 		},
 		{
