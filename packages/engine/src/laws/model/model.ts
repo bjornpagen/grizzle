@@ -41,11 +41,7 @@ import {
 	theoryEvidence,
 	typingEnv
 } from "#compiler/analysis/theory/theory.ts"
-import {
-	type DeclaredMember,
-	ruleDeclaredUnit,
-	type StoredUpkeep
-} from "#compiler/analysis/theory/unit.ts"
+import type { StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
 import { catchRefusal, KeyLedger, refuse, unwrap } from "#compiler/core/canonical.ts"
 import { CompileError, type KeyRefusal, malformedDescription } from "#compiler/core/errors.ts"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
@@ -1232,9 +1228,6 @@ class Specializer {
 	readonly #laws: ReadonlyMap<LawId, TheoryLaw>
 	/** What the probes of the rules over queries prove covers by: the theory's containments and keys, indexed once. */
 	readonly #proofs: Proofs
-	/** The declared unit membership a rule's holding reads (`lawHolding`): the owned schema's, and each stored relation's
-	 * declared unit (ir/unit.ts StoredUnit `declared`), indexed once. */
-	readonly #memberOf: (relation: string) => DeclaredMember | undefined
 
 	constructor(
 		theory: Theory,
@@ -1268,8 +1261,6 @@ class Specializer {
 			...theory.primaryKeys.map((pk) => [pk.law.id, pk.law] as const)
 		])
 		this.#proofs = lawProofs(theory)
-		const declared = new Map(theory.upkeeps.map((u) => [u.relation, u.stored.declared] as const))
-		this.#memberOf = (relation) => checked.owned.unitOf.get(relation) ?? declared.get(relation)
 	}
 
 	/** The identifier of a law column, its identity kept to name its native. */
@@ -1690,7 +1681,7 @@ class Specializer {
 		const trigger: TriggerLaw = {
 			law: law.id,
 			witnesses: witnesses(rule),
-			held: lawHolding(rule, this.#memberOf)
+			held: lawHolding(rule)
 		}
 		return { law, implied, trigger, rule, holder, part, named, tables: [first, ...rest], covered }
 	}
@@ -2456,20 +2447,20 @@ export const triggerLawsOver = (model: LawModel, relation: string): ReadonlyArra
 
 /**
  * What holds a rule's occurrences at a write's key (analysis/isolation/facts.ts LawHolding): the declared unit every
- * relation a whole rule reads sits in at its unit (analysis/theory/unit.ts ruleDeclaredUnit), by the owned schema's
- * membership and each stored relation's declared unit (ir/unit.ts StoredUnit `declared`), the membership the borrow
- * rules read (program/isolation/borrows.ts borrowInstallationOf); a probed rule, or a whole rule no declared unit holds,
- * is probed.
+ * relation a whole rule reads sits in at its unit, as its discharge decided it (analysis/theory/query.ts WholeRule
+ * `declared`, by the schema's region facts' membership, the owned schema's and each stored relation's declared unit);
+ * a probed rule, or a whole rule no declared unit holds, is probed.
  */
-const lawHolding = (
-	rule: QueryRule,
-	memberOf: (relation: string) => DeclaredMember | undefined
-): LawHolding => {
+const lawHolding = (rule: QueryRule): LawHolding => {
 	if (rule.kind !== "whole") {
 		return probedLaw
 	}
-	const unit = ruleDeclaredUnit(rule.unit, memberOf)
-	return unit === undefined ? probedLaw : { kind: "unit", unit }
+	switch (rule.declared.kind) {
+		case "unit":
+			return rule.declared
+		case "none":
+			return probedLaw
+	}
 }
 
 const probedLaw: LawHolding = Object.freeze({ kind: "probed" })

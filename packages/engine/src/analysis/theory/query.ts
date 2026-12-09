@@ -266,6 +266,13 @@ export interface WholeRule {
 	/** Each occurrence of a stored relation its violation query reads, in the order the query reads them. */
 	readonly reads: NonEmptyReadonlyArray<RelationRead>
 	readonly unit: Unit
+	/**
+	 * The declared unit every relation it reads sits in, whose key leads its unit (unit.ts membershipOf), decided once
+	 * where the rule is: `unit`, so every occurrence of a witness through a written row is a row of that unit at the
+	 * written row's key, which the borrow rules read (analysis/isolation/facts.ts LawHolding); `none` where a relation it
+	 * reads sits in no declared unit, two sit in two, or the declared unit is wider than its own.
+	 */
+	readonly declared: { readonly kind: "unit"; readonly unit: string } | { readonly kind: "none" }
 	/** The violation query restricted to the units a transaction wrote (unit.ts restrictToUnits): what the judge runs. */
 	readonly judged: InferredQuery
 	/**

@@ -1407,7 +1407,7 @@ export interface RegionFacts {
 	/**
 	 * Each stored relation that sits in a declared unit, by name, with the unit and the fields its primary key leads
 	 * with (schema/own.ts unitOf): every write of its rows borrows that unit at their key exclusively, so its rows at a
-	 * unit a transaction writes are the transaction's own until it commits (`declaredOf`).
+	 * unit a transaction writes are the transaction's own until it commits (`membershipOf`).
 	 */
 	readonly members: ReadonlyMap<string, DeclaredMember>
 }
@@ -1678,7 +1678,7 @@ const composed = (
  * The field `e` bounds and the literals it bounds it within (`implies`, `covers`): an equality of a field with a
  * literal, either side, the literal alone, or a field's membership in a list of literals; none for any other condition.
  */
-const membership = <R extends Refs>(
+const literalBound = <R extends Refs>(
 	e: ExprDesc<Located, R>
 ): { readonly field: string; readonly values: ReadonlyArray<LiteralDesc> } | undefined => {
 	if (e.kind === "in") {
@@ -1702,7 +1702,7 @@ const among = (values: ReadonlyArray<LiteralDesc>, within: ReadonlyArray<Literal
 /**
  * Whether every row a reading's `conditions` admit meets `conjunct`, a selection's conjunct over the same row's fields
  * (`covers`): some condition is the conjunct itself, as canonical text spells both; or the conjunct bounds a field
- * within literals (`membership`) and some condition bounds the field within some of them. A condition holds of every
+ * within literals (`literalBound`) and some condition bounds the field within some of them. A condition holds of every
  * row the reading reads, so a row it admits meets the conjunct. No other conjunct is implied: a selection the
  * conditions do not imply states no fact of the rows they read.
  */
@@ -1710,11 +1710,11 @@ const implies = (conditions: ReadonlyArray<InferredExpr>, conjunct: ExprDesc): b
 	if (conditions.some((c) => canonicalEquals(c, conjunct))) {
 		return true
 	}
-	const within = membership(conjunct)
+	const within = literalBound(conjunct)
 	return (
 		within !== undefined &&
 		conditions.some((c) => {
-			const bound = membership(c)
+			const bound = literalBound(c)
 			return bound?.field === within.field && among(bound.values, within.values)
 		})
 	)
@@ -1723,7 +1723,7 @@ const implies = (conditions: ReadonlyArray<InferredExpr>, conjunct: ExprDesc): b
 /**
  * Whether every row of `from` a reading's `conditions` admit meets one of `selections`, each a selection's conjuncts
  * (`witnessesOf`): the conditions imply one of them at each of its conjuncts (`implies`); or each is one conjunct
- * bounding one field f within literals (`membership`), and together they list every value of f a row the conditions
+ * bounding one field f within literals (`literalBound`), and together they list every value of f a row the conditions
  * admit can hold: every value some condition bounds f within, or every value of f's type, a boolean's true and false or
  * a closed id's every handle, no type's domain holding a null. No other union is read: a value of f none of them lists,
  * which a row the conditions admit can hold, is one of a row none of them meets.
@@ -1738,7 +1738,7 @@ const covers = (
 	}
 	const bounds = selections.flatMap((s) => {
 		const [only, ...more] = s
-		const bound = only !== undefined && more.length === 0 ? membership(only) : undefined
+		const bound = only !== undefined && more.length === 0 ? literalBound(only) : undefined
 		return bound === undefined ? [] : [bound]
 	})
 	const [first] = bounds
@@ -1754,7 +1754,7 @@ const covers = (
 	const domain = type === undefined ? undefined : finiteDomain(type)
 	return (
 		conditions.some((c) => {
-			const bound = membership(c)
+			const bound = literalBound(c)
 			return bound?.field === first.field && among(bound.values, listed)
 		}) ||
 		(domain !== undefined && among(domain, listed))
@@ -2307,7 +2307,7 @@ const unitAt = (
  * when the schema compiles: every stored relation it reads immutable, so every row it reads holds the values it was
  * inserted with until it is deleted, which its immutability guard holds against every UPDATE
  * (physical/ddl/immutable.ts), or, where it reads a mutable one, every relation it reads sitting in one declared unit
- * whose key leads its own, the admission a stored relation's definition passes (`declaredOf`): every write of their
+ * whose key leads its own, the admission a stored relation's definition passes (`membershipOf`): every write of their
  * rows, a mutable relation's updates and deletes among them, borrows that unit exclusively, so the rows the judge reads
  * at a unit its transaction wrote are that transaction's alone until it commits, and an update of a column the rule
  * reads is captured as any write of its side is (query.ts wholeTouches), the unit written; at the widest unit key its
@@ -2332,13 +2332,8 @@ export const wholeRule = (
 		if (found instanceof NotLocal) {
 			continue
 		}
-		if (
-			all.some((r) => r.mutable) &&
-			"condition" in
-				declaredOf(found.unit, headNonEmpty(found.unit.holders).fields, (relation) =>
-					facts.members.get(relation)
-				)
-		) {
+		const membership = membershipOf(found.unit, (relation) => facts.members.get(relation))
+		if (all.some((r) => r.mutable) && membership.kind === "outside") {
 			return undefined
 		}
 		const { judged, sides, definitionOf } = restrictToUnits(
@@ -2355,6 +2350,10 @@ export const wholeRule = (
 			law,
 			reads: found.reads,
 			unit: found.unit,
+			declared:
+				membership.kind === "member"
+					? ({ kind: "unit", unit: membership.member.unit } as const)
+					: ({ kind: "none" } as const),
 			judged,
 			sides,
 			definitionOf,
@@ -2362,21 +2361,6 @@ export const wholeRule = (
 		})
 	}
 	return undefined
-}
-
-/**
- * The declared unit that holds every row a whole rule's violation reads at one of its units (`declaredOf`), its rule's
- * unit `unit`: the one declared unit every holder sits in, whose key leads the rule's unit, so the rows a rule's
- * violation reads at one of its units are rows of that declared unit at one key, every write of which borrows it
- * exclusively there; none where a holder sits in no declared unit, two sit in two, or the declared unit is wider than the
- * rule's own.
- */
-export const ruleDeclaredUnit = (
-	unit: Unit,
-	memberOf: (relation: string) => DeclaredMember | undefined
-): string | undefined => {
-	const declared = declaredOf(unit, headNonEmpty(unit.holders).fields, memberOf)
-	return "condition" in declared ? undefined : declared.unit
 }
 
 /** The widest unit a query over `stored` may have: the shortest primary key among them. */
@@ -2394,51 +2378,51 @@ export interface DeclaredMember {
 }
 
 /**
- * The declared unit a stored relation's rows sit under (ir/unit.ts StoredUnit `declared`), where its definition is
- * unit-local at `unit`, its head delivering the unit at `fields`: the one declared unit every holder of it sits in
- * (`memberOf`, the schema's Owned.unitOf), whose key, m fields, leads the unit's, so its first m fields are the
- * holders' and S's fields carrying it are `fields`' first m; or `borrow`, where a holder sits in no declared unit, two
- * sit in two, or the declared unit is wider than the definition's, which then reads several declared units at one of
- * its own, each written under a borrow of its own.
+ * Whether every holder of `unit` sits in one declared unit whose key leads the unit's (`memberOf`, the schema's
+ * Owned.unitOf and each stored relation's admission, ir/unit.ts StoredUnit `declared`): `member`, that unit, its key m
+ * fields wide, so the rows a query unit-local at `unit` reads at one of its units are rows of that declared unit at one
+ * key, every write of which borrows it exclusively there; or `outside`, why not: a holder sits in no declared unit, two
+ * sit in two, or the declared unit is wider than `unit`, so a query reads several declared units at one of its own,
+ * each written under a borrow of its own. What a whole rule's discharge (`wholeRule`, WholeRule `declared`) and a
+ * stored relation's admission (`storedUnit`, which slices its head's fields at the m places) read alike.
  */
-const declaredOf = (
+type Membership =
+	| { readonly kind: "member"; readonly member: DeclaredMember }
+	| { readonly kind: "outside"; readonly lacks: UnitLocality }
+
+const membershipOf = (
 	unit: Unit,
-	fields: NonEmptyReadonlyArray<FieldName>,
 	memberOf: (relation: string) => DeclaredMember | undefined
-): DeclaredMember | UnitLocality => {
+): Membership => {
 	const [h0, ...hs] = unit.holders
+	const outside = (detail: string): Membership => ({
+		kind: "outside",
+		lacks: { condition: "borrow", detail }
+	})
 	const first = memberOf(h0.relation)
 	if (first === undefined) {
-		return {
-			condition: "borrow",
-			detail: `${h0.relation} sits in no declared unit, so no borrow covers a write of its rows`
-		}
+		return outside(
+			`${h0.relation} sits in no declared unit, so no borrow covers a write of its rows`
+		)
 	}
 	for (const h of hs) {
 		const member = memberOf(h.relation)
 		if (member === undefined) {
-			return {
-				condition: "borrow",
-				detail: `${h.relation} sits in no declared unit, so no borrow covers a write of its rows`
-			}
+			return outside(
+				`${h.relation} sits in no declared unit, so no borrow covers a write of its rows`
+			)
 		}
 		if (member.unit !== first.unit) {
-			return {
-				condition: "borrow",
-				detail: `${h.relation} sits in unit ${member.unit} and ${h0.relation} in ${first.unit}, two borrows`
-			}
+			return outside(
+				`${h.relation} sits in unit ${member.unit} and ${h0.relation} in ${first.unit}, two borrows`
+			)
 		}
 	}
-	const width = first.fields.length
-	const [f0, ...fs] = fields.slice(0, width)
-	if (width > unit.key.length || f0 === undefined) {
-		return {
-			condition: "borrow",
-			detail: `unit ${first.unit}'s key (${first.fields.join(", ")}) is wider than its own (${h0.fields.join(", ")}), so its rows at one unit read several of ${first.unit}'s`
-		}
-	}
-	const carrying: NonEmptyReadonlyArray<FieldName> = [f0, ...fs]
-	return Object.freeze({ unit: first.unit, fields: carrying })
+	return first.fields.length > unit.key.length
+		? outside(
+				`unit ${first.unit}'s key (${first.fields.join(", ")}) is wider than its own (${h0.fields.join(", ")}), so its rows at one unit read several of ${first.unit}'s`
+			)
+		: { kind: "member", member: first }
 }
 
 /**
@@ -2655,7 +2639,7 @@ export interface UnitFacts {
 /**
  * The unit of a stored derived relation's definition, read live (ir/unit.ts StoredUnit), decided once when the schema
  * compiles, by the one walk a whole rule's discharge reads: unit-local, every relation it reads sitting in one declared
- * unit whose key leads its own (`declaredOf`), so
+ * unit whose key leads its own (`membershipOf`), so
  * every write of its rows, a mutable relation's updates and deletes among them, is a write of that unit, which the
  * judge borrows exclusively at the written keys before its upkeep at COMMIT reads them (physical/ddl/rules.ts
  * judgeBorrow), every declared function it calls anywhere, its head's among them,
@@ -2716,11 +2700,18 @@ export const storedUnit = (
 			continue
 		}
 		if (delivered.kind === "at" && isNonEmpty(delivered.fields)) {
-			const fields = mapNonEmpty(delivered.fields, statedFieldName)
-			const declared = declaredOf(found.unit, fields, units.memberOf)
-			if ("condition" in declared) {
-				return declared
+			const membership = membershipOf(found.unit, units.memberOf)
+			if (membership.kind === "outside") {
+				return membership.lacks
 			}
+			const { member } = membership
+			const fields = mapNonEmpty(delivered.fields, statedFieldName)
+			const declared = Object.freeze({
+				unit: member.unit,
+				fields: mapNonEmpty(member.fields, (_, j) =>
+					defined(fields[j], "a head field at each place of the declared unit's key")
+				)
+			})
 			const unreached = unreachedReference(definition, references, units, relations)
 			return unreached !== undefined
 				? { condition: "reference", detail: unreached }
@@ -3120,11 +3111,16 @@ interface Solved {
 }
 
 /**
- * The conjuncts `rule`'s computed equalities state once `bound` is: for each `v = e` of its conditions, v bound and e
- * injective in one variable x the binding does not hold (`solvedOf`), the equality solved for x at x's own integer type
- * (`fieldOf`, from the variable's origin), each solved variable binding the next; nothing for a cast or a base of x,
- * which the conjunct states already, nor for an x of no integer type or a constant no integer literal is. Lane DELTAUP
- * adds them to a gained rule beside the conjunct they solve, so a delta row's navigation probes the key x completes
+ * The conjuncts `rule`'s computed equalities state once `bound` is, read off its closure from `bound` (`closure`), the
+ * one fixpoint a rule's closure is (`ruleClosure`): each equality the closure reads, in its order, beside the keys it
+ * reaches, each match of a relation of `relations` other than its first, the delta's, reached by a key its bindings,
+ * its constants and the variables bound before hold, or by a successor; a forward value `v = e`, e's variables bound,
+ * stated as v's probe (`statedValue`), and a backward one, v bound and e injective in one variable x the binding does
+ * not hold (`solvedOf`), the equality solved for x at x's own integer type (`fieldOf`, from the variable's origin);
+ * nothing for a cast or a base of x, which the conjunct states already, nor for an x of no integer type or a constant
+ * no integer literal is. So an equality that reads a variable a key binds is solved too, the link's target its key
+ * binds solving the mark's number (test/unit/derived/delta-solved.test.ts). Lane DELTAUP adds them to a gained rule
+ * beside the conjunct they solve, so a delta row's navigation probes the key x completes
  * (SittingOrder's suspension of session k from the visit of session k + 1): `base(x) = CASE WHEN v within [lo, hi]
  * THEN (v - c)::carrier ELSE lo END`, its right side free of x's relation and in x's carrier, an index qual of the step's
  * parameterized path. The guard holds the inverse inside x's domain (its carrier's range, a natural's 0 and up), so no
@@ -3134,50 +3130,53 @@ interface Solved {
 export const solvedConjuncts = (
 	rule: InferredRule,
 	bound: ReadonlySet<string>,
-	fieldOf: (x: string) => FieldDesc | undefined
+	fieldOf: (x: string) => FieldDesc | undefined,
+	relations: ReadonlyMap<string, TheoryRelation>
 ): ReadonlyArray<InferredExpr> => {
-	const known = new Set(bound)
-	const out: Array<InferredExpr> = []
 	const conjuncts = rule.where.flatMap(conjunctsOf)
-	for (let grew = true; grew;) {
-		grew = false
-		for (const c of conjuncts) {
-			if (c.kind !== "compare" || c.op !== "eq") {
-				continue
-			}
-			for (const [side, other] of [
-				[c.left, c.right],
-				[c.right, c.left]
-			] as const) {
-				const v = varOf(side)
-				if (
-					v !== undefined &&
-					!known.has(v) &&
-					varOf(other) === undefined &&
-					exprVars(other).every((u) => known.has(u))
-				) {
-					known.add(v)
-					grew = true
-					const stated = statedValue(side, other, fieldOf)
-					if (stated !== undefined) {
-						out.push(stated)
-					}
-					continue
-				}
-				const solved = v !== undefined && known.has(v) ? solvedOf(other, v) : undefined
-				if (solved === undefined || known.has(solved.x)) {
-					continue
-				}
-				known.add(solved.x)
-				grew = true
-				const stated = statedSolution(side, other, solved, fieldOf)
-				if (stated !== undefined) {
-					out.push(stated)
-				}
-			}
+	const known = knownConditions(rule, relations)
+	const occurrences = rule.matches.slice(1).flatMap((m): ReadonlyArray<Reachable> => {
+		const r = m.source.kind === "relation" ? relations.get(m.source.name) : undefined
+		if (r === undefined) {
+			return []
 		}
-	}
-	return out
+		const keys = relationKeyNames(r)
+		const fixed = constantAt(m.bindings, rowConditions(m.bindings, known))
+		const at = boundVars(m.bindings)
+		const beside = rule.matches.flatMap((o) => (o === m ? [] : Object.values(o.bindings)))
+		return [
+			{
+				bound: at,
+				by: (vars) =>
+					keys.some((key) =>
+						key.every((f) => {
+							const v = at[f]
+							return fixed.includes(f) || (v !== undefined && vars.has(v))
+						})
+					)
+						? "key"
+						: successorOf(
+									m.bindings,
+									keys,
+									{ head: rule.head, conditions: conjuncts, beside },
+									(v) => vars.has(v)
+							  ) !== undefined
+							? "successor"
+							: undefined
+			}
+		]
+	})
+	const { steps } = closure(conjuncts, occurrences, bound)
+	return steps.flatMap((step) => {
+		if (step.kind !== "equality") {
+			return []
+		}
+		const stated =
+			step.solved === undefined
+				? statedValue(step.side, step.e, fieldOf)
+				: statedSolution(step.side, step.e, step.solved, fieldOf)
+		return stated === undefined ? [] : [stated]
+	})
 }
 
 /** PostgreSQL's integer types, each by its pg_type name, which is its carrier's. */
@@ -3419,7 +3418,6 @@ const ruleClosure = (
 	relations: ReadonlyMap<string, TheoryRelation>,
 	keyedBy: (read: RegionRead, vars: ReadonlySet<string>) => boolean
 ): RuleClosure => {
-	const vars = new Set(start)
 	const conjuncts = body.rule.where.flatMap(conjunctsOf)
 	const headTerms = Object.values(body.rule.head)
 	const headVars = new Set(
@@ -3433,7 +3431,7 @@ const ruleClosure = (
 					: exprVars(h)
 		)
 	)
-	const successor = (read: RegionRead): boolean => {
+	const successor = (read: RegionRead, vars: ReadonlySet<string>): boolean => {
 		const r = relations.get(read.relation)
 		return (
 			r !== undefined &&
@@ -3452,56 +3450,23 @@ const ruleClosure = (
 			) !== undefined
 		)
 	}
-	/** The variables a successor binds first, no key read. */
-	const bySuccessor = new Set<string>()
-	const steps: Array<{ readonly read: RegionRead; readonly by: StepBy }> = []
-	let pending = [...members]
-	const bind = (names: Iterable<string>): void => {
-		for (const v of names) {
-			vars.add(v)
-		}
-	}
-	for (let grew = true; grew;) {
-		grew = false
-		for (const c of conjuncts) {
-			if (c.kind !== "compare" || c.op !== "eq") {
-				continue
-			}
-			for (const [v, e] of [
-				[varOf(c.left), c.right],
-				[varOf(c.right), c.left]
-			] as const) {
-				if (v === undefined) {
-					continue
-				}
-				if (!vars.has(v) && exprVars(e).every((u) => vars.has(u))) {
-					vars.add(v)
-					grew = true
-					continue
-				}
-				const solved = vars.has(v) ? solvedOf(e, v) : undefined
-				if (solved !== undefined && !vars.has(solved.x)) {
-					vars.add(solved.x)
-					grew = true
-				}
-			}
-		}
-		const next = pending.find((o) => keyedBy(o.read, vars) || successor(o.read))
-		if (next !== undefined) {
-			const by = keyedBy(next.read, vars) ? "key" : "successor"
-			steps.push({ read: next.read, by })
-			pending = pending.filter((o) => o !== next)
-			if (by === "successor") {
-				for (const v of Object.values(next.read.bound)) {
-					if (!vars.has(v)) {
-						bySuccessor.add(v)
-					}
-				}
-			}
-			bind(Object.values(next.read.bound))
-			grew = true
-		}
-	}
+	const reached = closure(
+		conjuncts,
+		members.map((o): Reachable => ({
+			bound: o.read.bound,
+			by: (vars) =>
+				keyedBy(o.read, vars) ? "key" : successor(o.read, vars) ? "successor" : undefined
+		})),
+		start
+	)
+	const vars = reached.vars
+	const steps: Array<{ readonly read: RegionRead; readonly by: StepBy }> = reached.steps.flatMap(
+		(step) =>
+			step.kind === "reached"
+				? [{ read: defined(members[step.at], "a member the closure reached").read, by: step.by }]
+				: []
+	)
+	const pending = members.filter((_, at) => !reached.reached.has(at))
 	const negated = new Set(conjuncts.flatMap(negatedVars))
 	const probing = pending.filter((o) =>
 		Object.values(o.read.bound).every(
@@ -3530,8 +3495,101 @@ const ruleClosure = (
 	return {
 		steps,
 		unreached: pending.filter((o) => !probing.includes(o)).map((o) => o.read),
-		keyed: new Set([...vars].filter((v) => !bySuccessor.has(v)))
+		keyed: new Set([...vars].filter((v) => !reached.bySuccessor.has(v)))
 	}
+}
+
+/**
+ * An occurrence a closure may reach (`closure`): the variables its match binds, by field, and how the variables bound
+ * so far reach it, by a key of it, one row, or a successor, one probe of a key's order, or not yet.
+ */
+interface Reachable {
+	readonly bound: Readonly<Record<string, string>>
+	readonly by: (vars: ReadonlySet<string>) => "key" | "successor" | undefined
+}
+
+/**
+ * A step of a closure (`closure`): an equality `side = e` of the rule's conditions that binds side's variable from e's,
+ * forwards (`solved` none), or solved backwards for the one variable of e it leaves (`solvedOf`); or an occurrence
+ * reached, by its place among the closure's occurrences, by a key or a successor.
+ */
+type ClosureStep =
+	| {
+			readonly kind: "equality"
+			readonly side: InferredExpr
+			readonly e: InferredExpr
+			readonly solved: Solved | undefined
+	  }
+	| { readonly kind: "reached"; readonly at: number; readonly by: "key" | "successor" }
+
+/**
+ * The closure of a rule's conditions `conjuncts` and its `occurrences` from `start`, the one fixpoint of a rule's
+ * determinations every reader reads (`ruleClosure`, `solvedConjuncts`): each round binds what each equality of the
+ * conditions binds, forwards from the variables of its other side or solved backwards from its own (`solvedOf`), then
+ * reaches the first occurrence, in order, the variables bound reach by a key or a successor, binding its variables;
+ * until a round binds nothing. Its steps in order, the variables bound, those a successor bound first, no key read, and
+ * the places of the occurrences reached.
+ */
+const closure = (
+	conjuncts: ReadonlyArray<InferredExpr>,
+	occurrences: ReadonlyArray<Reachable>,
+	start: ReadonlySet<string>
+): {
+	readonly steps: ReadonlyArray<ClosureStep>
+	readonly vars: ReadonlySet<string>
+	readonly bySuccessor: ReadonlySet<string>
+	readonly reached: ReadonlySet<number>
+} => {
+	const vars = new Set(start)
+	const steps: Array<ClosureStep> = []
+	const bySuccessor = new Set<string>()
+	const reached = new Set<number>()
+	for (let grew = true; grew;) {
+		grew = false
+		for (const c of conjuncts) {
+			if (c.kind !== "compare" || c.op !== "eq") {
+				continue
+			}
+			for (const [side, e] of [
+				[c.left, c.right],
+				[c.right, c.left]
+			] as const) {
+				const v = varOf(side)
+				if (v === undefined) {
+					continue
+				}
+				if (!vars.has(v) && exprVars(e).every((u) => vars.has(u))) {
+					vars.add(v)
+					grew = true
+					steps.push({ kind: "equality", side, e, solved: undefined })
+					continue
+				}
+				const solved = vars.has(v) ? solvedOf(e, v) : undefined
+				if (solved !== undefined && !vars.has(solved.x)) {
+					vars.add(solved.x)
+					grew = true
+					steps.push({ kind: "equality", side, e, solved })
+				}
+			}
+		}
+		for (const [at, o] of occurrences.entries()) {
+			const by = reached.has(at) ? undefined : o.by(vars)
+			if (by === undefined) {
+				continue
+			}
+			steps.push({ kind: "reached", at, by })
+			reached.add(at)
+			for (const v of Object.values(o.bound)) {
+				if (by === "successor" && !vars.has(v)) {
+					bySuccessor.add(v)
+				}
+				vars.add(v)
+			}
+			grew = true
+			break
+		}
+	}
+	return { steps, vars, bySuccessor, reached }
 }
 
 /**

@@ -628,7 +628,7 @@ const lostRules = (u: DeltaInput, arms: NonEmptyReadonlyArray<LiveArm>): DeltaRu
 			}
 			appendAll(
 				rules,
-				lost.map((rule) => withSolved(rule, fieldIn(u)))
+				lost.map((rule) => withSolved(rule, u))
 			)
 		}
 	}
@@ -654,7 +654,7 @@ const gainedQuery = (
 			if (isNonEmpty(gained)) {
 				touched.push({ relation: r, side, columns: u.heading })
 			}
-			return gained.map((rule) => withSolved(rule, fieldIn(u)))
+			return gained.map((rule) => withSolved(rule, u))
 		})
 	)
 	const [first, ...rest] = rules
@@ -680,15 +680,15 @@ const heldBy = (u: DeltaInput, arms: NonEmptyReadonlyArray<LiveArm>): ReadonlyAr
 /**
  * `rule`, a delta rule over the rows a write wrote, with each computed equality of its conditions stated solved for the
  * variable those rows leave free where the equality is injective in it (analysis/theory/unit.ts solvedConjuncts), in that
- * variable's own type, its field's by its origin (`fieldOf`): `k = next.k - 1` beside `next.k = k + 1`, so navigation
+ * variable's own type, its field's by its origin (`fieldIn`): `k = next.k - 1` beside `next.k = k + 1`, so navigation
  * reads k's relation by the key k completes, one probe, where the equality alone left the relation read across the unit
  * and filtered (SittingOrder's suspension of a candidate session, from the next session's visit). The rows its first
- * match, the delta's, binds are bound.
+ * match, the delta's, binds are bound, and each relation of `u`'s known ones it matches reached by a key binds its
+ * variables beside the equalities, one closure (solvedConjuncts), so an equality over a variable a key binds is solved
+ * too.
  */
-const withSolved = (
-	rule: InferredRule,
-	fieldOf: (relation: string, field: string) => FieldDesc | undefined
-): InferredRule => {
+const withSolved = (rule: InferredRule, u: DeltaInput): InferredRule => {
+	const fieldOf = fieldIn(u)
 	const [delta] = rule.matches
 	const bound = new Set(
 		Object.values(delta?.bindings ?? {}).flatMap((e) => (e.kind === "var" ? [e.var] : []))
@@ -698,7 +698,7 @@ const withSolved = (
 		const origin = origins.get(x)
 		return origin === undefined ? undefined : fieldOf(origin.relation, origin.field)
 	}
-	return { ...rule, where: [...rule.where, ...solvedConjuncts(rule, bound, fieldOfVar)] }
+	return { ...rule, where: [...rule.where, ...solvedConjuncts(rule, bound, fieldOfVar, u.known)] }
 }
 
 /**

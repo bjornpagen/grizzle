@@ -99,14 +99,14 @@ export const aRuleOverARecursionCompilesExactlyWhereEveryStepCarriesItsUnitFromS
 		kills: [
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\t\t\tall.some((r) => r.mutable) &&\n",
-				replacement: "\t\t\tfalse &&\n",
+				original: '\t\tif (all.some((r) => r.mutable) && membership.kind === "outside") {\n',
+				replacement: '\t\tif (false && membership.kind === "outside") {\n',
 				why: "A rule over a mutable relation judged whole wherever it is unit-local, whatever unit its relations sit in: a walk over Node mutable in the unit of a node's place, which no borrow of one place covers, compiles."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: '\t\t\t"condition" in\n',
-				replacement: '\t\t\ttrue ||\n\t\t\t"condition" in\n',
+				original: '\t\tif (all.some((r) => r.mutable) && membership.kind === "outside") {\n',
+				replacement: "\t\tif (all.some((r) => r.mutable)) {\n",
 				why: "Every rule over a mutable relation probed, as before, its declared unit unread: a walk over Node mutable in its document's unit, every write of whose rows borrows the document, is refused for the recursion no probe reads."
 			},
 			{

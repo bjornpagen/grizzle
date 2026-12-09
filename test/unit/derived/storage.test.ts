@@ -339,8 +339,8 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original: "\tif (width > unit.key.length || f0 === undefined) {",
-				replacement: "\tif (f0 === undefined) {",
+				original: "\treturn first.fields.length > unit.key.length\n",
+				replacement: "\treturn first.fields.length < 0\n",
 				why: "A declared unit wider than the definition's admitted: a stored row at one document reads places each written under a borrow of its own."
 			},
 			{
@@ -409,7 +409,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original:
-					'\t\t\tif (c.kind !== "compare" || c.op !== "eq") {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tfor (const [v, e] of [\n',
+					'\t\t\tif (c.kind !== "compare" || c.op !== "eq") {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tfor (const [side, e] of [\n',
 				replacement:
 					"\t\t\tif (c.kind === c.kind) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tfor (const [v, e] of [\n",
 				why: "A computed equality read as no determination: each mark beside the mark numbered one more kept live for its upkeep, the second's number bound by n + 1 alone, as ledger's SittingOrder, a suspension beside the next candidate session's visit, went live."
@@ -417,8 +417,8 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
 				original:
-					"\t\tconst next = pending.find((o) => keyedBy(o.read, vars) || successor(o.read))\n",
-				replacement: "\t\tconst next = pending.find((o) => keyedBy(o.read, vars))\n",
+					'\t\t\t\tkeyedBy(o.read, vars) ? "key" : successor(o.read, vars) ? "successor" : undefined\n',
+				replacement: '\t\t\t\tkeyedBy(o.read, vars) ? "key" : undefined\n',
 				why: "A successor read as no determination: each mark's least later mark kept live for its upkeep, though one probe of Mark's order after the mark finds it, as ledger's presentedRanges and presentPieces went live and their readers re-derived a sitting's ranges at every read."
 			},
 			{

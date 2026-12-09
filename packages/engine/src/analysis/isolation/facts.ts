@@ -138,7 +138,7 @@ export interface TriggerLaw {
 /**
  * What holds a rule's occurrences at a write's key (TriggerLaw): `unit`, a whole rule (analysis/theory/query.ts
  * WholeRule) every relation of which sits in the declared unit `unit`, whose key leads the rule's unit
- * (analysis/theory/unit.ts ruleDeclaredUnit), so every occurrence of a witness through a written row is a row of that
+ * (analysis/theory/query.ts WholeRule `declared`), so every occurrence of a witness through a written row is a row of that
  * unit at the written row's key, which the write borrows exclusively and every other writer of it borrows there too;
  * or `probed`, a rule no declared unit holds, whose probes read occurrences at keys no borrow of the write holds.
  */
