@@ -142,7 +142,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { createdIdents } from "#compiler/physical/obligations/created.ts"
 import {
 	namedIdent,
-	namesOf,
+	nameKeysOf,
 	parseIdent,
 	qualifiedIdent,
 	queryNames,
@@ -643,28 +643,28 @@ const namedBy = (d: Draft): ReadonlyArray<string> => {
 			return queryNames(d.query)
 		case "fill":
 			return [
-				...namesOf(qualifiedIdent("table", d.table.schema, d.table.name)),
-				...namesOf(namedIdent("schema", d.table.schema))
+				...nameKeysOf(qualifiedIdent("table", d.table.schema, d.table.name)),
+				...nameKeysOf(namedIdent("schema", d.table.schema))
 			]
 		case "zones":
 			return []
 	}
 }
 
-/** What a draft creates, by each name it stands under (graph.ts namesOf): each object its statements create
+/** What a draft creates, by each name it stands under (graph.ts nameKeysOf): each object its statements create
  * (physical/obligations/created.ts createdIdents). */
 const createdBy = (d: Draft): ReadonlyArray<string> =>
-	draftedStatements(d).flatMap((s) => createdIdents(s).flatMap(namesOf))
+	draftedStatements(d).flatMap((s) => createdIdents(s).flatMap(nameKeysOf))
 
 /**
  * `steps`, in run order (stepOrder), each after every step that creates what it names (namedBy, createdBy): a law's
  * check over closed relations alone, drafted first in Setup, runs once the constants its query calls stand, and the
  * schema they lie in, which a fresh installation's Setup creates after it. A name the previous installation holds
- * (`held`, graph.ts namesOf) stands from the start; a step that names any other waits for the first step that creates
- * it, if one does. The steps keep their order but where one waits, in Kahn's order with the first ready step taking each
- * place: a plan whose every step names only what stands before it keeps its order, and a step that waits runs just after
- * the last step it waits for. A wait on a step of a later slot, which no place in its own slot meets, is an internal
- * compiler error, and so is a cycle of waits.
+ * (`held`, graph.ts nameKeysOf) stands from the start; a step that names any other waits for the first step that
+ * creates it, if one does. The steps keep their order but where one waits, in Kahn's order with the first ready step
+ * taking each place: a plan whose every step names only what stands before it keeps its order, and a step that waits
+ * runs just after the last step it waits for. A wait on a step of a later slot, which no place in its own slot meets,
+ * is an internal compiler error, and so is a cycle of waits.
  */
 const namedOrder = (steps: ReadonlyArray<Step>, held: ReadonlySet<string>): ReadonlyArray<Step> => {
 	const creators = new Map<string, number>()
@@ -1712,7 +1712,7 @@ class Differ {
 	orderedSteps(): ReadonlyArray<Step> {
 		return namedOrder(
 			this.drafted().toSorted(stepOrder),
-			new Set([...this.prev.keys()].flatMap(namesOf))
+			new Set([...this.prev.keys()].flatMap(nameKeysOf))
 		)
 	}
 

@@ -157,7 +157,7 @@ const schemaKey = (schema: string): string => `schema\u0000${schema}`
  * in each namespace a statement names it in (namedIn), and none for any other, which no statement names by a name of a
  * schema.
  */
-export const namesOf = (ident: string): ReadonlyArray<string> => {
+export const nameKeysOf = (ident: string): ReadonlyArray<string> => {
 	const parsed = parseIdent(ident)
 	switch (parsed.kind) {
 		case "schema":
@@ -213,10 +213,10 @@ const namingHooks = (named: (name: string) => void): AstHooks => {
 }
 
 /**
- * Every name `s` names, as PostgreSQL resolves it when it runs it, in the order sql/transform.ts walks them (namesOf's
- * spelling): an object's name in its namespace, a table's, a view's row type among them, a named type a column, a cast
- * or a literal names, a qualified function, each followed by its schema's, a PL/pgSQL function by its header alone,
- * whose body PostgreSQL resolves only as it runs.
+ * Every name `s` names, as PostgreSQL resolves it when it runs it, in the order sql/transform.ts walks them
+ * (nameKeysOf's spelling): an object's name in its namespace, a table's, a view's row type among them, a named type a
+ * column, a cast or a literal names, a qualified function, each followed by its schema's, a PL/pgSQL function by its
+ * header alone, whose body PostgreSQL resolves only as it runs.
  */
 export const statementNames = (s: SqlStatement): ReadonlyArray<string> => {
 	const names: Array<string> = []
@@ -256,7 +256,7 @@ interface Edge {
 /**
  * The edges of what each object of `of` names among `objects`: `from` each other object of `objects` a statement of
  * `to` names (statementNames), as PostgreSQL resolves the statement when it runs it, by each name the object stands
- * under (namesOf). PostgreSQL resolves each such name as it creates the object, so each named object is one it is
+ * under (nameKeysOf). PostgreSQL resolves each such name as it creates the object, so each named object is one it is
  * created after, whatever the object's addition states: a table whose CHECK casts a literal to a roster's bits domain,
  * which no column of it is typed by, is created after the domain. The one source of the edges no addition states, which
  * the install order reads (ObligationGraph order) and every manifest records (deploy/snapshot/build.ts targetState).
@@ -267,7 +267,7 @@ export const namedEdges = (
 ): ReadonlyArray<Edge> => {
 	const byName = new Map<string, string>()
 	for (const o of objects) {
-		for (const name of namesOf(o.ident)) {
+		for (const name of nameKeysOf(o.ident)) {
 			byName.set(name, o.ident)
 		}
 	}
