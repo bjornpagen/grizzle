@@ -264,7 +264,7 @@ type Class = `${"login" | "role" | "owner"} ${"top" | "nested"}`
 type PlannedOutcome = "succeeds" | "refused"
 
 /** One call's entries, by class, and their texts, each with its user and level. */
-export interface Entries {
+interface Entries {
 	readonly entries: ReadonlyMap<Class, number>
 	readonly texts: ReadonlyArray<string>
 }
