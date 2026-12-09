@@ -314,6 +314,23 @@ export interface RelationInfo extends StoredRelationOf<"relation">, TableRelatio
 	 * relation (analysis/derived/drawn.ts declaredDependencies).
 	 */
 	readonly determined: ReadonlyArray<ContainedDependency>
+	/** The keys a Delta of it is read by (DeclaredDeltaKeys), made where the checked schema types the relation. */
+	readonly deltaKeys: DeclaredDeltaKeys
+}
+
+/**
+ * The keys a Delta of a relation is read by (ir/rel.ts Delta `keys`): `none`, no key, under a region read or of a view,
+ * whose keys are its definition's. Each is one frozen array of its relation's own, made where the checked schema makes
+ * the relation's reading (analysis/schema.ts) and held by every Delta of that reading, the object by which the logical
+ * analysis reads the reading's properties once for every Delta of every query (logical/props.ts leafProps).
+ */
+export interface DeltaKeys {
+	readonly none: readonly []
+}
+
+/** An ordinary relation's Delta keys: beside `none`, `declared`, its declared keys, the primary key first. */
+export interface DeclaredDeltaKeys extends DeltaKeys {
+	readonly declared: ReadonlyArray<DeclaredKey>
 }
 
 /**

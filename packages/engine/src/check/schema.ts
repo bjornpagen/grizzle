@@ -3,7 +3,12 @@ import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { FieldDesc, LiteralDesc, SchemaRelationDesc } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { ViewRead } from "#compiler/ir/keys.ts"
-import type { ClosedTheoryRelation, FieldWriting, RelationInfo } from "#compiler/ir/law.ts"
+import type {
+	ClosedTheoryRelation,
+	DeltaKeys,
+	FieldWriting,
+	RelationInfo
+} from "#compiler/ir/law.ts"
 import type { ClosedRows, Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { LiteralMeeting } from "#compiler/scalar/compute/literal.ts"
@@ -65,12 +70,14 @@ export type ClosedRelationDesc = Extract<
 
 /**
  * A view a query reads: a stored derived relation's table or a role query entry's view, by its analysis
- * (analysis/derived), whose `read` is what a Base over it reads, its heading and its keys.
+ * (analysis/derived), whose `read` is what a Base over it reads, its heading and its keys, and the keys a Delta of it
+ * is read by (`deltaKeys`).
  */
 interface ViewRelation<Kind extends "derived" | "world"> {
 	readonly kind: Kind
 	readonly name: string
 	readonly analysis: { readonly read: ViewRead }
+	readonly deltaKeys: DeltaKeys
 }
 
 /** A relation as the checker reads it: an ordinary relation, a closed relation with its rows, or a view. */

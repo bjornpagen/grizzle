@@ -92,6 +92,7 @@ import type { ContainedDependency, GeneratedRead, ViewRead } from "#compiler/ir/
 import {
 	type ClosedSlot,
 	type ClosedTheoryRelation,
+	type DeltaKeys,
 	type FieldWriting,
 	type GenerationWriting,
 	headingColumns,
@@ -186,6 +187,7 @@ interface DerivedRelation {
 	readonly name: string
 	readonly loc: SourceLoc
 	readonly analysis: { readonly read: ViewRead }
+	readonly deltaKeys: DeltaKeys
 }
 
 /**
@@ -198,7 +200,14 @@ interface WorldRelation {
 	readonly loc: SourceLoc
 	readonly entry: OwnedWorldEntry
 	readonly analysis: WorldAnalysis
+	readonly deltaKeys: DeltaKeys
 }
+
+/**
+ * The Delta keys of a relation read by none of its keys (ir/law.ts DeltaKeys): `none`, an empty array of its own. A
+ * view's are these alone, its keys its definition's.
+ */
+const noDeltaKeys = (): DeltaKeys => ({ none: Object.freeze([] as const) })
 
 /** A stored relation of an owned schema: an ordinary relation, a roster or a closed relation. */
 type OwnedStored = Exclude<OwnedRelation, { readonly kind: "derived" }>
@@ -923,7 +932,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 								name: e.name,
 								loc: e.loc,
 								entry: e,
-								analysis: unwrap(analyzeWorld(read.base, e))
+								analysis: unwrap(analyzeWorld(read.base, e)),
+								deltaKeys: noDeltaKeys()
 							}
 				)
 			const reads: Array<{ readonly info: BaseRelation; readonly whole: boolean }> = []
@@ -950,7 +960,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 									kind: "derived" as const,
 									name,
 									loc: derived.loc,
-									analysis: { read: definition.read }
+									analysis: { read: definition.read },
+									deltaKeys: noDeltaKeys()
 								},
 								whole: false
 							}
@@ -1310,7 +1321,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 								kind: "derived",
 								name: subject.name,
 								loc: subject.loc,
-								analysis: { read: storedRead(owned, subject.name, definition.read) }
+								analysis: { read: storedRead(owned, subject.name, definition.read) },
+								deltaKeys: noDeltaKeys()
 							},
 							true
 						)
@@ -1363,7 +1375,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 								relation.holding.kind === "stored"
 									? storedRead(owned, r.name, relation.definition.read)
 									: relation.definition.read
-						}
+						},
+						deltaKeys: noDeltaKeys()
 					},
 					true
 				)
@@ -1702,6 +1715,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		}
 		const heading = sortNonEmpty(declared, byFieldName)
 		const candidates = r.keys.filter((k) => !k.primary)
+		const keys = candidates.map((k) => k.fields)
 		const primaryFields = keyedFields(r.desc.primaryKey)
 		return {
 			kind: "relation",
@@ -1711,7 +1725,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			keyNames: mapNonEmpty(r.keys, keyName),
 			heading,
 			primaryKey: r.desc.primaryKey,
-			keys: candidates.map((k) => k.fields),
+			keys,
 			primaryFields,
 			keyFields: candidates.map((k) => keyedFields(k.fields)),
 			mutable: r.mutable,
@@ -1720,6 +1734,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			generated: generatedReadsOf(declared),
 			unit: this.owned.unitOf.get(name)?.fields ?? [],
 			determined: this.#determined.get(name) ?? [],
+			deltaKeys: {
+				...noDeltaKeys(),
+				declared: Object.freeze([r.desc.primaryKey, ...keys])
+			},
 			level: r.level,
 			loc
 		}
