@@ -1,4 +1,5 @@
 import { assert } from "@bjornpagen/testing/assert"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -8,6 +9,7 @@ import {
 	featuresOf,
 	installationOf,
 	objectsOf,
+	orderedSketch,
 	placementsOf,
 	restated,
 	schemaOf,
@@ -39,9 +41,10 @@ export const aFixedTargetsUNIQUEBesideTheReverseProbesOutOfItsSelectionPlansNoRe
 				checkReports(restating, "the schema with the implied keys restated", c.note)
 				const alone = objectsOf(plain)
 				const beside = objectsOf(restating)
-				assert.ok(
-					alone.objects <= beside.objects,
-					`K alone plans ${alone.objects} indexes and law columns, no more than the ${beside.objects} of K beside the keys it implies`
+				assert.deepEqual(
+					beside,
+					alone,
+					`K beside the keys it implies plans what K alone plans, ${alone.objects} indexes and law columns, ${alone.constants} of them constant: an implied key installs nothing and costs no reference as installed`
 				)
 				assert.equal(
 					placements.again,
@@ -53,13 +56,10 @@ export const aFixedTargetsUNIQUEBesideTheReverseProbesOutOfItsSelectionPlansNoRe
 					placements.least,
 					`K alone plans ${alone.objects} indexes and law columns, the fewest of any placement of its fixed targets (${placements.least})`
 				)
-				if (alone.constants > beside.constants) {
-					c.note("constant columns that cost the schema no more objects")
-				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the planned index set and law columns: no redundant pair, one unique index per referenced set, none a law needs no more, no more objects than with the implied keys restated and a constant column only where it saves one, and each unique index reporting a key the pairs of a box of rows it refuses break"
+			name: "the planned index set and law columns: no redundant pair, one unique index per referenced set, none a law needs no more, the same objects as with the implied keys restated, and each unique index reporting a key the pairs of a box of rows it refuses break"
 		},
 		kept: [
 			{
@@ -96,13 +96,6 @@ export const aFixedTargetsUNIQUEBesideTheReverseProbesOutOfItsSelectionPlansNoRe
 			}
 		],
 		kills: [
-			{
-				file: "packages/engine/src/laws/model/plan.ts",
-				original:
-					"\t\treturn rest.reduce((best, order) => (served(order) > served(best) ? order : best), first)",
-				replacement: "\t\treturn rest.reduce((best) => best, first)",
-				why: "A UNIQUE over one column set is installed in its first plan's order, whatever probe another order leads (laws/model/plan.ts uniqueOrder): two guarded targets over (a, b) and (b, a) install (b, a), a probe over (a) takes a B-tree of its own, and K alone plans one object more than the restated keys."
-			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
@@ -147,3 +140,45 @@ export const aFixedTargetsUNIQUEBesideTheReverseProbesOutOfItsSelectionPlansNoRe
 			}
 		]
 	})
+
+/**
+ * A UNIQUE several landings name in different orders is installed in the order that leads the most reverse probes of
+ * its relation (laws/model/plan.ts uniqueOrder), so the order its landings name it in, law order, changes nothing the
+ * installation installs: two guarded targets of one column set, the first naming (b, a), plan what they plan where it
+ * names (a, b), the UNIQUE leading the probe over a out of their selection, which takes no B-tree of its own.
+ *
+ * Oracle: specification, metamorphic: the sketch with the first guarded target naming (a, b), its indexes and law
+ * columns (objectsOf).
+ */
+export const aUniqueSeveralLandingsNameInDifferentOrdersIsInstalledInTheOrderThatLeadsItsRelationsReverseProbes =
+	property.exhaust(
+		finite((s) => s.draw(element(["b, a", "a, b"] as const))),
+		{
+			needs: {},
+			situations: ["b, a", "a, b"] as const,
+			check: (_, c: Case<"b, a" | "a, b">) => (second) =>
+				Effect.sync(() => {
+					c.note(second)
+					assert.deepEqual(
+						objectsOf(installationOf(schemaOf(orderedSketch(second), []))),
+						objectsOf(installationOf(schemaOf(orderedSketch("a, b"), []))),
+						`the guarded target naming (${second}) plans what it plans naming (a, b)`
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "laws/model/plan.ts uniqueOrder: the law model chooses a UNIQUE's order, so law order changes nothing it installs"
+			},
+			box: "two guarded targets of one column set, the first naming it (b, a) or (a, b), beside a probe over a out of their selection",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/laws/model/plan.ts",
+					original:
+						"\t\treturn rest.reduce((best, order) => (served(order) > served(best) ? order : best), first)",
+					replacement: "\t\treturn rest.reduce((best) => best, first)",
+					why: "A UNIQUE over one column set is installed in its first plan's order, whatever probe another order leads: the guarded targets naming (b, a) first install (b, a), and the probe over a takes a B-tree of its own."
+				}
+			]
+		}
+	)

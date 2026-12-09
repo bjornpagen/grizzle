@@ -12,6 +12,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
+import { str } from "#compiler/public/text.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 
 /**
@@ -47,6 +48,33 @@ export const schemaOf = (order: Order) => {
 		[Placed],
 		[key(on(Placed, first ?? "doc", second ?? "v"))]
 	)
+}
+
+/**
+ * The text of a place's value in the schema of a key law over (doc, v) whose value is a text (`textSchemaOf`): the
+ * wildcard, which no byte bound proves, so no B-tree entry holds it, or the wildcard bounded at a few bytes.
+ */
+export type ValueText = "unbounded" | "bounded"
+
+export const valueTexts = ["unbounded", "bounded"] as const satisfies ReadonlyArray<ValueText>
+
+/** The schema whose key law over Placed states (doc, v), v a text `text`. */
+export const textSchemaOf = (text: ValueText) => {
+	const free = str.regex("^.*$", "su")
+	const Doc = relation(
+		"Doc",
+		{ doc: int4, at: int4, v: text === "unbounded" ? free : str.bytes(16, free) },
+		["doc", "at"]
+	)
+	const base = schema("DeclaredKeyText", [Doc], [unit("Document", { doc: int4 })])
+	const Placed = derived(
+		"Placed",
+		query(base).rule((r) => {
+			const { doc, at, v: x } = v(Doc, "d")
+			return r.match(Doc, { doc, at, v: x }).where(r.ne(x, "")).find({ doc, at, v: x })
+		})
+	)
+	return schema.extend([base], "DeclaredKeyTextTop", [Placed], [key(on(Placed, "doc", "v"))])
 }
 
 /**

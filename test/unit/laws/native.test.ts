@@ -191,8 +191,8 @@ export const theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactly
 			kills: [
 				{
 					file: "packages/engine/src/laws/model/model.ts",
-					original: "\t\t\t).laws.push(implied)\n",
-					replacement: "\t\t\t)\n",
+					original: "\t\t\t\t\t).laws.push(plan.law.id)\n",
+					replacement: "\t\t\t\t\t)\n",
 					why: "A key over a selected side another key implies places no object and joins none (laws/model/model.ts), so its law has no constraint: a state breaking it is refused only under the implying key's law; the explored schemas and the pairs fail."
 				},
 				{
@@ -464,14 +464,15 @@ export const theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRe
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/model.ts",
-				original: "\t\t\t\tkeyObjects.get(by),\n",
-				replacement: "\t\t\t\t[...byKey.values()].find((entry) => entry.laws.includes(by)),\n",
+				original: "\t\t\t\t\t\tkeyObjects.get(by.law),\n",
+				replacement:
+					"\t\t\t\t\t\t[...byKey.values()].find((entry) => entry.laws.includes(by.law)),\n",
 				why: "An implied key's law joins the first object listing its implying key's law, which is that key's law column where the key reads one (laws/model/model.ts), so no constraint holds the implied law; the pairs fail."
 			},
 			{
 				file: "packages/engine/src/laws/model/model.ts",
-				original: "\t\t\t).laws.push(implied)\n",
-				replacement: "\t\t\t)\n",
+				original: "\t\t\t\t\t).laws.push(plan.law.id)\n",
+				replacement: "\t\t\t\t\t)\n",
 				why: "A key over a selected side another key implies places no object and joins none (laws/model/model.ts), so its law has no constraint: a state breaking it is refused only under the implying key's law; the explored schemas and the pairs fail."
 			},
 			{
@@ -482,9 +483,11 @@ export const theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRe
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original: "\t[...k.conjuncts].every((c) => implied.conjuncts.has(c)) &&\n",
-				replacement: "\t[...implied.conjuncts].every((c) => k.conjuncts.has(c)) &&\n",
-				why: "A key over a narrower selection implies one over a wider (laws/model/plan.ts keyImplies), so the wider key places no UNIQUE and its law joins the narrower's, which a state breaking the wider alone passes; the pairs fail."
+				original:
+					"\t\tkey.selection.conjuncts.every((k) => conjuncts.some((c) => c.text === k.text)) &&\n",
+				replacement:
+					"\t\tconjuncts.every((c) => key.selection.conjuncts.some((k) => k.text === c.text)) &&\n",
+				why: "A key over a narrower selection implies one over a wider (laws/model/plan.ts breaksKey, impliedKeysOf), so the wider key places no UNIQUE and its law joins the narrower's, which a state breaking the wider alone passes; the pairs fail."
 			},
 			{
 				file: "packages/engine/src/scalar/natural.ts",

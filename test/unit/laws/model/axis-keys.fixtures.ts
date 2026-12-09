@@ -1,6 +1,7 @@
 /** What the properties of axis-keys.test.ts read: its spaces, models and helpers. */
 
 import { constant, type Gen, int, map, oneOf } from "@bjornpagen/testing/gen"
+import { Array as Arr, Record as Rec } from "effect"
 import type { ExprDesc, FieldDesc } from "#compiler/ir/desc.ts"
 import { accumulated, Bit, bit, drawn, natural } from "#compiler/public/fields.ts"
 import {
@@ -20,6 +21,7 @@ import { codebookOfStates } from "#test/support/closed/generate.ts"
 import {
 	charLength,
 	f,
+	type FixtureField,
 	fin,
 	fold,
 	le,
@@ -281,3 +283,127 @@ export const entryOf = (codes: number): number =>
 export const fittingCodes = 8 * (btreeMaxItemSize - (keyPrefixBytes + (4 - 1)) - setHeaderBytes)
 
 export type SetFeature = "an entry within the bound" | "an entry at the bound" | "an entry past it"
+
+/**
+ * Which of two concat folds over one family steps a text of no byte bound, the other's pieces and accumulators the
+ * wildcard bounded at a few bytes: none, the first, the second, or both.
+ */
+export type Unbounded = "none" | "fold 0" | "fold 1" | "both"
+
+export const unboundeds = [
+	"none",
+	"fold 0",
+	"fold 1",
+	"both"
+] as const satisfies ReadonlyArray<Unbounded>
+
+/** Fold `k`'s text in a case: of no bound where the case says so, else a few bytes. */
+const foldText = (u: Unbounded, k: 0 | 1): FieldDesc =>
+	u === "both" || u === `fold ${k}`
+		? textOf({ kind: "unbounded" })
+		: textOf({ kind: "octets", n: 16 })
+
+/**
+ * Doc's lines in order and two concat folds of their pieces, fold k's pieces `p{k}` through `b{k}` and `a{k}` into
+ * Doc's `t{k}`, both running texts riding the predecessor and last axes in one UNIQUE, Line's (doc, at, ‹s›, a0, a1).
+ */
+export const twoFoldsSchema = (u: Unbounded): SchemaDesc => {
+	const t0 = foldText(u, 0)
+	const t1 = foldText(u, 1)
+	return {
+		name: "TwoFolds",
+		relations: [
+			relation(
+				"Doc",
+				{ id: f.uuid, n: f.drawn, t0: f.accumulated(t0, ""), t1: f.accumulated(t1, "") },
+				["id"]
+			),
+			relation(
+				"Line",
+				{
+					doc: f.uuid,
+					at: f.drawn,
+					p0: t0,
+					b0: f.accumulated(t0, ""),
+					a0: f.accumulated(t0, ""),
+					p1: t1,
+					b1: f.accumulated(t1, ""),
+					a1: f.accumulated(t1, "")
+				},
+				["doc", "at"]
+			)
+		],
+		statements: [
+			ordered(on("Line", ["doc", "at"]), fin("Doc", "n")),
+			fold(
+				fin("Doc", "n"),
+				"concat",
+				on("Line", ["doc", "p0", "b0", "a0"]),
+				on("Doc", ["id", "t0"])
+			),
+			fold(
+				fin("Doc", "n"),
+				"concat",
+				on("Line", ["doc", "p1", "b1", "a1"]),
+				on("Doc", ["id", "t1"])
+			)
+		],
+		bases: []
+	}
+}
+
+/**
+ * Account's entries in order and `folds` sum folds of their bigint amounts, fold k's `x{k}` through `b{k}` and `a{k}`
+ * into Account's `s{k}`: the UNIQUE the predecessor and last axes reference is Entry's (account, at, ‹s›, a0, …), three
+ * columns and one per fold.
+ */
+export const sumsSchema = (folds: number): SchemaDesc => {
+	const ks = upTo(folds, (k) => k)
+	const zero = 0n
+	return {
+		name: "Sums",
+		relations: [
+			relation(
+				"Account",
+				{
+					id: f.uuid,
+					n: f.drawn,
+					...Rec.fromEntries(
+						Arr.map(ks, (k): readonly [string, FixtureField] => [
+							`s${k}`,
+							f.accumulated(f.bigint, zero)
+						])
+					)
+				},
+				["id"]
+			),
+			relation(
+				"Entry",
+				{
+					account: f.uuid,
+					at: f.drawn,
+					...Rec.fromEntries(
+						Arr.flatMap(ks, (k): ReadonlyArray<readonly [string, FixtureField]> => [
+							[`x${k}`, f.bigint],
+							[`b${k}`, f.accumulated(f.bigint, zero)],
+							[`a${k}`, f.accumulated(f.bigint, zero)]
+						])
+					)
+				},
+				["account", "at"]
+			)
+		],
+		statements: [
+			ordered(on("Entry", ["account", "at"]), fin("Account", "n")),
+			...Arr.map(ks, (k) =>
+				fold(
+					fin("Account", "n"),
+					"sum",
+					on("Entry", ["account", `x${k}`, `b${k}`, `a${k}`]),
+					on("Account", ["id", `s${k}`])
+				)
+			)
+		],
+		bases: []
+	}
+}

@@ -31,14 +31,14 @@
 
 import { assert, assertVariant, like, matchers } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { finite, int } from "@bjornpagen/testing/gen"
+import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
-import { btreeMaxItemSize, typlens } from "#compiler/schema/representability.ts"
+import { btreeMaxItemSize, indexMaxKeys, typlens } from "#compiler/schema/representability.ts"
 import { refused, refusedKey, succeeded } from "#test/support/assert.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
@@ -58,7 +58,11 @@ import {
 	setBytes,
 	type SetFeature,
 	sumSchema,
+	sumsSchema,
 	textGen,
+	twoFoldsSchema,
+	type Unbounded,
+	unboundeds,
 	type TextType,
 	verdictOf
 } from "#test/unit/laws/model/axis-keys.fixtures.ts"
@@ -144,10 +148,8 @@ export const aFamilyAxissKeyFitsABTreeEntryForEveryValueOfTheAccumulatorsItCarri
 			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
-				original:
-					"\t\tconst fold = carried === undefined ? undefined : this.#unboundedFold(carried, targetColumns)",
-				replacement:
-					"\t\tconst fold = carried === undefined || true ? undefined : this.#unboundedFold(carried, targetColumns)",
+				original: "\t\t\t.map((c) => this.#unboundedFold(c, targetColumns))\n",
+				replacement: "\t\t\t.map(() => undefined)\n",
 				why: "A fold's running text past the entry refused by the UNIQUE grizzle plans for its axes, (doc, at, after), which the author never declared, where the fold and its byte bound are what the author fixes."
 			},
 			{
@@ -263,3 +265,115 @@ export const aSumFoldOverANumericOfNoPrecisionIsRefusedByItsOwnNameItsSummedFiel
 			}
 		]
 	})
+
+/** Of two folds whose running texts ride one axis UNIQUE, the one whose text alone overfills it is refused by its own name; where both do, the UNIQUE is. */
+export const ofTwoFoldsWhoseRunningTextsRideOneAxisKeyTheOneWhoseTextAloneOverfillsItIsRefusedByItsOwnName =
+	property.exhaust(
+		finite((s) => s.draw(element(unboundeds))),
+		{
+			needs: {},
+			situations: [...unboundeds] satisfies ReadonlyArray<Reached<Unbounded>>,
+			check: (_, c: Case<Unbounded>) => (u) =>
+				Effect.sync(() => {
+					c.note(u)
+					const desc = twoFoldsSchema(u)
+					const compiled = compileInstallation(
+						succeeded(ownedInput(desc)),
+						installOptions(succeeded(ownedInput(desc)))
+					)
+					switch (u) {
+						case "none":
+							succeeded(compiled, "two folds of bounded texts install")
+							return
+						case "fold 0":
+						case "fold 1": {
+							const k = u === "fold 0" ? 0 : 1
+							const reason = refusedKey(refused(compiled, "UnrepresentableKey"))
+							assert.equal(
+								reason.subject,
+								`the concat fold of Line.p${k} into Doc.t${k}`,
+								"the fold whose text alone overfills the axes' UNIQUE"
+							)
+							assert.deepEqual(
+								reason.at.path,
+								["statements", 1 + k],
+								"at that fold's own statement"
+							)
+							assert.ok(
+								reason.fault.kind === "foldAccumulator" && reason.fault.accumulator === `a${k}`,
+								"its running text"
+							)
+							return
+						}
+						case "both": {
+							const keys = refused(compiled, "UnrepresentableKey").reason.keys
+							assert.ok(
+								Arr.every(keys, (k) => k.fault.kind === "unboundedText"),
+								"neither fold alone overfills the UNIQUE, so the UNIQUE is refused"
+							)
+							return
+						}
+					}
+				}),
+			oracle: {
+				kind: "specification",
+				name: "laws/model/plan.ts #unboundedFold: a fold is refused by its own name exactly where its accumulator alone overfills the axes' UNIQUE"
+			},
+			box: "two concat folds over one family, each of a bounded text or of none",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/laws/model/plan.ts",
+					original: "\t\t\t.map((c) => this.#unboundedFold(c, targetColumns))\n",
+					replacement:
+						"\t\t\t.slice(0, 1)\n\t\t\t.map((c) => this.#unboundedFold(c, targetColumns))\n",
+					why: "Only the first fold an axis carries is weighed: an unbounded second fold beside a bounded first is refused as the UNIQUE's, never by the fold the author declared."
+				}
+			]
+		}
+	)
+
+/** A family axis's UNIQUE past INDEX_MAX_KEYS columns is refused as UnrepresentableKey with every other unrepresentable key; one at the limit installs. */
+export const aFamilyAxissUniquePastIndexMaxKeysColumnsIsRefusedAsUnrepresentableKey =
+	property.exhaust(
+		finite((s) => s.draw(element([indexMaxKeys - 3, indexMaxKeys - 2] as const))),
+		{
+			needs: {},
+			situations: ["at the limit", "past the limit"] satisfies ReadonlyArray<
+				Reached<"at the limit" | "past the limit">
+			>,
+			check: (_, c: Case<"at the limit" | "past the limit">) => (folds) =>
+				Effect.sync(() => {
+					const desc = sumsSchema(folds)
+					const owned = succeeded(ownedInput(desc))
+					const compiled = compileInstallation(owned, installOptions(owned))
+					if (folds + 3 <= indexMaxKeys) {
+						c.note("at the limit")
+						succeeded(compiled, `an axis UNIQUE of ${folds + 3} columns installs`)
+						return
+					}
+					c.note("past the limit")
+					const keys = refused(compiled, "UnrepresentableKey").reason.keys
+					assert.ok(
+						Arr.every(keys, (k) => k.fault.kind === "columns" && k.fault.limit === indexMaxKeys),
+						"refused for its columns past INDEX_MAX_KEYS"
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "pg_config_manual.h INDEX_MAX_KEYS, 32 columns an index holds"
+			},
+			box: "an ordered family with sum folds riding its axes, their UNIQUE at INDEX_MAX_KEYS columns or one past",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/laws/model/plan.ts",
+					original:
+						'\tif (columns.length > indexMaxKeys) {\n\t\treturn Result.err({ kind: "columns", limit: indexMaxKeys })',
+					replacement:
+						'\tif (false) {\n\t\treturn Result.err({ kind: "columns", limit: indexMaxKeys })',
+					why: "A planned UNIQUE past INDEX_MAX_KEYS columns is admitted: PostgreSQL refuses the installation's CREATE (54011)."
+				}
+			]
+		}
+	)

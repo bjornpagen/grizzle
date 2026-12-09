@@ -71,11 +71,11 @@ import { generatedOn, lawColumnsOf } from "#test/support/unit/laws/model/natives
  *   holding apart rows the other does not;
  * - every foreign key references the column set of exactly one unique index of its target;
  * - every unique index holds the column set of a key a key law states, or of a foreign key's referenced columns;
- * - the keys K implies cost nothing to leave unstated: the schema with K beside, for each fixed target, the key over its
- *   selection and terms that K implies (the restated keys a downstream schema states instead of K, under which a
- *   target's own columns are planned already, so it takes its superkey only where that costs no more, as where the
- *   superkey's UNIQUE serves a reverse probe that would take a B-tree of its own) plans at least as many objects,
- *   indexes and law columns over every relation, constant columns among them;
+ * - the keys K implies change nothing: the schema with K beside, for each fixed target, the key over its selection and
+ *   terms that K implies (the restated keys a downstream schema states instead of K), plans exactly the objects K alone
+ *   plans, indexes and law columns over every relation, constant columns among them, since an implied key installs no
+ *   object of its own (laws/model/plan.ts impliedKeysOf) and the reference choice counts none of it as installed
+ *   (referenceChoice);
  * - the law model's placement of its fixed targets plans the fewest objects of any, by exhaustion: K alone's
  *   installation against the installations of every placement, each subset of its containments into T at their
  *   superkey and the rest at their own columns, each installed by a law model that reads that placement as its recorded
@@ -99,8 +99,7 @@ import { generatedOn, lawColumnsOf } from "#test/support/unit/laws/model/natives
  * kind by a literal, from a source that holds no kind, that no probe reads; two such targets fixing kind to two values
  * over one set of terms; one that also selects b = 0; a probe out of another selection; K over a selection or over every row, its terms holding the
  * fixed field; a probed target beside an unprobed one; a target's own UNIQUE K implies through the field its selection
- * fixes; a generated UNIQUE refusing a pair, reported as K over a selection; constant columns that cost the schema no
- * more objects; and the case the count of reverse probes decides (`chained`): one target three sources reference beside
+ * fixes; a generated UNIQUE refusing a pair, reported as K over a selection; and the case the count of reverse probes decides (`chained`): one target three sources reference beside
  * two probes out of K's selection, over a and over (a, b), which one B-tree serves where the target's own columns,
  * guarded by its selection of their own, serve neither and its superkey, guarded as K's selection guards a, both.
  */
@@ -737,7 +736,6 @@ export type Feature =
 	| "a probed target beside an unprobed one"
 	| "a target's own UNIQUE, K implying it through the field its selection fixes"
 	| "a generated UNIQUE refusing a pair, reported as K over a selection"
-	| "constant columns that cost the schema no more objects"
 	| "one target three sources reference beside a chain of probes out of K's selection its superkey serves"
 
 /** What a case holds, from the sketch alone. */
@@ -855,11 +853,9 @@ const chainedSketch: Gen<Sketch> = sketch(
 )
 
 /**
- * A sketch that reaches `feature` on every draw. Each of featuresOf's is written to hold its condition. The two the
- * installations decide are their witnesses: K by a over every row and one target over (a, b) that no probe reads,
- * whose superkey's constant column the restated keys' own columns do without, so K alone plans more constants for no
- * more objects; and the chained case, whose superkey's generated UNIQUE refuses a pair the box holds and reports it as
- * K over its selection (each found by a search of sketchGen's cases and shrunk to its smallest).
+ * A sketch that reaches `feature` on every draw. Each of featuresOf's is written to hold its condition. The one the
+ * installations decide is its witness: the chained case, whose superkey's generated UNIQUE refuses a pair the box holds
+ * and reports it as K over its selection (found by a search of sketchGen's cases and shrunk to its smallest).
  */
 const aimOf = (feature: Feature): Gen<Sketch> => {
 	switch (feature) {
@@ -870,7 +866,6 @@ const aimOf = (feature: Feature): Gen<Sketch> => {
 		case "a target no containment out of its selection probes":
 		case "a lone target fixing kind by a literal, from a source that holds no kind, that no probe reads":
 		case "K over every row":
-		case "constant columns that cost the schema no more objects":
 			return sketch([over(0)], [], {})
 		case "a target a probe out of its selection misses a term of":
 			return sketch([over(0)], [outOf(0, ["a"])], {})
@@ -932,11 +927,24 @@ export const sketchSpace: Aimed<Sketch, Feature> = aimed(sketchGen, {
 	"a generated UNIQUE refusing a pair, reported as K over a selection": aimOf(
 		"a generated UNIQUE refusing a pair, reported as K over a selection"
 	),
-	"constant columns that cost the schema no more objects": aimOf(
-		"constant columns that cost the schema no more objects"
-	),
 	"one target three sources reference beside a chain of probes out of K's selection its superkey serves":
 		aimOf(
 			"one target three sources reference beside a chain of probes out of K's selection its superkey serves"
 		)
+})
+
+/**
+ * Two guarded targets of one column set landing on one UNIQUE, a probe out of their selection over a, and the order the
+ * second names its terms in: (b, a), or (a, b), as the first does. K on
+ * (a, b) over every row, beside a target fixing kind = 0 over (a, b); the two fix b = 0 and kind = 0.
+ */
+export const orderedSketch = (second: "b, a" | "a, b"): Sketch => ({
+	selected: false,
+	key: ["a", "b"],
+	targets: [
+		over(0),
+		{ value: 0, guarded: true, terms: ["a", "b"] },
+		{ value: 0, guarded: true, terms: second === "b, a" ? ["b", "a"] : ["a", "b"] }
+	],
+	probes: [{ at: { kind: "fixed", value: 0, guarded: true }, terms: ["a"] }]
 })

@@ -308,6 +308,32 @@ const judgeEntry = (
 	loc: SourceLoc
 ): void => judge(keys, loc, subject, columns.map(plannedText), plannedEntry(columns))
 
+/**
+ * A UNIQUE the law model plans on `relation` over `columns`, its B-tree entry judged here (`judgeEntry`), `subject`
+ * naming it: the one constructor of every UNIQUE the model plans but a declared key's, which ownership judged
+ * (`ownedUnique`), so no planned UNIQUE goes unjudged.
+ */
+const judgedUnique = (
+	keys: KeyLedger,
+	relation: RelationInfo | StoredDerivedRelation,
+	columns: NonEmptyReadonlyArray<PlannedColumn>,
+	subject: string,
+	loc: SourceLoc
+): NativePlan => {
+	judgeEntry(keys, columns, subject, loc)
+	return { kind: "Unique", relation, columns }
+}
+
+/** The UNIQUE of a declared scalar candidate key over `fields`, whose entry ownership judged (schema/own.ts ownKey). */
+const ownedUnique = (
+	relation: RelationInfo,
+	fields: NonEmptyReadonlyArray<LawField>
+): NativePlan => ({
+	kind: "Unique",
+	relation,
+	columns: mapNonEmpty(fields, fieldColumn)
+})
+
 /** A planned column as an index entry holds it: a field NOT NULL, and a drawn law column, which the host writes on every
  * row (physical/ddl/tables.ts); a generated law column possibly NULL, outside its selection. */
 const entryColumn = (c: PlannedColumn, datum: DatumBound): EntryColumn => ({
@@ -511,8 +537,9 @@ export type NativePlan =
 	  }
 	| {
 			/**
-			 * A UNIQUE, its B-tree entry judged where it was planned (`judgeEntry`), a declared key's by ownership; on a stored
-			 * derived relation's table, a key over its fields (`storedKey`), which only the judge's phase A writes.
+			 * A UNIQUE, made by `judgedUnique`, its B-tree entry judged where it was planned, or by `ownedUnique`, a declared
+			 * key's, judged by ownership; on a stored derived relation's table, a key over its fields (`storedKey`), which
+			 * only the judge's phase A writes.
 			 */
 			readonly kind: "Unique"
 			readonly relation: RelationInfo | StoredDerivedRelation
@@ -748,11 +775,18 @@ const tableOf = (r: TheoryRelation): RelationInfo => {
  * and its table holds an index of it already. The theory refused a key over a selection, a term or a range of a stored
  * derived relation (laws.ts projectedKeyDetail), so its fields are its columns.
  */
-const storedKey = (d: Extract<LawDetail, { readonly kind: "storedKey" }>): NativePlan => ({
-	kind: "Unique",
-	relation: d.rel,
-	columns: mapNonEmpty(d.fields, (field): PlannedColumn => ({ kind: "field", field }))
-})
+const storedKey = (
+	keys: KeyLedger,
+	d: Extract<LawDetail, { readonly kind: "storedKey" }>,
+	loc: SourceLoc
+): NativePlan =>
+	judgedUnique(
+		keys,
+		d.rel,
+		mapNonEmpty(d.fields, (field): PlannedColumn => ({ kind: "field", field })),
+		`key ${sideText(d.side)}`,
+		loc
+	)
 
 /** A primary key's native object as planned: a PRIMARY KEY, or a primary key WITHOUT OVERLAPS. */
 export type PrimaryKeyPlan =
@@ -819,6 +853,27 @@ export type LawPlan =
 			readonly natives: ReadonlyArray<NativePlan>
 			readonly rules: ReadonlyArray<PlannedRule>
 	  }
+	| {
+			/**
+			 * A law another law's own object or rule refuses every state breaking it of (`ImpliedBy`), so it installs no
+			 * object and no rule of its own, only `natives`, the CHECKs of its own no rule holds (a riding copy's base
+			 * pins): its law joins what `by` names (laws/model/model.ts), so a state breaking it is refused under it.
+			 */
+			readonly discharge: "implied"
+			readonly law: TheoryLaw
+			readonly by: ImpliedBy
+			readonly natives: ReadonlyArray<NativePlan>
+			readonly rules: readonly []
+	  }
+
+/**
+ * What discharges an implied law (LawPlan `implied`): the UNIQUE or primary key of the key law `law`, which implies a key
+ * over a projected side (`impliedKeysOf`); or the rule of the family law `law` at `part`, a judged axis's, whose probes
+ * state every pair a containment riding that axis carries (`Riders`).
+ */
+export type ImpliedBy =
+	| { readonly kind: "key"; readonly law: LawId }
+	| { readonly kind: "rule"; readonly law: LawId; readonly part: RulePart }
 
 /**
  * One rule of a law's plan, judged at every COMMIT: the rule (analysis/theory/query.ts QueryRule), where it is held
@@ -860,6 +915,19 @@ const rosterPlan = (law: TheoryLaw): LawPlan => ({
 	discharge: "roster",
 	law,
 	natives: [],
+	rules: []
+})
+
+/** A law `by` discharges (`ImpliedBy`), beside `natives`, the CHECKs of its own no rule holds. */
+const impliedPlan = (
+	law: TheoryLaw,
+	by: ImpliedBy,
+	natives: ReadonlyArray<NativePlan>
+): LawPlan => ({
+	discharge: "implied",
+	law,
+	by,
+	natives,
 	rules: []
 })
 
@@ -1781,56 +1849,45 @@ const fixedTargetOf = (
 	}
 }
 
-/** A key of a relation as implication reads it (`keyImplies`): its terms, and its selection's conjuncts by their text. */
-interface KeyShape {
-	readonly terms: ReadonlyArray<{ readonly kind: "field" | "pred"; readonly field: string }>
-	readonly conjuncts: ReadonlySet<string>
-}
-
 /**
- * Whether the key `k` implies the key `implied` of the same relation: every two rows `implied` holds apart, `k` holds
- * apart. Each conjunct of k's selection is one of implied's, so k reads every row implied reads; and each term of k is
- * one of implied's, or the field x where implied holds pred(x), which is x - 1 wherever it is not NULL, so two rows
- * implied's terms meet at, none NULL, meet at each of k's, none NULL. pred(x) where implied holds x is no such term: it
- * is NULL where x is 0, a row k holds apart from none.
- */
-const keyImplies = (k: KeyShape, implied: KeyShape): boolean =>
-	[...k.conjuncts].every((c) => implied.conjuncts.has(c)) &&
-	k.terms.every((t) =>
-		implied.terms.some(
-			(u) => u.field === t.field && (u.kind === t.kind || (t.kind === "field" && u.kind === "pred"))
-		)
-	)
-
-/**
- * The keys over projected sides of ordinary relations another key of their relation implies (`keyImplies`), each by
- * its law to the law of the key whose UNIQUE discharges it: a law no row can break where that key holds, which its
- * UNIQUE refuses for it, so it emits no UNIQUE of its own, and no law column only that UNIQUE reads, and that UNIQUE
- * holds its law beside its own (laws/model/model.ts), so a state breaking it is refused by a constraint of its law. The
- * discharging key is a declared key that implies it, the primary key first, else the first key over a projected side
- * in law order that implies it and is implied by none: implication is transitive, so one implies it wherever any does.
- * Of keys that imply each other, the first in law order is kept, so each holds where one stands; a primary or candidate
- * key is always kept. A key with a range term is none of these: WITHOUT OVERLAPS holds no equality apart. A foreign key
- * that references an implied key's columns places its own UNIQUE there (`#targetUnique`, `#nativeAxis`), and a read is
- * served by the index planning its request asks for.
+ * The keys over projected sides of ordinary relations another key of their relation implies, each by its law to the law
+ * of the key whose UNIQUE discharges it: a key k implies a key `implied` where every two rows implied holds apart break
+ * k (`breaksKey`, the one implication the law model reads, model.ts #implyingKey's too), the rows equal at implied's
+ * columns and in its selection agreeing at each field a fixed selector or an equated field ties to them. Such a law no
+ * row can break where that key holds, which its UNIQUE refuses for it, so it emits no UNIQUE of its own, and no law
+ * column only that UNIQUE reads, and that UNIQUE holds its law beside its own (laws/model/model.ts), so a state breaking
+ * it is refused by a constraint of its law. The discharging key is a declared key that implies it, the primary key
+ * first, else the first key over a projected side in law order that implies it and is implied by none: implication is
+ * transitive, so one implies it wherever any does. Of keys that imply each other, the first in law order is kept, so
+ * each holds where one stands; a primary or candidate key is always kept. A key with a range term is none of these:
+ * WITHOUT OVERLAPS holds no equality apart. A foreign key that references an implied key's columns places its own
+ * UNIQUE there (`#targetUnique`, `#nativeAxis`), and a read is served by the index planning its request asks for.
  */
 const impliedKeysOf = (laws: ReadonlyArray<TheoryLaw>): ReadonlyMap<LawId, LawId> => {
+	/** A key as implication reads it: the key two rows break, and the columns its UNIQUE holds them apart at. */
 	interface Keyed {
 		readonly law: LawId
-		readonly shape: KeyShape
+		readonly key: TargetKey
+		readonly columns: ReadonlyArray<PlannedColumn>
 	}
+	const implies = (k: Keyed, implied: Keyed): boolean => breaksKey(implied.columns, k.key)
 	const declared = new Map<string, Array<Keyed>>()
 	const projected = new Map<string, Array<Keyed>>()
 	for (const law of laws) {
 		const d = law.detail
 		if (d.kind === "key" && d.rel.kind === "relation" && !d.key.fields.some(isRangeField)) {
 			const keys = declared.getOrInsertComputed(d.relation, () => [])
-			const keyed = {
+			const keyed: Keyed = {
 				law: law.id,
-				shape: {
-					terms: d.key.fields.map((f) => ({ kind: "field" as const, field: f.name })),
-					conjuncts: new Set<string>()
-				}
+				key: {
+					selection: everyRow,
+					terms: mapNonEmpty(d.key.fields, (f): ResolvedTerm => ({
+						kind: "field",
+						field: f.name,
+						column: f
+					}))
+				},
+				columns: d.key.fields.map(fieldColumn)
 			}
 			if (d.key.primary) {
 				keys.unshift(keyed)
@@ -1844,34 +1901,22 @@ const impliedKeysOf = (laws: ReadonlyArray<TheoryLaw>): ReadonlyMap<LawId, LawId
 		) {
 			projected
 				.getOrInsertComputed(d.side.relation, () => [])
-				.push({
-					law: law.id,
-					shape: {
-						terms: d.side.terms.map((t) => ({ kind: t.kind, field: t.field })),
-						conjuncts: new Set(d.side.selection.conjuncts.map((c) => c.text))
-					}
-				})
+				.push({ law: law.id, key: d.side, columns: sideColumns(d.side) })
 		}
 	}
 	return new Map(
 		[...projected].flatMap(([relation, keys]) => {
 			const kept = declared.get(relation) ?? []
 			const isImplied = (key: Keyed, at: number): boolean =>
-				kept.some((k) => keyImplies(k.shape, key.shape)) ||
-				keys.some(
-					(other, j) =>
-						j !== at &&
-						keyImplies(other.shape, key.shape) &&
-						(!keyImplies(key.shape, other.shape) || j < at)
-				)
+				kept.some((k) => implies(k, key)) ||
+				keys.some((other, j) => j !== at && implies(other, key) && (!implies(key, other) || j < at))
 			const standing = keys.filter((key, at) => !isImplied(key, at))
 			return keys.flatMap((key, at): ReadonlyArray<readonly [LawId, LawId]> => {
 				if (!isImplied(key, at)) {
 					return []
 				}
 				const by = defined(
-					kept.find((k) => keyImplies(k.shape, key.shape)) ??
-						standing.find((k) => keyImplies(k.shape, key.shape)),
+					kept.find((k) => implies(k, key)) ?? standing.find((k) => implies(k, key)),
 					`a key implying ${key.law} that no other key implies`
 				)
 				return [[key.law, by.law]]
@@ -1880,15 +1925,23 @@ const impliedKeysOf = (laws: ReadonlyArray<TheoryLaw>): ReadonlyMap<LawId, LawId
 	)
 }
 
-/** Each relation's keys over projected sides, by relation name, as `laws` state them. */
+/**
+ * Each relation's keys over projected sides, by relation name: the keys no other key implies first, each installing its
+ * UNIQUE, then those `implied` names, which install none (`impliedKeysOf`), each part in law order. A target a standing
+ * key holds apart is so held before an implied key is read (`keysOf`), and every such target an implied key holds, the
+ * key implying it holds too, so a fixed target lands on a UNIQUE the installation holds wherever one serves it.
+ */
 const projectedKeysOf = (
-	laws: ReadonlyArray<TheoryLaw>
+	laws: ReadonlyArray<TheoryLaw>,
+	implied: ReadonlyMap<LawId, LawId>
 ): ReadonlyMap<string, ReadonlyArray<ResolvedSide>> => {
 	const keys = new Map<string, Array<ResolvedSide>>()
-	for (const law of laws) {
-		if (law.detail.kind === "projectedKey") {
-			const side = law.detail.side
-			keys.getOrInsertComputed(side.relation, () => []).push(side)
+	for (const standing of [true, false]) {
+		for (const law of laws) {
+			if (law.detail.kind === "projectedKey" && implied.has(law.id) !== standing) {
+				const side = law.detail.side
+				keys.getOrInsertComputed(side.relation, () => []).push(side)
+			}
 		}
 	}
 	return keys
@@ -1896,7 +1949,8 @@ const projectedKeysOf = (
 
 /**
  * The reference choice of a whole schema's `laws` (`ReferenceChoice`): what each relation holds whatever the choices
- * (`Planned`), read off its keys and every part a law lowers by `#scalarContainment`, then each relation's choice over
+ * (`Planned`), read off its keys, a key over a projected side another key implies none (`impliedKeysOf`), since it
+ * installs nothing, and every part a law lowers by `#scalarContainment`, then each relation's choice over
  * the parts into its fixed targets (`takingShared`), each part whose target takes its superkey listed by its law and
  * place. Made once, by the installation's law model, over every law of the schema.
  */
@@ -1906,7 +1960,8 @@ export const referenceChoice = (
 	discharge: RuleDischarge,
 	facts: RegionFacts
 ): ReferenceChoice => {
-	const projected = projectedKeysOf(laws)
+	const implied = impliedKeysOf(laws)
+	const projected = projectedKeysOf(laws, implied)
 	const planned = new Map<
 		string,
 		{
@@ -1928,19 +1983,19 @@ export const referenceChoice = (
 			at(name).uniques.push(mapNonEmpty(k, fieldColumn))
 		}
 	}
-	for (const [name, sides] of projected) {
-		for (const side of sides) {
-			if (
-				side.rel.kind === "closed" ||
-				side.rel.kind === "stored" ||
-				side.terms.some((t) => isRangeField(t.column))
-			) {
-				continue
-			}
-			const columns = sideColumns(side)
-			at(name).uniques.push(columns)
-			appendAll(at(name).columns, columns)
+	for (const law of laws) {
+		const d = law.detail
+		if (
+			d.kind !== "projectedKey" ||
+			implied.has(law.id) ||
+			d.side.rel.kind === "closed" ||
+			d.side.terms.some((t) => isRangeField(t.column))
+		) {
+			continue
 		}
+		const columns = sideColumns(d.side)
+		at(d.side.relation).uniques.push(columns)
+		appendAll(at(d.side.relation).columns, columns)
 	}
 	const fixed: Array<FixedUse> = []
 	const relationMap = new Map(Object.entries(relations))
@@ -2122,8 +2177,26 @@ type AxisPlan = { readonly natives: ReadonlyArray<NativePlan> } & (
 			readonly kind: "native"
 			readonly foreignKey: Extract<NativePlan, { readonly kind: "ForeignKey" }>
 	  }
-	| { readonly kind: "judged"; readonly rules: ReadonlyArray<PlannedRule> }
+	| {
+			readonly kind: "judged"
+			readonly rules: ReadonlyArray<PlannedRule>
+			readonly riders: Riders
+	  }
 )
+
+/**
+ * Which containments riding a judged owner axis its family's own rules imply (`#containment`), so each is planned
+ * `implied` by that rule and judged by no rule of its own: one carrying no pair beyond the axis's key, every member's
+ * group in its owner's key, by the holding axis's rule at `base`, which states it over the owners that hold a member,
+ * every owner a member names; one carrying pairs by its entry in `carrying`, the owner axis's rule where that rule states
+ * every pair it carries (each pair's laws holding the family's own), none where some pair it carries no rule of the
+ * family states, so it is judged by itself, as a containment that rides no axis is. `base` is none where the holding
+ * axis is no rule.
+ */
+interface Riders {
+	readonly base: RulePart | undefined
+	readonly carrying: ReadonlyMap<LawId, RulePart | undefined>
+}
 
 /** An axis held by its foreign key (`AxisPlan`). */
 type NativeAxis = Extract<AxisPlan, { readonly kind: "native" }>
@@ -2337,8 +2410,8 @@ export class Recognizer {
 	/** Each relation's keys over projected sides, by relation name, which a containment's target may contain. */
 	readonly #projectedKeys: ReadonlyMap<string, ReadonlyArray<ResolvedSide>>
 	/** The keys over projected sides another key implies (`impliedKeysOf`), each by its law to the law of the key
-	 * whose UNIQUE discharges it, each emitting no UNIQUE of its own. */
-	readonly impliedKeys: ReadonlyMap<LawId, LawId>
+	 * whose UNIQUE discharges it, each planned `implied` (LawPlan). */
+	readonly #impliedKeys: ReadonlyMap<LawId, LawId>
 	readonly #relations: Readonly<Record<string, TheoryRelation>>
 	/** The same relations by name, as a containment's discharge reads them (`containmentDischarge`). */
 	readonly #relationMap: ReadonlyMap<string, TheoryRelation>
@@ -2400,8 +2473,8 @@ export class Recognizer {
 					break
 			}
 		}
-		this.#projectedKeys = projectedKeysOf(laws)
-		this.impliedKeys = impliedKeysOf(laws)
+		this.#impliedKeys = impliedKeysOf(laws)
+		this.#projectedKeys = projectedKeysOf(laws, this.#impliedKeys)
 		this.#relations = relations
 		this.#relationMap = new Map(Object.entries(relations))
 		this.#facts = facts
@@ -2452,11 +2525,15 @@ export class Recognizer {
 				switch (d.side.rel.kind) {
 					case "closed":
 						return migrationPlan(law)
-					case "relation":
-						return done(this.impliedKeys.has(law.id) ? [] : this.#projectedKey(d.side, loc))
+					case "relation": {
+						const by = this.#impliedKeys.get(law.id)
+						return by === undefined
+							? done(this.#projectedKey(d.side, loc))
+							: impliedPlan(law, { kind: "key", law: by }, [])
+					}
 				}
 			case "storedKey":
-				return done([storedKey(d)])
+				return done([storedKey(this.keys, d, loc)])
 
 			case "check":
 				return d.rel.kind === "closed"
@@ -2534,7 +2611,7 @@ export class Recognizer {
 		}
 		const { fields, range, named } = key
 		if (range === undefined) {
-			return [{ kind: "Unique", relation: rel, columns: mapNonEmpty(fields, fieldColumn) }]
+			return [ownedUnique(rel, fields)]
 		}
 		return [
 			{
@@ -2558,8 +2635,7 @@ export class Recognizer {
 		const range = rangeTermOf(this.keys, side, loc)
 		const subject = `key ${sideText(side)}`
 		if (range === undefined) {
-			judgeEntry(this.keys, columns, subject, loc)
-			return [...lawColumns(columns), { kind: "Unique", relation, columns }]
+			return [...lawColumns(columns), judgedUnique(this.keys, relation, columns, subject, loc)]
 		}
 		const column = sideColumnOf(side)
 		const rangeColumn = column(range)
@@ -2626,8 +2702,23 @@ export class Recognizer {
 				: undefined
 		const pins = ridden === undefined ? [] : conditionsOf(ridden.planned, law.id)
 		const axis = ridden?.planned.axes[ridden.axis]
-		if (ridden !== undefined && axis?.kind === "native") {
-			return done([axis.foreignKey, ...this.#axisNatives(ridden.planned, [ridden.axis]), ...pins])
+		if (ridden !== undefined && axis !== undefined) {
+			switch (axis.kind) {
+				case "native":
+					return done([
+						axis.foreignKey,
+						...this.#axisNatives(ridden.planned, [ridden.axis]),
+						...pins
+					])
+				case "judged": {
+					const part = axis.riders.carrying.has(law.id)
+						? axis.riders.carrying.get(law.id)
+						: axis.riders.base
+					if (part !== undefined) {
+						return impliedPlan(law, { kind: "rule", law: ridden.planned.law.id, part }, pins)
+					}
+				}
+			}
 		}
 		switch (d.pairing.kind) {
 			case "range":
@@ -2789,8 +2880,9 @@ export class Recognizer {
 		if (declared) {
 			return []
 		}
-		judgeEntry(this.keys, columns, `the UNIQUE of ${r.name} ${containment} references`, loc)
-		return [{ kind: "Unique", relation: r, columns }]
+		return [
+			judgedUnique(this.keys, r, columns, `the UNIQUE of ${r.name} ${containment} references`, loc)
+		]
 	}
 
 	/**
@@ -3022,6 +3114,12 @@ interface CarriedAccumulator {
 	readonly side: "before" | "after"
 }
 
+/** The part of a family's law its holding axis's rule judges. */
+const holdingPart: RulePart = { kind: "axis", axis: "holding" }
+
+/** The part of a family's law its owner axis's rule judges, where that axis carries copies. */
+const ownerPart: RulePart = { kind: "axis", axis: "owner" }
+
 /** One family's natives as `Recognizer.#familyPlan` states them, planned by one walk. */
 class FamilyPlanner {
 	readonly #recognizer: Recognizer
@@ -3136,7 +3234,8 @@ class FamilyPlanner {
 			? this.#ownerCopies(
 					carried.owner,
 					{ relation: member, base: group, keyed },
-					{ relation: owner, base: ownerTargets }
+					{ relation: owner, base: ownerTargets },
+					holding
 				)
 			: undefined
 		const axes: FamilyPlan["axes"] = {
@@ -3174,22 +3273,22 @@ class FamilyPlanner {
 			this.#combine(fold, i)
 		}
 
-		judgeEntry(
-			this.#keys,
-			familyKeyColumns,
-			`the UNIQUE of ${member.name} that ${familyText(this.#shape())} numbers its members by`,
-			this.#loc
-		)
-		judgeEntry(
-			this.#keys,
-			successorKey,
-			`the UNIQUE of ${member.name} that holds each member of ${familyText(this.#shape())} the predecessor of at most one`,
-			this.#loc
-		)
 		const natives: ReadonlyArray<NativePlan> = [
 			...lawColumns([next, index, pred, ...group, lastPred]),
-			{ kind: "Unique", relation: member, columns: familyKeyColumns },
-			{ kind: "Unique", relation: member, columns: successorKey },
+			judgedUnique(
+				this.#keys,
+				member,
+				familyKeyColumns,
+				`the UNIQUE of ${member.name} that ${familyText(this.#shape())} numbers its members by`,
+				this.#loc
+			),
+			judgedUnique(
+				this.#keys,
+				member,
+				successorKey,
+				`the UNIQUE of ${member.name} that holds each member of ${familyText(this.#shape())} the predecessor of at most one`,
+				this.#loc
+			),
 			...holding.natives,
 			...(holding.kind === "native" ? [holding.foreignKey] : []),
 			...(copies === undefined
@@ -3260,7 +3359,8 @@ class FamilyPlanner {
 		target: {
 			readonly relation: RelationInfo
 			readonly base: NonEmptyReadonlyArray<PlannedColumn>
-		}
+		},
+		holding: AxisPlan
 	): AxisPlan {
 		const f = this.#family
 		const owner = this.#owner
@@ -3330,13 +3430,21 @@ class FamilyPlanner {
 		const ruled = isNonEmpty(own)
 			? changingTargetDischarge(this.#law, containmentOf(own))
 			: undefined
+		const rules: ReadonlyArray<PlannedRule> =
+			ruled?.kind === "judged" ? [{ rule: ruled.rule, holder: ruled.holder, part: ownerPart }] : []
+		/** Each law a carried pair states, by the rule that states every pair it carries, the owner axis's, or none. */
+		const carrying = new Map<LawId, RulePart | undefined>()
+		for (const law of new Set(copied.flatMap((c) => c.laws))) {
+			const stated =
+				isNonEmpty(rules) &&
+				copied.every((c) => !c.laws.includes(law) || c.laws.includes(this.#law.id))
+			carrying.set(law, stated ? ownerPart : undefined)
+		}
 		return {
 			kind: "judged",
 			natives: [],
-			rules:
-				ruled?.kind === "judged"
-					? [{ rule: ruled.rule, holder: ruled.holder, part: { kind: "axis", axis: "owner" } }]
-					: []
+			rules,
+			riders: { base: holding.kind === "judged" ? holding.riders.base : undefined, carrying }
 		}
 	}
 
@@ -3382,13 +3490,8 @@ class FamilyPlanner {
 			? {
 					kind: "judged",
 					natives: [],
-					rules: [
-						{
-							rule: changing.rule,
-							holder: changing.holder,
-							part: { kind: "axis", axis: "holding" }
-						}
-					]
+					rules: [{ rule: changing.rule, holder: changing.holder, part: holdingPart }],
+					riders: { base: holdingPart, carrying: new Map() }
 				}
 			: this.#holdingReference(group, keyed, ownerKey)
 	}
@@ -3420,17 +3523,17 @@ class FamilyPlanner {
 			}),
 			...rest
 		]
-		judgeEntry(
-			this.#keys,
-			holding,
-			`the UNIQUE of ${this.#owner.name} that ${familyText(this.#shape())}'s members name an owner of a member by`,
-			this.#loc
-		)
 		return {
 			kind: "native",
 			natives: [
 				...lawColumns([...group, ...holding]),
-				{ kind: "Unique", relation: this.#owner, columns: holding }
+				judgedUnique(
+					this.#keys,
+					this.#owner,
+					holding,
+					`the UNIQUE of ${this.#owner.name} that ${familyText(this.#shape())}'s members name an owner of a member by`,
+					this.#loc
+				)
 			],
 			foreignKey: {
 				kind: "ForeignKey",
@@ -3533,32 +3636,29 @@ class FamilyPlanner {
 		return lawColumn(column)
 	}
 
-	/** The first of `columns` that is a fold's accumulator, with its fold, plane and side; none where they carry none. */
-	#foldCarried(columns: ReadonlyArray<PlannedColumn>): CarriedAccumulator | undefined {
-		for (const [at, fold] of this.#family.folds.entries()) {
-			for (const plane of fold.planes) {
-				for (const side of ["before", "after"] as const) {
-					const native = plane[side]
+	/**
+	 * Every fold accumulator among `columns`, each with its fold, plane and side: a plane's before or after as the family
+	 * plans it (`#planned`), a field by its name, a drawn law column by its plan, which is that one plane's.
+	 */
+	#foldsCarried(columns: ReadonlyArray<PlannedColumn>): ReadonlyArray<CarriedAccumulator> {
+		return this.#family.folds.flatMap((fold, at) =>
+			fold.planes.flatMap((plane) =>
+				(["before", "after"] as const).flatMap((side): ReadonlyArray<CarriedAccumulator> => {
+					const planned = this.#planned(plane[side])
 					const column = columns.find((c) =>
-						native.kind === "field"
-							? c.kind === "field" && c.field.name === native.field.name
-							: c.kind === "law" &&
-								c.column.kind === "drawn" &&
-								c.column.draws.kind === side &&
-								c.column.draws.fold === at
+						planned.kind === "field"
+							? c.kind === "field" && c.field.name === planned.field.name
+							: c.kind === "law" && c.column === planned.column
 					)
-					if (column !== undefined) {
-						return { column, fold, at, plane, side }
-					}
-				}
-			}
-		}
-		return undefined
+					return column === undefined ? [] : [{ column, fold, at, plane, side }]
+				})
+			)
+		)
 	}
 
 	/**
 	 * The refusal of the fold `carried` is an accumulator of, where its axes' UNIQUE over `columns` fits but for that
-	 * accumulator, a numeric of no precision or a text whose bound passes what the entry leaves it: the author declares
+	 * accumulator, its other columns an entry that fits (`plannedEntry`), a numeric of no precision or a text whose bound passes what the entry leaves it: the author declares
 	 * the fold, never the UNIQUE grizzle keys its running values by, so the refusal names the fold, at the fold's own
 	 * statement whichever law planned the family first, the field it steps and the bound its fields declare (KeyFault
 	 * `foldAccumulator`): a numeric's precision, or a text's byte bound of at most the bytes a text holds beside the axes'
@@ -3576,10 +3676,10 @@ class FamilyPlanner {
 				return datum === undefined ? [] : [entryColumn(c, datum)]
 			})
 		const others = columns.filter((c) => c !== carried.column)
-		const rest = entryOf(others)
-		if (rest.length < others.length || btreeEntryBytes(rest) > btreeMaxItemSize) {
+		if (!isNonEmpty(others) || !plannedEntry(others).ok) {
 			return undefined
 		}
+		const rest = entryOf(others)
 		const datum = plannedDatum(carried.column)
 		const bytes = btreeEntryBytes(entryOf(columns))
 		if (datum !== undefined && bytes <= btreeMaxItemSize) {
@@ -3702,8 +3802,8 @@ class FamilyPlanner {
 	/**
 	 * One axis's foreign key, its law columns and the UNIQUE over its target columns, which the foreign key references:
 	 * a key like any declared one, so INDEX_MAX_KEYS bounds its columns and its B-tree entry must be representable for
-	 * every value they admit (`plannedEntry`), or the axis is UnrepresentableKey, naming the fold whose accumulator it
-	 * carries; PostgreSQL would refuse the write that outgrows it (54000). The foreign key carries the index of its
+	 * every value they admit (`plannedEntry`), or the axis is UnrepresentableKey, a column past INDEX_MAX_KEYS among its
+	 * faults, naming the one fold whose accumulator alone overfills it (`#unboundedFold`), else the UNIQUE; PostgreSQL would refuse the write that outgrows it (54000). The foreign key carries the index of its
 	 * reverse probe (`Reversed`), as every foreign key does, over its base's columns that pair with its target's key
 	 * (`keyed`): the rows equal there reference one target row, and every column it carries beyond them is a copy of that
 	 * row's, equal on all of them, so an index over the copies too would narrow nothing and could outgrow a B-tree entry.
@@ -3736,20 +3836,20 @@ class FamilyPlanner {
 			target.base,
 			pairs.map((p) => p.to)
 		)
-		if (targetColumns.length > indexMaxKeys) {
-			return refuse(
-				"UnsupportedLawFamily",
-				this.#loc,
-				`a family axis of at most ${indexMaxKeys} columns, which one UNIQUE holds (INDEX_MAX_KEYS); the ${kind} axis of ${familyText(this.#shape())} carries ${targetColumns.length}: carry fewer copies on it`
-			)
-		}
-		const carried = this.#foldCarried(targetColumns)
-		const fold = carried === undefined ? undefined : this.#unboundedFold(carried, targetColumns)
+		const carried = this.#foldsCarried(targetColumns)
+		const fold = carried
+			.map((c) => this.#unboundedFold(c, targetColumns))
+			.find((r) => r !== undefined)
 		if (fold === undefined) {
 			judgeEntry(
 				this.#keys,
 				targetColumns,
-				`the UNIQUE of ${target.relation.name} the ${kind} axis of ${familyText(this.#shape())} references${carried === undefined ? "" : `, which carries the ${carried.side} accumulator ${plannedText(carried.column)} of the ${carried.fold.monoid} fold into ${this.#owner.name}.${carried.plane.end.name}`}`,
+				`the UNIQUE of ${target.relation.name} the ${kind} axis of ${familyText(this.#shape())} references${carried
+					.map(
+						(c, i) =>
+							`${i === 0 ? ", which carries" : " and"} the ${c.side} accumulator ${plannedText(c.column)} of the ${c.fold.monoid} fold into ${this.#owner.name}.${c.plane.end.name}`
+					)
+					.join("")}`,
 				this.#loc
 			)
 		} else {

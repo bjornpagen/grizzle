@@ -10,19 +10,23 @@
  * table's keys, read off the installation's statements, are its primary key (doc, at) and the law's key in the order
  * the law states it.
  *
- * Features: each order.
+ * Its index is judged as every UNIQUE the law model plans: a key law over a stored relation's text of no byte bound is
+ * refused when the schema compiles, UnrepresentableKey naming the key and the text, where PostgreSQL would refuse the
+ * upkeep's first insert whose entry outgrew it (54000); the same key over a bounded text installs.
+ *
+ * Features: each order; each value text.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { finite } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { refused, refusedKey, succeeded } from "#test/support/assert.ts"
 import { owning } from "#test/support/policy.ts"
 import {
 	columnOf,
@@ -30,7 +34,10 @@ import {
 	keysOn,
 	type Order,
 	orderCase,
-	schemaOf
+	schemaOf,
+	textSchemaOf,
+	type ValueText,
+	valueTexts
 } from "#test/unit/derived/declared-key-order.fixtures.ts"
 
 type OrderFeature = `order ${Order}`
@@ -70,11 +77,59 @@ export const aKeyLawOverAStoredDerivedRelationIsHeldByAnIndexInTheLawsOrder = pr
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
-					'\tcolumns: mapNonEmpty(d.fields, (field): PlannedColumn => ({ kind: "field", field }))\n',
+					'\t\tmapNonEmpty(d.fields, (field): PlannedColumn => ({ kind: "field", field })),\n',
 				replacement:
-					'\tcolumns: mapNonEmpty(d.fields.toSorted((a, b) => a.position - b.position), (field): PlannedColumn => ({ kind: "field", field }))\n',
+					'\t\tmapNonEmpty(d.fields.toSorted((a, b) => a.position - b.position), (field): PlannedColumn => ({ kind: "field", field })),\n',
 				why: "A key law over a stored relation is a unique index over its fields in their heading's order, not the law's: the law's order has no index, so a read seeking it finds none."
 			}
 		]
 	}
 )
+
+type TextFeature = `value ${ValueText}`
+
+/** A key law over a stored derived relation's text of no byte bound is refused as UnrepresentableKey; over a bounded one it installs. */
+export const aKeyLawOverAStoredDerivedRelationsTextOfNoByteBoundIsRefusedAsUnrepresentableKey =
+	property.exhaust(
+		finite((s) => s.draw(element(valueTexts))),
+		{
+			needs: {},
+			situations: ["value unbounded", "value bounded"] satisfies ReadonlyArray<
+				Reached<TextFeature>
+			>,
+			check: (_, c: Case<TextFeature>) => (text) =>
+				Effect.sync(() => {
+					const owned = owning(textSchemaOf(text))
+					const compiled = compileInstallation(owned, installOptions(owned))
+					c.note(`value ${text}`)
+					if (text === "bounded") {
+						succeeded(compiled, "a key law over a bounded text installs")
+						return
+					}
+					const refusal = refusedKey(
+						refused(compiled, "UnrepresentableKey", "the key law over a text of no byte bound")
+					)
+					assert.equal(refusal.subject, "key Placed(doc, v)", "the refusal names the key law")
+					assert.equal(
+						refusal.fault.kind,
+						"unboundedText",
+						"its fault is the text of no byte bound"
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "docs/limits.md Keys and indexes: a key whose entry no B-tree holds, a text of no byte bound among them, is refused when the schema compiles as UnrepresentableKey"
+			},
+			box: "a stored relation of each place's text value at (doc, at), and a key law over its (doc, v), the text bounded or not",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/laws/model/plan.ts",
+					original:
+						'\tjudgeEntry(keys, columns, subject, loc)\n\treturn { kind: "Unique", relation, columns }\n',
+					replacement: '\treturn { kind: "Unique", relation, columns }\n',
+					why: "A UNIQUE the law model plans goes unjudged: a key law over a stored relation's text of no byte bound installs, and the upkeep's insert of a long value fails with 54000."
+				}
+			]
+		}
+	)

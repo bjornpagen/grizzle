@@ -299,7 +299,7 @@ export interface DomainUse {
  * with its description, each once, in code point order of the laws' identities (canonicalLaws), so a refusal naming
  * them names them alike whatever order the schema states them in: a merged family axis lists its former's law and every
  * containment that rides it, and a key's index each law it serves. A rule's trigger is one per table the rule reads,
- * each its one law, and no native object: its violation is the rule's query, which no host judges. The law model emits
+ * each its law and every containment riding its axis it implies (RuleTrigger `implied`), and no native object: its violation is the rule's query, which no host judges. The law model emits
  * these, and the installation a `constraint` entry of each seal trigger, its unit's seal law, which a write of its
  * table raises (physical/ddl/seal.ts sealConstraintLaws).
  */
@@ -314,7 +314,7 @@ export type TableConstraintLaw =
 			readonly kind: "trigger"
 			readonly name: ConstraintName
 			readonly owner: RelationIdent
-			readonly laws: readonly [ConstraintLawOf]
+			readonly laws: NonEmptyReadonlyArray<ConstraintLawOf>
 	  }
 
 /**
@@ -416,6 +416,9 @@ export const constraintLawMap = (entries: ReadonlyArray<ConstraintLaw>): Constra
  */
 export interface RuleTrigger {
 	readonly law: TheoryLaw
+	/** The laws it discharges beside its own law's part (plan.ts ImpliedBy `rule`): containments riding its axis, every
+	 * pair of which it states, so a state breaking one is refused under it. */
+	readonly implied: ReadonlyArray<LawId>
 	readonly rule: QueryRule
 	readonly holder: RuleHolder
 	/** The part of its law it judges (plan.ts PlannedRule `part`), which `named` is minted from with the law. */
@@ -425,6 +428,15 @@ export interface RuleTrigger {
 	/** Each relation it reads whose occurrences a sibling covers (analysis/theory/query.ts coversOf), by name. */
 	readonly covered: ReadonlyArray<CoveredRelation>
 }
+
+/** A rule of a law as a TupleMap key (RuleTrigger): its law and the part of it the rule judges. */
+type RuleKey = readonly [LawId, RulePart["kind"], string]
+
+const ruleKey = (law: LawId, part: RulePart): RuleKey => [
+	law,
+	part.kind,
+	part.kind === "law" ? "" : part.axis
+]
 
 /**
  * A relation a rule over a query reads that its probes of the rows a write adds read no row of at some occurrence, a
@@ -915,7 +927,9 @@ const enforcedOf = (
 		listed(law, "statement")
 	}
 	for (const r of rules) {
-		listed(r.law.id, "commit")
+		for (const law of [r.law.id, ...r.implied]) {
+			listed(law, "commit")
+		}
 	}
 	return latest
 }
@@ -1366,13 +1380,25 @@ class Specializer {
 				}
 			}
 		}
-		/** Each implied key's law joins the object of the key that discharges it, which refuses every state breaking it. */
-		const discharged = this.recognizer.impliedKeys
-		for (const [implied, by] of discharged) {
-			defined(
-				keyObjects.get(by),
-				`the object of the key ${by}, which discharges the implied key ${implied}`
-			).laws.push(implied)
+		/** Each implied law (plan.ts ImpliedBy) joins what discharges it, which refuses every state breaking it: an implied
+		 * key the object of the key that implies it, a riding containment the rule of its family's judged axis. */
+		const impliedRules = new TupleMap<RuleKey, Array<LawId>>()
+		for (const plan of plans) {
+			if (plan.discharge !== "implied") {
+				continue
+			}
+			const by = plan.by
+			switch (by.kind) {
+				case "key":
+					defined(
+						keyObjects.get(by.law),
+						`the object of the key ${by.law}, which discharges the implied key ${plan.law.id}`
+					).laws.push(plan.law.id)
+					break
+				case "rule":
+					impliedRules.getOrInsertComputed(ruleKey(by.law, by.part), () => []).push(plan.law.id)
+					break
+			}
 		}
 
 		/** Names and the constraint map, each object once, in the order it was first seen; each primary key with its
@@ -1406,7 +1432,13 @@ class Specializer {
 		const rules = plans.flatMap((plan) =>
 			plan.law.reads.isDisjointFrom(this.changed)
 				? []
-				: plan.rules.map((rule) => this.#ruleTrigger(plan.law, rule))
+				: plan.rules.map((rule) =>
+						this.#ruleTrigger(
+							plan.law,
+							rule,
+							impliedRules.get(ruleKey(plan.law.id, rule.part)) ?? []
+						)
+					)
 		)
 		for (const r of rules) {
 			for (const t of r.tables) {
@@ -1414,7 +1446,13 @@ class Specializer {
 					kind: "trigger",
 					name: identifierOf(r.named),
 					owner: t.relation.ident,
-					laws: [{ law: r.law.id, described: lawDescription(r.law) }]
+					laws: canonicalLaws(
+						mapNonEmpty(
+							[r.law, ...r.implied.map((law) => this.#lawOf(law))],
+							(law): ConstraintLawOf => ({ law: law.id, described: lawDescription(law) })
+						),
+						(l) => l.law
+					)
 				})
 			}
 		}
@@ -1560,7 +1598,7 @@ class Specializer {
 	 * ordinary relation it reads, a function of its own. A check's own name is no trigger's: its triggers stand on every table it reads, beside
 	 * each table's own constraints, so its name is unique in no table's namespace.
 	 */
-	#ruleTrigger(law: TheoryLaw, planned: PlannedRule): RuleTrigger {
+	#ruleTrigger(law: TheoryLaw, planned: PlannedRule, implied: ReadonlyArray<LawId>): RuleTrigger {
 		const { rule, holder, part } = planned
 		const named = this.#named(identity.lawTrigger(law.named, part))
 		const tables = [...law.reads].flatMap((name): ReadonlyArray<RuleTable> => {
@@ -1588,7 +1626,7 @@ class Specializer {
 			const sides = probedSides[`${reads("added")}`][`${reads("removed")}`]
 			return c === undefined ? [] : [{ relation: name, covers: [c, ...cs], sides }]
 		})
-		return { law, rule, holder, part, named, tables: [first, ...rest], covered }
+		return { law, implied, rule, holder, part, named, tables: [first, ...rest], covered }
 	}
 
 	/** The law `id` names, which the theory states. */
