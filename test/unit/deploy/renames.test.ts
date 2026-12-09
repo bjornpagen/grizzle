@@ -178,7 +178,7 @@ export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNa
 				file: "packages/engine/src/deploy/diff/declared.ts",
 				original: "\t\t\t\tif (holds.has(column)) {\n\t\t\t\t\treturn column\n\t\t\t\t}\n",
 				replacement: "",
-				why: "A law column the previous snapshot holds under the target's own name is not that column, so a respelled name's law column is set aside and dropped."
+				why: "A law column the previous snapshot holds under the target's own name is not that column, so the witness's guarded id, which no respelling renames, is set aside and dropped."
 			}
 		]
 	})

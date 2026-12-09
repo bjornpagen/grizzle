@@ -42,11 +42,13 @@ import { nameKey, type SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
 import {
+	charLength,
 	closed,
 	contained,
 	eq,
 	f,
 	field,
+	ge,
 	key,
 	literal,
 	on,
@@ -974,19 +976,29 @@ export const respellingSpace = aimed(respellingGen, {
 	"every name respelled": respellingOf(new Set<Respelled>(["relation", "field", "roster"]))
 })
 
-/** The relation with its field, a closed id of the roster, and its key over the facts whose field is the roster's Low,
- * a law column that reads all three, each named as `respelling` spells it `at` one side. */
+/**
+ * The relation with its field, a closed id of the roster, and its key over the facts whose field is the roster's Low,
+ * each named as `respelling` spells it `at` one side; and a witness whose labelled facts that selection contains, a
+ * foreign key from two law columns PostgreSQL generates: the witness's id where its label is not empty, which reads
+ * none of the three and keeps its name, and the roster's Low the source fixes the field to, which reads the relation,
+ * the field and the handle and is named by them.
+ */
 export const respelledDesc = (respelling: Respelling, at: keyof Spelling): SchemaDesc => {
 	const kind = respelling.roster[at]
 	const name = respelling.relation[at]
 	const fixed = respelling.field[at]
+	const low = onWhere(name, ["id"], eq(field(fixed), literal("Low")))
 	return {
 		name: "Renames",
 		relations: [
 			closed.ordered(kind, ["Low", "High"]),
-			relation(name, { id: f.uuid, [fixed]: f.closedId(kind) }, ["id"])
+			relation(name, { id: f.uuid, [fixed]: f.closedId(kind) }, ["id"]),
+			relation("Witness", { id: f.uuid, label: f.wildcard }, ["id"])
 		],
-		statements: [key(onWhere(name, ["id"], eq(field(fixed), literal("Low"))))],
+		statements: [
+			key(low),
+			contained(onWhere("Witness", ["id"], ge(charLength(field("label")), literal(1))), low)
+		],
 		bases: []
 	}
 }
