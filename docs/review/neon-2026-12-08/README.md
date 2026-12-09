@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main fb3e1b59: 175 fixed, 26 wrong, 185 open.
+the tables below read the last such line of each finding at main e02fcb84: 183 fixed, 27 wrong, 176 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -196,7 +196,7 @@ the tables below read the last such line of each finding at main fb3e1b59: 175 f
 | [tc-runner2.2-r3](tc-runner2.2-r3.md) | N-TC-RUNNER | 9 | 5 | 4 | 0 | 2 | 0 | 7 |
 | [tc-runner2.2](tc-runner2.2.md) | N-TC-RUNNER | 10 | 7 | 1 | 2 | 3 | 2 | 5 |
 | [tc-runner2.3](tc-runner2.3.md) | N-TC-RUNNER | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
-| [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 6 | 3 | 2 |
+| [tests-oracle.1](tests-oracle.1.md) | N-ORACLE-RUNNER | 11 | 2 | 6 | 3 | 7 | 3 | 1 |
 | [tests-oracle.2](tests-oracle.2.md) | N-ORACLE-RUNNER | 13 | 5 | 5 | 3 | 11 | 1 | 1 |
 | [tests-oracle.3](tests-oracle.3.md) | N-ORACLE-RUNNER | 7 | 4 | 3 | 0 | 7 | 0 | 0 |
 | [tests-oracle.4](tests-oracle.4.md) | N-ORACLE-REF | 10 | 4 | 5 | 1 | 0 | 0 | 10 |
@@ -207,7 +207,7 @@ the tables below read the last such line of each finding at main fb3e1b59: 175 f
 | [tests-support.1-r3](tests-support.1-r3.md) | N-TEST-SUPPORT | 10 | 3 | 7 | 0 | 0 | 0 | 10 |
 | [tests-support.1](tests-support.1.md) | N-TEST-SUPPORT | 7 | 6 | 1 | 0 | 0 | 0 | 7 |
 | [tests-support.4](tests-support.4.md) | N-TEST-SUPPORT | 5 | 4 | 1 | 0 | 0 | 0 | 5 |
-| [theory-rest.1](theory-rest.1.md) | N-THEORY | 8 | 1 | 6 | 1 | 0 | 0 | 8 |
+| [theory-rest.1](theory-rest.1.md) | N-THEORY | 8 | 1 | 6 | 1 | 7 | 1 | 0 |
 | [theory-rest.4](theory-rest.4.md) | N-CHECKED-SCHEMA | 6 | 3 | 3 | 0 | 4 | 0 | 2 |
 | [theory-rest.5](theory-rest.5.md) | N-CHECKED-SCHEMA | 8 | 1 | 7 | 0 | 4 | 0 | 4 |
 | [theory-rest.6](theory-rest.6.md) | N-CHECKED-SCHEMA | 6 | 1 | 3 | 2 | 4 | 1 | 1 |
@@ -234,7 +234,7 @@ the tables below read the last such line of each finding at main fb3e1b59: 175 f
 | N-LOWER-EXIST | lower-exist.4 | 7 | 3 | 0 | 4 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
 | N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 0 | 0 | 33 |
-| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 24 | 4 | 3 |
+| N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 25 | 4 | 2 |
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
 | N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 9 | 0 | 10 |
 | N-SQL | sql.1, sql.2 | 12 | 5 | 0 | 7 |
@@ -243,7 +243,7 @@ the tables below read the last such line of each finding at main fb3e1b59: 175 f
 | N-TC-TESTING | tc-mut.1, tc-prop.1, tc-runner1.1, tc-runner1.2 | 14 | 6 | 2 | 6 |
 | N-TC-WORKSPACE | tc-gate1-r3, tc-gate1.2, tc-gate1.3, tc-gate2.4 | 18 | 18 | 0 | 0 |
 | N-TEST-SUPPORT | tests-support.1-r2, tests-support.1-r3, tests-support.1, tests-support.4 | 34 | 0 | 0 | 34 |
-| N-THEORY | theory-rest.1 | 8 | 0 | 0 | 8 |
+| N-THEORY | theory-rest.1 | 8 | 7 | 1 | 0 |
 | N-WRITE-PLAN | write-plan.4 | 7 | 7 | 0 | 0 |
 | N-WRITE-RUNTIME | write-runtime.1, write-runtime.4 | 9 | 1 | 1 | 7 |
 
@@ -258,7 +258,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [laws.1#1](laws.1.md) | immediateOf marks containments immediate when any native is a check | ACCEPTED | S-ISO | N-LAWS-MODEL | small | 1 | fixed 0ec56cac |
 | [schema.2-r3#1](schema.2-r3.md) | FragmentRefused bypass: extension statements never checked against lower levels' fragments | ACCEPTED | S-MODEL | N-SCHEMA | small | 1 | fixed e9e20730 |
 | [tc-runner2.2-r3#1](tc-runner2.2-r3.md) | verified push gate skips traceStands, passing stale PostgreSQL and runtime-read verdicts | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 1 | fixed 89651a23 |
-| [theory-rest.1#1](theory-rest.1.md) | Stored-derived assembly misses alias names; suspected stale upkeep holders | ADAPTED | S-ISO | N-THEORY | small | 1 | open |
+| [theory-rest.1#1](theory-rest.1.md) | Stored-derived assembly misses alias names; suspected stale upkeep holders | ADAPTED | S-ISO | N-THEORY | small | 1 | fixed d8ee05e7 |
 | [borrows.4#3](borrows.4.md) | Key fields partly FK-carried and partly guard-pinned are refused | ADAPTED | S-ISO | N-BORROWS | small | 2 | fixed 854e3595 |
 | [cli.5#1](cli.5.md) | NOT VALID NOT NULL constraint passes drift as a valid one | ADAPTED | S-PLAN | N-MIGRATE | small | 2 | fixed 7c11ddd6 |
 | [cligen.1#5](cligen.1.md) | Schemaless JSON/form body fails the whole emitCli package | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 2 | fixed 0d6e8bfc |
@@ -341,7 +341,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-oracle.4#6](tests-oracle.4.md) | splitRows never checks heading names and hardcodes argument strings | ADAPTED | S-TEST | N-ORACLE-REF | small | 3 | open |
 | [tests-support.1-r2#7](tests-support.1-r2.md) | measuredWork ignores CTE Scan re-reads; scannedTableOf suffix heuristic; duplicate row metric | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | open |
 | [tests-support.1-r3#8](tests-support.1-r3.md) | Judge work metric blind to CTE Scan loops; scannedTableOf suffix heuristic | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | open |
-| [theory-rest.1#2](theory-rest.1.md) | Installation-held stored relations counted as mutable upkeep holders; partial region members | ADAPTED | S-ISO | N-THEORY | small | 3 | open |
+| [theory-rest.1#2](theory-rest.1.md) | Installation-held stored relations counted as mutable upkeep holders; partial region members | ADAPTED | S-ISO | N-THEORY | small | 3 | fixed d8ee05e7 |
 | [theory-rest.4#6](theory-rest.4.md) | ClosedTable rebuilt per write compile; nested LawField scans | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | fixed 298c320b |
 | [theory-rest.5#3](theory-rest.5.md) | Constructor closures retain reality build locals; per-world dummy fields | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | open |
 | [theory-rest.6#2](theory-rest.6.md) | queryFieldType prototype lookup and duplicated domain-collision logic | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | fixed 298c320b |
@@ -477,7 +477,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-runner2.3#2](tc-runner2.3.md) | Shrink windows stop on candidates that judgedOf counts as holding | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | fixed 8a7989f0 |
 | [tc-runner2.3#3](tc-runner2.3.md) | isolated runs cases serially, passes over unopened and misuse, keeps unused tapes | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | fixed b6b2a89d |
 | [tests-oracle.1#3](tests-oracle.1.md) | factSet's ?? [] fallback contradicts factsOf's refusal | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
-| [tests-oracle.1#4](tests-oracle.1.md) | Untagged RunnerSide union told apart by a 'reference' in side predicate | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | open |
+| [tests-oracle.1#4](tests-oracle.1.md) | Untagged RunnerSide union told apart by a 'reference' in side predicate | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed fc144986 |
 | [tests-oracle.1#6](tests-oracle.1.md) | Flat OracleFailure forces a dummy side on setup stages | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.1#7](tests-oracle.1.md) | Placement choice split across Placement and RunOptions with an unparsed name | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
 | [tests-oracle.1#8](tests-oracle.1.md) | Staged widens stage tags to string, defeating exhaustive mapping | ADAPTED | S-TEST | N-ORACLE-RUNNER | small | 4 | fixed 19d4970e |
@@ -536,11 +536,11 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-support.4#3](tests-support.4.md) | refused/throwsRefused/refusedAt validate then return unnarrowed types; helper re-checks | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
 | [tests-support.4#4](tests-support.4.md) | throwsDefect matches a copied message prefix instead of a typed defect | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
 | [tests-support.4#5](tests-support.4.md) | TextAuditor threads an impossible (shape, pl) pair | ACCEPTED | S-TEST | N-TEST-SUPPORT | small | 4 | open |
-| [theory-rest.1#3](theory-rest.1.md) | storedViewKey emits range-key UNIQUE evidence without its documented check | ADAPTED | S-ISO | N-THEORY | small | 4 | open |
-| [theory-rest.1#4](theory-rest.1.md) | readsStable misses volatile and uses a non-exhaustive Call exclusion | ADAPTED | S-ISO | N-THEORY | small | 4 | open |
-| [theory-rest.1#5](theory-rest.1.md) | theoryEvidence non-exhaustive dispatch, dead constant fields, hardcoded coverage false | ADAPTED | S-ISO | N-THEORY | small | 4 | open |
-| [theory-rest.1#6](theory-rest.1.md) | ruleStatement duplicates lawStatement's check arm and side spelling | ACCEPTED | S-ISO | N-THEORY | small | 4 | open |
-| [theory-rest.1#7](theory-rest.1.md) | #capabilities misses vector domains and returns untyped strings | ADAPTED | S-ISO | N-THEORY | small | 4 | open |
+| [theory-rest.1#3](theory-rest.1.md) | storedViewKey emits range-key UNIQUE evidence without its documented check | ADAPTED | S-ISO | N-THEORY | small | 4 | fixed 73e852fd |
+| [theory-rest.1#4](theory-rest.1.md) | readsStable misses volatile and uses a non-exhaustive Call exclusion | ADAPTED | S-ISO | N-THEORY | small | 4 | fixed 73e852fd |
+| [theory-rest.1#5](theory-rest.1.md) | theoryEvidence non-exhaustive dispatch, dead constant fields, hardcoded coverage false | ADAPTED | S-ISO | N-THEORY | small | 4 | fixed 73e852fd |
+| [theory-rest.1#6](theory-rest.1.md) | ruleStatement duplicates lawStatement's check arm and side spelling | ACCEPTED | S-ISO | N-THEORY | small | 4 | fixed 2e0a01a4 |
+| [theory-rest.1#7](theory-rest.1.md) | #capabilities misses vector domains and returns untyped strings | ADAPTED | S-ISO | N-THEORY | small | 4 | fixed 73e852fd |
 | [theory-rest.4#1](theory-rest.4.md) | claimedRows positional zip may silently truncate the scope prefix | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
 | [theory-rest.4#2](theory-rest.4.md) | Split CheckedSchema into RealitySchema and RoleSchema classes | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
 | [theory-rest.4#3](theory-rest.4.md) | ordinaryOf turns trusted ownership invariants into user MalformedDescription refusals | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed bddd0860 |
@@ -629,7 +629,7 @@ The lanes judge these too; status as above.
 | [tests-oracle.1#1](tests-oracle.1.md) | DDL failure in installations poisons a shared lasting connection | N-ORACLE-RUNNER | wrong |
 | [tests-oracle.1#2](tests-oracle.1.md) | paramTypesKey delimiter collision and incomplete domain identity | N-ORACLE-RUNNER | wrong |
 | [tests-oracle.1#11](tests-oracle.1.md) | rosterCodecOf takes any ScalarType and throws a raw Error | N-ORACLE-RUNNER | wrong |
-| [tests-oracle.2#1](tests-oracle.2.md) | Row-bound truncation lets an over-delivering side pass | N-ORACLE-RUNNER | fixed with 06d627b2 |
+| [tests-oracle.2#1](tests-oracle.2.md) | Row-bound truncation lets an over-delivering side pass | N-ORACLE-RUNNER | fixed 726afca1 |
 | [tests-oracle.2#6](tests-oracle.2.md) | ANALYZE runs twice and overwrites declared schema statistics | N-ORACLE-RUNNER | fixed ed9e75ba |
 | [tests-oracle.2#12](tests-oracle.2.md) | Two Result vocabularies, home-rolled CaseName, runLabelledOracle contract | N-ORACLE-RUNNER | wrong |
 | [tests-oracle.4#3](tests-oracle.4.md) | referencePatterns injects the oracle's regex matcher into lowerings | N-ORACLE-REF | open |
@@ -643,7 +643,7 @@ The lanes judge these too; status as above.
 | [tests-oracle.8#7](tests-oracle.8.md) | take resolves correlation columns and outer expressions per row | N-ORACLE-REF | open |
 | [tests-oracle.8#8](tests-oracle.8.md) | group re-resolves columns, tuples and repeats per group and member | N-ORACLE-REF | open |
 | [tests-oracle.8#10](tests-oracle.8.md) | Existence fallback rebuilds right tuples for every left row | N-ORACLE-REF | open |
-| [theory-rest.1#8](theory-rest.1.md) | Widened PrimaryKeyLaw.law, #written thunk coupling, re-derived primary-key check | N-THEORY | open |
+| [theory-rest.1#8](theory-rest.1.md) | Widened PrimaryKeyLaw.law, #written thunk coupling, re-derived primary-key check | N-THEORY | wrong |
 | [theory-rest.6#4](theory-rest.6.md) | formsOf accepts canonical relations without encoding the stored precondition | N-CHECKED-SCHEMA | wrong |
 | [theory-rest.6#5](theory-rest.6.md) | unwrap(descText(d)) panics on unvalidated query input | N-CHECKED-SCHEMA | fixed with 298c320b |
 | [write-runtime.4#5](write-runtime.4.md) | byStratum rescans statements once per stratum | N-WRITE-RUNTIME | open |
