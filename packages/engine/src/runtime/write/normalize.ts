@@ -71,13 +71,11 @@ import { type KeyWitness, keyWitness } from "#compiler/runtime/write/outcome.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
 import type { Transport } from "#compiler/runtime/write/transport.ts"
 import { hostOfLiteral } from "#compiler/scalar/compute/literal.ts"
-import { DigestBook, isAdmittedBytes } from "#compiler/scalar/values/bytes.ts"
+import { DigestBook } from "#compiler/scalar/values/bytes.ts"
 import {
 	admitted,
 	admittedText,
 	keyText,
-	type Carrier,
-	type CarrierHost,
 	type CarrierSpec
 } from "#compiler/scalar/values/identity.ts"
 import type { RangeValue } from "#compiler/scalar/values/range.ts"
@@ -706,19 +704,6 @@ const rangeStartOrder = (a: HostRange["start"], b: HostRange["start"]): number =
 	return x < y ? -1 : x > y ? 1 : 0
 }
 
-/** Whether an admitted value is a set's. */
-const isSet = (value: CarrierHost[Carrier]): value is ReadonlySet<string> => value instanceof Set
-
-/**
- * A key field's admitted value as a key value: ownership refuses a key over a set or bytes, so neither is a key field's.
- */
-const keyHost = (value: CarrierHost[Carrier]): KeyHost => {
-	if (isSet(value) || isAdmittedBytes(value)) {
-		defect("a key field over a set or bytea, which ownership refuses")
-	}
-	return value
-}
-
 /** A refused entry's values at a key's fields, read by `value` (`EntryReading`), each narrowed by its field's carrier
  * (`admitted`). */
 const keyValues = <E>(
@@ -728,7 +713,7 @@ const keyValues = <E>(
 ): Readonly<Record<string, KeyHost>> =>
 	Object.freeze(
 		Object.fromEntries(
-			fields.map(({ field, spec }) => [field, keyHost(admitted(spec, value(field)(entry)))])
+			fields.map(({ field, spec }) => [field, keyHostOf(admitted(spec, value(field)(entry)))])
 		)
 	)
 

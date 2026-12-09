@@ -939,12 +939,16 @@ const refusalAt = (row: Row, column: Column, stop: FillStop): FillRefusal => ({
 	key: keyOf(row)
 })
 
-/** Whether an admitted value is a set's. */
-const isSet = (value: CarrierHost[Carrier]): value is ReadonlySet<string> => value instanceof Set
-
-/** A key field's admitted value as a key value, none for a set's or bytes', which no key holds. */
-export const keyHostOf = (value: CarrierHost[Carrier]): KeyHost | undefined =>
-	isSet(value) || isAdmittedBytes(value) ? undefined : value
+/**
+ * A key field's admitted value as a key value (types/changeset KeyHost), the one narrowing of a value to a key's: every
+ * carrier's host value but a set's and bytes', which ownership refuses a key over, so neither is a key field's.
+ */
+export const keyHostOf = (value: CarrierHost[Carrier]): KeyHost => {
+	if (isSetOf(value) || isAdmittedBytes(value)) {
+		defect("a key field over a set or bytea, which ownership refuses")
+	}
+	return value
+}
 
 /**
  * A row's key: the first of a relation's declared keys `keys`, its primary key first, whose every field `read` gives a

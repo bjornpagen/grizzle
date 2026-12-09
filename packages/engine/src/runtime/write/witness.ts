@@ -399,10 +399,10 @@ const uniqueJudgement = (
 			const f = fieldOf(relation, name)
 			const raw = hostField(fact.row, f)
 			const spec = carrierSpecOf(f.type, w.codes)
-			const value = raw === undefined ? undefined : keyHostOf(admitted(spec, raw))
-			if (raw === undefined || value === undefined) {
+			if (raw === undefined) {
 				return none
 			}
+			const value = keyHostOf(admitted(spec, raw))
 			values[name] = value
 			texts.push(admittedText(spec, raw))
 		}

@@ -6,6 +6,7 @@ import type { TextsId } from "#compiler/core/text.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
+import { keyHostOf } from "#compiler/runtime/write/fill.ts"
 import {
 	type ChangeRow,
 	outcomeCounts,
@@ -21,8 +22,6 @@ import {
 	type WriteStepResult,
 	writeRows
 } from "#compiler/runtime/write/steps.ts"
-import { isAdmittedBytes } from "#compiler/scalar/values/bytes.ts"
-import { isVector } from "#compiler/scalar/values/vector.ts"
 import type { DrawnBy, KeyHost, Witness } from "#compiler/types/changeset/changeset.ts"
 import type { FamilyPart } from "#compiler/write/family/written.ts"
 
@@ -78,9 +77,6 @@ interface WitnessRelations {
 	>
 	readonly codes: Codebook
 }
-
-/** Whether a host value is a set's, which no key holds. */
-const isSet = (value: unknown): value is ReadonlySet<unknown> => value instanceof Set
 
 /** A witness that names one violating fact's key. */
 export type KeyWitness = Extract<Witness, { readonly kind: "key" }>
@@ -303,15 +299,7 @@ export const witnessDecoder = (context: WitnessRelations): KeyDecoder => {
 			if (column === undefined) {
 				return undefined
 			}
-			/**
-			 * Every carrier's host value but a vector's, a set's and bytes' is a key value: ownership refuses a key over a
-			 * set or bytes. The text is PostgreSQL's output of the value, which detailValue reads.
-			 */
-			const value = detailValue(column.type, context.codes, text)
-			if (isVector(value) || isSet(value) || isAdmittedBytes(value)) {
-				return undefined
-			}
-			values[field] = value
+			values[field] = keyHostOf(detailValue(column.type, context.codes, text))
 		}
 		return info.witness(values)
 	}

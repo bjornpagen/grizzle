@@ -2,6 +2,7 @@
  * Reading what a write statement's own refusal raised: the DETAIL of a law's refusal, under SQLSTATE 23000, and of a
  * concurrent change it met, under 40Z01, each behind its tag (write/refusal.ts refusalGuard raises them).
  */
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
 import type { TransientReason } from "#compiler/core/errors.ts"
 import { JsonStrings } from "#compiler/core/json-strings.ts"
@@ -70,13 +71,16 @@ export const readLawDetail = (text: string): LawDetail => {
 		return { kind: "foreign", detail: text }
 	}
 	const { relation, fields, texts } = detailStrings(text)
+	if (fields.length !== texts.length) {
+		defect("a law refusal's DETAIL states one text of each key field it names")
+	}
 	return {
 		kind: "law",
 		relation,
-		key: fields.flatMap((field, i) => {
-			const fieldText = texts[i]
-			return fieldText === undefined ? [] : [{ field, text: keyText(fieldText) }]
-		})
+		key: fields.map((field, i) => ({
+			field,
+			text: keyText(defined(texts[i], "a law refusal's DETAIL text of each key field"))
+		}))
 	}
 }
 
