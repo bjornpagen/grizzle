@@ -58,20 +58,17 @@ import {
 	type LawColumnStatement,
 	type RulePart
 } from "#compiler/core/identity.ts"
-import {
-	type ColumnIdent,
-	type ConstraintName,
-	type DomainName,
-	type IdentityKind,
-	type LawId,
-	makeIdSupply,
-	type NodeId,
-	type RelationIdent
+import type {
+	ColumnIdent,
+	ConstraintName,
+	DomainName,
+	IdentityKind,
+	LawId,
+	RelationIdent
 } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { blockSize, itemIdBytes, pageHeaderBytes } from "#compiler/core/page.ts"
-import { DagBuilder } from "#compiler/ir/builder.ts"
 import type { CellSide } from "#compiler/ir/cells.ts"
 import { type CopyHops, copyHopsOf } from "#compiler/ir/copies.ts"
 import { mergeDags } from "#compiler/ir/dag.ts"
@@ -154,7 +151,12 @@ import {
 } from "#compiler/laws/model/plan.ts"
 import { rowColumn, wideRow } from "#compiler/laws/model/rows.ts"
 import { type RelationLaws, relationLaws } from "#compiler/laws/model/uniques.ts"
-import { lowerPredicate, lowerTerm } from "#compiler/scalar/compute/lower.ts"
+import {
+	lowerPredicate,
+	lowerTerm,
+	lowerTypedPredicate,
+	typePredicateUnder
+} from "#compiler/scalar/compute/lower.ts"
 import { type ClosedRelations, type LeafDesc, noParams } from "#compiler/scalar/compute/typing.ts"
 import { guardedTerm } from "#compiler/scalar/natural.ts"
 import {
@@ -1817,8 +1819,10 @@ class Specializer {
 	 * A generated CHECK predicate lowered in "check" mode over a scan of its table, each of its leaves read as its plan
 	 * names it: a field, a law column by its identifier at the type of the values it holds, or a literal at its type.
 	 * Each field is read at its own type, so a literal bound adopts the field's domain as in a declared row check;
-	 * when that adoption refuses (two domains compared, or arithmetic over a domain), the predicate is lowered over
-	 * the base types of every domain-typed leaf instead, which is the same predicate on every stored value.
+	 * where that typing refuses (two domains compared, or arithmetic over a domain), the predicate is typed over the base
+	 * types of every domain-typed leaf instead (`baseLeaves`), which is the same predicate on every stored value. The
+	 * choice is the typing's verdict alone, which emits nothing (scalar/compute/lower.ts typePredicateUnder), so the
+	 * predicate kept is lowered once, into the model's DAG, and no trial lowering is built.
 	 */
 	#lowerCheck(
 		ext: ViolationBuilder,
@@ -1831,47 +1835,45 @@ class Specializer {
 			const leaf = check.leaves.get(name)
 			return leaf === undefined ? r.fields.find((f) => f.name === name)?.type : leaf.type
 		}
-		const attempt = (desc: ExprDesc, emit: (spec: ExprSpec) => ScalarExpr, node: NodeId) =>
-			lowerPredicate(desc, {
-				...this.#typing,
-				closed,
-				mode: "check",
-				loc,
-				emit,
-				params: noParams,
-				leaf: (leaf: LeafDesc): Result.Result<ExprSpec, CompileError> => {
-					if (leaf.kind !== "field") {
-						return Result.err(
-							malformedDescription(loc, `a field of ${r.name}, not a ${leaf.kind} reference`)
-						)
-					}
-					const named = check.leaves.get(leaf.field)
-					if (named === undefined) {
-						const field = r.fields.find((f) => f.name === leaf.field)
-						return field === undefined
-							? Result.err(malformedDescription(loc, `a field of ${r.name}, not ${leaf.field}`))
-							: Result.ok(storedColumn(node, field.name, field.type))
-					}
-					switch (named.kind) {
-						case "law":
-							return Result.ok(storedColumn(node, this.#lawColumn(named.column), named.type))
-						case "literal":
-							return Result.ok({
-								kind: "literal",
-								value: named.literal,
-								args: [],
-								type: named.type,
-								nonNull: "literal"
-							})
-					}
-				}
-			})
-		const trial = new DagBuilder(makeIdSupply())
-		const placeholder = trial.reserve()
-		const plain = attempt(check.predicate, (spec) => trial.expr(spec), placeholder)
-		const desc = plain.ok ? check.predicate : baseLeaves(check.predicate, typeOf)
 		const region = ext.scan(r, r.fields, [])
-		const predicate = unwrap(attempt(desc, (spec) => ext.expr(spec), region.id)).expr
+		const node = region.id
+		const env = {
+			...this.#typing,
+			closed,
+			mode: "check" as const,
+			loc,
+			emit: (spec: ExprSpec) => ext.expr(spec),
+			params: noParams,
+			leaf: (leaf: LeafDesc): Result.Result<ExprSpec, CompileError> => {
+				if (leaf.kind !== "field") {
+					return Result.err(
+						malformedDescription(loc, `a field of ${r.name}, not a ${leaf.kind} reference`)
+					)
+				}
+				const named = check.leaves.get(leaf.field)
+				if (named === undefined) {
+					const field = r.fields.find((f) => f.name === leaf.field)
+					return field === undefined
+						? Result.err(malformedDescription(loc, `a field of ${r.name}, not ${leaf.field}`))
+						: Result.ok(storedColumn(node, field.name, field.type))
+				}
+				switch (named.kind) {
+					case "law":
+						return Result.ok(storedColumn(node, this.#lawColumn(named.column), named.type))
+					case "literal":
+						return Result.ok({
+							kind: "literal",
+							value: named.literal,
+							args: [],
+							type: named.type,
+							nonNull: "literal"
+						})
+				}
+			}
+		}
+		const plain = typePredicateUnder(check.predicate, env)
+		const typed = plain.ok ? plain : typePredicateUnder(baseLeaves(check.predicate, typeOf), env)
+		const predicate = unwrap(Result.flatMap(typed, (t) => lowerTypedPredicate(t, env))).expr
 		return { filter: ext.filter(region, predicate), predicate }
 	}
 

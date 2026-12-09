@@ -1340,6 +1340,21 @@ export const lowerPredicate = <R extends Refs>(
 	env: LowerEnv<R>
 ): Result.Result<Lowered, CompileError> => lowered(env, (typing) => typePredicate(desc, typing))
 
+/**
+ * A predicate typed under `env`, site free and emitting nothing (typing.ts typePredicate), which `lowerTypedPredicate`
+ * emits: a caller that chooses between two descriptions by their typing's verdict emits only the one it keeps.
+ */
+export const typePredicateUnder = <R extends Refs>(
+	desc: ExprDesc<Located, R>,
+	env: LowerEnv<R>
+): Result.Result<TermTyping<R>, CompileError> => typePredicate(desc, typingEnvOf(env))
+
+/** Lowers a predicate `typePredicateUnder` typed under `env`, as `lowerPredicate` lowers it. */
+export const lowerTypedPredicate = <R extends Refs>(
+	typed: TermTyping<R>,
+	env: LowerEnv<R>
+): Result.Result<Lowered, CompileError> => lowered(env, () => Result.ok(typed))
+
 /** An expression another package built, lowered as it is: its type's bounds and facts, and nothing more. */
 export const loweredOf = (e: ScalarExpr): Lowered =>
 	new Lowered(e, e.type, e.type, boundsOfType(e.type), factsOfType(e.type))

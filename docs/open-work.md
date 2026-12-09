@@ -258,22 +258,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Compile cost
 
-- **CHECK-TRIAL-LOWERING.** `laws/model/model.ts` `#lowerCheck` lowers each family and fold CHECK predicate into a
-  throwaway DAG, then lowers it again for real: over its domain-typed leaves as they are where that typing admits it,
-  else over their bases (`baseLeaves`), which changes the installed CHECK's text. On pantry's author_app layer it runs
-  123 times and the trial refuses 8, all `C(natural) = add(C(natural), 1)` from count and sum fold steps and a tree's
-  start and end; `#lowerCheck` is 29 to 46 profile-ms there, the trial about half. Fix: a pure function in
-  `scalar/compute`, beside the Lowering, giving the domain an operation's result carries over its operands' domains
-  (arithmetic none, greatest and least the common one, the set operations the first operand's, concat what `concat()`
-  gives); the four Lowering sites (arithmetic, greatest and least, union, intersection and difference, concat) derive
-  their nominal's domain from it, and `laws/model/plan.ts` RowConditions states plain or base as a typed fact on
-  GeneratedCheck from it and the rule that a domain and its bare base never meet, so `#lowerCheck` lowers once with no
-  trial. A unit search over add, union, greatest and concat with domain or base operands asserts the fact matches the
-  Lowering's verdict, with a kill flipping the function's result for one operation; the proof is the whole suite plus
-  both pantry layer dumps byte-identical, since the four sites serve every compile mode. Gain: 10 to 20 ms of CPU on
-  author_app's layer. Ruled out: a second copy of the rule in plan.ts; skipping the lowering, since the host judges a
-  CHECK by its lowered predicate and the law patterns read its lowered matches; and lowering plain, then base on
-  refusal, which leaves unreachable nodes and moves DAG labels.
 - **SCHEDULE-PAIRWISE.** `write/frontend/schedule.ts` `scheduleStratum` tests every ordered pair of plain actions on
   different relations with a `references.some`, and scans every reference for each action and family statement pair,
   though an edge exists only between two relations a reference joins: pantry's import stratum (157 actions, 241 family
