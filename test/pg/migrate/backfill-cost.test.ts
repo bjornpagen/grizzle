@@ -87,8 +87,10 @@ export const backfillCost = property.exhaust(finite(shapeGen), {
 	kills: [
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
-			original: '\t\tconst wanted = stated.reviewed[index] === true ? "" : stated.advice\n',
-			replacement: '\t\tconst wanted = stated.reviewed[index] === true ? "" : inForce\n',
+			original:
+				'\t\t\tstanding.kind === "advised" && standing.reviewed[index] === true ? "" : standing.advice\n',
+			replacement:
+				'\t\t\tstanding.kind === "advised" && standing.reviewed[index] === true ? "" : inForce\n',
 			why: "The runner sets the file's advice off before the reviewer's data step and never again: the backfill after it runs under no advice, its bound statement planned by PostgreSQL's costs, and its rows grow past linear."
 		},
 		{

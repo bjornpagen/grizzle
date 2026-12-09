@@ -1,4 +1,3 @@
-import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/deploy/ledger/ledger.ts"
@@ -6,13 +5,14 @@ import {
 	metaSource,
 	metaTarget,
 	type ReadMeta,
-	recordsAsWritten
+	type RecordedStanding
 } from "#compiler/deploy/render/folder.ts"
 
 /**
  * A pending folder as `grizzle migrate` read it, decided before any statement runs: its name, its meta.json as read and
- * the SHA-256 of its text, and its SQL files in ordinal order, each with its text, as its chunks, and whether it runs statement by
- * statement (`-- grizzle: no-transaction`).
+ * the SHA-256 of its text, and its SQL files in ordinal order, each with how it stands against the meta.json, read
+ * once of its statements where its text was read (RecordedStanding), and whether it runs statement by statement
+ * (`-- grizzle: no-transaction`).
  */
 export interface FolderToApply {
 	readonly name: string
@@ -21,7 +21,7 @@ export interface FolderToApply {
 	readonly files: ReadonlyArray<{
 		readonly ordinal: number
 		readonly name: string
-		readonly text: TextChunks
+		readonly standing: RecordedStanding
 		readonly noTransaction: boolean
 	}>
 }
@@ -87,13 +87,14 @@ const moved = (recorded: CompleteFolder | PartialFolder): FolderDecision =>
  * - a folder of another source, or of another number of files, is refused;
  * - one whose meta.json is the one the ledger records resumes under the draft that started it;
  * - one whose meta.json is another, a redraft, resumes under the redraft exactly when its meta.json records every
- *   completed file as it ran (recordsAsWritten) and the file it resumes at runs in a transaction, and the ledger then
- *   takes the redraft's meta.json digest and target in that file's transaction (Redraft). A file that records no such
- *   completed file is refused, naming the first one. So is one that resumes at a no-transaction file: its folder row
- *   was recorded before its first statement and each statement commits alone, so the ledger cannot tell whether the
- *   started draft's version of that file partly ran. Under its own draft the file reruns from its first statement,
- *   which its drafted statements make safe; under a redraft the statements that ran may be another draft's, so the
- *   operator decides: finish the folder under the draft that started it, or settle the catalog by hand.
+ *   completed file as it ran (RecordedStanding `asWritten`) and the file it resumes at runs in a transaction, and the
+ *   ledger then takes the redraft's meta.json digest and target in that file's transaction (Redraft). A file that
+ *   records no such completed file is refused, naming the first one. So is one that resumes at a no-transaction file:
+ *   its folder row was recorded before its first statement and each statement commits alone, so the ledger cannot
+ *   tell whether the started draft's version of that file partly ran. Under its own draft the file reruns from its
+ *   first statement, which its drafted statements make safe; under a redraft the statements that ran may be another
+ *   draft's, so the operator decides: finish the folder under the draft that started it, or settle the catalog by
+ *   hand.
  */
 const resumed = (partial: PartialFolder, folder: FolderToApply): FolderDecision => {
 	if (partial.source !== metaSource(folder.meta)) {
@@ -108,7 +109,7 @@ const resumed = (partial: PartialFolder, folder: FolderToApply): FolderDecision 
 		return partial.target === metaTarget(folder.meta) ? { kind: "resume", run } : moved(partial)
 	}
 	const unrecorded = folder.files.find(
-		(f) => done.has(f.ordinal) && !recordsAsWritten(folder.meta, f)
+		(f) => done.has(f.ordinal) && f.standing.kind !== "asWritten"
 	)
 	if (unrecorded !== undefined) {
 		return refused({ kind: "redrafted", file: unrecorded.name })

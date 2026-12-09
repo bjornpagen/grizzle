@@ -32,7 +32,7 @@
  * proof.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
@@ -49,7 +49,7 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import { replayLocks } from "#compiler/deploy/locks/demand.ts"
-import { readDecodedMeta, statedLocks } from "#compiler/deploy/render/folder.ts"
+import { readDecodedMeta } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import {
 	answeringLockTable,
@@ -72,6 +72,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { standingOfText } from "#test/support/migrate/review.ts"
 import { kept, parsedTarget, reviewedSource } from "#test/support/pg/migrate/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { shopV1, shopV2 } from "#test/support/unit/deploy/schemas.ts"
@@ -388,9 +389,11 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 				const g = defined(folders[reached - 1], "the reached folder")
 				const source = defined(sources[reached - 1], "the reached folder's source")
 				const meta = succeeded(readDecodedMeta(g.folder.meta))
-				const files = Arr.map(source.files, (f) =>
-					defined(statedLocks(meta, f), `${f.name} states its locks`)
-				)
+				const files = Arr.map(source.files, (f) => {
+					const standing = standingOfText(meta, f)
+					assertVariant(standing, "kind", "asWritten", `${f.name} states its locks`)
+					return standing.locks
+				})
 				/** Its files' stated locks, and its drift check's replay of every object of its target, none proven. */
 				const largest = Arr.reduce(files, replayLocks(g.snapshot), (most, n) => Math.max(most, n))
 				const total = largest + 1

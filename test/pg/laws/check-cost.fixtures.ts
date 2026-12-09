@@ -1,6 +1,6 @@
 /** What check-cost.test.ts reads: the schemas, their templates, the spaces, and each case's run. */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
@@ -25,7 +25,6 @@ import type { BoundDraft } from "#compiler/deploy/render/advise.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { statedAdvice } from "#compiler/plan/migration.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -71,6 +70,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { namesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftedAt, fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
+import { standingOfText } from "#test/support/migrate/review.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
@@ -403,7 +403,7 @@ const stepText = (step: Step): string =>
 /**
  * A transactional file of a migration that runs data steps: the advice the runner sets as its transaction's first
  * statement (LedgerStatements `advise`), its folder's meta.json's record of it as the runner reads it
- * (deploy/render/folder.ts statedAdvice), its data steps in its order, and their scope (test/support/advice.ts
+ * (deploy/render/folder.ts RecordedStanding), its data steps in its order, and their scope (test/support/advice.ts
  * fileScope): the plans their bound drafts carry, joined and resolved by the installation, its vehicle the advice the
  * runner sets.
  */
@@ -500,16 +500,18 @@ const stepFiles = (migrated: Installed): ReadonlyArray<StepFile> => {
 			Arr.findFirst(folder.files, (f) => f.name === file.file.name).pipe(Option.getOrUndefined),
 			`${file.file.name}, a file of the applied folder`
 		)
-		const stated = statedAdvice(meta, written)
-		assert.ok(
-			Arr.every(stated.reviewed, (reviewed) => !reviewed),
+		const standing = standingOfText(meta, written)
+		assertVariant(
+			standing,
+			"kind",
+			"asWritten",
 			`${file.file.name}: every statement a recorded one`
 		)
 		return [
 			{
-				set: stated.advice,
+				set: standing.advice,
 				steps,
-				scope: fileScope(file, stated.advice)
+				scope: fileScope(file, standing.advice)
 			}
 		]
 	})

@@ -8,10 +8,10 @@
  * sends it, with a read of pg_locks after BEGIN and after each statement: the most distinct objects its backend held
  * locked between two statements, the session's own locks from before BEGIN (its apply lock) left out, a predicate lock
  * and the virtual transaction id not among them, since neither takes an entry of the shared lock table. For every file
- * of every folder, that peak is at most the count its meta records (statedLocks), and for every folder the most its
- * meta records of a file is at most twice the most a transaction of it held: the count is an upper bound, never a
- * guess, and no more than twice what PostgreSQL takes. The report of a file held past its count names what the count
- * missed, each held object by its names against the targets the count holds.
+ * of every folder, that peak is at most the count its meta records (RecordedStanding `asWritten`), and for every folder
+ * the most its meta records of a file is at most twice the most a transaction of it held: the count is an upper bound,
+ * never a guess, and no more than twice what PostgreSQL takes. The report of a file held past its count names what the
+ * count missed, each held object by its names against the targets the count holds.
  *
  * Oracle: PostgreSQL's pg_locks of the backend that runs each file's transaction.
  *
@@ -43,7 +43,7 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
-import { readDecodedMeta, statedLocks } from "#compiler/deploy/render/folder.ts"
+import { readDecodedMeta } from "#compiler/deploy/render/folder.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { installedState } from "#compiler/deploy/snapshot/read.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
@@ -57,6 +57,7 @@ import {
 	probingSession
 } from "#test/pg/migrate/lock-demand.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { standingOfText } from "#test/support/migrate/review.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import {
@@ -144,8 +145,9 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 					let held = 0
 					let spare: ReadonlyArray<string> = []
 					for (const file of step.files) {
-						const stated = statedLocks(meta, file)
-						assert.ok(stated !== undefined, `${file.name} states its locks`)
+						const standing = standingOfText(meta, file)
+						assertVariant(standing, "kind", "asWritten", `${file.name} states its locks`)
+						const stated = standing.locks
 						most = Math.max(most, stated)
 						for (const t of Arr.filter(ran, (r) => r.file === file.name)) {
 							held = Math.max(held, t.peak)

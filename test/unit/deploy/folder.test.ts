@@ -46,9 +46,6 @@ import {
 	parseMigrationName,
 	parseFolderTimestamp,
 	provedRecord,
-	recordsAsWritten,
-	statedAdvice,
-	statedLocks,
 	timestampOf,
 	writeMeta
 } from "#compiler/deploy/render/folder.ts"
@@ -71,6 +68,7 @@ import {
 	fromEmpty,
 	noDeclarations
 } from "#test/support/migrate/kit.ts"
+import { standingOfText } from "#test/support/migrate/review.ts"
 import {
 	draftedMetaOf,
 	faultedMeta,
@@ -469,18 +467,20 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 					)
 					for (const f of files) {
 						const written = { name: f.name, text: chunked(writtenText(f)) }
-						assert.ok(recordsAsWritten(read, written), `${f.name} is recorded as written`)
-						assert.equal(statedLocks(read, written), f.locks, `${f.name}'s locks`)
-						const statements = splitStatements(new ChunkView(written.text))
 						assert.deepEqual(
-							statedAdvice(read, written),
-							{ advice: f.advice, reviewed: Arr.map(statements, () => false) },
-							`${f.name}'s advice, as written, over each of its statements`
+							standingOfText(read, written),
+							{ kind: "asWritten", advice: f.advice, locks: f.locks },
+							`${f.name} is recorded as written, its advice over each of its statements, with its locks`
 						)
+						const statements = splitStatements(new ChunkView(written.text))
 						const reviewed = { name: f.name, text: chunked(`SELECT 1;\n${writtenText(f)}`) }
 						assert.deepEqual(
-							statedAdvice(read, reviewed),
-							{ advice: f.advice, reviewed: [true, ...Arr.map(statements, () => false)] },
+							standingOfText(read, reviewed),
+							{
+								kind: "advised",
+								advice: f.advice,
+								reviewed: [true, ...Arr.map(statements, () => false)]
+							},
 							`${f.name} with a reviewer's statement before its own keeps its advice over its own, none over the reviewer's`
 						)
 						const reordered = {
@@ -493,8 +493,8 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 							)
 						}
 						assert.deepEqual(
-							statedAdvice(read, reordered),
-							{ advice: "", reviewed: Arr.map(statements, () => false) },
+							standingOfText(read, reordered),
+							{ kind: "unrecorded", advice: "" },
 							`${f.name} with its recorded statements out of their order runs under no advice`
 						)
 					}
@@ -578,7 +578,12 @@ export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFi
 					assertVariant(first.folder.meta, "kind", "drafted", "a drafted folder's meta")
 					const read = succeeded(readMeta(first.folder.metaText), "the first draft's meta.json")
 					for (const file of again.folder.files) {
-						const locks = Arr.findFirst(first.folder.meta.files, (f) => f.name === file.name)
+						const recorded = defined(
+							Option.getOrUndefined(
+								Arr.findFirst(first.folder.meta.files, (f) => f.name === file.name)
+							),
+							`${file.name}, a file the first draft records`
+						)
 						const laidOut = {
 							name: file.name,
 							text: chunked(
@@ -589,11 +594,10 @@ export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFi
 							)
 						}
 						for (const written of [file, laidOut]) {
-							assert.ok(recordsAsWritten(read, written), `${file.name} recorded as written`)
 							assert.deepEqual(
-								Option.fromNullishOr(statedLocks(read, written)),
-								Option.map(locks, (f) => f.locks),
-								`${file.name}'s locks`
+								standingOfText(read, written),
+								{ kind: "asWritten", advice: recorded.advice, locks: recorded.locks },
+								`${file.name} recorded as written, under its advice, with its locks`
 							)
 						}
 					}

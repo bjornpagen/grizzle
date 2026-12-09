@@ -12,13 +12,20 @@ import {
 	type RetypeReason
 } from "#compiler/deploy/diff/plan.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
-import { type LossDecided, lossDecisions } from "#compiler/deploy/render/folder.ts"
+import {
+	type LossDecided,
+	lossDecisions,
+	type ReadMeta,
+	type RecordedStanding,
+	recordedStanding
+} from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import {
 	confirmMarker,
 	isNoTransaction,
 	lossMarker,
-	placeholderMarker
+	placeholderMarker,
+	splitStatements
 } from "#compiler/deploy/render/markers.ts"
 import type { AlterTableAction, ColumnDef, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { placeholderToken, printStatement } from "#compiler/sql/print.ts"
@@ -361,6 +368,15 @@ export const readsBack = (
 			loss.kind === "unresolved" ? [{ kind: "undecided", loss }] : []
 	)
 }
+
+/**
+ * How `file` stands against its folder's meta as `grizzle migrate` reads it (deploy/render/folder.ts recordedStanding),
+ * its statements split from its text as the runner's parse splits them (adapter/migrate/input.ts folderSource).
+ */
+export const standingOfText = (
+	meta: ReadMeta,
+	file: { readonly name: string; readonly text: TextChunks }
+): RecordedStanding => recordedStanding(meta, file.name, splitStatements(new ChunkView(file.text)))
 
 /**
  * Where a reviewer writes a draft's data steps: right after Structure's SET CONSTRAINTS ALL IMMEDIATE as the draft prints

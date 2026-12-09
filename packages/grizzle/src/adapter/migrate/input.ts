@@ -26,7 +26,7 @@ import type {
 	FolderName,
 	InstallationNames,
 	ReadMeta,
-	StatedAdvice,
+	RecordedStanding,
 	Token
 } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
@@ -116,14 +116,12 @@ export interface ParsedFile {
 	/** The file's statements, each as reviewed with its variables filled: the one SQL grizzle sends that its printer did
 	 * not print. */
 	readonly statements: ReadonlyArray<MigrationText>
-	/** The plan advice its transaction runs under, statement by statement, as its folder's meta.json states it
-	 * (deploy/render/folder.ts statedAdvice): its data steps' plans joined over each recorded statement, none over a
-	 * reviewer's between them; none at all for a file of no data step, one whose recorded statements no longer all
-	 * stand, and a custom migration's. */
-	readonly advice: StatedAdvice
-	/** Its lock demand as its folder's meta.json records it, where the record holds the file as written
-	 * (deploy/render/folder.ts statedLocks); none for a file edited past its record or a custom migration's. */
-	readonly locks: number | undefined
+	/** How it stands against its folder's meta.json (deploy/render/folder.ts RecordedStanding), read once of the
+	 * statements its folder's parse split (recordedStanding): the plan advice its transaction runs under, statement by
+	 * statement, its data steps' plans joined over each recorded statement, none over a reviewer's between them, none at
+	 * all for a file of no data step, one whose recorded statements no longer all stand, and a custom migration's; and
+	 * its lock demand as the record counts it, where the record holds the file as written. */
+	readonly standing: RecordedStanding
 }
 
 export interface ParsedFolder {
@@ -305,7 +303,6 @@ export const parseTarget = (
 				}
 				statements.push(reviewed(filled.value))
 			}
-			const standing = recordedStanding(meta.success, file.name, file.statements)
 			files.push({
 				name,
 				ordinal,
@@ -313,8 +310,7 @@ export const parseTarget = (
 				digest: sha256ChunksHex(text),
 				noTransaction: isNoTransaction(new ChunkView(text)),
 				statements,
-				advice: standing.advice,
-				locks: standing.locks
+				standing: recordedStanding(meta.success, file.name, file.statements)
 			})
 		}
 		folders.push({

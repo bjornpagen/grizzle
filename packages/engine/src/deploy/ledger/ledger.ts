@@ -723,8 +723,8 @@ export interface LedgerStatements extends RunnerStatements<EmittedSql> {
 	readonly fence: EmittedSql
 	/**
 	 * A migration file's transaction's first statement: the plan advice its folder's meta.json records of the file
-	 * (deploy/render/folder.ts statedAdvice), its data steps' plans joined, local to the transaction, so each statement of
-	 * the file is planned under it, as a Db transaction's prologue sets its own (`enter`).
+	 * (deploy/render/folder.ts RecordedStanding), its data steps' plans joined, local to the transaction, so each
+	 * statement of the file is planned under it, as a Db transaction's prologue sets its own (`enter`).
 	 */
 	readonly advise: BoundSql<ParameterName<typeof adviceParameters>>
 	/**

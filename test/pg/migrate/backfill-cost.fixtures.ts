@@ -18,7 +18,8 @@ import {
 import type { Draft } from "#compiler/deploy/diff/plan.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
-import { splitStatements, statedAdvice } from "#compiler/plan/migration.ts"
+import { recordedStanding } from "#compiler/plan/migrate.ts"
+import { splitStatements } from "#compiler/plan/migration.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
@@ -173,10 +174,10 @@ export const costAt = (shape: Shape, size: number) =>
 			 * (adapter/migrate/apply.ts advisedSteps): its record's set first, set off around the reviewer's data step. */
 			const sent = Arr.flatMap(reviewed.files, (f): ReadonlyArray<Sent> => {
 				const written = splitStatements(new ChunkView(f.text))
-				const stated = statedAdvice(meta, f)
+				const standing = recordedStanding(meta, f.name, written)
 				return [
-					{ kind: "advise", advice: stated.advice },
-					...Arr.map(advisedSteps(stated, written.length), (step): Sent =>
+					{ kind: "advise", advice: standing.advice },
+					...Arr.map(advisedSteps(standing, written.length), (step): Sent =>
 						step.kind === "advise"
 							? step
 							: { kind: "statement", sql: defined(written[step.index], "a statement of the file") }

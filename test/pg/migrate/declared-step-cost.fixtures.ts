@@ -9,7 +9,8 @@ import { readMeta } from "#adapter/boundary/meta.ts"
 import { advisedSteps } from "#adapter/migrate/apply.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
-import { splitStatements, statedAdvice } from "#compiler/plan/migration.ts"
+import { recordedStanding } from "#compiler/plan/migrate.ts"
+import { splitStatements } from "#compiler/plan/migration.ts"
 import { natural } from "#compiler/public/fields.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
 import { countedAt } from "#test/support/advice.ts"
@@ -168,10 +169,10 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 			 * advisedSteps). */
 			const sent = Arr.flatMap(reviewed.files.slice(0, through + 1), (f): ReadonlyArray<Sent> => {
 				const written = splitStatements(new ChunkView(f.text))
-				const stated = statedAdvice(meta, f)
+				const standing = recordedStanding(meta, f.name, written)
 				return [
-					{ kind: "advise", advice: stated.advice },
-					...Arr.map(advisedSteps(stated, written.length), (s): Sent =>
+					{ kind: "advise", advice: standing.advice },
+					...Arr.map(advisedSteps(standing, written.length), (s): Sent =>
 						s.kind === "advise"
 							? s
 							: { kind: "statement", sql: defined(written[s.index], "a statement of the file") }

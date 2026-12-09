@@ -200,14 +200,15 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\t\t\t{ stage: adviceStage, statement: advise(file.advice.advice) },\n",
+				original: "\t\t\t{ stage: adviceStage, statement: advise(file.standing.advice) },\n",
 				replacement: "",
 				why: "A file's transaction no longer opens with its advice: its data steps are planned by PostgreSQL's costs alone, under no advice of the plans its record holds."
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: '\t\tconst wanted = stated.reviewed[index] === true ? "" : stated.advice\n',
-				replacement: "\t\tconst wanted = stated.advice\n",
+				original:
+					'\t\t\tstanding.kind === "advised" && standing.reviewed[index] === true ? "" : standing.advice\n',
+				replacement: "\t\t\tstanding.advice\n",
 				why: "A reviewer's statement runs under the file's advice: the reviewer's read of T named r1 meets the atoms the file's data steps carry for r1 (Law 3)."
 			}
 		]

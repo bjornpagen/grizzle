@@ -150,7 +150,7 @@ import type {
 	FolderLaws,
 	InstallationNames,
 	ProofStatements,
-	StatedAdvice
+	RecordedStanding
 } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/plan/serve.ts"
 
@@ -820,24 +820,23 @@ interface Locked {
 
 /**
  * Each transaction of a schema's plan whose locks its folders state, as deploy/locks/demand.ts counts them: each
- * planned file's, where its folder's meta.json records the file as written (input.ts ParsedFile `locks`), and the
+ * planned file's, where its folder's meta.json records the file as written (input.ts ParsedFile `standing`), and the
  * drift check's replay where the schema holds no proof (Proven `none`), which replays every object of its snapshot
  * with no proof to spare one.
  */
 const lockedTransactions = (p: Planned): ReadonlyArray<Locked> => [
 	...Arr.flatMap(p.plan.runs, (r) =>
-		Arr.flatMap(runFiles(r), (f): ReadonlyArray<Locked> => {
-			const locks = f.locks
-			return locks === undefined
+		Arr.flatMap(runFiles(r), (f): ReadonlyArray<Locked> =>
+			f.standing.kind !== "asWritten"
 				? []
 				: [
 						{
 							schema: p.plan.schema,
 							at: { kind: "file", folder: r.folder.name, file: f.name },
-							locks
+							locks: f.standing.locks
 						}
 					]
-		})
+		)
 	),
 	...(p.proven === "none"
 		? [
@@ -896,24 +895,28 @@ const brokenLaws = (laws: FolderLaws): ((failure: StatementFailure) => ReadonlyA
 
 /**
  * A step of a file's transaction past its opening, as the runner stages its plan advice (docs/operations.md "Plan advice",
- * deploy/render/folder.ts StatedAdvice): the advice set (`advise`), or the file's statement at `index`.
+ * deploy/render/folder.ts RecordedStanding): the advice set (`advise`), or the file's statement at `index`.
  */
 export type AdvisedStep =
 	| { readonly kind: "advise"; readonly advice: string }
 	| { readonly kind: "statement"; readonly index: number }
 
 /**
- * The first `count` statements of a file, each under the advice its record states of it (StatedAdvice), the transaction
- * opened under the record's advice: the advice set off just before each reviewer's statement that follows a recorded one,
- * and the record's set again just before each recorded statement that follows a reviewer's, so every recorded statement
- * runs under the plans its record proved and no reviewer's statement under any, a name it writes never meeting an atom
- * of grizzle's. One flight sends them all, the sets among them.
+ * The first `count` statements of a file, each under the advice its record states of it (RecordedStanding), the
+ * transaction opened under the record's advice: the advice set off just before each reviewer's statement that follows
+ * a recorded one, and the record's set again just before each recorded statement that follows a reviewer's, so every
+ * recorded statement runs under the plans its record proved and no reviewer's statement under any, a name it writes
+ * never meeting an atom of grizzle's. One flight sends them all, the sets among them.
  */
-export const advisedSteps = (stated: StatedAdvice, count: number): ReadonlyArray<AdvisedStep> => {
+export const advisedSteps = (
+	standing: RecordedStanding,
+	count: number
+): ReadonlyArray<AdvisedStep> => {
 	const steps: Array<AdvisedStep> = []
-	let inForce = stated.advice
+	let inForce = standing.advice
 	for (let index = 0; index < count; index++) {
-		const wanted = stated.reviewed[index] === true ? "" : stated.advice
+		const wanted =
+			standing.kind === "advised" && standing.reviewed[index] === true ? "" : standing.advice
 		if (wanted !== inForce) {
 			steps.push({ kind: "advise", advice: wanted })
 			inForce = wanted
@@ -1042,13 +1045,13 @@ const runFile = (
 		held: FolderLedger
 	) => {
 		const staged: ReadonlyArray<FileStatement> = [
-			{ stage: adviceStage, statement: advise(file.advice.advice) },
+			{ stage: adviceStage, statement: advise(file.standing.advice) },
 			...fenceOf(statements, held),
 			...Arr.map(bracket.before, (sql) => ({
 				stage: unguardStage,
 				statement: oneShotStatement(sql, [])
 			})),
-			...Arr.map(advisedSteps(file.advice, count), (step) =>
+			...Arr.map(advisedSteps(file.standing, count), (step) =>
 				step.kind === "advise"
 					? { stage: adviceStage, statement: advise(step.advice) }
 					: {

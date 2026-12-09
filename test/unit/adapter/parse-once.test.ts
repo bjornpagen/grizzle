@@ -10,8 +10,8 @@
  * as comments), parsed once and handed to parseTarget one, two or three times.
  *
  * Oracle: the counted calls of the splitter (kernel/calls.ts callCounts), one split for each file of the folders
- * however many parses read them; and each parsed file's advice and lock demand against its folder's meta as
- * deploy/render/folder.ts statedAdvice and statedLocks read the file's text afresh.
+ * however many parses read them; and each parsed file's standing against its folder's meta (deploy/render/folder.ts
+ * RecordedStanding) as its text reads afresh (test/support/migrate/review.ts standingOfText).
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { callCounting } from "@bjornpagen/testing/calls"
@@ -20,10 +20,10 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { readMeta } from "#adapter/boundary/meta.ts"
 import { folderSource, parseTarget } from "#adapter/migrate/input.ts"
-import { statedAdvice, statedLocks } from "#compiler/deploy/render/folder.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
+import { standingOfText } from "#test/support/migrate/review.ts"
 import {
 	reviewedText,
 	shopChain,
@@ -97,8 +97,8 @@ export const aFoldersTextsAreSplitOnceHoweverManyTimesMigrateChecksAndAppliesThe
 							`the parsed file ${folder.name}/${file.name}`
 						)
 						assert.deepEqual(
-							{ advice: parsedFile.advice, locks: parsedFile.locks },
-							{ advice: statedAdvice(meta, file), locks: statedLocks(meta, file) },
+							parsedFile.standing,
+							standingOfText(meta, file),
 							`${folder.name}/${file.name} stands against its own folder's meta as its text reads afresh`
 						)
 					}
