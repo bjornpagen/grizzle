@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main c6fe3752: 320 fixed, 40 wrong, 26 open.
+the tables below read the last such line of each finding at main bec4ec24: 331 fixed, 41 wrong, 14 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -165,8 +165,8 @@ the tables below read the last such line of each finding at main c6fe3752: 320 f
 | [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 8 | 0 | 0 |
 | [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 9 | 0 | 0 |
 | [deploy-rest.2](deploy-rest.2.md) | N-DIFF | 8 | 2 | 4 | 2 | 6 | 2 | 0 |
-| [deploy-rest.3](deploy-rest.3.md) | N-LEDGER | 8 | 3 | 3 | 2 | 0 | 0 | 8 |
-| [deploy-rest.4](deploy-rest.4.md) | N-LEDGER | 6 | 2 | 4 | 0 | 2 | 0 | 4 |
+| [deploy-rest.3](deploy-rest.3.md) | N-LEDGER | 8 | 3 | 3 | 2 | 7 | 1 | 0 |
+| [deploy-rest.4](deploy-rest.4.md) | N-LEDGER | 6 | 2 | 4 | 0 | 6 | 0 | 0 |
 | [fields.1](fields.1.md) | N-FIELDS | 5 | 1 | 1 | 3 | 4 | 1 | 0 |
 | [laws.1](laws.1.md) | N-LAWS-MODEL | 4 | 1 | 2 | 1 | 3 | 1 | 0 |
 | [laws.2-r2](laws.2-r2.md) | N-LAWS-MODEL | 5 | 2 | 2 | 1 | 4 | 1 | 0 |
@@ -230,7 +230,7 @@ the tables below read the last such line of each finding at main c6fe3752: 320 f
 | N-FIELDS | fields.1 | 5 | 4 | 1 | 0 |
 | N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 9 | 2 | 0 |
 | N-LAWS-REPR | laws.3 | 12 | 12 | 0 | 0 |
-| N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 2 | 0 | 12 |
+| N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 13 | 1 | 0 |
 | N-LOWER-EXIST | lower-exist.4 | 7 | 7 | 0 | 0 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
 | N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 22 | 11 | 0 |
@@ -401,16 +401,16 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [deploy-rest.2-r3#5](deploy-rest.2-r3.md) | Human-only audit reports ship in the runtime snapshot.json | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed f7467cd2 |
 | [deploy-rest.2-r3#6](deploy-rest.2-r3.md) | direction none sentinel admits mixed ordered/unordered index columns | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed 1377738e |
 | [deploy-rest.2-r3#9](deploy-rest.2-r3.md) | Installed identifiers and SHA-256 digests are unbranded strings | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed f1354045 |
-| [deploy-rest.3#1](deploy-rest.3.md) | fileNameDomainObject ident uses schema instead of installedTypes(schema) | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
-| [deploy-rest.3#2](deploy-rest.3.md) | ledgerState misclassifies damaged ledgers; complete and partial share one type | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
-| [deploy-rest.3#4](deploy-rest.3.md) | Positional value tuples and three column-kind representations in bookkeeping tables | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | open |
-| [deploy-rest.3#6](deploy-rest.3.md) | runnerStatements duplicates ledgerStatements; fence names two lock modes | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | open |
-| [deploy-rest.3#7](deploy-rest.3.md) | Comment-only $n parameter contracts; digests and names unbranded | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
-| [deploy-rest.4#1](deploy-rest.4.md) | indistinct checks subsumption, not unifiability; Site uses boolean and prose | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
-| [deploy-rest.4#2](deploy-rest.4.md) | provedRecord discards its proof; decisionRecord mints it; infallible readDecodedMeta | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | open |
-| [deploy-rest.4#3](deploy-rest.4.md) | RecordedStanding admits illegal states; empty-advice sentinel; repeated parsing | ADAPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.3#1](deploy-rest.3.md) | fileNameDomainObject ident uses schema instead of installedTypes(schema) | ADAPTED | S-PLAN | N-LEDGER | small | 4 | fixed bedad985 |
+| [deploy-rest.3#2](deploy-rest.3.md) | ledgerState misclassifies damaged ledgers; complete and partial share one type | ADAPTED | S-PLAN | N-LEDGER | small | 4 | fixed 9532bee5 |
+| [deploy-rest.3#4](deploy-rest.3.md) | Positional value tuples and three column-kind representations in bookkeeping tables | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | fixed 9532bee5 |
+| [deploy-rest.3#6](deploy-rest.3.md) | runnerStatements duplicates ledgerStatements; fence names two lock modes | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | fixed bedad985 |
+| [deploy-rest.3#7](deploy-rest.3.md) | Comment-only $n parameter contracts; digests and names unbranded | ADAPTED | S-PLAN | N-LEDGER | small | 4 | fixed 2e773fb0 |
+| [deploy-rest.4#1](deploy-rest.4.md) | indistinct checks subsumption, not unifiability; Site uses boolean and prose | ADAPTED | S-PLAN | N-LEDGER | small | 4 | fixed 72239ad9 |
+| [deploy-rest.4#2](deploy-rest.4.md) | provedRecord discards its proof; decisionRecord mints it; infallible readDecodedMeta | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | fixed c26d8171 |
+| [deploy-rest.4#3](deploy-rest.4.md) | RecordedStanding admits illegal states; empty-advice sentinel; repeated parsing | ADAPTED | S-PLAN | N-LEDGER | small | 4 | fixed a8e1e9bb |
 | [deploy-rest.4#4](deploy-rest.4.md) | folderParts bypasses maxMigrationNameLength; timestamps unvalidated and unbranded | ADAPTED | S-PLAN | N-LEDGER | small | 4 | fixed b465902e |
-| [deploy-rest.4#5](deploy-rest.4.md) | lossDecisions tokenizes every file before checking for loss steps | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | open |
+| [deploy-rest.4#5](deploy-rest.4.md) | lossDecisions tokenizes every file before checking for loss steps | ACCEPTED | S-PLAN | N-LEDGER | small | 4 | fixed 72239ad9 |
 | [deploy-rest.4#6](deploy-rest.4.md) | fileOrdinal accepts unsafe or Infinity ordinals; quadratic duplicate scan | ADAPTED | S-PLAN | N-LEDGER | small | 4 | fixed b465902e |
 | [fields.1#3](fields.1.md) | variant: mutable self box, per-call arm lookup, defined() on caller handle | ADAPTED | S-MODEL | N-FIELDS | small | 4 | fixed 12fc53be |
 | [fields.1#5](fields.1.md) | bit and variant ignore extra arguments; closedIdOf refusal misattributed | ACCEPTED | S-MODEL | N-FIELDS | small | 4 | fixed 12fc53be |
@@ -573,7 +573,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [deploy-diff.1#6](deploy-diff.1.md) | Two parallel representations of ALTER TABLE on Action | ACCEPTED | S-PLAN | N-DIFF | large | 4 | fixed e370b3b9 |
 | [deploy-rest.2-r2#1](deploy-rest.2-r2.md) | Pre-init empty snapshot conflated with installed ones; root identity duplicated | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | fixed cfc3a119 |
 | [deploy-rest.2-r3#2](deploy-rest.2-r3.md) | Empty pre-init snapshot and installed snapshots share one flat shape | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | fixed cfc3a119 |
-| [deploy-rest.3#3](deploy-rest.3.md) | Split the sentinel-overloaded ledger into folders and files tables | ACCEPTED | S-PLAN | N-LEDGER | large | 4 | open |
+| [deploy-rest.3#3](deploy-rest.3.md) | Split the sentinel-overloaded ledger into folders and files tables | ACCEPTED | S-PLAN | N-LEDGER | large | 4 | fixed 9532bee5 |
 | [laws.3#1](laws.3.md) | Five parallel key representations on law relations; loose KeyName | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | fixed cd0bf415 |
 | [laws.3#4](laws.3.md) | FK columns and targetColumns are parallel arrays; ClosedCheck pairs split | ACCEPTED | S-ISO | N-LAWS-REPR | large | 4 | fixed 7b3b3f6e |
 | [laws.3#5](laws.3.md) | mutable flag beside inPlace on stored relations; TableRelation fields duplicated | ACCEPTED | S-MODEL | N-LAWS-REPR | large | 4 | fixed 4a85de99 |
@@ -603,8 +603,8 @@ The lanes judge these too; status as above.
 | [deploy-rest.2-r3#8](deploy-rest.2-r3.md) | ProvedRelation.sides uses an unbounded array for a powerset | N-SNAPSHOT | fixed f7467cd2 |
 | [deploy-rest.2#1](deploy-rest.2.md) | Step makes illegal slot/action pairings and coalescing bypasses representable | N-DIFF | wrong |
 | [deploy-rest.2#6](deploy-rest.2.md) | Declarations.writes and keptViews arrays where uniqueness is required | N-DIFF | wrong |
-| [deploy-rest.3#5](deploy-rest.3.md) | ledgerPublished patches CREATE PUBLICATION after the fact | N-LEDGER | open |
-| [deploy-rest.3#8](deploy-rest.3.md) | fileNameDomainDdl lacks a nonempty lower bound | N-LEDGER | open |
+| [deploy-rest.3#5](deploy-rest.3.md) | ledgerPublished patches CREATE PUBLICATION after the fact | N-LEDGER | fixed d687858c |
+| [deploy-rest.3#8](deploy-rest.3.md) | fileNameDomainDdl lacks a nonempty lower bound | N-LEDGER | wrong |
 | [fields.1#1](fields.1.md) | range() hardcodes range4 carrier SQL, bare env and raw width | N-FIELDS | wrong |
 | [fields.1#2](fields.1.md) | domain<typeof key>() brand can be forged through OwnKeyOf | N-FIELDS | fixed 13066664 |
 | [fields.1#4](fields.1.md) | closedId/variant subset column duplication and holdsEvery predicate | N-FIELDS | fixed 12fc53be |
