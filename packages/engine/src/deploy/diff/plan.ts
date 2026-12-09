@@ -487,14 +487,13 @@ export interface Step {
 
 /**
  * An index a migration builds under a temporary name (diff.ts swapName) before it swaps it in for the target's object
- * `of` on the table `table` of the schema `schema`: a refusal of its build, such as a key's over stored rows that
- * repeat it, reports `name` as its constraint, which the folder's laws read as the law of `of` (render/generate.ts
- * folderLaws). Until the swap, `of` names the previous installation's index of that name, of the previous definition,
- * so no data step reads through it (render/advise.ts stepReads).
+ * `of` on the table `table`: a refusal of its build, such as a key's over stored rows that repeat it, reports `name` as
+ * its constraint, which the folder's laws read as the law of `of` (render/generate.ts folderLaws). Until the swap, `of`
+ * names the previous installation's index of that name, of the previous definition, so no data step reads through it
+ * (render/advise.ts stepReads).
  */
 export interface Swap {
-	readonly schema: string
-	readonly table: string
+	readonly table: ObjectName
 	readonly name: string
 	readonly of: string
 }

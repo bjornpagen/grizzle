@@ -122,7 +122,7 @@ export const stepReading = (
 	installation: Installation,
 	swaps: ReadonlyArray<Swap>
 ): StepReading => {
-	const swapped = new Set(swaps.map((s) => nameKey({ schema: s.schema, name: s.of })))
+	const swapped = new Set(swaps.map((s) => nameKey({ schema: s.table.schema, name: s.of })))
 	const hosts = admitting(
 		indexHosts(installation.indexSet),
 		(i) => !swapped.has(nameKey(i.ref.name))

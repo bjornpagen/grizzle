@@ -126,7 +126,7 @@ const builtUnder = (
 			([name, laws]): ReadonlyArray<readonly [string, NonEmptyReadonlyArray<LawId>]> => [
 				[name, laws],
 				...swaps
-					.filter((s) => s.table === table && s.of === name)
+					.filter((s) => s.table.name === table && s.of === name)
 					.map((s) => [s.name, laws] as const)
 			]
 		)

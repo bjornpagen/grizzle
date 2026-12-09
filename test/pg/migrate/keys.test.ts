@@ -51,8 +51,7 @@ export const movedKeys = property.explore(aimed(caseGen, aims), {
 	kills: [
 		{
 			file: "packages/engine/src/deploy/diff/diff.ts",
-			original:
-				"\t\tthis.swaps.push({ schema: table.schema, table: table.name, name: swap, of: name })\n",
+			original: "\t\tthis.swaps.push({ table, name: swap, of: name })\n",
 			replacement: "",
 			why: "A key's index built under its swap name is no Swap of the plan, so a refused build names no law."
 		}
