@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main d994a0ac: 296 fixed, 39 wrong, 51 open.
+the tables below read the last such line of each finding at main bd98a815: 300 fixed, 39 wrong, 47 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -180,8 +180,8 @@ the tables below read the last such line of each finding at main d994a0ac: 296 f
 | [seals.1](seals.1.md) | N-DOCS | 5 | 3 | 1 | 1 | 4 | 1 | 0 |
 | [seals.2-r2](seals.2-r2.md) | N-BORROWS | 2 | 0 | 2 | 0 | 2 | 0 | 0 |
 | [served.1](served.1.md) | N-DOCS | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
-| [sql.1](sql.1.md) | N-SQL | 3 | 1 | 2 | 0 | 2 | 0 | 1 |
-| [sql.2](sql.2.md) | N-SQL | 9 | 5 | 2 | 2 | 6 | 0 | 3 |
+| [sql.1](sql.1.md) | N-SQL | 3 | 1 | 2 | 0 | 3 | 0 | 0 |
+| [sql.2](sql.2.md) | N-SQL | 9 | 5 | 2 | 2 | 9 | 0 | 0 |
 | [tc-gate1-r3](tc-gate1-r3.md) | N-TC-WORKSPACE | 3 | 1 | 2 | 0 | 3 | 0 | 0 |
 | [tc-gate1.2](tc-gate1.2.md) | N-TC-WORKSPACE | 1 | 1 | 0 | 0 | 1 | 0 | 0 |
 | [tc-gate1.3](tc-gate1.3.md) | N-TC-WORKSPACE | 7 | 3 | 4 | 0 | 7 | 0 | 0 |
@@ -237,7 +237,7 @@ the tables below read the last such line of each finding at main d994a0ac: 296 f
 | N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 27 | 4 | 0 |
 | N-SCHEMA | roles.2, schema.1, schema.2-r3 | 13 | 7 | 6 | 0 |
 | N-SNAPSHOT | deploy-rest.1, deploy-rest.2-r2, deploy-rest.2-r3 | 19 | 18 | 1 | 0 |
-| N-SQL | sql.1, sql.2 | 12 | 8 | 0 | 4 |
+| N-SQL | sql.1, sql.2 | 12 | 12 | 0 | 0 |
 | N-TC-OXLINT | tc-gate2.2, tc-gate2.3 | 21 | 21 | 0 | 0 |
 | N-TC-RUNNER | tc-runner2.1, tc-runner2.2-r3, tc-runner2.2, tc-runner2.3 | 25 | 23 | 2 | 0 |
 | N-TC-TESTING | tc-mut.1, tc-prop.1, tc-runner1.1, tc-runner1.2 | 14 | 6 | 2 | 6 |
@@ -438,12 +438,12 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [served.1#2](served.1.md) | access.md omits insert from writable lists and writeUnwritable rules | ACCEPTED | S-MODEL | N-DOCS | small | 4 | fixed 9a22d871 |
 | [served.1#3](served.1.md) | access.md claims a scoped role holds every table whole | ADAPTED | S-MODEL | N-DOCS | small | 4 | fixed 9a22d871 |
 | [sql.1#1](sql.1.md) | Structural keys built by JSON.stringify reflection and duck-typed alias check | ADAPTED | S-LOWER | N-SQL | small | 4 | fixed 5246fc3f |
-| [sql.1#3](sql.1.md) | amongCondition re-validates the Among rows shape with defects | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
+| [sql.1#3](sql.1.md) | amongCondition re-validates the Among rows shape with defects | ADAPTED | S-LOWER | N-SQL | small | 4 | fixed a3b01562 |
 | [sql.2#2](sql.2.md) | onConflict ignores a constraint-named conflict target | ADAPTED | S-LOWER | N-SQL | small | 4 | fixed b4b1f328 |
 | [sql.2#6](sql.2.md) | constraint computes constraintName twice; replaceConstant has an unreachable check | ACCEPTED | S-LOWER | N-SQL | small | 4 | fixed b4b1f328 |
-| [sql.2#7](sql.2.md) | Non-exhaustive if chains in placeholderHooks, mergeWhen and probeBy | ACCEPTED | S-LOWER | N-SQL | small | 4 | open |
-| [sql.2#8](sql.2.md) | Transform allocates closures and rescans per node | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
-| [sql.2#9](sql.2.md) | statement relists every DDL kind only to forward it to ddl | ACCEPTED | S-LOWER | N-SQL | small | 4 | open |
+| [sql.2#7](sql.2.md) | Non-exhaustive if chains in placeholderHooks, mergeWhen and probeBy | ACCEPTED | S-LOWER | N-SQL | small | 4 | fixed 470f4999 |
+| [sql.2#8](sql.2.md) | Transform allocates closures and rescans per node | ADAPTED | S-LOWER | N-SQL | small | 4 | fixed 39c830bb |
+| [sql.2#9](sql.2.md) | statement relists every DDL kind only to forward it to ddl | ACCEPTED | S-LOWER | N-SQL | small | 4 | fixed ffd6efdc |
 | [tc-gate1.3#3](tc-gate1.3.md) | test-system scans the quarantine as commands, silently skips malformed manifests | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | fixed d325748 |
 | [tc-gate1.3#5](tc-gate1.3.md) | PLUGIN_MODULE resolution failure swallowed; package-name jsPlugins falsely refused | ACCEPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | fixed b04a94b |
 | [tc-gate1.3#6](tc-gate1.3.md) | Private WORKSPACE_RULES forces bare rule-id strings; path invariants untyped | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | fixed bd9e715 |
