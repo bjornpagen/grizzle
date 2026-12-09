@@ -45,6 +45,7 @@ import {
 	type Dependency,
 	type EqualWitness,
 	type FixedWitness,
+	type GenerationSource,
 	type Implication,
 	type KeyBasis,
 	heldKey,
@@ -2461,13 +2462,18 @@ const atMostOneWitnessShape: S.Shape<AtMostOneWitness> = S.tagged<AtMostOneWitne
 	falseConjunct: S.struct({ expr: exprIdShape })
 })
 
+const generationSourceShape: S.Shape<GenerationSource> = S.tagged<GenerationSource>()("kind", {
+	stored: S.struct({}),
+	keyGeneration: S.struct({ law: lawIdShape })
+})
+
 const ruleShape: S.Shape<Rule> = S.tagged<Rule>()("rule", {
 	declared: S.struct({ premises: S.array(premiseShape), context: evidenceContextShape }),
 	fixed: S.struct({ witness: fixedWitnessShape }),
 	equal: S.struct({ witness: equalWitnessShape }),
 	correlated: S.struct({ index: S.nonNegativeInteger }),
 	match: S.struct({ occurrence: occurrenceIdShape, source: implicationShape }),
-	generated: S.struct({}),
+	generated: S.struct({ source: generationSourceShape }),
 	projection: S.struct({ input: implicationShape }),
 	group: S.struct({}),
 	grouped: S.struct({ input: implicationShape }),
@@ -2633,7 +2639,13 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			{
 				...common,
 				...baseFields,
-				generated: S.array(S.struct({ field: S.nonEmptyString, reads: S.array(S.nonEmptyString) })),
+				generated: S.array(
+					S.struct({
+						field: S.nonEmptyString,
+						reads: S.array(S.nonEmptyString),
+						source: generationSourceShape
+					})
+				),
 				digests: S.array(S.struct({ text: S.nonEmptyString, digest: S.nonEmptyString })),
 				unit: S.array(S.nonEmptyString),
 				determined: determinedShape

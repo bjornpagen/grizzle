@@ -9,7 +9,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import { refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
-import type { DeclaredName, Identity, IndexMethod } from "#compiler/core/identity.ts"
+import type { DeclaredName, Identity, IndexMethod, LawStatement } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId, RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { IndexOpclass } from "#compiler/core/opclass.ts"
@@ -234,6 +234,21 @@ export const fieldNames = (fields: ReadonlyArray<LawField>): ReadonlyArray<strin
 	fields.map((f) => f.name)
 
 /**
+ * The statement of a key's law of shape `shape` over `relation` and its `fields` in key order, as a spelling names
+ * them (analysis/theory/theory.ts lawStatement): by its shape, relation and fields, its stem the relation, `pk` or
+ * `key`, then the fields.
+ */
+export const keyLawStatement = (
+	shape: LawShape,
+	relation: string,
+	fields: ReadonlyArray<string>
+): LawStatement => ({
+	parts: [shape, relation, fields],
+	stem: [relation, shape === "pk" ? "pk" : "key", ...fields],
+	display: `${shape === "pk" ? "primary key" : "key"} ${relation}(${fields.join(", ")})`
+})
+
+/**
  * A key of a relation, the one representation of it every reader takes: the handles of its fields in key order, and
  * how it holds rows apart. A scalar key holds apart two rows equal at every field of it. A range key, a WITHOUT OVERLAPS
  * one, holds apart two rows equal at its scalars whose ranges overlap: its range is its one range field (ownership
@@ -321,6 +336,10 @@ export type OrdinaryKey = NamedKey<PrimaryKeyShape, "primaryKey"> | NamedKey<Key
 /** Whether a declared key is its relation's primary key: the one ownership names by the primary key's identity. */
 export const isPrimaryKey = (key: OrdinaryKey): key is NamedKey<PrimaryKeyShape, "primaryKey"> =>
 	key.named.kind === "primaryKey"
+
+/** The shape of a declared key's law: a range key's whatever declares it, else a primary key's or a key's. */
+export const keyLawShape = (key: OrdinaryKey): LawShape =>
+	key.kind === "range" ? "rangeKey" : isPrimaryKey(key) ? "pk" : "key"
 
 /**
  * A stored relation of the owned schema, resolved once where the checked schema types it (analysis/schema.ts): its

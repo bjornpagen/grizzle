@@ -138,7 +138,11 @@ export const aRelationOfGeneratedFieldsIsKeyedByExactlyTheClosureOfItsKeysAndIts
 						const forged = rowsKey(
 							forgedKey,
 							implication(forgedKey, [
-								generationDetermines({ field: generatedName(at), reads }),
+								generationDetermines({
+									field: generatedName(at),
+									reads,
+									source: { kind: "stored" }
+								}),
 								declaredKey(
 									declared,
 									heading,
@@ -212,15 +216,14 @@ export const aRelationOfGeneratedFieldsIsKeyedByExactlyTheClosureOfItsKeysAndIts
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\tf.writing.reads.every((read) => equalityIsIdentity(read.type))\n",
-				replacement: "\t\ttrue\n",
+				original: "\t\t\t!w.reads.every((read) => equalityIsIdentity(read.type))\n",
+				replacement: "\t\t\tfalse\n",
 				why: "A generation reading a float is stamped (analysis/schema.ts generatedReadsOf): its reads become a key, though -0 and +0 are one key value it tells apart."
 			},
 			{
 				file: "test/support/keys/kernel.ts",
-				original:
-					"\t\treturn Arr.some(stamped, (g) => sameSet(g.reads, d.from) && sameSet([g.field], d.to))\n",
-				replacement: "\t\treturn true\n",
+				original: "\t\treturn Arr.some(\n\t\t\tstamped,\n",
+				replacement: "\t\treturn true || Arr.some(\n\t\t\tstamped,\n",
 				why: "The kernel accepts a generated step the Base does not stamp (test/support/keys/kernel.ts #generated): a float's generation forged as a dependency passes."
 			},
 			{

@@ -113,6 +113,7 @@ import {
 	isRangeField,
 	relationKeys,
 	type OrdinaryKey,
+	keyLawShape,
 	type LawField,
 	type LawShape,
 	type LawSource,
@@ -549,11 +550,9 @@ const keyDraft = (
 	sources: ReadonlyArray<StatementSource>
 ): StatedDraft => {
 	const relation = r.name
-	const shape: LawShape =
-		key.kind === "range" ? "rangeKey" : source.kind === "relation" ? "pk" : "key"
 	return {
 		identity: {
-			shape,
+			shape: keyLawShape(key),
 			source,
 			reads: new Set([relation]),
 			detail: { kind: "key", relation, rel: r, key }

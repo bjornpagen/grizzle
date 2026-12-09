@@ -57,7 +57,7 @@ import { catchRefusal, refuse, refuseWith, unwrap } from "#compiler/core/canonic
 import type { GeneratedRule } from "#compiler/core/causes.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import { StoredRelationName } from "#compiler/core/ids.ts"
+import { type LawId, StoredRelationName } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { childLoc, labeledChildLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
@@ -89,14 +89,22 @@ import {
 } from "#compiler/ir/desc.ts"
 import { type ExprTable, fieldReads, type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
 import { instantInputText, isInstantDesc, isInstantType } from "#compiler/ir/instant.ts"
-import type { ContainedDependency, GeneratedRead, ViewRead } from "#compiler/ir/keys.ts"
+import type {
+	ContainedDependency,
+	GeneratedRead,
+	GenerationSource,
+	ViewRead
+} from "#compiler/ir/keys.ts"
 import {
 	type ClosedSlot,
 	type ClosedTheoryRelation,
 	type DeltaKeys,
 	type FieldWriting,
+	fieldNames,
 	type GenerationWriting,
 	headingColumns,
+	keyLawShape,
+	keyLawStatement,
 	keyShapeOf,
 	primaryShapeOf,
 	type LawField,
@@ -639,15 +647,26 @@ const byFieldName = mapInput(compareStrings, (f: LawField) => f.name)
 /**
  * The generated fields of `fields` each with the fields its generation reads, those that determine it (ir/keys.ts
  * GeneratedRead): every generated field but one whose generation reads a field whose equality is no identity (ir/scalar.ts
- * equalityIsIdentity), a float, two of whose equal values may generate two values, in field order.
+ * equalityIsIdentity), a float, two of whose equal values may generate two values, in field order: a stored generated
+ * column's on its row alone, a key generation's on its relation's primary key's law `primaryLaw`, whose row CHECK holds
+ * it to its generation (ir/keys.ts GenerationSource).
  */
-const generatedReadsOf = (fields: ReadonlyArray<LawField>): ReadonlyArray<GeneratedRead> =>
-	fields.flatMap((f): ReadonlyArray<GeneratedRead> =>
-		(f.writing.kind === "generated" || f.writing.kind === "keyGenerated") &&
-		f.writing.reads.every((read) => equalityIsIdentity(read.type))
-			? [Object.freeze({ field: f.name, reads: f.writing.reads.map((read) => read.name) })]
-			: []
-	)
+const generatedReadsOf = (
+	fields: ReadonlyArray<LawField>,
+	primaryLaw: LawId
+): ReadonlyArray<GeneratedRead> =>
+	fields.flatMap((f): ReadonlyArray<GeneratedRead> => {
+		const w = f.writing
+		if (
+			(w.kind !== "generated" && w.kind !== "keyGenerated") ||
+			!w.reads.every((read) => equalityIsIdentity(read.type))
+		) {
+			return []
+		}
+		const source: GenerationSource =
+			w.kind === "generated" ? { kind: "stored" } : { kind: "keyGeneration", law: primaryLaw }
+		return [Object.freeze({ field: f.name, reads: w.reads.map((read) => read.name), source })]
+	})
 
 /**
  * The handles of a key over the fields `declared` of relation `relation`, in key order, refused when it names a field
@@ -1860,18 +1879,22 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		const heading = sortNonEmpty(declared, byFieldName)
 		const [primary, ...candidates] = r.keys
 		const keys = candidates.map((k) => k.fields)
+		const primaryKey = { ...primaryShapeOf(keyedFields(primary.fields)), named: primary.named }
+		const primaryLaw = identifierOf(
+			identity.law(keyLawStatement(keyLawShape(primaryKey), name, fieldNames(primaryKey.fields)))
+		)
 		return {
 			kind: "relation",
 			name,
 			ident: r.ident,
 			fields: declared,
 			heading,
-			primary: { ...primaryShapeOf(keyedFields(primary.fields)), named: primary.named },
+			primary: primaryKey,
 			candidates: candidates.map((k) => ({ ...keyShapeOf(keyedFields(k.fields)), named: k.named })),
 			mutable: r.mutable,
 			digests: textDigestsOf(name, loc, declared),
 			inserts: r.inserts,
-			generated: generatedReadsOf(declared),
+			generated: generatedReadsOf(declared, primaryLaw),
 			unit: this.owned.unitOf.get(name)?.fields ?? [],
 			determined: this.#determined.get(name) ?? [],
 			deltaKeys: {

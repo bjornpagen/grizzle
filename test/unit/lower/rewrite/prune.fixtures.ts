@@ -254,8 +254,8 @@ export const Generating: RelationSpec = {
 
 /** Generating's generations, each field with the fields its generation reads. */
 export const generations: ReadonlyArray<GeneratedRead> = [
-	{ field: "g", reads: ["a"] },
-	{ field: "h", reads: ["b", "c"] }
+	{ field: "g", reads: ["a"], source: { kind: "stored" } },
+	{ field: "h", reads: ["b", "c"], source: { kind: "stored" } }
 ]
 
 /** The columns of Generating a query may read beside its key. */

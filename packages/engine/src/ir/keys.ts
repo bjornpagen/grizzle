@@ -6,7 +6,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { ExprId, NodeId, OccurrenceId } from "#compiler/core/ids.ts"
+import type { ExprId, LawId, NodeId, OccurrenceId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
 	type EvidenceContext,
@@ -143,7 +143,7 @@ export type Rule =
 	| { readonly rule: "equal"; readonly witness: EqualWitness }
 	| { readonly rule: "correlated"; readonly index: number }
 	| { readonly rule: "match"; readonly occurrence: OccurrenceId; readonly source: Implication }
-	| { readonly rule: "generated" }
+	| { readonly rule: "generated"; readonly source: GenerationSource }
 	| { readonly rule: "projection"; readonly input: Implication }
 	| { readonly rule: "group" }
 	| { readonly rule: "grouped"; readonly input: Implication }
@@ -169,21 +169,33 @@ export type Rule =
 	  }
 
 /**
- * A stored generated field of a relation and the fields its generation reads, in the order it first reads them, which
+ * What makes a generated field its generation's value in every row: PostgreSQL, which computes a STORED generated
+ * column from its row whenever it writes the row and on whose computation no proof rests beyond the row itself
+ * (`stored`); or the row CHECK `field = expr` its relation's primary key's law installs beside its PRIMARY KEY over a
+ * key generation, a column grizzle writes (ir/law.ts FieldWriting keyGenerated, laws/model/plan.ts keyGenerationCheck),
+ * immediate as every CHECK is, which a proof resting on the generation names by that law (`keyGeneration`).
+ */
+export type GenerationSource =
+	| { readonly kind: "stored" }
+	| { readonly kind: "keyGeneration"; readonly law: LawId }
+
+/**
+ * A generated field of a relation and the fields its generation reads, in the order it first reads them, which
  * determine it in every row: decided once where the checked schema types the relation (analysis/schema.ts
  * generatedReadsOf), and stamped on every Base over the relation (rel.ts StoredBase), which states the dependency
- * (generationDetermines). PostgreSQL computes the field from its own row whenever it writes the row, by an immutable
- * expression of the row's written fields and closed relations (check/generated.ts; a stable one, a money conversion's,
- * is refused), so two rows whose reads hold one value hold one value of the field: a generation whose field has a key
- * makes its reads a key alternative, the texts a declared digest is generated from, among them. A generation reading
- * a float states nothing: a float's -0 and +0 are one value under PostgreSQL's equality, which a key compares by, and
- * two values a generation may tell apart (its text, its reciprocal), so the rows of one key value of the float may hold
- * two values of the field. Every other stored value is in its one form (scalar/values/identity.ts), so its equality is
- * its identity. No generation escapes the rule otherwise: every generated field is STORED, there being no virtual one.
+ * (generationDetermines), resting on what holds the field to its generation (`source`, GenerationSource). The
+ * generation is an immutable expression of the row's written fields and closed relations (check/generated.ts; a stable
+ * one, a money conversion's, is refused), so two rows whose reads hold one value hold one value of the field: a
+ * generation whose field has a key makes its reads a key alternative, the texts a declared digest is generated from,
+ * among them. A generation reading a float states nothing: a float's -0 and +0 are one value under PostgreSQL's
+ * equality, which a key compares by, and two values a generation may tell apart (its text, its reciprocal), so the
+ * rows of one key value of the float may hold two values of the field. Every other stored value is in its one form
+ * (scalar/values/identity.ts), so its equality is its identity.
  */
 export interface GeneratedRead {
 	readonly field: string
 	readonly reads: KeySet
+	readonly source: GenerationSource
 }
 
 /**
@@ -597,9 +609,12 @@ export const matchBinds = (
 	source: Implication
 ): Dependency => dependency(from, to, { rule: "match", occurrence, source })
 
-/** A stored generated field is determined by the fields its generation reads (GeneratedRead). */
+/** A generated field is determined by the fields its generation reads, on what holds it to them (GeneratedRead). */
 export const generationDetermines = (generation: GeneratedRead): Dependency =>
-	dependency(generation.reads, [generation.field], { rule: "generated" })
+	dependency(generation.reads, [generation.field], {
+		rule: "generated",
+		source: generation.source
+	})
 
 export const projectionCloses = (from: KeySet, to: KeySet, input: Implication): Dependency =>
 	dependency(from, to, { rule: "projection", input })
@@ -693,7 +708,8 @@ const atMostOneContext = (witness: AtMostOneWitness): EvidenceContext | undefine
 
 /**
  * The context a rule holds in by itself: a closed relation's facts (its distinct, fixed and equal columns), a session's
- * one fact and a membership's one row are the query's own facts, which hold wherever it runs.
+ * one fact and a membership's one row are the query's own facts, which hold wherever it runs; a generation holds where
+ * its source does (generationGrounds).
  */
 const ruleContext = (rule: Rule): EvidenceContext | undefined => {
 	switch (rule.rule) {
@@ -708,9 +724,10 @@ const ruleContext = (rule: Rule): EvidenceContext | undefined => {
 			return rule.witness.kind === "closedValue" ? "queryLocal" : undefined
 		case "equal":
 			return rule.witness.kind === "closedColumns" ? "queryLocal" : undefined
+		case "generated":
+			return generationGrounds(rule.source).context
 		case "correlated":
 		case "match":
-		case "generated":
 		case "projection":
 		case "group":
 		case "grouped":
@@ -795,9 +812,52 @@ const carriedBy = (rule: Rule): Carried => {
 	}
 }
 
-/** The premises a rule states itself: a declared key's and a view alternative's, its definition's grounds. */
-const statedPremises = (rule: Rule): ReadonlyArray<Premise> =>
-	rule.rule === "declared" || rule.rule === "viewAlternative" ? rule.premises : []
+/**
+ * What a generation's dependency rests on by its source (GenerationSource): a stored generated column on its row
+ * alone, no premise, wherever the query runs; a key generation on its primary key's law, whose row CHECK holds
+ * immediately.
+ */
+const generationGrounds = (source: GenerationSource): Grounds => {
+	switch (source.kind) {
+		case "stored":
+			return { premises: [], context: "queryLocal" }
+		case "keyGeneration":
+			return { premises: [{ kind: "law", law: source.law }], context: "immediate" }
+	}
+}
+
+/**
+ * The premises a rule states itself: a declared key's and a view alternative's, its definition's grounds; a key
+ * generation's, its primary key's law (generationGrounds).
+ */
+const statedPremises = (rule: Rule): ReadonlyArray<Premise> => {
+	switch (rule.rule) {
+		case "declared":
+		case "viewAlternative":
+			return rule.premises
+		case "generated":
+			return generationGrounds(rule.source).premises
+		case "fixed":
+		case "equal":
+		case "correlated":
+		case "match":
+		case "projection":
+		case "group":
+		case "grouped":
+		case "kept":
+		case "intersected":
+		case "paired":
+		case "atMostOne":
+		case "distinct":
+		case "produced":
+		case "ranked":
+		case "numbered":
+		case "agreed":
+		case "unionKey":
+		case "separated":
+			return []
+	}
+}
 
 /** The derivations `at` carries through its steps' rules, each a derivation its grounds read. */
 const carriedImplications = (at: Implication): ReadonlyArray<Implication> =>

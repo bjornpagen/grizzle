@@ -105,6 +105,7 @@ import {
 	type EvidenceSide,
 	fieldNames,
 	isPrimaryKey,
+	keyLawStatement,
 	type LawField,
 	type RelationInfo,
 	type StoredDerivedRelation,
@@ -273,15 +274,12 @@ const domainStatement = (domain: string): LawStatement => ({
 export const lawStatement = (law: LawIdentity, spell: Spelling): LawStatement => {
 	const d = law.detail
 	switch (d.kind) {
-		case "key": {
-			const relation = spell.relation(d.relation)
-			const fields = fieldNames(d.key.fields).map((f) => spell.field(d.relation, f))
-			return {
-				parts: [law.shape, relation, fields],
-				stem: [relation, law.shape === "pk" ? "pk" : "key", ...fields],
-				display: `${law.shape === "pk" ? "primary key" : "key"} ${relation}(${fields.join(", ")})`
-			}
-		}
+		case "key":
+			return keyLawStatement(
+				law.shape,
+				spell.relation(d.relation),
+				fieldNames(d.key.fields).map((f) => spell.field(d.relation, f))
+			)
 		case "check":
 			return checkStatement(law.shape, spell.relation(d.relation), d.name)
 		case "domain":

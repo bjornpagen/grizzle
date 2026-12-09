@@ -1079,9 +1079,18 @@ export class KeyKernel {
 	 */
 	#generated(n: RelNode, d: Dependency): ReadonlyArray<string> {
 		const stamped = n.kind === "Base" && n.relationKind === "relation" ? n.generated : []
-		return Arr.some(stamped, (g) => sameSet(g.reads, d.from) && sameSet([g.field], d.to))
+		return Arr.some(
+			stamped,
+			(g) =>
+				sameSet(g.reads, d.from) &&
+				sameSet([g.field], d.to) &&
+				d.rule.rule === "generated" &&
+				jsonText(g.source) === jsonText(d.rule.source)
+		)
 			? []
-			: ["not a generated field of the relation from what its generation reads"]
+			: [
+					"not a generated field of the relation from what its generation reads, on what holds it to them"
+				]
 	}
 
 	#fixed(
@@ -1735,8 +1744,13 @@ export class KeyKernel {
 							contexts.push("queryLocal")
 						}
 						break
-					case "correlated":
 					case "generated":
+						if (r.source.kind === "keyGeneration") {
+							addPremise({ kind: "law", law: r.source.law })
+							contexts.push("immediate")
+						}
+						break
+					case "correlated":
 					case "group":
 					case "ranked":
 					case "numbered":
