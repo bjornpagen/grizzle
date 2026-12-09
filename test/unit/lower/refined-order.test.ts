@@ -32,7 +32,10 @@ import { lowerAligned, programAsts } from "#test/support/compile.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
 import {
 	catalog,
+	domainCasts,
 	type Feature,
+	type HeldFeature,
+	heldTags,
 	installation,
 	orderedCores,
 	Refined,
@@ -117,6 +120,60 @@ export const aRefinedOutputTheDeliveryCastsIsOrderedByItsCastTheExpressionTheOut
 					original: "\treturn { ...query, body, orderBy }",
 					replacement: "\treturn { ...query, body, orderBy: query.orderBy }",
 					why: "castOutputs leaves the ORDER BY item of a cast output uncast; the search fails."
+				}
+			]
+		}
+	)
+
+/**
+ * A refined stored column a statement holds in a CTE of its WITH is delivered uncast: the trace of its delivered value
+ * reads the statement's WITH entries (lower/shapes/refined refineDelivered), so it reaches the stored column of the
+ * refinement's domain, which proves it, in a statement of one part as in one of several.
+ */
+export const aRefinedStoredColumnAStatementHoldsInACteOfItsWithIsDeliveredUncastInAStatementOfOnePartAsInOneOfSeveral =
+	property.exhaust(
+		finite((source) => ({
+			parts: source.draw(element(["one part", "two parts"] as const)),
+			direction: source.draw(element(directions))
+		})),
+		{
+			needs: {},
+			situations: ["a statement of one part", "a statement of two parts"] satisfies ReadonlyArray<
+				Reached<HeldFeature>
+			>,
+			check: (_, c: Case<HeldFeature>) => (box) =>
+				Effect.sync(() => {
+					const input = succeeded(queryInput(heldTags(box.parts, box.direction)))
+					const checked = succeeded(
+						checkQuery(checking(Refined), input.desc, checkOptions("query"))
+					)
+					const program = succeeded(
+						lowerAligned(checked, "query", {
+							binding: costChosen,
+							names: installation.names,
+							context: "snapshot",
+							catalog
+						})
+					)
+					for (const ast of programAsts(program)) {
+						assert.deepEqual(domainCasts(ast), [], "no delivered value is cast to its domain")
+					}
+					c.note(
+						program.parts.kind === "one" ? "a statement of one part" : "a statement of two parts"
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "a stored column of its refinement's domain is proved, read through a CTE of the statement's WITH"
+			},
+			box: "each article's slug and title, deduplicated and ordered by the slug either way, alone or with the articles of each slug attached",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/lower/shapes/refined/index.ts",
+					original: "		const verdicts = tracer.select(query, position, statement, claim)",
+					replacement: "		const verdicts = tracer.select(query, position, emptyScope, claim)",
+					why: "The trace of a delivered value reads none of the statement's WITH entries, so a stored column it holds in one is unproved and cast to its domain."
 				}
 			]
 		}

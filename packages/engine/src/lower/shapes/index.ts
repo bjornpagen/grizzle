@@ -1029,8 +1029,9 @@ export class OptimizedDelivery<
 	 * names, its text made (printed by sql/emit where it is sent, none where another statement composes it: TextOf),
 	 * then its executable form (template.ts executableQueryFrom), exactly as a statement of its own. Several parts are each part's executable form as a CTE of the statement after its WITH entries
 	 * (lower/parts.ts partQuery), and the statement's rows are each part's rows behind its tag (lower/parts.ts
-	 * taggedParts). A part's refined outputs are refined over the statement's WITH entries, which the refinement retypes
-	 * with the part, so every part and entry reads one placeholder alike.
+	 * taggedParts). Every part's refined outputs are refined with the statement's WITH entries in scope
+	 * (refined/index.ts refineDelivered), which lead its query, one part's and each of several alike, and each part's
+	 * executable form draws its names from the statement's one supply, whose map the statement's text holds whole.
 	 */
 	#program(
 		place: () => StatementRoots<DeliveredPart>
@@ -1053,24 +1054,28 @@ export class OptimizedDelivery<
 		if (only === undefined) {
 			defect("a program places its rows' part")
 		}
+		const entries: ReadonlyArray<Cte> = [...log.ctes]
+		/** A part's query, its refined outputs cast as the statement's WITH entries, which lead it, prove them. */
+		const refined = (part: LoweredPart): Select =>
+			refineDelivered(
+				cx,
+				part.query,
+				statementOutput(part.role, part.heading, part.fused).heading,
+				part.fused,
+				entries
+			)
 		if (!isNonEmpty(others)) {
 			const output = statementOutput(only.role, only.heading, only.fused)
 			const ast = deliveredStatement(
-				withAdmission(
-					cx,
-					readByItsIndexes(
-						withLeading(refineDelivered(cx, only.query, output.heading), log.ctes),
-						cx.names
-					)
-				),
+				withAdmission(cx, readByItsIndexes(withLeading(refined(only), entries), cx.names)),
 				output.names,
 				supply
 			)
-			const nameMap = supply.map()
 			const executable = executableQueryFrom(
 				{ ast, role: only.role, heading: only.heading, fused: only.fused },
-				new NameSupply(namesPast(nameMap, freshNames))
+				supply
 			)
+			const nameMap = supply.map()
 			const params = [...this.params.slots]
 			return {
 				statement: { ast: executable, sql: this.#text(executable, nameMap), params },
@@ -1088,26 +1093,10 @@ export class OptimizedDelivery<
 				roots
 			}
 		}
-		let entries: ReadonlyArray<Cte> = [...log.ctes]
 		const parts = mapNonEmpty([only, ...others], (part) => {
-			const output = statementOutput(part.role, part.heading, part.fused)
-			const refined = refineDelivered(cx, withLeading(part.query, entries), output.heading)
-			const refinedWith = refined.with?.ctes ?? []
-			const own = refinedWith.slice(entries.length)
-			entries = refinedWith.slice(0, entries.length)
+			const ast = refined(part)
 			const executable = executableQueryFrom(
-				{
-					ast: {
-						...refined,
-						with:
-							isNonEmpty(own) && refined.with !== undefined
-								? { ...refined.with, ctes: own }
-								: undefined
-					},
-					role: part.role,
-					heading: part.heading,
-					fused: part.fused
-				},
+				{ ast, role: part.role, heading: part.heading, fused: part.fused },
 				supply
 			)
 			const { query, columns, shape } = partQuery(executable, supply)
@@ -1115,7 +1104,7 @@ export class OptimizedDelivery<
 			return {
 				cte: { name, materialized: undefined, query: query },
 				columns,
-				shape: { ...shape, delivered: refined }
+				shape: { ...shape, delivered: withLeading(ast, entries) }
 			}
 		})
 		const { body } = taggedParts(

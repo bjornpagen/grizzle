@@ -19,7 +19,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
-import type { OrderItem, SqlStatement, Target } from "#compiler/sql/ast.ts"
+import type { Expr, OrderItem, SqlStatement, Target } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import { compiledInstallation } from "#test/support/compiled-served.ts"
 import { installedCatalog } from "#test/support/evidence.ts"
@@ -95,6 +95,50 @@ const passedTags = (shape: Shape, direction: Direction) => {
 		: read.orderBy(["title", direction], ["tag", direction])
 }
 
+/**
+ * Each article's slug, a stored column of its refinement's domain, with its title, deduplicated and ordered by the slug:
+ * a part whose rows deduplicate and are delivered in an order, which the statement holds in a CTE of its WITH and orders
+ * as its part reads it (shapes/index.ts OptimizedDelivery #formed); alone, a statement of one part, or with each
+ * article's id attached by its slug, a part of its own after it.
+ */
+export const heldTags = (parts: HeldParts, direction: Direction) => {
+	const read = query(Refined).rule((r) => {
+		const { slug, title } = v(Article, "article")
+		return r.match(Article, { slug, title }).find({ title, tag: slug })
+	})
+	return parts === "one part"
+		? read.orderBy(["tag", direction])
+		: read
+				.attach(
+					"articles",
+					(p) =>
+						query(Refined).rule((r) => {
+							const { id } = v(Article, "article")
+							return r.match(Article, { id, slug: p.tag }).find({ id })
+						}),
+					"array"
+				)
+				.orderBy(["tag", direction])
+}
+
+/** How many parts a statement of the held tags delivers. */
+type HeldParts = "one part" | "two parts"
+
+/** Every cast to a named type, a domain of the installation, any query of `statement` holds. */
+export const domainCasts = (statement: SqlStatement): ReadonlyArray<Expr> => {
+	const found: Array<Expr> = []
+	transformStatement(statement, {
+		...identityHooks,
+		expr: (e) => {
+			if (e.kind === "cast" && e.type.kind === "named") {
+				found.push(e)
+			}
+			return e
+		}
+	})
+	return found
+}
+
 /** The query each source of the tag reads. */
 export const tagged = Object.freeze({
 	"a derived relation's column": listedTags,
@@ -156,3 +200,5 @@ export const orderedCores = (statement: SqlStatement): ReadonlyArray<OrderedCore
 }
 
 export type Feature = "ordered by a cast output" | "ordered by two outputs" | "the tag alone"
+
+export type HeldFeature = "a statement of one part" | "a statement of two parts"

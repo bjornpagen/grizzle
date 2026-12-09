@@ -1,18 +1,14 @@
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { hasConstraint, type RefinedConstant } from "#compiler/check/refinement/index.ts"
 import { canonicalEquals, canonicalTextOf, catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
-import { nodesByLabel } from "#compiler/ir/dag.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
-import type { Heading, NodeOf } from "#compiler/ir/rel.ts"
+import type { Heading } from "#compiler/ir/rel.ts"
 import { isRefined } from "#compiler/ir/scalar.ts"
-import {
-	type LowerContext,
-	physicalTypeRef,
-	refuseStep
-} from "#compiler/lower/conservative/context.ts"
+import { type LowerContext, physicalTypeRef } from "#compiler/lower/conservative/context.ts"
 import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import {
 	castBody,
@@ -26,7 +22,8 @@ import {
 	withScope
 } from "#compiler/lower/conservative/refined.ts"
 import { judgesLaw } from "#compiler/lower/conservative/types.ts"
-import { type Expr, selectColumns, type Select, type Target } from "#compiler/sql/ast.ts"
+import type { FusedAttachment } from "#compiler/runtime/lower/fused.ts"
+import { type Cte, type Expr, selectColumns, type Select, type Target } from "#compiler/sql/ast.ts"
 import {
 	cast,
 	col,
@@ -37,54 +34,35 @@ import {
 	targetAs
 } from "#compiler/sql/build.ts"
 
-/** The ARRAY(SELECT ...) a fused attachment column is, under the casts its delivery wraps it in. */
-const fusedArray = (e: Expr): Extract<Expr, { readonly kind: "array" }> | undefined =>
-	e.kind === "array" ? e : e.kind === "cast" ? fusedArray(e.expr) : undefined
-
-const replaceArray = (e: Expr, array: Expr): Expr =>
-	e.kind === "array" ? array : e.kind === "cast" ? { ...e, expr: replaceArray(e.expr, array) } : e
-
-const notFused = (at: string): never =>
-	refuseStep(
-		"MalformedDescription",
-		at,
-		"a fused attachment column, ARRAY(SELECT <element> FROM (<child rows>) AS r(...)), after the delivered heading"
-	)
-
-/**
- * The Attach node a fused array's child rows are named after: shapes/attach fusedAttachment wraps them under the
- * attachment's id, which the statement's name supply records as the derived table's origin. The delivery hands this
- * plug-in the statement and its heading only, so the child's heading is found
- * through that origin: a name, read through the DAG's labels, a label no Attach holds being no fused column.
- */
-const attachOf = (cx: LowerContext, alias: string): NodeOf<"Attach"> | undefined => {
-	const origin = cx.supply.map().find((e) => e.role === "relation" && e.name === alias)?.origin
-	if (origin?.kind !== "node") {
-		return undefined
-	}
-	const node = nodesByLabel(cx.dag).get(origin.node)
-	return node?.kind === "Attach" ? node : undefined
-}
-
 /**
  * A fused attachment column with each unproved refined field of its element cast to its domain inside the element,
  * the array subquery's target list, which PostgreSQL evaluates for every element it delivers.
  */
-const refineFused = (cx: LowerContext, tracer: Tracer, t: Target, outer: RefinedScope): Target => {
-	const at = "a fused attachment column of the optimized delivery"
-	const array = fusedArray(t.expr) ?? notFused(at)
-	const inner = array.query
-	if (inner.body.kind !== "core") {
-		return notFused(at)
+const refineFused = (
+	cx: LowerContext,
+	tracer: Tracer,
+	t: Target,
+	fused: FusedAttachment,
+	outer: RefinedScope
+): Target => {
+	const array = t.expr
+	const inner = array.kind === "array" ? array.query : undefined
+	const core = inner?.body.kind === "core" ? inner.body : undefined
+	const [rows] = core?.from ?? []
+	const [element, ...others] = core?.targets ?? []
+	if (
+		array.kind !== "array" ||
+		inner === undefined ||
+		core === undefined ||
+		element === undefined ||
+		others.length > 0 ||
+		rows?.kind !== "derived"
+	) {
+		return defect(
+			"a fused attachment column, ARRAY(SELECT <element> FROM (<child rows>) AS r(...)), after the delivered heading"
+		)
 	}
-	const core = inner.body
-	const [rows] = core.from
-	const element = core.targets.length === 1 ? core.targets[0] : undefined
-	if (element === undefined || rows?.kind !== "derived") {
-		return notFused(at)
-	}
-	const attach = attachOf(cx, rows.alias) ?? notFused(at)
-	const child = attach.child.heading
+	const child = fused.attach.child.heading
 	const scope = coreScope(core, withScope(inner, outer))
 	const fields = (e: Expr): Expr => {
 		switch (e.kind) {
@@ -161,7 +139,7 @@ const refineFused = (cx: LowerContext, tracer: Tracer, t: Target, outer: Refined
 		return t
 	}
 	const query: Select = { ...inner, body: { ...core, targets: [{ ...element, expr: refined }] } }
-	return { ...t, expr: replaceArray(t.expr, { ...array, query }) }
+	return { ...t, expr: { ...array, query } }
 }
 
 /**
@@ -226,35 +204,49 @@ const castOutputs = (query: Select, casts: ReadonlyMap<number, TypeRef>): Select
 	return { ...query, body, orderBy }
 }
 
-export const refineDelivered = (cx: LowerContext, query: Select, heading: Heading): Select => {
-	const agreed = query
+export const refineDelivered = (
+	cx: LowerContext,
+	query: Select,
+	heading: Heading,
+	fused: ReadonlyArray<FusedAttachment>,
+	entries: ReadonlyArray<Cte>
+): Select => {
 	const refined = heading.flatMap((c, i) => (isRefined(c.type) ? [{ column: c, position: i }] : []))
-	const fused = agreed.body.kind === "core" && agreed.body.targets.length > heading.length
-	if (judgesLaw(cx.options.subject) || (refined.length === 0 && !fused)) {
-		return agreed
+	if (judgesLaw(cx.options.subject) || (refined.length === 0 && !isNonEmpty(fused))) {
+		return query
 	}
+	/** The statement's WITH entries, which lead the part's query once it is delivered, in scope of every trace of it. */
+	const statement: RefinedScope = isNonEmpty(entries)
+		? { ...emptyScope, ctes: [{ recursive: false, ctes: entries }] }
+		: emptyScope
 	const tracer = new Tracer(storedColumns(cx), cx.params.slots)
 	const casts = new Map<number, TypeRef>()
 	for (const { column, position } of refined) {
 		const claim = claimOf(cx, column)
-		const verdicts = tracer.select(agreed, position, emptyScope, claim)
+		const verdicts = tracer.select(query, position, statement, claim)
 		const domain = castDomain(verdicts, claim)
 		if (domain !== undefined) {
 			casts.set(position, domain)
 		}
 	}
-	let out = casts.size === 0 ? agreed : castOutputs(agreed, casts)
-	if (out.body.kind === "core" && out.body.targets.length > heading.length) {
-		const body = out.body
-		const outer = coreScope(body, withScope(out, emptyScope))
-		const refinedCore = mapTargets(body, (t, i) =>
-			i < heading.length ? t : refineFused(cx, tracer, t, outer)
-		)
-		if (refinedCore.targets.some((t, i) => t !== body.targets[i])) {
-			out = { ...out, body: refinedCore }
-		}
+	const out = casts.size === 0 ? query : castOutputs(query, casts)
+	if (!isNonEmpty(fused)) {
+		return out
 	}
-	return out
+	const body = out.body
+	if (body.kind !== "core") {
+		return defect(
+			"a statement with fused attachments, one core whose targets the attachments' columns end"
+		)
+	}
+	const outer = coreScope(body, withScope(out, statement))
+	const refinedCore = mapTargets(body, (t, i) => {
+		const attachment = fused[i - heading.length]
+		return attachment === undefined ? t : refineFused(cx, tracer, t, attachment, outer)
+	})
+	return refinedCore.targets.some((t, i) => t !== body.targets[i])
+		? { ...out, body: refinedCore }
+		: out
 }
 
 /**
