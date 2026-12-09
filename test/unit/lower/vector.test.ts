@@ -259,9 +259,10 @@ export const aSearchWhoseExistentialWitnessTheSemiJoinRewriteTakesOutLowersToIts
  * reads the fold reads Slot through the search's ordered stream, which the key set would read again, spliced into the
  * WITH a second time, a second search whose candidates are not the region's. Where items matched for their existence
  * alone drive the region, its chain read per item reads the fold at the key set of its own Slot rows, held as one CTE of
- * the region's query, the stream among them, which the search's read carries its distance out of. The box is the fold
- * read in place, the fold shared as the statement's CTE and the fold under the driven region: each compiles, its
- * lowering audited, and its statement runs one search.
+ * the region's query, the stream among them, which the search's read carries its distance out of, and two folds at the
+ * key sets of two of its columns, each step's rows a CTE reading the one before, each of which carries it on. The box is
+ * the fold read in place, the fold shared as the statement's CTE, the fold under the driven region and two folds under
+ * it: each compiles, its lowering audited, and its statement runs one search.
  */
 export const aKeySetSteppingThroughTheSearchedSlotReadsSlotAsItIsStored = property.exhaust(
 	finite((source) =>
@@ -291,7 +292,7 @@ export const aKeySetSteppingThroughTheSearchedSlotReadsSlotAsItIsStored = proper
 			kind: "specification",
 			name: "a key set stepping through the searched relation reads it as it is stored, and the statement runs one search"
 		},
-		box: "a fold over Slot keyed by its day, which only the searched Slot binds, reached from a relation parameter's items: read once in place, read twice and shared as the statement's CTE, and reached from items matched for their existence alone, which drive the region",
+		box: "a fold over Slot keyed by its day, which only the searched Slot binds, reached from a relation parameter's items: read once in place, read twice and shared as the statement's CTE, and reached from items matched for their existence alone, which drive the region, and beside a second fold keyed by its period under that region",
 		kept: [],
 		kills: [
 			{
@@ -309,8 +310,7 @@ export const aKeySetSteppingThroughTheSearchedSlotReadsSlotAsItIsStored = proper
 			},
 			{
 				file: "packages/engine/src/lower/shapes/vector/index.ts",
-				original:
-					"\tconst scope = own === undefined ? ctes : new Map([...ctes, [own.name, own.column]])\n",
+				original: "\tconst scope = own === undefined ? ctes : own.scope\n",
 				replacement: "\tconst scope = ctes\n",
 				why: "The search's read no longer follows a reference to the CTE its region's chain holds the searched Slot's stream in, read per driving item at the key set of its rows, so it finds no fence and refuses the driven shape the checker admitted (UnsupportedOperation, the searched relation read through its ordered stream alone)."
 			}

@@ -308,7 +308,7 @@ const carried = (
 		query.with === undefined
 			? undefined
 			: carriedWith(cx, query.with, fence, distance, origin, ctes)
-	const scope = own === undefined ? ctes : new Map([...ctes, [own.name, own.column]])
+	const scope = own === undefined ? ctes : own.scope
 	const throughSource = (
 		source: FromSource
 	): { readonly source: FromSource; readonly value: Expr } | undefined => {
@@ -381,8 +381,11 @@ const deliveredBy = (
 		: carried(cx, query, fence, distance, origin, ctes)
 
 /**
- * The WITH `w` with the first of its CTEs whose body the fence stands beneath carrying the fence's distance (carried),
- * that CTE's name and the distance's column among its own; none where the fence stands beneath no CTE of it.
+ * The WITH `w` with each of its CTEs whose body the fence stands beneath, or a CTE before it that carries the distance,
+ * carrying the fence's distance (carried), in order, so a CTE that reads one that carries it carries it on: a region
+ * chain's rows before each later key set's step read the rows held before the earlier one (region/index.ts
+ * chainedSelect). The scope `ctes` with each carrying CTE's name and the distance's column among its own; none where
+ * the fence stands beneath no CTE of it.
  */
 const carriedWith = (
 	cx: LowerContext,
@@ -391,24 +394,22 @@ const carriedWith = (
 	distance: () => Expr,
 	origin: NameOrigin,
 	ctes: ReadonlyMap<string, string>
-): { readonly with: With; readonly name: string; readonly column: string } | undefined => {
-	for (const [at, cte] of w.ctes.entries()) {
+): { readonly with: With; readonly scope: ReadonlyMap<string, string> } | undefined => {
+	const scope = new Map(ctes)
+	const carrying = mapNonEmpty(w.ctes, (cte) => {
 		const inner =
 			cte.query.kind === "select"
-				? deliveredBy(cx, cte.query, fence, distance, origin, ctes)
+				? deliveredBy(cx, cte.query, fence, distance, origin, scope)
 				: undefined
-		if (inner !== undefined) {
-			return {
-				with: {
-					...w,
-					ctes: mapNonEmpty(w.ctes, (c, i) => (i === at ? { ...c, query: inner.query } : c))
-				},
-				name: cte.name,
-				column: inner.column
-			}
+		if (inner === undefined) {
+			return cte
 		}
-	}
-	return undefined
+		scope.set(cte.name, inner.column)
+		return { ...cte, query: inner.query }
+	})
+	return carrying.some((c, i) => c !== w.ctes[i])
+		? { with: { ...w, ctes: carrying }, scope }
+		: undefined
 }
 
 /** `query`, of one core, delivering `value` as its last output, under a fresh column named from `origin`. */

@@ -504,6 +504,12 @@ const slotsPerDay = query(Agree).rule((r) => {
 	return r.match(Slot, { item, during, day }).find({ day, slots: r.count() })
 })
 
+/** Each Slot period's count of slots: a fold over Slot, keyed by its period, which a region reads at the periods it binds. */
+const slotsPerPeriod = query(Agree).rule((r) => {
+	const { item, during, day } = v(Slot, "slot")
+	return r.match(Slot, { item, during, day }).find({ during, slots: r.count() })
+})
+
 /**
  * Searches whose fold is computed at a key set that steps through the very Slot the search ranks (share/keys.ts
  * #crossing): a relation parameter's items seed it, and the searched Slot, the one occurrence that binds the day,
@@ -578,6 +584,31 @@ export const keyedThroughTheSearch = {
 					.find({
 						during: slot.during,
 						slots: day.slots,
+						distance: Distance.cosine(slot.embedding, r.param("q", Slot.fields.embedding))
+					})
+			})
+			.approximateNearest({ by: "distance", take: 3 }),
+	drivenTwice: () =>
+		query(Agree)
+			.rule((r) => {
+				const slot = v(Slot, "slot")
+				const day = v(slotsPerDay, "day")
+				const period = v(slotsPerPeriod, "period")
+				const { w: n } = v(Tag, "tag")
+				return r
+					.match(r.relation("items", { id: Id, n: int4 }), { id: slot.item, n })
+					.match(Slot, {
+						item: slot.item,
+						during: slot.during,
+						day: slot.day,
+						embedding: slot.embedding
+					})
+					.match(slotsPerDay, { day: slot.day, slots: day.slots })
+					.match(slotsPerPeriod, { during: slot.during, slots: period.slots })
+					.find({
+						during: slot.during,
+						slots: day.slots,
+						periodSlots: period.slots,
 						distance: Distance.cosine(slot.embedding, r.param("q", Slot.fields.embedding))
 					})
 			})
