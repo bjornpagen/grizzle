@@ -54,6 +54,7 @@ import {
 	fieldColumnKey
 } from "#compiler/ir/law.ts"
 import { type CombineBuild, type CombineStep, combine, monoidSpecs } from "#compiler/ir/monoid.ts"
+import type { LiteralBound, MessageBound } from "#compiler/ir/products.ts"
 import type { ClosedIndex, ClosedRows, HeadingColumn, IndexedClosed } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { Cells, ColumnIndex, Columns, Texts } from "#compiler/runtime/write/cells.ts"
@@ -190,6 +191,35 @@ export interface GeneratedNull {
 	readonly law: GeneratedLaw
 }
 
+/** What refuses a fill's row but a generated field with no value: its encoding failure, or a bound its row passes. */
+type FillFailure = EncodingFailure | MessageBound | LiteralBound
+
+/**
+ * The fills of `items`, each by `fill`, in order; or the write's refusal: the first of them but a generated field with
+ * no value, else the first generated field with no value. A generated field with no value refuses its write by its law
+ * only once every other item has filled, so an encoding failure of any item is the write's refusal instead, whatever
+ * order the items come in. Every fill of many rows refuses by it: a nesting's walk of its facts, a fresh fill of its
+ * owners, a single input's key generations, and normalization of a write's inputs.
+ */
+export const filledEach = <A, B, E extends FillFailure | GeneratedNull>(
+	items: Iterable<A>,
+	fill: (item: A) => Result.Result<B, E>
+): Result.Result<ReadonlyArray<B>, E> => {
+	const filled: Array<B> = []
+	let stopped: E | undefined
+	for (const item of items) {
+		const one = fill(item)
+		if (one.ok) {
+			filled.push(one.value)
+		} else if (one.error._tag === "GeneratedNull") {
+			stopped ??= one.error
+		} else {
+			return Result.err(one.error)
+		}
+	}
+	return stopped === undefined ? Result.ok(filled) : Result.err(stopped)
+}
+
 /**
  * What a fill's stop refuses its write with: an encoding failure at `place` before any statement is sent, factShape for
  * a value the host cannot evaluate and integerRange for one outside its column's carrier; or, for a generated field
@@ -222,15 +252,11 @@ const selects = <E>(
 	unevaluated: (stop: EvalStop) => E
 ): Result.Result<boolean, E> => {
 	for (const w of where) {
-		const values = new Map<string, unknown>()
-		for (const field of w.reads) {
-			const value = read(field)
-			if (!value.ok) {
-				return value
-			}
-			values.set(field, value.value)
+		const values = readFields(w.reads, read)
+		if (!values.ok) {
+			return values
 		}
-		const holds = evaluate(relation, w.table, (field) => values.get(field))
+		const holds = evaluate(relation, w.table, (field) => values.value.get(field))
 		if (!holds.ok) {
 			return Result.err(unevaluated(holds.error))
 		}
@@ -239,6 +265,26 @@ const selects = <E>(
 		}
 	}
 	return Result.ok(true)
+}
+
+/**
+ * The fields `reads` of a row an expression over it reads, each by its name as `read` gives it, read before the
+ * expression is evaluated, so why a field has no value is the evaluation's refusal, never a field the evaluator reads as
+ * absent; or the first such refusal.
+ */
+const readFields = <E>(
+	reads: ReadonlyArray<string>,
+	read: (field: string) => Result.Result<unknown, E>
+): Result.Result<ReadonlyMap<string, unknown>, E> => {
+	const values = new Map<string, unknown>()
+	for (const field of reads) {
+		const value = read(field)
+		if (!value.ok) {
+			return value
+		}
+		values.set(field, value.value)
+	}
+	return Result.ok(values)
 }
 
 /**
@@ -387,7 +433,12 @@ type Rule =
 			readonly befores: ReadonlyArray<number>
 			readonly step: FillStep<number>
 	  }
-	| { readonly kind: "generated"; readonly expr: ExprTable; readonly type: ScalarType }
+	| {
+			readonly kind: "generated"
+			readonly expr: ExprTable
+			readonly type: ScalarType
+			readonly reads: ReadonlyArray<string>
+	  }
 
 /** A fold as the host steps it (`FillFold`): its monoid, and each conjunct of its step side's selection with the fields
  * it reads (`Selection`). */
@@ -489,7 +540,7 @@ const hostRule = (
 					rule.step.kind === "one" ? rule.step : { kind: "value", x: targets.own.at(rule.step.x) }
 			}
 		case "generated":
-			return { kind: "generated", expr: rule.expr, type }
+			return { kind: "generated", expr: rule.expr, type, reads: tableReads(rule.expr) }
 	}
 }
 
@@ -1051,7 +1102,11 @@ const ruleValue = (
 			const after = stepped(rule.fold, rule.plane, befores, x.value, column.spec)
 			return after.ok ? after : Result.err(refusalAt(row, column, after.error))
 		}
-		case "generated":
+		case "generated": {
+			const read = readFields(rule.reads, (field) => fieldOf(row, field, evaluate))
+			if (!read.ok) {
+				return read
+			}
 			return Result.mapError(
 				generation(
 					evaluate,
@@ -1061,10 +1116,11 @@ const ruleValue = (
 						type: rule.type,
 						law: generatedLaw(row.layout.relation.name, column.name)
 					},
-					readerOf(row, evaluate)
+					(field) => read.value.get(field)
 				),
 				(stop) => refusalAt(row, column, stop)
 			)
+		}
 	}
 }
 
@@ -1108,14 +1164,6 @@ const fieldOf = (
 	const column = row.layout.columns.get(fieldColumnKey({ name: field }))
 	return column === undefined ? Result.ok(undefined) : valueOf(row, column.at, evaluate)
 }
-
-/** A row's field reader for the evaluator: each field's value, filled on demand, undefined where it has none. */
-const readerOf =
-	(row: Row, evaluate: HostEvaluator) =>
-	(field: string): unknown => {
-		const v = fieldOf(row, field, evaluate)
-		return v.ok ? v.value : undefined
-	}
 
 /** A family a node owns, resolved, with its members, and its place among the node's families as the caller nested them. */
 interface Owned {

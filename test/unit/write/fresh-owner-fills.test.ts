@@ -173,8 +173,8 @@ export const aBindFillsANestedOwnerAgainOnlyWhereItsStratumAppendsAMemberToOneOf
 		kills: [
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "\t\t\t\t\tif (inputs.every((i) => i.members.length === 0)) {",
-				replacement: "\t\t\t\t\tif (inputs.length < 0) {",
+				original: "\t\t\t\t\treturn inputs.every((i) => i.members.length === 0)",
+				replacement: "\t\t\t\t\treturn inputs.length < 0",
 				why: "Every nested owner is filled again, its counted families empty or not, one fill of each of its columns for each row of the nesting."
 			},
 			{
@@ -185,9 +185,9 @@ export const aBindFillsANestedOwnerAgainOnlyWhereItsStratumAppendsAMemberToOneOf
 			},
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "rows.push({ ...row, values: drawn, texts, cells: ownerCells(drawn, texts) })",
+				original: "return { ...row, values: drawn, texts, cells: ownerCells(drawn, texts) }",
 				replacement:
-					"rows.push({ ...row, values: drawn.slice(), texts, cells: ownerCells(drawn, texts) })",
+					"return { ...row, values: drawn.slice(), texts, cells: ownerCells(drawn, texts) }",
 				why: "A refilled nested owner copies its refill's cells, one copy of every owner a member names, where the row is the refill's own."
 			},
 			{

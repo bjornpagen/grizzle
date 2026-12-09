@@ -48,6 +48,7 @@ import {
 	type EvaluatedRelation,
 	evaluatedRelation,
 	type FillRefusal,
+	filledEach,
 	fillRefusal,
 	type GeneratedNull,
 	type Generation,
@@ -296,9 +297,10 @@ interface SlotFill {
 
 /**
  * The single input's facts `stated`, member `member`'s, each with its key generations filled (`SlotFill`), its identity
- * the one admission gave it, since a key generation is a function of the fields it reads; or the refusal of the first
- * whose generation has none: an expression the host cannot evaluate over it is an encoding failure at the member slot
- * (fill.ts fillRefusal), and NULL its field's law, its witness the fact's first declared key it states whole.
+ * the one admission gave it, since a key generation is a function of the fields it reads; or their refusal, as every
+ * fill of many rows refuses (fill.ts filledEach): an expression the host cannot evaluate over a fact is an encoding
+ * failure at the member slot (fill.ts fillRefusal), and NULL its field's law, its witness the first such fact's first
+ * declared key it states whole.
  */
 const filledFacts = (
 	fill: SlotFill,
@@ -309,31 +311,32 @@ const filledFacts = (
 ): Result.Result<
 	ReadonlyArray<IdentifiedFact>,
 	EncodingFailure | (GeneratedNull & { readonly key: FillRefusal["key"] })
-> => {
-	if (fill.generations.length === 0) {
-		return Result.ok(stated)
-	}
-	const filled: Array<IdentifiedFact> = []
-	for (const e of stated) {
-		const read = (field: string): unknown => e.fact[field]
-		const values: Array<readonly [string, unknown]> = []
-		for (const { field, generation: g } of fill.generations) {
-			const value = generation(evaluate, fill.stated, g, read)
-			if (!value.ok) {
-				const refusal = fillRefusal(value.error, slotPlace(member))
-				return Result.err(
-					refusal._tag === "GeneratedNull" ? { ...refusal, key: statedKey(facts, e.fact) } : refusal
+> =>
+	fill.generations.length === 0
+		? Result.ok(stated)
+		: filledEach(stated, (e) => {
+				const read = (field: string): unknown => e.fact[field]
+				return Result.map(
+					filledEach(fill.generations, ({ field, generation: g }) =>
+						Result.mapError(
+							Result.map(
+								generation(evaluate, fill.stated, g, read),
+								(value) => [field, value] as const
+							),
+							(stop) => {
+								const refusal = fillRefusal(stop, slotPlace(member))
+								return refusal._tag === "GeneratedNull"
+									? { ...refusal, key: statedKey(facts, e.fact) }
+									: refusal
+							}
+						)
+					),
+					(values): IdentifiedFact => ({
+						identity: e.identity,
+						fact: Object.freeze({ ...e.fact, ...Object.fromEntries(values) })
+					})
 				)
-			}
-			values.push([field, value.value])
-		}
-		filled.push({
-			identity: e.identity,
-			fact: Object.freeze({ ...e.fact, ...Object.fromEntries(values) })
-		})
-	}
-	return Result.ok(filled)
-}
+			})
 
 /** A stated fact's first declared key, its primary key first, whose every field it holds, by field name (fill.ts
  * wholeKey); none where it holds none whole. */
@@ -984,10 +987,17 @@ export const normalizeChangeSet = (
 			units: new TextsMap()
 		}
 		const slotOf = new Map<keyof GroupSets, SlotData>()
-		/** The first of the group's nested writes whose generated field has no value: the group's refusal, once every
-		 * input after it is admitted. */
-		let stopped: GeneratedRefusal | undefined
-		for (const input of enumerated) {
+		/** The facts of an input's member, or their refusal: a member the ChangeSet gives no facts is no fact's shape. */
+		const givenOf = (member: string): Result.Result<Iterable<unknown>, EncodingFailure> => {
+			const given = inputs.get(member)
+			return given === undefined
+				? Result.err(encodeFailure("factShape", slotPlace(member)))
+				: Result.ok(given)
+		}
+		/** Each input's facts admitted into the group's sets, a single input's with its key generations filled before any
+		 * key of it is compared (`filledFacts`), a generated field with no value refusing the group only once every input
+		 * after it is admitted (fill.ts filledEach), a nested write's as a single input's key generations'. */
+		const admittedInputs = filledEach(enumerated, (input) => {
 			switch (input.kind) {
 				case "nested": {
 					slotOf.set("insert", input.slot)
@@ -1000,81 +1010,65 @@ export const normalizeChangeSet = (
 					for (const [name, reachedFacts] of input.reached) {
 						relations.set(name, reachedFacts)
 					}
-					for (const member of input.members) {
-						const given = inputs.get(member.name)
-						if (given === undefined) {
-							return Result.err(encodeFailure("factShape", slotPlace(member.name)))
-						}
-						const rows = nestedRows(input.nesting, walk, member.name, given, set, book, transport)
-						if (!rows.ok) {
-							if (rows.error._tag !== "GeneratedNull") {
-								return Result.err(rows.error)
-							}
-							stopped ??= { kind: "generatedNull", law: rows.error.law, values: rows.error.key }
-							continue
-						}
-						const own = admit(member.normalize, member.name, rows.value, book, transport)
-						if (!own.ok) {
-							return own
-						}
-						collect(sets.insert, own.value)
-					}
-					break
+					return filledEach(input.members, (member) =>
+						Result.flatMap(givenOf(member.name), (given) =>
+							Result.flatMap(
+								nestedRows(input.nesting, walk, member.name, given, set, book, transport),
+								(rows) =>
+									Result.map(admit(member.normalize, member.name, rows, book, transport), (own) => {
+										collect(sets.insert, own)
+									})
+							)
+						)
+					)
 				}
 				case "single": {
 					const category = setOf(input.act)
 					slotOf.set(category, input.slot)
-					for (const member of input.members) {
-						const given = inputs.get(member.name)
-						if (given === undefined) {
-							return Result.err(encodeFailure("factShape", slotPlace(member.name)))
-						}
-						const admittedFacts = admit(member.normalize, member.name, given, book, transport)
-						if (!admittedFacts.ok) {
-							return admittedFacts
-						}
-						/** Its key generations filled before any key of it is compared (`filledFacts`); a generation
-						 * with no value refuses the application only once every input admits, as a nested write's. */
-						const filled = filledFacts(
-							input.fill,
-							facts,
-							evaluate,
-							member.name,
-							admittedFacts.value
+					return filledEach(input.members, (member) =>
+						Result.flatMap(givenOf(member.name), (given) =>
+							Result.flatMap(
+								admit(member.normalize, member.name, given, book, transport),
+								(admittedFacts) =>
+									Result.map(
+										filledFacts(input.fill, facts, evaluate, member.name, admittedFacts),
+										(filled) => {
+											/** A slot that carries fields beyond its facts' holds each at its start
+											 * (frontend/compile.ts EnumeratedInput "single"), its identity its facts'. */
+											const started = filled.map((e): IdentifiedFact =>
+												input.starts.length === 0
+													? e
+													: {
+															identity: e.identity,
+															fact: Object.freeze(
+																Object.fromEntries([
+																	...Object.entries(e.fact),
+																	...input.starts.map((st) => [st.name, st.value] as const)
+																])
+															)
+														}
+											)
+											collect(sets[category], started)
+										}
+									)
+							)
 						)
-						if (!filled.ok) {
-							if (filled.error._tag !== "GeneratedNull") {
-								return Result.err(filled.error)
-							}
-							stopped ??= {
-								kind: "generatedNull",
-								law: filled.error.law,
-								values: filled.error.key
-							}
-							continue
-						}
-						/** A slot that carries fields beyond its facts' holds each at its start (frontend/compile.ts
-						 * EnumeratedInput "single"), its identity its facts'. */
-						const started = filled.value.map((e): IdentifiedFact =>
-							input.starts.length === 0
-								? e
-								: {
-										identity: e.identity,
-										fact: Object.freeze(
-											Object.fromEntries([
-												...Object.entries(e.fact),
-												...input.starts.map((st) => [st.name, st.value] as const)
-											])
-										)
-									}
-						)
-						collect(sets[category], started)
-					}
-					break
+					)
 				}
 			}
+		})
+		if (!admittedInputs.ok) {
+			if (admittedInputs.error._tag !== "GeneratedNull") {
+				return Result.err(admittedInputs.error)
+			}
+			admittedGroups.push({
+				kind: "generatedNull",
+				law: admittedInputs.error.law,
+				values: admittedInputs.error.key
+			})
+			continue
 		}
-		admittedGroups.push(stopped ?? { kind: "admitted", facts, sets, slotOf })
+		admittedGroups.push({ kind: "admitted", facts, sets, slotOf })
 	}
 	for (const group of admittedGroups) {
 		if (group.kind === "generatedNull") {

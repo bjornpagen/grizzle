@@ -50,6 +50,7 @@ import {
 	type FilledNode,
 	type Filler,
 	type FillRefusal,
+	filledEach,
 	fillRefusal,
 	type GeneratedNull,
 	type HostNode,
@@ -250,7 +251,7 @@ const nestedRefusal = (
  * filled, then each is
  * filled and cut into whole rows. A fill that finds a generated field with no value refuses the write by its law
  * (NestedGeneratedNull, the first such fact's) only once every other fact has filled, so an encoding failure of any
- * fact is the write's refusal instead. A fact `into` holds already, at its key with every row it nests, adds nothing.
+ * fact is the write's refusal instead (fill.ts filledEach). A fact `into` holds already, at its key with every row it nests, adds nothing.
  * A level's row whose binary arrays no Bind message of `transport` carries alone, with the row's placeholders, is
  * refused as its MessageBound before any of its bytes is read, since the statement that sends the row carries it whole.
  */
@@ -350,18 +351,15 @@ export const nestedRows = (
 	}
 	const hosts = taken.value
 	const left = statementFills(nesting)
-	let stopped: NestedGeneratedNull | undefined
-	for (const host of hosts) {
-		const filled = walk.fill(host, nesting.start, left)
-		if (!filled.ok) {
-			const refusal = nestedRefusal(filled.error, slotPlace(member))
-			if (refusal._tag !== "GeneratedNull") {
-				return Result.err(refusal)
-			}
-			stopped ??= refusal
-			continue
-		}
-		const root = filled.value
+	const filled = filledEach(hosts, (host) =>
+		Result.mapError(walk.fill(host, nesting.start, left), (refused) =>
+			nestedRefusal(refused, slotPlace(member))
+		)
+	)
+	if (!filled.ok) {
+		return filled
+	}
+	for (const root of filled.value) {
 		const fact = Object.freeze(
 			Object.fromEntries(top.map((c) => [c.name, root.values[c.at]] as const))
 		)
@@ -393,7 +391,7 @@ export const nestedRows = (
 			tops.push(fact)
 		}
 	}
-	return stopped === undefined ? Result.ok(tops) : Result.err(stopped)
+	return Result.ok(tops)
 }
 
 /** Each nesting's columns its family statement fills, by relation, made once for each nesting (`statementFills`): a

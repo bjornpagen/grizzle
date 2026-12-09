@@ -354,8 +354,8 @@ export const aWriteNamesItsRowsByTheirTextsAndMeetsEveryOtherFactAtItsKeyGenerat
 			kills: [
 				{
 					file: "packages/engine/src/runtime/write/normalize.ts",
-					original: "\tif (fill.generations.length === 0) {\n\t\treturn Result.ok(stated)\n\t}",
-					replacement: "\tif (fill.generations.length >= 0) {\n\t\treturn Result.ok(stated)\n\t}",
+					original: "\tfill.generations.length === 0\n\t\t? Result.ok(stated)",
+					replacement: "\tfill.generations.length >= 0\n\t\t? Result.ok(stated)",
 					why: "GENPK-B's compare unfilled keys: the host judges and sends a fact before it fills its key generation (runtime/write/normalize.ts filledFacts skipped)."
 				},
 				{
@@ -928,8 +928,8 @@ export const aSetLikeRelationKeyedByItsValuesDigestsHoldsAndFindsValuesOfAnyLeng
 		kills: [
 			{
 				file: "packages/engine/src/runtime/write/normalize.ts",
-				original: "\tif (fill.generations.length === 0) {\n\t\treturn Result.ok(stated)\n\t}",
-				replacement: "\tif (fill.generations.length >= 0) {\n\t\treturn Result.ok(stated)\n\t}",
+				original: "\tfill.generations.length === 0\n\t\t? Result.ok(stated)",
+				replacement: "\tfill.generations.length >= 0\n\t\t? Result.ok(stated)",
 				why: "A ledger row's value digest never filled on the host: an insert or a put sends no valueDigest, so no value of any length is stored by its texts."
 			},
 			{
