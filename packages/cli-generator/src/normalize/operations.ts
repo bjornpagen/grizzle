@@ -612,11 +612,20 @@ interface BodyResult {
 	readonly refusedRequired: boolean
 }
 
+/**
+ * A site a diagnostic relates to: its document and pointer. The author config's requirement is related to in the
+ * config document, every other site in the entry.
+ */
+interface RelatedSite {
+	readonly document: string
+	readonly pointer: string
+}
+
 const diagnose = (
 	shared: Shared,
 	code: Code,
 	site: { readonly operation: DiagnosticOperation; readonly pointer: string },
-	related: readonly string[]
+	related: readonly RelatedSite[]
 ): Effect.Effect<Diagnostic> => {
 	const rule: Rule = rules[code]
 
@@ -629,10 +638,7 @@ const diagnose = (
 		openapi: shared.context.openapi,
 		operation: site.operation,
 		pointer: site.pointer,
-		related:
-			related.length > 0
-				? Arr.map(related, (pointer) => ({ document: shared.resolution.document, pointer }))
-				: undefined,
+		related: related.length > 0 ? related : undefined,
 		scope: rule.scope,
 		severity: rule.severity,
 		specSection: specSectionUrl(shared.resolution.line, rule.anchor)
@@ -953,22 +959,21 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 						shared,
 						"OPR-08/required-parameter-refused",
 						site,
-						parameters.refusedRequired
+						Arr.map(parameters.refusedRequired, (pointer) => ({
+							document: resolution.document,
+							pointer
+						}))
 					)
 				]),
 		...(body.refusedRequired
 			? [
 					yield* diagnose(shared, "OPR-09/required-body-refused", site, [
-						childPointer(raw.pointer, "requestBody")
+						{ document: resolution.document, pointer: childPointer(raw.pointer, "requestBody") }
 					])
 				]
 			: []),
 		...(policy.listed > 0 && policy.policy.alternatives.length === 0
-			? [
-					yield* diagnose(shared, "SEC-06/no-satisfiable-alternative", site, [
-						policy.policy.origin.pointer
-					])
-				]
+			? [yield* diagnose(shared, "SEC-06/no-satisfiable-alternative", site, [policy.policy.origin])]
 			: [])
 	]
 	const diagnostics = [

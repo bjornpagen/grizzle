@@ -6,7 +6,8 @@
  * OpenID Connect's token acquisition is refused at element scope while the scheme stays usable. An operation's list
  * replaces the root's; an alternative naming an undeclared or unusable scheme, or two schemes that each set the
  * Authorization header, is removed with element-scope refusals, and an operation with no alternative left is refused
- * at operation scope. The author config's `security.add` adds schemes after the declared ones, refuses a name the spec
+ * at operation scope. Each related site names its own document: an unusable scheme where it is declared or added, and
+ * a list where it stands, the author config's requirement in the config document. The author config's `security.add` adds schemes after the declared ones, refuses a name the spec
  * declares at document scope, applies its requirement only where the spec declares no security, and reaches nothing
  * from a spec requirement (AS-1). Findings come in document order.
  *
@@ -14,7 +15,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	actualOf,
@@ -50,7 +51,9 @@ export const securityRules = property.explore(securitySpace, {
 		"conflicting Authorization",
 		"undeclared scheme named",
 		"unusable scheme named",
+		"unusable added scheme named",
 		"operation refused with no alternative left",
+		"author requirement left no alternative",
 		"anonymous alternative",
 		"added scheme applied",
 		"added scheme collides",
@@ -68,9 +71,40 @@ export const securityRules = property.explore(securitySpace, {
 		kind: "specification",
 		name: "design 6.5's schemes and alternatives, applied to the drawn document and author config"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/normalize/security.test.ts#securityRules:40000.12:0.0.1.1.4.0.1.1.0.0.0.0"
+			),
+			reason:
+				"the author config adds an http digest scheme and its requirement names it: SEC-02 related the spec's /components/securitySchemes/added, a site the spec does not hold, where the scheme stands at /security/add/schemes/added in the config (security.ts nameRefusal pointed every unusable name into the spec; neon-r2 cg-normalize#9)",
+			since: "2026-12-09"
+		},
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/normalize/security.test.ts#securityRules:544200.16:0.1.0.0.0.0.1.1.0.0.1.0.0.1.0.0.0.0"
+			),
+			reason:
+				"the spec declares no security and the author config's requirement names only an undeclared scheme: SEC-06 related /security/add/requirement in the spec, where that list stands in the config (operations.ts diagnose placed every related pointer in the entry document; neon-r2 cg-normalize#9)",
+			since: "2026-12-09"
+		}
+	],
 	budget: { floor: 11, steered: 256 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/normalize/security.ts",
+			original: "\t\t\trelated: [unusable.origin]",
+			replacement:
+				'\t\t\trelated: [{ document: resolution.document, pointer: formatPointer(["components", "securitySchemes", resolved]) }]',
+			why: "An unusable scheme the author config adds is related at the spec's components, where it does not stand; the property fails on its kept case."
+		},
+		{
+			file: "packages/cli-generator/src/normalize/operations.ts",
+			original: '"SEC-06/no-satisfiable-alternative", site, [policy.policy.origin]',
+			replacement:
+				'"SEC-06/no-satisfiable-alternative", site, [{ document: resolution.document, pointer: policy.policy.origin.pointer }]',
+			why: "SEC-06 relates the author config's requirement in the spec document; the property fails on its kept case."
+		},
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
 			original: "Option.getOrElse(node.deprecated, () => false)",

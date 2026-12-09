@@ -26,14 +26,12 @@ import { securitySchemeKey } from "#resolve/index.ts"
 import * as Read from "#runtime/read.ts"
 
 /**
- * The declared schemes of a document. `unusable` names schemes that were declared but refused, so
- * an alternative naming one is refused with it rather than treated as undeclared. `checkRefused`
- * holds the pointers of the requirement names check refused as unresolved. `added` names the
- * schemes `security.add` supplies that no declared scheme shares; only the author requirement
- * reaches them, so a spec requirement naming one stays undeclared (AS-1).
+ * The declared schemes of a document. `unusable` holds the schemes that were declared or added but refused, by name
+ * with their origin, so an alternative naming one is refused with it rather than treated as undeclared; an added one
+ * only the author requirement reaches, so a spec requirement naming it stays undeclared (AS-1). `checkRefused`
+ * holds the pointers of the requirement names check refused as unresolved.
  */
 export interface SchemeNormalization {
-	readonly added: ReadonlySet<string>
 	readonly checkRefused: ReadonlySet<string>
 	readonly diagnostics: readonly Diagnostic[]
 	readonly schemes: readonly SecurityScheme[]
@@ -47,7 +45,16 @@ export interface SchemeNormalization {
 				readonly requirement: readonly Requirement[]
 		  }
 		| undefined
-	readonly unusable: readonly string[]
+	readonly unusable: ReadonlyMap<string, UnusableScheme>
+}
+
+/**
+ * A declared or added scheme that was refused, by where it stands: a spec component, or an author config's
+ * `security.add.schemes` entry. A requirement naming it is refused with that site related (SEC-02).
+ */
+export interface UnusableScheme {
+	readonly origin: Readonly<{ document: DocumentUri; pointer: JsonPointer }>
+	readonly source: "author-supplied" | "spec"
 }
 
 /**
@@ -72,10 +79,10 @@ interface Finding {
 	readonly message: string
 	readonly pointer: string
 	/**
-	 * Each related site; one without a document points into the spec.
+	 * Each related site, in the document it points into.
 	 */
 	readonly related?: readonly {
-		readonly document?: DocumentUri
+		readonly document: DocumentUri
 		readonly pointer: string
 	}[]
 	/**
@@ -212,15 +219,7 @@ const toDiagnostic = (resolution: Resolution, finding: Finding): Effect.Effect<D
 		message: finding.message,
 		openapi,
 		pointer: finding.pointer,
-		related: pipe(
-			finding.related,
-			UndefinedOr.map((sites) =>
-				Arr.map(sites, (site) => ({
-					document: site.document ?? resolution.document,
-					pointer: site.pointer
-				}))
-			)
-		),
+		related: finding.related,
 		scope: finding.scope ?? "element",
 		severity: "refusal",
 		specSection: specSectionUrl(resolution.line, finding.anchor)
@@ -667,7 +666,6 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 			: { document: author.configDocument, requirement }
 
 	return {
-		added: new Set(Arr.difference(extra.names, names)),
 		checkRefused: new Set(
 			Arr.map(
 				Arr.filter(
@@ -680,19 +678,46 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 		diagnostics,
 		schemes: Arr.getSomes(Arr.map(all, (one) => Option.fromUndefinedOr(one.scheme))),
 		supplied,
-		unusable: [
-			...Arr.filter(names, (_, index) => built[index]?.scheme === undefined),
-			...Arr.filter(
-				extra.names,
-				(name, index) => !names.includes(name) && extra.built[index]?.scheme === undefined
+		unusable: new Map([
+			...Arr.flatMap(names, (name, index): readonly (readonly [string, UnusableScheme])[] =>
+				built[index]?.scheme === undefined
+					? [
+							[
+								name,
+								{
+									origin: {
+										document: resolution.document,
+										pointer: formatPointer(["components", "securitySchemes", name])
+									},
+									source: "spec"
+								}
+							]
+						]
+					: []
+			),
+			...Arr.flatMap(extra.names, (name, index): readonly (readonly [string, UnusableScheme])[] =>
+				author !== undefined && !names.includes(name) && extra.built[index]?.scheme === undefined
+					? [
+							[
+								name,
+								{
+									origin: {
+										document: author.configDocument,
+										pointer: formatPointer(["security", "add", "schemes", name])
+									},
+									source: "author-supplied"
+								}
+							]
+						]
+					: []
 			)
-		]
+		])
 	}
 })
 
 interface Scope {
 	readonly declared: ReadonlyMap<string, SecurityScheme>
-	readonly unusable: ReadonlySet<string>
+	readonly unusable: ReadonlyMap<string, UnusableScheme>
 }
 
 /**
@@ -709,7 +734,7 @@ interface Lookup {
 const lookupOf = (schemes: SchemeNormalization): Lookup => ({
 	author: {
 		declared: new Map(Arr.map(schemes.schemes, (scheme) => [scheme.name, scheme])),
-		unusable: new Set(schemes.unusable)
+		unusable: schemes.unusable
 	},
 	spec: {
 		declared: new Map(
@@ -718,7 +743,9 @@ const lookupOf = (schemes: SchemeNormalization): Lookup => ({
 				(scheme) => [scheme.name, scheme]
 			)
 		),
-		unusable: new Set(Arr.filter(schemes.unusable, (name) => !schemes.added.has(name)))
+		unusable: new Map(
+			Arr.filter([...schemes.unusable], ([, unusable]) => unusable.source === "spec")
+		)
 	}
 })
 
@@ -795,7 +822,7 @@ interface Named {
 	 * The entries come from the author config, which check never reads.
 	 */
 	readonly supplied: boolean
-	readonly unusable: ReadonlySet<string>
+	readonly unusable: ReadonlyMap<string, UnusableScheme>
 }
 
 /**
@@ -805,14 +832,15 @@ interface Named {
 const nameRefusal = (resolution: Resolution, named: Named): Option.Option<Finding> => {
 	const { name, resolved } = named
 	const pointer = childPointer(named.pointer, name)
-	if (named.unusable.has(resolved)) {
+	const unusable = named.unusable.get(resolved)
+	if (unusable !== undefined) {
 		return Option.some({
 			anchor: "security-requirements-name",
 			code: "SEC-02/unusable-scheme",
 			element: "Security Requirement Object",
 			message: "The requirement names a security scheme that is refused.",
 			pointer,
-			related: [{ pointer: formatPointer(["components", "securitySchemes", resolved]) }]
+			related: [unusable.origin]
 		})
 	}
 

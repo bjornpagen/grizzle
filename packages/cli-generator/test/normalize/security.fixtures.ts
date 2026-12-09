@@ -112,7 +112,9 @@ export type SecurityFeature =
 	| "conflicting Authorization"
 	| "undeclared scheme named"
 	| "unusable scheme named"
+	| "unusable added scheme named"
 	| "operation refused with no alternative left"
+	| "author requirement left no alternative"
 	| "anonymous alternative"
 	| "added scheme applied"
 	| "added scheme collides"
@@ -398,7 +400,10 @@ const configMembers = (sketch: SecuritySketch): Readonly<Record<string, Json>> =
 		: {}
 }
 
-/** A diagnostic as the model states it: its document, code, scope, pointer and related pointers, never its prose. */
+/**
+ * A diagnostic as the model states it: its document, code, scope, pointer and related sites (each its document and
+ * pointer, `siteText`), never its prose.
+ */
 type Located = Readonly<{
 	document: string
 	code: string
@@ -406,6 +411,9 @@ type Located = Readonly<{
 	pointer: string
 	related: ReadonlyArray<string>
 }>
+
+/** A related site as the model states it: its document, then its pointer. */
+const siteText = (document: string, pointer: string): string => `${document} ${pointer}`
 
 /** A scheme as the model records it. */
 type ModelScheme = Readonly<{
@@ -534,8 +542,11 @@ const built = (
 	})
 }
 
-/** The schemes a scope reaches by name: usable ones, and the names of the unusable. */
-type Scope = Readonly<{ usable: ReadonlyMap<string, ModelScheme>; unusable: ReadonlySet<string> }>
+/** The schemes a scope reaches by name: usable ones, and the unusable ones with the site each is declared or added at. */
+type Scope = Readonly<{
+	usable: ReadonlyMap<string, ModelScheme>
+	unusable: ReadonlyMap<string, string>
+}>
 
 /** Whether a scheme writes the one Authorization header: http, OAuth 2, OpenID Connect, or an apiKey header so named. */
 const setsAuthorization = (scheme: ModelScheme, kinds: ReadonlyMap<string, Kind>): boolean =>
@@ -547,11 +558,14 @@ const setsAuthorization = (scheme: ModelScheme, kinds: ReadonlyMap<string, Kind>
 				: kind.type === "http" || kind.type === "oauth2" || kind.type === "openIdConnect"
 	})
 
+/** Where a scheme of `source` named `name` is declared or added: in the spec, or in the author config. */
+const originAt = (source: ModelScheme["source"], name: string): string =>
+	source === "spec"
+		? siteText(entryText, `/components/securitySchemes/${token(name)}`)
+		: siteText(configText, `/security/add/schemes/${token(name)}`)
+
 /** Where a scheme is declared or added. */
-const originOf = (scheme: ModelScheme): string =>
-	scheme.source === "spec"
-		? `/components/securitySchemes/${token(scheme.name)}`
-		: `/security/add/schemes/${token(scheme.name)}`
+const originOf = (scheme: ModelScheme): string => originAt(scheme.source, scheme.name)
 
 /** A list judged: what each alternative raises, and the alternatives that stay. */
 type Judged = Readonly<{ findings: ReadonlyArray<Located>; kept: ReadonlyArray<Requirement> }>
@@ -571,14 +585,15 @@ const judged = (
 			if (scope.usable.has(name)) {
 				return []
 			}
-			return scope.unusable.has(name)
+			const unusable = scope.unusable.get(name)
+			return unusable !== undefined
 				? [
 						{
 							document,
 							code: "SEC-02/unusable-scheme",
 							scope: "element",
 							pointer: `${at}/${token(name)}`,
-							related: [`/components/securitySchemes/${token(name)}`]
+							related: [unusable]
 						}
 					]
 				: [
@@ -681,15 +696,22 @@ export const expectedOf = (sketch: SecuritySketch): SecurityModel => {
 		unusableNames(addedSchemes, added),
 		(name) => !declaredNames.has(name)
 	)
+	const declaredUnusable = Arr.map(
+		unusableNames(sketch.declared, declared),
+		(name) => [name, originAt("spec", name)] as const
+	)
 	const specScope: Scope = {
 		usable: new Map(Arr.map(usableOf(declared), (scheme) => [scheme.name, scheme])),
-		unusable: new Set(unusableNames(sketch.declared, declared))
+		unusable: new Map(declaredUnusable)
 	}
 	const authorScope: Scope = {
 		usable: new Map(
 			Arr.map([...usableOf(declared), ...usableOf(added)], (scheme) => [scheme.name, scheme])
 		),
-		unusable: new Set([...unusableNames(sketch.declared, declared), ...addedUnusable])
+		unusable: new Map([
+			...declaredUnusable,
+			...Arr.map(addedUnusable, (name) => [name, originAt("author-supplied", name)] as const)
+		])
 	}
 	const kinds = new Map([
 		...Arr.map(sketch.declared, (scheme) => [`spec ${scheme.name}`, scheme.kind] as const),
@@ -737,7 +759,7 @@ export const expectedOf = (sketch: SecuritySketch): SecurityModel => {
 					pointer: "/paths/~1a/get",
 					related: Option.match(operationPolicy, {
 						onNone: () => [],
-						onSome: (chosen) => [chosen.pointer]
+						onSome: (chosen) => [siteText(chosen.document, chosen.pointer)]
 					})
 				}
 			]
@@ -784,7 +806,9 @@ export const actualOf = (sketch: SecuritySketch) =>
 				code: diagnostic.code,
 				scope: diagnostic.scope,
 				pointer: String(diagnostic.pointer),
-				related: Arr.map(diagnostic.related ?? [], (site) => String(site.pointer))
+				related: Arr.map(diagnostic.related ?? [], (site) =>
+					siteText(site.document, String(site.pointer))
+				)
 			}))
 		}
 	})
@@ -872,7 +896,25 @@ export const securityFeatures = (
 			"undeclared scheme named"
 		],
 		[codes.has("SEC-02/unusable-scheme"), "unusable scheme named"],
+		[
+			Arr.some(
+				model.findings,
+				(found) =>
+					found.code === "SEC-02/unusable-scheme" &&
+					Arr.some(found.related, (site) => Str.startsWith(configText)(site))
+			),
+			"unusable added scheme named"
+		],
 		[codes.has("SEC-06/no-satisfiable-alternative"), "operation refused with no alternative left"],
+		[
+			Arr.some(
+				model.findings,
+				(found) =>
+					found.code === "SEC-06/no-satisfiable-alternative" &&
+					Arr.some(found.related, (site) => Str.startsWith(configText)(site))
+			),
+			"author requirement left no alternative"
+		],
 		[
 			Option.exists(model.alternatives, (kept) =>
 				Arr.some(kept, (requirement) => requirement.length === 0)
