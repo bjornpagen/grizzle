@@ -90,6 +90,8 @@ Call `theory-rest.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
 
 > **Verdict: ACCEPTED** (S-MODEL, small, P4). ordinaryOf (analysis/schema.ts:381) reports a broken ownership invariant as MalformedDescription with a write-specific message, and claimsMemberships reuses it for unit members (schema.ts:429-460), where the message is wrong. The invariant is ownership's: read it with defined or defect. At `packages/engine/src/analysis/schema.ts:381`.
 
+> **Status:** fixed bddd0860 — ordinaryOf reads ownership's invariant with defined (a defect naming the relation), never a MalformedDescription with a write's message; checkedEntryOf's field lookup likewise, and claimsMemberships takes a key field's type from the relation it already holds rather than a second lookup in role.base.
+
 4. **Promote `WritableEntry`'s filter state to a top-level discriminated union; delete `FilteredEntry`'s intersection hack and `entryRows`'s per-call object copy**
    - **Defect:** `packages/engine/src/analysis/schema.ts`: `CheckedEntry`, `FilteredEntry`, `HeldRows`, `entryRows`, `RoleWrite`, `roleWriteRows`, `checkedEntryOf` (and `WritableEntry` in `#compiler/schema/entry.ts`).
      - Because `WritableEntry<R, F>` nests `filter: { kind: "none" } | { kind: "query", ... }` inside a flat struct, TypeScript cannot narrow `entry` by switching on `entry.filter.kind`. To work around this, `FilteredEntry` is defined as an intersection hack (`CheckedEntry & { readonly filter: Extract<CheckedEntry["filter"], { readonly kind: "query" }> }`) and `entryRows` allocates a shallow copy `{ ...entry, filter }` on every call purely to satisfy the typechecker.
@@ -137,6 +139,8 @@ Call `theory-rest.4`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
    - **What this deletes and prevents:** Deletes `EntryFilter`'s `{ kind: "none" }` sentinel, the `FilteredEntry` intersection/Extract hack, the `{ ...entry, filter }` copy in `entryRows`, and the duplicated `name`/`mode`/`loc` fields and divergent `relation` vs `writable.target` paths on `RoleWrite`. Makes accessing `.filter` on an unfiltered entry a compile error and eliminates defensive copying.
 
 > **Verdict: ACCEPTED** (S-MODEL, small, P4). FilteredEntry is an intersection type (analysis/schema.ts:253), entryRows copies {...entry, filter} per call (schema.ts:270-278), and RoleWrite restates fields (schema.ts:232-246). Make the filter state a discriminated union on WritableEntry and drop the copy. At `packages/engine/src/analysis/schema.ts:253`.
+
+> **Status:** fixed bddd0860 — WritableEntry is a union on `kind`, `unfiltered` or `filtered` with its EntryFilter (no `none` arm), so FilteredEntry is that arm, not an intersection, and entryRows returns the entry without copying it; RoleWrite holds its `target` relation once beside its `whole` or `rows` arm, so roleWrites and WrittenEntry (physical/ddl/roles.ts) and the per-arm switches in write/frontend/compile.ts, member-facts.ts and adapter/served/refusals.ts are deleted. Generated SQL byte-identical.
 
 5. **Partition `OwnedField` into written vs generated fields once to eliminate the temporal-coupling lie in `unwrittenRead` and the conflated `undefined` / decoupled `above` predicate in `GenerationRow`**
    - **Defect:** `packages/engine/src/analysis/schema.ts`: `unwrittenRead`, `GenerationRow`.
