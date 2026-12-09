@@ -296,10 +296,10 @@ export const loginRoleExchange =
 export const variantRearranged =
 	"a variant's arms changed otherwise than in place: an arm of a code past every arm's (appended to its roster or taken into its subset), an arm of no field taken in or left out, or a field appended to the arm of its greatest code migrate in place; an arm with fields left out of the subset or taken in below an arm's code, and a field removed, retyped or added to another arm, rewrite every stored value: a custom migration"
 
-/** What a migration drops: an object of every kind but those no step drops (the schema, its ledger, its rule judge,
- * extensions and the database's defaults outlive it, the judge since its arm's trigger names it and PostgreSQL refuses
- * to drop a function a trigger runs; a validation installs nothing; privileges and
- * memberships are revoked, never dropped), and a column. */
+/** What a migration drops: an object of every kind but those no step drops (the ledger, the rule judge, extensions and
+ * the database's defaults outlive it, the judge since its arm's trigger names it and PostgreSQL refuses to drop a
+ * function a trigger runs; a validation installs nothing; privileges and memberships are revoked, never dropped), and a
+ * column. A schema it drops is a level's, after everything in it; the installed schema's removal is refused (remove). */
 type Dropped =
 	| Exclude<
 			PhysicalKind,
@@ -313,10 +313,10 @@ type Dropped =
  * switched off beside them; then the roles and their schemas, the stored tables before
  * what they read, the functions, the law
  * columns and columns, the tables over the domains they use, the domains and the declared functions' row types over the
- * constants their CHECKs read, and the constants and the function owner last, which RESTRICT refuses to drop while
- * anything still reads one and DROP ROLE while it owns a function. Within a kind, each step keeps its own
- * order: publish.removed the reverse install order, so a stored table goes before the lower one it reads, a table
- * before one it references and a constant before the one its body reads; and a level's schema after everything in it. */
+ * constants their CHECKs read, the constants, which RESTRICT refuses to drop while anything still reads one, the
+ * function owner after them, which DROP ROLE refuses while it owns a function, and a level's schema after everything
+ * in it. Within a kind, each step keeps its own order: publish.removed the reverse install order, so a stored table
+ * goes before the lower one it reads, a table before one it references and a constant before the one its body reads. */
 const dropOrder: { readonly [K in Dropped]: number } = {
 	policy: 0,
 	view: 1,
@@ -353,8 +353,8 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 	domain: 15,
 	rowType: 15,
 	constant: 16,
-	functionOwner: 16,
-	schema: 17
+	functionOwner: 17,
+	schema: 18
 }
 
 /** SET CONSTRAINTS ALL IMMEDIATE, before Structure's first data step (holdsDataSteps): an UPDATE of rows the
