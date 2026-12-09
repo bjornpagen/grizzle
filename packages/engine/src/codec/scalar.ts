@@ -17,6 +17,7 @@ import {
 import type { Encoder } from "#compiler/ir/products.ts"
 import {
 	baseOf,
+	heldBases,
 	type Carrier,
 	isFloatType,
 	onlyOf,
@@ -194,17 +195,11 @@ const variantSpecOf = (variant: VariantInfo, codes: Codebook): CarrierSpec => {
  * Every roster a type reads codes of: a closed id's and a set's own, a variant's tag's and those of each of its arms'
  * fields, through domains.
  */
-export const rostersIn = (type: ScalarType): ReadonlyArray<Roster> => {
-	const base = baseOf(type)
-	if (base.carrier === "variant") {
-		return [
-			base.variant.roster,
-			...base.variant.arms.flatMap((arm) => arm.fields.flatMap((f) => rostersIn(f.type)))
-		]
-	}
-	const roster = rosterOf(type)
-	return roster === undefined ? [] : [roster]
-}
+export const rostersIn = (type: ScalarType): ReadonlyArray<Roster> =>
+	heldBases(type).flatMap((base) => {
+		const roster = base.carrier === "variant" ? base.variant.roster : rosterOf(base)
+		return roster === undefined ? [] : [roster]
+	})
 
 /** A parameter text, minted by the encoders of this module alone: the canonical text of an admitted value. */
 const paramText = nominal<string, ParamText>()

@@ -3,7 +3,7 @@
  * persistent expression of the schema calls it, before every object that calls it, and every role may call it.
  *
  * The property: over a schema whose relation Links resolves an href against a base (Text.resolveReference) in a
- * generated field, a row check or its href's domain, or nowhere, and a login of a role that writes Links and a role
+ * generated field, a row check, its href's domain or the arm check of a variant it holds, or nowhere, and a login of a role that writes Links and a role
  * that reads it alone, the installation creates the library function, by the name its definition's digest gives it,
  * exactly where the schema calls it; it revokes it from PUBLIC and grants each role EXECUTE on it by its two text
  * parameters; it creates it before every statement that calls it, and every object whose statements call it waits for
@@ -28,8 +28,8 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { libraryIdentity } from "#compiler/physical/ddl/library.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
-import { domain } from "#compiler/public/fields.ts"
-import { check, login, relation, schema } from "#compiler/public/schema.ts"
+import { domain, variant } from "#compiler/public/fields.ts"
+import { check, closed, login, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { generatedField } from "#compiler/schema/relation.ts"
@@ -41,12 +41,18 @@ import { Id } from "#test/support/ids.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** Where the schema calls Text.resolveReference. */
-type Use = "a generated field" | "a row check" | "a domain's predicate" | "nowhere"
+type Use =
+	| "a generated field"
+	| "a row check"
+	| "a domain's predicate"
+	| "a variant's arm check"
+	| "nowhere"
 
 const uses: Arr.NonEmptyReadonlyArray<Use> = [
 	"a generated field",
 	"a row check",
 	"a domain's predicate",
+	"a variant's arm check",
 	"nowhere"
 ]
 
@@ -62,13 +68,25 @@ const Unfragmented = domain(
 	undefined
 )
 
+/** The roster of the variant Target's one arm. */
+const Kind = closed.unordered("Kind", ["link"])
+
+/** A variant whose one arm's check calls Text.resolveReference, a check its domain's CHECK holds. */
+const Target = variant(
+	"Target",
+	Kind,
+	{ link: { href: text } },
+	{ link: (a) => Logic.eq(Text.resolveReference(a.href, ""), a.href) }
+)
+
 /** The schema, its Links relation calling Text.resolveReference at `use`, and a login of a writer and a reader. */
 const built = (use: Use) => {
-	const fields = {
+	const plain = {
 		id: Id,
 		base: text,
 		href: use === "a domain's predicate" ? Unfragmented : text
 	}
+	const fields = use === "a variant's arm check" ? { ...plain, target: Target } : plain
 	const Links =
 		use === "a generated field"
 			? relation.generated("Links", fields, ["id"], (r) => ({
@@ -79,7 +97,7 @@ const built = (use: Use) => {
 		use === "a row check"
 			? [check("Resolved", Links, (r) => Logic.ne(Text.resolveReference(r.base, r.href), r.base))]
 			: []
-	const s = schema("Library", [Links], statements)
+	const s = schema("Library", use === "a variant's arm check" ? [Kind, Links] : [Links], statements)
 	return login(s, "desk", [
 		role(s, "writer", { Links }, { insert: ["Links"] }),
 		role(s, "reader", { Links }, { write: [] })
@@ -207,6 +225,12 @@ export const aLibraryFunctionIsInstalledExactlyWhereAPersistentExpressionCallsIt
 					original: "\treturn [...called].toSorted(compareStrings)",
 					replacement: "\treturn []",
 					why: "No schema installs the library function, so every call of it is refused as UninstalledFunction."
+				},
+				{
+					file: "packages/engine/src/physical/ddl/constants.ts",
+					original: "\t\t\t\troots.push(unwrap(predicateTree(check)))",
+					replacement: "",
+					why: "A variant's arm check is no persistent expression, so the library function only it calls is refused as UninstalledFunction."
 				},
 				{
 					file: "packages/engine/src/physical/ddl/roles.ts",

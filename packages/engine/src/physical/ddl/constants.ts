@@ -61,7 +61,15 @@ import {
 import { baseTypeRef } from "#compiler/ir/physical.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import { closedCell } from "#compiler/ir/rel.ts"
-import { baseOf, rosterOf, type ScalarType, textOf, typeLabel } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	heldBases,
+	type PlainType,
+	rosterOf,
+	textOf,
+	typeLabel,
+	type VariantInfo
+} from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { literalKey } from "#compiler/laws/model/names.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
@@ -1128,10 +1136,20 @@ export const namesConstant = (b: InstallBuilder, roster: HeldName): ObjectName =
 const int = (value: number): Expr => lit.int(value, types.integer)
 
 /**
+ * The plain types the installation stores from `model`: each a stored relation's field holds (ir/scalar.ts heldBases),
+ * every field of every arm of a variant one holds among them, so every variant the owned schema holds (schema/own.ts
+ * OwnedVariant), every one a stored relation's field holds, is read here whole.
+ */
+const storedBases = (model: LawModel): ReadonlyArray<PlainType> =>
+	[...model.relations.values()].flatMap((r) => r.relation.fields.flatMap((f) => heldBases(f.type)))
+
+/**
  * The scalar expressions the installation lowers into its tables and domains from `model`, the roots of each: every
  * stored relation's generated field, its law model's table natives' (a table's CHECK, a law column's term and guard, a
- * closed check's guards), and each declared domain's predicate. What a set literal or cast among them names (setRosters) and
- * the library functions they call (physical/ddl/library.ts libraryCalls) are installed for them.
+ * closed check's guards), each declared domain's predicate, and each arm check of each variant it stores (storedBases),
+ * which the variant's domain's CHECK holds (physical/ddl/variants.ts), in variant name order. What a set literal or cast
+ * among them names (setRosters) and the library functions they call (physical/ddl/library.ts libraryCalls) are
+ * installed for them.
  */
 export const persistentExprs = (model: LawModel): ReadonlyArray<ScalarExpr> => {
 	const roots: Array<ScalarExpr> = []
@@ -1173,30 +1191,32 @@ export const persistentExprs = (model: LawModel): ReadonlyArray<ScalarExpr> => {
 			roots.push(unwrap(predicateTree(check.predicate)))
 		}
 	}
+	const variants = new Map<string, VariantInfo>()
+	for (const base of storedBases(model)) {
+		if (base.carrier === "variant") {
+			variants.set(base.variant.name, base.variant)
+		}
+	}
+	for (const [, variant] of [...variants].toSorted(([x], [y]) => compareStrings(x, y))) {
+		for (const { check } of variant.arms) {
+			if (check !== undefined) {
+				roots.push(unwrap(predicateTree(check)))
+			}
+		}
+	}
 	return roots
 }
 
-/** The rosters some set is typed over: each a field of a stored relation holds a set of, or a persistent expression
- * the installation lowers holds a set of (persistentExprs), so every bits domain a column, a literal or a cast names
- * is installed. */
-const setRosters = (b: InstallBuilder): ReadonlySet<HeldName> => {
-	const out = new Set<HeldName>()
-	const note = (t: ScalarType): void => {
-		const base = baseOf(t)
-		if (base.carrier === "bits") {
-			out.add(base.roster.closed)
-		}
-	}
-	for (const r of b.model.relations.values()) {
-		for (const f of r.relation.fields) {
-			note(f.type)
-		}
-	}
-	for (const e of exprClosure(persistentExprs(b.model))) {
-		note(e.type)
-	}
-	return out
-}
+/** The rosters some set is typed over: each a value the installation stores holds a set of (storedBases), or a value of
+ * a persistent expression the installation lowers does (persistentExprs), so every bits domain a column, a variant's
+ * arm, a literal or a cast names is installed. */
+const setRosters = (b: InstallBuilder): ReadonlySet<HeldName> =>
+	new Set(
+		[
+			...storedBases(b.model),
+			...exprClosure(persistentExprs(b.model)).flatMap((e) => heldBases(e.type))
+		].flatMap((base) => (base.carrier === "bits" ? [base.roster.closed] : []))
+	)
 
 /**
  * Each roster's objects, in roster name order, after the schema:

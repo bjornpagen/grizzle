@@ -907,6 +907,18 @@ export const baseOf = (t: ScalarType): PlainType =>
 	t.domain === undefined ? t : baseOf(t.domain.base)
 
 /**
+ * The plain types a value of `t` holds: its base, then, for a variant, those each field of each of its arms holds, in
+ * the arms' order, through their domains. Every carrier a stored value of `t` reads is among them, a set's bits a
+ * variant's arm holds among them, so a walk of what an installation stores reads them, never its fields' bases alone.
+ */
+export const heldBases = (t: ScalarType): ReadonlyArray<PlainType> => {
+	const base = baseOf(t)
+	return base.carrier === "variant"
+		? [base, ...base.variant.arms.flatMap((arm) => arm.fields.flatMap((f) => heldBases(f.type)))]
+		: [base]
+}
+
+/**
  * A float type's carrier, real's or double precision's, whose two zeros are one value under PostgreSQL's equality and
  * two values, -0 and +0; undefined for a type of any other carrier.
  */
