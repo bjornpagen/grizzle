@@ -1,8 +1,8 @@
 /**
  * What probe-ranges.test.ts reads: its box of probed containments, each of a mutable relation W whose rows a selection
  * admits naming the row before them, selected by a comparison of one of W's columns with a constant; and every read of W
- * a probe of the containment makes, with the columns it binds by equality, those it compares, and the index its
- * routine's advice reads it through (sql/advice.ts).
+ * a probe of the containment makes, with the columns it binds by equality, those it compares, the index its routine's
+ * advice reads it through (sql/advice.ts) and how that advice joins it to the rows before it.
  */
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
@@ -87,7 +87,9 @@ const schemaOf = (shape: Shape) =>
 /**
  * A read of W in a probe's routine: the routine, its read's alias, the columns it binds by equality and those it
  * compares with no equality besides, by their installed names, and the index its routine's advice reads it through, by
- * its keys' columns in order and whether it is unique; none where the advice reads it through none.
+ * its keys' columns in order and whether it is unique; none where the advice reads it through none. `joined`, how the
+ * advice joins the level it stands in to the rows before it, by a nested loop plain, materialized or memoized; none
+ * where no nested loop joins it.
  */
 interface ProbeRead {
 	readonly routine: string
@@ -97,6 +99,7 @@ interface ProbeRead {
 	readonly index:
 		| { readonly name: string; readonly keys: ReadonlyArray<string>; readonly unique: boolean }
 		| undefined
+	readonly joined: NestedLoop | undefined
 }
 
 /** A read of W, its alias the group. */
@@ -107,7 +110,16 @@ const comparisonOf = regex('"(r\\d+)"\\."([a-z_]+)" (=|<=|>=|<|>) ', "g")
 
 /** An item of advice reading an alias through an index, `INDEX_SCAN(<alias>@<level> <schema>.<index>)` or an index-only
  * one, as sql/advice.ts prints it. */
-const indexItem = regex("INDEX(?:_ONLY)?_SCAN\\((r\\d+)@[^ ()]+ [a-z_]+\\.([a-z0-9_]+)\\)", "g")
+const indexItem = regex("INDEX(?:_ONLY)?_SCAN\\((r\\d+)@([^ ()]+) [a-z_]+\\.([a-z0-9_]+)\\)", "g")
+
+/** How a nested loop joins its inner side, as pg_plan_advice names it: plain, materialized or memoized. */
+const nestedLoops = ["PLAIN", "MATERIALIZE", "MEMOIZE"] as const
+
+type NestedLoop = (typeof nestedLoops)[number]
+
+/** An item of advice joining an alias by a nested loop, `NESTED_LOOP_<method>(<alias>@<level>)`, as sql/advice.ts
+ * prints it. */
+const nestedLoopItem = regex("NESTED_LOOP_(PLAIN|MATERIALIZE|MEMOIZE)\\((r\\d+)@[^ ()]+\\)", "g")
 
 /** Every read of W in a probe's routine `shape`'s installation creates. */
 export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
@@ -125,8 +137,17 @@ export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
 		}))
 		const advised = Arr.map(Arr.fromIterable(Str.matchAll(indexItem)(s.advice)), (m) => ({
 			alias: defined(m[1], "an advised alias"),
-			name: defined(m[2], "an advised index")
+			level: defined(m[2], "an advised alias's level"),
+			name: defined(m[3], "an advised index")
 		}))
+		const joins = new Map(
+			Arr.flatMap(Arr.fromIterable(Str.matchAll(nestedLoopItem)(s.advice)), (m) =>
+				Arr.map(
+					Arr.filter(nestedLoops, (n) => n === m[1]),
+					(n): [string, NestedLoop] => [defined(m[2], "a joined alias"), n]
+				)
+			)
+		)
 		return Arr.map(Arr.fromIterable(Str.matchAll(readOfW)(text)), (m): ProbeRead => {
 			const alias = defined(m[1], "a read's alias")
 			const own = Arr.filter(conjuncts, (c) => c.alias === alias)
@@ -145,10 +166,8 @@ export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
 					(column) => !Arr.contains(equal, column)
 				)
 			)
-			const name = Option.map(
-				Arr.findFirst(advised, (a) => a.alias === alias),
-				(a) => a.name
-			)
+			const read = Arr.findFirst(advised, (a) => a.alias === alias)
+			const name = Option.map(read, (a) => a.name)
 			const index = Option.flatMap(name, (n) =>
 				Arr.findFirst(installation.indexes, (x) => x.index.name === n)
 			)
@@ -163,6 +182,10 @@ export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
 						keys: Arr.map(x.keys, (k) => keyTermText(k.column)),
 						unique: x.unique
 					})),
+					Option.getOrUndefined
+				),
+				joined: read.pipe(
+					Option.flatMapNullishOr((a) => joins.get(a.level)),
 					Option.getOrUndefined
 				)
 			}

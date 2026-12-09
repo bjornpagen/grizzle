@@ -1179,9 +1179,10 @@ const fencedAt = (
 
 /**
  * `source` read at `equalities` in `scope`, LATERAL as `lateral` reads it (`restrictedAt`): again for each row of a key
- * set (keySetOf), which holds each key once, and once a value of what a fenced site reads of the rows before it
- * (siteReads); each node under it read at several reads held once in its own query's WITH, where the values it reads
- * of the rows before it are in scope, never in the region's.
+ * set (keySetOf), which holds each key once, and at the rows before a fenced site as LowerContext sourcePerValue reads
+ * them (siteReads), once a value of what it reads of them where its evaluation condenses; each node under it read at
+ * several reads held once in its own query's WITH, where the values it reads of the rows before it are in scope, never
+ * in the region's.
  */
 const readAt = (
 	scope: Env,

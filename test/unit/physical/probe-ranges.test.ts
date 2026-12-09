@@ -12,15 +12,21 @@
  * ~/.cache/qti-pie/ISEE-PARTS/docs/grizzle-findings.md, "A judge's read that ranges a key column beside its equalities
  * lands on the key").
  *
+ * The rows a probe reads W at hold each value its read reads of them once (their DISTINCT), so it reads W again for
+ * each, joined by a plain nested loop: a Memoize keyed by those values, PostgreSQL's cache and its bet on its
+ * estimates, would hold values no row repeats (lower/conservative/context.ts #lateralOf reads a source once a value,
+ * under a Memoize, only where its evaluation condenses, a take's or a fold's).
+ *
  * The box is exhausted: the selection compares W's key column n, its column a of no key, or its generated prior, which
  * the reverse probe binds by equality, above 0 or at most 100.
  *
  * Oracle: the specification, a rule probe's bound (physical/ddl/rules.ts: one probe of an index per written row): every
  * read of W a probe makes is advised an index scan of an index that reaches its rows in one descent, read off its
- * printed SQL and the installation's indexes, never the request the engine planned it from.
+ * printed SQL and the installation's indexes, never the request the engine planned it from; and joined to the rows it
+ * reads W at under no Memoize, read off its routine's advice.
  *
  * Features: a range of a key column past the probe's equalities; a range of a column no key holds; a comparison of a
- * column the probe binds; a read looked up by a unique key.
+ * column the probe binds; a read looked up by a unique key; a read joined to the rows it reads W at by a nested loop.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
@@ -39,15 +45,18 @@ type Reached =
 	| "a range of a column no key holds"
 	| "a comparison of a column the probe binds"
 	| "a read looked up by a unique key"
+	| "a read joined to the rows it reads W at by a nested loop"
 
-/** Every read of W a probe makes reaches its rows in one descent of the index its advice reads it through. */
+/** Every read of W a probe makes reaches its rows in one descent of the index its advice reads it through, under no
+ * Memoize. */
 export const everyProbesReadReachesItsRowsInOneDescent = property.exhaust(finite(shapeGen), {
 	needs: {},
 	situations: [
 		"a range of a key column past the probe's equalities",
 		"a range of a column no key holds",
 		"a comparison of a column the probe binds",
-		"a read looked up by a unique key"
+		"a read looked up by a unique key",
+		"a read joined to the rows it reads W at by a nested loop"
 	] satisfies ReadonlyArray<ReachedOf<Reached>>,
 	check: (_, c: Case<Reached>) => (shape: Shape) =>
 		Effect.sync(() => {
@@ -72,15 +81,23 @@ export const everyProbesReadReachesItsRowsInOneDescent = property.exhaust(finite
 				if (read.index?.unique === true) {
 					c.note("a read looked up by a unique key")
 				}
+				if (read.joined !== undefined) {
+					c.note("a read joined to the rows it reads W at by a nested loop")
+				}
 				assert.ok(
 					oneDescent(read),
 					`${read.routine} reads W as ${read.alias}, binding (${Arr.join(read.equal, ", ")}) and comparing (${Arr.join(read.ranged, ", ")}), through ${read.index === undefined ? "no index" : `${read.index.name}(${Arr.join(read.index.keys, ", ")})`}, which leads with what it binds and then what it compares, or is a unique index all of whose keys it binds`
+				)
+				assert.notEqual(
+					read.joined,
+					"MEMOIZE",
+					`${read.routine} joins its read of W as ${read.alias} through a Memoize, keyed by values each row it reads W at holds once`
 				)
 			}
 		}),
 	oracle: {
 		kind: "specification",
-		name: "a rule probe's bound (physical/ddl/rules.ts): one descent of an index per written row"
+		name: "a rule probe's bound (physical/ddl/rules.ts): one descent of an index per written row, under no Memoize"
 	},
 	box: "a probed containment over a mutable relation whose selection compares its key column n, its column a of no key or its generated prior, above 0 or at most 100",
 	kept: [],
@@ -98,6 +115,12 @@ export const everyProbesReadReachesItsRowsInOneDescent = property.exhaust(finite
 			replacement:
 				'\t\t\t\t? [{ kind: "keyed" as const, method: "btree" as const, within: keys }]\n',
 			why: "A unique index all of whose keys a law's request names serves it though the request ranges one of them: the probe ranging n lands on W's primary key (s, n), a range of n within the sitting."
+		},
+		{
+			file: "packages/engine/src/lower/conservative/context.ts",
+			original: "\t\t\tcondenses(node) &&\n",
+			replacement: "",
+			why: "A rule's every read at the values of the rows before it is read once a value where each is of a type a hash class serves, its evaluation condensing or not: the reverse probe's read of W, binding s, held and prior at the distinct rows a write removes, is joined through a Memoize keyed by values no row repeats."
 		}
 	]
 })

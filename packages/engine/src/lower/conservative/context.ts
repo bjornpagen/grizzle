@@ -427,6 +427,51 @@ const subtreeOf = (node: RelNode): ReadonlySet<NodeId> => {
 }
 
 /**
+ * Whether one evaluation of a node of each kind delivers a bounded part of the rows it reads, however many it reads:
+ * a take its input's first k by an order (Take, ApproximateNearest), a fold one row a group of them (Group,
+ * OrderedSetAggregate).
+ */
+const condensingKinds: { readonly [K in RelKind]: boolean } = {
+	Base: false,
+	Closed: false,
+	Context: false,
+	InputSet: false,
+	Delta: false,
+	MatchRegion: false,
+	Filter: false,
+	ProjectSet: false,
+	SemiJoin: false,
+	AntiJoin: false,
+	Union: false,
+	Intersect: false,
+	Difference: false,
+	Take: true,
+	Group: true,
+	Produce: false,
+	Recursive: false,
+	SelfRef: false,
+	ApproximateNearest: true,
+	OrderedResult: false,
+	Attach: false,
+	Forbid: false,
+	Window: false,
+	OrderedSetAggregate: true,
+	Step: false,
+	Call: false
+}
+
+/**
+ * Whether one evaluation of `node` condenses: its subtree through data inputs holds a node that delivers a bounded part
+ * of the rows it reads (`condensingKinds`), so the evaluation reads rows it does not deliver, by no bound of those it
+ * does. Once a node (its subtree is immutable).
+ */
+const condensing = new WeakMap<RelNode, boolean>()
+const condenses = (node: RelNode): boolean =>
+	condensing.getOrInsertComputed(node, () =>
+		postorder<RelNode>([node], inputsOf).some((n) => condensingKinds[n.kind])
+	)
+
+/**
  * `env` with each node of `restricted` read at its equalities' values alone, beside those it restricts: wherever the
  * node is lowered in the scope, it is lowered where it is read (lower/shapes dispatchIn), never as a CTE or a carrier,
  * its rows those at the values (LowerContext `lower`), so a restriction a fence would stop at its edge stands inside it
@@ -1743,14 +1788,19 @@ export class LowerContext {
 	}
 
 	/**
-	 * How a rule's source read LATERAL where `lateral` reads the rows before it (sql/ast.ts Lateral): once for each
-	 * distinct value of what it reads of them (`perValue`) where each is of a type a hash class serves
-	 * (scalar/registry.ts "hashing"), the values PostgreSQL keys its cache by, so rows repeating a value read it once (a
-	 * take bound at its rows' values its first k once for rows repeating one, lower/shapes/take takeShape); else again for
-	 * each row.
+	 * How a rule's source read LATERAL where `lateral` reads the rows before it (sql/ast.ts Lateral): again for each
+	 * row, n rows n evaluations, each its descents and the rows at its value, at most n × h pages beyond those rows for
+	 * an index of height h, where a cache keyed by their d distinct values reads d × h + n, a bet the planner makes on
+	 * its estimates and its cache's size that wins by h pages a repeated value where an evaluation delivers the rows it
+	 * reads; once for each distinct value of what it reads of them (`perValue`) where an evaluation condenses
+	 * (`condenses`), so rows repeating a value read the rows it does not deliver once (a take bound at its rows' values
+	 * its first k once for rows repeating one, lower/shapes/take takeShape), and each value is of a type a hash class
+	 * serves (scalar/registry.ts "hashing"), the values PostgreSQL keys its cache by.
 	 */
 	#lateralOf(node: RelNode, lateral: boolean): Lateral {
-		return lateral && this.#outerColumns(node).every((e) => hasCapability(e.type, "hashing"))
+		return lateral &&
+			condenses(node) &&
+			this.#outerColumns(node).every((e) => hasCapability(e.type, "hashing"))
 			? "perValue"
 			: lateral
 	}
