@@ -1264,13 +1264,7 @@ const cast = (x: unknown, to: unknown, key: ReadonlyArray<unknown>): Checked => 
 	const call = new Call(spelling.cast)
 	const a = call.term(x, "cast's operand")
 	const field = call.field(to, "the cast's target")
-	admitMintKey(
-		field.scalar,
-		key,
-		call.loc,
-		"Type.cast(x, to): two arguments",
-		"Type.cast(x, C, key)"
-	)
+	admitMintKey(field.desc, key, call.loc, "Type.cast(x, to): two arguments", "Type.cast(x, C, key)")
 	return call.finish(
 		{ kind: "cast", to: field.desc, arg: a.real },
 		{ kind: "cast", to: field.desc, arg: a.ph }

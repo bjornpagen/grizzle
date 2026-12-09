@@ -130,12 +130,13 @@ export const domainKey = boxAgreement(finite(word(domainKeyBox)), {
 
 /**
  * The database makes a consumer's domain's values under its keys alone: a cast, a drawn field and an accumulated field
- * into one take its keys, its own then its base's, never another's or one of them alone, and into any other type none; a
+ * into one take its keys, its own then its base's, never another's or one of them alone, an accumulated field into a
+ * variant whose arm holds one the domain's key, and into any other type none; a
  * clock bound to a domain's parameter takes its key by the parameter's name, and a declared function whose result
  * holds a domain takes each domain's key by its name; a domain over another is under a key of its own.
  */
 export const domainMint = boxAgreement(finite(word(domainMintBox)), {
-	box: "every position the database makes a domain's values at: a cast, a drawn field and an accumulated field, into a consumer's domain, a domain over another, natural and bigint, under its keys, none, another domain's, or one of a chain's alone; a clock of bigint, natural, a domain and a domain over another, under its key, none or another's; a declared function's result of its base, a domain and a domain over another, as a value, rows, one row and a variant's arm, under its keys, none, another's or one of a chain's alone; and a domain over another under a key of its own and under its base's",
+	box: "every position the database makes a domain's values at: a cast, a drawn field and an accumulated field, into a consumer's domain, a domain over another, natural and bigint, and an accumulated field into a variant whose arm holds a consumer's domain, under its keys, none, another domain's, or one of a chain's alone; a clock of bigint, natural, a domain and a domain over another, under its key, none or another's; a declared function's result of its base, a domain and a domain over another, as a value, rows, one row and a variant's arm, under its keys, none, another's or one of a chain's alone; and a domain over another under a key of its own and under its base's",
 	situations: [],
 	notes: () => [],
 	program: domainMintProgram,
@@ -156,6 +157,13 @@ export const domainMint = boxAgreement(finite(word(domainMintBox)), {
 			original: "\t\t: readonly [key: OwnKeyOf<F>, ...MintKeys<B>]",
 			replacement: "\t\t: readonly [key: OwnKeyOf<F>]",
 			why: "A mint into a domain over another takes its own key alone, so the holder of Outer's key makes values that are Cents's too: the cells under Outer's key alone are made and those under both keys refused; the program fails."
+		},
+		{
+			file: "packages/engine/src/types/fields/field.ts",
+			original:
+				"\t: [HeldKeys<F>] extends [never]\n\t\t? readonly []\n\t\t: readonly [key: HeldKeys<F>, ...keys: ReadonlyArray<HeldKeys<F>>]",
+			replacement: "\t: readonly []",
+			why: "A mint into a variant whose arm holds a consumer's domain takes no key, so an accumulated field of it makes the domain's values with none: the cell under no key is admitted and the one under the domain's key refused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/compute/compute.ts",

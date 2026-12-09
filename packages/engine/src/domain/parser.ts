@@ -46,9 +46,10 @@ interface FieldParser<H> {
 
 /**
  * The parse of `field`'s values, its checker derived once, here (see the header), under `keys`, the keys a mint into
- * the field takes (types/fields MintKey), one for each consumer's domain of its chain, its own first, each refused as
- * mintOf refuses it, so only the holder of a domain's keys builds its parser; a field of no consumer's domain takes
- * none. `parse(value)` reads the value as its base's type by the admission every caller's value of a field meets
+ * the field takes (types/fields MintKey), one for each consumer's domain the field holds a value of at any depth, a
+ * chain's own first, a range's endpoint's and a variant's arms' fields' among them, each refused as mintOf refuses
+ * it, so only the holder of a domain's keys builds a parser of a value holding one; a field of no consumer's domain
+ * takes none. `parse(value)` reads the value as its base's type by the admission every caller's value of a field meets
  * (scalar/values/identity.ts admitValue), under the codes of the rosters its type reads, and holds it to the field's
  * type by the one judgment of a value's domain on the host, over its patterns' automata (runtime/write/witness.ts
  * outsideDomain): the value the admission read where both hold it, its host value H, which the judgment judged and the
@@ -61,7 +62,7 @@ export const fieldParserOf = <H>(field: unknown, keys: ReadonlyArray<unknown>): 
 	const loc = captureLoc("schemaOf", [])
 	const described = describeFieldOrThrow(field, loc)
 	admitMintKey(
-		described.scalar,
+		described.desc,
 		keys,
 		loc,
 		"schemaOf(field): a field of no consumer's domain takes no key",

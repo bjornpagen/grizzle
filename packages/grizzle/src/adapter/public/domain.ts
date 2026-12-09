@@ -30,9 +30,11 @@ import {
  * predicate, a pattern or an arm's check by the domain, each an InvalidValue naming the type; any other value is
  * itself, its host type, `Marked<bigint, typeof centsKey>` for a domain over int8. Its encoded side is the host type
  * under no consumer's key (Unmarked), so `Schema.BigInt.pipe(Schema.decodeTo(schemaOf(Cents, centsKey)))` decodes a
- * wire's decimal text. `keys` are the keys a mint into the field takes, its own first, then its base's (MintKey), each
- * refused as mintOf refuses it, so only their holder builds a domain's schema, beside its mint: `export const Cents =
- * gDomain.schemaOf(CentsField, centsKey)`; a field of no consumer's domain takes none. A domain whose predicate does not
+ * wire's decimal text. `keys` are the keys a mint into the field takes (MintKey), one for each consumer's domain it
+ * holds a value of at any depth: a domain's own first, then its base's; a range's or a variant's the keys of the
+ * domains its endpoint or its arms' fields hold, `schemaOf(range(Cents), centsKey)`. Each is refused as mintOf refuses
+ * it, so only their holder builds the schema, beside its mint: `export const Cents = gDomain.schemaOf(CentsField,
+ * centsKey)`; a field of no consumer's domain takes none. A domain whose predicate does not
  * type is refused, thrown, as its schema's compile refuses it.
  */
 export const schemaOf = <F extends FieldBase & NoWriting>(

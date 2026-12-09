@@ -277,7 +277,7 @@ export const drawnField = <F extends FieldBase>(
 		throw builderRefusal("drawn", drawnTypes)
 	}
 	admitMintKey(
-		described.scalar,
+		described.desc,
 		rest,
 		builderLoc("drawn", []),
 		"drawn(type): one argument",
@@ -362,8 +362,9 @@ export const placeDescriptor: PlaceDescriptor = placed(
 /**
  * accumulated(type, start): a field of `type` grizzle fills on the host and PostgreSQL proves, a fold's accumulator or
  * a copy along a family axis, holding `start` at its axis's base. `start` is a value of `type`, checked here as every
- * literal of it is. A consumer's domain accumulates under its key, the one value `rest` holds (scalar/domain.ts
- * admitMintKey), since a fold makes its values from its members'.
+ * literal of it is. A consumer's domain accumulates under its keys, and a variant under the keys of the consumers'
+ * domains its arms' fields hold, the values `rest` holds (scalar/domain.ts admitMintKey), since a fold makes its values
+ * from its members'.
  */
 export const accumulatedField = <F extends FieldBase>(
 	type: F,
@@ -379,7 +380,7 @@ export const accumulatedField = <F extends FieldBase>(
 		throw builderRefusal("accumulated", valueType)
 	}
 	admitMintKey(
-		described.scalar,
+		described.desc,
 		rest,
 		builderLoc("accumulated", []),
 		"accumulated(type, start): two arguments",

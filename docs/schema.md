@@ -150,9 +150,11 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   pattern or an arm's check are each an InvalidValue naming the type, and any other value is decoded as itself, under
   the key, `Marked<bigint, typeof centsKey>`. Its encoded side is the base's host type under no key, so
   `Schema.BigInt.pipe(Schema.decodeTo(schemaOf(Cents, centsKey)))` decodes a wire's decimal text. It takes the keys a
-  mint into the field takes, its own first, then its base's, so only their holder builds a domain's schema, beside the
-  mint, where a boundary decodes the domain's values, a request's or a step input's; a closed id, a refined text or a
-  variant of no consumer's domain takes none (`schemaOf(Email)`). `digestOf(Value)` beside it is a variant's identity
+  mint into the field takes, one for each consumer's domain the field holds a value of at any depth, a domain's own
+  first, then its base's, and a range's or a variant's the keys of the domains its endpoint or its arms' fields hold,
+  `schemaOf(range(Cents), centsKey)`, so only their holder builds the schema, beside the mint, where a boundary decodes
+  the domain's values, a request's or a step input's; a closed id, a refined text or a variant of no consumer's domain
+  takes none (`schemaOf(Email)`). `digestOf(Value)` beside it is a variant's identity
   image of a host value, `Value.digest` as PostgreSQL computes it, byte for byte, or the codec's fault for a value no
   column holds. The entry is apart from `@bjornpagen/grizzle/runtime`, so a process that serves a login and decodes no
   stored type's values loads none of the text analysis a checker is derived by. No file holds a checker, so a module
@@ -169,7 +171,8 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
 - **The database makes a domain's values under its key.** Every place a value of a domain is made from values of
   other types takes the key after its own arguments, as `mintOf` takes it on the host: a cast,
   `Type.cast(Num.add(a, b), Cents, centsKey)`; a field grizzle fills, `drawn(TestNumber, testNumberKey)` and
-  `accumulated(Cents, toCents(0n), centsKey)`; a clock bound to a parameter of the domain, `clocked(program,
+  `accumulated(Cents, toCents(0n), centsKey)`, and a variant whose arms hold one, `accumulated(Priced, start,
+  centsKey)`, under the keys of the domains its arms' fields hold; a clock bound to a parameter of the domain, `clocked(program,
   { now: "millis" }, { now: millisKey })`, by the parameter's name; and a declared function whose result holds one at
   any depth, `fn("grade", { …, returns: row(Single) }, { QtiInteger: qtiIntegerKey })`, by the domain's name. A
   domain over another takes every key of its chain, its own first, `Type.cast(x, Outer, outerKey, centsKey)`, as the

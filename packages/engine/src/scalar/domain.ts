@@ -200,7 +200,7 @@ export const ownedDomainNames = (desc: FieldDesc): ReadonlyArray<string> => {
 
 /**
  * How many consumers' domains a type's chain holds (isOwnedName): its own, then its base's, down to its base type,
- * each a key a mint of its values takes.
+ * each a key a cast into its values takes, a cast's target being a domain's chain or no consumer's type.
  */
 export const ownedLevels = (t: ScalarType): number =>
 	t.domain === undefined ? 0 : (isOwnedName(t.domain.name) ? 1 : 0) + ownedLevels(t.domain.base)
@@ -216,21 +216,22 @@ export const castSpelling = (operand: string, to: ScalarType): string => {
 }
 
 /**
- * What a database-side mint into `type` takes after its own arguments, `rest`, as a JavaScript caller passes them
- * (types/fields MintKey): a key for each consumer's domain of its chain (ownedLevels), its own first, then its base's,
- * each a value mintOf would take (core/brand.ts admitHostKey), and nothing for any other type. A mint is Type.cast,
- * drawn or accumulated, each a value of its target the database or grizzle makes from values of other types; `plain`
- * is its spelling over any other target and `keyed` over a domain, which its refusal names. Whose each key is, the
- * types judge.
+ * What a mint into the field `desc` describes takes after its own arguments, `rest`, as a JavaScript caller passes
+ * them (types/fields MintKey): a key for each consumer's domain the field holds a value of at any depth
+ * (ownedDomainNames), its chain's, a range's endpoint's and a variant's arms' fields', each a value mintOf would take
+ * (core/brand.ts admitHostKey), and nothing for a field that holds none. A mint is Type.cast, drawn, accumulated or a
+ * host parse (domain/parser.ts fieldParserOf), each a value of its target made from values of other types or from
+ * outside; `plain` is its spelling over a field of no consumer's domain and `keyed` over one, which its refusal names.
+ * Whose each key is, the types judge.
  */
 export const admitMintKey = (
-	type: ScalarType,
+	desc: FieldDesc,
 	rest: ReadonlyArray<unknown>,
 	loc: SourceLoc,
 	plain: string,
 	keyed: string
 ): void => {
-	const levels = ownedLevels(type)
+	const levels = ownedDomainNames(desc).length
 	if (levels === 0) {
 		if (rest.length > 0) {
 			throw malformedDescription(loc, plain)
@@ -240,7 +241,7 @@ export const admitMintKey = (
 	if (rest.length !== levels) {
 		throw malformedDescription(
 			loc,
-			`${keyed}: a domain's values are its consumer's, made only under the keys its modules hold, one for each consumer's domain of its chain, its own first`
+			`${keyed}: a domain's values are its consumer's, made only under the keys its modules hold, one for each consumer's domain the field holds a value of, a chain's own first`
 		)
 	}
 	for (const key of rest) {

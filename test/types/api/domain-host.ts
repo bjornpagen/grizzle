@@ -28,9 +28,10 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  *
  * The mint box is every position the database makes a domain's values at, by every target and key. A cast
  * (Type.cast), a drawn field and an accumulated field, into a consumer's domain, a domain over another, natural and
- * bigint (drawn takes no bigint): a consumer's domain takes its keys, its own then its base's down its chain, as the
- * host mints a value of it only through each of their mints, and refuses none, another's, or one of a chain's alone;
- * every other target takes none. A clock bound to a parameter of bigint or natural takes no key, of a consumer's
+ * bigint (drawn takes no bigint), and an accumulated field of a variant whose arm holds a consumer's domain: a consumer's
+ * domain takes its keys, its own then its base's down its chain, as the host mints a value of it only through each of
+ * their mints, and a variant the keys of the domains its arms hold, and each refuses none, another's, or one of a
+ * chain's alone; every other target takes none. A clock bound to a parameter of bigint or natural takes no key, of a consumer's
  * domain its key by the parameter's name, and of a domain over another none it could take. A declared function's
  * result of its base takes no mints, and of a consumer's domain or a domain over another, as a value, rows, one row
  * and a variant's arm, each domain's key by its name. A domain over another is under a key apart from its base's.
@@ -391,7 +392,12 @@ export const domainKeyProgram = (
 type MintPosition = "a cast" | "a drawn field" | "an accumulated field"
 
 /** What a mint makes: a consumer's domain, a domain over another, or a type no consumer owns. */
-type MintTarget = "a consumer's domain" | "a domain over another" | "natural" | "bigint"
+type MintTarget =
+	| "a consumer's domain"
+	| "a domain over another"
+	| "a variant holding one"
+	| "natural"
+	| "bigint"
 
 /** What a mint is handed after its own arguments. */
 type MintKeyKind =
@@ -426,16 +432,32 @@ type MintCell =
 	| Readonly<{ kind: "result"; shape: ResultShape; type: ResultType; mints: MintsKind }>
 	| Readonly<{ kind: "apart"; key: "a key of its own" | "its base's key" }>
 
-/** The targets of each position: drawn draws natural and a domain over an integer alone, no bigint. */
-const targetsOf = (position: MintPosition): Arr.NonEmptyReadonlyArray<MintTarget> =>
-	position === "a drawn field"
-		? ["a consumer's domain", "a domain over another", "natural"]
-		: ["a consumer's domain", "a domain over another", "natural", "bigint"]
+/**
+ * The targets of each position: drawn draws natural and a domain over an integer alone, no bigint, and an accumulated
+ * field is also of a variant, whose arm holds a consumer's domain.
+ */
+const targetsOf = (position: MintPosition): Arr.NonEmptyReadonlyArray<MintTarget> => {
+	switch (position) {
+		case "a drawn field":
+			return ["a consumer's domain", "a domain over another", "natural"]
+		case "a cast":
+			return ["a consumer's domain", "a domain over another", "natural", "bigint"]
+		case "an accumulated field":
+			return [
+				"a consumer's domain",
+				"a domain over another",
+				"a variant holding one",
+				"natural",
+				"bigint"
+			]
+	}
+}
 
 /** The keys a target is handed. */
 const keysOf = (target: MintTarget): Arr.NonEmptyReadonlyArray<MintKeyKind> => {
 	switch (target) {
 		case "a consumer's domain":
+		case "a variant holding one":
 			return ["its keys", "no key", "another domain's key"]
 		case "a domain over another":
 			return ["its keys", "no key", "its own key alone", "its base's key alone"]
@@ -489,7 +511,10 @@ export const domainMintBoxItems: Arr.NonEmptyReadonlyArray<MintCell> = [
 	{ kind: "apart", key: "its base's key" }
 ]
 
-/** The mint box's declarations: two domains, one over the other, each with its key and mint, a roster, and T. */
+/**
+ * The mint box's declarations: two domains, one over the other, each with its key and mint, a roster, a variant whose
+ * arm holds the first, and T.
+ */
 const mintHeader: ReadonlyArray<string> = [
 	'export const centsKey = Symbol("Cents")',
 	'export const Cents = domain(centsKey, "Cents", int8, (x) => Logic.ge(x, 0n))',
@@ -498,6 +523,7 @@ const mintHeader: ReadonlyArray<string> = [
 	'export const Outer = domain(outerKey, "Outer", Cents)',
 	"export const toOuter = mintOf(outerKey)",
 	'export const Arm = closed.unordered("Arm", ["a", "b"])',
+	'export const Priced = variant("Priced", Arm, { a: { x: Cents }, b: {} })',
 	'export const T = relation("T", { id: int4, n: int8 }, ["id"])',
 	'export const S = schema("S", [T], [])',
 	""
@@ -507,6 +533,7 @@ const mintHeader: ReadonlyArray<string> = [
 const targetText: { readonly [T in MintTarget]: readonly [string, string] } = {
 	"a consumer's domain": ["Cents", "toCents(0n)"],
 	"a domain over another": ["Outer", "toOuter(toCents(0n))"],
+	"a variant holding one": ["Priced", '{ tag: "b" }'],
 	natural: ["natural", "0n"],
 	bigint: ["int8", "0n"]
 }
@@ -519,7 +546,9 @@ const keyText = (target: MintTarget, key: MintKeyKind): string => {
 		case "its keys":
 			return target === "a domain over another" ? ", outerKey, centsKey" : ", centsKey"
 		case "another domain's key":
-			return target === "a consumer's domain" ? ", outerKey" : ", centsKey"
+			return target === "a consumer's domain" || target === "a variant holding one"
+				? ", outerKey"
+				: ", centsKey"
 		case "its own key alone":
 			return ", outerKey"
 		case "its base's key alone":

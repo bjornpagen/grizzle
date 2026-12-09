@@ -372,21 +372,41 @@ export type OwnKeyOf<F> = F extends { readonly base: infer B }
 	: never
 
 /**
- * The keys a database-side mint into F takes, every key F's host type is marked by: its own key, then its base's, down
- * its chain, one for each consumer's domain of it, as the host makes a value of F only through each of their mints
- * (`toOuter(toCents(0n))`); none for a type no consumer owns.
+ * The keys of the consumers' domains a field holds a value of at any depth, as scalar/domain.ts ownedDomainNames
+ * walks them: its own and its base's down its chain, a range's endpoint's, and each field's of a variant's arms.
+ */
+export type HeldKeys<F> = F extends { readonly base: infer B }
+	? OwnKeyOf<F> | HeldKeys<B>
+	: F extends RangeField<infer E, unknown>
+		? HostKeysOf<E>
+		: F extends { readonly arms: infer Arms }
+			? { readonly [H in keyof Arms]-?: ArmKeys<NonNullable<Arms[H]>> }[keyof Arms]
+			: never
+
+/** The keys the fields of a variant's arm hold (HeldKeys). */
+type ArmKeys<Fields> = { readonly [K in keyof Fields]-?: HeldKeys<Fields[K]> }[keyof Fields]
+
+/**
+ * The keys a mint into F takes, a database-side one's and a host parse's, one for each consumer's domain F holds a
+ * value of at any depth, as the host makes such a value only through each of their mints: a domain's its own key,
+ * then its base's, down its chain (`toOuter(toCents(0n))`); a range's or a variant's, which no chain orders, the keys
+ * of the domains its endpoint or its arms' fields hold (HeldKeys), each once, at least one; none for a type no
+ * consumer owns.
  */
 export type MintKeys<F> = F extends { readonly base: infer B }
 	? [OwnKeyOf<F>] extends [never]
 		? MintKeys<B>
 		: readonly [key: OwnKeyOf<F>, ...MintKeys<B>]
-	: readonly []
+	: [HeldKeys<F>] extends [never]
+		? readonly []
+		: readonly [key: HeldKeys<F>, ...keys: ReadonlyArray<HeldKeys<F>>]
 
 /**
- * What a database-side mint into F takes after its own arguments, Type.cast's, drawn's and accumulated's: F's keys
+ * What a mint into F takes after its own arguments, Type.cast's, drawn's, accumulated's and schemaOf's: F's keys
  * (MintKeys), as mintOf takes each on the host, so a module that does not hold them makes no value of the domain in a
- * query, a cast or a field grizzle fills; nothing for any other type the types know; and any keys for a field of a host
- * type they do not, a generic caller's, which the field's own descriptor judges (scalar/domain.ts admitMintKey).
+ * query, a cast, a field grizzle fills or a parse, a range's or a variant's that holds one among them; nothing for any
+ * other type the types know; and any keys for a field of a host type they do not, a generic caller's, which the field's
+ * own descriptor judges (scalar/domain.ts admitMintKey).
  */
 export type MintKey<F> =
 	MintKeys<F> extends readonly []

@@ -486,23 +486,22 @@ export const aDatabaseMintIntoAConsumersDomainTakesItsKeyAndIntoAnyOtherTypeNone
 			},
 			{
 				file: "packages/engine/src/scalar/compute/builders.ts",
-				original: "\tadmitMintKey(\n\t\tfield.scalar,\n\t\tkey,",
-				replacement: "\tadmitMintKey(\n\t\tfield.scalar,\n\t\t[],",
+				original: "\tadmitMintKey(field.desc, key, call.loc,",
+				replacement: "\tadmitMintKey(field.desc, [], call.loc,",
 				why: "A cast reads no key it is handed, so a cast into a consumer's domain under its key is refused and one into natural under a key is made; the property fails at a cast."
 			},
 			{
 				file: "packages/engine/src/schema/relation.ts",
-				original: '\tadmitMintKey(\n\t\tdescribed.scalar,\n\t\trest,\n\t\tbuilderLoc("drawn", []),',
-				replacement:
-					'\tadmitMintKey(\n\t\tdescribed.scalar,\n\t\t[],\n\t\tbuilderLoc("drawn", []),',
+				original: '\tadmitMintKey(\n\t\tdescribed.desc,\n\t\trest,\n\t\tbuilderLoc("drawn", []),',
+				replacement: '\tadmitMintKey(\n\t\tdescribed.desc,\n\t\t[],\n\t\tbuilderLoc("drawn", []),',
 				why: "A drawn field reads no key it is handed, so one of a consumer's domain under its key is refused; the property fails at a drawn field."
 			},
 			{
 				file: "packages/engine/src/schema/relation.ts",
 				original:
-					'\tadmitMintKey(\n\t\tdescribed.scalar,\n\t\trest,\n\t\tbuilderLoc("accumulated", []),',
+					'\tadmitMintKey(\n\t\tdescribed.desc,\n\t\trest,\n\t\tbuilderLoc("accumulated", []),',
 				replacement:
-					'\tadmitMintKey(\n\t\tdescribed.scalar,\n\t\t[],\n\t\tbuilderLoc("accumulated", []),',
+					'\tadmitMintKey(\n\t\tdescribed.desc,\n\t\t[],\n\t\tbuilderLoc("accumulated", []),',
 				why: "An accumulated field reads no key it is handed, so one of a consumer's domain under its key is refused; the property fails at an accumulated field."
 			}
 		]
