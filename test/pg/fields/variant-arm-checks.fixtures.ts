@@ -22,7 +22,7 @@ const positiveKey: unique symbol = Symbol("Positive")
 /**
  * The schema under `name`: the roster One of the one handle it, which codes 0; Positive, an integer above 0; and a
  * variant of One per checked type, its one arm `it` holding `value`: Day a date, Count numeric(5, 0), Part
- * numeric.within(2, 1), Span a range of integers, Pair one of width 2, and Held one of Positive's; and Holds, one of
+ * numeric.within(2, 1), Range a range of integers, Pair one of width 2, and Held one of Positive's; and Holds, one of
  * each per id, so each variant is installed.
  */
 const armChecksOf = (name: string) => {
@@ -31,12 +31,12 @@ const armChecksOf = (name: string) => {
 	const Day = variant("Day", One, { it: { value: date } })
 	const Count = variant("Count", One, { it: { value: numeric(5, 0) } })
 	const Part = variant("Part", One, { it: { value: numeric.within(2, 1) } })
-	const Span = variant("Span", One, { it: { value: range(int4, undefined) } })
+	const Range = variant("Range", One, { it: { value: range(int4, undefined) } })
 	const Pair = variant("Pair", One, { it: { value: range(int4, 2) } })
 	const Held = variant("Held", One, { it: { value: range(Positive, undefined) } })
 	const Holds = relation(
 		"Holds",
-		{ id: int4, day: Day, count: Count, part: Part, span: Span, pair: Pair, held: Held },
+		{ id: int4, day: Day, count: Count, part: Part, ranged: Range, pair: Pair, held: Held },
 		["id"]
 	)
 	return { schema: schema(name, [One, Holds], []), logins: [] }
@@ -80,15 +80,15 @@ export const armWrites = [
 		admitted: false,
 		feature: "a value past its bound's scale refused"
 	},
-	{ variant: "Span", value: "'[1,3)'::int4range", admitted: true, feature: "a range admitted" },
+	{ variant: "Range", value: "'[1,3)'::int4range", admitted: true, feature: "a range admitted" },
 	{
-		variant: "Span",
+		variant: "Range",
 		value: "'empty'::int4range",
 		admitted: false,
 		feature: "an empty range refused"
 	},
 	{
-		variant: "Span",
+		variant: "Range",
 		value: "'[1,)'::int4range",
 		admitted: false,
 		feature: "an unbounded range refused"

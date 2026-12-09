@@ -153,40 +153,47 @@ type StoredNative =
 			readonly laws: ReadonlyArray<LawId>
 	  }
 
+/** A native of the law model as the stored derived relation `name` holds it: a UNIQUE or a CHECK on it, or none. */
+const storedNative = (n: NamedNative, name: string): ReadonlyArray<StoredNative> => {
+	if (n.namespace !== "constraint") {
+		return []
+	}
+	const o = n.object
+	switch (o.kind) {
+		case "Unique":
+			return o.relation.kind === "stored" && o.relation.name === name
+				? [
+						{
+							kind: "unique",
+							named: n.named,
+							columns: mapNonEmpty(o.columns, (c) => {
+								if (c.kind !== "field") {
+									defect(
+										`a key over the stored relation ${name} over its fields (laws/model/plan.ts storedKey)`
+									)
+								}
+								return c.field.name
+							}),
+							laws: o.lawIds
+						}
+					]
+				: []
+		case "TableCheck":
+			return o.relation.kind === "stored" && o.relation.name === name
+				? [{ kind: "check", named: n.named, predicate: o.predicate, laws: o.lawIds }]
+				: []
+		case "PrimaryKey":
+		case "WithoutOverlaps":
+		case "ClosedCheck":
+		case "ForeignKey":
+		case "PeriodForeignKey":
+			return []
+	}
+}
+
 /** The natives the law model planned on the stored derived relation `name`, in its order. */
 const storedNatives = (b: InstallBuilder, name: string): ReadonlyArray<StoredNative> =>
-	b.natives.flatMap((n): ReadonlyArray<StoredNative> => {
-		if (n.namespace !== "constraint") {
-			return []
-		}
-		const o = n.object
-		switch (o.kind) {
-			case "Unique":
-				return o.relation.kind === "stored" && o.relation.name === name
-					? [
-							{
-								kind: "unique",
-								named: n.named,
-								columns: mapNonEmpty(o.columns, (c) => {
-									if (c.kind !== "field") {
-										defect(
-											`a key over the stored relation ${name} over its fields (laws/model/plan.ts storedKey)`
-										)
-									}
-									return c.field.name
-								}),
-								laws: o.lawIds
-							}
-						]
-					: []
-			case "TableCheck":
-				return o.relation.kind === "stored" && o.relation.name === name
-					? [{ kind: "check", named: n.named, predicate: o.predicate, laws: o.lawIds }]
-					: []
-			default:
-				return []
-		}
-	})
+	b.natives.flatMap((n) => storedNative(n, name))
 
 /**
  * One key of a stored derived relation's table, planned before any of its DDL: its index's name and columns, and the

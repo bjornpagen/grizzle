@@ -6,7 +6,7 @@
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, Result, String as Str } from "effect"
 import { isPrimaryKey } from "#compiler/ir/law.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { Num } from "#compiler/public/compute.ts"
@@ -64,7 +64,13 @@ export const keyLawOf = (installation: Installation, lower: Lower): Option.Optio
 				case "projectedKey":
 				case "storedKey":
 					return d.side.relation === lower
-				default:
+				case "check":
+				case "containment":
+				case "domain":
+				case "family":
+				case "fold":
+				case "rule":
+				case "tree":
 					return false
 			}
 		}),
@@ -74,9 +80,11 @@ export const keyLawOf = (installation: Installation, lower: Lower): Option.Optio
 /** The laws the proof of Upper's (doc, v) index records, as identifiers; none where no such index stands. */
 export const upperKeyProof = (installation: Installation): Option.Option<ReadonlyArray<string>> =>
 	Arr.findFirst(installation.manifest.objects, (o) =>
-		o.kind === "uniqueIndex" && Str.includes("__upper_key_doc_v")(String(o.ident))
-			? Arr.findFirst(o.reasons, (r) => r.kind === "proof").pipe(
-					Option.map((r) => (r.kind === "proof" ? Arr.map(r.premises, String) : []))
+		o.kind === "uniqueIndex" && Str.includes("__upper_key_doc_v")(o.ident)
+			? Arr.head(
+					Arr.filterMap(o.reasons, (r) =>
+						r.kind === "proof" ? Result.succeed(Arr.map(r.premises, String)) : Result.failVoid
+					)
 				)
 			: Option.none()
 	)

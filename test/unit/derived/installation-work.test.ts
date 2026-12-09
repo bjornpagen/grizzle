@@ -1,7 +1,7 @@
 /**
  * The work of installing stored derived relations is linear in the installation, never a product of two of its sizes:
- * each derived key's proof resolves its premises against the theory's key laws indexed once an installation
- * (physical/derived/objects.ts proofLaws), and every evidence catalog reads the closed relations' evidence the law
+ * each derived key's proof resolves its premises against the law model's constraints and the derived relations' keys
+ * indexed once an installation (physical/derived/objects.ts proofLaws), and every evidence catalog reads the closed relations' evidence the law
  * model indexed once (laws/model/model.ts LawModel `catalog`, analysis/physical/evidence.ts theoryIndex).
  *
  * Budget, counted work (kernel/calls.ts callCounts), never time. The box: a level over a base of r keyed relations (Org
@@ -9,9 +9,11 @@
  * (installation-work.fixtures.ts schemaOf), r and s each 1, 2, 4 or 8. Oracle: a specification over the counts of the
  * installation's calls.
  *
- * - The stored key premises it spells (logical/props.ts storedKeyPremise) have no r × s term: f(r, s) - f(r, 1) -
- *   f(1, s) + f(1, 1) is 0. Where each proof's premise scanned every key law of the theory again, metis's suite
- *   installation (1,878 tables, 520 stored derived relations) spent 14 s of its 51 s of stored relations there.
+ * - The proofs' index is built once an installation, however many relations and stored relations it holds
+ *   (proofLaws), and the stored key premises it spells (logical/props.ts storedKeyPremise) have no r × s term:
+ *   f(r, s) - f(r, 1) - f(1, s) + f(1, 1) is 0. Where each proof's premise scanned every key law of the theory again,
+ *   metis's suite installation (1,878 tables, 520 stored derived relations) spent 14 s of its 51 s of stored relations
+ *   there.
  * - The closed relations' evidence is built as often for s stored relations as for one: the law model's once. Where
  *   every evidence catalog built it again over every relation of the theory, one catalog for each stored relation's
  *   definition and one for each compiled statement, metis's suite generate spent 10 s there.
@@ -46,6 +48,11 @@ export const aStoredRelationsKeyProofCostsItsPremisesNeverTheTheorysKeyLawsAgain
 				const relationsAlone = yield* workOf(r, 1)
 				const storedAlone = yield* workOf(1, s)
 				const neither = yield* workOf(1, 1)
+				assert.deepEqual(
+					[both.proofLaws, relationsAlone.proofLaws, storedAlone.proofLaws],
+					[neither.proofLaws, neither.proofLaws, neither.proofLaws],
+					`${String(r)} keyed relations and ${String(s)} stored relations index the proofs once, as one of each does`
+				)
 				assert.equal(
 					both.storedKeyPremise -
 						relationsAlone.storedKeyPremise -
@@ -64,10 +71,10 @@ export const aStoredRelationsKeyProofCostsItsPremisesNeverTheTheorysKeyLawsAgain
 		kills: [
 			{
 				file: "packages/engine/src/physical/derived/objects.ts",
-				original: "\t\t\tconst proofs = proofLaws(b.model.theory, analysis)\n",
+				original: "\t\t\tconst proofs = proofLaws(b.model, analysis)\n",
 				replacement:
-					"\t\t\tconst proofs = { lowerKeys: proofLaws(b.model.theory, analysis).lowerKeys, get keyLaws() { return proofLaws(b.model.theory, analysis).keyLaws } }\n",
-				why: "Each premise resolves against the theory's key laws indexed again: every stored relation's proof spells a premise for every key law, metis's suite installation 14 s of its stored relations."
+					"\t\t\tconst proofs = { get constraints() { return proofLaws(b.model, analysis).constraints }, get indexes() { return proofLaws(b.model, analysis).indexes }, get named() { return proofLaws(b.model, analysis).named } }\n",
+				why: "Each premise resolves against the proofs' index built again: every stored relation's proof indexes every constraint of the law model again, metis's suite installation 14 s of its stored relations."
 			}
 		]
 	}

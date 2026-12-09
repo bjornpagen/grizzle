@@ -91,6 +91,10 @@ export const installed = (relations: number, stored: number) =>
  * derived key's proof is resolved by (logical/props.ts storedKeyPremise), and the closed relations' evidence every
  * evidence catalog reads (analysis/physical/evidence.ts closedEvidence). */
 export const workSites = Object.freeze({
+	proofLaws: {
+		file: "packages/engine/src/physical/derived/objects.ts",
+		name: "proofLaws"
+	} satisfies CountedFunction,
 	storedKeyPremise: {
 		file: "packages/engine/src/logical/props.ts",
 		name: "storedKeyPremise"
