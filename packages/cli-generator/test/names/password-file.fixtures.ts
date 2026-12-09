@@ -150,7 +150,9 @@ type Flag = readonly [name: string, kind: string, repeated: boolean, wire: strin
 /** What the pipeline plans and emits: the body flags, the refusals (code and pointer), and the file fields the CLI sends. */
 type Planned = Readonly<{
 	flags: ReadonlyArray<Flag>
-	refusals: ReadonlyArray<readonly [code: string, scope: string, pointer: string]>
+	refusals: ReadonlyArray<
+		readonly [code: string, scope: string, pointer: string, specSection: string]
+	>
 	fileFields: ReadonlyArray<string>
 }>
 
@@ -207,7 +209,7 @@ export const plannedOf = (c: SecretCase) =>
 			),
 			refusals: Arr.map(
 				Arr.filter(plan.diagnostics, (d) => d.severity === "refusal"),
-				(d) => [d.code, d.scope, d.pointer] as const
+				(d) => [d.code, d.scope, d.pointer, String(d.specSection)] as const
 			),
 			fileFields: Arr.sort(
 				Arr.map(
@@ -277,11 +279,24 @@ const refusalOrder = Order.combine(
 	Order.mapInput(Order.String, (refusal: Planned["refusals"][number]) => refusal[0])
 )
 
+/** The latest release of each line, whose page a refusal cites. */
+const releases: Readonly<Record<Line, string>> = { "3.0": "3.0.4", "3.1": "3.1.2", "3.2": "3.2.1" }
+
+/** The specification section a refusal cites: its row's anchor on the page of its line's latest release. */
+const sectionOf = (line: Line, anchor: string): string =>
+	`https://spec.openapis.org/oas/v${releases[line]}.html#${anchor}`
+
 export const expectedOf = (c: SecretCase): Planned => {
 	const passwordArrays = Arr.filter(c.properties, (p) => isPasswordArray(p.shape))
 	const arrayRefusals = Arr.map(
 		passwordArrays,
-		(p) => ["FMT-05/password-array", "element", `${bodyPointer}/properties/${p.name}`] as const
+		(p) =>
+			[
+				"FMT-05/password-array",
+				"element",
+				`${bodyPointer}/properties/${p.name}`,
+				sectionOf(c.line, "data-type-format")
+			] as const
 	)
 	if (c.collides && Arr.some(c.properties, (p) => isSecret(p.shape))) {
 		return {
@@ -291,7 +306,8 @@ export const expectedOf = (c: SecretCase): Planned => {
 					[
 						"RQB-03/flag-collision",
 						"operation",
-						"/paths/~1logins/post/requestBody/content/application~1json"
+						"/paths/~1logins/post/requestBody/content/application~1json",
+						sectionOf(c.line, "request-body-object")
 					] as const,
 					...arrayRefusals
 				],

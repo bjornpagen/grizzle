@@ -603,10 +603,37 @@ interface Site {
 }
 
 /**
- * A diagnostic before decoding; `anchor` is the specification anchor, absent for config findings.
+ * The rows the names plan reports under, each with the specification section it cites: a spec row's anchor on its
+ * line's specification page, none for the author config's row. One closed table, so every finding's citation is its
+ * row's and a row the table does not hold does not compile.
+ */
+const rowSections = {
+	"CFG-1": Option.none(),
+	"FMT-05": Option.some("data-type-format"),
+	"OPR-06": Option.some("operation-object"),
+	"PRM-01": Option.some("parameter-object"),
+	"PRM-02": Option.some("parameter-object"),
+	"RQB-03": Option.some("request-body-object"),
+	"SSC-01": Option.some("security-scheme-object"),
+	"TAG-02": Option.some("tag-object"),
+	"TAG-06": Option.some("tag-object")
+} as const satisfies Record<string, Option.Option<string>>
+
+/** A row the names plan reports under. */
+export type Row = keyof typeof rowSections
+
+/** A finding's code: its row and the rule within it, printed `<row>/<rule>`. */
+export interface Code {
+	readonly row: Row
+	readonly rule: string
+}
+
+export const code = (row: Row, rule: string): Code => ({ row, rule })
+
+/**
+ * A diagnostic before decoding; `section` is the specification anchor its row cites, none for a config finding.
  */
 export interface Finding {
-	anchor?: string
 	code: string
 	document: string
 	element: string
@@ -616,6 +643,7 @@ export interface Finding {
 	pointer: string
 	related?: readonly Site[]
 	scope: Scope
+	section: Option.Option<string>
 	severity: Severity
 }
 
@@ -634,7 +662,7 @@ export interface Collector {
 	readonly findings: readonly Finding[]
 	readonly folded: (
 		operation: Operation,
-		row: string,
+		row: Row,
 		element: string,
 		pointer: string,
 		notes: readonly FoldNote[]
@@ -642,22 +670,13 @@ export interface Collector {
 	readonly refused: ReadonlySet<Operation>
 	readonly report: (
 		operation: Operation,
-		code: string,
+		code: Code,
 		element: string,
 		message: string,
 		options: ReportOptions
 	) => void
 	readonly unmatched: (pointer: string, message: string) => void
 }
-
-const anchors: ReadonlyMap<string, string> = new Map([
-	["OPR", "operation-object"],
-	["PRM", "parameter-object"],
-	["REF", "reference-object"],
-	["RQB", "request-body-object"],
-	["SSC", "security-scheme-object"],
-	["TAG", "tag-object"]
-])
 
 export const siteOf = (operation: Operation, pointer: string): Site => ({
 	document: operation.origin.document,
@@ -671,7 +690,7 @@ export const siteOf = (operation: Operation, pointer: string): Site => ({
 export const makeCollector = (configDocument: string, strict: boolean): Collector => {
 	const findings: Finding[] = []
 	const refused = new Set<Operation>()
-	const report: Collector["report"] = (operation, code, element, message, options) => {
+	const report: Collector["report"] = (operation, cited, element, message, options) => {
 		const severity = options.severity ?? "refusal"
 		const scope = options.scope ?? "operation"
 		if (severity === "refusal" && scope === "operation") {
@@ -679,18 +698,15 @@ export const makeCollector = (configDocument: string, strict: boolean): Collecto
 		}
 
 		const finding: Finding = {
-			code,
+			code: `${cited.row}/${cited.rule}`,
 			document: operation.origin.document,
 			element,
 			message,
 			operation,
 			pointer: options.pointer ?? operation.origin.pointer,
 			scope,
+			section: rowSections[cited.row],
 			severity
-		}
-		const anchor = anchors.get(Str.slice(0, 3)(code))
-		if (anchor !== undefined) {
-			finding.anchor = anchor
 		}
 
 		if (options.hint !== undefined) {
@@ -708,7 +724,7 @@ export const makeCollector = (configDocument: string, strict: boolean): Collecto
 		findings,
 		folded: (operation, row, element, pointer, notes) => {
 			if (notes.length > 0) {
-				report(operation, `${row}/folded`, element, "The fold added a fixed prefix or suffix.", {
+				report(operation, code(row, "folded"), element, "The fold added a fixed prefix or suffix.", {
 					pointer,
 					scope: "element",
 					severity: "notice"
@@ -725,6 +741,7 @@ export const makeCollector = (configDocument: string, strict: boolean): Collecto
 				message,
 				pointer,
 				scope: "document",
+				section: rowSections["CFG-1"],
 				severity: strict ? "refusal" : "notice"
 			})
 		}
@@ -809,7 +826,7 @@ const draftParameter = (
 		if (keys.length > 1) {
 			collector.report(
 				operation,
-				"CFG-1/ambiguous-override",
+				code("CFG-1", "ambiguous-override"),
 				"Parameter",
 				"Several overrides name this header.",
 				{ hint, pointer }
@@ -822,7 +839,7 @@ const draftParameter = (
 		if (Result.isFailure(name)) {
 			collector.report(
 				operation,
-				"PRM-02/empty-name",
+				code("PRM-02", "empty-name"),
 				"Parameter",
 				"The parameter name folds to nothing.",
 				{ hint, pointer }
@@ -873,7 +890,7 @@ const draftParameters = (
 			if (Option.isSome(constantOf(context.defs, parameter))) {
 				context.collector.report(
 					operation,
-					"PRM-01/constant",
+					code("PRM-01", "constant"),
 					"Parameter",
 					"The parameter admits one value, so the request sends it and no flag reads one.",
 					{ pointer: parameter.origin.pointer, scope: "element", severity: "notice" }
@@ -1381,7 +1398,7 @@ const draftBody = (
 			for (const skipped of flattened.success.skipped) {
 				collector.report(
 					operation,
-					"RQB-03/unnamed-property",
+					code("RQB-03", "unnamed-property"),
 					"Request body",
 					skippedNotice(skipped, alternative.codec === "multipart"),
 					{ pointer, scope: "element", severity: "notice" }
@@ -1395,7 +1412,7 @@ const draftBody = (
 						passwordArrays.add(found.schemaPointer)
 						collector.report(
 							operation,
-							"FMT-05/password-array",
+							code("FMT-05", "password-array"),
 							"Request body",
 							`The property at ${found.pointer} is an array of password strings and has no flag.`,
 							{
@@ -1517,7 +1534,7 @@ const checkFlags = (subject: Subject, context: DraftContext, owners: Owners): vo
 		)
 		context.collector.report(
 			operation,
-			`${isParameter ? "PRM-02" : "RQB-03"}/flag-collision`,
+			code(isParameter ? "PRM-02" : "RQB-03", "flag-collision"),
 			isParameter ? "Parameter" : "Request body",
 			`${summary}${named}${Option.match(split, { onNone: () => "", onSome: ({ reason }) => reason })}`,
 			{
@@ -1552,7 +1569,7 @@ const orderPositionals = (
 
 		context.collector.report(
 			operation,
-			"PRM-02/flag-collision",
+			code("PRM-02", "flag-collision"),
 			"Parameter",
 			`The positional ${positional.name} collides.`,
 			{

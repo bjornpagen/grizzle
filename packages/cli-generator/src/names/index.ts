@@ -25,6 +25,7 @@ import {
 import { fileSegmentOf, foldIdentifier, foldKebab, joinKebab } from "#names/fold.ts"
 import type { Folded, FoldNote, KebabName, SafeFileSegment, SafeIdentifier } from "#names/fold.ts"
 import {
+	code,
 	commandName,
 	credentialNames,
 	draftFlags,
@@ -40,6 +41,7 @@ import {
 	suffixedIdentifier
 } from "#names/plan.ts"
 import type {
+	Code,
 	Collector,
 	CommandNameSource,
 	CredentialNames,
@@ -54,7 +56,8 @@ import type {
 	PlannedCommand,
 	PlannedCredential,
 	PlannedGroup,
-	ReportOptions
+	ReportOptions,
+	Row
 } from "#names/plan.ts"
 import { reservedCommandNames, reservedEnvSuffixes, reservedFlagNames } from "#names/reserved.ts"
 
@@ -107,12 +110,6 @@ interface GroupNode {
 	readonly tag: string
 }
 
-type ChainError =
-	| "TAG-02/empty-name"
-	| "TAG-02/unsafe-segment"
-	| "TAG-06/parent-cycle"
-	| "TAG-06/parent-depth"
-	| "TAG-06/unknown-parent"
 
 /**
  * One command to plan: an operation's primary, or one of its aliases (`alias` is the index).
@@ -174,7 +171,7 @@ const operationOf = (operation: Operation) =>
 			}
 
 const toDiagnostic = (api: Api, finding: Finding): Effect.Effect<Diagnostic> => {
-	const { anchor } = finding
+	const { section } = finding
 
 	return makeDiagnostic({
 		code: finding.code,
@@ -182,13 +179,16 @@ const toDiagnostic = (api: Api, finding: Finding): Effect.Effect<Diagnostic> => 
 		element: finding.element,
 		hint: finding.hint,
 		message: finding.message,
-		openapi: anchor === undefined ? "" : api.openapi,
+		openapi: Option.isNone(section) ? "" : api.openapi,
 		operation: finding.operation === undefined ? undefined : operationOf(finding.operation),
 		pointer: finding.pointer,
 		related: finding.related,
 		scope: finding.scope,
 		severity: finding.severity,
-		specSection: anchor === undefined ? finding.document : specSectionUrl(api.line, anchor)
+		specSection: Option.match(section, {
+			onNone: () => finding.document,
+			onSome: (anchor) => specSectionUrl(api.line, anchor)
+		})
 	})
 }
 
@@ -238,15 +238,15 @@ const matchOverrides = (
 const groupNode = (
 	tag: string,
 	parent: string | undefined
-): Result.Result<GroupNode, ChainError> => {
+): Result.Result<GroupNode, Code> => {
 	const name = foldKebab(tag)
 	if (Result.isFailure(name)) {
-		return Result.fail("TAG-02/empty-name")
+		return Result.fail(code("TAG-02", "empty-name"))
 	}
 
 	const segment = fileSegmentOf(name.success.name)
 	if (Result.isFailure(segment)) {
-		return Result.fail("TAG-02/unsafe-segment")
+		return Result.fail(code("TAG-02", "unsafe-segment"))
 	}
 
 	return Result.succeed({
@@ -267,14 +267,14 @@ const groupNode = (
  */
 const makeChains = (api: Api) => {
 	const declared = new Map(Arr.map(api.tags, (tag) => [tag.name, tag.parent] as const))
-	const nodes = new Map<string, Result.Result<GroupNode, ChainError>>()
-	const nodeOf = (tag: string): Result.Result<GroupNode, ChainError> => {
+	const nodes = new Map<string, Result.Result<GroupNode, Code>>()
+	const nodeOf = (tag: string): Result.Result<GroupNode, Code> => {
 		const node = nodes.getOrInsertComputed(tag, () => groupNode(tag, declared.get(tag)))
 
 		return node
 	}
 
-	const walk = (tag: string): Result.Result<readonly GroupNode[], ChainError> => {
+	const walk = (tag: string): Result.Result<readonly GroupNode[], Code> => {
 		const chain: GroupNode[] = []
 		const visited = new Set<string>()
 		let current: string | undefined = tag
@@ -286,15 +286,15 @@ const makeChains = (api: Api) => {
 
 			const { parent } = node.success
 			if (parent !== undefined && !declared.has(parent)) {
-				return Result.fail("TAG-06/unknown-parent")
+				return Result.fail(code("TAG-06", "unknown-parent"))
 			}
 
 			if (visited.has(current)) {
-				return Result.fail("TAG-06/parent-cycle")
+				return Result.fail(code("TAG-06", "parent-cycle"))
 			}
 
 			if (chain.length > maxParentHops) {
-				return Result.fail("TAG-06/parent-depth")
+				return Result.fail(code("TAG-06", "parent-depth"))
 			}
 
 			visited.add(current)
@@ -305,9 +305,9 @@ const makeChains = (api: Api) => {
 		return Result.succeed(Arr.reverse(chain))
 	}
 
-	const chains = new Map<string, Result.Result<readonly GroupNode[], ChainError>>()
+	const chains = new Map<string, Result.Result<readonly GroupNode[], Code>>()
 
-	return (tag: string): Result.Result<readonly GroupNode[], ChainError> => {
+	return (tag: string): Result.Result<readonly GroupNode[], Code> => {
 		const chain = chains.getOrInsertComputed(tag, () => walk(tag))
 
 		return chain
@@ -324,10 +324,10 @@ const extensionNode = (
 	label: string,
 	name: Folded<KebabName>,
 	parent: string | undefined
-): Result.Result<GroupNode, ChainError> => {
+): Result.Result<GroupNode, Code> => {
 	const segment = fileSegmentOf(joinKebab(path))
 	if (Result.isFailure(segment)) {
-		return Result.fail("TAG-02/unsafe-segment")
+		return Result.fail(code("TAG-02", "unsafe-segment"))
 	}
 
 	return Result.succeed({
@@ -348,22 +348,22 @@ const extensionNode = (
  * names is shared by every chain that reaches it.
  */
 const makeExtensionChains = (tagAt: (key: string) => GroupNode | undefined) => {
-	const nodes = new Map<string, Result.Result<GroupNode, ChainError>>()
+	const nodes = new Map<string, Result.Result<GroupNode, Code>>()
 
-	return (segments: readonly string[]): Result.Result<readonly GroupNode[], ChainError> => {
+	return (segments: readonly string[]): Result.Result<readonly GroupNode[], Code> => {
 		const chain: GroupNode[] = []
 		const above: KebabName[] = []
 		let parentTag: string | undefined = undefined
 		for (const label of segments) {
 			const name = foldKebab(label)
 			if (Result.isFailure(name)) {
-				return Result.fail("TAG-02/empty-name")
+				return Result.fail(code("TAG-02", "empty-name"))
 			}
 
 			const path = Arr.append(above, name.success.name)
 			const key = Arr.join(path, ".")
 			const tagged = tagAt(key)
-			const node: Result.Result<GroupNode, ChainError> =
+			const node: Result.Result<GroupNode, Code> =
 				tagged === undefined
 					? (nodes.get(key) ?? extensionNode(key, path, label, name.success, parentTag))
 					: Result.succeed(tagged)
@@ -414,7 +414,7 @@ const tagKeys = (
 	return keys
 }
 
-type Chain = Result.Result<readonly GroupNode[], ChainError>
+type Chain = Result.Result<readonly GroupNode[], Code>
 
 interface GroupChoice {
 	readonly chain: Chain
@@ -556,7 +556,7 @@ const groupOperations = (
 		const site = sites.get(operation) ?? overrideSite(options.config, operation)
 		const { override } = site
 		if (override?.skip === true) {
-			collector.report(operation, "OPR-06/skipped", "Operation", "The author config skips it.", {
+			collector.report(operation, code("OPR-06", "skipped"), "Operation", "The author config skips it.", {
 				scope: "element",
 				severity: "notice"
 			})
@@ -671,7 +671,7 @@ const checkGroups = (
 			if ((bySegment.get(node.segment)?.length ?? 0) > 1) {
 				collector.report(
 					operation,
-					"TAG-02/segment-collision",
+					code("TAG-02", "segment-collision"),
 					"Tag",
 					"Two groups fold to one name.",
 					withHint(hint, { pointer: tagPointer, related: collidingWith(node) })
@@ -681,7 +681,7 @@ const checkGroups = (
 			if (reserved(node)) {
 				collector.report(
 					operation,
-					"TAG-02/reserved-name",
+					code("TAG-02", "reserved-name"),
 					"Tag",
 					"The group name is reserved.",
 					withHint(hint, { pointer: tagPointer })
@@ -691,7 +691,7 @@ const checkGroups = (
 			if (reservedSegments.has(node.segment)) {
 				collector.report(
 					operation,
-					"TAG-02/reserved-segment",
+					code("TAG-02", "reserved-segment"),
 					"Tag",
 					`The group ${jsonText(node.tag)} folds to the file segment ${jsonText(node.segment)}, which api/${node.segment}.ts reserves.`,
 					withHint(hint, { pointer: tagPointer })
@@ -711,7 +711,7 @@ const nameCommand = (
 	if (Result.isFailure(name)) {
 		collector.report(
 			operation,
-			"OPR-06/empty-name",
+			code("OPR-06", "empty-name"),
 			"Operation",
 			"The name folds to nothing.",
 			withHint(hint, { pointer })
@@ -725,7 +725,7 @@ const nameCommand = (
 	if (reservedCommandNames.has(folded.name) || (atRoot && authorCommands.has(folded.name))) {
 		collector.report(
 			operation,
-			"OPR-06/reserved-name",
+			code("OPR-06", "reserved-name"),
 			"Operation",
 			"The name is reserved.",
 			withHint(hint, { pointer })
@@ -768,7 +768,7 @@ const nameCommands = (
 		if (twins.length > 0) {
 			collector.report(
 				entry.operation,
-				"OPR-06/command-collision",
+				code("OPR-06", "command-collision"),
 				"Operation",
 				"Two commands in one group fold to one name.",
 				withHint(hint, {
@@ -783,7 +783,7 @@ const nameCommands = (
 		if (sibling !== undefined) {
 			collector.report(
 				entry.operation,
-				"OPR-06/group-collision",
+				code("OPR-06", "group-collision"),
 				"Operation",
 				"The command name equals a sibling group's name.",
 				withHint(hint, { pointer, related: firstSite(sibling.tag) })
@@ -933,7 +933,7 @@ const planCredentials = (
 		if (empty.length > 0) {
 			collector.report(
 				operation,
-				"SSC-01/empty-name",
+				code("SSC-01", "empty-name"),
 				"Security scheme",
 				"A scheme name folds to nothing.",
 				{
@@ -951,7 +951,7 @@ const planCredentials = (
 		if (first !== undefined) {
 			collector.report(
 				operation,
-				"SSC-01/credential-collision",
+				code("SSC-01", "credential-collision"),
 				"Security scheme",
 				"Two credential names collide.",
 				{
@@ -999,8 +999,8 @@ const domainNames = (
 
 const rowOf = (flag: DraftFlag) =>
 	flag.source._tag === "Parameter"
-		? { element: "Parameter", row: "PRM-02" }
-		: { element: "Request body", row: "RQB-03" }
+		? { element: "Parameter", row: "PRM-02" as const }
+		: { element: "Request body", row: "RQB-03" as const }
 
 /** Flag and positional identifiers: one scope per command, renamed by suffix on a clash. */
 const planFlags = (
@@ -1011,13 +1011,13 @@ const planFlags = (
 	const assigned = new Set<string>()
 	const blocked = (candidate: string): boolean =>
 		fixedFlagIdentifiers.has(candidate) || assigned.has(candidate)
-	const take = (name: string, pointer: string, row: string, element: string): SafeIdentifier => {
+	const take = (name: string, pointer: string, row: Row, element: string): SafeIdentifier => {
 		const base = identifierOf(name, "camel")
 		collector.folded(entry.operation, row, element, pointer, base.notes)
 
 		const identifier = blocked(base.name) ? suffixedIdentifier(base.name, blocked) : base.name
 		if (identifier !== base.name) {
-			collector.report(entry.operation, `${row}/renamed`, element, "An identifier was renamed.", {
+			collector.report(entry.operation, code(row, "renamed"), element, "An identifier was renamed.", {
 				pointer,
 				scope: "element",
 				severity: "notice"
@@ -1098,7 +1098,7 @@ const planModule = (
 
 			collector.report(
 				operation,
-				"OPR-06/renamed",
+				code("OPR-06", "renamed"),
 				"Operation",
 				"The command identifier was renamed.",
 				{
@@ -1265,7 +1265,7 @@ const planGroup = (
 		if (namespace !== base) {
 			collector.report(
 				first.operation,
-				"TAG-02/renamed",
+				code("TAG-02", "renamed"),
 				"Tag",
 				"The api namespace alias was renamed.",
 				{
