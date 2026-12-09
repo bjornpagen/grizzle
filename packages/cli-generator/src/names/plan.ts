@@ -165,11 +165,38 @@ type PlannedConstant =
 	| { readonly _tag: "Parameter"; readonly parameter: Parameter; readonly value: ConstantValue }
 
 /**
+ * One parameter of a command and its key in its operation's `Input` type (`inputKeysOf`): a constant, which the
+ * request sends with no flag; a path parameter's positional; or any other's flag, with what the operator gives for it.
+ */
+export type PlannedParameter =
+	| {
+			readonly _tag: "Constant"
+			readonly key: string
+			readonly parameter: Parameter
+			readonly value: ConstantValue
+	  }
+	| {
+			readonly _tag: "Positional"
+			readonly key: string
+			readonly parameter: Parameter
+			readonly positional: PlannedPositional
+	  }
+	| {
+			readonly _tag: "Flag"
+			readonly flag: PlannedFlag
+			readonly input: ParameterInput
+			readonly key: string
+			readonly parameter: Parameter
+	  }
+
+/**
  * One generated command; `configKey` is the author-config key that renames the operation's
  * primary command. `alias` is an alias command's index in the author-config `aliases`, when given,
  * else in `x-forge-aliases`; an operation's commands are its primary followed by its aliases, each
  * sending the same request (design 4.4). `constants` are its operation's, its parameters' in
  * parameter order, then its body members' in media order and each alternative's member order.
+ * `parameters` are its operation's, every one in parameter order, each holding the positional or the
+ * flag that `positionals` and `flags` hold for it.
  */
 export interface PlannedCommand {
 	readonly configKey: string
@@ -178,6 +205,7 @@ export interface PlannedCommand {
 	readonly identifier: SafeIdentifier
 	readonly name: string
 	readonly operation: Operation
+	readonly parameters: readonly PlannedParameter[]
 	/** Each multipart part's key in its builder's form, by part name: the parts sent as a `Serialize.ChosenPart`. */
 	readonly partKeys: ReadonlyMap<string, string>
 	readonly positionals: readonly PlannedPositional[]
@@ -670,11 +698,32 @@ const firstSuffixed = <Name>(
 /**
  * The first free `<base><n>` for `n >= 2` (design D-NAME1: fold plus a numeric suffix).
  */
-export const suffixed = (base: string, taken: (candidate: string) => boolean): string =>
+const suffixed = (base: string, taken: (candidate: string) => boolean): string =>
 	firstSuffixed(
 		base,
 		Option.liftPredicate((candidate: string) => !taken(candidate))
 	)
+
+/** The members of an operation's `Input` type no parameter takes: its body and its body's content type. */
+const reservedInputKeys: readonly string[] = ["body", "contentType"]
+
+/**
+ * Each parameter's key in its operation's `Input` type, in parameter order: the wire name folded to camel case, renamed
+ * by numeric suffix on a repeat. `body` and `contentType` are reserved. Keys never depend on flag spelling, so an
+ * author-config rename leaves the `api/` layer unchanged.
+ */
+const inputKeysOf = (parameters: readonly Parameter[]): readonly string[] => {
+	const taken = new Set(reservedInputKeys)
+
+	return Arr.map(parameters, (parameter) => {
+		const folded = foldIdentifier(parameter.wireName, "camel")
+		const base = Result.isSuccess(folded) ? folded.success.name : "parameter"
+		const key = taken.has(base) ? suffixed(base, (candidate) => taken.has(candidate)) : base
+		taken.add(key)
+
+		return key
+	})
+}
 
 /**
  * The first free `<base><n>` for `n >= 2` that is a SafeIdentifier (design D-NAME1). A digit after a SafeIdentifier
@@ -875,7 +924,7 @@ export interface DraftFlag {
 	readonly source: FlagSource
 }
 
-interface DraftPositional {
+export interface DraftPositional {
 	readonly input: ParameterInput
 	readonly name: string
 	readonly notes: readonly FoldNote[]
@@ -883,14 +932,39 @@ interface DraftPositional {
 	readonly pointer: string
 }
 
-/** A parameter's draft: its positional, for a path parameter, or its flag. */
+/** A parameter's draft: its positional, for a path parameter, or its flag and what the operator gives for it. */
 type DraftParameter =
-	| { readonly _tag: "Flag"; readonly flag: DraftFlag }
+	| { readonly _tag: "Flag"; readonly flag: DraftFlag; readonly input: ParameterInput }
 	| { readonly _tag: "Positional"; readonly positional: DraftPositional }
 
+/**
+ * One parameter of a drafted command and its `Input` key, as `PlannedParameter` holds it: its constant, or its
+ * draft, the very positional or flag `Draft` holds.
+ */
+type DraftedParameter =
+	| Extract<PlannedParameter, { readonly _tag: "Constant" }>
+	| {
+			readonly _tag: "Positional"
+			readonly key: string
+			readonly parameter: Parameter
+			readonly positional: DraftPositional
+	  }
+	| {
+			readonly _tag: "Flag"
+			readonly flag: DraftFlag
+			readonly input: ParameterInput
+			readonly key: string
+			readonly parameter: Parameter
+	  }
+
+/**
+ * One operation's draft. `parameters` are its parameters in parameter order, each but one whose drafting is refused,
+ * which refuses the operation, so every planned command's are all of its operation's.
+ */
 export interface Draft {
 	readonly constants: readonly PlannedConstant[]
 	readonly flags: readonly DraftFlag[]
+	readonly parameters: readonly DraftedParameter[]
 	readonly positionals: readonly DraftPositional[]
 }
 
@@ -982,7 +1056,8 @@ const draftParameter = (
 
 	return Option.some<DraftParameter>({
 		_tag: "Flag",
-		flag: { boolean, name: flag, notes, pointer, source }
+		flag: { boolean, name: flag, notes, pointer, source },
+		input
 	})
 }
 
@@ -990,17 +1065,19 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 	const { operation, site } = subject
 	const constants: PlannedConstant[] = []
 	const flags: DraftFlag[] = []
+	const parameters: DraftedParameter[] = []
 	const positionals: DraftPositional[] = []
 	const usedKeys = new Set<string>()
-	for (const parameter of operation.parameters) {
+	for (const [parameter, key] of Arr.zip(operation.parameters, inputKeysOf(operation.parameters))) {
 		const keys = overrideKeysFor(site.override, parameter)
-		for (const key of keys) {
-			usedKeys.add(key)
+		for (const overrideKey of keys) {
+			usedKeys.add(overrideKey)
 		}
 
 		const constant = constantOf(context.defs, parameter)
 		if (Option.isSome(constant)) {
 			constants.push({ _tag: "Parameter", parameter, value: constant.value })
+			parameters.push({ _tag: "Constant", key, parameter, value: constant.value })
 			context.collector.report(
 				operation,
 				code("PRM-01", "constant"),
@@ -1029,11 +1106,13 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 				}
 
 				positionals.push(positional)
+				parameters.push({ _tag: "Positional", key, parameter, positional })
 				break
 			}
 			case "Flag": {
-				const { flag } = found.value
+				const { flag, input } = found.value
 				flags.push(flag)
+				parameters.push({ _tag: "Flag", flag, input, key, parameter })
 
 				const owner: Owner = { hint, kind: "parameter", pointer: flag.pointer }
 				addOwner(owners, flag.name, owner)
@@ -1054,7 +1133,7 @@ const draftParameters = (subject: Subject, context: DraftContext, owners: Owners
 		}
 	}
 
-	return { constants, flags, positionals }
+	return { constants, flags, parameters, positionals }
 }
 
 interface Merged {
@@ -1541,11 +1620,11 @@ const orderPositionals = (
 }
 
 /**
- * Drafts one operation's positionals (template order) and flags (parameters, then every media
- * alternative's body flags merged by name), refusing at `operation` scope any two flags that share
- * a name or a boolean's `no-` negation, any flag equal to a reserved or credential flag name
- * (design 4.4 first collision row), and any positional whose metavar equals a flag name. A property
- * whose name folds to nothing is a notice.
+ * Drafts one operation's positionals (template order), flags (parameters, then every media
+ * alternative's body flags merged by name) and parameters (parameter order), refusing at `operation`
+ * scope any two flags that share a name or a boolean's `no-` negation, any flag equal to a reserved
+ * or credential flag name (design 4.4 first collision row), and any positional whose metavar equals
+ * a flag name. A property whose name folds to nothing is a notice.
  */
 export const draftFlags = (subject: Subject, context: DraftContext): Effect.Effect<Draft> =>
 	Effect.gen(function* draft() {
@@ -1557,6 +1636,7 @@ export const draftFlags = (subject: Subject, context: DraftContext): Effect.Effe
 		return {
 			constants: [...parameters.constants, ...body.constants],
 			flags: Arr.sort([...parameters.flags, ...body.flags], byName),
+			parameters: parameters.parameters,
 			positionals: orderPositionals(subject, context, parameters.positionals)
 		}
 	})

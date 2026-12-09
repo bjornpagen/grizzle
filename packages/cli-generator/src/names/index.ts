@@ -52,6 +52,7 @@ import type {
 	Draft,
 	DraftContext,
 	DraftFlag,
+	DraftPositional,
 	Finding,
 	GroupNameSource,
 	Namer,
@@ -59,7 +60,10 @@ import type {
 	PlannedCertificate,
 	PlannedCommand,
 	PlannedCredential,
+	PlannedFlag,
 	PlannedGroup,
+	PlannedParameter,
+	PlannedPositional,
 	ReportOptions,
 	Row
 } from "#names/plan.ts"
@@ -1000,11 +1004,15 @@ const rowOf = (flag: DraftFlag) =>
 		? { element: "Parameter", row: "PRM-02" as const }
 		: { element: "Request body", row: "RQB-03" as const }
 
-/** Flag and positional identifiers: one scope per command, renamed by suffix on a clash. */
+/**
+ * Flag and positional identifiers: one scope per command, renamed by suffix on a clash, positionals first in template
+ * order, then flags in flag order. Each draft is planned once, so a parameter holds the very positional or flag the
+ * command lists.
+ */
 const planFlags = (
 	entry: Drafted,
 	collector: Collector
-): Pick<PlannedCommand, "constants" | "flags" | "positionals"> => {
+): Pick<PlannedCommand, "constants" | "flags" | "parameters" | "positionals"> => {
 	const { draft } = entry
 	const assigned = new Set<string>()
 	const blocked = (candidate: string): boolean =>
@@ -1033,17 +1041,20 @@ const planFlags = (
 		return identifier
 	}
 
-	const positionals = Arr.map(draft.positionals, (positional) => {
-		collector.folded(entry.operation, "PRM-02", "Parameter", positional.pointer, positional.notes)
+	const plannedPositionals = new Map<DraftPositional, PlannedPositional>()
+	const positionalOf = (positional: DraftPositional): PlannedPositional =>
+		plannedPositionals.getOrInsertComputed(positional, () => {
+			collector.folded(entry.operation, "PRM-02", "Parameter", positional.pointer, positional.notes)
 
-		return {
-			identifier: take(positional.name, positional.pointer, "PRM-02", "Parameter"),
-			input: positional.input,
-			name: positional.name,
-			parameter: positional.parameter,
-			pointer: positional.pointer
-		}
-	})
+			return {
+				identifier: take(positional.name, positional.pointer, "PRM-02", "Parameter"),
+				input: positional.input,
+				name: positional.name,
+				parameter: positional.parameter,
+				pointer: positional.pointer
+			}
+		})
+	const positionals = Arr.map(draft.positionals, (positional) => positionalOf(positional))
 	/** A whole-body flag's identifier is its name's fold, held before any other flag takes one. */
 	const wholeIdentifier = (flag: DraftFlag): SafeIdentifier => identifierOf(flag.name, "camel").name
 	for (const flag of Arr.filter(draft.flags, isWholeBodyFlag)) {
@@ -1062,14 +1073,34 @@ const planFlags = (
 		return take(flag.name, flag.pointer, row, element)
 	}
 
-	const flags = Arr.map(draft.flags, (flag) => ({
-		boolean: flag.boolean,
-		identifier: flagIdentifier(flag),
-		name: flag.name,
-		source: flag.source
-	}))
+	const plannedFlags = new Map<DraftFlag, PlannedFlag>()
+	const flagOf = (flag: DraftFlag): PlannedFlag =>
+		plannedFlags.getOrInsertComputed(flag, () => ({
+			boolean: flag.boolean,
+			identifier: flagIdentifier(flag),
+			name: flag.name,
+			source: flag.source
+		}))
+	const flags = Arr.map(draft.flags, (flag) => flagOf(flag))
+	const parameters = Arr.map(draft.parameters, (drafted): PlannedParameter => {
+		switch (drafted._tag) {
+			case "Constant": {
+				return drafted
+			}
+			case "Positional": {
+				const { key, parameter } = drafted
 
-	return { constants: draft.constants, flags, positionals }
+				return { _tag: "Positional", key, parameter, positional: positionalOf(drafted.positional) }
+			}
+			case "Flag": {
+				const { input, key, parameter } = drafted
+
+				return { _tag: "Flag", flag: flagOf(drafted.flag), input, key, parameter }
+			}
+		}
+	})
+
+	return { constants: draft.constants, flags, parameters, positionals }
 }
 
 /**
@@ -1151,7 +1182,10 @@ interface Claim {
 	readonly role: CommandRole
 }
 
-type CommandFlags = Pick<PlannedCommand, "constants" | "flags" | "partKeys" | "positionals">
+type CommandFlags = Pick<
+	PlannedCommand,
+	"constants" | "flags" | "parameters" | "partKeys" | "positionals"
+>
 
 interface FlagPlans {
 	readonly of: (entry: Drafted) => CommandFlags

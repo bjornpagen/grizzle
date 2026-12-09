@@ -15,7 +15,6 @@ import {
 	buildsParameter,
 	encodesByKey,
 	formParts,
-	inputKeys,
 	isRange,
 	mixedParts
 } from "#emit/api.ts"
@@ -53,7 +52,6 @@ import {
 	type OperationReason,
 	operationRules,
 	UnknownPrimary,
-	UnplannedParameter,
 	UnprintableName,
 	UnresolvedSchema,
 	UnsupportedBody,
@@ -116,12 +114,7 @@ interface CliEmitInput {
 }
 
 /** The reasons that fail `emitCli` whole. */
-type PackageReason =
-	| NameClash
-	| UnknownPrimary
-	| UnplannedParameter
-	| UnprintableName
-	| UnresolvedSchema
+type PackageReason = NameClash | UnknownPrimary | UnprintableName | UnresolvedSchema
 
 /** The plan, model or author config holds something the `cli/` layer cannot express: no package. */
 export class CliEmitError extends Data.TaggedError("CliEmitError")<{
@@ -1744,63 +1737,44 @@ const configOf = (command: PlannedCommand, choices: Choices, selection: BodySele
 		return entries
 	})
 
-/** What the operator gives for one parameter: its argument's or flag's identifier and input. */
-interface ParameterOwner {
-	readonly identifier: SafeIdentifier
-	readonly input: ParameterInput
+/**
+ * A given parameter's argument entry at its `Input` key: its argument's or flag's value, passed as it is when the
+ * parameter is required or given once per item (an array parameter's flag or argument already yields the array,
+ * empty when an optional one is absent), else as the value or undefined.
+ */
+const inputEntry = (
+	key: string,
+	parameter: Parameter,
+	given: SafeIdentifier,
+	input: ParameterInput
+): Entry => {
+	const value = flagValue(given)
+
+	return [
+		key,
+		parameter.required || inputRepeats(input) ? value : fn("Option.getOrUndefined", value)
+	]
 }
 
 /**
- * The command's parameters the operator gives, indexed by parameter: a path parameter's
- * positional, any other's parameter flag. A constant parameter has neither.
+ * The builder's argument entries for the operation's parameters, in parameter order: a positional's or a parameter
+ * flag's at its key, a constant's none.
  */
-const ownersOf = (command: PlannedCommand): ReadonlyMap<Parameter, ParameterOwner> =>
-	new Map([
-		...Arr.map(command.positionals, (positional) => [positional.parameter, positional] as const),
-		...Arr.flatMap(command.flags, (flag) =>
-			flag.source._tag === "Parameter"
-				? [
-						[
-							flag.source.parameter,
-							{ identifier: flag.identifier, input: flag.source.input }
-						] as const
-					]
-				: []
-		)
-	])
-
-/**
- * The builder's argument entries for the operation's parameters, keyed by `inputKeys`. An array
- * parameter's flag or argument already yields the array, empty when an optional one is absent.
- */
-const parameterInputs = (command: PlannedCommand) =>
-	Effect.gen(function* inputs() {
-		const constant = new Set(
-			Arr.flatMap(command.constants, (planned) =>
-				planned._tag === "Parameter" ? [planned.parameter] : []
-			)
-		)
-		const owners = ownersOf(command)
-		const entries: Entry[] = []
-		for (const { key, parameter } of inputKeys(command.operation)) {
-			if (constant.has(parameter)) {
-				continue
+const parameterInputs = (command: PlannedCommand): readonly Entry[] =>
+	Arr.flatMap(command.parameters, (planned): readonly Entry[] => {
+		switch (planned._tag) {
+			case "Constant": {
+				return []
 			}
+			case "Positional": {
+				const { positional } = planned
 
-			const owner = owners.get(parameter)
-			if (owner === undefined) {
-				return yield* refuse(
-					new UnplannedParameter(),
-					`${parameter.location}:${parameter.wireName}`
-				)
+				return [inputEntry(planned.key, planned.parameter, positional.identifier, positional.input)]
 			}
-
-			const value = flagValue(owner.identifier)
-			const passed = parameter.required || inputRepeats(owner.input)
-			entries.push([key, passed ? value : fn("Option.getOrUndefined", value)])
+			case "Flag": {
+				return [inputEntry(planned.key, planned.parameter, planned.flag.identifier, planned.input)]
+			}
 		}
-
-		return entries
 	})
 
 const annotationsOf = (command: PlannedCommand, meta: Expr, context: CommandContext) => {
@@ -1894,7 +1868,7 @@ const operationParts = (
 		const body = yield* bodyPlan(command, meta, selection, context)
 		const inputs: Entry[] = [
 			...Option.match(body, { onNone: () => [], onSome: (plan) => plan.args }),
-			...(yield* parameterInputs(command))
+			...parameterInputs(command)
 		]
 		const builder = member(namespace, identifierMember(target.names.builder))
 		/** A builder with no input is the request itself (`api.ts`), so it is read, not called. */
@@ -2544,7 +2518,7 @@ const refusedDefaultsOf = (edits: readonly SchemaEdit[]): ReadonlySet<string> =>
  * Emits the V1 `cli/` layer (design 4.1, 4.4, 4.6, 4.8, 5, 6.6, 8.3; §14 D4, D5): `cli/<group>.ts`
  * per planned group with one `Command.make` per planned command (inline `Flag` and `Argument`
  * constructors, three-state booleans, a handler that builds the body, calls the operation's one
- * `api/` builder, in its primary command's module, with `inputKeys` and runs `Output.send`), its
+ * `api/` builder, in its primary command's module, at its parameters' keys and runs `Output.send`), its
  * describe binding and help notes, and `group`, so an alias is a full command for its operation;
  * and `cli/root.ts` with the untagged commands, the header table that loads each top-level group
  * by a literal `import()`, `root` building the root command and its global settings through

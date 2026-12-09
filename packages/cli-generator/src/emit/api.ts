@@ -71,11 +71,10 @@ import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
 import { documentLabel } from "#model/uri.ts"
-import { constantOf } from "#names/constant.ts"
 import type { ConstantValue } from "#names/constant.ts"
 import { domainSchemasNamespace } from "#names/domain.ts"
 import { isPasswordSchema, isPositionalBody } from "#names/flatten.ts"
-import { foldIdentifier, fixedIdentifier, type Identifier } from "#names/fold.ts"
+import { fixedIdentifier, type Identifier } from "#names/fold.ts"
 import type { SafeIdentifier } from "#names/fold.ts"
 import type {
 	ApiNames,
@@ -86,10 +85,10 @@ import type {
 	PlannedFlag,
 	PlannedGroup
 } from "#names/index.ts"
-import { formMedia, parameterInput } from "#names/parameter-input.ts"
+import { formMedia } from "#names/parameter-input.ts"
 import type { ParameterInput } from "#names/parameter-input.ts"
-import { readingOf, suffixed } from "#names/plan.ts"
-import type { FlagSource, PartOptionKind } from "#names/plan.ts"
+import { readingOf } from "#names/plan.ts"
+import type { FlagSource, PartOptionKind, PlannedParameter } from "#names/plan.ts"
 import { mediaEssence } from "#runtime-src/runtime/sequential.ts"
 
 /**
@@ -113,34 +112,6 @@ export class ApiEmitError extends Data.TaggedError("ApiEmitError")<{
 	readonly reason: UnknownScheme | UnprintableName | UnresolvedSchema | UnsupportedParameter
 	readonly subject: string
 }> {}
-
-/**
- * One parameter's key in its operation's `Input` type.
- */
-interface InputKey {
-	readonly key: string
-	readonly parameter: Parameter
-}
-
-const fixedInputKeys: readonly string[] = ["body", "contentType"]
-
-/**
- * The `Input` keys of an operation's parameters, in parameter order: the wire name folded to camel
- * case, renamed by numeric suffix on a repeat. `body` and `contentType` are reserved. Keys never
- * depend on flag spelling, so an author-config rename leaves the `api/` layer unchanged.
- */
-export const inputKeys = (operation: Operation): readonly InputKey[] => {
-	const taken = new Set(fixedInputKeys)
-
-	return Arr.map(operation.parameters, (parameter) => {
-		const folded = foldIdentifier(parameter.wireName, "camel")
-		const base = Result.isSuccess(folded) ? folded.success.name : "parameter"
-		const key = taken.has(base) ? suffixed(base, (candidate) => taken.has(candidate)) : base
-		taken.add(key)
-
-		return { key, parameter }
-	})
-}
 
 const own = (record: JsonObject, key: string): Json | undefined =>
 	Record.has(record, key) ? record[key] : undefined
@@ -628,11 +599,11 @@ const parameterField = (key: string, parameter: Parameter, type: TypeExpr): Fiel
  * Encoding Object fields of its rule, as a form body's properties are (design 6.3).
  */
 const querystringParts = (
-	entry: InputKey,
+	planned: PlannedParameter,
 	defs: JsonObject
 ): Effect.Effect<ParameterParts, ApiEmitError> =>
 	Effect.gen(function* parts() {
-		const { key, parameter } = entry
+		const { key, parameter } = planned
 		const { serialization } = parameter
 		if (serialization.kind !== "content") {
 			return yield* refuse(new UnsupportedParameter(), `querystring:${parameter.wireName}`)
@@ -658,9 +629,9 @@ const querystringParts = (
  * A query, header or cookie `content` parameter (design 6.1): JSON data the runtime serializes by
  * its one media type, through the location's content constructor.
  */
-const contentParts = (entry: InputKey): Effect.Effect<ParameterParts, ApiEmitError> =>
+const contentParts = (planned: PlannedParameter): Effect.Effect<ParameterParts, ApiEmitError> =>
 	Effect.gen(function* parts() {
-		const { key, parameter } = entry
+		const { key, parameter } = planned
 		const { location, serialization } = parameter
 		const constructor = contentConstructors[location]
 		if (serialization.kind !== "content" || constructor === undefined) {
@@ -688,6 +659,38 @@ const contentParts = (entry: InputKey): Effect.Effect<ParameterParts, ApiEmitErr
 const constantExpr = (value: ConstantValue): Expr =>
 	typeof value === "boolean" ? bool(value) : str(typeof value === "number" ? String(value) : value)
 
+/** A styled parameter's field in its operation's `Input` type, if it has one, and the value its builder passes. */
+interface StyledInput {
+	readonly field: Option.Option<Field>
+	readonly value: Expr
+}
+
+/** A parameter the operator gives: its field, typed by its input, and its `input` member. */
+const givenInput = (
+	key: string,
+	parameter: Parameter,
+	input: ParameterInput
+): Effect.Effect<StyledInput, ApiEmitError> =>
+	Effect.map(inputMember(key), (value) => ({
+		field: Option.some(parameterField(key, parameter, inputType(input))),
+		value
+	}))
+
+/** A styled parameter's input: a constant has no field and passes its value, a positional's or flag's is given. */
+const styledInput = (planned: PlannedParameter): Effect.Effect<StyledInput, ApiEmitError> => {
+	switch (planned._tag) {
+		case "Constant": {
+			return Effect.succeed({ field: Option.none(), value: constantExpr(planned.value) })
+		}
+		case "Positional": {
+			return givenInput(planned.key, planned.parameter, planned.positional.input)
+		}
+		case "Flag": {
+			return givenInput(planned.key, planned.parameter, planned.input)
+		}
+	}
+}
+
 /**
  * What one parameter adds to its operation's builder: a `querystring` or `content` parameter's
  * parts are its own builder's, and any other's are its style's, as its location's serializer
@@ -696,12 +699,11 @@ const constantExpr = (value: ConstantValue): Expr =>
  * Scalar switch).
  */
 const parameterParts = (
-	entry: InputKey,
+	planned: PlannedParameter,
 	context: ParameterContext
 ): Effect.Effect<ParameterParts, ApiEmitError> =>
 	Effect.gen(function* parts() {
-		const { defs, line } = context
-		const { key, parameter } = entry
+		const { parameter } = planned
 		const { serialization } = parameter
 		const subject = `${parameter.location}:${parameter.wireName}`
 		if (!buildsParameter(parameter)) {
@@ -709,19 +711,14 @@ const parameterParts = (
 		}
 
 		if (parameter.location === "querystring") {
-			return yield* querystringParts(entry, defs)
+			return yield* querystringParts(planned, context.defs)
 		}
 
 		if (serialization.kind === "content") {
-			return yield* contentParts(entry)
+			return yield* contentParts(planned)
 		}
 
-		const valueType = inputType(parameterInput(defs, line, parameter))
-		const constant = constantOf(defs, parameter)
-		const field: Option.Option<Field> = Option.isSome(constant)
-			? Option.none()
-			: Option.some(parameterField(key, parameter, valueType))
-		const value = Option.isSome(constant) ? constantExpr(constant.value) : yield* inputMember(key)
+		const { field, value } = yield* styledInput(planned)
 		const { allowReserved, explode, style } = serialization
 		const wire = str(parameter.wireName)
 		const required = bool(parameter.required)
@@ -1969,8 +1966,8 @@ const commandStatements = (
 		const securityName = names.security
 		const eventsName = names.events
 		const eventTable = yield* eventTableOf(operation.responses, context.domain)
-		const parameters = yield* Effect.forEach(inputKeys(operation), (entry) =>
-			parameterParts(entry, context)
+		const parameters = yield* Effect.forEach(command.parameters, (planned) =>
+			parameterParts(planned, context)
 		)
 		const body = yield* bodyParts(command, context.defs, names, mediaName)
 		const callsIn = (list: ParameterList): readonly Expr[] =>

@@ -28,13 +28,6 @@ export class UnknownScheme extends Data.TaggedError("UnknownScheme") {
 	}
 }
 
-/** A parameter the operation declares has no planned flag or positional. */
-export class UnplannedParameter extends Data.TaggedError("UnplannedParameter") {
-	override get message(): string {
-		return "a parameter has no planned flag or positional"
-	}
-}
-
 /** A name, member or doc text the module would print is none the printer admits. */
 export class UnprintableName extends Data.TaggedError("UnprintableName") {
 	override get message(): string {
