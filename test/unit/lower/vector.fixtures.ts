@@ -155,7 +155,7 @@ export const searchUnderAttach = (q: LogicalQuery): LogicalQuery => {
 				kind: "ApproximateNearest",
 				source: child,
 				score: statedFieldName("distance"),
-				take: 5n,
+				take: { kind: "literal", k: 5n },
 				params: child.meta.paramDeps,
 				sealed: true,
 				heading: child.heading,

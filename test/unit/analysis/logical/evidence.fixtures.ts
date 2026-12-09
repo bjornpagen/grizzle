@@ -667,7 +667,7 @@ const nearest = builtCase((q) => {
 		kind: "ApproximateNearest",
 		source: b,
 		score: statedFieldName("x"),
-		take: 1n,
+		take: { kind: "literal", k: 1n },
 		params: [],
 		sealed: true,
 		heading: b.heading,

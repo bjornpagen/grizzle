@@ -2703,7 +2703,7 @@ class QueryResolver {
 			kind: "ApproximateNearest",
 			source: input.node,
 			score: score.name,
-			take: BigInt(1 + (s.k % 3)),
+			take: { kind: "literal", k: BigInt(1 + (s.k % 3)) },
 			params: [],
 			sealed: true,
 			heading: input.heading

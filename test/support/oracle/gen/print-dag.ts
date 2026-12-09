@@ -308,7 +308,7 @@ const printBody = (n: RelNode, printer: ExprPrinter): string => {
 		case "SelfRef":
 			return `SelfRef -> ${n.recursive}`
 		case "ApproximateNearest":
-			return `ApproximateNearest ${n.source.id} by ${n.score} take ${bigintText(n.take)} sealed`
+			return `ApproximateNearest ${n.source.id} by ${n.score} take ${printBound(n.take)} sealed`
 		case "OrderedResult":
 			return `OrderedResult ${n.input.id} ${printOrders(n.orders)}`
 		case "Step":

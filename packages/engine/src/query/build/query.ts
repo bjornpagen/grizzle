@@ -467,8 +467,13 @@ const approximateStage = (
 			`by naming a column of the query's heading; ${JSON.stringify(by)} is not one`
 		)
 	}
-	const take = positiveInteger(spec["take"], label, "take, the requested result bound")
-	return { kind: "approx", input: stage, by, take, loc: captureLoc(label, [by]) }
+	return {
+		kind: "approx",
+		input: stage,
+		by,
+		take: takeOf(spec["take"], label),
+		loc: captureLoc(label, [by])
+	}
 }
 
 const positiveInteger = (value: unknown, label: string, what: string): number => {
@@ -575,7 +580,12 @@ export const orderedOf = <
 			return queryOf(
 				makeState(
 					state.schema,
-					{ kind: "take", input: stage, take: takeOf(k), loc: captureLoc("Ordered.take", []) },
+					{
+						kind: "take",
+						input: stage,
+						take: takeOf(k, "Ordered.take"),
+						loc: captureLoc("Ordered.take", [])
+					},
 					state.pending,
 					state.heading,
 					state.carriers,
@@ -588,13 +598,14 @@ export const orderedOf = <
 	return defineDesc(value, state, "ordered query")
 }
 
-/** take(k): a positive literal, or the name of an integer parameter. */
-const takeOf = (k: unknown): TakeDesc => {
-	const label = "Ordered.take"
-	return typeof k === "string"
+/** A take's bound, Ordered.take's k and approximateNearest's take: a positive literal, or an integer parameter's name. */
+const takeOf = (k: unknown, label: string): TakeDesc =>
+	typeof k === "string"
 		? { kind: "param", name: requireName(k, label, "an integer parameter name") }
-		: { kind: "literal", k: positiveInteger(k, label, "k, a positive literal or a parameter name") }
-}
+		: {
+				kind: "literal",
+				k: positiveInteger(k, label, "a take bound, a positive literal or a parameter name")
+			}
 
 /**
  * Query.bind: each required input of the imported query bound to a term, an outer parameter or a literal, and each

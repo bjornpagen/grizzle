@@ -13,7 +13,7 @@ import type { ParamId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { dagDigest } from "#compiler/ir/dag.ts"
-import type { Heading, RelNode } from "#compiler/ir/rel.ts"
+import type { Heading, RelNode, TakeBound } from "#compiler/ir/rel.ts"
 
 /**
  * An approximate search's identity among its check's (check/context.ts CheckServices `searches`): the canonical text of
@@ -45,8 +45,8 @@ const SearchKey = nominal<string, SearchKey>()
  *   on, the bindings fixed for its one evaluation, and `sealed: true`: no later filter, projection or bound enters it
  *   (demand and fusion treat it as a boundary), and its heading is the source's whole heading, the candidate
  *   identity;
- * - the bound: `take` is a positive integer, the requested result bound and never a scan budget, which the
- *   description's decoder admits before any check runs (ir/desc.ts, ir/shape.ts positiveInteger).
+ * - the bound: `take` is a take's bound (TakeBound), the requested result bound and never a scan budget: a positive
+ *   literal of int4's range or an int4 parameter, as Ordered.take's (check/checker.ts takeBound).
  *
  * Its refusals take one order: a description fault before any eligibility fault, since a malformed description is no
  * query whose eligibility could be judged. A `take` that is no positive integer the decoder refuses first, then `by`
@@ -61,7 +61,7 @@ const SearchKey = nominal<string, SearchKey>()
  * lower/shapes/vector.
  */
 export const approximate: ApproximatePlugin = {
-	check: (stage, input, loc, cx) => {
+	check: (stage, input, take, loc, cx) => {
 		const heading = input.heading
 		if (!heading.some((c) => c.name === stage.by)) {
 			refuse(
@@ -116,14 +116,14 @@ export const approximate: ApproximatePlugin = {
 					dagDigest(cx.builder.build([input]), "approximate source", new DagTemplates("derivation"))
 				),
 				stage.by,
-				stage.take
+				take
 			])
 		)
 		const shared = cx.searches.get(identity)
 		if (shared !== undefined) {
 			return shared
 		}
-		const search = searchNode(stage, input, heading, input.meta.paramDeps, loc, cx)
+		const search = searchNode(stage, input, take, heading, input.meta.paramDeps, loc, cx)
 		cx.searches.set(identity, search)
 		return search
 	}
@@ -133,6 +133,7 @@ export const approximate: ApproximatePlugin = {
 const searchNode = (
 	stage: ApproximateStage,
 	input: RelNode,
+	take: TakeBound,
 	heading: Heading,
 	params: ReadonlyArray<ParamId>,
 	loc: SourceLoc,
@@ -143,7 +144,7 @@ const searchNode = (
 			kind: "ApproximateNearest",
 			source: input,
 			score: statedFieldName(stage.by),
-			take: BigInt(stage.take),
+			take,
 			params: [...params],
 			sealed: true,
 			heading

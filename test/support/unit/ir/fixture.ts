@@ -625,7 +625,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		kind: "ApproximateNearest",
 		source: scored,
 		score: statedFieldName("distance"),
-		take: 5n,
+		take: { kind: "literal", k: 5n },
 		params: [ParamId("q")],
 		sealed: true,
 		heading: heading(["id", scalarTypes.uuid], ["distance", scalarTypes.float8]),

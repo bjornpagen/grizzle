@@ -165,4 +165,4 @@ export const attach = (q: QueryDesc, name: string, child: QueryDesc): QueryDesc 
 	wrap(q, (input) => ({ kind: "attach", input, attach: { name, child } }))
 
 export const approximateNearest = (q: QueryDesc, by: string, k: number): QueryDesc =>
-	wrap(q, (input) => ({ kind: "approx", input, by, take: k }))
+	wrap(q, (input) => ({ kind: "approx", input, by, take: { kind: "literal", k } }))

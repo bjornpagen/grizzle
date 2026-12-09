@@ -1581,7 +1581,7 @@ export class KeyKernel {
 			case "takeOne":
 				return n.kind === "Take" && n.bound.kind === "literal" && n.bound.k === 1n
 			case "nearestOne":
-				return n.kind === "ApproximateNearest" && n.take === 1n
+				return n.kind === "ApproximateNearest" && n.take.kind === "literal" && n.take.k === 1n
 			case "falseConjunct": {
 				const e = this.#conjunct(n, w.expr)
 				return e?.kind === "literal" && e.value.kind === "bool" && !e.value.value

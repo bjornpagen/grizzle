@@ -232,7 +232,7 @@ const lowerApproximateNearest: NodeLowerer<"ApproximateNearest"> = (node, cx, en
 	return {
 		...select(factSetCore(headingFacts(node.heading, input.map), [input.item], undefined)),
 		orderBy: items,
-		limit: cx.boundExpr({ kind: "literal", k: node.take })
+		limit: cx.boundExpr(node.take)
 	}
 }
 

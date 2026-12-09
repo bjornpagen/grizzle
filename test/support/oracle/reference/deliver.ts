@@ -147,7 +147,7 @@ const groupRows = (
 			layoutOf(group.heading),
 			rows,
 			defined(take.orders[index], `the order of heading group ${index}`).keys
-		).slice(0, Number(ref.bound(take)))
+		).slice(0, Number(ref.bound(take.bound)))
 	}
 }
 

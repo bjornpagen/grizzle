@@ -60,9 +60,9 @@ export type FormattedFile = (typeof formattedFiles)[number]
  * @formatConstant each file's shape: the digest of its type, by test/support/record-shape.ts
  */
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
-	snapshot: "f7e1676cca5e70442c747445c25ba5870f4aab4c528aba63ffd1e1a056fbc5aa",
+	snapshot: "54fb12fbd8ef2e730e7a2c66dafee241ed6f680651f7e0507c6b42af9d457e62",
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
-	served: "374878d3abfcb855d8631f108f3537abe96791cafef3a978ebf86bfecfc00865",
+	served: "e9908f0c21ef5ae608c7e1eaadeb66f00347db6c8f3ee3e7495047b4fb1c5f41",
 	openapi: "52060162459f50f6ce00720a8524f3156d25ceb1615ee4be848e0a31cbea20e0"
 }
 

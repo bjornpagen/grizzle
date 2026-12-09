@@ -1712,7 +1712,7 @@ export class Reference {
 				this.input.observer.nearest(node, source)
 				return sortRows(source, source.rows, [{ column: node.score, dir: "asc" }]).slice(
 					0,
-					Number(node.take)
+					Number(this.bound(node.take))
 				)
 			}
 			case "Window":
@@ -2280,8 +2280,8 @@ export class Reference {
 	 * (invalid_row_count_in_limit_clause), where a prefix of a negative length would drop rows off the end, so the
 	 * reference refuses one.
 	 */
-	bound(node: NodeOf<"Take">): bigint {
-		const k = this.#boundValue(node.bound)
+	bound(bound: TakeBound): bigint {
+		const k = this.#boundValue(bound)
 		if (k < 0n) {
 			referenceUnsupported("a negative take bound, where PostgreSQL raises 2201W")
 		}
@@ -2315,7 +2315,7 @@ export class Reference {
 			Arr.every(correlation, (c) => equal(valueAt(row, c.at), this.expr(c.expr, scope), c.type))
 		)
 		const sorted = sortRows(input, rows, soleOrder(node.orders).keys)
-		return sorted.slice(0, Number(this.bound(node)))
+		return sorted.slice(0, Number(this.bound(node.bound)))
 	}
 
 	/**

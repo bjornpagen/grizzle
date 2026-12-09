@@ -69,6 +69,7 @@ import {
 	inputSetPlaceholder,
 	inputsOf,
 	type NodeOf,
+	type TakeBound,
 	piecesPerBinding,
 	type RelKind,
 	type RelNode,
@@ -946,6 +947,10 @@ const fixFromRight = (node: NodeOf<"SemiJoin">, cx: RuleContext, s: FixedState):
 }
 
 /** A take keeps its input's keys, its correlation's fixed values fix their columns, and a literal bound caps its rows. */
+/** The most rows a take's bound leaves of its node's: a literal's k, and no bound a parameter's run time reads. */
+const takeCard = (bound: TakeBound, node: RelNode): Cardinality =>
+	bound.kind === "literal" ? atMost(bound.k, ownPremise(node)) : unbounded
+
 const takeProps = (node: NodeOf<"Take">, cx: RuleContext): PhysicalProps => {
 	const input = cx.props(node.input)
 	const s = extendSame(node, input)
@@ -956,10 +961,7 @@ const takeProps = (node: NodeOf<"Take">, cx: RuleContext): PhysicalProps => {
 			fixColumn(s, c.column, r.fact.just, r.fact)
 		}
 	}
-	const maxCard = leastCardinality([
-		input.maxCard,
-		node.bound.kind === "literal" ? atMost(node.bound.k, ownPremise(node)) : unbounded
-	])
+	const maxCard = leastCardinality([input.maxCard, takeCard(node.bound, node)])
 	return finish(node, cx, {
 		fds: s.fds,
 		fixed: s.fixed,
@@ -1221,7 +1223,7 @@ export const physicalPropsOf = (node: RelNode, cx: RuleContext): PhysicalProps =
 			const s = extendSame(node, input)
 			const maxCard =
 				node.kind === "ApproximateNearest"
-					? leastCardinality([input.maxCard, atMost(node.take, ownPremise(node))])
+					? leastCardinality([input.maxCard, takeCard(node.take, node)])
 					: input.maxCard
 			return finish(node, cx, {
 				fds: s.fds,

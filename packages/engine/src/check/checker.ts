@@ -1711,7 +1711,13 @@ export class Checker {
 			case "approx": {
 				const input = this.stage(s.input, scope)
 				return {
-					node: approximate.check(s, input.node, here, this.services()),
+					node: approximate.check(
+						s,
+						input.node,
+						this.takeBound(s.take, scope, here),
+						here,
+						this.services()
+					),
 					order: unordered,
 					carries: carriesNone
 				}

@@ -212,7 +212,7 @@ const nearest = (q: Q, parents: Extract<Parents, { readonly kind: "nearest" }>):
 		kind: "ApproximateNearest",
 		source: scored,
 		score: statedFieldName("distance"),
-		take: BigInt(parents.take),
+		take: { kind: "literal", k: BigInt(parents.take) },
 		params: scored.meta.paramDeps,
 		sealed: true,
 		heading: scored.heading,

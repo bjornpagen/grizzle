@@ -324,7 +324,13 @@ export const nestedPartGen: Gen<NestedPart> = element(nestedParts)
 
 /** The query each part's case reads: a nearest-neighbour search over Near, read under the empty bind map. */
 export const nearest: QueryDesc = {
-	stage: { kind: "approx", loc, input: reading("Near").stage, by: "distance", take: 3 }
+	stage: {
+		kind: "approx",
+		loc,
+		input: reading("Near").stage,
+		by: "distance",
+		take: { kind: "literal", k: 3 }
+	}
 }
 
 /** A query over T that reads `nearest` in `part`, every other import it makes bound to a literal. */

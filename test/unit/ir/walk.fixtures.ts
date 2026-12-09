@@ -513,7 +513,13 @@ const stagesOf = (
 			loc
 		}),
 		named: map(rules, (input) => ({ kind: "named", input, name: "n", loc })),
-		approx: map(rules, (input) => ({ kind: "approx", input, by: "v", take: 1, loc })),
+		approx: map(rules, (input) => ({
+			kind: "approx",
+			input,
+			by: "v",
+			take: { kind: "literal", k: 1 },
+			loc
+		})),
 		take: (source) => ({
 			kind: "take",
 			input: { kind: "order", input: source.draw(rules), order: [], loc },

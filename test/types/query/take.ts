@@ -22,10 +22,10 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  *
  * The oracle is the run time: each literal bound is built and compiled as the engine builds and compiles a query
  * (query/build/query.ts takeOf and positiveInteger, check/checker.ts int4TakeBound), against the program's own schema,
- * and a call typechecks exactly when the engine admits its bound. Ordered.take admits a positive integer of at most
- * 2147483647, int4's, or a parameter's nonempty name; a search's take a positive integer of at most 9007199254740991,
- * the largest safe integer. A union of literals is admitted exactly when the engine admits each of its members, and a
- * widened number or string, whose value only the run time reads, is admitted.
+ * and a call typechecks exactly when the engine admits its bound. Ordered.take and a search's take are one bound, a
+ * take's: a positive integer of at most 2147483647, int4's, or a parameter's nonempty name. A union of literals is
+ * admitted exactly when the engine admits each of its members, and a widened number or string, whose value only the
+ * run time reads, is admitted.
  */
 
 /** The bounds a query takes its rows by. */
@@ -38,7 +38,7 @@ const numbers = [
 	1, 2, 2147483647, 2147483648, 9007199254740991, 9007199254740992, 0, -1, 1.5, 1e21
 ] as const
 
-/** The names Ordered.take's parameter is spelled as: a declared name, a name of other characters, and none. */
+/** The names a take's parameter is spelled as: a declared name, a name of other characters, and none. */
 const names = ["batch", "my-batch", ""] as const
 
 /** How a cell spells its bound. */
@@ -54,34 +54,25 @@ interface TakeCell {
 	readonly spelling: Spelling
 }
 
-/** Every spelling of each site's bound: a name or a widened string only where the bound may name a parameter. */
-const spellingsOf = (site: Site): ReadonlyArray<Spelling> => [
+/** Every spelling of a bound, the same at each site: a literal, a union, a parameter's name and a widened one. */
+const spellings: ReadonlyArray<Spelling> = [
 	...Arr.map(numbers, (value): Spelling => ({ kind: "number", value })),
 	{ kind: "union", values: [1, 2] },
 	{ kind: "union", values: [1, 0] },
 	{ kind: "widened", type: "number" },
-	...(site === "take"
-		? [
-				...Arr.map(names, (value): Spelling => ({ kind: "name", value })),
-				{ kind: "widened", type: "string" } as const
-			]
-		: [])
+	...Arr.map(names, (value): Spelling => ({ kind: "name", value })),
+	{ kind: "widened", type: "string" }
 ]
 
 /** The cells of takeBox, minted as a dictionary in its door (test/types/query/take.dictionary.ts). */
 export const takeBoxItems: Arr.NonEmptyReadonlyArray<TakeCell> = nonEmpty(
-	Arr.flatMap(sites, (site) =>
-		Arr.map(spellingsOf(site), (spelling): TakeCell => ({ site, spelling }))
-	),
+	Arr.flatMap(sites, (site) => Arr.map(spellings, (spelling): TakeCell => ({ site, spelling }))),
 	"a cell of the take box"
 )
 
-/** The refusal each site's type states of a bound the engine refuses. */
-const refusalOf: { readonly [S in Site]: Refused } = {
-	take: "take's k is a positive integer of at most 2147483647, int4's, or a parameter's nonempty name",
-	search:
-		"a search's take, the requested result bound, is a positive integer of at most 9007199254740991, the largest safe integer"
-}
+/** The refusal each site's type states of a bound the engine refuses: one, a take's, at both. */
+const refusal: Refused =
+	"take's k is a positive integer of at most 2147483647, int4's, or a parameter's nonempty name"
 
 /** The schema the program and the oracle read: a relation of a value to order by and a vector to rank by. */
 const Point = relation("Point", { id: Id, n: int4, at: vector(3) }, ["id"])
@@ -160,7 +151,7 @@ const boundText = (c: TakeCell, index: number): string => {
 
 /** A cell's lines: its declaration, and its call under the refusal its site states where the engine refuses it. */
 const cellLines = (c: TakeCell, index: number): ReadonlyArray<string> => {
-	const directive = admitted(c) ? [] : [`\t// @ts-expect-error -- refusal: ${refusalOf[c.site]}`]
+	const directive = admitted(c) ? [] : [`\t// @ts-expect-error -- refusal: ${refusal}`]
 	const call =
 		c.site === "take"
 			? [`export const c${index} = ordered.take(`, ...directive, `\t${boundText(c, index)}`, ")"]

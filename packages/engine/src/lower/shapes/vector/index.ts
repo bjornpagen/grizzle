@@ -569,7 +569,7 @@ export const approximateLowerer =
 						)
 			),
 			orderBy,
-			limit: cx.boundExpr({ kind: "literal", k: node.take })
+			limit: cx.boundExpr(node.take)
 		}
 	}
 

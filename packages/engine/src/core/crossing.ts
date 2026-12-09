@@ -175,6 +175,35 @@ const logWithoutSides = everyNode((node) => {
 })
 
 /**
+ * Each approximate search's take, a positive integer before a search's take was a take's bound (ir/desc.ts approx
+ * stage TakeDesc), stated as the literal bound of that number; a take no positive safe integer is no take a grizzle
+ * wrote, refused naming the stage.
+ */
+const approxTakeIsBound = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const refused: Array<unknown> = []
+	const stepped = everyNode((node) => {
+		const take = node["take"]
+		if (node["kind"] !== "approx" || isPlainRecord(take)) {
+			return node
+		}
+		if (typeof take !== "number" || !Number.isSafeInteger(take) || take < 1) {
+			refused.push(take)
+			return node
+		}
+		return { ...node, take: { kind: "literal", k: take } }
+	})(record)
+	return refused.length === 0
+		? stepped
+		: Result.err(
+				malformedArtifact(
+					"snapshot",
+					["approx", "take"],
+					"an approximate search's take, a positive integer, before a take's bound"
+				)
+			)
+}
+
+/**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
  * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
  * text, which the ledger records and `grizzle check` and migrate compare every folder's with, so no crossing can write
@@ -263,6 +292,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-COMPUTE (pub-compute#6) deleted the compute function numeric, Num.numeric, for Type.cast(x, numeric): no committed record holds a compute of fn numeric, since every position the host evaluates, whose Description a record holds, refuses it (computeSpecs check false) and a position read in SQL records its SQL, so the record is unchanged",
 		step: unchanged
+	},
+	{
+		pin: "715632a7fb8b8bb257f565cbac4af70a465a5a76",
+		from: "14:f7e1676cca5e70442c747445c25ba5870f4aab4c528aba63ffd1e1a056fbc5aa",
+		to: "14:54fb12fbd8ef2e730e7a2c66dafee241ed6f680651f7e0507c6b42af9d457e62",
+		change:
+			"lane R3-RANGES-SEARCH (pub-search#5) made an approximate search's take a take's bound, a literal or a parameter (ir/desc.ts approx stage TakeDesc), a stage's positive integer take now its literal bound",
+		step: approxTakeIsBound
 	}
 ]
 

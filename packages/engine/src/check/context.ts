@@ -6,7 +6,7 @@ import type { NodeId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { DagBuilder, ReservedNode } from "#compiler/ir/builder.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
-import type { NodeSpec, RelNode } from "#compiler/ir/rel.ts"
+import type { NodeSpec, RelNode, TakeBound } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 
@@ -102,6 +102,7 @@ export interface ApproximatePlugin {
 	readonly check: <S extends StageScope>(
 		stage: ApproximateStage,
 		input: RelNode,
+		take: TakeBound,
 		loc: SourceLoc,
 		cx: ScopedServices<S>
 	) => RelNode

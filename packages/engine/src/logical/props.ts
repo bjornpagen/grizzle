@@ -3412,7 +3412,11 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 		case "Step": {
 			const input = reading.kind === "ApproximateNearest" ? reading.source : reading.input
 			const deps: Array<Dependency> = [...carried(input, sameName, rowsKeep)]
-			if (reading.kind === "ApproximateNearest" && reading.take === 1n) {
+			if (
+				reading.kind === "ApproximateNearest" &&
+				reading.take.kind === "literal" &&
+				reading.take.k === 1n
+			) {
 				deps.push(atMostOneRow(all, { kind: "nearestOne" }))
 			}
 			const windowOut = reading.kind === "Window" ? reading.out : undefined

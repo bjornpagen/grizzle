@@ -2986,7 +2986,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			...common,
 			source: nodeIdShape,
 			score: fieldNameShape,
-			take: S.refine(S.bigint, (k) => k > 0n, "a positive bound"),
+			take: takeBoundShape,
 			params: S.uniqueIds("parameter ids", S.branded(ParamId, S.nonEmptyString)),
 			sealed: S.literalsShape([true])
 		},

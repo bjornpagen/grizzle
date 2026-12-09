@@ -1455,7 +1455,7 @@ export type QueryStageDesc<L = Located, R extends Refs = Spelled> =
 			readonly kind: "approx"
 			readonly input: QueryStageDesc<L, R>
 			readonly by: string
-			readonly take: number
+			readonly take: TakeDesc<R>
 	  })
 
 /** A versioned query or ordered query. */
@@ -2552,18 +2552,18 @@ class ParamWalk<P extends object, T> {
 				}
 			case "named":
 			case "order":
-			case "approx":
 				return { ...s, input: this.stage(s.input) }
 			case "take":
-				return {
-					...s,
-					input: this.stage(s.input),
-					take:
-						s.take.kind === "param"
-							? this.kept(s.take, { kind: "param" as const, ...this.#spelling.param(s.take.name) })
-							: s.take
-				}
+			case "approx":
+				return { ...s, input: this.stage(s.input), take: this.take(s.take) }
 		}
+	}
+
+	/** A take's bound, a take stage's or a search's: a literal as it is, a parameter's name as this walk spells it. */
+	take(t: TakeDesc<SpelledAs<T>>): TakeDesc<ParamsAs<P, T>> {
+		return t.kind === "param"
+			? this.kept(t, { kind: "param" as const, ...this.#spelling.param(t.name) })
+			: t
 	}
 
 	rule(r: RuleDesc<Located, SpelledAs<T>>): RuleDesc<Located, ParamsAs<P, T>> {
@@ -2757,10 +2757,10 @@ class ParamReads<T> {
 				return
 			case "named":
 			case "order":
-			case "approx":
 				this.stage(s.input)
 				return
 			case "take":
+			case "approx":
 				this.stage(s.input)
 				if (s.take.kind === "param") {
 					this.#read(s.take.name)
@@ -3144,7 +3144,7 @@ class ParamUses extends ParamWalk<Spelled["param"], FieldDesc> {
 	}
 
 	override stage(s: QueryStageDesc): QueryStageDesc {
-		if (s.kind === "take" && s.take.kind === "param") {
+		if ((s.kind === "take" || s.kind === "approx") && s.take.kind === "param") {
 			this.takes.add(s.take.name)
 		}
 		return super.stage(s)
@@ -3184,7 +3184,7 @@ class ScalarUses extends ParamWalk<Spelled["param"], FieldDesc> {
 	}
 
 	override stage(s: QueryStageDesc): QueryStageDesc {
-		if (s.kind === "take" && s.take.kind === "param") {
+		if ((s.kind === "take" || s.kind === "approx") && s.take.kind === "param") {
 			this.names.add(s.take.name)
 		}
 		return super.stage(s)
@@ -3843,7 +3843,7 @@ const queryStageBody: S.Shape<QueryStageDesc> = S.tagged<QueryStageDesc>()("kind
 		"take applied to an Ordered, the result of orderBy"
 	),
 	approx: notOrdered(
-		S.located(S.structWith({ input: stageInput, by: name, take: S.positiveInteger }, loc)),
+		S.located(S.structWith({ input: stageInput, by: name, take: takeDescShape }, loc)),
 		"approximateNearest"
 	)
 })

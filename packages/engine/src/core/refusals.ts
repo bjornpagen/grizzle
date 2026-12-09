@@ -103,7 +103,6 @@ export const refusals = [
 	"a rule reads a derived relation whose definition joins, selects and projects: this one produces ranges",
 	"a rule reads a recursion only where it is unit-local: every relation it reads immutable or all of them in one declared unit, every match of it within one unit, and every step carrying the unit from self into its head",
 	"a schema predicate reads no parameter",
-	"a search's take, the requested result bound, is a positive integer of at most 9007199254740991, the largest safe integer",
 	"a sequence's member is written under its owner: nest it in order at the owner's count field",
 	"a served ChangeSet's facts hold one array for each op and relation: merge the strata's array members of this op and relation into one",
 	"a served ChangeSet's facts name only the ops of its array members: insert, put and delete",

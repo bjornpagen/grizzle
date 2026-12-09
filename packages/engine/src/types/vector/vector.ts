@@ -83,7 +83,7 @@ type QueryOf<Q, N> = [Q] extends [InputVector]
 		: false
 
 /** A sealed candidate source of at most `take` facts, the nearest by `by`, a distance field of the source's carriers. */
-export interface ApproximateNearestSpec<Hc, K extends number> {
+export interface ApproximateNearestSpec<Hc, K extends number | string> {
 	readonly by: DistanceFieldsOf<Hc>
 	readonly take: K
 }

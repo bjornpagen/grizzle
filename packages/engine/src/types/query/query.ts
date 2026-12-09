@@ -738,22 +738,18 @@ export interface Query<
 	/**
 	 * A search over one rule's projection, its source as the checker reads it (SearchSource), ranked by a distance of its
 	 * carriers. The search keeps a subset of its source's facts, at most `take` of them, so its evidence is a take's of
-	 * the source's (TakeEvidence), as the engine proves of the sealed node.
+	 * the source's (TakeEvidence), as the engine proves of the sealed node. Its take is a take's bound, Ordered.take's
+	 * k (TakeBound): a positive literal of int4's range, or the name of an integer parameter, which joins the query's
+	 * parameters as int4.
 	 */
-	approximateNearest<Over, const K extends number>(
+	approximateNearest<Over, const K extends number | string>(
 		this: OverSchema<Over>,
-		spec: SearchSource<AsOneArm<Arms, Head, Hc>, K> & {
-			readonly take: PositiveBound<
-				K,
-				"9007199254740991",
-				"a search's take, the requested result bound, is a positive integer of at most 9007199254740991, the largest safe integer"
-			>
-		}
+		spec: SearchSource<AsOneArm<Arms, Head, Hc>, K> & { readonly take: TakeBound<K> }
 	): Query<
 		Over,
 		Head,
 		TakeEvidence<Ev, K>,
-		P,
+		K extends string ? Simplify<P & { readonly [N in K]: ParamType<number, "int4"> }> : P,
 		IHead,
 		Hc,
 		Cx,
@@ -898,7 +894,10 @@ interface SearchRefusals {
  * What an approximate search over the arm A takes: a spec ranking by a distance of A's carriers and taking K facts
  * (ApproximateNearestSpec), or, over a source no one index orders, the refusal the checker names.
  */
-type SearchSource<A extends AnyArm, K extends number> = A["stage"] extends keyof SearchRefusals
+type SearchSource<
+	A extends AnyArm,
+	K extends number | string
+> = A["stage"] extends keyof SearchRefusals
 	? RefusedSearch<SearchRefusals[A["stage"]], K>
 	: [A["attached"]] extends [never]
 		? HeadSearch<A["carriers"], K>
@@ -908,9 +907,9 @@ type SearchSource<A extends AnyArm, K extends number> = A["stage"] extends keyof
  * A search over a rule's head of carriers Hc: refused over a head that folds or produces ranges, whose node the checker
  * reads as no projection of the rule (check/approximate/trace.ts sourceShape), and otherwise ranked by a distance of Hc.
  */
-type HeadSearch<Hc, K extends number> = [CarriersOfKind<Hc, Aggregate<unknown, never>>] extends [
-	never
-]
+type HeadSearch<Hc, K extends number | string> = [
+	CarriersOfKind<Hc, Aggregate<unknown, never>>
+] extends [never]
 	? [CarriersOfKind<Hc, Producer<unknown, never>>] extends [never]
 		? ApproximateNearestSpec<Hc, K>
 		: RefusedSearch<SearchRefusals["producer"], K>
@@ -920,7 +919,7 @@ type HeadSearch<Hc, K extends number> = [CarriersOfKind<Hc, Aggregate<unknown, n
  * The spec of a search over a source the checker refuses: its refusal, beside any by and take, so the argument as a
  * whole is refused and its diagnostic prints the refusal, whatever it ranks by.
  */
-type RefusedSearch<M extends Refused, K extends number> = Refusal<M> & {
+type RefusedSearch<M extends Refused, K extends number | string> = Refusal<M> & {
 	readonly by: string
 	readonly take: K
 }
@@ -968,8 +967,7 @@ type PositiveBound<K extends number, Max extends string, M extends Refused> = nu
  * Ordered.take's k, each member of a union at once: a positive integer literal of int4's range, at most 2147483647,
  * the most rows the checker bounds a take by (check/checker.ts int4TakeBound), or a parameter's name, which is any
  * nonempty string (query/build/query.ts takeOf); a widened number or string, whose value only the run time reads,
- * admitted. A search's take is at most 9007199254740991, the largest safe integer (query/build/query.ts
- * positiveInteger).
+ * admitted. Query.approximateNearest's take is one alike.
  */
 type TakeBound<K extends number | string> = false extends (
 	K extends string ? (K extends "" ? false : true) : true

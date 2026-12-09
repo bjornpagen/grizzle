@@ -1049,7 +1049,8 @@ export interface ApproximateNearest<R extends RefKinds> extends NodeCommon<R> {
 	readonly source: R["node"]
 	/** The cosine-distance column the candidates are selected by. */
 	readonly score: FieldName
-	readonly take: bigint
+	/** The requested result bound, a take's (TakeBound): a positive literal of int4's range, or an int4 parameter. */
+	readonly take: TakeBound
 	readonly params: ReadonlyArray<ParamId>
 	readonly sealed: true
 }

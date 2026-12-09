@@ -4,7 +4,8 @@
  * one record of one statement (query(S).reads, check/checker.ts #attach under a parent of no columns).
  *
  * - A keyed search answers what the two-step reference answers: the item's row read by its key, then the search by
- *   that row's vector as a parameter, or no candidates where no item holds the key; for an anchor that also gives the
+ *   that row's vector as a parameter, bounded by a parameter bound to the keyed search's literal take, or no
+ *   candidates where no item holds the key; for an anchor that also gives the
  *   candidates' catalog, the search by the row's catalog. Every search here runs on one served Db with no writer beside
  *   it, so each call reads the same database, and PostgreSQL's HNSW search, given one graph and one query vector, the
  *   same candidates.
@@ -114,7 +115,7 @@ export const aSearchWhoseQueryVectorIsAStoredItemsByItsKeyAnswersWhatReadingTheI
 										k.note("a stored item")
 										const byVector = (catalog: number) =>
 											db.workload.byVector.once({
-												params: { vector: row.embedding, catalog },
+												params: { vector: row.embedding, catalog, k: take },
 												facts: {}
 											})
 										const expected = yield* byVector(probe.catalog)
@@ -186,6 +187,12 @@ export const aSearchWhoseQueryVectorIsAStoredItemsByItsKeyAnswersWhatReadingTheI
 				replacement:
 					'\t\t\t\t\treturn { source: read({ kind: "whole" }), scan: { kind: "seq" } }\n',
 				why: "A nearest read's HNSW access is carried as a whole read: its advice states SEQ_SCAN of Lesson, which PostgreSQL obeys, sorting every lesson by its distance, so no search is served from the HNSW index; the plan situation is never reached."
+			},
+			{
+				file: "packages/engine/src/query/build/query.ts",
+				original: '\t\ttake: takeOf(spec["take"], label),',
+				replacement: '\t\ttake: { kind: "literal", k: Number(spec["take"]) },',
+				why: "A search's take is a literal alone, its parameter's name read as no number, so the reference's search bounded by its parameter k is refused and the fixture's login cannot be served."
 			}
 		]
 	})

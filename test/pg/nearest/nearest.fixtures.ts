@@ -87,7 +87,10 @@ const itemRow = query(Nearest).rule((r) => {
 		.find({ catalog, embedding })
 })
 
-/** The reference's second step: the lessons of a catalog nearest a query vector, a parameter. */
+/**
+ * The reference's second step: the lessons of a catalog nearest a query vector, a parameter, bounded by a parameter
+ * `k`, a take's bound as Ordered.take's (check/checker.ts takeBound), its reader binding it to `take`.
+ */
 const byVector = query(Nearest)
 	.rule((r) => {
 		const { lesson, catalog, embedding } = v(Lesson, "lesson")
@@ -99,7 +102,7 @@ const byVector = query(Nearest)
 				distance: Distance.cosine(embedding, r.param("vector", Lesson.fields.embedding))
 			})
 	})
-	.approximateNearest({ by: "distance", take })
+	.approximateNearest({ by: "distance", take: "k" })
 
 /** The lessons a learner has seen, latest first: an ordered read, whose array a record delivers in its order. */
 const seen = query(Nearest)

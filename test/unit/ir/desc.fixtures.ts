@@ -369,7 +369,12 @@ export const reach: QueryStageDesc = {
 }
 
 /** An approximate search over the recursion. */
-const recursive: QueryDesc = versioned({ kind: "approx", input: reach, by: "distance", take: 20 })
+const recursive: QueryDesc = versioned({
+	kind: "approx",
+	input: reach,
+	by: "distance",
+	take: { kind: "literal", k: 20 }
+})
 
 /** One statement of every kind. */
 const statements: ReadonlyArray<StatementDesc> = [
@@ -789,7 +794,7 @@ const combined = (input: QueryStageDesc, combinator: Combinator): QueryStageDesc
 		case "take 5":
 			return { kind: "take", input, take: { kind: "literal", k: 5 } }
 		case "approximate":
-			return { kind: "approx", input, by: "budget", take: 10 }
+			return { kind: "approx", input, by: "budget", take: { kind: "literal", k: 10 } }
 		case "a rule after":
 			return { kind: "union", input, arms: [armB] }
 	}

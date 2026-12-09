@@ -3,6 +3,7 @@ import { matching } from "@bjornpagen/testing/pattern"
 import { Array as Arr } from "effect"
 import { hnswPolicy } from "#compiler/check/approximate/policy.ts"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
+import { int4Max } from "#compiler/core/integers.ts"
 import {
 	type AuthoredExprDesc,
 	f,
@@ -39,10 +40,10 @@ import { regex } from "arkregex"
 
 /**
  * Approximate nearest-neighbour searches over a small schema of embeddings, and their eligibility rule restated as a
- * model: `by` names a column of the source and `take` is a positive integer (MalformedDescription), and the source is
- * one rule, read once per execution, whose `by` is the cosine distance between a stored vector HNSW indexes and a query
- * vector, with no aggregate (UnsupportedOperation); and the provenance rule: a result is approximate exactly when a
- * search lies among what it is computed from.
+ * model: `by` names a column of the source and `take` is a take's bound, a positive integer of int4's range
+ * (MalformedDescription), and the source is one rule, read once per execution, whose `by` is the cosine distance
+ * between a stored vector HNSW indexes and a query vector, with no aggregate (UnsupportedOperation); and the provenance
+ * rule: a result is approximate exactly when a search lies among what it is computed from.
  */
 
 /**
@@ -168,7 +169,7 @@ type SearchVerdict =
 export const searchVerdict = (c: SearchCase): SearchVerdict => {
 	const malformed: ReadonlyArray<SearchRule> = [
 		...(Arr.contains(headingOf(c), c.by) ? [] : ["by naming no column" as const]),
-		...(Number.isSafeInteger(c.take) && c.take >= 1
+		...(Number.isSafeInteger(c.take) && c.take >= 1 && c.take <= int4Max
 			? []
 			: ["a bound that is no positive integer" as const])
 	]
