@@ -556,11 +556,10 @@ immutable relation, and no row a write adds to one where a contained relation pi
 ([Rules over queries](schema.md#rules-over-queries)). So the data step pays for it, once, in its own transaction: right after
 its data steps and before the guards stand again, every stored derived relation whose definition reads an immutable
 relation is made its definition's rows again by one MERGE of its table, and every rule over a query that reads an
-immutable relation is checked over every row, where a step you write can move them: the data step at a placeholder,
-or a custom migration's file. The steps grizzle drafts, a fill and the backfill, write columns it knows, so after
-them only the rules whose checks read one of those columns are checked, and only the stored relations that read one
-and stand from before the migration refilled; a draft whose steps meet no such read re-checks nothing, and a rule
-re-checked there is checked in Validate no more. A data step that deletes or rewrites immutable rows against a rule is
+immutable relation is checked over every row, wherever a step you write can move them: a draft's Structure that holds
+any data step, a placeholder's, a fill or the backfill, holds the place you write one at, so it re-checks every such
+rule and refills every such stored relation, whatever grizzle's own steps there write; and a custom migration's file.
+A rule re-checked there is checked in Validate no more. A data step that deletes or rewrites immutable rows against a rule is
 refused before it commits, 23000 with the law as its constraint, and rolled back with its transaction; a stored
 relation over immutable rows equals its definition after it. A custom migration's transactional file does the same
 after its statements, through the function `__recheck` each level holds where it has such a rule or stored relation.

@@ -186,9 +186,9 @@ const noReviewerStep: ReviewerStep = { kind: "none" }
 
 /**
  * What a draft holds of the re-check under `change` (`recheckCase`): whether its Structure holds a data step, whether it
- * refills Toys, and the rules it checks there, by name. A placeholder's field is a step a reviewer writes: everything
- * re-checked; a fill grizzle drafts re-checks the rules that read the column it fills, Marked's for Mark's v and none
- * for Note's memo; a relation opened is no data step.
+ * refills Toys, and the rules it checks there, by name. A Structure holding a data step, a placeholder's or a fill
+ * grizzle drafts, holds the place a reviewer writes a step at, whose writes no reading decides: everything re-checked
+ * and Toys refilled; a relation opened is no data step.
  */
 const draftedOf: Readonly<
 	Record<
@@ -202,8 +202,8 @@ const draftedOf: Readonly<
 > = {
 	grown: { slot: true, refills: true, checks: ["Childless_none", "Capped_within", "Marked_low"] },
 	noted: { slot: false, refills: false, checks: [] },
-	memo: { slot: true, refills: false, checks: [] },
-	widened: { slot: true, refills: false, checks: ["Marked_low"] }
+	memo: { slot: true, refills: true, checks: ["Childless_none", "Capped_within", "Marked_low"] },
+	widened: { slot: true, refills: true, checks: ["Childless_none", "Capped_within", "Marked_low"] }
 }
 
 /** The laws a refusal's constraint names: a rule's check names its law itself, a table's constraint through the map. */
@@ -377,6 +377,10 @@ export const recheckCase = (step: Step) =>
 					return draftWith("grown", { kind: "written", statements: [lonely] })
 				case "a draft's step raises a cap":
 					return draftWith("grown", { kind: "written", statements: [capped(9)] })
+				case "a fill's draft's step deletes a parent's last child":
+					return draftWith("memo", { kind: "written", statements: [lonely] })
+				case "a fill's draft's step raises a cap":
+					return draftWith("memo", { kind: "written", statements: [capped(9)] })
 				case "a draft with no data step":
 					return draftWith("noted", noReviewerStep)
 				case "a draft's generated fill of a column no rule reads":
@@ -418,6 +422,8 @@ export const brokenBy: Rec.ReadonlyRecord<Step, string | undefined> = {
 	"a custom step raises a cap": undefined,
 	"a draft's step deletes a parent's last child": "Childless_none",
 	"a draft's step raises a cap": undefined,
+	"a fill's draft's step deletes a parent's last child": "Childless_none",
+	"a fill's draft's step raises a cap": undefined,
 	"a draft with no data step": undefined,
 	"a draft's generated fill of a column no rule reads": undefined,
 	"a draft's generated fill of a column a rule reads": "Marked_low"

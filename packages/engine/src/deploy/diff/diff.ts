@@ -404,14 +404,6 @@ const dropOrder: { readonly [K in Dropped]: number } = {
 const checkedAtOnce: SqlStatement = { kind: "setConstraintsImmediate", constraints: "all" }
 
 /**
- * What Structure's data steps write (Differ.stepWrites): the stored columns of the steps grizzle drafts, each of
- * which it knows, or `unknown`, a step a reviewer writes among them.
- */
-type StepWrites =
-	| { readonly kind: "columns"; readonly columns: ReadonlySet<StoredColumnKey> }
-	| { readonly kind: "unknown" }
-
-/**
  * Whether the previous installation held the law of `check` on every row this migration leaves it, as the previous
  * snapshot records it (`was`), under the target's names (deploy/diff/declared.ts restatedLaws): by the rule judge under
  * the same check identity, the law's own (violation.ts MigrationCheck), or by its native objects at every write where
@@ -1684,7 +1676,7 @@ class Differ {
 		if (isNonEmpty(written)) {
 			this.push("structure.immediate", actionOf(checkedAtOnce))
 			this.unguard()
-			for (const law of this.recheck(checks.rules, this.stepWrites(backfilled.columns))) {
+			for (const law of this.recheck()) {
 				rechecked.add(law)
 			}
 		}
@@ -3130,10 +3122,7 @@ class Differ {
 	 * draws is added: its UPDATEs, then each added column's DROP DEFAULT, before any constraint that reads them
 	 * (structure.constraints). It draws, on each table both install, every column of it a family draws that this
 	 * migration revalues in place (ColumnFate revalued) beside those it adds. The tables its UPDATEs write. */
-	backfill(): {
-		readonly tables: ReadonlyArray<ObjectName>
-		readonly columns: ReadonlyArray<StoredColumnKey>
-	} {
+	backfill(): { readonly tables: ReadonlyArray<ObjectName> } {
 		const drawn = new Map<NameKey, BackfilledTable>(
 			[...this.backfilled].map(
 				([key, { table, added }]) => [key, { table, added, redrawn: [] }] as const
@@ -3161,46 +3150,7 @@ class Differ {
 			this.push("structure.backfill", { kind: "violation", law: c.law, query: c.query })
 		}
 		this.sql("structure.backfill", [...updates, ...dropDefaults, ...notNulls])
-		const tables = updates.flatMap((u) => (u.kind === "update" ? [u.table] : []))
-		const updated = new Set(tables.map(nameKey))
-		return {
-			tables,
-			columns: [
-				...[...drawn].flatMap(([key, d]) =>
-					updated.has(key) ? [...d.added, ...d.redrawn].map((c) => storedColumnKey(key, c)) : []
-				),
-				...this.carried.flatMap((c) =>
-					updated.has(nameKey(c.table)) ? [storedColumnKey(nameKey(c.table), c.column)] : []
-				)
-			]
-		}
-	}
-
-	/**
-	 * What Structure's data steps write (`recheck`): the columns each step grizzle drafts writes, each table's fill its
-	 * set-aside fields' (Action fill) and the backfill's the columns it draws and carries (`backfilled`); or `unknown`
-	 * where Structure holds a step a reviewer writes, a placeholder column's UPDATE or one declared (DiffInput
-	 * `written`), whose writes no reading of the draft proves: a declaration holds a foreign key apart, which leaves its
-	 * law to the foreign key's validation, and proves nothing else of what the step writes.
-	 */
-	stepWrites(backfilled: ReadonlyArray<StoredColumnKey>): StepWrites {
-		if (
-			isNonEmpty(this.input.written) ||
-			[...this.alterations.structure.values()].some((a) =>
-				[a.first, ...a.rest].some((x) => x.kind === "addColumnPlaceholder")
-			)
-		) {
-			return { kind: "unknown" }
-		}
-		return {
-			kind: "columns",
-			columns: new Set([
-				...backfilled,
-				...[...this.fills.values()].flatMap((f) =>
-					[f.first, ...f.rest].map((x) => storedColumnKey(nameKey(f.table), x.column.name))
-				)
-			])
-		}
+		return { tables: updates.flatMap((u) => (u.kind === "update" ? [u.table] : [])) }
 	}
 
 	/** The tables Structure's data steps write rows of: each a reviewer's UPDATE a placeholder column invites, each a
@@ -3228,43 +3178,30 @@ class Differ {
 	 * structure.recheck: after every data step, every stored table filled and every head and founding table made, and
 	 * before the guards stand again (`unguard`), its laws by their identities (`ruleChecks` checks none of them again).
 	 * The bracket lets a data step delete or rewrite a closed relation's rows, which the judge compiles as no served
-	 * write does; the re-check runs exactly where a step can break a law the judge so reads (`writes`, `stepWrites`):
-	 *
-	 * - a step a reviewer writes, whose writes no reading of the draft decides: each stored table over a closed relation
-	 *   made its definition's rows by one MERGE, each rule over a closed relation checked over every row;
-	 * - the steps grizzle drafts alone, whose writes are columns it knows: each rule whose check reads one of them
-	 *   (RuleCheck `reads`), and each stored table whose definition reads one (Refill `reads`) that this migration does
-	 *   not create or create again, whose fill reads the rows the steps leave; none where they meet no law's reads.
+	 * write does. A Structure that holds a data step holds the place a reviewer writes a step of their own
+	 * (`structure.immediate`), whose writes no reading of the draft decides, whatever the steps grizzle drafts there
+	 * write: so it refills each stored table over a closed relation by one MERGE and checks each rule over a closed
+	 * relation over every row, the re-check a custom migration's file runs after its statements (adapter/migrate/apply.ts
+	 * guardBracket).
 	 *
 	 * Each check raises under its law, so a step that breaks one is refused in Structure's own transaction, before it
 	 * commits. SET CONSTRAINTS ALL IMMEDIATE (checkedAtOnce) holds since before the first data step, so the judge has
 	 * kept every other stored table at the end of each statement, and keeps each refilled one's readers at the end of
 	 * its MERGE. Nothing where the target holds no rule and no stored relation over a closed relation.
 	 */
-	recheck(checks: ReadonlyArray<RuleCheck>, writes: StepWrites): ReadonlyArray<LawId> {
+	recheck(): ReadonlyArray<LawId> {
 		const r = this.input.installation.recheck
 		if (r === undefined) {
 			return []
 		}
-		const meets = (reads: Iterable<StoredColumnKey>): boolean =>
-			writes.kind === "unknown" || [...reads].some((c) => writes.columns.has(c))
-		const reads = new Map(checks.map((c) => [c.law, c.reads] as const))
-		const refills = r.refills.filter(
-			(f) =>
-				writes.kind === "unknown" ||
-				(meets(f.reads) &&
-					this.prev.has(f.object) &&
-					!this.recreatedViews.has(nameKey(f.statement.table)))
-		)
-		const laws = r.checks.filter((c) => meets(reads.get(c.law) ?? []))
 		this.sql(
 			"structure.recheck",
-			refills.map((f) => f.statement)
+			r.refills.map((f) => f.statement)
 		)
-		for (const c of laws) {
+		for (const c of r.checks) {
 			this.push("structure.recheck", { kind: "violation", law: c.law, query: c.query })
 		}
-		return laws.map((c) => c.law)
+		return r.checks.map((c) => c.law)
 	}
 
 	/**

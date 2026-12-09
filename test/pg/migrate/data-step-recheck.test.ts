@@ -16,11 +16,11 @@
  *   at a draft's data step, is refused in its own transaction, naming the law it breaks;
  * - a step that deletes a family, or raises a cap, applies, and Toys holds exactly its definition's rows after it: the
  *   family's toys gone, the raised cap on its toy's row;
- * - a draft holds the re-check exactly where its Structure holds a data step a law can meet: a step a reviewer writes at
- *   a placeholder, whose writes no reading decides, refills Toys and re-checks every rule over a closed relation; a
- *   fill grizzle drafts re-checks only the rules that read the column it fills, none for Note's memo, Marked's for
- *   Mark's v, whose reviewer's 0 breaks it, refused in Structure, its check in Validate gone; one with no data step
- *   re-checks nothing.
+ * - a draft holds the re-check exactly where its Structure holds a data step: a placeholder's or a fill grizzle drafts,
+ *   either the place a reviewer writes a step at, whose writes no reading decides, so it refills Toys and re-checks
+ *   every rule over a closed relation, each checked in Validate no more; Mark's v filled with the reviewer's 0 breaks
+ *   Marked's rule, refused in Structure; a step written in a fill's draft that deletes a parent's last child is refused
+ *   as at a placeholder's; one with no data step re-checks nothing.
  *
  * Oracle: the specification above, Toys read against its definition by plain SQL. Features: each step.
  *
@@ -85,6 +85,20 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: '\t\tfor (const c of r.checks) {\n\t\t\tthis.push("structure.recheck"',
+				replacement:
+					'\t\tfor (const c of r.checks.filter(() => false)) {\n\t\t\tthis.push("structure.recheck"',
+				why: "Structure re-checks no rule after its data steps: a reviewer's step deleting parent 1's last child applies, and the fill of Mark's v at the reviewer's 0 is checked by no statement of Structure."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: "\t\t\tfor (const law of this.recheck()) {",
+				replacement:
+					"\t\t\tfor (const law of this.input.written.length > 0 ? this.recheck() : []) {",
+				why: "A Structure re-checks only where a step's writes are declared: a reviewer's step deleting parent 1's last child at a fill's or a placeholder's data step applies, Childless holding parent 1."
+			},
+			{
 				file: "packages/engine/src/physical/ddl/recheck.ts",
 				original: "\tconst ruled = b.model.rules.filter((r) => readsClosed(r.law.reads))",
 				replacement: "\tconst ruled = b.model.rules.filter(() => false)",
@@ -125,30 +139,10 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
 				original:
-					"\t\t\tfor (const law of this.recheck(checks.rules, this.stepWrites(backfilled.columns))) {\n\t\t\t\trechecked.add(law)\n\t\t\t}\n",
-				replacement: "",
-				why: "A draft drafts no re-check: the step written at its data step deleting parent 1's last child applies."
-			},
-			{
-				file: "packages/engine/src/deploy/diff/diff.ts",
-				original:
 					'\t\tif (isNonEmpty(written)) {\n\t\t\tthis.push("structure.immediate", actionOf(checkedAtOnce))\n',
 				replacement:
 					'\t\tfor (const law of this.recheck(checks.rules, { kind: "unknown" })) {\n\t\t\trechecked.add(law)\n\t\t}\n\t\tif (isNonEmpty(written)) {\n\t\t\tthis.push("structure.immediate", actionOf(checkedAtOnce))\n',
 				why: "A draft re-checks with no data step: the draft opening Note alone holds the MERGE of Toys."
-			},
-			{
-				file: "packages/engine/src/deploy/diff/diff.ts",
-				original:
-					'\t\t\twrites.kind === "unknown" || [...reads].some((c) => writes.columns.has(c))',
-				replacement: '\t\t\twrites.kind === "unknown"',
-				why: "The steps grizzle drafts re-check nothing: the fill of Mark's v at the reviewer's 0, which Marked's rule reads, is checked in Structure by no statement."
-			},
-			{
-				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: '\t\t\treturn { kind: "unknown" }\n',
-				replacement: '\t\t\treturn { kind: "columns", columns: new Set() }\n',
-				why: "A step a reviewer writes is read as writing nothing: the step at a draft's placeholder deleting parent 1's last child is re-checked by nothing and applies."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
