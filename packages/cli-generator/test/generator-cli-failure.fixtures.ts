@@ -24,7 +24,13 @@ import { DomainEmitError } from "#emit/domain.ts"
 import { PrinterError } from "#emit/printer.ts"
 import type { failureLine } from "#main.ts"
 import { SchemaImportDefect } from "#normalize/schemas.ts"
-import { SchemaManifestError, ValidatorError } from "#validate/index.ts"
+import {
+	NotJsonObject,
+	SchemaManifestError,
+	Sha256Mismatch,
+	Unreadable,
+	ValidatorError
+} from "#validate/index.ts"
 import { InvalidInstanceLocation } from "#validate/locations.ts"
 import { WriteRefused } from "#write/index.ts"
 import { RunLockHeld, RunLockUnavailable } from "#write/lock.ts"
@@ -141,6 +147,13 @@ const reasonAlone = (failure: LineFailure & Readonly<{ reason: string }>): Failu
 		subject: Option.none()
 	})
 
+/** A vendored schema's failure: its reason class after its tag, then the file it names as its subject. */
+const manifestFailure = (failure: SchemaManifestError): FailureCase =>
+	generation(failure, `error: generation failed (${failure._tag}) reason ${failure.reason._tag}`, {
+		shape: "a reason and a subject",
+		subject: Option.some(failure.file)
+	})
+
 /** A failure with neither field: its tag alone. */
 const neither = (failure: LineFailure): FailureCase =>
 	generation(failure, `error: generation failed (${failure._tag})`, {
@@ -194,10 +207,16 @@ export const failureSpace: Space<FailureCase> = oneOf([
 			})
 		),
 	(source) =>
-		reasonAlone(
+		manifestFailure(
 			new SchemaManifestError({
-				file: source.draw(text),
-				reason: source.draw(element(["unreadable", "sha256-mismatch"] as const))
+				file: source.draw(subject),
+				reason: source.draw(
+					element([
+						new Unreadable({ cause: platformFailure }),
+						new Sha256Mismatch(),
+						new NotJsonObject()
+					])
+				)
 			})
 		),
 	(source) => neither(new InvalidInstanceLocation({ location: source.draw(text) })),

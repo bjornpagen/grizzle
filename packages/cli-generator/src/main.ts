@@ -37,7 +37,6 @@ import { humanLine, sanitizeField } from "#report/human.ts"
 import { generatorExitStatus, printGenerationReport } from "#report/index.ts"
 import { classifyVerdict } from "#report/verdict.ts"
 import { resolve } from "#resolve/index.ts"
-import { lineOf } from "#validate/dispatch.ts"
 import { diagnoseDocument } from "#validate/index.ts"
 
 /**
@@ -158,7 +157,8 @@ export const failureLine = (error: LineFailure): string =>
 		CliEmitError: withSubject,
 		PrinterError: withSubject,
 		DomainEmitError: withReason,
-		SchemaManifestError: withReason,
+		SchemaManifestError: (failure) =>
+			generationFailed(failure, `${reasonField(failure.reason._tag)}${subjectField(failure.file)}`),
 		BodyNotReadable: tagAlone,
 		InvalidInstanceLocation: tagAlone,
 		ParameterNotReadable: tagAlone,
@@ -329,10 +329,10 @@ const check = (spec: Spec, documents: DocumentSet) =>
 				: readStreamBytes(spec.source.stream, document)
 		).pipe(Effect.catch(loadRefused))
 		const loaded = yield* loadBytes(bytes, { document }).pipe(Effect.catch(loadRefused))
-		const { diagnosis, line } = yield* Effect.all({
-			diagnosis: diagnoseDocument(loaded.value, document),
-			line: lineOf(loaded.value)
-		}).pipe(Effect.catchTag("UnsupportedOpenApiVersion", versionRefused(document)))
+		const diagnosis = yield* diagnoseDocument(loaded.value, document).pipe(
+			Effect.catchTag("UnsupportedOpenApiVersion", versionRefused(document))
+		)
+		const { line } = diagnosis.version
 		const validated = [
 			...diagnosis.notices,
 			...Arr.map(diagnosis.refusals, (entry) => entry.diagnostic)

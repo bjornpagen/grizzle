@@ -1,42 +1,60 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
-import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { DocumentUri } from "#model/brands.ts"
 import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
-import { parsePointerResult } from "#model/pointer.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import type { ErrorGroup, ErrorUnit } from "#validate/locations.ts"
 
 /**
- * One place where an official schema rejects what the text allows (design 10.4 D-OC1). Keyed by
- * inventory row and diagnostic code; `research` names the provenance ids, which are not keys.
- * `match` is absent when the dialect rewrite already removed the schema error (SCH-01).
+ * One place where an official schema rejects what the text allows (design 10.4 D-OC1), as a
+ * notice cites it. Keyed by inventory row and diagnostic code; `research` names the provenance
+ * ids, which are not keys.
  */
-export interface Disagreement {
+interface DisagreementText {
 	readonly anchor: string
 	readonly code: string
 	readonly element: string
-	readonly lines: readonly SpecLine[]
-	readonly match:
-		| {
-				readonly instance: (tokens: readonly string[]) => boolean
-				readonly keywordLocationSuffix: string
-		  }
-		| undefined
 	readonly research: readonly string[]
 	readonly row: string
 	readonly text: string
+}
+
+/**
+ * A disagreement the validator's errors show: the lines it holds on, and the instance and schema
+ * keyword at which the schema rejects it.
+ */
+export interface Disagreement extends DisagreementText {
+	readonly lines: readonly SpecLine[]
+	readonly match: {
+		readonly instance: (tokens: readonly string[]) => boolean
+		readonly keywordLocationSuffix: string
+	}
+}
+
+/**
+ * The disagreement the 3.1 dialect id rewrite stands for (SCH-01): the rewrite removes the schema
+ * error before validation, so no error shows it and it has no match.
+ */
+export const dialectRewrite: DisagreementText = {
+	anchor: "json-schema-keywords",
+	code: "SCH-01/dialect-base-id",
+	element: "$schema",
+	research: ["3443e76d D2", "a02cf45b D-1"],
+	row: "SCH-01",
+	text: "the OAS dialect id is https://spec.openapis.org/oas/3.1/dialect/base"
 }
 
 const tail = (tokens: readonly string[], offset: number): string | undefined =>
 	tokens[tokens.length - offset]
 
 /**
- * The known-disagreement table. `VAL-01` is the umbrella row and has no entry of its own; `DOC-05`
- * and `VAL-03` meet D2 only through the SCH-01 rewrite, so they have none either.
+ * The known-disagreement table the validator's errors are matched against. `VAL-01` is the
+ * umbrella row and has no entry of its own; SCH-01 is `dialectRewrite`, and `DOC-05` and `VAL-03`
+ * meet D2 only through its rewrite, so they have none either.
  */
-export const knownDisagreements: readonly Disagreement[] = [
+const knownDisagreements: readonly Disagreement[] = [
 	{
 		anchor: "oas-version",
 		code: "DOC-02/patch-digits",
@@ -62,16 +80,6 @@ export const knownDisagreements: readonly Disagreement[] = [
 		research: ["3443e76d D7"],
 		row: "DOC-03",
 		text: "$self is a URI reference and does not forbid a fragment"
-	},
-	{
-		anchor: "json-schema-keywords",
-		code: "SCH-01/dialect-base-id",
-		element: "$schema",
-		lines: ["3.1"],
-		match: undefined,
-		research: ["3443e76d D2", "a02cf45b D-1"],
-		row: "SCH-01",
-		text: "the OAS dialect id is https://spec.openapis.org/oas/3.1/dialect/base"
 	},
 	{
 		anchor: "link-parameters",
@@ -104,23 +112,16 @@ export const knownDisagreements: readonly Disagreement[] = [
 /**
  * Finds the entry that explains every deepest error of a group, or none.
  */
-export const matchDisagreement = (
-	line: SpecLine,
-	group: ErrorGroup
-): Option.Option<Disagreement> => {
-	const tokens = Result.getOrElse(parsePointerResult(group.pointer), (): readonly string[] => [])
-
-	return Arr.findFirst(
+export const matchDisagreement = (line: SpecLine, group: ErrorGroup): Option.Option<Disagreement> =>
+	Arr.findFirst(
 		knownDisagreements,
 		({ lines, match }) =>
-			match !== undefined &&
 			Arr.contains(lines, line) &&
-			match.instance(tokens) &&
+			match.instance(group.tokens) &&
 			Arr.every(group.deepest, (unit) =>
 				Str.endsWith(match.keywordLocationSuffix)(unit.absoluteKeywordLocation)
 			)
 	)
-}
 
 /**
  * The document a validation diagnostic is about: its URI, the line it is validated on, and the
@@ -136,7 +137,7 @@ export interface Where {
  * A notice citing both sides: the text, and the schema keyword location that rejected it.
  */
 export const noticeFor = (
-	entry: Disagreement,
+	entry: DisagreementText,
 	where: Where,
 	pointer: string,
 	schemaSide: string
@@ -189,7 +190,7 @@ export const refusalFor = (where: Where, group: ErrorGroup): Effect.Effect<Refus
 		Effect.map((diagnostic) => ({
 			context: group.context,
 			diagnostic,
-			keywordLocation: locations[0] ?? ""
+			keywordLocation: Arr.headNonEmpty(locations)
 		}))
 	)
 }

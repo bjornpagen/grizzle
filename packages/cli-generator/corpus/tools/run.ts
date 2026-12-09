@@ -35,7 +35,6 @@ import { GenerateRefused } from "#generate.ts"
 import { loadBytes } from "#load/index.ts"
 import { isDocumentUri } from "#model/brands.ts"
 import { sha256Hex } from "#model/digest.ts"
-import { declaredOpenapi } from "#model/spec-section.ts"
 import type { TwinEquality, Verdict, VerdictCoverage } from "#model/verdict.ts"
 import { collectInformational } from "#normalize/informational.ts"
 import generatorPackage from "#package.json" with { type: "json" }
@@ -45,7 +44,7 @@ import { readDescription } from "#runtime/describe.ts"
 import type { Description } from "#runtime/describe.ts"
 import { parseJson } from "#runtime/json.ts"
 import { member, members, record, string } from "#runtime/read.ts"
-import { lineOf } from "#validate/dispatch.ts"
+import { versionOf } from "#validate/dispatch.ts"
 
 /** The corpus manifest read from its text, as the run and the benchmark read `corpus/corpus.json`. */
 export const decodeCorpus = (text: string) => Effect.fromResult(readCorpus(text))
@@ -466,9 +465,8 @@ const runEntry = (entry: CorpusEntry, corpusVersion: number, context: Context) =
 		const configBytes = yield* fs.readFile(configPath)
 		const specBytes = yield* fs.readFile(specPath)
 		const loaded = yield* loadBytes(specBytes, { document })
-		const line = yield* lineOf(loaded.value)
+		const { line, openapi } = yield* versionOf(loaded.value)
 		const resolution = yield* resolve({ document, line, value: loaded.value })
-		const openapi = yield* Effect.fromOption(declaredOpenapi(loaded.value))
 		const informational = (yield* collectInformational(resolution)).length
 		const elements = yield* walk(resolution)
 		const total = Arr.filter(elements, (element) => element.kind === "operation").length

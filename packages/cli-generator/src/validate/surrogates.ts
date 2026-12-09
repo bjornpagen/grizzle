@@ -1,10 +1,8 @@
-import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { makeDiagnostic } from "#model/diagnostic.ts"
-import { foldJson } from "#model/json-tree.ts"
-import type { JsonFold } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
+import { specSectionUrl } from "#model/spec-section.ts"
 import type { Refusal, Where } from "#validate/disagreements.ts"
 
 /**
@@ -32,22 +30,13 @@ const printable = (text: string): string =>
 
 const pointerOf = (tokens: readonly string[]): string => formatPointer(Arr.map(tokens, printable))
 
-const sites: JsonFold<readonly string[]> = {
-	array: (items) => Arr.flatten(items),
-	leaf: () => [],
-	object: (members, tokens) =>
-		Arr.flatMap(members, ({ folded, key }) => [
-			...(loneSurrogate.test(key) ? [pointerOf([...tokens, key])] : []),
-			...folded
-		])
-}
-
 /**
- * The pointers of every property name in a document that holds a lone surrogate, in document
- * order, with the surrogate shown as `\uXXXX`. The validator library percent-encodes names, which
- * throws on one.
+ * The pointer of a property name `key` under `tokens` when the name holds a lone surrogate, with
+ * the surrogate shown as `\uXXXX`; none for a well-formed name. The validator library
+ * percent-encodes names, which throws on one.
  */
-export const surrogateSites = (document: Json): readonly string[] => foldJson(document, sites, [])
+export const surrogateSite = (tokens: readonly string[], key: string): readonly string[] =>
+	loneSurrogate.test(key) ? [pointerOf([...tokens, key])] : []
 
 /**
  * A document refusal for one property name that is not well-formed Unicode.
@@ -62,5 +51,5 @@ export const surrogateRefusal = (where: Where, pointer: string): Effect.Effect<R
 		pointer,
 		scope: "document",
 		severity: "refusal",
-		specSection: "https://spec.openapis.org/oas/v3.1.2.html#format"
+		specSection: specSectionUrl(where.line, "format")
 	}).pipe(Effect.map((diagnostic) => ({ context: [], diagnostic, keywordLocation: "" })))

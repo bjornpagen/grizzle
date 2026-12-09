@@ -82,26 +82,29 @@ export const plantedDiagnosis = property.exhaust(plantedSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/validate/index.ts",
-			original: "const rewriteNotices = Arr.isReadonlyArrayNonEmpty(rewritten.occurrences)",
-			replacement: "const rewriteNotices = Arr.isReadonlyArrayEmpty(rewritten.occurrences)",
+			original: "const rewriteNotices = yield* Effect.forEach(reading.occurrences, (pointer) =>",
+			replacement: "const rewriteNotices = yield* Effect.forEach([], (pointer: string) =>",
 			why: "The rewritten dialect ids give no SCH-01 notice, so the 3.1 text's id passes unsaid; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/validate/disagreements.ts",
-			original: "match.instance(tokens) &&",
+			original: "match.instance(group.tokens) &&",
 			replacement: "true &&",
 			why: "A disagreement matches by its keyword alone, wherever the instance sits, so 3.1's unknown Parameter Object member reads as PRM-35's allowReserved and is a notice where it is a refusal; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/validate/index.ts",
-			original: "const result = yield* validateCopy(rewritten.copy)",
-			replacement: "const result = yield* validateCopy(validatorCopy(document))",
+			original: "const errors = yield* validateCopy(reading.copy, version.line)",
+			replacement: "const errors = yield* validateCopy(validatorCopy(document), version.line)",
 			why: "The schema validates the document as written, not its rewritten copy, so the 3.1 text's dialect id is refused beside its SCH-01 notice; the property fails."
 		}
 	]
 })
 
-/** A property name holding a lone surrogate is refused at its escaped pointer, and nothing else is said. */
+/**
+ * A property name holding a lone surrogate is refused at its escaped pointer, citing the Format section of its own
+ * line's release, and nothing else is said.
+ */
 export const loneSurrogateNames = property.exhaust(namedSpace, {
 	box: "every line, every name of one to three code units of a letter and U+1F600's two halves, with no construct beside it or each one alone",
 	needs: { digest: digestService },
@@ -127,9 +130,8 @@ export const loneSurrogateNames = property.exhaust(namedSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/validate/surrogates.ts",
-			original:
-				"...(loneSurrogate.test(key) ? [pointerOf([...tokens, key])] : []),\n\t\t\t...folded",
-			replacement: "...folded",
+			original: "loneSurrogate.test(key) ? [pointerOf([...tokens, key])] : []",
+			replacement: "[]",
 			why: "No property name is a surrogate site, so a lone surrogate reaches the validator, which cannot percent-encode it, and no DOC-14 refusal is made; the property fails (TESTPOLICY2's census, mutant 30c9af81c7)."
 		},
 		{
@@ -144,6 +146,12 @@ export const loneSurrogateNames = property.exhaust(namedSpace, {
 				"Str.toUpperCase(Option.getOrElse(Str.codePointAt(0)(codePoint), () => 0).toString(16))",
 			replacement: "Option.getOrElse(Str.codePointAt(0)(codePoint), () => 0).toString(16)",
 			why: "A lone surrogate is escaped in lowercase hexadecimal digits, which is not how a pointer shows it; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/validate/surrogates.ts",
+			original: 'specSectionUrl(where.line, "format")',
+			replacement: 'specSectionUrl("3.1", "format")',
+			why: "A 3.0 or 3.2 document's DOC-14 refusal cites the 3.1.2 release, not its own line's; the property fails (neon-r2 cg-names-check#6)."
 		}
 	]
 })
@@ -161,10 +169,9 @@ export const dialectRewrite = property.exhaust(dialectedSpace, {
 		"another dialect's id left"
 	],
 	check: (_, k: Case<DialectFeature>) => (dialected) =>
-		Effect.gen(function* () {
+		Effect.sync(() => {
 			k.noteAll(dialectFeaturesOf(dialected))
-			const actual = yield* rewriteAnswerOf(dialected)
-			assert.deepEqual(actual, expectedRewriteOf(dialected))
+			assert.deepEqual(rewriteAnswerOf(dialected), expectedRewriteOf(dialected))
 		}),
 	oracle: {
 		kind: "specification",
@@ -174,9 +181,9 @@ export const dialectRewrite = property.exhaust(dialectedSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/validate/dialect.ts",
-			original: 'const occurrences = line === "3.1" ? foldJson(document, sites, []) : []',
-			replacement: "const occurrences = foldJson(document, sites, [])",
-			why: "The rewrite counts the text's dialect id on 3.0 and 3.2 too, lines whose text has no such id; the property fails."
+			original: "rewrite && isDialectId(tokens, key, value)",
+			replacement: "isDialectId(tokens, key, value)",
+			why: "The walk rewrites and counts the text's dialect id on 3.0 and 3.2 too, lines whose text has no such id; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/validate/dialect.ts",
@@ -186,8 +193,8 @@ export const dialectRewrite = property.exhaust(dialectedSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/validate/dialect.ts",
-			original: 'rewriting(line === "3.1")',
-			replacement: "rewriting(true)",
+			original: 'reading(line === "3.1")',
+			replacement: "reading(true)",
 			why: "The copy of a 3.0 or 3.2 document holds the dated 3.1 id where its input holds the text's; the property fails."
 		}
 	]

@@ -21,60 +21,49 @@ import type { DocumentUri } from "#model/brands.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { sha256Hex } from "#model/digest.ts"
 import { isJson, isObject, type JsonObject } from "#model/json-tree.ts"
-import { declaredOpenapi } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { parseJson } from "#runtime/json.ts"
-import { rewriteDialect, validatorCopy } from "#validate/dialect.ts"
+import { readDocument, validatorCopy } from "#validate/dialect.ts"
 import type { ValidatorInput } from "#validate/dialect.ts"
 import {
+	dialectRewrite,
 	matchDisagreement,
 	noticeFor,
-	refusalFor,
-	knownDisagreements
+	refusalFor
 } from "#validate/disagreements.ts"
-import type { Disagreement, Refusal } from "#validate/disagreements.ts"
-import { lineOf, schemaUri } from "#validate/dispatch.ts"
-import type { UnsupportedOpenApiVersion } from "#validate/dispatch.ts"
+import type { Disagreement, Refusal, Where } from "#validate/disagreements.ts"
+import { schemaUri, versionOf } from "#validate/dispatch.ts"
+import type { DeclaredVersion, UnsupportedOpenApiVersion } from "#validate/dispatch.ts"
 import { groupErrors } from "#validate/locations.ts"
-import type { ErrorGroup, InvalidInstanceLocation } from "#validate/locations.ts"
+import type { ErrorGroup, ErrorUnit, InvalidInstanceLocation } from "#validate/locations.ts"
 import { manifest } from "#validate/schemas/manifest.ts"
-import { surrogateRefusal, surrogateSites } from "#validate/surrogates.ts"
+import { surrogateRefusal } from "#validate/surrogates.ts"
+
+/** A vendored schema file cannot be read; `cause` is the read's failure. */
+export class Unreadable extends Data.TaggedError("Unreadable")<{
+	readonly cause: PlatformError.PlatformError | PlatformError.BadArgument
+}> {}
+
+/** A vendored schema file's sha256 differs from the manifest's. */
+export class Sha256Mismatch extends Data.TaggedError("Sha256Mismatch") {}
+
+/** A vendored schema file's bytes are no UTF-8 JSON text of one object. */
+export class NotJsonObject extends Data.TaggedError("NotJsonObject") {}
 
 /**
- * A vendored schema file cannot be read (`cause` is the read's failure) or differs from the
- * manifest.
+ * A vendored schema file the validator cannot register, and why.
  */
 export class SchemaManifestError extends Data.TaggedError("SchemaManifestError")<{
-	readonly cause?: PlatformError.PlatformError | PlatformError.BadArgument
 	readonly file: string
-	readonly reason: "unreadable" | "sha256-mismatch"
+	readonly reason: Unreadable | Sha256Mismatch | NotJsonObject
 }> {}
 
 /**
- * The validator library failed to register, compile or run a schema.
+ * The validator library failed to register, compile or run a schema; `cause` is what it threw.
  */
 export class ValidatorError extends Data.TaggedError("ValidatorError")<{
 	readonly cause: unknown
 }> {}
-
-/**
- * One BASIC output error unit. `instanceLocation` is a URI fragment, not yet decoded (m1-va2).
- */
-interface ValidationUnit {
-	readonly absoluteKeywordLocation: string
-	readonly instanceLocation: string
-	readonly keyword: string
-}
-
-/**
- * The verdict of the official schema for the line the document declares.
- */
-interface ValidationResult {
-	readonly errors: readonly ValidationUnit[]
-	readonly line: SpecLine
-	readonly schema: string
-	readonly valid: boolean
-}
 
 /**
  * Reads the bytes of one vendored file.
@@ -109,7 +98,7 @@ export const checkManifest = (
 	Effect.forEach(manifest, (entry) =>
 		read(entry.file).pipe(
 			Effect.mapError(
-				(cause) => new SchemaManifestError({ cause, file: entry.file, reason: "unreadable" })
+				(cause) => new SchemaManifestError({ file: entry.file, reason: new Unreadable({ cause }) })
 			),
 			Effect.flatMap((bytes) =>
 				sha256Hex(bytes).pipe(
@@ -117,7 +106,7 @@ export const checkManifest = (
 						hex === entry.sha256
 							? Effect.succeed(bytes)
 							: Effect.fail(
-									new SchemaManifestError({ file: entry.file, reason: "sha256-mismatch" })
+									new SchemaManifestError({ file: entry.file, reason: new Sha256Mismatch() })
 								)
 					)
 				)
@@ -144,10 +133,10 @@ const schemaObjectOf = (members: JsonObject): SchemaObject => Record.map(members
  */
 const register = checkManifest(readVendored).pipe(
 	Effect.flatMap((files) =>
-		Effect.forEach(files, (bytes) =>
+		Effect.forEach(Arr.zip(manifest, files), ([entry, bytes]) =>
 			Option.match(schemaMembersOf(bytes), {
 				onNone: () =>
-					Effect.fail(new ValidatorError({ cause: "a vendored schema is no JSON object" })),
+					Effect.fail(new SchemaManifestError({ file: entry.file, reason: new NotJsonObject() })),
 				onSome: (members) => Effect.succeed(schemaObjectOf(members))
 			})
 		)
@@ -176,56 +165,41 @@ const compilerOf: Readonly<Record<SpecLine, typeof validate32>> = {
 }
 
 /**
- * Validates the validator's own copy of a document against the official schema of its `openapi`
- * line: BASIC output, format assertion off, no result cache. The only Promise boundary is the
- * compile (R7).
+ * The schema errors of the validator's own copy of a document of `line`, against the official
+ * schema of that line: BASIC output, format assertion off, no result cache; none for a valid
+ * document, and at least one for an invalid one, whose output without errors is the library's
+ * defect. The only Promise boundary is the compile (R7).
  */
 const validateCopy = Effect.fn("validate.validateCopy")(function* validateCopy(
-	copy: ValidatorInput
+	copy: ValidatorInput,
+	line: SpecLine
 ): Effect.fn.Return<
-	ValidationResult,
-	SchemaManifestError | UnsupportedOpenApiVersion | ValidatorError,
+	readonly ErrorUnit[],
+	SchemaManifestError | ValidatorError,
 	FileSystem.FileSystem | Path.Path | Digest.Digest
 > {
-	const line = yield* lineOf(copy)
-
 	yield* registered
 
-	const schema = schemaUri[line]
 	const validator = yield* Effect.tryPromise({
 		catch: (cause) => new ValidatorError({ cause }),
-		try: () => compilerOf[line](schema)
+		try: () => compilerOf[line](schemaUri[line])
 	})
 	const output = validator(copy, "BASIC")
-
-	return {
-		errors: output.valid
-			? []
-			: Arr.map(
-					output.errors ?? [],
-					({ absoluteKeywordLocation, instanceLocation, keyword }): ValidationUnit => ({
-						absoluteKeywordLocation,
-						instanceLocation,
-						keyword
-					})
-				),
-		line,
-		schema,
-		valid: output.valid
+	if (output.valid) {
+		return []
 	}
-})
 
-/**
- * Validates a document against the official schema of its `openapi` line (design 3.2), through a
- * copy, so the document is never handed to the library.
- */
-export const validateDocument = (
-	document: Json
-): Effect.Effect<
-	ValidationResult,
-	SchemaManifestError | UnsupportedOpenApiVersion | ValidatorError,
-	FileSystem.FileSystem | Path.Path | Digest.Digest
-> => validateCopy(validatorCopy(document))
+	const errors = output.errors ?? []
+	if (!Arr.isReadonlyArrayNonEmpty(errors)) {
+		return yield* new ValidatorError({ cause: output })
+	}
+
+	return Arr.map(errors, ({ absoluteKeywordLocation, instanceLocation, keyword }): ErrorUnit => ({
+		absoluteKeywordLocation,
+		instanceLocation,
+		keyword
+	}))
+})
 
 /**
  * The diagnostics of one document: schema disagreements the text overrules as notices, every other
@@ -234,6 +208,7 @@ export const validateDocument = (
 export interface Diagnosis {
 	readonly notices: readonly Diagnostic[]
 	readonly refusals: readonly Refusal[]
+	readonly version: DeclaredVersion
 }
 
 /**
@@ -249,11 +224,6 @@ const isFixedMethodKey = (group: ErrorGroup): boolean =>
 	)
 
 /**
- * The known disagreement the dialect id rewrite stands for.
- */
-const sch01 = Arr.findFirst(knownDisagreements, (entry) => entry.row === "SCH-01")
-
-/**
  * An error group with the known disagreement that explains it, if any.
  */
 interface Matched {
@@ -262,9 +232,10 @@ interface Matched {
 }
 
 /**
- * Validates a document (design 3.2) and sorts the verdict into notices and refusals. The 3.1 line
- * is validated as a deep copy with the text's dialect id rewritten; the input is never changed.
- * SCH-01 is looked up only when the rewrite found a dialect id, so a missing entry dies only then.
+ * Validates a document (design 3.2) and sorts the verdict into notices and refusals, beside the
+ * version it declares, parsed once here. One walk reads the document: a property name holding a
+ * lone surrogate is refused before any schema reads it, and otherwise the copy it gives, with the
+ * 3.1 text's dialect id rewritten, is validated; the input is never changed.
  */
 export const diagnoseDocument = Effect.fn("validate.diagnoseDocument")(function* diagnoseDocument(
 	document: Json,
@@ -274,30 +245,25 @@ export const diagnoseDocument = Effect.fn("validate.diagnoseDocument")(function*
 	InvalidInstanceLocation | SchemaManifestError | UnsupportedOpenApiVersion | ValidatorError,
 	FileSystem.FileSystem | Path.Path | Digest.Digest
 > {
-	const line = yield* lineOf(document)
-	const openapi = Option.getOrElse(declaredOpenapi(document), () => line)
-	const where = { document: uri, line, openapi }
-	const lone = surrogateSites(document)
+	const version = yield* versionOf(document)
+	const where: Where = { document: uri, ...version }
+	const reading = readDocument(document, version.line)
 
-	if (Arr.isReadonlyArrayNonEmpty(lone)) {
-		const refusals = yield* Effect.forEach(lone, (pointer) => surrogateRefusal(where, pointer))
+	if (Arr.isReadonlyArrayNonEmpty(reading.surrogates)) {
+		const refusals = yield* Effect.forEach(reading.surrogates, (pointer) =>
+			surrogateRefusal(where, pointer)
+		)
 
-		return { notices: [], refusals }
+		return { notices: [], refusals, version }
 	}
 
-	const rewritten = yield* rewriteDialect(document)
-	const result = yield* validateCopy(rewritten.copy)
-	const errorGroups = yield* groupErrors(result.errors)
+	const errors = yield* validateCopy(reading.copy, version.line)
+	const errorGroups = yield* groupErrors(errors)
 	const groups = Arr.filter(errorGroups, (group) => !isFixedMethodKey(group))
-	const rewriteNotices = Arr.isReadonlyArrayNonEmpty(rewritten.occurrences)
-		? yield* Option.match(sch01, {
-				onNone: () => Effect.die("SCH-01 is missing from the known-disagreement table"),
-				onSome: (entry) =>
-					Effect.forEach(rewritten.occurrences, (pointer) =>
-						noticeFor(entry, where, pointer, "the schema pins the dated dialect id instead")
-					)
-			})
-		: []
+	const rewriteNotices = yield* Effect.forEach(reading.occurrences, (pointer) =>
+		noticeFor(dialectRewrite, where, pointer, "the schema pins the dated dialect id instead")
+	)
+	const { line } = version
 	const matched = Arr.map(groups, (group): Matched => ({
 		entry: matchDisagreement(line, group),
 		group
@@ -313,10 +279,7 @@ export const diagnoseDocument = Effect.fn("validate.diagnoseDocument")(function*
 				entry,
 				where,
 				group.pointer,
-				`the schema rejects it at ${Option.getOrElse(
-					Option.map(Arr.head(group.deepest), (unit) => unit.absoluteKeywordLocation),
-					() => ""
-				)}`
+				`the schema rejects it at ${Arr.headNonEmpty(group.deepest).absoluteKeywordLocation}`
 			)
 	)
 	const refusals = yield* Effect.forEach(
@@ -324,5 +287,5 @@ export const diagnoseDocument = Effect.fn("validate.diagnoseDocument")(function*
 		({ group }) => refusalFor(where, group)
 	)
 
-	return { notices: [...rewriteNotices, ...tableNotices], refusals }
+	return { notices: [...rewriteNotices, ...tableNotices], refusals, version }
 })

@@ -8,6 +8,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, Result } from "effect"
@@ -15,11 +16,8 @@ import { Digest } from "effect/crypto"
 import { digestService } from "#test/support/digest.ts"
 import {
 	allVendoredBytes,
-	datedSchemaOf,
 	declaredDocument,
 	declaredSpace,
-	instanceLocationOf,
-	isAtOrAbove,
 	type LineFeature,
 	lineDocument,
 	lineFeaturesOf,
@@ -29,6 +27,7 @@ import {
 	manifestSpace,
 	plantedPointers,
 	readerOf,
+	refusalCodeOf,
 	specUri,
 	validateOffline,
 	unreadableFailure,
@@ -37,12 +36,11 @@ import {
 	versionFeaturesOf
 } from "#test/validate/validate.fixtures.ts"
 import { versionRefusal } from "#validate/dispatch.ts"
-import { checkManifest, validateDocument } from "#validate/index.ts"
+import { checkManifest, diagnoseDocument } from "#validate/index.ts"
 
 /**
- * Each line's documents, deep-frozen, get the verdict of the line's dated schema: a
- * document with no planted fault is valid with no error, and one with faults is invalid with an error at each fault
- * and none away from them.
+ * Each line's documents, deep-frozen, get the verdict of the line's dated schema: a document with no planted fault is
+ * diagnosed with no refusal, and one with faults is refused at each fault and nowhere else, under its line's row.
  */
 export const lineVerdicts = property.exhaust(lineSpace, {
 	box: "every line, with each parameter location a line lists and two it does not, and each simple schema type and two words no dialect lists",
@@ -62,28 +60,22 @@ export const lineVerdicts = property.exhaust(lineSpace, {
 			Effect.gen(function* () {
 				c.noteAll(lineFeaturesOf(drawn))
 				const service = yield* digest
-				const result = yield* Effect.provideService(
-					validateDocument(lineDocument(drawn)),
+				const diagnosis = yield* Effect.provideService(
+					diagnoseDocument(lineDocument(drawn), specUri),
 					Digest.Digest,
 					service
 				)
-				const planted = Arr.map(plantedPointers(drawn), instanceLocationOf)
-				const locations = Arr.map(result.errors, (unit) => unit.instanceLocation)
-				assert.equal(result.line, drawn.line)
-				assert.equal(result.schema, datedSchemaOf(drawn.line))
-				assert.equal(result.valid, Arr.isReadonlyArrayEmpty(planted))
-				assert.deepEqual(
-					Arr.filter(planted, (pointer) => !Arr.contains(locations, pointer)),
-					[],
-					"a planted fault has no error"
-				)
-				assert.deepEqual(
-					Arr.filter(
-						locations,
-						(location) => !Arr.some(planted, (pointer) => isAtOrAbove(location, pointer))
+				assert.equal(diagnosis.version.line, drawn.line)
+				assert.deepEqual(diagnosis.notices, [], "a line's document says nothing the text overrules")
+				assertThat(
+					Arr.map(
+						diagnosis.refusals,
+						({ diagnostic }) => `${diagnostic.code} ${String(diagnostic.pointer)}`
 					),
-					[],
-					"an error lies away from every planted fault"
+					setOf(
+						Arr.map(plantedPointers(drawn), (pointer) => `${refusalCodeOf(drawn.line)} ${pointer}`)
+					),
+					"a document is refused at each planted fault and nowhere else"
 				)
 			}),
 	oracle: {
@@ -100,14 +92,14 @@ export const lineVerdicts = property.exhaust(lineSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/validate/index.ts",
-			original: "valid: output.valid",
-			replacement: "valid: true",
+			original: "if (output.valid) {",
+			replacement: "if (true) {",
 			why: "Every document is reported valid; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/validate/index.ts",
-			original: "\t\t\t\t\t\tinstanceLocation,\n",
-			replacement: "\t\t\t\t\t\tinstanceLocation: absoluteKeywordLocation,\n",
+			original: "\t\tinstanceLocation,\n",
+			replacement: "\t\tinstanceLocation: absoluteKeywordLocation,\n",
 			why: "An error is reported at the schema keyword that failed, not at the document node it failed on; the property fails."
 		}
 	]
@@ -168,14 +160,17 @@ export const versionGate = property.explore(declaredSpace, {
 				const expected = verdictOf(declared)
 				const validated = yield* Effect.result(
 					Effect.provideService(
-						validateDocument(declaredDocument(declared)),
+						diagnoseDocument(declaredDocument(declared), specUri),
 						Digest.Digest,
 						service
 					)
 				)
 				if (expected.kind === "selected") {
 					assert.ok(Result.isSuccess(validated), "a supported version is refused")
-					assert.equal(validated.success.line, expected.line)
+					assert.deepEqual(validated.success.version, {
+						line: expected.line,
+						openapi: expected.openapi
+					})
 					return
 				}
 				assert.ok(
@@ -244,7 +239,7 @@ export const versionGate = property.explore(declaredSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/validate/dispatch.ts",
-			original: "new UnsupportedOpenApiVersion({ openapi })",
+			original: "new UnsupportedOpenApiVersion({ openapi: declared })",
 			replacement: "new UnsupportedOpenApiVersion({ openapi: Option.none() })",
 			why: "A refused version loses the value it declared, so the document is reported as declaring none; the property fails."
 		}
@@ -277,13 +272,13 @@ export const manifestReads = property.exhaust(manifestSpace, {
 				}
 				assert.ok(Result.isFailure(checked), "a changed manifest is accepted")
 				assert.equal(checked.failure.file, drawn.file)
+				const { reason } = checked.failure
 				if (drawn.kind === "altered") {
-					assert.equal(checked.failure.reason, "sha256-mismatch")
-					assert.equal(checked.failure.cause, undefined)
+					assert.equal(reason._tag, "Sha256Mismatch")
 					return
 				}
-				assert.equal(checked.failure.reason, "unreadable")
-				assert.equal(checked.failure.cause, unreadableFailure)
+				assert.ok(reason._tag === "Unreadable", "an unreadable file is refused as another reason")
+				assert.equal(reason.cause, unreadableFailure)
 			}),
 	oracle: {
 		kind: "specification",
@@ -299,8 +294,8 @@ export const manifestReads = property.exhaust(manifestSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/validate/index.ts",
-			original: 'new SchemaManifestError({ cause, file: entry.file, reason: "unreadable" })',
-			replacement: 'new SchemaManifestError({ file: entry.file, reason: "unreadable" })',
+			original: "reason: new Unreadable({ cause })",
+			replacement: "reason: new Unreadable({ cause: undefined })",
 			why: "An unreadable vendored file's refusal drops the read's failure, so the operator is not told why; the property fails."
 		},
 		{

@@ -120,7 +120,7 @@ export interface Resolution {
 	readonly line: SpecLine
 	/**
 	 * The entry document's `openapi` text, read once here, where the document is resolved: the text it declares (a
-	 * string the line was selected from, validate/dispatch.ts lineOf), or the line's patch release for an entry that
+	 * string the line was selected from, validate/dispatch.ts versionOf), or the line's patch release for an entry that
 	 * declares none, which only a caller that chose the line itself hands in. Every normalize diagnostic cites it.
 	 */
 	readonly openapi: string

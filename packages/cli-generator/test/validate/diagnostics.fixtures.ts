@@ -11,7 +11,7 @@ import { array, finite, type FiniteSpace, subset } from "@bjornpagen/testing/gen
 import { Array as Arr, Effect, Order, Record, String as Str } from "effect"
 import { Digest } from "effect/crypto"
 import type { Diagnostic } from "#model/diagnostic.ts"
-import type { SpecLine } from "#model/spec-section.ts"
+import { patchVersion, type SpecLine } from "#model/spec-section.ts"
 import { documentAt, entryUri, lineGen } from "#test/support/normalizing.ts"
 import {
 	methods,
@@ -20,7 +20,7 @@ import {
 	type Unit,
 	units
 } from "#test/validate/diagnostics.dictionary.ts"
-import { rewriteDialect } from "#validate/dialect.ts"
+import { readDocument } from "#validate/dialect.ts"
 import { type Diagnosis, diagnoseDocument } from "#validate/index.ts"
 
 /** The dialect id the 3.1.2 text gives Schema Objects, which its official schema does not pin. */
@@ -374,19 +374,23 @@ const seenOf = (diagnostic: Diagnostic): DiagnosticSeen => ({
 
 /** What diagnoseDocument answers for `document`, read under the Digest service a check is given, as it is compared. */
 const diagnosisOf = (document: Json, digest: typeof Digest.Digest.Service) =>
-	Effect.map(
-		diagnoseDocument(document, entryUri).pipe(Effect.provideService(Digest.Digest, digest)),
-		(diagnosis: Diagnosis): DiagnosisSeen => ({
-			notices: Arr.sort(Arr.map(diagnosis.notices, seenOf), byPlace),
-			refusals: Arr.sort(
-				Arr.map(diagnosis.refusals, (refusal) => ({
-					...seenOf(refusal.diagnostic),
-					keywordLocation: refusal.keywordLocation
-				})),
-				byPlace
-			)
-		})
+	Effect.map(diagnosedOf(document, digest), seenDiagnosisOf)
+
+/** What diagnoseDocument answers for `document`, read under the Digest service a check is given. */
+const diagnosedOf = (document: Json, digest: typeof Digest.Digest.Service) =>
+	diagnoseDocument(document, entryUri).pipe(Effect.provideService(Digest.Digest, digest))
+
+/** A diagnosis as the diagnosis property compares it. */
+const seenDiagnosisOf = (diagnosis: Diagnosis): DiagnosisSeen => ({
+	notices: Arr.sort(Arr.map(diagnosis.notices, seenOf), byPlace),
+	refusals: Arr.sort(
+		Arr.map(diagnosis.refusals, (refusal) => ({
+			...seenOf(refusal.diagnostic),
+			keywordLocation: refusal.keywordLocation
+		})),
+		byPlace
 	)
+})
 
 /** The model's notice as the diagnostic it is: an element-scope notice under its row. */
 const noticeSeen = (notice: Notice): DiagnosticSeen => ({
@@ -577,7 +581,20 @@ const diagnosticsSeenOf = (diagnosis: DiagnosisSeen): DiagnosticsSeen => ({
  * document is refused at that name (DOC-14) before any schema reads it, and nothing else is said of it; a well-formed
  * name says nothing, and the construct beside it says what it says alone.
  */
-export const expectedNamedOf = (named: Named): DiagnosticsSeen => {
+export const expectedNamedOf = (named: Named): NamedSeen => ({
+	diagnostics: expectedNamedDiagnosticsOf(named),
+	sections: Arr.some(loneIn(named.name), (alone) => alone)
+		? [`https://spec.openapis.org/oas/v${patchVersion[named.line]}.html#format`]
+		: []
+})
+
+/**
+ * What the named property compares: the diagnostics, and the section each DOC-14 refusal cites, the Format section of
+ * the release of the document's own line.
+ */
+type NamedSeen = Readonly<{ diagnostics: DiagnosticsSeen; sections: ReadonlyArray<string> }>
+
+const expectedNamedDiagnosticsOf = (named: Named): DiagnosticsSeen => {
 	const lone = loneIn(named.name)
 	return Arr.some(lone, (alone) => alone)
 		? {
@@ -600,30 +617,36 @@ export const expectedNamedOf = (named: Named): DiagnosticsSeen => {
 		: diagnosticsSeenOf(expectedDiagnosisOf({ line: named.line, plants: named.plants }))
 }
 
-/** The diagnostics diagnoseDocument gives a named document, each list in pointer order, then by code. */
+/**
+ * The diagnostics diagnoseDocument gives a named document, each list in pointer order, then by code, and the section
+ * each DOC-14 refusal cites.
+ */
 export const namedAnswerOf = (named: Named, digest: typeof Digest.Digest.Service) =>
-	Effect.map(
-		diagnosisOf(
-			placedDocument(named.line, [
-				{
-					at: "schema",
-					key: "One",
-					value: {
-						properties: {
-							[Arr.join(
-								Arr.map(named.name, (unit) => textOf[unit]),
-								""
-							)]: { type: "string" }
-						},
-						type: "object"
-					}
+	Effect.map(diagnosedOf(namedDocument(named), digest), (diagnosis): NamedSeen => ({
+		diagnostics: diagnosticsSeenOf(seenDiagnosisOf(diagnosis)),
+		sections: Arr.flatMap(diagnosis.refusals, ({ diagnostic }) =>
+			diagnostic.row === "DOC-14" ? [String(diagnostic.specSection)] : []
+		)
+	}))
+
+/** A document of a line holding a schema property named in code units, and the construct planted beside it. */
+const namedDocument = (named: Named): Json =>
+	placedDocument(named.line, [
+		{
+			at: "schema",
+			key: "One",
+			value: {
+				properties: {
+					[Arr.join(
+						Arr.map(named.name, (unit) => textOf[unit]),
+						""
+					)]: { type: "string" }
 				},
-				...Arr.map(named.plants, (plant) => placementOf(named.line)[plant])
-			]),
-			digest
-		),
-		diagnosticsSeenOf
-	)
+				type: "object"
+			}
+		},
+		...Arr.map(named.plants, (plant) => placementOf(named.line)[plant])
+	])
 
 /** The places a dialect id may sit in a document. */
 const SITES = [
@@ -748,15 +771,16 @@ export const expectedRewriteOf = (dialected: Dialected): RewriteSeen => ({
 	)
 })
 
-/** What rewriteDialect does to a dialected document, its counted pointers sorted. */
-export const rewriteAnswerOf = (dialected: Dialected) => {
+/** What readDocument's walk rewrites in a dialected document, its counted pointers sorted. */
+export const rewriteAnswerOf = (dialected: Dialected): RewriteSeen => {
 	const input = dialectedDocument(dialected, (site) => siteOf[site].id)
-	return Effect.map(rewriteDialect(input), (rewritten): RewriteSeen => ({
+	const rewritten = readDocument(input, dialected.line)
+	return {
 		input,
 		copy: rewritten.copy,
 		sameValue: Object.is(rewritten.copy, input),
 		occurrences: Arr.sort(rewritten.occurrences, Order.String)
-	}))
+	}
 }
 
 export type DialectFeature =

@@ -1,5 +1,10 @@
-import { Array as Arr, Data, Effect, Option, Order, Record, String as Str } from "effect"
-import { isJsonPointer, isPointerWithin, type JsonPointer } from "#model/pointer.ts"
+import { Array as Arr, Data, Effect, Option, Order, Record, Result, String as Str } from "effect"
+import {
+	isJsonPointer,
+	isPointerWithin,
+	type JsonPointer,
+	parsePointerResult
+} from "#model/pointer.ts"
 
 /**
  * The part of one validator error the diagnostic layer reads.
@@ -11,12 +16,14 @@ export interface ErrorUnit {
 }
 
 /**
- * The errors at one deepest instance location, with the ancestor errors that wrap them.
+ * The errors at one deepest instance location, at least one, with the ancestor errors that wrap
+ * them; the location is its pointer and that pointer's decoded tokens.
  */
 export interface ErrorGroup {
 	readonly context: readonly ErrorUnit[]
-	readonly deepest: readonly ErrorUnit[]
+	readonly deepest: Arr.NonEmptyReadonlyArray<ErrorUnit>
 	readonly pointer: JsonPointer
+	readonly tokens: readonly string[]
 }
 
 /**
@@ -33,32 +40,48 @@ export class InvalidInstanceLocation extends Data.TaggedError("InvalidInstanceLo
 const fragmentOf = (instanceLocation: string): string =>
 	Str.slice(Str.startsWith("#*")(instanceLocation) ? 2 : 1)(instanceLocation)
 
+interface Location {
+	readonly pointer: JsonPointer
+	readonly tokens: readonly string[]
+}
+
 /**
  * Strips the `#` (or the `#*` of a property name) and percent-decodes an error's
- * `instanceLocation` into a JSON Pointer (design 3.2 Error locations). Custom code: the library
- * reports URI fragments, the model compares pointers.
+ * `instanceLocation` into a JSON Pointer and its tokens (design 3.2 Error locations), parsed once
+ * here. Custom code: the library reports URI fragments, the model compares pointers.
  */
 const decodeLocation = (
 	instanceLocation: string
-): Effect.Effect<JsonPointer, InvalidInstanceLocation> => {
+): Effect.Effect<Location, InvalidInstanceLocation> => {
 	const invalid = () => new InvalidInstanceLocation({ location: instanceLocation })
 
 	return Str.startsWith("#")(instanceLocation)
 		? Effect.try({
 				catch: invalid,
 				try: () => decodeURIComponent(fragmentOf(instanceLocation))
-			}).pipe(Effect.filterOrFail(isJsonPointer, invalid))
+			}).pipe(
+				Effect.filterOrFail(isJsonPointer, invalid),
+				Effect.flatMap((pointer) =>
+					Effect.fromResult(
+						Result.mapBoth(parsePointerResult(pointer), {
+							onFailure: invalid,
+							onSuccess: (tokens): Location => ({ pointer, tokens })
+						})
+					)
+				)
+			)
 		: Effect.fail(invalid())
 }
 
-interface Located {
-	readonly pointer: JsonPointer
+interface Located extends Location {
 	readonly unit: ErrorUnit
 }
 
-const byPointer = Order.mapInput(Order.String, (located: Located) => located.pointer)
-
-const samePointer = (self: Located, that: Located): boolean => self.pointer === that.pointer
+/** The errors at one location, in the order of their pointers' texts. */
+const bucketOrder = Order.mapInput(
+	Order.String,
+	(items: Arr.NonEmptyReadonlyArray<Located>) => Arr.headNonEmpty(items).pointer
+)
 
 /**
  * The errors under their deepest locations. The first deepest location in pointer order that lies
@@ -75,8 +98,11 @@ const groupLocated = (located: readonly Located[]): readonly ErrorGroup[] => {
 				)
 		)
 	)
-	const leaves = Arr.sort(Arr.dedupeWith(deepestItems, samePointer), byPointer)
-	const unitsAt = Arr.groupBy(located, (item) => item.pointer)
+	const buckets = Arr.sort(
+		Record.values(Arr.groupBy(deepestItems, (item) => item.pointer)),
+		bucketOrder
+	)
+	const leaves = Arr.map(buckets, Arr.headNonEmpty)
 	const ownerOf = (item: Located): Option.Option<Located> =>
 		Arr.findFirst(leaves, (other) => isPointerWithin(item.pointer, other.pointer))
 	const contextOf = (leaf: Located): readonly ErrorUnit[] =>
@@ -88,14 +114,16 @@ const groupLocated = (located: readonly Located[]): readonly ErrorGroup[] => {
 			(item) => item.unit
 		)
 
-	return Arr.map(leaves, (leaf): ErrorGroup => ({
-		context: contextOf(leaf),
-		deepest: Arr.map(
-			Option.getOrElse(Record.get(unitsAt, leaf.pointer), (): readonly Located[] => []),
-			(item) => item.unit
-		),
-		pointer: leaf.pointer
-	}))
+	return Arr.map(buckets, (items): ErrorGroup => {
+		const leaf = Arr.headNonEmpty(items)
+
+		return {
+			context: contextOf(leaf),
+			deepest: Arr.map(items, (item) => item.unit),
+			pointer: leaf.pointer,
+			tokens: leaf.tokens
+		}
+	})
 }
 
 /**
@@ -107,6 +135,6 @@ export const groupErrors = (
 ): Effect.Effect<readonly ErrorGroup[], InvalidInstanceLocation> =>
 	Effect.forEach(errors, (unit) =>
 		decodeLocation(unit.instanceLocation).pipe(
-			Effect.map((pointer): Located => ({ pointer, unit }))
+			Effect.map((location): Located => ({ ...location, unit }))
 		)
 	).pipe(Effect.map(groupLocated))

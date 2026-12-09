@@ -32,14 +32,28 @@ const lineOfVersion = (openapi: string): Option.Option<SpecLine> =>
 	Option.fromUndefinedOr(linePattern.exec(openapi)?.groups.line)
 
 /**
- * Selects the line from the document's `openapi` major.minor.
+ * The version a document declares, parsed once at the boundary: the line its `openapi` major.minor
+ * selects, and the `openapi` string itself, which every diagnostic about the document cites.
  */
-export const lineOf = (document: Json): Effect.Effect<SpecLine, UnsupportedOpenApiVersion> => {
-	const openapi = declaredOpenapi(document)
+export interface DeclaredVersion {
+	readonly line: SpecLine
+	readonly openapi: string
+}
 
-	return Effect.fromOption(Option.flatMap(openapi, lineOfVersion)).pipe(
-		Effect.mapError(() => new UnsupportedOpenApiVersion({ openapi }))
-	)
+/**
+ * Parses the document's `openapi` member into its line and value, or refuses a document that
+ * declares no supported line.
+ */
+export const versionOf = (
+	document: Json
+): Effect.Effect<DeclaredVersion, UnsupportedOpenApiVersion> => {
+	const declared = declaredOpenapi(document)
+
+	return Effect.fromOption(
+		Option.flatMap(declared, (openapi) =>
+			Option.map(lineOfVersion(openapi), (line): DeclaredVersion => ({ line, openapi }))
+		)
+	).pipe(Effect.mapError(() => new UnsupportedOpenApiVersion({ openapi: declared })))
 }
 
 const knownLine = regex("^(?<line>3\\.[012])(?![0-9])", "u")

@@ -44,7 +44,7 @@ import {
 import type { CommandName, GenerationReport } from "#report/index.ts"
 import { resolve } from "#resolve/index.ts"
 import type { Resolution, ResolveMember } from "#resolve/index.ts"
-import { lineOf, versionRefusal } from "#validate/dispatch.ts"
+import { versionOf, versionRefusal } from "#validate/dispatch.ts"
 import type { UnsupportedOpenApiVersion } from "#validate/dispatch.ts"
 import { diagnoseDocument } from "#validate/index.ts"
 import type { SchemaManifestError, ValidatorError } from "#validate/index.ts"
@@ -234,10 +234,10 @@ export const setMembers = (
 					return yield* duplicate
 				}
 			} else {
-				const line = yield* Effect.option(lineOf(member.value))
+				const version = yield* Effect.option(versionOf(member.value))
 				found.push(
-					Option.isSome(line)
-						? { document, line: line.value, value: member.value }
+					Option.isSome(version)
+						? { document, line: version.value.line, value: member.value }
 						: { document, value: member.value }
 				)
 			}
@@ -483,10 +483,10 @@ const analyze = (
 		const loaded = yield* loadBytes(bytes, { document }).pipe(
 			Effect.mapError((refusal) => refused("document")([refusal.diagnostic]))
 		)
-		const { diagnosis, line } = yield* Effect.all({
-			diagnosis: diagnoseDocument(loaded.value, document),
-			line: lineOf(loaded.value)
-		}).pipe(Effect.catchTag("UnsupportedOpenApiVersion", versionRefused(document)))
+		const diagnosis = yield* diagnoseDocument(loaded.value, document).pipe(
+			Effect.catchTag("UnsupportedOpenApiVersion", versionRefused(document))
+		)
+		const { line } = diagnosis.version
 		const validated = [
 			...diagnosis.notices,
 			...Arr.map(diagnosis.refusals, (entry) => entry.diagnostic)

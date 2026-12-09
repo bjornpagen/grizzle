@@ -52,8 +52,8 @@ export const groupedLocations = property.explore(groupSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/validate/locations.ts",
-			original: "Arr.sort(Arr.dedupeWith(deepestItems, samePointer), byPointer)",
-			replacement: "Arr.dedupeWith(deepestItems, samePointer)",
+			original: "\t\tbucketOrder\n",
+			replacement: "\t\t() => 0\n",
 			why: "Leaves come out in report order, not pointer order; the property fails."
 		},
 		{

@@ -31,8 +31,7 @@ import {
 	Path,
 	PlatformError,
 	Record,
-	Stream,
-	String as Str
+	Stream
 } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { fixedDocumentUri } from "#model/brands.ts"
@@ -51,13 +50,13 @@ import type { ReadSchema } from "#validate/index.ts"
 import { manifest } from "#validate/schemas/manifest.ts"
 
 /**
- * The dated official schema each line validates against (design 3.2): `schema-base` for 3.1 and 3.2, whose plain
- * schema validates no Schema Object.
+ * The refusal code of a schema error no known disagreement explains, by line (design 3.2): VAL-02 on 3.0, VAL-03 on
+ * 3.1 and VAL-04 on 3.2.
  */
-const DATED_SCHEMA: Readonly<Record<SpecLine, string>> = {
-	"3.0": "https://spec.openapis.org/oas/3.0/schema/2024-10-18",
-	"3.1": "https://spec.openapis.org/oas/3.1/schema-base/2026-08-03",
-	"3.2": "https://spec.openapis.org/oas/3.2/schema-base/2026-08-30"
+const REFUSAL_CODE: Readonly<Record<SpecLine, string>> = {
+	"3.0": "VAL-02/schema-invalid",
+	"3.1": "VAL-03/schema-invalid",
+	"3.2": "VAL-04/schema-invalid"
 }
 
 const isUnlistedLocation = (location: Location): boolean =>
@@ -151,14 +150,7 @@ export const lineDocument = (drawn: LineCase): Json =>
 		}
 	})
 
-export const datedSchemaOf = (line: SpecLine): string => DATED_SCHEMA[line]
-
-/** An instance location of the validator's output: the fragment of a JSON Pointer into the document. */
-export const instanceLocationOf = (pointer: string): string => `#${pointer}`
-
-/** Whether `ancestor` is `pointer` or a node above it. */
-export const isAtOrAbove = (ancestor: string, pointer: string): boolean =>
-	ancestor === pointer || Str.startsWith(`${ancestor}/`)(pointer)
+export const refusalCodeOf = (line: SpecLine): string => REFUSAL_CODE[line]
 
 /**
  * A version string, as its parts write it: a prefix, a major, a minor, a patch after a dot or none, and a suffix. Each
@@ -264,7 +256,7 @@ const hasPatchDigits = (parts: VersionParts): boolean =>
  * text begins with, or the latest release where it begins with none.
  */
 type Verdict =
-	| Readonly<{ kind: "selected"; line: SpecLine }>
+	| Readonly<{ kind: "selected"; line: SpecLine; openapi: string }>
 	| Readonly<{
 			kind: "refused"
 			declared: Option.Option<string>
@@ -307,7 +299,7 @@ export const verdictOf = (declared: Declared): Verdict => {
 		case "version": {
 			const line = knownLineOf(declared.parts)
 			return Option.isSome(line) && hasPatchDigits(declared.parts)
-				? { kind: "selected", line: line.value }
+				? { kind: "selected", line: line.value, openapi: textOf(declared.parts) }
 				: unsupported(textOf(declared.parts), line)
 		}
 	}
