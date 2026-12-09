@@ -5,7 +5,7 @@
  * computes it, so a call deleting the referenced row at that digest waits for the writer, and one at another digest
  * does not.
  *
- * docs/schema.md "Keys and indexes": a long text keys by its explicit digest, the settled digest rule's spill. R's h
+ * docs/limits.md "Keys and indexes": a long text keys by its explicit digest, the settled digest rule's spill. R's h
  * is SHA-256 of its path p, contained in T's x, T under the unit Docs at x. Before, a binding at a generated field's
  * value keyed no unit (analysis/isolation/borrows.ts fieldAts): generate refused R's insert and put (BorrowRefused,
  * `law`), and before b3caba54 the put borrowed at the found row's old digest.
