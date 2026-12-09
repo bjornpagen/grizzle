@@ -379,9 +379,13 @@ type MetaKey =
 	| "declared"
 	| "files"
 
-/** A drafted record short of its proof, which generate refuses: a statement whose presence decides something, a loss's
- * or a confirmed one, written as another drafted statement, which a review could not tell apart from it. */
-type RecordMiss = "a loss written as another statement" | "a confirmed statement written twice"
+/** A drafted record short of its proof: a statement whose presence decides something, a loss's or a confirmed one,
+ * written as another drafted statement, which a review could not tell apart from it and generate refuses; or one
+ * holding a placeholder, which no diff drafts and generate takes for its own defect. */
+type RecordMiss =
+	| "a loss written as another statement"
+	| "a confirmed statement written twice"
+	| "a decision holding a placeholder"
 
 type Fault =
 	| { readonly kind: "none" }
@@ -601,31 +605,72 @@ const wrong: Arr.NonEmptyReadonlyArray<{
 ]
 
 /** A drafted record's near miss, made from a valid one: the first decision's statement drafted again as a plain
- * statement, or none where the record holds no such decision. */
+ * statement (writtenAgain), or every confirmed group's first statement holding a placeholder (decidedPlaceholder); none
+ * where the record holds no such decision. */
 const missed = (
 	files: ReadonlyArray<DraftedFile>,
 	miss: RecordMiss
 ): ReadonlyArray<DraftedFile> | undefined => {
-	const decided = Arr.flatMap(files, (f) =>
-		Arr.flatMap(f.steps, (step): ReadonlyArray<string> => {
-			switch (miss) {
-				case "a loss written as another statement":
-					return step.kind === "loss" ? [step.statement] : []
-				case "a confirmed statement written twice":
-					return step.kind === "confirm" ? [step.statements[0]] : []
-			}
-		})
-	)
-	const [statement] = decided
+	switch (miss) {
+		case "a loss written as another statement":
+			return writtenAgain(files, (step) => (step.kind === "loss" ? [step.statement] : []))
+		case "a confirmed statement written twice":
+			return writtenAgain(files, (step) => (step.kind === "confirm" ? [step.statements[0]] : []))
+		case "a decision holding a placeholder":
+			return decidedPlaceholder(files)
+	}
+}
+
+/** `files` with the first statement `decided` reads of their steps drafted again as a plain statement, last in the
+ * first file; none where no step holds one. */
+const writtenAgain = (
+	files: ReadonlyArray<DraftedFile>,
+	decided: (step: DraftedStep) => ReadonlyArray<string>
+): ReadonlyArray<DraftedFile> | undefined => {
+	const [statement] = Arr.flatMap(files, (f) => Arr.flatMap(f.steps, decided))
 	const [top, ...rest] = files
 	return statement === undefined || top === undefined
 		? undefined
 		: [{ ...top, steps: [...top.steps, { kind: "statement", statement }] }, ...rest]
 }
 
+/** A confirmed statement holding a placeholder, `placeholderDecision`, and a plain one, `filledAlike`: neither written as
+ * the other, a value against a placeholder each way round, yet one written statement, `UPDATE "repro"."t" SET "a" = 2,
+ * "b" = 1`, fills both, so a review could not tell the decision apart. No diff drafts it: every decision it drafts holds
+ * no placeholder. */
+const placeholderDecision = `UPDATE "repro"."t" SET "a" = ${placeholderToken}, "b" = 1`
+const filledAlike = `UPDATE "repro"."t" SET "a" = 2, "b" = ${placeholderToken}`
+
+/** `files` with every confirmed group's first statement holding a placeholder (placeholderDecision), and a plain
+ * statement filled alike (filledAlike) last in the first file; none where no group is confirmed. */
+const decidedPlaceholder = (
+	files: ReadonlyArray<DraftedFile>
+): ReadonlyArray<DraftedFile> | undefined => {
+	const [top, ...rest] = files
+	if (
+		top === undefined ||
+		!Arr.some(files, (f) => Arr.some(f.steps, (s) => s.kind === "confirm"))
+	) {
+		return undefined
+	}
+	const first: DraftedFile = {
+		...top,
+		steps: [...top.steps, { kind: "statement", statement: filledAlike }]
+	}
+	return Arr.map([first, ...rest], (f) => ({
+		...f,
+		steps: Arr.map(f.steps, (s): DraftedStep =>
+			s.kind === "confirm"
+				? { kind: "confirm", statements: [placeholderDecision, ...Arr.drop(s.statements, 1)] }
+				: s
+		)
+	}))
+}
+
 const recordMisses: Arr.NonEmptyReadonlyArray<RecordMiss> = [
 	"a loss written as another statement",
-	"a confirmed statement written twice"
+	"a confirmed statement written twice",
+	"a decision holding a placeholder"
 ]
 
 /** The faults of a meta: a field holding a wrong value, or one of its keys removed. */

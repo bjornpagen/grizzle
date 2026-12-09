@@ -60,7 +60,7 @@ import {
 } from "#compiler/deploy/render/markers.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { placeholderToken } from "#compiler/sql/print.ts"
-import { failed, succeeded } from "#test/support/assert.ts"
+import { failed, succeeded, throwsDefect } from "#test/support/assert.ts"
 import { secondOfDigits } from "#test/support/calendar.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import {
@@ -435,7 +435,7 @@ const recordedAs = (s: DraftedStep): MetaStep =>
 			}
 		: s
 
-/** Generate proves a draft's record before it records it, generated: a draft whose decision is written as another drafted statement is refused, and every other is recorded with each statement that holds no placeholder by its tokens' digest, its record holding each of its files as a reviewer writes it, its placeholder filled. */
+/** Generate proves a draft's record before it records it, generated: a draft whose decision is written as another drafted statement is refused, one whose decision holds a placeholder is the generator's defect, and every other is recorded with each statement that holds no placeholder by its tokens' digest, its record holding each of its files as a reviewer writes it, its placeholder filled. */
 export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStatementAndRecordingEveryOtherStatementByItsTokensDigest =
 	property.exhaust(proofSpace, {
 		box: "a draft with a loss or none, a near miss of each kind planted or none",
@@ -445,16 +445,19 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 			(_, c: Case<ProofFeature>) =>
 			({ files, miss }) =>
 				Effect.sync(() => {
-					const proved = provedRecord(files)
 					if (Option.isSome(miss)) {
 						c.note(miss.value)
+						if (miss.value === "a decision holding a placeholder") {
+							throwsDefect(() => provedRecord(files), `${miss.value} is drafted`)
+							return
+						}
 						assert.equal(
-							failed(proved, `${miss.value} is recorded`).reason._tag,
+							failed(provedRecord(files), `${miss.value} is recorded`).reason._tag,
 							"UnsupportedOperation"
 						)
 						return
 					}
-					const recorded = succeeded(proved, "a draft whose decisions read apart")
+					const recorded = succeeded(provedRecord(files), "a draft whose decisions read apart")
 					assert.deepEqual(
 						recorded,
 						Arr.map(files, (f) => ({ ...f, steps: Arr.map(f.steps, recordedAs) })),
@@ -502,14 +505,14 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 				}),
 		oracle: {
 			kind: "specification",
-			name: "the record's rule restated (recordedAs): a decision written as another statement refused, a statement holding no placeholder by its tokens' digest, every file of the record read back as written"
+			name: "the record's rule restated (recordedAs): a decision written as another statement refused, one holding a placeholder a defect, a statement holding no placeholder by its tokens' digest, every file of the record read back as written"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
-				original: "\t\tconst fault = indistinct(spelled)",
-				replacement: "\t\tconst fault = undefined",
+				original: "\t\t\tconst fault = indistinct(classified.flatMap(fileSites))",
+				replacement: "\t\t\tconst fault = undefined",
 				why: "generate records a draft whose decision is written as another drafted statement, which no reader proves again, so a review cannot tell the two apart (lane META8)."
 			},
 			{
@@ -521,9 +524,15 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 			},
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
-				original: "\t\t\treturn holdsPlaceholder(s.statement.tokens)",
-				replacement: "\t\t\treturn holdsPlaceholder([])",
+				original: "\treturn holdsPlaceholder(spelled.tokens)",
+				replacement: "\treturn holdsPlaceholder([])",
 				why: "A statement holding a placeholder is recorded by its digest, which no filled statement gives, so no reviewed file that fills it is recorded as written (lane META8)."
+			},
+			{
+				file: "packages/engine/src/deploy/render/folder.ts",
+				original: '\tif (statement.shape === "template") {',
+				replacement: "\tif (false) {",
+				why: "A decision's statement holding a placeholder is recorded, which one written statement fills alike with another drafted statement, so a review could not tell the decision apart, and generate records it unproved."
 			}
 		]
 	})
@@ -599,9 +608,9 @@ export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFi
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
 				original:
-					'\t\t\t\t: { kind: "digest", digest: unwrap(statementDigest(s.statement.tokens)) }',
+					'\t\t: { shape: "concrete", spelled, digest: unwrap(statementDigest(spelled.tokens)) }',
 				replacement:
-					'\t\t\t\t: { kind: "digest", digest: unwrap(statementDigest(s.statement.tokens.slice(1))) }',
+					'\t\t: { shape: "concrete", spelled, digest: unwrap(statementDigest(spelled.tokens.slice(1))) }',
 				why: "meta.json records each statement by a digest of fewer tokens than a reader digests, so no redraft's file, nor the draft's own, is recorded as written (lane META8)."
 			}
 		]

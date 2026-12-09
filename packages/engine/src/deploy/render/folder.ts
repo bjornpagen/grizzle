@@ -1,10 +1,11 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { isAsciiDigit, isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
-import { catchRefusal, everyProperty, Refusal, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, everyProperty, unwrap } from "#compiler/core/canonical.ts"
 import {
 	type CompileError,
 	malformedArtifact,
@@ -215,32 +216,6 @@ export type DecisionRecord = RecordBody & { readonly [decisionRecordBrand]: true
 
 const proved = nominal<RecordBody, DecisionRecord>()
 
-/** A recorded statement where it stands, as a refusal names it. */
-interface RecordSite {
-	readonly file: string
-	readonly statement: string
-	readonly at: string
-}
-
-/** Why a record is unreadable: two statements a review cannot tell apart, one of them deciding something. */
-interface RecordFault {
-	readonly kind: "indistinct"
-	readonly decided: RecordSite
-	readonly other: RecordSite
-}
-
-/** The rule a record breaks, as a refusal says it. */
-const recordFaultText = (fault: RecordFault): string =>
-	`${fault.decided.at} in ${fault.decided.file} and ${fault.other.at} in ${fault.other.file} are spelled alike (${fault.decided.statement}), so the reviewed SQL cannot tell the two decisions apart`
-
-/** A decision record that does not read, as the draft's refusal: two decisions spelled alike, which a review cannot
- * tell apart. */
-const recordRefusal = (fault: RecordFault): CompileError =>
-	unsupported(
-		SourceLoc("grizzle generate", []),
-		`a draft whose decisions read apart: ${recordFaultText(fault)}; make the changes in two migrations`
-	)
-
 /** A drafted step, read: each statement's tokens read once. */
 const spellStep = (s: DraftedStep): SpelledStep => {
 	switch (s.kind) {
@@ -256,102 +231,181 @@ const spellStep = (s: DraftedStep): SpelledStep => {
 /** A recorded step, read: each statement recorded by its text spelled (spellStep), a digest as recorded. */
 const readStep = (s: MetaStep): ReadStep => (s.kind === "digest" ? s : spellStep(s))
 
-/** A recorded statement where it stands, and whether its presence decides something. */
-interface Site extends RecordSite {
-	readonly spelled: Spelled
-	readonly decides: boolean
+/** Where a drafted statement stands in its file: a statement, the reviewer's to keep, edit or fill; a loss's; or a
+ * confirmed one. A loss's and a confirmed one decide something by their presence. */
+type SiteRole = "statement" | "loss" | "confirm"
+
+/** Each role as a refusal names a statement of it. */
+const roleText: { readonly [R in SiteRole]: string } = {
+	statement: "a statement",
+	loss: "the statement of a data loss",
+	confirm: "a confirmed statement"
 }
 
-/** A drafted step's statements where they stand in the file `file` (Site). */
-const stepSites = (file: string, s: SpelledStep): ReadonlyArray<Site> => {
-	const site = (spelled: Spelled, at: string, decides: boolean): Site => ({
-		file,
-		statement: spelled.text,
-		at,
-		spelled,
-		decides
-	})
+/** A drafted statement read once (Spelled): one holding a placeholder, a template a written statement fills by any
+ * value (writtenAs), or one holding none, concrete, with its tokens' digest (statementDigest), refused where it has
+ * none, which a written statement's tokens give exactly when it is written as drafted. */
+type DraftedStatement =
+	| { readonly shape: "template"; readonly spelled: Spelled }
+	| { readonly shape: "concrete"; readonly spelled: Spelled; readonly digest: StatementDigest }
+
+/** A drafted statement whose presence decides something: a concrete one (DraftedStatement), as every decision the diff
+ * drafts is, a loss its schema's CREATE SCHEMA and a confirmed group its aside renames (deploy/diff/diff.ts). */
+type Decision = Extract<DraftedStatement, { readonly shape: "concrete" }>
+
+/** A drafted statement's text read once (DraftedStatement): its tokens, and its digest where it holds no placeholder. */
+const draftedStatement = (text: string): DraftedStatement => {
+	const spelled = spell(text)
+	return holdsPlaceholder(spelled.tokens)
+		? { shape: "template", spelled }
+		: { shape: "concrete", spelled, digest: unwrap(statementDigest(spelled.tokens)) }
+}
+
+/** A decision's statement read once (Decision): one holding a placeholder is the generator's defect, since a review
+ * decides by writing the statement in, and a placeholder filled would let another statement read as it. */
+const decidingStatement = (text: string): Decision => {
+	const statement = draftedStatement(text)
+	if (statement.shape === "template") {
+		return defect(
+			`a decision's statement, a loss's or a confirmed one, holds no placeholder: ${text} holds one`
+		)
+	}
+	return statement
+}
+
+/** A drafted step read once: each statement classified (DraftedStatement), a decision's as one (Decision). */
+type ClassifiedStep =
+	| { readonly kind: "statement"; readonly statement: DraftedStatement }
+	| { readonly kind: "loss"; readonly loses: MetaLosses; readonly statement: Decision }
+	| { readonly kind: "confirm"; readonly statements: NonEmptyReadonlyArray<Decision> }
+
+/** A drafted step read once (ClassifiedStep). */
+const classifiedStep = (s: DraftedStep): ClassifiedStep => {
 	switch (s.kind) {
 		case "statement":
-			return [site(s.statement, "a statement", false)]
+			return { kind: "statement", statement: draftedStatement(s.statement) }
 		case "loss":
-			return [site(s.statement, "the statement of a data loss", true)]
+			return { kind: "loss", loses: s.loses, statement: decidingStatement(s.statement) }
 		case "confirm":
-			return s.statements.map((x) => site(x, "a confirmed statement", true))
+			return { kind: "confirm", statements: mapNonEmpty(s.statements, decidingStatement) }
+	}
+}
+
+/** A drafted file read once, each step classified (ClassifiedStep). */
+const classifiedFile = (f: DraftedFile): FileRecord<ClassifiedStep> => ({
+	name: f.name,
+	steps: f.steps.map(classifiedStep),
+	locks: f.locks,
+	advice: f.advice
+})
+
+/** A drafted statement where it stands: its file, its role (SiteRole), and the statement, a decision's a Decision. */
+type Site =
+	| { readonly file: string; readonly role: "statement"; readonly statement: DraftedStatement }
+	| { readonly file: string; readonly role: "loss" | "confirm"; readonly statement: Decision }
+
+/** A site whose statement decides something. */
+type DecidingSite = Extract<Site, { readonly role: "loss" | "confirm" }>
+
+/** A drafted step's statements where they stand in the file `file` (Site). */
+const stepSites = (file: string, s: ClassifiedStep): ReadonlyArray<Site> => {
+	switch (s.kind) {
+		case "statement":
+			return [{ file, role: "statement", statement: s.statement }]
+		case "loss":
+			return [{ file, role: "loss", statement: s.statement }]
+		case "confirm":
+			return s.statements.map((statement): Site => ({ file, role: "confirm", statement }))
 	}
 }
 
 /** Every drafted statement of a file where it stands (Site). */
-const sitesIn = (file: FileRecord<SpelledStep>): ReadonlyArray<Site> =>
-	file.steps.flatMap((s) => stepSites(file.name, s))
+const fileSites = (f: FileRecord<ClassifiedStep>): ReadonlyArray<Site> =>
+	f.steps.flatMap((s) => stepSites(f.name, s))
 
-/** Every statement whose presence decides something is written unlike every other drafted statement, either way
- * round, a placeholder filled by any value; the first pair that is not. */
-const indistinct = (files: ReadonlyArray<FileRecord<SpelledStep>>): RecordFault | undefined => {
-	const sites = files.flatMap((f) => sitesIn(f))
-	for (const p of sites) {
-		if (!p.decides) {
+/** Whether a review that writes the decision `d` in may have written `other` in its place: `other` holding no
+ * placeholder by its digest, the decision's exactly when their tokens are one; one holding a placeholder where the
+ * decision fills it (writtenAs). A decision holds none, so no statement fills it but its own tokens. */
+const spelledAlike = (d: Decision, other: DraftedStatement): boolean =>
+	other.shape === "concrete"
+		? other.digest === d.digest
+		: writtenAs(other.spelled.tokens, d.spelled.tokens)
+
+/** Why a record is unreadable: a statement deciding something, `decided`, and another, `other`, that a review cannot
+ * tell apart from it. */
+interface Indistinct {
+	readonly decided: DecidingSite
+	readonly other: Site
+}
+
+/** The rule a record breaks, as a refusal says it. */
+const recordFaultText = ({ decided, other }: Indistinct): string =>
+	`${roleText[decided.role]} in ${decided.file} and ${roleText[other.role]} in ${other.file} are spelled alike (${decided.statement.spelled.text}), so the reviewed SQL cannot tell the two decisions apart`
+
+/** A decision record that does not read, as the draft's refusal: two decisions spelled alike, which a review cannot
+ * tell apart. */
+const recordRefusal = (fault: Indistinct): CompileError =>
+	unsupported(
+		SourceLoc("grizzle generate", []),
+		`a draft whose decisions read apart: ${recordFaultText(fault)}; make the changes in two migrations`
+	)
+
+/** Every statement whose presence decides something is spelled unlike every other drafted statement (spelledAlike);
+ * the first deciding one, in draft order, and the first other statement that is not. */
+const indistinct = (sites: ReadonlyArray<Site>): Indistinct | undefined => {
+	for (const d of sites) {
+		if (d.role === "statement") {
 			continue
 		}
-		for (const q of sites) {
-			if (
-				q !== p &&
-				(writtenAs(p.spelled.tokens, q.spelled.tokens) ||
-					writtenAs(q.spelled.tokens, p.spelled.tokens))
-			) {
-				return {
-					kind: "indistinct",
-					decided: { file: p.file, statement: p.statement, at: p.at },
-					other: { file: q.file, statement: q.statement, at: q.at }
-				}
-			}
+		const other = sites.find((s) => s !== d && spelledAlike(d.statement, s.statement))
+		if (other !== undefined) {
+			return { decided: d, other }
 		}
 	}
 	return undefined
 }
 
 /** A drafted step as meta.json records it (MetaStep): a statement holding a placeholder, and every decision's, by its
- * text; any other statement by its tokens' digest (statementDigest), refused where it has none. */
-const recordedStep = (s: SpelledStep): MetaStep => {
+ * text; any other statement by its tokens' digest. */
+const recordedStep = (s: ClassifiedStep): MetaStep => {
 	switch (s.kind) {
 		case "statement":
-			return holdsPlaceholder(s.statement.tokens)
-				? { kind: "statement", statement: s.statement.text }
-				: { kind: "digest", digest: unwrap(statementDigest(s.statement.tokens)) }
+			return s.statement.shape === "template"
+				? { kind: "statement", statement: s.statement.spelled.text }
+				: { kind: "digest", digest: s.statement.digest }
 		case "loss":
-			return { kind: "loss", loses: s.loses, statement: s.statement.text }
+			return { kind: "loss", loses: s.loses, statement: s.statement.spelled.text }
 		case "confirm":
-			return { kind: "confirm", statements: mapNonEmpty(s.statements, (x) => x.text) }
+			return { kind: "confirm", statements: mapNonEmpty(s.statements, (x) => x.spelled.text) }
 	}
 }
 
-/** The one constructor of meta.json's record, which `grizzle generate` drafts it through: every drafted statement's
- * tokens read once and the record's proof (DecisionRecord) checked over every statement's text, a draft whose record
- * breaks it refused, naming the first pair of statements a review cannot tell apart; then the files as meta.json
- * records them (MetaStep), each statement that is no decision's and holds no placeholder by its digest. The seal of the
- * meta that holds them carries the proof to every reader (writeMeta, the shell's boundary/meta.ts), which reads the
- * record without proving it again (decisionRecord). */
+/** The one constructor of meta.json's record, which `grizzle generate` drafts it through: every drafted statement read
+ * once (classifiedFile), its tokens and, holding no placeholder, its digest, a decision's holding none (Decision); the
+ * record's proof (DecisionRecord) checked over every statement, a draft whose record breaks it refused, naming the first
+ * pair of statements a review cannot tell apart (indistinct); then the files as meta.json records them (MetaStep), each
+ * statement that is no decision's and holds no placeholder by its digest. The seal of the meta that holds them carries
+ * the proof to every reader (writeMeta, the shell's boundary/meta.ts), which reads the record without proving it again
+ * (decisionRecord). */
 export const provedRecord = (
 	files: ReadonlyArray<DraftedFile>
 ): Result.Result<ReadonlyArray<MetaFile>, CompileError> =>
-	catchRefusal(() => {
-		const spelled = files.map((f): FileRecord<SpelledStep> => ({
-			name: f.name,
-			steps: f.steps.map(spellStep),
-			locks: f.locks,
-			advice: f.advice
-		}))
-		const fault = indistinct(spelled)
-		if (fault !== undefined) {
-			throw new Refusal(recordRefusal(fault))
+	Result.flatMap(
+		catchRefusal(() => files.map(classifiedFile)),
+		(classified) => {
+			const fault = indistinct(classified.flatMap(fileSites))
+			return fault === undefined
+				? Result.ok(
+						classified.map((f): MetaFile => ({
+							name: f.name,
+							steps: f.steps.map(recordedStep),
+							locks: f.locks,
+							advice: f.advice
+						}))
+					)
+				: Result.err(recordRefusal(fault))
 		}
-		return spelled.map((f): MetaFile => ({
-			name: f.name,
-			steps: f.steps.map(recordedStep),
-			locks: f.locks,
-			advice: f.advice
-		}))
-	})
+	)
 
 /** The decision record of a meta.json's files, which `grizzle check` and `grizzle migrate` read it through: each
  * statement recorded by its text read once, each digest as recorded. Its proof (DecisionRecord) is no check of this
@@ -378,26 +432,28 @@ export type LossDecided =
 	| { readonly kind: "lost"; readonly file: string; readonly loss: ReadLoss }
 	| { readonly kind: "unresolved"; readonly file: string; readonly loss: ReadLoss }
 
-/** Each loss of a record as a reviewed folder decides it (LossDecided): its file's statements read as PostgreSQL's
- * scanner reads them, a file deleted whole holding none. Sound by the record's proof: no other recorded statement is
- * written as a loss's. */
+/** Each loss of a record as a reviewed folder decides it (LossDecided): the statements of each file that records a
+ * loss read as PostgreSQL's scanner reads them, a file deleted whole holding none, and no other file read. Sound by the
+ * record's proof: no other recorded statement is written as a loss's. */
 export const lossDecisions = (
 	record: DecisionRecord,
 	files: ReadonlyArray<{ readonly name: string; readonly text: TextChunks }>
 ): ReadonlyArray<LossDecided> =>
 	record.files.flatMap((file) => {
+		const losses = file.steps.flatMap((s) => (s.kind === "loss" ? [s] : []))
+		if (losses.length === 0) {
+			return []
+		}
 		const reviewed = files.find((f) => f.name === file.name)
 		const held =
 			reviewed === undefined
 				? []
 				: splitStatements(new ChunkView(reviewed.text)).map((x) => statementTokens(x))
-		return file.steps.flatMap((s): ReadonlyArray<LossDecided> => {
-			if (s.kind !== "loss") {
-				return []
-			}
-			const lost = held.some((h) => writtenAs(s.statement.tokens, h))
-			return [{ kind: lost ? "lost" : "unresolved", file: file.name, loss: s }]
-		})
+		return losses.map((loss): LossDecided => ({
+			kind: held.some((h) => writtenAs(loss.statement.tokens, h)) ? "lost" : "unresolved",
+			file: file.name,
+			loss
+		}))
 	})
 
 /** A recorded statement as a written one is held to: by its text read once (Spelled), or by its tokens' digest. */
