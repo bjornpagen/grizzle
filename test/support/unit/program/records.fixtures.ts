@@ -203,14 +203,32 @@ export const heldPairs: Arr.NonEmptyReadonlyArray<readonly [HeadValue, HeadValue
 	[true, false]
 ]
 
-/** Every literal pair the box's unions write: the held ones, and two numbers, which no stored field holds exactly yet. */
-const literalPairs: Arr.NonEmptyReadonlyArray<readonly [HeadValue, HeadValue]> = [
-	...heldPairs,
-	[1, 2]
+/**
+ * The literal pairs a union's rules write at one key that are one literal: each arm writing the same text, the same
+ * boolean or the same number, a head literal its records store nowhere.
+ */
+const onePairs: Arr.NonEmptyReadonlyArray<readonly [HeadValue, HeadValue]> = [
+	["same", "same"],
+	[true, true],
+	[7, 7]
 ]
 
-/** Whether a union's literal pair has a field of exactly its values: two texts, or both booleans. */
+/**
+ * Every literal pair the box's unions write: the held ones, two numbers, which no stored field holds exactly yet, and
+ * the ones that are one literal.
+ */
+const literalPairs: Arr.NonEmptyReadonlyArray<readonly [HeadValue, HeadValue]> = [
+	...heldPairs,
+	[1, 2],
+	...onePairs
+]
+
+/** Whether a union's literal pair is one literal, both arms writing one value. */
+export const oneLiteral = (pair: readonly [HeadValue, HeadValue]): boolean => pair[0] === pair[1]
+
+/** Whether a union's literal pair has a field of exactly its values: one literal, two texts, or both booleans. */
 export const heldExactly = (pair: readonly [HeadValue, HeadValue]): boolean =>
+	oneLiteral(pair) ||
 	(typeof pair[0] === "string" && typeof pair[1] === "string") ||
 	(typeof pair[0] === "boolean" && typeof pair[1] === "boolean")
 

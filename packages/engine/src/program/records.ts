@@ -12,8 +12,9 @@
  *   id of its roster, resolved by name in the level that lists the records, a refined text the text of its patterns, a
  *   computed numeric numeric within its bound (numeric.within), numeric of no typmod at numeric's own limits
  *   numeric, an instant a stored instant (instant.stored), which the database draws nothing of, and a search
- *   document a stored one (tsvector). A head literal is stored nowhere: the read writes it again; head literals of
- *   several values at one key, a union's, are a column whose values are exactly them (literalsField). A union of several
+ *   document a stored one (tsvector). A head literal is stored nowhere: the read writes it again, a union's arms all writing
+ *   one literal at a key among them; head literals of several distinct values at one key, a union's, by their type's
+ *   equality (scalar/values/convert.ts distinctLiterals), are a column whose values are exactly them (literalsField). A union of several
  *   headings or a column of a domain or a variant the schema does not declare is refused, each naming what it lacks.
  * - Each attachment's relation (types/schema/records.ts types each): the name its author states for the attachment's
  *   path in the options' `names` (its attachment names from the root joined by `.`), or `${stem}${Capitalize<name>}`,
@@ -76,6 +77,7 @@ import {
 import { type RecordsHolder, type RecordsLayout, recordsFacts } from "#compiler/runtime/records.ts"
 import { naturalDescriptor } from "#compiler/scalar/natural.ts"
 import { defineField, type ScalarEnv } from "#compiler/scalar/registry.ts"
+import { distinctLiterals } from "#compiler/scalar/values/convert.ts"
 import { type Declarations, fieldDescOf } from "#compiler/schema/field-desc.ts"
 import type { Level } from "#compiler/schema/level.ts"
 import type { SchemaContent } from "#compiler/schema/levels.ts"
@@ -236,7 +238,8 @@ const headColumn = (
 ): HeadColumn => {
 	const at = `${label} field ${name}`
 	if (carrier?.column.kind === "constant") {
-		const { values, conversion } = carrier.column
+		const { conversion } = carrier.column
+		const values = distinctLiterals(carrier.column.values, conversion)
 		const [value, ...others] = values
 		return others.length === 0
 			? { kind: "literal", name, value }

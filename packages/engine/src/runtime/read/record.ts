@@ -27,9 +27,11 @@ import { type CompileError, malformedDescription } from "#compiler/core/errors.t
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
 import { variantLayout } from "#compiler/ir/codes.ts"
-import { converterOf, recordAttributeTexts } from "#compiler/scalar/values/convert.ts"
-import { Numeric } from "#compiler/scalar/values/decimal.ts"
-import { Money } from "#compiler/scalar/values/money.ts"
+import {
+	converterOf,
+	literalEquality,
+	recordAttributeTexts
+} from "#compiler/scalar/values/convert.ts"
 
 /**
  * Binding a decoder: the interpreter of decoder forms (core/decoder.ts DecoderForm), the one reader of a decoder a
@@ -58,27 +60,6 @@ const cellAt = (row: Row, position: number): OutputText => rowText(row.cells, po
 /** The bytes value at a position of its layout, which bound the reader (core/decoder.ts bytesValueOf). */
 const bytesAt = (row: Row, position: number): Uint8Array<ArrayBuffer> =>
 	bytesValueOf(rowSlot(row.cells, position))
-
-const samePrimitive = (literal: unknown, host: unknown): boolean => literal === host
-
-const sameDecimal = (literal: unknown, host: unknown): boolean =>
-	literal instanceof Numeric && host instanceof Numeric && literal.equals(host)
-
-const sameMoney = (literal: unknown, host: unknown): boolean =>
-	literal instanceof Money && host instanceof Money && literal.equals(host)
-
-/**
- * The equality of host values under a head literal's conversion: a Numeric's and a Money's `equals`, every other
- * literal's `===` (a string, a number, a bigint or a boolean).
- */
-const literalEquality = (
-	conversion: CellConversion
-): ((literal: unknown, host: unknown) => boolean) =>
-	conversion.carrier === "numeric"
-		? sameDecimal
-		: conversion.carrier === "money"
-			? sameMoney
-			: samePrimitive
 
 /**
  * The literal a cell of head literals' column is: the one its text converts to. The one site of the fact that such a

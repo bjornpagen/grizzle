@@ -1,4 +1,5 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
 import {
 	type CellConversion,
@@ -312,6 +313,46 @@ export const conversionSpec = (conversion: CellConversion): CarrierSpec =>
 	conversion.carrier === "vector"
 		? { carrier: "vector", dimensions: conversion.dimensions }
 		: conversionSpecs[conversion.carrier]
+
+const samePrimitive = (literal: unknown, host: unknown): boolean => literal === host
+
+const sameDecimal = (literal: unknown, host: unknown): boolean =>
+	literal instanceof Numeric && host instanceof Numeric && literal.equals(host)
+
+const sameMoney = (literal: unknown, host: unknown): boolean =>
+	literal instanceof Money && host instanceof Money && literal.equals(host)
+
+/**
+ * The equality of host values under a head literal's conversion: a Numeric's and a Money's `equals`, every other
+ * literal's `===` (a string, a number, a bigint or a boolean).
+ */
+export const literalEquality = (
+	conversion: CellConversion
+): ((literal: unknown, host: unknown) => boolean) =>
+	conversion.carrier === "numeric"
+		? sameDecimal
+		: conversion.carrier === "money"
+			? sameMoney
+			: samePrimitive
+
+/**
+ * The head literals `values` each once, under their conversion's equality (`literalEquality`), in the order first met:
+ * a union's arms writing one literal at a key write one value, which a column of head literals holds once.
+ */
+export const distinctLiterals = <A>(
+	values: NonEmptyReadonlyArray<A>,
+	conversion: CellConversion
+): NonEmptyReadonlyArray<A> => {
+	const equal = literalEquality(conversion)
+	const [first, ...rest] = values
+	const held: [A, ...Array<A>] = [first]
+	for (const value of rest) {
+		if (!held.some((h) => equal(h, value))) {
+			held.push(value)
+		}
+	}
+	return held
+}
 
 /** The conversion a column's data states (core/decoder.ts CellConversion): its carrier's, a vector's of its dimensions. */
 export const converterOf = (conversion: CellConversion): ((text: OutputText) => unknown) =>

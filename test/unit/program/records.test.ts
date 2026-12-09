@@ -1,11 +1,12 @@
 /**
  * A query's records (program/records.ts records and recordsQuery) over a box of flat queries: each column of a relation
  * holding a field of every type a column may be stored as, alone; every column; every column beside a head literal of
- * each JavaScript type; every column beside a union's literals; and a column beside a computed numeric. The records'
+ * each JavaScript type; every column beside a union's literals, two distinct or one written by both arms; and a column
+ * beside a computed numeric. The records'
  * root `FoundRow` holds the owner's field, then one field per column the query finds, each the column's own field, its
  * declaration and its column the query's (the database's instant a stored instant, a generated search document a
  * stored one, both of one declaration, a variant the variant's one declaration, its arm's check with it), a computed
- * numeric stored as numeric within its bound, and no head literal,
+ * numeric stored as numeric within its bound, and no head literal, a union's one literal among them,
  * keyed by the owner's key; and recordsQuery over a level listing the records reads them through the query's own
  * decoder, which binds the read's compiled program in either artifact.
  *
@@ -59,6 +60,7 @@ import {
 	holdsExactly,
 	Item,
 	literalKey,
+	oneLiteral,
 	pathsOfTree,
 	programOf,
 	Rec,
@@ -112,7 +114,7 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 					assert.equal(row.name, "FoundRow", what)
 					const fields: Readonly<Record<string, Columned<unknown> | undefined>> = row.fields
 					const stored =
-						cell.kind === "union"
+						cell.kind === "union" && !oneLiteral(cell.literals)
 							? [...cell.columns, literalKey]
 							: cell.kind === "sum"
 								? [...cell.columns, sumKey]
@@ -142,7 +144,7 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 							`${what}: a computed numeric is stored as numeric within its bound`
 						)
 					}
-					if (cell.kind === "union") {
+					if (cell.kind === "union" && !oneLiteral(cell.literals)) {
 						assert.ok(
 							holdsExactly(declaration(fields[literalKey], literalKey), cell.literals),
 							`${what}: the literals' column holds exactly its literals`
@@ -169,6 +171,12 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 			box: "each column of a relation of every stored type alone (the database's instant, a generated search document and a variant of an arm's check among them), every column, every column beside a head literal of each JavaScript type and beside each pair of a union's literals, and a column beside a computed numeric",
 			kept: [],
 			kills: [
+				{
+					file: "packages/engine/src/program/records.ts",
+					original: "\t\tconst values = distinctLiterals(carrier.column.values, conversion)\n",
+					replacement: "\t\tconst values = carrier.column.values\n",
+					why: "A union whose arms all write one literal is stored as a field of every value of its type: a records' row of a union of two true arms stores a boolean that admits false."
+				},
 				{
 					file: "packages/engine/src/schema/literals.ts",
 					original: "\t\t\t\tseq([start, new RegexBuilder().alt(texts.map(literal)), end]),",

@@ -21,9 +21,11 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
  * The stored field of head literals of several values at one key, a union's arms each writing its own (core/decoder.ts
  * unionColumn), for a query's records (program/records.ts): a field whose values are exactly the literals, over the
  * literals' column, so the read delivers the stored literal's text and the query's decoder reads it as the literal it
- * is. Text literals are a text of the pattern of exactly them (`^(?:a|b)$`, printed from their alternation by grizzle's
- * own grammar, text/regex print.ts printSource); boolean literals, which are both values, are a boolean. A literal of
- * any other type has no field whose values are exactly the literals, so it is refused.
+ * is. `values` are two or more distinct literals (scalar/values/convert.ts distinctLiterals), so a union whose arms all
+ * write one is a head literal its records store nowhere. Text literals are a text of the pattern of exactly them
+ * (`^(?:a|b)$`, printed from their alternation by grizzle's own grammar, text/regex print.ts printSource); boolean
+ * literals, two distinct ones, are both values, a boolean. A literal of any other type has no field whose values are
+ * exactly the literals, so it is refused.
  */
 export const literalsField = (
 	values: NonEmptyReadonlyArray<unknown>,
