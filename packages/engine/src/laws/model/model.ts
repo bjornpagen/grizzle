@@ -550,19 +550,19 @@ export const changedBy = (
 }
 
 /**
- * The laws of `model`'s theory nothing of the model discharges, in law order: no native object holds it, no migration
- * checks it and no rule trigger judges it. An installation's model, over every write any program may make, has none:
- * a law nothing holds accepts every state that breaks it (program/install.ts installationOver).
+ * The laws of `model`'s theory nothing of the model discharges, in law order: no native object refuses a state
+ * breaking it, at the statement or at the COMMIT (`enforcedOf`: a law column or a reverse index listing it refuses
+ * nothing on its own), no rule trigger judges it and no migration checks it. An installation's model, over every
+ * write any program may make, has none: a law nothing holds accepts every state that breaks it (program/install.ts
+ * installationOver).
  */
 export const undischargedLaws = (model: LawModel): ReadonlyArray<LawId> => {
-	const discharged = new Set<LawId>([
-		...model.natives.flatMap((n) => n.object.lawIds),
-		...model.migrationLaws,
-		...model.rules.map((r) => r.law.id)
-	])
-	return [...model.theory.primaryKeys.map((pk) => pk.law), ...model.theory.laws].flatMap((law) =>
-		discharged.has(law.id) ? [] : [law.id]
-	)
+	const enforced = enforcedOf(model.natives, model.rules)
+	const migrated = new Set(model.migrationLaws)
+	return [...model.theory.primaryKeys.map((pk) => pk.law), ...model.theory.laws].flatMap((law) => {
+		const at = enforced.get(law.id)
+		return migrated.has(law.id) || (at !== undefined && at !== "support") ? [] : [law.id]
+	})
 }
 
 /**
@@ -874,7 +874,8 @@ const enforcement = (object: NativeObject): Enforcement => {
  * Each law the model's native objects and rule triggers list, with the latest its installation refuses a state breaking
  * it at (`Enforcement`): the latest of every object listing it, and the COMMIT where a rule trigger judges it. A law is
  * held once every object listing it has refused, so one deferrable foreign key beside any number of CHECKs holds it at
- * the COMMIT alone.
+ * the COMMIT alone, and a law only law columns and reverse indexes list is held by none (`support`). What the laws held
+ * at every statement (immediateOf) and the laws nothing discharges (undischargedLaws) are read off.
  */
 const enforcedOf = (
 	natives: ReadonlyArray<NamedNative>,

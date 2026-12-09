@@ -28,6 +28,9 @@
  *   way, and the laws that give containment evidence are those whose source selects by fixed fields alone
  *   (analysis/theory/theory.ts evidenceSides), whatever their discharge, a judged one's committed-snapshot, which the
  *   law model's existence evidence reads too where its sides select nothing.
+ * - **support**: the specification, a law column and a reverse index refuse nothing on their own: a model holding of
+ *   its native objects those alone, and no rule trigger and no migration, discharges no law of its theory, though each
+ *   lists the laws it serves (laws/model/model.ts undischargedLaws).
  * - **migration**: a migration that changes a containment's discharge checks its rows only where no previous
  *   installation held the law: the selected containment absent, native or judged before, and native or judged after,
  *   native where its source is mutable in a unit its immutable target is no member of, drafted from the previous
@@ -42,6 +45,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { undischargedLaws } from "#compiler/laws/model/model.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import {
 	asDrafted,
@@ -307,6 +311,73 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 			}
 		]
 	})
+
+/** A law a model's supporting objects list: a law column's, a reverse index's. */
+type SupportFeature = "a law a law column lists" | "a law a reverse index lists"
+
+/**
+ * A law column and a reverse index refuse nothing on their own, the objects reading them refusing by them: a model
+ * holding of its native objects those alone, and no rule trigger and no migration, discharges no law of its theory
+ * (laws/model/model.ts undischargedLaws), though each lists the laws it serves.
+ */
+export const aLawColumnAndAReverseIndexDischargeNoLawOnTheirOwn = property.exhaust(
+	finite(caseGen),
+	{
+		needs: {},
+		situations: ["a law a law column lists", "a law a reverse index lists"] satisfies ReadonlyArray<
+			Reached<SupportFeature>
+		>,
+		check: (_, k: CaseOf<SupportFeature>) => (c) =>
+			Effect.sync(() => {
+				const result = compilation(schemaOf(c), asDrafted)
+				if (unkeyedExpected(c) === "refused") {
+					refused(
+						result,
+						"UnsupportedLawFamily",
+						`the ${c.unkeyed} containment, ${c.mutable} mutable`
+					)
+					return
+				}
+				const model = succeeded(result).laws
+				const support = Arr.filter(
+					model.natives,
+					(n) => n.object.kind === "LawColumn" || n.object.kind === "ReverseIndex"
+				)
+				for (const n of support) {
+					if (n.object.lawIds.length > 0) {
+						k.note(
+							n.object.kind === "LawColumn"
+								? "a law a law column lists"
+								: "a law a reverse index lists"
+						)
+					}
+				}
+				assert.deepEqual(
+					undischargedLaws({ ...model, natives: support, rules: [], migrationLaws: [] }),
+					[
+						...Arr.map(model.theory.primaryKeys, (pk) => pk.law.id),
+						...Arr.map(model.theory.laws, (law) => law.id)
+					],
+					`the law columns and reverse indexes alone discharge no law, ${c.mutable} mutable, ${c.unkeyed}`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a law column and a reverse index refuse nothing on their own, so a model of them alone discharges no law"
+		},
+		box: "H and B and C keyed by its unit first, D keyed apart, E keyed by the unit at its every field, F with a field beyond a superkey, G with a declared key beside its primary key, nine containments into a key of each, one into a target no key holds or none, and no relation mutable, or B, C, both or D",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/laws/model/model.ts",
+				original:
+					'\t\treturn migrated.has(law.id) || (at !== undefined && at !== "support") ? [] : [law.id]\n',
+				replacement: "\t\treturn migrated.has(law.id) || at !== undefined ? [] : [law.id]\n",
+				why: "Any native object listing a law discharges it, as before: the computed containment's law column and every native containment's reverse index discharge the laws they serve, which no object of theirs refuses a breaking state of; the supporting objects' discharge fails."
+			}
+		]
+	}
+)
 
 /** A migration case's versions, its feature. */
 type MigrationFeature = `${MigrationCase["before"]} then ${MigrationCase["after"]}`
