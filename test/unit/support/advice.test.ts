@@ -30,7 +30,7 @@
  *   its one row against an unnest's, but the binding lost where its plan claims no key lookup (Law 2); for the set join
  *   whose doc read is an InitPlan of its Hash Join, printed before its outer side, the binding lost to its hash, each
  *   side read by its Parent Relationship (Law 2); and for a range join printed as a nested loop, its Join Filter
- *   `e.span <@ r.span`, a binding lost to a plain join (Law 2). And over a box of runs PostgreSQL 19.0 measured of a
+ *   `e.period <@ r.period`, a binding lost to a plain join (Law 2). And over a box of runs PostgreSQL 19.0 measured of a
  *   bitmap read, its pages in shared buffers, the budget finds none for an EXISTS
  *   stopped at its first row, a semi join's four loops each stopped at its match, each reading the block its read
  *   stream pins ahead past the Heap Blocks it prints, and a whole read, which reads none past them; and for the EXISTS
@@ -142,7 +142,7 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 		"the flight: its Hash Join pairs d.doc = n.doc as a set join, a stored read on its inner side that its outer side binds, which no index condition holds"
 	],
 	ranged: [
-		"the flight: its Nested Loop filters e.span <@ r.span after joining, a binding of a stored read no index condition holds"
+		"the flight: its Nested Loop filters e.period <@ r.period after joining, a binding of a stored read no index condition holds"
 	],
 	unadvised: [
 		"the flight: its vehicle holds no INDEX_SCAN(r1 public.doc_pkey)",
@@ -322,7 +322,7 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 			original: "left.alias === right.alias ? [] : [{ left, operator: top.operator, right }]",
 			replacement:
 				'left.alias === right.alias || top.operator !== "=" ? [] : [{ left, operator: top.operator, right }]',
-			why: "A join's filter read for its equalities alone: the range join, its binding of event by era's span lost to a nested loop's Join Filter `e.span <@ r.span`, passes Law 2."
+			why: "A join's filter read for its equalities alone: the range join, its binding of event by era's period lost to a nested loop's Join Filter `e.period <@ r.period`, passes Law 2."
 		}
 	]
 })

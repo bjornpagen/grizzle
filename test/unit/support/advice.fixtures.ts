@@ -561,17 +561,17 @@ const liftedPlan: unknown = [
 ]
 
 /**
- * a plain join of era and event, event's span within era's, which the binder binds as a probe: printed as a nested loop
+ * a plain join of era and event, event's period within era's, which the binder binds as a probe: printed as a nested loop
  * whose Join Filter states the range's `<@` between the two reads' columns, both scanned whole (PostgreSQL 19.0, EXPLAIN
- * (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON), lane R2-JUDGE, era (era, span) and event
- * (event, era, span), span an int8range, counted empty).
+ * (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON), lane R2-JUDGE, era (era, period) and event
+ * (event, era, period), period an int8range, counted empty).
  */
 const rangedPlan: unknown = [
 	{
 		Plan: {
 			"Node Type": "Nested Loop",
 			Disabled: false,
-			"Join Filter": "(e.span <@ r.span)",
+			"Join Filter": "(e.period <@ r.period)",
 			Plans: [
 				{
 					"Node Type": "Seq Scan",
@@ -600,7 +600,7 @@ const rangedPlan: unknown = [
 		"Range Table": [
 			{ RTI: 1, Alias: "r ()" },
 			{ RTI: 2, Alias: "e ()" },
-			{ RTI: 3, Eref: "unnamed_join (era, span, event, era, span)" }
+			{ RTI: 3, Eref: "unnamed_join (era, period, event, era, period)" }
 		]
 	}
 ]
@@ -1377,10 +1377,10 @@ const liftedFlight = flight(hashedAdvice, ["d", "n"], [], [], {
 
 const rangedAdvice = "JOIN_ORDER(r e) NESTED_LOOP_PLAIN(e) SEQ_SCAN(r e) NO_GATHER(r e)"
 
-/** The range join's flight: era and event joined by event's span within era's, neither read through an index. */
+/** The range join's flight: era and event joined by event's period within era's, neither read through an index. */
 const rangedFlight = flight(rangedAdvice, ["r", "e"], [], [], {
 	label: "the range join",
-	sql: "SELECT e.event FROM era r CROSS JOIN event e WHERE e.span <@ r.span AND r.era = $1",
+	sql: "SELECT e.event FROM era r CROSS JOIN event e WHERE e.period <@ r.period AND r.era = $1",
 	params: 1
 })
 
