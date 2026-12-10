@@ -1073,8 +1073,9 @@ const keptCase = (over: Partial<NullCase>): NullCase => ({
 
 /**
  * The downstream cases the positions once judged unlike PostgreSQL, restated over a world that holds every key, kept
- * by value since the space reaches none of them within toolchain-test keep's 5400 s each, or, a head neg(0.0::float8)
- * and a filter of flags equal to the empty set, since a token the space draws moves with it (language.ts apartGen):
+ * by value since the space reaches none of them within toolchain-test keep's 5400 s each, or, a head neg(0.0::float8),
+ * a filter of flags equal to the empty set and a generated startsWith over a CASE a constant BETWEEN decides, since a
+ * token the space draws moves with it (language.ts apartGen):
  * each a case of the kept world (keptCase), recorded beside the steered space (gen.ts recorded).
  */
 export const recordedNullCases: Arr.NonEmptyReadonlyArray<NullCase> = [
@@ -1155,5 +1156,31 @@ export const recordedNullCases: Arr.NonEmptyReadonlyArray<NullCase> = [
 		]
 	}),
 	keptCase({ head: { t: "unary", op: "neg", a: { t: "lit", literal: { sort: "f8", value: 0 } } } }),
-	keptCase({ filter: flagsEmpty, aggregate: flagsEmpty })
+	keptCase({ filter: flagsEmpty, aggregate: flagsEmpty }),
+	keptCase({
+		generated: [
+			plain,
+			plain,
+			{
+				sort: "bool",
+				term: {
+					t: "affix",
+					op: "startsWith",
+					a: {
+						t: "cond",
+						p: {
+							p: "between",
+							a: { t: "at", field: "n", key: { k: "handle", code: 1 } },
+							lo: { t: "lit", literal: { sort: "int", value: 1 } },
+							hi: nOf
+						},
+						a: { t: "field", field: "t" },
+						b: { t: "lit", literal: { sort: "text", value: "" } }
+					},
+					b: { t: "lit", literal: { sort: "text", value: "" } }
+				},
+				check: holds
+			}
+		]
+	})
 ]

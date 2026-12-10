@@ -84,13 +84,58 @@ interface PersistentScope {
 	readonly loc: SourceLoc
 }
 
-/** Whether `e` is AND or OR, and which: the connectives PostgreSQL's planner reduces by an operand's value. */
-const connectiveOf = (e: ScalarExpr): "and" | "or" | undefined => {
+/**
+ * The connective `e` is, as PostgreSQL's parser builds it, by the planned forms `forms` of its own operands: an AND or an
+ * OR over them, or a BETWEEN of a type grizzle composes (composedSides), which transformAExprBetween builds as the AND of
+ * its two sides, `x >= low AND x <= high`; undefined for any other subterm. `deciding` is the operand value that decides
+ * it, false for AND and true for OR; `operands` each operand's planned form, undefined for one that does not fold: an AND's
+ * or OR's operand's own, a BETWEEN side's the comparison over its operands' planned forms where both fold (betweenSide).
+ */
+const connectiveOf = (
+	e: ScalarExpr,
+	forms: ReadonlyMap<ScalarExpr, ScalarExpr>
+):
+	| { readonly deciding: boolean; readonly operands: ReadonlyArray<ScalarExpr | undefined> }
+	| undefined => {
 	if (e.kind !== "op") {
 		return undefined
 	}
 	const fn = nativeOp(e.op)?.fn
-	return fn === "and" || fn === "or" ? fn : undefined
+	if (fn === "and" || fn === "or") {
+		return { deciding: fn === "or", operands: e.args.map((a) => forms.get(a)) }
+	}
+	const sides = composedSides(e)
+	if (sides === undefined) {
+		return undefined
+	}
+	const x = forms.get(sides.x)
+	return {
+		deciding: false,
+		operands: sides.bounds.map(([side, bound]) => {
+			const limit = forms.get(bound)
+			return x === undefined || limit === undefined ? undefined : betweenSide(e, side, x, limit)
+		})
+	}
+}
+
+/**
+ * The value PostgreSQL's planner reduces the connective `e` (connectiveOf) to by the planned forms `forms` of its
+ * operands, its closed reads `closed`'s: its deciding value where an operand's planned form has it, otherwise undefined,
+ * as for any other subterm. An operand the host has no value for decides nothing.
+ */
+const decidedConnective = (
+	e: ScalarExpr,
+	forms: ReadonlyMap<ScalarExpr, ScalarExpr>,
+	closed: EvalLeaves["closed"]
+): boolean | undefined => {
+	const connective = connectiveOf(e, forms)
+	if (connective === undefined) {
+		return undefined
+	}
+	const decides = connective.operands.some(
+		(form) => form !== undefined && evaluated(form, closed) === connective.deciding
+	)
+	return decides ? connective.deciding : undefined
 }
 
 /**
@@ -104,12 +149,14 @@ const connectiveOf = (e: ScalarExpr): "and" | "or" | undefined => {
  *   it is false or NULL, so a row read in the other arm is no read; a cases' simple CASE whose subject folds to a handle
  *   is that handle's arm, its WHENs over constants each folded to its truth;
  * - an AND or OR one of whose operands folds to its deciding value, false for AND and true for OR, is that value, a row
- *   read in another operand no read;
+ *   read in another operand no read; a BETWEEN is the AND its parser builds, `x >= low AND x <= high` (connectiveOf),
+ *   so one whose operand and a bound fold to a false side is false, a row read in the other bound no read;
  * - any other subterm, and an AND, OR or CASE that none of these decides, is a constant where every operand is, over
  *   its operands' planned forms, as simplify_function evaluates an immutable function of constants.
  *
- * So `GREATEST(CASE WHEN 0 <> 0 THEN t ELSE '' END, '')` is the planner's `GREATEST('', '')`, which it evaluates before
- * any collation is assigned, and the host folds it whole. A condition or an operand the host has no value for decides
+ * So `GREATEST(CASE WHEN 0 <> 0 THEN t ELSE '' END, '')` is the planner's `GREATEST('', '')`, and
+ * `starts_with(CASE WHEN 0 BETWEEN 1 AND n THEN t ELSE '' END, '')` its `starts_with('', '')`, which it evaluates
+ * before any collation is assigned, and the host folds each whole. A condition or an operand the host has no value for decides
  * nothing here. One pass over the tree, children first, each shared subterm planned once.
  */
 const plannedConstants = (
@@ -185,15 +232,8 @@ const plannedConstants = (
 				return branch === undefined ? (every ? over(e, forms) : undefined) : forms.get(branch)
 			}
 			case "op": {
-				const connective = connectiveOf(e)
-				const deciding = connective === "or"
-				const decided =
-					connective !== undefined &&
-					e.args.some((a) => {
-						const form = forms.get(a)
-						return form !== undefined && evaluated(form, closed) === deciding
-					})
-				return decided ? truth(e, deciding) : every ? over(e, forms) : undefined
+				const decided = decidedConnective(e, forms, closed)
+				return decided === undefined ? (every ? over(e, forms) : undefined) : truth(e, decided)
 			}
 			case "cast":
 			case "domainCast":
@@ -344,9 +384,7 @@ const persistentSite = (
 			const planned = constants.get(expr)
 			return (
 				(planned === undefined ? undefined : foldedConstant(names, planned, host)) ??
-				(expr.kind === "op" && isConstantBetween(expr, constants)
-					? composedBetween(names, expr, site, host, constants)
-					: undefined)
+				(expr.kind === "op" ? composedBetween(names, expr, site, host, constants) : undefined)
 			)
 		}
 	}
@@ -362,27 +400,73 @@ const plannedOf = (e: ScalarExpr, constants: ReadonlyMap<ScalarExpr, ScalarExpr>
 	constants.get(e) ?? e
 
 /**
- * Whether `expr` is a BETWEEN whose operand reads no row: PostgreSQL reads every BETWEEN as `x >= low AND x <= high`,
- * so x and a bound that reads no row would compare two constants, which a generation expression refuses (42P22). A
- * BETWEEN whose operand reads the row compares it alone with each bound.
+ * A BETWEEN's operand and its bounds, each with the side it stands on, `x >= low` and `x <= high`, as PostgreSQL's
+ * parser reads every BETWEEN (transformAExprBetween), where grizzle composes it from those comparisons: undefined for
+ * any other subterm, and for a BETWEEN of ranges or vectors.
  */
-const isConstantBetween = (
-	expr: ScalarExpr & { readonly kind: "op" },
-	constants: ReadonlyMap<ScalarExpr, ScalarExpr>
-): boolean => {
-	const [x] = expr.args
+const composedSides = (
+	expr: ScalarExpr & { readonly kind: "op" }
+):
+	| {
+			readonly x: ScalarExpr
+			readonly bounds: readonly [readonly ["ge", ScalarExpr], readonly ["le", ScalarExpr]]
+	  }
+	| undefined => {
+	const [x, low, high] = expr.args
 	const all = [expr.type, ...expr.args.map((a) => a.type)]
-	return (
-		nativeOp(expr.op)?.fn === "between" &&
+	return nativeOp(expr.op)?.fn === "between" &&
 		x !== undefined &&
-		readsNoRow(x, constants) &&
+		low !== undefined &&
+		high !== undefined &&
 		!all.some((t) => rangeOf(t) !== undefined || t.carrier === "vector")
+		? {
+				x,
+				bounds: [
+					["ge", low],
+					["le", high]
+				]
+			}
+		: undefined
+}
+
+/**
+ * The side `fn` of the BETWEEN `expr` (composedSides) over `subject` and `limit`, its operand's planned form and a
+ * bound's or themselves: `subject >= limit` or `subject <= limit`, by the comparison of the BETWEEN's operand's base.
+ */
+const betweenSide = (
+	expr: ScalarExpr & { readonly kind: "op" },
+	fn: "ge" | "le",
+	subject: ScalarExpr,
+	limit: ScalarExpr
+): ScalarExpr => {
+	const [x] = expr.args
+	if (x === undefined) {
+		defect("a BETWEEN of an operand and two bounds")
+	}
+	const carrier = baseOf(x.type).carrier
+	const op = overloadOf(fn, [carrier, carrier])
+	if (op === undefined || op.partial) {
+		defect(`a total ${fn} over ${carrier}, of which every BETWEEN over it is composed`)
+	}
+	return builtExpr(
+		{
+			kind: "op",
+			form: "fixed",
+			op: op.id,
+			args: [subject, limit],
+			type: plainType("bool"),
+			nonNull: "strict",
+			volatility: op.volatility
+		},
+		ExprId(`${expr.id}.${fn}`)
 	)
 }
 
 /**
- * A BETWEEN as the conjunction PostgreSQL reads it as, `x >= low AND x <= high`, each comparison of two operands
- * PostgreSQL's planner folds as the value of their planned forms (foldedConstant), as every constant subterm is.
+ * A BETWEEN whose operand reads no row as the conjunction PostgreSQL reads it as, `x >= low AND x <= high`, each side
+ * of two operands PostgreSQL's planner folds the value of their planned forms (foldedConstant), as every constant
+ * subterm is, so no comparison of two constants reaches a generation expression, which refuses one (42P22); undefined
+ * for any other subterm, and a BETWEEN whose operand reads the row, which compares it alone with each bound.
  */
 const composedBetween = (
 	names: PhysicalNames,
@@ -390,40 +474,22 @@ const composedBetween = (
 	site: ScalarSite,
 	host: EvalLeaves["closed"],
 	constants: ReadonlyMap<ScalarExpr, ScalarExpr>
-): Expr => {
-	const [x, low, high] = expr.args
-	if (x === undefined || low === undefined || high === undefined) {
-		defect("a BETWEEN of an operand and two bounds")
+): Expr | undefined => {
+	const sides = composedSides(expr)
+	if (sides === undefined || !readsNoRow(sides.x, constants)) {
+		return undefined
 	}
-	const carrier = baseOf(x.type).carrier
-	const side = (fn: "ge" | "le", bound: ScalarExpr): Expr => {
-		const op = overloadOf(fn, [carrier, carrier])
-		if (op === undefined || op.partial) {
-			defect(`a total ${fn} over ${carrier}, of which every BETWEEN over it is composed`)
-		}
-		const comparison = (subject: ScalarExpr, limit: ScalarExpr): ScalarExpr =>
-			builtExpr(
-				{
-					kind: "op",
-					form: "fixed",
-					op: op.id,
-					args: [subject, limit],
-					type: plainType("bool"),
-					nonNull: "strict",
-					volatility: op.volatility
-				},
-				ExprId(`${expr.id}.${fn}`)
-			)
-		const value = readsNoRow(bound, constants)
+	const x = sides.x
+	const [[ge, low], [le, high]] = sides.bounds
+	const side = (fn: "ge" | "le", bound: ScalarExpr): Expr =>
+		(readsNoRow(bound, constants)
 			? foldedConstant(
 					names,
-					comparison(plannedOf(x, constants), plannedOf(bound, constants)),
+					betweenSide(expr, fn, plannedOf(x, constants), plannedOf(bound, constants)),
 					host
 				)
-			: undefined
-		return value ?? lowerScalar(comparison(x, bound), site)
-	}
-	return and([side("ge", low), side("le", high)])
+			: undefined) ?? lowerScalar(betweenSide(expr, fn, x, bound), site)
+	return and([side(ge, low), side(le, high)])
 }
 
 /**

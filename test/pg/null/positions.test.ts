@@ -170,6 +170,14 @@ export const everyExpressionInEveryPositionIsJudgedAsPostgreSQLJudgesItInEveryRu
 					reason:
 						"a query's filter and an aggregate's eq({}, flags), a set field's equality no B-tree entry holds (a key counts flags at 4104 bytes) and no hash class serves: the reads asked a B-tree of flags, refused UnrepresentableKey, where the equality binds nothing and filters the rows of the read whole (the rotating stream, seed 0x17c9bf2e, case 131), kept by value since its drawn token moves with the space",
 					since: "2026-12-03"
+				},
+				{
+					token: ReplayToken(
+						"test/pg/null/positions.test.ts#everyExpressionInEveryPositionIsJudgedAsPostgreSQLJudgesItInEveryRuleAndQueryByTheHostEvaluatorAndTheWriterAlike:-:a"
+					),
+					reason:
+						'a generated startsWith(cond(between(Pick.at(n, k1), 1, n), t, ""), "") installs and stores true: PostgreSQL reads the BETWEEN as 0 >= 1 AND 0 <= n, whose first side is false, so its planner folds the CASE to "" and evaluates starts_with of two constants before assigning collations, refused 42P22 at the generation expression (R3-DB\'s census at a1cb0b56, the rotating stream, seed 0x3e7637a8, case 82), kept by value since its drawn token moves with the space',
+					since: "2026-12-10"
 				}
 			],
 			kills: [
@@ -185,6 +193,12 @@ export const everyExpressionInEveryPositionIsJudgedAsPostgreSQLJudgesItInEveryRu
 						'\tif (!held) {\n\t\treturn carrier === "vector"\n\t\t\t? { kind: "vector", column, types: pg, cosine }\n\t\t\t: { kind: "scalar", column, types: pg }\n\t}\n',
 					replacement: "",
 					why: "A set field's equality binds a B-tree of it again, as every column's did: the query and the aggregate filtering eq({}, flags) ask an index of flags no entry holds, refused UnrepresentableKey, and the property fails."
+				},
+				{
+					file: "packages/engine/src/physical/ddl/expr.ts",
+					original: "\tconst sides = composedSides(e)\n",
+					replacement: "\tconst sides: ReturnType<typeof composedSides> = undefined\n",
+					why: "A BETWEEN is no connective of the planned form again: one whose operand and a bound fold to a false side decides nothing on the host, so the CASE it conditions is printed, PostgreSQL's planner folds it to its ELSE arm and evaluates starts_with('', '') before assigning collations, and the generated field's installation is refused 42P22."
 				}
 			]
 		}

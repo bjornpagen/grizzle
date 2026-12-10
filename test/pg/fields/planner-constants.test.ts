@@ -66,7 +66,7 @@ export const aGenerationExpressionThePlannerFoldsInstallsEverySubtermItFoldsFold
 			{
 				file: "packages/engine/src/physical/ddl/expr.ts",
 				original:
-					"\t\t\t\treturn decided ? truth(e, deciding) : every ? over(e, forms) : undefined",
+					"\t\t\t\treturn decided === undefined ? (every ? over(e, forms) : undefined) : truth(e, decided)",
 				replacement: "\t\t\t\treturn every ? over(e, forms) : undefined",
 				why: "An AND or OR folds only where every operand does: one an operand decides keeps the row read in another, so a CASE over it selects a literal arm only in the planner, whose GREATEST of it and a literal reaches PostgreSQL, which refuses the installation with 42P22."
 			}

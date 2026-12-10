@@ -832,8 +832,9 @@ files each by hand; nothing in a folder has been sent.
   deletes the folder.
 - **GENERATED-COLLATION-PLANNING.** `upstream/generated-column-collation-before-planning`: PostgreSQL 19 cannot choose
   a collation for a collatable function its planner folds in a generated column (42P22), a comparison of two texts
-  that read no row, or a CASE's arm its folded condition selects; grizzle folds on the host every subterm the planner
-  folds (`physical/ddl/expr.ts` `plannedConstants`).
+  that read no row, or a CASE's arm its folded condition selects, an AND, an OR or a BETWEEN (the AND of its two sides
+  its parser builds) deciding it; grizzle folds on the host every subterm the planner folds (`physical/ddl/expr.ts`
+  `plannedConstants`).
 - **GENERATED-DOMAIN-PARTITION.** `upstream/generated-domain-check-partition-routing`: since 7c87284940 (in 18.0,
   17.5, 16.9, 15.13 and 14.18) an INSERT routed through a partitioned table fails with 42804 where a CHECK, an index
   expression or predicate, or a row security WITH CHECK reads a domain-typed stored generated column. A pgsql-bugs
