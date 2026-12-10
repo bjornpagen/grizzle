@@ -75,7 +75,8 @@ import {
 	type RelNode,
 	regionLocals,
 	unionArms,
-	type VarDecl
+	type VarDecl,
+	deltaRowKeys
 } from "#compiler/ir/rel.ts"
 import { baseOf, equalityIsIdentity, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 import {
@@ -1007,7 +1008,7 @@ const leafReading = (node: NodeOf<"Base"> | NodeOf<"Delta">, cx: RuleContext): L
 	) {
 		return { kind: "node" }
 	}
-	const keys = node.kind === "Base" ? [node.primaryKey, ...node.keys] : node.keys
+	const keys = node.kind === "Base" ? [node.primaryKey, ...node.keys] : deltaRowKeys(node.rows)
 	return {
 		kind: "reading",
 		text: [
@@ -1396,7 +1397,7 @@ const closedProps = (node: NodeOf<"Closed">, cx: RuleContext): PhysicalProps => 
 const deltaProps = (node: NodeOf<"Delta">, cx: RuleContext): PhysicalProps => {
 	const columns = node.heading.map((c) => c.name)
 	const fds = new DependencyDraft(columns)
-	for (const k of node.keys) {
+	for (const k of deltaRowKeys(node.rows)) {
 		catalogKey(fds, columns, node, cx, k, "retainedPrimaryKey")
 	}
 	return finish(node, cx, {

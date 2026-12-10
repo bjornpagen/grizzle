@@ -1,6 +1,13 @@
 import { Array as Arr, Option } from "effect"
 import type { FieldName } from "#compiler/core/field-name.ts"
-import type { FoldInput, KeyedOccurrence, KeySet, NodeOf, RelNode } from "#compiler/ir/rel.ts"
+import {
+	deltaRowKeys,
+	type FoldInput,
+	type KeyedOccurrence,
+	type KeySet,
+	type NodeOf,
+	type RelNode
+} from "#compiler/ir/rel.ts"
 
 /**
  * The keys a fixture's matched source is read by, as the checker states them for a fold (check/checker.ts
@@ -17,8 +24,10 @@ const sourceKeys = (source: RelNode): ReadonlyArray<KeySet> => {
 				: [...Arr.map(source.view, (k) => k.fields), heading]
 		case "Context":
 			return [[]]
-		case "Delta":
-			return source.keys.length > 0 ? source.keys : [heading]
+		case "Delta": {
+			const keys = deltaRowKeys(source.rows)
+			return keys.length > 0 ? keys : [heading]
+		}
 		case "Call":
 		case "Closed":
 		case "InputSet":

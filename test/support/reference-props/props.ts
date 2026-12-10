@@ -110,7 +110,8 @@ import {
 	replacedEdges,
 	unchosen,
 	unionArms,
-	type ValueRefs
+	type ValueRefs,
+	deltaRowKeys
 } from "#compiler/ir/rel.ts"
 
 import { floatCarrierOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
@@ -2811,7 +2812,8 @@ const deltaText = (reading: ReadingOf<"Delta">): string =>
 	[
 		reading.relation,
 		reading.heading.map((c) => c.name).join("\u0001"),
-		keysText(reading.keys)
+		reading.rows.kind,
+		keysText(deltaRowKeys(reading.rows))
 	].join("\u0000")
 
 /**
@@ -3064,8 +3066,8 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 		}
 		case "Delta": {
 			const relation = reading.relation
-			return leafProps(subject, reading.keys, deltaText(reading), noneRead, () => {
-				const deps = reading.keys.map((k, i) =>
+			return leafProps(subject, reading.rows, deltaText(reading), noneRead, () => {
+				const deps = deltaRowKeys(reading.rows).map((k, i) =>
 					declaredKey(k, all, [storedKeyPremise(relation, k, i === 0)], "immediate")
 				)
 				return finish(
@@ -3349,15 +3351,30 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 								field: b.column
 							}
 						]
-					: [
-							{
-								scan: o.id,
-								source: { kind: "node", node: sourceNode.id },
-								keys: [],
-								field: b.column
-							},
-							...provenanceOf(src, b.column)
-						]
+					: sourceNode.kind === "Delta" &&
+						  sourceNode.side === "added" &&
+						  sourceNode.rows.kind === "netted"
+						? [
+								{
+									scan: o.id,
+									source: {
+										kind: "stored",
+										relation: sourceNode.relation,
+										fixed: literalConstants(o.constants)
+									},
+									keys: sourceNode.rows.keys,
+									field: b.column
+								}
+							]
+						: [
+								{
+									scan: o.id,
+									source: { kind: "node", node: sourceNode.id },
+									keys: [],
+									field: b.column
+								},
+								...provenanceOf(src, b.column)
+							]
 			)
 			bound.set(v, facts)
 			if (!heading.has(v)) {

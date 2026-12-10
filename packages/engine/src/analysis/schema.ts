@@ -121,7 +121,13 @@ import {
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
-import { asHeadingColumn, closedCell, type ClosedTable, closedValues } from "#compiler/ir/rel.ts"
+import {
+	asHeadingColumn,
+	closedCell,
+	type ClosedTable,
+	closedValues,
+	type DeclaredKey
+} from "#compiler/ir/rel.ts"
 import {
 	enteredType,
 	equalityIsIdentity,
@@ -223,10 +229,14 @@ interface WorldRelation {
 }
 
 /**
- * The Delta keys of a relation read by none of its keys (ir/law.ts DeltaKeys): `none`, an empty array of its own. A
- * view's are these alone, its keys its definition's.
+ * The Delta readings of a relation (ir/law.ts DeltaKeys), each a frozen object of its own: its row images, and its
+ * netted side keyed by `keys`, a view's none, its keys its definition's.
  */
-const noDeltaKeys = (): DeltaKeys => ({ none: Object.freeze([] as const) })
+const deltaReadings = (keys: ReadonlyArray<DeclaredKey>): DeltaKeys =>
+	Object.freeze({
+		images: Object.freeze({ kind: "images" }),
+		netted: Object.freeze({ kind: "netted", keys })
+	})
 
 /** A stored relation of an owned schema: an ordinary relation, a roster or a closed relation. */
 type OwnedStored = Exclude<OwnedRelation, { readonly kind: "derived" }>
@@ -1097,7 +1107,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 									loc: e.loc,
 									entry: e,
 									analysis: unwrap(analyzeWorld(base, e, entrySession, entryAnalyses)),
-									deltaKeys: noDeltaKeys()
+									deltaKeys: deltaReadings(Object.freeze([]))
 								}
 					)
 			}
@@ -1126,7 +1136,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 									name,
 									loc: derived.loc,
 									analysis: { read: c.definition.read },
-									deltaKeys: noDeltaKeys()
+									deltaKeys: deltaReadings(Object.freeze([]))
 								},
 								whole: false
 							}
@@ -1497,7 +1507,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 								name: subject.name,
 								loc: subject.loc,
 								analysis: { read: storedRead(owned, subject.name, definition.read) },
-								deltaKeys: noDeltaKeys()
+								deltaKeys: deltaReadings(Object.freeze([]))
 							},
 							true
 						)
@@ -1570,7 +1580,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 									? storedRead(owned, r.name, relation.definition.read)
 									: relation.definition.read
 						},
-						deltaKeys: noDeltaKeys()
+						deltaKeys: deltaReadings(Object.freeze([]))
 					},
 					true
 				)
@@ -1998,10 +2008,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			generated: generatedReadsOf(declared, primaryLaw),
 			unit: this.owned.unitOf.get(name)?.fields ?? [],
 			determined: this.#determined.get(name) ?? [],
-			deltaKeys: {
-				...noDeltaKeys(),
-				declared: Object.freeze([primary.fields, ...keys])
-			},
+			deltaKeys: deltaReadings(Object.freeze([primary.fields, ...keys])),
 			level: r.level,
 			loc
 		}

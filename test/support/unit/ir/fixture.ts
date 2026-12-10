@@ -264,7 +264,10 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		kind: "Delta",
 		relation: "Task",
 		side: "added",
-		keys: [[statedFieldName("id")], [statedFieldName("account"), statedFieldName("id")]],
+		rows: {
+			kind: "netted",
+			keys: [[statedFieldName("id")], [statedFieldName("account"), statedFieldName("id")]]
+		},
 		heading: taskHeading,
 		loc: undefined,
 		meta: conservativeMeta

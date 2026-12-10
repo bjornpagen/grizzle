@@ -34,7 +34,8 @@ import {
 	type KeySet,
 	type NodeOf,
 	type RelDag,
-	type RelNode
+	type RelNode,
+	deltaRowKeys
 } from "#compiler/ir/rel.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
 import { conditionColumns, onlyPairsOf, pairsOf } from "#compiler/logical/join-condition.ts"
@@ -1117,7 +1118,7 @@ export class KeyKernel {
 				: premisesAre(view.premises, view.context)
 		}
 		if (n.kind === "Delta") {
-			const keys = n.keys
+			const keys = deltaRowKeys(n.rows)
 			const at = Arr.findFirstIndex(keys, (k) => sameSet(k, d.from))
 			const key = Option.isNone(at) ? undefined : keys[at.value]
 			return key === undefined || Option.isNone(at)

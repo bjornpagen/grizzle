@@ -32,7 +32,12 @@ import {
 } from "#compiler/ir/desc.ts"
 import type { ExprTable, ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
 import type { ContainedDependency, GeneratedRead, ViewRead } from "#compiler/ir/keys.ts"
-import { type DeclaredKey, type HeadingColumn, asHeadingColumn } from "#compiler/ir/rel.ts"
+import {
+	type DeclaredKey,
+	type DeltaRows,
+	type HeadingColumn,
+	asHeadingColumn
+} from "#compiler/ir/rel.ts"
 import {
 	baseOf,
 	isRangeCarrier,
@@ -425,23 +430,20 @@ export interface RelationInfo extends StoredRelationOf<
 	 * relation (analysis/derived/drawn.ts declaredDependencies).
 	 */
 	readonly determined: ReadonlyArray<ContainedDependency>
-	/** The keys a Delta of it is read by (DeclaredDeltaKeys), made where the checked schema types the relation. */
-	readonly deltaKeys: DeclaredDeltaKeys
+	/** The rows a Delta of it reads (DeltaKeys), made where the checked schema types the relation. */
+	readonly deltaKeys: DeltaKeys
 }
 
 /**
- * The keys a Delta of a relation is read by (ir/rel.ts Delta `keys`): `none`, no key, under a region read or of a view,
- * whose keys are its definition's. Each is one frozen array of its relation's own, made where the checked schema makes
- * the relation's reading (analysis/schema.ts) and held by every Delta of that reading, the object by which the logical
- * analysis reads the reading's properties once for every Delta of every query (logical/props.ts leafProps).
+ * The rows a Delta of a relation reads (ir/rel.ts DeltaRows): a rule probe's row images (`images`), keyed by none, and a
+ * read-back's netted side (`netted`), keyed by an ordinary relation's declared keys, the primary key first, or by none
+ * of a view, whose keys are its definition's. Each is one frozen object of its relation's own, made where the checked
+ * schema makes the relation's reading (analysis/schema.ts) and held by every Delta of that reading, the object by which
+ * the logical analysis reads the reading's properties once for every Delta of every query (logical/props.ts leafProps).
  */
 export interface DeltaKeys {
-	readonly none: readonly []
-}
-
-/** An ordinary relation's Delta keys: beside `none`, `declared`, its declared keys, the primary key first. */
-export interface DeclaredDeltaKeys extends DeltaKeys {
-	readonly declared: ReadonlyArray<DeclaredKey>
+	readonly images: DeltaRows & { readonly kind: "images" }
+	readonly netted: DeltaRows & { readonly kind: "netted" }
 }
 
 /**

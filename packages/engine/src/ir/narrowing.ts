@@ -9,7 +9,15 @@ import type { FieldName } from "#compiler/core/field-name.ts"
  */
 import type { NodeId } from "#compiler/core/ids.ts"
 import { claimsWithin } from "#compiler/ir/keys.ts"
-import type { Base, Delta, Heading, RefKinds, RelNode } from "#compiler/ir/rel.ts"
+import {
+	type Base,
+	type Delta,
+	type DeltaRows,
+	deltaRowKeys,
+	type Heading,
+	type RefKinds,
+	type RelNode
+} from "#compiler/ir/rel.ts"
 
 /**
  * A scan of a stored relation narrowed to the columns `keep` keeps of it, which keep its primary key, so each row it
@@ -31,10 +39,14 @@ export const narrowedSource = <R extends RefKinds>(
 	keep: (name: FieldName) => boolean
 ): Base<R> | Delta<R> => {
 	const heading = node.heading.filter((c) => keep(c.name))
-	const keys = node.keys.filter((k) => k.every(keep))
 	if (node.kind === "Delta") {
-		return { ...node, heading, keys }
+		const rows: DeltaRows =
+			node.rows.kind === "netted"
+				? { kind: "netted", keys: node.rows.keys.filter((k) => k.every(keep)) }
+				: node.rows
+		return { ...node, heading, rows }
 	}
+	const keys = node.keys.filter((k) => k.every(keep))
 	if (node.relationKind !== "relation") {
 		return node
 	}
@@ -56,7 +68,7 @@ export const sourceKeeps = <R extends RefKinds>(
 	demanded: ReadonlySet<FieldName>
 ): ((name: FieldName) => boolean) | undefined => {
 	if (node.kind === "Delta") {
-		const [primary] = node.keys
+		const [primary] = deltaRowKeys(node.rows)
 		return (n) => demanded.has(n) || primary?.includes(n) === true
 	}
 	if (node.relationKind !== "relation") {

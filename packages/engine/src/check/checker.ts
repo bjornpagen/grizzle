@@ -2540,7 +2540,7 @@ export class Checker {
 							kind: "Delta",
 							relation: info.name,
 							side: src.side,
-							keys: info.deltaKeys.none,
+							rows: this.#reading === "region" ? info.deltaKeys.images : info.deltaKeys.netted,
 							heading
 						},
 						loc
@@ -2558,7 +2558,7 @@ export class Checker {
 						kind: "Delta",
 						relation: info.name,
 						side: src.side,
-						keys: this.#reading === "region" ? info.deltaKeys.none : info.deltaKeys.declared,
+						rows: this.#reading === "region" ? info.deltaKeys.images : info.deltaKeys.netted,
 						heading: headingColumns(info.heading)
 					},
 					loc

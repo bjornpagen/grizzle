@@ -106,7 +106,8 @@ import {
 	replacedEdges,
 	unchosen,
 	unionArms,
-	type ValueRefs
+	type ValueRefs,
+	deltaRowKeys
 } from "#compiler/ir/rel.ts"
 
 import { equalityIsIdentity, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
@@ -194,6 +195,26 @@ const baseRows = (
 	source: rows,
 	keys: base.relationKind === "relation" ? [base.primaryKey, ...base.keys] : []
 })
+
+/**
+ * The rows an occurrence of `source` reads, the fields its constants fix to a literal `fixed`: a Base's, those of its
+ * relation fixing them; a read-back's added side (ir/rel.ts DeltaRows netted), facts of its relation as the whole write
+ * leaves it, read where every relation the read-back reads is as the whole write leaves it (write/schedule/plan.ts
+ * placeReadBacks), so those of its relation fixing them, keyed by its keys; any other node's, its own, keyed by none: a
+ * removed side's facts are no facts of the state, nor are a rule probe's row images, made mid-write.
+ */
+const occurrenceRows = (
+	source: RelNode,
+	fixed: ReadonlyArray<{ readonly field: FieldName; readonly literal: TypedLiteral }>
+): Pick<Provenance, "source" | "keys"> => {
+	if (source.kind === "Base") {
+		return baseRows(source, { kind: "stored", relation: source.relation, fixed })
+	}
+	if (source.kind === "Delta" && source.side === "added" && source.rows.kind === "netted") {
+		return { source: { kind: "stored", relation: source.relation, fixed }, keys: source.rows.keys }
+	}
+	return { source: { kind: "node", node: source.id }, keys: [] }
+}
 
 /**
  * The logical properties of one node: the dependencies it states over its heading and the keys they prove, relative to
@@ -3042,12 +3063,13 @@ const baseText = (
 			.join("\u0003")
 	].join("\u0000")
 
-/** What a Delta's properties are a function of, beside its anchor (its keys): its relation, heading and keys. */
+/** What a Delta's properties are a function of, beside its anchor (its rows): its relation, heading, rows and keys. */
 const deltaText = (reading: ReadingOf<"Delta">): string =>
 	[
 		reading.relation,
 		reading.heading.map((c) => c.name).join("\u0001"),
-		keysText(reading.keys)
+		reading.rows.kind,
+		keysText(deltaRowKeys(reading.rows))
 	].join("\u0000")
 
 /**
@@ -3244,8 +3266,8 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 		}
 		case "Delta": {
 			const relation = reading.relation
-			return leafProps(subject, reading.keys, deltaText(reading), noneRead, () => {
-				const deps = reading.keys.map((k, i) =>
+			return leafProps(subject, reading.rows, deltaText(reading), noneRead, () => {
+				const deps = deltaRowKeys(reading.rows).map((k, i) =>
 					declaredKey(k, all, [storedKeyPremise(relation, k, i === 0)], "immediate")
 				)
 				return finish(
@@ -3496,17 +3518,12 @@ const regionProps = (subject: Subject, node: ReadingOf<"MatchRegion">, env: Prop
 		const src = o.source
 		contexts.push(src.context)
 		const sourceNode = src.node
-		/** The rows the occurrence reads: a Base's, those fixing each field its constants fix to a literal; a node's. */
-		const rows: Pick<Provenance, "source" | "keys"> =
-			sourceNode.kind === "Base"
-				? baseRows(sourceNode, {
-						kind: "stored",
-						relation: sourceNode.relation,
-						fixed: o.constants.flatMap((c) =>
-							c.expr.kind === "literal" ? [{ field: c.column, literal: c.expr.value }] : []
-						)
-					})
-				: { source: { kind: "node", node: sourceNode.id }, keys: [] }
+		const rows = occurrenceRows(
+			sourceNode,
+			o.constants.flatMap((c) =>
+				c.expr.kind === "literal" ? [{ field: c.column, literal: c.expr.value }] : []
+			)
+		)
 		/** Each source column's variables, in binding order; a column bound to several equates them. */
 		const varsAt = new Map<FieldName, [FieldName, ...Array<FieldName>]>()
 		for (const b of o.bindings) {

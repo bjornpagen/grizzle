@@ -277,7 +277,7 @@ export const numberReach = (
 }
 
 /**
- * A node's own fields as a digest reads them: a Delta's without its keys, a view Base's without the keys and the
+ * A node's own fields as a digest reads them: a Delta's without its rows (rel.ts DeltaRows), its keys and its reading, a view Base's without the keys and the
  * dependencies the checker stamped on it, and a stored Base's without its generated fields' reads, its texts' digests,
  * its unit's key and the dependencies its containments give it (rel.ts StoredBase generated, digests, unit,
  * determined), each its relation's, named already; an Attach's without the delivered type its template's analysis
@@ -293,7 +293,7 @@ export const digestedFields = (node: TableNode): object => {
 		return { ...node, bound }
 	}
 	if (node.kind === "Delta") {
-		const { keys: _relations, ...digested } = node
+		const { rows: _rows, ...digested } = node
 		return digested
 	}
 	if (node.kind === "Attach") {

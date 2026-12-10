@@ -16,7 +16,8 @@ import {
 	type KeySet,
 	type NodeOf,
 	type RelNode,
-	type VarDecl
+	type VarDecl,
+	deltaRowKeys
 } from "#compiler/ir/rel.ts"
 import { equalityIsIdentity, typeLabel } from "#compiler/ir/scalar.ts"
 import type { LogicalAnalysis } from "#compiler/logical/annotate.ts"
@@ -188,8 +189,10 @@ export const declaredKeys = (
 		}
 		case "Context":
 			return [native([])]
-		case "Delta":
-			return isNonEmpty(source.keys) ? mapNonEmpty(source.keys, native) : [heading]
+		case "Delta": {
+			const keys = deltaRowKeys(source.rows)
+			return isNonEmpty(keys) ? mapNonEmpty(keys, native) : [heading]
+		}
 		case "InputSet":
 		case "MatchRegion":
 		case "Filter":

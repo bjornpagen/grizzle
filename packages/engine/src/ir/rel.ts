@@ -751,15 +751,28 @@ export interface InputSet<R extends RefKinds> extends NodeCommon<R> {
  */
 export type DeltaSide = "added" | "removed" | "met"
 
+/**
+ * The rows a Delta reads: a read-back's netted side (`netted`), the relation's final state minus its initial state or
+ * the reverse, read where the whole write's state is (write/schedule/plan.ts placeReadBacks: a read-back rides the one
+ * statement that makes every side it names whole only where no statement at or after it writes a relation it reads as
+ * state, and runs after the last stratum otherwise), keyed by its relation's declared keys, the primary key first (an
+ * ordinary relation's; none for a world relation, whose keys are its definition's); or a rule probe's row images
+ * (`images`), each statement's image of a row it wrote, several of one key where statements rewrote a row, keyed by
+ * none, read mid-write.
+ */
+export type DeltaRows =
+	| { readonly kind: "netted"; readonly keys: ReadonlyArray<DeclaredKey> }
+	| { readonly kind: "images" }
+
+/** The keys a Delta's rows are keyed by: a netted side's, none of row images. */
+export const deltaRowKeys = (rows: DeltaRows): ReadonlyArray<DeclaredKey> =>
+	rows.kind === "netted" ? rows.keys : []
+
 export interface Delta<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "Delta"
 	readonly relation: string
 	readonly side: DeltaSide
-	/**
-	 * Its relation's declared keys, the primary key first: an ordinary relation's; none for a world relation, whose keys
-	 * are its definition's.
-	 */
-	readonly keys: ReadonlyArray<DeclaredKey>
+	readonly rows: DeltaRows
 }
 
 export interface MatchRegion<R extends RefKinds> extends NodeCommon<R> {

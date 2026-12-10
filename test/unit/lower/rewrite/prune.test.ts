@@ -291,7 +291,7 @@ export const theLastPruneBuildsNoNodeWhereOnlyTheSourcesNarrowItDeliversTheDAGIt
 										kind: "Delta",
 										relation: Posting.name,
 										side: "added",
-										keys: [[statedFieldName("id")]],
+										rows: { kind: "netted", keys: [[statedFieldName("id")]] },
 										heading: Posting.heading,
 										loc: undefined,
 										meta: conservativeMeta

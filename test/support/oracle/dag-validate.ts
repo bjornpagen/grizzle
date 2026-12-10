@@ -99,7 +99,9 @@ import {
 	type VarDecl,
 	type WindowFn,
 	type WindowFrame,
-	windowFns
+	windowFns,
+	deltaRowKeys,
+	type DeltaRows
 } from "#compiler/ir/rel.ts"
 import {
 	calledFunctionFields,
@@ -1501,7 +1503,7 @@ class Checker {
 				}
 				return
 			case "Delta":
-				for (const key of node.keys) {
+				for (const key of deltaRowKeys(node.rows)) {
 					this.requireColumns(
 						"a declared key names columns of the heading",
 						path,
@@ -2859,7 +2861,12 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			...common,
 			relation: S.nonEmptyString,
 			side: S.literalsShape(["added", "removed"]),
-			keys: S.array(S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "key columns"))
+			rows: S.tagged<DeltaRows>()("kind", {
+				netted: S.struct({
+					keys: S.array(S.nonEmptyUniqueArray(fieldNameShape, (c) => c, "key columns"))
+				}),
+				images: S.struct({})
+			})
 		},
 		commonStated,
 		{}

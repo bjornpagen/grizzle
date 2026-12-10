@@ -783,7 +783,7 @@ export const readingQuery = (reading: TaskReading): ValidDag => {
 		kind: "Delta",
 		relation: task.name,
 		side: "added",
-		keys: reading.deltaKeys,
+		rows: { kind: "netted", keys: reading.deltaKeys },
 		heading: task.heading,
 		loc: undefined,
 		meta: conservativeMeta

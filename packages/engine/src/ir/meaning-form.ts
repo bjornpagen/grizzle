@@ -652,7 +652,7 @@ const nodeForm = (node: TableNode, n: FormNames): object => {
 				loc: _loc,
 				relation,
 				side,
-				keys: _keys,
+				rows: _rows,
 				...rest
 			} = node
 			return {
