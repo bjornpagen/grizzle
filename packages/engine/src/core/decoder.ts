@@ -38,6 +38,18 @@ export type CellConversion =
 	| { readonly carrier: ConvertedCarrier }
 	| { readonly carrier: "vector"; readonly dimensions: number }
 
+/**
+ * The carriers of a head literal's SQL type, as the checker types a JavaScript value in a head that meets nothing
+ * (query/build/terms.ts literalType): a string's text, a number's int4, a bigint's int8, a boolean's bool, a Numeric's
+ * numeric and a Money's money.
+ */
+export type HeadCarrier = "text" | "int4" | "int8" | "bool" | "numeric" | "money"
+
+/** A head literal's conversion (ConstantColumn): its SQL type's, one of the head carriers. */
+export interface HeadConversion {
+	readonly carrier: HeadCarrier
+}
+
 /** A column's conversion of its cell's text, PostgreSQL's output, by its carrier (CellConversion). */
 interface ConvertColumn<out A> extends Phantom<{ readonly host: A }> {
 	readonly kind: "convert"
@@ -89,7 +101,7 @@ interface TextColumn<out A> extends Phantom<{ readonly host: A }> {
 interface ConstantColumn<out A> {
 	readonly kind: "constant"
 	readonly values: NonEmptyReadonlyArray<A>
-	readonly conversion: CellConversion
+	readonly conversion: HeadConversion
 }
 
 /**
@@ -174,7 +186,7 @@ export const variantColumn = <A>(
 export const textColumn = <A extends string>(): Column<A> =>
 	Object.freeze({ ...builtMark, kind: "text" })
 
-const constants = <A>(values: NonEmptyReadonlyArray<A>, conversion: CellConversion): Column<A> =>
+const constants = <A>(values: NonEmptyReadonlyArray<A>, conversion: HeadConversion): Column<A> =>
 	Object.freeze({ kind: "constant", values, conversion })
 
 /**
@@ -216,7 +228,7 @@ export const hostColumn = <A, H extends A>(base: Column<A>): Column<H> => {
  * A head literal's column, a JavaScript value's in a head: read by `conversion`, the conversion of the literal's SQL
  * type, and matched by that type's equality.
  */
-export const constantColumn = <A>(value: A, conversion: CellConversion): Column<A> =>
+export const constantColumn = <A>(value: A, conversion: HeadConversion): Column<A> =>
 	constants([value], conversion)
 
 /** A refined text's column over A, built only where a column of the record assembly's claim kinds is widened. */
@@ -392,7 +404,7 @@ export type ColumnForm =
 	| {
 			readonly kind: "constant"
 			readonly values: NonEmptyReadonlyArray<unknown>
-			readonly conversion: CellConversion
+			readonly conversion: HeadConversion
 	  }
 	| { readonly kind: "bytes" }
 	| {

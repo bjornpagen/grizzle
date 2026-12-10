@@ -62,7 +62,7 @@ export type FormattedFile = (typeof formattedFiles)[number]
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
 	snapshot: "1826cca042c32bcf1cbb070f0fe3973d73224efa3d67c633ffe9cb9c0d534d73",
 	meta: "63b5fde77202bd8e906d31f65a3b9b12ad4a1e58626a989a6eb3b45091cf6cd5",
-	served: "9ef19c07ef13b97f7b2addcd49c61992a4ea2ed3eef1c5a0755f3a4e0ccdf418",
+	served: "c33ea237ad74bf63ae0be436991419e5f45df0321a8cbce98339bc45fcb66486",
 	openapi: "52060162459f50f6ce00720a8524f3156d25ceb1615ee4be848e0a31cbea20e0"
 }
 

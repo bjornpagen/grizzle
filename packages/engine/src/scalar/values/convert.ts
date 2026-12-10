@@ -5,7 +5,9 @@ import {
 	type CellConversion,
 	type Column,
 	convertColumn,
-	type ConvertedCarrier
+	type ConvertedCarrier,
+	type HeadCarrier,
+	type HeadConversion
 } from "#compiler/core/decoder.ts"
 import { sha256FromText } from "#compiler/core/digest.ts"
 import { ofWire, type OutputText } from "#compiler/core/wire.ts"
@@ -327,13 +329,20 @@ const sameMoney = (literal: unknown, host: unknown): boolean =>
  * literal's `===` (a string, a number, a bigint or a boolean).
  */
 export const literalEquality = (
-	conversion: CellConversion
-): ((literal: unknown, host: unknown) => boolean) =>
-	conversion.carrier === "numeric"
-		? sameDecimal
-		: conversion.carrier === "money"
-			? sameMoney
-			: samePrimitive
+	conversion: HeadConversion
+): ((literal: unknown, host: unknown) => boolean) => headEqualities[conversion.carrier]
+
+/** Each head carrier's equality of host values (literalEquality). */
+const headEqualities: {
+	readonly [C in HeadCarrier]: (literal: unknown, host: unknown) => boolean
+} = {
+	text: samePrimitive,
+	int4: samePrimitive,
+	int8: samePrimitive,
+	bool: samePrimitive,
+	numeric: sameDecimal,
+	money: sameMoney
+}
 
 /**
  * The head literals `values` each once, under their conversion's equality (`literalEquality`), in the order first met:
@@ -341,7 +350,7 @@ export const literalEquality = (
  */
 export const distinctLiterals = <A>(
 	values: NonEmptyReadonlyArray<A>,
-	conversion: CellConversion
+	conversion: HeadConversion
 ): NonEmptyReadonlyArray<A> => {
 	const equal = literalEquality(conversion)
 	const [first, ...rest] = values

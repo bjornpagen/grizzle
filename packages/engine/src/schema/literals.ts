@@ -7,7 +7,7 @@ import { end, RegexBuilder, seq, start } from "@bjornpagen/grizzle-text/regex/ir
 import { printSource } from "@bjornpagen/grizzle-text/regex/print"
 import { sourceFlags } from "@bjornpagen/grizzle-text/regex/source"
 import { literal } from "@bjornpagen/grizzle-text/regex/words"
-import type { CellConversion } from "#compiler/core/decoder.ts"
+import type { HeadConversion } from "#compiler/core/decoder.ts"
 import { unsupported } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { defineField, type ScalarEnv } from "#compiler/scalar/registry.ts"
@@ -29,7 +29,7 @@ import type { FieldBase } from "#compiler/types/fields/field.ts"
  */
 export const literalsField = (
 	values: NonEmptyReadonlyArray<unknown>,
-	conversion: CellConversion,
+	conversion: HeadConversion,
 	carrier: Carrier,
 	env: ScalarEnv,
 	at: string
@@ -59,25 +59,10 @@ export const literalsField = (
 				loc,
 				env
 			)
-		case "int2":
 		case "int4":
 		case "int8":
 		case "numeric":
-		case "float4":
-		case "float8":
 		case "money":
-		case "uuid":
-		case "date":
-		case "inet":
-		case "cidr":
-		case "sha256":
-		case "tsvector":
-		case "range4":
-		case "range8":
-		case "rangeDate":
-		case "exactInteger":
-		case "exactMoney":
-		case "vector":
 			throw unsupported(
 				SourceLoc(at, []),
 				`a stored field whose values are exactly the ${conversion.carrier} literals ${values.map(String).join(", ")}`

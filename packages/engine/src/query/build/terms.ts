@@ -1,6 +1,6 @@
 import { allenMaskMax } from "#compiler/core/allen.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
-import { type CellConversion, type Column, constantColumn } from "#compiler/core/decoder.ts"
+import { type Column, constantColumn, type HeadConversion } from "#compiler/core/decoder.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { type Built, builtMark } from "#compiler/core/phantom.ts"
 import { isList } from "#compiler/core/record.ts"
@@ -152,7 +152,7 @@ export const isTerm = (value: unknown): boolean => termExpr(value) !== undefined
 /** A head literal's SQL type, and that type's conversion of its output text, which its equality of host values follows. */
 interface LiteralType {
 	readonly sql: SqlTag
-	readonly conversion: CellConversion
+	readonly conversion: HeadConversion
 }
 
 /**

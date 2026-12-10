@@ -7,13 +7,13 @@ import {
 	type AttachmentLayout,
 	type BindContext,
 	bytesValueOf,
-	type CellConversion,
 	type CodeNames,
 	type ColumnForm,
 	type DecoderForm,
 	type Delivery,
 	type FieldForm,
 	formHeadings,
+	type HeadConversion,
 	type Layout,
 	licenses,
 	type Row,
@@ -67,7 +67,7 @@ const bytesAt = (row: Row, position: number): Uint8Array<ArrayBuffer> =>
  */
 const constantOf = (
 	values: NonEmptyReadonlyArray<unknown>,
-	conversion: CellConversion
+	conversion: HeadConversion
 ): ((text: OutputText) => unknown) => {
 	const convert = converterOf(conversion)
 	const equal = literalEquality(conversion)
