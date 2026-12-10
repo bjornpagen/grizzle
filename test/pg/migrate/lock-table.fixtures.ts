@@ -133,7 +133,7 @@ export const lockPlaceOf = (stage: MigrationStage): LockPlace => {
 			return "a file's statement"
 		case "record":
 			return "a ledger row"
-		case "unguard":
+		case "bracket":
 		case "laws":
 		case "proofs":
 		case "uninstall":

@@ -479,7 +479,13 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 						const written = { name: f.name, text: chunked(writtenText(f)) }
 						assert.deepEqual(
 							standingOfText(read, written),
-							{ kind: "asWritten", advice: f.advice, locks: f.locks, rechecks: [] },
+							{
+								kind: "asWritten",
+								mode: "transaction",
+								advice: f.advice,
+								locks: f.locks,
+								rechecks: []
+							},
 							`${f.name} is recorded as written, its advice over each of its statements, with its locks`
 						)
 						const statements = splitStatements(new ChunkView(written.text))
@@ -488,8 +494,9 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 							standingOfText(read, reviewed),
 							{
 								kind: "advised",
+								mode: "transaction",
 								advice: f.advice,
-								reviewed: [true, ...Arr.map(statements, () => false)]
+								origins: ["reviewer", ...Arr.map(statements, () => "drafted" as const)]
 							},
 							`${f.name} with a reviewer's statement before its own keeps its advice over its own, none over the reviewer's`
 						)
@@ -499,8 +506,12 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 								standingOfText(read, declined),
 								{
 									kind: "advised",
+									mode: "transaction",
 									advice: f.advice,
-									reviewed: Arr.map(splitStatements(new ChunkView(declined.text)), () => false)
+									origins: Arr.map(
+										splitStatements(new ChunkView(declined.text)),
+										() => "drafted" as const
+									)
 								},
 								`${f.name} with its confirmed group decided against, left out whole, keeps its advice over its other statements`
 							)
@@ -517,7 +528,7 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 						}
 						assert.deepEqual(
 							standingOfText(read, reordered),
-							{ kind: "unrecorded", advice: "" },
+							{ kind: "unrecorded", mode: "transaction", advice: "" },
 							`${f.name} with its recorded statements out of their order runs under no advice`
 						)
 					}
@@ -535,7 +546,7 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
 				original:
-					'\t\ts.kind !== "confirm" || tokens.some((t) => writtenAs(s.statements[0].tokens, t))',
+					'\t\ts.kind !== "confirm" || read.some((r) => writtenAs(s.statements[0].tokens, r.tokens))',
 				replacement: '\t\ts.kind !== "confirm" || true',
 				why: "Every confirmed group reads kept, so a file whose group the reviewer decided against reads unrecorded and its data steps run under no advice."
 			},
@@ -625,7 +636,13 @@ export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFi
 						for (const written of [file, laidOut]) {
 							assert.deepEqual(
 								standingOfText(read, written),
-								{ kind: "asWritten", advice: recorded.advice, locks: recorded.locks, rechecks: [] },
+								{
+									kind: "asWritten",
+									mode: "transaction",
+									advice: recorded.advice,
+									locks: recorded.locks,
+									rechecks: []
+								},
 								`${file.name} recorded as written, under its advice, with its locks`
 							)
 						}

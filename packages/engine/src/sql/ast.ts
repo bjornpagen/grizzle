@@ -2227,9 +2227,9 @@ export type GuardScope =
  * migration's data step or a test's reset of a closed relation (physical/ddl/immutable.ts guardBracket), each a DO block
  * over the catalog (sql/catalog.ts guardBracketBlock) that names no installation's object but the tables or schemas of
  * its scope. `unguard` finds every trigger in scope named as a guard of `guards` names it, records each as its table's
- * oid, its function's oid and its name in the transaction's own setting grizzle.guards, and drops it. `reguard` creates
- * each guard the setting records again, by its name, firing as `guards` states it, on its table, calling its function,
- * where both still stand. The scope and the guards are the same on both sides; `reguard` reads only the setting, and
+ * oid, its function's oid and its name in the transaction's own setting of its scope's kind (sql/catalog.ts
+ * guardsSetting), and drops it. `reguard` creates each guard the setting records again, by its name, firing as `guards`
+ * states it, on its table, calling its function, where both still stand. The scope and the guards are the same on both sides; `reguard` reads only the setting, and
  * the scope is what a lock count reads (deploy/locks/demand.ts).
  */
 export interface GuardBracket {

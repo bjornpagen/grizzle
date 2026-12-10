@@ -136,7 +136,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import { booleanCell, type CatalogQuery } from "#adapter/wire/statement.ts"
 import { reportedOwner } from "#adapter/witness/keylaw.ts"
-import type { LawId, ObjectName, SchemaFingerprint } from "#compiler/plan/common.ts"
+import type { EmittedText, LawId, ObjectName, SchemaFingerprint } from "#compiler/plan/common.ts"
 import {
 	levelsRoot,
 	C,
@@ -160,7 +160,8 @@ import type {
 	FolderLaws,
 	InstallationNames,
 	ProofStatements,
-	RecordedStanding
+	RecordedStanding,
+	StatementOrigin
 } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/plan/serve.ts"
 
@@ -194,15 +195,18 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  * Then every planned file runs, folder by folder:
  *
  * - a transactional file: one flight, BEGIN ISOLATION LEVEL READ COMMITTED (migrate/session.ts fileTransaction), the
- *   ledger's ACCESS EXCLUSIVE lock, each statement in order, then the folder's row where the ledger does not hold it yet
- *   (FolderLedger), the folder's row as the file enters it (ledger/ledger.ts enterFile: the target and meta.json of
- *   the draft that runs it, a redraft's among them, and the files started with it) and the file's row, then COMMIT;
+ *   ledger's ACCESS EXCLUSIVE lock, each statement in order, each run of statements a person wrote that no bracket of
+ *   the draft's own holds inside a data step's bracket (fileSteps), then the folder's row where the ledger does not
+ *   hold it yet (FolderLedger), the folder's row as the file enters it (ledger/ledger.ts enterFile: the target and
+ *   meta.json of the draft that runs it, a redraft's among them, and the files started with it) and the file's row,
+ *   then COMMIT;
  *   any failure rolls the whole file back, its rows with it;
  * - a no-transaction file (`-- grizzle: no-transaction` first): its folder's row, where the ledger does not hold it
  *   yet, and the folder's row as the file enters it, the file counted started, under the ledger's lock, in a
  *   transaction of its own, so the ledger records the folder stopped within the file while its statements run and a
  *   redraft cannot resume over them (deploy/ledger/decide.ts); then each statement alone, in autocommit, in a step of
- *   its own; then the rows, under the lock, in a transaction of their own. Each statement is a step because
+ *   its own; then the rows, under the lock, in a transaction of their own that runs none of its statements and sets
+ *   no plan advice. Each statement is a step because
  *   whether it runs depends on the answer of the one before it: a failure stops at the failing statement, so a failed
  *   CREATE INDEX CONCURRENTLY never lets a later statement run, and a rerun runs the file again from its first
  *   statement, which its drafted statements make safe;
@@ -861,38 +865,73 @@ const brokenLaws = (laws: FolderLaws): ((failure: StatementFailure) => ReadonlyA
 }
 
 /**
- * A step of a file's transaction past its opening, as the runner stages its plan advice (docs/operations.md "Plan advice",
- * deploy/render/folder.ts RecordedStanding): the advice set (`advise`), or the file's statement at `index`.
+ * Who wrote the statement at `index` of a file as it stands (render/folder.ts StatementOrigin): every statement of a
+ * file its record holds as written is the draft's, and every statement of one no record stands in a person's.
  */
-export type AdvisedStep =
-	| { readonly kind: "advise"; readonly advice: string }
-	| { readonly kind: "statement"; readonly index: number }
+const originOf = (standing: RecordedStanding, index: number): StatementOrigin => {
+	switch (standing.kind) {
+		case "asWritten":
+			return "drafted"
+		case "advised":
+			return defined(standing.origins[index], "the origin of a statement of the file")
+		case "unrecorded":
+			return "reviewer"
+	}
+}
 
 /**
- * The first `count` statements of a file, each under the advice its record states of it (RecordedStanding), the
- * transaction opened under the record's advice: the advice set off just before each reviewer's statement that follows
- * a recorded one, and the record's set again just before each recorded statement that follows a reviewer's, so every
- * recorded statement runs under the plans its record proved and no reviewer's statement under any, a name it writes
- * never meeting an atom of grizzle's. One flight sends them all, the sets among them.
+ * A step of a file's transaction past its opening, as the runner stages it (docs/operations.md "Plan advice" and "Data
+ * steps", render/folder.ts RecordedStanding): the advice set (`advise`); the file's statement at `index`; or a side of
+ * the data-step bracket the runner puts around each run of a person's statements the draft brackets nowhere (`bracket`,
+ * physical/ddl/immutable.ts dataStepBracket): `open` before the run, every guard of the folder's levels lifted, and
+ * `close` after it, the run's laws made immediate and re-checked and every guard created again.
  */
-export const advisedSteps = (
-	standing: RecordedStanding,
-	count: number
-): ReadonlyArray<AdvisedStep> => {
-	const steps: Array<AdvisedStep> = []
+export type FileStep =
+	| { readonly kind: "advise"; readonly advice: string }
+	| { readonly kind: "statement"; readonly index: number }
+	| { readonly kind: "bracket"; readonly side: "open" | "close" }
+
+/**
+ * The `count` statements of a file, each under the advice its record states of it and the bracket its origin needs
+ * (StatementOrigin), the transaction opened under the record's advice:
+ * - the advice set off just before each person's statement that follows a recorded one, and the record's set again
+ *   just before each recorded statement that follows a person's, so every recorded statement runs under the plans its
+ *   record proved and no person's statement under any, a name it writes never meeting an atom of grizzle's;
+ * - each run of a person's statements that no bracket of the draft's own holds (`reviewer`) bracketed as a custom
+ *   migration's file is, inside the advice set off, so a statement that writes a closed relation's rows writes them as
+ *   a data step does, wherever it stands: a custom migration's every statement is one run, and a reviewer's statement
+ *   written at a draft's data-step slot (`slot`) stands inside the draft's own bracket, which re-checks it;
+ * - a reviewer re-check of a file its record holds as written skipped, which re-checks no statement of a person's.
+ * One flight sends them all, the sets and the bracket among them.
+ */
+export const fileSteps = (standing: RecordedStanding, count: number): ReadonlyArray<FileStep> => {
+	const steps: Array<FileStep> = []
 	let inForce = standing.advice
+	let open = false
 	const skipped = new Set(standing.kind === "asWritten" ? standing.rechecks : [])
 	for (let index = 0; index < count; index++) {
 		if (skipped.has(index)) {
 			continue
 		}
-		const wanted =
-			standing.kind === "advised" && standing.reviewed[index] === true ? "" : standing.advice
+		const origin = originOf(standing, index)
+		const bracketed = origin === "reviewer"
+		if (open && !bracketed) {
+			steps.push({ kind: "bracket", side: "close" })
+			open = false
+		}
+		const wanted = origin === "drafted" ? standing.advice : ""
 		if (wanted !== inForce) {
 			steps.push({ kind: "advise", advice: wanted })
 			inForce = wanted
 		}
+		if (bracketed && !open) {
+			steps.push({ kind: "bracket", side: "open" })
+			open = true
+		}
 		steps.push({ kind: "statement", index })
+	}
+	if (open) {
+		steps.push({ kind: "bracket", side: "close" })
 	}
 	return steps
 }
@@ -901,10 +940,10 @@ const adviceStage: FileStage = { kind: "advice" }
 
 const lockStage: FileStage = { kind: "lock" }
 
-/** The stage of the bracket's statements before the file's (MigrationStage `unguard`). */
-const unguardStage: FileStage = { kind: "unguard" }
+/** The stage of the bracket's own statements, before a run of a person's statements and after its checks (MigrationStage `bracket`). */
+const bracketStage: FileStage = { kind: "bracket" }
 
-/** The stage of the bracket's statements after the file's (MigrationStage `laws`). */
+/** The stage of the bracket's checks after a run of a person's statements (MigrationStage `laws`). */
 const lawsChecked: FileStage = { kind: "laws" }
 
 /** A statement of a file's transaction at its stage (FileStage). */
@@ -918,8 +957,17 @@ const recordOf = (
 	statement: BatchStatement
 ): FileStatement => ({ stage: { kind: "record", row }, statement })
 
+/** A data step's bracket as the runner sends it (physical/ddl/immutable.ts dataStepBracket). */
+type DataStepBracket = ReturnType<typeof dataStepBracket>
+
+/** The bracket of no level, which lifts and checks nothing: a file whose steps hold no side of a bracket (fileSteps)
+ * reads none. */
+const noLevels: DataStepBracket = dataStepBracket([], [])
+
 /**
- * Runs one file and records it, a refusal naming the laws it can break (`broken`, brokenLaws).
+ * Runs one file and records it, a refusal naming the laws it can break (`broken`, brokenLaws), as its mode says
+ * (RecordedStanding `mode`): a transactional file in one transaction with its rows, a no-transaction file's statements
+ * each alone between the transaction that enters it and the one that records it.
  *
  * Each statement alone, in a step of its own: whether it runs depends on the one before it (see the header).
  */
@@ -951,8 +999,6 @@ const runFile = (
 				laws: broken(failure)
 			})
 		)
-	const recordFailed = (failure: StatementFailure) =>
-		stopped(new RecordFailed({ schema, at, failure }))
 	/** The file's deferred laws' refusal of it, at its COMMIT or made immediate in its bracket (`lawsChecked`). */
 	const lawsFailed = (failure: StatementFailure) =>
 		stopped(
@@ -964,13 +1010,6 @@ const runFile = (
 				laws: broken(failure)
 			})
 		)
-	/** A COMMIT the server refused, or one the connection was lost during, which may have committed. */
-	const commitFailed = (
-		failure: Extract<BatchFailure, { readonly _tag: "CommitRefused" | "CommitLost" }>
-	) =>
-		failure._tag === "CommitRefused"
-			? lawsFailed(failure.failure)
-			: stopped(new FileCommitLost({ schema, at }))
 	/** The folder's row where the ledger does not hold it yet, at `held`. */
 	const folderRow = (held: FolderLedger): ReadonlyArray<FileStatement> =>
 		held === "open" ? [] : [recordOf("folder", folderRecord(statements, folder))]
@@ -989,51 +1028,52 @@ const runFile = (
 				return stopped(new AdviceRefused({ schema, at, failure: refusal }))
 			case "lock":
 				return lockFailed(schema, at, refusal)
-			case "unguard":
+			case "bracket":
 				return bracketFailed(schema, at, refusal)
 			case "statement":
 				return statementFailed(stage.index)(refusal)
 			case "laws":
 				return lawsFailed(refusal)
 			case "record":
-				return recordFailed(refusal)
+				return stopped(new RecordFailed({ schema, at, failure: refusal }))
 		}
 	}
 	/**
-	 * The file's transaction, each statement at its stage (FileStage): its plan advice (LedgerStatements `advise`), first,
-	 * and the ledger's lock, then, bracketing its statements if it runs them inside it, each guard `bracket` drops (a
-	 * custom migration's data step's, guardBracket), the statements, its deferred laws made immediate and its re-checks
-	 * with each guard created again (`lawsChecked`), then its rows. A refusal is read off the stage of the statement that refused it (`refusedAt`), as the migration states
-	 * the server's refusal (refusalOf).
+	 * The transactional file's one transaction, each statement at its stage (FileStage): its plan advice (LedgerStatements
+	 * `advise`) first, then the ledger's lock, then its steps (fileSteps), each side of a bracket `bracket`'s, then its
+	 * rows. A refusal is read off the stage of the statement that refused it (`refusedAt`), as the migration states the
+	 * server's refusal (refusalOf).
 	 */
-	const transaction = (
-		count: number,
-		bracket: ReturnType<typeof dataStepBracket>,
-		held: FolderLedger
-	) => {
+	const transaction = (steps: ReadonlyArray<FileStep>, bracket: DataStepBracket) => {
+		const sent = (
+			texts: ReadonlyArray<EmittedText>,
+			stage: FileStage
+		): ReadonlyArray<FileStatement> =>
+			Arr.map(texts, (sql) => ({ stage, statement: oneShotStatement(sql, []) }))
 		const staged: ReadonlyArray<FileStatement> = [
 			{ stage: adviceStage, statement: advise(file.standing.advice) },
-			...fenceOf(statements, held),
-			...Arr.map(bracket.before, (sql) => ({
-				stage: unguardStage,
-				statement: oneShotStatement(sql, [])
-			})),
-			...Arr.map(advisedSteps(file.standing, count), (step) =>
-				step.kind === "advise"
-					? { stage: adviceStage, statement: advise(step.advice) }
-					: {
-							stage: { kind: "statement" as const, index: step.index },
-							statement: oneShotStatement(
-								defined(file.statements[step.index], "a statement of the file"),
-								[]
-							)
-						}
-			),
-			...Arr.map(bracket.after, (sql) => ({
-				stage: lawsChecked,
-				statement: oneShotStatement(sql, [])
-			})),
-			...record(held)
+			...fenceOf(statements, ledger),
+			...Arr.flatMap(steps, (step): ReadonlyArray<FileStatement> => {
+				switch (step.kind) {
+					case "advise":
+						return [{ stage: adviceStage, statement: advise(step.advice) }]
+					case "statement":
+						return [
+							{
+								stage: { kind: "statement", index: step.index },
+								statement: oneShotStatement(
+									defined(file.statements[step.index], "a statement of the file"),
+									[]
+								)
+							}
+						]
+					case "bracket":
+						return step.side === "open"
+							? sent(bracket.before, bracketStage)
+							: [...sent(bracket.checks, lawsChecked), ...sent(bracket.after, bracketStage)]
+				}
+			}),
+			...record(ledger)
 		]
 		return Effect.catch(
 			session.transaction(staged),
@@ -1046,8 +1086,9 @@ const runFile = (
 						)
 					}
 					case "CommitRefused":
+						return failure.failure.pipe(lawsFailed, Effect.fail)
 					case "CommitLost":
-						return failure.pipe(commitFailed, Effect.fail)
+						return new FileCommitLost({ schema, at }).pipe(stopped, Effect.fail)
 					case "BeginRefused":
 					case "RollbackRefused":
 					case "ConnectionLost":
@@ -1065,92 +1106,119 @@ const runFile = (
 			}
 		)
 	}
-	if (!file.noTransaction) {
-		return Effect.flatMap(
-			folder.meta.kind === "custom"
-				? guardBracket(session, levels, at, schema)
-				: Effect.succeed(unbracketed),
-			(bracket) => transaction(file.statements.length, bracket, ledger)
-		)
-	}
-	return Effect.flatMap(
-		folder.meta.kind === "custom"
-			? guardedOf(session, levels, at, schema)
-			: Effect.succeed(noGuards),
-		(guarded) => {
-			/** A statement's failure, or, where the guard of a table `guarded` holds refused it, why it may not run alone. */
-			const aloneFailed = (index: number) => (failure: StatementFailure) => {
-				const table =
-					failure._tag === "ServerError" &&
-					failure.sqlstate === sqlstates.insufficientPrivilege &&
-					failure.schema !== undefined &&
-					failure.table !== undefined
-						? `${failure.schema}.${failure.table}`
-						: undefined
-				return table !== undefined && guarded.has(table)
-					? stopped(
-							new GuardedTableUnbracketed({
-								schema,
-								folder: folder.name,
-								file: file.name,
-								statement: index + 1,
-								table,
-								failure
-							})
-						)
-					: statementFailed(index)(failure)
-			}
-			/**
-			 * The file entered, under the ledger's lock, before its first statement runs alone: the folder's row where
-			 * the ledger does not hold it yet (FolderLedger), and the folder's as the file enters it, the file counted
-			 * started and none of it recorded; the file's rows after its statements find the folder held.
-			 */
-			const entered = recordAlone(
-				session,
-				schema,
-				statements,
-				folder,
-				[
+	switch (file.standing.mode) {
+		case "transaction": {
+			const steps = fileSteps(file.standing, file.statements.length)
+			return Effect.flatMap(
+				Arr.some(steps, (s) => s.kind === "bracket")
+					? guardBracket(session, levels, at, schema)
+					: Effect.succeed(noLevels),
+				(bracket) => transaction(steps, bracket)
+			)
+		}
+		case "apart":
+			return runApart(session, schema, statements, file, ledger, {
+				at,
+				levels,
+				statementFailed,
+				entered: [
 					...folderRow(ledger),
 					recordOf("entry", entryRecord(statements, folder, file)),
 					recordOf("head", headRecord(statements, folder, filesBefore(folder, file)))
 				],
-				ledger === "open" ? "installed" : ledger
-			)
-			return Effect.andThen(
-				entered,
-				Effect.andThen(
-					Effect.forEach(
-						file.statements,
-						(sql, index) =>
-							session.apart([oneShotStatement(sql, [])]).pipe(
-								Effect.mapError(statementFailed(index)),
-								Effect.flatMap((answers) =>
-									sentAnswer(answers, 0).pipe(
-										Effect.fromResult,
-										Effect.mapError(aloneFailed(index))
-									)
-								)
-							),
-						{ discard: true }
-					),
-					transaction(0, unbracketed, "open")
-				)
-			)
-		}
-	)
+				recorded: record("open")
+			})
+	}
 }
 
-/** A transaction no guard brackets: a drafted folder's, whose data steps the draft brackets itself (deploy/diff/diff.ts
- * unguard), and a no-transaction file's rows. */
-const unbracketed: ReturnType<typeof dataStepBracket> = dataStepBracket([], [])
+/**
+ * A no-transaction file run (runFile): the guarded tables read where a person wrote a statement of it; then entered,
+ * under the ledger's lock, before its first statement runs alone, the folder's row where the ledger does not hold it
+ * yet (FolderLedger) and the folder's as the file enters it, the file counted started and none of it recorded; then
+ * each statement alone, a refusal as the migration states the server's (refusalOf), and one the guard of a table of the
+ * folder's levels refused why it may not run alone where a person wrote it (GuardedTableUnbracketed): a statement alone
+ * has no transaction to bracket; then the file's rows, under the lock, in a transaction of their own, which run no
+ * statement of the file and set no advice, a refusal the record's.
+ */
+const runApart = (
+	session: MigrationSession,
+	schema: string,
+	statements: LedgerStatements,
+	file: ParsedFile,
+	ledger: FolderLedger,
+	of: {
+		readonly at: FilePlace
+		readonly levels: ReadonlyArray<string>
+		readonly statementFailed: (index: number) => (failure: StatementFailure) => MigrateError
+		readonly entered: ReadonlyArray<FileStatement>
+		readonly recorded: ReadonlyArray<FileStatement>
+	}
+): Effect.Effect<void, MigrateError> =>
+	Effect.gen(function* () {
+		const guarded = Arr.some(
+			file.statements,
+			(_, index) => originOf(file.standing, index) !== "drafted"
+		)
+			? yield* guardedOf(session, of.levels, of.at, schema)
+			: noGuards
+		yield* recordAlone(
+			session,
+			schema,
+			statements,
+			{ kind: "folder", folder: of.at.folder },
+			of.entered,
+			ledger === "open" ? "installed" : ledger
+		)
+		for (const [index, sql] of file.statements.entries()) {
+			const answers = yield* Effect.mapError(
+				session.apart([oneShotStatement(sql, [])]),
+				of.statementFailed(index)
+			)
+			const answer = sentAnswer(answers, 0)
+			if (Result.isFailure(answer)) {
+				const refusal = yield* refusalOf(session, answer.failure)
+				return yield* aloneFailed(schema, of.at, index, guarded, refusal, of)
+			}
+		}
+		yield* recordAlone(session, schema, statements, of.at, of.recorded, "installed")
+	})
 
-/** No guard: a drafted folder's no-transaction file, whose statements the draft wrote. */
+/** No guarded table: a no-transaction file no person wrote a statement of, whose statements the draft wrote. */
 const noGuards: ReadonlySet<string> = new Set()
 
+/** A statement alone's refusal, or, where the guard of a table `guarded` holds refused it, why it may not run alone. */
+const aloneFailed = (
+	schema: string,
+	at: FilePlace,
+	index: number,
+	guarded: ReadonlySet<string>,
+	failure: StatementFailure,
+	of: { readonly statementFailed: (index: number) => (failure: StatementFailure) => MigrateError }
+): MigrateError => {
+	const table =
+		failure._tag === "ServerError" &&
+		failure.sqlstate === sqlstates.insufficientPrivilege &&
+		failure.schema !== undefined &&
+		failure.table !== undefined
+			? `${failure.schema}.${failure.table}`
+			: undefined
+	return table !== undefined && guarded.has(table)
+		? stopped(
+				new GuardedTableUnbracketed({
+					schema,
+					folder: at.folder,
+					file: at.file,
+					statement: index + 1,
+					table,
+					failure
+				})
+			)
+		: of.statementFailed(index)(failure)
+}
+
 /**
- * The tables of the installation's levels `levels` the catalog holds a guard on where a no-transaction custom file
- * runs (guardedTables), each as `<schema>.<table>`. A failed read is the bracket's (BracketFailed).
+ * The tables of the installation's levels `levels` the catalog holds a guard on where a no-transaction file a person
+ * wrote a statement of runs (guardedTables), each as `<schema>.<table>`. A failed read is the bracket's (BracketFailed).
  */
 const guardedOf = (
 	session: MigrationSession,
@@ -1176,7 +1244,7 @@ const guardedOf = (
 		)
 
 /**
- * The re-checks the catalog holds in the installation's levels `levels` where a custom migration's file runs
+ * The re-checks the catalog holds in the installation's levels `levels` where a file a person wrote a statement of runs
  * (installedRechecks), in the levels' order, so a level's stored tables are made again before a level above reads them.
  * A failed read is the bracket's (BracketFailed).
  */
@@ -1209,19 +1277,20 @@ const rechecksRead = (
 		)
 
 /**
- * The bracket of a custom migration's transactional file, a data step written by hand, in its one transaction
- * (physical/ddl/immutable.ts dataStepBracket): before its statements, every guard of a table of the levels lifted, so a
- * statement that writes a table the rule judge holds is judged at the COMMIT as a served write is; after them, every
- * re-check of a data step the levels hold (rechecksRead), which refuses the step where it breaks a rule over a closed
- * relation the judge reads as no served write does, then each guard created again. Every re-check and guard, never
- * those of the tables a file's statements write, which no reading of hand-written SQL decides.
+ * The bracket of a run of a person's statements in a transactional file (fileSteps): a custom migration's every
+ * statement, and a reviewer's the draft brackets nowhere (physical/ddl/immutable.ts dataStepBracket): before them,
+ * every guard of a table of the levels lifted, so a statement that writes a table the rule judge holds is judged at the
+ * COMMIT as a served write is; after them, every re-check of a data step the levels hold (rechecksRead), which refuses
+ * the step where it breaks a rule over a closed relation the judge reads as no served write does, then each guard
+ * created again. Every re-check and guard, never those of the tables a person's statements write, which no reading of
+ * hand-written SQL decides.
  */
 const guardBracket = (
 	session: MigrationSession,
 	levels: ReadonlyArray<string>,
 	at: FilePlace,
 	schema: string
-): Effect.Effect<ReturnType<typeof dataStepBracket>, MigrateError> =>
+): Effect.Effect<DataStepBracket, MigrateError> =>
 	Effect.map(rechecksRead(session, levels, at, schema), (rechecks) =>
 		dataStepBracket(levels, rechecks)
 	)
@@ -1271,19 +1340,19 @@ const bracketFailed = (schema: string, at: FilePlace, failure: StatementFailure)
 	stopped(new BracketFailed({ schema, folder: at.folder, file: at.file, failure }))
 
 /**
- * Rows of the ledger, `rows`, in a transaction of their own under the ledger's lock: a folder without files, its row and
- * its head, none of its files recorded; and a no-transaction file entered before its first statement runs, so the
- * ledger holds the folder unfinished, stopped within the file, while its statements run alone and no Db runs then.
+ * Rows of the ledger, `rows`, at `at`, in a transaction of their own under the ledger's lock: a folder without files,
+ * its row and its head, none of its files recorded; a no-transaction file entered before its first statement runs, so
+ * the ledger holds the folder unfinished, stopped within the file, while its statements run alone and no Db runs then;
+ * and that file's rows once its last statement ran.
  */
 const recordAlone = (
 	session: MigrationSession,
 	schema: string,
 	statements: LedgerStatements,
-	folder: ParsedFolder,
+	at: RecordPlace,
 	rows: ReadonlyArray<FileStatement>,
 	ledger: LedgerTable
 ): Effect.Effect<void, MigrateError> => {
-	const at: RecordPlace = { kind: "folder", folder: folder.name }
 	const fence = fenceOf(statements, ledger)
 	const failed = (failure: StatementFailure) => stopped(new RecordFailed({ schema, at, failure }))
 	return Effect.mapError(
@@ -1326,7 +1395,7 @@ const runPlan = Effect.fn("runPlan")(function* (
 				session,
 				plan.schema,
 				statements,
-				r.folder,
+				{ kind: "folder", folder: r.folder.name },
 				[
 					recordOf("folder", folderRecord(statements, r.folder)),
 					recordOf("head", headRecord(statements, r.folder, 0))

@@ -206,9 +206,8 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original:
-					'\t\t\tstanding.kind === "advised" && standing.reviewed[index] === true ? "" : standing.advice\n',
-				replacement: "\t\t\tstanding.advice\n",
+				original: '\t\tconst wanted = origin === "drafted" ? standing.advice : ""\n',
+				replacement: "\t\tconst wanted = standing.advice\n",
 				why: "A reviewer's statement runs under the file's advice: the reviewer's read of T named r1 meets the atoms the file's data steps carry for r1 (Law 3)."
 			}
 		]

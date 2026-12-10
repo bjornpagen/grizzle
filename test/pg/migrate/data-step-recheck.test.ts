@@ -108,9 +108,9 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 				why: "The reviewer re-check runs in a file as drafted: a fill's draft no reviewer wrote a step into pays every rule's check over every row."
 			},
 			{
-				file: "packages/grizzle/src/adapter/migrate/input.ts",
-				original: '\t\t\tif (standing.kind === "slotRewritten") {\n',
-				replacement: "\t\t\tif (false) {\n",
+				file: "packages/engine/src/deploy/render/folder.ts",
+				original: '\t\t\t? Result.err({ kind: "slotRewritten" })\n',
+				replacement: "\t\t\t? unrecorded\n",
 				why: "A drafted Structure file whose reviewer re-check was deleted runs: its data steps apply with no re-check standing after a reviewer's step."
 			},
 			{
@@ -141,8 +141,8 @@ export const aDataStepThatBreaksARuleOverClosedRowsIsRefusedNamingItAndOneThatBr
 			},
 			{
 				file: "packages/engine/src/physical/ddl/immutable.ts",
-				original: "\t\t\t...(isNonEmpty(rechecks)\n",
-				replacement: "\t\t\t...(false\n",
+				original: "\t\tchecks: isNonEmpty(rechecks)\n",
+				replacement: "\t\tchecks: false\n",
 				why: "A custom data step's bracket runs no re-check: deleting parent 1's last child applies."
 			},
 			{

@@ -13,26 +13,39 @@
  *   and the guard stands, the owner's UPDATE refused 42501: the step's dropping rolled back with it;
  * - **alone:** a no-transaction file has no transaction to bracket, so the guard refuses its UPDATE and the migration
  *   is refused as a guarded table written unbracketed (GuardedTableUnbracketed), naming the table;
+ * - **alone out of locks:** a no-transaction file's statement refused for want of shared memory (53200, a session
+ *   standing in for the server's answer) is the lock table exhausted (LockTableExhausted), as every transaction's is;
+ * - **alone recorded:** a no-transaction file whose statement runs is recorded in a transaction of its own that runs
+ *   none of its statements and sets no plan advice: its rows under the ledger's lock alone;
  * - **at a draft's slot:** a draft whose Structure fills another immutable relation's new field by its placeholder holds
  *   a data-step slot, where the reviewer's step rewrites Sets' set: the draft brackets every table the installation
  *   guards and the next version keeps, so the folder applies and Sets' guard stands again after it;
+ * - **just before a draft's slot:** the same step written after the draft lifted its guards and before its slot opens,
+ *   which the draft brackets nowhere it re-checks: the runner brackets it inside the draft's bracket, each lifting
+ *   recorded apart, and Sets' guard stands again after the folder;
+ * - **in a stopped draft's file:** a draft that removes a handle, applied alone, stops at its VALIDATE over the row
+ *   still holding the handle; the reviewer writes the UPDATE that clears the handle's bit at the top of the file it
+ *   stopped at, a statement the draft brackets nowhere, and the folder applies, the runner bracketing it as a custom
+ *   step: the README's "write the fix into the failing drafted file";
  * - **before a roster shrink:** a custom step clears a handle's bit from Sets, and the migration removing the handle,
  *   applied with it, finds no set holding it: the README's "change or delete those rows in a data step first";
  * - **refused lifting its guards:** the server refuses the bracket's lifting of the guards for want of shared memory
  *   (53200, a session standing in for the server's answer there, as lock-table.test.ts's does): the migration stops at
  *   the bracket (BracketFailed), never at the ledger's lock, its failure the lock table exhausted, the row as before;
+ * - **refused setting its guards again:** the server refuses the bracket's setting of the guards again after the step
+ *   (53200, as above): the migration stops at the bracket (BracketFailed), never at the step's laws, the row as before;
  * - **before a level drop:** Sets stands in a level above the root, and a custom step rewrites its row, applied with the
  *   draft that drops the level: the step runs at its own snapshot, whose levels hold Sets', so its bracket lifts Sets'
  *   guard and the migration applies, the level gone after it.
  *
  * Oracle: the README's statement of the guard and of data steps, read row by row. Features: each way a step runs.
  */
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { dataSteps } from "#test/pg/migrate/custom-guard.dictionary.ts"
 import {
@@ -40,7 +53,8 @@ import {
 	draftedSlot,
 	guardedInstall,
 	levelDropAfterDataStep,
-	shrinkAfterDataStep
+	shrinkAfterDataStep,
+	stoppedDraftRepaired
 } from "#test/pg/migrate/custom-guard.fixtures.ts"
 import { expectSqlstate } from "#test/support/substrate/expect.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -55,8 +69,8 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 			(step) =>
 				Effect.gen(function* () {
 					c.note(step)
-					if (step === "at a draft's slot") {
-						const d = yield* draftedSlot
+					if (step === "at a draft's slot" || step === "just before a draft's slot") {
+						const d = yield* draftedSlot(step === "at a draft's slot" ? "at" : "before")
 						const drafted = yield* Effect.result(d.migrate)
 						assert.ok(
 							drafted._tag === "Success",
@@ -64,6 +78,18 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 						)
 						const emptied = yield* d.held
 						assert.deepEqual(emptied, ["00000000"], "the row holds the empty set")
+						yield* Effect.orDie(expectSqlstate(d.ownerUpdate, sqlstates.insufficientPrivilege))
+						return
+					}
+					if (step === "in a stopped draft's file") {
+						const d = yield* stoppedDraftRepaired
+						const repaired = yield* Effect.result(d.migrate)
+						assert.ok(
+							repaired._tag === "Success",
+							`the stopped draft applies with the reviewer's step written into it: ${repaired._tag === "Failure" ? repaired.failure.message : ""}`
+						)
+						const right = yield* d.held
+						assert.deepEqual(right, ["01000000"], "the row holds Right alone")
 						yield* Effect.orDie(expectSqlstate(d.ownerUpdate, sqlstates.insufficientPrivilege))
 						return
 					}
@@ -107,6 +133,44 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 							assert.deepEqual(kept, ["11000000"], "the row holds its set as before")
 							break
 						}
+						case "refused setting its guards again": {
+							assert.ok(outcome._tag === "Failure", "the refused bracket stops the migration")
+							const reason = outcome.failure.reason
+							assert.ok(
+								reason._tag === "BracketFailed" && reason.failure._tag === "LockTableExhausted",
+								`the refusal is the bracket's, the lock table exhausted: ${outcome.failure.message}`
+							)
+							const kept = yield* s.held
+							assert.deepEqual(kept, ["11000000"], "the row holds its set as before")
+							break
+						}
+						case "alone out of locks": {
+							assert.ok(outcome._tag === "Failure", "the refused statement stops the migration")
+							const reason = outcome.failure.reason
+							assert.ok(
+								reason._tag === "StatementFailed" && reason.failure._tag === "LockTableExhausted",
+								`the statement's refusal is the lock table exhausted: ${outcome.failure.message}`
+							)
+							break
+						}
+						case "alone recorded": {
+							assert.ok(
+								outcome._tag === "Success",
+								`the no-transaction file applies: ${outcome._tag === "Failure" ? outcome.failure.message : ""}`
+							)
+							const recorded = defined(
+								Arr.findLast(s.sent, (stages) => Arr.contains(stages, "record")).pipe(
+									Option.getOrUndefined
+								),
+								"the file's rows"
+							)
+							assert.deepEqual(
+								Arr.dedupe(recorded),
+								["lock", "record"],
+								"the file's rows are recorded under the ledger's lock, with no advice and none of its statements"
+							)
+							break
+						}
 						case "refused lifting its guards": {
 							assert.ok(outcome._tag === "Failure", "the refused bracket stops the migration")
 							const reason = outcome.failure.reason
@@ -148,10 +212,9 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original:
-					'\t\t\tfolder.meta.kind === "custom"\n\t\t\t\t? guardBracket(session, levels, at, schema)\n',
-				replacement: "\t\t\tfalse\n\t\t\t\t? guardBracket(session, levels, at, schema)\n",
-				why: "A custom data step runs with no bracket: the guard refuses the committing step's UPDATE, 42501, and the migration stops."
+				original: '\t\tconst bracketed = origin === "reviewer"\n',
+				replacement: "\t\tconst bracketed = false\n",
+				why: "No person's statement is bracketed: the guard refuses a custom step's UPDATE, 42501, and the reviewer's UPDATE written into the stopped draft's file, so neither migration applies."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
@@ -162,8 +225,8 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\t\t\t\treturn table !== undefined && guarded.has(table)\n",
-				replacement: "\t\t\t\treturn false\n",
+				original: "\treturn table !== undefined && guarded.has(table)\n",
+				replacement: "\treturn false\n",
 				why: "A no-transaction step's guard refusal is a bare StatementFailed that never says why."
 			},
 			{
@@ -174,9 +237,35 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\t\t\t\tstage: unguardStage,\n",
-				replacement: "\t\t\t\tstage: lockStage,\n",
+				original: "\t\t\t\t\t\t\t? sent(bracket.before, bracketStage)\n",
+				replacement: "\t\t\t\t\t\t\t? sent(bracket.before, lockStage)\n",
 				why: "The bracket's lifting of the guards is staged as the ledger's lock: its refusal is reported as LedgerUnlocked, the ledger could not be locked, never the bracket's."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original: "...sent(bracket.after, bracketStage)]\n",
+				replacement: "...sent(bracket.after, lawsChecked)]\n",
+				why: "The bracket's setting of the guards again is staged as the step's laws: its refusal is reported as the file's COMMIT refused, never the bracket's."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original: "\t\t\t\tconst refusal = yield* refusalOf(session, answer.failure)\n",
+				replacement: "\t\t\t\tconst refusal = answer.failure\n",
+				why: "A statement alone refused for want of locks is the server's bare 53200, never the lock table exhausted with its settings."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original:
+					'\t\tyield* recordAlone(session, schema, statements, of.at, of.recorded, "installed")\n',
+				replacement:
+					'\t\tyield* recordAlone(session, schema, statements, of.at, [{ stage: adviceStage, statement: adviceSet(statements, "") }, ...of.recorded], "installed")\n',
+				why: "A no-transaction file's rows are recorded under an advice set, as a file's transaction is, though they run none of its statements."
+			},
+			{
+				file: "packages/engine/src/sql/catalog.ts",
+				original: '\tschemas: "grizzle.step_guards"\n',
+				replacement: '\tschemas: "grizzle.guards"\n',
+				why: "The runner's bracket inside the draft's records its lifting in the draft's setting: it finds the draft's guards gone and records none, so the draft's setting of them again creates none, and Sets stands unguarded after the folder: the owner's UPDATE is not refused."
 			}
 		]
 	})

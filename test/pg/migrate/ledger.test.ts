@@ -114,8 +114,8 @@ export const ledgerMachine = property.explore(ledgerSpace(ledgerShape), {
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
-			original: "\t\t\t...Arr.map(bracket.after, (sql) => ({\n\t\t\t\tstage: lawsChecked,\n",
-			replacement: "\t\t\t...Arr.map(bracket.after, (sql) => ({\n\t\t\t\tstage: recordStage,\n",
+			original: ": [...sent(bracket.checks, lawsChecked), ",
+			replacement: ': [...sent(bracket.checks, { kind: "record", row: "file" }), ',
 			why: "The bracket's statements after a custom data step's, its deferred laws made immediate, staged as the ledger's rows: the data step that breaks a rule is refused as a record the ledger could not write, at stage record, where its laws refused it as its COMMIT would."
 		},
 		{

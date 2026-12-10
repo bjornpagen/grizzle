@@ -115,16 +115,17 @@ export interface InstallationSignIns {
 
 /**
  * What a statement of a migration's transaction is, as the runner that builds it states it (apply.ts runFile,
- * recordFolderRow and recordProofs, uninstall.ts): what the server's refusal of it is, and what any reader of the
+ * recordAlone and recordProofs, uninstall.ts): what the server's refusal of it is, and what any reader of the
  * transaction reads it by, never its text.
  * - `advice`: the plan advice the file's statements run under (LedgerStatements `advise`), the record's set first and
  *   set again around a reviewer's statement;
  * - `lock`: the ledger's lock (LedgerStatements `exclusive`), a refusal the ledger left unlocked;
- * - `unguard`: the bracket's statements before the file's, every guard of its folder's levels dropped
- *   (physical/ddl/immutable.ts dataStepBracket), a refusal the bracket's;
+ * - `bracket`: a data step's bracket's own statements around a run of a person's statements, every guard of its folder's
+ *   levels dropped before them and created again after them, each capture swapped for its twin and back
+ *   (physical/ddl/immutable.ts dataStepBracket `before` and `after`), a refusal the bracket's;
  * - `statement`: the file's statement at `index`, which its laws can break;
- * - `laws`: the bracket's statements after the file's, its deferred laws made immediate and its re-checks
- *   (physical/ddl/immutable.ts dataStepBracket), a refusal the file's laws' as its COMMIT's is;
+ * - `laws`: the bracket's checks after a run of a person's statements, its deferred laws made immediate and its
+ *   re-checks (physical/ddl/immutable.ts dataStepBracket `checks`), a refusal the file's laws' as its COMMIT's is;
  * - `record`: a row of the ledger, `row` the one it writes: its folder's, its file's, its head, or its folder's as the
  *   file enters (LedgerStatements `recordFolder`, `recordFile`, `recordHead`, `enterFile`);
  * - `proofs`: the drift check's proofs, cleared and recorded again (ProofStatements);
@@ -140,7 +141,7 @@ export type MigrationStage =
  * check's proofs and the uninstall's, which no file's transaction holds.
  */
 export type FileStage =
-	| { readonly kind: "advice" | "lock" | "unguard" | "laws" }
+	| { readonly kind: "advice" | "lock" | "bracket" | "laws" }
 	| { readonly kind: "statement"; readonly index: number }
 	| { readonly kind: "record"; readonly row: "folder" | "file" | "head" | "entry" }
 

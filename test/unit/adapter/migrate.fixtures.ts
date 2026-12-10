@@ -32,7 +32,12 @@ import {
 	writeMeta
 } from "#compiler/deploy/render/folder.ts"
 import { generateMigration, type GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { confirmMarker, placeholderMarker } from "#compiler/deploy/render/markers.ts"
+import {
+	confirmMarker,
+	isNoTransaction,
+	noTransactionMarker,
+	placeholderMarker
+} from "#compiler/deploy/render/markers.ts"
 import type { InstallationNames } from "#compiler/deploy/render/variables.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { databaseLock } from "#compiler/sql/catalog.ts"
@@ -434,7 +439,9 @@ export type ControlFeature =
  * with the transaction mode its draft wrote. One fault planted at a
  * drawn folder is refused at stage input with exactly that fault, at that folder: a name that is no folder name, a
  * folder given twice, a meta.json of another format than this grizzle's, one grizzle did not write, or one of another schema, a file given twice, meta.json among the
- * files, a file that is not `NN-<phase>.sql` or a second of one ordinal, and a statement controlling its transaction.
+ * files, a file that is not `NN-<phase>.sql` or a second of one ordinal, a statement controlling its transaction, and a
+ * drafted file whose first line says it runs in the other mode than its draft does, the no-transaction marker added to
+ * a file drafted in a transaction or taken from one drafted to run each statement alone.
  */
 type InputFaultKind =
 	| "folderName"
@@ -446,6 +453,7 @@ type InputFaultKind =
 	| "metaAmongFiles"
 	| "fileNames"
 	| "transactionControl"
+	| "modeChanged"
 
 type InputFault =
 	| { readonly kind: "none" }
@@ -467,6 +475,7 @@ type InputFault =
 			readonly file: number
 			readonly control: string
 	  }
+	| { readonly kind: "modeChanged"; readonly at: number; readonly file: number }
 
 interface InputCase {
 	readonly versions: number
@@ -508,7 +517,8 @@ const faultArms = (at: number): { readonly [K in InputFaultKind]: Gen<InputFault
 		at,
 		file: inner.draw(int(0, 0xffff)),
 		control: inner.draw(element(["COMMIT", "BEGIN", "ROLLBACK", "END", "START TRANSACTION"]))
-	})
+	}),
+	modeChanged: map(int(0, 0xffff), (file) => ({ kind: "modeChanged", at, file }))
 })
 
 /** Every kind of fault, in the order faultGen draws them. */
@@ -521,7 +531,8 @@ const inputFaultKinds: Arr.NonEmptyReadonlyArray<InputFaultKind> = [
 	"repeatedFile",
 	"metaAmongFiles",
 	"fileNames",
-	"transactionControl"
+	"transactionControl",
+	"modeChanged"
 ]
 
 const faultGen: Gen<InputFault> = (source) => {
@@ -624,6 +635,11 @@ export const inputSpace = steeredAt<InputCase, InputFeature>(inputCaseGen, {
 		int(1, shopChain.length),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).transactionControl)
+	),
+	"refused modeChanged": inputCaseOf(
+		int(1, shopChain.length),
+		false,
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).modeChanged)
 	)
 })
 
@@ -719,6 +735,31 @@ export const plantedFolders = (
 					}
 				]),
 				refusal: refused("transactionControl", folder.name)
+			}
+		}
+		case "modeChanged": {
+			const target = fileAt(fault.file)
+			return {
+				folders: replaced([
+					{
+						...folder,
+						files: Arr.map(folder.files, (f, i) => {
+							if (i !== target) {
+								return f
+							}
+							const text = joined(f.text)
+							return {
+								...f,
+								text: chunked(
+									isNoTransaction(text)
+										? Arr.join(Arr.drop(Str.split(text, "\n"), 1), "\n")
+										: `${noTransactionMarker}\n${text}`
+								)
+							}
+						})
+					}
+				]),
+				refusal: refused("modeChanged", folder.name)
 			}
 		}
 	}

@@ -107,20 +107,23 @@ export const guardBracketTexts = (
 }
 
 /**
- * A custom migration's data step's bracket as the runner sends it (adapter/migrate/apply.ts), over the installation's
- * schemas `schemas`: `before` its statements, every guard of the schemas lifted (guardBracket), so a statement that
- * writes a table the rule judge holds is captured into the judge's log and judged at its COMMIT; `after` them, the
- * re-check of each level `rechecks` names (physical/ddl/recheck.ts), each after SET CONSTRAINTS ALL IMMEDIATE, so the
- * judge keeps every stored table the step's writes reach before the re-check reads them and a rule the step breaks is
- * refused in the step's own transaction, naming its law; then each guard created again. No schema, before the
- * installation's first migration, holds no guard to lift, and an installation with no rule or stored relation over a
- * closed relation no re-check.
+ * A data step's bracket as the runner sends it around each run of statements a person wrote (adapter/migrate/apply.ts
+ * fileSteps: a custom migration's file, and a reviewer's statements a draft brackets nowhere), over the installation's
+ * schemas `schemas`: `before` its statements, every guard of the schemas lifted (guardBracket) and every capture
+ * swapped for its twin (captureSwap), so a statement that writes a table the rule judge holds is captured into the
+ * judge's log and judged at its COMMIT; `checks` after them, the re-check of each level `rechecks` names
+ * (physical/ddl/recheck.ts), each after SET CONSTRAINTS ALL IMMEDIATE, so the judge keeps every stored table the step's
+ * writes reach before the re-check reads them and a rule the step breaks is refused in the step's own transaction,
+ * naming its law; then `after`, each capture and guard created again, the bracket's own as `before` is. No schema,
+ * before the installation's first migration, holds no guard to lift, and an installation with no rule or stored
+ * relation over a closed relation no re-check.
  */
 export const dataStepBracket = (
 	schemas: ReadonlyArray<string>,
 	rechecks: ReadonlyArray<ObjectName>
 ): {
 	readonly before: ReadonlyArray<EmittedText>
+	readonly checks: ReadonlyArray<EmittedText>
 	readonly after: ReadonlyArray<EmittedText>
 } => {
 	const lifted = isNonEmpty(schemas) ? [guardBracketTexts({ kind: "schemas", schemas })] : []
@@ -129,22 +132,19 @@ export const dataStepBracket = (
 		: []
 	return {
 		before: [...lifted.map((b) => b.before), ...swapped],
-		after: [
-			...(isNonEmpty(rechecks)
-				? [
-						emitText(
-							{ kind: "setConstraintsImmediate", constraints: "all" },
-							emptyNameMap,
-							costChosen
-						).text,
-						...rechecks.map(
-							(recheck) => emitText(calledAlone(recheck), emptyNameMap, costChosen).text
-						)
-					]
-				: []),
-			...swapped,
-			...lifted.map((b) => b.after)
-		]
+		checks: isNonEmpty(rechecks)
+			? [
+					emitText(
+						{ kind: "setConstraintsImmediate", constraints: "all" },
+						emptyNameMap,
+						costChosen
+					).text,
+					...rechecks.map(
+						(recheck) => emitText(calledAlone(recheck), emptyNameMap, costChosen).text
+					)
+				]
+			: [],
+		after: [...swapped, ...lifted.map((b) => b.after)]
 	}
 }
 

@@ -18,6 +18,7 @@ import {
 	type PackConstant,
 	readConditions,
 	selectColumns,
+	type GuardScope,
 	type Select,
 	type SelectCore,
 	type SetOperand,
@@ -1551,10 +1552,12 @@ class Model {
 	readonly #constraints = new Map<string, Map<string, Constraint>>()
 	readonly #indexes = new Map<string, Index>()
 	readonly #triggers = new Map<string, Map<string, Trigger>>()
-	/** The guards the last bracket's `unguard` dropped, each its table, name and trigger: the transaction's grizzle.guards. */
-	#lifted:
-		| ReadonlyArray<{ readonly table: string; readonly name: string; readonly trigger: Trigger }>
-		| undefined = undefined
+	/** The guards the last bracket's `unguard` of each kind of scope dropped, each its table, name and trigger: the
+	 * transaction's setting of that kind (sql/catalog.ts guardsSetting). */
+	readonly #lifted = new Map<
+		GuardScope["kind"],
+		ReadonlyArray<{ readonly table: string; readonly name: string; readonly trigger: Trigger }>
+	>()
 	readonly #views = new Map<string, View>()
 	/**
 	 * The database's publications, by name: each table of the schema it publishes, whole or by its column list, whose
@@ -3109,22 +3112,25 @@ class Model {
 						: s.scope.schemas.includes(this.#schema)
 							? [...this.#tables.keys()]
 							: []
-				this.#lifted = Arr.flatMap(tables, (table) => {
-					const of = this.#triggersOf(table)
-					return Arr.flatMap([...of], ([name, trigger]) => {
-						if (!names.has(name)) {
-							return []
-						}
-						of.delete(name)
-						return [{ table, name, trigger }]
+				this.#lifted.set(
+					s.scope.kind,
+					Arr.flatMap(tables, (table) => {
+						const of = this.#triggersOf(table)
+						return Arr.flatMap([...of], ([name, trigger]) => {
+							if (!names.has(name)) {
+								return []
+							}
+							of.delete(name)
+							return [{ table, name, trigger }]
+						})
 					})
-				})
+				)
 				return
 			}
 			case "reguard": {
-				const lifted = this.#lifted
+				const lifted = this.#lifted.get(s.scope.kind)
 				if (lifted === undefined) {
-					refuse("42704", "the setting grizzle.guards is not recorded")
+					refuse("42704", `the guards setting of a ${s.scope.kind} scope is not recorded`)
 				}
 				for (const l of lifted) {
 					if (!this.#tables.has(l.table) || !this.#functions.has(l.trigger.function)) {

@@ -5,9 +5,9 @@ import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { advisedSteps } from "#adapter/migrate/apply.ts"
+import { fileSteps } from "#adapter/migrate/apply.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
-import { readMeta, recordedStanding } from "#compiler/plan/migrate.ts"
+import { readMeta } from "#compiler/plan/migrate.ts"
 import { splitStatements } from "#compiler/plan/migration.ts"
 import { natural } from "#compiler/public/fields.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
@@ -26,7 +26,7 @@ import {
 	withDataStep
 } from "#test/support/migrate/keyed-tree.ts"
 import { asDrafted, compile, draftedAt, fromSnapshot, generate } from "#test/support/migrate/kit.ts"
-import { review, takeEvery, unterminated } from "#test/support/migrate/review.ts"
+import { review, standingOfText, takeEvery, unterminated } from "#test/support/migrate/review.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -163,17 +163,29 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 				() => new Error("the folder holds a Structure file")
 			)
 			/** The folder's statements through the end of its Structure file as the runner sends them (apply.ts
-			 * advisedSteps). */
+			 * fileSteps). */
 			const sent = Arr.flatMap(reviewed.files.slice(0, through + 1), (f): ReadonlyArray<Sent> => {
 				const written = splitStatements(new ChunkView(f.text))
-				const standing = recordedStanding(meta, f.name, written)
+				const standing = standingOfText(meta, f)
+				const steps = fileSteps(standing, written.length)
+				assert.ok(
+					!Arr.some(steps, (s) => s.kind === "bracket"),
+					`${f.name}: a data step at the draft's slot stands in the draft's own bracket, never the runner's`
+				)
 				return [
 					{ kind: "advise", advice: standing.advice },
-					...Arr.map(advisedSteps(standing, written.length), (s): Sent =>
-						s.kind === "advise"
-							? s
-							: { kind: "statement", sql: defined(written[s.index], "a statement of the file") }
-					)
+					...Arr.flatMap(steps, (s): ReadonlyArray<Sent> => {
+						switch (s.kind) {
+							case "advise":
+								return [s]
+							case "statement":
+								return [
+									{ kind: "statement", sql: defined(written[s.index], "a statement of the file") }
+								]
+							case "bracket":
+								return []
+						}
+					})
 				]
 			})
 			const stepText = Arr.map(step, unterminated)

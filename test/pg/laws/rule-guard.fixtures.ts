@@ -291,7 +291,9 @@ const runReady = (
 			]) {
 				yield* connection.query(sql, [])
 			}
-			const bracketed = yield* firstRefusalOf(bracket.after, (sql) => connection.query(sql, []))
+			const bracketed = yield* firstRefusalOf([...bracket.checks, ...bracket.after], (sql) =>
+				connection.query(sql, [])
+			)
 			assert.ok(
 				Option.isSome(bracketed) && refusedByRecheck(bracketed.value, law),
 				`${Formatter.format(learner)}: the data step's re-check refuses the step under Sess ⊆ Ready's law, inside its bracket: ${Option.isSome(bracketed) ? `${bracketed.value.code} ${String(bracketed.value.constraint)}` : "nothing refused"}`

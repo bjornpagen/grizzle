@@ -517,30 +517,45 @@ const writtenAsRecorded = (
 }
 
 /**
+ * How a file runs: as one transaction (`transaction`), or each statement alone (`apart`), as the file's first line says
+ * (render/markers.ts isNoTransaction).
+ */
+export type FileMode = "transaction" | "apart"
+
+/**
+ * Who wrote a statement of a drafted file, as its record stands in it, and so what the runner runs it under
+ * (adapter/migrate/apply.ts fileSteps):
+ * - `drafted`: the record's own, under the advice the record states of it;
+ * - `slot`: a reviewer's, written at the draft's own data-step slot, after the draft's SET CONSTRAINTS ALL IMMEDIATE
+ *   (`dataStepSlot`) and before its reviewer re-check, or anywhere after it where the installation holds no rule or
+ *   stored relation over a closed relation and the draft drafts no re-check, inside the bracket the draft itself lifts
+ *   the guards and swaps the captures in (deploy/diff/diff.ts unguard), which its re-check re-checks after the draft's
+ *   own fills;
+ * - `reviewer`: any other reviewer's, a data step the draft brackets nowhere, which the runner brackets itself, as it
+ *   brackets each statement of a file no record stands in.
+ */
+export type StatementOrigin = "drafted" | "slot" | "reviewer"
+
+/**
  * How a file's statements stand against its folder's meta, read in one walk of them: each written statement, in its
  * order, is the record's next statement of the file where it is written as it (writtenAsRecorded, a placeholder filled
  * by any value), and a reviewer's otherwise; a confirmed group, a decision, is the record's where its statements are
  * written, and decided against, none of them the file's, where it is left out whole, which the record's proof tells
- * apart (DecisionRecord): a group is kept exactly when its first statement is written. Each states the plan advice the file's transaction opens under (MetaFile
+ * apart (DecisionRecord): a group is kept exactly when its first statement is written. Each states how the file runs
+ * (`mode`, FileMode), as its first line says, and the plan advice the file's transaction opens under (MetaFile
  * `advice`), the text `grizzle migrate` sets as its first statement, the setting's own empty value where it runs under
  * none:
  *
  * - `asWritten`: the record holds the file exactly as written, every statement the record's, one for one, and every
- *   confirmed group kept, so the
- *   record's advice is over each, and its lock demand, counted of its drafted statements (MetaFile `locks`), is the
- *   file's;
+ *   confirmed group kept, so the record's advice is over each, and its lock demand, counted of its drafted statements
+ *   (MetaFile `locks`), is the file's;
  * - `advised`: every statement the record holds of the file still stands in it, in its order, but a confirmed group
- *   the reviewer left out whole, and every other
- *   statement of the file is a reviewer's, between them (`reviewed`, by its index), which runs under no advice, as a
- *   custom migration's statements do, since grizzle binds none of it: the record's advice is over each of its own, and
- *   no count read the file's statements;
+ *   the reviewer left out whole, and every other statement of the file is a reviewer's, between them (`origins`, by
+ *   index, StatementOrigin), which runs under no advice, as a custom migration's statements do, since grizzle binds
+ *   none of it: the record's advice is over each of its own, and no count read the file's statements;
  * - `unrecorded`: no record of the file stands in it: a custom migration's, which records no statement, a file its
  *   folder's record does not name, or one whose recorded statements no longer all stand in order, one deleted,
- *   rewritten or moved. It runs under no advice and states no lock demand;
- * - `slotRewritten`: a drafted file that holds the place of a data step (`dataStepSlot`) whose recorded statements no
- *   longer all stand: its reviewer re-check (isReviewerRecheck) holds what no reading of a statement a reviewer wrote
- *   decides, after every data step and before the guards stand again, so a reviewer writes their own statements beside
- *   every drafted one, never in place of one, and `grizzle migrate` refuses the file before its folder runs.
+ *   rewritten or moved. Every statement of it is a reviewer's; it runs under no advice and states no lock demand.
  *
  * Of a file as written, the record's every statement, its reviewer re-check runs only where a reviewer's statement
  * stands beside it: `asWritten` skips it (`rechecks`, by index), and `advised` runs it.
@@ -548,15 +563,32 @@ const writtenAsRecorded = (
 export type RecordedStanding =
 	| {
 			readonly kind: "asWritten"
+			readonly mode: FileMode
 			readonly advice: string
 			readonly locks: number
 			readonly rechecks: ReadonlyArray<number>
 	  }
-	| { readonly kind: "advised"; readonly advice: string; readonly reviewed: ReadonlyArray<boolean> }
-	| { readonly kind: "unrecorded" | "slotRewritten"; readonly advice: "" }
+	| {
+			readonly kind: "advised"
+			readonly mode: FileMode
+			readonly advice: string
+			readonly origins: ReadonlyArray<StatementOrigin>
+	  }
+	| { readonly kind: "unrecorded"; readonly mode: FileMode; readonly advice: "" }
 
-/** A file no record of its folder's stands in (RecordedStanding `unrecorded`). */
-const unrecorded: RecordedStanding = { kind: "unrecorded", advice: "" }
+/**
+ * Why a drafted file cannot run as it is written, refused before its folder runs (adapter/migrate/errors.ts InputFault):
+ * - `slotRewritten`: it holds the place of a data step (`dataStepSlot`) and its recorded statements no longer all
+ *   stand: its reviewer re-check (isReviewerRecheck) holds what no reading of a statement a reviewer wrote decides,
+ *   after every data step and before the guards stand again, so a reviewer writes their own statements beside every
+ *   drafted one, never in place of one;
+ * - `modeChanged`: its record stands in it, and its first line says it runs in another mode than its draft does
+ *   (`drafted`, draftedMode): the draft's statements were drafted for its own mode, a transaction's guard bracket
+ *   and deferred laws in one transaction, a concurrent build in none, and its record's lock demand counted so.
+ */
+export type StandingFault =
+	| { readonly kind: "slotRewritten" }
+	| { readonly kind: "modeChanged"; readonly drafted: FileMode }
 
 /** The statement that opens the place of a drafted Structure file's data steps (deploy/diff/diff.ts checkedAtOnce),
  * after which a reviewer writes their own, by its tokens' digest, as its record holds it. */
@@ -579,16 +611,53 @@ export const isReviewerRecheck = (statement: string): boolean => {
 	return false
 }
 
+/** The tokens' first `n` words, ASCII upper-cased, or fewer where a token that is no word comes first. */
+const leadingWords = (tokens: ReadonlyArray<StatementToken>, n: number): ReadonlyArray<string> => {
+	const words: Array<string> = []
+	for (const t of tokens.slice(0, n)) {
+		if (t.kind !== "word") {
+			break
+		}
+		words.push(t.upper)
+	}
+	return words
+}
+
+/**
+ * The mode a draft gave a file, by the drafted statements written in it (`drafted`, each its tokens): `apart` exactly
+ * when one of them builds or drops an index concurrently, which PostgreSQL runs in no transaction block (indexcmds.c,
+ * PreventInTransactionBlock), and which a draft writes in its concurrent build's file alone (deploy/diff/plan.ts
+ * slotRoster, `indexes.concurrent`), every statement of that file's body one of them; `transaction` otherwise.
+ */
+const draftedMode = (drafted: ReadonlyArray<ReadonlyArray<StatementToken>>): FileMode =>
+	drafted.some((tokens) => {
+		const [verb, second, third, fourth] = leadingWords(tokens, 4)
+		return (
+			(verb === "CREATE" &&
+				(second === "INDEX"
+					? third
+					: second === "UNIQUE" && third === "INDEX"
+						? fourth
+						: undefined) === "CONCURRENTLY") ||
+			(verb === "DROP" && second === "INDEX" && third === "CONCURRENTLY")
+		)
+	})
+		? "apart"
+		: "transaction"
+
 /**
  * How the file `name`, whose statements are `written` as the drafted files' own splitter reads them (markers.ts
- * splitStatements), stands against its folder's meta (RecordedStanding): what `grizzle migrate` reads of a file it split
- * once where it read its text (adapter/migrate/input.ts SourceFile).
+ * splitStatements) and which runs in `mode` as its first line says, stands against its folder's meta (RecordedStanding),
+ * or why it cannot run as written (StandingFault): what `grizzle migrate` reads of a file it split once where it read
+ * its text (adapter/migrate/input.ts SourceFile).
  */
 export const recordedStanding = (
 	meta: ReadMeta,
 	name: string,
-	written: ReadonlyArray<string>
-): RecordedStanding => {
+	written: ReadonlyArray<string>,
+	mode: FileMode
+): Result.Result<RecordedStanding, StandingFault> => {
+	const unrecorded = Result.ok({ kind: "unrecorded", mode, advice: "" } as const)
 	if (meta.kind === "custom") {
 		return unrecorded
 	}
@@ -596,35 +665,49 @@ export const recordedStanding = (
 	if (recorded === undefined) {
 		return unrecorded
 	}
-	const tokens = written.map((w) => statementTokens(w))
+	const read = written.map((text) => ({ text, tokens: statementTokens(text) }))
 	/** Whether the file keeps a recorded step: a confirmed group where its first statement is written, every other
 	 * step always. */
 	const kept = (s: ReadStep): boolean =>
-		s.kind !== "confirm" || tokens.some((t) => writtenAs(s.statements[0].tokens, t))
+		s.kind !== "confirm" || read.some((r) => writtenAs(s.statements[0].tokens, r.tokens))
 	const keeps = recorded.steps.map(kept)
 	const drafted = recorded.steps.flatMap((s, i) => (keeps[i] === true ? stepStatements(s) : []))
 	let next = 0
-	const reviewed = tokens.map((t) => {
+	/** Whether the walk stands at the draft's data-step slot: past its SET CONSTRAINTS ALL IMMEDIATE, before its
+	 * reviewer re-check, if it drafts one. */
+	let atSlot = false
+	const origins = read.map((r): StatementOrigin => {
 		const d = drafted[next]
-		if (d !== undefined && writtenAsRecorded(d, t)) {
+		if (d !== undefined && writtenAsRecorded(d, r.tokens)) {
 			next++
-			return false
+			atSlot =
+				(d.kind === "digest" && d.digest === dataStepSlot) || (atSlot && !isReviewerRecheck(r.text))
+			return "drafted"
 		}
-		return true
+		return atSlot ? "slot" : "reviewer"
 	})
 	if (next !== drafted.length) {
 		return drafted.some((d) => d.kind === "digest" && d.digest === dataStepSlot)
-			? { kind: "slotRewritten", advice: "" }
+			? Result.err({ kind: "slotRewritten" })
 			: unrecorded
 	}
-	return next === written.length && keeps.every((k) => k)
-		? {
-				kind: "asWritten",
-				advice: recorded.advice,
-				locks: recorded.locks,
-				rechecks: written.flatMap((w, i) => (isReviewerRecheck(w) ? [i] : []))
-			}
-		: { kind: "advised", advice: recorded.advice, reviewed }
+	const draftMode = draftedMode(
+		read.flatMap((r, i) => (origins[i] === "drafted" ? [r.tokens] : []))
+	)
+	if (draftMode !== mode) {
+		return Result.err({ kind: "modeChanged", drafted: draftMode })
+	}
+	return Result.ok(
+		next === written.length && keeps.every((k) => k)
+			? {
+					kind: "asWritten",
+					mode,
+					advice: recorded.advice,
+					locks: recorded.locks,
+					rechecks: written.flatMap((w, i) => (isReviewerRecheck(w) ? [i] : []))
+				}
+			: { kind: "advised", mode, advice: recorded.advice, origins }
+	)
 }
 
 /** A drafted folder's meta as readMeta reads it: what it was drafted under (DraftedFields), and its decision record

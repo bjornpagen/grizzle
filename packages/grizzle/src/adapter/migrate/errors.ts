@@ -37,7 +37,12 @@ import {
 	recordedFormatText,
 	sqlstates
 } from "#compiler/plan/migrate.ts"
-import type { FolderRefusal, findMarkers, VariableFault } from "#compiler/plan/migration.ts"
+import type {
+	FileMode,
+	FolderRefusal,
+	findMarkers,
+	VariableFault
+} from "#compiler/plan/migration.ts"
 
 /**
  * The failure of `grizzle migrate` and `grizzle drift`.
@@ -695,8 +700,9 @@ export const metaFaultText = (
  * What a schema's input refuses, before anything is read (input.ts): its schema given twice, a folder's name, a folder
  * given twice, its meta.json no meta of this schema's (MetaFault), a file named twice or meta.json among its SQL files,
  * its files' names (`error`, render/folder.ts orderFolderFiles), a drafted file holding the place of a data step whose
- * drafted statements no longer all stand (render/folder.ts RecordedStanding `slotRewritten`), or a statement that
- * controls the transaction itself.
+ * drafted statements no longer all stand (render/folder.ts StandingFault `slotRewritten`), a drafted file whose first
+ * line says it runs in another mode than its draft does (StandingFault `modeChanged`), or a statement that controls the
+ * transaction itself.
  */
 export type InputFault =
 	| { readonly kind: "repeatedSchema" }
@@ -707,6 +713,12 @@ export type InputFault =
 	| { readonly kind: "metaAmongFiles"; readonly folder: string }
 	| { readonly kind: "fileNames"; readonly folder: string; readonly error: CompileError }
 	| { readonly kind: "slotRewritten"; readonly folder: string; readonly file: string }
+	| {
+			readonly kind: "modeChanged"
+			readonly folder: string
+			readonly file: string
+			readonly drafted: FileMode
+	  }
 	| {
 			readonly kind: "transactionControl"
 			readonly folder: string
@@ -754,6 +766,7 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
 			case "foreignMeta":
 				return { kind: "file", folder: fault.folder, file: "meta.json" }
 			case "slotRewritten":
+			case "modeChanged":
 				return { kind: "file", folder: fault.folder, file: fault.file }
 			case "transactionControl":
 			case "variable":
@@ -787,6 +800,10 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
 				return `migration ${fault.folder}: ${compileReasonText(fault.error.reason)}`
 			case "slotRewritten":
 				return `${fault.folder}/${fault.file} holds the place of the migration's data steps, and a statement grizzle drafted there was deleted, rewritten or moved: write your own statements beside every drafted one, after its SET CONSTRAINTS ALL IMMEDIATE, so its reviewer re-check runs after them, or write a custom migration (grizzle generate --custom)`
+			case "modeChanged":
+				return fault.drafted === "apart"
+					? `${fault.folder}/${fault.file} was drafted to run each statement alone, and its first line no longer says -- grizzle: no-transaction: a concurrent index build runs in no transaction, so restore the line`
+					: `${fault.folder}/${fault.file} was drafted to run as one transaction, and its first line says -- grizzle: no-transaction: its drafted statements, the guards it lifts and the laws it defers among them, hold only together, so delete the line, or write statements that run alone in a custom migration (grizzle generate --custom)`
 			case "transactionControl":
 				return `${fault.folder}/${fault.file} statement ${fault.statement} is ${fault.control}: a migration file runs as one transaction, or each statement alone with -- grizzle: no-transaction, and its ledger row is recorded in its own transaction`
 			case "variable":
@@ -1216,7 +1233,7 @@ export const diagnosisFix: Readonly<Record<StatementDiagnosis, string>> = {
 }
 
 /**
- * Statement `statement` (1-based) of a custom migration's no-transaction file `folder`/`file` wrote `table`, whose
+ * Statement `statement` (1-based) of the no-transaction file `folder`/`file`, one a person wrote, wrote `table`, whose
  * immutability guard refused it: a statement run alone has no transaction for the guard to be dropped in and created
  * again before it commits, as a transactional data step's is (apply.ts guardBracket), so it must run in one.
  */
@@ -1229,7 +1246,7 @@ export class GuardedTableUnbracketed extends Data.TaggedError("GuardedTableUnbra
 	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `${this.folder}/${this.file} statement ${this.statement} writes ${this.table}, whose immutability guard refused it: a no-transaction custom step cannot write a guarded table; use a transactional step`
+		return `${this.folder}/${this.file} statement ${this.statement} writes ${this.table}, whose immutability guard refused it: a statement run alone cannot write a guarded table; write it in a transactional file`
 	}
 }
 
@@ -1246,10 +1263,10 @@ export class TransactionFailed extends Data.TaggedError("TransactionFailed")<{
 }
 
 /**
- * The guard bracket of the custom migration's file `folder`/`file` was refused or failed before any statement of the
- * file ran, and the file rolled back: its read of the guards and the data step's re-checks its folder's levels hold
- * (apply.ts guardedOf, rechecksRead), or its lifting of every guard in the file's transaction, which takes ACCESS
- * EXCLUSIVE on each guarded table (physical/ddl/immutable.ts dataStepBracket).
+ * The guard bracket of a person's statements in the file `folder`/`file` was refused or failed, and the file rolled
+ * back: its read of the guards and the data step's re-checks its folder's levels hold (apply.ts guardedOf,
+ * rechecksRead), its lifting of every guard in the file's transaction, which takes ACCESS EXCLUSIVE on each guarded
+ * table, or its creating each again after the statements (physical/ddl/immutable.ts dataStepBracket).
  */
 export class BracketFailed extends Data.TaggedError("BracketFailed")<{
 	readonly schema: string
@@ -1258,7 +1275,7 @@ export class BracketFailed extends Data.TaggedError("BracketFailed")<{
 	readonly failure: StatementFailure
 }> {
 	override get message(): string {
-		return `the guard bracket of ${this.folder}/${this.file} could not lift the guards of ${this.schema}'s levels: ${failureText(this.failure)}`
+		return `the guard bracket of ${this.folder}/${this.file} could not lift the guards of ${this.schema}'s levels, or create them again: ${failureText(this.failure)}`
 	}
 }
 

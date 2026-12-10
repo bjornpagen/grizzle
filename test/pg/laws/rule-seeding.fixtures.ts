@@ -839,7 +839,7 @@ export const judgeHistory = (
 			 * sends (data-step.ts dataStepOf), whose checks run after the state it leaves is read. */
 			const bracket = Arr.some(ops, (op) => removes[op.kind])
 				? dataStepOf(seat.installed.installation)
-				: { before: [], after: [] }
+				: { before: [], checks: [], after: [] }
 			const where = `transaction ${at} of ${Formatter.format(c)}`
 			yield* session.begin
 			for (const sql of [...bracket.before, ...written]) {
@@ -860,7 +860,9 @@ export const judgeHistory = (
 			}
 			/** The data step's bracket's checks, the judge and then the installation's re-check: a step that breaks the rule
 			 * is refused there, never past it. */
-			const bracketed = yield* firstRefusalOf(bracket.after, (sql) => session.query(sql, []))
+			const bracketed = yield* firstRefusalOf([...bracket.checks, ...bracket.after], (sql) =>
+				session.query(sql, [])
+			)
 			const refused = Option.isSome(bracketed)
 				? bracketed
 				: yield* refusalOf(session.query("SET CONSTRAINTS ALL IMMEDIATE", []))

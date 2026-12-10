@@ -52,7 +52,7 @@ holds on each role its migrations create, and on `rds_iam` for an IAM login (RDS
 
 ## Plan advice
 
-grizzle carries each statement's proven plan to PostgreSQL as plan advice, which PostgreSQL 19's contrib module `pg_plan_advice` enforces; without the library loaded, PostgreSQL ignores the advice silently and plans by its own costs. A superuser loads it once, for the database (`ALTER DATABASE <db> SET session_preload_libraries = 'pg_plan_advice'`, read by each new session) or for the server (`shared_preload_libraries = 'pg_plan_advice'`, a restart); never on a role, whose own settings are drift. It has no extension to create. `grizzle migrate` refuses a session that has not loaded it before anything runs (stage `advice`), and every transaction of a Db checks first and fails with `AdviceUnloaded` before any statement. Leave `pg_plan_advice.feedback_warnings` off, its default.
+grizzle carries each statement's proven plan to PostgreSQL as plan advice, which PostgreSQL 19's contrib module `pg_plan_advice` enforces; without the library loaded, PostgreSQL ignores the advice silently and plans by its own costs. A superuser loads it once, for the database (`ALTER DATABASE <db> SET session_preload_libraries = 'pg_plan_advice'`, read by each new session) or for the server (`shared_preload_libraries = 'pg_plan_advice'`, a restart); never on a role, whose own settings are drift. It has no extension to create. `grizzle migrate` refuses a session that has not loaded it before anything runs (stage `advice`), and refuses a migration role that sets its own `session_preload_libraries` (`MigratorPreloads`), whose session would load the library where the logins' sessions may not: reset it on the role and load the library for the database or the server. Every transaction of a Db checks first and fails with `AdviceUnloaded` before any statement. Leave `pg_plan_advice.feedback_warnings` off, its default.
 
 ## Migrations
 
@@ -220,7 +220,8 @@ deploy.
   (`import Web from "./migrations/blog/served/web.ts"`): TypeScript Node runs by type stripping, typed as the
   configuration's login of its name, which imports the served file through its loader `served/<login>.json.mjs`,
   whose declaration `served/<login>.json.d.mts` TypeScript reads in its place, so no TypeScript program that holds it
-  parses the file's JSON. Commit all of them.
+  parses the file's JSON. `openapi/<login>.json` is each login's OpenAPI 3.2 document, its wire beside it
+  (`x-grizzle-wire`), which a client and the CLI generator read. Commit all of them.
 - **A draft is a function of its inputs, and `grizzle draft-key` prints their key.** `grizzle generate <config>
   [flags]` leaves the migrations directory byte for byte the same, folder names included, wherever and whenever it
   runs, given the same inputs, which grizzle names in one roster (`packages/grizzle/src/cli/draft-inputs.ts`) and reads
@@ -331,8 +332,10 @@ deploy.
   row that holds a removed code. Change or delete those rows in a data step first: preferably a custom migration
   (`generate --custom`) drafted before the removal, so the removal applies after it in the same `migrate`. After a
   refused attempt the removal's folder is partially applied and resumes where it stopped, so no folder can go before
-  it: change the rows outside any migration, a closed relation's by deleting each row and inserting it again,
-  never by UPDATE, which its guard refuses. A set over a grown roster converts in place to its wider
+  it: write the data step into the file it stopped at, above the statement that refused, and run `migrate` again. A
+  statement you write in a drafted file runs as a custom migration's does (Data steps), the closed relations' guards
+  lifted around it, so it may rewrite or delete a closed relation's rows; outside a migration no one can, the owner
+  included. A set over a grown roster converts in place to its wider
   domain, the new handles absent. An ordered roster declared out of its codes' order is refused before anything is
   drafted: append new handles, or declare the roster `closed.unordered` where its order means nothing. An unordered
   roster has no order to keep, so its handles may be declared in any order, and a declaration that only reorders them
@@ -409,7 +412,17 @@ backfill's window functions and its recursive steps are migration SQL you review
   `-- grizzle: no-transaction`, which runs each statement alone, each ending at a semicolon where psql would end it:
   outside quotes, dollar quotes, comments, parentheses and the `BEGIN ATOMIC … END` body of a function or procedure.
   None controls its own transaction. Every file runs at READ COMMITTED, and the database must still end at the
-  snapshot. grizzle binds none of your statements and proves no plan of them, so PostgreSQL plans each by its own
+  snapshot. A transactional file's statements run as a data step: every guard of the installation's closed relations
+  lifted just before them and created again after them, in the same transaction, so a statement may rewrite or delete
+  a closed relation's rows, and once they ran their deferred laws are made immediate and every rule and stored relation
+  over a closed relation is checked again, so a step that breaks one is refused in its own transaction, naming the law.
+  A no-transaction file has no transaction to bracket: its statements run with every guard standing, and one that
+  writes a closed relation's table is refused as `GuardedTableUnbracketed`, naming the table; write it in a
+  transactional file. The same holds for a statement you write in a drafted file: each run of your statements is
+  bracketed so, but one written at a draft's data-step slot, after its Structure's SET CONSTRAINTS ALL IMMEDIATE, which
+  stands inside the draft's own bracket and its reviewer re-check. A drafted file's first line is its draft's: the
+  no-transaction marker added to a file drafted as one transaction, or taken from the concurrent index build's file, is
+  refused before its folder runs (`InputRefused`, `modeChanged`). grizzle binds none of your statements and proves no plan of them, so PostgreSQL plans each by its own
   costs: a custom file's transaction runs under no plan advice (`pg_plan_advice.advice` set empty first), where a
   drafted file's runs under the advice its `meta.json` records of its data steps, each bound to read whole and join by
   a hash, a read at a constant through an index that stands where the step runs. A drafted file keeps that advice while
@@ -420,9 +433,9 @@ backfill's window functions and its recursive steps are migration SQL you review
 - **`check` reads no database.** It reports, each with its fix, a schema change you haven't generated, a drop no
   declaration names, a workload program whose index needs differ from the snapshot's (naming it), a served file that
   is not what its login's workload compiles to (naming the login and the first program where they part), one missing
-  or one of a login the configuration does not list, a served module edited, missing or of no listed login, an
-  unresolved marker or data loss, and an edited
-  `snapshot.json`, `manifest.json` or `meta.json`.
+  or one of a login the configuration does not list, a served module edited, missing or of no listed login, a login's
+  OpenAPI document missing, not the one its served file writes, or of no listed login, an unresolved marker or data
+  loss, and an edited `snapshot.json`, `manifest.json` or `meta.json`.
 - **`migrate`** connects as the role that owns the schema and the database, applies the pending files, records each in
   the schema's ledger, and refuses an applied file edited, removed or added since. Then it refuses drift, a database
   that is not exactly the snapshot's, so on a database changed by hand it applies its files, then refuses, one line a
@@ -434,6 +447,18 @@ backfill's window functions and its recursive steps are migration SQL you review
   Its sessions run with row security off, as pg_dump's do: the role owns every table, so no policy applies to it,
   and on a table changed by hand to `FORCE ROW LEVEL SECURITY` a file whose statement reads or writes it stops
   (42501) rather than reading only the rows a policy leaves it.
+  A folder an apply stopped in is partially applied: the files that committed are recorded, and the next `migrate`
+  resumes it at its first file without a row, before any other folder, under the draft that started it, the files
+  that committed unchanged (an edit of one is refused at stage `edited`). Its files that did not run yet you may edit,
+  as the reviewer of any draft does, or draft again: put back the snapshot the folder starts from, delete the folder
+  and run `generate` with its `--name` and declarations, which writes it under its name again. The redraft resumes
+  where the folder stopped when its source and its number of files are the started draft's (`moved`, `resized`),
+  its completed files are its first files in their order (`reordered`), its `meta.json` records each completed file
+  exactly as it ran (`redrafted`, naming the first that it does not), and the folder stopped between two files: one
+  stopped within a no-transaction file, some of whose statements may have committed under the draft that ran them, is
+  refused (`redraftUnverifiable`, naming that file), so finish it under the draft the ledger names or settle the
+  catalog by hand. Each refusal is a `FolderRefused` at stage `order`, before any statement runs; the ledger takes the
+  redraft's `meta.json` and target in the first transaction of it that commits.
   `drift` runs the same check alone, for a database not just migrated: from CI or a schedule. Both judge the database
   as it stands: a grant already held, or a revoke of a privilege never held, changes nothing. Both refuse a process
   environment that sets `PGOPTIONS` or `PGREPLICATION`, at stage `environment`.

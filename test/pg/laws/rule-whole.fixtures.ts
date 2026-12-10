@@ -1360,7 +1360,7 @@ export const runEquivalence = (
 			}
 			/** The transaction's end: a data step's bracket's checks judge it, where it is one; else as at a judge op. */
 			const refused = yield* both((judge) =>
-				Option.match(brackets[judge], { onNone: served, onSome: (b) => b.after })
+				Option.match(brackets[judge], { onNone: served, onSome: (b) => [...b.checks, ...b.after] })
 			)
 			if (refused === undefined) {
 				for (const side of sides) {

@@ -113,12 +113,13 @@ export interface ParsedFile {
 	readonly text: TextChunks
 	/** SHA-256 of the text, which the ledger records. */
 	readonly digest: string
-	readonly noTransaction: boolean
 	/** The file's statements, each as reviewed with its variables filled: the one SQL grizzle sends that its printer did
 	 * not print. */
 	readonly statements: ReadonlyArray<MigrationText>
 	/** How it stands against its folder's meta.json (deploy/render/folder.ts RecordedStanding), read once of the
-	 * statements its folder's parse split (recordedStanding): the plan advice its transaction runs under, statement by
+	 * statements its folder's parse split and of its first line (recordedStanding): how it runs, in one transaction or
+	 * each statement alone, as its first line says and its draft's mode, where its record stands in it; who wrote each
+	 * statement, and so the bracket a person's runs in; the plan advice its transaction runs under, statement by
 	 * statement, its data steps' plans joined over each recorded statement, none over a reviewer's between them, none at
 	 * all for a file of no data step, one whose recorded statements no longer all stand, and a custom migration's; and
 	 * its lock demand as the record counts it, where the record holds the file as written. */
@@ -304,18 +305,22 @@ export const parseTarget = (
 				}
 				statements.push(reviewed(filled.value))
 			}
-			const standing = recordedStanding(meta.success, file.name, file.statements)
-			if (standing.kind === "slotRewritten") {
-				return refuse({ kind: "slotRewritten", folder, file: name })
+			const standing = recordedStanding(
+				meta.success,
+				file.name,
+				file.statements,
+				isNoTransaction(new ChunkView(text)) ? "apart" : "transaction"
+			)
+			if (!standing.ok) {
+				return refuse({ ...standing.error, folder, file: name })
 			}
 			files.push({
 				name,
 				ordinal,
 				text,
 				digest: sha256ChunksHex(text),
-				noTransaction: isNoTransaction(new ChunkView(text)),
 				statements,
-				standing
+				standing: standing.value
 			})
 		}
 		folders.push({

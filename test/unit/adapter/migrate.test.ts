@@ -189,7 +189,7 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 						name: f.name,
 						files: Arr.map(
 							f.files,
-							(file) => [file.name, file.ordinal, file.noTransaction] as const
+							(file) => [file.name, file.ordinal, file.standing.mode === "apart"] as const
 						)
 					})),
 					Arr.map(drafts, (g) => ({
@@ -200,7 +200,11 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 				if (Arr.some(c.order, (position, i) => position !== i)) {
 					k.note("folders handed over out of order")
 				}
-				if (Arr.some(target.folders, (f) => Arr.some(f.files, (file) => file.noTransaction))) {
+				if (
+					Arr.some(target.folders, (f) =>
+						Arr.some(f.files, (file) => file.standing.mode === "apart")
+					)
+				) {
 					k.note("a file outside a transaction")
 				}
 			}),
@@ -222,6 +226,18 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 				original: `\t\twrite(members, \`\${JSON.stringify(key)}: \`, member, i === entries.length - 1 ? "" : ",")`,
 				replacement: `\t\twrite(members, \`\${JSON.stringify(key)}: \`, member, i === entries.length - 1 ? "," : "")`,
 				why: 'Operator mutant (arm-swap) at packages/engine/src/deploy/snapshot/build.ts:1305 in nestedValue: `i === entries.length - 1 ? "" : ","` becomes `i === entries.length - 1 ? "," : ""`; the property fails (lane CATCH, grizzle 0baff5d6).'
+			},
+			{
+				file: "packages/engine/src/deploy/render/folder.ts",
+				original: "\tif (draftMode !== mode) {\n",
+				replacement: "\tif (false) {\n",
+				why: "A drafted file whose no-transaction marker was added or taken away stands as written in the other mode: a drafted transaction run statement by statement, its record's locks counted for the mode it was not drafted in."
+			},
+			{
+				file: "packages/engine/src/deploy/render/folder.ts",
+				original: '\t\t? "apart"\n\t\t: "transaction"\n',
+				replacement: '\t\t? "transaction"\n\t\t: "transaction"\n',
+				why: "A draft's concurrent index build is read as drafted in a transaction: its file, as drafted, is refused as written in another mode."
 			}
 		]
 	})
@@ -309,7 +325,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 									partial,
 									recordedAt(partial.index, partialFolder, partial.recorded),
 									partialFolder.files.length,
-									partialFolder.files[partial.recorded]?.noTransaction === true
+									partialFolder.files[partial.recorded]?.standing.mode === "apart"
 										? "withinFile"
 										: "betweenFiles"
 								)
@@ -422,7 +438,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 							} else if (unrecorded(partial)) {
 								notes.push("a redraft not recording a completed file refused")
 								return { kind: "refused", reason: "FolderRefused" }
-							} else if (folder.files[partial.recorded]?.noTransaction === true) {
+							} else if (folder.files[partial.recorded]?.standing.mode === "apart") {
 								notes.push("a redraft of a folder stopped within a no-transaction file refused")
 								return { kind: "refused", reason: "FolderRefused" }
 							} else {

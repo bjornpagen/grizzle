@@ -798,7 +798,9 @@ export const deltaRun = (
 				}
 			})
 			const statements =
-				t.kind === "writer" ? writes : [...bracket.before, ...writes, ...bracket.after]
+				t.kind === "writer"
+					? writes
+					: [...bracket.before, ...writes, ...bracket.checks, ...bracket.after]
 			if (t.kind === "data step" && Arr.some(t.writes, (w) => w.kind === "churn")) {
 				reached.note("a data step inserted a row and deleted it again")
 			}

@@ -1284,8 +1284,18 @@ export const guardTriggerClauses = (
 	]
 }
 
-/** The transaction's own setting a bracket's `unguard` records the guards it dropped in, and its `reguard` reads. */
-const guardsSetting = "grizzle.guards"
+/**
+ * The transaction's own setting a bracket's `unguard` records the guards it dropped in, and its `reguard` reads, one for
+ * each kind of scope (GuardScope): a draft brackets its data steps by their tables (deploy/diff/diff.ts unguard), the
+ * runner a person's data step by the installation's schemas (physical/ddl/immutable.ts dataStepBracket), and a
+ * reviewer's statement the draft brackets nowhere stands inside the draft's bracket where it is written after the
+ * draft's lifting. Each bracket keeps its own record, so the one inside finds the guards the one outside dropped gone,
+ * records none and creates none again, and leaves the outer one's record whole for its own `reguard`.
+ */
+const guardsSetting: { readonly [K in GuardScope["kind"]]: string } = {
+	tables: "grizzle.guards",
+	schemas: "grizzle.step_guards"
+}
 
 /** A text a DO block's PL/pgSQL variable holds. */
 const textVariable = (name: string): PlDeclaration => ({ name, type: types.text })
@@ -1363,8 +1373,9 @@ export const databaseAccessCopied = (template: string, copy: string): DoBlock =>
 /**
  * The DO block of one side of a guard bracket (sql/ast.ts GuardBracket), over the catalog alone. `unguard` reads every
  * trigger of a table in scope whose name is a guard's, its table, namespace and name, and in one SELECT both records
- * them, `<table oid>:<function oid>:<name>` each, joined by commas, in the transaction's own grizzle.guards
- * (`set_config(..., true)`, which the transaction's end discards), and spells the DROP TRIGGER of each, which it then
+ * them, `<table oid>:<function oid>:<name>` each, joined by commas, in the transaction's own setting of its scope's
+ * kind (guardsSetting, `set_config(..., true)`, which the transaction's end discards), and spells the DROP TRIGGER of
+ * each, which it then
  * EXECUTEs. `reguard` reads the setting back, joins each record to the table and the function of its oids where both
  * still stand, and EXECUTEs the CREATE TRIGGER of each by its name's firing (guardTriggerClauses), every name formatted
  * as an identifier (`%I`). Nothing in either names an installation's object but the scope's tables or schemas, so a
@@ -1401,7 +1412,7 @@ export const guardBracketBlock = (bracket: GuardBracket): DoBlock => {
 						query: catalogCore(
 							[
 								catalogCall("set_config", [
-									text(guardsSetting),
+									text(guardsSetting[bracket.scope.kind]),
 									joinedOr(
 										catalogCall("concat_ws", [
 											text(":"),
@@ -1444,7 +1455,7 @@ export const guardBracketBlock = (bracket: GuardBracket): DoBlock => {
 			const r = fromFunction(
 				catalogCall("unnest", [
 					catalogCall("string_to_array", [
-						catalogCall("current_setting", [text(guardsSetting)]),
+						catalogCall("current_setting", [text(guardsSetting[bracket.scope.kind])]),
 						text(",")
 					])
 				]),

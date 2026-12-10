@@ -25,7 +25,11 @@ import type { PgErrorFields } from "#test/support/pg.ts"
  */
 export const dataStepOf = (
 	installation: Installation
-): { readonly before: ReadonlyArray<string>; readonly after: ReadonlyArray<string> } =>
+): {
+	readonly before: ReadonlyArray<string>
+	readonly checks: ReadonlyArray<string>
+	readonly after: ReadonlyArray<string>
+} =>
 	dataStepBracket(
 		Arr.map(installation.names.levels, identifierOf),
 		installation.recheck === undefined ? [] : [dataStepRecheckIn(installation.names.schema)]
@@ -41,7 +45,7 @@ export const asDataStep = (
 	statements: ReadonlyArray<string>
 ): ReadonlyArray<string> => {
 	const bracket = dataStepOf(installation)
-	return [...bracket.before, ...statements, ...bracket.after]
+	return [...bracket.before, ...statements, ...bracket.checks, ...bracket.after]
 }
 
 /**

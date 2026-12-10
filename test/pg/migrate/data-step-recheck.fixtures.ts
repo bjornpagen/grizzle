@@ -4,7 +4,7 @@ import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
-import { advisedSteps } from "#adapter/migrate/apply.ts"
+import { fileSteps } from "#adapter/migrate/apply.ts"
 import { type MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { dataStepRecheckName, identity } from "#compiler/core/identity.ts"
@@ -408,7 +408,7 @@ export const recheckCase = (step: Step) =>
 					assert.deepEqual(standing.rechecks, rechecks, "the standing names the reviewer re-check")
 					assert.ok(
 						!Arr.some(
-							advisedSteps(standing, statements.length),
+							fileSteps(standing, statements.length),
 							(x) => x.kind === "statement" && rechecks.includes(x.index)
 						),
 						"the runner runs every statement of the file as drafted but its reviewer re-check"

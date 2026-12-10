@@ -6,7 +6,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Option } from "effect"
-import { advisedSteps } from "#adapter/migrate/apply.ts"
+import { fileSteps } from "#adapter/migrate/apply.ts"
 import {
 	explainStatementWith,
 	indexMethods,
@@ -16,7 +16,7 @@ import {
 } from "#bench/harness/explain.ts"
 import type { Draft } from "#compiler/deploy/diff/plan.ts"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
-import { readMeta, recordedStanding } from "#compiler/plan/migrate.ts"
+import { readMeta } from "#compiler/plan/migrate.ts"
 import { splitStatements } from "#compiler/plan/migration.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -38,7 +38,7 @@ import {
 	withDataStep
 } from "#test/support/migrate/keyed-tree.ts"
 import { asDrafted, compile, draftedAt, fromSnapshot, generate } from "#test/support/migrate/kit.ts"
-import { review, takeEvery, unterminated } from "#test/support/migrate/review.ts"
+import { review, standingOfText, takeEvery, unterminated } from "#test/support/migrate/review.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -168,17 +168,32 @@ export const costAt = (shape: Shape, size: number) =>
 			})
 			const meta = succeeded(readMeta(g.folder.metaText), "the keyed tree's meta.json read")
 			/** The reviewed folder's statements as the runner sends them, each file's under the advice its record states
-			 * (adapter/migrate/apply.ts advisedSteps): its record's set first, set off around the reviewer's data step. */
+			 * (adapter/migrate/apply.ts fileSteps): its record's set first, set off around the reviewer's data step. */
 			const sent = Arr.flatMap(reviewed.files, (f): ReadonlyArray<Sent> => {
 				const written = splitStatements(new ChunkView(f.text))
-				const standing = recordedStanding(meta, f.name, written)
+				const standing = standingOfText(meta, f)
+				const steps = fileSteps(standing, written.length)
+				assert.ok(
+					!Arr.some(steps, (step) => step.kind === "bracket"),
+					`${f.name}: a data step at the draft's slot stands in the draft's own bracket, never the runner's`
+				)
 				return [
 					{ kind: "advise", advice: standing.advice },
-					...Arr.map(advisedSteps(standing, written.length), (step): Sent =>
-						step.kind === "advise"
-							? step
-							: { kind: "statement", sql: defined(written[step.index], "a statement of the file") }
-					)
+					...Arr.flatMap(steps, (step): ReadonlyArray<Sent> => {
+						switch (step.kind) {
+							case "advise":
+								return [step]
+							case "statement":
+								return [
+									{
+										kind: "statement",
+										sql: defined(written[step.index], "a statement of the file")
+									}
+								]
+							case "bracket":
+								return []
+						}
+					})
 				]
 			})
 			const statements = Arr.map(sent, (x) => (x.kind === "statement" ? x.sql : ""))

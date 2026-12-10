@@ -125,7 +125,10 @@ const folderOf = (c: ResumeCase): FolderToApply => ({
 	name: "20260101000000_shop",
 	meta,
 	metaDigest,
-	files: Arr.map(c.now, (f) => ({ ...f, standing: { kind: "unrecorded", advice: "" } as const }))
+	files: Arr.map(c.now, (f) => ({
+		...f,
+		standing: { kind: "unrecorded", mode: "transaction", advice: "" } as const
+	}))
 })
 
 /** A partial folder resumes at its first unrecorded file in its order exactly when its completed files are its first files, and is refused reordered otherwise. */
@@ -221,8 +224,13 @@ export const aRedraftResumesExactlyWhereItsFolderStoppedBetweenTwoFiles = proper
 				const stopped: LedgerState = { ...state, partial: { ...state.partial, stopped: c.stopped } }
 				const files = Arr.map(ran, (f, i) => ({
 					...f,
-					standing: { kind: "asWritten", advice: "", locks: 1, rechecks: [] } as const,
-					noTransaction: i === 1 && c.nextAlone
+					standing: {
+						kind: "asWritten",
+						mode: i === 1 && c.nextAlone ? "apart" : "transaction",
+						advice: "",
+						locks: 1,
+						rechecks: []
+					} as const
 				}))
 				const redraft: FolderToApply = {
 					name: "20260101000000_shop",

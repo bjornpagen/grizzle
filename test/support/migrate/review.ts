@@ -1,3 +1,4 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Data, pipe, String as Str } from "effect"
 import {
@@ -405,12 +406,24 @@ export const readsBack = (
 
 /**
  * How `file` stands against its folder's meta as `grizzle migrate` reads it (deploy/render/folder.ts recordedStanding),
- * its statements split from its text as the runner's parse splits them (adapter/migrate/input.ts folderSource).
+ * its statements split from its text and its mode read off its first line as the runner's parse reads them
+ * (adapter/migrate/input.ts parseTarget); a file the runner refuses as written is the case's defect.
  */
 export const standingOfText = (
 	meta: ReadMeta,
 	file: { readonly name: string; readonly text: TextChunks }
-): RecordedStanding => recordedStanding(meta, file.name, splitStatements(new ChunkView(file.text)))
+): RecordedStanding => {
+	const view = new ChunkView(file.text)
+	const standing = recordedStanding(
+		meta,
+		file.name,
+		splitStatements(view),
+		isNoTransaction(view) ? "apart" : "transaction"
+	)
+	return standing.ok
+		? standing.value
+		: defect(`${file.name} stands as no file runs: ${standing.error.kind}`)
+}
 
 /**
  * Where a reviewer writes a draft's data steps: right after Structure's SET CONSTRAINTS ALL IMMEDIATE as the draft prints

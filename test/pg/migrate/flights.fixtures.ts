@@ -91,10 +91,10 @@ const stepsOf = (
 				Option.getOrUndefined(Arr.findFirst(folder.files, (f) => f.name === name)),
 				`the applied file ${name}`
 			)
-			if (file.noTransaction) {
+			if (file.standing.mode === "apart") {
 				c.note("a no-transaction file")
 			}
-			steps += file.noTransaction ? 1 + file.statements.length + 1 : 1
+			steps += file.standing.mode === "apart" ? 1 + file.statements.length + 1 : 1
 		}
 	}
 	if (report.applied.length === 0) {
