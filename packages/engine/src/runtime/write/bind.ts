@@ -46,6 +46,7 @@ import {
 	type Cells,
 	factCells,
 	type Texts,
+	textsWithout,
 	textAt
 } from "#compiler/runtime/write/cells.ts"
 import type { MemberCell } from "#compiler/runtime/write/draw.ts"
@@ -1327,6 +1328,7 @@ const freshOwners = (
 				const drawnAt = new Map(
 					families.flatMap((f) => f.drawn).map((key) => [key, ownerColumns.at(key)] as const)
 				)
+				const drawnPositions: ReadonlySet<number> = new Set(drawnAt.values())
 				/** Each family's group readers and appended groups, worked out once per owner relation. */
 				const grouped = families.map((f) => ({
 					family: f,
@@ -1344,11 +1346,10 @@ const freshOwners = (
 				 * fill's refusal: the fill starts from its cells and their texts but those it draws. */
 				const filledOf = (row: CellRow, position: FillAt, inputs: ReturnType<typeof inputsOf>) => {
 					const values = row.values.slice()
-					const texts = row.texts.slice()
 					for (const at of drawnAt.values()) {
 						values[at] = undefined
-						texts[at] = undefined
 					}
+					const texts = textsWithout(row.texts, drawnPositions)
 					const filled = fill(
 						{
 							relation: owner,

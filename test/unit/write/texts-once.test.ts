@@ -185,7 +185,8 @@ export const aWriteWorksOutEachNestedAndFreshValuesCanonicalTextOnceAtItsAdmissi
 		kills: [
 			{
 				file: "packages/engine/src/runtime/write/nesting.ts",
-				original: "\t\t\ttexts[field.at] = admittedTexts[place]\n",
+				original:
+					"\t\t\ttexts[field.at] = defined(\n\t\t\t\tadmittedTexts[place],\n\t\t\t\t\"an admitted fact's text of each of its level's fields\"\n\t\t\t)\n",
 				replacement: "",
 				why: "A nested level's admitted fact is laid out without its admission's texts, so every nested row works each of its values' texts out again."
 			},
@@ -211,7 +212,7 @@ export const aWriteWorksOutEachNestedAndFreshValuesCanonicalTextOnceAtItsAdmissi
 			},
 			{
 				file: "packages/engine/src/runtime/write/bind.ts",
-				original: "\t\t\t\tconst texts = row.texts.slice()\n",
+				original: "\t\t\t\tconst texts = textsWithout(row.texts, drawnPositions)\n",
 				replacement: "\t\t\t\tconst texts: Texts = []\n",
 				why: "A fresh owner's refill drops its walked row's texts, so each owner a member names works its cells' texts out again."
 			}

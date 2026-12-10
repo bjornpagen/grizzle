@@ -19,10 +19,23 @@ export type Cells = ReadonlyArray<unknown>
  * The canonical texts a write holds of a row's cells, at the same positions (`Cells`): each value's one text
  * (scalar/values/identity.ts canonicalText), a bytes value's its digest, held where the write first works it out, by
  * the admission that admits the value (codec/recordset.ts RelationNormalizer admitOne) or by the first reader of a value
- * the write drew or holds no text of (`textAt`), so no value's text is worked out twice. A position holding no text
- * holds a value no reader has needed the text of yet, or none.
+ * the write drew or holds no text of (`textAt`), so no value's text is worked out twice. A memo: every element it holds
+ * is a text, and a position no reader has needed the text of yet is a hole, holding no element at all, never a value
+ * standing for none, so no text is ever written or read as absent but by `textAt`'s one probe.
  */
-export type Texts = Array<string | undefined>
+export type Texts = Array<string>
+
+/** A copy of `texts` holding none at `dropped`, positions whose values a fill draws anew, and every other text it
+ * holds (`Texts`): a hole stays a hole, so the copy works out no text. */
+export const textsWithout = (texts: Texts, dropped: ReadonlySet<number>): Texts => {
+	const kept: Texts = []
+	texts.forEach((text, at) => {
+		if (!dropped.has(at)) {
+			kept[at] = text
+		}
+	})
+	return kept
+}
 
 /** A row of a write's relation: its cells and the texts the write holds of them (`Cells`, `Texts`). */
 export interface CellRow {

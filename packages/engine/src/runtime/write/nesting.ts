@@ -592,7 +592,10 @@ const hostNodes = (
 		const texts: Texts = []
 		for (const [place, field] of level.fields.entries()) {
 			values[field.at] = fact[field.name]
-			texts[field.at] = admittedTexts[place]
+			texts[field.at] = defined(
+				admittedTexts[place],
+				"an admitted fact's text of each of its level's fields"
+			)
 		}
 		built.set(
 			node,
