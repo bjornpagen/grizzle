@@ -70,8 +70,7 @@ export const Clocked = login(Shelf, "clocked", [ClockedClerk], {
 						.where(r.ge(r.param("now", Instant), Type.literal(Instant, toInstant(0n))))
 						.find({ id })
 				}),
-				{ now: "millis" },
-				{ now: instantKey }
+				{ now: { unit: "millis", keys: [instantKey] } }
 			)
 		})
 	]

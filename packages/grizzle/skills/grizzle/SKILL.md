@@ -140,8 +140,8 @@ export default g.defineConfig({
   whose reads are all answered needs no `LiveSource` (a serverless route's ops login). The member
   `clocked(program, { now: "millis" })`
   binds the bigint parameter `now` of a query, an ordered query or a ChangeSet to the database's clock, the instant
-  the call's transaction began, in `"micros"` or `"millis"`, a parameter of a consumer's domain under its key by the
-  parameter's name, `clocked(program, { now: "millis" }, { now: millisKey })`: the input omits it, every statement of the call reads the
+  the call's transaction began, in `"micros"` or `"millis"`, a parameter of a consumer's domain to its unit beside every
+  key of its chain, `clocked(program, { now: { unit: "millis", keys: [millisKey] } })`: the input omits it, every statement of the call reads the
   one instant, and a clocked read is an answered one with its clock, answering `once` alone, never live. Bind a lease's, a timer's or a due instant's `now`
   so, never the host's clock; a reading lies in PostgreSQL's timestamptz range in its unit, so `now + delay`, the delay a
   domain its predicate bounds, casts into its field with no guard where those bounds fit (millis: into an int8).
@@ -670,7 +670,7 @@ schema or workload that does not compile) are `check`'s alone.
 | a variant's arms changed otherwise than in place: an arm of a code past every arm's (appended to its roster or taken into its subset), an arm of no field taken in or left out, or a field appended to the arm of its greatest code migrate in place; an arm with fields left out of the subset or taken in below an arm's code, and a field removed, retyped or added to another arm, rewrite every stored value: a custom migration | write a custom migration (`generate --custom`) that converts the stored values, or append the change as a new arm |
 | say whose id this is (a bare `uuid` column) | `domain(clerkUserKey, "ClerkUserId", uuid)`: name the system the id is of, so two systems' ids are two types; its values are the key's mint's, `mintOf(clerkUserKey)` |
 | a plain value, or another domain's, where a domain's value is written (a fact, a parameter, a closed row, `Type.literal`, a conditional's arm; a type error) | make it with the domain's key's mint, `mintOf(key)`, in the module that holds the key; a value compared with a domain's term is its base's |
-| a cast, a drawn or accumulated field, a clock binding or a declared function's result makes a domain's values without its key (a type error; `MalformedDescription` from JavaScript) | pass the key where the module that holds it declares the position: `Type.cast(x, C, key)`, `drawn(C, key)`, `accumulated(C, toC(0n), key)`, `clocked(program, { now: "millis" }, { now: key })`, `fn(name, definition, { C: key })`; a domain over another takes every key of its chain, its own first |
+| a cast, a drawn or accumulated field, a clock binding or a declared function's result makes a domain's values without its key (a type error; `MalformedDescription` from JavaScript) | pass the key where the module that holds it declares the position: `Type.cast(x, C, key)`, `drawn(C, key)`, `accumulated(C, toC(0n), key)`, `clocked(program, { now: { unit: "millis", keys: [key] } })`, `fn(name, definition, { C: key })`; a domain over another takes every key of its chain, its own first |
 | the schema no longer holds a name snapshot.json holds, and no --drop or --rename declares what became of it | run grizzle generate <config> --drop <name>, or --rename <old>=<new> where it was renamed |
 | an ordered roster declares a handle before one that holds a lower code in snapshot.json | append new handles, since an ordered roster's order is its codes' order, or declare the roster closed.unordered where its order means nothing |
 | unresolved placeholder | write the value or the UPDATE, then delete the marker line |

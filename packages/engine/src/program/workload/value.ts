@@ -201,29 +201,44 @@ const clockedValues = new WeakMap<
 >()
 
 /**
- * The binding `binding` states, read once at the boundary (core/host.ts hostRead) into a frozen copy: a plain record of
- * at least one declared parameter name, each to a clock unit; or the refusal of any other value.
+ * The binding `binding` states, read once at the boundary (core/host.ts hostRead) into a frozen copy of each parameter's
+ * unit: a plain record of at least one declared parameter name, each to its entry (types/db/workload.ts ClockEntry), a
+ * clock unit, or a plain record of a unit and a non-empty list of keys, each a value mintOf would take (core/brand.ts
+ * admitHostKey), which a parameter of a consumer's domain needs, since the reading is cast to its domain at bind; or
+ * the refusal of any other value. Whose each key is, and which parameter needs them, the types judge; the cast reads
+ * none, so the copy holds each parameter's unit alone.
  */
 const clockBinding = (binding: unknown): ClockBinding => {
 	const refused = (): CompileError =>
 		malformed(
 			"clocked",
-			'a binding of at least one declared parameter name to a clock unit, "micros" or "millis"'
+			'a binding of at least one declared parameter name to its entry: a clock unit, "micros" or "millis", or { unit, keys }, a consumer\'s domain\'s unit beside every key of its chain'
 		)
 	const read = hostRead(refused, () => {
 		if (!isPlainRecord(binding)) {
 			return Result.err(refused())
 		}
 		const copy: Record<string, ClockUnit> = {}
+		const keys: Array<readonly [string, unknown]> = []
 		for (const name of Object.keys(binding)) {
-			const unit: unknown = binding[name]
-			if (!isClockUnit(unit) || !declaredNameAt("workload", ["clock", name], name).ok) {
+			const entry: unknown = binding[name]
+			const unit = isPlainRecord(entry) ? entry["unit"] : entry
+			const listed = isPlainRecord(entry) ? entry["keys"] : []
+			if (
+				!isClockUnit(unit) ||
+				!declaredNameAt("workload", ["clock", name], name).ok ||
+				(isPlainRecord(entry) &&
+					(Object.keys(entry).length !== 2 || !Array.isArray(listed) || listed.length === 0))
+			) {
 				return Result.err(refused())
 			}
 			copy[name] = unit
+			for (const key of Array.isArray(listed) ? listed : []) {
+				keys.push([name, key])
+			}
 		}
 		return Object.keys(copy).length > 0
-			? Result.ok(Object.freeze(copy))
+			? Result.ok({ copy: Object.freeze(copy), keys })
 			: Result.err(
 					builderRefusal(
 						"clocked",
@@ -231,51 +246,18 @@ const clockBinding = (binding: unknown): ClockBinding => {
 					)
 				)
 	})
-	return orThrow(read)
-}
-
-/**
- * What clocked(program, binding) takes after its binding, `rest`, as a JavaScript caller passes it (types/db
- * ClockKeysOf): none, or a record of keys by the names of parameters the binding binds, each a value mintOf would take
- * (core/brand.ts admitHostKey), which a parameter of a consumer's domain needs, since the reading is cast to its
- * domain at bind. Whose each key is, and which parameter needs one, the types judge.
- */
-const admitClockKeys = (binding: ClockBinding, rest: ReadonlyArray<unknown>): void => {
-	const [keys, ...extra] = rest
-	if (rest.length === 0) {
-		return
-	}
-	const refused = (): CompileError =>
-		malformed(
-			"clocked",
-			"clocked(program, binding, keys): keys holds the key of each consumer's domain the binding binds a parameter of, by the parameter's name"
-		)
-	/** The caller's record is read once at the boundary (core/host.ts hostRead) into a copy of its keys by name. */
-	const read = orThrow(
-		hostRead(refused, () => {
-			if (extra.length > 0 || !isPlainRecord(keys)) {
-				return Result.err(refused())
-			}
-			const copy = new Map<string, unknown>()
-			for (const name of Object.keys(keys)) {
-				if (!Object.hasOwn(binding, name)) {
-					return Result.err(refused())
-				}
-				copy.set(name, keys[name])
-			}
-			return Result.ok(copy)
-		})
-	)
-	for (const [name, key] of read) {
+	const { copy, keys } = orThrow(read)
+	for (const [name, key] of keys) {
 		admitHostKey(key, `clocked key ${name}`)
 	}
+	return copy
 }
 
 /**
- * clocked(program, binding, keys): the workload member that serves `program`, a query, an ordered query or a ChangeSet,
- * with each parameter `binding` names bound to the database's clock in its unit: the instant the call's transaction
- * began, transaction_timestamp(), one value in every statement of the call, which no call supplies, cast to the
- * parameter's type, a consumer's domain's under its key in `keys` (admitClockKeys). A clocked read is an answered one
+ * clocked(program, binding): the workload member that serves `program`, a query, an ordered query or a ChangeSet, with
+ * each parameter `binding` names bound to the database's clock in its unit: the instant the call's transaction began,
+ * transaction_timestamp(), one value in every statement of the call, which no call supplies, cast to the parameter's
+ * type, a consumer's domain's under the keys its entry lists (clockBinding). A clocked read is an answered one
  * (answeredMember) with its clock, read at that instant and never live, since time passing is no change: its handle
  * answers `once` alone. Whether each name is a bigint parameter of the program is the compile's to judge (check/clock.ts
  * clockParams); a program that is none of the three, a paged one among them, and a binding of no parameter or of a
@@ -284,10 +266,12 @@ const admitClockKeys = (binding: ClockBinding, rest: ReadonlyArray<unknown>): vo
 export const clockedMember = <X, B>(
 	program: X,
 	binding: B,
-	...rest: ReadonlyArray<unknown>
+	...extra: ReadonlyArray<unknown>
 ): Clocked<X, B> => {
+	if (extra.length > 0) {
+		throw malformed("clocked", "clocked(program, binding): two arguments")
+	}
 	const clock = clockBinding(binding)
-	admitClockKeys(clock, rest)
 	const served: unknown = program
 	if (!isQueryValue(served) && !isOrderedValue(served) && !isChangeSetValue(served)) {
 		throw malformed("clocked", "a query, an ordered query or a ChangeSet the builders made")

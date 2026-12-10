@@ -558,7 +558,7 @@ grizzle never reads, has no bound (`{ kind: "declared", functions }`).
 
 ### The database's clock
 
-A lease, a timer or a due instant judged by the caller's clock is judged differently by two hosts whose clocks disagree. `clocked(program, binding)` serves a query, an ordered query or a ChangeSet with each parameter its binding names bound to the database's clock: the instant the call's transaction began, `transaction_timestamp()`, counted since the Unix epoch and floored, in `"micros"`, PostgreSQL's own resolution, or `"millis"`, JavaScript's and Effect's. The program is unchanged: it declares the parameter, an `int8`, `natural` or a consumer's domain over one, and a test serves the same program unclocked with a `now` of its own. A domain's reading is a value of it the clock makes, so the member takes the domain's key after its binding, by the parameter's name: `clocked(ranBefore, { now: "millis" }, { now: millisKey })`. A reading lies in PostgreSQL's timestamptz range, 4714-11-24 BC to 294277-01-01, in its unit, beside its declared type's bounds, and the scalar typing reads that range: a due instant `Type.cast(Num.add(Type.base(now), Type.base(delay)), Due, dueKey)`, its `delay` a domain whose predicate bounds it, `domain(delayKey, "Delay", int8, (d) => Logic.and([Logic.ge(d, 0n), Logic.le(d, 10n ** 12n)]))`, casts with no guard wherever the reading's range plus the delay's bounds fit `Due`: in millis, whose range ends near 9.2 × 10^15, it fits an int8; in micros, whose range reaches past int8's top, it asks a guard.
+A lease, a timer or a due instant judged by the caller's clock is judged differently by two hosts whose clocks disagree. `clocked(program, binding)` serves a query, an ordered query or a ChangeSet with each parameter its binding names bound to the database's clock: the instant the call's transaction began, `transaction_timestamp()`, counted since the Unix epoch and floored, in `"micros"`, PostgreSQL's own resolution, or `"millis"`, JavaScript's and Effect's. The program is unchanged: it declares the parameter, an `int8`, `natural` or a consumer's domain over one, and a test serves the same program unclocked with a `now` of its own. A domain's reading is a value of it the clock makes, so a domain's parameter is bound to its unit beside every key of its chain, its own first: `clocked(ranBefore, { now: { unit: "millis", keys: [millisKey] } })`. A reading lies in PostgreSQL's timestamptz range, 4714-11-24 BC to 294277-01-01, in its unit, beside its declared type's bounds, and the scalar typing reads that range: a due instant `Type.cast(Num.add(Type.base(now), Type.base(delay)), Due, dueKey)`, its `delay` a domain whose predicate bounds it, `domain(delayKey, "Delay", int8, (d) => Logic.and([Logic.ge(d, 0n), Logic.le(d, 10n ** 12n)]))`, casts with no guard wherever the reading's range plus the delay's bounds fit `Due`: in millis, whose range ends near 9.2 × 10^15, it fits an int8; in micros, whose range reaches past int8's top, it asks a guard.
 
 ```ts
 /** The calls that ran at or before the database's instant. */
@@ -571,7 +571,7 @@ export const ranBefore = g.query(Usage).rule((r) => {
 })
 
 export const UsageClock = g.workload(Usage, {
-	ranBefore: g.clocked(ranBefore, { now: "millis" }, { now: millisKey })
+	ranBefore: g.clocked(ranBefore, { now: { unit: "millis", keys: [millisKey] } })
 })
 ```
 
@@ -666,7 +666,7 @@ export const branchClock = g.query(Branches).rule((r) => {
 })
 
 export const BranchesClock = g.workload(Branches, {
-	branchClock: g.clocked(branchClock, { now: "millis" }, { now: millisKey })
+	branchClock: g.clocked(branchClock, { now: { unit: "millis", keys: [millisKey] } })
 })
 ```
 
@@ -755,7 +755,7 @@ without a value.
   field of every relation the record names, written at its field's own type as a query member's head is, a relation
   that lacks one refused at its key: `ChangeSet.empty(Den).insertAllComputed({ Claim: [] }, { until:
   Type.cast(Num.add(Type.base(param("now", DenInstant)), Type.base(param("budget", Budget))), DenInstant,
-  denInstantKey) })`, served `clocked(…, { now: "millis" }, { now: denInstantKey })`, whose rows `{ step, holds: [{ resource }] }` leave `until` out (the row type omits
+  denInstantKey) })`, served `clocked(…, { now: { unit: "millis", keys: [denInstantKey] } })`, whose rows `{ step, holds: [{ resource }] }` leave `until` out (the row type omits
   every computed field), and edullm's pantry inserts every relation of a package computing `package` from its one
   parameter. The call evaluates the record once for each relation, one value of each field for every row of it the
   stratum's host rows insert, in the statement that writes them: a plain insert's own, or a nested insert's family statement, where every member field
@@ -951,7 +951,7 @@ export const beacon = g.ChangeSet.empty(Attendance).put(
 ```
 
 `Presence` is `mutable` in its learner's unit, the one exception to insert-only rows, and the beacon is served
-`clocked(beacon, { now: "micros" }, { now: readingKey })`: its reading is `Reading`'s, one below `Moment`'s top, so `now + 1` casts into
+`clocked(beacon, { now: { unit: "micros", keys: [readingKey] } })`: its reading is `Reading`'s, one below `Moment`'s top, so `now + 1` casts into
 `Moment` unguarded. A reading within 3 s of the sitting's latest window extends it, and any other opens a new one. A
 call reads the clock as its transaction begins, so a slower call may read an instant before the latest window began:
 its reading falls inside the windows it lies within 3 s of, or joins them, so no reading is lost and no two windows

@@ -505,32 +505,43 @@ export const resultFunction = (c: Extract<HeldCase, { readonly kind: "result" }>
 const clockedProgram = query(schema.empty).rule((r) => r.find({ now: r.param("now", int8) }))
 
 /**
- * The rule of a clocked member's keys restated, as the member is built, which knows no parameter's type: nothing, or a
- * record of keys by the names its binding binds, each a symbol no registry holds, the registered one refused by the
- * rule the types name; anything else malformed.
+ * The rule of a clocked member's binding restated, as the member is built, which knows no parameter's type: its unit
+ * alone, or a record of its unit and a non-empty list of keys, each a symbol no registry holds, the registered one
+ * refused by the rule the types name; an empty list or an entry that is no unit and no record malformed. Which keys
+ * the parameter takes, the types judge.
  */
 export const clockKeysVerdict = (keys: HeldKeys): HeldVerdict => {
 	switch (keys) {
 		case "none":
 		case "its keys":
-		case "one too few":
+		case "one too many":
 			return "made"
 		case "a registered key":
 			return "Refused"
-		case "one too many":
+		case "one too few":
 		case "a value that is no record":
 			return "MalformedDescription"
 	}
 }
 
-/** A clocked member of the one-parameter program, `now` bound in millis, handed `keys` for `now`. */
-export const clockedMade = (keys: HeldKeys): unknown => {
-	const given = handed([["now", amountKey]], keys, "later")
-	const [held] = given
-	return given.length === 0
-		? Reflect.apply(clocked, undefined, [clockedProgram, { now: "millis" }])
-		: Reflect.apply(clocked, undefined, [clockedProgram, { now: "millis" }, held])
+/** The entry `now` is bound to in millis, as a JavaScript caller writes it, beside the keys `keys` names. */
+const clockEntry = (keys: HeldKeys): unknown => {
+	switch (keys) {
+		case "none":
+			return "millis"
+		case "its keys":
+			return { unit: "millis", keys: [amountKey] }
+		case "one too few":
+			return { unit: "millis", keys: [] }
+		case "one too many":
+			return { unit: "millis", keys: [amountKey, Symbol("later")] }
+		case "a registered key":
+			return { unit: "millis", keys: [Symbol.for("later")] }
+		case "a value that is no record":
+			return [amountKey]
+	}
 }
 
-/** Whether a clock binds a parameter of a target's type, by the rule: every one but a domain over a consumer's. */
-export const clockBinds = (target: HeldTarget): boolean => ownedOf[target].length <= 1
+/** A clocked member of the one-parameter program, `now` bound in millis to its entry under `keys` (clockEntry). */
+export const clockedMade = (keys: HeldKeys): unknown =>
+	Reflect.apply(clocked, undefined, [clockedProgram, { now: clockEntry(keys) }])

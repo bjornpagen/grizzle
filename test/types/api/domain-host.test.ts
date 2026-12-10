@@ -109,7 +109,7 @@ export const domainKey = boxAgreement(finite(word(domainKeyBox)), {
  * holds a domain takes each domain's key by its name; a domain over another is under a key of its own.
  */
 export const domainMint = boxAgreement(finite(word(domainMintBox)), {
-	box: "every position the database makes a domain's values at: a cast, a drawn field and an accumulated field, into a consumer's domain, a domain over another, natural and bigint, and an accumulated field into a variant whose arm holds a consumer's domain, under its keys, none, another domain's, or one of a chain's alone; a clock of bigint, natural, a domain and a domain over another, under its key, none or another's; a declared function's result of its base, a domain and a domain over another, as a value, rows, one row and a variant's arm, under its keys, none, another's or one of a chain's alone; and a domain over another under a key of its own and under its base's",
+	box: "every position the database makes a domain's values at: a cast, a drawn field and an accumulated field, into a consumer's domain, a domain over another, natural and bigint, and an accumulated field into a variant whose arm holds a consumer's domain, under its keys, none, another domain's, or one of a chain's alone; a clock of bigint, natural, a domain and a domain over another, its binding's entry a unit alone or beside its key, another's, its chain's keys or one of a chain's alone; a declared function's result of its base, a domain and a domain over another, as a value, rows, one row and a variant's arm, under its keys, none, another's or one of a chain's alone; and a domain over another under a key of its own and under its base's",
 	situations: [],
 	notes: () => [],
 	program: domainMintProgram,
@@ -146,17 +146,23 @@ export const domainMint = boxAgreement(finite(word(domainMintBox)), {
 		},
 		{
 			file: "packages/engine/src/types/db/workload.ts",
-			original:
-				"\t: readonly [keys: { readonly [N in KeyedOf<X, B>]: HostKeysOf<LanguageOf<X, N>> }]",
-			replacement:
-				"\t: readonly [keys?: { readonly [N in KeyedOf<X, B>]: HostKeysOf<LanguageOf<X, N>> }]",
-			why: "A clock bound to a consumer's domain's parameter takes its key or none, so the clock makes the domain's values with none: the cell under no key is admitted, its directive unused; the program fails."
+			original: "\t? E extends ClockUnit\n\t\t? true\n\t\t: false",
+			replacement: "\t? true",
+			why: "A clock binds a natural or bigint parameter to any entry, so a unit beside a key is taken: the cells binding one with a key are admitted, their directives unused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/db/workload.ts",
-			original: "\t\t? [ManyKeys<HostKeysOf<L>>] extends [true]\n\t\t\t? never\n\t\t\t: N",
-			replacement: "\t\t? N",
-			why: "A clock binds a domain over another's parameter under one key, so it makes Cents's values under Outer's key: its directive is unused; the program fails."
+			original:
+				"\t\t? [Exclude<HostKeysOf<L>, Ks[number]>] extends [never]\n\t\t\t? [Exclude<Ks[number], HostKeysOf<L>>] extends [never]",
+			replacement:
+				"\t\t? [never] extends [never]\n\t\t\t? [Exclude<Ks[number], HostKeysOf<L>>] extends [never]",
+			why: "A clock binds a domain's parameter under some of its chain's keys, so it makes Outer's values under one key of its chain alone: the cells under Outer's own key alone and under Cents's alone are admitted, their directives unused; the program fails."
+		},
+		{
+			file: "packages/engine/src/types/db/workload.ts",
+			original: "\t\t\t? [Exclude<Ks[number], HostKeysOf<L>>] extends [never]\n\t\t\t\t? true",
+			replacement: "\t\t\t? [never] extends [never]\n\t\t\t\t? true",
+			why: "A clock binds a domain's parameter under its keys and any other besides, so Cents's parameter under its key and Outer's is admitted, its directive unused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/schema/function.ts",

@@ -93,15 +93,6 @@ export interface Clocked<X, B> {
 	readonly clock: B
 }
 
-/** Whether a union of keys is of two members or more, a domain over another's host keys: none or one is not. */
-type ManyKeys<K, All = K> = [K] extends [never]
-	? false
-	: K extends unknown
-		? [All] extends [K]
-			? false
-			: true
-		: never
-
 /** The language a parameter N of X delivers, its scalar entry's (types/core ParamType). */
 type LanguageOf<X, N> = N extends keyof ParamsOf<X>
 	? ParamsOf<X>[N] extends { readonly language: infer L }
@@ -111,54 +102,66 @@ type LanguageOf<X, N> = N extends keyof ParamsOf<X>
 
 /**
  * The parameters of X a clock reading may bind: each scalar parameter whose values are bigints, by the language its
- * entry states (types/core ParamType): bigint, natural, or one consumer's domain over either, whose language holds
- * its one key (core/brand.ts HostKeysOf), never a domain over another's, whose two a binding's one key would not make.
+ * entry states (types/core ParamType): bigint, natural, or a consumer's domain over either, at any depth of its chain.
  */
 type ClockableOf<X> = {
-	readonly [N in keyof ParamsOf<X>]: ParamsOf<X>[N] extends {
-		readonly language: infer L extends bigint
-	}
-		? [ManyKeys<HostKeysOf<L>>] extends [true]
-			? never
-			: N
+	readonly [N in keyof ParamsOf<X>]: ParamsOf<X>[N] extends { readonly language: bigint }
+		? N
 		: never
 }[keyof ParamsOf<X>]
 
-/** The parameters B binds whose type is a consumer's domain: each holds its key in the language its entry states. */
-type KeyedOf<X, B> = {
-	readonly [N in keyof B]: [HostKeysOf<LanguageOf<X, N>>] extends [never] ? never : N
-}[keyof B]
-
 /**
- * What clocked(X, B) takes after its binding: where B binds a parameter of a consumer's domain, the reading is cast to
- * the declared domain at bind, a value of it the clock makes, so it takes the domain's key by the parameter's name,
- * `{ now: millisKey }`, as mintOf takes it on the host; nothing otherwise.
+ * What a clock binding binds one parameter to (clocked): its unit, for an int8 or natural parameter; for a consumer's
+ * domain over either, its unit beside the keys of the domain's chain, `{ unit, keys }`, as the reading is cast to the
+ * domain at bind, a value of it the clock makes, which the host makes only through each of their mints (mintOf).
  */
-type ClockKeysOf<X, B> = [KeyedOf<X, B>] extends [never]
-	? readonly []
-	: readonly [keys: { readonly [N in KeyedOf<X, B>]: HostKeysOf<LanguageOf<X, N>> }]
+export type ClockEntry =
+	| ClockUnit
+	| { readonly unit: ClockUnit; readonly keys: readonly [symbol, ...Array<symbol>] }
 
 /**
- * What clocked(X, B) binds: at least one parameter, each a bigint parameter of X (ClockableOf), each to a unit; any other
- * name is refused by the Refusal the types name.
+ * Whether a binding's entry E fits the parameter of language L it binds: a unit alone where L is no consumer's domain;
+ * a unit beside exactly the keys L is marked by (core/brand.ts HostKeysOf), each of them and no other, where it is.
+ */
+type EntryFits<L, E> = [HostKeysOf<L>] extends [never]
+	? E extends ClockUnit
+		? true
+		: false
+	: E extends { readonly keys: infer Ks extends ReadonlyArray<symbol> }
+		? [Exclude<HostKeysOf<L>, Ks[number]>] extends [never]
+			? [Exclude<Ks[number], HostKeysOf<L>>] extends [never]
+				? true
+				: false
+			: false
+		: false
+
+/**
+ * What clocked(X, B) binds: at least one parameter, each a bigint parameter of X (ClockableOf), each to the entry its
+ * type takes (EntryFits); any other binding is refused by the Refusal the types name.
  */
 type ClockBindingOf<X, B> = [keyof B] extends [never]
 	? Refusal<"clocked binds at least one parameter of the program to the database's clock">
 	: [Exclude<keyof B, ClockableOf<X>>] extends [never]
-		? unknown
-		: Refusal<"clocked binds only parameters of the program whose values are bigints: int8, natural, or one consumer's domain over either, under its key">
+		? [MisfitOf<X, B>] extends [never]
+			? unknown
+			: Refusal<"clocked binds only parameters of the program whose values are bigints: int8 or natural to its unit, one consumer's domain over either to { unit, keys }, every key of its chain">
+		: Refusal<"clocked binds only parameters of the program whose values are bigints: int8 or natural to its unit, one consumer's domain over either to { unit, keys }, every key of its chain">
+
+/** The parameters B binds to an entry their type does not take (EntryFits). */
+type MisfitOf<X, B> = {
+	readonly [N in keyof B]: EntryFits<LanguageOf<X, N>, B[N]> extends true ? never : N
+}[keyof B]
 
 /**
- * clocked(program, binding, keys): the workload member that binds `program`'s parameters to the database's clock
- * (Clocked), under the keys of the consumers' domains it binds (ClockKeysOf).
+ * clocked(program, binding): the workload member that binds `program`'s parameters to the database's clock (Clocked),
+ * each to its entry (ClockEntry), a consumer's domain's with the keys of its chain.
  */
 export type ClockedConstructor = <
 	const X extends QueryBase | OrderedBase | AnyChangeSet,
-	const B extends { readonly [N in string]: ClockUnit }
+	const B extends { readonly [N in string]: ClockEntry }
 >(
 	program: X,
-	binding: B & ClockBindingOf<X, B>,
-	...keys: ClockKeysOf<X, B>
+	binding: B & ClockBindingOf<X, B>
 ) => Clocked<X, B>
 
 /** A read of a workload over L: a query, an ordered query, an ordered query that pages, or a relation's key. */

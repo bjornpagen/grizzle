@@ -170,7 +170,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   `Type.cast(Num.add(a, b), Cents, centsKey)`; a field grizzle fills, `drawn(TestNumber, testNumberKey)` and
   `accumulated(Cents, toCents(0n), centsKey)`, and a variant whose arms hold one, `accumulated(Priced, start,
   centsKey)`, under the keys of the domains its arms' fields hold; a clock bound to a parameter of the domain, `clocked(program,
-  { now: "millis" }, { now: millisKey })`, by the parameter's name; and a declared function whose result holds one at
+  { now: { unit: "millis", keys: [millisKey] } })`, in the parameter's entry; and a declared function whose result holds one at
   any depth, `fn("grade", { …, returns: row(Single) }, { QtiInteger: qtiIntegerKey })`, by the domain's name. A
   domain over another takes every key of its chain, its own first, `Type.cast(x, Outer, outerKey, centsKey)`, as the
   host makes its value only through each mint, `toOuter(toCents(0n))`, so it is declared under a key apart from its

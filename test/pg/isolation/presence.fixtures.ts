@@ -135,7 +135,7 @@ const presenceShape = (name: string) => {
 		login: login(base, "app", [learner], {
 			workload: [
 				workload(learner, {
-					beacon: clocked(beacon, { now: "micros" }, { now: readingKey }),
+					beacon: clocked(beacon, { now: { unit: "micros", keys: [readingKey] } }),
 					mark
 				})
 			]

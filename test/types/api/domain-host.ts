@@ -416,14 +416,17 @@ type ResultType = "its base" | "a consumer's domain" | "a domain over another"
 /** What a declared function is handed after its definition. */
 type MintsKind = "its keys" | "no mints" | "another domain's key" | "its own key alone"
 
-/** A clock's parameter, and the keys its member is handed. */
+/** A clock's parameter, and the keys its binding's entry lists beside its unit. */
 type ClockCase =
 	| Readonly<{ param: "bigint" | "natural"; keys: "no key" | "a key" }>
 	| Readonly<{
 			param: "a consumer's domain"
-			keys: "its key" | "no key" | "another domain's key"
+			keys: "its key" | "no key" | "another domain's key" | "its key and another's"
 	  }>
-	| Readonly<{ param: "a domain over another"; keys: "its own key" }>
+	| Readonly<{
+			param: "a domain over another"
+			keys: "its chain's keys" | "its own key alone" | "its base's key alone"
+	  }>
 
 /** A cell of the mint box: a mint, a clock, a declared function's result, or a domain over another's key. */
 type MintCell =
@@ -488,7 +491,10 @@ const clockCases: Arr.NonEmptyReadonlyArray<ClockCase> = [
 	{ param: "a consumer's domain", keys: "its key" },
 	{ param: "a consumer's domain", keys: "no key" },
 	{ param: "a consumer's domain", keys: "another domain's key" },
-	{ param: "a domain over another", keys: "its own key" }
+	{ param: "a consumer's domain", keys: "its key and another's" },
+	{ param: "a domain over another", keys: "its chain's keys" },
+	{ param: "a domain over another", keys: "its own key alone" },
+	{ param: "a domain over another", keys: "its base's key alone" }
 ]
 
 /**
@@ -582,23 +588,43 @@ const paramText = {
 	"a domain over another": "Outer"
 } as const
 
-/** The keys a clocked member is handed after its binding, as the program spells them. */
-const clockKeysText = (clock: ClockCase): string => {
+/** A clocked member's binding of its parameter, as the program spells it: its unit, beside the keys its entry lists. */
+const clockEntryText = (clock: ClockCase): string => {
 	switch (clock.keys) {
 		case "no key":
-			return ""
+			return '"millis"'
 		case "a key":
 		case "its key":
-			return ", { now: centsKey }"
+		case "its base's key alone":
+			return '{ unit: "millis", keys: [centsKey] }'
 		case "another domain's key":
-		case "its own key":
-			return ", { now: outerKey }"
+		case "its own key alone":
+			return '{ unit: "millis", keys: [outerKey] }'
+		case "its chain's keys":
+		case "its key and another's":
+			return '{ unit: "millis", keys: [outerKey, centsKey] }'
 	}
 }
 
-/** The refusal of a clock bound to a parameter of a domain over another's. */
+/**
+ * Whether a clock's binding is admitted: a unit alone for natural and bigint, and for a domain a unit beside every key
+ * of its chain, each and no other.
+ */
+const clockAdmitted = (clock: ClockCase): boolean => {
+	switch (clock.param) {
+		case "bigint":
+		case "natural":
+			return clock.keys === "no key"
+		case "a consumer's domain":
+			return clock.keys === "its key"
+		case "a domain over another":
+			return clock.keys === "its chain's keys"
+	}
+}
+
+/** The refusal of a clock's binding its parameter's type does not take. */
 const clockRefusal =
-	"clocked binds only parameters of the program whose values are bigints: int8, natural, or one consumer's domain over either, under its key"
+	"clocked binds only parameters of the program whose values are bigints: int8 or natural to its unit, one consumer's domain over either to { unit, keys }, every key of its chain"
 
 /** Each result shape over a type as the program spells it, a variant's declared on a line before the function. */
 const resultText = (shape: ResultShape, type: string, at: number): string => {
@@ -662,14 +688,8 @@ const mintLines = (cell: MintCell, at: number): ReadonlyArray<string> => {
 			return [
 				`// a clock of ${cell.clock.param} under ${cell.clock.keys}`,
 				`export const q${at} = query(S).rule((r) => r.find({ now: r.param("now", ${paramText[cell.clock.param]}) }))`,
-				...(cell.clock.param === "a domain over another"
-					? [`// @ts-expect-error -- refusal: ${clockRefusal}`]
-					: refusedUnless(
-							cell.clock.keys === "no key"
-								? cell.clock.param !== "a consumer's domain"
-								: cell.clock.keys === "its key"
-						)),
-				`export const m${at} = clocked(q${at}, { now: "millis" }${clockKeysText(cell.clock)})`,
+				...(clockAdmitted(cell.clock) ? [] : [`// @ts-expect-error -- refusal: ${clockRefusal}`]),
+				`export const m${at} = clocked(q${at}, { now: ${clockEntryText(cell.clock)} })`,
 				""
 			]
 		case "result": {

@@ -12,19 +12,18 @@ import {
 } from "#compiler/ir/clock.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { ownedLevels } from "#compiler/scalar/domain.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 
 /**
- * Whether a parameter's type is one a clock reading binds: an int8 type of at most one consumer's domain
- * (scalar/domain.ts ownedLevels), whose key its member's binding takes, which a domain over another's would not
- * make alone.
+ * Whether a parameter's type is one a clock reading binds: an int8 type, bigint, natural or a consumer's domain over
+ * either at any depth of its chain, whose keys its member's binding lists beside its unit (types/db/workload.ts
+ * ClockEntry).
  */
-const isReadingType = (t: ScalarType): t is Int8Type => isInt8Type(t) && ownedLevels(t) <= 1
+const isReadingType = (t: ScalarType): t is Int8Type => isInt8Type(t)
 
 /**
  * Whether `binding` may bind `name` among `params`: a scalar parameter of the program of an int8 type, bigint, natural or
- * one consumer's domain over either (isReadingType), the only types a reading of the clock is, which the reading is
+ * a consumer's domain over either (isReadingType), the only types a reading of the clock is, which the reading is
  * cast to at bind so the domain judges it there; never an undeclared name or a relation parameter.
  */
 const bindsReading = (params: ReadonlyArray<ParamDecl>, name: string): boolean => {
@@ -56,7 +55,7 @@ export const clockParams = (
 		return Result.err(
 			ruleRefused(
 				SourceLoc(label, ["clock", unbound]),
-				"clocked binds only parameters of the program whose values are bigints: int8, natural, or one consumer's domain over either, under its key"
+				"clocked binds only parameters of the program whose values are bigints: int8 or natural to its unit, one consumer's domain over either to { unit, keys }, every key of its chain"
 			)
 		)
 	}

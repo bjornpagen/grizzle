@@ -48,7 +48,6 @@ import { argumentsOf } from "#test/support/list.ts"
 import {
 	type AdmissionFeature,
 	admissionSpace,
-	clockBinds,
 	clockedMade,
 	clockKeysVerdict,
 	type HeldFeature,
@@ -413,10 +412,6 @@ export const aMintTakesOnlyItsModulesOwnKeyAndReturnsEveryValueAsItIs = property
 	]
 })
 
-/** The rule a clock bound to a domain over another consumer's domain is refused by. */
-const clockRule: Refused =
-	"clocked binds only parameters of the program whose values are bigints: int8, natural, or one consumer's domain over either, under its key"
-
 /** The rule a registered key is refused by, at mintOf and at every database-side mint. */
 const hostKeyRule: Refused =
 	"a host's key is a unique symbol: its module's own Symbol(name), never a registered one, which any module reads"
@@ -510,9 +505,9 @@ export const aDatabaseMintIntoAConsumersDomainTakesItsKeyAndIntoAnyOtherTypeNone
 
 /**
  * A clock reading bound to a parameter, and a declared function's result, make a consumer's domain's values under its
- * keys alone. A clock binds a parameter of bigint, natural or one consumer's domain over either, and refuses a
- * domain over another consumer's, whose two keys its member's one would not make; a clocked member is handed nothing
- * or a record of keys by the names its binding binds, each a symbol no registry holds. A declared function whose result
+ * keys alone. A clock binds a parameter of bigint, natural or a consumer's domain over either at any depth of its
+ * chain; a clocked member's binding binds it to its unit alone, or to its unit beside a non-empty list of keys, each a
+ * symbol no registry holds. A declared function whose result
  * holds a consumer's domain at any depth, a value, rows, one row, rows of rows or a variant's arm, is handed a record
  * of exactly those domains' keys by their names, and one whose result holds none is handed nothing. A registered key
  * is refused by the rule the types name, anything else malformed. Whose each key is, the types judge.
@@ -543,13 +538,10 @@ export const aClockOrADeclaredFunctionMakesAConsumersDomainsValuesUnderItsKeysAl
 							{ id: ParamId("now"), name: "now", kind: "scalar", type: type.scalar }
 						]
 						const bound = clockParams(params, { now: "millis" }, "clocked")
-						assert.equal(bound.ok, clockBinds(h.target), "a clock binds the parameter by the rule")
-						if (!bound.ok) {
-							assert.equal(
-								bound.error.reason._tag === "Refused" ? bound.error.reason.refusal : undefined,
-								clockRule
-							)
-						}
+						assert.ok(
+							bound.ok,
+							"a clock binds a parameter of every int8 type, a domain over another consumer's among them"
+						)
 						return
 					}
 					case "clock keys": {
@@ -595,16 +587,17 @@ export const aClockOrADeclaredFunctionMakesAConsumersDomainsValuesUnderItsKeysAl
 		kills: [
 			{
 				file: "packages/engine/src/check/clock.ts",
-				original:
-					"const isReadingType = (t: ScalarType): t is Int8Type => isInt8Type(t) && ownedLevels(t) <= 1",
-				replacement: "const isReadingType = (t: ScalarType): t is Int8Type => isInt8Type(t)",
-				why: "A clock binds a domain over another consumer's domain, whose values its member's one key would not make; the property fails at a clock of a domain over a consumer's."
+				original: "const isReadingType = (t: ScalarType): t is Int8Type => isInt8Type(t)",
+				replacement:
+					"const isReadingType = (t: ScalarType): t is Int8Type =>\n\tisInt8Type(t) && (t.domain === undefined || t.domain.base.domain === undefined)",
+				why: "A clock refuses a domain over another consumer's domain, though its binding's entry lists every key of its chain; the property fails at a clock of a domain over a consumer's."
 			},
 			{
 				file: "packages/engine/src/program/workload/value.ts",
-				original: "\t\t\t\tif (!Object.hasOwn(binding, name)) {",
-				replacement: '\t\t\t\tif (name === "") {',
-				why: "A clocked member takes a key by a name its binding binds no parameter of; the property fails at one too many."
+				original:
+					"\t\t\t\t\t(Object.keys(entry).length !== 2 || !Array.isArray(listed) || listed.length === 0))",
+				replacement: "\t\t\t\t\t(Object.keys(entry).length !== 2 || !Array.isArray(listed)))",
+				why: "A clocked member's entry takes an empty list of keys; the property fails at one too few."
 			},
 			{
 				file: "packages/engine/src/schema/function.ts",

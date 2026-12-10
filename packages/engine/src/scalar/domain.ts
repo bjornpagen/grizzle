@@ -216,7 +216,7 @@ export const ownedDomainNames = (desc: FieldDesc): ReadonlyArray<string> => {
  * How many consumers' domains a type's chain holds (isOwnedName): its own, then its base's, down to its base type,
  * each a key a cast into its values takes, a cast's target being a domain's chain or no consumer's type.
  */
-export const ownedLevels = (t: ScalarType): number =>
+const ownedLevels = (t: ScalarType): number =>
 	t.domain === undefined ? 0 : (isOwnedName(t.domain.name) ? 1 : 0) + ownedLevels(t.domain.base)
 
 /**
