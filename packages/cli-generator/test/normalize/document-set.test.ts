@@ -62,7 +62,7 @@ export const documentSet = property.explore(setSpace, {
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
 			original: "\treturn tokens === undefined ? undefined : formatPointer(tokens)",
-			replacement: "\treturn tokens !== undefined ? undefined : formatPointer(tokens)",
+			replacement: "\treturn tokens === undefined ? undefined : undefined",
 			why: "A reference's fragment is read as no pointer whenever it holds one, so no reference into another document resolves; the property fails (CATCH's evidence, mutant 0b47ff02a3)."
 		},
 		{
