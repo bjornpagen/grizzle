@@ -138,7 +138,6 @@ const committedZones = [
 	"dsl-engine-index",
 	"dsl-index",
 	"dsl-ir",
-	"dsl-options",
 	"dsl-program",
 	"dsl-public",
 	"dsl-query",

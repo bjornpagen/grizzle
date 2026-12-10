@@ -30,7 +30,6 @@ export const domainZones = [
 	"domain-entry",
 	"dsl-core",
 	"dsl-ir",
-	"dsl-options",
 	"dsl-runtime",
 	"dsl-scalar",
 	"dsl-text-language",
