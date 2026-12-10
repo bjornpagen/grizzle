@@ -2044,8 +2044,7 @@ const deleteOf = (
 			cte: del,
 			columns: returned.map((x) => returnedColumn(col(del, x.alias), x.field.type, x.alias)),
 			relation: name,
-			result: deletedResult(relation),
-			rows: "facts"
+			result: deletedResult(relation)
 		}
 	]
 }
@@ -2245,8 +2244,7 @@ const writesOf = (
 			cte: insert,
 			columns: returned.map((x) => returnedColumn(col(insert, x.alias), x.field.type, x.alias)),
 			relation: name,
-			result: insertedResult(relation, []),
-			rows: "facts"
+			result: insertedResult(relation, [])
 		})
 	}
 	const settable = member.layout.columns.filter((c) => c.settable)
@@ -2305,8 +2303,7 @@ const writesOf = (
 			cte: update,
 			columns: returning.columns,
 			relation: name,
-			result: updatedResult(relation, fields),
-			rows: "facts"
+			result: updatedResult(relation, fields)
 		})
 	}
 	return out
@@ -3351,8 +3348,7 @@ const mergedWrite = (
 			cte: insert,
 			columns: returned.map((r) => returnedColumn(col(insert, r.alias), r.field.type, r.alias)),
 			relation: name,
-			result: insertedResult(relation, []),
-			rows: "facts"
+			result: insertedResult(relation, [])
 		})
 	}
 	const [firstSet, ...restSet] = [...merged.set]
@@ -3538,8 +3534,7 @@ const mergedWrite = (
 			cte: p.part,
 			columns: p.returned.columns,
 			relation: name,
-			result: updatedResult(relation, p.fields),
-			rows: p.rows
+			result: updatedResult(relation, p.fields)
 		})
 	}
 	return returnings

@@ -111,8 +111,6 @@ type UpdateResult = Extract<PutResult, { readonly kind: "update" }>
 export interface FamilyPart {
 	readonly relation: StoredRelationName
 	readonly result: InsertResult | DeleteResult | UpdateResult
-	/** Whether its rows are facts of its relation, or owners' keys, counts and ends alone, a recount's. */
-	readonly rows: "facts" | "counts"
 	readonly width: number
 }
 
@@ -137,7 +135,6 @@ export interface FamilyReturning {
 	readonly columns: ReadonlyArray<ReturnedColumn>
 	readonly relation: StoredRelationName
 	readonly result: FamilyPart["result"]
-	readonly rows: FamilyPart["rows"]
 }
 
 /** Each of `fields` read as `left` equal to it read as `right`, at its type, one equality each: the conjunction an index
@@ -222,7 +219,8 @@ export const updatedResult = (
 
 /**
  * The owner fields a recount returns: the owner's key, then each recounted family's count and ends, each once, the
- * columns it sets: a member's writer holds SELECT on no other column of its owner.
+ * columns it sets: a member's writer holds SELECT on no other column of its owner, whose value the outcome reads from
+ * the owner's other rows (runtime/write/outcome.ts wholeFacts).
  */
 export const recountFields = (
 	owner: RelationInfo,
@@ -394,7 +392,6 @@ export const taggedRows = (
 		parts: mapNonEmpty(returnings, (r) => ({
 			relation: r.relation,
 			result: r.result,
-			rows: r.rows,
 			width: r.columns.length
 		})),
 		returnings,
@@ -722,7 +719,8 @@ export const recountedColumns = (
  * and removals.ts recountOf): for each recounted family, its count and each end its last member carries set to `value`
  * of the last member's column over the owner's stored one, written at its field's type, on the owner rows `reach`
  * joins under the target's alias where any of them changes; returning the owner's key, counts and ends
- * (recountFields), a part of the family write's rows of `counts`; and the copies its other families' owner axes carry
+ * (recountFields), the columns it sets and the only ones its member's writer may read, which the outcome reads as the
+ * owner's whole fact (runtime/write/outcome.ts wholeFacts); and the copies its other families' owner axes carry
  * of a column it changes, which it writes into their members (write/family/copies.ts updateWithCopies), each read of
  * the rows it reaches `reach` names afresh. A recounted family's own members' copies of it are its statement's, which
  * draws such a family's groups whole.
@@ -781,8 +779,7 @@ export const recountUpdate = <L extends RecountedLast>(
 		cte: update,
 		columns: returning.columns,
 		relation: name,
-		result: updatedResult(owner, fields),
-		rows: "counts"
+		result: updatedResult(owner, fields)
 	}
 }
 

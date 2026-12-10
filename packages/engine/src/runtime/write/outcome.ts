@@ -1,8 +1,9 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { detailValue } from "#compiler/codec/read.ts"
 import { tupleConverter } from "#compiler/codec/row.ts"
 import type { RoleRelationName, StoredRelationName } from "#compiler/core/ids.ts"
-import type { TextsId } from "#compiler/core/text.ts"
+import { type TextsId, TextsMap } from "#compiler/core/text.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
@@ -12,7 +13,8 @@ import {
 	outcomeCounts,
 	type RelationCounts,
 	relationIdentity,
-	type Tag
+	type Tag,
+	tagSide
 } from "#compiler/runtime/write/net.ts"
 import { type Fact, factOf } from "#compiler/runtime/write/rows.ts"
 import {
@@ -23,7 +25,6 @@ import {
 	writeRows
 } from "#compiler/runtime/write/steps.ts"
 import type { DrawnBy, KeyHost, Witness } from "#compiler/types/changeset/changeset.ts"
-import type { FamilyPart } from "#compiler/write/family/written.ts"
 
 /** The changes an artifact's statements made. */
 interface WriteChanges {
@@ -31,11 +32,15 @@ interface WriteChanges {
 	readonly counts: ReadonlyArray<RelationCounts>
 }
 
-/** A relation the ChangeSet writes, by name, with the identity its facts are netted across strata by: every field's
- * value (net.ts relationIdentity). */
+/**
+ * A relation the ChangeSet writes, by name, with its fields and the identity of its facts over any of them (net.ts
+ * relationIdentity): its facts are netted across strata by every field's value, a fact's key by its key's, and a fact
+ * no statement returns whole, its owner's columns its member's writer reads alone, by the fields it holds.
+ */
 export interface WrittenOutcome {
 	readonly relation: StoredRelationName
-	readonly identity: (fact: Fact) => TextsId
+	readonly fields: ReadonlyArray<string>
+	readonly identity: (over: ReadonlyArray<string>) => (fact: Fact) => TextsId
 }
 
 /** A relation the ChangeSet writes, by name, with its heading, every field's name and type. */
@@ -50,7 +55,12 @@ export const writtenOutcome =
 	(written: WrittenHeading): WrittenOutcome =>
 		Object.freeze({
 			relation: written.relation,
-			identity: relationIdentity(written.heading, codes)
+			fields: written.heading.map((f) => f.name),
+			identity: (over: ReadonlyArray<string>) =>
+				relationIdentity(
+					written.heading.filter((f) => over.includes(f.name)),
+					codes
+				)
 		})
 
 /** What a write's rows are read by: the relations it writes, and the installation's codes, which a returned row's closed
@@ -148,21 +158,87 @@ const changesConverter = (result: WriteStepResult, codes: Codebook): ChangesConv
 	}
 }
 
+/** One change a write step's row made of a relation's fact, in flight order: its stratum, its tag, the fact as the
+ * step returned it, and its key's identity; a put's update returns the occupant it displaced right before the fact
+ * that replaced it. */
+interface Returned {
+	readonly stratum: number
+	readonly tag: Tag
+	readonly fact: Fact
+	readonly key: TextsId
+}
+
+/** No field of a row known: the row before its key's first change, or absent. */
+const unknownRow: Fact = Object.freeze({ __proto__: null })
+
+/** Whether a tag's change makes its fact absent: a delete's or a displacement's. */
+const removes = (tag: Tag): boolean => tagSide(tag) === "removed"
+
 /**
- * The identity a write step's rows are told apart by: a relation's facts' (`relationIdentity` over its heading), but a
- * family's count statement's, whose rows are its owners' keys, counts and ends alone (write/family/written.ts
- * recountUpdate, FamilyPart `counts`), over exactly those columns, so no identity reads a column its statement did not return. A member's
- * writer reads no other column of its owner, and an owner's change from a member write is that part of it.
+ * Each of `changes`, the rows of one relation in flight order, as the relation's whole fact (`fields`), so every row of
+ * the relation is netted by one identity: a family's recount returns its owner's key, counts and ends alone, the
+ * columns it sets, and changes no other, so each field it does not return is the owner row's at that point, read from
+ * the nearest row of the same key in the same lifetime: the fact before it, the row's last addition, and else the fact
+ * after it, the occupant a later row of the key displaces, each lifted first. A field no row of the key returns, a
+ * column its writer holds no SELECT on, stays unread in every one of its facts alike.
  */
-const stepIdentity = (
-	returned: FamilyPart["rows"],
-	result: WriteStepResult,
-	identity: (fact: Fact) => TextsId,
-	codes: Codebook
-): ((fact: Fact) => TextsId) =>
-	returned === "counts" && result.kind === "update"
-		? relationIdentity(result.columns.slice(0, result.fields.length), codes)
-		: identity
+const wholeFacts = (
+	changes: ReadonlyArray<Returned>,
+	fields: ReadonlyArray<string>
+): ReadonlyArray<Fact> => {
+	const whole = (fact: Fact): boolean => fields.every((f) => Object.hasOwn(fact, f))
+	const lifted: Array<Fact> = changes.map((c) => c.fact)
+	const byKey = new TextsMap<Array<number>>()
+	changes.forEach((c, i) => {
+		const at = byKey.get(c.key)
+		if (at === undefined) {
+			byKey.set(c.key, [i])
+		} else {
+			at.push(i)
+		}
+	})
+	for (const at of byKey.values()) {
+		/** The fields known of the row after the previous change of its key, while the row stands. */
+		let before: Fact = unknownRow
+		/** The fields of the occupant the previous change of its key displaced, which a recount's fact replaces. */
+		let displaced: Fact = unknownRow
+		for (const i of at) {
+			const change = defined(changes[i], "a change of the key")
+			if (removes(change.tag)) {
+				const removed = { ...before, ...change.fact }
+				lifted[i] = removed
+				displaced = removed
+				before = unknownRow
+			} else {
+				const added = whole(change.fact) ? change.fact : { ...displaced, ...change.fact }
+				lifted[i] = added
+				before = added
+				displaced = unknownRow
+			}
+		}
+		/** The fields known of the row before the next change of its key, while the row stands. */
+		let after: Fact = unknownRow
+		for (let n = at.length - 1; n >= 0; n -= 1) {
+			const i = defined(at[n], "a change of the key")
+			const change = defined(changes[i], "a change of the key")
+			const own = defined(lifted[i], "a change's fact")
+			if (removes(change.tag)) {
+				const next = at[n + 1]
+				const recount =
+					next !== undefined &&
+					!removes(defined(changes[next], "the next change").tag) &&
+					!whole(defined(changes[next], "the next change").fact)
+				const removed = recount ? { ...defined(lifted[next], "the recount's fact"), ...own } : own
+				lifted[i] = removed
+				after = removed
+			} else {
+				lifted[i] = { ...after, ...own }
+				after = unknownRow
+			}
+		}
+	}
+	return lifted
+}
 
 /**
  * The changes of an artifact's statements from their rows; `rowsOf(i)` is statement i's rows, none when the runtime
@@ -191,28 +267,38 @@ export const interpretRows = (
 		steps.every((w) => w.step.relation !== relation || w.step.result.kind === "insert")
 	const inserted = [...new Set(context.written.map((w) => w.relation))].filter(insertedOnly)
 	const netted = context.written.filter((w) => !insertedOnly(w.relation))
-	const changes = returned.map(
-		(inStratum) =>
-			new Map(
-				netted.flatMap(({ relation, identity }) => {
-					const own = inStratum.filter((w) => w.step.relation === relation)
-					if (own.length === 0) {
-						return []
+	const changes = returned.map(() => new Map<StoredRelationName, Array<ChangeRow>>())
+	for (const { relation, fields, identity } of netted) {
+		const whole = identity(fields)
+		const own: Array<Returned> = []
+		returned.forEach((inStratum, stratum) => {
+			for (const w of inStratum) {
+				if (w.step.relation !== relation) {
+					continue
+				}
+				const convert = changesConverter(w.step.result, context.codes)
+				const keyOf = identity(w.step.result.key)
+				for (const raw of w.rows) {
+					for (const change of convert(raw)) {
+						own.push({ stratum, tag: change.tag, fact: change.fact, key: keyOf(change.fact) })
 					}
-					const rows: Array<ChangeRow> = []
-					for (const w of own) {
-						const convert = changesConverter(w.step.result, context.codes)
-						const identityOf = stepIdentity(w.returned, w.step.result, identity, context.codes)
-						for (const raw of w.rows) {
-							for (const change of convert(raw)) {
-								rows.push({ identity: identityOf(change.fact), tag: change.tag })
-							}
-						}
-					}
-					return [[relation, rows] as const]
-				})
-			)
-	)
+				}
+			}
+		})
+		const facts = wholeFacts(own, fields)
+		own.forEach((change, i) => {
+			const rows = defined(changes[change.stratum], "the change's stratum")
+			const at = rows.get(relation) ?? []
+			const fact = defined(facts[i], "the change's whole fact")
+			const held = Object.keys(fact)
+			at.push({
+				identity: held.length === fields.length ? whole(fact) : identity(held)(fact),
+				key: change.key,
+				tag: change.tag
+			})
+			rows.set(relation, at)
+		})
+	}
 	return {
 		counts: [
 			...outcomeCounts(

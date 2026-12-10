@@ -2359,8 +2359,7 @@ const redrawnUpdate = (
 		cte: update,
 		columns: returning.columns,
 		relation: name,
-		result: updatedResult(relation, fields),
-		rows: "facts"
+		result: updatedResult(relation, fields)
 	}
 }
 
@@ -2871,8 +2870,7 @@ const insertOf = (
 		cte: insert,
 		columns: returned.map((r) => returnedColumn(col(insert, r.alias), r.field.type, r.alias)),
 		relation: name,
-		result: insertedResult(relation, unseenAt(d.member.uniques)),
-		rows: "facts"
+		result: insertedResult(relation, unseenAt(d.member.uniques))
 	}
 }
 

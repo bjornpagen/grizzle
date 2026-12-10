@@ -5,7 +5,7 @@ import {
 	TupleSet
 } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
-import { Order } from "effect"
+import { Array as Arr, Order } from "effect"
 
 export type Fact = { readonly [field: string]: unknown }
 
@@ -79,8 +79,9 @@ const minus = (a: FactsByTexts, b: FactsByTexts): FactsByTexts => {
  *   only an occupant a put displaced. `netCounts` walks the strata in order with the same cancellation as `netStrata`
  *   and counts the surviving tagged changes. For a single stratum it is the count rules on S and S' exactly. Across
  *   strata it departs from those rules read once over the whole sequence wherever a fact's attribution changes
- *   between strata, because the realization's counts come from the per-stratum RETURNING carriers: a later delete of
- *   an occupant an earlier put displaced returns no row and is not counted; a fact one stratum inserts and a later
+ *   between strata, because the realization's counts come from the per-stratum RETURNING carriers: an occupant a put
+ *   displaced counts deleted once a later delete leaves its key empty, though that delete's row is the put's fact; a
+ *   fact one stratum inserts and a later
  *   one puts again is an exact repeat there, counted under added; and a fact put, deleted and inserted again counts
  *   under the insert that made it present last. So "a fact both requested counts once, under put" holds within one
  *   stratum.
@@ -179,9 +180,13 @@ export const attributeStratum = (
 
 /**
  * The counts netted over the strata in order: an addition cancels a pending removal of the same fact and
- * a removal cancels a pending addition, and each surviving change counts under its tag.
+ * a removal cancels a pending addition, and each surviving change counts under its tag, a surviving displacement as a
+ * deletion where no surviving addition stands at its key (`keyOf`), the row at that key gone.
  */
-export const netCounts = (steps: ReadonlyArray<AttributedChange>): Counts => {
+export const netCounts = (
+	steps: ReadonlyArray<AttributedChange>,
+	keyOf: (identity: FactTexts) => FactTexts
+): Counts => {
 	const added = new TupleMap<FactTexts, "insert" | "put">()
 	const removed = new TupleMap<FactTexts, "delete" | "displaced">()
 	/** A removal cancels a pending addition of the same fact, or is pending itself under its tag. */
@@ -218,8 +223,9 @@ export const netCounts = (steps: ReadonlyArray<AttributedChange>): Counts => {
 			insert += 1n
 		}
 	}
-	for (const tag of removed.values()) {
-		if (tag === "delete") {
+	const held = identitySetOf(Arr.map([...added.keys()], keyOf))
+	for (const [identity, tag] of removed) {
+		if (tag === "delete" || !held.has(keyOf(identity))) {
 			deleted += 1n
 		}
 	}

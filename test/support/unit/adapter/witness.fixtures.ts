@@ -550,7 +550,6 @@ export const originOf = (
 								fields: ["id"],
 								key: [statedFieldName("id")]
 							},
-							rows: "facts",
 							width: 1
 						}
 					]

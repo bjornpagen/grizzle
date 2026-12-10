@@ -32,9 +32,18 @@ const tags = {
 	delete: { side: "removed", rank: 1 }
 } as const satisfies Record<Tag, { readonly side: Side; readonly rank: number }>
 
+/** The side of the change a tag tags: a fact it makes present, or absent. */
+export const tagSide = (tag: Tag): Side => tags[tag].side
+
+/** Why a fact stands in a change, and its key: the tag of the change it stands by, and its key's identity. */
+interface Standing {
+	readonly tag: Tag
+	readonly key: TextsId
+}
+
 /** A change to one relation as a Z-set (core/zset.ts): its facts by identity, each with the tag of the change it
- * stands by. */
-export type RelationChange = ZSet<Tag>
+ * stands by and its key. */
+export type RelationChange = ZSet<Standing>
 
 interface Counts {
 	readonly added: bigint
@@ -42,9 +51,10 @@ interface Counts {
 	readonly put: bigint
 }
 
-/** One returned row of a stratum's statements: a fact it made present or absent, and why. */
+/** One returned row of a stratum's statements: a fact it made present or absent, its key, and why. */
 export interface ChangeRow {
 	readonly identity: TextsId
+	readonly key: TextsId
 	readonly tag: Tag
 }
 
@@ -53,16 +63,19 @@ export interface ChangeRow {
  * that side once, under its tag of highest rank (`tags`). A fact the rows both remove and add, identical in every field,
  * is in S and S' alike (or in neither), so its weights sum to 0 and it is in neither side: the fact set is unchanged
  * for it, as psql leaves it after the DELETE and the INSERT. */
-export const stratumChange = (rows: Iterable<ChangeRow>): ZSet<Tag> => {
+export const stratumChange = (rows: Iterable<ChangeRow>): RelationChange => {
 	const sides = {
-		added: new TextsMap<Weighted<Tag>>(),
-		removed: new TextsMap<Weighted<Tag>>()
+		added: new TextsMap<Weighted<Standing>>(),
+		removed: new TextsMap<Weighted<Standing>>()
 	}
 	for (const row of rows) {
 		const { side, rank } = tags[row.tag]
 		const seen = sides[side].get(row.identity)
-		if (seen === undefined || tags[seen.value].rank < rank) {
-			sides[side].set(row.identity, { weight: weightOf[side], value: row.tag })
+		if (seen === undefined || tags[seen.value.tag].rank < rank) {
+			sides[side].set(row.identity, {
+				weight: weightOf[side],
+				value: { tag: row.tag, key: row.key }
+			})
 		}
 	}
 	return addInto(sides.added, sides.removed)
@@ -78,14 +91,24 @@ export const relationChange = (strata: ReadonlyArray<Iterable<ChangeRow>>): Rela
 	return first === undefined ? noChange : later.reduce(addInto, first)
 }
 
-/** Each standing fact of a netted change counted under its tag: added counts insert additions, generated additions
- * included, put counts put additions, and deleted counts delete removals; a displaced occupant is never counted. */
+/**
+ * Each standing fact of a netted change counted under its tag: added counts insert additions, generated additions
+ * included, put counts put additions, and deleted counts delete removals and every displaced occupant whose key no
+ * standing addition holds, a row the write left gone, which a later stratum deleted after a put replaced it; an
+ * occupant displaced by a fact standing at its key is a replacement, its new fact's count.
+ */
 const countOf = (change: RelationChange): Counts => {
+	const held = new TextsMap<true>()
+	for (const { weight, value } of change.values()) {
+		if (weight > 0) {
+			held.set(value.key, true)
+		}
+	}
 	let added = 0n
 	let put = 0n
 	let deleted = 0n
 	for (const { value } of change.values()) {
-		switch (value) {
+		switch (value.tag) {
 			case "insert":
 				added += 1n
 				break
@@ -96,6 +119,9 @@ const countOf = (change: RelationChange): Counts => {
 				deleted += 1n
 				break
 			case "displaced":
+				if (held.get(value.key) === undefined) {
+					deleted += 1n
+				}
 				break
 		}
 	}
@@ -129,12 +155,14 @@ export interface RelationCounts extends Counts {
  * change is attributed to that stratum's own members, so a standing fact counts under the tag of the stratum that
  * changed it last, as the realization's per-stratum RETURNING carriers give it and as a brute-force oracle counts it.
  * So the counts are the same whichever statement the compiler chose, but follow the strata: sequence(insert(R, [y]),
- * put(R, [y])) over a state without y counts y under added, since the later put is an exact repeat there. The outcome
- * kind follows the counts alone (`outcomeKind`), so a sequence whose only net effect is a displaced occupant is
- * no-change.
+ * put(R, [y])) over a state without y counts y under added, since the later put is an exact repeat there; and
+ * sequence(put(R, [(k, v2)]), delete(R, [(k, v2)])) over (k, v1) counts (k, v1) under deleted, the row at k gone. The
+ * outcome kind follows the counts alone (`outcomeKind`).
  *
  * Facts are compared by fact identity (`identity.ts`): equal exactly when PostgreSQL's equality holds on every field.
- * relationIdentity gives the identity function of a relation's heading.
+ * relationIdentity gives the identity function of a relation's heading, and every row a write's statements return of a
+ * relation is read as that relation's whole fact (runtime/write/outcome.ts interpretRows), so one identity tells its
+ * facts apart across every stratum.
  */
 export const outcomeCounts = (
 	written: ReadonlyArray<StoredRelationName>,

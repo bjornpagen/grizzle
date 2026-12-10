@@ -286,7 +286,7 @@ export const aStampedNestingIsOneStatementWritingItsOwnerAndEveryMemberItsHeadSt
 									return [
 										Arr.dedupe(
 											Arr.flatMap(step.parts, (p) =>
-												p.rows === "facts" ? [String(p.relation)] : []
+												p.result.kind === "insert" ? [String(p.relation)] : []
 											)
 										)
 									]

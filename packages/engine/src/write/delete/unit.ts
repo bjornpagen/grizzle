@@ -1229,8 +1229,7 @@ export const unitSql = (
 			cte: del,
 			columns: returned.map((x) => returnedColumn(col(del, x.alias), x.field.type, x.alias)),
 			relation: relation.name,
-			result: deletedResult(relation),
-			rows: "facts"
+			result: deletedResult(relation)
 		}
 	})
 	return taggedRows(w, ctes, returnings, params)

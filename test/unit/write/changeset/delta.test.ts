@@ -47,6 +47,7 @@ import {
 	fields,
 	id,
 	identitiesOf,
+	keyOf,
 	type NettingFeature,
 	restoredOf,
 	sequences,
@@ -67,7 +68,7 @@ const sideEntries = (
 	Arr.map(
 		Arr.sort(
 			Arr.flatMap([...change], ([id, w]) =>
-				sideOf(w.weight) === side ? [[id, w.value] as const] : []
+				sideOf(w.weight) === side ? [[id, w.value.tag] as const] : []
 			),
 			Order.mapInput(compareTextsIds, ([id]: readonly [TextsId, Tag]): TextsId => id)
 		),
@@ -125,10 +126,18 @@ const strataOf = (sequence: Sequence) => {
 		const removed = [...d.removed.keys(), ...restored]
 		const rows = [
 			...Arr.flatMap(added, (id) =>
-				Arr.map(tagsOf(st.added, id), (tag): ChangeRow => ({ identity: textsId(id), tag }))
+				Arr.map(tagsOf(st.added, id), (tag): ChangeRow => ({
+					identity: textsId(id),
+					key: textsId(keyOf(id)),
+					tag
+				}))
 			),
 			...Arr.flatMap(removed, (id) =>
-				Arr.map(tagsOf(st.removed, id), (tag): ChangeRow => ({ identity: textsId(id), tag }))
+				Arr.map(tagsOf(st.removed, id), (tag): ChangeRow => ({
+					identity: textsId(id),
+					key: textsId(keyOf(id)),
+					tag
+				}))
 			)
 		]
 		const stratum = { s, st, before, after, d, restored, added, removed, rows }
@@ -261,7 +270,7 @@ export const aWritesChangeSummedAsAZSetEqualsTheOraclesNettingOfDeltasAndCountsF
 								"the netted delta is the state difference"
 							)
 						}
-						return { relation, ...oracleNetCounts(theirs) }
+						return { relation, ...oracleNetCounts(theirs, keyOf) }
 					})
 					const counts = outcomeCounts(written, mine)
 					assert.deepEqual(counts, expected, "one entry per written relation, in code point order")
@@ -279,9 +288,15 @@ export const aWritesChangeSummedAsAZSetEqualsTheOraclesNettingOfDeltasAndCountsF
 			},
 			{
 				file: "packages/engine/src/runtime/write/net.ts",
-				original: "\t\tif (seen === undefined || tags[seen.value].rank < rank) {",
-				replacement: "\t\tif (seen === undefined || tags[seen.value].rank > rank) {",
+				original: "\t\tif (seen === undefined || tags[seen.value.tag].rank < rank) {",
+				replacement: "\t\tif (seen === undefined || tags[seen.value.tag].rank > rank) {",
 				why: "A fact several members of one stratum changed on one side stands under its lowest-ranked tag (runtime/write/net.ts stratumChange), so a fact an insert and a put both returned counts under added, and a removal a delete member requested and a put displaced goes uncounted."
+			},
+			{
+				file: "packages/engine/src/runtime/write/net.ts",
+				original: "\t\t\t\tif (held.get(value.key) === undefined) {",
+				replacement: "\t\t\t\tif (held.get(value.key) !== undefined) {",
+				why: "An occupant a put displaced counts deleted where a fact stands at its key and uncounted where its key is left empty (runtime/write/net.ts countOf), so a put followed by a later stratum's delete of its fact answers no-change though the row is gone."
 			}
 		]
 	})

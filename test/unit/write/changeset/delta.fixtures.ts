@@ -32,6 +32,11 @@ const fact = (id: string): Fact => ({ id })
 /** The facts each relation's states are drawn over. */
 const universe = ["a", "b", "c", "d"] as const
 
+/** The key of a model fact: a and b share one, c and d another, so a fact one put displaces can be replaced at its
+ * key or left gone. */
+export const keyOf = (identity: FactTexts): FactTexts =>
+	identity[0] === "a" || identity[0] === "b" ? ["ab"] : ["cd"]
+
 /**
  * The relation names a ChangeSet writes, among them two whose UTF-16 order is not their code point order: U+FF61 is
  * below U+10000 by code point, above it by code unit.

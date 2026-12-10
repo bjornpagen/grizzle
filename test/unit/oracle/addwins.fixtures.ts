@@ -180,15 +180,16 @@ const tally = (xs: Iterable<unknown>, x: unknown) =>
  * An independent reference: per stratum, the facts it made present are counted under put when one of its put
  * members requested them and under insert otherwise, and the facts it made absent under delete when one of its
  * delete members requested them; walking the strata, a change that undoes a pending one of the same fact cancels it,
- * and the counts are the pending changes left at the end.
+ * and the counts are the pending changes left at the end, a pending removal no delete requested counted deleted where
+ * no pending addition stands at its id, the row at that id gone.
  */
 export const referenceCounts = (
 	initial: ReadonlyArray<TaskFact>,
 	layers: ReadonlyArray<ReadonlyArray<Member>>
 ) => {
 	let s = new Map(Arr.map(initial, (f) => [key(f), f]))
-	const pendingAdd = new Map<string, "added" | "put">()
-	const pendingRemove = new Map<string, boolean>()
+	const pendingAdd = new Map<string, { readonly kind: "added" | "put"; readonly id: number }>()
+	const pendingRemove = new Map<string, { readonly deleted: boolean; readonly id: number }>()
 	for (const members of layers) {
 		const of = (op: Op) => {
 			const requested = Arr.filter(members, (m) => m.op === op)
@@ -202,26 +203,30 @@ export const referenceCounts = (
 		for (const f of Arr.flatMap(adding, (m) => m.facts)) {
 			next.set(key(f), f)
 		}
-		for (const k of Arr.filter([...s.keys()], (removed) => !next.has(removed))) {
+		for (const [k, f] of Arr.filter([...s], ([removed]) => !next.has(removed))) {
 			if (pendingAdd.has(k)) {
 				pendingAdd.delete(k)
 			} else {
-				pendingRemove.set(k, deletes.has(k))
+				pendingRemove.set(k, { deleted: deletes.has(k), id: f.id })
 			}
 		}
-		for (const k of Arr.filter([...next.keys()], (made) => !s.has(made))) {
+		for (const [k, f] of Arr.filter([...next], ([made]) => !s.has(made))) {
 			if (pendingRemove.has(k)) {
 				pendingRemove.delete(k)
 			} else {
-				pendingAdd.set(k, puts.has(k) ? "put" : "added")
+				pendingAdd.set(k, { kind: puts.has(k) ? "put" : "added", id: f.id })
 			}
 		}
 		s = next
 	}
+	const standing = new Set(Arr.map([...pendingAdd.values()], (a) => a.id))
+	const kinds = Arr.map([...pendingAdd.values()], (a) => a.kind)
 	return {
-		added: tally(pendingAdd.values(), "added"),
-		deleted: tally(pendingRemove.values(), true),
-		put: tally(pendingAdd.values(), "put")
+		added: tally(kinds, "added"),
+		deleted: BigInt(
+			Arr.filter([...pendingRemove.values()], (r) => r.deleted || !standing.has(r.id)).length
+		),
+		put: tally(kinds, "put")
 	}
 }
 

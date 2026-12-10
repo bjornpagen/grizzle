@@ -82,7 +82,7 @@ export const anInsertsComputedRecordIsEvaluatedOnceByOneCteOfTheStatementWriting
 											Arr.dedupe(
 												Arr.sort(
 													Arr.flatMap(step.parts, (p) =>
-														p.rows === "facts" ? [String(p.relation)] : []
+														p.result.kind === "insert" ? [String(p.relation)] : []
 													),
 													Order.String
 												)

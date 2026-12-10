@@ -960,7 +960,7 @@ const ridingFamily = (
 				readBacks.some((x) =>
 					x.deltas.some((d) => targetOf(d.relation) === r.relation && d.side === "added")
 				) || carries.some((c) => c.relation === r.relation && c.side === "added")
-			if (delta === undefined || !read || r.result.kind !== "insert" || r.rows !== "facts") {
+			if (delta === undefined || !read || r.result.kind !== "insert") {
 				return []
 			}
 			const cte = deltaCteName(delta.relation, "added", supply)

@@ -181,25 +181,14 @@ export const writeRows = (
 ): ReadonlyArray<{
 	readonly step: RowsStep
 	readonly rows: ReadonlyArray<ReadonlyArray<OutputText>>
-	/** What its rows are (FamilyPart `rows`): facts of its relation, or owners' keys, counts and ends alone, a
-	 * recount's, which the outcome tells apart by those columns only. */
-	readonly returned: FamilyPart["rows"]
 }> => {
 	switch (step.kind) {
 		case "write":
-			return [{ step, rows, returned: "facts" }]
+			return [{ step, rows }]
 		case "single":
-			return partRows(step.parts, rows).map(({ part, rows: own }) => ({
-				step: part,
-				rows: own,
-				returned: "facts"
-			}))
+			return partRows(step.parts, rows).map(({ part, rows: own }) => ({ step: part, rows: own }))
 		case "familyWrite":
-			return partRows(step.parts, rows).map(({ part, rows: own }) => ({
-				step: part,
-				rows: own,
-				returned: part.rows
-			}))
+			return partRows(step.parts, rows).map(({ part, rows: own }) => ({ step: part, rows: own }))
 		case "carrier":
 		case "readBack":
 		case "check":
