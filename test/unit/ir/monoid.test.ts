@@ -123,16 +123,15 @@ export const theClosedMonoidsAdmitExactlyTheCarriersWhoseIdentityAndCombineTheir
 		kills: [
 			{
 				file: "packages/engine/src/ir/monoid.ts",
-				original: '\t\tcase "money":\n\t\t\treturn [{ kind: "money"',
-				replacement: '\t\tcase "money":\n\t\tcase "numeric":\n\t\t\treturn [{ kind: "money"',
+				original: "\t\tmoney: always([\n",
+				replacement: `\t\tnumeric: always([\n\t\t\t{ kind: "money", value: defined(MoneyText.parse(\`\${int8Min}\`), "money's least") }\n\t\t]),\n\t\tmoney: always([\n`,
 				why: "max admits a numeric, which has no least value to start from; `identityOf` disagrees with the validators."
 			},
 			{
 				file: "packages/engine/src/ir/monoid.ts",
-				original:
-					'\t\tcase "numeric":\n\t\t\treturn [{ kind: "numeric", value: defined(DecimalText.parse("0"), "0") }]',
+				original: "\t\tnumeric: always([zeroNumeric])\n",
 				replacement:
-					'\t\tcase "numeric":\n\t\t\treturn base.typmod === undefined ? undefined : [{ kind: "numeric", value: defined(DecimalText.parse("0"), "0") }]',
+					'\t\tnumeric: (t: ScalarType) => (baseOf(t).carrier === "numeric" && baseOf(t).typmod === undefined ? undefined : [zeroNumeric])\n',
 				why: "sum refuses numeric of no typmod, numeric's, whose identity its literal validator and whose combine its CHECK admit: summable as it stood before numeric was a declared type, its zero none."
 			}
 		]

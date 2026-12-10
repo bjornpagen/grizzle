@@ -158,122 +158,90 @@ export const combine = <E>(
 		return build.apply(plane.fn, before, delta)
 	})
 
-/** `identity` where `admits` holds of a carrier, else undefined. */
-const over =
-	(
-		admits: (carrier: ScalarType) => boolean,
-		identity: NonEmptyReadonlyArray<TypedLiteral>
-	): MonoidSpec["identityOf"] =>
-	(carrier) =>
-		admits(carrier) ? identity : undefined
-
 /** Whether a type is natural: the builtin domain over bigint whose values are never below zero. */
 const isNatural = (t: ScalarType): boolean => {
 	const { domain } = t
 	return domain?.name === naturalName && baseOf(t).carrier === "int8"
 }
 
-const isSet = (t: ScalarType): boolean => baseOf(t).carrier === "bits"
-
-/** The carriers concat admits: text, refined or not; an accumulator's start, the empty text, is of its language. */
-const isText = (t: ScalarType): boolean => baseOf(t).carrier === "text"
-
 const zeroInteger: TypedLiteral = Object.freeze({ kind: "int", value: 0n })
+const zeroNumeric: TypedLiteral = Object.freeze({
+	kind: "numeric",
+	value: defined(DecimalText.parse("0"), "0")
+})
 const emptySet: TypedLiteral = Object.freeze({ kind: "handles", handles: Object.freeze([]) })
 const emptyText: TypedLiteral = Object.freeze({ kind: "text", value: "" })
 
-/**
- * Sum's identity on a type, its zero, where it has one: an integer type's and a numeric's; none for every
- * other. The carriers sum admits are those with a zero, each an exact one, whose sums never round and whose combine a
- * CHECK proves in exact arithmetic: the integer types, natural and numeric, numeric(p, s) and numeric alike, never a
- * float. numeric's addition is exact at every typmod and at none, its NaN and infinities combining as numeric.c says
- * (scalar/compute/numeric.ts add), and a sum past what its plane holds, numeric(p, s)'s precision or numeric's own
- * limit, is refused with 22003 as an integer's past its width is. Money is none: its exact arithmetic is through its
- * STABLE cast to numeric, which no CHECK holds, and its own addition raises on overflow instead of failing the law, so a
- * sum of money is a numeric or a bigint of its minor units.
- */
-const zeroOf = (t: ScalarType): readonly [TypedLiteral] | undefined => {
-	const base = baseOf(t)
-	switch (base.carrier) {
-		case "numeric":
-			return [{ kind: "numeric", value: defined(DecimalText.parse("0"), "0") }]
-		case "int2":
-		case "int4":
-		case "int8":
-			return [zeroInteger]
-		case "money":
-		case "float4":
-		case "float8":
-		case "bool":
-		case "uuid":
-		case "date":
-		case "inet":
-		case "cidr":
-		case "text":
-		case "bytes":
-		case "sha256":
-		case "code":
-		case "bits":
-		case "range4":
-		case "range8":
-		case "rangeDate":
-		case "vector":
-		case "tsvector":
-		case "exactInteger":
-		case "exactMoney":
-		case "variant":
-			return undefined
-	}
-}
+/** A monoid's identity on a type of one carrier it admits: one literal per plane, or none where the type has none. */
+type CarrierIdentity = (t: ScalarType) => NonEmptyReadonlyArray<TypedLiteral> | undefined
+
+/** An identity that is the same literals on every type of its carrier. */
+const always =
+	(identity: NonEmptyReadonlyArray<TypedLiteral>): CarrierIdentity =>
+	() =>
+		identity
+
+/** An integer carrier's least value, natural's 0. */
+const leastInteger =
+	(carrier: "int2" | "int4" | "int8"): CarrierIdentity =>
+	(t) =>
+		isNatural(t) ? [zeroInteger] : [{ kind: "int", value: integerRanges[carrier][0] }]
 
 /**
- * Max's identity on a type, its least value, where it has one: natural's 0, an integer type's minimum, money's,
- * and an ordered roster's closed id's first handle, which holds its least code; the carriers max admits are those with
- * one. None for every other: an unordered
- * roster's closed id has no min or max (scalar/native.ts unorderedCodeCapabilities), since no handle comes before
- * another, and an empty roster's has no value at all.
+ * The carriers each monoid's step value may be of, each with the monoid's identity on a type of it: the one roster of
+ * what a fold accumulates, which each monoid's identityOf reads (`identityAt`) and the types read too
+ * (types/schema/statements.ts MonoidSql), so the two never differ. count reads no step value, so it admits none here;
+ * its accumulators are naturals.
+ *
+ * - sum: the carriers with a zero, each an exact one, whose sums never round and whose combine a CHECK proves in exact
+ *   arithmetic: the integer types, natural and numeric, numeric(p, s) and numeric alike, never a float. numeric's
+ *   addition is exact at every typmod and at none, its NaN and infinities combining as numeric.c says
+ *   (scalar/compute/numeric.ts add), and a sum past what its plane holds, numeric(p, s)'s precision or numeric's own
+ *   limit, is refused with 22003 as an integer's past its width is. Money is none: its exact arithmetic is through its
+ *   STABLE cast to numeric, which no CHECK holds, and its own addition raises on overflow instead of failing the law, so
+ *   a sum of money is a numeric or a bigint of its minor units.
+ * - or and twos: a set, each plane's identity the empty set.
+ * - max: the carriers with a least value: natural's 0, an integer type's minimum, money's, and an ordered roster's
+ *   closed id's first handle, which holds its least code. An unordered roster's closed id has none (scalar/native.ts
+ *   unorderedCodeCapabilities), since no handle comes before another, and an empty roster's has no value at all.
+ * - concat: text, refined or not; an accumulator's start, the empty text, is of its language.
  */
-const leastOf = (t: ScalarType): readonly [TypedLiteral] | undefined => {
-	if (isNatural(t)) {
-		return [zeroInteger]
-	}
-	const base = baseOf(t)
-	switch (base.carrier) {
-		case "int2":
-		case "int4":
-		case "int8":
-			return [{ kind: "int", value: integerRanges[base.carrier][0] }]
-		case "code": {
-			const [first] = base.roster.handles
-			return base.caps.includes("minMax") && first !== undefined
+export const stepCarriers = Object.freeze({
+	count: Object.freeze({}),
+	sum: Object.freeze({
+		int2: always([zeroInteger]),
+		int4: always([zeroInteger]),
+		int8: always([zeroInteger]),
+		numeric: always([zeroNumeric])
+	}),
+	or: Object.freeze({ bits: always([emptySet]) }),
+	twos: Object.freeze({ bits: always([emptySet, emptySet]) }),
+	max: Object.freeze({
+		int2: leastInteger("int2"),
+		int4: leastInteger("int4"),
+		int8: leastInteger("int8"),
+		code: (t: ScalarType): NonEmptyReadonlyArray<TypedLiteral> | undefined => {
+			const base = baseOf(t)
+			const first = base.carrier === "code" ? base.roster.handles[0] : undefined
+			return base.carrier === "code" && base.caps.includes("minMax") && first !== undefined
 				? [{ kind: "handle", handle: first }]
 				: undefined
-		}
-		case "money":
-			return [{ kind: "money", value: defined(MoneyText.parse(`${int8Min}`), "money's least") }]
-		case "numeric":
-		case "float4":
-		case "float8":
-		case "bool":
-		case "uuid":
-		case "date":
-		case "inet":
-		case "cidr":
-		case "text":
-		case "bytes":
-		case "sha256":
-		case "bits":
-		case "range4":
-		case "range8":
-		case "rangeDate":
-		case "vector":
-		case "tsvector":
-		case "exactInteger":
-		case "exactMoney":
-		case "variant":
-			return undefined
+		},
+		money: always([
+			{ kind: "money", value: defined(MoneyText.parse(`${int8Min}`), "money's least") }
+		])
+	}),
+	concat: Object.freeze({ text: always([emptyText]) })
+}) satisfies { readonly [M in MonoidName]: Readonly<Record<string, CarrierIdentity>> }
+
+/** A monoid's identity on a type, read off its carriers (stepCarriers): undefined where it admits no type of its carrier. */
+const identityAt =
+	(carriers: Readonly<Record<string, CarrierIdentity>>): MonoidSpec["identityOf"] =>
+	(t) => {
+		const { carrier } = baseOf(t)
+		const identity = Object.hasOwn(carriers, carrier) ? carriers[carrier] : undefined
+		return identity === undefined ? undefined : identity(t)
 	}
-}
 
 /** A monoid of `planes`, its commutativity theirs. */
 const monoid = (spec: Omit<MonoidSpec, "commutative">): MonoidSpec =>
@@ -287,21 +255,21 @@ const count = monoid({
 	name: "count",
 	planes: [{ fn: "add", delta: "step" }],
 	step: "none",
-	identityOf: over(isNatural, [zeroInteger])
+	identityOf: (t) => (isNatural(t) ? [zeroInteger] : undefined)
 })
 
 const sum = monoid({
 	name: "sum",
 	planes: [{ fn: "add", delta: "step" }],
 	step: "value",
-	identityOf: zeroOf
+	identityOf: identityAt(stepCarriers.sum)
 })
 
 const or = monoid({
 	name: "or",
 	planes: [{ fn: "union", delta: "step" }],
 	step: "value",
-	identityOf: over(isSet, [emptySet])
+	identityOf: identityAt(stepCarriers.or)
 })
 
 /** Two planes over a set: the handles some step sets, and the handles two steps set. */
@@ -312,14 +280,14 @@ const twos = monoid({
 		{ fn: "union", delta: "met" }
 	],
 	step: "value",
-	identityOf: over(isSet, [emptySet, emptySet])
+	identityOf: identityAt(stepCarriers.twos)
 })
 
 const max = monoid({
 	name: "max",
 	planes: [{ fn: "greatest", delta: "step" }],
 	step: "value",
-	identityOf: leastOf
+	identityOf: identityAt(stepCarriers.max)
 })
 
 /**
@@ -332,7 +300,7 @@ const concat = monoid({
 	name: "concat",
 	planes: [{ fn: "concat", delta: "step" }],
 	step: "value",
-	identityOf: over(isText, [emptyText])
+	identityOf: identityAt(stepCarriers.concat)
 })
 
 /** The admitted monoids, by name. */
@@ -358,7 +326,7 @@ const sumOfNone = (result: ScalarType): readonly [] | readonly [TypedLiteral] =>
 		case "int2":
 		case "int4":
 		case "int8":
-			return defined(zeroOf(result), "an exact sum's zero")
+			return [defined(identityAt(stepCarriers.sum)(result), "an exact sum's zero")[0]]
 		case "exactInteger":
 			return [zeroInteger]
 		case "money":

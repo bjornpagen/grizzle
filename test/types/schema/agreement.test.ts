@@ -126,8 +126,9 @@ export const schemas = agreement(
 			},
 			{
 				file: "packages/engine/src/ir/monoid.ts",
-				original: '\t\t\treturn base.caps.includes("minMax") && first !== undefined',
-				replacement: "\t\t\treturn first !== undefined",
+				original:
+					'\t\t\treturn base.carrier === "code" && base.caps.includes("minMax") && first !== undefined',
+				replacement: '\t\t\treturn base.carrier === "code" && first !== undefined',
 				why: "max admits a closed id of an unordered roster (ir/monoid.ts bounded), which has no least value and no order, so the engine admits the planted fold where the types refuse it; the unorderedMax probe fails."
 			},
 			{

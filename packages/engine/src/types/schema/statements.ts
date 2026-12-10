@@ -1,6 +1,7 @@
 import type { Delivering } from "#compiler/core/phantom.ts"
 import type { MonoidName } from "#compiler/core/writings.ts"
-import type { SqlTag } from "#compiler/scalar/registry.ts"
+import type { stepCarriers } from "#compiler/ir/monoid.ts"
+import type { carrierSql, SqlTag } from "#compiler/scalar/registry.ts"
 import type { ScalarHelpers } from "#compiler/types/compute/compute.ts"
 import type { Scalar } from "#compiler/types/compute/scalar.ts"
 import type {
@@ -483,14 +484,15 @@ export type MemberRelationOf<Fa> = Fa extends { readonly family: Side<infer R> }
 /** The relation a family's slots count over, which a fold's end reads. */
 export type OwnerRelationOf<Fa> = Fa extends { readonly slots: Fin<infer O, string> } ? O : never
 
-/** The SQL types a monoid's step value may be of: exact numbers for sum, sets for or and twos, least-valued ones for max. */
+/**
+ * The SQL types a monoid's step value may be of: those of the carriers the engine's roster admits for it
+ * (ir/monoid.ts stepCarriers), each carrier's SQL type (scalar/registry.ts carrierSql), so the types admit a step value
+ * exactly where the compile does: exact numbers for sum, sets for or and twos, least-valued ones for max, a text for
+ * concat, and none for count.
+ */
 type MonoidSql = {
-	readonly count: never
-	readonly sum: "int2" | "int4" | "int8" | "numeric" | "money"
-	readonly or: "bit"
-	readonly twos: "bit"
-	readonly max: "int2" | "int4" | "int8" | "code" | "money"
-	readonly concat: "text"
+	readonly [N in MonoidName]: (typeof carrierSql)[keyof (typeof stepCarriers)[N] &
+		keyof typeof carrierSql]
 }
 
 type NameOfMonoid<M> = M extends Monoid<infer N> ? N : never
