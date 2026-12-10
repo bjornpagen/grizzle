@@ -93,8 +93,9 @@ import type {
  *   the target snapshot
  *   (adapter/admission/drift.ts; edits are allowed, drift is not), with every mismatch; `unchecked`, a drift check
  *   that reached no verdict, because the snapshot did not render, the ledger or the catalog could not be read, or the
- *   replay that builds the snapshot beside the schema was refused, and the check changed nothing: it rolled back; or
- *   `proofs`, a drift check that found no drift whose proofs could not be recorded, the catalog the snapshot's.
+ *   replay that builds the snapshot beside the schema was refused, and the check changed nothing: it rolled back;
+ *   `proofs`, a drift check that found no drift whose proofs could not be recorded, the catalog the snapshot's; or
+ *   `sizes`, the sizes of the relations counted empty not stated unknown after the check, the catalog the snapshot's.
  *
  * The stage says where the command stopped, and so, by the command that stopped there, what the database holds (the
  * outcome of cli/report.ts CommandRefused, by the stages of the reasons each command can raise); what the operator does
@@ -123,6 +124,7 @@ type MigrateStage =
 	| "drift"
 	| "unchecked"
 	| "proofs"
+	| "sizes"
 	| "uninstall"
 	| "database"
 	| "orphans"
@@ -169,6 +171,7 @@ export type MigrateFix =
 	| "drift"
 	| "unchecked"
 	| "proofs"
+	| "sizes"
 	| "uninstall"
 	| "uninstallRefused"
 	| "database"
@@ -1389,6 +1392,20 @@ export class ProofsUnrecorded extends Data.TaggedError("ProofsUnrecorded")<{
 }
 
 /**
+ * The drift check of `schema` found no drift and its proofs stand, but the sizes of its tables and indexes counted empty
+ * could not be stated unknown (apply.ts sizesUnknown): every folder applied and the catalog is the snapshot's, and a
+ * rerun states them.
+ */
+export class SizesUnstated extends Data.TaggedError("SizesUnstated")<{
+	readonly schema: string
+	readonly failure: StatementFailure
+}> {
+	override get message(): string {
+		return `every folder of ${this.schema} is applied and its catalog is the snapshot's, but the sizes of its relations counted empty could not be stated unknown: ${failureText(this.failure)}`
+	}
+}
+
+/**
  * The drift check of `schema` reached no verdict: the snapshot's installation does not render (a CompileError), its
  * ledger could not be read, the replay that builds the snapshot beside it was refused, or the catalog could not be read.
  * A StatementFailure here is a read's.
@@ -1502,6 +1519,7 @@ export type ApplyReason =
 	| FileCommitRefused
 	| FileCommitLost
 	| ProofsUnrecorded
+	| SizesUnstated
 	| OrphansUnadopted
 
 /** Why `grizzle roles` stopped (uninstall.ts installationRoles). */
@@ -1571,6 +1589,7 @@ const stageOf = {
 	Drifted: "drift",
 	DriftUnchecked: "unchecked",
 	ProofsUnrecorded: "proofs",
+	SizesUnstated: "sizes",
 	NamespaceUnread: "uninstall",
 	UninstallRefused: "uninstall",
 	DatabaseUnread: "database",
@@ -1750,6 +1769,8 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return uncheckedFix(reason.failure)
 		case "ProofsUnrecorded":
 			return failureFix(reason.failure, "proofs")
+		case "SizesUnstated":
+			return failureFix(reason.failure, "sizes")
 		case "UninstallRefused":
 			return failureFix(reason.failure, uninstallFix(reason.failure))
 		case "DatabaseUnfit":
@@ -1840,6 +1861,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "Drifted":
 			case "DriftUnchecked":
 			case "ProofsUnrecorded":
+			case "SizesUnstated":
 				return reason.schema
 		}
 	}
@@ -1898,6 +1920,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "Drifted":
 			case "DriftUnchecked":
 			case "ProofsUnrecorded":
+			case "SizesUnstated":
 			case "NamespaceUnread":
 			case "UninstallRefused":
 			case "DatabaseUnread":
@@ -1939,6 +1962,7 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "RecordFailed":
 			case "FileCommitRefused":
 			case "ProofsUnrecorded":
+			case "SizesUnstated":
 			case "NamespaceUnread":
 			case "UninstallRefused":
 			case "DatabaseUnread":

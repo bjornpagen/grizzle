@@ -605,6 +605,23 @@ migration's file state none, since no count read their statements; a statement t
 shared memory stops with SQLSTATE 53200, rolled back whole: the refusal (LockTableExhausted) keeps PostgreSQL's message,
 names `max_locks_per_transaction`, and states the six settings it read from the server.
 
+Every `grizzle migrate` ends, after the drift check and whether or not it applied anything, with one statement per
+installation that states each of its tables and indexes that pg_class counts empty (`reltuples` 0) of unknown size
+(`pg_restore_relation_stats(..., 'reltuples', -1)`, its pages kept; stage `sizes`, `SizesUnstated`). PostgreSQL counts
+a table empty while it holds rows when a VACUUM or an ANALYZE meets a load still open: an insert in progress is no live
+row to either (pruneheap.c, analyze.c), and every later VACUUM that reads part of the table spreads that density of 0
+over the pages it skips (vacuum.c `vac_estimate_reltuples`), so the count stays near 0 however the table grows, until an
+ANALYZE. Counted empty, every index path of a keyed read costs a row, and a planner with no plan advice keeps the index
+made last, a filter over every row that index's prefix holds: a keyed read of a million-row table filtered 930,000 rows
+in 143 ms where the key's probe takes 0.05 ms. Of unknown size, the planner sizes the table by its pages as they stand
+and its rows' width, as it does one never vacuumed, and the key wins; a size an ANALYZE or a VACUUM measured, anything
+but 0, is kept. The statement takes each relation's SHARE UPDATE EXCLUSIVE lock, as ANALYZE does, which no write
+conflicts with. A load still meets the hazard between migrations, so a load ANALYZEs the tables it wrote once its
+batches have committed, at the end of each phase and after its first batches: ANALYZE samples blocks at random, counts
+only committed rows, and never reads the count it replaces, so it heals what a VACUUM left; autovacuum's own ANALYZE heals
+it too, but only once its threshold and naptime pass, and never after fewer than 50 changes. ANALYZE a table only once
+rows have committed in it: over an empty one it counts 0 again.
+
 Build each `DbLayer` once per process, in module scope. Building it reads the login's served file once and rebuilds what
 runs each of its programs: the parameters' codecs, the rows' readers, the refusal classifier and the prologue, under
 the codes of the rosters the file holds. It compiles nothing and evaluates no schema, so it costs tens of milliseconds

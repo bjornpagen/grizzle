@@ -203,6 +203,7 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "Drifted":
 		case "DriftUnchecked":
 		case "ProofsUnrecorded":
+		case "SizesUnstated":
 		case "NamespaceUnread":
 		case "UninstallRefused":
 		case "DatabaseUnread":

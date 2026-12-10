@@ -255,6 +255,8 @@ export const migrateFix: Readonly<Record<MigrateFix, string>> = {
 		"the check changed nothing: run grizzle drift again, and report it with this output if it is refused the same way",
 	proofs:
 		"every folder applied and the catalog is the snapshot's: run grizzle migrate again, which checks it again and records its proofs",
+	sizes:
+		"every folder applied and the catalog is the snapshot's: run grizzle migrate again, which states the sizes of the relations counted empty unknown",
 	uninstall:
 		"nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again",
 	uninstallRefused:

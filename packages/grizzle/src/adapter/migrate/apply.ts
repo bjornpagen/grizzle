@@ -56,6 +56,7 @@ import {
 	OwnedByAnother,
 	OwnerUnread,
 	ProofsUnrecorded,
+	SizesUnstated,
 	SurveyFailed,
 	type RecordPlace,
 	RecordFailed,
@@ -244,6 +245,10 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  * snapshot's. Drift is refused with every mismatch (edits
  * are allowed, drift is not).
  *
+ * Last, each schema's tables and indexes that pg_class counts empty (reltuples 0), as a VACUUM during a load leaves them,
+ * are stated of unknown size (countedEmpty, sizesUnknown), one statement apart, also when nothing was pending, so a
+ * keyed read the planner prices without plan advice probes its key rather than a filter through the index made last.
+ *
  * What an apply did to one schema.
  */
 export interface SchemaApplyReport {
@@ -430,6 +435,62 @@ const guardedTables: CatalogQuery<string> = (() => {
 		what: "a guarded table",
 		row: ([schema, name]) =>
 			schema === undefined || name === undefined ? undefined : `${schema}.${name}`
+	}
+})()
+
+/**
+ * The tables and indexes of the schemas $1 that pg_class counts empty while they may hold rows (reltuples 0), each stated
+ * of unknown size (pg_restore_relation_stats `reltuples` -1, relpages and the rest kept), one row each, `true`, the
+ * function's answer where it stated it (its `false`, a warning's, is no row this read takes): what migrate leaves its
+ * levels' relations in at its end (sizesUnknown). Tables and indexes: a partial index is sized by its own count
+ * (plancat.c get_relation_info), any other by its table's; a partitioned table or index stores no page and is never
+ * counted.
+ *
+ * A count of 0 is a measurement PostgreSQL keeps. A VACUUM that meets a load still open counts none of its rows
+ * (pruneheap.c counts an insert in progress as no live tuple), and every later VACUUM that scans a part of the table
+ * spreads that density of 0 over the pages it skips (vacuum.c vac_estimate_reltuples): the table is counted near empty
+ * however it grows, until an ANALYZE. Counted empty, every path of a read estimates a row, every index path of a keyed
+ * read costs alike, and PostgreSQL keeps the one it met first, the index created last (plancat.c, pathnode.c add_path),
+ * a filter over every row the index's prefix holds where the key probes one. Unknown (-1), the planner sizes the table
+ * by its pages as they stand and its rows' width (tableam.c table_block_relation_estimate_size), as it does a table
+ * never vacuumed, so it tracks the table's growth, a VACUUM extrapolates from its own sample rather than a density of 0,
+ * and the key probes its row. A size an ANALYZE or a VACUUM measured, anything but 0, is kept. The statement takes each
+ * relation's SHARE UPDATE EXCLUSIVE lock, as ANALYZE does, which no write conflicts with, and changes pg_class
+ * transactionally, so every plan cached over the relation is planned again. The migration identity owns every relation
+ * it states (MAINTAIN), the drift check having found the levels' catalog the snapshot's. The relations are read by their
+ * namespaces (sql/catalog.ts namespaceMemberCte), before their locks: an ANALYZE that commits between the read and a
+ * relation's lock has its count stated unknown again, which sizes the table by its pages, never the tie of a count of 0.
+ */
+const countedEmpty: CatalogQuery<string> = (() => {
+	const c = C.namespaceMembers("pg_class", "c")
+	const n = C.from("pg_namespace", "n")
+	return {
+		sql: emitCatalog(
+			C.withCtes(
+				[C.namespaceMemberCte(C.namespacesNamed(C.arrayParam(1, "text")))],
+				C.query(
+					[
+						C.asText(
+							C.catalogCall("pg_restore_relation_stats", [
+								C.text("schemaname"),
+								C.asText(n.col("nspname")),
+								C.text("relname"),
+								C.asText(c.col("relname")),
+								C.text("reltuples"),
+								C.literal("-1", "real")
+							])
+						)
+					],
+					[C.inNamespace(c.item, n, c.col("relnamespace"))],
+					[
+						C.inList(c.col("relkind"), C.letters(["r", "i"])),
+						C.eq(c.col("reltuples"), C.literal("0", "real"))
+					]
+				)
+			)
+		),
+		what: "a relation's size stated",
+		row: ([restated]) => (restated === "true" ? restated : undefined)
 	}
 })()
 
@@ -1724,6 +1785,29 @@ const recordProofs = (
 }
 
 /**
+ * The tables and indexes of `target`'s levels counted empty stated of unknown size (countedEmpty), in one statement
+ * apart, after every schema's drift check, the last of every apply, whatever it ran: a migrate that applies nothing heals what a VACUUM counted
+ * during a load since the last. A failure is SizesUnstated.
+ */
+const sizesUnknown = (
+	session: MigrationSession,
+	target: Checked
+): Effect.Effect<void, MigrateError<ApplyReason>> =>
+	session
+		.apart([
+			oneShotStatement(countedEmpty.sql, [
+				textArrayParam(Arr.map(target.snapshot.levels, (l) => l.schema))
+			])
+		])
+		.pipe(
+			Effect.flatMap((answers) =>
+				Effect.fromResult(apartRows(countedEmpty, sentAnswer(answers, 0)))
+			),
+			Effect.asVoid,
+			Effect.mapError((failure) => stopped(new SizesUnstated({ schema: target.schema, failure })))
+		)
+
+/**
  * Applies every committed target on a session: binds every target (checkTargets) to the session's installation before
  * a statement is sent, then applies them (applyChecked). A refusal of any schema's binding runs no statement of any
  * folder.
@@ -1752,7 +1836,9 @@ export const driftOnSession = Effect.fn("driftOnSession")(function* (
  * Applies every checked target on a session: plans every schema and resolves every login's sign-in (sign-in.ts), then
  * drops the orphaned roles of the targets the database holds no ledger of (orphans.ts), which their files create, then
  * runs the plans in order, then sets every login's sign-in, then gives the decoder logins their replication right, then
- * checks every schema's drift, recording each one's proofs once its check found no drift, under its apply lock.
+ * checks every schema's drift, recording each one's proofs once its check found no drift, under its apply lock; last,
+ * once every schema's catalog is its snapshot's, so every relation of its levels is one it installed and owns, it states
+ * the size of each of them counted empty unknown (sizesUnknown).
  */
 const applyChecked = Effect.fn("applyChecked")(function* (
 	session: MigrationSession,
@@ -1783,6 +1869,9 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 	for (const p of planned) {
 		const verdict = yield* checkDrift(session, p.checked, { kind: "surveyed", held: p.proofs })
 		yield* recordProofs(session, p.checked, verdict)
+	}
+	for (const p of planned) {
+		yield* sizesUnknown(session, p.checked)
 	}
 	return reports
 })

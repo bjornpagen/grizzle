@@ -86,6 +86,7 @@ const raisedBy: { readonly [T in MigrateReason["_tag"]]: ReadonlyArray<Command> 
 	FileCommitRefused: applies,
 	FileCommitLost: applies,
 	ProofsUnrecorded: applies,
+	SizesUnstated: applies,
 	OrphansUnadopted: applies,
 	DatabaseUnread: none,
 	DatabaseUnfit: none,

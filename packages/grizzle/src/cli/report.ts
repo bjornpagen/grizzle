@@ -79,7 +79,8 @@ const migrateOutcome: { readonly [S in StageOf<ApplyReason>]: MigrateOutcome } =
 	replication: "noVerdict",
 	drift: "drifted",
 	unchecked: "noVerdict",
-	proofs: "applied"
+	proofs: "applied",
+	sizes: "applied"
 }
 
 /** The outcome of each stage a reason of `grizzle drift` stops at. */

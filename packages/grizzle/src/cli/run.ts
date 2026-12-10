@@ -92,6 +92,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "FileCommitLost":
 		case "DriftUnchecked":
 		case "ProofsUnrecorded":
+		case "SizesUnstated":
 		case "NamespaceUnread":
 		case "UninstallRefused":
 		case "DatabaseUnread":

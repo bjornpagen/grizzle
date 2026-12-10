@@ -126,6 +126,7 @@ export const catalogFunctions = [
 	"pg_notify",
 	"pg_relation_filenode",
 	"pg_replication_slot_advance",
+	"pg_restore_relation_stats",
 	"pg_terminate_backend",
 	"pg_try_advisory_lock",
 	"pg_wal_lsn_diff",

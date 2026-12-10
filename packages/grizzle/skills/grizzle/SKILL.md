@@ -750,6 +750,7 @@ by what it found: a read the server refused and a lost connection stop at one st
 | drift | undo the change made outside a migration, or reach the snapshot with a new migration (grizzle generate <config> --custom --name <name>) |
 | unchecked | the check changed nothing: run grizzle drift again, and report it with this output if it is refused the same way |
 | proofs | every folder applied and the catalog is the snapshot's: run grizzle migrate again, which checks it again and records its proofs |
+| sizes | every folder applied and the catalog is the snapshot's: run grizzle migrate again, which states the sizes of the relations counted empty unknown |
 | uninstall | nothing was dropped: revoke or drop what the DETAIL names in the database it names, a grant to a role of the installation made outside it, then run grizzle uninstall again |
 | uninstallRefused | nothing was dropped: fix what the server's refusal names, then run grizzle uninstall again |
 | database | nothing was made or dropped: fix what the server's refusal names (a database of that name standing, a template another session is connected to, a leader streaming from a slot of the database, or the migration identity without CREATEDB), then run it again |
@@ -762,6 +763,8 @@ and a rerun resumes at it. At `drift`, every folder applied but the catalog diff
 the drift check reached no verdict: the snapshot did not render, the ledger or the catalog could not be read, or the
 snapshot could not be built beside the schema to compare; the check changed nothing, since it rolls back. At `proofs`,
 the drift check found no drift but could not record its proofs: every folder applied and the catalog is the snapshot's. At
+`sizes`, the tables and indexes pg_class counts empty could not be stated of unknown size after the check: every
+folder applied and the catalog is the snapshot's. At
 `uninstall`, the installation's roles or schemas could not be read, or PostgreSQL refused the one transaction that drops
 them, most often DROP ROLE with 2BP01 while a role holds a privilege or an object in another database, its DETAIL naming
 that database; nothing was dropped. A refusal
