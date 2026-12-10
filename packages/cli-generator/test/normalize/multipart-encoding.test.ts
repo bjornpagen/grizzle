@@ -125,7 +125,7 @@ export const multipartEncoding = property.explore(multipartSpace, {
 			original:
 				'after(typing.findings, step))\n\t)\n\tif (Step.$is("Refused")(headers)) {\n\t\treturn headers\n\t}',
 			replacement:
-				'after(typing.findings, step))\n\t)\n\tif (Step.$is("Refused")(headers)) {\n\t\treturn Step.Refused({ cause: headers.cause, findings: [...headers.findings, ...Arr.map(Option.toArray(ruleTyping(input, typing.value).unsupported), Finding.ElementRefusal)] })\n\t}',
+				'after(typing.findings, step))\n\t)\n\tif (Step.$is("Refused")(headers)) {\n\t\treturn Step.Refused({ cause: headers.cause, findings: [...headers.findings, ...ruleTyping(input, typing.value).pipe(Result.getFailure, Option.map((cause) => Finding.ElementRefusal(cause)), Option.toArray)] })\n\t}',
 			why: "A part refused by its header also reports the refusal of its unsupported style, as buildRule did when it fell through a header refusal; the property fails."
 		}
 	]
@@ -183,13 +183,13 @@ export const positionalEncoding = property.explore(positionalSpace, {
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
 			original: 'if (Transfer.$is("Base64")(transfer)) {',
-			replacement: "if (false) {",
+			replacement: 'if (Transfer.$is("Base64")(transfer) && findings.length < 0) {',
 			why: "A nested part's base64 transfer encoding is accepted, so the part is sent unencoded where nothing can carry the encoding; the property fails (CATCH's evidence, mutant 47c486a7d2)."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
 			original: "if (nests(node)) {",
-			replacement: "if (true) {",
+			replacement: "if (nests(node) || headers.findings.length >= 0) {",
 			why: "Every nested part is refused as nesting too deep, so a form-data part nesting its first level is refused; the property fails (CATCH's evidence, mutant 0f8cd859c7)."
 		},
 		{
