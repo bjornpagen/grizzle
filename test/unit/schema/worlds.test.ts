@@ -338,13 +338,6 @@ export const queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryA
 				original: '\t\tcase "members":\n\t\t\treturn []\n',
 				replacement: '\t\tcase "members":\n\t\t\treturn undefined\n',
 				why: "analyzeWorld refuses a query entry whose rows are told apart as a set's members alone as a union of several heading groups (analysis/derived/world.ts worldKeys): the kept case's L1a, which the program lowers, is refused as a query entry."
-			},
-			{
-				file: "packages/text/src/regex/parse.ts",
-				original:
-					'\t\tif (this.#is("?", 0)) {\n\t\t\tthis.#pos += 1\n\t\t\treturn { min: 0, max: 1 }',
-				replacement: '\t\tif (this.#is("?", 0)) {\n\t\t\t{}\n\t\t\treturn { min: 0, max: 1 }',
-				why: "Operator mutant 881b240abf at packages/text/src/regex/parse.ts:383 in <module>: `this.#pos += 1` becomes `{}`; the property fails (the census, lane TESTPOLICY2)."
 			}
 		]
 	})
@@ -412,14 +405,5 @@ export const loginAdmissionRefusesEachLoginAtItsFirstRoleBreakingALoginRuleByTha
 			name: "each role over the login's base, named apart from it, in one login"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/scalar/literal.ts",
-				original:
-					'return typeof value === "bigint" ? Result.ok(value) : Result.err("integerType")\n\t\tcase "numeric":\n\t\t\tif (typeof value === "number") {\n\t\t\t\treturn Result.err("decimalNumber")\n\t\t\t}\n\t\t\treturn Numeric.parse(value)',
-				replacement:
-					'if (typeof value === "number") {     return Result.err("decimalNumber")    }    return Numeric.parse(value)   case "numeric":    return typeof value === "bigint" ? Result.ok(value) : Result.err("integerType")',
-				why: 'Operator mutant 74ae3ef517 at packages/engine/src/scalar/literal.ts:83 in hostLiteral: `return typeof value === "bigint" ? Result.ok(value) : Result.err("integerType")   case "numeric":    if (typeof value === "number") {     return Result.err("decimalNumber")    }    return Numeric.parse(value)` becomes `if (typeof value === "number") {     return Result.err("decimalNumber")    }    return Numeric.parse(value)   case "numeric":    return typeof value === "bigint" ? Result.ok(value) : Result.err("integerType")`; the property fails (the census, lane TESTPOLICY2).'
-			}
-		]
+		kills: []
 	})

@@ -167,16 +167,7 @@ export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFa
 		},
 		budget: { floor: 25 },
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/core/identity.ts",
-				original:
-					'\t\t\treservedLead(conversion)\n\t\t\t\t? Result.err({ kind: "reserved", conversion })\n\t\t\t\t: Result.ok(schemaName(declared))',
-				replacement:
-					'\t\t\treservedLead(conversion)\n\t\t\t\t? Result.ok(schemaName(declared))\n\t\t\t\t: Result.err({ kind: "reserved", conversion })',
-				why: "Operator mutant (arm-swap) in parseSchemaName: its pg_ arms swapped, so a pg_ conversion is admitted and every other schema name refused as reserved; the property fails (lane CATCH, grizzle 0baff5d6, quoted as the fault reads since lane REDFIX2)."
-			}
-		]
+		kills: []
 	})
 
 /**
@@ -360,7 +351,7 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 			{
 				file: "test/support/worlds/model/session/keys.ts",
 				original: "\t\t\tif (!keyedApart(base, x, y)) {",
-				replacement: "\t\t\tif (true) {",
+				replacement: "\t\t\tif (!keyedApart(base, x, y) || i >= 0) {",
 				why: "The semantics tells no two arms apart by a keyed row: grizzle keys the kept union of Doc where words is 0 and where it is 1 by its doc, which the semantics calls no key, an unsound proof."
 			},
 			{

@@ -74,19 +74,6 @@ export const aCastIntoAnExactIntegerIsAdmittedExactlyWhereItsPreconditionsArePro
 						"const integralNarrowing: Totality = requires([finite(0), integral(0), fits])\n",
 					replacement: "const integralNarrowing: Totality = requires([finite(0), fits])\n",
 					why: "A numeric into an exact integer needs no integrality, as numeric into an integer rounds: the consumer's parseNumeric form is admitted, its fractions cast into an exact integer no cast rounds into; the property fails."
-				},
-				{
-					file: "packages/engine/src/scalar/compute/registry.ts",
-					original:
-						'\t\texactInteger: fromNumeric("exactInteger", integralNarrowing, "immutable")\n',
-					replacement: "",
-					why: "No cast from numeric into an exact integer, as before: numeric(30, 0) widened is refused at compile, PostgreSQL having no cast between these types that grizzle admits; the property fails."
-				},
-				{
-					file: "packages/engine/src/scalar/compute/registry.ts",
-					original: '\t\texactInteger: fromText("exactInteger")\n',
-					replacement: "",
-					why: "No parse of a text into an exact integer, as before: the guarded parse in one step is refused at compile; the property fails."
 				}
 			]
 		}

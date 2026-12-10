@@ -167,6 +167,14 @@ export const aSchemaNameIsRefusedAsReservedExactlyWhenItsConversionLeadsItsRoles
 					'const reservedLead = (lead: string): boolean => lead === "pg" || lead.startsWith("pg_")',
 				replacement: 'const reservedLead = (lead: string): boolean => lead.startsWith("pg_")',
 				why: "A schema named pg is admitted, so its logins and roles install as pg__<name>, which PostgreSQL refuses; the property fails at pg alone."
+			},
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original:
+					'\t\t\treservedLead(conversion)\n\t\t\t\t? Result.err({ kind: "reserved", conversion })\n\t\t\t\t: Result.ok(schemaName(declared))',
+				replacement:
+					'\t\t\tconversion === "pg"\n\t\t\t\t? Result.err({ kind: "reserved", conversion })\n\t\t\t\t: Result.ok(schemaName(declared))',
+				why: "A schema name whose conversion starts with pg_ is admitted, only pg itself refused as reserved (core/identity.ts parseSchemaName; lane CATCH's arm-swap at grizzle 0baff5d6 also refused every other name, so no module that declares a schema loaded, and this form survived on the worlds model's host semantics, which declares no pg_ name); the property fails."
 			}
 		]
 	})

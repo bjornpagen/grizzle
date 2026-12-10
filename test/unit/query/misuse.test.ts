@@ -221,6 +221,13 @@ export const namedScopesARulesTwoScopesOfTwoNamesCompileOneRelationsAndAFieldOfA
 				replacement:
 					'\t\t\t\t\tat: prior.loc,\n\t\t\t\t\tduplicate: { kind: "scope", name: ref.scope.name, earlier: ref.scope.loc }',
 				why: "A duplicate scope name reported at the earlier call, naming the later; the named-scopes search fails."
+			},
+			{
+				file: "packages/engine/src/query/build/rule.ts",
+				original: "\t\t\tif (prior !== undefined && prior !== ref.scope) {\n",
+				replacement:
+					"\t\t\tif (prior !== undefined && prior !== ref.scope && prior.loc === ref.scope.loc) {\n",
+				why: "A second scope of one name is refused only where it is declared at the first's site (query/build/rule.ts finishRule; the census's operator mutant 02fcc4cf7e, `!==` become `===`, refused every first scope, so no module that builds a rule loaded, and it stood on own.test.ts): one name given twice at two calls compiles; the property fails."
 			}
 		]
 	})

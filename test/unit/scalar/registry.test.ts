@@ -240,9 +240,9 @@ export const scalarTypeOfAFieldDescToItsScalarTypeReadsEveryDescriptorKindAndAgr
 		kills: [
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
-				original: "\tif (oriented === undefined) {",
-				replacement: "\tif (oriented !== undefined) {",
-				why: "Operator mutant c4861198b7 at packages/engine/src/scalar/compute/typing.ts:1013 in literalComparison: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
+				original: "? { op: flippedComparison[op], literal: x }",
+				replacement: "? { op, literal: x }",
+				why: "A comparison whose literal stands left of VALUE is read unflipped, `0 <= VALUE` as VALUE at most 0 (scalar/compute/typing.ts literalComparison; the census's operator mutant c4861198b7, `===` become `!==`, read no comparison as one, so no module that declares a domain loaded and its trial judged nothing); the property fails."
 			}
 		]
 	})
@@ -357,14 +357,7 @@ export const scalarTypeOfBuildsEachTypeFromItsContentGivesEachDescriptionItsOwnC
 		},
 		budget: { floor: 50, steered: 0 },
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/ir/expr.ts",
-				original: '\tif (root !== undefined && baseOf(root.type).carrier !== "bool") {',
-				replacement: '\tif (root !== undefined && baseOf(root.type).carrier === "bool") {',
-				why: "Operator mutant (comparison) at packages/engine/src/ir/expr.ts:1239 in predicateProblems: `!==` becomes `===`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			}
-		]
+		kills: []
 	})
 
 /**
@@ -431,6 +424,14 @@ export const literalDescForLiteralOperandsAdoptTheBasesHostTypeReturnsTheLiteral
 				original: "\t\t\tif (value === Number.NEGATIVE_INFINITY) {",
 				replacement: "\t\t\tif (value !== Number.NEGATIVE_INFINITY) {",
 				why: "Operator mutant (comparison) at packages/engine/src/scalar/literal.ts:68 in hostLiteral: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			},
+			{
+				file: "packages/engine/src/scalar/literal.ts",
+				original:
+					'\t\tcase "numeric":\n\t\t\tif (typeof value === "number") {\n\t\t\t\treturn Result.err("decimalNumber")\n',
+				replacement:
+					'\t\tcase "numeric":\n\t\t\tif (typeof value !== "bigint") {\n\t\t\t\treturn Result.err("integerType")\n',
+				why: "A numeric host value admitted only as a bigint, as an int8's is (scalar/literal.ts hostLiteral; the census's operator mutant 74ae3ef517 swapped the int8 and numeric arms, which does not parse, and survived in its typed form on worlds.test.ts's login admission, which writes no numeric): a Numeric literal operand is refused as no integer; the property fails."
 			}
 		]
 	})

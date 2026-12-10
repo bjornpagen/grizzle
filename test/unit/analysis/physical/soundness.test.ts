@@ -137,12 +137,6 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsGeneratedCasesEveryNodeDed
 					original: '\t\t\t\tdedup: { kind: "facts" },',
 					replacement: "\t\t\t\tdedup: placed,",
 					why: "A relation parameter realized distinct is identified by its whole heading under native equality (analysis/physical/rules.ts InputSet), as a placed DISTINCT would be, though its facts stay a set by their identity: the kept case fails."
-				},
-				{
-					file: "packages/engine/src/core/ids.ts",
-					original: "\t\tcounts[kind] += 1",
-					replacement: "\t\tcounts[kind] += 0",
-					why: "Operator mutant b0e061e231 at packages/engine/src/core/ids.ts:243 in next: `1` becomes `0`; the property fails (the census, lane TESTPOLICY2)."
 				}
 			]
 		}
@@ -276,10 +270,10 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsTheCounterexampleRootsProj
 				{
 					file: "packages/engine/src/ir/rel.ts",
 					original:
-						'{\n\t\t\tconst input: S["node"] = yield n.input\n\t\t\tconst out = n.out.map((o) => ({ name: o.name, expr: m.expr(o.expr) }))\n\t\t\treturn { ...n, input, out, meta: m.meta(n.meta) }\n\t\t}\n\t\tcase "SemiJoin":\n\t\tcase "MarkJoin": {\n\t\t\tconst left: S["node"] = yield n.left\n\t\t\tconst right: S["node"] = yield n.right\n\t\t\tconst on = n.on.map((e) => m.expr(e))\n\t\t\treturn { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }\n\t\t}',
+						'\t\tcase "MarkJoin": {\n\t\t\tconst left: S["node"] = yield n.left\n\t\t\tconst right: S["node"] = yield n.right\n',
 					replacement:
-						'{    const left: S["node"] = yield n.left    const right: S["node"] = yield n.right    const on = n.on.map((e) => m.expr(e))    return { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }   }   case "SemiJoin":   case "MarkJoin": {    const input: S["node"] = yield n.input    const out = n.out.map((o) => ({ name: o.name, expr: m.expr(o.expr) }))    return { ...n, input, out, meta: m.meta(n.meta) }   }',
-					why: 'Operator mutant ce9b2811c1 at packages/engine/src/ir/rel.ts:1528 in mapNode: `{    const input: S["node"] = yield n.input    const out = n.out.map((o) => ({ name: o.name, expr: m.expr(o.expr) }))    return { ...n, input, out, meta: m.meta(n.meta) }   }   case "SemiJoin": {    const left: S["node"] = yield n.left    const right: S["node"] = yield n.right    const on = n.on.map((e) => m.expr(e))    return { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }   }` becomes `{    const left: S["node"] = yield n.left    const right: S["node"] = yield n.right    const on = n.on.map((e) => m.expr(e))    return { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }   }   case "SemiJoin":   case "MarkJoin": {    const input: S["node"] = yield n.input    const out = n.out.map((o) => ({ name: o.name, expr: m.expr(o.expr) }))    return { ...n, input, out, meta: m.meta(n.meta) }   }`; the property fails (the census, lane TESTPOLICY2).'
+						'\t\tcase "MarkJoin": {\n\t\t\tconst left: S["node"] = yield n.right\n\t\t\tconst right: S["node"] = yield n.left\n',
+					why: "A semi-join or a mark join mapped with its sides swapped (ir/rel.ts mapNode, where operator mutant ce9b2811c1 of the census swapped its arm with ProjectSet's, which does not type): every rewrite through mapNode reads its right side as its left; the property fails."
 				}
 			]
 		}
@@ -316,14 +310,7 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsNoninjectiveKeyExpressions
 			name: "the fragment evaluator: what each node's plain SQL delivers"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/text/src/regex/ir.ts",
-				original: '\t\tif (max !== "unbounded" && max < min) {',
-				replacement: '\t\tif (max !== "unbounded" && max >= min) {',
-				why: "Operator mutant bb62591850 at packages/text/src/regex/ir.ts:596 in <module>: `<` becomes `>=`; the property fails (the census, lane TESTPOLICY2)."
-			}
-		]
+		kills: []
 	}
 )
 

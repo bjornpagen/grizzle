@@ -95,6 +95,12 @@ export const aBareLiteralOppositeAColumnTakesTheColumnsTypeAsWrittenCompiledWher
 					'\t\t\tif (role === "compare") {\n\t\t\t\tthis.asWritten(desc.value, against, at)\n\t\t\t}\n',
 				replacement: "",
 				why: "A predicate's bare operand is held to no type: a read's x = 1.25 compiles, comparing exactly a value x never holds."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/literal.ts",
+				original: '\t\tcase "numeric": {\n\t\t\tif (typeof value === "number") {\n',
+				replacement: '\t\tcase "numeric": {\n\t\t\tif (typeof value !== "bigint") {\n',
+				why: "A numeric literal admitted only as a bigint, as an int8's is (scalar/compute/literal.ts literalOf; the census's operator mutant b39501fcb9 swapped the int8 and numeric arms, which does not parse, and survived in its typed form on the oracle runner's case interruption, which types no literal): a decimal literal opposite a numeric column is refused; the property fails."
 			}
 		]
 	})

@@ -413,6 +413,13 @@ export const domainPredicatesNormalizesAnyAllocationToTheOneTableNumberedFromThe
 					original: `\tfor (const id of dangling) {\n\t\tif (id !== table.root) {\n\t\t\tproblems.push(\`an argument named \${id} in the predicate table\`)\n\t\t}\n\t}\n`,
 					replacement: "",
 					why: "A domain predicate naming an argument its table lacks is admitted; the domain predicates property fails."
+				},
+				{
+					file: "packages/engine/src/ir/expr.ts",
+					original: '\tif (root !== undefined && baseOf(root.type).carrier !== "bool") {',
+					replacement:
+						'\tif (root !== undefined && baseOf(root.type).carrier !== "bool" && problems.length < 0) {',
+					why: "A predicate whose root is no boolean is admitted (ir/expr.ts predicateProblems; lane CATCH's operator mutant at grizzle 0baff5d6, `!==` become `===`, refused every boolean root, so no module that declares a domain loaded, and this form survived on the scalar registry, which breaks no predicate's root); the property fails."
 				}
 			]
 		}
