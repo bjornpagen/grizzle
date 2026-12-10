@@ -1,20 +1,27 @@
 /** What the property of merge-spelling.test.ts reads: its box and the forms of each case's canonical relation. */
 
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { Array as Arr } from "effect"
 import { checkClosedImport } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
-import { asChecked, CanonicalDigests } from "#compiler/ir/dag.ts"
+import { CanonicalDigests } from "#compiler/ir/dag.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import { inputsOf, type RelNode } from "#compiler/ir/rel.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { Type } from "#compiler/public/compute.ts"
-import { float8, int8 } from "#compiler/public/fields.ts"
+import { float8, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, key, on, relation, schema } from "#compiler/public/schema.ts"
+import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { canonicalSpec } from "#compiler/scalar/compute/registry.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { asDrafted, compile } from "#test/support/migrate/kit.ts"
+import {
+	asDrafted,
+	compile,
+	draftChain,
+	fromEmpty,
+	noDeclarations
+} from "#test/support/migrate/kit.ts"
 
 /**
  * The float literal Top's second arm delivers at both x0 and x1: each zero, a number and each float a word names. A
@@ -61,8 +68,8 @@ const canonicalZero = (expr: ScalarExpr): boolean => {
 	return spec?.kind === "op" && spec.op === expr.op
 }
 
-/** How many outputs of the projections of the DAG from `root`, each node read as `read` gives it, are canonical zeros. */
-const canonicalZeros = (root: RelNode, read: (node: RelNode) => RelNode): number => {
+/** How many outputs of the projections of the DAG from `root` are canonical zeros. */
+const canonicalZeros = (root: RelNode): number => {
 	const seen = new Set<RelNode>()
 	const pending = [root]
 	let zeros = 0
@@ -71,11 +78,10 @@ const canonicalZeros = (root: RelNode, read: (node: RelNode) => RelNode): number
 			continue
 		}
 		seen.add(node)
-		const at = read(node)
-		if (at.kind === "ProjectSet") {
-			zeros += Arr.filter(at.out, (o) => canonicalZero(o.expr)).length
+		if (node.kind === "ProjectSet") {
+			zeros += Arr.filter(node.out, (o) => canonicalZero(o.expr)).length
 		}
-		for (const input of inputsOf(at)) {
+		for (const input of inputsOf(node)) {
 			pending.push(input)
 		}
 	}
@@ -88,10 +94,16 @@ interface Reading {
 	readonly zeros: number
 }
 
+/** The reading of the DAG from `root` (Reading), digested afresh (ir/dag.ts CanonicalDigests). */
+const readingOf = (root: RelNode): Reading => ({
+	digest: unwrap(new CanonicalDigests().of(root)),
+	zeros: canonicalZeros(root)
+})
+
 /**
  * Top's name, the digest the schema names its table from; and its definition checked afresh as a closed import in a
- * session of its own (check/index.ts checkClosedImport), read as checked, its merge settled, and as its check stated it
- * (check/session.ts CheckSession statedReading), each digested afresh (ir/dag.ts CanonicalDigests).
+ * session of its own (check/index.ts checkClosedImport), as checked, its merge settled, and as its check stated it
+ * (check/complete.ts statedRoot).
  */
 export const formsOf = (
 	second: number
@@ -100,23 +112,18 @@ export const formsOf = (
 		schema.extend([Base], "merge_spelling_1", [derived("Top", topQuery(second))], []),
 		asDrafted
 	).checked
-	const session = new CheckSession(checked.patterns)
-	const root = unwrap(
+	const imported = unwrap(
 		checkClosedImport(
 			checked,
 			"Top",
 			succeeded(queryInput(topQuery(second)), "Top's definition").desc,
-			session
+			new CheckSession(checked.patterns)
 		)
-	).dag.root
-	const reading = (read: (node: RelNode) => RelNode): Reading => ({
-		digest: unwrap(new CanonicalDigests(read).of(root)),
-		zeros: canonicalZeros(root, read)
-	})
+	)
 	return {
 		named: checked.canonicalOf("Top").digest,
-		settled: reading(asChecked),
-		stated: reading(session.statedReading())
+		settled: readingOf(imported.checked.dag.root),
+		stated: readingOf(imported.stated.root)
 	}
 }
 
@@ -139,7 +146,7 @@ const keyedTop = (keyed: boolean) => {
 
 /**
  * Top's name with R keyed by its g or not, and the form of its definition as checked, its merge settled (ir/dag.ts
- * CanonicalDigests, `asChecked`).
+ * CanonicalDigests).
  */
 export const keyedFormsOf = (
 	keyed: boolean
@@ -148,6 +155,69 @@ export const keyedFormsOf = (
 	const top = checked.canonicalOf("Top")
 	return {
 		named: top.digest,
-		settled: unwrap(new CanonicalDigests(asChecked).of(top.definition.checked.dag.root))
+		settled: unwrap(new CanonicalDigests().of(top.definition.checked.dag.root))
+	}
+}
+
+/**
+ * A stored Top whose merge a key settles apart: R(doc, id, a, z) keyed by (doc, id), S(doc, a), each of the Document
+ * at doc, and Top R's a and z at each doc where S holds a, its unit's table. Where R holds a key of (doc, a, z) the
+ * match binds a key of R, z is one fact's field, and Top's merge keeps it as it is; without it, z may be one of two
+ * equal values, settled to its canonical zero. Top's own key is (doc, a, z) either way.
+ */
+const storedTop = (keyed: boolean) => {
+	const R = relation("R", { doc: int4, id: int4, a: int4, z: float8 }, ["doc", "id"])
+	const S = relation("S", { doc: int4, a: int4 }, ["doc", "a"])
+	const Document = unit("Document", { doc: int4 })
+	const Keyed = schema(
+		"merge_keys",
+		[R, S],
+		keyed ? [Document, key(on(R, "doc", "a", "z"))] : [Document]
+	)
+	const top = query(Keyed).rule((r) => {
+		const { doc, a, z } = v(R, "r")
+		return r.match(R, { doc, a, z }).match(S, { doc, a }).find({ doc, a, z })
+	})
+	return schema.extend([Keyed], "merge_keys_1", [derived("Top", top)], [])
+}
+
+/** The SQL a folder's files state, every file's text in order. */
+const folderText = (
+	files: ReadonlyArray<{ readonly text: string | ReadonlyArray<string> }>
+): string =>
+	Arr.join(
+		Arr.map(files, (f) => (typeof f.text === "string" ? f.text : Arr.join(f.text, ""))),
+		"\n"
+	)
+
+/**
+ * The migration that adds R's key of (doc, a, z) under a stored Top (`storedTop`), drafted from the installation
+ * without it: its SQL, Top's holding with and without the key, and the form of Top's definition as checked with and
+ * without it, its merge settled (ir/dag.ts CanonicalDigests).
+ */
+export const keyedDraftOf = (): {
+	readonly sql: string
+	readonly holdings: readonly [string, string]
+	readonly settled: readonly [string, string]
+} => {
+	const options = { ...asDrafted, logins: [], extensions: [] }
+	const [, added] = draftChain(
+		[
+			{ desc: storedTop(false), options, declared: noDeclarations },
+			{ desc: storedTop(true), options, declared: noDeclarations }
+		],
+		fromEmpty
+	)
+	const tops = Arr.map([false, true] as const, (keyed) =>
+		compile(storedTop(keyed), asDrafted).checked.canonicalOf("Top")
+	)
+	const [unkeyed, keyedTop] = [defined(tops[0], "Top unkeyed"), defined(tops[1], "Top keyed")]
+	return {
+		sql: folderText(defined(added, "the draft that adds the key").folder.files),
+		holdings: [unkeyed.holding.kind, keyedTop.holding.kind],
+		settled: [
+			unwrap(new CanonicalDigests().of(unkeyed.definition.checked.dag.root)),
+			unwrap(new CanonicalDigests().of(keyedTop.definition.checked.dag.root))
+		]
 	}
 }

@@ -7,7 +7,7 @@
  *
  * Property: Top, a union of K's float x copied into x0 and x1 and of one float literal at both per row of G (qti-pie's
  * union arm that writes float 0 at two columns), is named by the digest of its definition read as its check stated it
- * (check/session.ts CheckSession statedReading), a DAG that holds no canonical zero, since Top states none; and its
+ * (check/complete.ts statedRoot), a DAG that holds no canonical zero, since Top states none; and its
  * definition as checked, its merge settled, holds canonical zeros and digests to another form, so the case is one a
  * merge settles, and a name that read it would move with every change to how a merge spells a term.
  *
@@ -22,9 +22,10 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Effect, String as Str } from "effect"
 import {
 	formsOf,
+	keyedDraftOf,
 	keyedFormsOf,
 	seconds
 } from "#test/unit/analysis/derived/merge-spelling.fixtures.ts"
@@ -81,15 +82,15 @@ export const aCanonicalRelationsNameReadsEachMergeAsStatedSoNoSettlementOfAMerge
 			kills: [
 				{
 					file: "packages/engine/src/analysis/schema.ts",
-					original: "\t\t\tconst digests = new CanonicalDigests(session.statedReading())\n",
-					replacement: "\t\t\tconst digests = new CanonicalDigests(asChecked)\n",
+					original: "\t\t\t\t\t\tdigest: unwrap(digests.of(imported.stated.root)),\n",
+					replacement: "\t\t\t\t\t\tdigest: unwrap(digests.of(imported.checked.dag.root)),\n",
 					why: "A relation is named by its definition as checked, its merge settled: Top's name digests the canonical zero a merge spells K's x as, so a change to how a merge settles a term renames Top, drops its table and fills it again."
 				},
 				{
 					file: "packages/engine/src/check/complete.ts",
-					original: "\t\tout: projection.out,\n",
-					replacement: "\t\tout: node.out,\n",
-					why: "A merge's projection is read as stated with the outputs it settled to: Top's definition read as stated holds the canonical zeros, and its name digests them, as checked."
+					original: "\t\t\t\t: { ...body, out: projection.out }\n",
+					replacement: "\t\t\t\t: body\n",
+					why: "A merge's projection is stated with the outputs it settled to: Top's definition as stated holds the canonical zeros, and its name digests them, as checked."
 				}
 			]
 		}
@@ -129,9 +130,57 @@ export const aKeyThatChangesWhatAMergeSettlesRenamesNoRelation = property.exhaus
 		kills: [
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\t\tconst digests = new CanonicalDigests(session.statedReading())\n",
-				replacement: "\t\t\tconst digests = new CanonicalDigests(asChecked)\n",
+				original: "\t\t\t\t\t\tdigest: unwrap(digests.of(imported.stated.root)),\n",
+				replacement: "\t\t\t\t\t\tdigest: unwrap(digests.of(imported.checked.dag.root)),\n",
 				why: "A relation is named by its definition as checked: R's key of g keeps the f Top's merge settled without it, so the key renames Top, drops its table and fills it again."
+			}
+		]
+	}
+)
+
+/**
+ * A key that changes what a merge settles drafts no rebuild of a stored relation: adding R's key of (doc, a, z) under a
+ * stored Top (merge-spelling.fixtures.ts storedTop) settles Top's merge apart, its definition as checked digesting
+ * otherwise, while its name and its meaning (physical/derived/meaning.ts) read it as stated, so the draft that adds the
+ * key creates its index and replaces the upkeep that reads it, and drops, creates and fills no table. At main before
+ * this, the draft dropped Top's table, created it again and filled it.
+ */
+export const aKeyThatChangesWhatAMergeSettlesDraftsNoRebuildOfAStoredRelation = property.exhaust(
+	finite((source) => source.draw(element([0] as const))),
+	{
+		needs: {},
+		situations: ["the key added"] satisfies ReadonlyArray<Reached<"the key added">>,
+		check: (_, c: Case<"the key added">) => () =>
+			Effect.sync(() => {
+				c.note("the key added")
+				const draft = keyedDraftOf()
+				assert.deepEqual(
+					draft.holdings,
+					["stored", "stored"],
+					"Top is stored with the key and without it"
+				)
+				assert.notEqual(
+					draft.settled[0],
+					draft.settled[1],
+					"R's key changes what Top's merge settles, so its definition as checked digests apart"
+				)
+				assert.ok(
+					!Str.includes("DROP TABLE")(draft.sql) && !Str.includes("CREATE TABLE")(draft.sql),
+					`the draft that adds R's key drops and creates no table:\n${draft.sql}`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a key is a fact proven of the rows, never part of what they are, so it fills no stored relation again"
+		},
+		box: "a stored Top, R's a and z at each doc where S holds a, the draft that adds R's key of (doc, a, z)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/derived/meaning.ts",
+				original: "\t\t\t\t{ dag: a.stated, params: a.query.params },\n",
+				replacement: "\t\t\t\ta.query,\n",
+				why: "A stored relation's meaning digests its definition as checked: R's key settles Top's merge apart, so the draft that adds it drops Top's table, creates it again and fills it."
 			}
 		]
 	}

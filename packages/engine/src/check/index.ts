@@ -20,6 +20,7 @@ import { noClock } from "#compiler/ir/clock.ts"
 import { rooted } from "#compiler/ir/dag.ts"
 import type { InferredQuery, ReadBackDesc, WriteOp } from "#compiler/ir/desc.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
+import type { RootedDag } from "#compiler/ir/rel.ts"
 
 export type { CheckOptions } from "#compiler/check/checker.ts"
 export { CheckSession } from "#compiler/check/session.ts"
@@ -148,15 +149,28 @@ export const checkClosedImport = (
 	label: string,
 	query: InferredQuery,
 	session: CheckSession
-): Result.Result<AdmittedQuery, CompileError> => {
+): Result.Result<StatedImport, CompileError> => {
 	const options: CheckerOptions = { role: { kind: "relation" }, label, clock: noClock, session }
 	return Result.flatMap(validateQueryStructure(query, { read: "rows", session }), (q) =>
 		catchRefusal(() => {
 			const loc = SourceLoc(label, [])
-			const node = Checker.closedImport(base, options, resolveImport(q, session), loc)
-			return admit({ dag: rooted([node]), params: [] }, loc)
+			const imported = Checker.closedImport(base, options, resolveImport(q, session), loc)
+			return {
+				checked: admit({ dag: rooted([imported.node]), params: [] }, loc),
+				stated: rooted([imported.stated])
+			}
 		})
 	)
+}
+
+/**
+ * A closed import checked (checkClosedImport): its query as checked, completed, and its DAG as its check stated it
+ * (check/complete.ts statedRoot), each merge's projection with the outputs its check stated: what a canonical relation
+ * is named by and what its table means (analysis/schema.ts CheckedSchema, physical/derived/meaning.ts).
+ */
+export interface StatedImport {
+	readonly checked: AdmittedQuery
+	readonly stated: RootedDag
 }
 
 /** A read-back of a ChangeSet. */

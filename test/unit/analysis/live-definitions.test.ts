@@ -85,9 +85,9 @@ export const aCheckedSchemaChecksDigestsAndAnalyzesEachQueryItsDefinitionsReadOn
 			{
 				file: "packages/engine/src/analysis/schema.ts",
 				original:
-					"\t\t\t\tconst checked = unwrap(checkClosedImport(this, label, query, session))\n",
+					"\t\t\t\tconst imported = unwrap(checkClosedImport(this, label, query, session))\n",
 				replacement:
-					"\t\t\t\tconst checked = unwrap(checkClosedImport(this, label, query, new CheckSession(this.patterns)))\n",
+					"\t\t\t\tconst imported = unwrap(checkClosedImport(this, label, query, new CheckSession(this.patterns)))\n",
 				why: "Each query is checked in a session of its own, which checks the whole chain of imports below it again: a chain of n definitions checks its queries n(n + 1) / 2 times."
 			},
 			{

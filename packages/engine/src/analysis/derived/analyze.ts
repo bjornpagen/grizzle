@@ -16,7 +16,7 @@ import {
 	oneColumnKeyRepresentable
 } from "#compiler/analysis/derived/keys.ts"
 import { inheritedKeys } from "#compiler/analysis/logical/derived.ts"
-import { type AdmittedQuery, checkDefinition } from "#compiler/check/index.ts"
+import { type AdmittedQuery, checkDefinition, type StatedImport } from "#compiler/check/index.ts"
 import type { SchemaReading } from "#compiler/check/schema.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
@@ -46,7 +46,8 @@ import {
 	type DeclaredKey,
 	type HeadingColumn,
 	keptRowsOf,
-	type RelNode
+	type RelNode,
+	type RootedDag
 } from "#compiler/ir/rel.ts"
 import { baseOf } from "#compiler/ir/scalar.ts"
 import { unitColumns } from "#compiler/ir/unit-bound.ts"
@@ -71,9 +72,12 @@ export interface DerivedRelationAnalysis {
 	readonly reads: ReadonlyArray<string>
 	readonly loc: SourceLoc
 	/** The definition as checked (DerivedDefinition `checked`), its table's: with its unit's heads where its holding
-	 * extends it (storage.ts). What its fill, record, refill and meaning lower, the lowering annotating it after: its
-	 * nodes are its imports' forms (ir/derived.ts storedForms), so each reads each stored import by its table. */
+	 * extends it (storage.ts). What its fill, record and refill lower, the lowering annotating it after: its nodes are
+	 * its imports' forms (ir/derived.ts storedForms), so each reads each stored import by its table. */
 	readonly query: AdmittedQuery
+	/** That definition as its check stated it (DerivedDefinition `stated`): what its table means
+	 * (physical/derived/meaning.ts), which no change to how a merge settles a term moves. */
+	readonly stated: RootedDag
 	/** The definition's heading: the relation's columns, in canonical order, at least one (an empty heading is
 	 * refused), each a declared name of the view (`declaredHeading`) with its inferred field descriptor. */
 	readonly heading: NonEmptyReadonlyArray<DerivedColumn>
@@ -411,6 +415,8 @@ export const analyzedDefinition = (
  */
 export interface DerivedDefinition {
 	readonly checked: AdmittedQuery
+	/** Its DAG as its check stated it (check/complete.ts statedRoot): what its table means (physical/derived/meaning.ts). */
+	readonly stated: RootedDag
 	readonly root: RelNode
 	readonly analyzed: LogicalAnalysis
 	readonly heading: NonEmptyReadonlyArray<HeadingColumn>
@@ -515,7 +521,7 @@ export const storedRead = (owned: Owned, relation: string, read: ViewRead): View
 export const derivedDefinition = (
 	schema: SchemaContainments,
 	subject: DerivedSubject,
-	checked: AdmittedQuery,
+	{ checked, stated }: StatedImport,
 	analyses: SharedAnalyses
 ): Result.Result<DerivedDefinition, CompileError> =>
 	Result.flatMap(definitionShape(checked, subject.query, subject.loc), ({ root, heading }) =>
@@ -523,6 +529,7 @@ export const derivedDefinition = (
 			const props = defined(analyzed.props.get(root), "a definition's root, kept")
 			return {
 				checked,
+				stated,
 				root,
 				analyzed,
 				heading,
@@ -685,6 +692,7 @@ export const analyzeDerivedRelation = (
 		reads: subject.reads,
 		loc,
 		query: checked,
+		stated: definition.stated,
 		heading: described.value,
 		keys,
 		primary: primary.value,

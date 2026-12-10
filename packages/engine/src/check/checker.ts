@@ -2,7 +2,7 @@ import { emptyAllenMask, parseAllenMask } from "#compiler/allen/mask.ts"
 import { allenExpr } from "#compiler/check/allen.ts"
 import { approximate, type SearchKey } from "#compiler/check/approximate/index.ts"
 import { type Carrying, carry } from "#compiler/check/carry.ts"
-import { completeStated } from "#compiler/check/complete.ts"
+import { completeStated, statedRoot } from "#compiler/check/complete.ts"
 import type { CheckedNodeSpec, ScopedServices, StageScope } from "#compiler/check/context.ts"
 import { type Declared, DeclarationTable } from "#compiler/check/declarations.ts"
 import { only } from "#compiler/check/defined.ts"
@@ -1269,11 +1269,20 @@ interface ImportJournal {
  */
 export interface ClosedImport {
 	readonly node: RelNode
+	/** Its root as its check stated it (complete.ts statedRoot): what its canonical relation is named by and what its
+	 * table means. */
+	readonly stated: RelNode
 	readonly facts: NodeFacts
 	readonly imports: ReadonlyArray<readonly [ClosedImportKey, RelNode]>
 	readonly declared: ReadonlyArray<Declared>
 	readonly searches: ReadonlyArray<readonly [SearchKey, RelNode]>
 	readonly uses: ReadonlyArray<ParamUse>
+}
+
+/** A closed import's root (Checker closedImport) and its root as its check stated it (ClosedImport `stated`). */
+export interface StatedImportRoot {
+	readonly node: RelNode
+	readonly stated: RelNode
 }
 
 /**
@@ -1604,7 +1613,6 @@ export class Checker {
 				this.options.session.analyses
 			)
 		)
-		this.options.session.completed(completed.stated)
 		return completed.dag
 	}
 
@@ -3225,12 +3233,13 @@ export class Checker {
 		options: CheckerOptions,
 		desc: ResolvedQuery,
 		loc: SourceLoc
-	): RelNode {
-		return new Checker(schema, options, new ParamTable([])).#keyedImport(
-			{ query: desc },
-			new Map(),
-			loc
-		)
+	): StatedImportRoot {
+		const checker = new Checker(schema, options, new ParamTable([]))
+		const node = checker.#keyedImport({ query: desc }, new Map(), loc)
+		return {
+			node,
+			stated: defined(checker.#statedImport(node), "a closed import's record, read by its check")
+		}
 	}
 
 	/**
@@ -3359,7 +3368,6 @@ export class Checker {
 				this.options.session.analyses
 			)
 		)
-		this.options.session.completed(completion.stated)
 		const node = completion.dag.root
 		const nodes = this.#ownNodes(built)
 		const held = new Set(nodes)
@@ -3369,6 +3377,7 @@ export class Checker {
 		const own = [...this.#searches].slice(searchCount)
 		const imported: ClosedImport = {
 			node,
+			stated: statedRoot(node, completion.restated, (n) => this.#statedImport(n)),
 			facts: this.#nodeFacts(
 				nodes.filter((n) => n === built || !this.#importRoots.has(n)),
 				completed
@@ -3388,6 +3397,13 @@ export class Checker {
 			shared:
 				!searchesBefore.some((s) => held.has(s)) && ![...this.#private].some((p) => held.has(p))
 		}
+	}
+
+	/** The closed import of this check whose root is `node`, as its check stated it (ClosedImport `stated`); none for a
+	 * node that is no closed import's root. */
+	#statedImport(node: RelNode): RelNode | undefined {
+		const key = this.options.session.closedKey(node)
+		return key === undefined ? undefined : this.#imported.get(key)?.stated
 	}
 
 	/**

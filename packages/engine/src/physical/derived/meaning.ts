@@ -8,13 +8,15 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 
 /**
  * A stored derived relation is identified by what it means, never by its SQL: the digest of the rows its admitted
- * definition's DAG yields of the rows it reads, as it reads them (ir/dag.ts rowsDigestWithin), the definition pruned
+ * definition's DAG, as its check stated it (check/complete.ts statedRoot, each merge's projection with the outputs its
+ * check stated, never the canonical zero a merge spells a term as), yields of the rows it reads, as it reads them
+ * (ir/dag.ts rowsDigestWithin), the definition pruned
  * by the last prune, which narrows the sources beside the DAG (lower/optimize/prune lastPrune), so it reads of each
  * relation the columns it binds and the relation's primary key, as a law's check is identified (snapshot/violation.ts
  * checkOf), but with no key a law declares: a key the relations it reads gain or lose yields no other row, and the
  * view's own keys are unique indexes beside it, which a draft adds or drops alone. A change of the definition, of a
- * relation it reads or of a column it reads is a new meaning, and a change of how grizzle lowers, rewrites or analyzes
- * it, or of a key, is none. The snapshot records each view's meaning (deploy/snapshot/types.ts SnapshotRelation), by
+ * relation it reads or of a column it reads is a new meaning, and a change of how grizzle lowers, rewrites, analyzes
+ * or settles it, or of a key, is none. The snapshot records each view's meaning (deploy/snapshot/types.ts SnapshotRelation), by
  * which a draft creates the view again exactly when its meaning changes (deploy/diff/diff.ts viewDropsOf), and records
  * a view it keeps as it was installed, an earlier lowering's SQL (deploy/snapshot/build.ts withInstalledViews).
  *
@@ -29,10 +31,14 @@ export const definitionMeanings = (installation: Installation): ReadonlyMap<stri
 	const stated = new StatedFacts(installation.checked.closed)
 	return new Map(
 		installation.checked.derived.map((a) => {
-			/** As its fill reads it (physical/derived/objects.ts viewObjects): a lower level's stored relation and each
-			 * stored relation it imports by its table, a live one by its definition, whose meaning is then its own
-			 * (ir/derived.ts servedQuery, analysis/schema.ts CheckedSchema definitionRows). */
-			const served = servedQuery(a.query, installation.checked.definitionRows(a.name))
+			/** As its check stated it (DerivedRelationAnalysis `stated`), read as its fill reads it (physical/derived/objects.ts
+			 * viewObjects): a lower level's stored relation and each stored relation it imports by its table, a live one by
+			 * its definition, whose meaning is then its own (ir/derived.ts servedQuery, analysis/schema.ts CheckedSchema
+			 * definitionRows). */
+			const served = servedQuery(
+				{ dag: a.stated, params: a.query.params },
+				installation.checked.definitionRows(a.name)
+			)
 			const pruned = unwrap(
 				lastPrune(
 					{

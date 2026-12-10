@@ -1,10 +1,11 @@
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { canonicalMerges, mergeReads, type StatedMerge } from "#compiler/check/merge.ts"
 import { completedOrders, orderReads, type StatedOrder } from "#compiler/check/order.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { DagBuilder } from "#compiler/ir/builder.ts"
-import { relNode, topoOrder } from "#compiler/ir/dag.ts"
+import { edgeValues, relNode, topoOrder, unchangedEdges } from "#compiler/ir/dag.ts"
+import { Fold } from "#compiler/ir/fold.ts"
 import { metaSpecOf, type NodeOf, type RelNode, type RootedDag } from "#compiler/ir/rel.ts"
 import {
 	analyzeLogical,
@@ -15,17 +16,14 @@ import {
 	withLogicalMeta
 } from "#compiler/logical/annotate.ts"
 
-/** A checked DAG completed (completeStated), with how a canonical relation's name reads it. */
+/** A checked DAG completed (completeStated), with the projections its merges restated. */
 export interface Completed {
 	readonly dag: RootedDag
 	/**
-	 * Each projection of `dag` a stated merge restated (merge.ts canonicalMerges), by itself, read as its check stated
-	 * it: the outputs the checker built, over its inputs as completed. A canonical zero is a spelling of a value its
-	 * stated term already is under PostgreSQL's equality, never a row, so a canonical relation's name reads it so
-	 * (check/session.ts CheckSession statedReading), and no change to how a merge settles a term renames a relation. A
-	 * completed order is no such spelling: it decides the rows a take keeps, and stays in the name.
+	 * Each projection of `dag` a stated merge restated (merge.ts canonicalMerges), by itself, with the projection its check
+	 * stated: what its DAG as stated reads in its place (statedRoot).
 	 */
-	readonly stated: ReadonlyMap<RelNode, RelNode>
+	readonly restated: ReadonlyMap<RelNode, NodeOf<"ProjectSet">>
 }
 
 /**
@@ -57,7 +55,7 @@ export const completeStated = (
 	evidence: LogicalEnv | SharedAnalyses
 ): Result.Result<Completed, CompileError> => {
 	if (orders.size === 0 && merges.size === 0) {
-		return Result.ok({ dag, stated: new Map() })
+		return Result.ok({ dag, restated: new Map() })
 	}
 	const analysis = analyzeLogical(
 		dag,
@@ -91,30 +89,44 @@ export const completeStated = (
 	)
 	return Result.ok({
 		dag: out,
-		stated: new Map(
+		restated: new Map(
 			topoOrder(out).flatMap((node) => {
 				const projection = settled.get(node.id)
-				return projection === undefined ? [] : [[node, statedOutputs(node, projection)] as const]
+				return projection === undefined ? [] : [[node, projection] as const]
 			})
 		)
 	})
 }
 
-/** `node`, a projection a merge restated, with the outputs `projection`, its stated self, gave: its inputs, its heading
- * and its metadata its own. */
-const statedOutputs = (node: RelNode, projection: NodeOf<"ProjectSet">): RelNode => {
-	if (node.kind !== "ProjectSet") {
-		return defect(`a merge restates a projection, not a ${node.kind}`)
-	}
-	return relNode(node.id, {
-		kind: "ProjectSet",
-		input: node.input,
-		out: projection.out,
-		heading: node.heading,
-		loc: node.loc,
-		meta: metaSpecOf(node.meta)
-	})
-}
+/**
+ * The DAG from `root`, a completed one (Completed), as its check stated it: each projection its merges restated
+ * (`restated`) with the outputs its check stated, each closed import it reads that `imports` states read as its own
+ * check stated it, every other node as completed, over its inputs so read, its orders completed among them. A canonical
+ * zero spells a value its stated term already is under PostgreSQL's equality, never a row, so what a canonical relation
+ * is named by and what its table means read this DAG (analysis/schema.ts CheckedSchema, physical/derived/meaning.ts),
+ * and no change to how a merge settles a term renames a relation or fills its table again; a completed order decides
+ * the rows a take keeps, and stays.
+ */
+export const statedRoot = (
+	root: RelNode,
+	restated: ReadonlyMap<RelNode, NodeOf<"ProjectSet">>,
+	imports: (node: RelNode) => RelNode | undefined
+): RelNode =>
+	new Fold<RelNode, RelNode>(function* (node) {
+		const imported = node === root ? undefined : imports(node)
+		if (imported !== undefined) {
+			return imported
+		}
+		const body = yield* edgeValues<RelNode>(node)
+		const projection = restated.get(node)
+		const stated =
+			projection === undefined || body.kind !== "ProjectSet"
+				? body
+				: { ...body, out: projection.out }
+		return stated === body && unchangedEdges(node, body)
+			? node
+			: relNode(node.id, { ...stated, meta: metaSpecOf(node.meta) })
+	}).of(root)
 
 /** `node`, a union with the telling columns `analysis` chose for it where it held none; else `node` itself. */
 const chosenIn = (analysis: LogicalAnalysis, node: RelNode): RelNode => {

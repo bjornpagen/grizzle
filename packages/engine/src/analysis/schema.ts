@@ -54,7 +54,7 @@ import {
 	rowNode,
 	type UnwrittenRead
 } from "#compiler/check/generated.ts"
-import { type AdmittedQuery, checkClosedImport } from "#compiler/check/index.ts"
+import { type AdmittedQuery, checkClosedImport, type StatedImport } from "#compiler/check/index.ts"
 import type { ClosedRelation, SchemaReading } from "#compiler/check/schema.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { catchRefusal, refuseWith, sameContent, unwrap } from "#compiler/core/canonical.ts"
@@ -66,7 +66,7 @@ import { type LawId, StoredRelationName } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { childLoc, labeledChildLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
-import { asChecked, CanonicalDigests, type DagDigest, nodeShapes } from "#compiler/ir/dag.ts"
+import { CanonicalDigests, type DagDigest, nodeShapes } from "#compiler/ir/dag.ts"
 import {
 	type CanonicalForms,
 	carriedRestrictions,
@@ -184,9 +184,10 @@ interface Form {
 	readonly shape: string
 }
 
-/** A query read as a canonical relation: the closed import of it its readers read, checked, and its form. */
+/** A query read as a canonical relation: the closed import of it its readers read, checked and as stated, and its
+ * form. */
 interface Formed {
-	readonly checked: AdmittedQuery
+	readonly imported: StatedImport
 	readonly form: Form
 }
 
@@ -1352,10 +1353,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			/** The columns of each definition a delta class reads, each checked once (theory/columns.ts knownColumns) in a
 			 * session of its own, this block's as the session above is. */
 			const columnType = knownColumns(this)
-			/** The canonical forms of the definitions and their closed imports (ir/dag.ts CanonicalDigests), each closed
-			 * sub-query digested once for the schema however many forms read it, each merge's projection as its check
-			 * stated it (check/session.ts CheckSession statedReading): what names its relation. */
-			const digests = new CanonicalDigests(session.statedReading())
+			/** The canonical forms of the definitions and their closed imports (ir/dag.ts CanonicalDigests), each as its
+			 * check stated it (check/complete.ts statedRoot), what names its relation, each closed sub-query digested once
+			 * for the schema however many forms read it. */
+			const digests = new CanonicalDigests()
 			const shapes = nodeShapes(unnarrowed)
 			/** The analyses of the canonical relations' definitions (logical/annotate.ts SharedAnalyses), under the evidence a
 			 * view's keys give: each closed import of the session annotated once, however many definitions read it. */
@@ -1363,13 +1364,12 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			/** `query` read as a canonical relation (canonical.ts): the closed import of it every definition of the session reads
 			 * (check/index.ts checkClosedImport), checked once for the schema, and its form. */
 			const formOf = (query: QueryDesc, label: string): Formed => {
-				const checked = unwrap(checkClosedImport(this, label, query, session))
-				const root = checked.dag.root
+				const imported = unwrap(checkClosedImport(this, label, query, session))
 				return {
-					checked,
+					imported,
 					form: {
-						digest: unwrap(digests.of(root)),
-						shape: formShape(shapes, root)
+						digest: unwrap(digests.of(imported.stated.root)),
+						shape: formShape(shapes, imported.checked.dag.root)
 					}
 				}
 			}
@@ -1485,9 +1485,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 										rows.query,
 										session
 									),
-									(checked) =>
+									(imported) =>
 										Result.flatMap(
-											derivedDefinition(this.containments, rows, checked, analyses),
+											derivedDefinition(this.containments, rows, imported, analyses),
 											(extended) => analyzeDerivedRelation(this, rows, extended, unit)
 										)
 								)
@@ -1533,13 +1533,13 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			 * analyzed (analyze.ts derivedDefinition) and admitted; or the refusal of a definition no derived relation may
 			 * have. */
 			const admitted = (
-				{ checked, form }: Formed,
+				{ imported, form }: Formed,
 				query: QueryDesc,
 				at: Placement
 			): Result.Result<CanonicalRelation, CompileError> => {
 				const subject = subjectOf(form.digest, query, at)
 				return Result.map(
-					derivedDefinition(this.containments, subject, checked, analyses),
+					derivedDefinition(this.containments, subject, imported, analyses),
 					(definition) => admit(form, subject, definition)
 				)
 			}
@@ -1868,14 +1868,14 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	}
 
 	/**
-	 * Each stored canonical relation by the form of its definition as checked (ir/dag.ts CanonicalDigests, `asChecked`),
+	 * Each stored canonical relation by the form of its definition as checked (ir/dag.ts CanonicalDigests),
 	 * its merges settled: what the lowering finds it by in a served statement's DAG, which exists only as checked
 	 * (ir/derived.ts storedForms, analysis/derived/served.ts), within the one compile and never a name, which reads its
 	 * merges as stated (CanonicalRelation `digest`). Digested once, where a read first needs it, every stored relation
 	 * by one digest's walk.
 	 */
 	readonly #checkedForms = once(() => {
-		const digests = new CanonicalDigests(asChecked)
+		const digests = new CanonicalDigests()
 		return new Map(
 			this.#stored().map((c) => [unwrap(digests.of(c.definition.checked.dag.root)), c] as const)
 		)

@@ -1057,20 +1057,13 @@ const DagDigest = nominal<string, DagDigest>()
  * no key claimed), alpha-equivalent, digested bottom-up under "canonical relation", every closed node below it, one that
  * reads no outer value (ir/dag.ts nodeScopes), read by its own digest, taken first and once (DagDigests
  * `closedDigest`), so each closed sub-query is digested once however many forms read it, and a form's digest walks its
- * own nodes alone, down to the closed ones: the forms of a DAG cost its size, never its size by its depth.
- *
- * Each node is digested as `read` gives it (`of`). A schema's canonical relations read each projection a completion's
- * merge restated with the outputs its check stated (check/session.ts CheckSession statedReading, check/complete.ts
- * Completed `stated`), over its inputs as completed: a canonical zero spells a value its stated term already is, never
- * a row, so no change to how a merge settles a term renames a relation (analysis/schema.ts CheckedSchema), while a
- * completed order, which decides the rows a take keeps, stays in the name. The lowering's match of a served
- * statement's nodes against the stored forms (ir/derived.ts storedForms, analysis/derived/served.ts) reads each node
- * as checked (`asChecked`), the only form a served statement's DAG holds, each stored relation by its definition as
- * checked (analysis/schema.ts CheckedSchema `#checkedForms`), within the one compile, never a name. Its lifetime is its
- * holder's: one schema's canonical relations, or one served DAG's.
+ * own nodes alone, down to the closed ones: the forms of a DAG cost its size, never its size by its depth. A form is its
+ * node's structure's alone. A canonical relation is named by the form of its definition as its check stated it
+ * (check/complete.ts statedRoot), and the lowering finds a stored one in a served statement's DAG, which exists only as
+ * checked, by the form of its definition as checked (analysis/schema.ts CheckedSchema `#checkedForms`, `servedDag`).
+ * Its lifetime is its holder's: one schema's canonical relations, or one served DAG's.
  */
 export class CanonicalDigests {
-	readonly #read: (node: RelNode) => RelNode
 	readonly #scopes = nodeScopes()
 	/** Every node walked, by its label, which a form's names read (DagDigests labels): the labels of one label space. */
 	readonly #labels = new Map<NodeId, RelNode>()
@@ -1080,17 +1073,11 @@ export class CanonicalDigests {
 		maxStringLength,
 		new DagTemplates("rows")
 	)
-	/** Each closed node's form, every node below it walked, by the node as its reader's DAG holds it. */
+	/** Each closed node's form, every node below it walked. */
 	readonly #forms = new Map<RelNode, Result.Result<DagDigest, CompileError>>()
 	readonly #walked = new Set<RelNode>()
 
-	/** Digests each node as `read` gives it in its place. */
-	constructor(read: (node: RelNode) => RelNode) {
-		this.#read = read
-	}
-
-	/** The canonical form of the closed node `node`: its every closed node's first, inputs before the nodes over them,
-	 * each read as `read` gives it. */
+	/** The canonical form of the closed node `node`: its every closed node's first, inputs before the nodes over them. */
 	of(node: RelNode): Result.Result<DagDigest, CompileError> {
 		const pending: Array<{ readonly node: RelNode; readonly inputsDone: boolean }> = [
 			{ node, inputsDone: false }
@@ -1099,10 +1086,9 @@ export class CanonicalDigests {
 			if (this.#walked.has(at.node)) {
 				continue
 			}
-			const read = this.#read(at.node)
 			if (!at.inputsDone) {
 				pending.push({ node: at.node, inputsDone: true })
-				for (const input of inputsOf(read)) {
+				for (const input of inputsOf(at.node)) {
 					if (!this.#walked.has(input)) {
 						pending.push({ node: input, inputsDone: false })
 					}
@@ -1110,9 +1096,9 @@ export class CanonicalDigests {
 				continue
 			}
 			this.#walked.add(at.node)
-			this.#labels.set(read.id, read)
-			if (this.#scopes.of(read).outer.size === 0) {
-				this.#forms.set(at.node, this.#formOf(read))
+			this.#labels.set(at.node.id, at.node)
+			if (this.#scopes.of(at.node).outer.size === 0) {
+				this.#forms.set(at.node, this.#formOf(at.node))
 			}
 		}
 		return defined(this.#forms.get(node), "a closed node's form")
@@ -1129,9 +1115,6 @@ export class CanonicalDigests {
 		)
 	}
 }
-
-/** Each node as checked (CanonicalDigests): the form a served statement's DAG holds of it. */
-export const asChecked = (node: RelNode): RelNode => node
 
 /**
  * Each node's shape, a fold over the DAG: SHA-256 of its kind, its heading's columns and their types, a source's those
