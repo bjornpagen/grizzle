@@ -1,7 +1,7 @@
 /**
  * A range's endpoint CHECK of one domain of its endpoint's chain tests that domain's own predicate alone
  * (physical/range/storage.ts rangeEndpoints), so the host judges each such CHECK by its level's own refinement
- * (runtime/write/witness.ts verdictOf `endpoint`, Judge levelMember), never by its membership in the levels below: an
+ * (runtime/write/witness.ts verdictOf `endpoint`, Judge levelVerdict), never by its membership in the levels below: an
  * endpoint outside an inner domain is judged against the outer domain's CHECK too, which it may hold.
  *
  * The box: Booking, a range over Capped, a domain from 0 over at most 100, itself over Natural, a domain of int4 from 0; an
@@ -126,7 +126,7 @@ export const anEndpointOutsideAnInnerDomainIsJudgedAgainstTheOuterDomainsOwnChec
 			kills: [
 				{
 					file: "packages/engine/src/runtime/write/witness.ts",
-					original: "\t\t\t\t\t\t\t\townVerdict(judge.levelMember(endpoint, test.level))\n",
+					original: "\t\t\t\t\t\t\t\tjudge.levelVerdict(endpoint, test.level)\n",
 					replacement:
 						'\t\t\t\t\t\t\t\tbreaksLevel(judge, endpoint, test.level) === "precluded" ? "unjudged" : breaksLevel(judge, endpoint, test.level)\n',
 					why: "An endpoint outside an inner domain is left unjudged by the outer domain's CHECK, as when its membership stood for the level's own predicate: the refusal names the first CHECK PostgreSQL tried, not every law."
