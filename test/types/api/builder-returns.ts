@@ -12,10 +12,11 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * arguments typed any, so a builder whose result there is no instance of its result at the bounds reads `any` too: a
  * result over `readonly [...Key]` with Key bounded by a nonempty tuple, a list of no length at any (relation,
  * relation.generated and closed.relation type their value over the key as the call types it, the frozen copy being
- * their value's member), and a count bounded by its owner's fields, which are none at an owner typed any or at the
- * builder's bound for it (fin and slots bound it by every name there, schema/api.ts CountOf). Each builder is a cell;
- * the oracle: its ReturnType is no `any`. derived, schema and schema.extend read `any` for a result whose conditional
- * reads one branch at the bound and another at any, docs/open-work.md BUILDER-RETURN-ANY, and are no cells.
+ * their value's member), a count bounded by its owner's fields, which are none at an owner typed any or at the
+ * builder's bound for it (fin and slots bound it by every name there, schema/api.ts CountOf), and laws read off the
+ * statements by a conditional, none at `Statement` and any at any (schema, schema.extend and fragment bound their
+ * statements by `Statement & LawNamed<string>`). Each builder is a cell; the oracle: its ReturnType is no `any`. derived reads `any` for a result whose conditional reads one branch at the bound and another
+ * at any, docs/open-work.md BUILDER-RETURN-ANY, and is no cell.
  */
 const builders = [
 	"relation",
@@ -23,6 +24,13 @@ const builders = [
 	"closed.relation",
 	"fin",
 	"slots",
+	"schema",
+	"schema.extend",
+	"fragment",
+	"fn",
+	"on",
+	"row",
+	"rows",
 	"closed.ordered",
 	"key",
 	"mutable",

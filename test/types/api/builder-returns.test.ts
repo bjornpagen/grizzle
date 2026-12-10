@@ -12,7 +12,7 @@ import { builderReturnsProgram } from "#test/types/api/builder-returns.ts"
 
 /** Every generic builder of the schema barrel returns its own type to a caller's ReturnType, never `any`. */
 export const builderReturns = boxAgreement(finite(word(builderReturnsBox)), {
-	box: "every generic builder of public/schema.ts whose result at its type params' bounds holds its result at arguments typed any, its members among them (relation.generated, closed.relation, closed.ordered, unit.sealed, context.*)",
+	box: "every generic builder of public/schema.ts whose result at its type params' bounds holds its result at arguments typed any, its members among them (relation.generated, closed.relation, closed.ordered, schema.extend, unit.sealed, context.*)",
 	situations: [],
 	notes: () => [],
 	program: builderReturnsProgram,
@@ -49,6 +49,30 @@ export const builderReturns = boxAgreement(finite(word(builderReturnsBox)), {
 			original: "\tconst N extends CountOf<C, AnyClosedRelation, NaturalFieldOf<C>>",
 			replacement: "\tconst N extends NaturalFieldOf<C>",
 			why: "slots's count, its old bound: NaturalFieldOf<C>, none at an owner typed any or at AnyClosedRelation, so ReturnType<typeof slots> is any and its cell fails."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original:
+				"\tconst Statements extends ReadonlyArray<Statement & LawNamed<string>>\n>(\n\tname: Name & LevelName<Name>,",
+			replacement:
+				"\tconst Statements extends ReadonlyArray<Statement>\n>(\n\tname: Name & LevelName<Name>,",
+			why: "schema's statements, their old bound: Statement, whose law names are none, where the laws at an argument typed any are any, so ReturnType<typeof schema> is any and its cell fails."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original:
+				"\tconst Statements extends ReadonlyArray<Statement & LawNamed<string>>,\n\tLeast extends AnySchema = never",
+			replacement:
+				"\tconst Statements extends ReadonlyArray<Statement>,\n\tLeast extends AnySchema = never",
+			why: "schema.extend's statements, their old bound: Statement, so ReturnType<typeof schema.extend> is any and its cell fails."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original:
+				"\tconst Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyVariant>,\n\tconst Statements extends ReadonlyArray<Statement & LawNamed<string>>",
+			replacement:
+				"\tconst Relations extends ReadonlyArray<AnyRelation | AnyClosed | AnyVariant>,\n\tconst Statements extends ReadonlyArray<Statement>",
+			why: "fragment's statements, their old bound: Statement, so ReturnType<typeof fragment> is any and its cell fails."
 		},
 		{
 			file: "packages/engine/src/schema/api.ts",
