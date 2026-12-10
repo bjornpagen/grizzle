@@ -191,22 +191,41 @@ type RowImage = "old" | "new"
 
 /**
  * Where a RETURNING may name a row image: anywhere, every row it returns having it, since PostgreSQL returns NULL for
- * an absent one; only under IS TRUE, which reads the NULL of a row lacking it as false; or nowhere.
+ * an absent one; only where an enclosing form absorbs the NULL of a row lacking it (Absorbs); or nowhere.
  */
-type ImageReach = "always" | "underIsTrue" | "never"
+type ImageReach = "always" | "whereAbsorbed" | "never"
+
+/**
+ * What an expression's enclosing forms make of its value where an absent row image's NULL reaches it, exactly:
+ * - "none": nothing absorbs it, so the NULL would be a value the statement returns or acts on;
+ * - "null": its NULL is absorbed, so it must be NULL wherever the image is absent: a COALESCE's argument but its last,
+ *   which then reads the next one;
+ * - "notTrue": its being anything but TRUE is absorbed, so it must not be TRUE wherever the image is absent: IS TRUE's
+ *   operand, which reads NULL and false alike as false.
+ * A strict form (NULL wherever its operand is: a builtin operator but `||`, whose array forms are not strict, a cast,
+ * an attribute, NOT) asks "null" of its operands under either; AND and OR, monotone, pass "notTrue" through to each
+ * operand; BETWEEN, x >= l AND x <= h, and IN, x = a OR x = b, are strict in x and monotone in each bound and member; every other form (CASE, row comparisons, IS DISTINCT, GREATEST and LEAST, which skip a NULL, calls,
+ * sub-queries) absorbs nothing for its operands.
+ */
+type Absorbs = "none" | "null" | "notTrue"
 
 /**
  * What a query's expression has in reach besides its relations: nothing more; EXCLUDED, inside ON CONFLICT; or a
  * RETURNING's row images, each where `images` says. UPDATE reaches both always; DELETE old; MERGE old unless it inserts
- * and new unless it deletes; INSERT new, and old under IS TRUE where its ON CONFLICT DO SELECT or DO UPDATE returns the
- * stored row it meets (`meetsStoredRow`), whose old is that row and is NULL on a row it inserted (PostgreSQL 19
- * INSERT's RETURNING; write/insert/protocol.ts's met marker, write/put/statement.ts's held marker), and so in any
- * argument of a COALESCE but its last, which absorbs the NULL (an upsert's old fact, its new one where it inserted).
+ * and new unless it deletes; INSERT new, and old where absorbed (Absorbs) where its ON CONFLICT DO SELECT or DO UPDATE
+ * returns the stored row it meets (`meetsStoredRow`), whose old is that row and is NULL on a row it inserted
+ * (PostgreSQL 19 INSERT's RETURNING): under IS TRUE, write/insert/protocol.ts's met marker and write/put/statement.ts's
+ * held marker, and in a COALESCE's first argument, an upsert's old fact, its new one where it inserted. `absorbs` is
+ * what the enclosing forms absorb of the expression at hand.
  */
 type QueryScope =
 	| { readonly kind: "plain" }
 	| { readonly kind: "onConflict" }
-	| { readonly kind: "returning"; readonly images: Readonly<Record<RowImage, ImageReach>> }
+	| {
+			readonly kind: "returning"
+			readonly images: Readonly<Record<RowImage, ImageReach>>
+			readonly absorbs: Absorbs
+	  }
 
 const plainScope: QueryScope = { kind: "plain" }
 
@@ -245,21 +264,33 @@ const inPl = (ctx: ExprContext): boolean => {
 	}
 }
 
-/** A row image's reach under IS TRUE: one reached under IS TRUE is reached there. */
-const reachUnderIsTrue = (reach: ImageReach): ImageReach =>
-	reach === "underIsTrue" ? "always" : reach
+/** A RETURNING's scope, its row images reached as `images` says, nothing enclosing absorbing their NULL. */
+const returningScope = (images: Readonly<Record<RowImage, ImageReach>>): QueryScope => ({
+	kind: "returning",
+	images,
+	absorbs: "none"
+})
 
-/** The context under IS TRUE in `ctx`: each row image RETURNING reaches as `reachUnderIsTrue` says. */
-const underIsTrue = (ctx: ExprContext): ExprContext =>
-	ctx.mode === "query" && ctx.scope.kind === "returning"
-		? queryContext(ctx.pl, {
-				kind: "returning",
-				images: {
-					old: reachUnderIsTrue(ctx.scope.images.old),
-					new: reachUnderIsTrue(ctx.scope.images.new)
-				}
-			})
+/** The context of an operand that `absorbs` holds of in `ctx`: only a RETURNING's scope tracks it. */
+const absorbing = (ctx: ExprContext, absorbs: Absorbs): ExprContext =>
+	ctx.mode === "query" && ctx.scope.kind === "returning" && ctx.scope.absorbs !== absorbs
+		? queryContext(ctx.pl, { ...ctx.scope, absorbs })
 		: ctx
+
+/** What its enclosing forms absorb of the expression at hand in `ctx`. */
+const absorbsIn = (ctx: ExprContext): Absorbs =>
+	ctx.mode === "query" && ctx.scope.kind === "returning" ? ctx.scope.absorbs : "none"
+
+/** The context of a strict form's operand, NULL wherever it is: "null" where anything is absorbed. */
+const strict = (ctx: ExprContext): ExprContext =>
+	absorbing(ctx, absorbsIn(ctx) === "none" ? "none" : "null")
+
+/** The context of an AND's or an OR's operand: "notTrue" passes through, the operand alone deciding no NULL. */
+const monotone = (ctx: ExprContext): ExprContext =>
+	absorbing(ctx, absorbsIn(ctx) === "notTrue" ? "notTrue" : "none")
+
+/** The context of an operand of a form that absorbs nothing for it. */
+const opaque = (ctx: ExprContext): ExprContext => absorbing(ctx, "none")
 
 /** Where a query body sits: inside PL/pgSQL or not, and whether it is the outermost output, whose names may be public. */
 interface BodyContext {
@@ -652,7 +683,10 @@ class StatementAuditor {
 				this.ident(e.column, `${e.side} column`)
 				if (ctx.mode !== "query" || ctx.scope.kind !== "returning") {
 					this.report("context", `${e.side}."${e.column}" outside RETURNING`)
-				} else if (ctx.scope.images[e.side] !== "always") {
+				} else if (
+					ctx.scope.images[e.side] === "never" ||
+					(ctx.scope.images[e.side] === "whereAbsorbed" && ctx.scope.absorbs === "none")
+				) {
 					this.report(
 						"context",
 						`${e.side}."${e.column}" is NULL for some row this statement returns`
@@ -673,7 +707,7 @@ class StatementAuditor {
 			case "attribute":
 				this.ident(e.attribute, "attribute")
 				this.at("record", () => {
-					this.expr(e.record, ctx)
+					this.expr(e.record, strict(ctx))
 				})
 				return
 			case "cast":
@@ -686,28 +720,32 @@ class StatementAuditor {
 					this.collation(e.collation)
 				}
 				this.at("expr", () => {
-					this.expr(e.expr, ctx)
+					this.expr(e.expr, strict(ctx))
 				})
 				return
 			case "access":
 				this.at("expr", () => {
-					this.expr(e.expr, ctx)
+					this.expr(e.expr, strict(ctx))
 				})
 				return
 			case "binary":
 				if (e.schema !== undefined) {
 					this.ident(e.schema, "operator schema")
 				}
-				this.at("left", () => {
-					this.expr(e.left, ctx)
-				})
-				this.at("right", () => {
-					this.expr(e.right, ctx)
-				})
+				{
+					/** `||` over arrays is no strict function (array_cat, array_append). */
+					const operand = e.op === "||" ? opaque(ctx) : strict(ctx)
+					this.at("left", () => {
+						this.expr(e.left, operand)
+					})
+					this.at("right", () => {
+						this.expr(e.right, operand)
+					})
+				}
 				return
 			case "isTrue":
 				this.at("expr", () => {
-					this.expr(e.expr, underIsTrue(ctx))
+					this.expr(e.expr, absorbing(ctx, "notTrue"))
 				})
 				return
 			case "negate":
@@ -715,23 +753,23 @@ class StatementAuditor {
 			case "complement":
 			case "lowerAscii":
 				this.at("expr", () => {
-					this.expr(e.expr, ctx)
+					this.expr(e.expr, strict(ctx))
 				})
 				return
 			case "nullif":
 				this.at("expr", () => {
-					this.expr(e.expr, ctx)
+					this.expr(e.expr, strict(ctx))
 				})
 				this.at("absent", () => {
-					this.expr(e.absent, ctx)
+					this.expr(e.absent, opaque(ctx))
 				})
 				return
 			case "subscript":
 				this.at("array", () => {
-					this.expr(e.array, ctx)
+					this.expr(e.array, strict(ctx))
 				})
 				this.at("index", () => {
-					this.expr(e.index, ctx)
+					this.expr(e.index, strict(ctx))
 				})
 				return
 			case "and":
@@ -739,41 +777,41 @@ class StatementAuditor {
 				if (e.args.length < 2) {
 					this.report("arity", `${Str.toUpperCase(e.kind)} of ${e.args.length} operands`)
 				}
-				this.exprs(e.args, ctx, "args")
+				this.exprs(e.args, monotone(ctx), "args")
 				return
 			case "between":
 				this.at("expr", () => {
-					this.expr(e.expr, ctx)
+					this.expr(e.expr, strict(ctx))
 				})
 				this.at("low", () => {
-					this.expr(e.low, ctx)
+					this.expr(e.low, strict(monotone(ctx)))
 				})
 				this.at("high", () => {
-					this.expr(e.high, ctx)
+					this.expr(e.high, strict(monotone(ctx)))
 				})
 				return
 			case "inList":
 				this.at("expr", () => {
-					this.expr(e.expr, ctx)
+					this.expr(e.expr, strict(ctx))
 				})
-				this.exprs(e.list, ctx, "list")
+				this.exprs(e.list, strict(monotone(ctx)), "list")
 				return
 			case "among":
 				this.expr(amongCondition(e.among), ctx)
 				return
 			case "equalsAny":
 				this.at("expr", () => {
-					this.expr(e.expr, ctx)
+					this.expr(e.expr, strict(ctx))
 				})
 				this.at("array", () => {
-					this.expr(e.array, ctx)
+					this.expr(e.array, strict(ctx))
 				})
 				return
 			case "exists":
 			case "subquery":
 			case "array":
 				this.at("query", () => {
-					this.subquery(e.query, ctx)
+					this.subquery(e.query, opaque(ctx))
 				})
 				return
 			case "rowCompare":
@@ -783,7 +821,7 @@ class StatementAuditor {
 						this.at(i, () => {
 							for (const [j, side] of pair.entries()) {
 								this.at(j, () => {
-									this.expr(side, ctx)
+									this.expr(side, opaque(ctx))
 								})
 							}
 						})
@@ -791,45 +829,47 @@ class StatementAuditor {
 				})
 				return
 			case "composite":
-				this.exprs(presentItems(e.items), ctx, "items")
+				this.exprs(presentItems(e.items), opaque(ctx), "items")
 				return
 			case "rowJson":
-				this.exprs(e.items, ctx, "items")
+				this.exprs(e.items, opaque(ctx), "items")
 				return
 			case "case":
-				this.whens(e.whens, ctx)
+				this.whens(e.whens, opaque(ctx))
 				this.at("else", () => {
-					this.expr(e.else, ctx)
+					this.expr(e.else, opaque(ctx))
 				})
 				return
 			case "simpleCase":
 				this.at("operand", () => {
-					this.expr(e.operand, ctx)
+					this.expr(e.operand, opaque(ctx))
 				})
-				this.whens(e.whens, ctx)
+				this.whens(e.whens, opaque(ctx))
 				this.at("else", () => {
-					this.expr(e.else, ctx)
+					this.expr(e.else, opaque(ctx))
 				})
 				return
 			case "exhaustiveCase":
 				this.at("operand", () => {
-					this.expr(e.operand, ctx)
+					this.expr(e.operand, opaque(ctx))
 				})
-				this.whens(e.whens, ctx)
+				this.whens(e.whens, opaque(ctx))
 				return
 			case "call":
-				this.call(e, ctx)
+				this.call(e, opaque(ctx))
 				return
 			case "greatest":
 			case "least":
+				this.exprs(e.args, opaque(ctx), "args")
+				return
 			case "coalesce": {
-				/** Every argument but the last is absorbed where NULL, so a row image is in reach there as under IS TRUE;
-				 * the last is the value wherever the others are NULL. */
+				/** Every argument but the last is absorbed where NULL, the next one read; the last is the value wherever
+				 * the others are NULL, so it holds what holds of the COALESCE. */
 				const last = e.args.length - 1
 				this.at("args", () => {
 					for (const [i, arg] of e.args.entries()) {
 						this.at(i, () => {
-							this.expr(arg, i === last ? ctx : underIsTrue(ctx))
+							this.expr(arg, i === last ? ctx : absorbing(ctx, "null"))
 						})
 					}
 				})
@@ -1608,10 +1648,10 @@ class StatementAuditor {
 		}
 		this.returning(
 			insert.returning,
-			queryContext(pl, {
-				kind: "returning",
-				images: { old: meetsStoredRow(insert) ? "underIsTrue" : "never", new: "always" }
-			}),
+			queryContext(
+				pl,
+				returningScope({ old: meetsStoredRow(insert) ? "whereAbsorbed" : "never", new: "always" })
+			),
 			topLevel
 		)
 	}
@@ -1648,7 +1688,7 @@ class StatementAuditor {
 		}
 		this.returning(
 			update.returning,
-			queryContext(pl, { kind: "returning", images: { old: "always", new: "always" } }),
+			queryContext(pl, returningScope({ old: "always", new: "always" })),
 			topLevel
 		)
 	}
@@ -1668,7 +1708,7 @@ class StatementAuditor {
 		}
 		this.returning(
 			del.returning,
-			queryContext(pl, { kind: "returning", images: { old: "always", new: "never" } }),
+			queryContext(pl, returningScope({ old: "always", new: "never" })),
 			topLevel
 		)
 	}
@@ -1724,10 +1764,10 @@ class StatementAuditor {
 		const deletes = Arr.some(merge.whens, (when) => when.action.kind === "delete")
 		this.returning(
 			merge.returning,
-			queryContext(pl, {
-				kind: "returning",
-				images: { old: inserts ? "never" : "always", new: deletes ? "never" : "always" }
-			}),
+			queryContext(
+				pl,
+				returningScope({ old: inserts ? "never" : "always", new: deletes ? "never" : "always" })
+			),
 			topLevel
 		)
 	}

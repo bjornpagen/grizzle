@@ -1340,6 +1340,44 @@ const requiredBreakTable = breakTable([
 		}
 	},
 	{
+		name: "old. in a GREATEST in a COALESCE's first argument, in an INSERT that returns the stored row it meets: GREATEST skips the NULL of a row it inserted, so the COALESCE reads the new value as the old",
+		rule: "context",
+		holes: {
+			...noHoles,
+			statement: writes((w) => {
+				if (w.kind !== "insert" || !meetsStoredRow(w)) {
+					return []
+				}
+				const returning = w.returning
+				return Arr.flatMap(returning, (t, k) =>
+					t.expr.kind === "column"
+						? [
+								withReturning(
+									w,
+									returning.with(k, {
+										...t,
+										expr: {
+											kind: "coalesce",
+											args: [
+												{
+													kind: "greatest",
+													args: [
+														{ kind: "returning", side: "old", column: t.expr.column },
+														{ kind: "returning", side: "new", column: t.expr.column }
+													]
+												},
+												{ kind: "returning", side: "new", column: t.expr.column }
+											]
+										}
+									})
+								)
+							]
+						: []
+				)
+			})
+		}
+	},
+	{
 		name: "new. in a DELETE's RETURNING, which a deleted row lacks",
 		rule: "context",
 		holes: {

@@ -374,6 +374,13 @@ export const aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBrea
 					why: "NOT reads a row image as IS TRUE does: NOT (old.k = new.k) in an INSERT that returns the stored row it meets, NULL on a row it inserted, is admitted, and the property fails."
 				},
 				{
+					file: "test/support/oracle/verify/sql.ts",
+					original:
+						'\t\t\tcase "greatest":\n\t\t\tcase "least":\n\t\t\t\tthis.exprs(e.args, opaque(ctx), "args")\n\t\t\t\treturn\n\t\t\tcase "coalesce": {',
+					replacement: '\t\t\tcase "greatest":\n\t\t\tcase "least":\n\t\t\tcase "coalesce": {',
+					why: "GREATEST and LEAST read a row image as COALESCE does, absorbing its NULL in every argument but the last, though they skip a NULL rather than yield it: COALESCE(GREATEST(old.k, new.k), new.k) in an INSERT that returns the stored row it meets reads new.k as old.k on a row it inserted, is admitted, and the property fails."
+				},
+				{
 					file: "packages/engine/src/sql/print-once.ts",
 					original: "\tassertScoped(statement)\n",
 					replacement: "",
