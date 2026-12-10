@@ -164,9 +164,23 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 				reason:
 					"lane R2-ORACLE's red, not shrunk: a query of two rules over TsvectorGe joined three times, with an attached child whose aggregate-less head sits over a total fold, its read and its read-back's write each refused by PostgreSQL (42803) where the fold read its key off its input region, not the parent's value (red at main 94d3f1f1; ir/rel.ts FoldOver total keys)",
 				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:-:0.0.h.0.0.1.0.0.0.1.0.0.0.0.0.1.0.1.1.0.0.2.0.1.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.1.1.1.1.0.3.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.1.0.0.0.0.6bk.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.xpn.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.0.1"
+				),
+				reason:
+					"lane O-PROOF8's rotating-stream red at seed 0xda965431 case 573, not shrunk: an attached child counting the parent's Rel0x0 rows whose fixed0 is in [0], at a parent with none, which grizzle delivers its count 0, a total fold's one row, and the public oracle's meaning, which built every child fold as one row a group, delivered no child (red at main 6cd4df78; meaning.ts headFoldOf)",
+				since: "2026-12-10"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/oracle/public/meaning.ts",
+				original: '\t\t? { kind: "total", parent: outer.parent }\n',
+				replacement: '\t\t? { kind: "groups" }\n',
+				why: "The meaning's child fold one row a group wherever it stands (headFoldOf): an attached count at a parent with no child row delivers no child, where grizzle's total fold delivers its count 0."
+			},
 			{
 				file: "test/support/oracle/public/seek.ts",
 				original: '\t\tif (source.kind === "interior") {',

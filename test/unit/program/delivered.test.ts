@@ -60,9 +60,23 @@ export const typedRowsAtBindRefuseAStatedDeliveryTheFactsBreakAndBindOneTheProgr
 					reason:
 						"a reflexive aggregate child with an attachment of its own, stated one, which the program proves, was refused",
 					since: "2026-10-29"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/program/delivered.test.ts#typedRowsAtBindRefuseAStatedDeliveryTheFactsBreakAndBindOneTheProgramProves:-:4.1.0.1.0.1.0.1.0.0.1.0.1.0.0.1.2.1.0.1.0.1.0.1.2.1.0.1.2.1.2.1.0.0.1.2.1.2.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						"R2-IR-EXPR-3's rotating-stream red: attachment0, a count of the parent's child rows stated one, at a parent with none, which grizzle binds as its total fold's one row, count 0, and the public meaning, which built every child fold as one row a group, read as no child, so the facts broke the stated one (red at main 6cd4df78; meaning.ts headFoldOf)",
+					since: "2026-12-10"
 				}
 			],
 			kills: [
+				{
+					file: "test/support/oracle/public/meaning.ts",
+					original: '\t\t? { kind: "total", parent: outer.parent }\n',
+					replacement: '\t\t? { kind: "groups" }\n',
+					why: "The meaning's child fold one row a group wherever it stands (headFoldOf): a stated-one count at a parent with no child row has no child by the reference, so grizzle's bound count 0 reads as a one the facts break."
+				},
 				{
 					file: "packages/engine/src/runtime/read/record.ts",
 					original: "\t\t\tif (!licenses(at.proved, field.delivery)) {",

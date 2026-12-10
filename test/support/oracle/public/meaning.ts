@@ -28,9 +28,13 @@ import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import { noExtension } from "#test/support/compute.ts"
 
 import { defined } from "@bjornpagen/testing/assert"
+import { aggregateIdentity } from "#compiler/ir/monoid.ts"
 import {
+	type AggregateFn,
+	type AggregateIdentity,
 	type AggregateSpec,
 	type CompletedOrder,
+	type FoldOver,
 	conservativeMeta,
 	type Heading,
 	type HeadingColumn,
@@ -192,6 +196,29 @@ const noSubstitution: Substitution = new Map()
 type Outer = { readonly kind: "own" } | { readonly kind: "attached"; readonly parent: Built }
 
 const ownQuery: Outer = { kind: "own" }
+
+/** The aggregate a head item folds by, as the IR names it: a count, a mean as avg, any other fold its own. */
+const foldFnOf = (h: HeadItem & { readonly kind: "count" | "fold" }): AggregateFn =>
+	h.kind === "count" ? "count" : h.fn === "mean" ? "avg" : h.fn
+
+/**
+ * The rows a rule's head fold delivers (ir/rel.ts FoldOver), as check/checker.ts #foldOver decides them: one row each
+ * evaluation (`total`) in an attached child whose every head item is an aggregate with an identity (ir/monoid.ts
+ * aggregateIdentity), its every key a parent binding's correlation column, which its region correlates to the parent's
+ * column, so a parent with no child row receives each aggregate's identity; else one row a group (`groups`).
+ */
+type HeadFold = { readonly kind: "groups" } | { readonly kind: "total"; readonly parent: Built }
+
+const headFoldOf = (rule: Rule<ParentColumn>, outer: Outer): HeadFold =>
+	outer.kind === "attached" &&
+	isAggregate(rule) &&
+	Arr.every(
+		rule.head,
+		(h) =>
+			(h.kind === "count" || h.kind === "fold") && aggregateIdentity(foldFnOf(h), h.type).length > 0
+	)
+		? { kind: "total", parent: outer.parent }
+		: { kind: "groups" }
 
 const columnOf = (name: string, type: ScalarType): HeadingColumn => ({
 	name: statedFieldName(name),
@@ -598,7 +625,7 @@ class Translation {
 					)
 				)
 			case "interior":
-				return this.rule(source.rule, noSubstitution)
+				return this.rule(source.rule, noSubstitution, ownQuery)
 			case "relation param":
 				return this.inputSet(source.param)
 			case "closure":
@@ -645,7 +672,8 @@ class Translation {
 		return { node: id, heading }
 	}
 
-	rule(rule: Rule<ParentColumn>, substitution: Substitution): BuiltRule {
+	rule(rule: Rule<ParentColumn>, substitution: Substitution, outer: Outer): BuiltRule {
+		const fold = headFoldOf(rule, outer)
 		const decls: Array<VarDecl> = []
 		const declare = (name: string, type: ScalarType): VarDecl => {
 			const decl: VarDecl = { id: this.b.ids.var(), name: statedFieldName(name), type }
@@ -726,7 +754,20 @@ class Translation {
 			}
 			matches.push({ source: m.source, node, bound })
 		}
-		const region = this.region(matches, decls, correlated)
+		/** A total fold's region correlates each parent binding's variable to the parent's column (#parentColumn). */
+		const region = this.region(
+			matches,
+			decls,
+			fold.kind === "total"
+				? [
+						...correlated,
+						...Arr.map(parents, (p) => ({
+							var: p.decl,
+							expr: this.#parentColumn(fold.parent, statedFieldName(p.column.name))
+						}))
+					]
+				: correlated
+		)
 		const regionNode = region.node
 		if (regionNode.kind !== "MatchRegion") {
 			throw new Error("a rule's region is a MatchRegion")
@@ -990,6 +1031,7 @@ class Translation {
 			...Arr.map(carried, (c) => declColumn(c.decl))
 		]
 		const aggs: Array<AggregateSpec> = []
+		const identities: Array<AggregateIdentity> = []
 		const aggColumns = new Map<HeadItem, HeadingColumn>()
 		for (const h of rule.head) {
 			if (h.kind !== "count" && h.kind !== "fold") {
@@ -1016,6 +1058,9 @@ class Translation {
 				})
 			}
 			aggColumns.set(h, columnOf(name, h.type))
+			for (const value of aggregateIdentity(foldFnOf(h), h.type)) {
+				identities.push({ name, value })
+			}
 		}
 		const groupHeading = [...keys, ...aggColumns.values()]
 		const group: Built = {
@@ -1023,7 +1068,7 @@ class Translation {
 				loc: undefined,
 				meta: conservativeMeta,
 				kind: "Group",
-				over: { kind: "groups" },
+				over: this.#foldOver(fold, correlation, identities),
 				input: grouped.node,
 				bound: foldInputOf(
 					grouped.node,
@@ -1086,11 +1131,46 @@ class Translation {
 	}
 
 	/**
+	 * The FoldOver of a head fold: a total one's keys, each correlation column at its parent column's value, and its
+	 * aggregates' identities.
+	 */
+	#foldOver(
+		fold: HeadFold,
+		correlation: BuiltRule["correlation"],
+		identities: ReadonlyArray<AggregateIdentity>
+	): FoldOver {
+		switch (fold.kind) {
+			case "groups":
+				return fold
+			case "total":
+				return {
+					kind: "total",
+					keys: Arr.map(correlation, (c) => ({
+						column: c.child,
+						expr: this.#parentColumn(fold.parent, c.parent)
+					})),
+					identities: nonEmptyList(identities, "the identities of a total fold")
+				}
+		}
+	}
+
+	/** The column `name` of an attachment's parent rows, read where its child is evaluated, once per parent row. */
+	#parentColumn(parent: Built, name: FieldName): ScalarExpr {
+		return this.col(
+			parent.node,
+			defined(
+				Option.getOrUndefined(Arr.findFirst(parent.heading, (h) => h.name === name)),
+				`the parent column ${name}`
+			)
+		)
+	}
+
+	/**
 	 * A query's node: its arms' union, its take, then its attachments; a name is no node. An attached child's take ranks
 	 * each parent row's children apart: its correlation fixes each correlation column to its parent column's value.
 	 */
 	query(q: ProgramQuery<ParentColumn>, outer: Outer, substitution: Substitution): BuiltRule {
-		const built = Arr.map(q.arms, (arm) => this.rule(arm, substitution))
+		const built = Arr.map(q.arms, (arm) => this.rule(arm, substitution, outer))
 		/** Arms beside another arm each deliver their floats' canonical zeros: the union may take one's row for another's. */
 		const arms =
 			built.length > 1
@@ -1129,15 +1209,7 @@ class Translation {
 							? []
 							: Arr.map(first.correlation, (c) => ({
 									column: c.child,
-									expr: this.col(
-										outer.parent.node,
-										defined(
-											Option.getOrUndefined(
-												Arr.findFirst(outer.parent.heading, (h) => h.name === c.parent)
-											),
-											`the parent column ${c.parent}`
-										)
-									)
+									expr: this.#parentColumn(outer.parent, c.parent)
 								})),
 					heading: current.heading
 				}),
@@ -1173,7 +1245,7 @@ class Translation {
 	mixed(root: MixedRoot): RelNode {
 		const ruled = Arr.map(root.arms, (arm) => ({
 			group: arm.group,
-			built: this.rule(arm.rule, noSubstitution)
+			built: this.rule(arm.rule, noSubstitution, ownQuery)
 		}))
 		/** An arm beside another arm of its heading group delivers its floats' canonical zeros (canonicalArm). */
 		const arms = Arr.map(ruled, (a) =>
