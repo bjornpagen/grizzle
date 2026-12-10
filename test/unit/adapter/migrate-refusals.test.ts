@@ -1,8 +1,8 @@
 /**
- * What a migration statement's refusal tells its operator beside the server's report (adapter/migrate/errors.ts
- * StatementFailed): a drop of something in use (55006), a replication slot a leader still streams from, is told to stop
- * that leader and migrate again, since grizzle signals no other process's backend; a statement over an object the
- * catalog departs in is told the installation may have drifted; any other refusal is the server's report alone.
+ * What a migration statement's refusal tells its operator, its fix line (adapter/migrate/errors.ts StatementFailed's
+ * diagnosis, cli/refusals.ts migrateFix): a drop of something in use (55006), a replication slot a leader still streams
+ * from, is told to stop that leader and run again, since grizzle signals no other process's backend; no other refusal
+ * is.
  *
  * The box: every SQLSTATE the runtime branches on (core/sqlstate.ts sqlstates), each a statement's refusal.
  *
@@ -17,7 +17,8 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Record as Rec, String as Str } from "effect"
 import { ServerError } from "#adapter/errors/failures.ts"
-import { StatementFailed } from "#adapter/migrate/errors.ts"
+import { MigrateError, StatementFailed } from "#adapter/migrate/errors.ts"
+import { migrateFix } from "#cli/refusals.ts"
 import { catalogDeparted, type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 
 type Refused =
@@ -66,12 +67,12 @@ export const aDropOfSomethingInUseIsToldToStopItsLeaderAndMigrateAgainAndNoOther
 			] satisfies ReadonlyArray<Reached<Refused>>,
 			check: (_, c: Case<Refused>) => (sqlstate) =>
 				Effect.sync(() => {
-					const message = refusedWith(sqlstate).message
+					const fix = migrateFix[new MigrateError({ reason: refusedWith(sqlstate) }).fix]
 					const inUse = sqlstate === sqlstates.objectInUse
 					assert.equal(
-						Str.includes(stopTheLeader)(message),
+						Str.includes(stopTheLeader)(fix),
 						inUse,
-						`${sqlstate}: the in-use fix exactly for 55006: ${message}`
+						`${sqlstate}: the in-use fix exactly for 55006: ${fix}`
 					)
 					c.note(
 						inUse
