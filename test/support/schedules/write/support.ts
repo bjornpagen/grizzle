@@ -191,7 +191,8 @@ const schedSchema = (name: string) => schema(name, Rec.values(relations), statem
  * A small schema installs under a fresh schema name as generate drafts and serves it (openRig), with one login,
  * `server`, of three roles. `app` holds the first six relations and writes every one of them; the grizzle writers open
  * it through Db.open and a DbLayer of the login exactly as an application does (the rig's `servedWriter`), its
- * workload's `noop`, the empty ChangeSet, a writer's first call, each call READ COMMITTED under its unit borrows. No
+ * workload's `noop`, the empty ChangeSet, a writer's first call, each call READ COMMITTED under its unit borrows; beside
+ * it a member for each write `app` may make, so the races' ChangeSets compiled at run time are writes generate held. No
  * other role writes them, so every write a law of them reads is a served call's, under its borrows, and certification
  * holds each law a served write reads. `inserter` holds only Badge and Gate and inserts only (`insert`), its one change
  * `addBadges`; `claimer` holds only Claim, Seat and Gate and inserts only, its one change `claimSeat`; no other role
@@ -223,6 +224,31 @@ const schedSchema = (name: string) => schema(name, Rec.values(relations), statem
 const renamedSched = (name: string) => {
 	const base = schedSchema(name)
 	const app = role(base, "app", shared, { writes, contexts: [], scope: {} })
+	/**
+	 * The members of `app`'s workload making each write `writes` lets it make: an insert of each relation it inserts
+	 * into, and an insert, a put and a delete of each it changes, each of any facts. Generate records them
+	 * (program/isolation/borrows.ts ServedWrites), so a race's ChangeSet, compiled through `app` at run time from the
+	 * snapshot alone (servedChanges, adapter/served/compile.ts snapshotCompiled), writes nothing the recorded proofs did
+	 * not hold and is served, never refused as UnrecordedWrite; every proof generate makes is one against those writes.
+	 */
+	const writers = {
+		__insertsRef: ChangeSet.empty(app).insert(app.relations.Ref, []),
+		__insertsItem: ChangeSet.empty(app).insert(app.relations.Item, []),
+		__putsItem: ChangeSet.empty(app).put(app.relations.Item, []),
+		__deletesItem: ChangeSet.empty(app).delete(app.relations.Item, []),
+		__insertsNote: ChangeSet.empty(app).insert(app.relations.Note, []),
+		__putsNote: ChangeSet.empty(app).put(app.relations.Note, []),
+		__deletesNote: ChangeSet.empty(app).delete(app.relations.Note, []),
+		__insertsCode: ChangeSet.empty(app).insert(app.relations.Code, []),
+		__putsCode: ChangeSet.empty(app).put(app.relations.Code, []),
+		__deletesCode: ChangeSet.empty(app).delete(app.relations.Code, []),
+		__insertsRoom: ChangeSet.empty(app).insert(app.relations.Room, []),
+		__putsRoom: ChangeSet.empty(app).put(app.relations.Room, []),
+		__deletesRoom: ChangeSet.empty(app).delete(app.relations.Room, []),
+		__insertsZed: ChangeSet.empty(app).insert(app.relations.Zed, []),
+		__putsZed: ChangeSet.empty(app).put(app.relations.Zed, []),
+		__deletesZed: ChangeSet.empty(app).delete(app.relations.Zed, [])
+	}
 	const inserter = inserterOf(base)
 	const claimer = claimerOf(base)
 	return {
@@ -232,7 +258,7 @@ const renamedSched = (name: string) => {
 		claimer,
 		server: login(base, "server", [app, inserter, claimer], {
 			workload: [
-				workload(app, { noop: ChangeSet.empty(app) }),
+				workload(app, { noop: ChangeSet.empty(app), ...writers }),
 				workload(inserter, { addBadges: addBadges(inserter) }),
 				workload(claimer, { claimSeat: claimSeat(claimer) })
 			]
