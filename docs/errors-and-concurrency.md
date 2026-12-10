@@ -636,7 +636,11 @@ relation. Each site takes a borrow, needs none, or is a fault:
   snapshot is `UnseenOccupant`, which the call run again reads.
 - **A read.** A read of a unit's rows at the unit's whole key is held, whatever its shape, negated, counted or grouped:
   the key bound to the call's parameters, input or context, or to the fields of a row a point lookup finds at a whole
-  declared key, the call borrowing the unit shared there. A read of a family's members at its group is held under the
+  declared key, the call borrowing the unit shared there. A read of a sealed unit's rows takes no borrow at a key the
+  row another read of its statement finds proves founded: a row of the unit there, or a row a containment the schema
+  states carries into a relation of the unit there, committed by another call. The founding committed every row of the
+  unit there before that row, at once, and none changes after, so every snapshot of the call that holds the row holds
+  them all. A read of a family's members at its group is held under the
   owner's unit shared there. A read of a relation a series is declared over, by a call that writes it, is held by the
   series' lock, whatever its shape; a call that only reads it takes no lock, its read judged as any below. A read of a
   group of a relation's rows, positive, negated or counted, borrows the group's place shared there, where every write

@@ -29,7 +29,9 @@
  *   every one, and no key of it is planned: a read of a relation no role writes, which changes under no call; an
  *   arbitration of a whole declared key, decided by PostgreSQL's unique check whatever unit a writer holds, a key across
  *   units such as a UNIQUE over no unit field among them; a read of a row an arbitration fixed; and a read of the row a
- *   containment fixes at a key the row another read finds carries (containedSeal), each sealed (seals.ts ReadSeal). Any
+ *   containment fixes at a key the row another read finds carries, or of a sealed unit's rows at the key such a row
+ *   proves founded, its own or one a containment of it carries into the unit (containedSeal), each sealed (seals.ts
+ *   ReadSeal). Any
  *   other read of a unit's rows binding the unit's whole key is held, whatever its shape: negated, counted, one group
  *   per own row, the call borrowing the unit shared there (or exclusively, where it writes it at that key); one binding
  *   no unit key is sealed as a read outside every unit is, or a fault. It
@@ -1091,7 +1093,14 @@ const factSeal = (
  * The law held at that row's commit, its check finding T's row at the key before it, so the snapshot that holds F's row
  * holds T's there, the one row at the key, which never changes. One containment's pairs, since two containments each
  * fix a row of T, not one row holding both; and the field the containment carries a binding to, not another of T's.
- * None where no such read and containment are.
+ * Or, where T sits in a sealed unit, insert-only, that no role founds by direct SQL, the read binds each field of T
+ * holding the unit's key to a column of F's row that proves the unit founded there (foundedKey): F's row committed only
+ * after the unit's founding there did, and the founding inserted every row of the unit there in its one transaction,
+ * which no later write changes or adds to, so the snapshot that holds F's row holds every row of T there, and so does
+ * every later one: the read finds exactly them, in any mode, positive, negated or counted, whatever another call
+ * writes, and no founding can commit between two of the call's reads there. A founding the call races is no such row's:
+ * a read at a key the call's parameters bind, or a row its own earlier statement wrote, or a read at no key, proves
+ * nothing founded, and is held or swept as before. None where no such read and containment or unit are.
  */
 const containedSeal = (
 	at: BorrowInstallation,
@@ -1141,8 +1150,71 @@ const containedSeal = (
 				return { kind: "contained", key }
 			}
 		}
+		const founded = foundedKey(at, read.relation, row.read.relation, carried)
+		if (founded !== undefined) {
+			return { kind: "contained", key: founded }
+		}
 	}
 	return undefined
+}
+
+/**
+ * The fields of `relation` that hold the key of the sealed unit it sits in, where a committed row of `found` proves the
+ * unit founded at the values a read binds them to (containedSeal): `carried` binds each of them to the column of that
+ * row that holds, in some way the row proves a founding (foundings), the unit's key field it holds. None where
+ * `relation` sits in no sealed unit, a role founds its unit by direct SQL, whose foundings no borrow serializes, so two
+ * may each insert rows there, or a role updates or deletes `relation`, whose rows there may then change.
+ */
+const foundedKey = (
+	at: BorrowInstallation,
+	relation: string,
+	found: string,
+	carried: ReadonlyArray<{ readonly field: string; readonly column: string }>
+): NonEmptyReadonlyArray<string> | undefined => {
+	const place = at.units.get(relation)
+	return place !== undefined &&
+		at.sealed.has(place.unit) &&
+		!at.foundedDirectly.has(place.unit) &&
+		!at.changed.has(relation) &&
+		foundings(at, found, place.unit).some((columns) =>
+			place.fields.every((f) =>
+				carried.some((c) => c.field === f.field && c.column === columns.get(f.key))
+			)
+		)
+		? heldBy(place)
+		: undefined
+}
+
+/**
+ * Each way a committed row of `relation` proves the sealed unit `unit` founded, as the column of the row that holds each
+ * key field of the unit there, by the key field: its own fields where `relation` sits in the unit, since the unit's
+ * founding alone inserts its rows there (founds, for a law's witness); and each declared containment of every fact of
+ * it in a relation that sits in the unit (RelationFacts `containments`), at the column it pairs with the target's field
+ * holding each key field, since the law held at the row's commit, its check finding the target's row, which the
+ * founding inserted, before it.
+ */
+const foundings = (
+	at: BorrowInstallation,
+	relation: string,
+	unit: string
+): ReadonlyArray<ReadonlyMap<string, string>> => {
+	const own = at.units.get(relation)
+	return [
+		...(own?.unit === unit ? [new Map(own.fields.map((f) => [f.key, f.field] as const))] : []),
+		...(at.relations.get(relation)?.containments ?? []).flatMap((c) => {
+			const target = at.units.get(c.to)
+			return target?.unit === unit
+				? [
+						new Map(
+							target.fields.flatMap((f) => {
+								const from = c.pairs.find((p) => p.to === f.field)?.from
+								return from === undefined ? [] : [[f.key, from] as const]
+							})
+						)
+					]
+				: []
+		})
+	]
 }
 
 /**
