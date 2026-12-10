@@ -35,7 +35,8 @@ import {
 	type PlStatement,
 	type SqlStatement,
 	type TransitionEvent,
-	transitionEvents
+	transitionEvents,
+	ctesOfWith
 } from "#compiler/sql/ast.ts"
 import { cast, exists, lit, param, types } from "#compiler/sql/build.ts"
 import {
@@ -663,7 +664,7 @@ export const upkeepWriteOf = (run: UpkeepRun): Modified => {
 		case "modify":
 			return run.statement
 		case "into": {
-			const [taken, ...more] = run.statement.with?.ctes ?? []
+			const [taken, ...more] = ctesOfWith(run.statement.with)
 			return defined(
 				taken?.query.kind === "delete" && more.length === 0 ? taken.query : undefined,
 				`the DELETE whose rows ${run.into[0]} keeps, its INTO's one CTE`

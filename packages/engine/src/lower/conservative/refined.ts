@@ -35,7 +35,7 @@ import {
 	storedColumnKey,
 	type StoredColumnKey,
 	type Target,
-	type With
+	type WithClause
 } from "#compiler/sql/ast.ts"
 import { cast, mapTargets, sameTypeRef, setBodyOf, withArms } from "#compiler/sql/build.ts"
 
@@ -53,7 +53,7 @@ type Verdict = "proved" | "unproved" | { readonly kind: "parameter"; readonly na
  */
 export interface RefinedScope {
 	readonly items: ReadonlyMap<string, FromSource>
-	readonly ctes: ReadonlyArray<With>
+	readonly ctes: ReadonlyArray<WithClause>
 	readonly active: ReadonlySet<string>
 	readonly outer: RefinedScope | undefined
 }
@@ -97,7 +97,7 @@ export const coreScope = (core: SelectCore, enclosing: RefinedScope): RefinedSco
 }
 
 export const withScope = (select: OperandSelect, enclosing: RefinedScope): RefinedScope =>
-	select.with === undefined ? enclosing : { ...enclosing, ctes: [select.with, ...enclosing.ctes] }
+	select.with.kind === "none" ? enclosing : { ...enclosing, ctes: [select.with, ...enclosing.ctes] }
 
 /** Whether `type` is the claim's domain. */
 const isDomain = (type: TypeRef, claim: Claim): boolean => sameTypeRef(type, claim.domain)

@@ -98,7 +98,7 @@ const queryOf = (form: Form): OperandSelect => {
 	return form.rows === 1
 		? { ...q, fence: "barrier" }
 		: form.rows === 2
-			? { ...q, limit: one(1n) }
+			? { ...q, limit: { kind: "count", count: one(1n) } }
 			: q
 }
 
@@ -173,15 +173,15 @@ export const aConditionOverADerivedTablesColumnKeysEveryCoreWhoseRowsAreItsRows 
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\tq.limit === undefined && q.offset === undefined && bodyFiltered(q.body)\n",
+				original: '\tq.limit.kind === "all" && q.offset.kind === "none" && bodyFiltered(q.body)\n',
 				replacement:
-					"\tq.limit === undefined && q.offset === undefined && q.fence === undefined && bodyFiltered(q.body)\n",
+					'\tq.limit.kind === "all" && q.offset.kind === "none" && q.fence === "none" && bodyFiltered(q.body)\n',
 				why: "A condition keys no core under a fence, as before GREEN2, though a fence keeps every row: the read of r binds nothing."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\tq.limit === undefined && q.offset === undefined && bodyFiltered(q.body)\n",
-				replacement: "\tq.offset === undefined && bodyFiltered(q.body)\n",
+				original: '\tq.limit.kind === "all" && q.offset.kind === "none" && bodyFiltered(q.body)\n',
+				replacement: '\tq.offset.kind === "none" && bodyFiltered(q.body)\n',
 				why: "A condition keys a core under LIMIT 1, whose one row the core's other rows decide: the read of r is bound to :p1 where every row of r is read."
 			}
 		]

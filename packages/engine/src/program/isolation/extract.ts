@@ -66,7 +66,9 @@ import {
 	type SqlStatement,
 	type Update,
 	type WindowSpec,
-	type With
+	type With,
+	countsOf,
+	ctesOfWith
 } from "#compiler/sql/ast.ts"
 import { amongRows, col, derived, eq, simpleSelect, targetAs } from "#compiler/sql/build.ts"
 import { settingCarrier } from "#compiler/sql/carriers.ts"
@@ -541,9 +543,9 @@ const ownRows: CteRef = { kind: "own" }
  * The CTEs a WITH names, over those of `outer`, each seeing every one of them: a query read under the scope and the
  * privileges (`reader`) it is defined in, or a data-modifying CTE's RETURNING rows.
  */
-const withCtes = (w: With, outer: Ctes, scope: Scope, reader: Reader): Ctes => {
+const scopeCtes = (w: With, outer: Ctes, scope: Scope, reader: Reader): Ctes => {
 	const ctes = new Map(outer)
-	for (const cte of w.ctes) {
+	for (const cte of ctesOfWith(w)) {
 		ctes.set(
 			cte.name,
 			cte.query.kind === "select"
@@ -565,8 +567,7 @@ const withCtes = (w: With, outer: Ctes, scope: Scope, reader: Reader): Ctes => {
  * The CTEs a query's own WITH adds to `ctes`, as its columns' bindings read them (Statement.columnBindings): a column
  * reads a CTE's query by the bindings it carries, which no scope and no reader's privilege changes.
  */
-const queryCtes = (w: With | undefined, ctes: Ctes): Ctes =>
-	w === undefined ? ctes : withCtes(w, ctes, new Map(), "role")
+const queryCtes = (w: With, ctes: Ctes): Ctes => scopeCtes(w, ctes, new Map(), "role")
 
 /**
  * What a body's walk stands in outside every core of its own: nothing, for a statement's own body, or the core of the
@@ -888,9 +889,9 @@ const oneRowOf = (s: Insert): boolean => {
 		return false
 	}
 	return (
-		q.limit === undefined &&
-		q.offset === undefined &&
-		q.fence === undefined &&
+		q.limit.kind === "all" &&
+		q.offset.kind === "none" &&
+		q.fence === "none" &&
 		!isNonEmpty(body.from) &&
 		body.where === undefined &&
 		body.among.length === 0 &&
@@ -1014,7 +1015,7 @@ const noPush: Pushed = () => []
  * a core (filtersInto); not through an INTERSECT, an EXCEPT, a LIMIT or an OFFSET, which keep or drop a row by others.
  */
 const filtersThrough = (q: OperandSelect): boolean =>
-	q.limit === undefined && q.offset === undefined && bodyFiltered(q.body)
+	q.limit.kind === "all" && q.offset.kind === "none" && bodyFiltered(q.body)
 
 const bodyFiltered = (body: OperandBody): boolean => {
 	switch (body.kind) {
@@ -1050,12 +1051,12 @@ const namesWithin = (body: BodyCore): ReadonlySet<string> => {
 	visitSelect(
 		{
 			kind: "select",
-			with: undefined,
+			with: { kind: "none" },
 			body,
 			orderBy: [],
-			limit: undefined,
-			offset: undefined,
-			fence: undefined
+			limit: { kind: "all" },
+			offset: { kind: "none" },
+			fence: "none"
 		},
 		{
 			...inertVisitor,
@@ -1213,7 +1214,7 @@ const callValue = (e: Expr, own: ReadonlySet<string>): boolean => {
 const callRow = (q: OperandSelect): boolean => {
 	const body = q.body
 	if (
-		q.with !== undefined ||
+		q.with.kind !== "none" ||
 		body.kind !== "core" ||
 		body.groupBy.length > 0 ||
 		body.having !== undefined ||
@@ -1232,8 +1233,8 @@ const callRow = (q: OperandSelect): boolean => {
 		...conjunctsOf(body.where),
 		...sources.flatMap(({ on }) => conjunctsOf(on)),
 		...orderExprs(q.orderBy),
-		...(q.limit === undefined ? [] : [q.limit]),
-		...(q.offset === undefined ? [] : [q.offset])
+		...countsOf(q.limit),
+		...countsOf(q.offset)
 	].every((e) => callValue(e, own))
 }
 
@@ -1639,7 +1640,7 @@ const equalitiesOf = (e: Expr, ctes: Ctes, scope: Scope, statement: Statement): 
  */
 const plainCore = (q: OperandSelect): SelectCore | undefined => {
 	const body = q.body
-	return q.with === undefined &&
+	return q.with.kind === "none" &&
 		body.kind === "core" &&
 		!isNonEmpty(body.groupBy) &&
 		body.having === undefined &&
@@ -2852,11 +2853,11 @@ export class Walk<Top extends Arrival> {
 	}
 
 	/** The context a WITH's CTEs are seen in, and its data-modifying CTEs walked, each once. */
-	#with(w: With | undefined, c: Context<Top>): Context<Top> {
-		if (w === undefined) {
+	#with(w: With, c: Context<Top>): Context<Top> {
+		if (w.kind === "none") {
 			return c
 		}
-		const inner: Context<Top> = { ...c, ctes: withCtes(w, c.ctes, c.scope, c.reader) }
+		const inner: Context<Top> = { ...c, ctes: scopeCtes(w, c.ctes, c.scope, c.reader) }
 		for (const cte of w.ctes) {
 			this.#modifying(cte.query, inner)
 		}
@@ -2958,22 +2959,27 @@ export class Walk<Top extends Arrival> {
 
 	#insert(s: Insert, c: Context<Top>): void {
 		const inner = this.#with(s.with, c)
-		const conflict = s.onConflict
+		const action = s.onConflict.kind === "none" ? undefined : s.onConflict.action
 		const at = [
 			...this.#writeOf(s.table, "insert", "arbiter"),
-			...(conflict?.action.kind === "doUpdate" ? this.#writeOf(s.table, "update", "arbiter") : [])
+			...(action?.kind === "doUpdate" ? this.#writeOf(s.table, "update", "arbiter") : [])
 		]
 		const scope: Scope =
-			s.alias === undefined
+			s.alias.kind === "table"
 				? inner.scope
 				: new Map([
 						...inner.scope,
-						[s.alias, storedAt(s, s.table, undefined, this.#statement.names)]
+						[s.alias.name, storedAt(s, s.table, undefined, this.#statement.names)]
 					])
 		const after: Context<Top> = { ...inner, scope }
-		const updated = conflict?.action
-		if (updated?.kind === "doUpdate") {
-			this.#assigns(at[1], updated.set, s.alias, scope, inner.ctes)
+		if (action?.kind === "doUpdate") {
+			this.#assigns(
+				at[1],
+				action.set,
+				s.alias.kind === "as" ? s.alias.name : undefined,
+				scope,
+				inner.ctes
+			)
 		}
 		this.#feedingWrites(at, () => {
 			if (s.source.kind === "query") {
@@ -2983,7 +2989,6 @@ export class Walk<Top extends Arrival> {
 					this.expr(e, valued(inner))
 				}
 			}
-			const action = conflict?.action
 			if (action?.kind === "doSelect" && action.where !== undefined) {
 				this.expr(action.where, { ...after, condition: true })
 			}
@@ -3013,10 +3018,10 @@ export class Walk<Top extends Arrival> {
 			this.#statement.arbitrations.push({
 				table: s.table,
 				columns:
-					conflict === undefined
+					s.onConflict.kind === "none"
 						? s.columns
-						: conflict.kind === "columns"
-							? conflict.columns
+						: s.onConflict.kind === "columns"
+							? s.onConflict.columns
 							: undefined,
 				values
 			})
@@ -3178,10 +3183,8 @@ export class Walk<Top extends Arrival> {
 	#query(q: OperandSelect, c: Context<Top>, pushed: Pushed): ReadonlyArray<CoreSource> {
 		const inner = this.#with(q.with, c)
 		const rows = this.#body(q.body, inner, orderExprs(q.orderBy), pushed)
-		for (const e of [q.limit, q.offset]) {
-			if (e !== undefined) {
-				this.expr(e, valued(inner))
-			}
+		for (const e of [...countsOf(q.limit), ...countsOf(q.offset)]) {
+			this.expr(e, valued(inner))
 		}
 		return rows
 	}

@@ -24,7 +24,7 @@ import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
-import type { Cte, FromItem, SqlStatement } from "#compiler/sql/ast.ts"
+import type { Cte, FromItem, SqlStatement, WithClause } from "#compiler/sql/ast.ts"
 import {
 	call,
 	cast,
@@ -136,7 +136,8 @@ const sitesOf = (d: Drawn): ReadonlyArray<FromItem> =>
 
 /** The statement of a drawn case: q, f and, where drawn, g, under a SELECT of 1 or an INSERT of $2 into app.w. */
 const statementOf = (d: Drawn): SqlStatement => {
-	const w = {
+	const w: WithClause = {
+		kind: "ctes",
 		recursive: false,
 		ctes: d.sites === "through g" ? ([q, filling(d), through] as const) : ([q, filling(d)] as const)
 	}
@@ -152,8 +153,8 @@ const statementOf = (d: Drawn): SqlStatement => {
 		kind: "insert",
 		with: w,
 		table: objectName("app", "w"),
-		alias: undefined,
-		onConflict: undefined,
+		alias: { kind: "table" },
+		onConflict: { kind: "none" },
 		returning: [],
 		columns: ["c_id"],
 		source: {

@@ -6,7 +6,13 @@ import { Fn } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
-import { type Cte, type CteBody, isSetBody, type SqlStatement } from "#compiler/sql/ast.ts"
+import {
+	type Cte,
+	type CteBody,
+	isSetBody,
+	type SqlStatement,
+	ctesOfWith
+} from "#compiler/sql/ast.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -222,7 +228,7 @@ export const scans = (node: SqlStatement | CteBody, table: "tag" | "item"): numb
  */
 const holdsKeySet = (query: CteBody): boolean =>
 	Arr.some(
-		Arr.flatMap(sentQueries(query), (q) => q.with?.ctes ?? []),
+		Arr.flatMap(sentQueries(query), (q) => ctesOfWith(q.with)),
 		(cte) =>
 			cte.materialized === "MATERIALIZED" &&
 			cte.query.kind === "select" &&
@@ -265,7 +271,7 @@ const ctesOf = (statement: SqlStatement): ReadonlyArray<Cte> =>
 	statement.kind === "update" ||
 	statement.kind === "delete" ||
 	statement.kind === "merge"
-		? (statement.with?.ctes ?? [])
+		? ctesOfWith(statement.with)
 		: []
 
 /**

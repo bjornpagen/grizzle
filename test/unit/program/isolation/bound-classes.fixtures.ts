@@ -127,6 +127,7 @@ const carrierQuery = (carrier: Carrier): OperandSelect => {
 	return {
 		...operandSelect(core([targetAs(col("kk", "v"), "v")], [cteRefAs("k", "kk")], undefined)),
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: [
 				{ name: "k", materialized: "planner", query: operandSelect(core([two], [], undefined)) }

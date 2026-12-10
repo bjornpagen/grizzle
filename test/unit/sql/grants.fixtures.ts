@@ -130,7 +130,7 @@ export const statementOf = (shape: Shape): SqlStatement => {
 		case "update": {
 			const update: Update = {
 				kind: "update",
-				with: undefined,
+				with: { kind: "none" },
 				table,
 				alias: "r",
 				set: assignments(ungenerated, "r", [
@@ -146,7 +146,7 @@ export const statementOf = (shape: Shape): SqlStatement => {
 		case "delete": {
 			const deletion: Delete = {
 				kind: "delete",
-				with: undefined,
+				with: { kind: "none" },
 				table,
 				alias: "r",
 				using: [],
@@ -158,10 +158,10 @@ export const statementOf = (shape: Shape): SqlStatement => {
 		case "insert": {
 			const insert: Insert = {
 				kind: "insert",
-				with: undefined,
+				with: { kind: "none" },
 				table,
-				alias: "r",
-				onConflict: undefined,
+				alias: { kind: "as", name: "r" },
+				onConflict: { kind: "none" },
 				returning: [],
 				columns: [shape.column],
 				source: { kind: "values", rows: [[lit.int(1, types.integer)]] }

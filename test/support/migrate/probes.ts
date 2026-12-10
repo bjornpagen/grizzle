@@ -5,6 +5,7 @@ import type { SnapshotTheory } from "#compiler/deploy/snapshot/types.ts"
 import type { NativeColumn } from "#compiler/ir/law.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { Expr, FromSource, SqlStatement, Update, With } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import { identityHooks, transformExpr, transformStatement } from "#compiler/sql/transform.ts"
 
 /**
@@ -41,8 +42,8 @@ export const recursions = (steps: ReadonlyArray<Step>): ReadonlyArray<string> =>
 		}
 		const statement = step.draft.statement
 		const found: Array<string> = []
-		const recursive = (w: With | undefined): void => {
-			if (w?.recursive === true) {
+		const recursive = (w: With): void => {
+			if (w.kind === "ctes" && w.recursive) {
 				found.push(
 					`a WITH RECURSIVE of ${Arr.join(
 						Arr.map(w.ctes, (c) => c.name),
@@ -181,7 +182,7 @@ export const rederived = (steps: ReadonlyArray<Step>): ReadonlyArray<string> => 
 			continue
 		}
 		const { table, with: w } = step.draft.statement
-		for (const cte of w?.ctes ?? []) {
+		for (const cte of ctesOfWith(w)) {
 			if (Str.startsWith("__drawing_")(cte.name)) {
 				drawnBy.set(cte.name, [...(drawnBy.get(cte.name) ?? []), `${table.schema}.${table.name}`])
 			}

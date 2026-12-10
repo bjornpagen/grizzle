@@ -346,9 +346,9 @@ export const sessionSealDdl = (schema: string): readonly [PlFunction, Revoke] =>
 					kind: "into",
 					statement: {
 						kind: "insert",
-						with: undefined,
+						with: { kind: "none" },
 						table: { schema, name: sessionsTableName },
-						alias: "r2",
+						alias: { kind: "as", name: "r2" },
 						onConflict: {
 							kind: "columns",
 							columns: [pidColumn],

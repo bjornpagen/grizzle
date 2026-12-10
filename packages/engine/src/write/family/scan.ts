@@ -1066,6 +1066,7 @@ const chainLayer = (
 			)
 		),
 		with: {
+			kind: "ctes",
 			recursive: true,
 			ctes: [
 				{ name: rows, materialized: "planner", query: below },

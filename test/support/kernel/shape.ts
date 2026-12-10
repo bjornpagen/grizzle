@@ -332,7 +332,7 @@ const insertsNoColumn = (statement: SqlStatement | CteBody): boolean =>
 			Arr.some(statement.whens, (w) => w.action.kind === "insertDefault")
 
 const selectFeatures = (s: OperandSelect): ReadonlyArray<ShapeFeature> => [
-	...(s.with === undefined
+	...(s.with.kind === "none"
 		? []
 		: ([
 				s.with.recursive ? "with recursive" : "with",
@@ -340,8 +340,8 @@ const selectFeatures = (s: OperandSelect): ReadonlyArray<ShapeFeature> => [
 			] as const)),
 	...setOpFeatures(s.body),
 	...(s.orderBy.length === 0 ? [] : (["order by"] as const)),
-	...(s.limit === undefined ? [] : [bound("limit", s.limit)]),
-	...(s.offset === undefined ? [] : [bound("offset", s.offset)])
+	...(s.limit.kind === "all" ? [] : [bound("limit", s.limit.count)]),
+	...(s.offset.kind === "none" ? [] : [bound("offset", s.offset.count)])
 ]
 
 /**

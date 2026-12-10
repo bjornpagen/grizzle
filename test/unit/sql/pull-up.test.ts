@@ -287,6 +287,7 @@ const copiesReaderOf = (shape: CopiesShape): SetCore => {
 const copiesStatementOf = (shape: CopiesShape): Select => ({
 	...select(copiesReaderOf(shape)),
 	with: {
+		kind: "ctes",
 		recursive: false,
 		ctes: [
 			{

@@ -85,7 +85,7 @@ const valueOf = (v: Value): Expr => {
 
 const updating = (c: Case): Update => ({
 	kind: "update",
-	with: undefined,
+	with: { kind: "none" },
 	table: objectName("app", "w"),
 	alias: "t",
 	set: assignments(ungenerated, "t", [{ column: "c_a", value: valueOf(c.value) }]),

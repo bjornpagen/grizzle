@@ -650,7 +650,7 @@ const setBody = (tree: SetTree, alias: () => string): Built => {
 				body: {
 					...operandSelect(inner.body),
 					orderBy: [desc(inner.key)],
-					limit: lit.int(tree.k, types.bigint)
+					limit: { kind: "count", count: lit.int(tree.k, types.bigint) }
 				},
 				key: output
 			}

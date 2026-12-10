@@ -91,7 +91,8 @@ import {
 	cteColumns,
 	type OperandSelect,
 	type Select,
-	type SqlStatement
+	type SqlStatement,
+	ctesOfWith
 } from "#compiler/sql/ast.ts"
 import { col, cteRef, provedCore, select, target } from "#compiler/sql/build.ts"
 import { printCommands } from "#compiler/sql/print.ts"
@@ -840,7 +841,7 @@ const partCte = (statement: Select, tag: number): Cte => {
 	const from = arm?.kind === "core" ? arm.from[0] : undefined
 	const cte =
 		from?.kind === "cte"
-			? Arr.findFirst(statement.with?.ctes ?? [], (c) => c.name === from.name)
+			? Arr.findFirst(ctesOfWith(statement.with), (c) => c.name === from.name)
 			: Option.none()
 	if (Option.isNone(cte)) {
 		throw new Error(`the CTE the arm of part ${tag} reads`)
@@ -888,7 +889,7 @@ export const partSelects = (program: ProgramStatement): ReadonlyArray<Select> =>
 					undefined
 				)
 			),
-			with: { recursive: false, ctes: [cte] }
+			with: { kind: "ctes", recursive: false, ctes: [cte] }
 		}
 	})
 }
@@ -903,7 +904,7 @@ const partReads = (program: ProgramStatement, tag: number): ReadonlyArray<Operan
 		throw new Error(`the query of part ${tag}`)
 	}
 	const ctes = new Map(
-		Arr.flatMap(program.statement.ast.with?.ctes ?? [], (cte) =>
+		Arr.flatMap(ctesOfWith(program.statement.ast.with), (cte) =>
 			cte.query.kind === "select" ? [[cte.name, cte.query] as const] : []
 		)
 	)

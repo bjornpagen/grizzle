@@ -6,6 +6,7 @@ import { int2, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import type { OperandSelect, SetOperand, SetOperation, SqlStatement } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import { sentExprs, sentQueries, sentSources } from "#test/support/sent.ts"
@@ -99,7 +100,7 @@ const unionsIn = (query: OperandSelect): ReadonlyArray<SetOperation> =>
 /** How many MATERIALIZED CTEs of `statement` hold the status union whole: derived for the statement over every row. */
 export const wholeUnionCtes = (statement: SqlStatement): number =>
 	Arr.filter(
-		Arr.flatMap(sentQueries(statement), (q) => q.with?.ctes ?? []),
+		Arr.flatMap(sentQueries(statement), (q) => ctesOfWith(q.with)),
 		(cte) =>
 			cte.materialized === "MATERIALIZED" &&
 			cte.query.kind === "select" &&

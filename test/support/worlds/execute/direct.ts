@@ -342,9 +342,9 @@ const onConflictSql = (
 						}
 		const sql = yield* emitted({
 			kind: "insert",
-			with: undefined,
+			with: { kind: "none" },
 			table: t.name,
-			alias: "r",
+			alias: { kind: "as", name: "r" },
 			...(yield* factTarget(columns, values)),
 			onConflict:
 				t.primaryKey.range.kind === "range" && action.kind === "doNothing"
@@ -405,11 +405,11 @@ const insertSql = (
 		const values = yield* Effect.forEach(Rec.toEntries(fact), ([f, v]) => literalOf(names, t, f, v))
 		const sql = yield* emitted({
 			kind: "insert",
-			with: undefined,
+			with: { kind: "none" },
 			table: t.name,
-			alias: undefined,
+			alias: { kind: "table" },
 			...(yield* factTarget(columns, values)),
-			onConflict: undefined,
+			onConflict: { kind: "none" },
 			returning: []
 		})
 		return { sql, reads: none }
@@ -512,7 +512,7 @@ export const directSql = (
 					table: t.name,
 					alias: "r",
 					where: yield* matching(names, t, statement.key),
-					with: undefined,
+					with: { kind: "none" },
 					using: [],
 					returning: []
 				})
@@ -535,7 +535,7 @@ export const directSql = (
 					alias: "r",
 					set: assignments(ungenerated, "r", set),
 					where: yield* matching(names, t, statement.key),
-					with: undefined,
+					with: { kind: "none" },
 					from: [],
 					returning: [],
 					region: { kind: "rows", of: "a direct writer's row at its key" }

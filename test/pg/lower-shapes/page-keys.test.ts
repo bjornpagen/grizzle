@@ -217,8 +217,8 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 		{
 			file: "packages/engine/src/lower/shapes/page/rows.ts",
 			original:
-				"rangePredicate(keys, first, seek, cx.names), undefined)\n\t\t\tif (!isNonEmpty(rest)) {\n",
-			replacement: "seekPredicate(keys, seek, cx.names), undefined)\n\t\t\tif (true) {\n",
+				"rangePredicate(keys, first, seek, cx.names), unskipped)\n\t\t\tif (!isNonEmpty(rest)) {\n",
+			replacement: "seekPredicate(keys, seek, cx.names), unskipped)\n\t\t\tif (true) {\n",
 			why: "A mixed-direction keyset is one take of its seeks' OR: each part of the tab by an email reads every entry of its user's index range before the boundary and discards it, the OR its scan's filter."
 		},
 		{
@@ -273,7 +273,7 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 		},
 		{
 			file: "packages/engine/src/lower/shapes/page/rows.ts",
-			original: '\t\t\treturn offset === undefined ? size : binary("+", offset, size)\n',
+			original: '\t\t\treturn offset.kind === "none" ? size : binary("+", offset.count, size)\n',
 			replacement: "\t\t\treturn lit.int(1000000000, types.bigint)\n",
 			why: "A part is read whole before the merge cuts it: the worker's queue sorts every step available now of each kind it serves, past the bound beside many learners, where one kind's queue, a part the merge's limit reads in order, reads its size alone either way."
 		},

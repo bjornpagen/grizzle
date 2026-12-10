@@ -19,6 +19,7 @@ import {
 	type Expr,
 	type FromSource,
 	type Insert,
+	insertName,
 	type Merge,
 	nameKey,
 	type ObjectName,
@@ -92,10 +93,10 @@ class NamingWalk extends Transform {
 	}
 
 	override insert(i: Insert): Insert {
-		const alias = i.alias ?? i.table.name
+		const alias = insertName(i)
 		this.#names.targets.push(alias)
 		this.#names.writes(alias, i.table, "INSERT", i.columns)
-		if (i.onConflict?.kind === "columns" && i.onConflict.action.kind === "doUpdate") {
+		if (i.onConflict.kind === "columns" && i.onConflict.action.kind === "doUpdate") {
 			this.#names.writes(
 				alias,
 				i.table,

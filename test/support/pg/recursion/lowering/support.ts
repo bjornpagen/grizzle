@@ -169,7 +169,7 @@ const unionAll = (body: OperandBody, count: () => void): OperandBody => {
 /** A recursive CTE's body with its feedback union made UNION ALL; any other query as it is. */
 const mutateFeedback = (query: OperandSelect, count: () => void): OperandSelect => {
 	const w = query.with
-	if (w === undefined || !w.recursive) {
+	if (w.kind === "none" || !w.recursive) {
 		return query
 	}
 	const ctes = Arr.map(w.ctes, (cte) =>

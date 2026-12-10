@@ -87,7 +87,8 @@ import {
 	types,
 	unionAll,
 	whenFound,
-	windowOf
+	windowOf,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import type { JoinedMember, JoinMember, PlanItem, PlanLevel, ReadPlan } from "#compiler/sql/plan.ts"
@@ -867,6 +868,7 @@ export const statementOf = (c: BindCase): Select => {
 					)
 				),
 				with: {
+					kind: "ctes",
 					recursive: false,
 					ctes: [
 						{
@@ -1109,6 +1111,7 @@ export const statementOf = (c: BindCase): Select => {
 				: {
 						...joined,
 						with: {
+							kind: "ctes",
 							recursive: false,
 							ctes: [
 								{
@@ -2644,10 +2647,10 @@ const delivered = (
 		body.groupBy.length > 0 ||
 		body.having !== undefined ||
 		body.among.length > 0 ||
-		q.with !== undefined ||
+		q.with.kind === "ctes" ||
 		q.orderBy.length > 0 ||
-		q.limit !== undefined ||
-		(q.offset !== undefined && armHeld(q.offset, {}, params) !== 0)
+		q.limit.kind === "count" ||
+		(q.offset.kind === "count" && armHeld(q.offset.count, {}, params) !== 0)
 	) {
 		throw new Error("a joined level's query is one core of no grouping, DISTINCT, order or limit")
 	}
@@ -2778,6 +2781,7 @@ export const collapsedGuardStatement = (secondKept: boolean): Select => {
 	return {
 		...select(provedCore("oneRow", [target(col("w", "detail"))], [cteRef("w")], undefined)),
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: [
 				{
@@ -2794,7 +2798,7 @@ export const collapsedGuardStatement = (secondKept: boolean): Select => {
 							]
 						}),
 						orderBy: [asc(tableCol("rank")), asc(tableCol("detail"))],
-						limit: lit.int(1, types.integer)
+						limit: rowCount(lit.int(1, types.integer))
 					}
 				}
 			]
@@ -3368,7 +3372,7 @@ export const walkStatement = (c: WalkCase): Select => {
 			orderBy,
 			param(9, types.bigint)
 		),
-		offset: c.offset ? param(8, types.bigint) : undefined
+		offset: c.offset ? rowCount(param(8, types.bigint)) : { kind: "none" }
 	}
 }
 
@@ -3508,12 +3512,12 @@ export interface SeekTake {
 const seekTake = (body: OperandBody): SeekTake => {
 	switch (body.kind) {
 		case "select":
-			return Arr.isReadonlyArrayNonEmpty(body.orderBy) || body.limit !== undefined
+			return Arr.isReadonlyArrayNonEmpty(body.orderBy) || body.limit.kind === "count"
 				? {
 						orderBy: Arr.map(body.orderBy, (item) =>
 							item.expr.kind === "column" ? item.expr.column : printExpr(item.expr)
 						),
-						limit: body.limit === undefined ? undefined : printExpr(body.limit)
+						limit: body.limit.kind === "all" ? undefined : printExpr(body.limit.count)
 					}
 				: seekTake(body.body)
 		case "core": {
@@ -3837,6 +3841,7 @@ export const vectorJoinStatement = (join: VectorJoin): Select => {
 			)
 		),
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: [{ name: "t_scanned", materialized: "MATERIALIZED", query: scanned }]
 		}
@@ -4127,6 +4132,7 @@ export const sublinkCteStatement = (aliased: boolean): Select => {
 		orderBy,
 		limit: orderedLimit("take seek", orderBy, param(9, types.bigint)),
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: [
 				{
@@ -4218,7 +4224,7 @@ export const joinedGroupsStatement = (inOn: boolean): Select => {
 /** A DELETE of T at a tuple id `$1`, `DELETE FROM app.t AS t WHERE t.ctid = $1`: an upkeep's removal of one stale row. */
 export const tidDeleteStatement: Delete = {
 	kind: "delete",
-	with: undefined,
+	with: { kind: "none" },
 	table: { schema: "app", name: "t" },
 	alias: "t",
 	using: [],
@@ -4287,7 +4293,7 @@ export const foldedTakeStatement = (shape: FoldedTake): Select => {
 			)
 		),
 		orderBy,
-		limit: shape === "unordered" ? count : orderedLimit("take seek", orderBy, count)
+		limit: shape === "unordered" ? rowCount(count) : orderedLimit("take seek", orderBy, count)
 	}
 }
 
@@ -4309,7 +4315,7 @@ export const foundProbeBlock = (limited: boolean): PlBlock => {
 		body: [
 			whenFound(
 				limited
-					? { ...query, orderBy: [asc(col("t", "a"))], limit: lit.int(3, types.bigint) }
+					? { ...query, orderBy: [asc(col("t", "a"))], limit: rowCount(lit.int(3, types.bigint)) }
 					: query,
 				[{ kind: "raise", message: "a row of T at f", using: [] }]
 			)

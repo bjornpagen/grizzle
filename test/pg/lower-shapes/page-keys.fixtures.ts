@@ -1304,7 +1304,7 @@ const storedDifference = (create: CreateStoredTable): ReadonlyArray<string> => {
 		)
 	const removed: Delete = {
 		kind: "delete",
-		with: undefined,
+		with: { kind: "none" },
 		table: create.name,
 		alias: "t",
 		using: [],

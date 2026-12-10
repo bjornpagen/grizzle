@@ -43,7 +43,8 @@ import {
 	select,
 	table,
 	targetAs,
-	types
+	types,
+	withOf
 } from "#compiler/sql/build.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
@@ -192,7 +193,7 @@ const statementOf = (c: Case) => {
 	})()
 	return {
 		...select(proved("keyed", body)),
-		with: { recursive: false, ctes: ctesOf(c.yields) }
+		with: withOf(ctesOf(c.yields))
 	}
 }
 

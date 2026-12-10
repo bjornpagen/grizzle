@@ -156,7 +156,7 @@ const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge 
 	}
 	return {
 		kind: "merge",
-		with: undefined,
+		with: { kind: "none" },
 		table: create.name,
 		alias: target,
 		using: derived(definition, source, false),

@@ -45,6 +45,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import type { OperandSelect } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import {
 	derivedTemplate,
 	OracleFixtureFailed,
@@ -1129,7 +1130,7 @@ const upkeepOf = (
 			}
 			const [first] = step.query.body.from
 			return first?.kind === "derived"
-				? [{ routine, query: withLeading(first.query, step.query.with?.ctes ?? []) }]
+				? [{ routine, query: withLeading(first.query, ctesOfWith(step.query.with)) }]
 				: []
 		})
 	)

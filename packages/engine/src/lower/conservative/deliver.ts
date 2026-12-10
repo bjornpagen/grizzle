@@ -94,7 +94,8 @@ import {
 	target,
 	types,
 	unitTargets,
-	windowOf
+	windowOf,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { costChosen, emit } from "#compiler/sql/emit.ts"
 import {
@@ -479,7 +480,7 @@ export const checkedAttachment = (
 			[cteRef(rv)],
 			raised.guard()
 		),
-		with: { ctes: [kept, raised.cte], recursive: false }
+		with: { kind: "ctes", ctes: [kept, raised.cte], recursive: false }
 	}
 }
 
@@ -810,7 +811,7 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 						group.heading,
 						bounded.map
 					),
-					limit: this.cx.boundExpr(take.bound)
+					limit: rowCount(this.cx.boundExpr(take.bound))
 				}
 			}
 			return rows

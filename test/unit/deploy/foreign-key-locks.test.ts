@@ -113,7 +113,7 @@ const atOne = (table: ObjectName, key: string) => eq(col(table.name, key), one)
 /** An UPDATE of `table`'s row keyed 1, setting `column` to 1. */
 const update = (table: ObjectName, key: string, column: string): SqlStatement => ({
 	kind: "update",
-	with: undefined,
+	with: { kind: "none" },
 	table,
 	alias: table.name,
 	set: assignments(ungenerated, table.name, [{ column, value: one }]),
@@ -126,19 +126,19 @@ const update = (table: ObjectName, key: string, column: string): SqlStatement =>
 /** An INSERT of one row of `columns` into `table`, each 1. */
 const insert = (table: ObjectName, columns: readonly [string, ...Array<string>]): SqlStatement => ({
 	kind: "insert",
-	with: undefined,
+	with: { kind: "none" },
 	table,
-	alias: table.name,
+	alias: { kind: "as", name: table.name },
 	columns,
 	source: { kind: "values", rows: [Arr.map(columns, () => one)] },
-	onConflict: undefined,
+	onConflict: { kind: "none" },
 	returning: []
 })
 
 /** A DELETE of `table`'s row keyed 1. */
 const remove = (table: ObjectName, key: string): SqlStatement => ({
 	kind: "delete",
-	with: undefined,
+	with: { kind: "none" },
 	table,
 	alias: table.name,
 	using: [],

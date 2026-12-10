@@ -34,7 +34,8 @@ import {
 	type Target,
 	targetColumnName,
 	type Update,
-	type WindowSpec
+	type WindowSpec,
+	ctesOfWith
 } from "#compiler/sql/ast.ts"
 import { isSetQuery, functionColumnNames } from "#compiler/sql/ast.ts"
 import {
@@ -54,7 +55,8 @@ import {
 	target,
 	targetAs,
 	types,
-	withArms
+	withArms,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { lex, type Token } from "#compiler/sql/lexer.ts"
 import { printType, spellingOf } from "#compiler/sql/print.ts"
@@ -283,7 +285,7 @@ const replaceNonEmpty = <A>(
 ): NonEmptyReadonlyArray<A> => mapNonEmpty(xs, (y, i) => (i === at ? x : y))
 
 const withCte = (s: Select | Write, i: number, cte: Cte) =>
-	s.with === undefined
+	s.with.kind === "none"
 		? s
 		: { ...s, with: { ...s.with, ctes: replaceNonEmpty(s.with.ctes, i, cte) } }
 
@@ -299,7 +301,7 @@ const writeSites = (s: SqlStatement): ReadonlyArray<WriteSite> => {
 	}
 	const own: ReadonlyArray<WriteSite> =
 		s.kind === "select" ? [] : [{ write: s, top: true, put: (w) => w }]
-	const ctes = Arr.flatMap(s.with?.ctes ?? [], (cte, i): ReadonlyArray<WriteSite> => {
+	const ctes = Arr.flatMap(ctesOfWith(s.with), (cte, i): ReadonlyArray<WriteSite> => {
 		const body = cte.query
 		return isWrite(body)
 			? [{ write: body, top: false, put: (w) => withCte(s, i, { ...cte, query: w }) }]
@@ -340,7 +342,7 @@ const dataModifying =
 		) {
 			return []
 		}
-		return Arr.flatMap(s.with?.ctes ?? [], (cte, i) => {
+		return Arr.flatMap(ctesOfWith(s.with), (cte, i) => {
 			const body = cte.query
 			return isWrite(body) ? Arr.map(f(cte, body), (c) => withCte(s, i, c)) : []
 		})
@@ -798,7 +800,7 @@ const requiredBreakTable = breakTable([
 				if (s.kind !== "select") {
 					return []
 				}
-				return Arr.flatMap(s.with?.ctes ?? [], (cte, i) => {
+				return Arr.flatMap(ctesOfWith(s.with), (cte, i) => {
 					const query = cte.query
 					if (query.kind !== "select" || query.body.kind !== "core") {
 						return []
@@ -1175,7 +1177,7 @@ const requiredBreakTable = breakTable([
 				if (
 					!isSetQuery(q) ||
 					body.kind !== "core" ||
-					Arr.some(q.with?.ctes ?? [], (c) => c.query.kind !== "select")
+					Arr.some(ctesOfWith(q.with), (c) => c.query.kind !== "select")
 				) {
 					return []
 				}
@@ -1224,7 +1226,7 @@ const requiredBreakTable = breakTable([
 		holes: {
 			...noHoles,
 			select: (q) => {
-				if (!isSetQuery(q) || Arr.some(q.with?.ctes ?? [], (c) => c.query.kind !== "select")) {
+				if (!isSetQuery(q) || Arr.some(ctesOfWith(q.with), (c) => c.query.kind !== "select")) {
 					return []
 				}
 				const out = firstExpr(q, (e) =>
@@ -1429,8 +1431,13 @@ const requiredBreakTable = breakTable([
 		holes: {
 			...noHoles,
 			select: (q) =>
-				q.limit !== undefined && q.orderBy.length === 0 && q.body.kind === "core"
-					? [{ ...q, body: { ...operandSelect(q.body), limit: lit.int(5, types.bigint) } }]
+				q.limit.kind === "count" && q.orderBy.length === 0 && q.body.kind === "core"
+					? [
+							{
+								...q,
+								body: { ...operandSelect(q.body), limit: rowCount(lit.int(5, types.bigint)) }
+							}
+						]
 					: []
 		}
 	},
@@ -1941,7 +1948,7 @@ const withDelete = (q: OperandSelect, table: ObjectName): OperandSelect => {
 		table,
 		alias: freshRelation2,
 		returning: [targetAs(lit.int(1, types.bigint), "c1")],
-		with: undefined,
+		with: { kind: "none" },
 		using: [],
 		where: undefined
 	}
@@ -1949,8 +1956,9 @@ const withDelete = (q: OperandSelect, table: ObjectName): OperandSelect => {
 	return {
 		...q,
 		with: {
-			recursive: q.with?.recursive === true,
-			ctes: appendNonEmpty(q.with === undefined ? [] : q.with.ctes, cte)
+			kind: "ctes",
+			recursive: q.with.kind === "ctes" && q.with.recursive,
+			ctes: appendNonEmpty(q.with.kind === "none" ? [] : q.with.ctes, cte)
 		}
 	}
 }
@@ -2034,7 +2042,7 @@ const laterReferences = (c: SelectCore): ReadonlyArray<SelectCore> => {
  */
 const holderReferences = (q: OperandSelect): ReadonlyArray<OperandSelect> => {
 	const w = q.with
-	if (w === undefined || q.body.kind !== "core") {
+	if (w.kind === "none" || q.body.kind !== "core") {
 		return []
 	}
 	const reference = entryColumns(q.body.from)[0]
@@ -2151,7 +2159,7 @@ const cleared = <const N extends string>(name: N, holes: Holes): FaithfulRewrite
  * out of the statement's own WITH.
  */
 const queryOnly = (s: SqlStatement): Select | undefined =>
-	s.kind === "select" && Arr.every(s.with?.ctes ?? [], (c) => c.query.kind === "select")
+	s.kind === "select" && Arr.every(ctesOfWith(s.with), (c) => c.query.kind === "select")
 		? s
 		: undefined
 

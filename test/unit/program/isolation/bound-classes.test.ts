@@ -105,7 +105,7 @@ export const aReadBindsEachColumnByItsClassOfEqualitiesWhateverTheirOrderTheirRo
 				original:
 					"\t\tconst targets = this.#targetBindings(q.body, queryCtes(q.with, ctes), scope)\n",
 				replacement:
-					"\t\tconst targets = q.with === undefined ? this.#targetBindings(q.body, ctes, scope) : undefined\n",
+					'\t\tconst targets = q.with.kind === "none" ? this.#targetBindings(q.body, ctes, scope) : undefined\n',
 				why: "A query with a WITH of its own carries no binding in any column, a bare placeholder included: d.v carries nothing where d reads its own WITH's CTE, so t's id is bound to d.v, one per row (qti-pie's ledger at hub trunk ae1c5a38: 14 key faults under unit Learner, each a read joined on a derived table whose query has its own WITH)."
 			},
 			{

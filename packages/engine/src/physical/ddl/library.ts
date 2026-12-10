@@ -75,7 +75,8 @@ import {
 	select,
 	targetAs,
 	types,
-	windowOf
+	windowOf,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { freshNames, NameSupply } from "#compiler/sql/naming.ts"
 import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
@@ -1561,9 +1562,9 @@ const xsdPatternDefinition = (): LibraryBody => {
 				undefined
 			)
 		),
-		with: { recursive: true, ctes: [characters, read] },
+		with: { kind: "ctes", recursive: true, ctes: [characters, read] },
 		orderBy: [desc(r("i"))],
-		limit: integer(1)
+		limit: rowCount(integer(1))
 	}
 	return {
 		params: [{ name: "pattern", type: types.text }],

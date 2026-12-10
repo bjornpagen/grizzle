@@ -39,10 +39,10 @@ type Value = "a parameter" | "a computed value" | "a read row's field"
 
 const into = {
 	kind: "insert",
-	with: undefined,
+	with: { kind: "none" },
 	table: objectName("app", "w"),
-	alias: undefined,
-	onConflict: undefined,
+	alias: { kind: "table" },
+	onConflict: { kind: "none" },
 	returning: []
 } as const
 

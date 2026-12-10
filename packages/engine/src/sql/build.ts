@@ -43,6 +43,8 @@ import type {
 	OperandSelect,
 	OrderedUse,
 	OrderItem,
+	RowCount,
+	WithClause,
 	PlStatement,
 	RowOperator,
 	RowsProof,
@@ -443,8 +445,12 @@ export const or = (args: NonEmptyReadonlyArray<Expr>): Expr =>
 	args.length === 1 ? args[0] : { kind: "or", args }
 export const not = (expr: Expr): Expr => ({ kind: "not", expr })
 
+/** A LIMIT or an OFFSET of `count` rows. */
+export const rowCount = (count: Expr): RowCount => ({ kind: "count", count })
+
 /** A LIMIT `expr` with the index order its shape states of its level (sql/ast.ts AccessTag), printed as `expr` alone. */
-export const accessed = (access: AccessTag, expr: Expr): Expr => ({ kind: "access", access, expr })
+export const accessed = (access: AccessTag, expr: Expr): RowCount =>
+	rowCount({ kind: "access", access, expr })
 
 /**
  * The LIMIT of a level whose ORDER BY a shape reads from an index (AccessTag `ordered`): `limit`, stating so where the
@@ -454,7 +460,7 @@ export const orderedLimit = (
 	use: OrderedUse,
 	orderBy: ReadonlyArray<OrderItem>,
 	limit: Expr
-): Expr => (isNonEmpty(orderBy) ? accessed({ kind: "ordered", use }, limit) : limit)
+): RowCount => (isNonEmpty(orderBy) ? accessed({ kind: "ordered", use }, limit) : rowCount(limit))
 
 /** The conjunction of the predicates as a WHERE or HAVING clause: none (undefined) when there is no predicate. */
 export const conjunction = (predicates: ReadonlyArray<Expr>): Expr | undefined =>
@@ -1079,15 +1085,22 @@ export const cte = (name: string, query: CteBody): Cte => ({
 	query
 })
 
+/** WITH <ctes>, not recursive. */
+export const withOf = (ctes: NonEmptyReadonlyArray<Cte>): WithClause => ({
+	kind: "ctes",
+	recursive: false,
+	ctes
+})
+
 /** A full query of its set body: no WITH, ORDER BY, LIMIT or OFFSET. */
 export const select = (body: SelectBody): Select => ({
 	kind: "select",
-	with: undefined,
+	with: { kind: "none" },
 	body,
 	orderBy: [],
-	limit: undefined,
-	offset: undefined,
-	fence: undefined
+	limit: { kind: "all" },
+	offset: { kind: "none" },
+	fence: "none"
 })
 
 /**
@@ -1096,12 +1109,12 @@ export const select = (body: SelectBody): Select => ({
  */
 export const operandSelect = (body: OperandBody): OperandSelect => ({
 	kind: "select",
-	with: undefined,
+	with: { kind: "none" },
 	body,
 	orderBy: [],
-	limit: undefined,
-	offset: undefined,
-	fence: undefined
+	limit: { kind: "all" },
+	offset: { kind: "none" },
+	fence: "none"
 })
 
 /**

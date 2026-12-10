@@ -26,7 +26,8 @@ import {
 	judgeLogColumns,
 	type TableConstraint,
 	tableConstraints,
-	type Update
+	type Update,
+	type WithClause
 } from "#compiler/sql/ast.ts"
 import { conjunction, domainPredicate, namedType, types } from "#compiler/sql/build.ts"
 import { printObjectName, printType } from "#compiler/sql/print.ts"
@@ -2639,10 +2640,10 @@ class Model {
 	/** The relation a query yields: its WITH's CTEs bound, then its body. An ordered or limited query is Unevaluable: a
 	 * data step reads relations, which are sets. */
 	#select(q: OperandSelect, ctes: Ctes): Relation {
-		if (q.orderBy.length > 0 || q.limit !== undefined || q.offset !== undefined) {
+		if (q.orderBy.length > 0 || q.limit.kind === "count" || q.offset.kind === "count") {
 			return unevaluable("an ordered or limited query")
 		}
-		const inner = q.with === undefined ? ctes : this.#with(q.with, ctes)
+		const inner = q.with.kind === "none" ? ctes : this.#with(q.with, ctes)
 		const body = q.body
 		switch (body.kind) {
 			case "core":
@@ -2668,7 +2669,7 @@ class Model {
 
 	/** The CTEs of a WITH, each bound in turn over those before it; under WITH RECURSIVE, one that reads itself by its
 	 * recursion (recursive). */
-	#with(w: NonNullable<OperandSelect["with"]>, ctes: Ctes): Ctes {
+	#with(w: WithClause, ctes: Ctes): Ctes {
 		const out = new Map(ctes)
 		for (const c of w.ctes) {
 			if (c.query.kind !== "select") {
@@ -2696,8 +2697,8 @@ class Model {
 			(body.op !== "UNION" && body.op !== "UNION ALL") ||
 			body.arms.length !== 2 ||
 			q.orderBy.length > 0 ||
-			q.limit !== undefined ||
-			q.offset !== undefined
+			q.limit.kind === "count" ||
+			q.offset.kind === "count"
 		) {
 			return unevaluable("a recursive CTE of another shape")
 		}
@@ -2894,7 +2895,8 @@ class Model {
 		if (s.returning.length > 0) {
 			return unevaluable("an UPDATE that returns rows")
 		}
-		const ctes = s.with === undefined ? new Map<string, Relation>() : this.#with(s.with, new Map())
+		const ctes =
+			s.with.kind === "none" ? new Map<string, Relation>() : this.#with(s.with, new Map())
 		const t = this.#table(s.table)
 		const columns = new Map(Arr.map(t.columns, (c) => [c.name, c] as const))
 		for (const a of s.set) {
@@ -2968,7 +2970,7 @@ class Model {
 	 * fill groups its rows by its key.
 	 */
 	#insert(s: Insert, table: ObjectName): void {
-		if (s.source.kind !== "query" || s.onConflict !== undefined || s.returning.length > 0) {
+		if (s.source.kind !== "query" || s.onConflict.kind !== "none" || s.returning.length > 0) {
 			return unevaluable("an INSERT of no query, or with an ON CONFLICT or a RETURNING")
 		}
 		const t = this.#table(table)

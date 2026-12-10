@@ -161,6 +161,7 @@ const statementOf = (c: Case, joined: boolean): Select => {
 	return {
 		...select(body),
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: [{ name: "k", materialized: "MATERIALIZED", query: operandSelect(held) }]
 		}

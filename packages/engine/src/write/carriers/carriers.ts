@@ -51,7 +51,8 @@ import {
 	select,
 	target,
 	types,
-	unitTargets
+	unitTargets,
+	rowCount
 } from "#compiler/sql/build.ts"
 import {
 	carrierReading,
@@ -362,7 +363,7 @@ export const ridingStash = (stash: Select, names: RidingNames): Select => ({
 		[derived(namedQuery(stash, names.stashed), names.stash, false)],
 		undefined
 	),
-	offset: lit.int(1, types.bigint)
+	offset: rowCount(lit.int(1, types.bigint))
 })
 
 /** The columns a carrier's fill delivers, one per setting it writes: one per column, or its count's of no column. */

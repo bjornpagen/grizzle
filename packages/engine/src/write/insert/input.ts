@@ -62,7 +62,8 @@ import {
 	simpleSelect,
 	target,
 	types,
-	unitTargets
+	unitTargets,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { type WriteCarrier, carrierField, carrierRead } from "#compiler/write/carriers/carriers.ts"
@@ -137,7 +138,7 @@ export const sameKeyCte = (
 					having: gt(countStar(), lit.int(1, types.integer))
 				}),
 				orderBy: pk.map((f) => asc(inCol(f))),
-				limit: lit.int(1, types.integer)
+				limit: rowCount(lit.int(1, types.integer))
 			},
 			keys.columns
 		)

@@ -1085,7 +1085,7 @@ class StatementAuditor {
 				"body"
 			)
 		}
-		if (select.with !== undefined) {
+		if (select.with.kind === "ctes") {
 			this.with(select.with.ctes, select.with.recursive, ctx.pl, ctx.topLevel)
 		}
 		this.at("body", () => {
@@ -1098,14 +1098,14 @@ class StatementAuditor {
 				: { mode: "output", pl: ctx.pl }
 		this.orderBy(select.orderBy, tail, "orderBy")
 		const bound = queryContext(ctx.pl, plainScope)
-		if (select.limit !== undefined) {
-			const limit = select.limit
+		if (select.limit.kind === "count") {
+			const limit = select.limit.count
 			this.at("limit", () => {
 				this.expr(limit, bound)
 			})
 		}
-		if (select.offset !== undefined) {
-			const offset = select.offset
+		if (select.offset.kind === "count") {
+			const offset = select.offset.count
 			this.at("offset", () => {
 				this.expr(offset, bound)
 			})
@@ -1549,7 +1549,7 @@ class StatementAuditor {
 	}
 
 	insert(insert: Insert, topLevel: boolean, pl: boolean): void {
-		if (insert.with !== undefined) {
+		if (insert.with.kind === "ctes") {
 			this.with(insert.with.ctes, insert.with.recursive, pl, topLevel)
 		}
 		this.tableName(insert.table, "table")
@@ -1572,10 +1572,10 @@ class StatementAuditor {
 				this.valuesRows(source.rows, insert.columns.length, queryContext(pl, plainScope))
 			}
 		})
-		if (insert.alias !== undefined) {
-			this.defineRelation(insert.alias, "alias")
+		if (insert.alias.kind === "as") {
+			this.defineRelation(insert.alias.name, "alias")
 		}
-		if (insert.onConflict !== undefined) {
+		if (insert.onConflict.kind !== "none") {
 			const conflict = insert.onConflict
 			this.at("onConflict", () => {
 				if (conflict.kind === "constraint") {
@@ -1626,7 +1626,7 @@ class StatementAuditor {
 	}
 
 	update(update: Update, topLevel: boolean, pl: boolean): void {
-		if (update.with !== undefined) {
+		if (update.with.kind === "ctes") {
 			this.with(update.with.ctes, update.with.recursive, pl, topLevel)
 		}
 		this.objectName(update.table, "table", "table")
@@ -1648,7 +1648,7 @@ class StatementAuditor {
 
 	/** new.* is NULL for a deleted row; the target alias already is the old row. */
 	delete(del: Delete, topLevel: boolean, pl: boolean): void {
-		if (del.with !== undefined) {
+		if (del.with.kind === "ctes") {
 			this.with(del.with.ctes, del.with.recursive, pl, topLevel)
 		}
 		this.tableName(del.table, "table")
@@ -1669,7 +1669,7 @@ class StatementAuditor {
 
 	/** Which side each WHEN and the RETURNING reach is the printer's scope check (sql/scope.ts). */
 	merge(merge: Merge, topLevel: boolean, pl: boolean): void {
-		if (merge.with !== undefined) {
+		if (merge.with.kind === "ctes") {
 			this.with(merge.with.ctes, merge.with.recursive, pl, topLevel)
 		}
 		this.objectName(merge.table, "table", "table")
@@ -2026,12 +2026,12 @@ class StatementAuditor {
 				this.at("query", () => {
 					embeddedSelect({
 						kind: "select",
-						with: undefined,
+						with: { kind: "none" },
 						body: statement.query,
 						orderBy: [],
-						limit: undefined,
-						offset: undefined,
-						fence: undefined
+						limit: { kind: "all" },
+						offset: { kind: "none" },
+						fence: "none"
 					})
 				})
 				return
@@ -2764,7 +2764,7 @@ class StatementAuditor {
  * RETURNING's old is that row, and NULL on a row it inserted.
  */
 export const meetsStoredRow = (insert: Insert): boolean =>
-	insert.onConflict?.kind === "columns" && insert.onConflict.action.kind !== "doNothing"
+	insert.onConflict.kind === "columns" && insert.onConflict.action.kind !== "doNothing"
 
 /** A builtin text column or domain is collatable and names the fixed collation; no other builtin type is collatable. */
 const isBuiltinText = (type: TypeRef): boolean => type.kind === "builtin" && type.name === "text"

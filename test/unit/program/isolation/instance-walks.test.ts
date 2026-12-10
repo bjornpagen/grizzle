@@ -77,8 +77,8 @@ const inserting = (last: string, negated: boolean, w: Insert["with"]): Insert =>
 	kind: "insert",
 	with: w,
 	table: objectName("app", "w"),
-	alias: undefined,
-	onConflict: undefined,
+	alias: { kind: "table" },
+	onConflict: { kind: "none" },
 	returning: [],
 	columns: ["c_id"],
 	source: {
@@ -119,9 +119,10 @@ const statementOf = (d: Drawn): SqlStatement => {
 	const writers = Array.from({ length: d.writes - 1 }, (_, i): Cte => ({
 		name: `w${i}`,
 		materialized: "planner",
-		query: inserting(last, false, undefined)
+		query: inserting(last, false, { kind: "none" })
 	}))
 	return inserting(last, d.negated, {
+		kind: "ctes",
 		recursive: false,
 		ctes: nonEmpty([...chain, ...writers], "the chain and its writers")
 	})

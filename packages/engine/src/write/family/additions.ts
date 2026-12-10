@@ -2856,10 +2856,10 @@ const insertOf = (
 	ctes.push(
 		cte(insert, {
 			kind: "insert",
-			with: undefined,
+			with: { kind: "none" },
 			table: w.names.relation(name),
-			alias: into,
-			onConflict: undefined,
+			alias: { kind: "as", name: into },
+			onConflict: { kind: "none" },
 			columns: inserted,
 			source: { kind: "query", query: passed(candidates) },
 			returning

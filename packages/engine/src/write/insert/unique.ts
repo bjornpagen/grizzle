@@ -47,7 +47,8 @@ import {
 	target,
 	types,
 	unionAll,
-	windowOf
+	windowOf,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
@@ -906,7 +907,7 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 				...(first.rank === undefined ? [] : [asc(first.rank)]),
 				...apart.map((f) => asc(first.rows.of(f)))
 			],
-			limit: lit.int(1, types.integer)
+			limit: rowCount(lit.int(1, types.integer))
 		}
 	} else {
 		/** Several branches are one UNION ALL, read in branch order, then by the rank a branch gives its rows, then by
@@ -947,7 +948,7 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 				...(probedRank === undefined ? [] : [asc(col(all, probedRank))]),
 				...apart.map((f) => asc(allCol(f)))
 			],
-			limit: lit.int(1, types.integer)
+			limit: rowCount(lit.int(1, types.integer))
 		}
 	}
 	ctes.push(cte(refusal, namedBody(query, [...refused.columns, objectCol])))

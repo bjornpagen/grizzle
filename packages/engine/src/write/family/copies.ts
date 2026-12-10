@@ -250,7 +250,7 @@ export const updateWithCopies = (
 	ctes.push(
 		cte(at.update, {
 			kind: "update",
-			with: undefined,
+			with: { kind: "none" },
 			table: w.names.relation(name),
 			alias: at.alias,
 			set: assignments(w.generation(name), at.alias, b.set),
@@ -699,7 +699,7 @@ const copyWrite = (
 	ctes.push(
 		cte(w.cx.supply.relation(internal(`copy ${name}`)), {
 			kind: "update",
-			with: undefined,
+			with: { kind: "none" },
 			table: w.names.relation(name),
 			alias: m,
 			set: assignments(w.generation(name), m, b.set),

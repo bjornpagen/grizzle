@@ -1,7 +1,6 @@
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
-	extendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -87,7 +86,9 @@ import {
 	type SelectCore,
 	type SetCore,
 	type Target,
-	transactionInstant
+	transactionInstant,
+	ctesBefore,
+	type With
 } from "#compiler/sql/ast.ts"
 import {
 	baseCheck,
@@ -985,18 +986,15 @@ export const cteAtFirstUse = <K>(
 	return cteRead(cx.relationAlias({ kind: "node", node: node.id }), cte)
 }
 
-/** `query` with `ctes` leading its WITH, before the entries it already holds. */
-export const withLeading = <Q extends OperandSelect>(query: Q, ctes: Iterable<Cte>): Q => {
+/** `statement` with `ctes` leading its WITH, before the entries it already holds. */
+export const withLeading = <Q extends { readonly with: With }>(
+	statement: Q,
+	ctes: Iterable<Cte>
+): Q => {
 	const leading = [...ctes]
 	return isNonEmpty(leading)
-		? {
-				...query,
-				with:
-					query.with === undefined
-						? { ctes: leading, recursive: false }
-						: { ...query.with, ctes: extendNonEmpty(leading, query.with.ctes) }
-			}
-		: query
+		? { ...statement, with: ctesBefore(leading, statement.with) }
+		: statement
 }
 
 /**

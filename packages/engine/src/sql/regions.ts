@@ -8,7 +8,12 @@
  * rows in one update, or proves them apart by a region the rule reads.
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import type { CteBody, SqlStatement, UpdateRegion } from "#compiler/sql/ast.ts"
+import {
+	type CteBody,
+	type SqlStatement,
+	type UpdateRegion,
+	ctesOfWith
+} from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 
 /** One update a statement makes: the table it updates, by its printed name, and the rows it may change. */
@@ -24,9 +29,9 @@ export const ownUpdates = (statement: SqlStatement | CteBody): ReadonlyArray<Upd
 		return [{ table: printObjectName(statement.table), region: statement.region }]
 	}
 	if (statement.kind === "insert") {
-		const action = statement.onConflict?.action
-		return action?.kind === "doUpdate"
-			? [{ table: printObjectName(statement.table), region: action.region }]
+		const conflict = statement.onConflict
+		return conflict.kind === "columns" && conflict.action.kind === "doUpdate"
+			? [{ table: printObjectName(statement.table), region: conflict.action.region }]
 			: []
 	}
 	if (statement.kind === "merge") {
@@ -46,7 +51,7 @@ const updatesOf = (statement: SqlStatement): ReadonlyArray<Updating> => {
 		statement.kind === "update" ||
 		statement.kind === "delete" ||
 		statement.kind === "merge"
-			? (statement.with?.ctes ?? []).flatMap((c) => ownUpdates(c.query))
+			? ctesOfWith(statement.with).flatMap((c) => ownUpdates(c.query))
 			: []
 	return [...parts, ...ownUpdates(statement)]
 }

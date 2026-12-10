@@ -220,9 +220,9 @@ const founding = (
 	from: FromItem
 ): Insert => ({
 	kind: "insert",
-	with: undefined,
+	with: { kind: "none" },
 	table: into,
-	alias: undefined,
+	alias: { kind: "table" },
 	onConflict: { kind: "columns", columns: foundingKeys, action: { kind: "doNothing" } },
 	returning: [],
 	columns: [...foundingKeys, founderColumn],

@@ -129,7 +129,10 @@ import {
 	type Target,
 	targetColumnName,
 	type Update,
-	type With
+	type With,
+	type InsertAlias,
+	type Offset,
+	ctesOfWith
 } from "#compiler/sql/ast.ts"
 import {
 	accessed,
@@ -547,8 +550,17 @@ interface Declared {
 	readonly depth: number
 	readonly place: number
 	readonly columns: Delivered
-	readonly cte: Alias | undefined
+	readonly reads: Reads
 }
+
+/**
+ * What a declared relation's rows are: those of a CTE its statement computes once (Binder `#once`), under that CTE's
+ * new name, or any other relation's: a stored table's, a derived table's or a function's, a NOT MATERIALIZED CTE's, a
+ * recursive CTE's read of itself.
+ */
+type Reads = { readonly kind: "other" } | { readonly kind: "onceCte"; readonly cte: Alias }
+
+const otherReads: Reads = { kind: "other" }
 
 /** A row's tuple id, the system column a write's target is read at where its condition states it (Binder `written`). */
 const tupleId = "ctid"
@@ -572,21 +584,20 @@ interface Env {
 const topEnv: Env = { relations: new Map(), ctes: new Map(), depth: 0 }
 
 /**
- * `env` with `written` bound to `alias` at its place `place` of the level of depth `depth`, a read of the CTE `cte` its
- * statement computes once where one is given (Declared `cte`, Binder `#onceRead`).
+ * `env` with `written` bound to `alias` at its place `place` of the level of depth `depth`, a relation of no CTE its
+ * statement computes once (Declared `reads`).
  */
 const withRelation = (
 	env: Env,
 	written: string,
 	alias: Alias,
 	depth: number,
-	place: number,
-	cte: Alias | undefined
+	place: number
 ): Env => ({
 	...env,
 	relations: new Map([
 		...env.relations,
-		[written, { alias, depth, place, columns: writtenNames, cte }]
+		[written, { alias, depth, place, columns: writtenNames, reads: otherReads }]
 	])
 })
 
@@ -1758,12 +1769,12 @@ const impliedMembership = (b: Binding, by: Binding, written: string, here: Env):
 	) {
 		return false
 	}
-	const reading = here.relations.get(by.value.table)?.cte
+	const reads = here.relations.get(by.value.table)?.reads
 	const q = b.value.query
 	const body = q.body
 	if (
 		!isBareColumn(by.side, written, by.column) ||
-		reading === undefined ||
+		reads?.kind !== "onceCte" ||
 		!clauseFree(q) ||
 		body.kind !== "core" ||
 		(body.distinct !== true && body.distinct !== false) ||
@@ -1780,7 +1791,7 @@ const impliedMembership = (b: Binding, by: Binding, written: string, here: Env):
 		from?.kind !== "cte" ||
 		froms.length > 0 ||
 		more.length > 0 ||
-		here.ctes.get(from.name) !== reading
+		here.ctes.get(from.name) !== reads.cte
 	) {
 		return false
 	}
@@ -2352,13 +2363,13 @@ interface OrderIntent {
  * itself, an index walk that stops once k rows are out. None for any other level, whose rows its other entries or its
  * own clauses make past the read's.
  */
-const seekTake = (c: SelectCore, limit: Expr, offset: Expr | undefined): Expr | undefined =>
+const seekTake = (c: SelectCore, limit: Expr, offset: Offset): Expr | undefined =>
 	simpleCore(operandSelect(c)) !== undefined &&
 	entriesOf(c.from).length === 1 &&
 	c.among.length === 0
-		? offset === undefined
+		? offset.kind === "none"
 			? limit
-			: binary("+", limit, offset)
+			: binary("+", limit, offset.count)
 		: undefined
 
 /**
@@ -4297,10 +4308,10 @@ const takenThrough = (
 	const inner = source.query
 	const body = inner.body
 	if (
-		inner.with !== undefined ||
+		inner.with.kind !== "none" ||
 		inner.orderBy.length > 0 ||
-		inner.limit !== undefined ||
-		inner.offset !== undefined ||
+		inner.limit.kind !== "all" ||
+		inner.offset.kind !== "none" ||
 		body.kind !== "core" ||
 		body.groupBy.length > 0 ||
 		body.having !== undefined
@@ -4529,7 +4540,12 @@ const restrictionsPast = (
 	c: Expr,
 	into: Map<FromSource, Array<Expr>>
 ): void => {
-	if (opaque(c) || !qualifiersOf(c).has(alias) || q.limit !== undefined || q.offset !== undefined) {
+	if (
+		opaque(c) ||
+		!qualifiersOf(c).has(alias) ||
+		q.limit.kind !== "all" ||
+		q.offset.kind !== "none"
+	) {
 		return
 	}
 	const names = selectColumns(q)
@@ -4621,7 +4637,7 @@ const pushedThrough = (
 	at: (column: string) => number,
 	folds: boolean
 ): OperandSelect | typeof noRow | undefined => {
-	if (q.with !== undefined || q.offset !== undefined || q.limit !== undefined) {
+	if (q.with.kind !== "none" || q.offset.kind !== "none" || q.limit.kind !== "all") {
 		return undefined
 	}
 	const body = pushedBody(q.body, alias, c, at, folds)
@@ -5200,7 +5216,7 @@ const plannedBeneath = (source: FromSource): boolean => {
 		case "transition":
 			return true
 		case "derived":
-			return source.query.with === undefined && plannedBeneathBody(source.query.body)
+			return source.query.with.kind === "none" && plannedBeneathBody(source.query.body)
 		case "cte":
 		case "enclosing":
 		case "probe":
@@ -5225,7 +5241,7 @@ const plannedBeneathBody = (b: OperandBody): boolean => {
 				!b.targets.some((t) => sublinked(t.expr))
 			)
 		case "select":
-			return b.with === undefined && plannedBeneathBody(b.body)
+			return b.with.kind === "none" && plannedBeneathBody(b.body)
 		case "setOp":
 			return b.arms.every(plannedBeneathBody)
 	}
@@ -5278,9 +5294,9 @@ const throughConstants = (c: SelectCore): Expr | undefined => {
 		const q = e.source.kind === "derived" && e.join !== "left" ? e.source.query : undefined
 		if (
 			q?.body.kind !== "core" ||
-			q.with !== undefined ||
-			q.limit !== undefined ||
-			q.offset !== undefined ||
+			q.with.kind !== "none" ||
+			q.limit.kind !== "all" ||
+			q.offset.kind !== "none" ||
 			q.body.groupBy.length > 0 ||
 			q.body.having !== undefined
 		) {
@@ -5894,8 +5910,8 @@ class Renamer extends Transform {
  * data-modifying statement (planner.c standard_planner, `hasModifyingCTE`), which PostgreSQL takes at a query's top
  * level alone (parse_cte.c), else parallel.
  */
-const queryParallelism = (query: { readonly with: With | undefined }): Parallelism =>
-	query.with?.ctes.some((cte) => cte.query.kind !== "select") === true ? "serial" : "parallel"
+const queryParallelism = (query: { readonly with: With }): Parallelism =>
+	ctesOfWith(query.with).some((cte) => cte.query.kind !== "select") ? "serial" : "parallel"
 class Binder {
 	readonly #scope: Scope
 
@@ -6132,13 +6148,13 @@ class Binder {
 		return !this.#inlinable.has(name)
 	}
 
-	#alias(written: string | undefined): Alias {
-		return this.#scope.alias(internal(`bound ${written ?? "source"}`))
+	#alias(written: string): Alias {
+		return this.#scope.alias(internal(`bound ${written}`))
 	}
 
 	/**
-	 * `env` with the relation written `written` bound under `alias`, delivering its columns as `#delivered` names them, a
-	 * read of the CTE `cte` its statement computes once where one is given (`#onceRead`).
+	 * `env` with the relation written `written` bound under `alias`, delivering its columns as `#delivered` names them,
+	 * its rows `reads` (`#onceRead`).
 	 */
 	#declared(
 		env: Env,
@@ -6146,23 +6162,22 @@ class Binder {
 		alias: Alias,
 		depth: number,
 		place: number,
-		cte: Alias | undefined
+		reads: Reads
 	): Env {
 		const columns = this.#delivered.get(alias) ?? writtenNames
 		return {
 			...env,
-			relations: new Map([...env.relations, [written, { alias, depth, place, columns, cte }]])
+			relations: new Map([...env.relations, [written, { alias, depth, place, columns, reads }]])
 		}
 	}
 
 	/**
-	 * The new name of the CTE the item `source` reads, `env` seeing it, where its statement computes it once (`#once`), so
-	 * every row the item delivers is a row of what each read of it reads (Declared `cte`); else undefined: a stored
-	 * table's, a derived table's or a function's item, a NOT MATERIALIZED CTE's, a recursive CTE's read of itself.
+	 * What the rows of the item `source` are, `env` seeing it (Declared `reads`): the new name of the CTE it reads where
+	 * its statement computes it once (`#once`), so every row the item delivers is a row of what each read of it reads.
 	 */
-	#onceRead(source: FromSource, env: Env): Alias | undefined {
+	#onceRead(source: FromSource, env: Env): Reads {
 		const cte = source.kind === "cte" ? env.ctes.get(source.name) : undefined
-		return cte !== undefined && this.#once.has(cte) ? cte : undefined
+		return cte !== undefined && this.#once.has(cte) ? { kind: "onceCte", cte } : otherReads
 	}
 
 	/**
@@ -6417,9 +6432,9 @@ class Binder {
 	}
 
 	/** A WITH: each CTE under its new name, each a level that name names, a recursive one's every CTE seen in each. */
-	with(w: With | undefined, env: Env): { readonly with: With | undefined; readonly env: Env } {
-		if (w === undefined) {
-			return { with: undefined, env }
+	with(w: With, env: Env): { readonly with: With; readonly env: Env } {
+		if (w.kind === "none") {
+			return { with: w, env }
 		}
 		const ctes = new Map(env.ctes)
 		const names = w.ctes.map((cte) => this.#alias(cte.name))
@@ -6500,22 +6515,26 @@ class Binder {
 		 * (analysis/theory/navigate.ts oneWitness) is such a take: Unmoved's upkeep read every shown item of the session
 		 * once its order was cut away, 23 rows where 7 bound it.
 		 */
+		const access = limit.kind === "count" && limit.count.kind === "access" ? limit.count : undefined
 		const taken =
 			text.kind !== "core"
 				? undefined
-				: limit?.kind === "access" && limit.access.kind === "ordered"
-					? takenThrough(text, stated.orderBy, oneRowLimit(limit.expr))
-					: limit !== undefined && stated.orderBy.length === 0 && oneRowLimit(limit)
+				: access?.access.kind === "ordered"
+					? takenThrough(text, stated.orderBy, oneRowLimit(access.expr))
+					: limit.kind === "count" && stated.orderBy.length === 0 && oneRowLimit(limit.count)
 						? takenThrough(text, stated.orderBy, true)
 						: undefined
 		const orderBy = taken?.orderBy ?? stated.orderBy
-		const tail: Tail = limit?.kind === "access" ? { ...stated, orderBy, limit: limit.expr } : stated
+		const tail: Tail =
+			access === undefined
+				? stated
+				: { ...stated, orderBy, limit: { kind: "count", count: access.expr } }
 		const tailUnder = (under: Env): Tail => {
 			const rename = this.renamer(under)
 			return {
 				orderBy: rename.orderItems(tail.orderBy),
-				limit: tail.limit === undefined ? undefined : rename.expr(tail.limit),
-				offset: tail.offset === undefined ? undefined : rename.expr(tail.offset)
+				limit: rename.limit(tail.limit),
+				offset: rename.offset(tail.offset)
 			}
 		}
 		switch (text.kind) {
@@ -6525,14 +6544,14 @@ class Binder {
 					folded,
 					env,
 					name,
-					limit?.kind === "access"
-						? {
-								tag: limit.access,
+					access === undefined
+						? undefined
+						: {
+								tag: access.access,
 								orderBy,
 								leads: folded.distinct === false,
-								take: seekTake(folded, limit.expr, stated.offset)
+								take: seekTake(folded, access.expr, stated.offset)
 							}
-						: undefined
 				)
 				const under = tailUnder(bound.env)
 				return {
@@ -6798,7 +6817,8 @@ class Binder {
 			const entry = this.#apart(empty ? entryBeneathEmpty(logical) : logical, viewed)
 			const written = writtenOf(entry.source)
 			const alias =
-				(written === undefined ? undefined : among.minted.get(written)) ?? this.#alias(written)
+				(written === undefined ? undefined : among.minted.get(written)) ??
+				this.#alias(written ?? "source")
 			const read = this.entry(
 				entry,
 				place,
@@ -6937,10 +6957,10 @@ class Binder {
 	#joinedBy(q: OperandSelect, here: Env): Entry | undefined {
 		const body = q.body
 		if (
-			q.with !== undefined ||
-			q.fence !== undefined ||
-			q.offset !== undefined ||
-			(q.limit !== undefined && q.limit.kind !== "literal") ||
+			q.with.kind !== "none" ||
+			q.fence !== "none" ||
+			q.offset.kind !== "none" ||
+			(q.limit.kind === "count" && q.limit.count.kind !== "literal") ||
 			body.kind !== "core" ||
 			body.distinct !== false ||
 			body.groupBy.length > 0 ||
@@ -7020,9 +7040,7 @@ class Binder {
 		const source = entry.source
 		const writtenAlias = writtenOf(source)
 		const self =
-			writtenAlias === undefined
-				? here
-				: withRelation(here, writtenAlias, alias, here.depth, place, undefined)
+			writtenAlias === undefined ? here : withRelation(here, writtenAlias, alias, here.depth, place)
 		const step = (): Step =>
 			entry.join === "on" || entry.join === "left"
 				? { join: entry.join, on: this.expr(entry.on, self) }
@@ -7188,7 +7206,7 @@ class Binder {
 		})
 		return {
 			inner,
-			inside: (env) => withRelation(env, written, inner, env.depth + 1, 0, undefined)
+			inside: (env) => withRelation(env, written, inner, env.depth + 1, 0)
 		}
 	}
 
@@ -7400,7 +7418,7 @@ class Binder {
 						)
 		if (stored !== undefined && atTid !== undefined) {
 			take(atTid.conjunct)
-			const self = this.#declared(here, written, alias, here.depth, place, undefined)
+			const self = this.#declared(here, written, alias, here.depth, place, otherReads)
 			return {
 				source: {
 					kind: "read",
@@ -7453,7 +7471,7 @@ class Binder {
 				take
 			)
 		}
-		const self = this.#declared(here, written, alias, here.depth, place, undefined)
+		const self = this.#declared(here, written, alias, here.depth, place, otherReads)
 		/**
 		 * How the read reaches its rows under `intent`, the index order its level's LIMIT states of it, if any: its access
 		 * (`#classified`); the access its own conjuncts give it, the restrictions a world view's reader puts on it aside,
@@ -8092,7 +8110,7 @@ class Binder {
 		const table = stored.table
 		const written = source.alias
 		const inner = this.#alias(written)
-		const inside = withRelation(here, written, inner, here.depth + 1, 0, undefined)
+		const inside = withRelation(here, written, inner, here.depth + 1, 0)
 		const equalities = bindings.filter((b) => b.op === "=")
 		const columns = equalities.map((b): ProbeColumn => ({
 			key: probedKeyOf(table, b.column),
@@ -8444,7 +8462,7 @@ class Binder {
 		const step = this.#stepOf(
 			entry,
 			ons,
-			this.#declared(here, written, alias, here.depth, place, undefined)
+			this.#declared(here, written, alias, here.depth, place, otherReads)
 		)
 		const reads = reading === false ? outer : here
 		const text = this.#derivedText(query)
@@ -8465,24 +8483,32 @@ class Binder {
 	}
 
 	/**
+	 * An INSERT's alias under its new name and the env its arbitration and RETURNING read under: the table's own name
+	 * kept, an AS a fresh alias bound in `env`.
+	 */
+	#insertAlias(alias: InsertAlias, env: Env): readonly [InsertAlias, Env] {
+		if (alias.kind === "table") {
+			return [alias, env]
+		}
+		const name = this.#alias(alias.name)
+		return [{ kind: "as", name }, withRelation(env, alias.name, name, env.depth + 1, 0)]
+	}
+
+	/**
 	 * An INSERT: its query read through one item of the scope's where it reads at its own level (`wrapped`), the
 	 * INSERT's source being a level PostgreSQL pulls up into the INSERT's or names itself; its arbitration and RETURNING
 	 * read under its target's new alias.
 	 */
 	insert(s: Insert, env: Env, name: PlanName): Insert {
 		const { with: w, env: inner } = this.with(s.with, env)
-		const targetAlias = s.alias === undefined ? undefined : this.#alias(s.alias)
-		const own =
-			s.alias === undefined || targetAlias === undefined
-				? inner
-				: withRelation(inner, s.alias, targetAlias, inner.depth + 1, 0, undefined)
+		const [alias, own] = this.#insertAlias(s.alias, inner)
 		const rename = this.renamer(own)
 		const base = {
 			kind: "insert",
 			with: w,
 			table: s.table,
-			alias: targetAlias,
-			onConflict: s.onConflict === undefined ? undefined : rename.onConflict(s.onConflict, s.table),
+			alias,
+			onConflict: rename.onConflict(s.onConflict, s.table),
 			returning: rename.targets(s.returning)
 		} as const
 		if (isValuesTarget(s)) {
@@ -8544,7 +8570,7 @@ class Binder {
 		for (const [place, logical] of ordered.entries()) {
 			const entry = this.#apart(logical, viewed)
 			const w = writtenOf(entry.source)
-			const alias = this.#alias(w)
+			const alias = this.#alias(w ?? "source")
 			bound.push(this.entry(entry, place, where, here, env, alias, undefined, ordering))
 			if (w !== undefined) {
 				here = this.#declared(here, w, alias, depth, place, this.#onceRead(entry.source, here))
@@ -8587,7 +8613,7 @@ class Binder {
 				method: "nestedLoop",
 				appended: []
 			}
-			here = withRelation(here, written, alias, depth, place, undefined)
+			here = withRelation(here, written, alias, depth, place)
 			const rename = this.renamer(here)
 			const tidWhere = conjunction(where.map((x) => rename.expr(x)))
 			this.#level(
@@ -8626,7 +8652,7 @@ class Binder {
 			if (b0 === undefined) {
 				return defect("a write's target its driven bindings bind no column of")
 			}
-			here = withRelation(here, written, alias, depth, place, undefined)
+			here = withRelation(here, written, alias, depth, place)
 			const rename = this.renamer(here)
 			const drivenWhere = conjunction(where.map((x) => rename.expr(x)))
 			this.#level(
@@ -8696,7 +8722,7 @@ class Binder {
 								needs: writtenNeeds(this.#needed(written))
 							}
 						}
-		here = withRelation(here, written, alias, depth, place, undefined)
+		here = withRelation(here, written, alias, depth, place)
 		const rename = this.renamer(here)
 		const targetWhere = conjunction(where.map((x) => rename.expr(x)))
 		this.#level(
@@ -8776,14 +8802,14 @@ class Binder {
 			return defect("a MERGE's one source, one item")
 		}
 		const sourceWritten = writtenOf(entry.source)
-		const sourceAlias = this.#alias(sourceWritten)
+		const sourceAlias = this.#alias(sourceWritten ?? "source")
 		const source = this.entry(entry, 1, [], level, inner, sourceAlias, undefined, unordered)
 		const alias = this.#alias(s.alias)
-		const withTarget = withRelation(level, s.alias, alias, depth, 0, undefined)
+		const withTarget = withRelation(level, s.alias, alias, depth, 0)
 		const here =
 			sourceWritten === undefined
 				? withTarget
-				: withRelation(withTarget, sourceWritten, sourceAlias, depth, 1, undefined)
+				: withRelation(withTarget, sourceWritten, sourceAlias, depth, 1)
 		this.#level(
 			name,
 			[

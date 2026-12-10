@@ -74,7 +74,7 @@ export const originIn = (from: ReadonlyArray<FromItem>, ref: Expr): StoredColumn
 
 /** The stored column a query delivers as its column `at`, when it delivers one (`originIn`). */
 const deliveredAt = (query: OperandSelect, at: number): StoredColumn | undefined =>
-	query.with === undefined ? bodyAt(query.body, at) : undefined
+	query.with.kind === "none" ? bodyAt(query.body, at) : undefined
 
 const bodyAt = (body: OperandBody, at: number): StoredColumn | undefined => {
 	switch (body.kind) {

@@ -101,7 +101,7 @@ const statementOf = (k: number): string => {
 	}
 	return printStatement({
 		...provedSelect("oneRow", [target(lit.int(1, types.integer))], [], undefined),
-		with: { recursive: false, ctes: [first, ...rest] }
+		with: { kind: "ctes", recursive: false, ctes: [first, ...rest] }
 	})
 }
 

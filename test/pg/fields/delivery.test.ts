@@ -95,7 +95,7 @@ export const aDeliveryAtChunkBoundariesReadsBackEveryRowStoredInTheStatementsOrd
 						const read = deliveredRows(
 							{
 								kind: "select",
-								with: undefined,
+								with: { kind: "none" },
 								body: provedCore(
 									"keyed",
 									Arr.map(["id", "a", "b", "t"], (field) => targetAs(col(r, column(field)), field)),
@@ -103,9 +103,12 @@ export const aDeliveryAtChunkBoundariesReadsBackEveryRowStoredInTheStatementsOrd
 									undefined
 								),
 								orderBy: d.ordered ? [desc(col(r, column("id")))] : [],
-								limit: d.limit === undefined ? undefined : lit.int(d.limit, types.bigint),
-								offset: undefined,
-								fence: undefined
+								limit:
+									d.limit === undefined
+										? { kind: "all" }
+										: { kind: "count", count: lit.int(d.limit, types.bigint) },
+								offset: { kind: "none" },
+								fence: "none"
 							},
 							columns,
 							[],

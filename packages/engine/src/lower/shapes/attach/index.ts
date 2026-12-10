@@ -70,7 +70,8 @@ import {
 	select,
 	simpleSelect,
 	target,
-	types
+	types,
+	withOf
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 
@@ -246,7 +247,7 @@ export const withFusedAttachments = (
 	return {
 		query: {
 			...select(keyedSet(targets, [source.item], raised?.guard(), "a fused attachment's rows")),
-			with: raised === undefined ? undefined : { recursive: false, ctes: [raised.cte] },
+			with: raised === undefined ? { kind: "none" } : withOf([raised.cte]),
 			orderBy
 		},
 		columns: attachments.map((a) => a.name)

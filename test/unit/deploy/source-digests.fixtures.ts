@@ -128,6 +128,7 @@ export const forwardBranchRuleUpkeep: PlFunction = plFunction("__upkeep_forward_
 				)
 			),
 			with: {
+				kind: "ctes",
 				recursive: false,
 				ctes: [
 					{

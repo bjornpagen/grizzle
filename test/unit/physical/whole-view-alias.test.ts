@@ -45,7 +45,7 @@ import {
 	nameKey,
 	type ObjectName,
 	type Select,
-	type With
+	type WithClause
 } from "#compiler/sql/ast.ts"
 import { type ReadPlan, scannedItems } from "#compiler/sql/plan.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
@@ -164,7 +164,7 @@ const definedAliases = (
 	}
 	visitSelect(query, {
 		...inertVisitor,
-		with: (w: With) => {
+		with: (w: WithClause) => {
 			for (const cte of w.ctes) {
 				defined.add(cte.name)
 			}

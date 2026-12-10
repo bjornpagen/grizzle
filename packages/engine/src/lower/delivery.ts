@@ -179,7 +179,7 @@ export const deliveredRows = (
 	const i = supply.column(internal("delivered chunk number"))
 	const numbered: PlainQuery = {
 		...rows,
-		with: undefined,
+		with: { kind: "none" },
 		body: {
 			...rows.body,
 			targets: [
@@ -255,8 +255,8 @@ export const deliveredRows = (
 			undefined
 		),
 		orderBy: [],
-		limit: undefined,
-		offset: undefined,
-		fence: undefined
+		limit: { kind: "all" },
+		offset: { kind: "none" },
+		fence: "none"
 	}
 }

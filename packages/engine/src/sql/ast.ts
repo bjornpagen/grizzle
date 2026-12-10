@@ -1,5 +1,9 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Advice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
@@ -1491,11 +1495,53 @@ export interface Cte {
 	readonly query: CteBody
 }
 
-/** A WITH of at least one CTE: a query with none has no WITH (an undefined `with`). */
-export interface With {
+/** A statement's WITH: none, or its CTEs (WithClause). */
+export type With = NoWith | WithClause
+
+/** The WITH of a statement that states none. */
+export interface NoWith {
+	readonly kind: "none"
+}
+
+/** A WITH of at least one CTE, recursive or not: recursion is a state only of a WITH that holds a CTE. */
+export interface WithClause {
+	readonly kind: "ctes"
 	readonly recursive: boolean
 	readonly ctes: NonEmptyReadonlyArray<Cte>
 }
+
+/** The CTEs a WITH holds, none for no WITH. */
+export const ctesOfWith = (w: With): ReadonlyArray<Cte> => (w.kind === "none" ? [] : w.ctes)
+
+/** `w` with `ctes` before the CTEs it holds, recursive where `w` is: none where neither holds one. */
+export const ctesBefore = (ctes: ReadonlyArray<Cte>, w: With): With => {
+	const all = [...ctes, ...ctesOfWith(w)]
+	return isNonEmpty(all)
+		? { kind: "ctes", recursive: w.kind === "ctes" && w.recursive, ctes: all }
+		: { kind: "none" }
+}
+
+/** A LIMIT's or an OFFSET's count of rows. */
+export interface RowCount {
+	readonly kind: "count"
+	readonly count: Expr
+}
+
+/** A query's LIMIT: ALL, every row, which a query leaves unspelled, or at most `count` rows. */
+export type Limit = { readonly kind: "all" } | RowCount
+
+/** A query's OFFSET: none, or the `count` rows it skips first. */
+export type Offset = { readonly kind: "none" } | RowCount
+
+/** The count a LIMIT or an OFFSET states, none for LIMIT ALL or no OFFSET. */
+export const countsOf = (c: Limit | Offset): ReadonlyArray<Expr> =>
+	c.kind === "count" ? [c.count] : []
+
+/** A LIMIT's or an OFFSET's count mapped by `f`, LIMIT ALL and no OFFSET as they stand. */
+export const mapRowCount = <C extends Limit | Offset>(
+	c: C,
+	f: (count: Expr) => Expr
+): C | RowCount => (c.kind === "count" ? { kind: "count", count: f(c.count) } : c)
 
 /**
  * How a query is planned apart from the reader PostgreSQL would otherwise pull it up into (prepjointree.c
@@ -1509,6 +1555,8 @@ export interface With {
  *   query of no fence (subquery_is_pushdown_safe checks no WITH; subselect.c SS_process_ctes plans no unread CTE), so a
  *   world view's body, whose text no reader changes, takes the key its reader fixes at each table read beneath it
  *   (sql/bind.ts restrictionsPast).
+ *
+ * A query that stands apart by no fence states `none` (Select `fence`).
  */
 export type Fence = "barrier" | "apart"
 
@@ -1520,30 +1568,29 @@ export type Fence = "barrier" | "apart"
 export const clauseFree = (
 	q: Pick<OperandSelect, "with" | "fence" | "orderBy" | "limit" | "offset">
 ): boolean =>
-	q.with === undefined &&
-	q.fence === undefined &&
+	q.with.kind === "none" &&
+	q.fence === "none" &&
 	q.orderBy.length === 0 &&
-	q.limit === undefined &&
-	q.offset === undefined
+	q.limit.kind === "all" &&
+	q.offset.kind === "none"
 
 /** Whether a query states the clause `fence` prints as itself (sql/print.ts fenceTexts): a barrier's OFFSET, an apart's WITH. */
 export const fenceStated = (q: Pick<OperandSelect, "with" | "offset">, fence: Fence): boolean =>
-	(fence === "barrier" ? q.offset : q.with) !== undefined
+	fence === "barrier" ? q.offset.kind !== "none" : q.with.kind !== "none"
 
 /**
- * A full query whose rows are a set, its body a set body. An undefined WITH, LIMIT or OFFSET is none, and so is an
- * empty ORDER BY. No query locks a row: a write holds the rows it reads by the unit borrows its call takes before its
+ * A full query whose rows are a set, its body a set body. An empty ORDER BY is none. No query locks a row: a write holds the rows it reads by the unit borrows its call takes before its
  * first statement (analysis/isolation/borrows.ts), advisory locks, never row locks.
  */
 export interface Select {
 	readonly kind: "select"
-	readonly with: With | undefined
+	readonly with: With
 	readonly body: SelectBody
 	readonly orderBy: ReadonlyArray<OrderItem>
-	readonly limit: Expr | undefined
-	readonly offset: Expr | undefined
-	/** The fence it stands apart by (Fence), none where PostgreSQL may pull it up. */
-	readonly fence: Fence | undefined
+	readonly limit: Limit
+	readonly offset: Offset
+	/** The fence it stands apart by (Fence), `none` where PostgreSQL may pull it up. */
+	readonly fence: Fence | "none"
 }
 
 /**
@@ -1552,13 +1599,13 @@ export interface Select {
  */
 export interface OperandSelect {
 	readonly kind: "select"
-	readonly with: With | undefined
+	readonly with: With
 	readonly body: OperandBody
 	readonly orderBy: ReadonlyArray<OrderItem>
-	readonly limit: Expr | undefined
-	readonly offset: Expr | undefined
-	/** The fence it stands apart by (Fence), none where PostgreSQL may pull it up. */
-	readonly fence: Fence | undefined
+	readonly limit: Limit
+	readonly offset: Offset
+	/** The fence it stands apart by (Fence), `none` where PostgreSQL may pull it up. */
+	readonly fence: Fence | "none"
 }
 
 export interface Assignment {
@@ -1580,7 +1627,9 @@ export type ConflictAction =
 			readonly region: UpdateRegion
 	  }
 
+/** An INSERT's ON CONFLICT: none, so a conflict raises, or the arbiter it names and what it does there. */
 export type OnConflict =
+	| { readonly kind: "none" }
 	| {
 			readonly kind: "columns"
 			readonly columns: NonEmptyReadonlyArray<string>
@@ -1613,19 +1662,31 @@ export type ValuesTarget = Extract<InsertTarget, { readonly source: { readonly k
 /** Whether an INSERT's source is a VALUES list: the arm of InsertTarget whose columns are at least one. */
 export const isValuesTarget = (t: InsertTarget): t is ValuesTarget => t.source.kind === "values"
 
-/** In each data-modifying statement an undefined clause is none, and so is an empty list. */
+/**
+ * The name an INSERT reads its table's row by: the table's own, where it states no AS (`table`), or `INSERT INTO
+ * <table> AS <name>`, that name alone.
+ */
+export type InsertAlias =
+	| { readonly kind: "table" }
+	| { readonly kind: "as"; readonly name: string }
+
+/** The name an INSERT reads its table's row by (InsertAlias). */
+export const insertName = (i: Pick<Insert, "alias" | "table">): string =>
+	i.alias.kind === "as" ? i.alias.name : i.table.name
+
+/** In each data-modifying statement an empty list is none. */
 export type Insert = {
 	readonly kind: "insert"
-	readonly with: With | undefined
+	readonly with: With
 	readonly table: ObjectName
-	readonly alias: string | undefined
-	readonly onConflict: OnConflict | undefined
+	readonly alias: InsertAlias
+	readonly onConflict: OnConflict
 	readonly returning: ReadonlyArray<Target>
 } & InsertTarget
 
 export interface Update {
 	readonly kind: "update"
-	readonly with: With | undefined
+	readonly with: With
 	readonly table: ObjectName
 	readonly alias: string
 	readonly set: Assignments
@@ -1657,7 +1718,7 @@ export type UpdateRegion =
 
 export interface Delete {
 	readonly kind: "delete"
-	readonly with: With | undefined
+	readonly with: With
 	readonly table: ObjectName
 	readonly alias: string
 	readonly using: ReadonlyArray<FromItem>
@@ -1709,7 +1770,7 @@ export type MergeWhen =
  */
 export interface Merge {
 	readonly kind: "merge"
-	readonly with: With | undefined
+	readonly with: With
 	readonly table: ObjectName
 	readonly alias: string
 	readonly using: FromItem

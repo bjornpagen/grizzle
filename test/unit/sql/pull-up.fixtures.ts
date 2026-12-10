@@ -613,6 +613,7 @@ export const twiceStatementOf = (shape: TwiceShape): Select => {
 	return {
 		...select(level),
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: [
 				{

@@ -236,7 +236,7 @@ export const equalityStatement = (c: EqualityCase): Select | Delete => {
 		case "a DELETE's target using S":
 			return {
 				kind: "delete",
-				with: undefined,
+				with: { kind: "none" },
 				table: objectName("app", "t"),
 				alias: "t",
 				using: [s],

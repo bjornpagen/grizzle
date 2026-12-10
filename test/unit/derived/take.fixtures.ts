@@ -167,7 +167,7 @@ const orderings = (
 	transformStatement(statement, {
 		...identityHooks,
 		select: (s) => {
-			if (s.orderBy.length > 0 && s.limit === undefined) {
+			if (s.orderBy.length > 0 && s.limit.kind === "all") {
 				unlimited++
 			} else if (s.orderBy.length > 0) {
 				limited++

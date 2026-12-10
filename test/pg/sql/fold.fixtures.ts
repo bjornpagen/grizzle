@@ -260,7 +260,11 @@ export const foldCase = (sketch: FoldSketch, twin: boolean): FoldCase => {
 							undefined
 						)
 					),
-					with: { recursive: false, ctes: [cte(w, namedBody(select(reading(once)), named))] }
+					with: {
+						kind: "ctes",
+						recursive: false,
+						ctes: [cte(w, namedBody(select(reading(once)), named))]
+					}
 				}
 			}
 		}

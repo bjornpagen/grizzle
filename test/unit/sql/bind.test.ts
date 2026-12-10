@@ -658,9 +658,9 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\tif (q.with !== undefined || q.offset !== undefined || q.limit !== undefined) {\n",
+					'\tif (q.with.kind !== "none" || q.offset.kind !== "none" || q.limit.kind !== "all") {\n',
 				replacement:
-					"\tif (q.with !== undefined || q.offset !== undefined || q.fence !== undefined || q.limit !== undefined) {\n",
+					'\tif (q.with.kind !== "none" || q.offset.kind !== "none" || q.fence !== "none" || q.limit.kind !== "all") {\n',
 				why: "A level's conjunct over a fenced LATERAL derived table and an item before it stays the join's condition: its derived read is unbound beneath the fence, and the join reads the bound column of the item before it in its condition (LAWS' Law 2 on cross-step, v1@r11.path)."
 			},
 			{
@@ -2570,7 +2570,7 @@ export const aTakeFoldsTheFencedProjectionItReads = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t? takenThrough(text, stated.orderBy, oneRowLimit(limit.expr))\n",
+				original: "\t\t\t\t\t? takenThrough(text, stated.orderBy, oneRowLimit(access.expr))\n",
 				replacement: "\t\t\t\t\t? undefined\n",
 				why: "An ordered take's fenced projection stands between its ORDER BY and T's read: PostgreSQL reads every row of T at f and sorts them for the first k."
 			},
@@ -2583,7 +2583,7 @@ export const aTakeFoldsTheFencedProjectionItReads = property.exhaust(
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\t\t\t: limit !== undefined && stated.orderBy.length === 0 && oneRowLimit(limit)\n",
+					'\t\t\t\t\t: limit.kind === "count" && stated.orderBy.length === 0 && oneRowLimit(limit.count)\n',
 				replacement: "\t\t\t\t\t: false\n",
 				why: "A take of one row in no order folds nothing: the DISTINCT beneath its LIMIT 1 reads every row of T at b for its one."
 			}
@@ -3860,13 +3860,13 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\t\t\t\t\t\ttake: seekTake(folded, limit.expr, stated.offset)\n",
+					original: "\t\t\t\t\t\t\t\ttake: seekTake(folded, access.expr, stated.offset)\n",
 					replacement: "\t\t\t\t\t\t\t\ttake: undefined\n",
 					why: "No seek takes its own rows: the seeks state no ORDER BY and no LIMIT, each a read of every row of its part, which the level then sorts to take $9 of them."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: '\t\t\t: binary("+", limit, offset)\n',
+					original: '\t\t\t: binary("+", limit, offset.count)\n',
 					replacement: "\t\t\t: limit\n",
 					why: "Each seek takes $9 rows, not the $9 + $8 its level reads past its OFFSET: where one seek holds the level's first $9 + $8 rows, the level skips $8 of its $9 and returns $9 - $8 of them or none, short of the rows the seek's later entries hold."
 				},

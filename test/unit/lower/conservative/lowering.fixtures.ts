@@ -300,7 +300,7 @@ export const boundedQueries = (statement: Select): ReadonlyArray<OperandSelect> 
 	transformStatement(statement, {
 		...identityHooks,
 		select: (s) => {
-			if (s !== statement && s.limit !== undefined) {
+			if (s !== statement && s.limit.kind === "count") {
 				out.push(s)
 			}
 			return s

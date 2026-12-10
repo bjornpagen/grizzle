@@ -754,7 +754,7 @@ export const returnedRows = (
 	textRows(
 		{
 			kind: "select",
-			with: undefined,
+			with: { kind: "none" },
 			body: provedCore(
 				rows,
 				columns.map((c) => targetAs(c.expr, c.alias)),
@@ -762,9 +762,9 @@ export const returnedRows = (
 				where
 			),
 			orderBy: [],
-			limit: undefined,
-			offset: undefined,
-			fence: undefined
+			limit: { kind: "all" },
+			offset: { kind: "none" },
+			fence: "none"
 		},
 		columns.map((c) => c.delivered),
 		[]

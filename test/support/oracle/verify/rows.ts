@@ -10,7 +10,9 @@ import {
 	type OrderItem,
 	selectColumns,
 	type SelectCore,
-	type SqlStatement
+	type SqlStatement,
+	ctesOfWith,
+	type With
 } from "#compiler/sql/ast.ts"
 import { negativeZero, noNegativeZero } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
@@ -172,13 +174,15 @@ const isLiteralOne = (e: Expr | undefined): boolean =>
 	e?.kind === "literal" && e.value.kind === "int" && e.value.value === 1n
 
 /** Whether a query keeps at most one row of its body: LIMIT 1 and no OFFSET. */
-const firstRowOnly = (q: OperandSelect): boolean => isLiteralOne(q.limit) && q.offset === undefined
+const firstRowOnly = (q: OperandSelect): boolean =>
+	q.limit.kind === "count" && isLiteralOne(q.limit.count) && q.offset.kind === "none"
 
 /**
  * Whether a query counts its body's rows: a LIMIT, or an OFFSET. A fence (sql/ast.ts Fence) keeps every row, a level
  * PostgreSQL plans apart (lower/conservative/step fencedRead), and counts none.
  */
-const countsRows = (q: OperandSelect): boolean => q.limit !== undefined || q.offset !== undefined
+const countsRows = (q: OperandSelect): boolean =>
+	q.limit.kind === "count" || q.offset.kind === "count"
 
 /**
  * The expression a derived table of a core's FROM delivers at the column `e` reads, when that table's query is one core:
@@ -318,8 +322,8 @@ export const rowsViolations = (statement: SqlStatement): ReadonlyArray<string> =
 	const reads: Array<Read> = []
 	const limited = new Set<unknown>()
 	const claimsOneRow: Array<SelectCore> = []
-	const withCtes = (w: { readonly ctes: ReadonlyArray<Cte> } | undefined): void => {
-		for (const cte of w?.ctes ?? []) {
+	const noteCtes = (w: With): void => {
+		for (const cte of ctesOfWith(w)) {
 			ctes.set(cte.name, cte)
 		}
 	}
@@ -329,7 +333,7 @@ export const rowsViolations = (statement: SqlStatement): ReadonlyArray<string> =
 		statement.kind === "delete" ||
 		statement.kind === "merge"
 	) {
-		withCtes(statement.with)
+		noteCtes(statement.with)
 	}
 	appendReads(reads, "operand", writeSources(statement))
 	transformStatement(statement, {
@@ -350,7 +354,7 @@ export const rowsViolations = (statement: SqlStatement): ReadonlyArray<string> =
 			return c
 		},
 		select: (s) => {
-			withCtes(s.with)
+			noteCtes(s.with)
 			const body = s.body
 			if (firstRowOnly(s)) {
 				limited.add(body)

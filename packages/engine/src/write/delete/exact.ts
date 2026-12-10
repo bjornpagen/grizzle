@@ -27,7 +27,8 @@ import {
 	cteRef,
 	operandSelect,
 	setOp,
-	targetAs
+	targetAs,
+	withOf
 } from "#compiler/sql/build.ts"
 import { internal, namedBody } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
@@ -112,7 +113,7 @@ const deletion = (
 	const stored = (f: LawField): Expr => col(r3, w.names.column(relation.name, f.name))
 	const del: Delete = {
 		kind: "delete",
-		with: undefined,
+		with: { kind: "none" },
 		table: w.names.relation(relation.name),
 		alias: r3,
 		using: match.using,
@@ -144,10 +145,7 @@ const deletion = (
 	return {
 		ast: {
 			...outer,
-			with: {
-				recursive: false,
-				ctes
-			}
+			with: withOf(ctes)
 		},
 		role: "member" as const,
 		result,

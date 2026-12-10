@@ -5,6 +5,7 @@ import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	type AuthoredStatementDesc,
@@ -194,7 +195,7 @@ const drawingsOf = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<string
 				? [
 						[
 							s.table.name,
-							Arr.filter(s.with?.ctes ?? [], (c) => Str.startsWith("__drawing_")(c.name)).length
+							Arr.filter(ctesOfWith(s.with), (c) => Str.startsWith("__drawing_")(c.name)).length
 						]
 					]
 				: []

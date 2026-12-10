@@ -132,7 +132,10 @@ const built = (
 	const body = distinctCore([target(col("r0", "x"))], [table("s", "t", "r0"), ...from], undefined)
 	return {
 		...select(body),
-		with: first === undefined ? undefined : { recursive: shape.recursive, ctes: [first, ...rest] }
+		with:
+			first === undefined
+				? { kind: "none" }
+				: { kind: "ctes", recursive: shape.recursive, ctes: [first, ...rest] }
 	}
 }
 

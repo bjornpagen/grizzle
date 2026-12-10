@@ -287,7 +287,7 @@ export const anUpdateOfTheColumnsAFamilyKeepsBorrowsItsOwnersUnitAtTheGroupAndNo
 /** UPDATE app.w AS t SET c_a = $1, c_b = <t.c_b or $2>: c_b assigned itself or a parameter. */
 const updating = (itself: boolean): Update => ({
 	kind: "update",
-	with: undefined,
+	with: { kind: "none" },
 	table: TABLES.W,
 	alias: "t",
 	set: assignments(ungenerated, "t", [

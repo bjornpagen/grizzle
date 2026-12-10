@@ -24,7 +24,7 @@ import type {
 	Target,
 	With
 } from "#compiler/sql/ast.ts"
-import { selectColumns } from "#compiler/sql/ast.ts"
+import { selectColumns, ctesOfWith, type Offset } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import { changeSetDesc } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -534,9 +534,11 @@ const sourcesOf = (
 type Derived = Extract<FromSource, { readonly kind: "derived" }>
 
 /** Whether an OFFSET is none or the literal 0, which keeps every row. */
-const keepsEveryRow = (offset: Expr | undefined): boolean =>
-	offset === undefined ||
-	(offset.kind === "literal" && offset.value.kind === "int" && offset.value.value === 0n)
+const keepsEveryRow = (offset: Offset): boolean =>
+	offset.kind === "none" ||
+	(offset.count.kind === "literal" &&
+		offset.count.value.kind === "int" &&
+		offset.count.value.value === 0n)
 
 /**
  * The cores a query's rows come through, each row one core's: its body's core, such a query's, or each arm's of a UNION
@@ -544,7 +546,7 @@ const keepsEveryRow = (offset: Expr | undefined): boolean =>
  * another OFFSET, which keep or drop a row by others (the borrow checker's filtersThrough, program/isolation/extract.ts).
  */
 const coresThrough = (q: OperandSelect): ReadonlyArray<SelectCore> | undefined =>
-	q.limit === undefined && keepsEveryRow(q.offset) ? bodyCores(q.body) : undefined
+	q.limit.kind === "all" && keepsEveryRow(q.offset) ? bodyCores(q.body) : undefined
 
 const bodyCores = (body: OperandBody): ReadonlyArray<SelectCore> | undefined => {
 	switch (body.kind) {
@@ -732,9 +734,9 @@ type Defined = ReadonlyMap<
 >
 
 /** The CTEs of a WITH, each a query, by name, over `outer`. */
-const withDefined = (w: With | undefined, outer: Defined): Defined => {
+const withDefined = (w: With, outer: Defined): Defined => {
 	const out = new Map(outer)
-	for (const cte of w?.ctes ?? []) {
+	for (const cte of ctesOfWith(w)) {
 		if (cte.query.kind === "select") {
 			out.set(cte.name, { query: cte.query, columns: selectColumns(cte.query) })
 		}
@@ -820,12 +822,12 @@ export const unboundOf = (sent: Sent): ReadonlyArray<string> => {
 			return
 		}
 		const defined = withDefined(statement.with, outer)
-		for (const cte of statement.with?.ctes ?? []) {
+		for (const cte of ctesOfWith(statement.with)) {
 			if (cte.query.kind === "insert") {
 				inserts(cte.query, defined)
 			}
 		}
-		if (statement.kind !== "insert" || statement.onConflict === undefined) {
+		if (statement.kind !== "insert" || statement.onConflict.kind === "none") {
 			return
 		}
 		const table = statement.table

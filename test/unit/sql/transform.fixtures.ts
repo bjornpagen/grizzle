@@ -118,9 +118,9 @@ export const namedStatements: readonly [NamedStatement, ...Array<NamedStatement>
 		form: "an INSERT's ON CONFLICT ON CONSTRAINT",
 		statement: {
 			kind: "insert",
-			with: undefined,
+			with: { kind: "none" },
 			table: { schema: "s", name: "old_t" },
-			alias: undefined,
+			alias: { kind: "table" },
 			columns: ["c"],
 			source: { kind: "values", rows: [[lit.int(1, types.integer)]] },
 			onConflict: { kind: "constraint", constraint: "old_k", action: { kind: "doNothing" } },

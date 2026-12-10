@@ -107,7 +107,8 @@ const partsOf = (
 export const seededStatements = (program: PartedStatement): number =>
 	Arr.filter(
 		partsOf(program),
-		({ part, query }) => part.role.kind === "attachment" && query.with?.recursive === true
+		({ part, query }) =>
+			part.role.kind === "attachment" && query.with.kind === "ctes" && query.with.recursive
 	).length
 
 /**

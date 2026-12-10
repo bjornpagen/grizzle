@@ -22,7 +22,7 @@ import {
 	type SqlStatement,
 	type Target,
 	targetColumnName,
-	type With
+	type WithClause
 } from "#compiler/sql/ast.ts"
 import { blockReads, type ReadOwner, statementReads } from "#compiler/sql/scope.ts"
 import {
@@ -293,7 +293,7 @@ const narrowHooks = (reads: Reads): AstHooks => ({
 		}
 		return source
 	},
-	with: (w: With, original: With): With => {
+	with: (w: WithClause, original: WithClause): WithClause => {
 		if (w.recursive) {
 			return w
 		}

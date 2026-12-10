@@ -205,7 +205,7 @@ export const refineDelivered = (
 	}
 	/** The statement's WITH entries, which lead the part's query once it is delivered, in scope of every trace of it. */
 	const statement: RefinedScope = isNonEmpty(entries)
-		? { ...emptyScope, ctes: [{ recursive: false, ctes: entries }] }
+		? { ...emptyScope, ctes: [{ kind: "ctes", recursive: false, ctes: entries }] }
 		: emptyScope
 	const tracer = new Tracer(storedColumns(cx), cx.params.slots)
 	const casts = new Map<number, TypeRef>()

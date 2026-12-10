@@ -85,10 +85,10 @@ const inserting = (c: Case): Insert => {
 	)
 	return {
 		kind: "insert",
-		with: undefined,
+		with: { kind: "none" },
 		table: objectName("app", "w"),
-		alias: undefined,
-		onConflict: undefined,
+		alias: { kind: "table" },
+		onConflict: { kind: "none" },
 		returning: [],
 		columns: ["c_id"],
 		source: {
@@ -97,6 +97,7 @@ const inserting = (c: Case): Insert => {
 				? {
 						...query,
 						with: {
+							kind: "ctes",
 							recursive: false,
 							ctes: [{ name: "k", materialized: "MATERIALIZED", query: carrier(c) }]
 						}

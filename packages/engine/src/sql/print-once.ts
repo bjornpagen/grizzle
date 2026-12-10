@@ -10,7 +10,8 @@ import type {
 	PlBlock,
 	PlFunction,
 	SqlStatement,
-	With
+	With,
+	WithClause
 } from "#compiler/sql/ast.ts"
 import { clauseFree } from "#compiler/sql/ast.ts"
 import {
@@ -96,7 +97,7 @@ const visitItems = (holder: Holder, fromItem: (item: FromItem) => void): void =>
  */
 const referencesOf = (
 	holder: Holder,
-	w: With
+	w: WithClause
 ): { readonly counts: ReadonlyMap<string, number>; readonly pinned: ReadonlySet<string> } => {
 	const counts = new Map<string, number>(w.ctes.map((c) => [c.name, 0]))
 	const pinned = new Set<string>()
@@ -120,7 +121,7 @@ const referencesOf = (
 }
 
 /** The CTEs of `holder`'s own WITH printed in place, by name (printableInPlace), none in a recursive WITH. */
-const inPlaceCtes = (holder: Holder, w: With): ReadonlyMap<string, Cte> => {
+const inPlaceCtes = (holder: Holder, w: WithClause): ReadonlyMap<string, Cte> => {
 	if (w.recursive) {
 		return new Map()
 	}
@@ -166,16 +167,19 @@ const inPlaceHooks = (chosen: ReadonlyMap<string, Cte>): AstHooks => {
 }
 
 /** `w` without the CTEs of `chosen`: none, where it held no other. */
-const withoutChosen = (w: With, chosen: ReadonlyMap<string, Cte>): With | undefined => {
+const withoutChosen = (w: WithClause, chosen: ReadonlyMap<string, Cte>): With => {
 	const kept = w.ctes.filter((c) => !chosen.has(c.name))
-	return isNonEmpty(kept) ? { ...w, ctes: kept } : undefined
+	return isNonEmpty(kept) ? { ...w, ctes: kept } : { kind: "none" }
 }
 
 /** A query whose own WITH holds no CTE printed in place: each printed at its reference. */
 const queryPrintedOnce = (query: OperandSelect): OperandSelect => {
 	const w = query.with
-	const chosen = w === undefined ? new Map<string, Cte>() : inPlaceCtes(query, w)
-	return w === undefined || chosen.size === 0
+	if (w.kind === "none") {
+		return query
+	}
+	const chosen = inPlaceCtes(query, w)
+	return chosen.size === 0
 		? query
 		: transformQuery({ ...query, with: withoutChosen(w, chosen) }, inPlaceHooks(chosen))
 }
@@ -304,7 +308,7 @@ const subqueryForm = (q: OperandSelect): "read" | "pulled" | "derivation" => {
 	if (
 		body.kind === "core" &&
 		body.from.length === 0 &&
-		q.with === undefined &&
+		q.with.kind === "none" &&
 		body.where === undefined &&
 		body.among.length === 0 &&
 		body.targets.every((t) => plainTarget(t.expr))
@@ -342,7 +346,7 @@ export const printedBlock = (block: PlBlock): PlBlock => {
 
 /** A data-modifying statement whose own WITH holds no CTE printed in place: each printed at its reference. */
 const dmlPrintedOnce = (
-	statement: Exclude<Dml, { readonly kind: "select" }> & { readonly with: With }
+	statement: Exclude<Dml, { readonly kind: "select" }> & { readonly with: WithClause }
 ): SqlStatement => {
 	const chosen = inPlaceCtes(statement, statement.with)
 	return chosen.size === 0
@@ -356,12 +360,12 @@ const dmlPrintedOnce = (
 /** A data-modifying statement with a WITH of its own. */
 const isDmlWithWith = (
 	statement: SqlStatement
-): statement is Exclude<Dml, { readonly kind: "select" }> & { readonly with: With } =>
+): statement is Exclude<Dml, { readonly kind: "select" }> & { readonly with: WithClause } =>
 	(statement.kind === "insert" ||
 		statement.kind === "update" ||
 		statement.kind === "delete" ||
 		statement.kind === "merge") &&
-	statement.with !== undefined
+	statement.with.kind === "ctes"
 
 /**
  * Where each CTE of a single statement's own WITH that is printed in place has its one reference (ReferenceSite):
@@ -370,7 +374,7 @@ const isDmlWithWith = (
  */
 export const inPlaceSites = (query: OperandSelect): ReadonlyMap<string, ReferenceSite> => {
 	const w = query.with
-	if (w === undefined) {
+	if (w.kind === "none") {
 		return new Map()
 	}
 	const chosen = inPlaceCtes(query, w)
@@ -386,7 +390,7 @@ export const inPlaceSites = (query: OperandSelect): ReadonlyMap<string, Referenc
 		visitItems(c.query, note)
 	})
 	site = { kind: "body" }
-	visitItems({ ...query, with: undefined }, note)
+	visitItems({ ...query, with: { kind: "none" } }, note)
 	return sites
 }
 
@@ -408,7 +412,7 @@ const assertBlockPrintedOnce = (block: PlBlock): void => {
 }
 
 /** A refusal of `holder`'s WITH `w`, where it holds a CTE PostgreSQL would inline (the module header). */
-const refuseInlinable = (holder: Holder, w: With): void => {
+const refuseInlinable = (holder: Holder, w: WithClause): void => {
 	for (const cte of inPlaceCtes(holder, w).values()) {
 		defect(
 			`print once: the CTE ${cte.name} is read once and not MATERIALIZED, or marked NOT MATERIALIZED, and writes nothing and calls no VOLATILE function, so PostgreSQL would inline it by a walk of the whole statement; the printer prints it in place (sql/print-once.ts)`
@@ -420,7 +424,7 @@ const refuseInlinable = (holder: Holder, w: With): void => {
 const refusingHooks: AstHooks = {
 	...identityHooks,
 	select: (query) => {
-		if (query.with !== undefined) {
+		if (query.with.kind === "ctes") {
 			refuseInlinable(query, query.with)
 		}
 		return query

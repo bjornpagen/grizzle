@@ -33,7 +33,6 @@
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
-	extendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -122,16 +121,7 @@ const widened = (p: OwnPlaced, needs: Needs): OwnPlaced => {
 }
 
 /** `ast` with `ctes` first among its WITH's entries, the WITH that leads a write statement, DML or a query. */
-const leading = (ast: Dml, ctes: NonEmptyReadonlyArray<Cte>): Dml =>
-	ast.kind === "select"
-		? withLeading(ast, ctes)
-		: {
-				...ast,
-				with:
-					ast.with === undefined
-						? { recursive: false, ctes }
-						: { ...ast.with, ctes: extendNonEmpty(ctes, ast.with.ctes) }
-			}
+const leading = (ast: Dml, ctes: NonEmptyReadonlyArray<Cte>): Dml => withLeading(ast, ctes)
 
 /** A single statement's units with the unit of the admission's entries `ctes` first, sent with every part: its units
  * hold its WITH's entries in order, and the admission's lead them. */

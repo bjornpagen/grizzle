@@ -47,7 +47,7 @@ export const boundedArms = (query: OperandSelect): ReadonlyArray<OperandSelect> 
 				visit(arm)
 			}
 		} else if (body.kind === "select") {
-			if (body.limit === undefined) {
+			if (body.limit.kind === "all") {
 				visit(body.body)
 			} else {
 				arms.push(body)

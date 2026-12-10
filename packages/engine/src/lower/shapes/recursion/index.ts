@@ -79,6 +79,7 @@ const recursiveForm = (rec: NodeOf<"Recursive">, cx: LowerContext, env: Env): Se
 	return {
 		...select(readState(cx, rec, cte)),
 		with: {
+			kind: "ctes",
 			recursive: true,
 			ctes: [
 				{

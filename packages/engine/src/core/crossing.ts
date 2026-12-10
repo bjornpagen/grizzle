@@ -107,6 +107,49 @@ const offsetZeroIsBarrier = everyNode((node) => {
 	return { ...query, fence: "barrier" }
 })
 
+/** A recorded WITH, LIMIT or OFFSET as sql/ast.ts names its states: an absent member the state it stood for. */
+const withNamed = (w: unknown): unknown =>
+	w === undefined ? { kind: "none" } : isPlainRecord(w) ? { kind: "ctes", ...w } : w
+
+const countNamed = (count: unknown, absent: "all" | "none"): unknown =>
+	count === undefined ? { kind: absent } : { kind: "count", count }
+
+/**
+ * Each clause a recorded statement may leave out names its state (sql/ast.ts): a query's and a data-modifying
+ * statement's WITH none or its CTEs, a query's LIMIT all or its count, its OFFSET none or its count and its fence none
+ * or its own, and an INSERT's alias its table's name or its AS, and its ON CONFLICT none or its arbiter, where an
+ * absent member stood for the first state, as it printed.
+ */
+const clausesNamed = everyNode((node) => {
+	const kind = node["kind"]
+	if (kind === "select" && Object.hasOwn(node, "body") && Object.hasOwn(node, "orderBy")) {
+		return {
+			...node,
+			with: withNamed(node["with"]),
+			limit: countNamed(node["limit"], "all"),
+			offset: countNamed(node["offset"], "none"),
+			fence: node["fence"] ?? "none"
+		}
+	}
+	if (
+		(kind === "update" || kind === "delete" || kind === "merge") &&
+		Object.hasOwn(node, "table") &&
+		isList(node["returning"])
+	) {
+		return { ...node, with: withNamed(node["with"]) }
+	}
+	if (kind === "insert" && Object.hasOwn(node, "table") && isList(node["returning"])) {
+		const alias = node["alias"]
+		return {
+			...node,
+			with: withNamed(node["with"]),
+			alias: typeof alias === "string" ? { kind: "as", name: alias } : { kind: "table" },
+			onConflict: node["onConflict"] ?? { kind: "none" }
+		}
+	}
+	return node
+})
+
 /**
  * Each PERFORM's query its one core: before neon-r2 sql-bind#5 a PERFORM held the SELECT its keyword replaces as a body
  * beside an ORDER BY, a LIMIT and an OFFSET (sql/ast.ts PlStatement `perform`), which every PERFORM grizzle wrote held
@@ -512,6 +555,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R2-SQL-BIND (neon-r2 sql-bind#9) made a FOUND probe name the alias its query is read under, where the printer spelled it found: each recorded probe names found",
 		step: probeNamesFound
+	},
+	{
+		pin: "b9b6ce2586e432c4f766283c5086bbd14871ee05",
+		from: "14:ff5965100a4fbfc552baa358d6c07ce87634492bf24ffbf9f8d306716a786069",
+		to: "14:210ffeb09c48de9ac42227cb678916982c175288a394ad81e3616d7f1e804921",
+		change:
+			"lane OPT-SQL-CLAUSES named each state of the clauses a statement may leave out (sql/ast.ts): a WITH none or its CTEs, a LIMIT all or its count, an OFFSET none or its count, a fence none or its own, an INSERT's alias its table's name or its AS, and its ON CONFLICT none or its arbiter, where an absent member stood for the first: each recorded statement states them",
+		step: clausesNamed
 	}
 ]
 

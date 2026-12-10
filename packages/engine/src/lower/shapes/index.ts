@@ -152,7 +152,8 @@ import {
 	derived,
 	keyedSet,
 	select,
-	target
+	target,
+	rowCount
 } from "#compiler/sql/build.ts"
 import {
 	costChosen,
@@ -327,7 +328,7 @@ export const partedConservative = <Slot extends ConservativeParamSlot>(
 	)
 	const ast: Select = {
 		...select(body),
-		with: { recursive: false, ctes: mapNonEmpty(tagged, (p) => p.cte) }
+		with: { kind: "ctes", recursive: false, ctes: mapNonEmpty(tagged, (p) => p.cte) }
 	}
 	return {
 		statement: {
@@ -638,7 +639,10 @@ const exactBody = (body: OperandBody): boolean =>
  * a derived table under SELECT DISTINCT.
  */
 export const withBoundary = (cx: LowerContext, node: RelNode, query: OperandSelect): Select => {
-	if ((exactBody(query.body) || query.with?.recursive === true) && isSetQuery(query)) {
+	if (
+		(exactBody(query.body) || (query.with.kind === "ctes" && query.with.recursive)) &&
+		isSetQuery(query)
+	) {
 		return query
 	}
 	const heading = cx.narrowing.heading(node)
@@ -939,9 +943,9 @@ const fusedDescription = (
 const deduplicates = (query: OperandSelect): boolean => {
 	if (
 		query.orderBy.length > 0 ||
-		query.limit !== undefined ||
-		query.offset !== undefined ||
-		query.fence !== undefined
+		query.limit.kind !== "all" ||
+		query.offset.kind !== "none" ||
+		query.fence !== "none"
 	) {
 		return false
 	}
@@ -1221,6 +1225,7 @@ export class OptimizedDelivery<
 					{
 						...select(body),
 						with: {
+							kind: "ctes",
 							recursive: false,
 							ctes: concatNonEmpty(
 								entries,
@@ -1640,7 +1645,7 @@ export class OptimizedDelivery<
 						)
 					),
 					orderBy,
-					limit: cx.boundExpr(take.bound)
+					limit: rowCount(cx.boundExpr(take.bound))
 				}
 			}
 			return rows

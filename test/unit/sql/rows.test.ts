@@ -38,7 +38,8 @@ import {
 	table,
 	target,
 	targetAs,
-	types
+	types,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { rowsViolations } from "#test/support/oracle/verify/rows.ts"
 import {
@@ -207,8 +208,9 @@ export const theRowsAuditOracleVerifyRowsTsRefusesABoundThatCountsRepeatedRowsLI
 			kills: [
 				{
 					file: "test/support/oracle/verify/rows.ts",
-					original: "q.limit !== undefined || q.offset !== undefined\n",
-					replacement: "q.limit !== undefined || q.offset !== undefined || q.fence !== undefined\n",
+					original: 'q.limit.kind === "count" || q.offset.kind === "count"\n',
+					replacement:
+						'q.limit.kind === "count" || q.offset.kind === "count" || q.fence !== "none"\n',
 					why: "OFFSET 0, the fence a step read per row carries (lower/conservative/step fencedRead), counts the rows of a body that may repeat them, so the audit refuses every step read apart per driving row, a region's seek at its lead's values (lower/shapes/region) and a driven semi-join's left side at each key (lower/shapes/semi-join)."
 				},
 				{
@@ -250,7 +252,9 @@ export const theRowsAuditOracleVerifyRowsTsHoldsAOneRowClaimToItsShapeOrALIMIT1O
 										undefined
 									)
 						const query = select(proved("oneRow", c))
-						const statement = limited ? { ...query, limit: lit.int(1, types.integer) } : query
+						const statement = limited
+							? { ...query, limit: rowCount(lit.int(1, types.integer)) }
+							: query
 						assert.equal(
 							rowsViolations(statement).length > 0,
 							shape === "a column" && !limited,

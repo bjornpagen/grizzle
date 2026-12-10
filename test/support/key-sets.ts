@@ -26,7 +26,7 @@ import {
 	type StatementRoots,
 	type StatementTree
 } from "#compiler/runtime/lower/tree.ts"
-import type { FromItem, OperandSelect, SelectCore, With } from "#compiler/sql/ast.ts"
+import type { FromItem, OperandSelect, SelectCore, WithClause } from "#compiler/sql/ast.ts"
 import { canonicalCell } from "#test/support/oracle/compare.ts"
 import type { RawRow } from "#test/support/oracle/install/capture.ts"
 
@@ -53,7 +53,7 @@ const coreOf = (query: OperandSelect): SelectCore | undefined => {
 }
 
 /** The query the CTE `name` defines in the innermost of `scope` that defines it. */
-const definedIn = (name: string, scope: ReadonlyArray<With>): OperandSelect => {
+const definedIn = (name: string, scope: ReadonlyArray<WithClause>): OperandSelect => {
 	for (const w of Arr.reverse(scope)) {
 		for (const cte of w.ctes) {
 			if (cte.name === name && cte.query.kind === "select") {
@@ -79,13 +79,13 @@ const derivedCore = (item: FromItem | undefined, what: string): SelectCore => {
  * recursion's; one that reads a derived table of a CTE's rows is the held rows', whose query is the attachment's; any
  * other is the key set itself.
  */
-const keySetCore = (query: OperandSelect, outer: ReadonlyArray<With>): SelectCore => {
-	const scope = query.with === undefined ? outer : [...outer, query.with]
+const keySetCore = (query: OperandSelect, outer: ReadonlyArray<WithClause>): SelectCore => {
+	const scope = query.with.kind === "none" ? outer : [...outer, query.with]
 	return keySetAt(coreOf(query)?.from[0], scope)
 }
 
 /** The key set an attachment core's first FROM item reads (keySetCore). */
-const keySetAt = (first: FromItem | undefined, scope: ReadonlyArray<With>): SelectCore => {
+const keySetAt = (first: FromItem | undefined, scope: ReadonlyArray<WithClause>): SelectCore => {
 	if (first?.kind === "cte") {
 		const recursion = definedIn(first.name, scope).body
 		const seed = recursion.kind === "setOp" ? recursion.arms[0] : undefined

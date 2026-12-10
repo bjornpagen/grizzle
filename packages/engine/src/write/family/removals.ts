@@ -2031,7 +2031,7 @@ const deleteOf = (
 	ctes.push(
 		cte(del, {
 			kind: "delete",
-			with: undefined,
+			with: { kind: "none" },
 			table: w.names.relation(name),
 			alias: t,
 			using: [cteRefAs(keyset.name, k)],
@@ -2208,10 +2208,10 @@ const writesOf = (
 		ctes.push(
 			cte(insert, {
 				kind: "insert",
-				with: undefined,
+				with: { kind: "none" },
 				table: w.names.relation(name),
-				alias: into,
-				onConflict: undefined,
+				alias: { kind: "as", name: into },
+				onConflict: { kind: "none" },
 				columns: columns.map((c) => installed(w, name, c.column)),
 				source: {
 					kind: "query",
@@ -3312,10 +3312,10 @@ const mergedWrite = (
 		ctes.push(
 			cte(insert, {
 				kind: "insert",
-				with: undefined,
+				with: { kind: "none" },
 				table: w.names.relation(name),
-				alias: into,
-				onConflict: undefined,
+				alias: { kind: "as", name: into },
+				onConflict: { kind: "none" },
 				columns: columns.map((c) => installed(w, name, c.column)),
 				source: {
 					kind: "query",
@@ -3455,7 +3455,7 @@ const mergedWrite = (
 	ctes.push(
 		cte(update, {
 			kind: "update",
-			with: undefined,
+			with: { kind: "none" },
 			table: w.names.relation(name),
 			alias: t2,
 			set: assignments(

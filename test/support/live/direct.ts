@@ -61,15 +61,15 @@ const insertOf = (table: OracleTable, row: DirectRow): Insert => {
 	const fields = fieldsOf(row)
 	return {
 		kind: "insert",
-		with: undefined,
+		with: { kind: "none" },
 		table: table.name,
-		alias: undefined,
+		alias: { kind: "table" },
 		columns: Arr.map(fields, ([f]) => columnOf(table, f)),
 		source: {
 			kind: "values",
 			rows: [Arr.map(fields, ([f, value]) => literalOf(table, f, value))]
 		},
-		onConflict: undefined,
+		onConflict: { kind: "none" },
 		returning: []
 	}
 }
@@ -79,7 +79,7 @@ const deleteOf = (table: OracleTable, row: DirectRow): SqlStatement => ({
 	table: table.name,
 	alias: "r1",
 	where: keyOf(table, row),
-	with: undefined,
+	with: { kind: "none" },
 	using: [],
 	returning: []
 })
@@ -97,7 +97,7 @@ const updateOf = (table: OracleTable, row: DirectRow): SqlStatement => {
 		alias: "r1",
 		set: assignments(ungenerated, "r1", set),
 		where: keyOf(table, row),
-		with: undefined,
+		with: { kind: "none" },
 		from: [],
 		returning: [],
 		region: { kind: "rows", of: "a direct writer's row at its key" }

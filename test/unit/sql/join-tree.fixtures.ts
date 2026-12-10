@@ -202,6 +202,7 @@ export const treeStatement = (c: TreeCase): Select => {
 			)
 		),
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: [{ name: cte.name, materialized: "MATERIALIZED", query: cteQuery }]
 		}

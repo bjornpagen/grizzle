@@ -55,7 +55,8 @@ import {
 	table,
 	target,
 	targetAs,
-	types
+	types,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { carrierReading, carrierSetting } from "#compiler/sql/carriers.ts"
 import { carrierName } from "#compiler/sql/naming.ts"
@@ -156,12 +157,12 @@ const noR: Expr = notExists(
 	)
 )
 
-const insertOf = (columns: ReadonlyArray<string>, query: Select, w: With | undefined): Insert => ({
+const insertOf = (columns: ReadonlyArray<string>, query: Select, w: With): Insert => ({
 	kind: "insert",
 	with: w,
 	table: objectName("app", "w"),
-	alias: undefined,
-	onConflict: undefined,
+	alias: { kind: "table" },
+	onConflict: { kind: "none" },
 	returning: [],
 	columns,
 	source: { kind: "query", query }
@@ -170,10 +171,10 @@ const insertOf = (columns: ReadonlyArray<string>, query: Select, w: With | undef
 /** The insert of the VALUES list `rows` into app.w's c_id. */
 const valuesOf = (rows: ValuesTarget["source"]["rows"]): Insert => ({
 	kind: "insert",
-	with: undefined,
+	with: { kind: "none" },
 	table: objectName("app", "w"),
-	alias: undefined,
-	onConflict: undefined,
+	alias: { kind: "table" },
+	onConflict: { kind: "none" },
 	returning: [],
 	columns: ["c_id"],
 	source: { kind: "values", rows }
@@ -202,22 +203,20 @@ const seriesRows: FromItem = {
 const insertingOf = (source: Source): Insert => {
 	switch (source) {
 		case "the call's value":
-			return insertOf(["c_id"], select(proved("oneRow", callsValue)), undefined)
+			return insertOf(["c_id"], select(proved("oneRow", callsValue)), { kind: "none" })
 		case "one VALUES row of the call's value":
 			return valuesOf([[param(1, types.bigint)]])
 		case "two VALUES rows":
 			return valuesOf([[param(1, types.bigint)], [param(2, types.bigint)]])
 		case "past a filter of the call's values":
-			return insertOf(
-				["c_id"],
-				select(proved("oneRow", core(callsValue.targets, [], positive))),
-				undefined
-			)
+			return insertOf(["c_id"], select(proved("oneRow", core(callsValue.targets, [], positive))), {
+				kind: "none"
+			})
 		case "a set-returning function's rows":
 			return insertOf(
 				["c_id"],
 				select(proved("keyed", core([targetAs(col("g", "x"), "c_id")], [seriesRows], undefined))),
-				undefined
+				{ kind: "none" }
 			)
 		case "a set-returning function's values":
 			return insertOf(
@@ -225,7 +224,7 @@ const insertingOf = (source: Source): Insert => {
 				select(
 					proved("keyed", core([targetAs(cast(series, types.bigint), "c_id")], [], undefined))
 				),
-				undefined
+				{ kind: "none" }
 			)
 		case "a schema function's value":
 			return insertOf(
@@ -248,25 +247,23 @@ const insertingOf = (source: Source): Insert => {
 						)
 					)
 				),
-				undefined
+				{ kind: "none" }
 			)
 		case "past HAVING":
-			return insertOf(
-				["c_id"],
-				select(proved("oneRow", { ...callsValue, having: positive })),
-				undefined
-			)
+			return insertOf(["c_id"], select(proved("oneRow", { ...callsValue, having: positive })), {
+				kind: "none"
+			})
 		case "past LIMIT":
 			return insertOf(
 				["c_id"],
-				{ ...select(proved("oneRow", callsValue)), limit: param(2, types.bigint) },
-				undefined
+				{ ...select(proved("oneRow", callsValue)), limit: rowCount(param(2, types.bigint)) },
+				{ kind: "none" }
 			)
 		case "past OFFSET":
 			return insertOf(
 				["c_id"],
-				{ ...select(proved("oneRow", callsValue)), offset: param(2, types.bigint) },
-				undefined
+				{ ...select(proved("oneRow", callsValue)), offset: rowCount(param(2, types.bigint)) },
+				{ kind: "none" }
 			)
 		case "past EXCEPT":
 			return insertOf(
@@ -281,7 +278,7 @@ const insertingOf = (source: Source): Insert => {
 						)
 					])
 				),
-				undefined
+				{ kind: "none" }
 			)
 		case "the call's values, one an expression":
 			return insertOf(
@@ -299,7 +296,7 @@ const insertingOf = (source: Source): Insert => {
 						)
 					)
 				),
-				undefined
+				{ kind: "none" }
 			)
 		case "a read's row":
 			return insertOf(
@@ -314,7 +311,7 @@ const insertingOf = (source: Source): Insert => {
 						)
 					)
 				),
-				undefined
+				{ kind: "none" }
 			)
 		case "a carrier's row":
 			return insertOf(
@@ -329,13 +326,13 @@ const insertingOf = (source: Source): Insert => {
 						)
 					)
 				),
-				undefined
+				{ kind: "none" }
 			)
 		case "past NOT EXISTS":
 			return insertOf(
 				["c_id"],
 				select(proved("oneRow", core([targetAs(param(1, types.bigint), "c_id")], [], noR))),
-				undefined
+				{ kind: "none" }
 			)
 		case "a CTE's row past NOT EXISTS":
 			return insertOf(
@@ -344,6 +341,7 @@ const insertingOf = (source: Source): Insert => {
 					proved("keyed", core([targetAs(col("q", "x"), "c_id")], [cteRefAs("q", "q")], undefined))
 				),
 				{
+					kind: "ctes",
 					recursive: false,
 					ctes: [
 						cte(
@@ -381,7 +379,7 @@ const insertingOf = (source: Source): Insert => {
 						)
 					)
 				),
-				undefined
+				{ kind: "none" }
 			)
 	}
 }
@@ -476,13 +474,13 @@ export const anInsertProposesItsKeyForCertainOnlyWhereItsSourceIsOneRowOfTheCall
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: "\t\tq.limit === undefined &&\n",
+					original: '\t\tq.limit.kind === "all" &&\n',
 					replacement: "",
 					why: "A LIMIT taken for none: `SELECT $1 LIMIT $2` proposes its key for certain, and proposes none where $2 is 0."
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: "\t\tq.offset === undefined &&\n",
+					original: '\t\tq.offset.kind === "none" &&\n',
 					replacement: "",
 					why: "An OFFSET taken for none: `SELECT $1 OFFSET $2` proposes its key for certain, and proposes none where $2 is 1 or more."
 				},

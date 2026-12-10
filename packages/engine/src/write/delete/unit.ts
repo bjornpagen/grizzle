@@ -1006,6 +1006,7 @@ export const unitSql = (
 					)
 				),
 				with: {
+					kind: "ctes",
 					recursive: true,
 					ctes: [
 						{
@@ -1204,7 +1205,7 @@ export const unitSql = (
 		ctes.push(
 			cte(del, {
 				kind: "delete",
-				with: undefined,
+				with: { kind: "none" },
 				table: w.names.relation(relation.name),
 				alias: t,
 				using: [cteRefAs(found.removed.name, k)],

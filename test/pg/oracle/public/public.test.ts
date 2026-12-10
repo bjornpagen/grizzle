@@ -234,13 +234,13 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 			{
 				file: "packages/engine/src/lower/shapes/take/index.ts",
 				original: '\t\t\tlimit: orderedLimit("take seek", orderBy, cx.boundExpr(node.bound))\n',
-				replacement: "\t\t\tlimit: cx.boundExpr(node.bound)\n",
+				replacement: '\t\t\tlimit: { kind: "count", count: cx.boundExpr(node.bound) }\n',
 				why: "A take's LIMIT stated of no index order, so no index of its order is asked, and a take whose order's keyed prefix holds a text of no byte bound is admitted where the rule refuses its seek."
 			},
 			{
 				file: "packages/engine/src/lower/shapes/page/rows.ts",
 				original: '\t\t\tlimit: orderedLimit("page seek", orderBy, limit),\n',
-				replacement: "\t\t\tlimit,\n",
+				replacement: "\t\t\tlimit: rowCount(limit),\n",
 				why: "A page's LIMIT stated of no index order, so no index of its order is asked, and a page whose order's keyed prefix holds a text of no byte bound is admitted where the rule refuses its seek."
 			},
 			{

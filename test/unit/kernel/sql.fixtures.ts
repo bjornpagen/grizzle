@@ -54,7 +54,8 @@ import {
 	target,
 	targetAs,
 	types,
-	windowOf
+	windowOf,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { printStatement } from "#compiler/sql/print.ts"
@@ -457,7 +458,7 @@ const labelsWith = (more: Partial<Select>): Select => ({ ...select(tagLabels("r1
 /** A DELETE from tag of every row `where` holds, reading `using` too. */
 const deleteTag = (where: Expr | undefined, using: ReadonlyArray<FromItem>): Delete => ({
 	kind: "delete",
-	with: undefined,
+	with: { kind: "none" },
 	table: objectName("kernel", "tag"),
 	alias: "r1",
 	using,
@@ -468,10 +469,10 @@ const deleteTag = (where: Expr | undefined, using: ReadonlyArray<FromItem>): Del
 /** The unit query's INSERT into tag: INSERT ... SELECT of no column, every column its default. */
 const insertDefaults = (alias: string, returning: ReadonlyArray<Target>): Insert => ({
 	kind: "insert",
-	with: undefined,
+	with: { kind: "none" },
 	table: objectName("kernel", "tag"),
-	alias,
-	onConflict: undefined,
+	alias: { kind: "as", name: alias },
+	onConflict: { kind: "none" },
 	returning,
 	columns: [],
 	source: { kind: "query", query: unitQuery }
@@ -480,7 +481,7 @@ const insertDefaults = (alias: string, returning: ReadonlyArray<Target>): Insert
 /** `UPDATE kernel."line item" AS <alias> SET "order" = <alias>."order"`, a row's key unchanged. */
 const updateLineItems = (alias: string, returning: ReadonlyArray<Target>): Update => ({
 	kind: "update",
-	with: undefined,
+	with: { kind: "none" },
 	table: objectName("kernel", "line item"),
 	alias,
 	set: assignments(ungenerated, alias, [{ column: "order", value: at(alias, "order") }]),
@@ -493,7 +494,7 @@ const updateLineItems = (alias: string, returning: ReadonlyArray<Target>): Updat
 /** A MERGE of tag into itself on its label, deleting each matched row. */
 const mergeTag = (returning: ReadonlyArray<Target>): Merge => ({
 	kind: "merge",
-	with: undefined,
+	with: { kind: "none" },
 	table: objectName("kernel", "tag"),
 	alias: "r1",
 	using: kernelTable("tag", "r2"),
@@ -508,7 +509,7 @@ const readingCte = (body: Cte["query"], materialized: Cte["materialized"]): Sele
 	...select(
 		provedCore("certified", [targetAs(at("r8", "c1"), "c1")], [cteRefAs("r9", "r8")], undefined)
 	),
-	with: { recursive: false, ctes: [{ name: "r9", materialized, query: body }] }
+	with: { kind: "ctes", recursive: false, ctes: [{ name: "r9", materialized, query: body }] }
 })
 
 /** A two-armed set operation of tag's labels and order's texts, each arm a set. */
@@ -542,6 +543,7 @@ const countingCte: Select = {
 		provedCore("certified", [targetAs(at("r3", "c1"), "c1")], [cteRefAs("r1", "r3")], undefined)
 	),
 	with: {
+		kind: "ctes",
 		recursive: true,
 		ctes: [
 			{
@@ -568,7 +570,11 @@ const countingCte: Select = {
 /** A query of a value under a WITH of one CTE of no column, the unit query, read as r2. */
 const cteOfNoColumn: Select = {
 	...select(distinctCore([targetAs(lit.bool(true), "c1")], [cteRefAs("r1", "r2")], undefined)),
-	with: { recursive: false, ctes: [{ name: "r1", materialized: "planner", query: unitQuery }] }
+	with: {
+		kind: "ctes",
+		recursive: false,
+		ctes: [{ name: "r1", materialized: "planner", query: unitQuery }]
+	}
 }
 
 /**
@@ -679,8 +685,8 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 		orderBy: [asc(at("r1", "id"))]
 	},
 	"order by": labelsWith({ orderBy: [desc(at("r1", "label"))] }),
-	"limit param": labelsWith({ limit: param(1, types.bigint) }),
-	"limit literal": labelsWith({ limit: bigintOf(2) }),
+	"limit param": labelsWith({ limit: rowCount(param(1, types.bigint)) }),
+	"limit literal": labelsWith({ limit: rowCount(bigintOf(2)) }),
 	union: setOf("UNION"),
 	"union all": select({
 		kind: "setOp",

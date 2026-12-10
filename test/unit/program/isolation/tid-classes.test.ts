@@ -120,6 +120,7 @@ const statementOf = (c: Case): Delete => {
 	return {
 		kind: "delete",
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: [cte("u", ctidsOf(c.first, "a")), cte("v", ctidsOf(c.second, "b"))]
 		},

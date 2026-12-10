@@ -436,7 +436,7 @@ export const placeReleases = (
 	const columns = mapNonEmpty(group, () => w.cx.supply.column(internal("released group")))
 	const release: Delete = {
 		kind: "delete",
-		with: undefined,
+		with: { kind: "none" },
 		table: w.names.head(headNameOf(place)),
 		alias: held,
 		using: [

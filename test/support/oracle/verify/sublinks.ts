@@ -124,7 +124,7 @@ export const sublinkViolations = (statement: SqlStatement): ReadonlyArray<string
 					outer.size === 0
 						? 0
 						: Arr.reduce(queriesOf(e.query), 0, (n, q) =>
-								q.with !== undefined && readsAround(q, outer) ? n + q.with.ctes.length : n
+								q.with.kind === "ctes" && readsAround(q, outer) ? n + q.with.ctes.length : n
 							)
 				if (ctes > 0) {
 					out.push(

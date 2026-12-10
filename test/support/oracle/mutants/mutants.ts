@@ -18,6 +18,7 @@ import type {
 	SetOperand,
 	SetOperation
 } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import {
 	and,
 	conjunction,
@@ -156,7 +157,7 @@ const toUnionAll = (
 const recursiveCteAt = (query: OperandSelect): number | undefined => {
 	const w = query.with
 	const body = query.body
-	if (w?.recursive !== true || body.kind !== "core") {
+	if (w.kind === "none" || !w.recursive || body.kind !== "core") {
 		return undefined
 	}
 	const [read] = body.from
@@ -170,7 +171,7 @@ const recursiveCteAt = (query: OperandSelect): number | undefined => {
 /** The recursive CTE's UNION of a Recursive node's lowering (recursiveCteAt). */
 const recursiveTerms = (query: OperandSelect): OperandSelect | undefined => {
 	const at = recursiveCteAt(query)
-	const cte = at === undefined ? undefined : query.with?.ctes[at]
+	const cte = at === undefined ? undefined : ctesOfWith(query.with)[at]
 	return cte?.query.kind === "select" && cte.query.body.kind === "setOp" ? cte.query : undefined
 }
 
@@ -178,7 +179,7 @@ const recursiveTerms = (query: OperandSelect): OperandSelect | undefined => {
 const withRecursiveBody = (query: OperandSelect, body: OperandSelect): OperandSelect => {
 	const w = query.with
 	const at = recursiveCteAt(query)
-	if (w === undefined || at === undefined) {
+	if (w.kind === "none" || at === undefined) {
 		return query
 	}
 	return {

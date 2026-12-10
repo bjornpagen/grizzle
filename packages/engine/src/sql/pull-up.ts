@@ -3,8 +3,10 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
 	clauseFree,
 	type Among,
+	countsOf,
 	type Expr,
 	type Fence,
+	mapRowCount,
 	type FromItem,
 	type FromSource,
 	type OperandSelect,
@@ -96,8 +98,8 @@ type Clauses = ReadonlyMap<SelectCore, ReadonlyArray<Expr>>
 /** A query's clauses that read its body's FROM list beside the body (`Clauses`). */
 const queryClauses = (q: OperandSelect): ReadonlyArray<Expr> => [
 	...q.orderBy.map((o) => o.expr),
-	...(q.limit === undefined ? [] : [q.limit]),
-	...(q.offset === undefined ? [] : [q.offset])
+	...countsOf(q.limit),
+	...countsOf(q.offset)
 ]
 
 /** What `walk`, a walk of one statement or one function body by the hooks it is given, finds of each query's clauses. */
@@ -165,7 +167,7 @@ export const simpleCore = (q: OperandSelect): SelectCore | undefined => {
 export const fenced = (q: OperandSelect, fence: Fence): OperandSelect =>
 	q.body.kind === "select" && clauseFree(q)
 		? { ...q, body: fenced(q.body, fence) }
-		: q.fence !== undefined || simpleCore(q) !== undefined
+		: q.fence !== "none" || simpleCore(q) !== undefined
 			? { ...q, fence }
 			: q
 
@@ -559,8 +561,8 @@ const pullUpHooks = (clauses: Clauses): AstHooks => {
 			return {
 				...query,
 				orderBy: query.orderBy.map((o) => ({ ...o, expr: through(o.expr) })),
-				limit: query.limit === undefined ? undefined : through(query.limit),
-				offset: query.offset === undefined ? undefined : through(query.offset)
+				limit: mapRowCount(query.limit, through),
+				offset: mapRowCount(query.offset, through)
 			}
 		}
 	}

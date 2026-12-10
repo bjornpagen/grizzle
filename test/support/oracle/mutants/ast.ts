@@ -22,7 +22,7 @@ import type {
 	SetOperation,
 	Target
 } from "#compiler/sql/ast.ts"
-import { readConditions } from "#compiler/sql/ast.ts"
+import { readConditions, ctesOfWith } from "#compiler/sql/ast.ts"
 import { amongRows, setQueryOf, withArms } from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 
@@ -87,11 +87,11 @@ class Rewriter {
 	}
 
 	select(s: OperandSelect, ctx: VisitContext): OperandSelect {
-		const ctes = s.with?.ctes
+		const w = s.with
 		const nextCtes =
-			ctes === undefined
+			w.kind === "none"
 				? undefined
-				: mapNonEmptyArray(ctes, (cte) => {
+				: mapNonEmptyArray(w.ctes, (cte) => {
 						if (cte.query.kind !== "select") {
 							return cte
 						}
@@ -99,13 +99,13 @@ class Rewriter {
 						return q === cte.query ? cte : { ...cte, query: q }
 					})
 		const body = this.body(s.body, ctx)
-		if (body === s.body && nextCtes === ctes) {
+		if (body === s.body && (w.kind === "none" || nextCtes === w.ctes)) {
 			return s
 		}
 		const out: OperandSelect = { ...s, body }
-		return s.with === undefined || nextCtes === undefined
+		return w.kind === "none" || nextCtes === undefined
 			? out
-			: { ...out, with: { ...s.with, ctes: nextCtes } }
+			: { ...out, with: { ...w, ctes: nextCtes } }
 	}
 
 	body(b: OperandBody, ctx: VisitContext): OperandBody {
@@ -487,7 +487,7 @@ const bodyReads = (b: OperandBody, alias: string): boolean => {
 /** Whether a query reads a column of `alias` anywhere: an outer reference when the alias is not its own. */
 const selectReads = (s: OperandSelect, alias: string): boolean =>
 	bodyReads(s.body, alias) ||
-	Arr.some(s.with?.ctes ?? [], (c) => c.query.kind === "select" && selectReads(c.query, alias)) ||
+	Arr.some(ctesOfWith(s.with), (c) => c.query.kind === "select" && selectReads(c.query, alias)) ||
 	Arr.some(s.orderBy, (o) => readsAlias(o.expr, alias))
 
 /**

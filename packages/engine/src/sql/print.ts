@@ -45,6 +45,8 @@ import {
 	type Cte,
 	type CteBody,
 	cteColumns,
+	fenceStated,
+	type WithClause,
 	type Delete,
 	type DomainConstraint,
 	type DrivenColumn,
@@ -1678,11 +1680,11 @@ const tailClauses = (out: Lines, tail: Tail): void => {
 	if (order.length > 0) {
 		out.line(`ORDER BY ${order.join(", ")}`)
 	}
-	if (tail.limit !== undefined) {
-		out.line(`LIMIT ${exprText(tail.limit)}`)
+	if (tail.limit.kind === "count") {
+		out.line(`LIMIT ${exprText(tail.limit.count)}`)
 	}
-	if (tail.offset !== undefined) {
-		out.line(`OFFSET ${exprText(tail.offset)}`)
+	if (tail.offset.kind === "count") {
+		out.line(`OFFSET ${exprText(tail.offset.count)}`)
 	}
 }
 
@@ -1731,7 +1733,7 @@ const bodyBlock = (out: Lines, body: OperandBody, reader: CoreReader): void => {
 const bodyReader = (select: Pick<OperandSelect, "orderBy">, rest: "named" | "placed"): CoreReader =>
 	select.orderBy.length === 0 ? rest : rest === "placed" ? "placedOrdered" : "ordered"
 
-const withInline = (w: With): string => {
+const withInline = (w: WithClause): string => {
 	const ctes = w.ctes
 		.map((cte) => `${cteHead(cte)} (${cteBodyInline(cte.query, cteReader(cte))})`)
 		.join(", ")
@@ -1752,7 +1754,7 @@ const cteBodyInline = (query: CteBody, reader: "named" | "placed"): string =>
 	query.kind === "select"
 		? printSelectInline(query, reader)
 		: inlineText((out) => {
-				if (query.with !== undefined) {
+				if (query.with.kind === "ctes") {
 					out.line(withInline(query.with))
 				}
 				dmlBlock(out, query)
@@ -1776,6 +1778,9 @@ const cteBlock = (out: Lines, cte: Cte, open: string, close: string): void => {
 }
 
 const withBlock = (out: Lines, w: With): void => {
+	if (w.kind === "none") {
+		return
+	}
 	for (const [i, cte] of w.ctes.entries()) {
 		cteBlock(
 			out,
@@ -1808,7 +1813,7 @@ const markedText = (write: (out: Lines) => void): string =>
 /** A query on one line, its rows read by name, or by place where `reader` says so (`CoreReader`). */
 const printSelectInline = (select: OperandSelect, reader: "named" | "placed"): string =>
 	inlineText((out) => {
-		if (select.with !== undefined) {
+		if (select.with.kind === "ctes") {
 			out.line(withInline(select.with))
 		}
 		fenceClause(out, select, "head")
@@ -1818,9 +1823,7 @@ const printSelectInline = (select: OperandSelect, reader: "named" | "placed"): s
 	})
 
 const selectBlock = (out: Lines, select: OperandSelect): void => {
-	if (select.with !== undefined) {
-		withBlock(out, select.with)
-	}
+	withBlock(out, select.with)
 	fenceClause(out, select, "head")
 	bodyBlock(out, select.body, bodyReader(select, "named"))
 	tailClauses(out, select)
@@ -1841,13 +1844,16 @@ const fenceTexts: {
 
 /** The query's fence (`fenceTexts`) where it stands at `at`. */
 const fenceClause = (out: Lines, select: OperandSelect, at: "head" | "tail"): void => {
-	const fence = select.fence === undefined ? undefined : fenceTexts[select.fence]
-	if (fence?.at !== at) {
+	if (select.fence === "none") {
 		return
 	}
-	if ((at === "head" ? select.with : select.offset) !== undefined) {
+	const fence = fenceTexts[select.fence]
+	if (fence.at !== at) {
+		return
+	}
+	if (fenceStated(select, select.fence)) {
 		defect(
-			`a ${select.fence ?? ""} fence on a query that states its own ${at === "head" ? "WITH" : "OFFSET"}`
+			`a ${select.fence} fence on a query that states its own ${at === "head" ? "WITH" : "OFFSET"}`
 		)
 	}
 	out.line(fence.text)
@@ -1870,6 +1876,9 @@ const conflictWhere = (out: Lines, where: Expr | undefined): void => {
 }
 
 const conflictLines = (out: Lines, conflict: OnConflict): void => {
+	if (conflict.kind === "none") {
+		return
+	}
 	if (conflict.kind === "constraint") {
 		return out.line(`ON CONFLICT ON CONSTRAINT ${quoteIdent(conflict.constraint)} DO NOTHING`)
 	}
@@ -1889,9 +1898,9 @@ const conflictLines = (out: Lines, conflict: OnConflict): void => {
 
 const insertBlock = (out: Lines, insert: Insert): void => {
 	const target =
-		insert.alias === undefined
+		insert.alias.kind === "table"
 			? printObjectName(insert.table)
-			: aliasedTable(insert.table, insert.alias)
+			: aliasedTable(insert.table, insert.alias.name)
 	const columns = isNonEmpty(insert.columns) ? ` (${printIdentList(insert.columns)})` : ""
 	out.line(`INSERT INTO ${target}${columns}`)
 	out.line(
@@ -1899,9 +1908,7 @@ const insertBlock = (out: Lines, insert: Insert): void => {
 			? printSelectInline(insert.source.query, "placed")
 			: printValuesRows(insert.source.rows)
 	)
-	if (insert.onConflict !== undefined) {
-		conflictLines(out, insert.onConflict)
-	}
+	conflictLines(out, insert.onConflict)
 	returningLine(out, insert.returning)
 }
 
@@ -1982,9 +1989,7 @@ const dmlBlock = (out: Lines, statement: Insert | Update | Delete | Merge): void
 }
 
 const dmlStatementBlock = (out: Lines, statement: Insert | Update | Delete | Merge): void => {
-	if (statement.with !== undefined) {
-		withBlock(out, statement.with)
-	}
+	withBlock(out, statement.with)
 	dmlBlock(out, statement)
 }
 

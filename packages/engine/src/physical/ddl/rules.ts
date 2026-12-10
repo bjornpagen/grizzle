@@ -144,7 +144,8 @@ import {
 	type NameKey,
 	nameKey,
 	selectColumns,
-	transitionTables
+	transitionTables,
+	ctesOfWith
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -239,7 +240,7 @@ export const lastNumbered = (statement: OperandSelect): number => {
 			return source
 		},
 		select: (query) => {
-			for (const cte of query.with?.ctes ?? []) {
+			for (const cte of ctesOfWith(query.with)) {
 				note(cte.name)
 			}
 			return query
@@ -272,7 +273,7 @@ const shifted = (statement: OperandSelect, by: number): OperandSelect => {
 				: named
 		},
 		select: (query) =>
-			query.with === undefined
+			query.with.kind === "none"
 				? query
 				: {
 						...query,
@@ -757,6 +758,7 @@ const removing = (
 							)
 						),
 						with: {
+							kind: "ctes",
 							recursive: false,
 							ctes: [{ name: r.cte, materialized: "planner", query: r.statement }]
 						}
@@ -1571,9 +1573,9 @@ export const addRules = (
 			const rowsAlias = `r${lastNumbered(rows) + 1}`
 			return {
 				kind: "insert",
-				with: undefined,
+				with: { kind: "none" },
 				table,
-				alias: undefined,
+				alias: { kind: "table" },
 				onConflict: {
 					kind: "columns",
 					columns: mapNonEmpty(kept.primary.fields, (f) => columnOf(f.name)),
@@ -1625,7 +1627,7 @@ export const addRules = (
 			kind: "dropped",
 			statement: {
 				kind: "delete",
-				with: undefined,
+				with: { kind: "none" },
 				table,
 				alias: "r1",
 				using: [derived(namedQuery(headed(tids, selections), columnsAt(1)), ids, false)],
@@ -2042,7 +2044,7 @@ export const addRules = (
 					kind: "kept",
 					statement: {
 						kind: "delete",
-						with: undefined,
+						with: { kind: "none" },
 						table,
 						alias: "r1",
 						using: [
@@ -3111,10 +3113,10 @@ export const addRules = (
 									kind: "into",
 									statement: {
 										kind: "insert",
-										with: undefined,
+										with: { kind: "none" },
 										table: rowsOfTable(t),
-										alias: "r1",
-										onConflict: undefined,
+										alias: { kind: "as", name: "r1" },
+										onConflict: { kind: "none" },
 										returning: [{ expr: col("r1", "ctid"), alias: undefined }],
 										columns: mapNonEmpty(deltas, (d) => d.name),
 										source: {
@@ -4119,9 +4121,9 @@ const slotRead = (log: JudgeLog): PlStatement => ({
 	kind: "into",
 	statement: {
 		kind: "insert",
-		with: undefined,
+		with: { kind: "none" },
 		table: log.table,
-		alias: "r1",
+		alias: { kind: "as", name: "r1" },
 		onConflict: slotConflict({ kind: "doSelect", where: undefined }),
 		returning: [
 			{ expr: col("r1", "ctid"), alias: undefined },
@@ -4148,9 +4150,9 @@ const anchorMoved = (log: JudgeLog, moveInto: string): PlStatement => ({
 	kind: "into",
 	statement: {
 		kind: "insert",
-		with: undefined,
+		with: { kind: "none" },
 		table: log.table,
-		alias: "r1",
+		alias: { kind: "as", name: "r1" },
 		onConflict: slotConflict({
 			kind: "doUpdate",
 			set: assignments(ungenerated, "r1", [
@@ -4174,10 +4176,10 @@ const anchorMoved = (log: JudgeLog, moveInto: string): PlStatement => ({
 const headMade = (log: JudgeLog, newest: string, into: string | undefined): PlStatement => {
 	const insert: Insert = {
 		kind: "insert",
-		with: undefined,
+		with: { kind: "none" },
 		table: log.table,
-		alias: "r1",
-		onConflict: undefined,
+		alias: { kind: "as", name: "r1" },
+		onConflict: { kind: "none" },
 		returning: into === undefined ? [] : [{ expr: col("r1", "ctid"), alias: undefined }],
 		columns: [judgeLogColumns.xact, judgeLogColumns.moved, judgeLogColumns.last],
 		source: { kind: "values", rows: [[...slotKey, variable(newest)]] }
@@ -4264,6 +4266,7 @@ const walked = (
 	const walk: Select = {
 		kind: "select",
 		with: {
+			kind: "ctes",
 			recursive: true,
 			ctes: [
 				{
@@ -4271,7 +4274,7 @@ const walked = (
 					materialized: "planner",
 					query: {
 						kind: "select",
-						with: undefined,
+						with: { kind: "none" },
 						body: {
 							kind: "setOp",
 							op: "UNION ALL",
@@ -4298,9 +4301,9 @@ const walked = (
 							]
 						},
 						orderBy: [],
-						limit: undefined,
-						offset: undefined,
-						fence: undefined
+						limit: { kind: "all" },
+						offset: { kind: "none" },
+						fence: "none"
 					}
 				}
 			]
@@ -4328,9 +4331,9 @@ const walked = (
 			undefined
 		),
 		orderBy: [],
-		limit: undefined,
-		offset: undefined,
-		fence: undefined
+		limit: { kind: "all" },
+		offset: { kind: "none" },
+		fence: "none"
 	}
 	const appended = (onto: string, walkedOnes: string): PlStatement => ({
 		kind: "assign",
@@ -4414,7 +4417,7 @@ const deletedAtTids = (table: ObjectName, tids: Expr): PlStatement => ({
 	kind: "modify",
 	statement: {
 		kind: "delete",
-		with: undefined,
+		with: { kind: "none" },
 		table,
 		alias: "r1",
 		using: [
@@ -4616,10 +4619,10 @@ const logged = (
 		kind: "into",
 		statement: {
 			kind: "insert",
-			with: undefined,
+			with: { kind: "none" },
 			table: own.rows,
-			alias: "r1",
-			onConflict: undefined,
+			alias: { kind: "as", name: "r1" },
+			onConflict: { kind: "none" },
 			returning: [{ expr: col("r1", "ctid"), alias: undefined }],
 			columns: mapNonEmpty(logging, (side) => side.delta.name),
 			source: { kind: "values", rows: [mapNonEmpty(logging, (side) => variable(side.delta.name))] }
@@ -4633,10 +4636,10 @@ const logged = (
 		kind: "into",
 		statement: {
 			kind: "insert",
-			with: undefined,
+			with: { kind: "none" },
 			table: log.table,
-			alias: "r1",
-			onConflict: undefined,
+			alias: { kind: "as", name: "r1" },
+			onConflict: { kind: "none" },
 			returning: [{ expr: col("r1", "ctid"), alias: undefined }],
 			columns: [judgeLogColumns.prev, ...ownColumns],
 			source: { kind: "values", rows: [[variable(captureNames.head), ...ownValues]] }
@@ -4648,9 +4651,9 @@ const logged = (
 			kind: "into",
 			statement: {
 				kind: "insert",
-				with: undefined,
+				with: { kind: "none" },
 				table: log.table,
-				alias: "r1",
+				alias: { kind: "as", name: "r1" },
 				onConflict: slotConflict({
 					kind: "doSelect",
 					where: gt(
@@ -4681,7 +4684,7 @@ const logged = (
 							kind: "modify",
 							statement: {
 								kind: "update",
-								with: undefined,
+								with: { kind: "none" },
 								table: log.table,
 								alias: "r1",
 								set: assignments(ungenerated, "r1", [

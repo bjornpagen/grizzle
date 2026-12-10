@@ -148,7 +148,7 @@ const assignmentOf = (v: Value): Assignment => {
 /** `UPDATE app.w AS t SET <assignment> WHERE t.c_id = $1`. */
 const updating = (v: Value): Update => ({
 	kind: "update",
-	with: undefined,
+	with: { kind: "none" },
 	table: objectName("app", "w"),
 	alias: "t",
 	set: assignments(ungenerated, "t", [assignmentOf(v)]),

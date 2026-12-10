@@ -37,10 +37,10 @@ import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 const inserting = (column: boolean): Insert => ({
 	kind: "insert",
-	with: undefined,
+	with: { kind: "none" },
 	table: objectName("app", "w"),
-	alias: undefined,
-	onConflict: undefined,
+	alias: { kind: "table" },
+	onConflict: { kind: "none" },
 	returning: [],
 	columns: ["c_id"],
 	source: {

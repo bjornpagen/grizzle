@@ -55,7 +55,8 @@ import {
 	type FromSource,
 	type OperandBody,
 	type SelectCore,
-	type SqlStatement
+	type SqlStatement,
+	ctesOfWith
 } from "#compiler/sql/ast.ts"
 import { amongColumnsMapped, col, exprText } from "#compiler/sql/build.ts"
 import { amongIdentity } from "#compiler/sql/identity.ts"
@@ -387,7 +388,7 @@ const readsOf = (statement: SqlStatement): Reads => {
 	return {
 		ctes: new Map(
 			Arr.flatMap(sentQueries(statement), (q) =>
-				Arr.map(q.with?.ctes ?? [], (c) => [c.name, c] as const)
+				Arr.map(ctesOfWith(q.with), (c) => [c.name, c] as const)
 			)
 		),
 		byAlias

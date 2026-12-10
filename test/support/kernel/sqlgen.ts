@@ -37,7 +37,7 @@ import type {
 	Update,
 	ValuePlaceholder,
 	WindowSpec,
-	With
+	WithClause
 } from "#compiler/sql/ast.ts"
 
 import {
@@ -488,7 +488,7 @@ export const selectUnder =
 		return {
 			...select(body),
 			orderBy: order,
-			limit: q.on("limit") ? q.param("bigint") : undefined
+			limit: q.on("limit") ? { kind: "count", count: q.param("bigint") } : { kind: "all" }
 		}
 	}
 
@@ -1484,7 +1484,10 @@ const armOf = (
 	if (order.length === 0 || !d.keep("parenthesized arm")) {
 		return { body, types: c.types }
 	}
-	return { body: { ...select(body), orderBy: order, limit: bound(d) }, types: c.types }
+	return {
+		body: { ...select(body), orderBy: order, limit: { kind: "count", count: bound(d) } },
+		types: c.types
+	}
 }
 
 /**
@@ -1493,7 +1496,7 @@ const armOf = (
  * table no region proves apart (sql/regions.ts disjointUpdates), as two drawn writes' are.
  */
 interface Scoped {
-	readonly with: With
+	readonly with: WithClause
 	readonly ctes: ReadonlyArray<CteDef>
 	readonly updated: ReadonlyArray<string>
 }
@@ -1528,7 +1531,7 @@ const ctesOf = (d: Draw, env: Env, recursive: boolean): Scoped | undefined => {
 			materialized: "planner"
 		}
 		return {
-			with: { recursive: true, ctes: [counting] },
+			with: { kind: "ctes", recursive: true, ctes: [counting] },
 			ctes: [...env.ctes, { name, columns: [{ name: "c1", type: "bigint" }] }],
 			updated: []
 		}
@@ -1558,7 +1561,11 @@ const ctesOf = (d: Draw, env: Env, recursive: boolean): Scoped | undefined => {
 	const extra = d.count(0, 1)
 	const first = defined()
 	return {
-		with: { ctes: [first, ...Array.from({ length: extra }, defined)], recursive: false },
+		with: {
+			kind: "ctes",
+			recursive: false,
+			ctes: [first, ...Array.from({ length: extra }, defined)]
+		},
 		ctes,
 		updated: []
 	}
@@ -1587,10 +1594,10 @@ const queryOf = (
 	/** The query of a body and its order, with the WITH and the drawn LIMIT and OFFSET. */
 	const query = (body: SelectBody, order: ReadonlyArray<OrderItem>): Select => ({
 		...select(body),
-		with: scoped === undefined ? undefined : scoped.with,
+		with: scoped === undefined ? { kind: "none" } : scoped.with,
 		orderBy: order,
-		limit: d.keep("limit") ? bound(d) : undefined,
-		offset: d.keep("offset") ? bound(d) : undefined
+		limit: d.keep("limit") ? { kind: "count", count: bound(d) } : { kind: "all" },
+		offset: d.keep("offset") ? { kind: "count", count: bound(d) } : { kind: "none" }
 	})
 	if (inScope.depth < maxQueryDepth && d.keep("set operation")) {
 		const left = armOf(d, inScope, outputs, true)
@@ -1695,7 +1702,7 @@ const targetOf = (
 }
 
 const withOf = (scoped: Scoped | undefined): Pick<Insert, "with"> =>
-	scoped === undefined ? { with: undefined } : { with: scoped.with }
+	scoped === undefined ? { with: { kind: "none" } } : { with: scoped.with }
 
 /** The columns of a target table, as RETURNING items: never empty, since a table has a column. */
 const tableItems = (alias: string, t: SqlTable): Arr.NonEmptyReadonlyArray<Returnable> => {
@@ -1772,13 +1779,13 @@ const insertOf = (
 	}
 	const onConflict: Pick<Insert, "onConflict"> = d.keep("on conflict")
 		? { onConflict: { kind: "columns", columns: [key.name], action: d.from(actions)() } }
-		: { onConflict: undefined }
+		: { onConflict: { kind: "none" } }
 	return {
 		statement: {
 			kind: "insert",
 			...withOf(scoped),
 			table: { schema: t.schema, name: t.name },
-			alias: rel.alias,
+			alias: { kind: "as", name: rel.alias },
 			...target,
 			...onConflict,
 			returning: returned === undefined ? [] : returned.returning
@@ -2041,6 +2048,7 @@ const statementWith = (d: Draw, env: Env, kind: "select" | WriteKind): Scoped | 
 	const columns = write.returned.columns
 	return {
 		with: {
+			kind: "ctes",
 			recursive: queries?.with.recursive === true,
 			ctes: Arr.append(queries === undefined ? [] : queries.with.ctes, cte)
 		},

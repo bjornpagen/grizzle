@@ -84,7 +84,7 @@ const writtenOf = (s: Shape): CteBody => {
 	return s.write === "a delete"
 		? {
 				kind: "delete",
-				with: undefined,
+				with: { kind: "none" },
 				table: objectName("app", "w"),
 				alias: "t",
 				using: [],
@@ -93,7 +93,7 @@ const writtenOf = (s: Shape): CteBody => {
 			}
 		: {
 				kind: "update",
-				with: undefined,
+				with: { kind: "none" },
 				table: objectName("app", "w"),
 				alias: "t",
 				set: assignments(ungenerated, "t", [
@@ -114,6 +114,7 @@ const statementOf = (s: Shape): SqlStatement => {
 	return {
 		...select(proved("oneRow", core([targetAs(lit.int(1, types.integer), "one")], [], undefined))),
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: [
 				cte("written", writtenOf(s)),
@@ -132,7 +133,7 @@ const statementOf = (s: Shape): SqlStatement => {
 						]),
 				cte("copied", {
 					kind: "update",
-					with: undefined,
+					with: { kind: "none" },
 					table: objectName("app", "r"),
 					alias: "m",
 					set: assignments(ungenerated, "m", [{ column: "c_b", value: col("c", "k") }]),

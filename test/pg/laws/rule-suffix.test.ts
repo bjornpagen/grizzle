@@ -110,7 +110,7 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original: "body: [deletedAtTids(table, variable(judgeNames.cleared))]",
 				replacement:
-					'body: [{ kind: "modify", statement: { kind: "delete", with: undefined, table, alias: "r1", using: [], where: { kind: "equalsAny", expr: col("r1", "ctid"), array: variable(judgeNames.cleared), schema: undefined }, returning: [] } }]',
+					'body: [{ kind: "modify", statement: { kind: "delete", with: { kind: "none" }, table, alias: "r1", using: [], where: { kind: "equalsAny", expr: col("r1", "ctid"), array: variable(judgeNames.cleared), schema: undefined }, returning: [] } }]',
 				why: "A judged table's clearing function deletes its rows by ctid = ANY of its tuple ids, which the binder reads as no TID condition, so it is bound and advised whole: every judge scans the table's rows whole, every other writer's with its own."
 			},
 			{

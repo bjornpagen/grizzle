@@ -10,6 +10,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
 import { decodeFormat } from "#compiler/ir/format-codec.ts"
 import type { ColumnDef, CteBody, Expr, SqlStatement, StoredGeneration } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import { costChosenStatement } from "#compiler/sql/bind.ts"
 import { builtinType, gt, lit, objectName, tableCol, types } from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
@@ -399,7 +400,7 @@ export const writesWhere = (
 		s.kind === "update" ||
 		s.kind === "delete" ||
 		s.kind === "merge"
-			? (s.with?.ctes ?? [])
+			? ctesOfWith(s.with)
 			: []
 	return holds(s) || Arr.some(ctes, (c) => holds(c.query))
 }

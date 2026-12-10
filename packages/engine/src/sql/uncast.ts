@@ -37,7 +37,7 @@
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { BinaryOperator, Expr, FromSource, OperandBody } from "#compiler/sql/ast.ts"
-import { nameKey, selectColumns } from "#compiler/sql/ast.ts"
+import { nameKey, selectColumns, ctesOfWith } from "#compiler/sql/ast.ts"
 import type { BindTable, ColumnPgTypes, ReadCatalog } from "#compiler/sql/bind.ts"
 import { sameTypeRef, typeAsWritten, types } from "#compiler/sql/build.ts"
 import { type AstHooks, identityHooks } from "#compiler/sql/transform.ts"
@@ -305,7 +305,7 @@ export const uncastComparisons = (
 			return source
 		},
 		select: (query) => {
-			for (const cte of query.with?.ctes ?? []) {
+			for (const cte of ctesOfWith(query.with)) {
 				if (cte.query.kind === "select") {
 					record(cte.name, cte.query)
 				}

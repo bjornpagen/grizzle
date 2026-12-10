@@ -204,6 +204,7 @@ const lowerRecursive: NodeLowerer<"Recursive"> = (node, cx, env) => {
 	return {
 		...provedSelect("keyed", headingTargets(node.heading, map), [cteRefAs(cte, alias)], undefined),
 		with: {
+			kind: "ctes",
 			recursive: true,
 			ctes: [
 				{

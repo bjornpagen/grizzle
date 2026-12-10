@@ -6,6 +6,7 @@ import { holdsColumn } from "#compiler/core/privilege.ts"
 import { headNameOf } from "#compiler/ir/instant.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { CteBody, MergeWhen, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import type { WriteWorld } from "#compiler/write/entry/precheck.ts"
 import type { WriteNames } from "#compiler/write/insert/statement.ts"
 
@@ -31,7 +32,7 @@ const bodiesOf = (statement: SqlStatement): ReadonlyArray<CteBody> =>
 	statement.kind === "update" ||
 	statement.kind === "delete" ||
 	statement.kind === "merge"
-		? [statement, ...(statement.with?.ctes.map((c) => c.query) ?? [])]
+		? [statement, ...ctesOfWith(statement.with).map((c) => c.query)]
 		: []
 
 /** What one WHEN of a MERGE does to its target beyond an insert: an update of the columns it sets, a deletion, or
@@ -56,7 +57,7 @@ const modifiedBy = (body: CteBody): ReadonlyArray<Modified> => {
 		case "select":
 			return []
 		case "insert":
-			return body.onConflict?.action.kind === "doUpdate"
+			return body.onConflict.kind === "columns" && body.onConflict.action.kind === "doUpdate"
 				? [
 						{
 							table: body.table,

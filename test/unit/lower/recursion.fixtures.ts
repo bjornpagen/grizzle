@@ -22,6 +22,7 @@ import type {
 	Select,
 	SelectCore
 } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { lowerAligned, programAsts } from "#test/support/compile.ts"
@@ -83,7 +84,7 @@ export const queries = (s: Select): ReadonlyArray<OperandSelect> => {
 	const out: Array<OperandSelect> = []
 	const visitSelect = (q: OperandSelect): void => {
 		out.push(q)
-		for (const cte of q.with?.ctes ?? []) {
+		for (const cte of ctesOfWith(q.with)) {
 			if (cte.query.kind === "select") {
 				visitSelect(cte.query)
 			}
@@ -139,7 +140,7 @@ export const queries = (s: Select): ReadonlyArray<OperandSelect> => {
 export const mainAst = (p: OptimizedProgram): Select => programAsts(p)[0]
 
 export const recursiveCtes = (s: Select): ReadonlyArray<Cte> =>
-	Arr.flatMap(queries(s), (q) => (q.with?.recursive === true ? q.with.ctes : []))
+	Arr.flatMap(queries(s), (q) => (q.with.kind === "ctes" && q.with.recursive ? q.with.ctes : []))
 
 /** The walk from a parameter root, one hop at a time from hops 0 while hops is below `below`. */
 export const walkBelow = (below: number) =>

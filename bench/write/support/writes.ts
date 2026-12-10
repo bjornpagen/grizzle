@@ -429,8 +429,8 @@ export const theStatement = (
  */
 export const insertsOf = (ast: SqlStatement): ReadonlyArray<Insert> => {
 	const found: Array<Insert> = []
-	const collect = (w: With | undefined): void => {
-		if (w !== undefined) {
+	const collect = (w: With): void => {
+		if (w.kind === "ctes") {
 			for (const c of w.ctes) {
 				if (c.query.kind === "insert") {
 					found.push(c.query)

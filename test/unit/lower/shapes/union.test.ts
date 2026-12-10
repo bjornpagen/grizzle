@@ -149,9 +149,12 @@ export const theBoundedUnionConsumedInsideAStatementBoundsEveryArmByKDeduplicati
 						)
 						for (const arm of arms) {
 							assert.deepEqual(arm.limit, {
-								kind: "access",
-								access: { kind: "ordered", use: "take seek" },
-								expr: bound
+								kind: "count",
+								count: {
+									kind: "access",
+									access: { kind: "ordered", use: "take seek" },
+									expr: bound
+								}
 							})
 							assert.equal(arm.body.kind === "core" && arm.body.distinct === true, !keyedArms)
 						}

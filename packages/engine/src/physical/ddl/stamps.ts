@@ -271,10 +271,10 @@ export const headFill = (
 	}
 	return {
 		kind: "insert",
-		with: undefined,
+		with: { kind: "none" },
 		table: names.head(headNameOf(head)),
-		alias: undefined,
-		onConflict: undefined,
+		alias: { kind: "table" },
+		onConflict: { kind: "none" },
 		returning: [],
 		columns: headColumns(head),
 		source: {
@@ -348,9 +348,9 @@ const stampFunction = (
 	}
 	const advance: Insert = {
 		kind: "insert",
-		with: undefined,
+		with: { kind: "none" },
 		table: tableName,
-		alias: held,
+		alias: { kind: "as", name: held },
 		onConflict: {
 			kind: "columns",
 			columns: mapNonEmpty(key, (f) => f.column),
@@ -415,6 +415,7 @@ const stampFunction = (
 							undefined
 						),
 						with: {
+							kind: "ctes",
 							recursive: false,
 							ctes: [{ name: stamped, materialized: "planner", query: advance }]
 						}

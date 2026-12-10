@@ -17,7 +17,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import { cteColumns, type SqlStatement, selectColumns } from "#compiler/sql/ast.ts"
+import { cteColumns, type SqlStatement, selectColumns, ctesOfWith } from "#compiler/sql/ast.ts"
 import { assertNarrowed } from "#compiler/sql/narrow.ts"
 import { printedOnce } from "#compiler/sql/print-once.ts"
 import {
@@ -35,7 +35,7 @@ const listedColumns = (printed: SqlStatement): ReadonlyArray<string> => {
 	if (printed.kind !== "select") {
 		return assert.fail("a reader prints as a query")
 	}
-	const [only] = printed.with?.ctes ?? []
+	const [only] = ctesOfWith(printed.with)
 	if (only !== undefined) {
 		return cteColumns(only)
 	}

@@ -16,7 +16,7 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import type { CreateIndex, CreateStoredTable, Expr } from "#compiler/sql/ast.ts"
-import { lit, types } from "#compiler/sql/build.ts"
+import { lit, types, rowCount } from "#compiler/sql/build.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { servedOver } from "#test/support/compiled-served.ts"
 import {
@@ -207,7 +207,10 @@ const relowered = (snapshot: DeploySnapshot, relowering: Relowering): DeploySnap
 							ddl: [
 								{
 									...create,
-									query: { ...create.query, offset: offsetOf(relowering, create.name.schema) }
+									query: {
+										...create.query,
+										offset: rowCount(offsetOf(relowering, create.name.schema))
+									}
 								},
 								...rest
 							]

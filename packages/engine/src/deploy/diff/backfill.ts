@@ -127,7 +127,8 @@ import {
 	nameKey,
 	type NameKey,
 	storedColumnKey,
-	type StoredColumnKey
+	type StoredColumnKey,
+	ctesBefore
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -771,7 +772,7 @@ const memberDerivation = (
 	const set = assignedOf(scan, assigned)
 	return {
 		table,
-		with: { recursive: false, ctes: [rows, scan.cte] },
+		with: { kind: "ctes", recursive: false, ctes: [rows, scan.cte] },
 		core: provedCore(
 			"keyed",
 			[
@@ -804,7 +805,7 @@ interface Drawn {
  */
 interface Derivation {
 	readonly table: ObjectName
-	readonly with: With | undefined
+	readonly with: With
 	readonly core: Core
 	readonly set: NonEmptyReadonlyArray<Drawn>
 	readonly reads: ReadonlyArray<Cell>
@@ -984,7 +985,7 @@ const ownerDerivation = (
 	const carried = carriedOf(set)
 	return {
 		table,
-		with: undefined,
+		with: { kind: "none" },
 		core: streamed({
 			table,
 			targetKey: groupAt(family, "owner", "t"),
@@ -1217,6 +1218,7 @@ const treeDerivation = (
 	return {
 		table,
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: [ranked, ...parts.flatMap(({ rows, scan }) => [rows, scan.cte]), drawnCte]
 		},
@@ -1398,7 +1400,7 @@ const parentDerivation = (
 	)
 	return {
 		table,
-		with: { recursive: false, ctes: [levels, roles, heads] },
+		with: { kind: "ctes", recursive: false, ctes: [levels, roles, heads] },
 		core: provedCore(
 			"keyed",
 			[targetAs(col("h", rowColumn), rowColumn), targetAs(col("h", "__parent"), "__parent")],
@@ -1431,7 +1433,7 @@ const treeEndDerivation = (
 	const carried = carriedOf(set)
 	return {
 		table,
-		with: undefined,
+		with: { kind: "none" },
 		core: streamed({
 			table,
 			targetKey: groupAt(family, "owner", "t"),
@@ -1660,7 +1662,7 @@ const copyDerivation = (
 	})()
 	return {
 		table: copy.source,
-		with: undefined,
+		with: { kind: "none" },
 		core: streamed({
 			table: copy.source,
 			targetKey: along.targetKey,
@@ -1842,6 +1844,7 @@ const treeChainDerivation = (
 	return {
 		table,
 		with: {
+			kind: "ctes",
 			recursive: true,
 			ctes: [
 				cte(
@@ -1882,7 +1885,7 @@ const placeDerivation = (place: PlaceHead, by: LawField, table: ObjectName): Der
 	const group = mapNonEmpty(place.child, (f) => f.column)
 	return {
 		table,
-		with: undefined,
+		with: { kind: "none" },
 		core: provedCore(
 			"keyed",
 			[
@@ -1920,7 +1923,7 @@ const carriedDerivation = (carry: Carry): Derivation => {
 	const carried = carriedOf([{ column: carry.column, value: col("s", carry.value) }])
 	return {
 		table: carry.table,
-		with: undefined,
+		with: { kind: "none" },
 		core: streamed({
 			table: carry.table,
 			targetKey: mapNonEmpty(carry.targetKey, (c) => col("t", c)),
@@ -2224,12 +2227,8 @@ const derivationCte = (
 			}
 		}
 	)
-	const ctes = [...views, ...(read.with?.ctes ?? [])]
 	return {
-		cte: cte(n.name, {
-			...read,
-			with: isNonEmpty(ctes) ? { recursive: read.with?.recursive ?? false, ctes } : undefined
-		}),
+		cte: cte(n.name, { ...read, with: ctesBefore(views, read.with) }),
 		reads: [
 			...new Set(
 				derivation.reads.flatMap((cell) => {
@@ -2349,7 +2348,7 @@ const passes = (
 		const presented = presentedTo(ran, undefined)
 		return {
 			kind: "update",
-			with: { recursive: false, ctes },
+			with: { kind: "ctes", recursive: false, ctes },
 			table,
 			alias: "t",
 			set: assignments(

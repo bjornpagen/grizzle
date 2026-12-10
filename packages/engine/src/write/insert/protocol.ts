@@ -542,9 +542,9 @@ export const buildInsert = <T extends StatementText>(
 		 * exclusion constraint no ON CONFLICT DO SELECT arbitrates, so its INSERT proposes no fact a stored row meets
 		 * (`withholds`), and a row the borrow does not hold off, committed after the snapshot, raises 23P01, an unseen
 		 * occupant. */
-		const onConflict: OnConflict | undefined =
+		const onConflict: OnConflict =
 			variant === "rangeKey"
-				? undefined
+				? { kind: "none" }
 				: {
 						kind: "columns",
 						columns: mapNonEmpty(pk, column),
@@ -563,9 +563,9 @@ export const buildInsert = <T extends StatementText>(
 		}
 		const insert: Insert = {
 			kind: "insert",
-			with: undefined,
+			with: { kind: "none" },
 			table: w.names.relation(relation.name),
-			alias: r3,
+			alias: { kind: "as", name: r3 },
 			columns: [...fields.map(column), ...unread.map(column)],
 			source,
 			onConflict,
@@ -854,7 +854,7 @@ export const buildInsert = <T extends StatementText>(
 					[cteRef(rv)],
 					conjunction([...(guarded === undefined ? [] : [guarded.guard()]), ...inserted])
 				),
-				with: { ctes, recursive: false }
+				with: { kind: "ctes", recursive: false, ctes }
 			},
 			role: "member",
 			result,

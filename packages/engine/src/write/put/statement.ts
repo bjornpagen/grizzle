@@ -350,7 +350,7 @@ const guardedPut = (
 	const guarded = refusalGuard(w.cx, { schema: w.names.schema, verdicts: rv, arms: arms(rv) })
 	return {
 		...returnedRows("keyed", deliver(rv), [cteRef(rv)], guarded.guard()),
-		with: { ctes: concatNonEmpty(ctes, [verdictCte, guarded.cte]), recursive: false }
+		with: { kind: "ctes", ctes: concatNonEmpty(ctes, [verdictCte, guarded.cte]), recursive: false }
 	}
 }
 
@@ -475,9 +475,9 @@ export const buildUpsert = <T extends StatementText>(
 		const cU = probe === undefined ? undefined : w.cx.supply.column(internal("unique marker"))
 		const insert: Insert = {
 			kind: "insert",
-			with: undefined,
+			with: { kind: "none" },
 			table: w.names.relation(relation.name),
-			alias: r3,
+			alias: { kind: "as", name: r3 },
 			columns: written.map(column),
 			source: keyOrderedSource(
 				w,
@@ -560,7 +560,7 @@ export const buildUpsert = <T extends StatementText>(
 			return {
 				ast: {
 					...returnedRows("keyed", text(r2), [cteRef(r2)], undefined),
-					with: { ctes, recursive: false }
+					with: { kind: "ctes", recursive: false, ctes }
 				},
 				result,
 				role: "member",
@@ -669,7 +669,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 			return {
 				ast: {
 					...returnedRows("keyed", text(r2), [cteRef(r2)], undefined),
-					with: { ctes, recursive: false }
+					with: { kind: "ctes", recursive: false, ctes }
 				},
 				result,
 				...shared
@@ -787,7 +787,7 @@ export const buildReplace = <T extends StatementText>(
 		ctes.push(
 			cte(r2, {
 				kind: "delete",
-				with: undefined,
+				with: { kind: "none" },
 				table: w.names.relation(relation.name),
 				alias: r3,
 				using: [cteRef(r1)],
@@ -833,10 +833,10 @@ export const buildReplace = <T extends StatementText>(
 		ctes.push(
 			cte(inserted, {
 				kind: "insert",
-				with: undefined,
+				with: { kind: "none" },
 				table: w.names.relation(relation.name),
-				alias: into,
-				onConflict: undefined,
+				alias: { kind: "as", name: into },
+				onConflict: { kind: "none" },
 				columns: columns.map((c) => installed(w, relation.name, c.column)),
 				source: keyOrderedSource(
 					w,
@@ -939,7 +939,7 @@ export const buildReplace = <T extends StatementText>(
 			return {
 				ast: {
 					...returnedRows("keyed", text(both), [cteRef(both)], undefined),
-					with: { ctes, recursive: false }
+					with: { kind: "ctes", recursive: false, ctes }
 				},
 				result,
 				...shared

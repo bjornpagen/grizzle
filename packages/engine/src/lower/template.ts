@@ -171,10 +171,10 @@ export const executableQueryFrom = (
 		plain === undefined ? ast : { ...ast, body: mapTargets(plain, (t) => target(t.expr)) }
 	const rows: PlainQuery = {
 		kind: "select",
-		with: undefined,
-		limit: undefined,
-		offset: undefined,
-		fence: undefined,
+		with: { kind: "none" },
+		limit: { kind: "all" },
+		offset: { kind: "none" },
+		fence: "none",
 		body: provedCore(
 			"keyed",
 			outer,

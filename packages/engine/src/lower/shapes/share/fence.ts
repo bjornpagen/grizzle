@@ -25,9 +25,9 @@ export const fencedScan = (
 		body.kind !== "core" ||
 		body.distinct !== false ||
 		scan.orderBy.length > 0 ||
-		scan.limit !== undefined ||
-		scan.offset !== undefined ||
-		scan.fence !== undefined ||
+		scan.limit.kind !== "all" ||
+		scan.offset.kind !== "none" ||
+		scan.fence !== "none" ||
 		table?.kind !== "table" ||
 		more.length > 0
 	) {

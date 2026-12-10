@@ -41,7 +41,8 @@ import {
 	tableCol,
 	target,
 	targetAs,
-	types
+	types,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { internal } from "#compiler/sql/naming.ts"
 
@@ -435,7 +436,7 @@ export const sourcedRefusalGuard = (
 			? {
 					...select(proved("oneRow", arm(first))),
 					orderBy: [asc(raised(first.refusal).detail)],
-					limit: lit.int(1, types.integer)
+					limit: rowCount(lit.int(1, types.integer))
 				}
 			: {
 					...select({
@@ -445,7 +446,7 @@ export const sourcedRefusalGuard = (
 						arms: [arm(first), arm(second), ...others.map(arm)]
 					}),
 					orderBy: [asc(tableCol(rank)), asc(tableCol(detail))],
-					limit: lit.int(1, types.integer)
+					limit: rowCount(lit.int(1, types.integer))
 				}
 	const refuse = qualifiedCall(refusalRef(schema), [
 		col(rw, state),

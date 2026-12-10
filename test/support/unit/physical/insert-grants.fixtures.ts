@@ -41,6 +41,7 @@ import { str } from "#compiler/public/text.ts"
 import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
 import type { CteBody, Insert, ObjectName, SqlStatement, Update } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import { type Assignments, assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
@@ -607,7 +608,7 @@ const modifiedBy = (body: CteBody): ReadonlyArray<Modification> => {
 		case "select":
 			return []
 		case "insert":
-			return body.onConflict?.action.kind === "doUpdate"
+			return body.onConflict.kind === "columns" && body.onConflict.action.kind === "doUpdate"
 				? updated(
 						body.table,
 						Arr.map(body.onConflict.action.set, (a) => a.column)
@@ -644,7 +645,7 @@ export const modificationsOf = (
 		st.kind === "update" ||
 		st.kind === "delete" ||
 		st.kind === "merge"
-			? Arr.flatMap([st, ...Arr.map(st.with?.ctes ?? [], (c) => c.query)], modifiedBy)
+			? Arr.flatMap([st, ...Arr.map(ctesOfWith(st.with), (c) => c.query)], modifiedBy)
 			: []
 	)
 
@@ -760,14 +761,12 @@ class Anchorless extends Transform {
 		const rebuilt = super.insert(i)
 		const conflict = rebuilt.onConflict
 		const alias = rebuilt.alias
-		return alias !== undefined &&
-			conflict?.kind === "columns" &&
-			conflict.action.kind === "doUpdate"
+		return alias.kind === "as" && conflict.kind === "columns" && conflict.action.kind === "doUpdate"
 			? {
 					...rebuilt,
 					onConflict: {
 						...conflict,
-						action: { ...conflict.action, set: withoutAnchor(conflict.action.set, alias) }
+						action: { ...conflict.action, set: withoutAnchor(conflict.action.set, alias.name) }
 					}
 				}
 			: rebuilt

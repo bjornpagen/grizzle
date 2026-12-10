@@ -168,7 +168,7 @@ const feedbackAll = (body: OperandBody): OperandBody =>
  */
 const mutateRecursion = (query: OperandSelect, bag: boolean, count: () => void): OperandSelect => {
 	const w = query.with
-	if (w?.recursive !== true) {
+	if (w.kind === "none" || !w.recursive) {
 		return query
 	}
 	const ctes = Arr.map(w.ctes, (cte) => {

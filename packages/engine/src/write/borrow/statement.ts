@@ -467,7 +467,7 @@ export const buildGuard = (
 					[],
 					guarded.guard()
 				),
-				with: { ctes: [recorded, guarded.cte], recursive: false }
+				with: { kind: "ctes", recursive: false, ctes: [recorded, guarded.cte] }
 			},
 			role: "call",
 			result: { kind: "borrow" },

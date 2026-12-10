@@ -47,7 +47,7 @@ import {
 	type OrderItem,
 	type Target,
 	targetColumnName,
-	type With
+	type WithClause
 } from "#compiler/sql/ast.ts"
 import {
 	accessed,
@@ -65,7 +65,8 @@ import {
 	target,
 	targetAs,
 	types,
-	unitTargets
+	unitTargets,
+	rowCount
 } from "#compiler/sql/build.ts"
 import type { NameOrigin } from "#compiler/sql/naming.ts"
 
@@ -306,7 +307,7 @@ const carried = (
 		return undefined
 	}
 	const own =
-		query.with === undefined
+		query.with.kind === "none"
 			? undefined
 			: carriedWith(cx, query.with, fence, distance, origin, ctes)
 	const scope = own === undefined ? ctes : own.scope
@@ -390,12 +391,12 @@ const deliveredBy = (
  */
 const carriedWith = (
 	cx: LowerContext,
-	w: With,
+	w: WithClause,
 	fence: OperandSelect,
 	distance: () => Expr,
 	origin: NameOrigin,
 	ctes: ReadonlyMap<string, string>
-): { readonly with: With; readonly scope: ReadonlyMap<string, string> } | undefined => {
+): { readonly with: WithClause; readonly scope: ReadonlyMap<string, string> } | undefined => {
 	const scope = new Map(ctes)
 	const carrying = mapNonEmpty(w.ctes, (cte) => {
 		const inner =
@@ -576,7 +577,7 @@ export const approximateLowerer =
 						)
 			),
 			orderBy,
-			limit: cx.boundExpr(node.take)
+			limit: rowCount(cx.boundExpr(node.take))
 		}
 	}
 

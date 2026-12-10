@@ -129,7 +129,7 @@ const statementOf = (c: Case): Delete =>
 	c.reader === "directly"
 		? {
 				kind: "delete",
-				with: { recursive: false, ctes: [cte("u", unionOf(c))] },
+				with: { kind: "ctes", recursive: false, ctes: [cte("u", unionOf(c))] },
 				table: objectName("app", "w"),
 				alias: "d",
 				using: [cteRefAs("u", "x"), ...joinedTo(c)],
@@ -139,6 +139,7 @@ const statementOf = (c: Case): Delete =>
 		: {
 				kind: "delete",
 				with: {
+					kind: "ctes",
 					recursive: false,
 					ctes: [
 						cte("u", unionOf(c)),

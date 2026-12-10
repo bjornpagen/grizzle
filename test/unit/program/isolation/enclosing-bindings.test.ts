@@ -47,7 +47,8 @@ import {
 	select,
 	table,
 	targetAs,
-	types
+	types,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
@@ -96,11 +97,12 @@ const statementOf = (c: Case): Select => {
 		? {
 				...operandSelect(core([targetAs(col("kk", "v"), "v")], [cteRefAs("k", "kk")], undefined)),
 				with: {
+					kind: "ctes",
 					recursive: false,
 					ctes: [{ name: "k", materialized: "planner", query: operandSelect(reading) }]
 				}
 			}
-		: { ...operandSelect(reading), limit: lit.int(1, types.bigint) }
+		: { ...operandSelect(reading), limit: rowCount(lit.int(1, types.bigint)) }
 	return select(
 		proved(
 			"keyed",

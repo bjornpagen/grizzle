@@ -383,7 +383,7 @@ export const taggedRows = (
 	}
 	const ast: Select = {
 		...select(unionAll("disjoint", arms)),
-		with: { recursive: false, ctes: [firstCte, ...restCtes] }
+		with: { kind: "ctes", recursive: false, ctes: [firstCte, ...restCtes] }
 	}
 	return {
 		ast,
@@ -674,7 +674,7 @@ export const seamUpdate = (
 	ctes.push(
 		cte(w.cx.supply.relation(internal("family seam")), {
 			kind: "update",
-			with: undefined,
+			with: { kind: "none" },
 			table: w.names.relation(name),
 			alias: t,
 			set: assignments(

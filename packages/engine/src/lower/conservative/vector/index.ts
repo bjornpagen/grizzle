@@ -13,7 +13,7 @@ import {
 } from "#compiler/lower/conservative/context.ts"
 import { admitsArity, nativeOp, operandCarriers } from "#compiler/scalar/compute/registry.ts"
 import type { BinaryOperator, Expr } from "#compiler/sql/ast.ts"
-import { and, arrayOf, lit, qualifiedCall, select } from "#compiler/sql/build.ts"
+import { and, arrayOf, lit, qualifiedCall, select, rowCount } from "#compiler/sql/build.ts"
 
 /**
  * The extension's functions this lowering emits, by scalar operation.
@@ -266,7 +266,7 @@ const lowerApproximateNearest: NodeLowerer<"ApproximateNearest"> = (node, cx, en
 	return {
 		...select(factSetCore(headingFacts(node.heading, input.map), [input.item], undefined)),
 		orderBy: items,
-		limit: cx.boundExpr(node.take)
+		limit: rowCount(cx.boundExpr(node.take))
 	}
 }
 

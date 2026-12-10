@@ -30,7 +30,8 @@ import {
 	simpleSelect,
 	target,
 	targetAs,
-	types
+	types,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { internal } from "#compiler/sql/naming.ts"
 import { carrierStash, stashesOf, type WriteCarrier } from "#compiler/write/carriers/carriers.ts"
@@ -321,7 +322,7 @@ export const buildEntryCheck = (
 						[from],
 						undefined
 					),
-					limit: lit.int(1, types.integer)
+					limit: rowCount(lit.int(1, types.integer))
 				},
 				role: "probe",
 				result: { kind: "entryCheck", entry },
@@ -403,8 +404,8 @@ export const buildEntryCheck = (
 					[cteRef(rv)],
 					guarded.guard()
 				),
-				limit: lit.int(1, types.integer),
-				with: { ctes: [verdicts, guarded.cte], recursive: false }
+				limit: rowCount(lit.int(1, types.integer)),
+				with: { kind: "ctes", recursive: false, ctes: [verdicts, guarded.cte] }
 			},
 			role: "probe",
 			result: { kind: "entryCheck", entry },

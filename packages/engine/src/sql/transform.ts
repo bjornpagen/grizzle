@@ -79,7 +79,11 @@ import type {
 	Update,
 	Using,
 	WindowSpec,
-	With
+	With,
+	WithClause,
+	Limit,
+	Offset,
+	RowCount
 } from "#compiler/sql/ast.ts"
 import {
 	isSetBody,
@@ -143,7 +147,7 @@ export interface AstHooks {
 	readonly core: (core: SelectCore, original: SelectCore) => SelectCore
 	readonly select: (select: OperandSelect, original: OperandSelect) => OperandSelect
 	/** A WITH clause, a query's or a data-modifying statement's, as its CTEs rebuilt it. */
-	readonly with: (w: With, original: With) => With
+	readonly with: (w: WithClause, original: WithClause) => WithClause
 	/** A FROM source's replacement before its children are rewritten, or undefined to rewrite it as usual. */
 	readonly replaceSource: (source: FromSource) => FromSource | undefined
 	readonly objectName: (name: ObjectName, namespace: NameSpace) => ObjectName
@@ -231,7 +235,7 @@ export class Transform {
 	readonly #joins: (chain: JoinChain, original: JoinChain) => JoinChain
 	readonly #core: (core: SelectCore, original: SelectCore) => SelectCore
 	readonly #select: (select: OperandSelect, original: OperandSelect) => OperandSelect
-	readonly #with: (w: With, original: With) => With
+	readonly #with: (w: WithClause, original: WithClause) => WithClause
 	readonly #replaceSource: (source: FromSource) => FromSource | undefined
 	readonly #objectName: (name: ObjectName, namespace: NameSpace) => ObjectName
 	readonly #constraintName: (table: ObjectName, name: string) => string
@@ -848,8 +852,24 @@ export class Transform {
 	}
 
 	with(w: With): With {
+		if (w.kind === "none") {
+			return w
+		}
 		const ctes = mapNonEmptyKept(w.ctes, (c) => this.cte(c))
 		return this.#with(ctes === w.ctes ? w : { ...w, ctes }, w)
+	}
+
+	limit(l: Limit): Limit {
+		return l.kind === "all" ? l : this.rowCount(l)
+	}
+
+	offset(o: Offset): Offset {
+		return o.kind === "none" ? o : this.rowCount(o)
+	}
+
+	rowCount(c: RowCount): RowCount {
+		const count = this.expr(c.count)
+		return count === c.count ? c : { ...c, count }
 	}
 
 	cte(c: Cte): Cte {
@@ -864,11 +884,11 @@ export class Transform {
 	readonly select = (s: OperandSelect): OperandSelect => this.#select(this.selectChildren(s), s)
 
 	selectChildren(s: OperandSelect): OperandSelect {
-		const w = s.with === undefined ? undefined : this.with(s.with)
+		const w = this.with(s.with)
 		const body = this.body(s.body)
 		const orderBy = this.orderItems(s.orderBy)
-		const limit = s.limit === undefined ? undefined : this.expr(s.limit)
-		const offset = s.offset === undefined ? undefined : this.expr(s.offset)
+		const limit = this.limit(s.limit)
+		const offset = this.offset(s.offset)
 		if (
 			w === s.with &&
 			body === s.body &&
@@ -918,6 +938,8 @@ export class Transform {
 	/** An INSERT's conflict clause on the table `table` names as its statement had it. */
 	onConflict(c: OnConflict, table: ObjectName): OnConflict {
 		switch (c.kind) {
+			case "none":
+				return c
 			case "columns": {
 				const action = this.conflictAction(c.action)
 				return action === c.action ? c : { ...c, action }
@@ -934,7 +956,7 @@ export class Transform {
 	 * source keeps its columns, then its conflict clause and RETURNING (`#inserted`).
 	 */
 	insert(i: Insert): Insert {
-		const w = i.with === undefined ? undefined : this.with(i.with)
+		const w = this.with(i.with)
 		const table = this.table(i.table)
 		if (isValuesTarget(i)) {
 			const rows = mapNonEmptyKept(i.source.rows, this.exprs)
@@ -948,14 +970,8 @@ export class Transform {
 	 * An INSERT of its rebuilt WITH, table and source, its conflict clause and RETURNING rebuilt after them: the insert
 	 * itself where no part changed.
 	 */
-	#inserted<I extends Insert>(
-		i: I,
-		w: With | undefined,
-		table: ObjectName,
-		source: I["source"]
-	): I {
-		const onConflict =
-			i.onConflict === undefined ? undefined : this.onConflict(i.onConflict, i.table)
+	#inserted<I extends Insert>(i: I, w: With, table: ObjectName, source: I["source"]): I {
+		const onConflict = this.onConflict(i.onConflict, i.table)
 		const returning = this.targets(i.returning)
 		return w === i.with &&
 			table === i.table &&
@@ -967,7 +983,7 @@ export class Transform {
 	}
 
 	update(u: Update): Update {
-		const w = u.with === undefined ? undefined : this.with(u.with)
+		const w = this.with(u.with)
 		const table = this.name(u.table, "relation")
 		const set = this.assignments(u.set)
 		const from = this.fromItems(u.from)
@@ -987,7 +1003,7 @@ export class Transform {
 	}
 
 	delete(d: Delete): Delete {
-		const w = d.with === undefined ? undefined : this.with(d.with)
+		const w = this.with(d.with)
 		const table = this.table(d.table)
 		const using = this.fromItems(d.using)
 		const where = d.where === undefined ? undefined : this.expr(d.where)
@@ -1042,7 +1058,7 @@ export class Transform {
 	}
 
 	merge(m: Merge): Merge {
-		const w = m.with === undefined ? undefined : this.with(m.with)
+		const w = this.with(m.with)
 		const table = this.name(m.table, "relation")
 		const using = this.fromItem(m.using)
 		const on = this.expr(m.on)
@@ -2014,7 +2030,7 @@ export const transformStatements = <S extends SqlStatement>(
 interface AstVisitor {
 	readonly expr: (e: Expr) => void
 	readonly fromItem: (item: FromItem) => void
-	readonly with: (w: With) => void
+	readonly with: (w: WithClause) => void
 	readonly setOp: (body: SetOperation) => void
 }
 
@@ -2057,13 +2073,20 @@ class Visit {
 		this.#with(s.with)
 		this.body(s.body)
 		this.orderItems(s.orderBy)
-		this.#maybe(s.limit)
-		this.#maybe(s.offset)
+		this.#rowCount(s.limit)
+		this.#rowCount(s.offset)
 	}
 
-	/** A statement's WITH, none where it is undefined. */
-	#with(w: With | undefined): undefined {
-		if (w === undefined) {
+	/** A LIMIT's or an OFFSET's count, none for LIMIT ALL or no OFFSET. */
+	#rowCount(c: Limit | Offset): undefined {
+		if (c.kind === "count") {
+			this.expr(c.count)
+		}
+	}
+
+	/** A statement's WITH, each of its CTEs. */
+	#with(w: With): undefined {
+		if (w.kind === "none") {
 			return
 		}
 		this.#v.with(w)
@@ -2435,7 +2458,7 @@ class Visit {
 				this.exprs(row)
 			}
 		}
-		if (i.onConflict !== undefined) {
+		if (i.onConflict.kind !== "none") {
 			this.conflictAction(i.onConflict.action)
 		}
 		this.targets(i.returning)

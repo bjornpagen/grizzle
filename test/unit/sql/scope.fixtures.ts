@@ -99,7 +99,7 @@ const ctes = (n: number): Select => {
 	)
 	return first === undefined
 		? body
-		: { ...body, with: { recursive: false, ctes: [first, ...rest] } }
+		: { ...body, with: { kind: "ctes", recursive: false, ctes: [first, ...rest] } }
 }
 
 /** The statement of `n` items along `dimension`. */

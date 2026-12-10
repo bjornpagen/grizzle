@@ -172,7 +172,7 @@ const theInsert = (statement: ObservedStatement): Insert => {
 const doSelectOn = (insert: Insert, columns: ReadonlyArray<string>): boolean => {
 	const onConflict = insert.onConflict
 	return (
-		onConflict?.kind === "columns" &&
+		onConflict.kind === "columns" &&
 		onConflict.action.kind === "doSelect" &&
 		onConflict.columns.length === columns.length &&
 		Arr.every(onConflict.columns, (column, i) => column === columns[i])

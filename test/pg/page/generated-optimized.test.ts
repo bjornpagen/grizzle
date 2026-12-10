@@ -95,8 +95,8 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 		[
 			{
 				file: "packages/engine/src/lower/shapes/page/rows.ts",
-				original: "\t\t\treturn take(source, limit, undefined, start.offset.value())",
-				replacement: "\t\t\treturn take(source, limit, undefined, undefined)",
+				original: "\t\t\treturn take(source, limit, undefined, rowCount(start.offset.value()))",
+				replacement: "\t\t\treturn take(source, limit, undefined, unskipped)",
 				why: "A positioned window's statement skips no row, so every page is the first; the pages by position fail."
 			},
 			{
@@ -107,8 +107,8 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 			},
 			{
 				file: "packages/engine/src/lower/shapes/page/rows.ts",
-				original: "\t\toffset: spec.offset\n",
-				replacement: "\t\toffset: undefined\n",
+				original: "\t\toffset: rowCount(spec.offset)\n",
+				replacement: '\t\toffset: { kind: "none" }\n',
 				why: "A heterogeneous union's positioned window keeps the union's first tuples, not its tuples at the position; its groups' pages by position fail."
 			},
 			{

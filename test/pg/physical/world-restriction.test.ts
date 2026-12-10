@@ -112,10 +112,9 @@ export const aWorldViewReadAtItsKeyReadsTheBodysTableAtTheKeyPastTheBodysWith = 
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"\tif (opaque(c) || !qualifiersOf(c).has(alias) || q.limit !== undefined || q.offset !== undefined) {\n",
+				original: '\t\t!qualifiersOf(c).has(alias) ||\n\t\tq.limit.kind !== "all" ||\n',
 				replacement:
-					"\tif (opaque(c) || !qualifiersOf(c).has(alias) || q.with !== undefined || q.limit !== undefined || q.offset !== undefined) {\n",
+					'\t\t!qualifiersOf(c).has(alias) ||\n\t\tq.with.kind !== "none" ||\n\t\tq.limit.kind !== "all" ||\n',
 				why: "A WITH stops a world view reader's restriction: the body of Mine, which reads the claims through their MATERIALIZED CTE, is planned without the key PostgreSQL pushes onto its read of Visit, a whole read hashed against the claims, where PostgreSQL reads Visit at the key in a nested loop: HASH_JOIN matched, failed, its Nested Loop disabled (Law 1)."
 			}
 		]

@@ -86,7 +86,8 @@ import {
 	type Expr,
 	type OperandSelect,
 	readConditions,
-	type SqlStatement
+	type SqlStatement,
+	ctesOfWith
 } from "#compiler/sql/ast.ts"
 import { amongRows } from "#compiler/sql/build.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
@@ -276,12 +277,12 @@ const notExistsIn = (
 const ctesIn = (statement: SqlStatement): ReadonlyMap<string, Cte> =>
 	new Map(
 		Arr.flatMap(sentQueries(statement), (q) =>
-			Arr.map(q.with?.ctes ?? [], (c) => [c.name, c] as const)
+			Arr.map(ctesOfWith(q.with), (c) => [c.name, c] as const)
 		)
 	)
 
 /** Whether `q` is fenced, read apart by its fence (sql/ast.ts Fence). */
-const fencedQuery = (q: OperandSelect): boolean => q.fence !== undefined
+const fencedQuery = (q: OperandSelect): boolean => q.fence !== "none"
 
 /** Every membership `q` holds, at any depth: each level's (sql/ast.ts Among). */
 const membershipsIn = (q: OperandSelect): ReadonlyArray<Among> => {
@@ -347,7 +348,7 @@ const testOf = (statement: SqlStatement): TestForm => {
 		return own ? "a bare test" : "neither"
 	}
 	const inner = read.query.body
-	const held = Arr.some(sentQueries(only.query), (q) => q.with !== undefined)
+	const held = Arr.some(sentQueries(only.query), (q) => q.with.kind === "ctes")
 	return !own && !held && inner.kind === "core" && inner.where !== undefined
 		? "a probe per left row"
 		: "neither"
@@ -664,7 +665,7 @@ const leftSidesHeldAt = (statement: SqlStatement): ReadonlyArray<HeldAt> => {
 		reading,
 		(c) =>
 			!Arr.some(
-				Arr.flatMap(sentQueries(c.query), (q) => q.with?.ctes ?? []),
+				Arr.flatMap(sentQueries(c.query), (q) => ctesOfWith(q.with)),
 				(d) => readsA(d.query)
 			)
 	)

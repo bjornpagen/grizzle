@@ -33,7 +33,8 @@ import {
 	type OperandSelect,
 	type OrderItem,
 	type Select,
-	type SelectCore
+	type SelectCore,
+	type Limit
 } from "#compiler/sql/ast.ts"
 import {
 	asOperand,
@@ -247,7 +248,7 @@ export const keyedUnion = (
 const orderedBy = (
 	orderBy: ReadonlyArray<OrderItem>,
 	k: Expr
-): { readonly orderBy: ReadonlyArray<OrderItem>; readonly limit: Expr } => ({
+): { readonly orderBy: ReadonlyArray<OrderItem>; readonly limit: Limit } => ({
 	orderBy,
 	limit: orderedLimit("take seek", orderBy, k)
 })

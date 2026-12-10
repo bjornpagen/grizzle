@@ -702,6 +702,9 @@ class ScopeWalk {
 
 	/** A WITH's CTEs, each body walked where its CTE is not yet bound unless the WITH is recursive; the names it bound. */
 	#with(w: With): ReadonlyArray<string> {
+		if (w.kind === "none") {
+			return []
+		}
 		const bound: Array<string> = []
 		this.#at("with", () => {
 			if (w.recursive) {
@@ -750,7 +753,7 @@ class ScopeWalk {
 	 * operation's outputs, and its LIMIT and OFFSET, which reach no FROM of its own.
 	 */
 	#select(q: OperandSelect): void {
-		const ctes = q.with === undefined ? [] : this.#with(q.with)
+		const ctes = this.#with(q.with)
 		const body = q.body
 		if (body.kind === "core") {
 			const frame = this.#at("body", () => this.#core(body))
@@ -770,14 +773,14 @@ class ScopeWalk {
 				"orderBy"
 			)
 		}
-		if (q.limit !== undefined) {
-			const limit = q.limit
+		if (q.limit.kind === "count") {
+			const limit = q.limit.count
 			this.#at("limit", () => {
 				this.#expr(limit, query)
 			})
 		}
-		if (q.offset !== undefined) {
-			const offset = q.offset
+		if (q.offset.kind === "count") {
+			const offset = q.offset.count
 			this.#at("offset", () => {
 				this.#expr(offset, query)
 			})
@@ -985,7 +988,7 @@ class ScopeWalk {
 
 	/** An INSERT: its source in reach of nothing of its own, its ON CONFLICT and RETURNING of its alias alone. */
 	#insert(insert: Insert): void {
-		const ctes = insert.with === undefined ? [] : this.#with(insert.with)
+		const ctes = this.#with(insert.with)
 		const source = insert.source
 		this.#at("source", () => {
 			if (source.kind === "query") {
@@ -997,12 +1000,12 @@ class ScopeWalk {
 			}
 		})
 		const frame = new Frame()
-		if (insert.alias !== undefined) {
-			this.#bind(frame, insert.alias, undefined, "alias", undefined)
+		if (insert.alias.kind === "as") {
+			this.#bind(frame, insert.alias.name, undefined, "alias", undefined)
 		}
 		frame.reachFrom(0)
 		const conflict = insert.onConflict
-		if (conflict?.kind === "columns") {
+		if (conflict.kind === "columns") {
 			const action = conflict.action
 			this.#at("onConflict", () => {
 				if (action.kind === "doUpdate") {
@@ -1138,7 +1141,7 @@ class ScopeWalk {
 	}
 
 	#update(update: Update): void {
-		const ctes = update.with === undefined ? [] : this.#with(update.with)
+		const ctes = this.#with(update.with)
 		const frame = this.#writeFrame(update.alias, update.from, "from")
 		this.#assignments(update.set, "set")
 		if (update.where !== undefined) {
@@ -1154,7 +1157,7 @@ class ScopeWalk {
 	}
 
 	#delete(del: Delete): void {
-		const ctes = del.with === undefined ? [] : this.#with(del.with)
+		const ctes = this.#with(del.with)
 		const frame = this.#writeFrame(del.alias, del.using, "using")
 		if (del.where !== undefined) {
 			const where = del.where
@@ -1174,7 +1177,7 @@ class ScopeWalk {
 	 * WHEN NOT MATCHED BY SOURCE returns rows of no source.
 	 */
 	#merge(merge: Merge): void {
-		const ctes = merge.with === undefined ? [] : this.#with(merge.with)
+		const ctes = this.#with(merge.with)
 		const frame = new Frame()
 		this.#bind(frame, merge.alias, undefined, "alias", undefined)
 		this.#at("using", () => {
@@ -1347,12 +1350,12 @@ class ScopeWalk {
 				this.#at("query", () => {
 					this.#select({
 						kind: "select",
-						with: undefined,
+						with: { kind: "none" },
 						body: statement.query,
 						orderBy: [],
-						limit: undefined,
-						offset: undefined,
-						fence: undefined
+						limit: { kind: "all" },
+						offset: { kind: "none" },
+						fence: "none"
 					})
 				})
 				return

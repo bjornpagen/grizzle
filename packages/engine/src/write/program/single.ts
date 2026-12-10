@@ -22,6 +22,7 @@ import type {
 	Target,
 	UnprintedSql
 } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import {
 	col,
 	cteRef,
@@ -286,12 +287,12 @@ export const openSingleStatement = (
 		const own: Cte = {
 			name: out.relation,
 			materialized: "planner",
-			query: namedBody({ ...body, with: undefined }, out.columns)
+			query: namedBody({ ...body, with: { kind: "none" } }, out.columns)
 		}
 		return {
 			name: out.relation,
 			columns: out.columns,
-			ctes: appendNonEmpty(body.with === undefined ? [] : body.with.ctes, own),
+			ctes: appendNonEmpty(ctesOfWith(body.with), own),
 			needs: statement.needs
 		}
 	})
@@ -314,7 +315,7 @@ export const openSingleStatement = (
 			)
 		)
 		const { body, width } = taggedParts(extendNonEmpty<PartRows>(outs, rides))
-		const ast: Select = { ...select(body), with: { recursive: false, ctes } }
+		const ast: Select = { ...select(body), with: { kind: "ctes", recursive: false, ctes } }
 		const read = new Set(riding.read)
 		const units: SingleUnits = {
 			leading: isNonEmpty(shareCtes)
@@ -365,7 +366,7 @@ const unitsInPlace = (
 	unitOfCte: ReadonlyMap<string, number>,
 	unitOfArm: ReadonlyArray<number>
 ): void => {
-	const ctes = query.with?.ctes ?? []
+	const ctes = ctesOfWith(query.with)
 	const arms = query.body.kind === "setOp" ? query.body.arms : [query.body]
 	for (const [name, site] of inPlaceSites(query)) {
 		const reader =
@@ -384,12 +385,12 @@ const readsCte = (arm: OperandBody, name: string): boolean => {
 	visitSelect(
 		{
 			kind: "select",
-			with: undefined,
+			with: { kind: "none" },
 			body: arm,
 			orderBy: [],
-			limit: undefined,
-			offset: undefined,
-			fence: undefined
+			limit: { kind: "all" },
+			offset: { kind: "none" },
+			fence: "none"
 		},
 		{
 			...inertVisitor,
@@ -424,9 +425,9 @@ export const partedOf = <Slot>(
 	const once = printedOnce(ast)
 	const armsOf = (q: SqlStatement) =>
 		q.kind === "select" ? (q.body.kind === "setOp" ? q.body.arms.length : 1) : 0
-	const kept = once.kind === "select" ? (once.with?.ctes ?? []).map((c) => c.name) : []
+	const kept = once.kind === "select" ? ctesOfWith(once.with).map((c) => c.name) : []
 	if (
-		bound.with === undefined ||
+		bound.with.kind === "none" ||
 		bound.with.ctes.length !== kept.length ||
 		armsOf(bound) !== armsOf(once)
 	) {
@@ -443,7 +444,7 @@ export const partedOf = <Slot>(
 	unitsInPlace(ast, (name) => name, unitOfCte, unitOfArm)
 	unitsInPlace(bound, built, unitOfCte, unitOfArm)
 	const printed = printedOnce(bound)
-	if (printed.kind !== "select" || printed.with === undefined) {
+	if (printed.kind !== "select" || printed.with.kind === "none") {
 		defect(
 			"a single statement bound and printed once is a SELECT under a WITH: its units' arms read CTEs"
 		)
@@ -590,6 +591,7 @@ export const ridingFamilyStatement = (
 	const ast: Select = {
 		...select(unionAll("disjoint", extendNonEmpty(mapNonEmpty(family.arms, padded), arms))),
 		with: {
+			kind: "ctes",
 			recursive: false,
 			ctes: extendNonEmpty(family.ctes, [...deltas, ...ctes.map((r) => r.cte)])
 		}

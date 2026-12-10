@@ -1,6 +1,16 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Expr, FromItem, OperandSelect, OrderItem } from "#compiler/sql/ast.ts"
-import { and, asc, binary, desc, lit, simpleSelect, target, types } from "#compiler/sql/build.ts"
+import {
+	and,
+	asc,
+	binary,
+	desc,
+	lit,
+	rowCount,
+	simpleSelect,
+	target,
+	types
+} from "#compiler/sql/build.ts"
 
 /**
  * An ordered probe: the row of an index nearest past a cut of its order, read from one descent.
@@ -44,7 +54,7 @@ export const orderedProbe = (p: OrderedProbe): Expr => {
 			and([...p.prefix, binary(p.cut.op, p.order, p.cut.bound)])
 		),
 		orderBy: [walks[p.cut.op](p.order)],
-		limit: lit.int(1, types.bigint)
+		limit: rowCount(lit.int(1, types.bigint))
 	}
 	return { kind: "subquery", query: read }
 }

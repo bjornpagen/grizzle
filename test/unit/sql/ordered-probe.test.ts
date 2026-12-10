@@ -75,8 +75,8 @@ export const anOrderedProbeReadsExactlyTheValueNearestItsBoundPastItsCutOrNone =
 			},
 			{
 				file: "packages/engine/src/sql/ordered-probe.ts",
-				original: "\t\tlimit: lit.int(1, types.bigint)\n",
-				replacement: "\t\tlimit: lit.int(2, types.bigint)\n",
+				original: "\t\tlimit: rowCount(lit.int(1, types.bigint))\n",
+				replacement: "\t\tlimit: rowCount(lit.int(2, types.bigint))\n",
 				why: "A probe of two rows is no scalar subquery's: it reads the value past its nearest too."
 			},
 			{

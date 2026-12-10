@@ -102,7 +102,7 @@ const readOf = (schema: string, name: string, chunkLength: number): string => {
 	const read = deliveredRows(
 		{
 			kind: "select",
-			with: undefined,
+			with: { kind: "none" },
 			body: provedCore(
 				"keyed",
 				[targetAs(col(r, "id"), "id"), targetAs(col(r, "body"), "body")],
@@ -110,9 +110,9 @@ const readOf = (schema: string, name: string, chunkLength: number): string => {
 				undefined
 			),
 			orderBy: [],
-			limit: undefined,
-			offset: undefined,
-			fence: undefined
+			limit: { kind: "all" },
+			offset: { kind: "none" },
+			fence: "none"
 		},
 		[textColumn, { kind: "bytes" }],
 		[],

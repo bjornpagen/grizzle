@@ -36,7 +36,9 @@ import {
 	table,
 	target,
 	targetAs,
-	types
+	types,
+	rowCount,
+	withOf
 } from "#compiler/sql/build.ts"
 
 /** A table's column c1 under `alias`. */
@@ -140,7 +142,7 @@ export const readerOf = (r: Reader, from: FromSource): SetCore => {
 /** The statement of a core, with the CTE it reads, if any. */
 export const statementOf = (body: SetCore, read: Cte | undefined): SqlStatement => ({
 	...select(body),
-	with: read === undefined ? undefined : { recursive: false, ctes: [read] }
+	with: read === undefined ? { kind: "none" } : withOf([read])
 })
 
 /**
@@ -164,14 +166,14 @@ type Bound = (typeof bounds)[number]
 
 /** A query under a bound. */
 export const bounded = (q: OperandSelect, b: Bound): OperandSelect => {
-	const one = lit.int(1, types.integer)
+	const one = rowCount(lit.int(1, types.integer))
 	switch (b) {
 		case "none":
 			return q
 		case "LIMIT 1":
 			return { ...q, limit: one }
 		case "LIMIT 2":
-			return { ...q, limit: lit.int(2, types.integer) }
+			return { ...q, limit: rowCount(lit.int(2, types.integer)) }
 		case "OFFSET 1":
 			return { ...q, offset: one }
 		case "OFFSET 0":

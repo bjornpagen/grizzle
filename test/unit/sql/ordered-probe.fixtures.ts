@@ -83,7 +83,7 @@ export const probeReads = (probe: Expr, values: ReadonlyArray<number>): Readonly
 	)
 	const bound = literalOf(cut.right)
 	const [order] = query.orderBy
-	const limit = query.limit === undefined ? values.length : literalOf(query.limit)
+	const limit = query.limit.kind === "all" ? values.length : literalOf(query.limit.count)
 	const past = Arr.filter(values, (v) => holds[compare](v, bound))
 	const walked = order?.direction === "DESC" ? Arr.reverse(past) : past
 	return Arr.take(walked, limit)

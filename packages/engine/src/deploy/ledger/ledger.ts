@@ -670,9 +670,9 @@ const insertRow = <C extends string>(
 	onConflict: Insert["onConflict"]
 ): Insert => ({
 	kind: "insert",
-	with: undefined,
+	with: { kind: "none" },
 	table: into,
-	alias: undefined,
+	alias: { kind: "table" },
 	columns: [...columns.order],
 	source: { kind: "values", rows: [parameterRow(columns, p)] },
 	onConflict,
@@ -781,7 +781,7 @@ const enterUpdate = (schema: string): Update => {
 		columnKinds[ledgerFolderColumns.kinds[c]].param(enterFileParameters.number(c))
 	return {
 		kind: "update",
-		with: undefined,
+		with: { kind: "none" },
 		table: ledgerName(schema),
 		alias: ledger,
 		/** The ledger's folders generate no column (ledgerTable). */
@@ -818,9 +818,9 @@ const recordHead = (schema: string): Insert => {
 	const excluded = (column: string): Expr => ({ kind: "excluded", column })
 	return {
 		kind: "insert",
-		with: undefined,
+		with: { kind: "none" },
 		table: headName(schema),
-		alias: head,
+		alias: { kind: "as", name: head },
 		columns: [...ledgerHeadColumns],
 		source: { kind: "values", rows: [mapNonEmpty(ledgerHeadColumns, (c) => headValues[c])] },
 		onConflict: {
@@ -850,7 +850,7 @@ const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
 		columns: ["folder"],
 		action: { kind: "doNothing" }
 	}),
-	recordFile: insertRow(filesName(schema), ledgerFileColumns, fileParameters, undefined),
+	recordFile: insertRow(filesName(schema), ledgerFileColumns, fileParameters, { kind: "none" }),
 	enterFile: enterUpdate(schema),
 	recordHead: recordHead(schema)
 })
@@ -928,7 +928,7 @@ const rowsRead = <C extends string>(
 /** Every row of the proofs deleted. */
 const clearProofs = (schema: string): Delete => ({
 	kind: "delete",
-	with: undefined,
+	with: { kind: "none" },
 	table: proofsName(schema),
 	alias: proofsTableName,
 	using: [],
@@ -954,9 +954,9 @@ const recordProofs = (schema: string): Insert => {
 	)
 	return {
 		kind: "insert",
-		with: undefined,
+		with: { kind: "none" },
 		table: proofsName(schema),
-		alias: undefined,
+		alias: { kind: "table" },
 		columns: [...proofColumns.order],
 		source: {
 			kind: "query",
@@ -969,7 +969,7 @@ const recordProofs = (schema: string): Insert => {
 				undefined
 			)
 		},
-		onConflict: undefined,
+		onConflict: { kind: "none" },
 		returning: []
 	}
 }

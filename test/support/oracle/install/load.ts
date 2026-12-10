@@ -174,12 +174,12 @@ const relationStatements = (
 	for (const chunk of Arr.chunksOf(rows, rowsPerStatement)) {
 		const insert: Insert = {
 			kind: "insert",
-			with: undefined,
+			with: { kind: "none" },
 			table: table.name,
-			alias: undefined,
+			alias: { kind: "table" },
 			columns,
 			source: { kind: "values", rows: chunk },
-			onConflict: undefined,
+			onConflict: { kind: "none" },
 			returning: []
 		}
 		const emitted = emit(insert, emptyNameMap, costChosen)

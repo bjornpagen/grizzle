@@ -57,7 +57,7 @@ const regions: Readonly<[UpdateRegion, ...Array<UpdateRegion>]> = [
 /** An UPDATE of `table` stating `region`. */
 const updateOf = (table: string, region: UpdateRegion): Update => ({
 	kind: "update",
-	with: undefined,
+	with: { kind: "none" },
 	table: { schema: "s", name: table },
 	alias: "t",
 	set: assignments(ungenerated, "t", [{ column: "c", value: lit.bool(true) }]),
@@ -72,7 +72,7 @@ const mergeOf = (target: string, region: UpdateRegion): Merge => {
 	const set = assignments(ungenerated, "t", [{ column: "c", value: lit.bool(true) }])
 	return {
 		kind: "merge",
-		with: undefined,
+		with: { kind: "none" },
 		table: { schema: "s", name: target },
 		alias: "t",
 		using: table("s", "src", "u"),
@@ -89,7 +89,7 @@ const mergeOf = (target: string, region: UpdateRegion): Merge => {
 /** A SELECT of no column under a WITH of `parts`. */
 const withParts = (parts: NonEmptyReadonlyArray<Cte>): SqlStatement => ({
 	...select(provedCore("keyed", unitTargets, [], undefined)),
-	with: { recursive: false, ctes: parts }
+	with: { kind: "ctes", recursive: false, ctes: parts }
 })
 
 /** Whether the rule holds the two regions apart: the seam and the drawn rows of one family over one groups CTE. */

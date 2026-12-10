@@ -158,6 +158,7 @@ export const narrowStatementOf = (shape: NarrowShape): Select => {
 		? {
 				...reader,
 				with: {
+					kind: "ctes",
 					recursive: false,
 					ctes: [{ ...cte("q", listedOf(shape)), materialized: "MATERIALIZED" }]
 				}

@@ -131,6 +131,7 @@ const keptOf = (c: Case): Cte => {
 const statementOf = (c: Case): Delete => ({
 	kind: "delete",
 	with: {
+		kind: "ctes",
 		recursive: false,
 		ctes: Arr.append(Arr.map(Arr.appendAll(c.all, c.none), keysetOf), keptOf(c))
 	},

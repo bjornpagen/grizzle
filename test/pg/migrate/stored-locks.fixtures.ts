@@ -100,10 +100,10 @@ const createStacked = (schema: string): WholeStatement => ({
  */
 const storedOutOfLine = (schema: string): SqlStatement => ({
 	kind: "insert",
-	with: undefined,
+	with: { kind: "none" },
 	table: namesIn(schema).table,
-	alias: undefined,
-	onConflict: undefined,
+	alias: { kind: "table" },
+	onConflict: { kind: "none" },
 	returning: [],
 	columns: ["c"],
 	source: { kind: "values", rows: [[lit.text(toastText(0x71, 2_100), types.text)]] }
@@ -217,10 +217,10 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 			rows: [
 				{
 					kind: "insert",
-					with: undefined,
+					with: { kind: "none" },
 					table: n.typed,
-					alias: undefined,
-					onConflict: undefined,
+					alias: { kind: "table" },
+					onConflict: { kind: "none" },
 					returning: [],
 					columns: ["c"],
 					source: { kind: "values", rows: [[lit.text("u", types.text)]] }
@@ -252,7 +252,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 						kind: "modify",
 						statement: {
 							kind: "delete",
-							with: undefined,
+							with: { kind: "none" },
 							table: n.written,
 							alias: "w",
 							using: [],
@@ -320,7 +320,7 @@ export const statementOf = (situation: StoredSituation, schema: string): SqlStat
 		case "trigger":
 			return {
 				kind: "delete",
-				with: undefined,
+				with: { kind: "none" },
 				table: n.table,
 				alias: "t",
 				using: [],
@@ -337,6 +337,7 @@ export const statementOf = (situation: StoredSituation, schema: string): SqlStat
 			return {
 				kind: "delete",
 				with: {
+					kind: "ctes",
 					recursive: false,
 					ctes: [
 						{
@@ -344,7 +345,7 @@ export const statementOf = (situation: StoredSituation, schema: string): SqlStat
 							materialized: "planner",
 							query: {
 								kind: "delete",
-								with: undefined,
+								with: { kind: "none" },
 								table: n.table,
 								alias: "t",
 								using: [],

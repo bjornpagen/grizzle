@@ -28,7 +28,7 @@ import {
 	type WindowStart
 } from "#compiler/lower/shapes/page/seek.ts"
 import type { DeliveredOrder } from "#compiler/runtime/lower/tree.ts"
-import type { Expr, FromItem, OperandSelect, OrderItem, Select } from "#compiler/sql/ast.ts"
+import type { Expr, FromItem, OperandSelect, OrderItem, Select, Offset } from "#compiler/sql/ast.ts"
 import {
 	binary,
 	conjunction,
@@ -43,7 +43,8 @@ import {
 	simpleSelect,
 	target,
 	types,
-	unionAll
+	unionAll,
+	rowCount
 } from "#compiler/sql/build.ts"
 import type { NameOrigin } from "#compiler/sql/naming.ts"
 
@@ -65,6 +66,9 @@ interface PagedRowsSpec {
 	/** The window's size, allocated after D's own placeholders and before the seek's or the offset's. */
 	readonly limit: () => Expr
 }
+
+/** The OFFSET of a window that skips no row: one that starts at the order's first row or past an anchor. */
+const unskipped: Offset = { kind: "none" }
 
 /**
  * SELECT <heading> FROM (D) AS r(...) [WHERE seek] ORDER BY <order, reversed when backward> LIMIT <size>
@@ -113,7 +117,7 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 		source: InputSource,
 		limit: Expr,
 		where: Expr | undefined,
-		offset: Expr | undefined
+		offset: Offset
 	): Select => {
 		const orderBy = ordered(source.map)
 		return {
@@ -130,14 +134,14 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 	const start = spec.start
 	switch (start.kind) {
 		case "edge":
-			return take(source, limit, undefined, undefined)
+			return take(source, limit, undefined, unskipped)
 		case "offset":
-			return take(source, limit, undefined, start.offset.value())
+			return take(source, limit, undefined, rowCount(start.offset.value()))
 		case "seek": {
 			const { seek, boundaries } = start.anchor
 			const keys = boundaries.seekKeys(source.map, spec.bounds)
 			const [first, ...rest] = seekRanges(keys, seek, cx.names)
-			const head = take(source, limit, rangePredicate(keys, first, seek, cx.names), undefined)
+			const head = take(source, limit, rangePredicate(keys, first, seek, cx.names), unskipped)
 			if (!isNonEmpty(rest)) {
 				return head
 			}
@@ -146,7 +150,7 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 				...rest.map((range) => {
 					const own = cx.wrap(spec.rel(), spec.heading, spec.origin)
 					const ownKeys = boundaries.seekKeys(own.map, spec.bounds)
-					return take(own, limit, rangePredicate(ownKeys, range, seek, cx.names), undefined)
+					return take(own, limit, rangePredicate(ownKeys, range, seek, cx.names), unskipped)
 				})
 			])
 			const all = cx.wrap(select(seeks), spec.heading, spec.origin)
@@ -155,7 +159,7 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 					keyedSet(headingTargets(spec.heading, all.map), [all.item], undefined, "a page's seeks")
 				),
 				orderBy: ordered(all.map),
-				limit
+				limit: rowCount(limit)
 			}
 		}
 	}
@@ -210,8 +214,8 @@ interface DrivenRowsSpec {
 export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 	const start = spec.start
 	/** The window's offset, which each part reads past from the order's first row and the merge skips. */
-	const skipped = (): Expr | undefined =>
-		start.kind === "offset" ? start.offset.value() : undefined
+	const skipped = (): Offset =>
+		start.kind === "offset" ? rowCount(start.offset.value()) : unskipped
 	const part = pagedRows(cx, {
 		rel: () => spec.driver(spec.values.map),
 		heading: spec.driverHeading,
@@ -223,7 +227,7 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 		limit: () => {
 			const size = spec.limit()
 			const offset = skipped()
-			return offset === undefined ? size : binary("+", offset, size)
+			return offset.kind === "none" ? size : binary("+", offset.count, size)
 		}
 	})
 	const limit = spec.limit()
@@ -240,7 +244,7 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 			)
 		),
 		orderBy: fetchOrder(spec.direction, parts),
-		limit,
+		limit: rowCount(limit),
 		offset
 	}
 	const m = cx.wrap(merged, spec.driverHeading, spec.origin)
@@ -401,8 +405,8 @@ export const positionedGroupRows = (cx: LowerContext, spec: PositionedGroupSpec)
 			)
 		),
 		orderBy: completedOrderItems(order, comparatorHeading, all.map),
-		limit: spec.size,
-		offset: spec.offset
+		limit: rowCount(spec.size),
+		offset: rowCount(spec.offset)
 	}
 	const w = cx.wrap(windowTuples, comparatorHeading, spec.origin)
 	const held = exists(

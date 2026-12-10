@@ -236,6 +236,7 @@ export const seededAttachment = (
 	const originMap: ColumnMap = new Map(decision.keys.map((k) => [k.parent.name, originOf(k)]))
 	const scanned = provedCore("keyed", targets, [cteRefAs(cte, scan)], undefined)
 	const recursion: With = {
+		kind: "ctes",
 		recursive: true,
 		ctes: [
 			{

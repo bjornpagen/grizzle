@@ -47,7 +47,8 @@ import {
 	simpleSelect,
 	table,
 	target,
-	types
+	types,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { costChosen, emitText } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
@@ -163,7 +164,7 @@ export const unmatchedQueryOf = (
 			)
 		),
 		orderBy: primary.map((f) => asc(f.expr)),
-		limit: lit.int(1, types.bigint)
+		limit: rowCount(lit.int(1, types.bigint))
 	}
 	return {
 		constraint,

@@ -75,7 +75,8 @@ import {
 	setOperation,
 	targetAs,
 	types,
-	windowOf
+	windowOf,
+	rowCount
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { printExpr } from "#compiler/sql/print.ts"
@@ -1538,7 +1539,7 @@ const projectionOf = (
 			undefined
 		)
 	)
-	return form === "plain" ? q : { ...q, limit: lit.int(1, types.integer) }
+	return form === "plain" ? q : { ...q, limit: rowCount(lit.int(1, types.integer)) }
 }
 
 /** A stacked form's query: a projection of the table renamed again, under its WHERE's equalities. */
@@ -1913,7 +1914,7 @@ const mergeWhen = (w: WhenSpec): MergeWhen => {
 const buildDml = (
 	d: Dml,
 	path: string,
-	outer: With | undefined,
+	outer: With,
 	env: Env,
 	statement: Env
 ): Insert | Update | Delete | Merge => {
@@ -1925,10 +1926,10 @@ const buildDml = (
 				kind: "insert",
 				with: outer,
 				table: tableOf(d.target),
-				alias: undefined,
+				alias: { kind: "table" },
 				onConflict:
 					conflict.kind === "none"
-						? undefined
+						? { kind: "none" }
 						: conflict.kind === "constraint"
 							? { kind: "constraint", constraint: "w_pk", action: { kind: "doNothing" } }
 							: {
@@ -2092,14 +2093,14 @@ export const buildStatement = (s: StatementSpec): SqlStatement => {
 							{
 								name,
 								materialized: "planner",
-								query: buildDml(c.dml, name, undefined, [], env)
+								query: buildDml(c.dml, name, { kind: "none" }, [], env)
 							}
 						]
 				}
 			})
-			const outer: With | undefined = Arr.isReadonlyArrayNonEmpty(ctes)
-				? { recursive: false, ctes }
-				: undefined
+			const outer: With = Arr.isReadonlyArrayNonEmpty(ctes)
+				? { kind: "ctes", recursive: false, ctes }
+				: { kind: "none" }
 			return s.kind === "select"
 				? { ...buildSelect(s.query, "q", [], env), with: outer }
 				: buildDml(s.dml, "", outer, env, env)

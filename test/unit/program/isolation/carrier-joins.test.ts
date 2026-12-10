@@ -92,10 +92,10 @@ const filling = select(
 /** Statement 1: app.w's c_id inserted from the carrier's rows, or $2 where no row of the carrier equals it. */
 const inserting = (through: boolean): Insert => ({
 	kind: "insert",
-	with: undefined,
+	with: { kind: "none" },
 	table: objectName("app", "w"),
-	alias: undefined,
-	onConflict: undefined,
+	alias: { kind: "table" },
+	onConflict: { kind: "none" },
 	returning: [],
 	columns: ["c_id"],
 	source: {

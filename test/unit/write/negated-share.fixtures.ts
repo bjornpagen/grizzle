@@ -6,6 +6,7 @@ import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
 import type { Cte, CteBody, SqlStatement } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -112,7 +113,7 @@ export const demandReads = (node: SqlStatement | CteBody): number => storedReads
 /** Whether `query` holds a key set: a MATERIALIZED CTE of its own, at any depth, of a DISTINCT core. */
 const holdsKeySet = (query: CteBody): boolean =>
 	Arr.some(
-		Arr.flatMap(sentQueries(query), (q) => q.with?.ctes ?? []),
+		Arr.flatMap(sentQueries(query), (q) => ctesOfWith(q.with)),
 		(cte) =>
 			cte.materialized === "MATERIALIZED" &&
 			cte.query.kind === "select" &&
@@ -154,7 +155,7 @@ const ctesOf = (statement: SqlStatement): ReadonlyArray<Cte> =>
 	statement.kind === "update" ||
 	statement.kind === "delete" ||
 	statement.kind === "merge"
-		? (statement.with?.ctes ?? [])
+		? ctesOfWith(statement.with)
 		: []
 
 /**

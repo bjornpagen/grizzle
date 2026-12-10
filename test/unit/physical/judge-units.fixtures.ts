@@ -10,6 +10,7 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
 import type { Cte, FromItem, FromSource, OperandSelect } from "#compiler/sql/ast.ts"
+import { ctesOfWith } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
@@ -182,7 +183,7 @@ const readsCte = (query: OperandSelect, names: ReadonlySet<string>): boolean => 
  * computed once for the statement they read every unit's rows.
  */
 const statementWide = (query: OperandSelect): ReadonlyArray<Cte> => {
-	const ctes = query.with?.ctes ?? []
+	const ctes = ctesOfWith(query.with)
 	const names = new Set(Arr.map(ctes, (c) => c.name))
 	return Arr.filter(
 		ctes,
