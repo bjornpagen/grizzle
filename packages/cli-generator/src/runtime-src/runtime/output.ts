@@ -948,8 +948,8 @@ const terminalPunctuation: Readonly<RegExp> = regex("[.!?]$", "u")
  * ends in terminal punctuation, a space, then the hint. The text form keeps the hint on its own
  * line after the `Error:` line.
  */
-const withHint = (message: string, hint: Option.Option<string>): string =>
-	Option.match(hint, {
+const withHint = (message: string, error: KnownError, methodRetried: boolean): string =>
+	Option.match(hintOf(error, methodRetried), {
 		onNone: () => message,
 		onSome: (sentence) =>
 			`${terminalPunctuation.test(message) ? message : `${message}.`} ${sentence}`
@@ -983,10 +983,7 @@ const renderErrorJson = (
 		}),
 		kind: error._tag,
 		matched: api?.matched,
-		message: withHint(
-			singleLine(error[CliError.userMessage], credentials),
-			hintOf(error, methodRetried)
-		),
+		message: withHint(singleLine(error[CliError.userMessage], credentials), error, methodRetried),
 		operation,
 		requestId: api?.requestId === undefined ? undefined : singleLine(api.requestId, credentials),
 		retryAfter: api?.retryAfterSeconds,
@@ -1208,11 +1205,18 @@ export class Help extends Context.Service<Help, HelpNotes>()(
 
 const helpBase = CliOutput.defaultFormatter({ colors: false, globalFlags: "summary" })
 
-interface HelpRow {
-	readonly left: string
-	readonly description: string
-	readonly note: Option.Option<string>
-}
+/**
+ * One row of a help table: its flag or argument, its description, and, for a row the command's help notes name, its
+ * parenthesized note.
+ */
+type HelpRow =
+	| { readonly _tag: "Plain"; readonly left: string; readonly description: string }
+	| {
+			readonly _tag: "Noted"
+			readonly left: string
+			readonly description: string
+			readonly note: string
+	  }
 
 /**
  * @formatConstant effect/cli 4.1.4's help table (CliOutput.ts renderTable): each row starts two spaces in.
@@ -1258,17 +1262,17 @@ const renderRows = (rows: Arr.NonEmptyReadonlyArray<HelpRow>, cap: number): stri
 	const leftWidth = (row: HelpRow): number => Math.max(column, cellWidth(row.left) + 1)
 	const noteColumn =
 		Arr.reduce(rows, 0, (end, row) =>
-			Option.isSome(row.note)
+			row._tag === "Noted"
 				? Math.max(end, indent + leftWidth(row) + cellWidth(row.description))
 				: end
 		) + columnGap
 
 	return Arr.join(
 		Arr.map(rows, (row) => {
-			const text = Option.match(row.note, {
-				onNone: () => row.description,
-				onSome: (note) => `${padTo(row.description, noteColumn - indent - leftWidth(row))}(${note})`
-			})
+			const text =
+				row._tag === "Noted"
+					? `${padTo(row.description, noteColumn - indent - leftWidth(row))}(${row.note})`
+					: row.description
 
 			return Str.trimEnd(`${Str.repeat(indent)(" ")}${padTo(row.left, leftWidth(row))}${text}`)
 		}),
@@ -1276,17 +1280,33 @@ const renderRows = (rows: Arr.NonEmptyReadonlyArray<HelpRow>, cap: number): stri
 	)
 }
 
-const argumentRow = (arg: HelpDoc.ArgDoc, notes: HelpNotes): HelpRow => ({
-	description: Option.getOrElse(arg.description, () => "") + (arg.required ? "" : " (optional)"),
-	left: `${arg.name}${arg.variadic ? "..." : ""} ${arg.type}`,
-	note: Rec.get(notes.arguments, arg.name)
-})
+/** A row, noted when `notes` names its flag or argument. */
+const helpRow = (
+	left: string,
+	description: string,
+	notes: { readonly [name: string]: string },
+	name: string
+): HelpRow =>
+	Option.match(Rec.get(notes, name), {
+		onNone: (): HelpRow => ({ _tag: "Plain", description, left }),
+		onSome: (note): HelpRow => ({ _tag: "Noted", description, left, note })
+	})
 
-const flagRow = (flag: HelpDoc.FlagDoc, notes: HelpNotes): HelpRow => ({
-	description: Option.getOrElse(flag.description, () => ""),
-	left: `${Arr.join([`--${flag.name}`, ...flag.aliases], ", ")}${flag.type === "boolean" ? "" : ` ${flag.type}`}`,
-	note: Rec.get(notes.flags, flag.name)
-})
+const argumentRow = (arg: HelpDoc.ArgDoc, notes: HelpNotes): HelpRow =>
+	helpRow(
+		`${arg.name}${arg.variadic ? "..." : ""} ${arg.type}`,
+		Option.getOrElse(arg.description, () => "") + (arg.required ? "" : " (optional)"),
+		notes.arguments,
+		arg.name
+	)
+
+const flagRow = (flag: HelpDoc.FlagDoc, notes: HelpNotes): HelpRow =>
+	helpRow(
+		`${Arr.join([`--${flag.name}`, ...flag.aliases], ", ")}${flag.type === "boolean" ? "" : ` ${flag.type}`}`,
+		Option.getOrElse(flag.description, () => ""),
+		notes.flags,
+		flag.name
+	)
 
 const declaresGlobalFlags = (doc: HelpDoc.HelpDoc): boolean =>
 	doc.commandPath === undefined ||
@@ -1503,7 +1523,7 @@ const parseIdleTimeout = (raw: string, source: string): Effect.Effect<number, Us
 /**
  * `--idle-timeout <seconds>`: the longest wait for a response body's next chunk. An idle timeout is
  * a fact of the operator's network path and its proxies, so only the operator sets it; the flag
- * holds only the operator's value and `effectiveIdleTimeoutSeconds` reads the environment after it.
+ * holds only the operator's value and `effectiveIdleTimeout` reads the environment after it.
  */
 export const idleTimeoutSetting = GlobalFlag.Setting("idle-timeout")({
 	flag: Flag.String("idle-timeout").pipe(
@@ -1524,14 +1544,12 @@ export const idleTimeoutSetting = GlobalFlag.Setting("idle-timeout")({
  * more; anything else is a `UsageError` naming the flag or the variable, never the value. An
  * unprefixed `IDLE_TIMEOUT` is never read.
  */
-export const effectiveIdleTimeoutSeconds = (
-	envPrefix: string
-): Effect.Effect<Option.Option<number>, UsageError> =>
+export const effectiveIdleTimeout = (envPrefix: string): Effect.Effect<IdleLimit, UsageError> =>
 	Effect.gen(function* resolveIdleTimeout() {
 		const setting = yield* Effect.serviceOption(idleTimeoutSetting)
 		const flag = Option.flatten(setting)
 		if (Option.isSome(flag)) {
-			return flag
+			return idleSeconds(flag.value)
 		}
 
 		const name = `${envPrefix}_IDLE_TIMEOUT`
@@ -1540,23 +1558,35 @@ export const effectiveIdleTimeoutSeconds = (
 		)
 
 		if (Option.isNone(env)) {
-			return Option.none()
+			return waitsOnServer
 		}
 
 		const seconds = yield* parseIdleTimeout(env.value, name)
 
-		return Option.some(seconds)
+		return idleSeconds(seconds)
 	})
 
 /**
+ * How long a response body's read waits for its next chunk: as long as its server takes, or the whole seconds of the
+ * effective idle timeout.
+ */
+export type IdleLimit =
+	| { readonly _tag: "WaitsOnServer" }
+	| { readonly _tag: "Seconds"; readonly seconds: number }
+
+const waitsOnServer: IdleLimit = { _tag: "WaitsOnServer" }
+
+const idleSeconds = (seconds: number): IdleLimit => ({ _tag: "Seconds", seconds })
+
+/**
  * A response body read that fails part-way is a truncated body (exit 5). Under an idle timeout, a
- * read that waits longer than `idleSeconds` for its next chunk fails `idleTimeout` (exit 5; design
+ * read that waits longer than `idle` allows for its next chunk fails `idleTimeout` (exit 5; design
  * 9 I5). `Stream.timeoutOrElse` with a failure, because `Stream.timeout` ends a stalled stream
  * successfully. A bodiless response (`isBodiless`) is the empty body and is never read.
  */
 const bodyOf = (
 	response: HttpClientResponse.HttpClientResponse,
-	idleSeconds: Option.Option<number>
+	idle: IdleLimit
 ): Stream.Stream<Uint8Array, ResponseStreamError> => {
 	if (isBodiless(response)) {
 		return Stream.empty
@@ -1566,16 +1596,19 @@ const bodyOf = (
 		Stream.mapError(() => new ResponseStreamError({ reason: "truncated" }))
 	)
 
-	return Option.match(idleSeconds, {
-		onNone: () => body,
-		onSome: (seconds) =>
-			body.pipe(
+	switch (idle._tag) {
+		case "WaitsOnServer": {
+			return body
+		}
+		case "Seconds": {
+			return body.pipe(
 				Stream.timeoutOrElse({
-					duration: Duration.seconds(seconds),
+					duration: Duration.seconds(idle.seconds),
 					orElse: () => Stream.fail(new ResponseStreamError({ reason: "idleTimeout" }))
 				})
 			)
-	})
+		}
+	}
 }
 
 /**
@@ -2277,7 +2310,7 @@ const printDryRun = (
  * operation declares and the operator supplied, never a credential (design D-AD7). Every line the
  * transforms print passes through the run's scrubber (`scrubbedAndSanitized` over the recorded
  * values). Every body read, the error body's included, is bounded by the stream idle timeout
- * (`effectiveIdleTimeoutSeconds`, read before anything is sent). The request and every body read
+ * (`effectiveIdleTimeout`, read before anything is sent). The request and every body read
  * run in one scope. Before the client runs, `send` adds the retry-hint input (the method and
  * whether an `Idempotency-Key` header was sent) to `RunRecord`, when one is provided. An existing
  * `--output <path>` without `--force` is refused before the client runs, so the server never acts
@@ -2370,7 +2403,7 @@ export const send =
 				yield* refuseExisting(target)
 			}
 
-			const idleSeconds = yield* effectiveIdleTimeoutSeconds(envPrefix)
+			const idle = yield* effectiveIdleTimeout(envPrefix)
 			const scrub = (text: string): string => scrubbedAndSanitized(text, scrubbed)
 			const transport = yield* Transport
 			const budget = yield* retryBudget
@@ -2400,7 +2433,7 @@ export const send =
 				Effect.flatMap((response) =>
 					classify(table, response, scrubbed).pipe(
 						Effect.catchTag("ApiResponseError", () =>
-							readErrorBody(bodyOf(response, idleSeconds), scrubbed).pipe(
+							readErrorBody(bodyOf(response, idle), scrubbed).pipe(
 								Effect.catchIf(
 									(error) => error.reason !== "idleTimeout",
 									() => Effect.succeed("")
@@ -2428,7 +2461,7 @@ export const send =
 					}
 
 					return yield* responseBytes(
-						{ bytes: bodyOf(ok, idleSeconds), mediaType },
+						{ bytes: bodyOf(ok, idle), mediaType },
 						eventPlanOf(meta, ok.status, mediaType, stopAt)
 					)
 				})

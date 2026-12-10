@@ -845,13 +845,13 @@ export const actualSetting = (setting: Setting) => {
 			)
 		case "ACME_IDLE_TIMEOUT":
 			return settled(
-				Output.effectiveIdleTimeoutSeconds("ACME").pipe(
+				Output.effectiveIdleTimeout("ACME").pipe(
 					Effect.provideService(
 						ConfigProvider.ConfigProvider,
 						ConfigProvider.fromEnv({ env: { ACME_IDLE_TIMEOUT: setting.raw } })
 					)
 				),
-				(value) => value
+				(limit) => (limit._tag === "Seconds" ? Option.some(limit.seconds) : Option.none())
 			)
 	}
 }

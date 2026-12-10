@@ -66,20 +66,20 @@ export const idleBound = property.explore(aimedRuns, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: "duration: Duration.seconds(seconds),",
+			original: "duration: Duration.seconds(idle.seconds),",
 			replacement: "duration: Duration.infinity,",
 			why: "A body's read is bounded by no idle timeout, so a wait past the bound is waited and the body read whole; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: "{ bytes: bodyOf(ok, idleSeconds), mediaType },",
-			replacement: "{ bytes: bodyOf(ok, Option.none()), mediaType },",
+			original: "{ bytes: bodyOf(ok, idle), mediaType },",
+			replacement: "{ bytes: bodyOf(ok, waitsOnServer), mediaType },",
 			why: "A 2xx body is read under no idle timeout, so a wait past the bound on stdout or into --output is waited; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: "readErrorBody(bodyOf(response, idleSeconds), scrubbed)",
-			replacement: "readErrorBody(bodyOf(response, Option.none()), scrubbed)",
+			original: "readErrorBody(bodyOf(response, idle), scrubbed)",
+			replacement: "readErrorBody(bodyOf(response, waitsOnServer), scrubbed)",
 			why: "An error body's excerpt is read under no idle timeout, so a stalled error body is waited and its run ends with the API error; the property fails."
 		},
 		{
@@ -96,7 +96,7 @@ export const idleBound = property.explore(aimedRuns, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: "\t\tif (Option.isSome(flag)) {\n\t\t\treturn flag\n\t\t}",
+			original: "\t\tif (Option.isSome(flag)) {\n\t\t\treturn idleSeconds(flag.value)\n\t\t}",
 			replacement: "{}",
 			why: "--idle-timeout no longer beats the variable, so a variable the flag overrides decides the read; the property fails."
 		}
