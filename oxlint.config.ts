@@ -35,6 +35,7 @@ const DICTIONARY_MINTS = [
 	"test/types/api/anchor.dictionary.ts",
 	"test/types/api/answered.dictionary.ts",
 	"test/types/api/builder-returns.dictionary.ts",
+	"test/types/api/client-input.dictionary.ts",
 	"test/types/api/config.dictionary.ts",
 	"test/types/api/config-settings.dictionary.ts",
 	"test/types/api/domain-host.dictionary.ts",

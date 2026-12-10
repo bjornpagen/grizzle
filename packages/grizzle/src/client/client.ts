@@ -17,10 +17,15 @@ import {
 import {
 	type CallArgs,
 	type CallError,
+	type ClientArrays,
+	type ClientInput,
 	type CompileError,
-	type InputCheck,
-	type InputOf,
+	type InputCheckOf,
+	type KeyRead,
 	routePath,
+	type ServedArrays,
+	type ServedInput,
+	type ServedParams,
 	type ShapeOf,
 	trusted,
 	type ValueEventOf,
@@ -81,21 +86,38 @@ export type ProgramClient<X, E> = [ShapeOf<X>] extends ["answeredList"]
 
 /**
  * A served program X's once over HTTP (ProgramClient): no argument for a program that takes no input (CallArgs), else
- * its input I inferred apart from X and checked after as X's input exactly (InputCheck), each member refused where the
- * server refuses it, as a served handle's once checks its own.
+ * its input I inferred apart from X and checked after as the input the client sends (ClientArgs), each member refused
+ * where the server refuses it, as a served handle's once checks its own.
  */
 interface OnceClient<X, E> {
 	readonly once: <const I>(
-		...input: CallArgs<I, InputOf<X>, InputCheck<I, X>>
+		...input: ClientArgs<I, X>
 	) => Effect.Effect<ValueOf<X>, CallError | E, HttpClient.HttpClient>
 }
 
 /** A served program X's watch over HTTP (ProgramClient), its input checked as once checks it (OnceClient). */
 interface WatchClient<X, E> {
 	readonly watch: <const I>(
-		...input: CallArgs<I, InputOf<X>, InputCheck<I, X>>
+		...input: ClientArgs<I, X>
 	) => Stream.Stream<Watched<X>, CallError | E, HttpClient.HttpClient>
 }
+
+/**
+ * The arguments of a client's call of a served program X (CallArgs): X's input as the client sends it (ClientInput),
+ * a domain's value at its base and a set over a roster a plain set of its handles, its facts' rows each so
+ * (ClientArrays), checked as a Db handle checks its own (InputCheckOf).
+ */
+type ClientArgs<I, X> = CallArgs<
+	I,
+	ClientInput<ServedInput<X>>,
+	InputCheckOf<
+		I,
+		ClientInput<ServedInput<X>>,
+		ClientArrays<ServedArrays<X>>,
+		ServedParams<X>,
+		KeyRead<X>
+	>
+>
 
 /** The programs a role reached through its login runs: those of its login's workloads over it (ProgramsOf). */
 type ProgramsOfRole<R> =

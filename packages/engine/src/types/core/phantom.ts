@@ -1007,14 +1007,12 @@ export interface ParamType<in out D, out Sql extends SqlTag, out L = D> {
 export type ArgumentOf<X> = X extends { readonly language: infer L } ? L : X
 
 /**
- * A value a parameter may hold: a scalar parameter's host value (a field's host type, a domain
- * over one, a closed handle, a digest's 32 bytes, or a variant's tagged record), or a relation parameter's facts, an
- * array or a Stream with no error or requirement channel. Every argument a ParamsOf map's entries take is one of these,
- * so every ParamArg is.
+ * A scalar's host value that is no record: a text, a number, an exact number or an amount, a vector, bytes (a digest's
+ * 32 among them) or a set of a roster's handles. A domain over one is one of these under its marks (BaseOf). A variant's
+ * tagged record and a range's endpoints are the scalar host values that are records.
  */
-export type ParamValue =
+export type HostScalar =
 	| string
-	| VariantValue
 	| number
 	| bigint
 	| boolean
@@ -1022,6 +1020,16 @@ export type ParamValue =
 	| Money
 	| Vector
 	| Uint8Array
+	| ReadonlySet<string>
+
+/**
+ * A value a parameter may hold: a scalar parameter's host value (HostScalar, a domain over one, a closed handle, a
+ * variant's tagged record or a range), or a relation parameter's facts, an array or a Stream with no error or
+ * requirement channel. Every argument a ParamsOf map's entries take is one of these, so every ParamArg is.
+ */
+export type ParamValue =
+	| HostScalar
+	| VariantValue
 	| RangeValue<number>
 	| RangeValue<bigint>
 	| ReadonlyArray<unknown>

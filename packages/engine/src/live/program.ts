@@ -2,6 +2,7 @@
  * What a served program takes and answers, at the type level, by its program type X: its input, its value and its
  * events, each chosen by the program's shape.
  */
+import type * as Stream from "effect/Stream"
 import type { WrittenCounts } from "#compiler/core/counts.ts"
 import type { Delivering, phantom } from "#compiler/core/phantom.ts"
 import type { EventOfShape, ShapeFailure, ValueEventOfShape } from "#compiler/live/events.ts"
@@ -17,7 +18,9 @@ import type {
 	StoredWritesOf
 } from "#compiler/types/changeset/changeset.ts"
 import type {
+	BaseOf,
 	BundleParams,
+	HostScalar,
 	NoParamsArg,
 	OnlyParams,
 	ParamArg,
@@ -183,38 +186,6 @@ type InputOfProgram<X> =
 			? Input<KeyValues<X> & { readonly [K in keyof KeyValues<X>]: ParamValue }, NoFacts>
 			: Input<ParamArg<ParamsOfProgram<X>>, FactsBy<ArraysTakenBy<X>>>
 
-/**
- * What a caller's input I of a served program X must be: I is inferred from the input alone, apart from X, so a
- * literal's parameters take part in no inference that would widen them ("Front" to string), and checked here after,
- * each member at its own key, so a refusal lands where the input holds it, a variable of a wider type refused where the
- * runtime refuses it, as a literal is:
- * - its members X's input's exactly (InputOf), the runtime reading a record of exactly those (adapter db/input.ts);
- * - its params X's, naming no other parameter (OnlyParams, adapter reader/params.ts readParams), but a key member's,
- *   read by the key's fields alone, so a whole fact of its relation names its key;
- * - its facts those of X's slots (FactsCheck, runtime/write/members.ts memberFactsOf, and the record of no op for a
- *   program that holds none, adapter db/input.ts noFacts): under every op of its slots and no other, an array under
- *   every relation of that op's slots and no other, an empty one where the call states none, each checked as insert,
- *   delete and put check their own, so no fact holds a field beyond its row and no two literal facts share a key with
- *   different values;
- * - a paged member's window a Window.
- */
-export type InputCheck<I, X> = OnlyInputMembers<I, X> & {
-	readonly [K in keyof InputOf<X>]: K extends "facts"
-		? FactsCheck<FactsIn<I>, ArraysTakenBy<X>>
-		: K extends "params"
-			? InputOf<X>[K] & ParamsCheck<I, X>
-			: InputOf<X>[K]
-}
-
-/** An input I holds X's input members alone (InputCheck). */
-type OnlyInputMembers<I, X> = [Exclude<keyof I, keyof InputOf<X>>] extends [never]
-	? unknown
-	: Refusal<"an input holds its params and facts, and a paged member's window, alone">
-
-/** An input I's params name only X's parameters, but a key member's (InputCheck). */
-type ParamsCheck<I, X> =
-	ReadOf<X> extends KeyTarget ? unknown : OnlyParams<ParamsIn<I>, ParamsTakenBy<X>>
-
 /** The parameters an input holds. */
 type ParamsIn<I> = I extends { readonly params: infer P } ? P : unknown
 
@@ -223,7 +194,7 @@ type FactsIn<I> = I extends { readonly facts: infer F } ? F : unknown
 
 /**
  * The served program readers by key, what a workload handle reads its program X by (adapter types/db.ts
- * MemberHandle): each of ShapeOf, RowOf, OutcomeOf, InputOf, InputCheck, ValueOf and EventOf, the program's kind told by
+ * MemberHandle): each of ShapeOf, RowOf, OutcomeOf, InputOf, ValueOf and EventOf, the program's kind told by
  * its keys and its parts read by key (ReadByKey, ProgramByKey, the phantom's members), never by a test of it. A query
  * holds its schema, and a conditional the checker resolves instantiates its operands whole, every relation of the
  * schema with them, once for every query a Db serves. A program's keys tell its kind: an answered member's `answered`, a
@@ -397,7 +368,7 @@ type InputOfRead<X> = X extends unknown
 type InputFrom<P, F> = Input<P, F>
 type WindowFrom<P> = WindowInput<P>
 
-/** Whether a served program X reads by a key (ParamsCheck's KeyTarget), by its keys. */
+/** Whether a served program X reads by a key (KeyTarget), by its keys. */
 export type KeyRead<X> =
 	ByKeys<X> extends true
 		? false extends KeyReads<X>
@@ -409,11 +380,23 @@ export type KeyRead<X> =
 type KeyReads<X> = X extends unknown ? ("kind" extends keyof ReadByKey<X> ? true : false) : never
 
 /**
- * InputCheck over what it reads of X, each part X's alone: its input In (InputOf), its array members A
- * (ArraysTakenBy), its parameters Ps (ParamsTakenBy) and whether it reads by a key (KeyRead), each a ServedInput,
- * ServedArrays, ServedParams and KeyRead of X where a handle reads it. A call checks its input I here once I is inferred,
- * after its program's parts are read: a type over I and X that waits for I holds X, and is instantiated again, X whole,
- * once I is known.
+ * What a caller's input I of a served program must be, by what its call reads of the program: its input In, its array
+ * members A, its parameters Ps and whether it reads by a key, a Db handle's the ServedInput, ServedArrays, ServedParams
+ * and KeyRead of its program X (adapter types/db.ts MemberCalls), a typed client's those of the input it sends
+ * (ClientInput, ClientArrays). I is inferred from the input alone, apart from the program, so a literal's parameters
+ * take part in no inference that would widen them ("Front" to string), and checked here after, once the program's parts
+ * are read (a type over I and X that waits for I holds X, and is instantiated again, X whole, once I is known), each
+ * member at its own key, so a refusal lands where the input holds it, a variable of a wider type refused where the
+ * runtime refuses it, as a literal is:
+ * - its members In's exactly, the runtime reading a record of exactly those (adapter db/input.ts);
+ * - its params In's, naming no other parameter (OnlyParams, adapter reader/params.ts readParams), but a key member's,
+ *   read by the key's fields alone, so a whole fact of its relation names its key;
+ * - its facts those of A's slots (FactsCheck, runtime/write/members.ts memberFactsOf, and the record of no op for a
+ *   program that holds none, adapter db/input.ts noFacts): under every op of its slots and no other, an array under
+ *   every relation of that op's slots and no other, an empty one where the call states none, each checked as insert,
+ *   delete and put check their own, so no fact holds a field beyond its row and no two literal facts share a key with
+ *   different values;
+ * - a paged member's window a Window.
  */
 export type InputCheckOf<I, In, A, Ps, Key extends boolean> = OnlyInputMembersOf<I, In> & {
 	readonly [K in keyof In]: K extends "facts"
@@ -421,6 +404,37 @@ export type InputCheckOf<I, In, A, Ps, Key extends boolean> = OnlyInputMembersOf
 		: K extends "params"
 			? In[K] & (Key extends true ? unknown : OnlyParams<ParamsIn<I>, Ps>)
 			: In[K]
+}
+
+/**
+ * What a typed client (@bjornpagen/grizzle/client) sends for a value T of a served program's input, read off T, the
+ * host type its field gives it: a leaf (Leaf) at its base (BaseOf), so a domain's value is its base's, which the
+ * server's door and PostgreSQL judge, and a set over a roster the plain set of the roster's handles, which the client
+ * encodes by the codes the login's document carries, since the browser holds no domain's mint and no roster; and a
+ * record or an array, at its base, member by member, a row's fields, a variant's arm's and a range's endpoints among
+ * them.
+ */
+export type ClientInput<T> = T extends Leaf ? BaseOf<T> : ClientMembers<BaseOf<T>>
+
+/** A record's or an array's members each its ClientInput, mapped over B itself, so an array stays one, a tuple too. */
+type ClientMembers<B> = { readonly [K in keyof B]: ClientInput<B[K]> }
+
+/**
+ * A value a client sends whole (ClientInput): a scalar's host value that is no record (HostScalar), every domain over
+ * one and every intersection over a primitive with it, a row's key and a relation parameter's Stream.
+ */
+type Leaf = HostScalar | RowKey | Stream.Stream<unknown, unknown>
+
+/**
+ * The array members A (ArraysOf) as a typed client states their facts: each slot's row its ClientInput, its relation
+ * its own, so FactsCheck judges a client's facts as a Db handle's, against the rows the client sends.
+ */
+export type ClientArrays<A> = {
+	readonly [Op in keyof A]: {
+		readonly [N in keyof A[Op]]: Omit<A[Op][N], "row"> & {
+			readonly row: ClientInput<FactsRow<A[Op][N]>>
+		}
+	}
 }
 
 /**

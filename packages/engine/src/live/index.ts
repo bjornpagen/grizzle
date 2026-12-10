@@ -68,7 +68,6 @@ export type {
 	CallArgs,
 	EventOf,
 	Input,
-	InputCheck,
 	InputCheckOf,
 	InputOf,
 	KeyRead,
