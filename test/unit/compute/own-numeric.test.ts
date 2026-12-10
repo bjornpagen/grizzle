@@ -56,7 +56,10 @@ const sourceOf = (s: Source) => {
 			}
 		case "bound":
 			return {
-				operand: field({ kind: "computedNumeric", bound: { digits: s.digits, scale: s.scale } }, "numeric"),
+				operand: field(
+					{ kind: "computedNumeric", bound: { digits: s.digits, scale: s.scale } },
+					"numeric"
+				),
 				bound: { digits: s.digits, scale: s.scale },
 				feature: "a computed numeric" as const
 			}
@@ -64,36 +67,39 @@ const sourceOf = (s: Source) => {
 }
 
 /** A cast into numeric of no typmod is of the computed numeric of the bound its operand proves. */
-export const aCastIntoNumericOfNoTypmodIsTheComputedNumericOfTheBoundItsOperandProves = property.exhaust(box, {
-	box: "numeric(p, s) for every precision 1 to 12 and scale 0 to p, and numeric.within(digits, scale) for digits 0 to 12 and scale 0 to 6, each cast into numeric",
-	needs: {},
-	situations: ["a numeric of a typmod", "a computed numeric"] satisfies ReadonlyArray<Reached<Feature>>,
-	check: (_, c: Case<Feature>) => (drawn) =>
-		Effect.sync(() => {
-			const { operand, bound, feature } = sourceOf(drawn)
-			c.note(feature)
-			const typed = succeeded(
-				typeWith(
-					spelledExpr(computeCore.cast(v("x", operand), testPg.toNumeric).expr),
-					{ x: { kind: "column", type: operand.scalar } },
-					false,
-					baseParams
+export const aCastIntoNumericOfNoTypmodIsTheComputedNumericOfTheBoundItsOperandProves =
+	property.exhaust(box, {
+		box: "numeric(p, s) for every precision 1 to 12 and scale 0 to p, and numeric.within(digits, scale) for digits 0 to 12 and scale 0 to 6, each cast into numeric",
+		needs: {},
+		situations: ["a numeric of a typmod", "a computed numeric"] satisfies ReadonlyArray<
+			Reached<Feature>
+		>,
+		check: (_, c: Case<Feature>) => (drawn) =>
+			Effect.sync(() => {
+				const { operand, bound, feature } = sourceOf(drawn)
+				c.note(feature)
+				const typed = succeeded(
+					typeWith(
+						spelledExpr(computeCore.cast(v("x", operand), testPg.toNumeric).expr),
+						{ x: { kind: "column", type: operand.scalar } },
+						false,
+						baseParams
+					)
 				)
-			)
-			assert.deepEqual(numericBoundOf(typed.root.actual), bound)
-		}),
-	oracle: {
-		kind: "specification",
-		name: "the bound numeric(p, s) states of its values, and the bound a computed numeric declares"
-	},
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/scalar/compute/typing.ts",
-			original:
-				"\t\tif (sameScalarType(to, numericOwnLimits)) {\n\t\t\treturn this.ownNumeric(arg, at)\n\t\t}\n",
-			replacement: "",
-			why: "A cast into numeric of no typmod is of numeric's whole range, numericOwnLimits, whatever its operand proves: numeric(10, 2) cast into numeric is of numeric's own limits, not of its 8 integer and 2 fraction digits."
-		}
-	]
-})
+				assert.deepEqual(numericBoundOf(typed.root.actual), bound)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the bound numeric(p, s) states of its values, and the bound a computed numeric declares"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original:
+					"\t\tif (sameScalarType(to, numericOwnLimits)) {\n\t\t\treturn this.ownNumeric(arg, at)\n\t\t}\n",
+				replacement: "",
+				why: "A cast into numeric of no typmod is of numeric's whole range, numericOwnLimits, whatever its operand proves: numeric(10, 2) cast into numeric is of numeric's own limits, not of its 8 integer and 2 fraction digits."
+			}
+		]
+	})

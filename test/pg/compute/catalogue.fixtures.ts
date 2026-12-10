@@ -420,8 +420,9 @@ const spelledTerm = (name: string, f: TestField, operand: Operand): ScalarTerm =
 			return term
 		case "padded":
 			return computeCore.cast(
-				computeCore.cast(term, testPg.numericOf(maxPaddedScale, operand.spelling.scale))
-			, testPg.toNumeric)
+				computeCore.cast(term, testPg.numericOf(maxPaddedScale, operand.spelling.scale)),
+				testPg.toNumeric
+			)
 		case "negative zero":
 			return computeCore.neg(term)
 	}

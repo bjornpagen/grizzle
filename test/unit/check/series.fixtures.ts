@@ -133,7 +133,10 @@ export const compilesLedger = (shape: LedgerShape): boolean => {
 				id,
 				day: Time.dateOfEpochDay(Type.cast(day, int8)),
 				micros: Num.sub(
-					Logic.least(Type.cast(to, numeric), Type.cast(Num.add(Num.mul(day, dayMicros), dayMicros), numeric)),
+					Logic.least(
+						Type.cast(to, numeric),
+						Type.cast(Num.add(Num.mul(day, dayMicros), dayMicros), numeric)
+					),
 					Logic.greatest(Type.cast(from, numeric), Type.cast(Num.mul(day, dayMicros), numeric))
 				)
 			})
@@ -151,7 +154,10 @@ export const compilesLedger = (shape: LedgerShape): boolean => {
 				id,
 				day: Time.dateOfEpochDay(Type.cast(day, int8)),
 				micros: Num.sub(
-					Logic.least(Type.cast(to, numeric), Type.cast(Num.add(Num.mul(day, dayMicros), dayMicros), numeric)),
+					Logic.least(
+						Type.cast(to, numeric),
+						Type.cast(Num.add(Num.mul(day, dayMicros), dayMicros), numeric)
+					),
 					Logic.greatest(Type.cast(from, numeric), Type.cast(Num.mul(day, dayMicros), numeric))
 				)
 			})

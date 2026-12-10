@@ -27,7 +27,6 @@ import { rangeField } from "#compiler/scalar/range.ts"
 import { searchDescriptor, storedSearchDescriptor } from "#compiler/scalar/search.ts"
 import { sha256Descriptor } from "#compiler/scalar/sha256.ts"
 import { uuidDescriptor } from "#compiler/scalar/uuid.ts"
-import type { Money } from "#compiler/scalar/values/money.ts"
 import type { Cidr, Inet } from "#compiler/scalar/values/net.ts"
 import type { Sha256 } from "#compiler/scalar/values/sha256.ts"
 import type { Uuid } from "#compiler/scalar/values/uuid.ts"
@@ -95,6 +94,7 @@ import type {
 	Infer,
 	InstantField,
 	MintKey,
+	MoneyField,
 	RangeEndpointLike,
 	NaturalField,
 	NoWriting,
@@ -167,6 +167,7 @@ export type {
 	RangeEndpointLike,
 	LiteralOf,
 	MintKey,
+	MoneyField,
 	OwnKeyOf,
 	MintKeys,
 	NaturalDomain,
@@ -287,7 +288,7 @@ export const float4: Field<number, "float4"> = float4Descriptor
 export const float8: Field<number, "float8"> = float8Descriptor
 
 /** money: PostgreSQL's money, its host value a Money. */
-export const money: Field<Money, "money"> = moneyDescriptor
+export const money: MoneyField = moneyDescriptor
 
 /** bool: PostgreSQL's boolean, its host value a boolean. */
 export const bool: Field<boolean, "bool"> = boolDescriptor

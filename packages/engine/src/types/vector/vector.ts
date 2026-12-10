@@ -6,7 +6,7 @@ import type {
 	Origin,
 	ParamOrigin
 } from "#compiler/types/core/phantom.ts"
-import type { Field } from "#compiler/types/fields/field.ts"
+import type { Field, Unsigned } from "#compiler/types/fields/field.ts"
 
 export type { Vector } from "#compiler/scalar/values/vector.ts"
 
@@ -34,7 +34,8 @@ export type { Vector } from "#compiler/scalar/values/vector.ts"
  *
  * A pgvector column of N dimensions.
  */
-export interface VectorField<out N extends number> extends Field<Vector<N>, "vector"> {
+export interface VectorField<out N extends number>
+	extends Field<Vector<N>, "vector">, Unsigned<"vector"> {
 	readonly dimensions: N
 }
 

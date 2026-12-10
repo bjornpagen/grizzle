@@ -1289,7 +1289,10 @@ export const prorationFor = query(Platform).rule((r) => {
 				Logic.when(
 					Num.nonzero(Type.cast(Type.base(Range.width(period, Instant)), numeric)),
 					(width) =>
-						Num.div(Num.mul(Type.cast(Type.base(monthlyPrice), numeric), Type.cast(overlap, numeric)), width),
+						Num.div(
+							Num.mul(Type.cast(Type.base(monthlyPrice), numeric), Type.cast(overlap, numeric)),
+							width
+						),
 					0n
 				),
 				0
@@ -1331,7 +1334,11 @@ export const recognizedIn = query(Platform).rule((r) => {
 			recognized: Num.round(
 				Logic.when(
 					Num.nonzero(Type.cast(Type.base(Range.width(during, Instant)), numeric)),
-					(width) => Num.div(Num.mul(Type.cast(Type.base(amount), numeric), Type.cast(overlap, numeric)), width),
+					(width) =>
+						Num.div(
+							Num.mul(Type.cast(Type.base(amount), numeric), Type.cast(overlap, numeric)),
+							width
+						),
 					0n
 				),
 				0

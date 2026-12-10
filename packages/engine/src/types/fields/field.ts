@@ -14,6 +14,7 @@ import type {
 	Proving
 } from "#compiler/core/phantom.ts"
 import type { CalendarDate } from "#compiler/ir/date.ts"
+import type { UnsignedKind } from "#compiler/ir/desc.ts"
 import type { Instant } from "#compiler/scalar/instant.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import type { NumericHostOf } from "#compiler/scalar/values/convert.ts"
@@ -84,6 +85,28 @@ export interface FieldBase extends Built, FieldMarked, Domained<unknown>, Langua
 /** A calendar date host value, the date field's: its ISO 8601 text (ir/date.ts). */
 export type { CalendarDate } from "#compiler/ir/date.ts"
 
+declare const unsigned: unique symbol
+
+/**
+ * The phantom of a descriptor no declared function's signature takes: the kind of value it is, one of the roster
+ * ownership refuses in a signature (ir/desc.ts unsignedKinds), so the types refuse it where the signature is written
+ * (types/schema/function.ts SignatureRefused) and tell it apart from a descriptor of its SQL type a signature takes: a
+ * pattern's text from text, a computed numeric's bound from numeric.
+ */
+export interface Unsigned<out K extends UnsignedKind> {
+	readonly [unsigned]?: K | undefined
+}
+
+/** The roster entry of a descriptor no signature takes (Unsigned), or never for one a signature takes. */
+export type UnsignedOf<F> = F extends {
+	readonly [unsigned]?: infer K extends UnsignedKind | undefined
+}
+	? Exclude<K, undefined>
+	: never
+
+/** money: PostgreSQL's money, its host value a Money, whose text is the session's locale's (scalar/pg.ts). */
+export type MoneyField = Field<Money, "money"> & Unsigned<"money">
+
 /** date: a calendar day, its host value and language its ISO 8601 text (scalar/date.ts). */
 export type DateField = Field<CalendarDate, "date">
 
@@ -91,21 +114,21 @@ export type DateField = Field<CalendarDate, "date">
  * bytes: PostgreSQL's bytea, its host value a Uint8Array over its own ArrayBuffer, written and read back whole: its SQL
  * type is stored only (StoredOnlySql) (scalar/bytes.ts).
  */
-export type ByteaField = Field<Uint8Array<ArrayBuffer>, "bytea">
+export type ByteaField = Field<Uint8Array<ArrayBuffer>, "bytea"> & Unsigned<"bytea">
 
 /**
  * exactInteger: an integer of any size, the type integer arithmetic delivers, its host type bigint and its SQL type the
  * exact integer's, so a term of it meets every exact integer and the plain integers as arithmetic's does, and a query's
  * exact integer is written into it as it is (scalar/exact.ts).
  */
-export type ExactIntegerField = Field<bigint, "exact integer">
+export type ExactIntegerField = Field<bigint, "exact integer"> & Unsigned<"exact">
 
 /**
  * exactMoney: an amount of money of any size, the type money arithmetic and a money sum deliver, its host type Money and
  * its SQL type exact money's, so a term of it meets exact money and plain money as arithmetic's does, and a query's
  * exact money is written into it as it is (scalar/exact.ts).
  */
-export type ExactMoneyField = Field<Money, "exact money">
+export type ExactMoneyField = Field<Money, "exact money"> & Unsigned<"exact">
 
 /**
  * The SQL types of storage alone, the type level's reading of a capability set of storage only (scalar/registry.ts
@@ -196,7 +219,7 @@ export interface TextField<out Host extends string> extends Field<Host, "text", 
  * str.pattern: a closed relation's text of Text.matches patterns, its host type and domain text, which a pattern
  * term meets as it meets any text.
  */
-export type PatternField = Field<string, "text">
+export type PatternField = Field<string, "text"> & Unsigned<"pattern">
 
 /** The host type of numeric(p, s) at a scale S (scalar/values/convert.ts). */
 export type { NumericHostOf }
@@ -222,7 +245,7 @@ export type NumericField = Field<Numeric, "numeric"> &
  * or an operation's value is of exactly. Its host type and domain are numeric's, Numeric, so its terms meet every
  * numeric's; its bound is a runtime value only.
  */
-export interface NumericBoundField extends Field<Numeric, "numeric"> {
+export interface NumericBoundField extends Field<Numeric, "numeric">, Unsigned<"computedNumeric"> {
 	readonly bound: { readonly digits: number; readonly scale: number }
 }
 
@@ -326,11 +349,8 @@ export type WritingTag = "generated" | "drawn" | "accumulated" | "place"
  * host, Endpoint, and its domain the range of its endpoint's domain, EndpointDomain: over a domain, the domain's
  * domain with the facts it declares, so a range over Cents meets a point of Cents (r.pointIn) as the engine does.
  */
-export interface RangeField<Endpoint, EndpointDomain> extends Field<
-	RangeValue<Endpoint>,
-	"range",
-	RangeValue<EndpointDomain>
-> {
+export interface RangeField<Endpoint, EndpointDomain>
+	extends Field<RangeValue<Endpoint>, "range", RangeValue<EndpointDomain>>, Unsigned<"range"> {
 	readonly width?: RangeWidthOf<Endpoint>
 }
 
@@ -723,7 +743,7 @@ export type ArmTerms<Fields, P, O> = {
  * A set over a roster: bit(n), one bit per code the roster has minted, holes included. Its host value is Bits<C>, and
  * its domain the same, so a set over one roster never meets a set over another.
  */
-export interface BitField<out C> extends Field<Bits<C>, "bit", Bits<C>> {
+export interface BitField<out C> extends Field<Bits<C>, "bit", Bits<C>>, Unsigned<"bit"> {
 	readonly roster: C
 }
 

@@ -3,7 +3,7 @@ import type { Phantom } from "#compiler/core/phantom.ts"
 import type { TextSearchConfiguration, TextSearchWeight } from "#compiler/ir/search.ts"
 import type { SearchDocument, TextQueryValue } from "#compiler/scalar/search.ts"
 import type { InputTerm, ParamNeeds } from "#compiler/types/core/phantom.ts"
-import type { Field, GeneratedField } from "#compiler/types/fields/field.ts"
+import type { Field, GeneratedField, Unsigned } from "#compiler/types/fields/field.ts"
 
 export type { SearchDocument } from "#compiler/scalar/search.ts"
 export type {
@@ -26,10 +26,8 @@ export type {
  * A search document's field: a tsvector of configuration C, tsvector(C)'s, its caller's, and searchDocument's
  * generated field's type.
  */
-export interface SearchDocumentField<out C extends TextSearchConfiguration> extends Field<
-	SearchDocument<C>,
-	"tsvector"
-> {
+export interface SearchDocumentField<out C extends TextSearchConfiguration>
+	extends Field<SearchDocument<C>, "tsvector">, Unsigned<"search"> {
 	readonly configuration: C
 }
 

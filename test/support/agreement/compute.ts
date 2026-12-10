@@ -5500,7 +5500,9 @@ const carriedKept: Arr.NonEmptyReadonlyArray<Drawn> = [
 		"base"
 	),
 	aimAt(
-		termCase(appliedTo("div", { kind: "field", field: "dec" }, termAt(castTerm(decimalTwoFifty, "num")))),
+		termCase(
+			appliedTo("div", { kind: "field", field: "dec" }, termAt(castTerm(decimalTwoFifty, "num")))
+		),
 		"div",
 		"cast"
 	),

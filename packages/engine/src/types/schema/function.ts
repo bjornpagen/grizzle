@@ -10,7 +10,7 @@ import type {
 	HandleOf,
 	Infer,
 	OwnKeyOf,
-	StoredOnlySql,
+	UnsignedOf,
 	WritingTag
 } from "#compiler/types/fields/field.ts"
 
@@ -93,28 +93,21 @@ export type AnyFunction = DeclaredFunction<
 >
 
 /**
- * Whether a field is a type a declared function's signature takes: a value of a base type PostgreSQL passes as it is, a
- * closed id, a digest, or a domain or refined text over one, never a serial or other field of a writing of its own,
- * money, an exact value, bytes, a set, a range or a vector.
+ * Whether a field is a type no declared function's signature takes: a field of a writing of its own, a serial among
+ * them, one whose descriptor is of a kind the roster ownership refuses names (Unsigned, ir/desc.ts unsignedKinds), or a
+ * domain over one, as ownership reads a domain's base (schema/function-own.ts signatureType).
  */
-type SignatureRefused<F> = F extends
-	| { readonly writing: WritingTag }
-	| {
-			readonly sql:
-				| "money"
-				| "exact integer"
-				| "exact money"
-				| "bit"
-				| "range"
-				| "vector"
-				| StoredOnlySql
-	  }
+type SignatureRefused<F> = F extends { readonly writing: WritingTag }
 	? true
-	: false
+	: [UnsignedOf<F>] extends [never]
+		? F extends { readonly base: infer B }
+			? SignatureRefused<B>
+			: false
+		: true
 
 /** The refusal of a field no signature takes (SignatureRefused). */
 type SignatureRefusal =
-	Refusal<"a declared function takes and returns values of a base type, a closed id, a digest, a domain or a refined text over one, or a variant: no serial, money, exact value, bytes, set, range or vector">
+	Refusal<"a declared function takes and returns values of a base type, a closed id, a digest, a domain or a refined text over one, or a variant: no serial, money, exact value, numeric.within bound, pattern, bytes, set, range, vector or search document">
 
 /**
  * Whether a field is a closed id of a subset of its roster, its host type short of the roster's handles: no function's

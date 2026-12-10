@@ -18,7 +18,9 @@ import {
 	type FunctionDesc,
 	type FunctionTypeDesc,
 	type HeadingDesc,
-	type SchemaDesc
+	type SchemaDesc,
+	signatureKindOf,
+	type UnsignedKind
 } from "#compiler/ir/desc.ts"
 
 /**
@@ -44,29 +46,36 @@ export interface OwnedFunction {
  * scale only a stored column's CHECK holds and no cast of a function's value checks, a computed numeric's bound, which
  * no function's body is held to, bytes, a set, a range, a vector or a search document.
  */
-const signatureType = (t: FieldDesc): boolean => {
-	switch (t.kind) {
-		case "pg":
-			return t.type !== "money"
-		case "numeric":
-		case "uuid":
-		case "text":
-		case "closedId":
-		case "sha256":
-		case "variant":
-			return true
-		case "domain":
-			return signatureType(t.base)
-		case "exact":
-		case "computedNumeric":
-		case "bytea":
-		case "pattern":
-		case "range":
-		case "bit":
-		case "vector":
-		case "search":
-			return false
-	}
+const signatureType = (t: FieldDesc): boolean =>
+	t.kind === "domain" ? signatureType(t.base) : signatureTakes[signatureKindOf(t)]
+
+/**
+ * Whether a signature takes a value of each kind, total over FieldDesc's kinds and money (signatureKindOf), so a new
+ * kind states it where it is added; its type makes each entry the roster's word (ir/desc.ts unsignedKinds), false for
+ * a kind the roster names and true for any other, so ownership and the types (types/fields/field.ts Unsigned) read one
+ * list. A domain is read through its base (signatureType).
+ */
+const signatureTakes: {
+	readonly [K in Exclude<FieldDesc["kind"], "domain"> | "money"]: K extends UnsignedKind
+		? false
+		: true
+} = {
+	pg: true,
+	numeric: true,
+	uuid: true,
+	text: true,
+	closedId: true,
+	sha256: true,
+	variant: true,
+	exact: false,
+	computedNumeric: false,
+	pattern: false,
+	bytea: false,
+	range: false,
+	bit: false,
+	vector: false,
+	search: false,
+	money: false
 }
 
 /** The fields an argument or a result's type reads: its value's type, or each field's of its heading, a heading a
@@ -93,7 +102,7 @@ const subsetId = (t: FieldDesc): boolean => {
 const signatureRefused = (loc: SourceLoc): CompileError =>
 	ruleRefused(
 		loc,
-		"a declared function takes and returns values of a base type, a closed id, a digest, a domain or a refined text over one, or a variant: no serial, money, exact value, bytes, set, range or vector"
+		"a declared function takes and returns values of a base type, a closed id, a digest, a domain or a refined text over one, or a variant: no serial, money, exact value, numeric.within bound, pattern, bytes, set, range, vector or search document"
 	)
 
 /**

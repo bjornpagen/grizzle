@@ -239,6 +239,32 @@ export const nestedFields = (desc: FieldDesc, visit: (d: FieldDesc) => void): vo
 }
 
 /**
+ * The values no declared function's signature takes (schema/function-own.ts signatureType), each by the FieldDesc
+ * kind it is of, and money, a pg type: an exact value of any size, whose integers or scale only a stored column's
+ * CHECK holds, a computed numeric's bound and a pattern's text, which no function's body is held to, bytes, a range, a
+ * set, a vector, a search document, and money, whose text is the session's locale's. The types read the same roster
+ * (types/fields/field.ts Unsigned), so a descriptor of one of these is refused where a signature is written.
+ */
+const unsignedKinds = [
+	"exact",
+	"computedNumeric",
+	"pattern",
+	"bytea",
+	"range",
+	"bit",
+	"vector",
+	"search",
+	"money"
+] as const
+export type UnsignedKind = (typeof unsignedKinds)[number]
+
+/** The roster entry a field's own Description is of, a domain's read through its base: its kind, or money for pg's money. */
+export const signatureKindOf = (
+	t: Exclude<FieldDesc, { readonly kind: "domain" }>
+): Exclude<FieldDesc["kind"], "domain"> | "money" =>
+	t.kind === "pg" && t.type === "money" ? "money" : t.kind
+
+/**
  * The containments of the network address types, PostgreSQL's `<<=`, `<<`, `>>=`, `>>` and `&&` over inet and cidr: a
  * network test reads its first operand as a term, so each order of an asymmetric containment has its own name, and a
  * term stands first opposite a literal either way.

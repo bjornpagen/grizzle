@@ -166,9 +166,15 @@ export const operation = (
 		case "nonzero":
 			return { term: computeCore.div(x, x), direct: true }
 		case "nonnegative":
-			return { term: computeCore.sqrt(numeric ? x : computeCore.cast(x, testPg.toNumeric)), direct: numeric }
+			return {
+				term: computeCore.sqrt(numeric ? x : computeCore.cast(x, testPg.toNumeric)),
+				direct: numeric
+			}
 		case "finite":
-			return { term: computeCore.minScale(numeric ? x : computeCore.cast(x, testPg.toNumeric)), direct: numeric }
+			return {
+				term: computeCore.minScale(numeric ? x : computeCore.cast(x, testPg.toNumeric)),
+				direct: numeric
+			}
 	}
 }
 

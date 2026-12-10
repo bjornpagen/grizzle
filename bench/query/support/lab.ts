@@ -152,7 +152,10 @@ export const discretePercentiles = query(Lab).rule((r) => {
 		.match(perStudent, { student, n })
 		.match(scoreOrdinals, { student, score: half.score, ord: half.ord })
 		.match(scoreOrdinals, { student, score: quarter.score, ord: quarter.ord })
-		.where(r.eq(Type.cast(half.ord, numeric), at(0.5)), r.eq(Type.cast(quarter.ord, numeric), at(0.25)))
+		.where(
+			r.eq(Type.cast(half.ord, numeric), at(0.5)),
+			r.eq(Type.cast(quarter.ord, numeric), at(0.25))
+		)
 		.find({ student, median: half.score, lowerQuartile: quarter.score })
 })
 
@@ -204,7 +207,10 @@ export const continuousMedian = query(Lab).rule((r) => {
 		.match(perStudent, { student, n })
 		.match(scoreOrdinals, { student, score: a.score, ord: a.ord })
 		.match(scoreOrdinals, { student, score: b.score, ord: b.ord })
-		.where(r.eq(Type.cast(a.ord, numeric), position("floor")), r.eq(Type.cast(b.ord, numeric), position("ceil")))
+		.where(
+			r.eq(Type.cast(a.ord, numeric), position("floor")),
+			r.eq(Type.cast(b.ord, numeric), position("ceil"))
+		)
 		.find({
 			student,
 			median: Num.add(a.score, Num.mul(frac, Num.sub(b.score, a.score)))

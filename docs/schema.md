@@ -1738,7 +1738,8 @@ export const Lexicon = g.schema("Lexicon", [folded, doubled, summary], [])
   or a result, is a value of the row type itself, a composite. Each field of a heading is a value, rows of another
   heading (an array of that one's row type) or one row of one, so a heading holds another as one composite or as
   many: `Titled` above holds its words, and its row type installs after `Weighted`'s. A value's type is a base type, a
-  closed id, a domain or a refined text over one: a serial, money, an exact value, bytea, a set, a range or a vector is a type error,
+  closed id, a domain or a refined text over one: a serial, money, an exact value, a `numeric.within` bound, a `str.pattern` text,
+  bytea, a set, a range, a vector or a search document is a type error,
   and from JavaScript `Refused` when the schema is owned. A closed id is of its whole roster: one of a subset is refused
   alike, since no body is a value of a subset and the call casts its value to the roster's domain alone, while a
   variant's arm field of a subset is held to it by the variant's domain the call casts to. A heading holds no NULL, so no row is no arm of a type: a
