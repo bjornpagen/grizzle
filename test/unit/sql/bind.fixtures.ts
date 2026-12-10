@@ -103,7 +103,7 @@ import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { keysInOrder } from "#compiler/sql/requests.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
-import { holdsPlaceholder, identityHooks, Transform } from "#compiler/sql/transform.ts"
+import { exprParams, holdsPlaceholder, identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
 import { sourcesOf } from "#test/unit/sql/bind-among.fixtures.ts"
@@ -1513,13 +1513,19 @@ export interface ExcludedCase {
 	readonly valueFirst: boolean
 }
 
-/** The first placeholder of the excluded points; $1 fixes f, $2 and $3 bound b's range. */
-const firstPoint = 4
-
+/**
+ * A level of T at `f = $1 AND b >= $2 [AND b <= $3]` and `c.points` of `b <> $n`: $1 fixes f, $2 and, where the range
+ * has both sides, $3 bound b's range, and the points' placeholders follow the range's, so the statement's placeholders
+ * are $1 to its highest, each one of them read, as a statement PostgreSQL prepares has them.
+ */
 export const excludedStatement = (c: ExcludedCase): Select => {
 	const b = col("t", "b")
+	const range = [
+		binary(">=", b, param(2, types.integer)),
+		...(c.upper ? [binary("<=", b, param(3, types.integer))] : [])
+	]
 	const point = (i: number): Expr => {
-		const value = param(firstPoint + i, types.integer)
+		const value = param(2 + range.length + i, types.integer)
 		return c.valueFirst ? binary("<>", value, b) : binary("<>", b, value)
 	}
 	return select(
@@ -1528,8 +1534,7 @@ export const excludedStatement = (c: ExcludedCase): Select => {
 			[table("app", "t", "t")],
 			[
 				eq(col("t", "f"), param(1, types.integer)),
-				binary(">=", b, param(2, types.integer)),
-				...(c.upper ? [binary("<=", b, param(3, types.integer))] : []),
+				...range,
 				...Array.from({ length: c.points }, (_, i) => point(i))
 			],
 			"a level of T's ranged b, some of its points excluded"
@@ -3170,9 +3175,14 @@ const orArmAt: Readonly<Record<OrArm, (at: number) => Expr>> = {
 	})
 }
 
-/** T's OR of `arms` (`OrArm`), its first arm's placeholders from $1, its second's from $3. */
-export const armedCondition = (arms: readonly [OrArm, OrArm]): Expr =>
-	or([orArmAt[arms[0]](1), orArmAt[arms[1]](3)])
+/**
+ * T's OR of `arms` (`OrArm`), its first arm's placeholders from $1, its second's from the one after the first's last,
+ * so the OR's placeholders are $1 to its highest, each one of them read, as a statement PostgreSQL prepares has them.
+ */
+export const armedCondition = (arms: readonly [OrArm, OrArm]): Expr => {
+	const first = orArmAt[arms[0]](1)
+	return or([first, orArmAt[arms[1]](exprParams(first) + 1)])
+}
 
 /** T read at its OR of `arms` (`armedCondition`). */
 export const armedStatement = (arms: readonly [OrArm, OrArm]): Select =>
@@ -3186,10 +3196,10 @@ export const armedStatement = (arms: readonly [OrArm, OrArm]): Select =>
 	)
 
 /**
- * How a read of T beside an OR of e's arms, `e = $1` or `e > $1` then `e = $3` or `e > $3` (`soughtArms`), seeks T
- * first (sql/bind.ts besideArms): at b's equality with $5 (`equal`), b a column of many values and no key, or at b's
- * membership in ($5, $5) (`placeholders`) or in (0, 0) (`literals`), one value each written twice, which binds as that
- * value's equality (sql/build.ts isIn); or at a's equality with $5 (`key`), T's key, which finds one row at most.
+ * How a read of T beside an OR of e's arms, `e = $1` or `e > $1` then `e = $2` or `e > $2` (`soughtArms`), seeks T
+ * first (sql/bind.ts besideArms): at b's equality with $3 (`equal`), b a column of many values and no key, or at b's
+ * membership in ($3, $3) (`placeholders`) or in (0, 0) (`literals`), one value each written twice, which binds as that
+ * value's equality (sql/build.ts isIn); or at a's equality with $3 (`key`), T's key, which finds one row at most.
  */
 type ArmSeek = "equal" | "placeholders" | "literals" | "key"
 
@@ -3210,35 +3220,35 @@ type SoughtArm = "equal" | "above" | "text"
 
 export const soughtArms: Arr.NonEmptyReadonlyArray<SoughtArm> = ["equal", "above", "text"]
 
-/** T's OR of e's `arms`, the first at $1, the second at $3. */
+/** T's OR of e's `arms`, the first at $1, the second at $2. */
 const soughtCondition = (arms: readonly [SoughtArm, SoughtArm]): Expr =>
 	or(
 		Arr.map([arms[0], arms[1]] as const, (arm, at) => {
 			switch (arm) {
 				case "equal":
-					return eq(col("t", "e"), param(1 + 2 * at, types.integer))
+					return eq(col("t", "e"), param(1 + at, types.integer))
 				case "above":
-					return binary(">", col("t", "e"), param(1 + 2 * at, types.integer))
+					return binary(">", col("t", "e"), param(1 + at, types.integer))
 				case "text":
-					return eq(col("t", "x"), param(1 + 2 * at, types.text))
+					return eq(col("t", "x"), param(1 + at, types.text))
 			}
 		})
 	)
 
-/** The seek `seek` states, as written (`written`), or as the equality it binds as. */
+/** The seek `seek` states at $3, after the OR's two, as written (`written`), or as the equality it binds as. */
 const seekOf = (seek: ArmSeek, written: boolean): Expr => {
-	const five = param(5, types.integer)
+	const three = param(3, types.integer)
 	switch (seek) {
 		case "equal":
-			return eq(col("t", "b"), five)
+			return eq(col("t", "b"), three)
 		case "placeholders":
-			return written ? isIn(col("t", "b"), [five, five]) : eq(col("t", "b"), five)
+			return written ? isIn(col("t", "b"), [three, three]) : eq(col("t", "b"), three)
 		case "literals":
 			return written
 				? isIn(col("t", "b"), [lit.int(0, types.integer), lit.int(0, types.integer)])
 				: eq(col("t", "b"), lit.int(0, types.integer))
 		case "key":
-			return eq(col("t", "a"), five)
+			return eq(col("t", "a"), three)
 	}
 }
 
@@ -3275,10 +3285,10 @@ export const armParams: ReadonlyArray<ReadonlyArray<number>> = Arr.flatMap([0, 1
 )
 
 /**
- * How a take of T in b's order, `SELECT a, b FROM T .. ORDER BY b, a LIMIT $9`, is filtered (`walkStatement`): by
+ * How a take of T in b's order, `SELECT a, b FROM T .. ORDER BY b, a LIMIT $n`, is filtered (`walkStatement`): by
  * nothing (`none`); by `e > a`, a condition of its row alone a partial index holds (`held`); by `e <> $1`, which none
  * holds (`unheld`); by S's EXISTS at `s.k = t.b` (`exists`); from `b > $2` beside `e <> $1` (`started`), and from a
- * page's seek `(b, a) > ($2, $3)` beside it (`paged`); at `e = $1` beside `d = $3`, d a column no B-tree holds
+ * page's seek `(b, a) > ($2, $3)` beside it (`paged`); at `e = $1` beside `d = $2`, d a column no B-tree holds
  * (`keyed`); at `e = $1` and `b <> $2` (`point`), and `b <> $3` too (`points`), from `b >= $2` at `b <> $3`
  * (`bounded`), and at `b <> $2` beside `d = $3` (`beside`); at `e = $1` and `b = $2 OR f = $3` (`arms`); and, its rows
  * DISTINCT, at `e = $1` and `b <> $2` (`distinct`).
@@ -3342,7 +3352,7 @@ const walkConditions: Readonly<Record<WalkFilter, Expr | undefined>> = {
 		]),
 		binary("<>", walkColumn("e"), walkAt(1))
 	]),
-	keyed: and([eq(walkColumn("e"), walkAt(1)), eq(walkColumn("d"), param(3, types.text))]),
+	keyed: and([eq(walkColumn("e"), walkAt(1)), eq(walkColumn("d"), param(2, types.text))]),
 	point: and([eq(walkColumn("e"), walkAt(1)), binary("<>", walkColumn("b"), walkAt(2))]),
 	points: and([
 		eq(walkColumn("e"), walkAt(1)),
@@ -3369,15 +3379,16 @@ const walkConditions: Readonly<Record<WalkFilter, Expr | undefined>> = {
 /** The condition of the take under `filter` (`walkConditions`). */
 export const walkCondition = (filter: WalkFilter): Expr | undefined => walkConditions[filter]
 
-/** A case of the take: its filter (WalkFilter), and whether it states an OFFSET, `OFFSET $8`. */
+/** A case of the take: its filter (WalkFilter), and whether it states an OFFSET, `OFFSET $m`. */
 export interface WalkCase {
 	readonly filter: WalkFilter
 	readonly offset: boolean
 }
 
 /**
- * The take of `c`: `SELECT a, b FROM T WHERE <filter> ORDER BY b, a LIMIT $9`, `OFFSET $8` where it states one, its rows
- * DISTINCT under `distinct`, its LIMIT a page's seek under `paged` and a take's under any other (sql/ast.ts AccessTag).
+ * The take of `c`: `SELECT a, b FROM T WHERE <filter> ORDER BY b, a LIMIT $n`, `OFFSET $m` where it states one, $n the
+ * placeholder after its filter's and $m the one after $n (`walkLimitAt`), its rows DISTINCT under `distinct`, its LIMIT a
+ * page's seek under `paged` and a take's under any other (sql/ast.ts AccessTag).
  */
 export const walkStatement = (c: WalkCase): Select => {
 	const orderBy = [asc(walkColumn("b")), asc(walkColumn("a"))]
@@ -3394,10 +3405,19 @@ export const walkStatement = (c: WalkCase): Select => {
 		limit: orderedLimit(
 			c.filter === "paged" ? "page seek" : "take seek",
 			orderBy,
-			param(9, types.bigint)
+			param(walkLimitAt(c.filter), types.bigint)
 		),
-		offset: c.offset ? rowCount(param(8, types.bigint)) : { kind: "none" }
+		offset: c.offset ? rowCount(param(walkLimitAt(c.filter) + 1, types.bigint)) : { kind: "none" }
 	}
+}
+
+/**
+ * The placeholder of the take's LIMIT under `filter`, the one after its filter's last, so the take's placeholders are $1
+ * to its highest, each one of them read, as a statement PostgreSQL prepares has them; its OFFSET's is the one after it.
+ */
+export const walkLimitAt = (filter: WalkFilter): number => {
+	const where = walkConditions[filter]
+	return (where === undefined ? 0 : exprParams(where)) + 1
 }
 
 /** The values of each of the take's integer placeholders: 0, 1, 2 and NULL (`undefined`). */
@@ -4138,7 +4158,7 @@ export const barrierReaderStatement = (computed: boolean): Select => {
 }
 
 /**
- * A take of T in b's order, `ORDER BY b, a LIMIT $9`, at a comparison of its e with a sublink of the MATERIALIZED CTE
+ * A take of T in b's order, `ORDER BY b, a LIMIT $1`, at a comparison of its e with a sublink of the MATERIALIZED CTE
  * `rv` of S's keys at its b, `t.e > (SELECT rv.k FROM rv WHERE rv.k = t.b)`, the sublink's FROM naming the CTE by an
  * alias of its own, `rv AS y`, where `aliased`, else by its name alone.
  */
@@ -4166,7 +4186,7 @@ export const sublinkCteStatement = (aliased: boolean): Select => {
 			)
 		),
 		orderBy,
-		limit: orderedLimit("take seek", orderBy, param(9, types.bigint)),
+		limit: orderedLimit("take seek", orderBy, param(1, types.bigint)),
 		with: {
 			kind: "ctes",
 			recursive: false,
@@ -4182,7 +4202,7 @@ export const sublinkCteStatement = (aliased: boolean): Select => {
 }
 
 /**
- * A take of T, `SELECT a FROM T WHERE <condition> ORDER BY <order> LIMIT $9`, of each walk the take seeks
+ * A take of T, `SELECT a FROM T WHERE <condition> ORDER BY <order> LIMIT $n`, $n the placeholder after its condition's, of each walk the take seeks
  * (`WalkShape`): `b IN ($1, $2) ORDER BY a, b`, a membership behind the order's first column (`behind`);
  * `v = $1 AND a > $2 ORDER BY v, a`, a vector's equality leading the order before a range of its next column
  * (`led`); `v = $1 ORDER BY a, v`, a vector's equality the order names after another column (`named`).
@@ -4199,6 +4219,7 @@ export const walkShapeStatement = (shape: WalkShape): Select => {
 				? [and([eq(col("t", "v"), integer(1)), binary(">", col("t", "a"), integer(2))]), ["v", "a"]]
 				: [eq(col("t", "v"), integer(1)), ["a", "v"]]
 	const orderBy = Arr.map(order, (c) => asc(col("t", c)))
+	const count = param(exprParams(where) + 1, types.bigint)
 	return {
 		...select(
 			keyedSet(
@@ -4209,7 +4230,7 @@ export const walkShapeStatement = (shape: WalkShape): Select => {
 			)
 		),
 		orderBy,
-		limit: orderedLimit("take seek", orderBy, param(9, types.bigint))
+		limit: orderedLimit("take seek", orderBy, count)
 	}
 }
 
@@ -4319,7 +4340,7 @@ export const foldedTakeStatement = (shape: FoldedTake): Select => {
 				)
 	const projection = { ...operandSelect(inner), fence: "apart" as const }
 	const orderBy = shape === "unordered" ? [] : [asc(col("d", "a"))]
-	const count = shape === "ordered" ? param(9, types.bigint) : lit.int(1, types.bigint)
+	const count = shape === "ordered" ? param(2, types.bigint) : lit.int(1, types.bigint)
 	return {
 		...select(
 			keyedSet(

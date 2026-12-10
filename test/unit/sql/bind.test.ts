@@ -184,6 +184,7 @@ import {
 	type WalkCase,
 	walkCondition,
 	walkFilters,
+	walkLimitAt,
 	walkParams,
 	walkReads,
 	walkStatement,
@@ -1486,7 +1487,7 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 					const pointValues: ReadonlyArray<number | undefined> = [...domain, undefined]
 					for (const [f = 0, lo = 0, hi = 0] of assignments(3, domain)) {
 						for (const points of assignments(drawn.points, pointValues)) {
-							const params = [f, lo, hi, ...points]
+							const params = drawn.upper ? [f, lo, hi, ...points] : [f, lo, ...points]
 							for (const b of [...domain, 4]) {
 								const held = Arr.filter(seeks, (seek) =>
 									Arr.every(
@@ -3662,20 +3663,20 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\t\t\treturn isNonEmpty(served) && served.length === arms.length\n",
 					replacement: "\t\t\treturn isNonEmpty(served)\n",
-					why: "An OR is read by the arms an index serves: T read at b = $1 OR f = $3 is an index scan of b's index alone, which never finds the rows at f = $3, PostgreSQL matching an index to each arm of an OR or using none (indxpath.c generate_bitmap_or_paths)."
+					why: "An OR is read by the arms an index serves: T read at b = $1 OR f = $2 is an index scan of b's index alone, which never finds the rows at f = $2, PostgreSQL matching an index to each arm of an OR or using none (indxpath.c generate_bitmap_or_paths)."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original:
 						"\t\t\t\t\t\t\t\t...served.slice(0, at).map((before) => excludedArm(before.conjuncts))\n",
 					replacement: "",
-					why: "An OR's later arm reads the rows of the arms before it again: T read at b = $1 OR b = $3, at $1 = $3 = 0, reads the row at b = 0 in both seeks, twice, where the OR holds it once."
+					why: "An OR's later arm reads the rows of the arms before it again: T read at b = $1 OR b = $2, at $1 = $2 = 0, reads the row at b = 0 in both seeks, twice, where the OR holds it once."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: 'not({ kind: "isTrue", expr: allOf(arm) })\n',
 					replacement: "not(allOf(arm))\n",
-					why: "A later arm excludes the arms before it by their NOT: T read at b = $1 OR e > $3 reads a row of b NULL and e = 1, at $3 = 0, in no seek, its first arm NULL there and the NOT of it NULL, where the OR holds it by its second arm."
+					why: "A later arm excludes the arms before it by their NOT: T read at b = $1 OR e > $2 reads a row of b NULL and e = 1, at $2 = 0, in no seek, its first arm NULL there and the NOT of it NULL, where the OR holds it by its second arm."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
@@ -3705,9 +3706,9 @@ const armSeekSituation = {
  * beside. A key lookup, which finds one row at most, keeps its OR a filter, and so does a seek one of whose arms binds a
  * text of no byte bound and no digest, whose lookup beside the seek's equalities, which hold no key, the index engine
  * refuses (requests.ts undigestedTexts): qti-pie's upkeep of MatchedTitle, LangValue read at its package, path and
- * start beside an OR binding its value, which 892a195c refused as UnrepresentableKey. Over T read at b = $5,
- * b IN ($5, $5) or b IN (0, 0) beside an OR of two arms, each e = $n, e > $n or x = $n, x such a text: T's items are an
- * index scan of each arm binding b and e where no arm binds x, one index scan of b where one does; at a = $5 one index
+ * start beside an OR binding its value, which 892a195c refused as UnrepresentableKey. Over T read at b = $3,
+ * b IN ($3, $3) or b IN (0, 0) beside an OR of two arms, each e = $n, e > $n or x = $n, x such a text: T's items are an
+ * index scan of each arm binding b and e where no arm binds x, one index scan of b where one does; at a = $3 one index
  * scan of a; and a row of T, each of its columns 0, 1 or NULL and each placeholder 0 or 1, is in exactly one seek where
  * the read holds it, and in none else.
  *
@@ -3778,18 +3779,15 @@ export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualiti
 						const seeks = seeksOf(bound.statement)
 						const condition = soughtHeld(seek, arms)
 						for (const row of armRows) {
-							for (const params of armParams) {
-								for (const five of [0, 1]) {
-									const at = [...params, five]
-									const held = Arr.filter(seeks, (s) =>
-										Arr.every(s, (x) => armHeld(x, row, at) === true)
-									).length
-									assert.equal(
-										held,
-										armHeld(condition, row, at) === true ? 1 : 0,
-										`${Formatter.format(row)} under ${Arr.join(Arr.map(at, String), ", ")}: in ${String(held)} seeks\n${printed}`
-									)
-								}
+							for (const at of assignments(3, [0, 1])) {
+								const held = Arr.filter(seeks, (s) =>
+									Arr.every(s, (x) => armHeld(x, row, at) === true)
+								).length
+								assert.equal(
+									held,
+									armHeld(condition, row, at) === true ? 1 : 0,
+									`${Formatter.format(row)} under ${Arr.join(Arr.map(at, String), ", ")}: in ${String(held)} seeks\n${printed}`
+								)
 							}
 						}
 					}),
@@ -3797,33 +3795,33 @@ export const aSeekWhoseEqualitiesHoldNoKeyReadsItsOrThroughTheOrsArmsItsEqualiti
 				kind: "postgresql",
 				name: "PostgreSQL 19's match of an index path to each arm of an OR (indxpath.c generate_bitmap_or_paths) and its IN list of one value (parse_expr.c transformAExprIn)"
 			},
-			box: "T read at b = $5, b IN ($5, $5), b IN (0, 0) or a = $5 beside an OR of two arms, each e = $n, e > $n or x = $n",
+			box: "T read at b = $3, b IN ($3, $3), b IN (0, 0) or a = $3 beside an OR of two arms, each e = $n, e > $n or x = $n",
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\t\t\t\t: besideEach()\n",
 					replacement: "\t\t\t\t: { arms: () => false, conjuncts: [] }\n",
-					why: "A seek offers no arms: T read at b = $5 beside e = $1 OR e > $3 is one index scan of b, whose filter reads the OR at every row at b = $5, where each arm's search answers b and e (fz2-find1's Index Only Scan by tick_0, the OR of an Allen mask's arms its filter)."
+					why: "A seek offers no arms: T read at b = $3 beside e = $1 OR e > $2 is one index scan of b, whose filter reads the OR at every row at b = $3, where each arm's search answers b and e (fz2-find1's Index Only Scan by tick_0, the OR of an Allen mask's arms its filter)."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\t\t\treturn holdsKey(table, new Set(access.eq.map((b) => b.column)))\n",
 					replacement: "\t\t\treturn false\n",
-					why: "A key lookup offers its arms: T read at a = $5 beside e = $1 OR e > $3 is two seeks of a's key, each reading the one row at a = $5 again, where one lookup finds it."
+					why: "A key lookup offers its arms: T read at a = $3 beside e = $1 OR e > $2 is two seeks of a's key, each reading the one row at a = $3 again, where one lookup finds it."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\t\t\t\t\t.filter((reached) => representable(table, reached))\n",
 					replacement: "",
-					why: "An arm whose lookup binds a text of no byte bound is read: T read at b = $5 beside x = $1 OR e > $3 is a seek of b and x, whose lookup the index engine refuses as UnrepresentableKey (undigestedText), b no key, where the OR stays the filter it was (qti-pie's upkeep of MatchedTitle at 892a195c)."
+					why: "An arm whose lookup binds a text of no byte bound is read: T read at b = $3 beside x = $1 OR e > $2 is a seek of b and x, whose lookup the index engine refuses as UnrepresentableKey (undigestedText), b no key, where the OR stays the filter it was (qti-pie's upkeep of MatchedTitle at 892a195c)."
 				},
 				{
 					file: "packages/engine/src/sql/build.ts",
 					original:
 						'\t\t\t...distinctConjuncts(items, (e) => e.kind !== "literal" && e.kind !== "param").slice(1)\n',
 					replacement: "\t\t\t...items.slice(1)\n",
-					why: "A membership keeps every item: T read at b IN ($5, $5) beside e = $1 OR e > $3 binds b's membership, which no seek's arms stand beside, and its OR is a filter of every row the membership finds."
+					why: "A membership keeps every item: T read at b IN ($3, $3) beside e = $1 OR e > $2 binds b's membership, which no seek's arms stand beside, and its OR is a filter of every row the membership finds."
 				}
 			]
 		}
@@ -3849,10 +3847,10 @@ const walkSituation = {
 /**
  * A take whose walk its level's conditions filter reads its entries through no filter where a split takes them, and in
  * no order where no condition bounds the walk (sql/bind.ts Binder tableEntry, `reach`, pointedOf, besideArms, seekTake,
- * unboundedWalk, `#walkFilter`): over T taken in b's order, `ORDER BY b, a LIMIT $9`, `OFFSET $8` or none (bind.fixtures.ts
+ * unboundedWalk, `#walkFilter`): over T taken in b's order, `ORDER BY b, a LIMIT $n`, `OFFSET $m` or none (bind.fixtures.ts
  * WalkFilter), a walk at `e = $1` around the points its level excludes b at, from a bound of b or none, beside another
- * filter or none, and one by the arms of an OR, is the UNION ALL of seeks, each its own ORDER BY b, a and LIMIT `$9`,
- * `$9 + $8` past the OFFSET, every condition of the read its own; a DISTINCT level's split takes none, its level's
+ * filter or none, and one by the arms of an OR, is the UNION ALL of seeks, each its own ORDER BY b, a and LIMIT `$n`,
+ * `$n + $m` past the OFFSET, every condition of the read its own; a DISTINCT level's split takes none, its level's
  * DISTINCT reading every row; a walk no condition bounds beside a filter its scan reads of each entry, `e <> $1`, gives
  * way to T read whole; and a walk of no filter, of a filter its partial index holds, of S's EXISTS alone, from a bound
  * of b, a page's seek, or at an equality, beside a filter, walks, one read. T's scans and requests are each case's
@@ -3901,7 +3899,9 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 						const taken: SeekTake = read.takes
 							? {
 									orderBy: ["b", "a"],
-									limit: drawn.offset ? "$9::bigint + $8::bigint" : "$9::bigint"
+									limit: drawn.offset
+										? `$${String(walkLimitAt(drawn.filter))}::bigint + $${String(walkLimitAt(drawn.filter) + 1)}::bigint`
+										: `$${String(walkLimitAt(drawn.filter))}::bigint`
 								}
 							: { orderBy: [], limit: undefined }
 						assert.deepEqual(
@@ -3940,41 +3940,41 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\t\t\t\t\t\t\t\ttake: seekTake(folded, access.expr, stated.offset)\n",
 					replacement: "\t\t\t\t\t\t\t\ttake: undefined\n",
-					why: "No seek takes its own rows: the seeks state no ORDER BY and no LIMIT, each a read of every row of its part, which the level then sorts to take $9 of them."
+					why: "No seek takes its own rows: the seeks state no ORDER BY and no LIMIT, each a read of every row of its part, which the level then sorts to take $n of them."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: '\t\t\t: binary("+", limit, offset.count)\n',
 					replacement: "\t\t\t: limit\n",
-					why: "Each seek takes $9 rows, not the $9 + $8 its level reads past its OFFSET: where one seek holds the level's first $9 + $8 rows, the level skips $8 of its $9 and returns $9 - $8 of them or none, short of the rows the seek's later entries hold."
+					why: "Each seek takes $n rows, not the $n + $m its level reads past its OFFSET: where one seek holds the level's first $n + $m rows, the level skips $m of its $n and returns $n - $m of them or none, short of the rows the seek's later entries hold."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original:
 						"\t\t\t\ttaking === undefined ? [] : stated.flat().filter((c) => freeQualifiersOf(c).has(written))\n",
 					replacement: "\t\t\t\t[]\n",
-					why: "A filter of the read stays its level's, above the seeks: each seek takes its first $9 rows before `d = $3` rejects some, the take short of rows that its seeks' later entries hold."
+					why: "A filter of the read stays its level's, above the seeks: each seek takes its first $n rows before `d = $3` rejects some, the take short of rows that its seeks' later entries hold."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original:
 						"\t\t\tif (column === undefined || access.eq.some((b) => b.column === column)) {\n",
 					replacement: "\t\t\tif (true) {\n",
-					why: "No walk is split around its points: the walk at `e = $1` reads b in its filter at each entry, `b <> $2`, and passes every entry at the point before $9 rows are out."
+					why: "No walk is split around its points: the walk at `e = $1` reads b in its filter at each entry, `b <> $2`, and passes every entry at the point before $n rows are out."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original:
 						"\t\tarms: (c: Expr) => exprFacts(c).columns.some((x) => x.table === written),\n",
 					replacement: "\t\tarms: () => false,\n",
-					why: "A walk's OR stays its filter: the walk at `e = $1` tests `b = $2 OR f = $3` at each entry and passes every entry the OR rejects before $9 rows are out."
+					why: "A walk's OR stays its filter: the walk at `e = $1` tests `b = $2 OR f = $3` at each entry and passes every entry the OR rejects before $n rows are out."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original:
 						"\t\t\tthis.#walkFilter(table, written, pools.flat(), stated.flat(), classes, enclosing)\n",
 					replacement: "\t\t\tfalse\n",
-					why: "A walk no condition bounds is kept beside its filter: T walked whole through (b, a) at `e <> $1` reads every entry the filter rejects before $9 rows are out, as many as the index holds."
+					why: "A walk no condition bounds is kept beside its filter: T walked whole through (b, a) at `e <> $1` reads every entry the filter rejects before $n rows are out, as many as the index holds."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
@@ -3993,13 +3993,13 @@ export const aFilteredTakeWalksEachSeekToItsRowsAndReadsInNoOrderWhereNothingBou
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\twalkBounds(table, written, access, conjuncts, enclosing).length === 0\n",
 					replacement: "\ttrue\n",
-					why: "A walk from a bound gives way beside its filter: the take from `b > $2` and the page from its seek read T whole and sort every row, where the walk stops once $9 rows are out."
+					why: "A walk from a bound gives way beside its filter: the take from `b > $2` and the page from its seek read T whole and sort every row, where the walk stops once $n rows are out."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\taccess.eq.length === 0 &&\n",
 					replacement: "\ttrue &&\n",
-					why: "A walk at an equality gives way beside its filter: the take at `e = $1` beside `d = $3` reads every row at e and sorts them, where its walk stops once $9 rows are out."
+					why: "A walk at an equality gives way beside its filter: the take at `e = $1` beside `d = $2` reads every row at e and sorts them, where its walk stops once $n rows are out."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
