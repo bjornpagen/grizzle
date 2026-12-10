@@ -6,6 +6,7 @@ import { wellFormed } from "#compiler/core/text.ts"
 import { pin } from "#pg/pin.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
 import { configureDatabase, devSession, testDatabaseSettings } from "#test/support/pg.ts"
+import { plannerIn, plannerMade } from "#test/support/planner.ts"
 import { memberBudget, sqlNeedFailed } from "#test/support/runner.ts"
 
 /**
@@ -16,7 +17,8 @@ import { memberBudget, sqlNeedFailed } from "#test/support/runner.ts"
  * settings; its build sets them from the owner's own database, so no session is left in it. It states no privilege of
  * PUBLIC's or the owner's: their grants stood only so a clone held across cases, its roles' grants released, read back
  * as its template under the toolchain's fingerprint (Substrate.seat, Substrate.installing), and no case holds a clone
- * across cases any more but in its own rolled-back transaction.
+ * across cases any more but in its own rolled-back transaction. It holds the plan laws' planner (planner.ts plannerIn),
+ * its making part of its content, so every template built over it and every case's clone of one plans through it.
  */
 export const baseTemplate: DatabaseTemplate = Template.database({
 	declaredIn: import.meta,
@@ -24,7 +26,8 @@ export const baseTemplate: DatabaseTemplate = Template.database({
 	content: {
 		postgres: { version: pin.PG_PIN_VERSION, tarball: pin.PG_PIN_SHA256 },
 		vector: pin.PGVECTOR_PIN_VERSION,
-		settings: Arr.map(testDatabaseSettings, ([name, value]) => [name, value])
+		settings: Arr.map(testDatabaseSettings, ([name, value]) => [name, value]),
+		planner: plannerMade
 	},
 	from: Template.cluster,
 	budget: templateNeedBudget,
@@ -32,6 +35,10 @@ export const baseTemplate: DatabaseTemplate = Template.database({
 		Effect.scoped(
 			Effect.gen(function* () {
 				const cluster = yield* memberBudget(target.member)
+				yield* Effect.mapError(
+					plannerIn(cluster, target.name),
+					sqlNeedFailed("grizzle base template", "the planner in its database")
+				)
 				const failed = sqlNeedFailed("grizzle base template", `the settings of ${target.name}`)
 				const admin = yield* Effect.mapError(devSession(cluster, "grizzle base template"), failed)
 				yield* Effect.mapError(configureDatabase(admin, target.name), failed)

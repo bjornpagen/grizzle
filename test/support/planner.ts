@@ -5,12 +5,18 @@
  * extended protocol, the one every test session speaks, a text with `$n` in it asks the call for those values, and
  * EXPLAIN (GENERIC_PLAN) plans at them.
  *
- * It stands in `plannerSchema`, a schema of the substrate's owner in each substrate database, made as the substrate is
- * built (substrate.ts build), PUBLIC given USAGE on the schema and EXECUTE on the function, so any session plans
+ * It stands in `plannerSchema`, a schema of the substrate's owner in every database the harness plans in, made by one
+ * door, `plannerIn`: as the base template every template and every case's clone descends from is built
+ * (substrate/templates.ts baseTemplate), its making part of that template's content, and as a substrate is built in a
+ * database of its own (substrate.ts build), PUBLIC given USAGE on the schema and EXECUTE on the function, so any session plans
  * through it, a world's among them. Never in a session's pg_temp: migrate leaves PUBLIC no TEMPORARY on the database,
  * and no role or login of an installation holds it.
  */
+import { Effect } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
+import type { SqlError } from "#test/support/pg.ts"
+import type { BudgetedCluster } from "#test/support/substrate/budget.ts"
+import { connect, ownerCredentials } from "#test/support/substrate/session.ts"
 
 /** The schema the planner function stands in, in every substrate database. */
 const plannerSchema = quoteIdent("gz_planner")
@@ -30,6 +36,18 @@ export const plannerMade: ReadonlyArray<string> = [
 	`GRANT EXECUTE ON FUNCTION ${plannerSchema}.gz_laws_plan(text) TO PUBLIC`,
 	"COMMIT"
 ]
+
+/** The planner made in `database` (plannerMade), as the cluster's owner: the one door every database gets it by. */
+export const plannerIn = (
+	cluster: BudgetedCluster,
+	database: string
+): Effect.Effect<void, SqlError> =>
+	connect(cluster, { database, credentials: ownerCredentials(cluster), label: "planner" }).pipe(
+		Effect.flatMap((made) =>
+			Effect.forEach(plannerMade, (sql) => made.query(sql, []), { discard: true })
+		),
+		Effect.scoped
+	)
 
 /** The query that plans the statement its one parameter's text holds, through the planner: one cell, the plan. */
 export const lawPlanOf = `SELECT ${plannerSchema}.gz_laws_plan($1::text)::text`

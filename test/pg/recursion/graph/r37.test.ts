@@ -253,6 +253,14 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 		],
 		kills: [
 			{
+				file: "test/support/substrate/templates.ts",
+				original:
+					"\t\tplanner: plannerMade\n\t},\n\tfrom: Template.cluster,\n\tbudget: templateNeedBudget,\n\tbuild: (target) =>\n\t\tEffect.scoped(\n\t\t\tEffect.gen(function* () {\n\t\t\t\tconst cluster = yield* memberBudget(target.member)\n\t\t\t\tyield* Effect.mapError(\n\t\t\t\t\tplannerIn(cluster, target.name),\n",
+				replacement:
+					"\t\tplanner: plannerMade.slice(1)\n\t},\n\tfrom: Template.cluster,\n\tbudget: templateNeedBudget,\n\tbuild: (target) =>\n\t\tEffect.scoped(\n\t\t\tEffect.gen(function* () {\n\t\t\t\tconst cluster = yield* memberBudget(target.member)\n\t\t\t\tyield* Effect.mapError(\n\t\t\t\t\tEffect.succeed(plannerIn),\n",
+				why: "The base template is built without the plan laws' planner, as before the one door, its content changed so it is built again: every case's clone of it, a rolled-back case's among them, plans through a gz_planner schema it does not hold (3F000)."
+			},
+			{
 				file: "packages/engine/src/lower/shapes/attach-recursive/index.ts",
 				original: "\tif (cx.feedback.has(child.id)) {",
 				replacement: "\tif (!cx.feedback.has(child.id)) {",
