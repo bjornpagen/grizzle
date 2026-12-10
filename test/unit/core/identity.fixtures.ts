@@ -110,9 +110,12 @@ const definitionsOf = (name: string) => {
 	const s = schema(name, [K, Pairs, Picks, T], [contained(on(T, "k", "n"), on(Pairs, "k", "n"))])
 	return {
 		schema: s,
-		server: login(s, "desk", [
-			role(s, "writer", { T }, { writes: { T: "insert" }, contexts: [], scope: {} })
-		])
+		server: login(
+			s,
+			"desk",
+			[role(s, "writer", { T }, { writes: { T: "insert" }, contexts: [], scope: {} })],
+			{ connections: 1000, workload: [] }
+		)
 	}
 }
 

@@ -338,7 +338,10 @@ const compiledOf = (change: CaseChange) => {
 	return Arr.map(
 		compiledMembers(
 			changeLogin(
-				login(School, "app", [runner], { workload: [workload(runner, { sign: change })] })
+				login(School, "app", [runner], {
+					connections: 1000,
+					workload: [workload(runner, { sign: change })]
+				})
 			)
 		),
 		({ entry }) => entry.compiled

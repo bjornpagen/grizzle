@@ -8,7 +8,7 @@
  * AcquireRefusal), by the SQLSTATE or the socket's code it carries and never by its words: a connection that was not
  * authenticated is `credentialRefused`, and one that may be had later `unavailable`, each with its reason.
  */
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import type {
 	ApplyError,
 	ExecutionReason,
@@ -82,8 +82,8 @@ const messageErrors: { readonly [K in MessageKind]: (message: string) => CallErr
 type ServerReport = ServerError | BeginRefused | RollbackRefused
 
 /** The SQLSTATE a server's report of a refusal names. */
-const reportedSqlstate = (report: ServerReport): Sqlstate =>
-	report._tag === "ServerError" ? report.sqlstate : report.failure.sqlstate
+const reportedError = (report: ServerReport): ServerError =>
+	report._tag === "ServerError" ? report : report.failure
 
 /** Whether a read's or a write's reason is the server's report of a refusal (ServerReport). */
 const isServerReport = (reason: { readonly _tag: string }): reason is ServerReport =>
@@ -405,35 +405,70 @@ const credentialRefused = (
 	callError("credentialRefused", { message, reason: { _tag: cause } })
 
 /**
- * The SQLSTATEs a server's refusal of a connection names a cause by, each with it: shut down by its administrator,
- * after a crash, or accepting no connection now, a router's connection to it failing among them (08006, PlanetScale's
- * "no primary available" during a failover), `serverDown`; every slot taken, `tooManyConnections`.
+ * The routine of PostgreSQL 19's source that refuses a session past its role's connection limit, 53300
+ * too_many_connections with the message `too many connections for role "<role>"` (src/backend/utils/init/miscinit.c
+ * InitializeSessionUserId): no other 53300 is raised there, the server's every slot taken (src/backend/storage/lmgr/
+ * proc.c InitProcess), its last slots reserved (postinit.c InitPostgres) or a database's limit (postinit.c
+ * CheckMyDatabase).
  */
-const serverCauses: ReadonlyMap<Sqlstate, UnavailableCause> = new Map<Sqlstate, UnavailableCause>([
-	[sqlstates.adminShutdown, "serverDown"],
-	[sqlstates.crashShutdown, "serverDown"],
-	[sqlstates.cannotConnectNow, "serverDown"],
-	[sqlstates.connectionFailure, "serverDown"],
-	[sqlstates.tooManyConnections, "tooManyConnections"]
-])
+const roleLimitRoutine = "InitializeSessionUserId"
 
 /**
- * The one reading of the server's report of a refusal with `sqlstate`, wherever it is met: of a connection's startup,
- * of a read's or a write's statement, BEGIN or ROLLBACK, of a statement of a live source or its leader, and of a
- * session it ended. Class 28 (invalid authorization specification) is `credentialRefused`, 28P01 the password's and
- * any other code of the class the login's; a code serverCauses names, one that may pass, is `unavailable` with its
- * cause; any other is `failed`, since nothing says it passes: a database that does not exist (3D000), a privilege the
- * role lacks (42501), a setting the server holds (55000, 53400) meet the same call again, so none is retried.
+ * The server's refusals of a connection that name a cause, each by its SQLSTATE and the routine that raised it, any
+ * where it names its cause alone, with it, the first that matches a report reading it: shut down by its administrator,
+ * after a crash, or accepting no connection now, a router's connection to it failing among them (08006, PlanetScale's
+ * "no primary available" during a failover), `serverDown`; the login's own connection limit reached (its CONNECTION
+ * LIMIT, core/connections.ts ConnectionLimit), `loginConnectionLimit`; every other slot taken, the server's, its
+ * reserved ones' or a database's, `tooManyConnections`.
  */
-const serverCallError = (sqlstate: Sqlstate, message: string): CallErrorIn<ConnectKind> => {
+const serverCauses: ReadonlyArray<{
+	readonly sqlstate: Sqlstate
+	readonly routine:
+		| { readonly _tag: "any" }
+		| { readonly _tag: "raisedIn"; readonly routine: string }
+	readonly cause: UnavailableCause
+}> = [
+	{ sqlstate: sqlstates.adminShutdown, routine: { _tag: "any" }, cause: "serverDown" },
+	{ sqlstate: sqlstates.crashShutdown, routine: { _tag: "any" }, cause: "serverDown" },
+	{ sqlstate: sqlstates.cannotConnectNow, routine: { _tag: "any" }, cause: "serverDown" },
+	{ sqlstate: sqlstates.connectionFailure, routine: { _tag: "any" }, cause: "serverDown" },
+	{
+		sqlstate: sqlstates.tooManyConnections,
+		routine: { _tag: "raisedIn", routine: roleLimitRoutine },
+		cause: "loginConnectionLimit"
+	},
+	{ sqlstate: sqlstates.tooManyConnections, routine: { _tag: "any" }, cause: "tooManyConnections" }
+]
+
+/**
+ * The one reading of the server's report of a refusal, wherever it is met: of a connection's startup, of a read's or
+ * a write's statement, BEGIN or ROLLBACK, of a statement of a live source or its leader, and of a session it ended.
+ * Class 28 (invalid authorization specification) is `credentialRefused`, 28P01 the password's and any other code of
+ * the class the login's; a report serverCauses names, one that may pass, is `unavailable` with its cause; any other is
+ * `failed`, since nothing says it passes: a database that does not exist (3D000), a privilege the role lacks (42501),
+ * a setting the server holds (55000, 53400) meet the same call again, so none is retried.
+ */
+const serverCallError = (report: ServerError, message: string): CallErrorIn<ConnectKind> => {
+	const sqlstate = report.sqlstate
 	if (sqlstateClass(sqlstate) === sqlstateClass(sqlstates.invalidAuthorizationSpecification)) {
 		return credentialRefused(
 			sqlstate === sqlstates.invalidPassword ? "passwordRefused" : "loginRefused",
 			message
 		)
 	}
-	const cause = serverCauses.get(sqlstate)
-	return cause === undefined ? messageErrors.failed(message) : unavailable(cause, message)
+	return Option.match(
+		Arr.findFirst(
+			serverCauses,
+			(c) =>
+				c.sqlstate === sqlstate &&
+				(c.routine._tag === "any" ||
+					(report.routine._tag === "Said" && report.routine.text === c.routine.routine))
+		),
+		{
+			onNone: () => messageErrors.failed(message),
+			onSome: (named) => unavailable(named.cause, message)
+		}
+	)
 }
 
 /**
@@ -482,7 +517,7 @@ const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn
 		case "CredentialUnavailable":
 			return unavailable("providerUnavailable", message)
 		case "StartupRefused":
-			return serverCallError(refusal.error.sqlstate, message)
+			return serverCallError(refusal.error, message)
 		case "SocketFailed":
 			return socketCallError(refusal.code, message)
 		case "TlsRefused":
@@ -511,7 +546,7 @@ const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn
  */
 const lostCallError = (lost: ConnectionLost, message: string): CallErrorIn<ConnectKind> =>
 	lost.ended.by === "server"
-		? serverCallError(lost.ended.error.sqlstate, message)
+		? serverCallError(lost.ended.error, message)
 		: unavailable("sessionLost", message)
 
 /**
@@ -525,7 +560,7 @@ const leaderCallError = (reason: LeaderReason, message: string): CallErrorIn<Con
 		return connectCallError(reason, message)
 	}
 	if (reason._tag === "ServerError") {
-		return serverCallError(reason.sqlstate, message)
+		return serverCallError(reason, message)
 	}
 	if (
 		reason._tag === "BatchRefused" ||
@@ -533,7 +568,7 @@ const leaderCallError = (reason: LeaderReason, message: string): CallErrorIn<Con
 		reason._tag === "CommitRefused" ||
 		reason._tag === "RollbackRefused"
 	) {
-		return serverCallError(reason.failure.sqlstate, message)
+		return serverCallError(reason.failure, message)
 	}
 	if (reason._tag === "ConnectionLost") {
 		return lostCallError(reason, message)
@@ -576,7 +611,7 @@ export const sourceCallError = (
 		return connectCallError(reason, message)
 	}
 	if (reason._tag === "ServerError") {
-		return serverCallError(reason.sqlstate, message)
+		return serverCallError(reason, message)
 	}
 	if (reason._tag === "LeaderFailed") {
 		return leaderCallError(reason.reason, message)
@@ -607,7 +642,7 @@ export const readCallError = (error: ReadError): FailureOf<"read"> => {
 				return connectCallError(reason, error.message)
 			}
 			if (isServerReport(reason)) {
-				return serverCallError(reportedSqlstate(reason), error.message)
+				return serverCallError(reportedError(reason), error.message)
 			}
 			if (reason._tag === "LawRejected") {
 				return callError(readReading.LawRejected, {
@@ -706,13 +741,13 @@ export const applyCallError = (error: ApplyError): FailureOf<"apply"> => {
 			return isAcquireRefusal(reason)
 				? connectCallError(reason, error.message)
 				: isServerReport(reason)
-					? serverCallError(reportedSqlstate(reason), error.message)
+					? serverCallError(reportedError(reason), error.message)
 					: messageErrors[applyReading[reason._tag]](error.message)
 		}
 		case "ExecutionFailure": {
 			const reason = error.reason
 			return isServerReport(reason)
-				? serverCallError(reportedSqlstate(reason), error.message)
+				? serverCallError(reportedError(reason), error.message)
 				: isInputRefusal(reason)
 					? inputCallError(reason, error.message)
 					: reason._tag === "ParamRejected"

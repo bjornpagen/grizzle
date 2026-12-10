@@ -283,7 +283,10 @@ export const builtOf = (name: string) => {
 		Copied,
 		Passed,
 		programs,
-		login: login(top, "desk", [author], { workload: [workload(author, programs)] })
+		login: login(top, "desk", [author], {
+			connections: 1000,
+			workload: [workload(author, programs)]
+		})
 	}
 }
 

@@ -789,9 +789,20 @@ const worldsOf = (
 							scope: [],
 							loc
 						}),
-						(reader) => admitLoginRoles(desc, { name: "server", roles: [writer, reader], loc })
+						(reader) =>
+							admitLoginRoles(desc, {
+								name: "server",
+								roles: [writer, reader],
+								connections: { kind: "sessions", count: 1000 },
+								loc
+							})
 					)
-				: admitLoginRoles(desc, { name: "server", roles: [writer], loc })
+				: admitLoginRoles(desc, {
+						name: "server",
+						roles: [writer],
+						connections: { kind: "sessions", count: 1000 },
+						loc
+					})
 	)
 	if (!login.ok) {
 		throw new Error(login.error.message)

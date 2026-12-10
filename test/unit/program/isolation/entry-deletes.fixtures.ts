@@ -79,7 +79,10 @@ export const loginOf = (alongside: Alongside) => {
 		)
 		const retire = ChangeSet.empty(retirer).deleteWhere({ Ended: at, First: at })
 		return changeLogin(
-			login(Laws, "app", [claimer, retirer], { workload: [claim, workload(retirer, { retire })] })
+			login(Laws, "app", [claimer, retirer], {
+				connections: 1000,
+				workload: [claim, workload(retirer, { retire })]
+			})
 		)
 	}
 	const retirer = role(Laws, "retirer", wholeEntriesOf(Laws), {
@@ -93,6 +96,9 @@ export const loginOf = (alongside: Alongside) => {
 			? empty.deleteWhere({ Ended: at })
 			: empty.deleteWhere({ Ended: at, Claim: at })
 	return changeLogin(
-		login(Laws, "app", [claimer, retirer], { workload: [claim, workload(retirer, { retire })] })
+		login(Laws, "app", [claimer, retirer], {
+			connections: 1000,
+			workload: [claim, workload(retirer, { retire })]
+		})
 	)
 }

@@ -11,6 +11,7 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { maxStringLength, unwrap } from "#compiler/core/canonical.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { type ClockUnit, postgresEpochMicros } from "#compiler/core/clock.ts"
+import type { ConnectionLimit } from "#compiler/core/connections.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
 import {
 	BlockLines,
@@ -94,6 +95,7 @@ import {
 	type QualifiedFunctionRef,
 	readConditions,
 	type RoleSetting,
+	type RoleAttributes,
 	selectColumns,
 	type SelectCore,
 	type SqlStatement,
@@ -2244,12 +2246,34 @@ const printGrantOn = (on: GrantObjects): string => {
 	}
 }
 
+/** A connection limit as CREATE ROLE and ALTER ROLE spell it, and pg_authid.rolconnlimit holds it: unbounded is -1. */
+export const connectionLimitValue = (limit: ConnectionLimit): number => {
+	switch (limit.kind) {
+		case "sessions":
+			return limit.count
+		case "unbounded":
+			return -1
+	}
+}
+
+/** What CREATE ROLE makes a role, as it spells it after the role's name. */
+const printRoleAttributes = (attributes: RoleAttributes): string => {
+	switch (attributes.kind) {
+		case "login":
+			return `LOGIN NOINHERIT CONNECTION LIMIT ${connectionLimitValue(attributes.connections)}`
+		case "nologin":
+			return "NOLOGIN"
+	}
+}
+
 const printAlterRoleAction = (action: AlterRoleAction): string => {
 	switch (action.kind) {
 		case "set":
 			return `SET ${printRoleSetting(action.setting)}`
 		case "reset":
 			return `RESET ${action.parameter}`
+		case "connectionLimit":
+			return `CONNECTION LIMIT ${connectionLimitValue(action.connections)}`
 	}
 }
 
@@ -3092,7 +3116,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return writeDo(out, captureSwapBlock(statement))
 		case "createRole":
 			return out.line(
-				`CREATE ROLE ${printRole(statement.name)} ${statement.login ? "LOGIN NOINHERIT" : "NOLOGIN"}`
+				`CREATE ROLE ${printRole(statement.name)} ${printRoleAttributes(statement.attributes)}`
 			)
 		case "grantRole":
 			return out.line(

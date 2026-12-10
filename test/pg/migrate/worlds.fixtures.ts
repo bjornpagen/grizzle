@@ -133,7 +133,7 @@ export const versionOf = (name: string, k: Knobs) => {
 		editor,
 		viewer,
 		tally,
-		login: login(ext, k.login, [editor, viewer, tally])
+		login: login(ext, k.login, [editor, viewer, tally], { connections: 1000, workload: [] })
 	}
 }
 

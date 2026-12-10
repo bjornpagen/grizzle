@@ -272,7 +272,10 @@ const nextVersion = (name: string, p: Plan) => {
 		contexts: [],
 		scope: {}
 	})
-	return { schema: value, login: login(value, "readers", [reader]) }
+	return {
+		schema: value,
+		login: login(value, "readers", [reader], { connections: 1000, workload: [] })
+	}
 }
 
 type Next = ReturnType<typeof nextVersion>

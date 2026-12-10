@@ -213,7 +213,10 @@ const logins = (
 		return {
 			schema: fixture.Billing,
 			logins: [
-				login(fixture.Billing, "server", [again], { workload: [workload(again, programs)] })
+				login(fixture.Billing, "server", [again], {
+					connections: 1000,
+					workload: [workload(again, programs)]
+				})
 			],
 			kept: withReads ? [...kept] : []
 		}
@@ -229,8 +232,11 @@ const logins = (
 		logins: [
 			shape.login,
 			Rec.isEmptyRecord(programs)
-				? login(shape.schema, "watcher", [reader])
-				: login(shape.schema, "watcher", [reader], { workload: [workload(reader, programs)] })
+				? login(shape.schema, "watcher", [reader], { connections: 1000, workload: [] })
+				: login(shape.schema, "watcher", [reader], {
+						connections: 1000,
+						workload: [workload(reader, programs)]
+					})
 		],
 		kept: given
 	}

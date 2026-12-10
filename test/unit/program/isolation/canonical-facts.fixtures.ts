@@ -95,6 +95,9 @@ export const canonicalLoginOf = (write: Write) => {
 					)
 		}
 	})()
-	const value = login(top, "app", [writer], { workload: [workload(writer, { member })] })
+	const value = login(top, "app", [writer], {
+		connections: 1000,
+		workload: [workload(writer, { member })]
+	})
 	return changeLogin(value)
 }

@@ -77,7 +77,10 @@ const sheetsShape = (name: string, sealedUnit: boolean) => {
 		)
 	return {
 		schema: base,
-		login: login(base, "app", [writer], { workload: [workload(writer, { found })] })
+		login: login(base, "app", [writer], {
+			connections: 1000,
+			workload: [workload(writer, { found })]
+		})
 	}
 }
 

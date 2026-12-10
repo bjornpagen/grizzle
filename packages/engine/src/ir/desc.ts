@@ -27,6 +27,7 @@ import {
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
 import { clockUnits } from "#compiler/core/clock.ts"
+import { mostConnections, type SessionsLimit } from "#compiler/core/connections.ts"
 import { type CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import { type IdentityDigest, IdentityDigests } from "#compiler/core/fingerprint.ts"
 import {
@@ -2359,6 +2360,8 @@ export type LoginDesc<L = Located> = L & {
 	readonly name: LoginName
 	readonly base: SchemaDesc<L>
 	readonly roles: NonEmptyReadonlyArray<RoleDesc<L>>
+	/** The most sessions of the login PostgreSQL admits at once, its CONNECTION LIMIT. */
+	readonly connections: SessionsLimit
 }
 
 /**
@@ -5019,12 +5022,24 @@ const roleWrittenShape = S.located(
 	)
 )
 
+/** A login's connection limit as it declares it: a count of sessions, from 1 to mostConnections. */
+const sessionsLimitShape: S.Shape<SessionsLimit> = S.tagged<SessionsLimit>()("kind", {
+	sessions: S.struct({
+		count: S.refine(
+			S.positiveInteger,
+			(count) => count <= mostConnections,
+			`a count of sessions of at most ${mostConnections}`
+		)
+	})
+})
+
 const loginDescShape: S.Shape<LoginDesc> = S.located(
 	S.structWith(
 		{
 			name: loginName,
 			base: schemaDescShape,
-			roles: S.nonEmptyUniqueArray(roleDescShape, (r) => r.name, "role names")
+			roles: S.nonEmptyUniqueArray(roleDescShape, (r) => r.name, "role names"),
+			connections: sessionsLimitShape
 		},
 		loc
 	)
@@ -5368,10 +5383,17 @@ const loginDescOver = (
 	login: {
 		readonly name: LoginName
 		readonly roles: NonEmptyReadonlyArray<RoleDesc>
+		readonly connections: SessionsLimit
 		readonly loc: SourceLoc
 	}
 ): LoginDesc =>
-	builtNode({ name: login.name, base, roles: Object.freeze(login.roles), loc: login.loc })
+	builtNode({
+		name: login.name,
+		base,
+		roles: Object.freeze(login.roles),
+		connections: login.connections,
+		loc: login.loc
+	})
 
 /**
  * A login's Description over its base and its roles, each already decoded, as its caller listed them, its name admitted
@@ -5383,6 +5405,7 @@ export const admitLoginRoles = (
 	login: {
 		readonly name: string
 		readonly roles: NonEmptyReadonlyArray<RoleDesc>
+		readonly connections: SessionsLimit
 		readonly loc: SourceLoc
 	}
 ): Result.Result<LoginDesc, CompileError> => {

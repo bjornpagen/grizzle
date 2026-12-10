@@ -71,6 +71,7 @@ export const shopV1 = (name: string, programs: ShopWorkload) => {
 		reader,
 		writer,
 		server: login(s, "server", [reader, writer], {
+			connections: 1000,
 			workload: [
 				workload(s, { customer: Customer }),
 				workload(writer, { addCustomer: ChangeSet.empty(writer).insert(Customer, []) }),
@@ -122,6 +123,7 @@ export const shopV2 = (name: string, programs: ShopWorkload) => {
 		reader,
 		writer,
 		server: login(s, "server", [reader, writer], {
+			connections: 1000,
 			workload: [
 				workload(s, { customer: Customer }),
 				workload(writer, { addCustomer: ChangeSet.empty(writer).insert(Customer, []) }),
@@ -237,6 +239,7 @@ export const ledger = (name: string) => {
 		reader,
 		writer,
 		server: login(s, "server", [reader, writer], {
+			connections: 1000,
 			workload: [
 				workload(s, { customer: Customer }),
 				workload(writer, { addCustomer: ChangeSet.empty(writer).insert(Customer, []) }),
@@ -322,6 +325,7 @@ export const worlds = (name: string) => {
 		viewer,
 		keeper,
 		desk: login(base, "desk", [editor, viewer, keeper], {
+			connections: 1000,
 			workload: [workload(keeper, { keep })]
 		})
 	}

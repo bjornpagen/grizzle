@@ -870,7 +870,9 @@ const worldOver = (
 			readonly role: LoginRole<BuiltRole, readonly []>
 		}> =>
 			Effect.flatMap(
-				Effect.sync(() => loginBuilder(base, unheldLogin, [value])),
+				Effect.sync(() =>
+					loginBuilder(base, unheldLogin, [value], { connections: 1000, workload: [] })
+				),
 				(unserved) =>
 					Effect.map(get(unserved.roles, value.name, "role of the unheld login"), (role) => ({
 						login: unserved,

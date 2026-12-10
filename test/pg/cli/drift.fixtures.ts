@@ -16,6 +16,7 @@ type Planted =
 	| "a privilege granted"
 	| "a role's setting"
 	| "a role's attribute"
+	| "a login's connection limit"
 	| "a membership granted"
 	| "a table in a schema of views"
 	| "a TEMPORARY grant beyond the snapshot"
@@ -37,6 +38,7 @@ const plantsOf = (each: () => Option.Option<Picks>): Plants => ({
 	"a privilege granted": each(),
 	"a role's setting": each(),
 	"a role's attribute": each(),
+	"a login's connection limit": each(),
 	"a membership granted": each(),
 	"a table in a schema of views": each(),
 	"a TEMPORARY grant beyond the snapshot": each(),
@@ -77,6 +79,8 @@ export interface DriftNames {
 	readonly viewer: string
 	readonly keeper: string
 	readonly login: string
+	/** The login's declared connection limit (login(...)'s `connections`). */
+	readonly loginConnections: number
 	readonly viewSchemas: Arr.NonEmptyReadonlyArray<string>
 }
 
@@ -268,6 +272,17 @@ export const changeOf = (kind: Planted, [first, second, third]: Picks, n: DriftN
 					plant: [`ALTER ROLE ${quoteIdent(role)} ${attribute}`],
 					undo: [`ALTER ROLE ${quoteIdent(role)} ${undo}`],
 					named: role,
+					reaches: []
+				}
+				return change
+			}
+			case "a login's connection limit": {
+				/** A limit other than the declared one: unbounded, one session, or one past it. */
+				const other = pickFrom([-1, 1, n.loginConnections + 1] as const, first)
+				const change: Change = {
+					plant: [`ALTER ROLE ${quoteIdent(n.login)} CONNECTION LIMIT ${other}`],
+					undo: [`ALTER ROLE ${quoteIdent(n.login)} CONNECTION LIMIT ${n.loginConnections}`],
+					named: `role ${n.login} connection limit`,
 					reaches: []
 				}
 				return change

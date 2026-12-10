@@ -243,9 +243,12 @@ const stackSchemaOf = (stack: Stack) => {
 	})
 	return {
 		schema: stacked,
-		desk: login(stacked, "desk", [
-			role(stacked, "reader", { W }, { writes: {}, contexts: [], scope: {} })
-		])
+		desk: login(
+			stacked,
+			"desk",
+			[role(stacked, "reader", { W }, { writes: {}, contexts: [], scope: {} })],
+			{ connections: 1000, workload: [] }
+		)
 	}
 }
 

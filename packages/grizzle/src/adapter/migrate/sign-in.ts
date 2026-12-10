@@ -194,7 +194,7 @@ export const snapshotLogins = (
 		const login = new Map<string, boolean>()
 		for (const s of statements) {
 			if (s.kind === "createRole") {
-				login.set(s.name, s.login)
+				login.set(s.name, s.attributes.kind === "login")
 			}
 		}
 		const logins: Array<string> = []

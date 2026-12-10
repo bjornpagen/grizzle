@@ -34,7 +34,12 @@ const builtOf = (name: string) => {
 		{ writes: { Note: "insert" }, contexts: [], scope: {} }
 	)
 	const reader = role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })
-	return { base, scribe, reader, desk: login(base, "desk", [scribe, reader]) }
+	return {
+		base,
+		scribe,
+		reader,
+		desk: login(base, "desk", [scribe, reader], { connections: 1000, workload: [] })
+	}
 }
 
 type Built = ReturnType<typeof builtOf>
@@ -51,7 +56,12 @@ const secondOf = (name: string): Version => {
 	return {
 		schema: base,
 		logins: [
-			login(base, "desk", [role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })])
+			login(
+				base,
+				"desk",
+				[role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })],
+				{ connections: 1000, workload: [] }
+			)
 		]
 	}
 }

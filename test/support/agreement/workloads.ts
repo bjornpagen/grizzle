@@ -100,7 +100,7 @@ const roleSchemas: { readonly [S in SchemaName]: boolean } = {
 }
 
 /**
- * The role of `login(Work, ..., [Writer, Reader, Clerk], { workload: [w] })` a Db opened through the login's served
+ * The role of `login(Work, ..., [Writer, Reader, Clerk], { connections, workload: [w] })` a Db opened through the login's served
  * workload runs a workload over each schema the login holds on: over a role, that role; over the base, a full role.
  */
 const servedRoles: ReadonlyMap<SchemaName, string> = new Map([
@@ -434,7 +434,7 @@ const workloadType = (spec: WorkloadSpec): string =>
  * role of the served login.
  */
 const servedLines = (role: string, i: number): ReadonlyArray<string> => [
-	`export const l${i} = login(Work, "l${i}", [Writer, Reader, Clerk], { workload: [w${i}] })`,
+	`export const l${i} = login(Work, "l${i}", [Writer, Reader, Clerk], { connections: 1000, workload: [w${i}] })`,
 	`export const s${i} = Result.getOrThrow(served<typeof l${i}, "transaction">(file, "l${i}", "transaction"))`,
 	`export const o${i} = Db.open(s${i}.roles.${role}, {})`,
 	`export type d${i} = Expect<Equals<Effect.Success<typeof o${i}>, OpenedAs<(typeof l${i})["roles"]["${role}"]>>>`,

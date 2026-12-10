@@ -954,9 +954,12 @@ const builtOf = (spec: SchemaSpec) => {
 	const value = schemaOf(spec.name, relations)
 	return {
 		schema: value,
-		server: login(value, "server", [
-			role(value, "reader", value.relations, { writes: {}, contexts: [], scope: {} })
-		])
+		server: login(
+			value,
+			"server",
+			[role(value, "reader", value.relations, { writes: {}, contexts: [], scope: {} })],
+			{ connections: 1000, workload: [] }
+		)
 	}
 }
 

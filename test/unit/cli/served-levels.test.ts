@@ -81,9 +81,11 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 				const writer = workWriter()
 				const reporter = reportsWriter()
 				const below = login(Work, "app", [writer], {
+					connections: 1000,
 					workload: [workload(writer, programsOf(c.below, writer))]
 				})
 				const above = login(Reports, "reports", [reporter], {
+					connections: 1000,
 					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
 				})
 				const config = yield* Effect.flatMap(
@@ -193,9 +195,11 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 				const writer = workWriter()
 				const reporter = reportsWriter()
 				const below = login(Work, "app", [writer], {
+					connections: 1000,
 					workload: [workload(writer, programsOf(c.below, writer))]
 				})
 				const above = login(Reports, "reports", [reporter], {
+					connections: 1000,
 					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
 				})
 				const configOf = (withBelow: boolean) =>
@@ -297,9 +301,11 @@ export const aLoginsChangeSetsFrontEndsAreCompiledOnceAcrossTheDraftsPlanAndItsS
 				const writer = workWriter()
 				const reporter = reportsWriter()
 				const below = login(Work, "app", [writer], {
+					connections: 1000,
 					workload: [workload(writer, programsOf(c.below, writer))]
 				})
 				const above = login(Reports, "reports", [reporter], {
+					connections: 1000,
 					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
 				})
 				const { configured, compiled } = yield* compiledOver(
@@ -376,9 +382,11 @@ export const theServedFilesDecodeTheirDraftsSnapshotOnceHoweverManyLoginsCompile
 				const writer = workWriter()
 				const reporter = reportsWriter()
 				const below = login(Work, "app", [writer], {
+					connections: 1000,
 					workload: [workload(writer, programsOf(c.below, writer))]
 				})
 				const above = login(Reports, "reports", [reporter], {
+					connections: 1000,
 					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
 				})
 				const { configured, compiled } = yield* compiledOver(

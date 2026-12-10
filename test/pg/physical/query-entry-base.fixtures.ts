@@ -45,7 +45,10 @@ export const builtOf = (name: string) => {
 		schema: top,
 		viewer,
 		programs: { seen },
-		login: login(top, "server", [viewer], { workload: [workload(viewer, { seen })] })
+		login: login(top, "server", [viewer], {
+			connections: 1000,
+			workload: [workload(viewer, { seen })]
+		})
 	}
 }
 

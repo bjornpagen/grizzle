@@ -602,7 +602,9 @@ export const buildInstall = (
 		const drafting: Array<AnyLogin> = []
 		for (const l of spec.logins) {
 			const members = yield* Effect.forEach(l.roles, (r) => found(roles, r, "role"))
-			logins[l.name] = yield* attempt(`login ${l.name}`, () => login(made.base, l.name, members))
+			logins[l.name] = yield* attempt(`login ${l.name}`, () =>
+				login(made.base, l.name, members, { connections: 1000, workload: [] })
+			)
 			const serving = yield* Effect.forEach(l.roles, (r) =>
 				Effect.gen(function* () {
 					const role = yield* found(specs, r, "role spec")
@@ -620,7 +622,7 @@ export const buildInstall = (
 					made.base,
 					l.name,
 					Arr.map(serving, (s) => s.value),
-					{ workload: Arr.map(serving, (s) => s.served) }
+					{ connections: 1000, workload: Arr.map(serving, (s) => s.served) }
 				)
 			)
 			drafting.push(drafted)

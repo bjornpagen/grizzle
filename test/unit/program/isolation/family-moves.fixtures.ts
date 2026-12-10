@@ -169,6 +169,7 @@ const loginOf = (c: Case): unknown => {
 				})
 			)
 			return login(S, "moves_app", [writer, app], {
+				connections: 1000,
 				workload: [workload(writer, { move }), workload(app, { copy })]
 			})
 		}
@@ -192,7 +193,10 @@ const loginOf = (c: Case): unknown => {
 						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
-					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
+					return login(S, "moves_app", [app], {
+						connections: 1000,
+						workload: [workload(app, { move })]
+					})
 				}
 				case "a counted family apart": {
 					const S = schema(
@@ -212,7 +216,10 @@ const loginOf = (c: Case): unknown => {
 						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
-					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
+					return login(S, "moves_app", [app], {
+						connections: 1000,
+						workload: [workload(app, { move })]
+					})
 				}
 				case "a sequence one unit": {
 					const S = schema(
@@ -232,7 +239,10 @@ const loginOf = (c: Case): unknown => {
 						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
-					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
+					return login(S, "moves_app", [app], {
+						connections: 1000,
+						workload: [workload(app, { move })]
+					})
 				}
 				case "a counted family one unit": {
 					const S = schema(
@@ -252,7 +262,10 @@ const loginOf = (c: Case): unknown => {
 						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
-					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
+					return login(S, "moves_app", [app], {
+						connections: 1000,
+						workload: [workload(app, { move })]
+					})
 				}
 				case "two counted families of one owner apart": {
 					const S = schema(
@@ -273,7 +286,10 @@ const loginOf = (c: Case): unknown => {
 						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
-					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
+					return login(S, "moves_app", [app], {
+						connections: 1000,
+						workload: [workload(app, { move })]
+					})
 				}
 				case "two counted families of one owner one unit": {
 					const S = schema(
@@ -294,7 +310,10 @@ const loginOf = (c: Case): unknown => {
 						{ writes: { [OWNER]: "write", [MEMBER]: "write" }, contexts: [], scope: {} }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])
-					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
+					return login(S, "moves_app", [app], {
+						connections: 1000,
+						workload: [workload(app, { move })]
+					})
 				}
 			}
 	}

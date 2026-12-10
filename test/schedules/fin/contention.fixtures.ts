@@ -65,6 +65,7 @@ const contended = (name: string) => {
 		schema: base,
 		app,
 		server: login(base, "server", [app], {
+			connections: 1000,
 			workload: [
 				workload(app, {
 					noop: ChangeSet.empty(base),

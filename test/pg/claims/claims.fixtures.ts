@@ -425,6 +425,7 @@ export const claimsAt = (name: string) => {
 		presentedOf
 	}
 	const app = login(views, "app", [student, coach], {
+		connections: 1000,
 		workload: [
 			workload(views, {
 				...reads,
@@ -447,6 +448,7 @@ export const claimsAt = (name: string) => {
 		]
 	})
 	const desk = login(views, "desk", [staff], {
+		connections: 1000,
 		workload: [
 			workload(staff, {
 				seedPeople: ChangeSet.empty(staff)

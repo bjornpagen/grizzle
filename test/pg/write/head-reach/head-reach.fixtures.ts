@@ -39,6 +39,7 @@ export const claimsAt = (name: string) => {
 		Claim,
 		base,
 		login: login(base, "claims", [clerk, filer], {
+			connections: 1000,
 			workload: [
 				workload(filer, { file: ChangeSet.empty(filer).insert(filer.relations.Claim, []) })
 			]

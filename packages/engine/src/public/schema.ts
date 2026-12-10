@@ -75,7 +75,7 @@ export {
 } from "#compiler/program/names.ts"
 export type { DerivedNamingInput } from "#compiler/schema/relation.ts"
 export type { LawNamed } from "#compiler/core/phantom.ts"
-export { login } from "#compiler/program/workload/login.ts"
+export { login, loginConnections } from "#compiler/program/workload/login.ts"
 export {
 	insertableNamesOf,
 	wholeEntriesOf,

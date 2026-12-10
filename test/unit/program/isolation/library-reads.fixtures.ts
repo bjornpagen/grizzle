@@ -74,6 +74,9 @@ export const digestLoginOf = ({ primary, declared }: Drawn) => {
 			return r.find({ b, p: r.param("p", Path), d: declared ? Fn.call(doubled, { x: b }) : b })
 		})
 	)
-	const value = login(Digests, "app", [writer], { workload: [workload(writer, { add })] })
+	const value = login(Digests, "app", [writer], {
+		connections: 1000,
+		workload: [workload(writer, { add })]
+	})
 	return changeLogin(value)
 }

@@ -74,22 +74,52 @@ const declaring = schema("Roles", [Item, doubled], [])
 /** Each schema's login over one role, `writer`, and over two, `writer` and `reader`. */
 const logins = {
 	plain: {
-		1: login(plain, "desk", [
-			role(plain, "writer", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} })
-		]),
-		2: login(plain, "desk", [
-			role(plain, "writer", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} }),
-			role(plain, "reader", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} })
-		])
+		1: login(
+			plain,
+			"desk",
+			[role(plain, "writer", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} })],
+			{ connections: 1000, workload: [] }
+		),
+		2: login(
+			plain,
+			"desk",
+			[
+				role(plain, "writer", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} }),
+				role(plain, "reader", wholeEntriesOf(plain), { writes: {}, contexts: [], scope: {} })
+			],
+			{ connections: 1000, workload: [] }
+		)
 	},
 	declaring: {
-		1: login(declaring, "desk", [
-			role(declaring, "writer", wholeEntriesOf(declaring), { writes: {}, contexts: [], scope: {} })
-		]),
-		2: login(declaring, "desk", [
-			role(declaring, "writer", wholeEntriesOf(declaring), { writes: {}, contexts: [], scope: {} }),
-			role(declaring, "reader", wholeEntriesOf(declaring), { writes: {}, contexts: [], scope: {} })
-		])
+		1: login(
+			declaring,
+			"desk",
+			[
+				role(declaring, "writer", wholeEntriesOf(declaring), {
+					writes: {},
+					contexts: [],
+					scope: {}
+				})
+			],
+			{ connections: 1000, workload: [] }
+		),
+		2: login(
+			declaring,
+			"desk",
+			[
+				role(declaring, "writer", wholeEntriesOf(declaring), {
+					writes: {},
+					contexts: [],
+					scope: {}
+				}),
+				role(declaring, "reader", wholeEntriesOf(declaring), {
+					writes: {},
+					contexts: [],
+					scope: {}
+				})
+			],
+			{ connections: 1000, workload: [] }
+		)
 	}
 } as const
 

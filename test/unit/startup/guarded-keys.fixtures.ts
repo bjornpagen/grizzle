@@ -76,7 +76,10 @@ const loginOf = (k: number) => {
 	const load = ChangeSet.empty(writer).insert(writer.relations.U, []).insert(writer.relations.T, [])
 	return {
 		base,
-		server: login(base, "server", [writer], { workload: [workload(writer, { load })] })
+		server: login(base, "server", [writer], {
+			connections: 1000,
+			workload: [workload(writer, { load })]
+		})
 	}
 }
 

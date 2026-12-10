@@ -105,7 +105,9 @@ const loginOf = (literal: Literal) => {
 				return empty.deleteWhere({ Item: { id, price: Money.of(150n) } })
 		}
 	})()
-	return changeLogin(login(Items, "app", [writer], { workload: [workload(writer, { clear })] }))
+	return changeLogin(
+		login(Items, "app", [writer], { connections: 1000, workload: [workload(writer, { clear })] })
+	)
 }
 
 /** The fields the case's deletion states, in field order, each by its text spelled out. */

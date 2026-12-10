@@ -85,6 +85,7 @@ export const write = g.ChangeSet.empty(Member).insert(MyPost, [])
 
 /** The web app's login: the roles it opens and every program it runs. */
 export const Web = g.login(Blog, "web", [Member], {
+	connections: 20,
 	workload: [g.workload(Member, { feed: g.answered(feed), write })]
 })
 
@@ -173,6 +174,7 @@ export const openTasks = g.query(Tracker).rule((r) => {
 export const closeTask = g.ChangeSet.empty(Tracker).put(Task, [])
 
 export const TrackerApp = g.login(Tracker, "tracker", [Teammate], {
+	connections: 20,
 	workload: [g.workload(Teammate, { openTasks: g.answered(openTasks), closeTask })]
 })
 
@@ -298,6 +300,7 @@ export const DriveReader = g.role(Drive, "drive_reader", g.wholeEntriesOf(Drive)
 	scope: {}
 })
 export const DriveApp = g.login(Drive, "drive", [DriveReader], {
+	connections: 20,
 	workload: [g.workload(DriveReader, { folderSizes: g.answered(folderSizes) })]
 })
 
@@ -341,15 +344,19 @@ export const FrontDesk = g.role(Rooms, "front_desk", g.wholeEntriesOf(Rooms), {
 })
 export const book = g.ChangeSet.empty(Rooms).insert(Booking, [])
 export const RoomsApp = g.login(Rooms, "rooms", [FrontDesk], {
+	connections: 20,
 	workload: [g.workload(FrontDesk, { book })]
 })
 
 /** A role of its login's own name, which the login refuses as generate does. */
 export const sameName = () =>
-	// @ts-expect-error -- refusal: a login's roles are named apart from it: give the role or the login another name
-	g.login(Rooms, "rooms", [
-		g.role(Rooms, "rooms", g.wholeEntriesOf(Rooms), { writes: {}, contexts: [], scope: {} })
-	])
+	g.login(
+		Rooms,
+		"rooms",
+		// @ts-expect-error -- refusal: a login's roles are named apart from it: give the role or the login another name
+		[g.role(Rooms, "rooms", g.wholeEntriesOf(Rooms), { writes: {}, contexts: [], scope: {} })],
+		{ connections: 20, workload: [] }
+	)
 
 const toMicros = g.mintOf(microsKey)
 const PaymentId = g.str.regex("^pi_[0-9A-Za-z]{1,64}$")
@@ -390,6 +397,7 @@ export const Meter = g.role(Credits, "meter", g.wholeEntriesOf(Credits), {
 	scope: {}
 })
 export const MeteringApp = g.login(Credits, "metering", [Meter], {
+	connections: 20,
 	workload: [g.workload(Meter, { charge })]
 })
 
@@ -431,6 +439,7 @@ export const Bookkeeper = g.role(Books, "bookkeeper", g.wholeEntriesOf(Books), {
 	scope: {}
 })
 export const BooksApp = g.login(Books, "books", [Bookkeeper], {
+	connections: 20,
 	workload: [g.workload(Bookkeeper, { record })]
 })
 
@@ -496,6 +505,7 @@ export const Cashier = g.role(Invoices, "cashier", g.wholeEntriesOf(Invoices), {
 	scope: {}
 })
 export const BillingApp = g.login(Invoices, "billing", [Cashier], {
+	connections: 20,
 	workload: [g.workload(Cashier, { invoice: g.answered(invoice), pay })]
 })
 
@@ -532,6 +542,7 @@ export const Gate = g.role(Auth, "gate", g.wholeEntriesOf(Auth), {
 	scope: {}
 })
 export const AuthApp = g.login(Auth, "auth", [Gate], {
+	connections: 20,
 	workload: [g.workload(Gate, { signIn })]
 })
 
@@ -580,6 +591,7 @@ export const Clerk = g.role(Shop, "clerk", g.wholeEntriesOf(Shop), {
 	scope: {}
 })
 export const ShopApp = g.login(Shop, "shop", [Clerk], {
+	connections: 20,
 	workload: [g.workload(Clerk, { liveOrders: g.answered(liveOrders), cancel, setQuantity })]
 })
 
@@ -619,6 +631,7 @@ export const Analyst = g.role(Reporting, "analyst", g.wholeEntriesOf(Reporting),
 	scope: {}
 })
 export const UsageApi = g.login(Reporting, "usage_api", [Analyst], {
+	connections: 20,
 	workload: [
 		g.workload(Analyst, {
 			callLog: g.answered(g.paged(callLog)),
@@ -665,9 +678,10 @@ export const Editor = g.role(Catalog, "editor", g.wholeEntriesOf(Catalog), {
 	scope: {}
 })
 export const SchoolApp = g.login(School, "school", [Registrar], {
+	connections: 20,
 	workload: [g.workload(Registrar, { myCourses: g.answered(myCourses) })]
 })
-export const CatalogApp = g.login(Catalog, "catalog", [Editor])
+export const CatalogApp = g.login(Catalog, "catalog", [Editor], { connections: 20, workload: [] })
 
 /** "only the holder of its key can make values of it". */
 const price: g.Infer<typeof Micros> = toMicros(2_500_000n)
@@ -691,6 +705,9 @@ const stored = Result.getOrThrow(
 assert.deepEqual(stored.Entry, [{ id: "JE-1", memo: "Rent", postings: 2n, total: 0n }])
 
 /** A search indexer reads every post; it writes nothing. */
-export const Indexer = g.login(Blog, "indexer", [
-	g.role(Blog, "crawler", g.wholeEntriesOf(Blog), { writes: {}, contexts: [], scope: {} })
-])
+export const Indexer = g.login(
+	Blog,
+	"indexer",
+	[g.role(Blog, "crawler", g.wholeEntriesOf(Blog), { writes: {}, contexts: [], scope: {} })],
+	{ connections: 2, workload: [] }
+)

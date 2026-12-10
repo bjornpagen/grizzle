@@ -77,7 +77,13 @@ const worldOf = (drawn: Drawn) => {
 					return r.match(Source, { id, v: value }).find({ id, v: value })
 				})
 			)
-			return { S, app: login(S, "app", [writer], { workload: [workload(writer, { copy })] }) }
+			return {
+				S,
+				app: login(S, "app", [writer], {
+					connections: 1000,
+					workload: [workload(writer, { copy })]
+				})
+			}
 		}
 		case "a group by a non-key": {
 			const S = schema(
@@ -99,7 +105,13 @@ const worldOf = (drawn: Drawn) => {
 						.find({ doc: r.param("to", int4), k })
 				})
 			)
-			return { S, app: login(S, "app", [writer], { workload: [workload(writer, { copy })] }) }
+			return {
+				S,
+				app: login(S, "app", [writer], {
+					connections: 1000,
+					workload: [workload(writer, { copy })]
+				})
+			}
 		}
 	}
 }

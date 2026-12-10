@@ -234,7 +234,10 @@ export const writingWorld = <
 	const app = trusted<
 		Role<B, "app", RoleRelations<HeldOf<B>>, string, string, DeclaredContexts<C>, C[number]>
 	>(role(reality, "app", relations, { writes, contexts: declared, scope: {} }))
-	return { app, server: login(base, "server", [app], { workload: [workload(app, programs)] }) }
+	return {
+		app,
+		server: login(base, "server", [app], { connections: 1000, workload: [workload(app, programs)] })
+	}
 }
 /** The full world of a schema of B's relations whose login's workload holds P, as fullWorld types it. */
 export type FullWorld<

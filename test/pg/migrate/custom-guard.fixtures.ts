@@ -291,7 +291,10 @@ export const draftedSlot = (where: "at" | "before") =>
 				{ Sets, Other },
 				{ writes: { Sets: "insert", Other: "insert" }, contexts: [], scope: {} }
 			)
-			return { schema: base, logins: [login(base, "desk", [writer])] }
+			return {
+				schema: base,
+				logins: [login(base, "desk", [writer], { connections: 1000, workload: [] })]
+			}
 		}
 		const { m } = yield* installFirst("drafted_guard", (name) => ({
 			version: versionOf(name, false)
@@ -425,7 +428,10 @@ export const levelDropAfterDataStep = Effect.gen(function* () {
 			{ Sets },
 			{ writes: { Sets: "insert" }, contexts: [], scope: {} }
 		)
-		return { schema: level, logins: [login(level, "desk", [writer])] }
+		return {
+			schema: level,
+			logins: [login(level, "desk", [writer], { connections: 1000, workload: [] })]
+		}
 	}
 	const rootAlone = (name: string): Version => {
 		const base = rootOf(name)
@@ -435,7 +441,10 @@ export const levelDropAfterDataStep = Effect.gen(function* () {
 			{ Note },
 			{ writes: { Note: "insert" }, contexts: [], scope: {} }
 		)
-		return { schema: base, logins: [login(base, "desk", [writer])] }
+		return {
+			schema: base,
+			logins: [login(base, "desk", [writer], { connections: 1000, workload: [] })]
+		}
 	}
 	const { m } = yield* installFirst("level_guard", (name) => ({ version: levelled(name) }))
 	const table = printObjectName(m.names.relation("Sets"))

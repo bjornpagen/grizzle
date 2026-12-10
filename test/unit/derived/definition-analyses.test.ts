@@ -97,7 +97,10 @@ const loginOf = (depth: number, entries: 1 | 2) => {
 				)
 	return succeeded(
 		ownLogin(
-			defined(loginDescOf(login(Base, "server", [reader])), "the case's login describes itself")
+			defined(
+				loginDescOf(login(Base, "server", [reader], { connections: 1000, workload: [] })),
+				"the case's login describes itself"
+			)
 		),
 		"the case's login is owned"
 	)

@@ -127,7 +127,7 @@ const versionAt = (version: 0 | 1) => (name: string) => {
 		contexts: [],
 		scope: {}
 	})
-	return { schema: s, logins: [login(s, "desk", [writer])] }
+	return { schema: s, logins: [login(s, "desk", [writer], { connections: 1000, workload: [] })] }
 }
 
 /** The first version of a case's schema. */

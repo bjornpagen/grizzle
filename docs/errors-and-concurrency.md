@@ -417,7 +417,11 @@ fails with its `CallError`, by its `_tag`:
   - `serverDown`: 57P01 (admin_shutdown), 57P02 (crash_shutdown), 57P03 (cannot_connect_now: starting, recovering
     or stopping) or 08006 (connection_failure: a router in front of the server reaching none now, as PlanetScale's
     proxy answers "no primary available" during a failover);
-  - `tooManyConnections`: 53300, the server's or the role's connection limit;
+  - `loginConnectionLimit`: 53300 raised for the login's own role, its declared `connections` sessions already open
+    (PostgreSQL's `too many connections for role`): the login's limit, not the server's, so raise the login's
+    `connections` or shrink its pools;
+  - `tooManyConnections`: 53300 for every other slot taken, the server's `max_connections`, its reserved slots or a
+    database's connection limit;
   - `providerUnavailable`: your `password` or `bearer` Effect's provider could not answer now (`CredentialUnavailable`),
     so nothing was sent;
   - `layerReleased`: the `DbLayer` the Db was opened under, a live read's among them, or the `LiveSource` layer a live

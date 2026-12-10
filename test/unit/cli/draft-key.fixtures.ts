@@ -76,7 +76,7 @@ const customersByName = g.query(shop).rule((r) => {
 		.find({ id: c.id, name: c.name })
 })
 
-export const server = g.login(shop, "server", [reader, writer], {
+export const server = g.login(shop, "server", [reader, writer], { connections: 1000,
 	workload: [
 		g.workload(shop, { customer: Customer, customersByName }),
 		g.workload(writer, { addCustomer: g.ChangeSet.empty(writer).insert(Customer, []) })

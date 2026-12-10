@@ -184,7 +184,7 @@ const loginOf = (size: Size, base: AnySchema, made: ReturnType<typeof schemaOf>)
 			Arr.map(Arr.take(made.ordinary, size.programs), (r) => [`by${r.name}`, r] as const)
 		)
 	)
-	return login(base, "server", [first, ...rest], { workload: [programs] })
+	return login(base, "server", [first, ...rest], { connections: 1000, workload: [programs] })
 }
 
 /** A socket whose connect fails at once, so a command that connects is refused before anything leaves the process. */

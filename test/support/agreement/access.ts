@@ -7,6 +7,7 @@ import { Array as Arr, Effect, Result as EffectResult, Record as Rec } from "eff
 import { openOptions } from "#adapter/db/served.ts"
 import { readServedRole } from "#adapter/pool/served.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
+import type { SessionsLimit } from "#compiler/core/connections.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { type WriteMode, writeModes, writtenNames } from "#compiler/ir/desc.ts"
@@ -833,7 +834,12 @@ interface SchemaTaking {
 		relations: Readonly<Record<string, EntryValue>>,
 		definition: FullDefinition
 	): unknown
-	login(base: unknown, name: string, roles: readonly [AnyRole], options: readonly []): unknown
+	login(
+		base: unknown,
+		name: string,
+		roles: readonly [AnyRole],
+		options: { readonly connections: SessionsLimit; readonly workload: readonly [] }
+	): unknown
 	extend(
 		base: unknown,
 		name: string,
@@ -869,7 +875,7 @@ const overVerdictOf = (spec: AccessSpec, first: AnyRole, builder: SchemaTaker): 
 					base,
 					"over",
 					[role(level, "taken", { Account }, { writes: {}, contexts: [], scope: {} })],
-					[]
+					{ connections: { kind: "sessions", count: 1000 }, workload: [] }
 				)
 			case "schema.extend":
 				return schemaTaking.extend([base], "Over", [], [], [])
@@ -892,7 +898,8 @@ const overVerdictOf = (spec: AccessSpec, first: AnyRole, builder: SchemaTaker): 
 const admittedLogin: (
 	base: AnySchema,
 	name: string,
-	roles: readonly [AnyRole, ...ReadonlyArray<AnyRole>]
+	roles: readonly [AnyRole, ...ReadonlyArray<AnyRole>],
+	options: { readonly connections: number; readonly workload: readonly [] }
 ) => AnyLogin = loginValue
 
 const verdictOf = (spec: AccessSpec): AccessVerdict => {
@@ -909,7 +916,7 @@ const verdictOf = (spec: AccessSpec): AccessVerdict => {
 		(q) => compileTemplate(q, programRole, testCompile)
 	)
 	const level = spec.level === "Reports" ? Reports : Work
-	const built = admittedLogin(level, "agreement", values)
+	const built = admittedLogin(level, "agreement", values, { connections: 1000, workload: [] })
 	const first = spec.roles[0].name
 	const opened: unknown =
 		spec.opener === "served role"
@@ -1186,7 +1193,7 @@ const overLines = (
 			case "role":
 				return `role(${base}, "b${i}", { Account }, { writes: {}, contexts: [], scope: {} })`
 			case "login":
-				return `login(${base}, "b${i}", [role(${spec.level}, "c${i}", { Account }, { writes: {}, contexts: [], scope: {} })])`
+				return `login(${base}, "b${i}", [role(${spec.level}, "c${i}", { Account }, { writes: {}, contexts: [], scope: {} })], { connections: 1000, workload: [] })`
 			case "schema.extend":
 				return `schema.extend([${base}], "Over", [], [])`
 			case "wholeEntriesOf":
@@ -1271,7 +1278,7 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 			([r, kept]) =>
 				`export type k${i}_${r.name} = Expect<Equals<(typeof R${i}_${r.name})["statements"][number], ${keptUnion(spec.level, kept)}>>`
 		),
-		`export const L${i} = login(${spec.level}, "l${i}", [${Arr.join(roleIds, ", ")}])`,
+		`export const L${i} = login(${spec.level}, "l${i}", [${Arr.join(roleIds, ", ")}], { connections: 1000, workload: [] })`,
 		`export const S${i} = Result.getOrThrow(served<typeof L${i}, "transaction">(file, "l${i}", "transaction"))`,
 		...opens,
 		...(Arr.some(verdict.reads, (x) => x)

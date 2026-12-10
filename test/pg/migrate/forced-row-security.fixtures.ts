@@ -69,7 +69,10 @@ const versionOf = (name: string, law: boolean): Version => {
 		{ Mine: mine, Mark },
 		{ writes: { Mine: "insert" }, contexts: [Session], scope: {} }
 	)
-	return { schema: base, logins: [login(base, "desk", [writer])] }
+	return {
+		schema: base,
+		logins: [login(base, "desk", [writer], { connections: 1000, workload: [] })]
+	}
 }
 
 /** A case: whether Note is forced to row security by hand, and whether its rows break the second version's law. */

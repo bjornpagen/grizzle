@@ -274,7 +274,7 @@ const worldOf = (name: string, m: Model) => {
 					isAnchor(r) ? [] : [defined(roles.get(r), `the declared role ${r}`)]
 				)
 			],
-			{ workload: [workload(s, { item: Item })] }
+			{ connections: 1000, workload: [workload(s, { item: Item })] }
 		)
 	)
 	return { schema: s, roles, logins }

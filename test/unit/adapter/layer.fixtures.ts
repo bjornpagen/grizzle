@@ -140,9 +140,12 @@ const Item = relation("Item", { id: Id, owner: Id }, ["id"])
 
 const Shelf = schema("Shelf", [Item], [])
 
-const Plain = login(Shelf, "plain", [
-	role(Shelf, "shelver", { Item }, { writes: {}, contexts: [], scope: {} })
-])
+const Plain = login(
+	Shelf,
+	"plain",
+	[role(Shelf, "shelver", { Item }, { writes: {}, contexts: [], scope: {} })],
+	{ connections: 1000, workload: [] }
+)
 
 const Session = context.claims("Session", { sub: Id })
 
@@ -151,10 +154,15 @@ const owned = query(Shelf).rule((r) => {
 	return r.match(Item, { id, owner }).match(Session, { sub: owner }).find({ id })
 })
 
-export const Claiming = login(Shelf, "claiming", [
-	role(Shelf, "owner", { Owned: owned }, { writes: {}, contexts: [Session], scope: {} }),
-	role(Shelf, "browser", { Item }, { writes: {}, contexts: [], scope: {} })
-])
+export const Claiming = login(
+	Shelf,
+	"claiming",
+	[
+		role(Shelf, "owner", { Owned: owned }, { writes: {}, contexts: [Session], scope: {} }),
+		role(Shelf, "browser", { Item }, { writes: {}, contexts: [], scope: {} })
+	],
+	{ connections: 1000, workload: [] }
+)
 
 /**
  * Each login served as its type, over its real served file, compiled with no database

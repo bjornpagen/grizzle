@@ -39,7 +39,7 @@ const loginOf = (
 export const Rb${i} = role(Top, "rb${i}", wholeEntriesOf(Top), { writes: {}, contexts: [], scope: {} })
 export const wa${i} = workload(Ra${i}, { ${programsNamed("a")} })
 export const wb${i} = workload(Low, { ${programsNamed("b")} })
-export const L${i} = login(Top, "l${i}", [Ra${i}, Rb${i}], { workload: [wa${i}, wb${i}] })
+export const L${i} = login(Top, "l${i}", [Ra${i}, Rb${i}], { connections: 1000, workload: [wa${i}, wb${i}] })
 `
 
 /** The program of `logins` logins, its imports read through the gates' prelude as `entries` reaches it. */

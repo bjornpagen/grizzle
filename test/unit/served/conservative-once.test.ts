@@ -78,6 +78,7 @@ const window = query(reader)
 	.orderBy(["n", "asc"], ["id", "asc"])
 
 const app = login(Items, "app", [reader], {
+	connections: 1000,
 	workload: [workload(reader, { items: answered(items), window: answered(paged(window)) })]
 })
 

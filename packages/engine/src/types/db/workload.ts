@@ -282,7 +282,7 @@ export type WorkloadConstructor = <
 ) => Workload<S, Programs>
 
 /**
- * A workload: the named programs an application runs over S, which a login owns (login(..., { workload })), whose
+ * A workload: the named programs an application runs over S, which a login owns (login(..., { connections, workload })), whose
  * access paths justify indexes and which DbLayer.make compiles once, at startup. Types only:
  * packages/engine/src/program/workload implements workload.
  */

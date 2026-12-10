@@ -81,7 +81,10 @@ export const generatedLoginOf = ({ unique, source }: Drawn) => {
 					return r.match(texts, { p }).find({ b: r.param("b", int4), a: r.param("a", int4), p })
 				})
 	const add = ChangeSet.empty(writer).insert(writer.relations.R, rows)
-	const value = login(Digests, "app", [writer], { workload: [workload(writer, { add })] })
+	const value = login(Digests, "app", [writer], {
+		connections: 1000,
+		workload: [workload(writer, { add })]
+	})
 	return changeLogin(value)
 }
 

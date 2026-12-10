@@ -86,43 +86,63 @@ export const installationOf = (c: ProgramCase, level: LawLevel, own: Top): Insta
 		logins: [
 			{
 				at: "a login over the installation's first level",
-				login: login(base, "probe0", [
-					role(base, "probe", wholeEntriesOf(base), {
-						writes: wholeWritesOf(base),
-						contexts: [],
-						scope: {}
-					})
-				])
+				login: login(
+					base,
+					"probe0",
+					[
+						role(base, "probe", wholeEntriesOf(base), {
+							writes: wholeWritesOf(base),
+							contexts: [],
+							scope: {}
+						})
+					],
+					{ connections: 1000, workload: [] }
+				)
 			},
 			{
 				at: "a login over a level below a level that declares a roster",
-				login: login(laws, "probe1", [
-					role(laws, "probe", wholeEntriesOf(laws), {
-						writes: wholeWritesOf(laws),
-						contexts: [],
-						scope: {}
-					})
-				])
+				login: login(
+					laws,
+					"probe1",
+					[
+						role(laws, "probe", wholeEntriesOf(laws), {
+							writes: wholeWritesOf(laws),
+							contexts: [],
+							scope: {}
+						})
+					],
+					{ connections: 1000, workload: [] }
+				)
 			},
 			{
 				at: "a login over a level of derived relations alone, below a level that declares a roster",
-				login: login(views, "probe2", [
-					role(views, "probe", wholeEntriesOf(views), {
-						writes: wholeWritesOf(views),
-						contexts: [],
-						scope: {}
-					})
-				])
+				login: login(
+					views,
+					"probe2",
+					[
+						role(views, "probe", wholeEntriesOf(views), {
+							writes: wholeWritesOf(views),
+							contexts: [],
+							scope: {}
+						})
+					],
+					{ connections: 1000, workload: [] }
+				)
 			},
 			{
 				at: "a login over the installation's top",
-				login: login(top, "probe3", [
-					role(top, "probe", wholeEntriesOf(top), {
-						writes: wholeWritesOf(top),
-						contexts: [],
-						scope: {}
-					})
-				])
+				login: login(
+					top,
+					"probe3",
+					[
+						role(top, "probe", wholeEntriesOf(top), {
+							writes: wholeWritesOf(top),
+							contexts: [],
+							scope: {}
+						})
+					],
+					{ connections: 1000, workload: [] }
+				)
 			}
 		],
 		codes: drawn.laws.codes

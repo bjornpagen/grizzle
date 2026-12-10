@@ -360,7 +360,12 @@ export const buildExecutesWorld = (w: ExecutesWorld, name: string) => {
 			scope: {}
 		})
 	)
-	return { schema: s, rosters, relations, login: login(s, "desk", roles) }
+	return {
+		schema: s,
+		rosters,
+		relations,
+		login: login(s, "desk", roles, { connections: 1000, workload: [] })
+	}
 }
 
 /** The installed role of a world's role, as the installation names it. */

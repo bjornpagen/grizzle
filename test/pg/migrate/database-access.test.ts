@@ -49,7 +49,7 @@ const Note = relation("Note", { id: int4 }, ["id"])
 const versionOf = (name: string) => {
 	const base = schema(name, [Note], [])
 	const reader = role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })
-	const desk = login(base, "desk", [reader])
+	const desk = login(base, "desk", [reader], { connections: 1000, workload: [] })
 	return { version: { schema: base, logins: [desk] } satisfies Version, desk }
 }
 

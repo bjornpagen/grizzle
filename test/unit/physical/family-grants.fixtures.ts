@@ -309,7 +309,9 @@ export const compiled = (mutability: Mutability, writers: ReadonlyArray<Writer>)
 	const roles: ReadonlyArray<ReturnType<typeof roleOf>> = Arr.map(writers, (w) =>
 		roleOf(s, w.name, w.writes)
 	)
-	const logins = isNonEmpty(roles) ? [login(s, "desk", roles)] : []
+	const logins = isNonEmpty(roles)
+		? [login(s, "desk", roles, { connections: 1000, workload: [] })]
+		: []
 	return compileInstallation(
 		owned,
 		completeInstallOptions(

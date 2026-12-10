@@ -133,6 +133,7 @@ const presenceShape = (name: string) => {
 		schema: base,
 		roles: { learner },
 		login: login(base, "app", [learner], {
+			connections: 1000,
 			workload: [
 				workload(learner, {
 					beacon: clocked(beacon, { now: { unit: "micros", keys: [readingKey] } }),

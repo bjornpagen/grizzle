@@ -87,7 +87,7 @@ const censusLogin = (c: Census) => {
 			)
 		: hours
 	const workloads = [workload(den, { census })]
-	return { app: login(base, "desk", [den], { workload: workloads }), workloads }
+	return { app: login(base, "desk", [den], { connections: 1000, workload: workloads }), workloads }
 }
 
 /** Each variant's lock kinds, by both doors, in the order each gives them. */

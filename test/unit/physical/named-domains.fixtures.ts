@@ -71,7 +71,15 @@ export const installationOf = (c: NamedCase): Installation => {
 	)
 	const app = succeeded(fullRoleDesc(owned.desc, "app", loc))
 	const login = succeeded(
-		Result.flatMap(admitLoginRoles(owned.desc, { name: "desk", roles: [app], loc }), ownLogin)
+		Result.flatMap(
+			admitLoginRoles(owned.desc, {
+				name: "desk",
+				roles: [app],
+				connections: { kind: "sessions", count: 1000 },
+				loc
+			}),
+			ownLogin
+		)
 	)
 	return succeeded(
 		compileInstallation(

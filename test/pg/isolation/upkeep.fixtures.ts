@@ -136,7 +136,10 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 		return {
 			schema: kept,
 			roles: { learner },
-			login: login(kept, "app", [learner], { workload: [workload(learner, { answer, key })] }),
+			login: login(kept, "app", [learner], {
+				connections: 1000,
+				workload: [workload(learner, { answer, key })]
+			}),
 			stored
 		}
 	}
@@ -176,6 +179,7 @@ const upkeepShape = (cast: Cast) => (name: string) => {
 		schema: kept,
 		roles: { learner, grader },
 		login: login(kept, "app", [learner, grader], {
+			connections: 1000,
 			workload: [workload(learner, { answer }), workload(grader, { key })]
 		}),
 		stored

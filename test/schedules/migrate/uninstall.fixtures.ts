@@ -179,7 +179,10 @@ const versionOf = (name: string) => {
 		{ writes: { Note: "insert" }, contexts: [], scope: {} }
 	)
 	const reader = role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })
-	return { schema: base, logins: [login(base, "desk", [scribe, reader])] }
+	return {
+		schema: base,
+		logins: [login(base, "desk", [scribe, reader], { connections: 1000, workload: [] })]
+	}
 }
 
 /** Where a case's race left the installation: wholly installed, or wholly gone. */
@@ -308,6 +311,7 @@ const lossOf = (way: LostFeature): ConnectionLost =>
 						error: new ServerError({
 							sqlstate: sqlstates.adminShutdown,
 							message: "terminating connection due to administrator command",
+							routine: unsaid,
 							constraint: unsaid,
 							schema: unsaid,
 							table: unsaid,

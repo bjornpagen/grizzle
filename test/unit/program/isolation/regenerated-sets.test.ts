@@ -259,7 +259,10 @@ const putLogin = () => {
 		r.match(R, { b: r.param("b", int4) }).find({ b: r.param("b", int4), p: r.param("p", int4) })
 	)
 	const act = ChangeSet.empty(writer).put(writer.relations.R, rows)
-	return login(S, "app", [admin, writer], { workload: [workload(writer, { act })] })
+	return login(S, "app", [admin, writer], {
+		connections: 1000,
+		workload: [workload(writer, { act })]
+	})
 }
 
 /** A text of no bound: R's p, which the digest keys by. */
@@ -301,7 +304,10 @@ const digestLogin = (form: "put" | "insert") => {
 					writer.relations.R,
 					query(writer).rule((r) => r.find({ b: r.param("b", int4), p: r.param("p", Path) }))
 				)
-	return login(S, "app", [admin, writer], { workload: [workload(writer, { act })] })
+	return login(S, "app", [admin, writer], {
+		connections: 1000,
+		workload: [workload(writer, { act })]
+	})
 }
 
 /** A borrow as the comparison reads it: its unit, its mode and each bound site's keys' fields with what binds them. */

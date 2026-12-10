@@ -361,7 +361,10 @@ export const builtOf = (name: string, m: Model, declaration: Declaration): Built
 	})
 	const reader = role(base, "reader", stored, { writes: {}, contexts: [], scope: {} })
 	return {
-		version: { schema: base, logins: [login(base, "desk", [writer, reader])] },
+		version: {
+			schema: base,
+			logins: [login(base, "desk", [writer, reader], { connections: 1000, workload: [] })]
+		},
 		writer,
 		reader,
 		law

@@ -154,6 +154,7 @@ export const queueWorlds = (installed: QueueNamed<string>) => {
 		enqueuer,
 		operator,
 		server: login(installed, "server", [worker, enqueuer, operator], {
+			connections: 1000,
 			workload: [
 				workload(worker, {
 					noop: ChangeSet.empty(installed),

@@ -170,7 +170,10 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	const base = worlds[shape.mutability].base
 	const owned = owning(base)
 	const own = ownLogin(
-		defined(loginDescOf(login(base, "desk", [writerOf(shape)])), "a login built by login(...)")
+		defined(
+			loginDescOf(login(base, "desk", [writerOf(shape)], { connections: 1000, workload: [] })),
+			"a login built by login(...)"
+		)
 	)
 	return compileInstallation(
 		owned,

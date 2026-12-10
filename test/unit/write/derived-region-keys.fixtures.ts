@@ -144,7 +144,10 @@ export const faultsOf = (drawn: Drawn): ReadonlyArray<string> => {
 	return Arr.flatMap(
 		compiledMembers(
 			changeLogin(
-				login(School, "app", [runner], { workload: [workload(runner, { sign: changeOf(drawn) })] })
+				login(School, "app", [runner], {
+					connections: 1000,
+					workload: [workload(runner, { sign: changeOf(drawn) })]
+				})
 			)
 		),
 		({ entry }) =>

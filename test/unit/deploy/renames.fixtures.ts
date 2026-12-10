@@ -456,9 +456,12 @@ const subjectOf = (box: Box, at: "start" | "target"): Subject => {
 				ownLogin(
 					defined(
 						loginDescOf(
-							login(base, n, [
-								role(base, `r_${n}`, { Doc }, { writes: {}, contexts: [], scope: {} })
-							])
+							login(
+								base,
+								n,
+								[role(base, `r_${n}`, { Doc }, { writes: {}, contexts: [], scope: {} })],
+								{ connections: 1000, workload: [] }
+							)
 						),
 						"a login built by login(...)"
 					)

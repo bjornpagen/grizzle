@@ -111,7 +111,12 @@ export const oracleLogin = (desc: SchemaDesc): LoginDesc => {
 	const loc = SourceLoc(`the oracle login of ${desc.name}`, [])
 	const login = Result.flatMap(admitSchemaDesc(desc), (base) =>
 		Result.flatMap(fullRoleDesc(base, "app", loc), (app) =>
-			admitLoginRoles(base, { name: "server", roles: [app], loc })
+			admitLoginRoles(base, {
+				name: "server",
+				roles: [app],
+				connections: { kind: "sessions", count: 1000 },
+				loc
+			})
 		)
 	)
 	if (!login.ok) {

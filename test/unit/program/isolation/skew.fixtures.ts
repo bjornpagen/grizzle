@@ -45,7 +45,10 @@ const exclusionShape = (name: string) => {
 				.find({ room: r.param("room", int4), who: r.param("who", int4) })
 		)
 	)
-	return login(base, "app", [desk], { workload: [workload(desk, { book, block })] })
+	return login(base, "app", [desk], {
+		connections: 1000,
+		workload: [workload(desk, { book, block })]
+	})
 }
 
 const Doc = relation("Doc", { node: int4 }, ["node"])
@@ -115,7 +118,10 @@ const sittingShape = (name: string) => {
 			})
 		)
 	)
-	return login(base, "app", [learner], { workload: [workload(learner, { extend, start })] })
+	return login(base, "app", [learner], {
+		connections: 1000,
+		workload: [workload(learner, { extend, start })]
+	})
 }
 
 const Came = relation("Came", { who: int4 }, ["who"])
@@ -149,7 +155,10 @@ const meetingShape = (name: string) => {
 		ChangeSet.empty(visitor).insert(mine.Came, came),
 		ChangeSet.empty(visitor).insert(mine.Met, met)
 	)
-	return login(base, "app", [visitor], { workload: [workload(visitor, { arrive, arriveInTurn })] })
+	return login(base, "app", [visitor], {
+		connections: 1000,
+		workload: [workload(visitor, { arrive, arriveInTurn })]
+	})
 }
 
 /** A shape: the exclusion, sitting or meeting shape. */

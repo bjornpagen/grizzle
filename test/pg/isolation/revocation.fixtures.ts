@@ -106,6 +106,7 @@ const revocationShape = (name: string): Shape => {
 		schema: base,
 		roles: { coach, staff },
 		login: login(base, "app", [coach, staff], {
+			connections: 1000,
 			workload: [workload(coach, { note }), workload(staff, { revoke, tag, revokeAndTag })]
 		})
 	}

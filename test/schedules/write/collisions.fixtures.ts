@@ -68,6 +68,7 @@ export const collisions = (name: string) => {
 		schema: base,
 		learner,
 		server: login(base, "server", [learner], {
+			connections: 1000,
 			workload: [
 				workload(learner, {
 					start: ChangeSet.empty(base).insert(Sitting, []),

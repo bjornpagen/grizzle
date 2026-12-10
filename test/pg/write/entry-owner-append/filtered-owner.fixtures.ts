@@ -67,6 +67,7 @@ export const filteredAt = (name: string) => {
 		family,
 		base,
 		login: login(base, "filtered_app", [whole, entry, stated], {
+			connections: 1000,
 			workload: [
 				workload(whole, {
 					wholeWrite: ChangeSet.empty(whole)

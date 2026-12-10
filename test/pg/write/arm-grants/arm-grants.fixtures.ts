@@ -51,6 +51,7 @@ export const armsAt = (name: string) => {
 		Assignment,
 		loader,
 		login: login(base, "history", [loader], {
+			connections: 1000,
 			workload: [
 				workload(loader, {
 					load: ChangeSet.empty(loader).insert(loader.relations.HistoryAssignment, []),

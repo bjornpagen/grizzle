@@ -121,6 +121,7 @@ export const compiledOf = (drawn: Drawn): Compiled => {
 	const members = compiledMembers(
 		changeLogin(
 			login(base, "app", [writer, admin], {
+				connections: 1000,
 				workload: [workload(writer, { change }), workload(admin, { admit })]
 			})
 		)

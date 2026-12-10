@@ -268,6 +268,7 @@ export type PoolAnswer = readonly [error: unknown] | readonly [error: unknown, c
 export interface PgDatabaseError extends Error {
 	readonly code: unknown
 	readonly severity: unknown
+	readonly routine: unknown
 	readonly detail: unknown
 	readonly hint: unknown
 	readonly schema: unknown

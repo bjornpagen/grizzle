@@ -93,7 +93,11 @@ export const workWorlds = (installed: WorkNamed<string>) => {
 		contexts: [],
 		scope: {}
 	})
-	return { reader, writer, server: login(installed, "server", [reader, writer]) }
+	return {
+		reader,
+		writer,
+		server: login(installed, "server", [reader, writer], { connections: 1000, workload: [] })
+	}
 }
 
 /**
@@ -367,7 +371,10 @@ export const plansWorlds = (installed: PlansNamed<string>) => {
 		{ Tier: tier, Subscription: subscription },
 		{ writes: {}, contexts: [], scope: {} }
 	)
-	return { reader, server: login(installed, "server", [reader]) }
+	return {
+		reader,
+		server: login(installed, "server", [reader], { connections: 1000, workload: [] })
+	}
 }
 
 export const budgets = query(Plans).rule((r) => {

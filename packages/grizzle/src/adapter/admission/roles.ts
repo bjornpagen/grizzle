@@ -900,8 +900,9 @@ export const memberDifferences = (
 export const adoptionHeld = (held: ReadonlyArray<HeldMember>): boolean =>
 	Arr.some(held, (h) => h.identity && h.inherit)
 
-/** A role's attributes as pg_roles holds them. */
+/** A role's attributes as pg_roles holds them, its connection limit as the text of its rolconnlimit. */
 interface RoleAttributes {
+	readonly connections: string
 	readonly login: boolean
 	readonly inherit: boolean
 	readonly superuser: boolean
@@ -918,6 +919,7 @@ export const attributesQuery: CatalogQuery<RoleAttributes> = {
 	sql: emitCatalog(
 		C.query(
 			[
+				C.asText(roles.col("rolconnlimit")),
 				C.asText(roles.col("rolcanlogin")),
 				C.asText(roles.col("rolinherit")),
 				C.asText(roles.col("rolsuper")),
@@ -931,12 +933,13 @@ export const attributesQuery: CatalogQuery<RoleAttributes> = {
 		)
 	),
 	what: "a role's attributes",
-	row: (cells) => {
+	row: ([connections, ...flags]) => {
 		const [login, inherit, superuser, createDb, createRole, replication, bypassRls] = Arr.map(
-			cells,
-			(_, at) => booleanCell(cells, at)
+			flags,
+			(_, at) => booleanCell(flags, at)
 		)
-		return login === undefined ||
+		return connections === undefined ||
+			login === undefined ||
 			inherit === undefined ||
 			superuser === undefined ||
 			createDb === undefined ||
@@ -944,7 +947,7 @@ export const attributesQuery: CatalogQuery<RoleAttributes> = {
 			replication === undefined ||
 			bypassRls === undefined
 			? undefined
-			: { login, inherit, superuser, createDb, createRole, replication, bypassRls }
+			: { connections, login, inherit, superuser, createDb, createRole, replication, bypassRls }
 	}
 }
 
@@ -964,14 +967,16 @@ export const attributeSpelling = (attribute: RoleAttribute, held: boolean): stri
 
 /**
  * How the role stands otherwise than the snapshot installs it: it does not exist (`existence`), or it holds an
- * attribute otherwise (`attribute`), the snapshot's `expected` where the role holds the other: a login is LOGIN
- * NOINHERIT, a theory role NOLOGIN, and neither is SUPERUSER, CREATEDB, CREATEROLE or BYPASSRLS; only the decoder
- * login holds the replication right (RoleExpectation replication), the REPLICATION attribute or, on Amazon RDS, a
- * membership in rds_replication, which grants it there.
+ * attribute otherwise (`attribute`), the snapshot's `expected` where the role holds the other, or a login's connection
+ * limit otherwise (`connections`), the snapshot's and pg_roles.rolconnlimit's, -1 unbounded: a login is LOGIN
+ * NOINHERIT CONNECTION LIMIT its declared count, a theory role NOLOGIN, whose limit no session meets, and neither is
+ * SUPERUSER, CREATEDB, CREATEROLE or BYPASSRLS; only the decoder login holds the replication right (RoleExpectation
+ * replication), the REPLICATION attribute or, on Amazon RDS, a membership in rds_replication, which grants it there.
  */
 export type AttributeDifference =
 	| { readonly kind: "existence" }
 	| { readonly kind: "attribute"; readonly attribute: RoleAttribute; readonly expected: boolean }
+	| { readonly kind: "connections"; readonly expected: string; readonly installed: string }
 
 export const attributeDifferences = (
 	held: ReadonlyArray<RoleAttributes>,
@@ -988,11 +993,16 @@ export const attributeDifferences = (
 		}
 	}
 	switch (expectation.kind) {
-		case "login":
+		case "login": {
 			want("LOGIN", a.login, true)
 			want("INHERIT", a.inherit, false)
 			want("REPLICATION", a.replication, expectation.replication)
+			const expected = `${expectation.connections}`
+			if (a.connections !== expected) {
+				out.push({ kind: "connections", expected, installed: a.connections })
+			}
 			break
+		}
 		case "theoryRole":
 			want("LOGIN", a.login, false)
 			want("REPLICATION", a.replication, false)

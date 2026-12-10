@@ -24,6 +24,7 @@ import type {
 	SchemaFault,
 	SchemaGap
 } from "#compiler/core/causes.ts"
+import type { SessionsLimit } from "#compiler/core/connections.ts"
 import {
 	CompileError,
 	type KeyRefusal,
@@ -3140,6 +3141,8 @@ export interface OwnedLogin {
 	readonly loc: SourceLoc
 	readonly base: Owned
 	readonly roles: ReadonlyArray<OwnedRole>
+	/** The login's CONNECTION LIMIT, as it declares it (ir/desc.ts LoginDesc `connections`). */
+	readonly connections: SessionsLimit
 }
 
 const ownRoleOf = (desc: RoleDesc, base: Owned): OwnedRole => {
@@ -3443,7 +3446,8 @@ const ownLoginOf = (
 		name: loginName,
 		loc: desc.loc,
 		base,
-		roles: roles.toSorted((a, b) => compareStrings(a.name, b.name))
+		roles: roles.toSorted((a, b) => compareStrings(a.name, b.name)),
+		connections: desc.connections
 	}
 }
 

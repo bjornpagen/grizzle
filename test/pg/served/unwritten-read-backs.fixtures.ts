@@ -92,6 +92,7 @@ export const readerApp = (installed: FamilyNamed<string>) => {
 		scope: {}
 	})
 	return login(installed, "reader_app", [reader], {
+		connections: 1000,
 		workload: [
 			workload(reader, {
 				family: ChangeSet.empty(installed).read("family", () => familyOf(installed))

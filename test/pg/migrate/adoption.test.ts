@@ -49,7 +49,7 @@ const builtOf = (name: string) => {
 		{ Note },
 		{ writes: { Note: "insert" }, contexts: [], scope: {} }
 	)
-	return { base, scribe, desk: login(base, "desk", [scribe]) }
+	return { base, scribe, desk: login(base, "desk", [scribe], { connections: 1000, workload: [] }) }
 }
 
 type Built = ReturnType<typeof builtOf>

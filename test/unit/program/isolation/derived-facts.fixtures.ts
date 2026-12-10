@@ -74,7 +74,10 @@ const declaringLogin = () => {
 				.find({ id, xValue, yValue })
 		})
 	)
-	return login(declaring, "app", [writer], { workload: [workload(writer, { member })] })
+	return login(declaring, "app", [writer], {
+		connections: 1000,
+		workload: [workload(writer, { member })]
+	})
 }
 
 /** The writer over the level above, holding T and U whole, and its login: its one change member reads Rows at a
@@ -94,7 +97,10 @@ const aboveLogin = () => {
 				.find({ id, xValue, yValue })
 		})
 	)
-	return login(above, "app", [writer], { workload: [workload(writer, { member })] })
+	return login(above, "app", [writer], {
+		connections: 1000,
+		workload: [workload(writer, { member })]
+	})
 }
 
 /**

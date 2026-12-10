@@ -80,7 +80,7 @@ import { Book, Entry } from "./schema.ts"
 
 const Writer = g.role(Book, "writer", g.wholeEntriesOf(Book), { writes: { Entry: "insert" }, contexts: [], scope: {} })
 
-export const App = g.login(Book, "app", [Writer], {
+export const App = g.login(Book, "app", [Writer], { connections: 1000,
 	workload: [g.workload(Writer, { add: g.ChangeSet.empty(Writer).insert(Entry, []) })]
 })
 

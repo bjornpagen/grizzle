@@ -127,6 +127,7 @@ export const refusalMet = (
 	const report = new ServerError({
 		sqlstate: refusal.sqlstate,
 		message: `refused with ${refusal.sqlstate}`,
+		routine: unsaid,
 		constraint: unsaid,
 		schema: unsaid,
 		table: unsaid,
@@ -302,10 +303,35 @@ const sqlstateOracle: ReadonlyMap<string, Expected> = new Map(sqlstateTable)
 /** errcodes.txt's class of invalid authorization specification. */
 const authorizationClass = "28"
 
-/** What the server's refusal of a startup with `code` reads as (sqlstateOracle). */
-const expectedOfSqlstate = (code: string): Expected =>
-	sqlstateOracle.get(code) ??
-	(Str.startsWith(authorizationClass)(code) ? credential("loginRefused") : { kind: "failed" })
+/**
+ * The oracle's table of refusals one SQLSTATE stands for beside others, each by the routine of PostgreSQL 19's source
+ * that raises it: 53300 raised in InitializeSessionUserId (src/backend/utils/init/miscinit.c) is a role's connection
+ * limit, `too many connections for role`, where every other 53300 is the server's.
+ */
+const routineTable: Arr.NonEmptyReadonlyArray<readonly [string, string, Expected]> = [
+	["53300", "InitializeSessionUserId", unavailable("loginConnectionLimit")]
+]
+
+/** The SQLSTATE of a server's report and the routine it names, undefined where it names none. */
+interface Report {
+	readonly sqlstate: string
+	readonly routine: string | undefined
+}
+
+/** What the server's refusal with `report` reads as: by its SQLSTATE and routine (routineTable), else its SQLSTATE
+ * alone (sqlstateOracle). */
+const expectedOfReport = (report: Report): Expected =>
+	Option.getOrElse(
+		Arr.findFirst(
+			routineTable,
+			([code, routine]) => code === report.sqlstate && routine === report.routine
+		).pipe(Option.map(([, , expected]) => expected)),
+		() =>
+			sqlstateOracle.get(report.sqlstate) ??
+			(Str.startsWith(authorizationClass)(report.sqlstate)
+				? credential("loginRefused")
+				: { kind: "failed" })
+	)
 
 /**
  * The oracle's table of socket codes, written from docs/errors-and-concurrency.md "Errors and outcomes": each code a
@@ -375,14 +401,14 @@ const endedOracle: { readonly [E in Ended]: Expected } = {
  * lost by the transport or ended by the server with a SQLSTATE, or a statement of it the server refused with one.
  */
 type Failure =
-	| { readonly kind: "startup"; readonly sqlstate: string }
+	| { readonly kind: "startup"; readonly report: Report }
 	| { readonly kind: "socket"; readonly code: string }
 	| { readonly kind: "handshake"; readonly code: string }
 	| { readonly kind: "ended"; readonly ended: Ended }
 	| { readonly kind: "released" }
 	| { readonly kind: "lost by the transport" }
-	| { readonly kind: "ended by the server"; readonly sqlstate: string }
-	| { readonly kind: "statement refused"; readonly sqlstate: string }
+	| { readonly kind: "ended by the server"; readonly report: Report }
+	| { readonly kind: "statement refused"; readonly report: Report }
 	| { readonly kind: "driver refused" }
 
 /** Where the failure met a call: a read's lease, a write's, a live source's open, a live leader's candidacy. */
@@ -414,6 +440,24 @@ const sqlstateGen: Gen<string> = weighted<string>([
 	],
 	[1, string(sqlstateCharacter, { min: 5, max: 5 })]
 ])
+
+/** Routines PostgreSQL 19 raises a refusal in: the role limit's, and others that raise 53300 or any code. */
+const routineGen: Gen<string | undefined> = weighted<string | undefined>([
+	[2, constant(undefined)],
+	[2, element(Arr.map(routineTable, ([, routine]) => routine))],
+	[1, element(["InitProcess", "InitPostgres", "CheckMyDatabase", "exec_simple_query"])]
+])
+
+/** A report: a drawn SQLSTATE (sqlstateGen), a role limit's among them, and a drawn routine. */
+const reportGen: Gen<Report> = (source) => ({
+	sqlstate: source.draw(
+		weighted<string>([
+			[5, sqlstateGen],
+			[1, element(Arr.map(routineTable, ([code]) => code))]
+		])
+	),
+	routine: source.draw(routineGen)
+})
 
 /** Codes Node gives a socket's failure that are no errno's: the resolver's and its own. */
 const nodeCodes = [
@@ -465,14 +509,14 @@ const endings: Arr.NonEmptyReadonlyArray<Ended> = [
 
 /** A drawn driver failure. */
 const failureGen: Gen<Failure> = weighted<Failure>([
-	[4, (source) => ({ kind: "startup", sqlstate: source.draw(sqlstateGen) })],
+	[4, (source) => ({ kind: "startup", report: source.draw(reportGen) })],
 	[3, (source) => ({ kind: "socket", code: source.draw(socketGen) })],
 	[2, (source) => ({ kind: "handshake", code: source.draw(handshakeGen) })],
 	[2, (source) => ({ kind: "ended", ended: source.draw(element(endings)) })],
 	[1, () => ({ kind: "released" })],
 	[1, () => ({ kind: "lost by the transport" })],
-	[1, (source) => ({ kind: "ended by the server", sqlstate: source.draw(sqlstateGen) })],
-	[1, (source) => ({ kind: "statement refused", sqlstate: source.draw(sqlstateGen) })],
+	[1, (source) => ({ kind: "ended by the server", report: source.draw(reportGen) })],
+	[1, (source) => ({ kind: "statement refused", report: source.draw(reportGen) })],
 	[1, () => ({ kind: "driver refused" })]
 ])
 
@@ -524,7 +568,7 @@ const connectRefusalOf = (
 	switch (failure.kind) {
 		case "startup":
 			return new StartupRefused({
-				error: serverError({ ...nothingReported, sqlstate: failure.sqlstate })
+				error: serverError({ ...nothingReported, ...failure.report })
 			})
 		case "socket":
 			return new SocketFailed({ code: failure.code })
@@ -575,11 +619,11 @@ const sessionFailureOf = (
 			return new ConnectionLost({
 				ended: {
 					by: "server",
-					error: serverError({ ...nothingReported, sqlstate: failure.sqlstate })
+					error: serverError({ ...nothingReported, ...failure.report })
 				}
 			})
 		case "statement refused":
-			return serverError({ ...nothingReported, sqlstate: failure.sqlstate })
+			return serverError({ ...nothingReported, ...failure.report })
 	}
 }
 
@@ -608,7 +652,7 @@ const causeOf = (
 export const expectedOf = (failure: Failure): Expected => {
 	switch (failure.kind) {
 		case "startup":
-			return expectedOfSqlstate(failure.sqlstate)
+			return expectedOfReport(failure.report)
 		case "socket":
 			return expectedOfSocket(failure.code)
 		case "handshake":
@@ -621,7 +665,7 @@ export const expectedOf = (failure: Failure): Expected => {
 			return unavailable("sessionLost")
 		case "ended by the server":
 		case "statement refused":
-			return expectedOfSqlstate(failure.sqlstate)
+			return expectedOfReport(failure.report)
 		case "driver refused":
 			return { kind: "failed" }
 	}
@@ -716,8 +760,12 @@ const rosterFailures: Arr.NonEmptyReadonlyArray<Failure> = [
 			"28999",
 			"P0001"
 		],
-		(sqlstate): Failure => ({ kind: "startup", sqlstate })
+		(sqlstate): Failure => ({ kind: "startup", report: { sqlstate, routine: undefined } })
 	),
+	...Arr.map(routineTable, ([sqlstate, routine]): Failure => ({
+		kind: "startup",
+		report: { sqlstate, routine }
+	})),
 	...Arr.map([...Arr.map(socketTable, ([code]) => code), "EBADF"], (code): Failure => ({
 		kind: "socket",
 		code
@@ -726,10 +774,10 @@ const rosterFailures: Arr.NonEmptyReadonlyArray<Failure> = [
 	...Arr.map(endings, (ended): Failure => ({ kind: "ended", ended })),
 	{ kind: "released" },
 	{ kind: "lost by the transport" },
-	{ kind: "ended by the server", sqlstate: "57P01" },
-	{ kind: "statement refused", sqlstate: "P0001" },
-	{ kind: "statement refused", sqlstate: "42501" },
-	{ kind: "statement refused", sqlstate: "57P01" }
+	{ kind: "ended by the server", report: { sqlstate: "57P01", routine: undefined } },
+	{ kind: "statement refused", report: { sqlstate: "P0001", routine: undefined } },
+	{ kind: "statement refused", report: { sqlstate: "42501", routine: undefined } },
+	{ kind: "statement refused", report: { sqlstate: "57P01", routine: undefined } }
 ]
 
 /** The failures of the roster that `holds` holds of, which the aim at `feature` draws among. */
@@ -767,6 +815,7 @@ export const metGen = aimed(metOf(failureGen), {
 	timedOut: metAt("timedOut"),
 	connectionClosed: metAt("connectionClosed"),
 	serverDown: metAt("serverDown"),
+	loginConnectionLimit: metAt("loginConnectionLimit"),
 	tooManyConnections: metAt("tooManyConnections"),
 	providerUnavailable: metAt("providerUnavailable"),
 	layerReleased: metAt("layerReleased"),

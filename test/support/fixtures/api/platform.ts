@@ -702,7 +702,10 @@ export const platformAt = (name: string) => {
 		Platform: base,
 		Billing: extended,
 		billing,
-		server: login(extended, "server", [billing], { workload: [workload(billing, billingPrograms)] })
+		server: login(extended, "server", [billing], {
+			connections: 1000,
+			workload: [workload(billing, billingPrograms)]
+		})
 	}
 }
 

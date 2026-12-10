@@ -33,6 +33,7 @@ const owned = query(owner).rule((r) => {
 	return r.match(owner.relations.Item, { id, n }).find({ id, n })
 })
 export const Desk = login(Shop, "desk", [clerk, owner, idle], {
+	connections: 1000,
 	workload: [workload(clerk, { items: clerkItems }), workload(owner, { owned })]
 })
 

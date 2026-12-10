@@ -53,7 +53,10 @@ const loginOf = (c: MembershipCase) => {
 			const { v: x, f: y } = v(VectorT, "t")
 			return r.match(VectorT, { v: x, f: y }).where(r.in(x, members)).find({ x, y })
 		})
-		return login(base, "server", [reader], { workload: [workload(reader, { read })] })
+		return login(base, "server", [reader], {
+			connections: 1000,
+			workload: [workload(reader, { read })]
+		})
 	}
 	const base = schema("key_membership", [IntT], [])
 	const reader = role(base, "reader", { T: IntT }, { writes: {}, contexts: [], scope: {} })
@@ -62,7 +65,10 @@ const loginOf = (c: MembershipCase) => {
 		const { v: x, f: y } = v(IntT, "t")
 		return r.match(IntT, { v: x, f: y }).where(r.in(x, members)).find({ x, y })
 	})
-	return login(base, "server", [reader], { workload: [workload(reader, { read })] })
+	return login(base, "server", [reader], {
+		connections: 1000,
+		workload: [workload(reader, { read })]
+	})
 }
 
 /** What a case's served file sends for its read: its advice, and T's primary key as an advice names it

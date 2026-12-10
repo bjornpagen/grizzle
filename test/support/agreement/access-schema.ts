@@ -248,7 +248,7 @@ const Reader = role(
 	{ Tier, Account, Task },
 	{ writes: {}, contexts: [], scope: {} }
 )
-export const PlainLogin = login(Work, "plain", [Reader])
+export const PlainLogin = login(Work, "plain", [Reader], { connections: 1000, workload: [] })
 
 /** A program over the base matching Org: an account of the claimed organisation, which a role declaring Org runs. */
 export const accountOrg = query(Work).rule((r) => {
@@ -269,4 +269,4 @@ const Member = role(
 	{ Tier, Account, Task: taskSession },
 	{ writes: {}, contexts: [Session], scope: {} }
 )
-export const WebLogin = login(Work, "web", [Member])
+export const WebLogin = login(Work, "web", [Member], { connections: 1000, workload: [] })

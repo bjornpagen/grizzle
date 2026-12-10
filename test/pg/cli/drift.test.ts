@@ -20,6 +20,7 @@
  * - a role or the login stores a setting;
  * - a role or the login gains an attribute the snapshot denies it, of PostgreSQL's role attributes the test's
  *   administrator may set;
+ * - the login's connection limit is set to another than the one it declares, unbounded, one session or one past it;
  * - one role becomes a member of the other;
  * - a table is created in a schema of views, a role's or the schema of whole views;
  * - a role or the login is granted TEMPORARY on the database, which no installation grants any role;
@@ -78,6 +79,7 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 		"a privilege granted",
 		"a role's setting",
 		"a role's attribute",
+		"a login's connection limit",
 		"a membership granted",
 		"a table in a schema of views",
 		"a TEMPORARY grant beyond the snapshot",
@@ -129,6 +131,7 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 						viewer: roleNameOf(w.viewer, { kind: "stems" }),
 						keeper: roleNameOf(w.keeper, { kind: "stems" }),
 						login: roleNameOf(w.desk, { kind: "stems" }),
+						loginConnections: w.desk.connections,
 						viewSchemas: [
 							editorSchema,
 							identifierOf(identity.wholeSchema(identifierOf(installation)))
@@ -198,6 +201,12 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 				"\tconst mismatches = [...ledgerMismatches(snapshot, ledger), ...verdict.mismatches]",
 			replacement: "\tconst mismatches = [...ledgerMismatches(snapshot, ledger)]",
 			why: "The drift check compares no catalog fact, so drift passes over every change made by hand."
+		},
+		{
+			file: "packages/grizzle/src/adapter/admission/roles.ts",
+			original: "\t\t\tif (a.connections !== expected) {",
+			replacement: "\t\t\tif (a.connections !== a.connections) {",
+			why: "A login's connection limit is never compared, so drift passes over a limit set by hand."
 		},
 		{
 			file: "packages/grizzle/src/adapter/admission/drift.ts",

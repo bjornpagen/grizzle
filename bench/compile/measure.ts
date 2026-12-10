@@ -155,7 +155,7 @@ const build = Effect.fn("build")(function* (scale: Scale) {
 	})
 	const [programs, workloadSpent] = yield* timed("workload", () => workload(app, lookups(ordinary)))
 	const [web, loginSpent] = yield* timed("login", () =>
-		login(base, "web", [app], { workload: [programs] })
+		login(base, "web", [app], { connections: 1000, workload: [programs] })
 	)
 	return {
 		base,

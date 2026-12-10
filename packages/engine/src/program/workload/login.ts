@@ -1,7 +1,8 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { builderOfStatedArity } from "#compiler/core/builder.ts"
+import { builder, builderOfStatedArity } from "#compiler/core/builder.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import type { LoginRule } from "#compiler/core/causes.ts"
+import { mostConnections, type SessionsLimit } from "#compiler/core/connections.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
@@ -13,6 +14,7 @@ import type { MembersTyped, Refusal } from "#compiler/types/core/phantom.ts"
 import type { AnyWorkload } from "#compiler/types/db/workload.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import type {
+	AnyLogin,
 	AnyRole,
 	Login,
 	RolesNamedApart,
@@ -21,54 +23,76 @@ import type {
 	WorkloadsOver
 } from "#compiler/types/schema/world.ts"
 
+/** A login's options as login(...) admits them: its connection limit, and its workloads, each parsed. */
+interface AdmittedOptions {
+	readonly connections: SessionsLimit
+	readonly workloads: ReadonlyArray<ParsedWorkload>
+}
+
 /**
- * The workloads a login owns, admitted, each parsed (value.ts ParsedWorkload), in their order: none without options,
- * else `options.workload`, a list of workload values, each over the login's base, a level of it, or one of its roles,
- * one level with it (levels.ts sameRoleLevel, as a login's compile runs it, program/workload/roles.ts programsOn), and
- * no two of their programs of one name, since a Db of the login reaches each program by its name
- * (`db.workload.<name>`). The base and the name are read first, so every refusal names them: a base no schema
- * builder made, or a name that is no text, is MalformedDescription. A JavaScript caller's options are read here once,
- * under hostRead (core/host.ts), into a copy of their list: a value that is no options record, one whose reading
- * throws, or a workload no workload(...) built, is MalformedDescription; a workload over another schema, or a program
- * name two workloads share, is LoginRefused.
+ * The options of a login, admitted: `options.connections`, a positive integer of at most mostConnections, its
+ * CONNECTION LIMIT, and `options.workload`, a list of workload values, each over the login's base, a level of it, or
+ * one of its roles, one level with it (levels.ts sameRoleLevel, as a login's compile runs it, program/workload/roles.ts
+ * programsOn), and no two of their programs of one name, since a Db of the login reaches each program by its name
+ * (`db.workload.<name>`), each parsed (value.ts ParsedWorkload), in their order. The base and the name are read first,
+ * so every refusal names them: a base no schema builder made, or a name that is no text, is MalformedDescription. A
+ * JavaScript caller's options are read here once, under hostRead (core/host.ts), into a copy of their list: a value
+ * that is no options record of exactly those two members, one whose reading throws, a count that is no positive
+ * integer of at most mostConnections, or a workload no workload(...) built, is MalformedDescription; a workload over
+ * another schema, or a program name two workloads share, is LoginRefused.
  */
-const admitWorkloads = (
+const admitOptions = (
 	base: unknown,
 	name: unknown,
 	roles: ReadonlyArray<unknown>,
 	rest: ReadonlyArray<unknown>
-): ReadonlyArray<ParsedWorkload> => {
+): AdmittedOptions => {
 	const baseEntry = ownedEntry(base, "schema")
 	if (baseEntry === undefined) {
 		throw malformed(
 			"login",
-			"login(base, name, roles, options?): a base built by schema(...) or schema.extend(...)"
+			"login(base, name, roles, options): a base built by schema(...) or schema.extend(...)"
 		)
 	}
 	if (typeof name !== "string") {
-		throw malformed(`login ${baseEntry.desc.name}`, "login(base, name, roles, options?): a name")
+		throw malformed(`login ${baseEntry.desc.name}`, "login(base, name, roles, options): a name")
 	}
 	const label = `login ${baseEntry.desc.name}.${name}`
 	const [options, ...extra] = rest
 	if (extra.length > 0) {
-		throw malformed(label, "login(base, name, roles, options?): at most four arguments")
+		throw malformed(label, "login(base, name, roles, options): exactly four arguments")
 	}
-	if (options === undefined) {
-		return []
-	}
+	const shape =
+		"options { connections, workload }: the login's connection limit and the workloads it owns"
 	const unread = (): CompileError =>
-		malformed(
-			label,
-			"options { workload }: the workloads the login owns, a list whose reading throws nothing"
-		)
-	const given = orThrow(
+		malformed(label, `${shape}, a record whose reading throws nothing`)
+	const read = orThrow(
 		hostRead(unread, () => {
-			if (!isPlainRecord(options) || Object.keys(options).some((k) => k !== "workload")) {
-				return Result.err(malformed(label, "options { workload }: the workloads the login owns"))
+			if (
+				!isPlainRecord(options) ||
+				Object.keys(options).length !== 2 ||
+				!Object.hasOwn(options, "connections") ||
+				!Object.hasOwn(options, "workload")
+			) {
+				return Result.err(malformed(label, shape))
+			}
+			const count = options["connections"]
+			if (
+				typeof count !== "number" ||
+				!Number.isSafeInteger(count) ||
+				count < 1 ||
+				count > mostConnections
+			) {
+				return Result.err(
+					malformed(
+						label,
+						`options.connections: the most sessions of the login PostgreSQL admits at once, an integer from 1 to ${mostConnections}`
+					)
+				)
 			}
 			const listed = options["workload"]
 			return isList(listed)
-				? Result.ok([...listed])
+				? Result.ok({ count, listed: [...listed] })
 				: Result.err(
 						malformed(label, "options.workload: a list of workloads built by workload(...)")
 					)
@@ -88,7 +112,7 @@ const admitWorkloads = (
 	})
 	const seen = new Set<string>()
 	const parsed: Array<ParsedWorkload> = []
-	for (const [i, w] of given.entries()) {
+	for (const [i, w] of read.listed.entries()) {
 		const state = parseWorkload(w)
 		if (state === undefined) {
 			throw malformed(`${label} workload ${i}`, "a workload built by workload(...)")
@@ -114,11 +138,14 @@ const admitWorkloads = (
 		}
 		parsed.push(state)
 	}
-	return parsed
+	return {
+		connections: { kind: "sessions", count: read.count },
+		workloads: parsed
+	}
 }
 
 /**
- * Each login login(...) built, with its workloads as it admitted them (admitWorkloads). A WeakMap holds nothing alive
+ * Each login login(...) built, with its workloads as it admitted them (admitOptions). A WeakMap holds nothing alive
  * and is never enumerated, so it is no cache.
  */
 const admitted = new WeakMap<object, ReadonlyArray<ParsedWorkload>>()
@@ -132,9 +159,10 @@ export const loginWorkloads = (value: unknown): ReadonlyArray<ParsedWorkload> | 
 	hasProperties(value) ? admitted.get(value) : undefined
 
 /**
- * One credential and one pool for roles over the base, and the workloads it owns: each role is in exactly one login,
- * the login's roles share its base, and each workload is over the base, a level of it, or one of its roles, no two
- * programs of one name among them. Each role is reached through the login by its name, `Web.roles.member`, with the
+ * One credential and one pool for roles over the base, admitting at most `connections` sessions at once (its CONNECTION
+ * LIMIT, core/connections.ts ConnectionLimit, a positive integer: no login is unbounded), and the workloads it owns, `[]` for
+ * none: each role is in exactly one login, the login's roles share its base, and each workload is over the base, a
+ * level of it, or one of its roles, no two programs of one name among them. Each role is reached through the login by its name, `Web.roles.member`, with the
  * programs a Db of it runs, which Db.open takes.
  *
  * A role off the base, a role named as the login, and a workload over none of these each carry their refusal. The shared-name check reads the
@@ -144,7 +172,7 @@ export const loginWorkloads = (value: unknown): ReadonlyArray<ParsedWorkload> | 
  */
 export const login = builderOfStatedArity(
 	"login",
-	[3, 4],
+	[4, 4],
 	"Parameters of login is never: its options' checks read its roles",
 	<
 		Base extends AnySchema,
@@ -158,21 +186,33 @@ export const login = builderOfStatedArity(
 			RolesOver<Base, Roles[number]> &
 			RolesNamedApart<Name, Roles[number]["name"]> &
 			MembersTyped<Roles>,
-		...options:
-			| readonly []
-			| readonly [
-					options: {
-						readonly workload: Ws &
-							WorkloadsOver<Base, Roles[number], Ws[number]> &
-							MembersTyped<Ws>
-					} & ([SharedNames<Ws, never>] extends [never]
-						? unknown
-						: Refusal<"two programs of one name across a login's workloads">)
-			  ]
+		...options: readonly [
+			options: {
+				readonly connections: number
+				readonly workload: Ws & WorkloadsOver<Base, Roles[number], Ws[number]> & MembersTyped<Ws>
+			} & ([SharedNames<Ws, never>] extends [never]
+				? unknown
+				: Refusal<"two programs of one name across a login's workloads">)
+		]
 	): Login<Base, Name, readonly [...Roles], Ws> => {
-		const workloads = admitWorkloads(base, name, roles, options)
-		const value = loginBuilder<Base, Name, Roles, Ws>(base, name, roles, options)
+		const { connections, workloads } = admitOptions(base, name, roles, options)
+		const [{ workload }] = options
+		const value = loginBuilder<Base, Name, Roles, Ws>(base, name, roles, { connections, workload })
 		admitted.set(value, Object.freeze(workloads))
 		return value
 	}
+)
+
+/**
+ * The most sessions `logins` admit at once together, the sum of their connection limits (login(...)'s
+ * `connections`): what the server's max_connections holds for them, beside every other service's sessions, the
+ * migration's, a live source's decoder login's (whose limit is PostgreSQL's unbounded, one listening session in each
+ * process that serves a live read) and the slots PostgreSQL reserves (superuser_reserved_connections and
+ * reserved_connections). A pure function of the logins, so an application's test states its budget over the logins its
+ * installations list: `loginConnections(logins) + others + reserve <= max_connections`.
+ */
+export const loginConnections = builder(
+	"loginConnections",
+	[1, 1],
+	(logins: ReadonlyArray<AnyLogin>): number => logins.reduce((sum, l) => sum + l.connections, 0)
 )

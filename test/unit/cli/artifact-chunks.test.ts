@@ -164,9 +164,11 @@ export const generatesArtifactsReadAsTheirChunksAreReadAsTheirWholeTexts = prope
 				const writer = workWriter()
 				const reporter = reportsWriter()
 				const below = login(Work, "app", [writer], {
+					connections: 1000,
 					workload: [workload(writer, programsOf(c.box.below, writer))]
 				})
 				const above = login(Reports, "reports", [reporter], {
+					connections: 1000,
 					workload: [workload(reporter, { ...programsOf(c.box.above, reporter), counts })]
 				})
 				const config = yield* Effect.flatMap(

@@ -114,6 +114,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 					)
 				)
 				const app = login(Box, "app", [writer, reader], {
+					connections: 1000,
 					workload: [workload(writer, programs)]
 				})
 				const direct = c.direct
@@ -121,9 +122,12 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 					direct.kind === "none"
 						? []
 						: [
-								login(Box, "psql", [
-									role(Box, "direct", wholeEntriesOf(Box), listsOf(direct.kind, direct.writes))
-								])
+								login(
+									Box,
+									"psql",
+									[role(Box, "direct", wholeEntriesOf(Box), listsOf(direct.kind, direct.writes))],
+									{ connections: 1000, workload: [] }
+								)
 							]
 				if (
 					direct.kind !== "none" &&
@@ -283,12 +287,17 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 				const visitor = () =>
 					role(Box, "visitor", wholeEntriesOf(Box), { writes: {}, contexts: [], scope: {} })
 				for (const composed of [
-					login(Box, "composing", [visitor()]),
-					login(Box, "app", [
-						role(Box, "writer", wholeEntriesOf(Box), listsOf(c.mode, c.writes)),
-						role(Box, "reader", wholeEntriesOf(Box), { writes: {}, contexts: [], scope: {} }),
-						visitor()
-					])
+					login(Box, "composing", [visitor()], { connections: 1000, workload: [] }),
+					login(
+						Box,
+						"app",
+						[
+							role(Box, "writer", wholeEntriesOf(Box), listsOf(c.mode, c.writes)),
+							role(Box, "reader", wholeEntriesOf(Box), { writes: {}, contexts: [], scope: {} }),
+							visitor()
+						],
+						{ connections: 1000, workload: [] }
+					)
 				]) {
 					const refused = yield* Effect.match(compileServed(composed, snapshot, []), {
 						onFailure: Option.some,

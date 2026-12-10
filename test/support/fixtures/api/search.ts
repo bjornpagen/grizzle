@@ -66,7 +66,11 @@ export const searchWorlds = (installed: SearchNamed<string>) => {
 		contexts: [],
 		scope: {}
 	})
-	return { searcher, writer, server: login(installed, "server", [searcher, writer]) }
+	return {
+		searcher,
+		writer,
+		server: login(installed, "server", [searcher, writer], { connections: 1000, workload: [] })
+	}
 }
 
 /** Exact scoring of the current revisions of an account's documents, and its ordered form. */

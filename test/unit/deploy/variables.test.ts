@@ -52,8 +52,8 @@ export const theVariablesOfADraftedMigrationFillEveryDraftedStatementUnderEachDr
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: `\t\t\t\t\`CREATE ROLE \${printRole(statement.name)} \${statement.login ? "LOGIN NOINHERIT" : "NOLOGIN"}\``,
-				replacement: `\t\t\t\t\`CREATE ROLE \${quoteIdent(statement.name)} \${statement.login ? "LOGIN NOINHERIT" : "NOLOGIN"}\``,
+				original: `\t\t\t\t\`CREATE ROLE \${printRole(statement.name)} \${printRoleAttributes(statement.attributes)}\``,
+				replacement: `\t\t\t\t\`CREATE ROLE \${quoteIdent(statement.name)} \${printRoleAttributes(statement.attributes)}\``,
 				why: "A CREATE ROLE prints its role by its quoted stem, no variable; the property that every created role is a variable fails."
 			},
 			{

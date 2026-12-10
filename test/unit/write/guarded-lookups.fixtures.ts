@@ -88,6 +88,7 @@ export const loginOf = (via: Via) => {
 		scope: {}
 	})
 	return login(Shelved, "shelves", [counter, shelver], {
+		connections: 1000,
 		workload: [
 			workload(counter, {
 				count: unstated(

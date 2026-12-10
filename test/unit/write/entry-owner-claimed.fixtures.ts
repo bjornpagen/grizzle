@@ -122,6 +122,7 @@ export const loginOf = (c: ClaimedCase) => {
 		.insert(c.owner === "whole" ? writer.relations.Owner : writer.relations.MyOwner, [])
 		.insert(writer.relations.Member, [])
 	return login(base, "claimed_app", [writer], {
+		connections: 1000,
 		workload: [workload(writer, { write: unstated(write) })]
 	})
 }

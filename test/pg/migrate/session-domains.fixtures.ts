@@ -110,7 +110,10 @@ const firstBase = (name: string) => {
 const firstOf = (name: string) => {
 	const base = firstBase(name)
 	const { writer, put } = writerOf(base)
-	const desk = login(base, "desk", [writer], { workload: [workload(writer, { put })] })
+	const desk = login(base, "desk", [writer], {
+		connections: 1000,
+		workload: [workload(writer, { put })]
+	})
 	const version: Version = { schema: base, logins: [desk] }
 	return { version, desk, put }
 }
@@ -136,9 +139,19 @@ const secondOf =
 				return {
 					schema: base,
 					logins: [
-						login(base, "desk", [
-							role(base, "writer", { Note }, { writes: { Note: "write" }, contexts: [], scope: {} })
-						])
+						login(
+							base,
+							"desk",
+							[
+								role(
+									base,
+									"writer",
+									{ Note },
+									{ writes: { Note: "write" }, contexts: [], scope: {} }
+								)
+							],
+							{ connections: 1000, workload: [] }
+						)
 					]
 				}
 			}
@@ -153,9 +166,19 @@ const secondOf =
 				return {
 					schema: base,
 					logins: [
-						login(base, "desk", [
-							role(base, "writer", { Note }, { writes: { Note: "write" }, contexts: [], scope: {} })
-						])
+						login(
+							base,
+							"desk",
+							[
+								role(
+									base,
+									"writer",
+									{ Note },
+									{ writes: { Note: "write" }, contexts: [], scope: {} }
+								)
+							],
+							{ connections: 1000, workload: [] }
+						)
 					]
 				}
 			}
@@ -169,9 +192,19 @@ const secondOf =
 				return {
 					schema: base,
 					logins: [
-						login(base, "desk", [
-							role(base, "writer", { Note }, { writes: { Note: "write" }, contexts: [], scope: {} })
-						])
+						login(
+							base,
+							"desk",
+							[
+								role(
+									base,
+									"writer",
+									{ Note },
+									{ writes: { Note: "write" }, contexts: [], scope: {} }
+								)
+							],
+							{ connections: 1000, workload: [] }
+						)
 					]
 				}
 			}

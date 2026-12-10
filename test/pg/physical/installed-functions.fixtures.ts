@@ -95,10 +95,15 @@ const librarySchemaOf = (use: LibraryUse, name: string) => {
 	const s = schema(name, [R], statements)
 	return {
 		schema: s,
-		login: login(s, "desk", [
-			role(s, "writer", { R }, { writes: { R: "insert" }, contexts: [], scope: {} }),
-			role(s, "reader", { R }, { writes: {}, contexts: [], scope: {} })
-		])
+		login: login(
+			s,
+			"desk",
+			[
+				role(s, "writer", { R }, { writes: { R: "insert" }, contexts: [], scope: {} }),
+				role(s, "reader", { R }, { writes: {}, contexts: [], scope: {} })
+			],
+			{ connections: 1000, workload: [] }
+		)
 	}
 }
 

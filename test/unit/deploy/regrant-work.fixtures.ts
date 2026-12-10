@@ -42,7 +42,12 @@ const installationOf = (readers: number, grown: boolean): Installation => {
 		return assert.fail("a login of one reader role or more")
 	}
 	const desk: OwnedLogin = succeeded(
-		ownLogin(defined(loginDescOf(login(base, "desk", roles)), "a login built by login(...)"))
+		ownLogin(
+			defined(
+				loginDescOf(login(base, "desk", roles, { connections: 1000, workload: [] })),
+				"a login built by login(...)"
+			)
+		)
 	)
 	const owned = owning(base)
 	const codes = draftCodebook(noPreviousRosters, new Map(), rostersOf(owned), noHistory)

@@ -392,14 +392,15 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
 				original:
-					"const serverCallError = (sqlstate: Sqlstate, message: string): CallErrorIn<ConnectKind> => {",
+					"const serverCallError = (report: ServerError, message: string): CallErrorIn<ConnectKind> => {",
 				replacement:
-					'const serverCallError = (sqlstate: Sqlstate, message: string): CallErrorIn<ConnectKind> => {\n\tif (sqlstate === sqlstates.invalidPassword) {\n\t\treturn unavailable("connectionRefused", message)\n\t}',
+					'const serverCallError = (report: ServerError, message: string): CallErrorIn<ConnectKind> => {\n\tif (report.sqlstate === sqlstates.invalidPassword) {\n\t\treturn unavailable("connectionRefused", message)\n\t}',
 				why: "28P01 reads as `unavailable`, `connectionRefused`; the session-never-had property fails."
 			},
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
-				original: '\t[sqlstates.connectionFailure, "serverDown"],\n',
+				original:
+					'\t{ sqlstate: sqlstates.connectionFailure, routine: { _tag: "any" }, cause: "serverDown" },\n',
 				replacement: "",
 				why: "08006, PlanetScale's proxy's answer during a failover, reads as `failed`, never retried, where the failover passes; the session-never-had property fails."
 			},
@@ -417,10 +418,8 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 			},
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
-				original:
-					"\treturn cause === undefined ? messageErrors.failed(message) : unavailable(cause, message)\n}\n\n/**\n * The socket codes",
-				replacement:
-					'\treturn cause === undefined ? unavailable("serverDown", message) : unavailable(cause, message)\n}\n\n/**\n * The socket codes',
+				original: "\t\t\tonNone: () => messageErrors.failed(message),",
+				replacement: '\t\t\tonNone: () => unavailable("serverDown", message),',
 				why: "A SQLSTATE no cause names reads as unavailable, retry safe, as it did before, so a source's 42501 or a startup's 3D000 is retried forever; the session-never-had property fails."
 			},
 			{
@@ -434,10 +433,22 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
 				original:
-					"\t\t\tif (isServerReport(reason)) {\n\t\t\t\treturn serverCallError(reportedSqlstate(reason), error.message)\n",
+					"\t\t\tif (isServerReport(reason)) {\n\t\t\t\treturn serverCallError(reportedError(reason), error.message)\n",
 				replacement:
 					"\t\t\tif (isServerReport(reason)) {\n\t\t\t\treturn messageErrors.failed(error.message)\n",
 				why: "A read reads every refusal the server reported as failed, as readReading did, so its 57P01 is never retried where a startup's is; the session-never-had property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original: '\t\troutine: { _tag: "raisedIn", routine: roleLimitRoutine },',
+				replacement: '\t\troutine: { _tag: "any" },',
+				why: "Every 53300 reads as the login's own connection limit, the server's every slot taken among them; the session-never-had property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original: '\t\tcause: "loginConnectionLimit"',
+				replacement: '\t\tcause: "tooManyConnections"',
+				why: "A role's connection limit reads as the server's every slot taken; the session-never-had property fails."
 			}
 		]
 	})

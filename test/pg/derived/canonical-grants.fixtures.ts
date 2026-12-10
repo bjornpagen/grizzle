@@ -52,7 +52,10 @@ export const builtOf = (name: string) => {
 		full,
 		partial,
 		programs: { linked },
-		login: login(top, "server", [full, partial], { workload: [workload(full, { linked })] })
+		login: login(top, "server", [full, partial], {
+			connections: 1000,
+			workload: [workload(full, { linked })]
+		})
 	}
 }
 

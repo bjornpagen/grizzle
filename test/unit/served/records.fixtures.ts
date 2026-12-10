@@ -93,6 +93,7 @@ const builtOf = (shape: RecordsShape) => {
 		scope: {}
 	})
 	const keeping = login(level, "keeping", [keeper], {
+		connections: 1000,
 		workload: [workload(keeper, { back: recordsQuery(keeper, kept) })]
 	})
 	return { level, query, kept, keeping }

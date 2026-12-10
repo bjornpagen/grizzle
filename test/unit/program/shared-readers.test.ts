@@ -49,6 +49,7 @@ const loginOf = (first: boolean) => {
 		return r.match(Item, { id, n }).find({ id, n })
 	})
 	return login(Checks, "server", first ? [Reader, Writer] : [Writer, Reader], {
+		connections: 1000,
 		workload: [workload(Reader, { items: answered(items) })]
 	})
 }

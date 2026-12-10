@@ -48,7 +48,10 @@ const versionOf = (name: string, serving: boolean): Version => {
 	return {
 		schema: base,
 		logins: [
-			login(base, "desk", [reader], { workload: serving ? [workload(base, { note: Note })] : [] })
+			login(base, "desk", [reader], {
+				connections: 1000,
+				workload: serving ? [workload(base, { note: Note })] : []
+			})
 		]
 	}
 }

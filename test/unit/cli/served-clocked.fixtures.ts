@@ -217,7 +217,10 @@ export const compiled = (c: Case, clocked: boolean) =>
 			contexts: [],
 			scope: {}
 		})
-		const app = login(Box, "app", [worker], { workload: [workload(Box, programsOf(c, clocked))] })
+		const app = login(Box, "app", [worker], {
+			connections: 1000,
+			workload: [workload(Box, programsOf(c, clocked))]
+		})
 		const proofs = Rec.fromEntries(
 			Arr.map(
 				compiledMembers(changeLogin(app)),

@@ -55,7 +55,12 @@ const installationOf = (turn: Turn, keyed: boolean, step: bigint): Installation 
 			? role(base, "reader", { Item }, { writes: {}, contexts: [], scope: {} })
 			: role(base, "reader", { Item, List }, { writes: {}, contexts: [], scope: {} })
 	const desk = succeeded(
-		ownLogin(defined(loginDescOf(login(base, "desk", [reader])), "a login built by login(...)"))
+		ownLogin(
+			defined(
+				loginDescOf(login(base, "desk", [reader], { connections: 1000, workload: [] })),
+				"a login built by login(...)"
+			)
+		)
 	)
 	const owned = owning(base)
 	const codes = draftCodebook(noPreviousRosters, new Map(), rostersOf(owned), noHistory)

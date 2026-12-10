@@ -208,7 +208,10 @@ const builtOf = (name: string) => {
 		schema: base,
 		reader,
 		programs,
-		login: login(base, "web", [reader], { workload: [workload(reader, programs)] })
+		login: login(base, "web", [reader], {
+			connections: 1000,
+			workload: [workload(reader, programs)]
+		})
 	}
 }
 

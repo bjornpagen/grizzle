@@ -66,12 +66,13 @@ const unnamed: ReportedName<never> = { _tag: "Unnamed" }
 
 /**
  * An ErrorResponse as the server wrote it: its SQLSTATE (Sqlstate.parse), its message, and each field it named or
- * gave, the constraint, the schema, the table, the column, the data type, DETAIL and HINT, each ReportedText, unsaid where it
- * gave none. Every field is stated.
+ * gave, the constraint, the schema, the table, the column, the data type, DETAIL, HINT and the routine of the server's
+ * source that raised it, each ReportedText, unsaid where it gave none. Every field is stated.
  */
 export interface ErrorResponse {
 	readonly sqlstate: Sqlstate
 	readonly message: string
+	readonly routine: ReportedText
 	readonly constraint: ReportedText
 	readonly schema: ReportedText
 	readonly table: ReportedText
@@ -103,6 +104,12 @@ const named = <K extends IdentityKind>(field: ReportedText): ReportedName<Identi
 export class ServerError extends Data.TaggedError("ServerError")<{
 	readonly sqlstate: Sqlstate
 	readonly message: string
+	/**
+	 * The routine of PostgreSQL's source that raised it (the ErrorResponse's R field), which tells apart the causes one
+	 * SQLSTATE stands for: 53300 raised by InitializeSessionUserId is a role's connection limit, any other the server's
+	 * (adapter/live/call-error.ts serverCauses).
+	 */
+	readonly routine: ReportedText
 	readonly constraint: ReportedName<ConstraintName>
 	readonly schema: ReportedName<Identifier<"schema" | "roleSchema" | "wholeSchema">>
 	readonly table: ReportedName<RelationIdent>
@@ -115,6 +122,7 @@ export class ServerError extends Data.TaggedError("ServerError")<{
 		super({
 			sqlstate: report.sqlstate,
 			message: report.message,
+			routine: said(report.routine),
 			constraint: named(report.constraint),
 			schema: named(report.schema),
 			table: named(report.table),

@@ -82,6 +82,7 @@ export const aCountedMembersDeleteFromAnArrayIsServedBorrowingItsUnitsAtTheFacts
 				const deletes = ChangeSet.empty(writer).delete(Tag, [{ grp: 1, id: 1, payload: 1 }])
 				const program = inserts ? deletes.insert(Tag, [{ grp: 2, id: 2, payload: 2 }]) : deletes
 				const app = login(Shop, "app", [writer], {
+					connections: 1000,
 					workload: [workload(writer, { remove: program })]
 				})
 				const config = yield* Effect.flatMap(

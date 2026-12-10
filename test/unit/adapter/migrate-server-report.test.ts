@@ -48,6 +48,7 @@ type Holder =
 const report = new ServerError({
 	sqlstate: sqlstates.insufficientPrivilege,
 	message: "permission denied for table __grizzle_ledger",
+	routine: unsaid,
 	constraint: unsaid,
 	schema: unsaid,
 	table: unsaid,

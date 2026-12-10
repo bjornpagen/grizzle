@@ -239,7 +239,10 @@ const notesLogin = (holding: Holding, write: Write) => {
 					: write === "put"
 						? empty.put(member.relations.MyNote, note)
 						: empty.deleteWhere({ MyNote: { no: param("no", natural) } })
-			return login(Notes, "notes", [admin(), member], { workload: [workload(member, { act })] })
+			return login(Notes, "notes", [admin(), member], {
+				connections: 1000,
+				workload: [workload(member, { act })]
+			})
 		}
 		case "narrowed": {
 			const member = role(
@@ -262,7 +265,10 @@ const notesLogin = (holding: Holding, write: Write) => {
 					: write === "put"
 						? empty.put(member.relations.MyNote, note)
 						: empty.deleteWhere({ MyNote: { no: param("no", natural) } })
-			return login(Notes, "notes", [admin(), member], { workload: [workload(member, { act })] })
+			return login(Notes, "notes", [admin(), member], {
+				connections: 1000,
+				workload: [workload(member, { act })]
+			})
 		}
 		case "named": {
 			const member = role(
@@ -285,7 +291,10 @@ const notesLogin = (holding: Holding, write: Write) => {
 					: write === "put"
 						? empty.put(member.relations.Note, note)
 						: empty.deleteWhere({ Note: { no: param("no", natural) } })
-			return login(Notes, "notes", [admin(), member], { workload: [workload(member, { act })] })
+			return login(Notes, "notes", [admin(), member], {
+				connections: 1000,
+				workload: [workload(member, { act })]
+			})
 		}
 	}
 }
@@ -323,6 +332,7 @@ const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			)
 			const act = ChangeSet.empty(member).put(member.relations.Visited, note)
 			return login(Seen, "seen", [admin, member], {
+				connections: 1000,
 				workload: [workload(member, { act }), workload(admin, { record })]
 			})
 		}
@@ -343,6 +353,7 @@ const seenLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 			)
 			const act = ChangeSet.empty(member).put(member.relations.Visited, note)
 			return login(Seen, "seen", [admin, member], {
+				connections: 1000,
 				workload: [workload(member, { act }), workload(admin, { record })]
 			})
 		}
@@ -369,7 +380,10 @@ const itemsLogin = () => {
 			r.find({ id: r.param("id", int4), n: r.param("n", int4), on: r.param("on", bool) })
 		)
 	)
-	return login(Items, "items", [admin, member], { workload: [workload(member, { act })] })
+	return login(Items, "items", [admin, member], {
+		connections: 1000,
+		workload: [workload(member, { act })]
+	})
 }
 
 /**
@@ -409,7 +423,10 @@ const crewsLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 						})
 				})
 			)
-			return login(Crews, "crews", [member], { workload: [workload(member, { act })] })
+			return login(Crews, "crews", [member], {
+				connections: 1000,
+				workload: [workload(member, { act })]
+			})
 		}
 		case "narrowed": {
 			const member = role(
@@ -441,7 +458,10 @@ const crewsLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
 						})
 				})
 			)
-			return login(Crews, "crews", [member], { workload: [workload(member, { act })] })
+			return login(Crews, "crews", [member], {
+				connections: 1000,
+				workload: [workload(member, { act })]
+			})
 		}
 	}
 }
@@ -465,7 +485,10 @@ const sharesLogin = (write: Exclude<Write, "insert">) => {
 		write === "put"
 			? empty.put(member.relations.MyDocs, doc)
 			: empty.deleteWhere({ MyDocs: { id: param("id", int4) } })
-	return login(Shares, "shares", [member], { workload: [workload(member, { act })] })
+	return login(Shares, "shares", [member], {
+		connections: 1000,
+		workload: [workload(member, { act })]
+	})
 }
 
 /** The case's login, its member role's one program `act`. */

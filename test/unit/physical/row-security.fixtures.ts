@@ -172,8 +172,11 @@ const loginsOf = (p: Point): ReadonlyArray<AnyLogin> => {
 	const clerk = roleOf("clerk", p.writes.clerk)
 	const keeper = roleOf("keeper", p.writes.keeper)
 	return p.logins === "one"
-		? [login(Library, "desk", [clerk, keeper])]
-		: [login(Library, "desk", [clerk]), login(Library, "counter", [keeper])]
+		? [login(Library, "desk", [clerk, keeper], { connections: 1000, workload: [] })]
+		: [
+				login(Library, "desk", [clerk], { connections: 1000, workload: [] }),
+				login(Library, "counter", [keeper], { connections: 1000, workload: [] })
+			]
 }
 
 export const installationOf = (p: Point): Installation => {

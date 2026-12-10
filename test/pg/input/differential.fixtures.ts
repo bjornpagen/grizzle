@@ -226,6 +226,8 @@ export const serverErrorOf = (failure: SqlError): ServerError | undefined =>
 	failure.reason._tag === "ServerError"
 		? serverError({
 				sqlstate: failure.reason.fields.code,
+				/** The test session reads no routine, which no domain refusal's reading reads. */
+				routine: undefined,
 				constraint: failure.reason.fields.constraint,
 				schema: Option.getOrUndefined(failure.reason.fields.schema),
 				table: Option.getOrUndefined(failure.reason.fields.table),

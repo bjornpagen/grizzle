@@ -97,7 +97,10 @@ const loginOf = (cleared: Cleared) => {
 			: cleared === "Note"
 				? empty.deleteWhere({ Note: at })
 				: empty.deleteWhere({ Session: at, Note: at })
-	return login(base, "server", [clearer], { workload: [workload(clearer, { clear })] })
+	return login(base, "server", [clearer], {
+		connections: 1000,
+		workload: [workload(clearer, { clear })]
+	})
 }
 
 /** A table by its schema and name, as a statement's text spells it. */

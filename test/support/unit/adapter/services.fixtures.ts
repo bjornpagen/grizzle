@@ -74,6 +74,7 @@ const shelver = role(
 const shelve = ChangeSet.empty(Shelf).insert(Item, [])
 
 const Shelving = login(Shelf, "shelving", [shelver], {
+	connections: 1000,
 	workload: [workload(shelver, { shelve })]
 })
 

@@ -118,7 +118,10 @@ const loginOf = (members: ReadonlyArray<Program>) => {
 			ChangeSet.empty(S).delete(Out, first)
 		)
 	).bind({ assignable: target })
-	return login(top, "app", [admin, writer], { workload: [workload(writer, { act })] })
+	return login(top, "app", [admin, writer], {
+		connections: 1000,
+		workload: [workload(writer, { act })]
+	})
 }
 
 /** A borrow as the comparison reads it: its unit, its mode and each bound site's keys' fields with what binds them. */

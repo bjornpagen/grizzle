@@ -229,9 +229,14 @@ export interface SettingSubject {
 
 /**
  * What a key both sides hold with two values names: a described fact, by its two descriptions; a setting, by its two
- * values; or the ledger's latest complete target, by the snapshot's fingerprint and the ledger's.
+ * values; a login's connection limit, by its two counts, -1 unbounded; or the ledger's latest complete target, by the
+ * snapshot's fingerprint and the ledger's.
  */
-export type DriftKey = DescribedSubject | SettingSubject | { readonly kind: "ledgerLatest" }
+export type DriftKey =
+	| DescribedSubject
+	| SettingSubject
+	| { readonly kind: "connectionLimit"; readonly role: string }
+	| { readonly kind: "ledgerLatest" }
 
 /**
  * How a role's membership in another, or another's in it, is held: exactly WITH INHERIT FALSE, SET TRUE and no ADMIN
@@ -302,6 +307,8 @@ const keyText = (k: DriftKey): string => {
 			return `publication ${k.publication} table ${k.schema}.${k.table}`
 		case "setting":
 			return `${settingScopeText(k)} setting ${k.parameter}`
+		case "connectionLimit":
+			return `role ${k.role} connection limit`
 		case "ledgerLatest":
 			return "ledger latest"
 	}
@@ -2391,6 +2398,14 @@ export const driftCheck = (
 								out.push({ kind: "unexpected", fact: held(!d.expected) })
 								break
 							}
+							case "connections":
+								out.push({
+									kind: "differs",
+									subject: { kind: "connectionLimit", role: r.role },
+									expected: d.expected,
+									installed: d.installed
+								})
+								break
 						}
 					}
 					for (const d of roleDifferences(yield* read.settings.rows(first), r)) {

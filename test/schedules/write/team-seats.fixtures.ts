@@ -80,6 +80,7 @@ const seats = (squad: boolean) => (name: string) => {
 		schema: base,
 		writer,
 		server: login(base, "server", [writer], {
+			connections: 1000,
 			workload: [
 				workload(writer, {
 					seat,

@@ -142,7 +142,12 @@ export const installationOf = (owned: Owned, codes: Codebook): Installation => {
 	)
 	const login = succeeded(
 		Result.flatMap(
-			admitLoginRoles(base, { name: "desk", roles: [app, reader, tagger], loc }),
+			admitLoginRoles(base, {
+				name: "desk",
+				roles: [app, reader, tagger],
+				connections: { kind: "sessions", count: 1000 },
+				loc
+			}),
 			ownLogin
 		)
 	)

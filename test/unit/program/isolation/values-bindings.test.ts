@@ -216,7 +216,10 @@ const loginOf = (write: Write) => {
 		write === "put"
 			? ChangeSet.empty(member).put(member.relations.MyNote, stated)
 			: ChangeSet.empty(member).deleteWhere({ MyNote: { no: queryParam("no", natural) } })
-	return login(Notes, "app", [admin, member], { workload: [workload(member, { act })] })
+	return login(Notes, "app", [admin, member], {
+		connections: 1000,
+		workload: [workload(member, { act })]
+	})
 }
 
 /** Whether a Doc read binds id as the specification says: to a placeholder, or to the doc of a Note read beside it. */

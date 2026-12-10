@@ -151,16 +151,19 @@ const built = (
 							{ writes: { A: "insert", B: "insert", C: "insert" }, contexts: [], scope: {} }
 						)
 					: role(base, "writer", { A, B }, { writes: {}, contexts: [], scope: {} })
-		const desk = owned(login(base, "desk", [reader, writer]))
+		const desk = owned(login(base, "desk", [reader, writer], { connections: 1000, workload: [] }))
 		return {
 			base,
 			logins: v.second
 				? [
 						desk,
 						owned(
-							login(base, "counter", [
-								role(base, "clerk", { B }, { writes: {}, contexts: [], scope: {} })
-							])
+							login(
+								base,
+								"counter",
+								[role(base, "clerk", { B }, { writes: {}, contexts: [], scope: {} })],
+								{ connections: 1000, workload: [] }
+							)
 						)
 					]
 				: [desk]
@@ -190,16 +193,19 @@ const built = (
 						{ writes: { A: "insert", B: "insert" }, contexts: [], scope: {} }
 					)
 				: role(base, "writer", { A, B }, { writes: {}, contexts: [], scope: {} })
-	const desk = owned(login(base, "desk", [reader, writer]))
+	const desk = owned(login(base, "desk", [reader, writer], { connections: 1000, workload: [] }))
 	return {
 		base,
 		logins: v.second
 			? [
 					desk,
 					owned(
-						login(base, "counter", [
-							role(base, "clerk", { B }, { writes: {}, contexts: [], scope: {} })
-						])
+						login(
+							base,
+							"counter",
+							[role(base, "clerk", { B }, { writes: {}, contexts: [], scope: {} })],
+							{ connections: 1000, workload: [] }
+						)
 					)
 				]
 			: [desk]

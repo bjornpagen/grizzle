@@ -121,6 +121,7 @@ export const write = g.ChangeSet.empty(Member).insert(MyPost, [])
 
 /** The web app's login: the roles it opens and every program it runs. */
 export const Web = g.login(Blog, "web", [Member], {
+	connections: 20,
 	workload: [g.workload(Member, { feed: g.answered(feed), write })]
 })
 ```
@@ -852,6 +853,7 @@ export const Analyst = g.role(Reporting, "analyst", g.wholeEntriesOf(Reporting),
 	scope: {}
 })
 export const UsageApi = g.login(Reporting, "usage_api", [Analyst], {
+	connections: 20,
 	workload: [
 		g.workload(Analyst, {
 			callLog: g.answered(g.paged(callLog)),
@@ -1145,9 +1147,12 @@ service credential cannot act as an indexer or background worker:
 
 ```ts
 /** A search indexer reads every post; it writes nothing. */
-export const Indexer = g.login(Blog, "indexer", [
-	g.role(Blog, "crawler", g.wholeEntriesOf(Blog), { writes: {}, contexts: [], scope: {} })
-])
+export const Indexer = g.login(
+	Blog,
+	"indexer",
+	[g.role(Blog, "crawler", g.wholeEntriesOf(Blog), { writes: {}, contexts: [], scope: {} })],
+	{ connections: 2, workload: [] }
+)
 ```
 
 Because a credential's `password` (and a bearer's `token`) receive the PostgreSQL role name on every new connection, rotated credentials and

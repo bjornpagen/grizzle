@@ -98,10 +98,15 @@ const built = (use: Use) => {
 		use === "a variant's arm check" ? [Kind, Target, Links] : [Links],
 		statements
 	)
-	return login(s, "desk", [
-		role(s, "writer", { Links }, { writes: { Links: "insert" }, contexts: [], scope: {} }),
-		role(s, "reader", { Links }, { writes: {}, contexts: [], scope: {} })
-	])
+	return login(
+		s,
+		"desk",
+		[
+			role(s, "writer", { Links }, { writes: { Links: "insert" }, contexts: [], scope: {} }),
+			role(s, "reader", { Links }, { writes: {}, contexts: [], scope: {} })
+		],
+		{ connections: 1000, workload: [] }
+	)
 }
 
 /** The two text parameters a GRANT and a REVOKE name the library function by. */

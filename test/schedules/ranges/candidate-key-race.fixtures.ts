@@ -80,6 +80,7 @@ const renamed = (name: string) => {
 		app,
 		direct,
 		server: login(base, "server", [app], {
+			connections: 1000,
 			workload: [
 				workload(app, {
 					noop: ChangeSet.empty(base),

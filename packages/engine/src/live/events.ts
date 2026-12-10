@@ -82,7 +82,10 @@ export type StaleCause = (typeof staleCauses)[number]
  *   ErrorResponse, or the socket was reset, ECONNRESET, EPIPE, ECONNABORTED;
  * - `serverDown`: the server is shut down by its administrator (57P01 admin_shutdown), after a crash (57P02
  *   crash_shutdown), or accepts no connection now, starting, recovering or stopping (57P03 cannot_connect_now);
- * - `tooManyConnections`: every connection slot the server or the role allows is taken, 53300 too_many_connections;
+ * - `loginConnectionLimit`: the login's own connection limit is reached, its CONNECTION LIMIT's count of sessions
+ *   already open (core/connections.ts ConnectionLimit), 53300 too_many_connections raised for the role;
+ * - `tooManyConnections`: every other connection slot is taken, the server's, its reserved ones' or a database's,
+ *   53300 too_many_connections;
  * - `providerUnavailable`: the connection's credential Effect could not have its credential now, its provider
  *   unavailable (CredentialUnavailable): nothing was sent, and the same call may pass once the provider answers;
  * - `layerReleased`: the DbLayer the Db was opened under, a live read's among them, or the LiveSource layer a live
@@ -105,6 +108,7 @@ export const unavailableCauses = [
 	"timedOut",
 	"connectionClosed",
 	"serverDown",
+	"loginConnectionLimit",
 	"tooManyConnections",
 	"providerUnavailable",
 	"layerReleased",

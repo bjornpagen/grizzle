@@ -111,9 +111,13 @@ const buildOf =
 						identity,
 						signIn: c.staff
 							? login(base, "sign_in", [identity, staff], {
+									connections: 1000,
 									workload: [workload(identity, { program }), workload(staff, { grant })]
 								})
-							: login(base, "sign_in", [identity], { workload: [workload(identity, { program })] })
+							: login(base, "sign_in", [identity], {
+									connections: 1000,
+									workload: [workload(identity, { program })]
+								})
 					}
 				}
 				case "Account put": {
@@ -135,9 +139,13 @@ const buildOf =
 						identity,
 						signIn: c.staff
 							? login(base, "sign_in", [identity, staff], {
+									connections: 1000,
 									workload: [workload(identity, { program }), workload(staff, { grant })]
 								})
-							: login(base, "sign_in", [identity], { workload: [workload(identity, { program })] })
+							: login(base, "sign_in", [identity], {
+									connections: 1000,
+									workload: [workload(identity, { program })]
+								})
 					}
 				}
 				case "Grant read": {
@@ -155,9 +163,13 @@ const buildOf =
 						identity,
 						signIn: c.staff
 							? login(base, "sign_in", [identity, staff], {
+									connections: 1000,
 									workload: [workload(identity, { program }), workload(staff, { grant })]
 								})
-							: login(base, "sign_in", [identity], { workload: [workload(identity, { program })] })
+							: login(base, "sign_in", [identity], {
+									connections: 1000,
+									workload: [workload(identity, { program })]
+								})
 					}
 				}
 			}

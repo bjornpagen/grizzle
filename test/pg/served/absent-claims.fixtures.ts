@@ -29,7 +29,7 @@ export const seatsAt = (name: string) => {
 		{ MySeat: mine },
 		{ writes: {}, contexts: [Session], scope: {} }
 	)
-	return { base, holder, desk: login(base, "desk", [holder]) }
+	return { base, holder, desk: login(base, "desk", [holder], { connections: 1000, workload: [] }) }
 }
 
 export const claimsTemplate = migratedOnceTemplate({

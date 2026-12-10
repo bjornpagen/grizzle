@@ -53,6 +53,44 @@ An IAM login is also granted `rds_iam`, and a password or peer login on a cluste
 RDS signs every member of `rds_iam` in by IAM token alone. The migration identity needs ADMIN on every login, which it
 holds on each role its migrations create, and on `rds_iam` for an IAM login (RDS's master user holds it).
 
+## Login connection limits
+
+Every login states the most sessions PostgreSQL admits of it at once, `login(base, name, roles, { connections,
+workload })`: a positive integer, its `CONNECTION LIMIT`. Nothing is unbounded by declaration, so the sessions a
+deployment can open are a sum its tests can state before it deploys.
+
+- **Migrated.** The migration that creates a login runs `CREATE ROLE … LOGIN NOINHERIT CONNECTION LIMIT <n>`; one
+  whose declaration changes the limit runs `ALTER ROLE … CONNECTION LIMIT <n>` in Publish, beside the roles, and the
+  snapshot records each login's limit. A live source's decoder login is the one login of no declared limit: it is
+  created `CONNECTION LIMIT -1`, PostgreSQL's unbounded, and holds one listening session in each process serving a
+  live read; its replication stream is a walsender, which no role's limit counts.
+- **Drift-checked.** `grizzle drift`, and the drift check every migrate ends with, read each login's
+  `pg_roles.rolconnlimit`: a limit changed by hand is drift, `role <login> connection limit`, the snapshot's count
+  against the installed one, which the next migration of a changed declaration, or `ALTER ROLE … CONNECTION LIMIT`
+  back to the snapshot's, puts right.
+- **Refused past it.** The session past a login's limit is refused at its startup with 53300, `too many connections
+  for role`, which a call reports as `unavailable` with the cause `loginConnectionLimit`; the server's own limit
+  reached is `tooManyConnections` ([Errors](errors-and-concurrency.md)). PostgreSQL counts a login's sessions as a
+  new one starts, so two starting together may each be refused one short of the limit; a superuser's sessions are
+  never counted.
+- **Budgeted.** `g.loginConnections(logins)` is the sum of the logins' limits, a pure function of the logins your
+  installations list, so a test of yours holds the server's budget:
+
+```ts
+import * as g from "@bjornpagen/grizzle"
+import { logins } from "./installations.ts"
+
+/** The server's max_connections less superuser_reserved_connections (3) and reserved_connections (0). */
+const admitted = 100 - 3
+/** The decoder login's listening sessions (one a process), the migration's session and the other services'. */
+const others = 4 + 1 + 10
+
+assert(g.loginConnections(logins) + others <= admitted)
+```
+
+Size each login's `connections` from its pool: at least its `max` times the instances that may hold sessions at once
+([Sessions on the server](#deploying)), so the login's own limit never refuses what its pools may open.
+
 ## Plan advice
 
 grizzle carries each statement's proven plan to PostgreSQL as plan advice, which PostgreSQL 19's contrib module `pg_plan_advice` enforces; without the library loaded, PostgreSQL ignores the advice silently and plans by its own costs. A superuser loads it once, for the database (`ALTER DATABASE <db> SET session_preload_libraries = 'pg_plan_advice'`, read by each new session) or for the server (`shared_preload_libraries = 'pg_plan_advice'`, a restart); never on a role, whose own settings are drift. It has no extension to create. `grizzle migrate` refuses a session that has not loaded it before anything runs (stage `advice`), and refuses a migration role that sets its own `session_preload_libraries` (`MigratorPreloads`), whose session would load the library where the logins' sessions may not: reset it on the role and load the library for the database or the server. Every transaction of a Db checks first and fails with `AdviceUnloaded` before any statement. Leave `pg_plan_advice.feedback_warnings` off, its default.
@@ -669,10 +707,13 @@ does, suspends its sessions with it: an instance that resumes reuses them warm, 
 instance that stays suspended once its TCP keepalive finds no answer, after `tcp_keepalives_idle` plus
 `tcp_keepalives_count` times `tcp_keepalives_interval` seconds of silence: 300 + 2 × 30 = 360 s under the defaults of
 Amazon RDS for PostgreSQL, and 7,200 + 9 × 75 = 7,875 s under PostgreSQL's own, which take Linux's. Size `max` so that
-it, times the instances live or suspended within that window, beside every other login's sessions and the migration's,
-stays within the server's `max_connections` (on RDS, `LEAST({DBInstanceClassMemory/9531392}, 5000)` by default);
-Vercel publishes no cap on its instances. Past it, the server refuses the next session, which the call that asked for
-it reports as `unavailable` with the cause `tooManyConnections`. A session silent past that window, or past the
+it, times the instances live or suspended within that window, stays within the login's own `connections`
+([Login connection limits](#login-connection-limits)), and so that every login's `connections`
+(`g.loginConnections(logins)`), beside the migration's sessions and every other service's, stays within the server's
+`max_connections` (on RDS, `LEAST({DBInstanceClassMemory/9531392}, 5000)` by default); Vercel publishes no cap on its
+instances. Past the login's limit, the server refuses the next session of that login, which the call that asked for it
+reports as `unavailable` with the cause `loginConnectionLimit`; past the server's, any next session, `unavailable`
+with the cause `tooManyConnections`. A session silent past that window, or past the
 server's `idle_session_timeout` where it is set and shorter, may have been ended by its server while its instance was
 suspended, unheard, so the pool probes it before a call runs anything on it, one round trip that reads the window
 again: a dead one is closed and another opened in its place, and the call answers as on a live session. Each session

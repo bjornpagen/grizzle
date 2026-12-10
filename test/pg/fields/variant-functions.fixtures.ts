@@ -69,7 +69,10 @@ const beforeLibrary = (name: string): Version => {
 		{ Held },
 		{ writes: { Held: "insert" }, contexts: [], scope: {} }
 	)
-	return { schema: app, logins: [login(app, "desk", [writer])] }
+	return {
+		schema: app,
+		logins: [login(app, "desk", [writer], { connections: 1000, workload: [] })]
+	}
 }
 
 /**
@@ -150,7 +153,10 @@ END
 			return r.match(Held, { id, value }).find({ id, value })
 		})
 	}
-	const desk = login(app, "desk", [writer], { workload: [workload(writer, programs)] })
+	const desk = login(app, "desk", [writer], {
+		connections: 1000,
+		workload: [workload(writer, programs)]
+	})
 	const version: Version = { schema: app, logins: [desk] }
 	return { version, desk }
 }
@@ -310,7 +316,10 @@ const exactArmOf = (name: string) => {
 			r.find({ amount: Fn.call(amountOf, { x: r.param("x", numeric(10, 1)) }) })
 		)
 	}
-	const desk = login(app, "desk", [writer], { workload: [workload(writer, programs)] })
+	const desk = login(app, "desk", [writer], {
+		connections: 1000,
+		workload: [workload(writer, programs)]
+	})
 	const version: Version = { schema: app, logins: [desk] }
 	return { version, desk }
 }

@@ -17,7 +17,12 @@ import type {
 	Grantee,
 	Privilege
 } from "#compiler/sql/ast.ts"
-import { printFunctionSignature, printObjectName, storedSettingValue } from "#compiler/sql/print.ts"
+import {
+	printFunctionSignature,
+	printObjectName,
+	connectionLimitValue,
+	storedSettingValue
+} from "#compiler/sql/print.ts"
 
 /**
  * The object families a privilege is held on, each with its privilege types, as PostgreSQL defines them on it, the one
@@ -140,7 +145,7 @@ interface JudgedRole<R extends string> {
 	readonly otherSchemas: ReadonlyArray<string>
 }
 
-/** A login: LOGIN NOINHERIT, its own defaults, and the theory roles it is granted; granted to no role. */
+/** A login: LOGIN NOINHERIT, its connection limit, its own defaults, and the theory roles it is granted; granted to no role. */
 export interface LoginExpectation<R extends string> extends JudgedRole<R> {
 	readonly kind: "login"
 	/**
@@ -148,6 +153,11 @@ export interface LoginExpectation<R extends string> extends JudgedRole<R> {
 	 * (deploy/snapshot/objects.ts decoderLoginOf), which reads its live source's slot, and no other login.
 	 */
 	readonly replication: boolean
+	/**
+	 * Its CONNECTION LIMIT as pg_authid.rolconnlimit holds it (sql/print.ts connectionLimitValue): its declared count
+	 * of sessions, or -1, unbounded, for the decoder login.
+	 */
+	readonly connections: number
 	/** Its own defaults, by parameter. */
 	readonly settings: ReadonlyMap<string, string>
 	/** The roles it is granted, sorted. */
@@ -336,12 +346,13 @@ export const roleExpectation = (
 			)
 		].toSorted(compareStrings)
 	}
-	if (role.login) {
+	if (role.attributes.kind === "login") {
 		return {
 			kind: "login",
 			...judged,
 			privileges: [...judged.privileges, connects],
 			replication: decoder.kind === "decoder" && name === decoder.login,
+			connections: connectionLimitValue(role.attributes.connections),
 			settings: new Map(
 				statements.flatMap((s) =>
 					s.kind === "alterRole" && s.name === name

@@ -163,6 +163,7 @@ export const installation = await compiledInstallation(
 	defined(
 		builtLogin(
 			login(Refined, "server", [reader], {
+				connections: 1000,
 				workload: [workload(reader, { passedTags: passedTags("the tag alone", "asc") })]
 			})
 		),

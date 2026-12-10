@@ -111,7 +111,10 @@ export const nestingHolds = (c: NestCase, note: (feature: Feature) => void): Eff
 		})
 		const served = defined(
 			builtLogin(
-				login(value, "server", [writer], { workload: [workload(value, { [member]: change })] })
+				login(value, "server", [writer], {
+					connections: 1000,
+					workload: [workload(value, { [member]: change })]
+				})
 			),
 			"a login built by login(...)"
 		)

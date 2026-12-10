@@ -163,7 +163,12 @@ export const draftedAlone = (
 				})
 				return {
 					schema: value,
-					logins: [login(value, "server", [writer], { workload: [workload(writer, programs)] })],
+					logins: [
+						login(value, "server", [writer], {
+							connections: 1000,
+							workload: [workload(writer, programs)]
+						})
+					],
 					declarations: noDeclarations
 				}
 			}
@@ -245,7 +250,12 @@ export const installTarget = (
 				})
 				return {
 					schema: value,
-					logins: [login(value, "server", [writer], { workload: [workload(writer, programs)] })]
+					logins: [
+						login(value, "server", [writer], {
+							connections: 1000,
+							workload: [workload(writer, programs)]
+						})
+					]
 				}
 			},
 			{ ambient, label: "real" }

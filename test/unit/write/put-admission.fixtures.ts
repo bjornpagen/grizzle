@@ -254,6 +254,7 @@ const compiledChange = (base: AnySchema, writer: AnyRole, change: ChangeSetValue
 	const members = compiledMembers(
 		changeLogin(
 			login(base, "app", [writer, admin, keeper], {
+				connections: 1000,
 				workload: [
 					workload(writer, { change: unstated(change) }),
 					workload(admin, { record: unstated(record) })

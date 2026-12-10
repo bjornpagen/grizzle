@@ -96,6 +96,7 @@ export const appendsAt = (name: string) => {
 		Line,
 		base,
 		login: login(base, "append_app", [whole, entry, named], {
+			connections: 1000,
 			workload: [
 				workload(whole, {
 					wholeMembers: wholeOwner.insert(whole.relations.Member, []),

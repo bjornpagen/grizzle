@@ -9,6 +9,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { builder as publicBuilder } from "#compiler/core/builder.ts"
 import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import type { LoginRule, RoleRule } from "#compiler/core/causes.ts"
+import type { SessionsLimit } from "#compiler/core/connections.ts"
 import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
 import { once } from "#compiler/core/lazy.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -78,7 +79,6 @@ import type {
 	EntryValue,
 	KeptStatements,
 	Login,
-	LoginOptions,
 	Role,
 	RoleDefinition,
 	RoleRelations,
@@ -733,7 +733,7 @@ const isQueryEntry = (value: EntryValue): value is DefinitionQuery => ownedKind(
  *   names the contexts the role declares, the facts its Db's claims hold: each query entry matches only those
  *   (entryContext), and so does each program on the role (check/checker.ts, OutsideRole context); `scope` the owners of
  *   the units its claims bind. The role keeps the base's statements whose every relation is a whole entry.
- * - `login(base, name, roles, { workload? })`: one credential and one pool for roles over `base`, and the workloads it
+ * - `login(base, name, roles, { connections: 1000, workload? })`: one credential and one pool for roles over `base`, and the workloads it
  *   owns. Every role is in exactly one login, which the builder records (loginOfRole); role and login names are distinct
  *   within the login. Each role is reached through the login by its name, `Web.roles.member`, which Db.open takes.
  *
@@ -1007,7 +1007,12 @@ export const loginRoleOf = (value: unknown): AnyLoginRole | undefined =>
 	typeof value === "object" && value !== null ? loginRoles.get(value) : undefined
 
 /** The admission core of login(...): a JavaScript caller's base, name and roles checked and described. */
-const admitLogin = (base: unknown, name: unknown, roles: unknown): LoginDesc => {
+const admitLogin = (
+	base: unknown,
+	name: unknown,
+	roles: unknown,
+	connections: SessionsLimit
+): LoginDesc => {
 	const baseEntry = ownedEntry(base, "schema")
 	if (baseEntry === undefined) {
 		throw malformed("login", "a base schema built by schema(...) or schema.extend(...)")
@@ -1047,13 +1052,11 @@ const admitLogin = (base: unknown, name: unknown, roles: unknown): LoginDesc => 
 		admitLoginRoles(baseDesc, {
 			name: loginName,
 			roles: descs,
+			connections,
 			loc: builderLoc(label, [baseDesc.name, loginName])
 		})
 	)
 }
-
-/** The workloads of a login built without options. */
-const noWorkloads: ReadonlyArray<AnyWorkload> = Object.freeze([])
 
 /**
  * Whether `value` is the login of `roles` and `workload` the builder below made: a login whose `roles` holds, under each
@@ -1068,9 +1071,9 @@ const isLoginOf = <
 >(
 	value: AnyLogin,
 	roles: Roles,
-	options: LoginOptions<Ws>
+	options: { readonly workload: Ws }
 ): value is AnyLogin & Login<Base, Name, Roles, Ws> =>
-	sameOrder(value.workload, options[0]?.workload ?? noWorkloads) &&
+	sameOrder(value.workload, options.workload) &&
 	Object.keys(value.roles).length === roles.length &&
 	roles.every((r) => {
 		const reached = Object.hasOwn(value.roles, r.name) ? value.roles[r.name] : undefined
@@ -1079,8 +1082,9 @@ const isLoginOf = <
 
 /**
  * login(base, name, roles, options): the core of the public login (program/workload/login.ts), which admits the
- * options' workloads first. The value holds the base, each role by its name reached through the login
- * (`Web.roles.member`, what Db.open takes), and the workloads; each role is recorded as this login's.
+ * options first, its connection limit among them. The value holds the base, each role by its name reached
+ * through the login (`Web.roles.member`, what Db.open takes), the workloads and the connection limit's count; each
+ * role is recorded as this login's.
  */
 export const loginBuilder = <
 	Base extends AnySchema,
@@ -1091,17 +1095,23 @@ export const loginBuilder = <
 	base: Base,
 	name: Name,
 	roles: Roles,
-	options: LoginOptions<Ws>
+	options: { readonly connections: SessionsLimit; readonly workload: Ws }
 ): Login<Base, Name, readonly [...Roles], Ws> => {
-	const desc = admitLogin(base, name, roles)
-	const [given] = options
-	const workload: ReadonlyArray<AnyWorkload> =
-		given === undefined ? noWorkloads : frozenTuple(given.workload)
+	const desc = admitLogin(base, name, roles, options.connections)
+	const workload: ReadonlyArray<AnyWorkload> = frozenTuple(options.workload)
 	/** Role names are identifiers whose first character is no underscore, so none is an accessor of the prototype. */
 	const reached: Record<string, AnyLoginRole> = {}
 	const value = ownValue({
 		kind: "login",
-		value: { ...builtMark, kind: "login", name, base, roles: reached, workload },
+		value: {
+			...builtMark,
+			kind: "login",
+			name,
+			base,
+			roles: reached,
+			workload,
+			connections: options.connections.count
+		},
 		desc: desc
 	})
 	recordLogin(value, loginStem(desc))

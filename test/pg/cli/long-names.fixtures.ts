@@ -123,7 +123,11 @@ const worldOf = (declared: string, n: Names) => {
 	const roles = Arr.map(n.roles, (name) =>
 		role(base, name, wholeEntriesOf(base), { writes: {}, contexts: [], scope: {} })
 	)
-	return { schema: base, roles, login: login(base, n.login, roles) }
+	return {
+		schema: base,
+		roles,
+		login: login(base, n.login, roles, { connections: 1000, workload: [] })
+	}
 }
 
 /** The declared name of a login or role, and the value it declares. */

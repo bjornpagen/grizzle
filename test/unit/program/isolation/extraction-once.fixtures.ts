@@ -92,6 +92,7 @@ export const fencedLoginOf = (drawn: Drawn) => {
 		query(writer).rule((r) => r.find({ v: r.param("v", int4) }))
 	)
 	const value = login(Fenced, "app", [writer, publisher, learner], {
+		connections: 1000,
 		workload: [
 			...(drawn.gate ? [workload(writer, { gate })] : []),
 			workload(

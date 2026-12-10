@@ -44,6 +44,7 @@ export const postsAt = (name: string) => {
 		base,
 		author,
 		desk: login(base, "desk", [author], {
+			connections: 1000,
 			workload: [
 				workload(author, {
 					insertPost: ChangeSet.empty(author).insert(author.relations.MyPost, []),

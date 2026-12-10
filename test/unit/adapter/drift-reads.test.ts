@@ -176,7 +176,8 @@ export const aDriftCheckJudgesTheSchemasTheManifestCreatesAndNoneForAWholeOnlyRo
 									login(
 										Store,
 										"desk",
-										Arr.map(h.roles, (made) => made())
+										Arr.map(h.roles, (made) => made()),
+										{ connections: 1000, workload: [] }
 									)
 								),
 								"a login built by login(...)"

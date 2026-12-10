@@ -142,7 +142,10 @@ const installed = (s: Sketch): ReadonlyArray<SqlStatement> => {
 		{ R, W: definitionOf(S, R, fields, s.world) },
 		{ writes: {}, contexts: [], scope: {} }
 	)
-	const app = defined(loginDescOf(login(S, "app", [reader])), "a login built by login(...)")
+	const app = defined(
+		loginDescOf(login(S, "app", [reader], { connections: 1000, workload: [] })),
+		"a login built by login(...)"
+	)
 	const owned = owning(S)
 	return succeeded(
 		compileInstallation(

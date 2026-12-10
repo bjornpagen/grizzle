@@ -67,8 +67,8 @@ const versionOf = (name: string, holdsGone: boolean) => {
 	const base = schema(name, [Note], [])
 	const reader = role(base, "reader", { Note }, { writes: {}, contexts: [], scope: {} })
 	const leaver = role(base, "leaver", { Note }, { writes: {}, contexts: [], scope: {} })
-	const kept = login(base, "kept", [reader])
-	const gone = login(base, "gone", [leaver])
+	const kept = login(base, "kept", [reader], { connections: 1000, workload: [] })
+	const gone = login(base, "gone", [leaver], { connections: 1000, workload: [] })
 	return {
 		version: { schema: base, logins: holdsGone ? [kept, gone] : [kept] } satisfies Version,
 		kept,

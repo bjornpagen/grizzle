@@ -70,7 +70,10 @@ export const statementsOf = (field: ContextFieldName, head: HeadName): ReadonlyA
 	const change = changeSetOver.empty(writer).insert(target, [])
 	const members = compiledMembers(
 		changeLogin(
-			login(base, "app", [writer], { workload: [workload(writer, { change: unstated(change) })] })
+			login(base, "app", [writer], {
+				connections: 1000,
+				workload: [workload(writer, { change: unstated(change) })]
+			})
 		)
 	)
 	return Arr.flatMap(members, (m) =>

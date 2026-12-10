@@ -91,6 +91,7 @@ export const campusAt = (name: string) => {
 		base,
 		campus,
 		web: login(base, "web", [campus], {
+			connections: 1000,
 			workload: [
 				workload(campus, { putHosts, putNetworks, hosts, networks, whereIn, originIn, holding })
 			]

@@ -49,6 +49,7 @@ const sittingsOf = query(Edu).rule((r) => {
 })
 
 const server = login(Edu, "server", [app], {
+	connections: 1000,
 	workload: [
 		workload(app, {
 			sittings: sittingsOf,

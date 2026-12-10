@@ -96,7 +96,10 @@ const loginOf = (place: Place) => {
 				.find({ k: r.param("k", int4), s: r.param("s", int4), at: r.param("at", int4) })
 		)
 	)
-	return login(S, "app", [writer], { workload: [workload(writer, { close, open })] })
+	return login(S, "app", [writer], {
+		connections: 1000,
+		workload: [workload(writer, { close, open })]
+	})
 }
 
 const placeGen: Gen<Place> = (source) => source.draw(element<Place>(["derived", "declared"]))

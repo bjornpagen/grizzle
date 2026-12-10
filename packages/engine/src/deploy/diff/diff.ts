@@ -176,6 +176,7 @@ import {
 	type GrantRole,
 	type ObjectName,
 	type Revoke,
+	type RoleAttributes,
 	type SqlStatement,
 	type StoredGeneration,
 	type TableConstraint,
@@ -2322,10 +2323,7 @@ class Differ {
 				if (before === "anew") {
 					this.roleObject(v)
 				} else if (!sameRecord(before, o)) {
-					refuseUnsupported({
-						loc: SourceLoc(`object ${o.ident}`, []),
-						migration: { kind: "loginRoleExchange" }
-					})
+					this.roleKept(v, before)
 				}
 				return
 			case "view":
@@ -2647,6 +2645,29 @@ class Differ {
 	 * again under another name has none until its operator sets one. */
 	roleObject(v: Installed & { readonly kind: "role" }): void {
 		this.sql("publish.roles", v.object.ddl)
+	}
+
+	/** A login's or a theory role's CREATE ROLE both installations hold under one name, made otherwise: a login whose
+	 * declaration changed its connection limit has it set (ALTER ROLE ... CONNECTION LIMIT) in Publish beside the
+	 * roles, the one thing a login's record holds that a migration changes in place; a login and a theory role
+	 * exchanging one name is refused (loginRoleExchange). */
+	roleKept(v: Installed & { readonly kind: "role" }, before: RecordedObject): void {
+		const was = installed(before)
+		const now = v.create.attributes
+		if (was.kind === "role" && was.create.attributes.kind === "login" && now.kind === "login") {
+			this.sql("publish.roles", [
+				{
+					kind: "alterRole",
+					name: v.create.name,
+					action: { kind: "connectionLimit", connections: now.connections }
+				}
+			])
+			return
+		}
+		refuseUnsupported({
+			loc: SourceLoc(`object ${v.object.ident}`, []),
+			migration: { kind: "loginRoleExchange" }
+		})
 	}
 
 	/** The installed schema: created by the first migration, under the loss of the abandoned schemas' rows when the
@@ -3847,8 +3868,8 @@ class Differ {
 		/** A role's drop: a login's CONNECT on the database revoked (sql/ast.ts RevokeConnect), the end of every session
 		 * that holds a temporary object of it, then its DROP ROLE, which PostgreSQL refuses (2BP01) while either stands
 		 * (sql/ast.ts EndHolders). */
-		const dropRole = (kind: Dropped, name: string, login: boolean): void => {
-			if (login) {
+		const dropRole = (kind: Dropped, name: string, attributes: RoleAttributes): void => {
+			if (attributes.kind === "login") {
 				drop(kind, actionOf({ kind: "revokeConnect", role: name }))
 			}
 			drop(kind, actionOf({ kind: "endHolders", roles: [name] }))
@@ -3969,7 +3990,7 @@ class Differ {
 						)
 					}
 				}
-				dropRole(v.kind, v.create.name, false)
+				dropRole(v.kind, v.create.name, v.create.attributes)
 				return
 			case "immutableTrigger":
 			case "lawTrigger":
@@ -4016,7 +4037,7 @@ class Differ {
 			}
 			case "role":
 			case "decoder":
-				dropRole(v.kind, v.create.name, v.create.login)
+				dropRole(v.kind, v.create.name, v.create.attributes)
 				return
 			case "liveSecret":
 				drop(

@@ -80,7 +80,10 @@ const builtOf = (name: string) => {
 		const tier = q.param("tier", closedId(Tier))
 		return q.match(Note, { k, n, tier, tags }).match(Desk, { tier }).find({ k, tags })
 	})
-	const desk = login(base, "desk", [writer], { workload: [workload(writer, { put, read })] })
+	const desk = login(base, "desk", [writer], {
+		connections: 1000,
+		workload: [workload(writer, { put, read })]
+	})
 	const version: Version = { schema: base, logins: [desk] }
 	return { version, desk, writer, put, read, Tier }
 }

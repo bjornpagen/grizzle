@@ -201,7 +201,7 @@ const loginOf = (roles: Arr.NonEmptyReadonlyArray<RoleCase>) => {
 		Base,
 		"app",
 		Arr.map(built, (b) => b.r),
-		{ workload: Arr.flatMap(built, (b) => b.workloads) }
+		{ connections: 1000, workload: Arr.flatMap(built, (b) => b.workloads) }
 	)
 }
 

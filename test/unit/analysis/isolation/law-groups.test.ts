@@ -80,6 +80,7 @@ const loginOf = (c: Case) => {
 		{ writes: { Ref: "insert" }, contexts: [], scope: {} }
 	)
 	return login(base, "server", c.refs === "direct" ? [app, direct] : [app], {
+		connections: 1000,
 		workload: [
 			workload(app, {
 				putItem: ChangeSet.empty(app).put(app.relations.Item, []),

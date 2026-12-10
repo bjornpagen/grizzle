@@ -53,6 +53,7 @@ export const shadowAt = (name: string) => {
 		Member,
 		base,
 		login: login(base, "shadow_app", [writer], {
+			connections: 1000,
 			workload: [
 				workload(writer, {
 					alone: owners,

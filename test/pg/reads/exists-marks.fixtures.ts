@@ -135,6 +135,7 @@ export const marksAt = (name: string) => {
 		Note,
 		negations: { dropped, droppedByNot },
 		login: login(base, "marks", [reader], {
+			connections: 1000,
 			workload: [
 				workload(reader, {
 					marked,

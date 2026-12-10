@@ -130,6 +130,7 @@ export const compiledCase = (drawn: RosterCase): CompiledCase => {
 		types: { code: typeOf("grader"), bits: typeOf("graders") },
 		codes: artifacts.names.codes,
 		login: login(value, "registry_app", [app], {
+			connections: 1000,
 			workload: [workload(app, { grade: unstated(grade) })]
 		})
 	}

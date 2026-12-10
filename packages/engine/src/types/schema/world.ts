@@ -682,6 +682,7 @@ export interface AnyLogin extends Built {
 	readonly base: AnySchema
 	readonly roles: Readonly<Record<string, AnyLoginRole>>
 	readonly workload: ReadonlyArray<AnyWorkload>
+	readonly connections: number
 }
 
 /** Any role reached through its login: the members every one has. */
@@ -741,13 +742,9 @@ export interface Login<
 	readonly base: Base
 	readonly roles: LoginRoles<Roles, Ws>
 	readonly workload: Ws
+	/** The most sessions of the login PostgreSQL admits at once, its CONNECTION LIMIT (core/connections.ts ConnectionLimit). */
+	readonly connections: number
 }
-
-/**
- * The arguments after a login's roles: none, or its options, `workload` the workloads it owns, each over its base, a
- * level of it, or one of its roles, no two programs of one name among them.
- */
-export type LoginOptions<Ws> = readonly [] | readonly [options: { readonly workload: Ws }]
 
 /** The names of the programs two of the workloads share. */
 export type SharedNames<Ws, Seen> = Ws extends readonly [infer W, ...infer Rest]

@@ -89,6 +89,7 @@ export const crossedAt = (name: string) => {
 		Holder,
 		base,
 		login: login(base, "crossed_app", [copier, drawer], {
+			connections: 1000,
 			workload: [
 				workload(copier, {
 					copied: ChangeSet.empty(copier)

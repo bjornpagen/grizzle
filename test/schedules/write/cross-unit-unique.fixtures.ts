@@ -34,6 +34,7 @@ export const accounts = (name: string) => {
 		schema: base,
 		writer,
 		server: login(base, "server", [writer], {
+			connections: 1000,
 			workload: [
 				workload(writer, {
 					take: ChangeSet.empty(writer).insert(writer.relations.Account, []),

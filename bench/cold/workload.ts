@@ -12,6 +12,7 @@ export const coldLogin = (installed: WorkNamed<string>) => {
 	const { reader, writer } = workWorlds(installed)
 	const reads = workReads(installed)
 	return login(installed, "server", [reader, writer], {
+		connections: 1000,
 		workload: [
 			workload(reader, {
 				automaticTasksFor: reads.automaticTasksFor,

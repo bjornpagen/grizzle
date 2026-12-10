@@ -269,6 +269,7 @@ type SharedRefusal = { readonly found: Shared; readonly names: string } & (
 const refused = new ServerError({
 	sqlstate: sqlstates.insufficientPrivilege,
 	message: "permission denied",
+	routine: unsaid,
 	constraint: unsaid,
 	schema: unsaid,
 	table: unsaid,
@@ -283,6 +284,7 @@ const serverError = (sqlstate: Sqlstate, detail: string | undefined) =>
 	new ServerError({
 		sqlstate,
 		message: "refused",
+		routine: unsaid,
 		constraint: unsaid,
 		schema: unsaid,
 		table: unsaid,

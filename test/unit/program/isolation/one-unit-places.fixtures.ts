@@ -80,7 +80,10 @@ export const putsOf = (): ReadonlyArray<{
 	Arr.flatMap(
 		compiledMembers(
 			changeLogin(
-				login(Runs, "places_app", [app], { workload: [workload(app, { putPay, insertRun })] })
+				login(Runs, "places_app", [app], {
+					connections: 1000,
+					workload: [workload(app, { putPay, insertRun })]
+				})
 			)
 		),
 		({ member, entry }) => {

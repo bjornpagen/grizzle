@@ -80,6 +80,22 @@ const everyNode =
 const unchanged = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> =>
 	Result.ok(record)
 
+/** Each recorded CREATE ROLE states what it makes the role (sql/ast.ts RoleAttributes): a login, where its `login` held
+ * true, at the connection limit PostgreSQL gave it, unbounded, since no CREATE ROLE grizzle ran before stated one; a
+ * theory role, NOLOGIN, where it held false. The migration generate drafts from the crossed record sets each login's
+ * declared limit (deploy/diff/diff.ts roleKept). */
+const rolesAttributed = everyNode((node) => {
+	if (node["kind"] !== "createRole" || !Object.hasOwn(node, "login")) {
+		return node
+	}
+	const { login, ...role } = node
+	return {
+		...role,
+		attributes:
+			login === true ? { kind: "login", connections: { kind: "unbounded" } } : { kind: "nologin" }
+	}
+})
+
 /** Each rule capture's trigger, recorded before it named a twin, names none: it runs its own function alone
  * (sql/ast.ts TriggerTwin `alone`), as the installation holds it; the migration generate drafts from the crossed
  * record creates each holder's twin and its trigger again over it. */
@@ -820,6 +836,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane OPT-E2-CORE split a source location by presence (core/loc.ts SourceLoc), a location the compiler names holding no call site where its site member held undefined, which moved the record's type and no record: JSON holds no undefined member, so every recorded location reads as it stands",
 		step: unchanged
+	},
+	{
+		pin: "42a57d77fcc38f8a94bb250251b6d115d7745834",
+		from: "14:03972a5c0098c5cddcfbd35dc2be224fb90f694e30d5f486c7ca7fa758bc1bfe",
+		to: "14:06285ee56272112fa223c5b1f66c6a22b41a244181b3c88d3709af0766cd6e39",
+		change:
+			"lane CONN-LIMIT gave every login a declared connection limit (sql/ast.ts CreateRole `attributes`, RoleAttributes and ConnectionLimit), where a CREATE ROLE held whether it made a login: each recorded login is one of unbounded limit, as PostgreSQL made it, each theory role NOLOGIN",
+		step: rolesAttributed
 	}
 ]
 

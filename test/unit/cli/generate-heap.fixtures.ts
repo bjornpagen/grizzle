@@ -70,6 +70,7 @@ export const heapConfig = (c: HeapCase) => {
 			defined(ordinary[(k + j) % ordinary.length], "a relation counted around")
 		)
 		return login(base, `web${String(k)}`, [app], {
+			connections: 1000,
 			workload: [
 				workload(
 					app,

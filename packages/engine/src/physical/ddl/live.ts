@@ -171,7 +171,11 @@ export const addLiveSource = (b: InstallBuilder, plan: LivePlan): void => {
 			kind: "decoder",
 			ident: { kind: "role", name: source },
 			ddl: [
-				{ kind: "createRole", name: identifierOf(source), login: true },
+				{
+					kind: "createRole",
+					name: identifierOf(source),
+					attributes: { kind: "login", connections: { kind: "unbounded" } }
+				},
 				{ kind: "adoptRole", role: identifierOf(source) }
 			],
 			reasons: [why],

@@ -118,7 +118,7 @@ const addOwner = (b: InstallBuilder, owner: Identity<"functionOwner">): Node<"se
 			kind: "functionOwner",
 			ident: { kind: "role", name: owner },
 			ddl: [
-				{ kind: "createRole", name: role, login: false },
+				{ kind: "createRole", name: role, attributes: { kind: "nologin" } },
 				{ kind: "adoptRole", role },
 				{
 					kind: "grant",

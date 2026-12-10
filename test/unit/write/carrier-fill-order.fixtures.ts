@@ -156,7 +156,10 @@ export const compiledOf = (drawn: Drawn): Compiled => {
 	})
 	const [member, ...rest] = compiledMembers(
 		changeLogin(
-			login(Views, "app", [proctor], { workload: [workload(proctor, { stop: changeOf(drawn) })] })
+			login(Views, "app", [proctor], {
+				connections: 1000,
+				workload: [workload(proctor, { stop: changeOf(drawn) })]
+			})
 		)
 	)
 	if (member === undefined || rest.length > 0) {

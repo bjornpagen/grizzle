@@ -90,7 +90,10 @@ export const compiledOf = (drawn: Drawn): Compiled => {
 						)
 					)
 	const planned = changeLoginOrRefused(
-		login(Base, "app", [writer], { workload: [workload(writer, { go: change })] })
+		login(Base, "app", [writer], {
+			connections: 1000,
+			workload: [workload(writer, { go: change })]
+		})
 	)
 	if (!planned.ok) {
 		return { kind: "refused", reason: planned.error }

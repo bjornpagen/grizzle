@@ -81,6 +81,7 @@ const builtOf = (name: string) => {
 		return r.match(Want, { batch, size }).find({ batch, size })
 	})
 	const desk = login(app, "desk", [den], {
+		connections: 1000,
 		workload: [workload(den, { derive: hourOf, record, census, hours })]
 	})
 	const version: Version = { schema: app, logins: [desk] }

@@ -312,7 +312,10 @@ export const worldOf = (name: string) => {
 	return {
 		app,
 		programs,
-		server: login(installed, "server", [app], { workload: [workload(app, programs)] })
+		server: login(installed, "server", [app], {
+			connections: 1000,
+			workload: [workload(app, programs)]
+		})
 	}
 }
 
@@ -347,7 +350,10 @@ export const unconditionedOf = (
 	const evaluate = (
 		spelling === "carried" ? recorded.read("scorers", () => scorersBack) : recorded
 	).bind({ scorers: appOf(installed).admittedScorer })
-	return login(installed, "server", [app], { workload: [workload(app, { evaluate })] })
+	return login(installed, "server", [app], {
+		connections: 1000,
+		workload: [workload(app, { evaluate })]
+	})
 }
 
 /**

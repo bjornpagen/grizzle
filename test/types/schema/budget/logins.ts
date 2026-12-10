@@ -118,7 +118,7 @@ export const write = ChangeSet.empty(Top)
 		return r.match(${last}, stored).where(r.eq(stored.parent, r.param("parent", Id))).find(stored)
 	}))
 	.insert(${last}, [{ id: someId, parent: someId, n: 1 }])
-export const App = login(Top, "app", [Author], { workload: [workload(Author, reads), workload(Author, { write })] })
+export const App = login(Top, "app", [Author], { connections: 1000, workload: [workload(Author, reads), workload(Author, { write })] })
 export const authored = ChangeSet.empty(Author)${Arr.join(
 			Arr.map(
 				read,

@@ -965,9 +965,12 @@ const nameUnderPrefix = (e: SchemaEntry, prefixBytes: number, past: number): str
  */
 const loginUnderPrefix = (e: SchemaEntry, prefixBytes: number, past: number, roleName: string) => {
 	const v = built(e)
-	return login(v.schema, nameUnderPrefix(e, prefixBytes, past), [
-		role(v.schema, roleName, v.schema.relations, { writes: {}, contexts: [], scope: {} })
-	])
+	return login(
+		v.schema,
+		nameUnderPrefix(e, prefixBytes, past),
+		[role(v.schema, roleName, v.schema.relations, { writes: {}, contexts: [], scope: {} })],
+		{ connections: 1000, workload: [] }
+	)
 }
 
 /** The stem of the login a sketch plants over `e` under its prefix, `past` bytes past the limit: what a refusal names. */
@@ -1118,9 +1121,12 @@ export const valueOf = (
 		}
 		case "a login named as a role": {
 			const v = at(f.of)
-			const named = login(v.schema, "Reader", [
-				role(v.schema, "auditor", v.schema.relations, { writes: {}, contexts: [], scope: {} })
-			])
+			const named = login(
+				v.schema,
+				"Reader",
+				[role(v.schema, "auditor", v.schema.relations, { writes: {}, contexts: [], scope: {} })],
+				{ connections: 1000, workload: [] }
+			)
 			return answering({ schemas, logins: [...listed(f.of), named] })
 		}
 		case "a login listed twice":

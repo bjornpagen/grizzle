@@ -159,7 +159,10 @@ export const versionOf = (names: Names, name: string): Version => {
 		{ ...stored, [Kind.name]: Kind },
 		{ writes: {}, contexts: [], scope: {} }
 	)
-	return { schema: level, logins: [login(level, "server", [writer, reader])] }
+	return {
+		schema: level,
+		logins: [login(level, "server", [writer, reader], { connections: 1000, workload: [] })]
+	}
 }
 
 export const required: Arr.NonEmptyReadonlyArray<Reached<Feature>> = [

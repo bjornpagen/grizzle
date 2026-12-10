@@ -466,13 +466,14 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 				: malformed("exactly one CREATE PUBLICATION")
 		case "decoder": {
 			const create = adoptedRole(o)
-			return create?.login === true && o.ddl.length === 2
+			return create?.attributes.kind === "login" && o.ddl.length === 2
 				? { kind: o.kind, object: o, create }
 				: malformed("exactly a CREATE ROLE ... LOGIN and its adoption")
 		}
 		case "functionOwner": {
 			const create = adoptedRole(o)
-			return create?.login === false && o.ddl.slice(2).every((r) => r.kind === "grant")
+			return create?.attributes.kind === "nologin" &&
+				o.ddl.slice(2).every((r) => r.kind === "grant")
 				? { kind: o.kind, object: o, create }
 				: malformed("a CREATE ROLE ... NOLOGIN, then its adoption and its grants")
 		}

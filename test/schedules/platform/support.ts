@@ -185,7 +185,10 @@ const racesAt = (name: string) => {
 		schema: base,
 		app,
 		direct,
-		server: login(base, "server", [app], { workload: [workload(app, racesPrograms)] })
+		server: login(base, "server", [app], {
+			connections: 1000,
+			workload: [workload(app, racesPrograms)]
+		})
 	}
 }
 type RacesWorlds = ReturnType<typeof racesAt>

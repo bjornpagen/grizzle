@@ -25,8 +25,10 @@ Three declarations, all in the example:
   role](#contexts-of-a-role)), and `scope` the units its claims bind ([The scope of a role](#the-scope-of-a-role)). A
   role is no schema: `role`, `login`, `schema.extend`, `wholeEntriesOf`, `wholeWritesOf`, `writableNamesOf`, `lawsOf`
   and `lawsByStatement` take a schema, and a role passed to one is a type error.
-- **`login(schema, name, roles, { workload? })`**: one PostgreSQL user and one pool for some roles of one schema,
-  owning their workloads, each over the schema, a schema it extends, or one of the login's roles. Every role is in
+- **`login(schema, name, roles, { connections, workload })`**: one PostgreSQL user and one pool for some roles of one schema,
+  admitting at most `connections` sessions at once (a positive integer, its `CONNECTION LIMIT`; see
+  [operations.md](operations.md#login-connection-limits)), owning `workload`, its workloads, `[]` for none, each over
+  the schema, a schema it extends, or one of the login's roles. Every role is in
   exactly one login, under a name other than the login's, and is reached through it by name, `Web.roles.member`. Two
   programs of one name across a login's workloads are a type error. A login that breaks one of these is
   `LoginRefused`.

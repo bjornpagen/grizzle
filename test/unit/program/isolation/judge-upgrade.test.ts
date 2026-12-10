@@ -107,7 +107,9 @@ const loginOf = (c: UpgradeCase, base: typeof Ledger | typeof Laws) => {
 							.find({ child, stage, at: param("at", int4), variable: param("variable", int4) })
 					})
 				)
-	return changeLogin(login(base, "app", [writer], { workload: [workload(writer, { member })] }))
+	return changeLogin(
+		login(base, "app", [writer], { connections: 1000, workload: [workload(writer, { member })] })
+	)
 }
 
 /** A call holding a unit the judge borrows exclusively holds it exclusively from its flight: no borrow is upgraded. */

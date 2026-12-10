@@ -177,7 +177,10 @@ export const versionOf = (name: string, v: VersionModel, bound: number) => {
 		{ writes: { Item: "insert" }, contexts: [], scope: {} }
 	)
 	const reader = role(base, "reader", { Item }, { writes: {}, contexts: [], scope: {} })
-	const version: Version = { schema: base, logins: [login(base, "desk", [writer, reader])] }
+	const version: Version = {
+		schema: base,
+		logins: [login(base, "desk", [writer, reader], { connections: 1000, workload: [] })]
+	}
 	return { version, writer, reader }
 }
 

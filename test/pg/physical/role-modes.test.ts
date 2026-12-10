@@ -103,7 +103,10 @@ export const eachRolesCatalogGrantsAreItsListsRelationByRelationAndPostgreSQLRef
 								const shops = schemaOf(m.mutability, name)
 								const roles = Arr.map(declared, (d) => roleOf(shops, d.name, d.role))
 								const base: AnySchema = shops
-								return { schema: base, logins: [login(base, "desk", roles)] }
+								return {
+									schema: base,
+									logins: [login(base, "desk", roles, { connections: 1000, workload: [] })]
+								}
 							},
 							{ ambient: ordinarySession, label: "rolemodes" }
 						)

@@ -80,7 +80,10 @@ const firstAt = (name: string) => {
 		seen: ChangeSet.empty(writer).insert(Seen, []),
 		picks: ChangeSet.empty(writer).insert(Picks, [])
 	}
-	const desk = login(base, "desk", [writer], { workload: [workload(writer, programs)] })
+	const desk = login(base, "desk", [writer], {
+		connections: 1000,
+		workload: [workload(writer, programs)]
+	})
 	const version: Version = { schema: base, logins: [desk] }
 	return { version, desk }
 }
@@ -122,7 +125,10 @@ const secondAt = (name: string) => {
 			return r.match(Seen, { value }).find({ value })
 		})
 	}
-	const desk = login(base, "desk", [writer], { workload: [workload(writer, programs)] })
+	const desk = login(base, "desk", [writer], {
+		connections: 1000,
+		workload: [workload(writer, programs)]
+	})
 	const version: Version = { schema: base, logins: [desk] }
 	return { version, desk }
 }
@@ -456,7 +462,10 @@ const subsetFirstAt = (name: string) => {
 		{ writes: { Held: "insert" }, contexts: [], scope: {} }
 	)
 	const programs = { held: ChangeSet.empty(writer).insert(Held, []) }
-	const desk = login(base, "desk", [writer], { workload: [workload(writer, programs)] })
+	const desk = login(base, "desk", [writer], {
+		connections: 1000,
+		workload: [workload(writer, programs)]
+	})
 	const version: Version = { schema: base, logins: [desk] }
 	return { version, desk }
 }
@@ -483,7 +492,10 @@ const subsetSecondAt = (name: string) => {
 			return r.match(Held, { id, value }).find({ id, value })
 		})
 	}
-	const desk = login(base, "desk", [writer], { workload: [workload(writer, programs)] })
+	const desk = login(base, "desk", [writer], {
+		connections: 1000,
+		workload: [workload(writer, programs)]
+	})
 	const version: Version = { schema: base, logins: [desk] }
 	return { version, desk }
 }
@@ -508,7 +520,9 @@ const subsetTakenInBelowAt = (name: string): Version => {
 	const programs = { held: ChangeSet.empty(writer).insert(Held, []) }
 	return {
 		schema: base,
-		logins: [login(base, "desk", [writer], { workload: [workload(writer, programs)] })]
+		logins: [
+			login(base, "desk", [writer], { connections: 1000, workload: [workload(writer, programs)] })
+		]
 	}
 }
 
@@ -527,7 +541,9 @@ const subsetLeftOutAt = (name: string): Version => {
 	const programs = { held: ChangeSet.empty(writer).insert(Held, []) }
 	return {
 		schema: base,
-		logins: [login(base, "desk", [writer], { workload: [workload(writer, programs)] })]
+		logins: [
+			login(base, "desk", [writer], { connections: 1000, workload: [workload(writer, programs)] })
+		]
 	}
 }
 

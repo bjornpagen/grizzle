@@ -119,7 +119,10 @@ const stampShape = (name: string) => {
 	return {
 		schema: base,
 		roles: { writer },
-		login: login(base, "app", [writer], { workload: [workload(writer, { event, mark, tick })] })
+		login: login(base, "app", [writer], {
+			connections: 1000,
+			workload: [workload(writer, { event, mark, tick })]
+		})
 	}
 }
 

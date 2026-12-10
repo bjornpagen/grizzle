@@ -136,7 +136,7 @@ export type WorkloadProgram = { readonly name: ProgramName } & (
 /**
  * A workload value parsed, once, where workload(...) built it: the schema or role it is over (program/input.ts
  * WorkloadSchema), its Description, and its programs in its record's order, each parsed (WorkloadProgram). What a
- * login admits (program/workload/login.ts admitWorkloads) and every compile of the login's workloads reads; nothing
+ * login admits (program/workload/login.ts admitOptions) and every compile of the login's workloads reads; nothing
  * past it reads a workload value again.
  */
 export interface ParsedWorkload {
@@ -529,7 +529,7 @@ export const workload = <S, P extends object>(
 
 /**
  * The parse of a workload value workload(...) built (ParsedWorkload), or undefined for any other value: the one door a
- * workload value passes, where a login admits it (program/workload/login.ts admitWorkloads).
+ * workload value passes, where a login admits it (program/workload/login.ts admitOptions).
  */
 export const parseWorkload = (value: unknown): ParsedWorkload | undefined =>
 	hasProperties(value) ? states.get(value) : undefined

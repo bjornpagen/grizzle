@@ -63,9 +63,12 @@ const shapeAt = (shape: Shape, name: string): GeneratedVersion => {
 	return {
 		schema: base,
 		logins: [
-			login(base, "server", [
-				role(base, "reader", wholeEntriesOf(base), { writes: {}, contexts: [], scope: {} })
-			])
+			login(
+				base,
+				"server",
+				[role(base, "reader", wholeEntriesOf(base), { writes: {}, contexts: [], scope: {} })],
+				{ connections: 1000, workload: [] }
+			)
 		],
 		declarations: noDeclarations
 	}

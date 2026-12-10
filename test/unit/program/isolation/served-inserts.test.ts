@@ -75,6 +75,7 @@ const loginOf = (family: Family) => {
 				{ writes: { Owner: "write", Member: "write" }, contexts: [], scope: {} }
 			)
 			return login(s, "server", [app], {
+				connections: 1000,
 				workload: [
 					workload(app, {
 						add: ChangeSet.empty(app).insert(app.relations.Owner, [{ owner: 1 }]),
@@ -96,6 +97,7 @@ const loginOf = (family: Family) => {
 				{ writes: { Owner: "write", Member: "write" }, contexts: [], scope: {} }
 			)
 			return login(s, "server", [app], {
+				connections: 1000,
 				workload: [
 					workload(app, {
 						add: ChangeSet.empty(app).insert(app.relations.Owner, [{ owner: 1, n: [] }]),

@@ -256,8 +256,8 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 			return r.match(reader.relations.Item, { id }).find({ id })
 		})
 		const desk = n.reads
-			? login(base, n.login, roles, { workload: [workload(reader, { items })] })
-			: login(base, n.login, roles)
+			? login(base, n.login, roles, { connections: 1000, workload: [workload(reader, { items })] })
+			: login(base, n.login, roles, { connections: 1000, workload: [] })
 		const installation = identity.schema(parsedSchemaName(n.schema))
 		const loginStem = identifierOf(
 			loginIdentity(installation, parsedName(n.login), SourceLoc("login", []))

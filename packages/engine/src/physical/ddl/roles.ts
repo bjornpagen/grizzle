@@ -1596,7 +1596,7 @@ const addRole = (
 			kind: "role",
 			ident: { kind: "role", name: named },
 			ddl: [
-				{ kind: "createRole", name: theory, login: false },
+				{ kind: "createRole", name: theory, attributes: { kind: "nologin" } },
 				{ kind: "adoptRole", role: theory }
 			],
 			reasons: why,
@@ -1877,7 +1877,11 @@ const addLogin = (
 			kind: "role",
 			ident: { kind: "role", name: named },
 			ddl: [
-				{ kind: "createRole", name: role, login: true },
+				{
+					kind: "createRole",
+					name: role,
+					attributes: { kind: "login", connections: login.connections }
+				},
 				{ kind: "adoptRole", role }
 			],
 			reasons: why,

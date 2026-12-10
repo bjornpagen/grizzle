@@ -610,6 +610,7 @@ export const changeTrip = (
 		const compiled = yield* Effect.result(
 			compiledLogin(
 				login(built.value, "server", [writer], {
+					connections: 1000,
 					workload: [workload(built.value, { w: changes })]
 				}),
 				firstCodes
@@ -689,7 +690,10 @@ export const boundTrip = (
 		})
 		const compiled = yield* Effect.result(
 			compiledLogin(
-				login(Search, "server", [writer], { workload: [workload(Search, { scored: changes })] }),
+				login(Search, "server", [writer], {
+					connections: 1000,
+					workload: [workload(Search, { scored: changes })]
+				}),
 				firstCodes
 			)
 		)

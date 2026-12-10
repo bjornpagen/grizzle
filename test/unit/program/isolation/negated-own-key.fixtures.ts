@@ -62,5 +62,7 @@ export const censusLogin = (negated: Negated) => {
 				.find({ at, bell })
 		})
 	)
-	return changeLogin(login(base, "desk", [den], { workload: [workload(den, { census })] }))
+	return changeLogin(
+		login(base, "desk", [den], { connections: 1000, workload: [workload(den, { census })] })
+	)
 }

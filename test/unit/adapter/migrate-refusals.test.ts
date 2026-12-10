@@ -42,6 +42,7 @@ const refusedWith = (sqlstate: Sqlstate): StatementFailed =>
 		failure: new ServerError({
 			sqlstate,
 			message: `refused with ${sqlstate}`,
+			routine: unsaid,
 			constraint: unsaid,
 			schema: unsaid,
 			table: unsaid,

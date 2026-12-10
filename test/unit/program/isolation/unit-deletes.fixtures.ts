@@ -65,5 +65,7 @@ const writerOf = (deletion: Deletion) => {
 /** The login of a case, its one member the deletion, as its change members compile (test/support/change-login.ts). */
 export const deletionLoginOf = (deletion: Deletion) => {
 	const { writer, clear } = writerOf(deletion)
-	return changeLogin(login(Items, "app", [writer], { workload: [workload(writer, { clear })] }))
+	return changeLogin(
+		login(Items, "app", [writer], { connections: 1000, workload: [workload(writer, { clear })] })
+	)
 }

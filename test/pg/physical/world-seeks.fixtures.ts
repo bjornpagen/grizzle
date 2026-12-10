@@ -53,7 +53,10 @@ export const builtOf = (name: string) => {
 		Item,
 		reader,
 		programs,
-		login: login(base, "server", [reader], { workload: [workload(reader, programs)] })
+		login: login(base, "server", [reader], {
+			connections: 1000,
+			workload: [workload(reader, programs)]
+		})
 	}
 }
 

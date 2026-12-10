@@ -199,6 +199,7 @@ export const runProved = (drawn: Drawn, c: Case<GroupWitnessFeature>) =>
 			scope: {}
 		})
 		const app = login(S, "app", [writer], {
+			connections: 1000,
 			workload: [workload(writer, { addT: ChangeSet.empty(writer).insert(T, []) })]
 		})
 		const config = yield* Effect.flatMap(

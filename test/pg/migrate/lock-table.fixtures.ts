@@ -90,6 +90,7 @@ export const outOfLocks = Object.freeze(
 	new ServerError({
 		sqlstate: sqlstates.outOfMemory,
 		message: "out of shared memory",
+		routine: unsaid,
 		constraint: unsaid,
 		schema: unsaid,
 		table: unsaid,

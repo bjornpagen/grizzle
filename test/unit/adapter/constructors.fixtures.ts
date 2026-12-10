@@ -162,6 +162,7 @@ export const publiclyBuilt = (failure: Failure): boolean =>
 interface Report {
 	readonly code: string
 	readonly message: string
+	readonly routine: string | undefined
 	readonly constraint: string | undefined
 	readonly schema: string | undefined
 	readonly table: string | undefined
@@ -172,6 +173,7 @@ interface Report {
 }
 
 export const reportFields = [
+	"routine",
 	"constraint",
 	"schema",
 	"table",
@@ -227,7 +229,8 @@ const reportOf = (code: Gen<string>): Gen<Report> =>
 			column: source.draw(fieldGen),
 			dataType: source.draw(fieldGen),
 			detail: source.draw(fieldGen),
-			hint: source.draw(fieldGen)
+			hint: source.draw(fieldGen),
+			routine: source.draw(fieldGen)
 		}),
 		(r): Report => r
 	)
@@ -481,6 +484,7 @@ const databaseError = (r: Report): DatabaseError => {
 	const error = new DatabaseError(r.message, 0, "error")
 	error.severity = "ERROR"
 	error.code = r.code
+	error.routine = r.routine
 	error.constraint = r.constraint
 	error.schema = r.schema
 	error.table = r.table
@@ -496,6 +500,7 @@ export const publicServerError = (r: Report): Failures.ServerError => {
 	const built = new Failures.ServerError({
 		sqlstate: defined(Sqlstate.parse(r.code), `${r.code} is a SQLSTATE`),
 		message: r.message,
+		routine: saidOf(r.routine),
 		constraint: saidOf(r.constraint),
 		schema: saidOf(r.schema),
 		table: saidOf(r.table),

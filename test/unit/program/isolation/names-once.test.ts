@@ -87,6 +87,7 @@ const loginOf = (roles: number) => {
 	)
 	return changeLogin(
 		login(Notes, "app", writers, {
+			connections: 1000,
 			workload: Arr.map(writers, (writer, at) =>
 				workload(writer, {
 					[`add${String(at)}`]: ChangeSet.empty(writer).insert(

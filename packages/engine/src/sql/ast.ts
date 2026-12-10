@@ -7,6 +7,7 @@ import {
 import type { Advice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
+import type { ConnectionLimit } from "#compiler/core/connections.ts"
 import type { DeclaredLanguage } from "#compiler/core/function.ts"
 import type { IndexMethod } from "#compiler/core/identity.ts"
 import type { BuiltinTypeName, LiteralValue, TypeRef } from "#compiler/core/literal.ts"
@@ -2596,13 +2597,21 @@ export interface OwnerSetting {
 export type StartupSetting = RoleSetting | OwnerSetting
 
 /**
- * CREATE ROLE <name> LOGIN NOINHERIT, a login, or CREATE ROLE <name> NOLOGIN, a theory role: a login holds no
- * privilege but its memberships, and acts only after SET ROLE to one of its theory roles.
+ * What CREATE ROLE makes a role: a login, LOGIN NOINHERIT CONNECTION LIMIT of its limit, or a theory role, NOLOGIN,
+ * which no session starts as, so no limit is its.
+ */
+export type RoleAttributes =
+	| { readonly kind: "login"; readonly connections: ConnectionLimit }
+	| { readonly kind: "nologin" }
+
+/**
+ * CREATE ROLE <name> LOGIN NOINHERIT CONNECTION LIMIT <limit>, a login, or CREATE ROLE <name> NOLOGIN, a theory role:
+ * a login holds no privilege but its memberships, and acts only after SET ROLE to one of its theory roles.
  */
 export interface CreateRole {
 	readonly kind: "createRole"
 	readonly name: string
-	readonly login: boolean
+	readonly attributes: RoleAttributes
 }
 
 /**
@@ -2621,9 +2630,14 @@ export interface RevokeRole {
 	readonly from: string
 }
 
+/**
+ * What ALTER ROLE changes of a role: a login default stored or reset, or a kept login's connection limit, which a
+ * migration sets where its declaration changed it (deploy/diff/diff.ts roleKept).
+ */
 export type AlterRoleAction =
 	| { readonly kind: "set"; readonly setting: RoleSetting }
 	| { readonly kind: "reset"; readonly parameter: ConfigurationParameter }
+	| { readonly kind: "connectionLimit"; readonly connections: ConnectionLimit }
 
 export interface AlterRole {
 	readonly kind: "alterRole"
