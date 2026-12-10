@@ -90,7 +90,7 @@ export const foldLaws = property.explore(foldSpace, {
 		{
 			file: "packages/cli-generator/src/names/fold.ts",
 			original: "\tisSafeIdentifier(name)\n\t\t? { name, notes }",
-			replacement: "\t!isSafeIdentifier(name)\n\t\t? { name, notes }",
+			replacement: "\t!isSafeIdentifier(name)\n\t\t? { name: fixedSafeIdentifier(name), notes }",
 			why: "foldIdentifier leaves a reserved word bare and suffixes every other identifier without end; the property fails (CATCH's evidence, mutant 09a8a2413f, on the fold's reading of its joined name)."
 		},
 		{
@@ -133,7 +133,8 @@ export const foldLaws = property.explore(foldSpace, {
 		{
 			file: "packages/cli-generator/src/names/fold.ts",
 			original: "\tisSafeFileSegment(name)\n\t\t? Result.succeed(name)",
-			replacement: "\t!isSafeFileSegment(name)\n\t\t? Result.succeed(name)",
+			replacement:
+				"\t!isSafeFileSegment(name)\n\t\t? Result.succeed(Brand.nominal<SafeFileSegment>()(name))",
 			why: "fileSegmentOf refuses every segment its brand admits and admits the rest; the property fails (CATCH's evidence, mutant f1535863a0)."
 		},
 		{
