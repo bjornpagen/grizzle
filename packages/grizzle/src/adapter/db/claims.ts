@@ -354,17 +354,14 @@ export const tokenFacts = (
 /**
  * The facts a server attests for a Db (Db.open's `attested`, an HTTP handler's `attest`), decoded through the attested
  * contexts among `contexts`: `attested` is a record whose every member names one of them, each a fact of exactly its
- * context's fields, each a host value its field's codec admits, or no record at all, where the server attests none. A
+ * context's fields, each a host value its field's codec admits; a server that attests nothing gives the empty record. A
  * context it leaves out has no fact. A member naming any other context, a token's among them, or a fact of other
  * fields, is AttestationRefused: a token's context is read from the token alone, so no attested value stands for one.
  */
 export const attestedFacts = (
 	contexts: ReadonlyArray<TypedContext>,
-	attested: Option.Option<Readonly<Record<string, unknown>>>
+	attested: Readonly<Record<string, unknown>>
 ): Result.Result<SourceFacts, AttestationRefused> => {
-	if (Option.isNone(attested)) {
-		return Result.succeed(noFacts)
-	}
 	const byName = new Map(
 		Arr.flatMap(contexts, (c) => (c.source.kind === "attested" ? [[c.name, c] as const] : []))
 	)
@@ -372,12 +369,12 @@ export const attestedFacts = (
 		new AttestationRefused({ context, fault })
 	return Result.gen(function* () {
 		const members: Array<readonly [string, ReadonlyArray<ClaimValue>]> = []
-		for (const name of Arr.sort(Rec.keys(attested.value), Order.String)) {
+		for (const name of Arr.sort(Rec.keys(attested), Order.String)) {
 			const context = byName.get(name)
 			if (context === undefined) {
 				return yield* Result.fail(refused(name, { kind: "undeclared" }))
 			}
-			const fact = attested.value[name]
+			const fact = attested[name]
 			if (fact === undefined) {
 				continue
 			}

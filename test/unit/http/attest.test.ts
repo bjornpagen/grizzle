@@ -86,7 +86,7 @@ export const httpHandlerTakesAnAttestExactlyWhereAServedRoleReadsOneAndRefusesOn
 		kills: [
 			{
 				file: "packages/grizzle/src/http/handler.ts",
-				original: "\tif (names.size === 0 && Option.isSome(read.attest)) {",
+				original: '\tif (names.size === 0 && read.attesting.kind === "attests") {',
 				replacement: "\tif (names.size < 0) {",
 				why: "An attest no served role reads is taken, and never run: the config's mistake builds a handler in silence."
 			}

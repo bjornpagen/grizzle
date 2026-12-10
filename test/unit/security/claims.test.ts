@@ -162,7 +162,7 @@ export const anAttestedFactItsEncoderRefusesIsRefusedNamingTheEncodersOwnFault =
 					const attested: TypedContext = { ...context, source: { kind: "attested" } }
 					const first = nonEmpty(attested.fields, `the fields of ${attested.name}`)[0]
 					const fact = Rec.fromEntries(Arr.map(attested.fields, (f) => [f.name, absent] as const))
-					const refused = attestedFacts([attested], Option.some({ [attested.name]: fact }))
+					const refused = attestedFacts([attested], { [attested.name]: fact })
 					assert.ok(Result.isFailure(refused), "a fact of no values is refused")
 					assert.deepEqual(refused.failure.fault, {
 						kind: "refused",

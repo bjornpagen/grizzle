@@ -12,7 +12,7 @@ import {
 import { faultAt, timerDelay, timerRule } from "#adapter/connection/config.ts"
 import { memberCalls, type ServedCalls } from "#adapter/db/handles.ts"
 import { servedContext } from "#adapter/db/served.ts"
-import type { Token } from "#adapter/db/token.ts"
+import type { Credential } from "#adapter/db/token.ts"
 import { readHost, toResult } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import {
@@ -40,7 +40,7 @@ import {
 	type WireFault
 } from "#compiler/plan/runtime.ts"
 import { refusedFrames } from "#http/events.ts"
-import { authorizationToken, bodyJson, requestLine, wireNamed } from "#http/request.ts"
+import { authorizationCredential, bodyJson, requestLine, wireNamed } from "#http/request.ts"
 import { type RouteOf, routeLine, routeTable } from "#http/routes.ts"
 import { type SseEvent, sseHeaders, sseStream } from "#http/sse.ts"
 
@@ -132,13 +132,21 @@ const refusedSetting = (fault: SettingFault): HttpConfigRefused =>
 	new HttpConfigRefused({ reason: new HttpSettingRefused({ fault }) })
 
 /**
- * A handler's config read: its logins, each as a config reads a served login, its heartbeat's interval, and its attest,
- * none where the config gives none.
+ * What a handler's config attests of its requests: nothing, where it gives no attest; or the attest it gives, called
+ * on each request for a role that declares an attested context.
+ */
+type ConfigAttesting =
+	| { readonly kind: "unattested" }
+	| { readonly kind: "attests"; readonly attest: (request: Request) => unknown }
+
+/**
+ * A handler's config read: its logins, each as a config reads a served login, its heartbeat's interval, and what it
+ * attests of its requests (ConfigAttesting).
  */
 interface ReadConfig {
 	readonly logins: Arr.NonEmptyReadonlyArray<ServedLoginRead>
 	readonly heartbeatMs: number
-	readonly attest: Option.Option<(request: Request) => unknown>
+	readonly attesting: ConfigAttesting
 }
 
 /**
@@ -173,10 +181,13 @@ const readConfig = <Ls extends ReadonlyArray<AnyLogin>>(
 		if (attest !== undefined && typeof attest !== "function") {
 			return Result.fail(faultAt(httpConfig, "attest", { kind: "function" }))
 		}
-		const attestOf: Option.Option<(request: Request) => unknown> =
+		const attesting: ConfigAttesting =
 			attest === undefined
-				? Option.none()
-				: Option.some((request: Request): unknown => Reflect.apply(attest, undefined, [request]))
+				? { kind: "unattested" }
+				: {
+						kind: "attests",
+						attest: (request: Request): unknown => Reflect.apply(attest, undefined, [request])
+					}
 		const typed: ReadonlyArray<ServedLogin<Ls[number]>> = config.logins
 		const given: unknown = typed
 		const loginRefused = faultAt(httpConfig, "logins", { kind: "servedLogin" })
@@ -192,7 +203,7 @@ const readConfig = <Ls extends ReadonlyArray<AnyLogin>>(
 			logins.push(served.success)
 		}
 		return Arr.isReadonlyArrayNonEmpty(logins)
-			? Result.succeed({ logins, heartbeatMs, attest: attestOf })
+			? Result.succeed({ logins, heartbeatMs, attesting })
 			: Result.fail(loginRefused)
 	})
 
@@ -266,15 +277,15 @@ const servedRoles = <S>(
 	)
 
 /**
- * The token a Db of `role` opens with: the one the request gives, and none without one only where the role reads no
+ * The credential a Db of `role` opens with: the one the request presents, and none only where the role reads no
  * token's context, since those are read from a token's claims (a Db.open of it requires one); a role reading one
  * refuses a request without a token.
  */
-const openingToken = (
+const openingCredential = (
 	role: ServedRole,
-	given: Option.Option<Token>
-): Result.Result<Option.Option<Token>, FailureOf<"door">> =>
-	role.readsToken && Option.isNone(given)
+	given: Credential
+): Result.Result<Credential, FailureOf<"door">> =>
+	role.readsToken && given.kind === "anonymous"
 		? Result.fail(
 				doorRefusal(
 					"TokenAbsent",
@@ -288,7 +299,7 @@ const noTypedKeys: ReadonlySet<string> = new Set()
 
 /**
  * The facts the server attests of `request` for a Db of a role (claims.ts attestedFacts), by what the handler attests
- * for it (RoleAttesting): none where the role declares no attested context; else the members of what the config's
+ * for it (RoleAttesting): the empty record where the role declares no attested context; else the members of what the config's
  * attest returns for the request that name the role's own attested contexts. Its answer is read once as data
  * (core/host.ts readCaller): no record, or a member naming no attested context of any role the handler serves
  * (`names`), is AttestationRefused, so a name no served role reads is never dropped unseen; a member of another role's
@@ -297,9 +308,9 @@ const noTypedKeys: ReadonlySet<string> = new Set()
 const openingAttested = (
 	attesting: RoleAttesting,
 	request: Request
-): Result.Result<Option.Option<Readonly<Record<string, unknown>>>, OpenError> => {
+): Result.Result<Readonly<Record<string, unknown>>, OpenError> => {
 	if (attesting.kind === "none") {
-		return Result.succeed(Option.none())
+		return Result.succeed({})
 	}
 	const own: ReadonlySet<string> = new Set(attesting.own)
 	const refused = (context: string, fault: AttestationRefused["fault"]): OpenError =>
@@ -323,7 +334,7 @@ const openingAttested = (
 				facts[name] = read.value.data[name]
 			}
 		}
-		return Result.succeed(Option.some(facts))
+		return Result.succeed(facts)
 	})
 }
 
@@ -371,15 +382,15 @@ const routeCall = (
 ): Effect.Effect<Stream.Stream<SseEvent>, FailureOf<"door" | "open">> =>
 	Effect.gen(function* () {
 		yield* Effect.fromResult(wireNamed(request, route.member.loaded.wire.digest))
-		const given = yield* Effect.fromResult(authorizationToken(request))
-		const token = yield* Effect.fromResult(openingToken(route.role, given))
+		const given = yield* Effect.fromResult(authorizationCredential(request))
+		const credential = yield* Effect.fromResult(openingCredential(route.role, given))
 		const attested = yield* openingAttested(route.role.attesting, request).pipe(
 			Effect.fromResult,
 			Effect.mapError(openCallError)
 		)
 		const body = yield* bodyJson(request)
 		const ctx = yield* Effect.mapError(
-			servedContext(route.role.held, { token, attested }),
+			servedContext(route.role.held, { credential, attested }),
 			openCallError
 		)
 		const member = route.member
@@ -552,7 +563,7 @@ const openingOf = (
 	const names: ReadonlySet<string> = new Set(
 		Arr.flatMap(logins, ({ roles }) => Arr.flatMap(roles, (role) => attestedOf(role.held.role)))
 	)
-	if (names.size === 0 && Option.isSome(read.attest)) {
+	if (names.size === 0 && read.attesting.kind === "attests") {
 		return Result.fail(refusedSetting(faultAt(httpConfig, "attest", { kind: "unattested" })))
 	}
 	return Result.all(
@@ -568,20 +579,20 @@ const openingOf = (
 						if (!Arr.isReadonlyArrayNonEmpty(own)) {
 							return Result.succeed({ ...role, readsToken, attesting: { kind: "none" } })
 						}
-						return Option.match(read.attest, {
-							onNone: () =>
-								Result.fail(
+						switch (read.attesting.kind) {
+							case "unattested":
+								return Result.fail(
 									refusedSetting(
 										faultAt(httpConfig, "attest", { kind: "attester", role: role.name, login })
 									)
-								),
-							onSome: (attest) =>
-								Result.succeed({
+								)
+							case "attests":
+								return Result.succeed({
 									...role,
 									readsToken,
-									attesting: { kind: "attested", attest, own, names }
+									attesting: { kind: "attested", attest: read.attesting.attest, own, names }
 								})
-						})
+						}
 					})
 				),
 				(served) => ({ login, roles: served })

@@ -1,6 +1,5 @@
 import * as Arr from "effect/Array"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
@@ -15,7 +14,7 @@ import {
 } from "#adapter/db/claims.ts"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { servedHandles } from "#adapter/db/handles.ts"
-import { parseToken, type Token } from "#adapter/db/token.ts"
+import { anonymous, type Credential, parseToken, type Token } from "#adapter/db/token.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import { TokenRefused, type VerifierUnavailable } from "#adapter/errors/failures.ts"
 import {
@@ -78,10 +77,10 @@ const dbClaims = (
 		Effect.fromResult,
 		Effect.flatMap((attested) => {
 			const check = sessions.token
-			if (Option.isNone(opening.token) || check.kind === "none") {
+			if (opening.credential.kind === "anonymous" || check.kind === "none") {
 				return Effect.succeed(claimsOf(noFacts, attested, noExpiry))
 			}
-			return Effect.flatMap(verified(check.verify, opening.token.value), (payload) =>
+			return Effect.flatMap(verified(check.verify, opening.credential.token), (payload) =>
 				tokenFacts(contexts, payload).pipe(
 					Result.map(({ facts, expiry }) => claimsOf(facts, attested, expiry)),
 					Effect.fromResult
@@ -92,12 +91,14 @@ const dbClaims = (
 	)
 
 /**
- * What a Db opens with beside its role: the token it gives, parsed as every door parses one (db/token.ts parseToken),
- * or none; and the facts its server attests, a record by context name (claims.ts attestedFacts), or none.
+ * What a Db opens with beside its role: the credential it presents, a bearer token parsed as every door parses one
+ * (db/token.ts parseToken), or none; and the facts its server attests, a record by context name (claims.ts
+ * attestedFacts), which holds no member of a context the server attests nothing of, so a server attesting nothing
+ * gives the empty record.
  */
 export interface Opening {
-	readonly token: Option.Option<Token>
-	readonly attested: Option.Option<Readonly<Record<string, unknown>>>
+	readonly credential: Credential
+	readonly attested: Readonly<Record<string, unknown>>
 }
 
 /** No key of Db.open's options is left unread: every own property is copied. */
@@ -108,8 +109,8 @@ const openKeys: ReadonlySet<string> = new Set(["token", "attested"])
 
 /**
  * Db.open's options as a JavaScript caller passes them, read once at the boundary (core/host.ts readCaller): the token
- * they give, parsed as every door parses one (db/token.ts parseToken), or none; and the facts its server attests, a
- * record, or none. The options are an object that is no list, every own property of which, at any depth, reads as
+ * they give, parsed as every door parses one (db/token.ts parseToken), a bearer credential, else none; and the facts
+ * its server attests, a record, the empty one where they give none. The options are an object that is no list, every own property of which, at any depth, reads as
  * data, holding no key but `token` and `attested`, each their own property, read off the copy; no options, null, a
  * list, a value that is no object, one whose reading throws or that holds a getter or a setter, another key, a token
  * that is no string and attested facts that are no record are each refused at stage schema, and a string that is no
@@ -141,15 +142,15 @@ export const openOptions = (options: unknown): Result.Result<Opening, OpenError>
 			)
 		)
 	}
-	const facts = attested === undefined ? Option.none() : Option.some(attested)
+	const facts: Readonly<Record<string, unknown>> = attested ?? {}
 	const token: unknown = Rec.has(copy, "token") ? copy["token"] : undefined
 	if (token === undefined) {
-		return Result.succeed({ token: Option.none(), attested: facts })
+		return Result.succeed({ credential: anonymous, attested: facts })
 	}
 	if (typeof token === "string") {
 		return Result.mapBoth(parseToken(token), {
 			onFailure: (reason) => new OpenError({ reason }),
-			onSuccess: (parsed) => ({ token: Option.some(parsed), attested: facts })
+			onSuccess: (parsed) => ({ credential: { kind: "bearer", token: parsed }, attested: facts })
 		})
 	}
 	return Result.fail(refusedOption("Db.open's token: a string, the token the layer's verify reads"))

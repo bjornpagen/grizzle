@@ -1,6 +1,6 @@
 import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
-import { parseToken, type Token } from "#adapter/db/token.ts"
+import { anonymous, type Credential, parseToken } from "#adapter/db/token.ts"
 import { doorRefusal } from "#adapter/live/call-error.ts"
 import type { CallErrorOf, FailureOf } from "#compiler/live/index.ts"
 import { trustedJson, wireHeader } from "#compiler/plan/runtime.ts"
@@ -24,30 +24,30 @@ export const requestLine = (request: Request): string => {
 const bearerScheme = "bearer "
 
 /**
- * The bearer token of a request's Authorization header (RFC 6750 section 2.1): none without the header; the text after
- * `Bearer` and one or more spaces, the scheme in any case, parsed as every door parses a token (db/token.ts parseToken,
- * as Db.open's options are), so in process and over HTTP the same tokens are accepted; any other header is a refused
- * token.
+ * The credential of a request's Authorization header (RFC 6750 section 2.1): none without the header; else the bearer
+ * token after `Bearer` and one or more spaces, the scheme in any case, parsed as every door parses a token
+ * (db/token.ts parseToken, as Db.open's options are), so in process and over HTTP the same tokens are accepted; any
+ * other header is a refused token.
  */
-export const authorizationToken = (
+export const authorizationCredential = (
 	request: Request
-): Result.Result<Option.Option<Token>, CallErrorOf<"tokenRefused">> =>
-	Option.match(Option.fromNullishOr(request.headers.get("authorization")), {
-		onNone: () => Result.succeed(Option.none()),
-		onSome: (header) => {
-			const text = Arr.join(
-				Arr.dropWhile(Arr.fromIterable(Str.slice(bearerScheme.length)(header)), (c) => c === " "),
-				""
-			)
-			const refused = doorRefusal(
-				"TokenUnreadable",
-				"the Authorization header holds no bearer token68"
-			)
-			return Str.toLowerCase(Str.slice(0, bearerScheme.length)(header)) === bearerScheme
-				? Result.mapBoth(parseToken(text), { onFailure: () => refused, onSuccess: Option.some })
-				: Result.fail(refused)
-		}
-	})
+): Result.Result<Credential, CallErrorOf<"tokenRefused">> => {
+	const header = request.headers.get("authorization")
+	if (header === null) {
+		return Result.succeed(anonymous)
+	}
+	const text = Arr.join(
+		Arr.dropWhile(Arr.fromIterable(Str.slice(bearerScheme.length)(header)), (c) => c === " "),
+		""
+	)
+	const refused = doorRefusal("TokenUnreadable", "the Authorization header holds no bearer token68")
+	return Str.toLowerCase(Str.slice(0, bearerScheme.length)(header)) === bearerScheme
+		? Result.mapBoth(parseToken(text), {
+				onFailure: () => refused,
+				onSuccess: (token): Credential => ({ kind: "bearer", token })
+			})
+		: Result.fail(refused)
+}
 
 /**
  * That a request names the wire of the member it calls, by the digest generate computed of the member's form

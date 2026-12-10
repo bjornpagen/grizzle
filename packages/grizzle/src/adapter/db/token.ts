@@ -24,3 +24,14 @@ export const parseToken = (text: string): Result.Result<Token, TokenMalformed> =
 		? Result.succeed(token(text))
 		: Result.fail(new TokenMalformed())
 }
+
+/**
+ * What a call presents at a door: no credential, or a bearer token (RFC 6750), parsed (parseToken). A role that reads a
+ * token's context opens only with a bearer; one that reads none opens with either, and reads no claim of its token.
+ */
+export type Credential =
+	| { readonly kind: "anonymous" }
+	| { readonly kind: "bearer"; readonly token: Token }
+
+/** The credential of a call that presents none. */
+export const anonymous: Credential = Object.freeze({ kind: "anonymous" })

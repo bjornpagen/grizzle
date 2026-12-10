@@ -293,8 +293,8 @@ export const aClientHoldsEveryRoleAndSendsTheTokenExactlyWhereItsRoleReadsAToken
 		kills: [
 			{
 				file: "packages/grizzle/src/client/client.ts",
-				original: "\t\t\t\t\t\t\trole.bearer ? token : Option.none()",
-				replacement: "\t\t\t\t\t\t\ttoken",
+				original: "\t\t\t\t\t\t\trole.bearer ? credential : anonymous",
+				replacement: "\t\t\t\t\t\t\tcredential",
 				why: "The token is sent to every role's calls, one reading no context of a token's claims among them."
 			},
 			{

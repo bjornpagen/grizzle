@@ -3,12 +3,17 @@ import type * as Arr from "effect/Array"
 import * as Data from "effect/Data"
 import type * as Effect from "effect/Effect"
 import type * as HttpClient from "effect/http/HttpClient"
-import * as Option from "effect/Option"
 import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
 import type * as Stream from "effect/Stream"
 import * as Str from "effect/String"
-import { memberCalls, type ShapedCalls, type Token } from "#client/call.ts"
+import {
+	anonymous,
+	type Credential,
+	memberCalls,
+	type ShapedCalls,
+	type Token
+} from "#client/call.ts"
 import {
 	type CallArgs,
 	type CallError,
@@ -183,9 +188,9 @@ const documentFault = (refusal: DocumentRefusal): ClientDocumentFault => {
 	}
 }
 
-/** The token clientOf's options carry: none for a login that sends none. */
-const tokenOf = <E>(options: TokenClientOptions<E> | UrlClientOptions): Option.Option<Token<E>> =>
-	"token" in options ? Option.some(options.token) : Option.none()
+/** The credential clientOf's options carry: their token's, or none for options that give none. */
+const credentialOf = <E>(options: TokenClientOptions<E> | UrlClientOptions): Credential<Token<E>> =>
+	"token" in options ? { kind: "bearer", token: options.token } : anonymous
 
 /**
  * clientCalls(document, name, options): the client's untyped door, each program of each role of a login's document by
@@ -215,7 +220,7 @@ export const clientCalls = <E = never>(
 			})
 		)
 	}
-	const token = tokenOf(options)
+	const credential = credentialOf(options)
 	return Result.succeed(
 		Object.freeze(
 			Rec.map(roles, (role, roleName) =>
@@ -228,7 +233,7 @@ export const clientCalls = <E = never>(
 								wire: wire.member,
 								witness: role.witness
 							},
-							role.bearer ? token : Option.none()
+							role.bearer ? credential : anonymous
 						)
 					)
 				)

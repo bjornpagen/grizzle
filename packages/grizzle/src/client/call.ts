@@ -50,6 +50,17 @@ import {
 export type Token<E> = Redacted.Redacted | Effect.Effect<Redacted.Redacted, E>
 
 /**
+ * What a call presents: no credential, where its role reads no token's context or its client holds no token; or a
+ * bearer, its token `T` (a Token<E> as the client holds it, its Redacted once the call takes it).
+ */
+export type Credential<T> =
+	| { readonly kind: "anonymous" }
+	| { readonly kind: "bearer"; readonly token: T }
+
+/** The credential of a call that presents none. */
+export const anonymous: Credential<never> = Object.freeze({ kind: "anonymous" })
+
+/**
  * A served program as the client calls it: the URL it posts to, the digest of its wire form, the form, and its role's
  * witness, which its errors are decoded by.
  */
@@ -295,21 +306,21 @@ const isEventStream = (header: string | undefined): boolean =>
 	Str.toLowerCase(Str.trim(Arr.headNonEmpty(Str.split(header, ";")))) === eventStream
 
 /**
- * The frames of the member's answer to one call, its request sent with `token` and `body`, the input's JSON, admitted
+ * The frames of the member's answer to one call, its request sent with `credential` and `body`, the input's JSON, admitted
  * at the boundary only as the event stream's: a 200 whose body is text/event-stream.
  */
 const exchange = (
 	member: ClientMember,
-	token: Option.Option<Redacted.Redacted>,
+	credential: Credential<Redacted.Redacted>,
 	body: WireJson
 ): Stream.Stream<SseEvent, Unanswered, HttpClient.HttpClient> => {
-	const bearer = Option.match(token, {
-		onNone: () => ({}),
-		onSome: (given) => ({ authorization: `Bearer ${Redacted.value(given)}` })
-	})
+	const authorization: Readonly<Record<string, string>> =
+		credential.kind === "bearer"
+			? { authorization: `Bearer ${Redacted.value(credential.token)}` }
+			: {}
 	const request = HttpClientRequest.post(member.route, {
 		accept: eventStream,
-		headers: { [wireHeader]: member.digest, ...bearer },
+		headers: { [wireHeader]: member.digest, ...authorization },
 		body: HttpBody.text(jsonText(body), "application/json")
 	})
 	return request.pipe(
@@ -334,7 +345,7 @@ const exchange = (
 const answer = <St, V, Ev>(
 	member: ClientMember,
 	reading: Reading<St, V, Ev>,
-	token: Option.Option<Redacted.Redacted>,
+	credential: Credential<Redacted.Redacted>,
 	input: unknown
 ): Stream.Stream<Answered<V, Ev>, CallError, HttpClient.HttpClient> => {
 	const encoded = encodeInput(member.wire.input, input)
@@ -353,7 +364,7 @@ const answer = <St, V, Ev>(
 		batch.kind === "over"
 			? []
 			: [lostAt(reading, batch.answered, "the answer ended before its terminal event")]
-	return exchange(member, token, encoded.value).pipe(
+	return exchange(member, credential, encoded.value).pipe(
 		Stream.map(framesOf<Ev>(member.wire, member.witness, reading.whole)),
 		Stream.orElseSucceed((broken): Arrival<Ev> => ({ kind: "cut", message: broken.message })),
 		Stream.mapAccum(
@@ -371,15 +382,19 @@ const answer = <St, V, Ev>(
 	)
 }
 
-/** The token a call sends: none, the token, or what the Effect yields for this call. */
-const tokenFor = <E>(
-	token: Option.Option<Token<E>>
-): Effect.Effect<Option.Option<Redacted.Redacted>, E> =>
-	Option.match(token, {
-		onNone: () => Effect.succeedNone,
-		onSome: (given) =>
-			Redacted.isRedacted(given) ? Effect.succeedSome(given) : Effect.asSome(given)
-	})
+/** The credential a call sends: none, the token, or what the token's Effect yields for this call. */
+const taken = <E>(
+	credential: Credential<Token<E>>
+): Effect.Effect<Credential<Redacted.Redacted>, E> => {
+	if (credential.kind === "anonymous") {
+		return Effect.succeed(anonymous)
+	}
+	const given = credential.token
+	return Effect.map(
+		Redacted.isRedacted(given) ? Effect.succeed(given) : given,
+		(token): Credential<Redacted.Redacted> => ({ kind: "bearer", token })
+	)
+}
 
 /**
  * A served program's two operations, untyped by its program: its stream of values, and its first value, each called
@@ -395,17 +410,17 @@ export interface ProgramCalls<V, Ev, E> {
 	) => Effect.Effect<V, CallError | E, HttpClient.HttpClient>
 }
 
-/** The operations of a member read by `reading`, each call's token taken first. */
+/** The operations of a member read by `reading`, each call's credential taken first. */
 const callsOf = <St, V, Ev, E>(
 	member: ClientMember,
 	reading: Reading<St, V, Ev>,
-	token: Option.Option<Token<E>>
+	credential: Credential<Token<E>>
 ): ProgramCalls<V, Ev, E> => {
 	const watch = (
 		input: unknown
 	): Stream.Stream<Answered<V, Ev>, CallError | E, HttpClient.HttpClient> =>
-		tokenFor(token).pipe(
-			Effect.map((bearer) => answer(member, reading, bearer, input)),
+		taken(credential).pipe(
+			Effect.map((sent) => answer(member, reading, sent, input)),
 			Stream.unwrap
 		)
 	return {
@@ -445,14 +460,17 @@ export type ShapedCalls<E> =
  */
 export const memberCalls = <E>(
 	member: ClientMember,
-	token: Option.Option<Token<E>>
+	credential: Credential<Token<E>>
 ): ShapedCalls<E> => {
 	switch (member.wire.shape) {
 		case "list":
-			return { shape: "list", calls: callsOf(member, readReading, token) }
+			return { shape: "list", calls: callsOf(member, readReading, credential) }
 		case "answeredList":
-			return { shape: "answeredList", calls: { once: callsOf(member, readReading, token).once } }
+			return {
+				shape: "answeredList",
+				calls: { once: callsOf(member, readReading, credential).once }
+			}
 		case "write":
-			return { shape: "write", calls: callsOf(member, writeReading, token) }
+			return { shape: "write", calls: callsOf(member, writeReading, credential) }
 	}
 }

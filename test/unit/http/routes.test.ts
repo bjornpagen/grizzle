@@ -187,9 +187,9 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				{
 					file: "packages/grizzle/src/http/handler.ts",
 					original:
-						"\t\tconst token = yield* Effect.fromResult(openingToken(route.role, given))\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)\n\t\tconst body = yield* bodyJson(request)",
+						"\t\tconst credential = yield* Effect.fromResult(openingCredential(route.role, given))\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)\n\t\tconst body = yield* bodyJson(request)",
 					replacement:
-						"\t\tconst body = yield* bodyJson(request)\n\t\tconst token = yield* Effect.fromResult(openingToken(route.role, given))\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)",
+						"\t\tconst body = yield* bodyJson(request)\n\t\tconst credential = yield* Effect.fromResult(openingCredential(route.role, given))\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)",
 					why: "A call's missing token is checked after its body's JSON, so a call with no bearer token and no JSON body is an `input`."
 				},
 				{
