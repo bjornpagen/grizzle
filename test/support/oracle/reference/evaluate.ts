@@ -1024,20 +1024,39 @@ const reachOf = (root: RelNode): ReadonlySet<RelNode> => {
 	return seen
 }
 
+/** A column of an outer tuple a node reads, at the type its expression reads it. */
+export interface OuterRead {
+	readonly column: ColumnRef
+	readonly type: ScalarType
+}
+
+/**
+ * The columns of nodes outside a subtree, `reach` (reachOf), that its expressions read, each once in the order first
+ * read: what it reads of the outer tuples.
+ */
+const outerReadsIn = (reach: ReadonlySet<RelNode>): ReadonlyArray<OuterRead> => {
+	const labels = new Set(Arr.map([...reach], (n) => n.id))
+	const free = new Map<string, OuterRead>()
+	for (const expr of exprClosure(Arr.flatMap([...reach], (n) => exprsOf(n)))) {
+		if (expr.kind === "column" && !labels.has(expr.column.node)) {
+			const at = `${expr.column.node}\u0000${expr.column.name}`
+			if (!free.has(at)) {
+				free.set(at, { column: expr.column, type: expr.type })
+			}
+		}
+	}
+	return [...free.values()]
+}
+
+/** The columns of nodes outside `root`'s subtree that its expressions read, each once: what it reads of outer tuples. */
+export const outerReadsOf = (root: RelNode): ReadonlyArray<OuterRead> => outerReadsIn(reachOf(root))
+
 /**
  * The columns of nodes outside a subtree, `reach` (reachOf), that its expressions read: what it reads of the outer
  * tuples.
  */
-const freeColumnsOf = (reach: ReadonlySet<RelNode>): ReadonlyArray<ColumnRef> => {
-	const labels = new Set(Arr.map([...reach], (n) => n.id))
-	const free: Array<ColumnRef> = []
-	for (const expr of exprClosure(Arr.flatMap([...reach], (n) => exprsOf(n)))) {
-		if (expr.kind === "column" && !labels.has(expr.column.node)) {
-			free.push(expr.column)
-		}
-	}
-	return free
-}
+const freeColumnsOf = (reach: ReadonlySet<RelNode>): ReadonlyArray<ColumnRef> =>
+	Arr.map(outerReadsIn(reach), (r) => r.column)
 
 /**
  * The labels of the nodes outside a subtree, `reach` (reachOf), that its expressions read: the outer tuples it is
@@ -1432,10 +1451,10 @@ export class Reference {
 	 */
 	termOf(expr: ScalarExpr, scope: Bindings): ValueIdentity {
 		if (expr.kind === "column") {
-			const v = scope.get(expr.column.node)?.get(expr.column.name)
-			if (v === undefined) {
-				referenceUnsupported(`the column ${expr.column.name}`)
-			}
+			const v = defined(
+				scope.get(expr.column.node)?.get(expr.column.name),
+				`the column ${expr.column.name} of ${expr.column.node}, which the DAG reads in scope`
+			)
 			return v instanceof Declined ? v.identity : statedTerm(v, expr.type)
 		}
 		const outcome = this.reading(expr, scope)
@@ -1534,13 +1553,16 @@ export class Reference {
 				)
 			}
 			case "series": {
+				/** A series end, an integer a call passes by value (ir/rel.ts seriesArguments); a missing one is a defect. */
 				const end = (name: string): bigint => {
-					const a = Option.getOrUndefined(Arr.findFirst(node.args, (x) => x.name === name))
-					const value = a?.kind === "value" ? this.expr(a.expr, scope) : undefined
-					if (typeof value !== "bigint") {
-						referenceUnsupported(`a series' ${name} end that is no integer`)
+					const a = defined(
+						Option.getOrUndefined(Arr.findFirst(node.args, (x) => x.name === name)),
+						`${node.id}: a series' argument ${name}`
+					)
+					if (a.kind !== "value") {
+						return assert.fail(`${node.id}: a series' argument ${name} of rows, not an integer`)
 					}
-					return value
+					return asBigint(this.expr(a.expr, scope))
 				}
 				const low = end(seriesArguments.low)
 				const high = end(seriesArguments.high)
@@ -1595,8 +1617,14 @@ export class Reference {
 	): ReadonlyArray<Row> {
 		return Arr.map(rows, (row) =>
 			Arr.map(node.heading, (c) => {
-				const cell = row?.get(c.name)
-				if (cell?.kind !== "value" || cell.value === null) {
+				if (row === null) {
+					throw new CallRefused({ function: name, held })
+				}
+				const cell = defined(row.get(c.name), `the model of ${name}'s row at ${c.name}`)
+				if (cell.kind !== "value") {
+					return assert.fail(`the model of ${name} returns rows at ${c.name}, not a value`)
+				}
+				if (cell.value === null) {
 					throw new CallRefused({ function: name, held })
 				}
 				return coerce(cell.value, c.type)
@@ -1840,10 +1868,10 @@ export class Reference {
 						case "avg": {
 							const arg = read()
 							const values = Arr.map(framed(i), (r) => at(arg, r))
-							if (values.length === 0) {
-								referenceUnsupported(`a ${node.fn} over an empty frame of ${node.id}`)
+							if (!Arr.isReadonlyArrayNonEmpty(values)) {
+								return referenceUnsupported(`a ${node.fn} over an empty frame of ${node.id}`)
 							}
-							return aggregate(node.fn, values, arg.type)
+							return aggregate({ fn: node.fn, values, argType: arg.type })
 						}
 						case "lag":
 						case "lead": {
@@ -2191,13 +2219,15 @@ export class Reference {
 			pending = left.value
 		}
 		if (pending.length > 0) {
-			referenceUnsupported(`a value for every equated variable of ${node.id}`)
+			assert.fail(`${node.id}: an equality of two variables no occurrence binds`)
 		}
 		return Option.some(
 			Arr.map(node.heading, (c) =>
 				Arr.findFirst(node.vars, (d) => d.name === c.name).pipe(
 					Option.flatMap((v) => Option.fromUndefinedOr(values.get(v))),
-					Option.getOrThrowWith(() => referenceUnsupported(`a value for the variable ${c.name}`))
+					Option.getOrThrowWith(() =>
+						assert.fail(`${node.id}: a value for the variable ${c.name}, which an occurrence binds`)
+					)
 				)
 			)
 		)
@@ -2381,8 +2411,8 @@ export class Reference {
 					if (members.length === 0 && Option.isSome(identity)) {
 						return literalOf(identity.value.value, c.type)
 					}
-					const arg = agg.value.args[0]
-					const argType = arg?.type
+					const spec = agg.value
+					const arg = spec.fn === "count" ? undefined : spec.args[0]
 					const values = Arr.flatMap(members, (m) => {
 						const tuple = tupleOf(boundLayout, m)
 						const repeats = Arr.reduce(
@@ -2395,7 +2425,13 @@ export class Reference {
 							arg === undefined ? true : this.expr(arg, bind(scope, [[node.input.id, tuple]]))
 						return Array.from({ length: Number(repeats) }, () => value)
 					})
-					return coerce(aggregate(agg.value.fn, values, argType), c.type)
+					if (spec.fn === "count") {
+						return coerce(aggregate({ fn: spec.fn, count: values.length }), c.type)
+					}
+					if (!Arr.isReadonlyArrayNonEmpty(values)) {
+						return assert.fail(`${node.id}: an empty group, which no input row makes`)
+					}
+					return coerce(aggregate({ fn: spec.fn, values, argType: spec.args[0].type }), c.type)
 				})
 			)
 		}
