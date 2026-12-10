@@ -1,9 +1,9 @@
 /**
  * Help as a function of the model. A generated operation, with its flags, the declared schemes, the credentials and
  * certificates the names plan gave them and the run's diagnostics, renders to help whose contract is checked fact by
- * fact: the description is the source description, else the summary, sanitized, and none where that is empty; the line
- * a command table shows is the summary, else the description's first sentence, on one line, and none where that is
- * empty; the sections are REQUEST, VARIANTS when a body alternative is discriminated, AUTH, DEPRECATED when the
+ * fact: the prose is the variant of what the command states (emit/help.ts CommandProse), its help the source
+ * description, else the summary, sanitized, stated where nonempty, and the line a command table shows the summary, else
+ * the description's first sentence, on one line, stated where nonempty and not the help itself; the sections are REQUEST, VARIANTS when a body alternative is discriminated, AUTH, DEPRECATED when the
  * operation is, RESPONSES, RESPONSE HEADERS when a case declares one, NON-STANDARD when a switch marked a flag and
  * REFUSED when an element or field of this operation was refused, in that order; every section and every note is one
  * line of safe text; path parameters are arguments and everything else a flag; each note names its location first, then
@@ -19,9 +19,9 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
-import { operationHelp } from "#emit/help.ts"
-import { stripUnsafeText } from "#model/brands.ts"
+import { Array as Arr, Effect, Record } from "effect"
+import { type CommandProse, operationHelp } from "#emit/help.ts"
+import { type SafeText, stripUnsafeText } from "#model/brands.ts"
 import {
 	type Feature,
 	featuresOf,
@@ -37,6 +37,18 @@ import {
  * count its suite stated before the conversion: 400 independent cases, and up to 2000 steered while a situation is
  * unreached.
  */
+
+/** The prose help's contract states: the help where nonempty, the table line where nonempty and not the help. */
+const proseExpected = (description: SafeText, summary: string): CommandProse => {
+	const line = stripUnsafeText(summary)
+	if (description === "") {
+		return line === "" ? { kind: "neither" } : { kind: "summary", summary: line }
+	}
+	return line === "" || line === description
+		? { kind: "description", description }
+		: { kind: "both", description, summary: line }
+}
+
 export const helpFacts = property.explore(helpInputGen, {
 	needs: {},
 	situations: [
@@ -84,19 +96,17 @@ export const helpFacts = property.explore(helpInputGen, {
 			const noFindings: ReadonlyArray<string> = []
 			assertThat(
 				{
-					description: help.description,
-					summary: help.summary,
+					prose: help.prose,
 					sections: Arr.map(help.sections, ([name]) => name),
 					arguments: Record.keys(help.arguments),
 					flags: Record.keys(help.flags),
 					findings: helpFindings(input, help)
 				},
 				fieldsAre({
-					description: Option.liftPredicate(
+					prose: proseExpected(
 						stripUnsafeText(operation.docs.description ?? operation.docs.summary ?? ""),
-						Str.isNonEmpty
+						tableLineOf(operation.docs)
 					),
-					summary: Option.liftPredicate(tableLineOf(operation.docs), Str.isNonEmpty),
 					sections: sectionsOf(input),
 					arguments: setOf(Arr.map(Arr.filter(input.flags, isArgument), (flag) => flag.name)),
 					flags: setOf(
@@ -134,18 +144,24 @@ export const helpFacts = property.explore(helpInputGen, {
 		{
 			file: "packages/cli-generator/src/emit/help.ts",
 			original:
-				"description: Option.fromUndefinedOr(operation.docs.description).pipe(\n\t\t\tOption.orElse(() => Option.fromUndefinedOr(operation.docs.summary)),",
+				'\t\t\toperation.docs.description ?? operation.docs.summary ?? stripUnsafeText(""),',
 			replacement:
-				"description: Option.fromUndefinedOr(operation.docs.summary).pipe(\n\t\t\tOption.orElse(() => Option.fromUndefinedOr(operation.docs.description)),",
+				'\t\t\toperation.docs.summary ?? operation.docs.description ?? stripUnsafeText(""),',
 			why: "Help's description is taken from the summary before the description, so an operation with both shows its summary as its help; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/emit/help.ts",
 			original:
-				"summary: Option.fromUndefinedOr(operation.docs.summary).pipe(\n\t\t\tOption.orElse(() =>\n\t\t\t\tOption.map(Option.fromUndefinedOr(operation.docs.description), firstSentence)\n\t\t\t),",
+				'\t\t\t\tline(operation.docs.summary ?? firstSentence(operation.docs.description ?? ""))',
 			replacement:
-				"summary: Option.map(Option.fromUndefinedOr(operation.docs.description), firstSentence).pipe(\n\t\t\tOption.orElse(() => Option.fromUndefinedOr(operation.docs.summary)),",
+				'\t\t\t\tline(operation.docs.description === undefined ? (operation.docs.summary ?? "") : firstSentence(operation.docs.description))',
 			why: "The command table's line is taken from the description's first sentence before the summary, so an operation with both shows the wrong line; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/help.ts",
+			original: "\tconst summarized = Str.isNonEmpty(summary) && summary !== description",
+			replacement: "\tconst summarized = Str.isNonEmpty(summary)",
+			why: "A table line that is the help itself is stated twice, so an operation with only a summary states it as its description and again as its short description; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/emit/help.ts",
@@ -186,7 +202,7 @@ export const helpFacts = property.explore(helpInputGen, {
 		{
 			file: "packages/cli-generator/src/emit/help.ts",
 			original: '["RESPONSES", responsesLine(operation)]',
-			replacement: "[responsesLine(operation)]",
+			replacement: '["", responsesLine(operation)]',
 			why: "The RESPONSES section loses its title; the property fails (EOCG-EMIT's handoff from fmt-fixes.test.ts, mutant 3a8d002a68)."
 		},
 		{

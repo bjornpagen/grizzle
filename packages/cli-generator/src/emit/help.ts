@@ -87,20 +87,37 @@ export interface HelpInput {
 /**
  * The strings for one command; m1-em4b places them as literals.
  */
+/**
+ * What a command says of itself in prose, by what its operation states. Its help (the description) is the operation's
+ * description, else its summary; the one line a command table shows (the summary, OpenAPI's summary) is the summary,
+ * else the description's first sentence, on one line. Each is stated only where its text is nonempty, and the line
+ * only where it differs from the help, so the four arms are what the command states: neither, its help alone, its
+ * table line alone, or both, each arm carrying exactly the texts it states.
+ */
+export type CommandProse =
+	| { readonly kind: "neither" }
+	| { readonly kind: "description"; readonly description: SafeText }
+	| { readonly kind: "summary"; readonly summary: SafeText }
+	| { readonly kind: "both"; readonly description: SafeText; readonly summary: SafeText }
+
 interface OperationHelp {
 	readonly arguments: Readonly<Record<string, string>>
-	/**
-	 * The command's own help: the operation's description, else its summary; none where there is neither or the one
-	 * there is empty.
-	 */
-	readonly description: Option.Option<SafeText>
+	readonly prose: CommandProse
 	readonly flags: Readonly<Record<string, string>>
 	readonly sections: readonly (readonly [string, string])[]
-	/**
-	 * The one line a command table shows for the command, which is what OpenAPI's summary is: the summary, else the
-	 * description's first sentence; none where there is neither or that line is empty.
-	 */
-	readonly summary: Option.Option<SafeText>
+}
+
+/** A command's prose from its help text and its table line, each stated where nonempty, the line where it differs. */
+const proseOf = (description: SafeText, summary: SafeText): CommandProse => {
+	const described = Str.isNonEmpty(description)
+	const summarized = Str.isNonEmpty(summary) && summary !== description
+	return described
+		? summarized
+			? { kind: "both", description, summary }
+			: { kind: "description", description }
+		: summarized
+			? { kind: "summary", summary }
+			: { kind: "neither" }
 }
 
 /**
@@ -662,16 +679,11 @@ export const operationHelp = (input: HelpInput): OperationHelp => {
 
 	return {
 		arguments: record(Arr.map(Arr.filter(input.flags, isArgument), noted(operation))),
-		description: Option.fromUndefinedOr(operation.docs.description).pipe(
-			Option.orElse(() => Option.fromUndefinedOr(operation.docs.summary)),
-			Option.filter(Str.isNonEmpty)
-		),
-		summary: Option.fromUndefinedOr(operation.docs.summary).pipe(
-			Option.orElse(() =>
-				Option.map(Option.fromUndefinedOr(operation.docs.description), firstSentence)
-			),
-			Option.map((text) => stripUnsafeText(line(text))),
-			Option.filter(Str.isNonEmpty)
+		prose: proseOf(
+			operation.docs.description ?? operation.docs.summary ?? stripUnsafeText(""),
+			stripUnsafeText(
+				line(operation.docs.summary ?? firstSentence(operation.docs.description ?? ""))
+			)
 		),
 		flags: record(
 			Arr.map(

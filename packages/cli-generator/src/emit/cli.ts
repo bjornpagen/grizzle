@@ -19,7 +19,7 @@ import {
 	mixedParts
 } from "#emit/api.ts"
 import type { BodySelection, FormPart, NestedFormPart, PartHeader, PartKeying } from "#emit/api.ts"
-import { operationHelp } from "#emit/help.ts"
+import { type CommandProse, operationHelp } from "#emit/help.ts"
 import type { HelpBodyField, HelpFlag, HelpPartOption } from "#emit/help.ts"
 import type { EmittedFile } from "#emit/package.ts"
 import {
@@ -1777,6 +1777,23 @@ const parameterInputs = (command: PlannedCommand): readonly Entry[] =>
 		}
 	})
 
+/** The annotations a command's prose states: its help as its description, its table line as its short one. */
+const proseAnnotations = (prose: CommandProse): ReadonlyArray<Expr> => {
+	switch (prose.kind) {
+		case "neither":
+			return []
+		case "description":
+			return [fn("Command.withDescription", str(prose.description))]
+		case "summary":
+			return [fn("Command.withShortDescription", str(prose.summary))]
+		case "both":
+			return [
+				fn("Command.withDescription", str(prose.description)),
+				fn("Command.withShortDescription", str(prose.summary))
+			]
+	}
+}
+
 const annotationsOf = (command: PlannedCommand, meta: Expr, context: CommandContext) => {
 	const constants = constantsOf(command)
 	const help = operationHelp({
@@ -1789,17 +1806,7 @@ const annotationsOf = (command: PlannedCommand, meta: Expr, context: CommandCont
 	})
 
 	return [
-		...Option.match(help.description, {
-			onNone: () => [],
-			onSome: (description) => [fn("Command.withDescription", str(description))]
-		}),
-		...help.summary.pipe(
-			Option.filter((summary) => !Option.contains(help.description, summary)),
-			Option.match({
-				onNone: () => [],
-				onSome: (summary) => [fn("Command.withShortDescription", str(summary))]
-			})
-		),
+		...proseAnnotations(help.prose),
 		fn(
 			"Command.annotate",
 			path("Describe.Binding"),
