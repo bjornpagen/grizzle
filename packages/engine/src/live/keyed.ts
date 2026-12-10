@@ -3,12 +3,33 @@ import { type TextsId, TextsMap } from "#compiler/core/text.ts"
 import type { ListChange } from "#compiler/live/events.ts"
 import { formOf, type KeyFields, keyOf, type RowKey } from "#compiler/live/key.ts"
 
-/** One row of a read's value: its key, the key's form, and the row. */
+/** One row of a read's value, `held` at its key: its key, the key's form, and the row. */
 export interface Entry<Row> {
+	readonly kind: "held"
 	readonly key: RowKey
 	readonly form: TextsId
 	readonly row: Row
 }
+
+/** That a read's value holds no row at the key whose form a lookup names (KeyedList at): the form, `unheld`. */
+export interface Unheld {
+	readonly kind: "unheld"
+	readonly form: TextsId
+}
+
+/** What a read's value holds at a key's form: the row's entry, `held`, or the form `unheld` where no row has the key. */
+export type EntryAt<Row> = Entry<Row> | Unheld
+
+/**
+ * A read's value's ends, in its order: `empty`, a value with no row; or `rows`, its first entry and its last, one entry
+ * for a value of one row. Each is read in constant time, so a keyset page's next anchor is its `last` key.
+ */
+export type Ends<Row> =
+	| { readonly kind: "empty" }
+	| { readonly kind: "rows"; readonly first: Entry<Row>; readonly last: Entry<Row> }
+
+/** The ends of a value with no row. */
+const emptyEnds: Ends<never> = Object.freeze({ kind: "empty" })
 
 /** An entry as its value links it into order, which only the value that holds it changes, before it is shared. */
 interface Node<Row> extends Entry<Row> {
@@ -48,7 +69,7 @@ export class KeyedList<Row extends object> implements Iterable<Row> {
 			if (value.#nodes.has(form)) {
 				defect("a read delivered two rows of one key: its served key fields are no key")
 			}
-			value.#link({ key, form, row, prev: undefined, next: undefined }, value.#tail)
+			value.#link({ kind: "held", key, form, row, prev: undefined, next: undefined }, value.#tail)
 		}
 		return value
 	}
@@ -57,9 +78,16 @@ export class KeyedList<Row extends object> implements Iterable<Row> {
 		return this.#nodes.size
 	}
 
-	/** The entry whose key has the form `form`, none where no row's does. */
-	at(form: TextsId): Entry<Row> | undefined {
-		return this.#nodes.get(form)
+	/** The entry whose key has the form `form`, held, or the form unheld where no row's does. */
+	at(form: TextsId): EntryAt<Row> {
+		return this.#nodes.get(form) ?? { kind: "unheld", form }
+	}
+
+	/** The value's first entry and its last (Ends), each in constant time. */
+	get ends(): Ends<Row> {
+		return this.#head === undefined || this.#tail === undefined
+			? emptyEnds
+			: { kind: "rows", first: this.#head, last: this.#tail }
 	}
 
 	/**
@@ -158,6 +186,6 @@ export class KeyedList<Row extends object> implements Iterable<Row> {
 		if (after !== null && prev === undefined) {
 			defect("an upsert follows a key its value does not hold")
 		}
-		this.#link({ key, form, row, prev: undefined, next: undefined }, prev)
+		this.#link({ kind: "held", key, form, row, prev: undefined, next: undefined }, prev)
 	}
 }

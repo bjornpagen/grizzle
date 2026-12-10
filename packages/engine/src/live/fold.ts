@@ -171,7 +171,7 @@ export const diffList = <Row extends object>(
 ): ReadonlyArray<ListChange<Row>> => {
 	const changes: Array<ListChange<Row>> = []
 	for (const entry of previous.entries()) {
-		if (next.at(entry.form) === undefined) {
+		if (next.at(entry.form).kind === "unheld") {
 			changes.push({ _tag: "remove", key: entry.key })
 		}
 	}
@@ -184,7 +184,7 @@ export const diffList = <Row extends object>(
 	const places: Array<number> = []
 	entries.forEach((entry, i) => {
 		const was = previous.at(entry.form)
-		if (was !== undefined && sameValue(was.row, entry.row)) {
+		if (was.kind === "held" && sameValue(was.row, entry.row)) {
 			kept.push(i)
 			places.push(defined(place.get(was), "a kept row's place"))
 		}

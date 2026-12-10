@@ -226,7 +226,7 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 										if (event._tag === "remove") {
 											c.note("a batch removing a row")
 											assert.ok(
-												before.at(formOf(event.key)) !== undefined,
+												before.at(formOf(event.key)).kind === "held",
 												"a batch removes only keys the value held"
 											)
 										}

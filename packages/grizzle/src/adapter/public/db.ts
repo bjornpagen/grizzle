@@ -8,7 +8,7 @@ import type { DbOf } from "#adapter/types/db.ts"
  * packages/grizzle/src/adapter/types/db.ts; the value is the adapter's (packages/grizzle/src/adapter/db/served.ts). No
  * driver type appears here. A call's input, value and events, and the CallError every failure is, are the live event
  * model's (engine live/index.ts), re-exported here: Input and InputOf, a paged member's Window and Anchor, a row's
- * RowKey, ValueOf (a read's KeyedList, a write's WriteOutcome), RowOf (a served read's row) and OutcomeOf (a served write's
+ * RowKey, ValueOf (a read's KeyedList, its Entry at a key, EntryAt, and its Ends, a write's WriteOutcome), RowOf (a served read's row) and OutcomeOf (a served write's
  * outcome), EventOf and each shape's events, and CallError.
  */
 import { openMoved } from "#adapter/db/moved.ts"
@@ -33,6 +33,9 @@ export type {
 	CallError,
 	CallErrorKind,
 	CredentialReason,
+	Ends,
+	Entry,
+	EntryAt,
 	EventOf,
 	Input,
 	InputOf,
@@ -43,6 +46,7 @@ export type {
 	RowOf,
 	UnavailableCause,
 	UnavailableReason,
+	Unheld,
 	ValueOf,
 	Window,
 	WriteEvent,

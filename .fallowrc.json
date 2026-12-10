@@ -2883,7 +2883,9 @@
 	// reads only in its suites, through an error narrowed by an assertion fallow does not follow (unit/adapter/layer.test.ts).
 	// toJSON: KeyedList's, which JSON.stringify calls on a read's value wherever an application serializes one
 	// (Response.json(rows)), a protocol call no source spells, and which unit/live/values.test.ts calls through the
-	// ready state of a folded read, a property of a union-typed value fallow credits nothing on.
+	// ready state of a folded read, a property of a union-typed value fallow credits nothing on. ends: KeyedList's, public
+	// API a keyset page reads its next anchor by (README "Keyset paging"), which unit/live/values.test.ts reads through
+	// the same union-typed ready state.
 	// The entry goes when fallow is patched (docs/open-work.md FALLOW-MAP-IMPLEMENTS).
 	"usedClassMembers": [
 		{ "implements": "RiddenFamily", "members": ["folds", "fold", "axes"] },
@@ -2902,6 +2904,7 @@
 		"matches",
 		"retry",
 		"_tag",
-		"toJSON"
+		"toJSON",
+		"ends"
 	]
 }

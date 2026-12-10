@@ -113,11 +113,39 @@ export const theLiveModelsValuesAReadsEventsFoldIntoTheModelsValueAndAReSentUpse
 					const folded = fold(opening<Row, ShapeFailure<"list">>(), events)
 					assert.deepEqual(readySpecs(folded), model)
 					if (folded._tag === "ready") {
+						const value = folded.value
 						assert.deepEqual(
-							folded.value.toJSON(),
-							[...folded.value],
+							value.toJSON(),
+							[...value],
 							"a value serializes, as JSON.stringify reads its toJSON, as the array of its rows"
 						)
+						const entries = [...value.entries()]
+						const ends = value.ends
+						assert.deepEqual(
+							ends.kind === "empty" ? [] : [ends.first, ends.last],
+							Arr.match(entries, {
+								onEmpty: () => [],
+								onNonEmpty: (rows) => [Arr.headNonEmpty(rows), Arr.lastNonEmpty(rows)]
+							}),
+							"a value's ends are its first entry and its last, in its order, and none of a value of no row"
+						)
+						for (const entry of entries) {
+							assert.equal(
+								value.at(entry.form),
+								entry,
+								"a value at a key's form is the key's entry"
+							)
+						}
+						const held = new Set(Arr.map(model, (spec) => modelKey(fields, spec)))
+						for (const entry of valueOf(fields, start).entries()) {
+							if (!held.has(modelKey(fields, { i: entry.row.i, p: entry.row.p }))) {
+								assert.deepEqual(
+									value.at(entry.form),
+									{ kind: "unheld", form: entry.form },
+									"a value at a key no row of it has holds the key's form unheld"
+								)
+							}
+						}
 					}
 					const last = changes.at(-1)
 					if (last?.kind !== "upsert") {
@@ -149,9 +177,21 @@ export const theLiveModelsValuesAReadsEventsFoldIntoTheModelsValueAndAReSentUpse
 		kills: [
 			{
 				file: "packages/engine/src/live/keyed.ts",
-				original: "\ttoJSON(): ReadonlyArray<Row> {",
-				replacement: "\tasJson(): ReadonlyArray<Row> {",
-				why: "A live value serializes as the list's own members, `{\"fields\":[...]}`, so Response.json of a read's rows sends no row."
+				original: '\t\t\t: { kind: "rows", first: this.#head, last: this.#tail }',
+				replacement: '\t\t\t: { kind: "rows", first: this.#head, last: this.#head }',
+				why: "A value's last entry is its first, so a keyset page's next anchor repeats the page."
+			},
+			{
+				file: "packages/engine/src/live/keyed.ts",
+				original: '\t\treturn this.#nodes.get(form) ?? { kind: "unheld", form }',
+				replacement: '\t\treturn { kind: "unheld", form }',
+				why: "A value holds every key unheld, so diff sends every row and removes none."
+			},
+			{
+				file: "packages/engine/src/live/keyed.ts",
+				original: "\ttoJSON(): ReadonlyArray<Row> {\n\t\treturn [...this]",
+				replacement: "\ttoJSON(): ReadonlyArray<Row> {\n\t\treturn []",
+				why: "A live value serializes as no row, so JSON.stringify and Response.json of a read's rows send none."
 			},
 			{
 				file: "packages/text/src/text.ts",
@@ -235,9 +275,9 @@ export const theLiveModelsValuesDiffCarriesOneValueToTheOtherWithTheLeastChanges
 			},
 			{
 				file: "packages/engine/src/live/fold.ts",
-				original: "\t\tif (next.at(entry.form) === undefined) {",
-				replacement: "\t\tif (next.at(entry.form) === null) {",
-				why: "A diff sends no remove (live/fold.ts diffList reads an absent key as null, never as undefined), so a row the value lost stays folded in; the diff property fails, and coalesce and fold with it."
+				original: '\t\tif (next.at(entry.form).kind === "unheld") {',
+				replacement: '\t\tif (next.at(entry.form).kind === "held") {',
+				why: "A diff removes the keys the next value holds and none it lost (live/fold.ts diffList), so a row the value lost stays folded in; the diff property fails, and coalesce and fold with it."
 			}
 		]
 	}
@@ -291,9 +331,9 @@ export const theLiveModelsValuesCoalesceIsTheNetChangeOfTwoBatches = property.ex
 		},
 		{
 			file: "packages/engine/src/live/fold.ts",
-			original: "\t\tif (next.at(entry.form) === undefined) {",
-			replacement: "\t\tif (next.at(entry.form) === null) {",
-			why: "A diff sends no remove (live/fold.ts diffList reads an absent key as null, never as undefined), so a row the value lost stays folded in; the diff property fails, and coalesce and fold with it."
+			original: '\t\tif (next.at(entry.form).kind === "unheld") {',
+			replacement: '\t\tif (next.at(entry.form).kind === "held") {',
+			why: "A diff removes the keys the next value holds and none it lost (live/fold.ts diffList), so a row the value lost stays folded in; the diff property fails, and coalesce and fold with it."
 		}
 	]
 })
@@ -420,9 +460,9 @@ export const theLiveModelsValuesFoldIsAReadsLifecycleAndAWritesOutcomeIsItsValue
 		kills: [
 			{
 				file: "packages/engine/src/live/fold.ts",
-				original: "\t\tif (next.at(entry.form) === undefined) {",
-				replacement: "\t\tif (next.at(entry.form) === null) {",
-				why: "A diff sends no remove (live/fold.ts removals reads an absent key as null, never as undefined), so a row the value lost stays folded in; the diff property fails, and coalesce and fold with it."
+				original: '\t\tif (next.at(entry.form).kind === "unheld") {',
+				replacement: '\t\tif (next.at(entry.form).kind === "held") {',
+				why: "A diff removes the keys the next value holds and none it lost (live/fold.ts diffList), so a row the value lost stays folded in; the fold property fails, and coalesce and diff with it."
 			},
 			{
 				file: "packages/engine/src/live/fold.ts",

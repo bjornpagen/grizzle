@@ -6,6 +6,8 @@ export type { Effect } from "effect"
 export type {
 	CallError,
 	Db,
+	Ends,
+	EntryAt,
 	KeyedList,
 	MemberHandle,
 	OutcomeOf,

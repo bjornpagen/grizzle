@@ -271,6 +271,9 @@ const handleHeader: ReadonlyArray<string> = [
 	"/** A served read's row and a served write's outcome, by their public names, are what its once answers. */",
 	"export type rowOf = Expect<Equals<Effect.Success<ReturnType<typeof atLevel.workload.query0.once>>, KeyedList<RowOf<typeof query0>>>>",
 	"export type outcomeOf = Expect<Equals<Effect.Success<ReturnType<typeof atLevel.workload.change0.once>>, OutcomeOf<typeof change0>>>",
+	"/** A read's value holds its entry at a key, held or unheld, and its ends, by their public names: no member of it is ever undefined. */",
+	'export type entryAt = Expect<Equals<ReturnType<KeyedList<RowOf<typeof query0>>["at"]>, EntryAt<RowOf<typeof query0>>>>',
+	'export type ends = Expect<Equals<KeyedList<RowOf<typeof query0>>["ends"], Ends<RowOf<typeof query0>>>>',
 	"export declare const atExtension: Db<typeof extension, typeof served.programs>",
 	...Arr.map(
 		kinds,

@@ -50,7 +50,13 @@ export {
 	writeOpening
 } from "#compiler/live/fold.ts"
 export { formOf, type KeyFields, keyOf, RowKey, sameValue } from "#compiler/live/key.ts"
-export { type Entry, KeyedList } from "#compiler/live/keyed.ts"
+export {
+	type Ends,
+	type Entry,
+	type EntryAt,
+	KeyedList,
+	type Unheld
+} from "#compiler/live/keyed.ts"
 export type {
 	Anchor,
 	CallArgs,

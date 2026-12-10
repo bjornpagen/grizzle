@@ -868,14 +868,14 @@ export const calls = (workspace: string) =>
 			facts: {},
 			window: { anchor: { kind: "start" }, size: 50 }
 		})
-		const last = [...first.entries()].at(-1)
-		if (last === undefined) {
+		const ends = first.ends
+		if (ends.kind === "empty" || first.size < 50) {
 			return [...first]
 		}
 		const next = yield* db.workload.callLog.once({
 			params: { workspace },
 			facts: {},
-			window: { anchor: { kind: "after", key: last.key }, size: 50 }
+			window: { anchor: { kind: "after", key: ends.last.key }, size: 50 }
 		})
 		return [...first, ...next]
 	})
