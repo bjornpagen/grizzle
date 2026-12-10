@@ -41,7 +41,7 @@ import type * as Auth from "#runtime-src/runtime/auth.ts"
 import { parseJson } from "#runtime-src/runtime/json.ts"
 import * as Multipart from "#runtime-src/runtime/multipart.ts"
 import type * as Output from "#runtime-src/runtime/output.ts"
-import { plainWorld, type Sent, type SendWorld } from "#test/support/send.ts"
+import { plainMeta, plainWorld, type Sent, type SendWorld } from "#test/support/send.ts"
 
 /** The bearer scheme's configured credential. */
 export const BEARER = "tok-DRY-RUN-SECRET"
@@ -93,13 +93,14 @@ const recorded = [
 const operation = (
 	method: string,
 	requirement: ReadonlyArray<ReadonlyArray<Scheme>>
-): Output.OperationMeta => ({
-	media: { request: [], responses: { "200": ["application/json"] } },
-	method,
-	operationId: "items-call",
-	pathTemplate: "/items",
-	security: requirement
-})
+): Output.OperationMeta =>
+	plainMeta(
+		"items-call",
+		method,
+		"/items",
+		{ request: [], responses: { "200": ["application/json"] } },
+		requirement
+	)
 
 /** A send of `request` for `operation` under the two schemes, every other part of its world plainWorld's. */
 const worldOf = (

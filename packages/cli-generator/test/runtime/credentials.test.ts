@@ -511,9 +511,9 @@ export const sentCredentials = property.explore(
 			},
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-				original: "if (meta.deprecated === true) {",
-				replacement: "if (meta.deprecated !== undefined) {",
-				why: "An operation marked `deprecated: false` writes the deprecation notice; the property fails."
+				original: "if (meta.deprecated) {",
+				replacement: "if (!meta.deprecated) {",
+				why: "An operation marked `deprecated: false` writes the deprecation notice and a deprecated one none; the property fails."
 			},
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/output.ts",

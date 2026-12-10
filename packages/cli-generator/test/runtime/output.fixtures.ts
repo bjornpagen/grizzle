@@ -70,6 +70,7 @@ import {
 } from "#runtime-src/runtime/redact.ts"
 import { mapClientError } from "#runtime-src/runtime/response.ts"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
+import { acceptingFirst, plainMeta, plainServer } from "#test/support/send.ts"
 import { appendingTo } from "#test/support/stdio.ts"
 
 /** The prefix the final catch reads its error format under; no case sets `OUTPUT_ERROR_FORMAT`, so every print is text. */
@@ -998,13 +999,13 @@ export const targetings: FiniteSpace<Targeting> = finite((s) => ({
 	raced: s.draw(element([false, true]))
 }))
 
-const created: OperationMeta = {
-	media: { request: [], responses: { "201": ["application/json"] } },
-	method: "POST",
-	operationId: "widgets-create",
-	pathTemplate: "/widgets",
-	security: []
-}
+const created: OperationMeta = plainMeta(
+	"widgets-create",
+	"POST",
+	"/widgets",
+	{ request: [], responses: { "201": ["application/json"] } },
+	[]
+)
 
 /** The body the scripted server answers every request with. */
 const ANSWER = '{"id":"w1"}'
@@ -1046,11 +1047,7 @@ export const targetedIn = (dir: ScratchDir, targeting: Targeting) =>
 			const context = yield* Layer.build(
 				Layer.mergeAll(
 					BaseUrl.layer(
-						{
-							boundOrigins: ["https://api.example.com"],
-							defaultServer: 0,
-							servers: [{ url: "https://api.example.com", variables: {} }]
-						},
+						acceptingFirst(["https://api.example.com"], [plainServer("https://api.example.com")]),
 						PREFIX
 					),
 					Auth.layer({ schemes: {} }, PREFIX, []),

@@ -8,13 +8,20 @@ import { scrubAround } from "#runtime/redact.ts"
 import { mediaEssence } from "#runtime/sequential.ts"
 
 /**
+ * The request-id header chosen at generation: the one the operation declares, or none it declares.
+ */
+export type RequestIdHeader =
+	| { readonly _tag: "Undeclared" }
+	| { readonly _tag: "Declared"; readonly name: string }
+
+/**
  * What the matcher needs of one operation: its display name, its declared response keys (an
  * explicit code, a range such as `2XX`, or `default`, each with its media types) and the
- * request-id header chosen at generation, if the operation declares one.
+ * request-id header chosen at generation.
  */
 export interface ResponseTable {
 	readonly operation: string
-	readonly requestIdHeader?: string | undefined
+	readonly requestIdHeader: RequestIdHeader
 	readonly responses: Readonly<Record<string, readonly string[]>>
 }
 
@@ -73,11 +80,11 @@ const requestIdOf = (
 	response: HttpClientResponse.HttpClientResponse,
 	scrubbed: readonly ScrubEntry[]
 ): string | undefined => {
-	if (table.requestIdHeader === undefined) {
+	if (table.requestIdHeader._tag === "Undeclared") {
 		return undefined
 	}
 
-	const header = Option.getOrUndefined(Headers.get(response.headers, table.requestIdHeader))
+	const header = Option.getOrUndefined(Headers.get(response.headers, table.requestIdHeader.name))
 
 	return header === undefined
 		? undefined

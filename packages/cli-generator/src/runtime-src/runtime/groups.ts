@@ -1,5 +1,5 @@
 import type { Unify } from "effect"
-import { Array as Arr, Effect, pipe, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { Command } from "effect/cli"
 
 /**
@@ -32,14 +32,11 @@ export type Group<E, R> = Omit<
 >
 
 /**
- * The header fields a group's `Command.make` sets: the only fields root help reads of a child.
+ * The header a group's `Command.make` sets, the only field root help reads of a child: its name. A generated group
+ * has no alias, description or listing of its own.
  */
 export interface Header {
 	readonly name: string
-	readonly alias?: string
-	readonly description?: string
-	readonly shortDescription?: string
-	readonly unlisted?: boolean
 }
 
 /**
@@ -55,30 +52,13 @@ const isTrigger = (arg: string) =>
 const loadsAll = (args: readonly string[]) => Arr.some(args, isTrigger)
 
 /**
- * Whether argv can select the group: its name or alias equals a whole element, or any element is a
+ * Whether argv can select the group: its name equals a whole element, or any element is a
  * whole-tree trigger. A superset of what the parser selects; no global-flag table, no `--` rule.
  */
 export const selected = (header: Header, args: readonly string[]): boolean =>
-	loadsAll(args) ||
-	Arr.some(
-		args,
-		(arg) => arg === header.name || (header.alias !== undefined && arg === header.alias)
-	)
+	loadsAll(args) || Arr.some(args, (arg) => arg === header.name)
 
-const stub = (header: Header): Group<never, never> =>
-	pipe(
-		Command.make(header.name),
-		(command) => (header.alias === undefined ? command : Command.withAlias(command, header.alias)),
-		(command) =>
-			header.description === undefined
-				? command
-				: Command.withDescription(command, header.description),
-		(command) =>
-			header.shortDescription === undefined
-				? command
-				: Command.withShortDescription(command, header.shortDescription),
-		(command) => (header.unlisted === true ? Command.unlisted(command) : command)
-	)
+const stub = (header: Header): Group<never, never> => Command.make(header.name)
 
 /**
  * The group of one table entry: its loaded module's group when argv selects it, else its

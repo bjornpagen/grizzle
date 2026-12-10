@@ -13,7 +13,7 @@ import {
 import { Array as Arr, Effect, Exit, Option, Record, String as Str } from "effect"
 import { HttpClientRequest } from "effect/http"
 import type * as Output from "#runtime-src/runtime/output.ts"
-import { plainWorld, type Sent, sendIn } from "#test/support/send.ts"
+import { plainMeta, plainWorld, type Sent, sendIn } from "#test/support/send.ts"
 
 /** Header names an operation may require, in no particular case. */
 const NAMES: Arr.NonEmptyReadonlyArray<string> = [
@@ -88,18 +88,20 @@ const missingOf = (exchange: Exchange): ReadonlyArray<string> =>
 			)
 	})
 
-const operation = (required: Exchange["required"] | undefined): Output.OperationMeta => ({
-	media: {
-		request: [],
-		responses: Record.fromEntries(
-			Arr.map(KEYS, (key) => [key, key === "4XX" ? [] : ["text/plain"]] as const)
-		)
-	},
-	method: "GET",
-	operationId: "typed-get",
-	pathTemplate: "/typed",
-	requiredHeaders: required,
-	security: []
+const operation = (required: Exchange["required"]): Output.OperationMeta => ({
+	...plainMeta(
+		"typed-get",
+		"GET",
+		"/typed",
+		{
+			request: [],
+			responses: Record.fromEntries(
+				Arr.map(KEYS, (key) => [key, key === "4XX" ? [] : ["text/plain"]] as const)
+			)
+		},
+		[]
+	),
+	requiredHeaders: required
 })
 
 const headersOf = (exchange: Exchange): Readonly<Record<string, string>> =>
@@ -121,7 +123,7 @@ const headersOf = (exchange: Exchange): Readonly<Record<string, string>> =>
 /** The run with the operation's required headers, and the same run with none declared. */
 export const runsOf = (exchange: Exchange) =>
 	Effect.gen(function* () {
-		const world = (required: Exchange["required"] | undefined) => ({
+		const world = (required: Exchange["required"]) => ({
 			...plainWorld(operation(required), HttpClientRequest.get("/typed")),
 			reply: () =>
 				new Response("body", {
@@ -130,7 +132,7 @@ export const runsOf = (exchange: Exchange) =>
 				})
 		})
 		const checked = yield* sendIn(world(exchange.required))
-		const plain = yield* sendIn(world(undefined))
+		const plain = yield* sendIn(world({}))
 		return { checked, plain }
 	})
 

@@ -16,31 +16,54 @@ import { UsageError } from "#domain/errors.ts"
 import { asCliError } from "#runtime/input.ts"
 
 /**
- * One server variable of the OpenAPI Server Object. `enum` is optional.
+ * One server variable of the OpenAPI Server Object: its default, and either any value (`Open`) or one of the values its
+ * `enum` lists (`Enumerated`).
  */
-export interface ServerVariable {
-	readonly default: string
-	readonly enum?: readonly string[]
-}
+export type ServerVariable =
+	| { readonly _tag: "Open"; readonly default: string }
+	| { readonly _tag: "Enumerated"; readonly default: string; readonly enum: readonly string[] }
 
 /**
- * One server of the table. `name` is the OpenAPI 3.2 server name.
+ * One server of the table: its URL template and its variables (none for a template without one), and, for a server the
+ * OpenAPI 3.2 document names, its name, which `--server` takes beside its index.
  */
-export interface ServerEntry {
-	readonly name?: string
-	readonly url: string
-	readonly variables?: Readonly<Record<string, ServerVariable>>
-}
+export type ServerEntry =
+	| {
+			readonly _tag: "Unnamed"
+			readonly url: string
+			readonly variables: Readonly<Record<string, ServerVariable>>
+	  }
+	| {
+			readonly _tag: "Named"
+			readonly name: string
+			readonly url: string
+			readonly variables: Readonly<Record<string, ServerVariable>>
+	  }
 
 /**
- * The table the emitted `api/servers.ts` satisfies: the servers, the accepted default (an index,
- * absent when the author accepted none) and the bound origin set.
+ * The server a table takes when the operator names none: the one at `index`, the first the author accepted, or none
+ * when the author accepted none, so the operator must give a base.
+ */
+export type AcceptedServer =
+	| { readonly _tag: "NoneAccepted" }
+	| { readonly _tag: "Accepted"; readonly index: number }
+
+/**
+ * The table the emitted `api/servers.ts` satisfies: the servers, the accepted default and the bound origin set.
  */
 export interface ServersTable {
+	readonly accepted: AcceptedServer
 	readonly boundOrigins: readonly string[]
-	readonly defaultServer?: number
 	readonly servers: readonly ServerEntry[]
 }
+
+/**
+ * The servers an operation reads: the root table (`Inherited`), or the table its operation or path item states in
+ * their place (`Overridden`).
+ */
+export type ServerLevel =
+	| { readonly _tag: "Inherited" }
+	| { readonly _tag: "Overridden"; readonly table: ServersTable }
 
 /**
  * The generated servers table and the environment prefix, provided by `cli/root.ts`.
@@ -177,7 +200,7 @@ const serverIndex: Readonly<RegExp> = regex("^\\d+$", "u")
 
 const lookupServer = (table: ServersTable, raw: string): Effect.Effect<ServerEntry, UsageError> =>
 	Effect.fromOption(
-		Arr.findFirst(table.servers, (entry) => entry.name === raw).pipe(
+		Arr.findFirst(table.servers, (entry) => entry._tag === "Named" && entry.name === raw).pipe(
 			Option.orElse(() =>
 				serverIndex.test(raw) ? Arr.get(table.servers, Number(raw)) : Option.none()
 			)
@@ -185,17 +208,17 @@ const lookupServer = (table: ServersTable, raw: string): Effect.Effect<ServerEnt
 	).pipe(Effect.mapError(() => usage("--server", "unknown server")))
 
 /**
- * The accepted default of a table: the server at `defaultServer`, none when the author accepted none.
+ * The accepted default of a table: the server at its accepted index, none when the author accepted none.
  */
 const acceptedDefault = (table: ServersTable): Option.Option<ServerEntry> =>
-	table.defaultServer === undefined ? Option.none() : Arr.get(table.servers, table.defaultServer)
+	table.accepted._tag === "Accepted" ? Arr.get(table.servers, table.accepted.index) : Option.none()
 
 const expandVariables = (
 	server: ServerEntry,
 	assignments: readonly ServerVariableAssignment[]
 ): Effect.Effect<Readonly<Record<string, string>>, UsageError> =>
 	Effect.gen(function* expandAll() {
-		const declared = server.variables ?? {}
+		const declared = server.variables
 		const values = new Map(
 			Arr.map(Rec.toEntries(declared), ([name, variable]) => [name, variable.default] as const)
 		)
@@ -210,8 +233,7 @@ const expandVariables = (
 				return yield* usage("--server-variable", "a server variable was given more than once")
 			}
 
-			const allowed = variable.value.enum
-			if (allowed !== undefined && !Arr.contains(allowed, value)) {
+			if (variable.value._tag === "Enumerated" && !Arr.contains(variable.value.enum, value)) {
 				return yield* usage("--server-variable", "value outside the variable's allowed values")
 			}
 
@@ -303,9 +325,7 @@ const templateVariable = regex("\\{([^{}]*)\\}", "u")
  * The flag a server-derived failure names: the variables when the server has any, else the server.
  */
 const serverFlag = (server: ServerEntry): string =>
-	server.variables !== undefined && !Rec.isEmptyReadonlyRecord(server.variables)
-		? "--server-variable"
-		: "--server"
+	Rec.isEmptyReadonlyRecord(server.variables) ? "--server" : "--server-variable"
 
 /**
  * Substitute `{name}` in a server template. A value inside the scheme or authority is inserted as

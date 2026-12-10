@@ -60,6 +60,45 @@ export type SendWorld = Readonly<{
 }>
 
 /**
+ * An operation's meta as the generator emits it for an operation that states only these: its display name, method, path
+ * template, media and security, and no deprecation, event contract, request-id header, required or sensitive header or
+ * server override of its own.
+ */
+export const plainMeta = (
+	displayName: string,
+	method: string,
+	pathTemplate: string,
+	media: Output.OperationMeta["media"],
+	security: Output.OperationMeta["security"]
+): Output.OperationMeta => ({
+	deprecated: false,
+	displayName,
+	events: {},
+	media,
+	method,
+	origin: { document: "openapi.json", pointer: "/paths" },
+	pathTemplate,
+	requestIdHeader: { _tag: "Undeclared" },
+	requiredHeaders: {},
+	security,
+	sensitiveHeaders: [],
+	servers: { _tag: "Inherited" }
+})
+
+/** An unnamed server at `url`, its template holding no variable. */
+export const plainServer = (url: string): BaseUrl.ServerEntry => ({
+	_tag: "Unnamed",
+	url,
+	variables: {}
+})
+
+/** A servers table of `servers`, the first accepted, bound to `boundOrigins`. */
+export const acceptingFirst = (
+	boundOrigins: ReadonlyArray<string>,
+	servers: ReadonlyArray<BaseUrl.ServerEntry>
+): BaseUrl.ServersTable => ({ accepted: { _tag: "Accepted", index: 0 }, boundOrigins, servers })
+
+/**
  * A world's defaults: one server bound to its origin, no scheme, no environment, a 200 with an empty JSON array, and no
  * flag.
  */
@@ -69,11 +108,7 @@ export const plainWorld = (
 ): SendWorld => ({
 	operation,
 	request,
-	servers: {
-		boundOrigins: ["https://api.example.com"],
-		defaultServer: 0,
-		servers: [{ url: "https://api.example.com/v1" }]
-	},
+	servers: acceptingFirst(["https://api.example.com"], [plainServer("https://api.example.com/v1")]),
 	security: { schemes: {} },
 	env: {},
 	recorded: [],

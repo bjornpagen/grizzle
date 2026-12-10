@@ -28,14 +28,11 @@ import * as Describe from "#runtime-src/runtime/describe.ts"
 import * as Groups from "#runtime-src/runtime/groups.ts"
 import { parseJson } from "#runtime-src/runtime/json.ts"
 import { printed, recordingConsole } from "#test/support/console.ts"
+import { acceptingFirst, plainServer } from "#test/support/send.ts"
 
-/** A group table row as drawn: the header fields a stub carries. */
+/** A group table row as drawn: the header a stub carries, its name. */
 type EntrySketch = Readonly<{
 	name: string
-	alias: Option.Option<string>
-	description: Option.Option<string>
-	shortDescription: Option.Option<string>
-	unlisted: boolean
 }>
 
 /** One group table and the argv the root is built for. */
@@ -47,31 +44,18 @@ type Selection = Readonly<{
 /** What a selection case reaches. */
 export type SelectionFeature =
 	| "a name selects its group"
-	| "an alias selects its group"
 	| "a trigger loads every group"
 	| "a token holding a name selects nothing"
 	| "a near-miss trigger loads nothing"
 	| "no group selected"
-	| "a stub keeps its alias"
-	| "a stub keeps its description"
-	| "a stub keeps its short description"
-	| "an unlisted stub"
 
 const NAMES = ["users", "teams", "billing", "pets"] as const
-
-const ALIASES = ["t", "u", "tm", "b"] as const
 
 const nameOf: Gen<string> = element(NAMES)
 
 const entryOf =
 	(name: string): Gen<EntrySketch> =>
-	(source) => ({
-		name,
-		alias: option(element(ALIASES))(source),
-		description: option(constant(`${name} and their members`))(source),
-		shortDescription: option(constant(`${name} in short`))(source),
-		unlisted: boolean(source)
-	})
+	() => ({ name })
 
 const entries: Gen<ReadonlyArray<EntrySketch>> = uniqueArray(nameOf, entryOf, { min: 1, max: 3 })
 
@@ -84,7 +68,6 @@ const holding = (name: string): Gen<string> =>
 
 const token: Gen<string> = oneOf<string>([
 	nameOf,
-	element(ALIASES),
 	(source) => holding(nameOf(source))(source),
 	element(triggers),
 	element(nearTriggers),
@@ -102,10 +85,9 @@ const isTrigger = (arg: string): boolean =>
 		(name) => arg === name || Str.startsWith(`${name}=`)(arg)
 	)
 
-/** Whether the model selects `entry` under `args`: a trigger anywhere, or the name or alias as a whole token. */
+/** Whether the model selects `entry` under `args`: a trigger anywhere, or the name as a whole token. */
 const selectedInModel = (entry: EntrySketch, args: ReadonlyArray<string>): boolean =>
-	Arr.some(args, isTrigger) ||
-	Arr.some(args, (arg) => arg === entry.name || Option.contains(entry.alias, arg))
+	Arr.some(args, isTrigger) || Arr.some(args, (arg) => arg === entry.name)
 
 /** The situations a selection case reaches, read from the sketch and the model. */
 export const selectionFeatures = (drawn: Selection): ReadonlyArray<SelectionFeature> => {
@@ -115,16 +97,6 @@ export const selectionFeatures = (drawn: Selection): ReadonlyArray<SelectionFeat
 		[
 			!triggered && Arr.some(drawn.entries, (entry) => drawn.args.includes(entry.name)),
 			"a name selects its group"
-		],
-		[
-			!triggered &&
-				Arr.some(
-					drawn.entries,
-					(entry) =>
-						!drawn.args.includes(entry.name) &&
-						Arr.some(drawn.args, (arg) => Option.contains(entry.alias, arg))
-				),
-			"an alias selects its group"
 		],
 		[triggered && drawn.entries.length > 1 && drawn.args.length > 1, "a trigger loads every group"],
 		[
@@ -137,41 +109,12 @@ export const selectionFeatures = (drawn: Selection): ReadonlyArray<SelectionFeat
 			!triggered && Arr.some(drawn.args, (arg) => Arr.contains(nearTriggers, arg)),
 			"a near-miss trigger loads nothing"
 		],
-		[unselected.length === drawn.entries.length, "no group selected"],
-		[Arr.some(unselected, (entry) => Option.isSome(entry.alias)), "a stub keeps its alias"],
-		[
-			Arr.some(unselected, (entry) => Option.isSome(entry.description)),
-			"a stub keeps its description"
-		],
-		[
-			Arr.some(unselected, (entry) => Option.isSome(entry.shortDescription)),
-			"a stub keeps its short description"
-		],
-		[Arr.some(unselected, (entry) => entry.unlisted), "an unlisted stub"]
+		[unselected.length === drawn.entries.length, "no group selected"]
 	]
 	return Arr.flatMap(facts, ([holds, feature]) => (holds ? [feature] : []))
 }
 
-const unselectedArgs: Gen<ReadonlyArray<string>> = array(
-	element(["list", "--help", "ping", "--users", "users-list"]),
-	{
-		min: 0,
-		max: 3
-	}
-)
-
-const aliasedStub: Gen<Selection> = (source) => ({
-	entries: [{ ...entryOf("teams")(source), alias: Option.some("t") }],
-	args: unselectedArgs(source)
-})
-
-const lone = (name: string): EntrySketch => ({
-	name,
-	alias: Option.none(),
-	description: Option.none(),
-	shortDescription: Option.none(),
-	unlisted: false
-})
+const lone = (name: string): EntrySketch => ({ name })
 
 const atLeastTwo = (drawn: ReadonlyArray<EntrySketch>): ReadonlyArray<EntrySketch> =>
 	drawn.length > 1
@@ -191,10 +134,6 @@ export const selections = {
 			)
 		]
 	})),
-	aliasSelects: map(aliasedStub, (drawn): Selection => ({
-		entries: drawn.entries,
-		args: [...drawn.args, "t"]
-	})),
 	triggerLoadsAll: map(selection, (drawn): Selection => ({
 		entries: atLeastTwo(drawn.entries),
 		args: ["list", "--describe"]
@@ -210,8 +149,7 @@ export const selections = {
 	nearMissTrigger: map(selection, (drawn): Selection => ({
 		entries: drawn.entries,
 		args: ["--describer", "list"]
-	})),
-	aliasedStub
+	}))
 } as const
 
 /** The header fields of a stub, as root help reads them. */
@@ -231,26 +169,15 @@ const fieldsOfCommand = (command: Command.Command.Any): Fields => ({
 	unlisted: command.unlisted
 })
 
-const headerOf = (entry: EntrySketch): Groups.Header => ({
-	name: entry.name,
-	unlisted: entry.unlisted,
-	...Option.match(entry.alias, { onNone: () => ({}), onSome: (alias) => ({ alias }) }),
-	...Option.match(entry.description, {
-		onNone: () => ({}),
-		onSome: (description) => ({ description })
-	}),
-	...Option.match(entry.shortDescription, {
-		onNone: () => ({}),
-		onSome: (shortDescription) => ({ shortDescription })
-	})
-})
+const headerOf = (entry: EntrySketch): Groups.Header => ({ name: entry.name })
 
+/** A stub's fields: its name, and no alias, description or short description, listed. */
 const fieldsOfEntry = (entry: EntrySketch): Fields => ({
-	alias: Option.getOrUndefined(entry.alias),
-	description: Option.getOrUndefined(entry.description),
+	alias: undefined,
+	description: undefined,
 	name: entry.name,
-	shortDescription: Option.getOrUndefined(entry.shortDescription),
-	unlisted: entry.unlisted
+	shortDescription: undefined,
+	unlisted: false
 })
 
 /** One table entry's slot of a built root: the loaded group, or the stub's fields and children. */
@@ -576,9 +503,17 @@ const commandBinding = (binding: BindingSketch): Describe.CommandBinding => ({
 		origin: { document: "openapi.json", pointer: binding.pointer },
 		pathTemplate: binding.pathTemplate,
 		security: binding.security,
-		...(Option.isSome(binding.servers)
-			? { servers: { servers: Arr.map(binding.servers.value, (server) => ({ url: server })) } }
-			: {})
+		servers: Option.match(binding.servers, {
+			onNone: (): BaseUrl.ServerLevel => ({ _tag: "Inherited" }),
+			onSome: (urls) => ({
+				_tag: "Overridden",
+				table: {
+					accepted: { _tag: "NoneAccepted" },
+					boundOrigins: [],
+					servers: Arr.map(urls, plainServer)
+				}
+			})
+		})
 	},
 	parameters: Record.fromEntries(
 		Arr.map(binding.flags, (flag) => [
@@ -624,13 +559,13 @@ export const describeLines = (drawn: Tree) =>
 const serversTable = (servers: RootServers): Option.Option<BaseUrl.ServersTable> => {
 	switch (servers.kind) {
 		case "declared":
-			return Option.some({
-				boundOrigins: [],
-				defaultServer: 0,
-				servers: Arr.map(servers.urls, (server) => ({ url: server }))
-			})
+			return Option.some(acceptingFirst([], Arr.map(servers.urls, plainServer)))
 		case "undeclared":
-			return Option.some({ boundOrigins: [], servers: [{ url: "/" }] })
+			return Option.some({
+				accepted: { _tag: "NoneAccepted" },
+				boundOrigins: [],
+				servers: [plainServer("/")]
+			})
 		case "absent":
 			return Option.none()
 	}

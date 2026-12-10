@@ -35,6 +35,7 @@ import { runCredentialsLayer } from "#runtime-src/runtime/redact.ts"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
 import { workerFixture } from "#test/support/cli-package.ts"
 import { recordingConsole } from "#test/support/console.ts"
+import { acceptingFirst, plainMeta, plainServer } from "#test/support/send.ts"
 
 /** The environment prefix the CLI reads its settings under, as the generated entry passes it to recordRun and finalCatch. */
 const PREFIX = "EXAMPLE"
@@ -123,24 +124,18 @@ export const runs: FiniteSpace<Run> = finite((source) => ({
 /** What a run printed on each stream, and the code it exits with. */
 export type Ran = Readonly<{ exitCode: number; stdout: string; stderr: string }>
 
-const servers: BaseUrl.ServersTable = {
-	boundOrigins: ["https://api.example.com"],
-	defaultServer: 0,
-	servers: [{ url: "https://api.example.com", variables: {} }]
-}
+const servers: BaseUrl.ServersTable = acceptingFirst(
+	["https://api.example.com"],
+	[plainServer("https://api.example.com")]
+)
 
 /** The server: every request it receives is answered `404` with the body `missing`. */
 const missing = HttpClient.make((request) =>
 	Effect.succeed(HttpClientResponse.fromWeb(request, new Response("missing", { status: 404 })))
 )
 
-const metaOf = (method: Method): Output.OperationMeta => ({
-	media: { request: [], responses: { "200": [], "404": [] } },
-	method,
-	operationId: "users-act",
-	pathTemplate: "/users",
-	security: []
-})
+const metaOf = (method: Method): Output.OperationMeta =>
+	plainMeta("users-act", method, "/users", { request: [], responses: { "200": [], "404": [] } }, [])
 
 /** The handler's step: a usage error, or the request sent through `send`. */
 const actionOf = (step: Step) =>

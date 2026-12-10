@@ -12,6 +12,7 @@ import {
 import type { Command } from "effect/cli"
 import { Flag, GlobalFlag } from "effect/cli"
 import { Servers } from "#runtime/base-url.ts"
+import type { ServerLevel } from "#runtime/base-url.ts"
 import { indentedJsonText, parseJson } from "#runtime/json.ts"
 import type { InvalidJsonText } from "#runtime/json.ts"
 import type { MediaDeclaration } from "#runtime/negotiate.ts"
@@ -64,9 +65,9 @@ export interface CommandBinding {
 		readonly pathTemplate: string
 		readonly security: readonly (readonly string[])[]
 		/**
-		 * Present only when the operation or its path item overrides the root servers.
+		 * The root servers, or the table the operation or its path item states in their place.
 		 */
-		readonly servers?: { readonly servers: readonly { readonly url: string }[] }
+		readonly servers: ServerLevel
 	}
 	readonly parameters: { readonly [flag: string]: ParameterBinding }
 }
@@ -275,9 +276,9 @@ const entryOf = (
 	responses: Rec.keys(binding.operation.media.responses),
 	security: binding.operation.security,
 	servers:
-		binding.operation.servers === undefined
+		binding.operation.servers._tag === "Inherited"
 			? rootServers
-			: Arr.map(binding.operation.servers.servers, (server) => server.url)
+			: Arr.map(binding.operation.servers.table.servers, (server) => server.url)
 })
 
 const walk = (

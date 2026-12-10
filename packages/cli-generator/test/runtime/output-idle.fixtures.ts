@@ -43,7 +43,14 @@ import {
 import { HttpClientRequest } from "effect/http"
 import { TestClock } from "effect/testing"
 import * as Output from "#runtime-src/runtime/output.ts"
-import { PREFIX, plainWorld, type Sent, type SendWorld, sendIn } from "#test/support/send.ts"
+import {
+	PREFIX,
+	plainMeta,
+	plainWorld,
+	type Sent,
+	type SendWorld,
+	sendIn
+} from "#test/support/send.ts"
 
 /** The variable the run reads its idle timeout from when no flag gives one, under the harness's prefix. */
 const VARIABLE = `${PREFIX}_IDLE_TIMEOUT`
@@ -178,13 +185,13 @@ type Left = Readonly<{
 const TARGET = "out.json"
 
 /** The operation sent: a GET whose 200 is JSON. */
-const meta: Output.OperationMeta = {
-	media: { request: [], responses: { "200": ["application/json"], default: [] } },
-	method: "GET",
-	operationId: "items-get",
-	pathTemplate: "/items",
-	security: []
-}
+const meta: Output.OperationMeta = plainMeta(
+	"items-get",
+	"GET",
+	"/items",
+	{ request: [], responses: { "200": ["application/json"], default: [] } },
+	[]
+)
 
 /** The environment a run's settings give. */
 const environmentOf = (given: Settings): Readonly<Record<string, string>> => {

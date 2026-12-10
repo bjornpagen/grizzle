@@ -67,7 +67,7 @@ import {
 	Servers,
 	serverVariableSetting
 } from "#runtime/base-url.ts"
-import type { ServersTable } from "#runtime/base-url.ts"
+import type { ServerLevel } from "#runtime/base-url.ts"
 import {
 	decodedQueryName,
 	decodeWholeNumber,
@@ -113,6 +113,7 @@ import {
 	toApiResponseError,
 	uncapped as noRetryCap
 } from "#runtime/response.ts"
+import type { RequestIdHeader } from "#runtime/response.ts"
 import {
 	compactJsonText,
 	jsonSeqRecords,
@@ -1434,31 +1435,28 @@ export const formatter = (root: Command.Command.Any): CliOutput.Formatter => ({
 })
 
 /**
- * What `send` reads of an operation's emitted meta (`api/<group>.ts`): its method and path template
- * (the display name when it has no `operationId`), its declared media, its security requirement,
- * when the operation declares one, the request-id header chosen at generation, and, when the
- * operation or its path item overrides the root servers, its effective servers table. `deprecated`
- * is printed only for an operation the document marks deprecated; the meta object is not `as
- * const`, so it arrives widened to `boolean`, and only `true` writes the notice. `requiredHeaders`
- * lists, by response key, the required headers a case declares; it is present only when some case
- * declares one. `sensitiveHeaders` lists the header parameters and multipart part headers the
- * document marks sensitive (a password schema or `x-sensitive: true`), which `--dry-run` and
- * `--verbose` redact (`sensitiveHeaderNames`); it is present only when there is one. `events`
- * holds, by response key and then media key, the event contract of each `text/event-stream`
- * alternative whose `itemSchema` names events; it is present only when one does.
+ * What `send` reads of an operation's emitted meta (`api/<group>.ts`): its display name (its `operationId`, else its
+ * method and path template), its method, path template and origin, its declared media, its security requirement, the
+ * request-id header chosen at generation, and the servers it reads (the root's, or its operation's or path item's
+ * override). `deprecated` writes a notice for an operation the document marks deprecated. `requiredHeaders` lists, by
+ * response key, the required headers a case declares, a key for each case that declares one. `sensitiveHeaders` lists
+ * the header parameters and multipart part headers the document marks sensitive (a password schema or
+ * `x-sensitive: true`), which `--dry-run` and `--verbose` redact (`sensitiveHeaderNames`). `events` holds, by response
+ * key and then media key, the event contract of each `text/event-stream` alternative whose `itemSchema` names events.
  */
 export interface OperationMeta {
-	readonly deprecated?: boolean | undefined
-	readonly events?: EventTable | undefined
+	readonly deprecated: boolean
+	readonly displayName: string
+	readonly events: EventTable
 	readonly media: MediaDeclaration
 	readonly method: string
-	readonly operationId?: string | undefined
+	readonly origin: { readonly document: string; readonly pointer: string }
 	readonly pathTemplate: string
-	readonly requestIdHeader?: string | undefined
-	readonly requiredHeaders?: Readonly<Record<string, readonly string[]>> | undefined
+	readonly requestIdHeader: RequestIdHeader
+	readonly requiredHeaders: Readonly<Record<string, readonly string[]>>
 	readonly security: SecurityRequirement
-	readonly sensitiveHeaders?: readonly string[] | undefined
-	readonly servers?: ServersTable | undefined
+	readonly sensitiveHeaders: readonly string[]
+	readonly servers: ServerLevel
 }
 
 /**
@@ -1471,9 +1469,6 @@ export class ClientPolicy extends Context.Service<
 		readonly version: string
 	}
 >()("@bjornpagen/grizzle-cli-generator/runtime-src/runtime/output/ClientPolicy") {}
-
-const displayName = (meta: OperationMeta): string =>
-	meta.operationId ?? `${meta.method} ${meta.pathTemplate}`
 
 /**
  * The builder's URL is its path and serialized query; `requestUrl` takes them apart.
@@ -1628,12 +1623,9 @@ const eventPlanOf = (
 	mediaType: string | undefined,
 	stopAt: StopAt
 ): EventPlan => ({
-	contract: Option.all([
-		Option.fromUndefinedOr(meta.events),
-		Option.fromUndefinedOr(mediaType)
-	]).pipe(
-		Option.flatMap(([events, key]) =>
-			Option.flatMap(Rec.get(events, matchResponse(meta.media.responses, status)), (byMedia) =>
+	contract: Option.fromUndefinedOr(mediaType).pipe(
+		Option.flatMap((key) =>
+			Option.flatMap(Rec.get(meta.events, matchResponse(meta.media.responses, status)), (byMedia) =>
 				Rec.get(byMedia, key)
 			)
 		),
@@ -1686,9 +1678,7 @@ const warnMissingHeaders = (
 	response: HttpClientResponse.HttpClientResponse
 ): Effect.Effect<void, never, Stdio.Stdio> => {
 	const key = matchResponse(meta.media.responses, response.status)
-	const required = Option.fromNullishOr(meta.requiredHeaders).pipe(
-		Option.flatMap((headers) => Rec.get(headers, key)),
-		Option.flatMap(Option.fromNullishOr),
+	const required = Rec.get(meta.requiredHeaders, key).pipe(
 		Option.getOrElse((): readonly string[] => [])
 	)
 
@@ -2338,13 +2328,13 @@ const printDryRun = (
 export const send =
 	(meta: OperationMeta, accept: MediaChoice) => (request: HttpClientRequest.HttpClientRequest) =>
 		Effect.gen(function* sendRequest() {
-			const operation = displayName(meta)
-			if (meta.deprecated === true) {
+			const operation = meta.displayName
+			if (meta.deprecated) {
 				yield* printStderr(`Notice: the operation ${operation} is deprecated`)
 			}
 
 			const { envPrefix, table: rootServers } = yield* Servers
-			const servers = meta.servers ?? rootServers
+			const servers = meta.servers._tag === "Overridden" ? meta.servers.table : rootServers
 			const selection = yield* select(
 				{
 					baseUrl: yield* baseUrlSetting,

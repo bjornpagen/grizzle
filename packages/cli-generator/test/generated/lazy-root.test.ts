@@ -143,8 +143,8 @@ export const lazyDifferential = property.exhaust(invocationKinds, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/groups.ts",
-			original: "\tloadsAll(args) ||\n\tArr.some(",
-			replacement: "\tArr.some(",
+			original: "loadsAll(args) || Arr.some(",
+			replacement: "Arr.some(",
 			why: "--describe and --completions load no group a name selects, so the lazy root describes and completes header-only stubs where the eager one walks every command; the property fails."
 		}
 	]
@@ -264,10 +264,8 @@ export const lazyGlobalFlags = property.exhaust(requestCases, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/groups.ts",
-			original:
-				"\tArr.some(\n\t\targs,\n\t\t(arg) => arg === header.name || (header.alias !== undefined && arg === header.alias)\n\t)",
-			replacement:
-				"\t(args[0] === header.name || (header.alias !== undefined && args[0] === header.alias))",
+			original: "Arr.some(args, (arg) => arg === header.name)",
+			replacement: "args[0] === header.name",
 			why: "A group is selected only when it is argv's first element, so a global flag before the group name leaves the group a header-only stub and its command unknown; the property fails."
 		}
 	]

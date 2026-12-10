@@ -67,20 +67,20 @@ export const boundSends = property.exhaust(sends, {
 		},
 		{
 			file: "packages/cli-generator/src/emit/api.ts",
-			original: 'if (Arr.some(operation.servers, (server) => server.level !== "root")) {',
-			replacement: 'if (Arr.some(operation.servers, (server) => server.level === "operation")) {',
+			original: 'Arr.some(operation.servers, (server) => server.level !== "root")',
+			replacement: 'Arr.some(operation.servers, (server) => server.level === "operation")',
 			why: "An operation whose servers are its path item's emits no table of its own, so it sends to the root's server by the root's set; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/emit/api.ts",
-			original: 'onSome: (accepted) => [["defaultServer", num(accepted)] as const]',
-			replacement:
-				'onSome: (accepted) => (accepted > 0 ? [["defaultServer", num(accepted)] as const] : [])',
-			why: "A table whose first server is accepted emits no default, so a run with no --server is refused where it sends to that server; the property fails."
+			original: "Arr.findFirstIndex(servers, (server) => server.accepted),",
+			replacement: "Arr.findFirstIndex(servers, (server) => server.accepted && false),",
+			why: "A table emits none accepted, so a run with no --server is refused where it sends to the level's accepted server; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: "const servers = meta.servers ?? rootServers",
+			original:
+				'const servers = meta.servers._tag === "Overridden" ? meta.servers.table : rootServers',
 			replacement: "const servers = rootServers",
 			why: "Every send goes by the root's table, so an override's operation sends to the root's server and its --server entries are the root's; the property fails."
 		},

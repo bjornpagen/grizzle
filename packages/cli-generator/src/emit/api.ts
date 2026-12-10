@@ -185,6 +185,12 @@ const groupImports: readonly Import[] = [
 		typeOnly: true
 	},
 	{
+		_tag: "Named",
+		from: fixedModuleSpecifier("../runtime/output.ts"),
+		names: [fixedIdentifier("OperationMeta")],
+		typeOnly: true
+	},
+	{
 		_tag: "Namespace",
 		from: fixedModuleSpecifier("../runtime/serialize.ts"),
 		name: fixedIdentifier("Serialize"),
@@ -1813,42 +1819,58 @@ const bodyParts = (
 		}
 	})
 
+/** A server variable's entry (`runtime/base-url.ts` `ServerVariable`): open, or enumerated by its `enum`. */
+const serverVariable = (variable: Server["variables"][number]): Expr =>
+	variable.enum === undefined
+		? obj([
+				["_tag", str("Open")],
+				["default", str(variable.default)]
+			])
+		: obj([
+				["_tag", str("Enumerated")],
+				["default", str(variable.default)],
+				["enum", strings(variable.enum)]
+			])
+
+/** A server's entry (`runtime/base-url.ts` `ServerEntry`): named where the document names it, else unnamed. */
 const serverEntry = (server: Server): Expr => {
-	const entries: (readonly [string, Expr])[] = [["url", str(server.template)]]
-	if (server.name !== undefined) {
-		entries.push(["name", str(server.name)])
-	}
+	const fields: readonly (readonly [string, Expr])[] = [
+		["url", str(server.template)],
+		[
+			"variables",
+			obj(
+				Arr.map(server.variables, (variable) => [variable.name, serverVariable(variable)] as const)
+			)
+		]
+	]
 
-	if (server.variables.length > 0) {
-		const variables = Arr.map(server.variables, (variable) => {
-			const fields: (readonly [string, Expr])[] = [["default", str(variable.default)]]
-			if (variable.enum !== undefined) {
-				fields.push(["enum", strings(variable.enum)])
-			}
-
-			return [variable.name, obj(fields)] as const
-		})
-		entries.push(["variables", obj(variables)])
-	}
-
-	return obj(entries)
+	return server.name === undefined
+		? obj([["_tag", str("Unnamed")], ...fields])
+		: obj([["_tag", str("Named")], ["name", str(server.name)], ...fields])
 }
 
 /**
- * The servers table: every server of the level, the first accepted one as the default, and the
- * bound origin set of that level's servers (design 6.4).
+ * The servers table: every server of the level, the first accepted one as the default (none accepted when the level
+ * accepts none), and the bound origin set of that level's servers (design 6.4).
  */
 const serversTable = (servers: readonly Server[], bound: ApiEmitInput["boundOrigins"]): Expr =>
 	obj([
+		[
+			"accepted",
+			Option.match(
+				Arr.findFirstIndex(servers, (server) => server.accepted),
+				{
+					onNone: () => obj([["_tag", str("NoneAccepted")]]),
+					onSome: (index) =>
+						obj([
+							["_tag", str("Accepted")],
+							["index", num(index)]
+						])
+				}
+			)
+		],
 		["boundOrigins", strings(bound(servers))],
-		["servers", arr(Arr.map(servers, serverEntry))],
-		...Option.match(
-			Arr.findFirstIndex(servers, (server) => server.accepted),
-			{
-				onNone: () => [],
-				onSome: (accepted) => [["defaultServer", num(accepted)] as const]
-			}
-		)
+		["servers", arr(Arr.map(servers, serverEntry))]
 	])
 
 const requestIdNames: ReadonlySet<string> = new Set([
@@ -2020,9 +2042,14 @@ const commandStatements = (
 				)
 			]
 		])
-		const meta: (readonly [string, Expr])[] = [
-			...(operation.deprecated ? ([["deprecated", bool(true)]] as const) : []),
-			...(eventTable.length === 0 ? [] : ([["events", ident(eventsName)]] as const)),
+		const requestId = requestIdHeaderOf(operation.responses)
+		const meta: readonly (readonly [string, Expr])[] = [
+			["deprecated", bool(operation.deprecated)],
+			[
+				"displayName",
+				str(operation.operationId ?? `${operation.key.method} ${operation.key.path}`)
+			],
+			["events", eventTable.length === 0 ? obj([]) : ident(eventsName)],
 			["media", ident(mediaName)],
 			["method", str(operation.key.method)],
 			[
@@ -2033,30 +2060,30 @@ const commandStatements = (
 				])
 			],
 			["pathTemplate", str(operation.key.path)],
-			["security", ident(securityName)]
+			[
+				"requestIdHeader",
+				Option.match(requestId, {
+					onNone: () => obj([["_tag", str("Undeclared")]]),
+					onSome: (header) =>
+						obj([
+							["_tag", str("Declared")],
+							["name", str(header)]
+						])
+				})
+			],
+			["requiredHeaders", obj(requiredHeadersOf(operation.responses))],
+			["security", ident(securityName)],
+			["sensitiveHeaders", strings(sensitiveHeadersOf(operation, context.defs, context.line))],
+			[
+				"servers",
+				Arr.some(operation.servers, (server) => server.level !== "root")
+					? obj([
+							["_tag", str("Overridden")],
+							["table", serversTable(operation.servers, context.bound)]
+						])
+					: obj([["_tag", str("Inherited")]])
+			]
 		]
-		if (operation.operationId !== undefined) {
-			meta.push(["operationId", str(operation.operationId)])
-		}
-
-		const requestId = requestIdHeaderOf(operation.responses)
-		if (Option.isSome(requestId)) {
-			meta.push(["requestIdHeader", str(requestId.value)])
-		}
-
-		const requiredHeaders = requiredHeadersOf(operation.responses)
-		if (requiredHeaders.length > 0) {
-			meta.push(["requiredHeaders", obj(requiredHeaders)])
-		}
-
-		const sensitiveHeaders = sensitiveHeadersOf(operation, context.defs, context.line)
-		if (sensitiveHeaders.length > 0) {
-			meta.push(["sensitiveHeaders", strings(sensitiveHeaders)])
-		}
-
-		if (Arr.some(operation.servers, (server) => server.level !== "root")) {
-			meta.push(["servers", serversTable(operation.servers, context.bound)])
-		}
 
 		const declarations: readonly Statement[] = [
 			...body.declarations,
@@ -2100,7 +2127,13 @@ const commandStatements = (
 							value: obj(eventTable)
 						} as const
 					]),
-			{ _tag: "Const", exported: true, name: metaName, value: obj(meta) }
+			{
+				_tag: "Const",
+				exported: true,
+				name: metaName,
+				type: typeName(fixedIdentifier("OperationMeta")),
+				value: obj(meta)
+			}
 		]
 	})
 

@@ -1,6 +1,6 @@
 /**
  * A generated CLI's command tree is what its operator reaches. The root loads exactly the group modules argv can select
- * (a group's name or alias as a whole token, or any spelling of a whole-tree trigger, which loads them all), keeps the
+ * (a group's name as a whole token, or any spelling of a whole-tree trigger, which loads them all), keeps the
  * table's order, and stands a header-only stub for every other group, never loading it. `--describe` prints one JSON
  * document listing every bound command in tree order with its path from the root, its flags sorted by name, its media,
  * responses, security and refused fields as declared, and its effective servers (its own override, else the root's from
@@ -29,32 +29,25 @@ import {
 } from "#test/runtime/command-tree.fixtures.ts"
 
 /**
- * The root loads exactly the groups argv can select and stubs the rest with their header fields, in table order. It
+ * The root loads exactly the groups argv can select and stubs the rest with their names, in table order. It
  * replaces 13 example cases (groups.test.ts); its budget is that count, 13 drawn tables and argvs, and up to 20 steered
  * while a situation is unreached.
  */
 export const groupSelection = property.explore(
 	steeredAt(selections.space, {
 		"a name selects its group": selections.nameSelects,
-		"an alias selects its group": selections.aliasSelects,
 		"a trigger loads every group": selections.triggerLoadsAll,
 		"a token holding a name selects nothing": selections.holdingName,
-		"a near-miss trigger loads nothing": selections.nearMissTrigger,
-		"a stub keeps its alias": selections.aliasedStub
+		"a near-miss trigger loads nothing": selections.nearMissTrigger
 	}),
 	{
 		needs: {},
 		situations: [
 			"a name selects its group",
-			"an alias selects its group",
 			"a trigger loads every group",
 			"a token holding a name selects nothing",
 			"a near-miss trigger loads nothing",
-			"no group selected",
-			"a stub keeps its alias",
-			"a stub keeps its description",
-			"a stub keeps its short description",
-			"an unlisted stub"
+			"no group selected"
 		] satisfies ReadonlyArray<Reached<SelectionFeature>>,
 		check: (_, c: Case<SelectionFeature>) => (drawn) =>
 			Effect.gen(function* () {
@@ -64,37 +57,28 @@ export const groupSelection = property.explore(
 			}),
 		oracle: {
 			kind: "specification",
-			name: "selection by a whole name or alias token or any trigger spelling; loaded once if selected, else a header stub"
+			name: "selection by a whole name token or any trigger spelling; loaded once if selected, else a header stub"
 		},
 		kept: [],
 		budget: { floor: 4, steered: 20 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/groups.ts",
-				original:
-					"(arg) => arg === header.name || (header.alias !== undefined && arg === header.alias)",
-				replacement:
-					"(arg) => arg === header.name || (header.alias !== undefined && arg !== header.alias)",
-				why: "Any token but a group's alias selects it, so an aliased group is loaded on every run; the property fails (CATCH's evidence, mutant 2ed2f7cdf9)."
+				original: "(arg) => arg === header.name",
+				replacement: "(arg) => arg !== header.name",
+				why: "Any token but a group's name selects it, so a group is loaded on every run of another; the property fails."
 			},
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/groups.ts",
-				original:
-					"(arg) => arg === header.name || (header.alias !== undefined && arg === header.alias)",
+				original: "(arg) => arg === header.name",
 				replacement: "(arg) => false",
-				why: "No token selects a group by name or alias, so the group the operator named stays a stub; the property fails (CATCH's evidence, mutant 65f120773a)."
+				why: "No token selects a group by name, so the group the operator named stays a stub; the property fails (CATCH's evidence, mutant 65f120773a)."
 			},
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/groups.ts",
 				original: "const loadsAll = (args: readonly string[]) => Arr.some(args, isTrigger)",
 				replacement: "const loadsAll = (args: readonly string[]) => Arr.every(args, isTrigger)",
 				why: "A trigger loads every group only when every token is one, so `list --describe` loads none; the property fails (CATCH's evidence, mutant 7085c15326)."
-			},
-			{
-				file: "packages/cli-generator/src/runtime-src/runtime/groups.ts",
-				original: "header.description === undefined",
-				replacement: "header.description !== undefined",
-				why: "A stub drops the description its header gives and takes none it lacks; the property fails (CATCH's evidence, mutant a6e656700f)."
 			},
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/groups.ts",

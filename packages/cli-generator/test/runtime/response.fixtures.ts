@@ -325,7 +325,10 @@ type Classified = Readonly<{
 
 const tableOf = (answer: Answer): ResponseTable => ({
 	operation: "users-update",
-	requestIdHeader: Option.getOrUndefined(answer.requestIdHeader),
+	requestIdHeader: Option.match(answer.requestIdHeader, {
+		onNone: (): ResponseTable["requestIdHeader"] => ({ _tag: "Undeclared" }),
+		onSome: (name) => ({ _tag: "Declared", name })
+	}),
 	responses: Record.fromEntries(Arr.map(answer.keys, (key) => [key, ["application/json"]] as const))
 })
 

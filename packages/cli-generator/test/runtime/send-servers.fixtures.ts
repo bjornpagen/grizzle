@@ -26,7 +26,7 @@ import type * as Auth from "#runtime-src/runtime/auth.ts"
 import type * as BaseUrl from "#runtime-src/runtime/base-url.ts"
 import type * as Output from "#runtime-src/runtime/output.ts"
 import { generateFixture, workerFixture } from "#test/support/cli-package.ts"
-import { plainWorld, type Sent, sendIn } from "#test/support/send.ts"
+import { plainMeta, plainServer, plainWorld, type Sent, sendIn } from "#test/support/send.ts"
 
 /** A level's servers, their URLs in document order: a level that declares servers declares at least one. */
 type Servers = Arr.NonEmptyReadonlyArray<string>
@@ -163,14 +163,14 @@ const tableOf = (servers: Servers): Table => ({
 	servers: Arr.map(servers, (url) => ({ url }))
 })
 
-/** A table as the runtime takes it, whose default is a member it leaves out where the level accepts no server. */
+/** A table as the runtime takes it: none accepted where the level accepts no server, its servers unnamed. */
 const runtimeTable = (table: Table): BaseUrl.ServersTable => ({
+	accepted: Option.match(table.defaultServer, {
+		onNone: (): BaseUrl.AcceptedServer => ({ _tag: "NoneAccepted" }),
+		onSome: (index) => ({ _tag: "Accepted", index })
+	}),
 	boundOrigins: table.boundOrigins,
-	servers: table.servers,
-	...Option.match(table.defaultServer, {
-		onNone: () => ({}),
-		onSome: (defaultServer) => ({ defaultServer })
-	})
+	servers: Arr.map(table.servers, ({ url }) => plainServer(url))
 })
 
 /** The tables the generator emitted: the root's (api/servers.ts), and each operation's own (its meta's), if it has one. */
@@ -219,29 +219,68 @@ const listOf =
 			? Option.all(Arr.map(expression.elements, read))
 			: Option.none()
 
-/** A server entry's literal: its `url` and nothing else. */
-const serverOf = (expression: Expression): Option.Option<Readonly<{ url: string }>> =>
-	Option.flatMap(onlyMembersOf(expression, ["url"]), (members) =>
-		Record.get(members, "url").pipe(
+/** A tagged literal's tag and its other members, none when it states anything but `key: value` members. */
+const taggedOf = (
+	expression: Expression
+): Option.Option<readonly [string, Readonly<Record<string, Expression>>]> =>
+	Option.flatMap(membersOf(expression), (members) =>
+		Record.get(members, "_tag").pipe(
 			Option.flatMap(stringOf),
-			Option.map((url) => ({ url }))
+			Option.map((tag) => [tag, members] as const)
 		)
 	)
 
-/** A servers table's literal: its bound origins, its servers and its default, if any, and nothing else. */
-const tableFrom = (expression: Expression): Option.Option<Table> =>
-	Option.flatMap(
-		onlyMembersOf(expression, ["boundOrigins", "defaultServer", "servers"]),
-		(members) =>
-			Option.all({
-				boundOrigins: Option.flatMap(Record.get(members, "boundOrigins"), listOf(stringOf)),
-				defaultServer: Option.match(Record.get(members, "defaultServer"), {
-					onNone: () => Option.some(Option.none<number>()),
-					onSome: (index) => Option.map(indexOf(index), Option.some)
-				}),
-				servers: Option.flatMap(Record.get(members, "servers"), listOf(serverOf))
-			})
+/** A server entry's literal: unnamed, its `url`, its variables none, and nothing else. */
+const serverOf = (expression: Expression): Option.Option<Readonly<{ url: string }>> =>
+	Option.flatMap(onlyMembersOf(expression, ["_tag", "url", "variables"]), (members) =>
+		Option.all({
+			tag: Record.get(members, "_tag").pipe(
+				Option.flatMap(stringOf),
+				Option.filter((tag) => tag === "Unnamed")
+			),
+			url: Option.flatMap(Record.get(members, "url"), stringOf),
+			variables: Record.get(members, "variables").pipe(
+				Option.flatMap(membersOf),
+				Option.filter(Record.isEmptyReadonlyRecord)
+			)
+		}).pipe(Option.map(({ url }) => ({ url })))
 	)
+
+/** The accepted server's literal: none accepted, or the index of the one accepted. */
+const acceptedOf = (expression: Expression): Option.Option<Option.Option<number>> =>
+	Option.flatMap(taggedOf(expression), ([tag, members]) => {
+		switch (tag) {
+			case "NoneAccepted":
+				return Option.some(Option.none<number>())
+			case "Accepted":
+				return Record.get(members, "index").pipe(Option.flatMap(indexOf), Option.map(Option.some))
+			default:
+				return Option.none()
+		}
+	})
+
+/** A servers table's literal: its accepted server, its bound origins and its servers, and nothing else. */
+const tableFrom = (expression: Expression): Option.Option<Table> =>
+	Option.flatMap(onlyMembersOf(expression, ["accepted", "boundOrigins", "servers"]), (members) =>
+		Option.all({
+			boundOrigins: Option.flatMap(Record.get(members, "boundOrigins"), listOf(stringOf)),
+			defaultServer: Option.flatMap(Record.get(members, "accepted"), acceptedOf),
+			servers: Option.flatMap(Record.get(members, "servers"), listOf(serverOf))
+		})
+	)
+
+/** An operation's server level's literal: inherited, none of its own, or overridden by the table it holds. */
+const levelOf = (expression: Expression): Option.Option<Option.Option<Table>> =>
+	Option.flatMap(taggedOf(expression), ([tag, members]) => {
+		switch (tag) {
+			case "Inherited":
+				return Option.some(Option.none<Table>())
+			case "Overridden":
+				return Record.get(members, "table").pipe(Option.flatMap(tableFrom), Option.map(Option.some))
+			default:
+				return Option.none()
+		}
+	})
 
 /** Each top-level `const` of a module: its name and its initializer. */
 const constsOf = (tree: SourceFile): ReadonlyArray<readonly [string, Expression]> =>
@@ -265,8 +304,8 @@ const rootTableOf = (tree: SourceFile): Option.Option<Table> =>
 	)
 
 /**
- * An operation's own table, the `servers` member of the meta whose `operationId` is its id: none when the meta names no
- * table, and unread (the outer none) when no meta is the operation's or its table is unread.
+ * An operation's own table, the `servers` member of the meta whose `displayName` is its id: none when the meta's level
+ * is inherited, and unread (the outer none) when no meta is the operation's or its level is unread.
  */
 const ownTableOf =
 	(tree: SourceFile) =>
@@ -274,7 +313,7 @@ const ownTableOf =
 		Option.flatMap(
 			Arr.findFirst(constsOf(tree), ([, initializer]) =>
 				membersOf(initializer).pipe(
-					Option.flatMap((members) => Record.get(members, "operationId")),
+					Option.flatMap((members) => Record.get(members, "displayName")),
 					Option.flatMap(stringOf),
 					Option.exists((id) => id === operationId)
 				)
@@ -284,10 +323,7 @@ const ownTableOf =
 			(meta) =>
 				membersOf(meta).pipe(
 					Option.flatMap((members) => Record.get(members, "servers")),
-					Option.match({
-						onNone: () => Option.some(Option.none<Table>()),
-						onSome: (table) => Option.map(tableFrom(table), Option.some)
-					})
+					Option.flatMap(levelOf)
 				)
 		)
 
@@ -405,12 +441,17 @@ const security: Auth.SecurityTable = {
 
 /** The operation's meta as the generated package holds it, its own table the one the generator emitted. */
 const metaOf = (sendCase: SendCase, emitted: Emitted): Output.OperationMeta => ({
-	media: { request: [], responses: { "200": [] } },
-	method: "GET",
-	operationId: sendCase.operation,
-	pathTemplate: OPERATIONS[sendCase.operation].path,
-	security: [["bearerAuth"]],
-	servers: emitted.own[sendCase.operation].pipe(Option.map(runtimeTable), Option.getOrUndefined)
+	...plainMeta(
+		sendCase.operation,
+		"GET",
+		OPERATIONS[sendCase.operation].path,
+		{ request: [], responses: { "200": [] } },
+		[["bearerAuth"]]
+	),
+	servers: Option.match(emitted.own[sendCase.operation], {
+		onNone: (): BaseUrl.ServerLevel => ({ _tag: "Inherited" }),
+		onSome: (table) => ({ _tag: "Overridden", table: runtimeTable(table) })
+	})
 })
 
 /**

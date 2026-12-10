@@ -1123,8 +1123,8 @@ export const credentialLikeResponseName: Readonly<RegExp> = regex.as(
  * headers; a response's headers get `credentialLikeResponseName`.
  */
 export const sensitiveHeaderNames = (
-	sensitive: readonly string[] | undefined
-): readonly (string | RegExp)[] => [credentialLikeName, ...(sensitive ?? [])]
+	sensitive: readonly string[]
+): readonly (string | RegExp)[] => [credentialLikeName, ...sensitive]
 
 /**
  * Extend `Headers.CurrentRedactedNames` with every credential header name and every `apiKey`

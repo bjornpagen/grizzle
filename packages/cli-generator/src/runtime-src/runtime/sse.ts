@@ -390,8 +390,8 @@ export type EventTable = Readonly<Record<string, Readonly<Record<string, EventCo
  * marks safe to retry says (design: retries). Any other answer, a write's outcome among them, may have taken effect
  * before a cut, so it is never called again for one.
  */
-export const readsState = (table: EventTable | undefined): boolean =>
-	Arr.some(Rec.values(table ?? {}), (byMedia) =>
+export const readsState = (table: EventTable): boolean =>
+	Arr.some(Rec.values(table), (byMedia) =>
 		Arr.some(Rec.values(byMedia), (contract) =>
 			Arr.some(Rec.values(contract.events), (row) => row.role === "ready")
 		)

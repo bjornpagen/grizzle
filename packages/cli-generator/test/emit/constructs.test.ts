@@ -292,9 +292,9 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		},
 		{
 			file: "packages/cli-generator/src/emit/api.ts",
-			original: '["operationId", str(operation.operationId)]',
-			replacement: '["operationId"]',
-			why: "A command's operationId statement loses its value, so the emitted api module is not TypeScript; the property fails (CATCH's evidence, mutant 83b0158956)."
+			original: '["deprecated", bool(operation.deprecated)],',
+			replacement: '["deprecated"],',
+			why: "A command's deprecated member loses its value, so the emitted api module is not TypeScript; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",

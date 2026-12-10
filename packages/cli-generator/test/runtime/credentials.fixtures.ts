@@ -54,6 +54,7 @@ import * as Output from "#runtime-src/runtime/output.ts"
 import { RunCredentials, type ScrubEntry } from "#runtime-src/runtime/redact.ts"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
 import { branded } from "#test/support/brands.ts"
+import { acceptingFirst, plainMeta, plainServer } from "#test/support/send.ts"
 import { appendingTo, chunkText } from "#test/support/stdio.ts"
 
 /** A scheme of the generated security table every credential case runs against. */
@@ -1830,12 +1831,14 @@ export const actualCalled = (drawn: Call) =>
 			})
 		)
 		const meta: Output.OperationMeta = {
-			media: { request: [], responses: { "200": [] } },
-			method: "GET",
-			pathTemplate: "/users/{id}",
-			security: drawn.requirement,
-			...(drawn.deprecated === "withoutId" ? {} : { operationId: "users-read" }),
-			...(drawn.deprecated === "unmarked" ? {} : { deprecated: drawn.deprecated !== "false" })
+			...plainMeta(
+				drawn.deprecated === "withoutId" ? "GET /users/{id}" : "users-read",
+				"GET",
+				"/users/{id}",
+				{ request: [], responses: { "200": [] } },
+				drawn.requirement
+			),
+			deprecated: drawn.deprecated !== "false" && drawn.deprecated !== "unmarked"
 		}
 		const request = Serialize.request("GET", {
 			headers: [],
@@ -1850,7 +1853,7 @@ export const actualCalled = (drawn: Call) =>
 		).pipe(
 			Effect.provideService(BaseUrl.Servers, {
 				envPrefix: "EXAMPLE",
-				table: { boundOrigins: [API], defaultServer: 0, servers: [{ url: API, variables: {} }] }
+				table: acceptingFirst([API], [plainServer(API)])
 			}),
 			Effect.provideService(Auth.Schemes, { envPrefix: "EXAMPLE", files: [], table: TABLE }),
 			Effect.provideService(
