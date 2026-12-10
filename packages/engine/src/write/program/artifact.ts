@@ -25,7 +25,11 @@ import type { Dml, Select, SqlStatement } from "#compiler/sql/ast.ts"
 import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { freshNames, type NameMap, namesPast, type NameSupplyStart } from "#compiler/sql/naming.ts"
 import type { WriteCarrier } from "#compiler/write/carriers/carriers.ts"
-import type { WriteStatement } from "#compiler/write/insert/statement.ts"
+import type {
+	InsertedRows,
+	InsertResult,
+	WriteStatement
+} from "#compiler/write/insert/statement.ts"
 import type { SingleStatement, SingleUnits } from "#compiler/write/program/single.ts"
 import type { PutStatement } from "#compiler/write/put/statement.ts"
 
@@ -356,11 +360,21 @@ export const settledArtifact = (
 	})
 }
 
+/** The columns an insert's rows hold, by what they carry (write/insert/statement.ts InsertedRows): its facts' fields, or
+ * its count alone. */
+const insertedHeading: {
+	readonly [K in InsertedRows]: (result: InsertResult) => Heading
+} = {
+	facts: (result) => result.columns,
+	count: () => [{ name: grizzleFieldName("count"), type: wildcardText }]
+}
+
 /** The columns a write statement's rows hold: a write's returned facts, which the outcome converts by the statement's
  * result; none for a carrier's fill, a query entry's check or a borrow. */
 export const resultHeading = (result: (WriteStatement | PutStatement)["result"]): Heading => {
 	switch (result.kind) {
 		case "insert":
+			return insertedHeading[result.rows](result)
 		case "delete":
 		case "upsert":
 		case "update":

@@ -514,6 +514,7 @@ export const originOf = (
 						variant: "protocol",
 						of: "insert",
 						proposes: "every",
+						rows: "facts",
 						columns: [],
 						fields: [],
 						key: [],

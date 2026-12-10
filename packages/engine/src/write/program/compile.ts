@@ -211,6 +211,7 @@ import {
 	type WriteArtifact,
 	writeStatementSpec
 } from "#compiler/write/program/artifact.ts"
+import { countedFlight } from "#compiler/write/program/counted.ts"
 import { decideBinding, freshLayoutOf } from "#compiler/write/program/decide.ts"
 import { insertOnly } from "#compiler/write/program/insert-only.ts"
 import {
@@ -1082,7 +1083,11 @@ export const finish = (
 	params: ReadonlyArray<CallerParamDecl>,
 	binding: Emitting
 ): WriteArtifact =>
-	settledArtifact(admittedFlight(b.statements, cx, params), Object.freeze([...carriers]), binding)
+	settledArtifact(
+		countedFlight(admittedFlight(b.statements, cx, params)),
+		Object.freeze([...carriers]),
+		binding
+	)
 
 /** How the optimized artifact's described members lower: its shape state, whose log holds the CTEs of the statement
  * being lowered, the sharing of sub-queries across its statements, and the context its statements are built in. */
@@ -1135,7 +1140,7 @@ const optimizedArtifact = (
 	}
 	/** The artifact of a flight, each statement bound once (artifact.ts settledArtifact). */
 	const settled = (f: ReturnType<typeof flight>): WriteArtifact =>
-		settledArtifact(f.statements, f.carriers, lowering.w.binding)
+		settledArtifact(countedFlight(f.statements), f.carriers, lowering.w.binding)
 	/** The flight with no borrow, whose facts the borrows are proved from: its statements are bound only where it is the
 	 * artifact, so a flight that borrows binds each statement once, in the flight its borrows lead. */
 	const candidate = flight(placed.builder.statements)

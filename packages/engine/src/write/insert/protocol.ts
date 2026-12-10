@@ -831,6 +831,7 @@ export const buildInsert = <T extends StatementText>(
 			variant,
 			of: spec.of,
 			proposes,
+			rows: "facts",
 			columns,
 			fields: fieldNames(outFields),
 			key: fieldNames(relation.primary.fields),

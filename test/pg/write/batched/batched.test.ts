@@ -4,7 +4,10 @@
  * PostgreSQL 19 at its default work_mem, over a relation of two keys as wide as edullm's qti.node, whose insert's met
  * window sorts every fact it carries twice and whose CTEs keep them (batched.fixtures.ts): where one execution of every
  * fact wrote 77 MB of temporary files for 20,000 facts, no execution writes a temporary block, and the write inserts
- * what one execution would, or refuses it on the same key's law. An insert that carries a write's admission of a
+ * what one execution would, or refuses it on the same key's law. Each execution answers one row, the count the outcome
+ * reads of an insert its write writes nothing else of (write/program/counted.ts), so the host's answer is one row per
+ * execution, never one per fact: where each execution of 10,000 facts answered every fact whole, its answer is its count.
+ * An insert that carries a write's admission of a
  * relation parameter (write/program/admission.ts) is cut as one that carries none, its admission's placeholders bound
  * whole in every execution (runtime/write/flight.ts sharedWhole), so each execution's Bind admits the parameter again.
  */

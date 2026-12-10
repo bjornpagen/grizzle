@@ -1,22 +1,23 @@
 /**
- * A write's outcome counts a relation only insertions return rows of from its rows alone (runtime/write/outcome.ts
- * interpretRows, insertedCounts): each row is a fact its INSERT made present, so no row repeats another's fact and none
- * is made absent, and its counts are its rows' count, added, none of their cells read. A relation
- * any other statement returns rows of is netted by its facts' identities across the strata, as before.
+ * A write's outcome counts a relation only insertions write by their number alone (runtime/write/outcome.ts
+ * interpretRows, insertedCounts): each fact its INSERT made present is one, no fact repeats another and none is made
+ * absent, so its insert returns its count, one row of one cell for each execution (write/program/counted.ts), and the
+ * relation's counts are their sum, added. A relation any other statement writes is netted by its facts' identities
+ * across the strata, as before.
  *
- * The box: Note(id, n, m), keyed by id or by (id, n), inserted alone by one ChangeSet, its insert one plain write
- * step, and every count of returned rows from none to 257. Each row the step returns is a row of the statement's width
- * whose every cell read is counted. The oracle is the rule: the counts are the rows' count, added, and no cell of a row
- * is read.
+ * The box: Note(id, n, m), keyed by id or by (id, n), inserted alone by one ChangeSet, its insert one plain write step,
+ * and its executions each answering its count, from none to 257 facts over up to three executions. The oracle is the
+ * rule: the insert is counted (its result's rows `count`, its heading one column), and the counts are the sum of its
+ * executions' counts, added.
  *
- * Features: each key, no row returned, one row, many rows.
+ * Features: each key, no execution answered, one, several.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Number as Num, Option } from "effect"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
 import { int8 } from "#compiler/public/fields.ts"
@@ -38,42 +39,34 @@ const keys = { "id alone": ["id"], "id and n": ["id", "n"] } as const
 
 type KeyName = keyof typeof keys
 
-/** A case of the box: Note's key, and how many rows its insert returns. */
+/** A case of the box: Note's key, and the count each execution of its insert answers. */
 interface Box {
 	readonly key: KeyName
-	readonly rows: number
+	readonly executions: ReadonlyArray<number>
 }
 
-type Situation = `keyed by ${KeyName}` | "no row returned" | "one row" | "many rows"
+type Situation =
+	| `keyed by ${KeyName}`
+	| "no execution answered"
+	| "one execution"
+	| "several executions"
 
 const boxGen: Gen<Box> = (source) => ({
 	key: source.draw(element(["id alone", "id and n"] as const)),
-	rows: source.draw(element([0, 1, 2, 17, 257] as const))
+	executions: source.draw(element([[], [0], [1], [257], [2, 17], [1, 0, 256]] as const))
 })
 
-/** A row as Note's insert returns it, its id's text then its integers', its every cell's read counted into `reads`. */
-const countedRow = (reads: { count: number }): ReadonlyArray<OutputText> =>
-	new Proxy(Arr.map(["00000000-0000-7000-8000-000000000001", "1", "1"], outputText), {
-		get: (target, property, receiver): unknown => {
-			if (typeof property === "string" && Number.isInteger(Number(property))) {
-				reads.count += 1
-			}
-			const value: unknown = Reflect.get(target, property, receiver)
-			return value
-		}
-	})
-
-/** An insertion-only relation's counts are its rows counted under their insertion's tag, and no cell of a row is read. */
-export const anInsertionOnlyRelationsCountsAreItsRowsCountedUnderTheirInsertionsTagReadingNoCellOfARow =
+/** An insertion-only relation's insert answers its count for each execution, and its counts are their sum. */
+export const anInsertionOnlyRelationsInsertAnswersItsCountForEachExecutionAndItsCountsAreTheirSum =
 	property.exhaust(finite(boxGen), {
-		box: "Note keyed by id or by id and n, inserted alone, its insert returning none to 257 rows",
+		box: "Note keyed by id or by id and n, inserted alone, its insert's executions answering 0 to 257 facts",
 		needs: {},
 		situations: [
 			"keyed by id alone",
 			"keyed by id and n",
-			"no row returned",
-			"one row",
-			"many rows"
+			"no execution answered",
+			"one execution",
+			"several executions"
 		] satisfies ReadonlyArray<Reached<Situation>>,
 		check: (_, c: Case<Situation>) => (box) =>
 			Effect.sync(() => {
@@ -91,27 +84,44 @@ export const anInsertionOnlyRelationsCountsAreItsRowsCountedUnderTheirInsertions
 					"an insert of Note compiles"
 				)
 				const flight = flightOf(servableWrite(program), program.frontend.codes, noAdvice)
-				const reads = { count: 0 }
-				const counts = interpretRows(flight.outcome, flight.statements, (i) => {
-					const statement = Arr.findFirst(flight.statements, (s) => s.index === i)
-					return Option.isSome(statement) &&
-						statement.value.step.kind === "write" &&
-						statement.value.step.relation === StoredRelationName("Note")
-						? Array.from({ length: box.rows }, () => countedRow(reads))
+				const insert = Arr.findFirst(
+					flight.statements,
+					(s) => s.step.kind === "write" && s.step.relation === StoredRelationName("Note")
+				)
+				assert.ok(Option.isSome(insert), "Note's insert is a write step of its own")
+				const step = insert.value.step
+				assert.ok(
+					step.kind === "write" && step.result.kind === "insert" && step.result.rows === "count",
+					"Note's insert, its relation's only writer, answers its count"
+				)
+				const counts = interpretRows(flight.outcome, flight.statements, (i) =>
+					i === insert.value.index
+						? Arr.map(box.executions, (n): ReadonlyArray<OutputText> => [outputText(String(n))])
 						: []
-				}).counts
+				).counts
 				c.note(`keyed by ${box.key}`)
-				c.note(box.rows === 0 ? "no row returned" : box.rows === 1 ? "one row" : "many rows")
+				c.note(
+					box.executions.length === 0
+						? "no execution answered"
+						: box.executions.length === 1
+							? "one execution"
+							: "several executions"
+				)
 				assert.deepEqual(
 					counts,
-					{ Note: { added: BigInt(box.rows), deleted: 0n, put: 0n } },
-					"the counts are the rows' count, added"
+					{
+						Note: {
+							added: BigInt(Num.sumAll(box.executions)),
+							deleted: 0n,
+							put: 0n
+						}
+					},
+					"the counts are the sum of its executions' counts, added"
 				)
-				assert.equal(reads.count, 0, "no cell of an insertion's row is read")
 			}),
 		oracle: {
 			kind: "specification",
-			name: "an INSERT returns each fact it made present once, so its rows' count is its relation's count"
+			name: "an INSERT of a relation its write only inserts answers how many facts it made present, so the sum of its executions' answers is its relation's count"
 		},
 		kept: [],
 		kills: [
@@ -120,7 +130,14 @@ export const anInsertionOnlyRelationsCountsAreItsRowsCountedUnderTheirInsertions
 				original:
 					'\t\tsteps.every((w) => w.step.relation !== relation || w.step.result.kind === "insert")',
 				replacement: "\t\tsteps.length < 0",
-				why: "Every relation is netted by its facts' identities, each returned row decoded and its every cell read, where an insertion-only relation's counts need its rows' count alone."
+				why: "Every relation is netted by its facts' identities, each returned row decoded as a fact, where an insertion-only relation's insert answers its count."
+			},
+			{
+				file: "packages/engine/src/runtime/write/outcome.ts",
+				original:
+					'\tcount: (rows) => rows.reduce((sum, row) => sum + BigInt(defined(row[0], "an insert\'s count")), 0n)',
+				replacement: "\tcount: (rows) => BigInt(rows.length)",
+				why: "A counted insert's executions are counted as facts, one each, where each answers how many facts it added."
 			}
 		]
 	})

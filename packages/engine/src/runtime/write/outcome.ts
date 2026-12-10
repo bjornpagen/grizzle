@@ -1,4 +1,4 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { detailValue } from "#compiler/codec/read.ts"
 import { tupleConverter } from "#compiler/codec/row.ts"
 import { type RelationCounts, type WrittenCounts, writtenCounts } from "#compiler/core/counts.ts"
@@ -24,6 +24,7 @@ import {
 	writeRows
 } from "#compiler/runtime/write/steps.ts"
 import type { DrawnBy, KeyHost, Witness } from "#compiler/types/changeset/changeset.ts"
+import type { InsertResult } from "#compiler/write/insert/statement.ts"
 
 /** The changes an artifact's statements made. */
 interface WriteChanges {
@@ -134,6 +135,11 @@ const changesConverter = (result: WriteStepResult, codes: Codebook): ChangesConv
 	const fields = result.fields
 	switch (result.kind) {
 		case "insert": {
+			if (result.rows === "count") {
+				defect(
+					`a netted insert into ${result.relation}, whose statements returned their count alone`
+				)
+			}
 			const tag = result.of
 			return (row) => [{ tag, fact: factOf(fields, convert(row), 0) }]
 		}
@@ -262,7 +268,8 @@ const wholeFacts = (
  *
  * A relation only insertions return rows of is counted from its rows alone, none of them read (`insertedCounts`): each
  * is a fact its INSERT made present, so no row repeats another's fact and none is made absent, and its sum over the
- * strata is its rows' count, added.
+ * strata is its rows' count, added. A relation every statement of the write inserts returns that count itself, one row
+ * of each execution (write/program/counted.ts), so none of its facts is a row here.
  */
 export const interpretRows = (
 	context: OutcomeContext,
@@ -322,20 +329,32 @@ export const interpretRows = (
 }
 
 /**
- * The counts of a relation only insertions return rows of (`interpretRows`): every row is added, a fact at a key no row
- * held before the write, since no statement removed a row of it, an insert's and a put's insert half's alike.
+ * The facts an insert's rows of one execution say it added, by what they carry (write/insert/statement.ts InsertedRows):
+ * a row each, or one row of their count.
+ */
+const addedBy: {
+	readonly [K in InsertResult["rows"]]: (rows: ReadonlyArray<ReadonlyArray<OutputText>>) => bigint
+} = {
+	facts: (rows) => BigInt(rows.length),
+	count: (rows) => rows.reduce((sum, row) => sum + BigInt(defined(row[0], "an insert's count")), 0n)
+}
+
+/**
+ * The counts of a relation only insertions return rows of (`interpretRows`): every fact they return or count is added,
+ * a fact at a key no row held before the write, since no statement removed a row of it, an insert's and a put's insert
+ * half's alike.
  */
 const insertedCounts = (
 	relation: StoredRelationName,
 	steps: ReadonlyArray<{
 		readonly step: { readonly relation: StoredRelationName; readonly result: WriteStepResult }
-		readonly rows: ReadonlyArray<unknown>
+		readonly rows: ReadonlyArray<ReadonlyArray<OutputText>>
 	}>
 ): RelationCounts => {
 	let added = 0n
 	for (const w of steps) {
 		if (w.step.relation === relation && w.step.result.kind === "insert") {
-			added += BigInt(w.rows.length)
+			added += addedBy[w.step.result.rows](w.rows)
 		}
 	}
 	return { added, deleted: 0n, put: 0n }

@@ -234,6 +234,7 @@ const insertOf = (relation: RelationAt, variant: InsertVariant): InsertResult =>
 	variant,
 	of: "insert",
 	proposes: "every",
+	rows: "facts",
 	columns: [],
 	fields: [],
 	key: [],

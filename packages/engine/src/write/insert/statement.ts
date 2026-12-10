@@ -184,15 +184,26 @@ export const proposalOf = (relation: RelationInfo): Proposal =>
 		? "unstored"
 		: "every"
 
-/** What an insert statement's rows mean: each is a fact the statement inserted. A refusal is never a row: the
- * statement raises it. */
+/**
+ * What an insert statement's rows carry to the host (InsertResult `rows`):
+ * - `facts`: each fact the statement inserted, whole, its `columns`, which the outcome nets against the write's other
+ *   changes of its relation (runtime/write/outcome.ts interpretRows);
+ * - `count`: one row, their number, where every statement of the write that writes its relation inserts, so the outcome
+ *   reads only how many it added and no fact crosses the wire for it (write/program/counted.ts countedFlight).
+ */
+export type InsertedRows = "facts" | "count"
+
+/** What an insert statement's rows mean: the facts the statement inserted, each or their number (`InsertedRows`). A
+ * refusal is never a row: the statement raises it. */
 export interface InsertResult {
 	readonly kind: "insert"
 	readonly relation: StoredRelationName
 	readonly variant: InsertVariant
 	readonly of: InsertOf
 	readonly proposes: Proposal
-	/** The outer SELECT's columns, position by position: the fact fields. */
+	/** What its rows carry to the host (`InsertedRows`). */
+	readonly rows: InsertedRows
+	/** The fact fields its rows return, position by position, where they return facts: its INSERT's returned facts. */
 	readonly columns: Heading
 	/** The complete fact's fields, key first. */
 	readonly fields: ReadonlyArray<string>

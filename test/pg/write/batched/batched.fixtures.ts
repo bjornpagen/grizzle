@@ -101,7 +101,8 @@ const factOf = (c: Batched, i: number) =>
  * One case on a fresh installation: the call's facts inserted, after a note in a stratum of its own where the case
  * draws it, under EXPLAIN (ANALYZE, BUFFERS), rolled back, then applied. Its executions are several, each of a share of the facts within PostgreSQL's default work_mem, none of which
  * writes a temporary block: the temporary files of a write are O(B × width) for its share B, never O(N × width) for
- * its N facts. Applied, it inserts every fact once, as the host counts them; or, where two facts share `seq`, the
+ * its N facts; and each answers one row, its count, so the answer the host holds is O(1) for each execution, never
+ * O(B × width). Applied, it inserts every fact once, as the host counts them; or, where two facts share `seq`, the
  * first in the first share and the last in the last, it is refused on the second key's law, as one execution of every
  * fact refuses the pair, and stores nothing, the note before it included: a batched flight a statement refuses is sent
  * again whole, every statement of its transaction with it.
@@ -130,6 +131,10 @@ export const runBatched = (c: Batched, k: Case<BatchedFeature>) =>
 				assert.ok(
 					Arr.every(plans, (p) => p.plan.buffers.tempWritten === 0),
 					`${Formatter.format(c)}: no execution of the insert writes a temporary block, its ${plans.length} wrote ${Formatter.format(Arr.map(plans, (p) => p.plan.buffers.tempWritten))} blocks`
+				)
+				assert.ok(
+					Arr.every(plans, (p) => p.plan.actualRows === 1),
+					`${Formatter.format(c)}: each execution of an insert its outcome only counts answers one row, its count, whatever its share of the facts; its ${plans.length} answered ${Formatter.format(Arr.map(plans, (p) => p.plan.actualRows))} rows`
 				)
 			}
 			const store = yield* observedChange(db, change, attemptLabel, { kind: "none" })
