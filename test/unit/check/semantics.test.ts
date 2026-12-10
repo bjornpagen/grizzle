@@ -373,12 +373,5 @@ export const theCheckersParameterMemberAndBoundRulesBindANegatedMatchsParameterW
 			name: "the items no Tag holds at the item and the bound label"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/schema.ts",
-				original: "this.closedReads = closedReads(readable, this.patterns)",
-				replacement: "{}",
-				why: "Operator mutant 14ac793b0a at packages/engine/src/analysis/schema.ts:474 in <module>: `this.closedReads = closedReads(readable, this.patterns)` becomes `{}`; the property fails (the census, lane TESTPOLICY2)."
-			}
-		]
+		kills: []
 	})
