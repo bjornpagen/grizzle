@@ -60,6 +60,7 @@ export type {
 	LiveOf,
 	LiveSourceConfigShape,
 	LiveSourceService,
+	LoginBase,
 	LoginNamed,
 	NoDecoder,
 	PoolBounds,
