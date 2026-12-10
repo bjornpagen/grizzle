@@ -29,7 +29,7 @@ interface Typed {
 	readonly schema: Parameter["schema"]
 	readonly serialization:
 		| Pick<ContentSerialization, "kind" | "mediaType">
-		| Pick<StyleSerialization, "kind" | "nonStandardScalars" | "objectValued">
+		| Pick<StyleSerialization, "kind" | "nonStandard" | "objectValued">
 }
 
 export const formMedia = "application/x-www-form-urlencoded"
@@ -77,7 +77,7 @@ export const parameterInput = (
 			: { _tag: "String", repeated: false }
 	}
 
-	if (serialization.objectValued || serialization.nonStandardScalars !== undefined) {
+	if (serialization.objectValued || serialization.nonStandard.deepObjectScalars) {
 		return { _tag: "Json" }
 	}
 

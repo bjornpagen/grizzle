@@ -22,6 +22,7 @@ import {
 } from "effect"
 import type { SpecLine } from "#model/spec-section.ts"
 import { dispatchOrder, normalizeResponses, precedenceOrder } from "#normalize/responses.ts"
+import { statedDescription } from "#test/support/docs.ts"
 import { documentAt, entryText, lineGen, resolvedAt, token } from "#test/support/normalizing.ts"
 
 /** A Responses Object member name: every form of the key grammar, and names just outside it. */
@@ -664,7 +665,7 @@ export const actualOf = (sketch: ResponsesSketch) =>
 			cases: Arr.map(normalized.responses, (one) => ({
 				key: one.key,
 				pointer: String(one.origin.pointer),
-				description: Option.map(Option.fromUndefinedOr(one.docs.description), String),
+				description: Option.map(statedDescription(one.docs), String),
 				headers: Arr.map(
 					one.headers,
 					(each) => [String(each.name), each.required, each.deprecated] as const

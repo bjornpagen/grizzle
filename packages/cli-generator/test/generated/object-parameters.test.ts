@@ -88,8 +88,8 @@ export const objectJsonHelp = property.exhaust(finite(word(jsonInputs)), {
 		{
 			file: "packages/cli-generator/src/names/parameter-input.ts",
 			original:
-				"\tif (serialization.objectValued || serialization.nonStandardScalars !== undefined) {",
-			replacement: "\tif (serialization.nonStandardScalars !== undefined) {",
+				"\tif (serialization.objectValued || serialization.nonStandard.deepObjectScalars) {",
+			replacement: "\tif (serialization.nonStandard.deepObjectScalars) {",
 			why: "An object parameter's flag or positional shows no value name, only a JSON content one does; the property fails."
 		},
 		{

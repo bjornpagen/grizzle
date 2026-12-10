@@ -750,7 +750,7 @@ export const actualOf = (sketch: FormSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt(sketch.line, documentOf(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
-			nonStandard: sketch.brackets ? { deepObjectBrackets: true } : {},
+			nonStandard: { deepObjectBrackets: sketch.brackets, deepObjectScalars: false },
 			openapi: openapiOf[sketch.line],
 			pointer: bodyPointer
 		})
@@ -768,7 +768,9 @@ export const actualOf = (sketch: FormSketch) =>
 									allowReserved: Option.fromUndefinedOr(each.allowReserved)
 								})),
 								rows: Arr.map(rule.rows, String),
-								nonStandard: Option.fromUndefinedOr(rule.nonStandard)
+								nonStandard: rule.nonStandard.deepObjectBrackets
+									? Option.some("deepObjectBrackets")
+									: Option.none()
 							})),
 							refusedFields: Arr.map(found.refusedFields ?? [], String)
 						}))

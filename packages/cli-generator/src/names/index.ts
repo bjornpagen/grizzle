@@ -281,7 +281,8 @@ const groupNode = (tag: string, parent: string | undefined): Result.Result<Group
  * is walked once and shared.
  */
 const makeChains = (api: Api) => {
-	const declared = new Map(Arr.map(api.tags, (tag) => [tag.name, tag.parent] as const))
+	const parents = new Map(Arr.map(api.tagParents, (link) => [link.tag, link.parent] as const))
+	const declared = new Map(Arr.map(api.tags, (tag) => [tag, parents.get(tag)] as const))
 	const nodes = new Map<string, Result.Result<GroupNode, Code>>()
 	const nodeOf = (tag: string): Result.Result<GroupNode, Code> => {
 		const node = nodes.getOrInsertComputed(tag, () => groupNode(tag, declared.get(tag)))
@@ -403,7 +404,7 @@ const tagKeys = (
 	tag: (tag: string) => Chain
 ): ReadonlyMap<string, GroupNode> => {
 	const names = [
-		...Arr.map(api.tags, (declared) => declared.name),
+		...api.tags,
 		...Arr.flatMap(api.operations, (operation) => Arr.take(operation.tags, 1)),
 		...Arr.flatMap([...sites], (site) =>
 			site.override?.group === undefined ? [] : [site.override.group]

@@ -13,6 +13,7 @@ import {
 import type { Types } from "effect"
 import { itemMember, operationsOf, pathItems } from "#check/path-items.ts"
 import type { PathItem as ItemReading } from "#check/path-items.ts"
+import type { AuthorConfig } from "#model/author-config.ts"
 import { isMethodToken, isNonEmptyText, isPathTemplate, stripUnsafeText } from "#model/brands.ts"
 import type { MethodToken, PathTemplate, SafeText } from "#model/brands.ts"
 import { isRefusal, makeDiagnostic, pointerOrder } from "#model/diagnostic.ts"
@@ -24,6 +25,7 @@ import type {
 	Naming,
 	NamingAlias,
 	NamingHint,
+	NonStandard,
 	Operation,
 	Parameter,
 	RowId
@@ -41,7 +43,7 @@ import {
 	normalizeBody
 } from "#normalize/bodies.ts"
 import type { BodyNotReadable, BodySite } from "#normalize/bodies.ts"
-import { docsOf } from "#normalize/docs.ts"
+import { docsAt } from "#normalize/docs.ts"
 import { follow, nodeOption } from "#normalize/document-set.ts"
 import { authorChoiceCodes, normalizeParameter, ParameterOutcome } from "#normalize/parameters.ts"
 import type { ParameterNotReadable, ParameterSite } from "#normalize/parameters.ts"
@@ -52,6 +54,12 @@ import { effectiveServers, ServersOutcome } from "#normalize/servers.ts"
 import type { DeclaredServers, ServersContext } from "#normalize/servers.ts"
 import type { Resolution } from "#resolve/index.ts"
 import * as Read from "#runtime/read.ts"
+
+/** The author config's non-standard switches, each off where the config leaves it out (design 6.1, D-OQ1). */
+const switchesOf = (config: AuthorConfig): NonStandard => ({
+	deepObjectBrackets: config.nonStandard?.deepObjectBrackets === true,
+	deepObjectScalars: config.nonStandard?.deepObjectScalars === true
+})
 
 /**
  * The operations of the entry document and the diagnostics found assembling them. An operation
@@ -199,7 +207,7 @@ const operationFieldsOf = (node: JsonObject): Option.Option<OperationFields> =>
 		Result.getSuccess,
 		Option.map((read): OperationFields => ({
 			deprecated: Option.getOrElse(read.deprecated, () => false),
-			docs: docsOf(Option.getOrUndefined(read.description), Option.getOrUndefined(read.summary)),
+			docs: docsAt(node),
 			parameters: Option.getOrElse(read.parameters, (): ReadonlyArray<unknown> => []),
 			tags: Option.match(read.tags, {
 				onNone: () => [],
@@ -445,12 +453,7 @@ const withFormRules = Effect.fnUntraced(function* withFormRules(
 		return outcome
 	}
 
-	const { nonStandard, ...placed } = site
-	const bodySite: Types.Mutable<BodySite> = placed
-	if (nonStandard !== undefined) {
-		bodySite.nonStandard = nonStandard
-	}
-
+	const bodySite: Types.Mutable<BodySite> = { ...site }
 	const decided = yield* formContentRules(shared.resolution, bodySite, serialization.mediaType)
 	const diagnostics = [...outcome.diagnostics, ...decided.diagnostics]
 	if (FormContentOutcome.$is("Refused")(decided)) {
@@ -475,7 +478,7 @@ const parameterOutcome = Effect.fnUntraced(function* parameterOutcome(
 	raw: RawOperation,
 	entry: ParameterEntry
 ): Effect.fn.Return<ParameterOutcome, BodyNotReadable | ParameterNotReadable> {
-	const { nonStandard } = shared.context.config
+	const nonStandard = switchesOf(shared.context.config)
 	const { openapi } = shared.context
 	const read = (site: ParameterSite) =>
 		Effect.flatMap(normalizeParameter(shared.resolution, site), (normalized) =>
@@ -586,10 +589,11 @@ const assembleBody = Effect.fnUntraced(function* assembleBody(
 	/**
 	 * The author config's bracket switch reaches the body as it reaches the parameters.
 	 */
-	const { nonStandard } = shared.context.config
-	const site: Types.Mutable<BodySite> = { openapi: shared.context.openapi, operation, pointer }
-	if (nonStandard !== undefined) {
-		site.nonStandard = nonStandard
+	const site: Types.Mutable<BodySite> = {
+		nonStandard: switchesOf(shared.context.config),
+		openapi: shared.context.openapi,
+		operation,
+		pointer
 	}
 
 	const outcome = yield* normalizeBody(shared.resolution, site)

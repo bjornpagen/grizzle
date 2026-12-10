@@ -48,6 +48,7 @@ import type {
 	Body,
 	EncodingRule,
 	MediaAlternative,
+	NonStandard,
 	Operation,
 	Parameter,
 	ResponseCase,
@@ -58,6 +59,7 @@ import type {
 } from "#model/entities.ts"
 import { isJsonPointer } from "#model/pointer.ts"
 import { branded } from "#test/support/brands.ts"
+import { statedDescription, docsFrom, statedSummary } from "#test/support/docs.ts"
 
 const document = fixedDocumentUri("file:///help/openapi.json")
 
@@ -209,33 +211,29 @@ const STYLES: Arr.NonEmptyReadonlyArray<StyleSerialization["style"]> = [
 	"label"
 ]
 
-/** The markers the author config's switches leave on a serialization or an Encoding rule. */
-const marksGen: Gen<
-	Readonly<{ nonStandard?: "deepObjectBrackets"; nonStandardScalars?: "deepObjectScalars" }>
-> = (s) => ({
-	...(s.draw(
+/** The switches the author config leaves on a serialization or an Encoding rule. */
+const marksGen: Gen<Readonly<{ nonStandard: NonStandard }>> = (s) => {
+	const deepObjectBrackets = s.draw(
 		weighted([
 			[3, () => false],
 			[1, () => true]
 		])
 	)
-		? { nonStandard: "deepObjectBrackets" as const }
-		: {}),
-	...(s.draw(
+	const deepObjectScalars = s.draw(
 		weighted([
 			[3, () => false],
 			[1, () => true]
 		])
 	)
-		? { nonStandardScalars: "deepObjectScalars" as const }
-		: {})
-})
+
+	return { nonStandard: { deepObjectBrackets, deepObjectScalars } }
+}
 
 const parameterGen =
 	(location: Parameter["location"]): Gen<Parameter> =>
 	(s) => ({
 		deprecated: s.draw(boolean),
-		docs: {},
+		docs: { _tag: "Undocumented" },
 		location,
 		origin,
 		required: location === "path" || s.draw(boolean),
@@ -398,7 +396,7 @@ const bodyGen: Gen<Body> = (s) => ({
 	alternatives: s.draw(
 		uniqueArray(element(MEDIA_TYPES), alternativeGen("json"), { min: 0, max: 3 })
 	),
-	docs: {},
+	docs: { _tag: "Undocumented" },
 	origin,
 	required: s.draw(boolean),
 	rows: []
@@ -420,7 +418,7 @@ const responseGen: Gen<ResponseCase> = (s) => ({
 	alternatives: s.draw(
 		uniqueArray(element(MEDIA_TYPES), alternativeGen("json"), { min: 0, max: 2 })
 	),
-	docs: {},
+	docs: { _tag: "Undocumented" },
 	headers: s.draw(
 		uniqueArray(
 			element(["X-Request-ID", "ETag", "Retry-After"]),
@@ -489,16 +487,9 @@ const docsGen: Gen<Operation["docs"]> = (s) => {
 	const prose = long
 		? map(textGen, (start) => stripUnsafeText(`${start}${Str.repeat(LONG_PROSE)("x")}`))
 		: safeText
-	return {
-		...Option.match(s.draw(option(prose)), {
-			onNone: () => ({}),
-			onSome: (description) => ({ description })
-		}),
-		...Option.match(s.draw(option(safeText)), {
-			onNone: () => ({}),
-			onSome: (summary) => ({ summary })
-		})
-	}
+	const description = s.draw(option(prose))
+
+	return docsFrom(description, s.draw(option(safeText)))
 }
 
 const ROWS: Arr.NonEmptyReadonlyArray<RowId> = ["PRM-1", "ENC-3", "SCH-29"]
@@ -603,14 +594,8 @@ type Choice = "deepObjectBrackets" | "deepObjectScalars"
 
 const CHOICES: ReadonlyArray<Choice> = ["deepObjectBrackets", "deepObjectScalars"]
 
-const marksOf = (
-	marked: Readonly<{ nonStandard?: string; nonStandardScalars?: string }>
-): ReadonlyArray<Choice> =>
-	Arr.filter(CHOICES, (choice) =>
-		choice === "deepObjectBrackets"
-			? marked.nonStandard !== undefined
-			: marked.nonStandardScalars !== undefined
-	)
+const marksOf = (marked: Readonly<{ nonStandard: NonStandard }>): ReadonlyArray<Choice> =>
+	Arr.filter(CHOICES, (choice) => marked.nonStandard[choice])
 
 /** The switches design 6.1 says marked the element a flag writes: its parameter's, or the form rules of its body
  * property. */
@@ -647,13 +632,26 @@ const folded = (text: string): string =>
 		return { text: `${state.text}${added}`, inRun: breaking }
 	}).text
 
+/** The spec's help, read apart from the code: the description, or, where there is none, the summary, sanitized. */
+export const helpOf = (docs: HelpInput["operation"]["docs"]): SafeText =>
+	stripUnsafeText(
+		statedDescription(docs).pipe(
+			Option.orElse(() => statedSummary(docs)),
+			Option.getOrElse(() => "")
+		)
+	)
+
 /**
  * The spec's table line, read apart from the code: the summary, or, where there is none, the description's first
  * line, trimmed, up to and including the first `.`, `!` or `?` that ends the line or has a space after it; then
  * sanitized and folded onto one line.
  */
 export const tableLineOf = (docs: HelpInput["operation"]["docs"]): string => {
-	const [first] = Str.split("\n")(Str.trim(docs.description ?? ""))
+	const [first] = statedDescription(docs).pipe(
+		Option.getOrElse(() => ""),
+		Str.trim,
+		Str.split("\n")
+	)
 	const characters = Array.from(first)
 	const end = Arr.findFirstIndex(
 		characters,
@@ -666,7 +664,11 @@ export const tableLineOf = (docs: HelpInput["operation"]["docs"]): string => {
 		onSome: (at) => Arr.join(Arr.take(characters, at + 1), "")
 	})
 
-	return folded(stripUnsafeText(docs.summary ?? sentence))
+	return statedSummary(docs).pipe(
+		Option.getOrElse(() => sentence),
+		stripUnsafeText,
+		folded
+	)
 }
 
 export const isArgument = (flag: HelpFlag): boolean =>
@@ -1040,17 +1042,14 @@ export const featuresOf = (input: HelpInput): ReadonlyArray<Feature> => {
 	const usedSchemes = Arr.getSomes(Arr.map(uses, (use) => declared(use.scheme)))
 	const refusals = Arr.filter(input.diagnostics, (diagnostic) => diagnostic.severity === "refusal")
 	return [
-		...when(operation.docs.description !== undefined, "a description"),
+		...when(Option.isSome(statedDescription(operation.docs)), "a description"),
+		...when(operation.docs._tag === "Summarized", "a summary alone"),
+		...when(operation.docs._tag === "Undocumented", "no prose"),
 		...when(
-			operation.docs.description === undefined && operation.docs.summary !== undefined,
-			"a summary alone"
-		),
-		...when(
-			operation.docs.description === undefined && operation.docs.summary === undefined,
-			"no prose"
-		),
-		...when(
-			Arr.fromIterable(operation.docs.description ?? "").length >= LONG_PROSE,
+			Option.exists(
+				statedDescription(operation.docs),
+				(one) => Arr.fromIterable(one).length >= LONG_PROSE
+			),
 			"a long description"
 		),
 		...when(Arr.some(input.flags, isArgument), "a path argument"),

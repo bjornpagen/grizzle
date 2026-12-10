@@ -5,6 +5,7 @@ import { constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record } from "effect"
 import { checkSpecText } from "#check/index.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
+import { strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { hintDiscriminators, normalizeBody } from "#normalize/bodies.ts"
 import { documentAt, entryText, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
@@ -275,6 +276,7 @@ export const mappingActual = (sketch: MappingSketch) =>
 		const resolution = yield* resolvedAt(sketch.line, entryOf(sketch), members)
 		const findings = yield* checkSpecText(resolution)
 		const outcome = yield* normalizeBody(resolution, {
+			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: "/paths/~1a/post/requestBody"
 		})

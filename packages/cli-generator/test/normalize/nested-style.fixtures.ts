@@ -3,6 +3,7 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option } from "effect"
+import { strict } from "#model/entities.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
@@ -200,6 +201,7 @@ export const nestedStyleActual = (sketch: NestedStyleSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt("3.2", documentOf(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			nonStandard: strict,
 			openapi: openapiOf["3.2"],
 			pointer: "/paths/~1a/post/requestBody"
 		})

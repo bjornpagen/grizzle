@@ -3,6 +3,7 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Effect } from "effect"
+import { strict } from "#model/entities.ts"
 import { normalizeParameter } from "#normalize/parameters.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
@@ -135,6 +136,7 @@ export const actualOf = (sketch: DynamicSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt(sketch.line, documentOf(sketch), [])
 		const outcome = yield* normalizeParameter(resolution, {
+			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: "/paths/~1a~1{id}/get/parameters/0"
 		})

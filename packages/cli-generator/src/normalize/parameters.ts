@@ -10,15 +10,17 @@ import {
 	Result,
 	String as Str
 } from "effect"
-import type { AuthorConfig } from "#model/author-config.ts"
 import { isCookieName, isMediaType, isWireName, stripUnsafeText } from "#model/brands.ts"
 import type { MediaType, WireName } from "#model/brands.ts"
 import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import {
+	type Docs,
+	type NonStandard,
 	type Origin,
 	type Parameter,
 	type RowId,
+	strict,
 	type StyleName,
 	styleNames
 } from "#model/entities.ts"
@@ -27,19 +29,13 @@ import { firstLocated, flattenSchema } from "#model/schema-graph.ts"
 import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
-import { docsOf } from "#normalize/docs.ts"
-import {
-	childKey,
-	follow,
-	nodeOption,
-	originOf,
-	referenceIn,
-	schemaGraphOf
-} from "#normalize/document-set.ts"
+import { describedAt, docsOfUse, undocumented, useSiteOf } from "#normalize/docs.ts"
+import type { UseSite } from "#normalize/docs.ts"
+import { childKey, follow, nodeOption, originOf, schemaGraphOf } from "#normalize/document-set.ts"
 import { appliesDynamicKeyword, schemaKeyAt } from "#normalize/schemas.ts"
 import { keyOf } from "#resolve/canonical.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
-import type { Resolution, ResolvedReference } from "#resolve/index.ts"
+import type { Resolution } from "#resolve/index.ts"
 import {
 	anything,
 	array,
@@ -62,7 +58,7 @@ import type { Members, Reader, ReadIssues } from "#runtime/read.ts"
  * switches of the same name; absent is strict (design 6.1, D-OQ1).
  */
 export interface ParameterSite {
-	readonly nonStandard?: AuthorConfig["nonStandard"]
+	readonly nonStandard: NonStandard
 	readonly openapi: string
 	readonly operation?: DiagnosticOperation
 	readonly pointer: string
@@ -123,7 +119,7 @@ interface HeaderNode {
 	readonly allowReserved: boolean | undefined
 	readonly content: Members | undefined
 	readonly deprecated: boolean | undefined
-	readonly description: string | undefined
+	readonly docs: Docs
 	readonly explode: boolean | undefined
 	readonly required: boolean | undefined
 	readonly schema: unknown
@@ -166,7 +162,7 @@ const headerFields = (header: Members): Result.Result<HeaderNode, ReadIssues> =>
 			allowReserved: Option.getOrUndefined(read.allowReserved),
 			content: Option.getOrUndefined(read.content),
 			deprecated: Option.getOrUndefined(read.deprecated),
-			description: Option.getOrUndefined(read.description),
+			docs: Option.match(read.description, { onNone: () => undocumented, onSome: describedAt }),
 			explode: Option.getOrUndefined(read.explode),
 			required: Option.getOrUndefined(read.required),
 			schema: Option.getOrUndefined(read.schema),
@@ -362,8 +358,7 @@ interface StylePlan {
 	readonly allowReserved: boolean
 	readonly explode: boolean
 	readonly kind: "style"
-	readonly nonStandard?: "deepObjectBrackets"
-	readonly nonStandardScalars?: "deepObjectScalars"
+	readonly nonStandard: NonStandard
 	readonly row: RowId
 	readonly style: StyleName
 }
@@ -766,12 +761,6 @@ const deepObjectMarks = (
 	}
 }
 
-const markedPlan = (plan: StylePlan, marks: Marks): StylePlan => {
-	const bracketed: StylePlan = marks.nested ? { ...plan, nonStandard: "deepObjectBrackets" } : plan
-
-	return marks.scalars ? { ...bracketed, nonStandardScalars: "deepObjectScalars" } : bracketed
-}
-
 const decideStyle = (
 	node: ParameterNode,
 	line: SpecLine,
@@ -789,7 +778,12 @@ const decideStyle = (
 	if (location === "cookie") {
 		const findings = styleNotices(node, line, honored)
 
-		return decideCookie(line, { allowReserved, explode, style }, traits.multiple, findings)
+		return decideCookie(
+			line,
+			{ allowReserved, explode, nonStandard: strict, style },
+			traits.multiple,
+			findings
+		)
 	}
 
 	const deepRow =
@@ -827,6 +821,7 @@ const decideStyle = (
 		allowReserved,
 		explode: explode || Option.isSome(deepRow),
 		kind: "style",
+		nonStandard: { deepObjectBrackets: marks.value.nested, deepObjectScalars: marks.value.scalars },
 		row,
 		style
 	}
@@ -840,7 +835,7 @@ const decideStyle = (
 			...(marks.value.nested ? [bracketAuthorChoice] : []),
 			...(marks.value.scalars ? [scalarAuthorChoice] : [])
 		],
-		plan: markedPlan(plan, marks.value)
+		plan
 	})
 }
 
@@ -1029,9 +1024,9 @@ const sorted = (rows: readonly RowId[]): readonly RowId[] =>
 
 interface Source {
 	readonly node: ParameterNode
-	readonly reference: ResolvedReference | undefined
 	readonly related: readonly Related[]
 	readonly target: CanonicalKey
+	readonly useSite: UseSite
 }
 
 const read = (
@@ -1039,15 +1034,15 @@ const read = (
 	site: ParameterSite
 ): Result.Result<Source, ParameterNotReadable> => {
 	const use = { document: resolution.document, pointer: site.pointer }
-	const reference = referenceIn(resolution, use)
+	const useSite = useSiteOf(resolution, use)
 	const target = follow(resolution, use)
 
 	return readAt(resolution, target, readParameter).pipe(
 		Option.map((node) => ({
 			node,
-			reference,
-			related: reference === undefined ? [] : [target],
-			target
+			related: useSite._tag === "Inline" ? [] : [target],
+			target,
+			useSite
 		})),
 		Result.fromOption(
 			() => new ParameterNotReadable({ pointer: site.pointer, reason: "not-a-parameter" })
@@ -1412,9 +1407,9 @@ const branchesOf = (
 export const scalarCover = (
 	resolution: Resolution,
 	schema: CanonicalKey,
-	switches: AuthorConfig["nonStandard"]
+	switches: NonStandard
 ): ScalarCover => {
-	if (switches?.deepObjectScalars !== true) {
+	if (!switches.deepObjectScalars) {
 		return "strict"
 	}
 
@@ -1425,7 +1420,7 @@ export const scalarCover = (
 	}
 
 	const nested = kinds.has("nested")
-	if (kinds.has("mixed") || (nested && switches.deepObjectBrackets !== true)) {
+	if (kinds.has("mixed") || (nested && !switches.deepObjectBrackets)) {
 		return "uncovered"
 	}
 
@@ -1501,24 +1496,16 @@ const serializationOf = (
 
 	const honored = node.in === "query" && node.allowEmptyValue === true
 
-	const serialization = {
+	return {
 		allowReserved: plan.allowReserved,
 		explode: plan.explode,
 		kind: plan.kind,
+		nonStandard: plan.nonStandard,
 		objectValued: objectValue,
 		origin,
 		rows: sorted(honored ? [plan.row, "PRM-08"] : [plan.row]),
 		style: plan.style
 	}
-
-	const bracketed =
-		plan.nonStandard === undefined
-			? serialization
-			: { ...serialization, nonStandard: plan.nonStandard }
-
-	return plan.nonStandardScalars === undefined
-		? bracketed
-		: { ...bracketed, nonStandardScalars: plan.nonStandardScalars }
 }
 
 const parameterRows = (node: ParameterNode, plan: ContentPlan | StylePlan): readonly RowId[] => {
@@ -1546,14 +1533,14 @@ const build = Effect.fnUntraced(function* build(
 	named: Named,
 	mark: SensitiveMark
 ): Effect.fn.Return<Parameter> {
-	const { node, reference, target } = source
+	const { node, target, useSite } = source
 	const { plan, wireName } = named
 	const origin = yield* originOf({ document: resolution.document, pointer: site.pointer })
 	const objectValue = plan.kind === "style" && objectValued(resolution, source)
 
 	return {
 		deprecated: node.deprecated ?? false,
-		docs: docsOf(reference?.description ?? node.description, reference?.summary),
+		docs: docsOfUse(useSite, node.docs),
 		location: node.in,
 		origin,
 		required: node.required ?? false,
@@ -1667,7 +1654,7 @@ export const normalizeParameter = Effect.fnUntraced(function* normalizeParameter
 	const deepObject = source.node.in === "query" && source.node.style === "deepObject"
 	const values = valueTraits(resolution, schemaOf(source), deepObject)
 	const decision = decide(source.node, resolution.line, mediaOf(resolution, source), {
-		brackets: site.nonStandard?.deepObjectBrackets === true,
+		brackets: site.nonStandard.deepObjectBrackets,
 		multiple: carriesMultiple(resolution, source),
 		nested: nestsDeeply(resolution, source),
 		nonObject: values.nonObject,
@@ -1756,7 +1743,7 @@ export const partHeader = (
 		return unsupported("The header's content needs exactly one media type.")
 	}
 
-	const source: Source = { node, reference: referenceIn(resolution, site), related: [], target }
+	const source: Source = { node, related: [], target, useSite: useSiteOf(resolution, site) }
 	const built = serialize(node, resolution.line, mediaOf(resolution, source), {
 		brackets: false,
 		multiple: false,

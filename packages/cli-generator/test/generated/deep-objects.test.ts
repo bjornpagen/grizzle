@@ -54,7 +54,7 @@ const surfaceKill = (mode: Mode): Kill =>
 	Arr.contains(mode.switches, "brackets")
 		? {
 				file: "packages/cli-generator/src/normalize/bodies.ts",
-				original: '\treturn ctx.site.nonStandard?.deepObjectBrackets === true ? "mark" : "refuse"',
+				original: '\treturn ctx.site.nonStandard.deepObjectBrackets ? "mark" : "refuse"',
 				replacement: '\treturn "refuse"',
 				why: "A nested body field is refused though the bracket switch marks it, so it loses its flags and the update lists it under REFUSED; the property fails."
 			}

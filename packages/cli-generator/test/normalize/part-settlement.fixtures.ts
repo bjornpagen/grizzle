@@ -5,6 +5,7 @@ import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import type { EncodingRule } from "#model/entities.ts"
+import { strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { FormContentOutcome, formContentRules, normalizeBody } from "#normalize/bodies.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
@@ -190,7 +191,11 @@ export const settlementActual = (sketch: SettlementSketch) =>
 		if (sketch.carrier === "querystring") {
 			const outcome = yield* formContentRules(
 				resolution,
-				{ openapi: openapiOf[sketch.line], pointer: "/paths/~1a/get/parameters/0" },
+				{
+					nonStandard: strict,
+					openapi: openapiOf[sketch.line],
+					pointer: "/paths/~1a/get/parameters/0"
+				},
 				mediaKey("querystring")
 			)
 			const model: SettlementModel = {
@@ -203,6 +208,7 @@ export const settlementActual = (sketch: SettlementSketch) =>
 		}
 
 		const outcome = yield* normalizeBody(resolution, {
+			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: "/paths/~1a/post/requestBody"
 		})

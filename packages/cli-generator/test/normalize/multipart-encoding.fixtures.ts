@@ -16,6 +16,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { Digest } from "effect/crypto"
+import { strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
 import { documentAt, entryUri, lineGen, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
@@ -903,6 +904,7 @@ export const actualOf = (sketch: MultipartSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt(sketch.line, documentOf(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: bodyPointer
 		})
@@ -1588,6 +1590,7 @@ export const positionalActual = (sketch: PositionalSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt("3.2", positionalDocument(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			nonStandard: strict,
 			openapi: openapiOf["3.2"],
 			pointer: bodyPointer
 		})

@@ -15,6 +15,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Cause, Effect, Exit, Option, Order, String as Str } from "effect"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeParameter } from "#normalize/parameters.ts"
+import { statedDescription } from "#test/support/docs.ts"
 import {
 	documentAt,
 	lineGen,
@@ -1288,7 +1289,10 @@ export const actualOf = (sketch: ParameterSketch) =>
 		}
 		const single = yield* Effect.exit(
 			normalizeParameter(resolution, {
-				nonStandard,
+				nonStandard: {
+					deepObjectBrackets: Option.getOrElse(sketch.brackets, () => false),
+					deepObjectScalars: Option.getOrElse(sketch.scalars, () => false)
+				},
 				openapi: openapiOf[sketch.line],
 				pointer: parameterPointer(sketch)
 			})
@@ -1327,7 +1331,7 @@ export const actualOf = (sketch: ParameterSketch) =>
 								required: parameter.required,
 								deprecated: parameter.deprecated,
 								rows: Arr.map(parameter.rows, String),
-								description: Option.map(Option.fromUndefinedOr(parameter.docs.description), String),
+								description: Option.map(statedDescription(parameter.docs), String),
 								schemaKey: parameter.schema.key,
 								serialization:
 									serialization.kind === "content"
@@ -1343,8 +1347,12 @@ export const actualOf = (sketch: ParameterSketch) =>
 												allowReserved: serialization.allowReserved,
 												rows: Arr.map(serialization.rows, String),
 												objectValued: serialization.objectValued,
-												nonStandard: Option.fromUndefinedOr(serialization.nonStandard),
-												nonStandardScalars: Option.fromUndefinedOr(serialization.nonStandardScalars)
+												nonStandard: serialization.nonStandard.deepObjectBrackets
+													? Option.some("deepObjectBrackets")
+													: Option.none(),
+												nonStandardScalars: serialization.nonStandard.deepObjectScalars
+													? Option.some("deepObjectScalars")
+													: Option.none()
 											}
 							}
 						}

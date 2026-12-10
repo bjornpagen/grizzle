@@ -5,7 +5,13 @@ import { type SafeText, stripUnsafeText } from "#model/brands.ts"
 import { isRefusal } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { oauthFlowKinds, responseKeyText } from "#model/entities.ts"
-import type { DiscriminatorHint, Operation, Parameter, SecurityScheme } from "#model/entities.ts"
+import type {
+	DiscriminatorHint,
+	Docs,
+	Operation,
+	Parameter,
+	SecurityScheme
+} from "#model/entities.ts"
 import type { NonStandardChoice, NonStandardUse } from "#model/non-standard.ts"
 import { markedUses, nonStandardUses } from "#model/non-standard.ts"
 
@@ -142,6 +148,23 @@ const firstSentence = (text: string): string => {
 		onNone: () => first,
 		onSome: (found) => Str.slice(0, found.index + 1)(first)
 	})
+}
+
+/**
+ * An operation's prose: its help, its description else its summary, and its table line, its summary else its
+ * description's first sentence, on one line.
+ */
+const operationProse = (docs: Docs): CommandProse => {
+	switch (docs._tag) {
+		case "Undocumented":
+			return proseOf(stripUnsafeText(""), stripUnsafeText(""))
+		case "Described":
+			return proseOf(docs.description, stripUnsafeText(line(firstSentence(docs.description))))
+		case "Summarized":
+			return proseOf(docs.summary, stripUnsafeText(line(docs.summary)))
+		case "DescribedAndSummarized":
+			return proseOf(docs.description, stripUnsafeText(line(docs.summary)))
+	}
 }
 
 /**
@@ -679,12 +702,7 @@ export const operationHelp = (input: HelpInput): OperationHelp => {
 
 	return {
 		arguments: record(Arr.map(Arr.filter(input.flags, isArgument), noted(operation))),
-		prose: proseOf(
-			operation.docs.description ?? operation.docs.summary ?? stripUnsafeText(""),
-			stripUnsafeText(
-				line(operation.docs.summary ?? firstSentence(operation.docs.description ?? ""))
-			)
-		),
+		prose: operationProse(operation.docs),
 		flags: record(
 			Arr.map(
 				Arr.filter(input.flags, (flag) => !isArgument(flag)),

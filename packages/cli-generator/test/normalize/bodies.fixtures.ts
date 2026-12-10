@@ -19,8 +19,10 @@ import { Digest } from "effect/crypto"
 import { checkSpecText } from "#check/index.ts"
 import { generate } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
+import { strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { hintDiscriminators, normalizeBody } from "#normalize/bodies.ts"
+import { statedDescription } from "#test/support/docs.ts"
 import {
 	configUri,
 	documentAt,
@@ -560,6 +562,7 @@ export const actualOf = (sketch: BodySketch) =>
 		const document = documentOf(sketch)
 		const resolution = yield* resolvedAt(sketch.line, document, [])
 		const outcome = yield* normalizeBody(resolution, {
+			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: bodyPointer
 		})
@@ -570,10 +573,7 @@ export const actualOf = (sketch: BodySketch) =>
 					? {
 							kind: "implemented",
 							required: outcome.body.required,
-							description: Option.map(
-								Option.fromUndefinedOr(outcome.body.docs.description),
-								String
-							),
+							description: Option.map(statedDescription(outcome.body.docs), String),
 							alternatives: Arr.map(outcome.body.alternatives, (each): AlternativeModel => [
 								String(each.mediaType),
 								each.codec,
@@ -901,6 +901,7 @@ export const discriminatorActual = (sketch: DiscriminatorSketch) =>
 		const resolution = yield* resolvedAt(sketch.line, discriminatorDocument(sketch), [])
 		const findings = yield* checkSpecText(resolution)
 		const outcome = yield* normalizeBody(resolution, {
+			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: bodyPointer
 		})
@@ -1036,6 +1037,7 @@ export const sharedActual = (sketch: SharedSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt("3.1", sharedDocument(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			nonStandard: strict,
 			openapi: openapiOf["3.1"],
 			pointer: bodyPointer
 		})

@@ -61,6 +61,7 @@ import {
 import type { AuthorConfig } from "#model/author-config.ts"
 import { stripUnsafeText } from "#model/brands.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
+import { docsProse } from "#model/entities.ts"
 import type { Api, MediaAlternative, Operation, Parameter, ResponseCase } from "#model/entities.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
@@ -281,10 +282,8 @@ interface CommandContext {
 }
 
 /** A parameter's prose, its description, then its summary, each where it states it: the first is its help text. */
-const parameterDescription = (parameter: Parameter): ReadonlyArray<string> => [
-	...(parameter.docs.description === undefined ? [] : [parameter.docs.description]),
-	...(parameter.docs.summary === undefined ? [] : [parameter.docs.summary])
-]
+const parameterDescription = (parameter: Parameter): ReadonlyArray<string> =>
+	docsProse(parameter.docs)
 
 /** The notice step of a deprecated parameter's flag or argument (PRM-07); none for any other. */
 const deprecation = (parameter: Parameter, combinator: string, name: string): readonly Expr[] =>

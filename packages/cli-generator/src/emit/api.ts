@@ -61,6 +61,7 @@ import type {
 	EncodingRule,
 	EventContract,
 	MediaAlternative,
+	NonStandard,
 	Operation,
 	Parameter,
 	SecurityScheme,
@@ -421,15 +422,15 @@ const domainImport: Import = {
 }
 
 /** The bracket convention option, `brackets`: whether the model marks the entry (design 6.1). */
-const brackets = (marker: EncodingRule["nonStandard"]): readonly [string, Expr] => [
+const brackets = (switches: NonStandard): readonly [string, Expr] => [
 	"brackets",
-	bool(marker === "deepObjectBrackets")
+	bool(switches.deepObjectBrackets)
 ]
 
 /** The scalar switch's option, `scalars`: whether the model marks the entry (design 6.1 Scalar switch). */
-const scalars = (marker: EncodingRule["nonStandardScalars"]): readonly [string, Expr] => [
+const scalars = (switches: NonStandard): readonly [string, Expr] => [
 	"scalars",
-	bool(marker === "deepObjectScalars")
+	bool(switches.deepObjectScalars)
 ]
 
 /**
@@ -738,7 +739,7 @@ const parameterParts = (
 				brackets(serialization.nonStandard),
 				["explode", bool(explode)],
 				["required", required],
-				scalars(serialization.nonStandardScalars)
+				scalars(serialization.nonStandard)
 			])
 
 			return { call: fn(style, [wire, value, options]), input, list: "query" }
@@ -1413,7 +1414,7 @@ const formEncoding = (alternative: Pick<MediaAlternative, "encoding">, name: str
 				["allowReserved", bool(serialization.allowReserved ?? false)],
 				brackets(rule.nonStandard),
 				["explode", bool(serialization.explode ?? style === "form")],
-				scalars(rule.nonStandardScalars),
+				scalars(rule.nonStandard),
 				["style", str(style)]
 			])
 		}

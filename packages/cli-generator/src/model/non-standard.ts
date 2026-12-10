@@ -1,5 +1,5 @@
 import { Array as Arr } from "effect"
-import type { Origin, Serialization } from "#model/entities.ts"
+import type { NonStandard, Origin, Serialization } from "#model/entities.ts"
 
 /**
  * A switch of the author config's `nonStandard` (design 6.1, D-OQ1): the bracket convention or the
@@ -22,23 +22,18 @@ export interface NonStandardUse {
  * An element that can carry the markers: a `style` serialization or a form Encoding rule.
  */
 interface Markable {
-	readonly nonStandard?: "deepObjectBrackets" | undefined
-	readonly nonStandardScalars?: "deepObjectScalars" | undefined
+	readonly nonStandard: NonStandard
 	readonly origin: Origin
 }
 
 /**
- * The use sites of one marked element, one per marker it carries, bracket choice first. Help and
+ * The use sites of one marked element, one per switch it turns on, bracket choice first. Help and
  * the report both read the markers through this, so they cannot disagree.
  */
-export const markedUses = (element: Markable): readonly NonStandardUse[] => [
-	...(element.nonStandard === undefined
-		? []
-		: [{ choice: element.nonStandard, origin: element.origin }]),
-	...(element.nonStandardScalars === undefined
-		? []
-		: [{ choice: element.nonStandardScalars, origin: element.origin }])
-]
+export const markedUses = (element: Markable): readonly NonStandardUse[] =>
+	Arr.flatMap(nonStandardChoices, (choice) =>
+		element.nonStandard[choice] ? [{ choice, origin: element.origin }] : []
+	)
 
 /**
  * The use sites of a parameter serialization that the author config marked non-standard (design

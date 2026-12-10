@@ -5,25 +5,18 @@ import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import type { MediaAlternative, ResponseCase, RowId, StatusClass } from "#model/entities.ts"
 import { isSpecificationExtension } from "#model/extension.ts"
-import { stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import { encodingFields } from "#normalize/bodies.ts"
-import { docsOf } from "#normalize/docs.ts"
-import {
-	childKey,
-	follow,
-	memberNamesAt,
-	objectIn,
-	originOf,
-	referenceIn
-} from "#normalize/document-set.ts"
+import { docsAt, docsOfUse, useSiteOf } from "#normalize/docs.ts"
+import type { UseSite } from "#normalize/docs.ts"
+import { childKey, follow, memberNamesAt, objectIn, originOf } from "#normalize/document-set.ts"
 import { readEventContract } from "#normalize/event-stream.ts"
 import { headerMarks } from "#normalize/header-object.ts"
 import { headerPercentEncoding } from "#normalize/parameters.ts"
 import { schemaKeyAt } from "#normalize/schemas.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
-import type { Resolution, ResolvedReference } from "#resolve/index.ts"
+import type { Resolution } from "#resolve/index.ts"
 import { mediaEssence, sequentialCodecOf } from "#runtime-src/runtime/sequential.ts"
 
 /**
@@ -381,14 +374,8 @@ const headersOf = Effect.fnUntraced(function* headersOf(
  * A case's help text: its description and summary, a Reference Object's at the use site over the
  * Response Object's own, each made safe.
  */
-const caseDocsOf = (
-	response: JsonObject,
-	site: ResolvedReference | undefined
-): ResponseCase["docs"] =>
-	docsOf(
-		site?.description ?? stringMember(response, "description"),
-		site?.summary ?? stringMember(response, "summary")
-	)
+const caseDocsOf = (response: JsonObject, use: UseSite): ResponseCase["docs"] =>
+	docsOfUse(use, docsAt(response))
 
 /**
  * The case of the Responses Object member `text` under its key, read where its `$ref` leads: its
@@ -425,7 +412,7 @@ const caseOf = Effect.fnUntraced(function* caseOf(
 		],
 		value: {
 			alternatives: Arr.getSomes(Arr.map(alternatives, (alternative) => alternative.value)),
-			docs: caseDocsOf(response, referenceIn(resolution, site)),
+			docs: caseDocsOf(response, useSiteOf(resolution, site)),
 			headers: headers.value,
 			key,
 			origin: yield* originOf(site),

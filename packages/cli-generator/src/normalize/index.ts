@@ -4,11 +4,10 @@ import type { AuthorConfig } from "#model/author-config.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { sortDiagnostics } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
-import type { Api, Docs, Tag } from "#model/entities.ts"
+import type { Api, TagParent } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { rootPointer } from "#model/pointer.ts"
-import { docsOf } from "#normalize/docs.ts"
 import { collectInformational } from "#normalize/informational.ts"
 import { assembleOperations, distinctDiagnostics } from "#normalize/operations.ts"
 import type { OperationsError } from "#normalize/operations.ts"
@@ -45,40 +44,24 @@ export type NormalizeError = OperationsError | SchemaImportDefect
 const textOf = (object: JsonObject, name: string): Option.Option<string> =>
 	Option.filter(Record.get(object, name), Predicate.isString)
 
-/** The help text an Info or Tag Object gives: each of `description` and `summary` it holds as a string, made safe. */
-const objectDocsOf = (object: JsonObject): Docs =>
-	docsOf(
-		Option.getOrUndefined(textOf(object, "description")),
-		Option.getOrUndefined(textOf(object, "summary"))
-	)
+/** A Tag Object of the root's `tags` by its name, none when it is no object or names no tag. */
+const tagOf = (entry: Json): ReadonlyArray<Readonly<{ entry: JsonObject; name: string }>> =>
+	isObject(entry)
+		? textOf(entry, "name").pipe(
+				Option.filter(Str.isNonEmpty),
+				Option.match({ onNone: () => [], onSome: (name) => [{ entry, name }] })
+			)
+		: []
 
-/** A Tag Object of the root's `tags`, none when it is no object or names no tag. */
-const tagOf = (entry: Json): readonly Tag[] => {
-	if (!isObject(entry)) {
-		return []
-	}
-
-	return textOf(entry, "name").pipe(
-		Option.filter(Str.isNonEmpty),
-		Option.match({
-			onNone: () => [],
-			onSome: (name) => {
-				const described =
-					Option.isSome(textOf(entry, "description")) || Option.isSome(textOf(entry, "summary"))
-				const kind = textOf(entry, "kind")
-				const parent = textOf(entry, "parent")
-				return [
-					{
-						...(described ? { docs: objectDocsOf(entry) } : {}),
-						...(Option.isSome(kind) ? { kind: kind.value } : {}),
-						name,
-						...(Option.isSome(parent) ? { parent: parent.value } : {})
-					}
-				]
-			}
-		})
-	)
-}
+/**
+ * The 3.2 `parent` link a named Tag Object states, none when it states no parent. Of Tag Objects of one name, the last
+ * one's links are the tag's.
+ */
+const parentOf = (tag: Readonly<{ entry: JsonObject; name: string }>): ReadonlyArray<TagParent> =>
+	Option.match(textOf(tag.entry, "parent"), {
+		onNone: () => [],
+		onSome: (parent) => [{ parent, tag: tag.name }]
+	})
 
 /** The stored definitions by their `$defs` key, in key order. */
 const storeOf = (definitions: ReadonlyMap<string, Json>): JsonObject =>
@@ -121,16 +104,13 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 	const policy = yield* normalizeSecurityPolicy(resolution, schemes, { kind: "root" })
 	const rootLevel = rootServers(resolution.value, servers)
 	const informational = yield* collectInformational(resolution)
+	const tags = member("tags").pipe(
+		Option.filter(isArray),
+		Option.match({ onNone: () => [], onSome: (entries) => Arr.flatMap(entries, tagOf) })
+	)
 	const api: Api = {
 		documents: Arr.fromIterable(resolution.documents.keys()),
 		entry: resolution.document,
-		info: member("info").pipe(
-			Option.filter(isObject),
-			Option.match({
-				onNone: () => ({}),
-				onSome: objectDocsOf
-			})
-		),
 		informational,
 		line: resolution.line,
 		openapi,
@@ -144,13 +124,16 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 		},
 		securitySchemes: schemes.schemes,
 		servers: rootLevel.servers,
-		tags: member("tags").pipe(
-			Option.filter(isArray),
-			Option.match({
-				onNone: () => [],
-				onSome: (tags) => Arr.flatMap(tags, tagOf)
-			})
+		tagParents: Arr.flatMap(
+			Arr.filter(tags, (tag, index) =>
+				Option.contains(
+					Arr.findLastIndex(tags, (later) => later.name === tag.name),
+					index
+				)
+			),
+			parentOf
 		),
+		tags: Arr.map(tags, (tag) => tag.name),
 		webhooks: member("webhooks").pipe(
 			Option.filter(isObject),
 			Option.match({

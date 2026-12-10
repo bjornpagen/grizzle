@@ -26,24 +26,27 @@ import type { Diagnostic, DiagnosticInput, DiagnosticOperation } from "#model/di
 import type {
 	Body,
 	DiscriminatorHint,
+	Docs,
 	EncodingRule,
+	NonStandard,
 	Origin,
 	RowId,
 	StyleName
 } from "#model/entities.ts"
+import { strict } from "#model/entities.ts"
 import { childPointer, isPointerWithin } from "#model/pointer.ts"
 import { firstLocated, flattenSchema, Stop } from "#model/schema-graph.ts"
 import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
-import { docsOf } from "#normalize/docs.ts"
+import { describedAt, docsOfUse, undocumented, useSiteOf } from "#normalize/docs.ts"
+import type { UseSite } from "#normalize/docs.ts"
 import {
 	childKey,
 	follow,
 	nodeIn,
 	nodeOption,
 	originOf,
-	referenceIn,
 	schemaGraphOf,
 	settle
 } from "#normalize/document-set.ts"
@@ -64,7 +67,7 @@ import { appliesDynamicKeyword, schemaKeyAt } from "#normalize/schemas.ts"
 import { keyOf } from "#resolve/canonical.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
 import { allOfReferrers, mappingTarget } from "#resolve/index.ts"
-import type { Resolution, ResolvedReference } from "#resolve/index.ts"
+import type { Resolution } from "#resolve/index.ts"
 import * as Read from "#runtime-src/runtime/read.ts"
 import { mediaEssence } from "#runtime-src/runtime/sequential.ts"
 
@@ -74,10 +77,7 @@ import { mediaEssence } from "#runtime-src/runtime/sequential.ts"
  * opt-in switches of the same name; absent is strict (design 6.1, D-OQ1).
  */
 export interface BodySite {
-	readonly nonStandard?: {
-		readonly deepObjectBrackets?: boolean
-		readonly deepObjectScalars?: boolean
-	}
+	readonly nonStandard: NonStandard
 	readonly openapi: string
 	readonly operation?: DiagnosticOperation
 	readonly pointer: string
@@ -170,20 +170,28 @@ const noEncoding: EncodingNode = {
 
 interface RequestBodyNode {
 	readonly content: Read.Members
-	readonly description: string | undefined
-	readonly required: boolean | undefined
+	readonly docs: Docs
+	readonly required: boolean
 }
 
+/** A Request Body Object: its content, its description as its help text, and `required`, false where unstated. */
 const requestBodyObject: Read.Reader<RequestBodyNode> = (value) =>
 	Result.flatMap(Read.members(value), (object) =>
-		Read.struct(
-			object,
-			{
-				content: Read.member(object, "content", Read.members),
-				description: optional(object, "description", Read.string),
-				required: optional(object, "required", Read.boolean)
-			},
-			Read.anything
+		Result.map(
+			Read.struct(
+				object,
+				{
+					content: Read.member(object, "content", Read.members),
+					description: Read.optionalMember(object, "description", Read.string),
+					required: Read.optionalMember(object, "required", Read.boolean)
+				},
+				Read.anything
+			),
+			(read) => ({
+				content: read.content,
+				docs: Option.match(read.description, { onNone: () => undocumented, onSome: describedAt }),
+				required: Option.getOrElse(read.required, () => false)
+			})
 		)
 	)
 
@@ -709,8 +717,7 @@ interface PlainRule extends PlainNested {
 	readonly contentEncoding?: "base64"
 	readonly nested?: readonly PlainNested[]
 	readonly nestedItem?: PlainNested
-	readonly nonStandard?: "deepObjectBrackets"
-	readonly nonStandardScalars?: "deepObjectScalars"
+	readonly nonStandard: NonStandard
 	readonly origin: Origin
 	readonly rows: ReadonlyArray<RowId>
 	readonly serialization?: PlainSerialization
@@ -749,9 +756,9 @@ const multipartKindOf = (base: string): MultipartKind =>
 interface Context {
 	readonly graph: SchemaGraph<CanonicalKey>
 	readonly line: SpecLine
-	readonly reference: ResolvedReference | undefined
 	readonly resolution: Resolution
 	readonly site: BodySite
+	readonly useSite: UseSite
 }
 
 /**
@@ -1586,6 +1593,7 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 	const rule: PlainRule = {
 		contentType: content.contentType,
 		headers: headers.value.headers,
+		nonStandard: strict,
 		origin: yield* originOf(input.actual),
 		rows: sorted([
 			...content.rows,
@@ -2301,7 +2309,7 @@ const deepObjectOf = (
 		return "none"
 	}
 
-	return ctx.site.nonStandard?.deepObjectBrackets === true ? "mark" : "refuse"
+	return ctx.site.nonStandard.deepObjectBrackets ? "mark" : "refuse"
 }
 
 /**
@@ -2385,6 +2393,7 @@ const formRule = Effect.fnUntraced(function* formRule(
 			value: {
 				contentType,
 				headers: [],
+				nonStandard: strict,
 				origin: yield* originOf(input.actual),
 				rows: sorted([...rows, ...lineRows]),
 				target: input.target
@@ -2423,12 +2432,11 @@ const formRule = Effect.fnUntraced(function* formRule(
 		value: {
 			contentType: [],
 			headers: [],
+			nonStandard: { deepObjectBrackets: marked, deepObjectScalars: covered },
 			origin: yield* originOf(input.actual),
 			rows: sorted([...rows, "ENC-12", ...lineRows]),
 			target: input.target,
-			serialization,
-			...(marked ? { nonStandard: "deepObjectBrackets" as const } : {}),
-			...(covered ? { nonStandardScalars: "deepObjectScalars" as const } : {})
+			serialization
 		}
 	})
 })
@@ -2683,19 +2691,20 @@ const toDiagnostics = (
 		 * Placed away from its own location, the element names it first; under a referenced body,
 		 * the same place below the body's content entry follows.
 		 */
-		const moved = ctx.reference !== undefined || Option.isSome(viaEntry)
-		const bodyEntry = ctx.reference === undefined ? [] : Option.toArray(viaEntry)
+		const inline = ctx.useSite._tag === "Inline"
+		const moved = !inline || Option.isSome(viaEntry)
+		const bodyEntry = inline ? [] : Option.toArray(viaEntry)
 		const related = [...(moved ? [item.at] : []), ...bodyEntry, ...item.related]
 
 		return makeDiagnostic({
 			...reportOf(item),
 			code: item.code,
-			document: ctx.reference === undefined ? own.document : ctx.resolution.document,
+			document: inline ? own.document : ctx.resolution.document,
 			element: item.element,
 			message: item.message,
 			openapi: ctx.site.openapi,
 			operation: ctx.site.operation,
-			pointer: ctx.reference === undefined ? own.pointer : ctx.site.pointer,
+			pointer: inline ? own.pointer : ctx.site.pointer,
 			related: related.length > 0 ? related : undefined,
 			specSection: specSectionUrl(ctx.line, item.anchor)
 		})
@@ -2912,7 +2921,7 @@ export const normalizeBody = Effect.fnUntraced(function* normalizeBody(
 	site: BodySite
 ): Effect.fn.Return<BodyOutcome, BodyNotReadable> {
 	const use = { document: resolution.document, pointer: site.pointer }
-	const reference = referenceIn(resolution, use)
+	const useSite = useSiteOf(resolution, use)
 	const target = follow(resolution, use)
 	const node = yield* nodeIn(resolution, target).pipe(
 		Effect.flatMap((json) => Effect.fromResult(requestBodyObject(json))),
@@ -2923,11 +2932,11 @@ export const normalizeBody = Effect.fnUntraced(function* normalizeBody(
 	const ctx: Context = {
 		graph: schemaGraphOf(resolution),
 		line: resolution.line,
-		reference,
 		resolution,
-		site
+		site,
+		useSite
 	}
-	const required = node.required ?? false
+	const { required } = node
 	const keys = Record.keys(node.content)
 	if (keys.length === 0) {
 		const empty = emptyContent(resolution.line, childKey(target, "content"))
@@ -2953,7 +2962,7 @@ export const normalizeBody = Effect.fnUntraced(function* normalizeBody(
 
 	const body: Body = {
 		alternatives,
-		docs: docsOf(reference?.description ?? node.description, reference?.summary),
+		docs: docsOfUse(useSite, node.docs),
 		origin: yield* originOf(use),
 		required,
 		rows: ["RQB-01", "RQB-03", "RQB-04"]
@@ -2996,13 +3005,12 @@ export const formContentRules = Effect.fnUntraced(function* formContentRules(
 	}
 
 	const use = { document: resolution.document, pointer: site.pointer }
-	const reference = referenceIn(resolution, use)
 	const ctx: Context = {
 		graph: schemaGraphOf(resolution),
 		line: resolution.line,
-		reference,
 		resolution,
-		site
+		site,
+		useSite: useSiteOf(resolution, use)
 	}
 	const mediaSite = childKey(follow(resolution, use), "content", mediaType)
 	const media = yield* readMedia(resolution, mediaSite)

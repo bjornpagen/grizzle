@@ -26,6 +26,7 @@ import {
 	type Feature,
 	featuresOf,
 	helpFindings,
+	helpOf,
 	helpInputGen,
 	isArgument,
 	sectionsOf,
@@ -103,10 +104,7 @@ export const helpFacts = property.explore(helpInputGen, {
 					findings: helpFindings(input, help)
 				},
 				fieldsAre({
-					prose: proseExpected(
-						stripUnsafeText(operation.docs.description ?? operation.docs.summary ?? ""),
-						tableLineOf(operation.docs)
-					),
+					prose: proseExpected(helpOf(operation.docs), tableLineOf(operation.docs)),
 					sections: sectionsOf(input),
 					arguments: setOf(Arr.map(Arr.filter(input.flags, isArgument), (flag) => flag.name)),
 					flags: setOf(
@@ -143,18 +141,15 @@ export const helpFacts = property.explore(helpInputGen, {
 		},
 		{
 			file: "packages/cli-generator/src/emit/help.ts",
-			original:
-				'\t\t\toperation.docs.description ?? operation.docs.summary ?? stripUnsafeText(""),',
-			replacement:
-				'\t\t\toperation.docs.summary ?? operation.docs.description ?? stripUnsafeText(""),',
+			original: "\t\t\treturn proseOf(docs.description, stripUnsafeText(line(docs.summary)))",
+			replacement: "\t\t\treturn proseOf(docs.summary, stripUnsafeText(line(docs.summary)))",
 			why: "Help's description is taken from the summary before the description, so an operation with both shows its summary as its help; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/emit/help.ts",
-			original:
-				'\t\t\t\tline(operation.docs.summary ?? firstSentence(operation.docs.description ?? ""))',
+			original: "\t\t\treturn proseOf(docs.description, stripUnsafeText(line(docs.summary)))",
 			replacement:
-				'\t\t\t\tline(operation.docs.description === undefined ? (operation.docs.summary ?? "") : firstSentence(operation.docs.description))',
+				"\t\t\treturn proseOf(docs.description, stripUnsafeText(line(firstSentence(docs.description))))",
 			why: "The command table's line is taken from the description's first sentence before the summary, so an operation with both shows the wrong line; the property fails."
 		},
 		{

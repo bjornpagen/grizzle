@@ -31,6 +31,7 @@ import {
 	isWireName,
 	stripUnsafeText
 } from "#model/brands.ts"
+import { strict } from "#model/entities.ts"
 import type { Api, Body, Operation, Origin, Parameter, ResponseCase } from "#model/entities.ts"
 import { formatPointer } from "#model/pointer.ts"
 import { fixedNamespaces, groupModuleNames, rootModuleNames } from "#names/domain.ts"
@@ -118,7 +119,7 @@ const parameterOf = (
 	index: number
 ): Parameter => ({
 	deprecated: false,
-	docs: {},
+	docs: { _tag: "Undocumented" },
 	location: parameter.location,
 	origin: origin([...home, "parameters", String(index)]),
 	required: parameter.location === "path",
@@ -128,6 +129,7 @@ const parameterOf = (
 		allowReserved: false,
 		explode: parameter.location === "query",
 		kind: "style",
+		nonStandard: strict,
 		objectValued: false,
 		origin: origin([...home, "parameters", String(index)]),
 		rows: [],
@@ -158,7 +160,7 @@ const bodyOf = (
 				schema: { key: body.schema }
 			}
 		],
-		docs: {},
+		docs: { _tag: "Undocumented" },
 		origin: origin([...home, "requestBody"]),
 		required: true,
 		rows: []
@@ -181,7 +183,7 @@ const streamOf = (home: ReadonlyArray<string>): ResponseCase => ({
 			rows: []
 		}
 	],
-	docs: {},
+	docs: { _tag: "Undocumented" },
 	headers: [],
 	key: { _tag: "Code", code: 200 },
 	origin: origin([...home, "responses", "200"]),
@@ -192,7 +194,7 @@ const operationOf = (op: OperationSketch): Operation => {
 	const home = operationTokens(op)
 	return {
 		deprecated: false,
-		docs: {},
+		docs: { _tag: "Undocumented" },
 		key: { method: branded(isMethodToken, op.method), path: branded(isPathTemplate, op.path) },
 		origin: origin(home),
 		parameters: Arr.map(op.parameters, (parameter, index) => parameterOf(home, parameter, index)),
@@ -212,10 +214,16 @@ const operationOf = (op: OperationSketch): Operation => {
 	}
 }
 
+/** The declared tags of a case: its operations' tags and every tag of a parent link, each once. */
+const tagsOf = (c: PlanCase): ReadonlyArray<string> =>
+	Arr.dedupe([
+		...Arr.flatMap(c.operations, (op) => op.tags),
+		...Arr.flatMap(c.parents, ([tag, parent]) => [parent, tag])
+	])
+
 const apiOf = (c: PlanCase): Api => ({
 	documents: [fixedDocumentUri(document)],
 	entry: fixedDocumentUri(document),
-	info: {},
 	informational: [],
 	webhooks: [],
 	line: "3.1",
@@ -226,20 +234,13 @@ const apiOf = (c: PlanCase): Api => ({
 	schemas: { defs: DEFS, origin: origin(["components", "schemas"]), rows: [] },
 	securitySchemes: [],
 	servers: [],
-	tags: Arr.map(
-		Arr.dedupe([
-			...Arr.flatMap(c.operations, (op) => op.tags),
-			...Arr.flatMap(c.parents, ([tag, parent]) => [parent, tag])
-		]),
-		(name) =>
-			Option.match(
-				Arr.findFirst(c.parents, ([tag]) => tag === name),
-				{
-					onNone: () => ({ name }),
-					onSome: ([, parent]) => ({ name, parent })
-				}
-			)
-	)
+	tagParents: Arr.flatMap(tagsOf(c), (tag) =>
+		Option.match(
+			Arr.findFirst(c.parents, ([child]) => child === tag),
+			{ onNone: () => [], onSome: ([, parent]) => [{ parent, tag }] }
+		)
+	),
+	tags: tagsOf(c)
 })
 
 const configJsonOf = (c: PlanCase): Json => ({

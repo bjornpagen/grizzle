@@ -8,6 +8,7 @@ import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { element, finite, type FiniteSpace } from "@bjornpagen/testing/gen"
 import { Array as Arr, Result, String as Str } from "effect"
 import { defsRef } from "#model/defs-ref.ts"
+import { strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { flattenBody } from "#names/flatten.ts"
 import { parameterInput } from "#names/parameter-input.ts"
@@ -109,7 +110,7 @@ const parameterRead = (c: StoreCase): ReadonlyArray<string> => [
 		parameterInput(storeOf(c), lineOf(c), {
 			location: "query",
 			schema: { key: "Leaf" },
-			serialization: { kind: "style", objectValued: false }
+			serialization: { kind: "style", nonStandard: strict, objectValued: false }
 		})
 	)
 ]

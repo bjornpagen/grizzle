@@ -3,6 +3,7 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
+import { strict } from "#model/entities.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
@@ -124,6 +125,7 @@ export const dynamicBodyActual = (sketch: DynamicBodySketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt(sketch.line, documentOf(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: "/paths/~1a/post/requestBody"
 		})

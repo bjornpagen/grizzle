@@ -13,6 +13,7 @@ import type {
 	WireName
 } from "#model/brands.ts"
 import type { JsonObject } from "#model/json-tree.ts"
+import type { NonStandardChoice } from "#model/non-standard.ts"
 import type { JsonPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 
@@ -30,8 +31,26 @@ export const isRowId = (text: string): text is RowId => rowIdPattern.test(text)
 /** Where an entity came from: a document of the set and the RFC 6901 pointer of its use site. */
 export type Origin = Readonly<{ document: DocumentUri; pointer: JsonPointer }>
 
-/** Help text for an element: the document gives either, both or neither. */
-export type Docs = Readonly<{ description?: SafeText; summary?: SafeText }>
+/** Help text for an element: the document states its description, its summary, both or neither. */
+export type Docs =
+	| Readonly<{ _tag: "Undocumented" }>
+	| Readonly<{ _tag: "Described"; description: SafeText }>
+	| Readonly<{ _tag: "Summarized"; summary: SafeText }>
+	| Readonly<{ _tag: "DescribedAndSummarized"; description: SafeText; summary: SafeText }>
+
+/** An element's prose: its description, then its summary, each where the document states it. */
+export const docsProse = (docs: Docs): ReadonlyArray<SafeText> => {
+	switch (docs._tag) {
+		case "Undocumented":
+			return []
+		case "Described":
+			return [docs.description]
+		case "Summarized":
+			return [docs.summary]
+		case "DescribedAndSummarized":
+			return [docs.description, docs.summary]
+	}
+}
 
 /** A reference into the one `SchemaStore` by its `$defs` key. */
 type SchemaRef = Readonly<{ key: string }>
@@ -54,15 +73,15 @@ export const styleNames = [
 export type StyleName = (typeof styleNames)[number]
 
 /**
- * The non-standard serializations the author config opted into for one entry (design 6.1, D-OQ1 (b)), one marker
- * per switch: `nonStandard` (`deepObjectBrackets`) sends a `deepObject` value's nested members in the bracket
- * convention; `nonStandardScalars` (`deepObjectScalars`) sends a scalar `deepObject` value as `name=value`. Set only
- * from the author config, never defaulted or inferred; absent is strict.
+ * The non-standard serializations the author config turned on for one entry (design 6.1, D-OQ1 (b)), by switch:
+ * `deepObjectBrackets` sends a `deepObject` value's nested members in the bracket convention; `deepObjectScalars`
+ * sends a scalar `deepObject` value as `name=value`. Each is true only where the author config turns it on and the
+ * entry needs it, never defaulted or inferred; false is strict.
  */
-type NonStandard = Readonly<{
-	nonStandard?: "deepObjectBrackets"
-	nonStandardScalars?: "deepObjectScalars"
-}>
+export type NonStandard = Readonly<Record<NonStandardChoice, boolean>>
+
+/** The switches of an entry sent as the specification defines it. */
+export const strict: NonStandard = { deepObjectBrackets: false, deepObjectScalars: false }
 
 /**
  * A response Header Object by name, with its `required` and `deprecated` marks (HDR-03, HDR-04); absent in the
@@ -74,16 +93,16 @@ type ResponseHeader = Readonly<{ deprecated: boolean; name: HeaderName; required
  * A parameter written in `style` form. `objectValued` says the schema, through `$ref`, admits only objects (design
  * 6.1): the operator gives the value as JSON, which the runtime expands by its style.
  */
-export type StyleSerialization = NonStandard &
-	Readonly<{
-		allowReserved: boolean
-		explode: boolean
-		kind: "style"
-		objectValued: boolean
-		origin: Origin
-		rows: Rows
-		style: StyleName
-	}>
+export type StyleSerialization = Readonly<{
+	allowReserved: boolean
+	explode: boolean
+	kind: "style"
+	nonStandard: NonStandard
+	objectValued: boolean
+	origin: Origin
+	rows: Rows
+	style: StyleName
+}>
 
 /**
  * A parameter written in `content` form. `encoding` holds the rules of a 3.2 `querystring` parameter's
@@ -140,18 +159,18 @@ type NestedEncodingRule = Readonly<{
  * fields as it states them, its style always a query style (normalize refuses any other); a multipart part sent by its
  * style holds none, its pairs sent under the `text/plain` its `contentType` names (ENC-40).
  */
-export type EncodingRule = NonStandard &
-	Readonly<{
-		contentEncoding?: "base64"
-		contentType: ReadonlyArray<MediaRange>
-		headers: ReadonlyArray<PartHeader>
-		nested?: ReadonlyArray<NestedEncodingRule>
-		nestedItem?: NestedEncodingRule
-		origin: Origin
-		rows: Rows
-		serialization?: ExplicitStyle
-		target: EncodingTarget
-	}>
+export type EncodingRule = Readonly<{
+	contentEncoding?: "base64"
+	contentType: ReadonlyArray<MediaRange>
+	headers: ReadonlyArray<PartHeader>
+	nested?: ReadonlyArray<NestedEncodingRule>
+	nestedItem?: NestedEncodingRule
+	nonStandard: NonStandard
+	origin: Origin
+	rows: Rows
+	serialization?: ExplicitStyle
+	target: EncodingTarget
+}>
 
 /**
  * One branch of a discriminated body: its composition `index`, the entry component it names when its `$ref` chain
@@ -477,14 +496,13 @@ export type Operation = Readonly<{
 	tags: ReadonlyArray<SafeText>
 }>
 
-/** A Tag Object: its name, its help text, and its 3.2 `kind` and `parent`. */
-export type Tag = Readonly<{ docs?: Docs; kind?: string; name: string; parent?: string }>
+/** A 3.2 `parent` link of a Tag Object: the tag and the tag it nests under. A tag of no link sits at the top level. */
+export type TagParent = Readonly<{ parent: string; tag: string }>
 
 /** The normalized model of one API document set. */
 export type Api = Readonly<{
 	documents: ReadonlyArray<DocumentUri>
 	entry: DocumentUri
-	info: Docs
 	informational: ReadonlyArray<Informational>
 	line: SpecLine
 	openapi: string
@@ -494,7 +512,10 @@ export type Api = Readonly<{
 	schemas: SchemaStore
 	securitySchemes: ReadonlyArray<SecurityScheme>
 	servers: ReadonlyArray<Server>
-	tags: ReadonlyArray<Tag>
+	/** The 3.2 `parent` links of the declared tags, in declaration order. */
+	tagParents: ReadonlyArray<TagParent>
+	/** The names of the root's Tag Objects, in declaration order. */
+	tags: ReadonlyArray<string>
 	/** The names of the document's webhooks, in document order: informational, never a command (DOC-08). */
 	webhooks: ReadonlyArray<string>
 }>

@@ -132,7 +132,7 @@ const namingOf = (op: OperationSketch): Option.Option<Naming> => {
 
 const operationOf = (op: OperationSketch): Operation => ({
 	deprecated: false,
-	docs: {},
+	docs: { _tag: "Undocumented" },
 	key: { method: branded(isMethodToken, "GET"), path: branded(isPathTemplate, pathOf(op)) },
 	origin: origin(homeOf(op)),
 	parameters: [],
@@ -277,7 +277,6 @@ export const actualOf = (c: ReadonlyArray<OperationSketch>) =>
 		const api: Api = {
 			documents: [document],
 			entry: document,
-			info: {},
 			informational: [],
 			webhooks: [],
 			line: "3.1",
@@ -288,7 +287,8 @@ export const actualOf = (c: ReadonlyArray<OperationSketch>) =>
 			schemas: { defs: {}, origin: origin(formatPointer(["components", "schemas"])), rows: [] },
 			securitySchemes: [],
 			servers: [],
-			tags: Arr.map(Arr.dedupe(Arr.flatMap(c, (op) => op.tags)), (name) => ({ name }))
+			tagParents: [],
+			tags: Arr.dedupe(Arr.flatMap(c, (op) => op.tags))
 		}
 		const configDocument = fixedDocumentUri("file:///spec/author-config.json")
 		const config = yield* decodeAuthorConfig(configJsonOf(c), { document: configDocument })

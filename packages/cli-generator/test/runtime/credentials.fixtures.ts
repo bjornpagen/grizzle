@@ -2118,7 +2118,7 @@ export const actualAuth = (drawn: AuthHelp): string => {
 	}))
 	const operation: Operation = {
 		deprecated: false,
-		docs: {},
+		docs: { _tag: "Undocumented" },
 		key: { method: branded(isMethodToken, "GET"), path: branded(isPathTemplate, "/x") },
 		origin,
 		parameters: [],

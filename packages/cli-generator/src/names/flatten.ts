@@ -475,7 +475,7 @@ const positionalPartsOf = (encoding: MediaAlternative["encoding"]): ReadonlySet<
 const scalarFieldsOf = (encoding: MediaAlternative["encoding"]): ReadonlySet<string> =>
 	new Set(
 		Arr.flatMap(encoding, (rule) =>
-			rule.nonStandardScalars !== undefined && rule.target.kind === "property"
+			rule.nonStandard.deepObjectScalars && rule.target.kind === "property"
 				? [rule.target.name]
 				: []
 		)

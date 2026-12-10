@@ -143,10 +143,8 @@ const ruleOf = (name: WireName, kind: "base64" | "scalars"): EncodingRule => ({
 	headers: [],
 	...(kind === "base64"
 		? { contentEncoding: "base64" as const }
-		: {
-				nonStandardScalars: "deepObjectScalars" as const,
-				serialization: { explode: true, style: "deepObject" as const }
-			}),
+		: { serialization: { explode: true, style: "deepObject" as const } }),
+	nonStandard: { deepObjectBrackets: false, deepObjectScalars: kind === "scalars" },
 	origin: {
 		document: fixedDocumentUri("file:///spec.json"),
 		pointer: formatPointer(["encoding", name])
