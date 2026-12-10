@@ -137,10 +137,10 @@ export const typedRowsAtBindRefuseToReadAQueryRebuiltFromItsDescription = proper
 			{
 				file: "packages/engine/src/lower/conservative/group/index.ts",
 				original:
-					'\tread.kind === "aggregateOnly"\n\t\t? { rows: "oneRow", groupBy: [read.present] }',
+					'\t\tcase "aggregateOnly":\n\t\t\treturn { rows: "oneRow", groupBy: [read.present] }\n',
 				replacement:
-					'\tread.kind !== "aggregateOnly"\n\t\t? { rows: "oneRow", groupBy: [read.present] }',
-				why: "Operator mutant at packages/engine/src/lower/conservative/group/index.ts in groupingOf: `===` becomes `!==`, so a fold with group keys groups by the carried constant it has none of and an aggregate-only fold by its keys, of which it has none; the property fails (the census, lane TESTPOLICY2)."
+					'\t\tcase "aggregateOnly":\n\t\t\treturn { rows: "grouped", groupBy: node.keys.map((k) => columnIn(read.bound, k)) }\n',
+				why: "Arm mutant at packages/engine/src/lower/conservative/group/index.ts in groupingOf: an aggregate-only fold groups by its keys, of which it has none, so it is one row over no row of its input; the property fails (the census, lane TESTPOLICY2)."
 			}
 		]
 	}
@@ -172,7 +172,7 @@ export const typedRowsAtBindDecodeEachHeadingGroupOfAHeterogeneousUnionAsItsOwnR
 				original:
 					'{\n\t\t\tconst input: S["node"] = yield n.input\n\t\t\tconst out = n.out.map((o) => ({ name: o.name, expr: m.expr(o.expr) }))\n\t\t\treturn { ...n, input, out, meta: m.meta(n.meta) }\n\t\t}\n\t\tcase "SemiJoin":\n\t\tcase "MarkJoin": {\n\t\t\tconst left: S["node"] = yield n.left\n\t\t\tconst right: S["node"] = yield n.right\n\t\t\tconst on = n.on.map((e) => m.expr(e))\n\t\t\treturn { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }\n\t\t}',
 				replacement:
-					'{    const left: S["node"] = yield n.left    const right: S["node"] = yield n.right    const on = n.on.map((e) => m.expr(e))    return { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }   }   case "SemiJoin":   case "MarkJoin": {    const input: S["node"] = yield n.input    const out = n.out.map((o) => ({ name: o.name, expr: m.expr(o.expr) }))    return { ...n, input, out, meta: m.meta(n.meta) }   }',
+					'{\n\t\t\tconst left: S["node"] = yield n.left\n\t\t\tconst right: S["node"] = yield n.right\n\t\t\tconst on = n.on.map((e) => m.expr(e))\n\t\t\treturn { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }\n\t\t}\n\t\tcase "SemiJoin":\n\t\tcase "MarkJoin": {\n\t\t\tconst input: S["node"] = yield n.input\n\t\t\tconst out = n.out.map((o) => ({ name: o.name, expr: m.expr(o.expr) }))\n\t\t\treturn { ...n, input, out, meta: m.meta(n.meta) }\n\t\t}',
 				why: 'Operator mutant ce9b2811c1 at packages/engine/src/ir/rel.ts:1528 in mapNode: `{    const input: S["node"] = yield n.input    const out = n.out.map((o) => ({ name: o.name, expr: m.expr(o.expr) }))    return { ...n, input, out, meta: m.meta(n.meta) }   }   case "SemiJoin": {    const left: S["node"] = yield n.left    const right: S["node"] = yield n.right    const on = n.on.map((e) => m.expr(e))    return { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }   }` becomes `{    const left: S["node"] = yield n.left    const right: S["node"] = yield n.right    const on = n.on.map((e) => m.expr(e))    return { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }   }   case "SemiJoin":   case "MarkJoin": {    const input: S["node"] = yield n.input    const out = n.out.map((o) => ({ name: o.name, expr: m.expr(o.expr) }))    return { ...n, input, out, meta: m.meta(n.meta) }   }`; the property fails (the census, lane TESTPOLICY2).'
 			}
 		]

@@ -488,8 +488,9 @@ export const branchRemovalAFoldOverAnEmptyInputIsTheEmptyRelationWithKeysOrWitho
 		kills: [
 			{
 				file: "packages/engine/src/ir/rel.ts",
-				original: '\t\tcase "Group":\n\t\tcase "Step":\n',
-				replacement: '\t\tcase "Step":\n',
+				original:
+					'\t\t\treturn n.over.kind === "groups" && empty(n.input) ? [n.input] : undefined\n',
+				replacement: "\t\t\treturn undefined\n",
 				why: "A fold over the empty relation is left standing, its region emptied beneath it; the simplify-empty-fold search fails."
 			}
 		]

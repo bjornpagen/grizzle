@@ -3,7 +3,7 @@ import { appendNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { unwrap } from "#compiler/core/canonical.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
-import type { AggregateCallOver, NodeOf } from "#compiler/ir/rel.ts"
+import type { AggregateCallOver, HeadingColumn, NodeOf } from "#compiler/ir/rel.ts"
 import { baseOf } from "#compiler/ir/scalar.ts"
 import {
 	type ColumnMap,
@@ -17,7 +17,7 @@ import {
 	namedMap,
 	nodeLabel
 } from "#compiler/lower/conservative/context.ts"
-import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
+import { lowerExpr, lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import {
 	exactNumeric,
 	roundToFloat,
@@ -365,7 +365,12 @@ const lowerGroup: NodeLowerer<"Group"> = (node, cx, env) => {
 		target(
 			node.keys.includes(c.name)
 				? columnIn(read.bound, c.name)
-				: aggregateCall(cx, columnIn(aggOf, c.name), scope, nodeLabel(node), repeats)
+				: foldedValue(
+						cx,
+						node,
+						c,
+						aggregateCall(cx, columnIn(aggOf, c.name), scope, nodeLabel(node), repeats)
+					)
 		)
 	)
 	return select({
@@ -380,7 +385,7 @@ const lowerGroup: NodeLowerer<"Group"> = (node, cx, env) => {
  * tuple of no field has none.
  */
 export type GroupRead =
-	| { readonly kind: "keyed"; readonly from: FromSource; readonly bound: ColumnMap }
+	| { readonly kind: "keyed" | "total"; readonly from: FromSource; readonly bound: ColumnMap }
 	| {
 			readonly kind: "aggregateOnly"
 			readonly from: FromSource
@@ -394,6 +399,9 @@ export const groupRead = (
 	cx: LowerContext,
 	input: InputSource
 ): GroupRead => {
+	if (node.over.kind === "total") {
+		return { kind: "total", from: input.item, bound: input.map }
+	}
 	if (node.keys.length > 0) {
 		return { kind: "keyed", from: input.item, bound: input.map }
 	}
@@ -421,16 +429,50 @@ export const groupRead = (
 }
 
 /**
- * How a fold over `read` groups its rows: by its keys, or, aggregate-only, by the carried constant, into one row where
- * its input has any.
+ * How a fold over `read` groups its rows: by its keys; aggregate-only, by the carried constant, into one row where its
+ * input has any; or, total (ir/rel.ts FoldOver), not at all, one row each evaluation, every key a correlated variable
+ * its input reads as the parent's value, which an ungrouped select may read beside its aggregates.
  */
 export const groupingOf = (
 	node: NodeOf<"Group">,
 	read: GroupRead
-): { readonly rows: "grouped" | "oneRow"; readonly groupBy: ReadonlyArray<Expr> } =>
-	read.kind === "aggregateOnly"
-		? { rows: "oneRow", groupBy: [read.present] }
-		: { rows: "grouped", groupBy: node.keys.map((k) => columnIn(read.bound, k)) }
+): { readonly rows: "grouped" | "oneRow"; readonly groupBy: ReadonlyArray<Expr> } => {
+	switch (read.kind) {
+		case "total":
+			return { rows: "oneRow", groupBy: [] }
+		case "aggregateOnly":
+			return { rows: "oneRow", groupBy: [read.present] }
+		case "keyed":
+			return { rows: "grouped", groupBy: node.keys.map((k) => columnIn(read.bound, k)) }
+	}
+}
+
+/**
+ * An aggregate of fold `node` as it delivers it under `column`: its call `value`, or a total fold's
+ * coalesce(value, identity) (ir/rel.ts FoldOver), its identity over no row, for every aggregate alike (count's never
+ * applies, since count over no row is its zero already).
+ */
+export const foldedValue = (
+	cx: LowerContext,
+	node: NodeOf<"Group">,
+	column: HeadingColumn,
+	value: Expr
+): Expr => {
+	switch (node.over.kind) {
+		case "groups":
+			return value
+		case "total": {
+			const identity = defined(
+				node.over.identities.find((i) => i.name === column.name),
+				`the identity of ${column.name}, an aggregate of a total fold`
+			)
+			return {
+				kind: "coalesce",
+				args: [value, lowerLiteral(cx.names, identity.value, column.type)]
+			}
+		}
+	}
+}
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */
 export const groupLowering: Lowerers<"Group"> = { Group: lowerGroup }

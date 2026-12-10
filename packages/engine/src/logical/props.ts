@@ -3388,7 +3388,9 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 				deps,
 				oneGroup(
 					{
-						exactlyOne: input.card === "one",
+						/** A total fold (ir/rel.ts FoldOver) is one row at every evaluation, whatever its input holds. */
+						exactlyOne:
+							input.card === "one" || (reading.kind === "Group" && reading.over.kind === "total"),
 						/** An aggregate output carries none of the facts of an input column it may share a name with. */
 						provenance: (c) => (groupKeys.includes(c) ? provenanceOf(input, c) : []),
 						context: input.context,

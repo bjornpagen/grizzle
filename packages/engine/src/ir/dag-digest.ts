@@ -285,12 +285,16 @@ export const numberReach = (
  * no row holds (rel.ts Telling), so a union's form is one before its first analysis and after it; a Group's bound
  * without its repeats where it holds none (rel.ts FoldInput repeats), each input row one contribution, as every fold
  * read before a rewrite could fold a factor into a count (R02.factorizedFold), so the form of such a fold, and the
- * identity of every stored relation that reads one, is as it was, and a fold of repeats states them.
+ * identity of every stored relation that reads one, is as it was, and a fold of repeats states them; and a Group's
+ * without its FoldOver where it groups (rel.ts FoldOver), as every fold did before one could be total, so a grouped
+ * fold's form is as it was, and a total one states it.
  */
 export const digestedFields = (node: TableNode): object => {
-	if (node.kind === "Group" && node.bound.repeats.length === 0) {
-		const { repeats: _repeats, ...bound } = node.bound
-		return { ...node, bound }
+	if (node.kind === "Group") {
+		const { repeats: _repeats, ...unrepeated } = node.bound
+		const { over: _over, ...grouped } = node
+		const bound = node.bound.repeats.length === 0 ? unrepeated : node.bound
+		return node.over.kind === "groups" ? { ...grouped, bound } : { ...node, bound }
 	}
 	if (node.kind === "Delta") {
 		const { rows: _rows, ...digested } = node

@@ -116,9 +116,11 @@ import {
 	withArgs
 } from "#compiler/ir/expr.ts"
 import { headingColumns, keyFieldNames, noDigests, relationKeyNames } from "#compiler/ir/law.ts"
+import { aggregateIdentity } from "#compiler/ir/monoid.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	type AggregateCallOver,
+	type FoldOver,
 	type AggregateSpec,
 	armArgument,
 	builtSides,
@@ -704,6 +706,10 @@ type Slot = UserSlot | ParentSlot | ParamSlot | HiddenSlot
 
 type AggregateHead = Extract<ResolvedHead, { readonly kind: "aggregate" }>
 type ProducerHead = Extract<ResolvedHead, { readonly kind: "producer" }>
+/** The rows a head's fold delivers (ir/rel.ts FoldOver), a total one's identity of each aggregate by its head name. */
+type HeadFold =
+	| { readonly kind: "groups" }
+	| { readonly kind: "total"; readonly identities: ReadonlyMap<FieldName, TypedLiteral> }
 
 /** An equality the rule's filter owes: a hidden variable and the value a binding fixes its column to. */
 interface PendingFixing {
@@ -4254,6 +4260,8 @@ class RuleCheck {
 	 * then the one its every column's guarantees.
 	 */
 	readonly #parentBindings = new Map<VarId, ScalarType>()
+	/** The rows the head's fold delivers, decided over the typed region before it is defined (#foldOver). */
+	#headFold: HeadFold = { kind: "groups" }
 	/**
 	 * The matches that bind each rule variable, by the description's variable id (#matches): the bindings its type
 	 * settles on, of those resolved before a term first reads it.
@@ -5538,6 +5546,7 @@ class RuleCheck {
 		readonly matches: RegionMatches
 	} {
 		this.#stateDigests()
+		this.#headFold = this.#foldOver()
 		for (const v of [...leaves.vars].toSorted(compareStrings)) {
 			if (!this.decls.has(v)) {
 				refuse(
@@ -5577,7 +5586,9 @@ class RuleCheck {
 		const correlated: Array<{ readonly var: VarDecl; readonly expr: ScalarExpr }> = []
 		for (const s of slots) {
 			const outer =
-				s.kind === "param" || (s.kind === "parent" && !this.#parentBindings.has(s.id))
+				s.kind === "param" ||
+				(s.kind === "parent" &&
+					(this.#headFold.kind === "total" || !this.#parentBindings.has(s.id)))
 					? s.outer
 					: undefined
 			if (outer !== undefined) {
@@ -6242,6 +6253,47 @@ class RuleCheck {
 		}
 	}
 
+	/** Whether a head term is a constant: a literal, or a parameter no parent column carries. */
+	#constantTerm(h: ResolvedExpr): boolean {
+		if (h.kind === "literal") {
+			return true
+		}
+		if (h.kind !== "param") {
+			return false
+		}
+		const params = this.scope.params
+		return params.kind === "own" || params.values.get(h.cell.name)?.kind !== "column"
+	}
+
+	/**
+	 * The rows the head's fold delivers (ir/rel.ts FoldOver), decided before the region is defined, as its correlation
+	 * reads it (#defineRegion): every slot is typed by then, so each aggregate's overload is resolved over the reserved
+	 * region, as the where's filters are lowered there (#stateDigests). Total in an attachment's child whose head folds
+	 * aggregates, each with an identity (ir/monoid.ts aggregateIdentity), and whose every other term is a constant or the
+	 * parent's: every key is a parent slot, which the region then correlates, bound ones among them, so each is fixed at
+	 * every evaluation, and the fold is one row at each parent, its identities where the parent has no child row.
+	 */
+	#foldOver(): HeadFold {
+		const groups = { kind: "groups" } as const
+		if (this.scope.origin.kind !== "attachChild") {
+			return groups
+		}
+		const identities = new Map<FieldName, TypedLiteral>()
+		for (const [name, h] of columnEntries(this.rule.head)) {
+			if (h.kind === "aggregate") {
+				const { overload } = this.#aggregate(h, this.region, this.at("head", name))
+				const [identity] = aggregateIdentity(overload.fn, overload.result)
+				if (identity === undefined) {
+					return groups
+				}
+				identities.set(name, identity)
+			} else if (h.kind === "producer" || (h.kind !== "parent" && !this.#constantTerm(h))) {
+				return groups
+			}
+		}
+		return identities.size === 0 ? groups : { kind: "total", identities }
+	}
+
 	/** find: a set projection; with aggregates a Group over the complete bound tuple; with a producer a Produce. */
 	#head(input: RelNode, matches: RegionMatches): RelNode {
 		const headEntries = columnEntries(this.rule.head)
@@ -6316,7 +6368,7 @@ class RuleCheck {
 		const hiddenNames = new Set(this.hidden.map((h) => h.name))
 		const aggs = mapNonEmpty(aggregates, ({ name, column, head }) => {
 			const at = this.at("head", name)
-			const { overload, call } = this.#aggregate(head, groupInput, at)
+			const { overload, call } = this.#aggregate(head, groupInput.id, at)
 			const spec: AggregateSpec = {
 				name: column,
 				op: OpId(overload.op),
@@ -6334,12 +6386,32 @@ class RuleCheck {
 					aggregates[0].head.fn
 				),
 				keys: keyColumns.map((c) => c.name),
+				over: this.#foldOverOf(aggs),
 				aggs: aggs.map((a) => a.spec),
 				heading: [...keyColumns, ...aggs.map((a) => a.column)]
 			},
 			loc
 		)
 		return { node, results: aggs.map(({ name, column }) => ({ name, column })) }
+	}
+
+	/** The head's fold (#headFold) over its aggregates `aggs`, a total one's identity of each under its result column. */
+	#foldOverOf(
+		aggs: NonEmptyReadonlyArray<{ readonly name: FieldName; readonly column: HeadingColumn }>
+	): FoldOver {
+		const over = this.#headFold
+		switch (over.kind) {
+			case "groups":
+				return over
+			case "total":
+				return {
+					kind: "total",
+					identities: mapNonEmpty(aggs, (a) => ({
+						name: a.column.name,
+						value: defined(over.identities.get(a.name), `the identity of aggregate ${a.name}`)
+					}))
+				}
+		}
 	}
 
 	/**
@@ -6384,13 +6456,13 @@ class RuleCheck {
 	/** An aggregate applied over `groupInput`: its native overload and its call, count over no argument. */
 	#aggregate(
 		head: AggregateHead,
-		groupInput: RelNode,
+		over: NodeId,
 		at: SourceLoc
 	): { readonly overload: AggregateOverload; readonly call: AggregateCallOver<ScalarExpr> } {
 		if (head.fn === "count") {
 			return { overload: countOverload(), call: { fn: "count", args: [] } }
 		}
-		const env = this.env(groupInput.id, at, "value")
+		const env = this.env(over, at, "value")
 		const arg = unwrap(
 			returnsInput[head.fn] ? lowerReturned(head.arg, env) : lowerTerm(head.arg, env)
 		)
@@ -6479,16 +6551,7 @@ class RuleCheck {
 	): RelNode {
 		const loc = this.at("head")
 		const inputHeading = input.heading
-		const isConstant = (h: ResolvedExpr): boolean => {
-			if (h.kind === "literal") {
-				return true
-			}
-			if (h.kind !== "param") {
-				return false
-			}
-			const params = this.scope.params
-			return params.kind === "own" || params.values.get(h.cell.name)?.kind !== "column"
-		}
+		const isConstant = (h: ResolvedExpr): boolean => this.#constantTerm(h)
 		/** A head key: a slot's column, or a term the projection below computes under a fresh column. */
 		type Key =
 			| { readonly kind: "column"; readonly name: FieldName; readonly column: HeadingColumn }

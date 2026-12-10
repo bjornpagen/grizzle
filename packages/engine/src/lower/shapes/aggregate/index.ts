@@ -23,6 +23,7 @@ import {
 	argumentZeros,
 	countOf,
 	groupAggregateOverload,
+	foldedValue,
 	groupingOf,
 	groupRead,
 	repeatsOf
@@ -193,7 +194,11 @@ export const keyedGroup = (
 		const overload = groupAggregateOverload(agg, at)
 		const native = nativeResultType(cx, overload, shape)
 		return target(
-			castTo(aggregateCall(cx, agg, overload, shape, scope, repeats), native, cx.typeRef(c.type))
+			castTo(
+				foldedValue(cx, node, c, aggregateCall(cx, agg, overload, shape, scope, repeats)),
+				native,
+				cx.typeRef(c.type)
+			)
 		)
 	})
 	for (const e of restriction) {

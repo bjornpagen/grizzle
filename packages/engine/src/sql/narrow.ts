@@ -10,7 +10,6 @@ import {
 	isVolatileCall,
 	type OperandBody,
 	type OperandSelect,
-	overRowsOf,
 	type PlBlock,
 	returnsSet,
 	type Select,
@@ -27,6 +26,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import { blockReads, type ReadOwner, statementReads } from "#compiler/sql/scope.ts"
 import {
+	aggregatesAll,
 	type AstHooks,
 	holdsPlaceholder,
 	identityHooks,
@@ -91,23 +91,6 @@ const droppable = (e: Expr): boolean => {
 		kept ||= returnsSet(x)
 	})
 	return !kept
-}
-
-/** Whether a core counts its rows by its targets: an aggregate at its own level, or a HAVING, under no GROUP BY. */
-const aggregatesAll = (core: SelectCore): boolean => {
-	if (core.groupBy.length > 0) {
-		return false
-	}
-	if (core.having !== undefined) {
-		return true
-	}
-	let found = false
-	for (const t of core.targets) {
-		visitLevelExpr(t.expr, (x) => {
-			found ||= overRowsOf(x) === "aggregate"
-		})
-	}
-	return found
 }
 
 /** The outputs a query's ORDER BY names unqualified: a set operation's, each an output it keeps. */

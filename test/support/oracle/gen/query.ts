@@ -2344,6 +2344,7 @@ class QueryResolver {
 			loc: undefined,
 			meta: conservativeMeta,
 			kind: "Group",
+			over: { kind: "groups" },
 			input: input.node,
 			bound: fold,
 			keys: Arr.map(keys, (c) => c.name),

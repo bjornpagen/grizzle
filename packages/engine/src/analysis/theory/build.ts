@@ -566,6 +566,7 @@ export class ViolationBuilder {
 				input,
 				bound.map((c) => c.name)
 			),
+			over: { kind: "groups" },
 			keys: keys.map((c) => c.name),
 			aggs: aggs.map((a) => ({ name: a.column.name, op: a.op, filter: undefined, ...a.call })),
 			heading: [

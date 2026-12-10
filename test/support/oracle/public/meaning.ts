@@ -1023,6 +1023,7 @@ class Translation {
 				loc: undefined,
 				meta: conservativeMeta,
 				kind: "Group",
+				over: { kind: "groups" },
 				input: grouped.node,
 				bound: foldInputOf(
 					grouped.node,

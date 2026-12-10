@@ -1768,6 +1768,7 @@ const foldFactors = (
 				keyed: [{ occurrence, key: u.key }],
 				repeats: []
 			},
+			over: { kind: "groups" },
 			keys: [],
 			aggs: [{ name, op: count.op, fn: "count", args: [], filter: undefined }],
 			heading: [{ name, type: count.result }],

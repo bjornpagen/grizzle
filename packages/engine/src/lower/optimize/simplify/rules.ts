@@ -361,13 +361,21 @@ const finiteFold: Rule = {
 }
 
 /**
- * Whether `cell` may be replaced by a closed relation of its heading: it lies on no discriminant spine and no
- * attachment hangs below it, since an attachment is a delivered statement of its own that an empty parent would
- * silently drop.
+ * Whether `cell` may be replaced by a closed relation of its heading: it lies on no discriminant spine, no attachment
+ * hangs below it, since an attachment is a delivered statement of its own that an empty parent would silently drop,
+ * and no total fold reads it (ir/rel.ts FoldOver), whose keys are its input region's correlated variables, read as their
+ * parent's values (lower/conservative/match-region), which a closed relation's columns are not: a total fold over no
+ * row is still one row, its keys the parent's.
  */
 const replaceable = (cx: RewriteCx, cell: Cell): boolean => {
 	if (DagEditor.discriminantSpine(cx.cells.order).has(cell)) {
 		return false
+	}
+	for (const reader of cx.cells.readers(cell)) {
+		const node = reader.current
+		if (node.kind === "Group" && node.over.kind === "total") {
+			return false
+		}
 	}
 	for (const c of DagEditor.subtree(cell)) {
 		if (c.current.kind === "Attach") {

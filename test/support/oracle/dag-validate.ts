@@ -97,6 +97,7 @@ import {
 	type TextSplit,
 	type ValidDag,
 	type VarDecl,
+	type FoldOver,
 	type WindowFn,
 	type WindowFrame,
 	windowFns,
@@ -2438,6 +2439,13 @@ const headingShape: S.Shape<Heading> = S.uniqueArray(
 )
 
 const keySetShape: S.Shape<KeySet> = S.uniqueIds("key columns", fieldNameShape)
+/** The rows a fold delivers (ir/rel.ts FoldOver): one a group, or one each evaluation, an identity per aggregate. */
+const foldOverShape: S.Shape<FoldOver> = S.tagged<FoldOver>()("kind", {
+	groups: S.struct({}),
+	total: S.struct({
+		identities: S.nonEmptyArray(S.struct({ name: fieldNameShape, value: literalShape }))
+	})
+})
 /** A fold's bound tuple with the key of each matched fact it holds (ir/rel.ts FoldInput). */
 const foldInputShape: S.Shape<FoldInput> = S.struct({
 	columns: keySetShape,
@@ -2956,6 +2964,7 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			input: nodeIdShape,
 			bound: foldInputShape,
 			keys: keySetShape,
+			over: foldOverShape,
 			aggs: S.array(
 				S.tagged<TableOf<"Group">["aggs"][number]>()("fn", {
 					count: aggregateCase(S.empty(exprIdShape)),

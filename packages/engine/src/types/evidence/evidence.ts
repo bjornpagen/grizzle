@@ -530,7 +530,8 @@ export type EvidenceOf<
 				O,
 				Pr,
 				Os,
-				St
+				St,
+				H
 			> &
 				ValuesPart<V>
 	: {
@@ -1261,18 +1262,54 @@ type ConstantFields<H> = {
 
 /**
  * An aggregate head is keyed by its group terms, its fields but its aggregates and constants (ConstantFields), and by
- * every key the rule proves within them; it is one row per parent
- * when a reflexive self-match proves its group nonempty and its group terms are all inputs, which ReflexiveProof
- * requires.
+ * every key the rule proves within them; it is one row per parent when a reflexive self-match proves its group
+ * nonempty and its group terms are all inputs, which ReflexiveProof requires, or when its fold is total (TotalFold).
+ * H is read only here, in an aggregate head's evidence, so no other head's costs an instantiation more for it.
  */
-type GroupedEvidence<G, Keys, Pinned extends boolean, O, Pr, Os, St> = {
+type GroupedEvidence<G, Keys, Pinned extends boolean, O, Pr, Os, St, H> = {
 	readonly keys: [Beside<Keys, G>] extends [never]
 		? readonly [KeyOver<G & string>]
 		: readonly [KeyOver<G & string>, ...ReadonlyArray<KeyOf<Beside<Keys, G>>>]
-	readonly card: Pr extends Proofs<true, true> ? "one" : Pinned extends true ? "atMostOne" : "many"
+	readonly card: Pr extends Proofs<true, true>
+		? "one"
+		: TotalFold<G, Os, H> extends true
+			? "one"
+			: Pinned extends true
+				? "atMostOne"
+				: "many"
 	readonly origins: O
 	readonly read: RowsPart<Os, St, NoArm>
 }
+
+/**
+ * The total row of the attach table, as check/checker.ts #foldOver decides a fold total (ir/rel.ts FoldOver): every
+ * aggregate of the head H a count or a sum, each of which is its identity over no row (ir/monoid.ts aggregateIdentity),
+ * and every group term G a parent variable, so the fold is one row at every parent, its identities where the parent has
+ * no child row. The child reads a parent variable, at a group term or a match's binding, so it is an attachment's: a
+ * query's own aggregate over no row is none.
+ */
+type TotalFold<G, Os, H> = [Exclude<AggregateFields<H>, IdentityFields<H>>] extends [never]
+	? false extends {
+			[K in G & keyof H]-?: [ParentOriginOf<H[K]>] extends [never] ? false : true
+		}[G & keyof H]
+		? false
+		: true extends ([G] extends [never] ? false : true) | BindsParent<Os[number & keyof Os]>
+			? true
+			: false
+	: false
+
+/** The head fields that fold a count or a sum, each its identity over no row (ir/monoid.ts aggregateIdentity). */
+type IdentityFields<H> = {
+	[K in keyof H]-?: H[K] extends { readonly aggregate: "count" | "sum" } ? K : never
+}[keyof H]
+
+/** Whether a match binds a parent variable, over each match of a union of them. */
+type BindsParent<M> =
+	M extends SoleMatch<unknown, infer B>
+		? [ParentOriginOf<B[keyof B]>] extends [never]
+			? false
+			: true
+		: false
 
 /** The keys other than exactly G. */
 type Beside<Keys, G> = Keys extends readonly [infer X]

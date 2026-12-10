@@ -1016,11 +1016,29 @@ export interface KeyedOccurrence {
 	readonly key: KeySet
 }
 
+/** An aggregate's value over no row, its identity (ir/monoid.ts aggregateIdentity), under its result column. */
+export interface AggregateIdentity {
+	readonly name: FieldName
+	readonly value: TypedLiteral
+}
+
+/**
+ * The rows a fold delivers: one for each group its input holds (`groups`), so none over no row; or exactly one each
+ * time it is evaluated (`total`): every key the value of a variable its region correlates to its parent's row
+ * (check/checker.ts #foldOver), so fixed at each evaluation, and each aggregate its fold over the input or, over no row,
+ * its identity, which the arm states for every aggregate. A total fold is an attachment's child's, so a count or a sum
+ * of a parent's child rows is one row at each parent, its zero where the parent has none.
+ */
+export type FoldOver =
+	| { readonly kind: "groups" }
+	| { readonly kind: "total"; readonly identities: NonEmptyReadonlyArray<AggregateIdentity> }
+
 export interface Group<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "Group"
 	readonly input: R["node"]
 	readonly bound: FoldInput
 	readonly keys: KeySet
+	readonly over: FoldOver
 	readonly aggs: ReadonlyArray<AggregateSpecOver<R["expr"]>>
 }
 
@@ -2177,7 +2195,8 @@ export const scopeExprs = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
  * projection, a take, a fold, a step, an ordered result, a window) is empty where its input is; a region where one of
  * its occurrences' sources is; a semi-join or an intersection where either side is; an anti-join or a difference where
  * its left side is; a union where every arm is. A fold of no key is no exception: it groups by its input's present
- * column (lower/conservative/group groupingOf), so over no row it is none. Any other node, a source among them, an empty
+ * column (lower/conservative/group groupingOf), so over no row it is none; a total fold (FoldOver) is one row whatever its
+ * input holds. Any other node, a source among them, an empty
  * input does not empty. The simplifier makes the empty relation of what it proves empty (lower/optimize/simplify
  * `empty`), and every later reader of emptiness reads this one rule (lower/optimize/cte-policy provedEmpty).
  */
@@ -2186,10 +2205,11 @@ export const emptiedBy = <N>(
 	empty: (input: N) => boolean
 ): ReadonlyArray<N> | undefined => {
 	switch (n.kind) {
+		case "Group":
+			return n.over.kind === "groups" && empty(n.input) ? [n.input] : undefined
 		case "Filter":
 		case "ProjectSet":
 		case "Take":
-		case "Group":
 		case "Step":
 		case "OrderedResult":
 		case "Window":

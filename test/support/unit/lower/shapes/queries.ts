@@ -160,6 +160,7 @@ export const conditional = (
 	const c = cond(q, p, a, b, type)
 	const node = q.b.node({
 		kind: "Group",
+		over: { kind: "groups" },
 		input: m,
 		bound: foldInputOf(m, [
 			statedFieldName("id"),

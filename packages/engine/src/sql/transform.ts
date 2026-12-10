@@ -81,7 +81,13 @@ import type {
 	WindowSpec,
 	With
 } from "#compiler/sql/ast.ts"
-import { isSetBody, isSetQuery, isValuesTarget, isVolatileCall } from "#compiler/sql/ast.ts"
+import {
+	isSetBody,
+	isSetQuery,
+	isValuesTarget,
+	isVolatileCall,
+	overRowsOf
+} from "#compiler/sql/ast.ts"
 import { arrayOf, types } from "#compiler/sql/build.ts"
 import { type Assignments, mapValues } from "#compiler/sql/generation.ts"
 
@@ -2468,6 +2474,27 @@ export const visitExpr = (e: Expr, visitor: AstVisitor): undefined => {
  */
 export const visitLevelExpr = (e: Expr, visit: (e: Expr) => void): undefined => {
 	new Visit({ ...inertVisitor, expr: visit }, "level").expr(e)
+}
+
+/**
+ * Whether a core counts its rows by its targets, one row whatever its FROM holds: an aggregate at its own level
+ * (visitLevelExpr), however deep in a target, `coalesce(count(*), 0)` among them, or a HAVING, under no GROUP BY, as
+ * PostgreSQL's hasAggs counts them.
+ */
+export const aggregatesAll = (core: SelectCore): boolean => {
+	if (core.groupBy.length > 0) {
+		return false
+	}
+	if (core.having !== undefined) {
+		return true
+	}
+	let found = false
+	for (const t of core.targets) {
+		visitLevelExpr(t.expr, (x) => {
+			found ||= overRowsOf(x) === "aggregate"
+		})
+	}
+	return found
 }
 
 /** Whether an expression holds a VOLATILE call at any level, sub-links' included (contain_volatile_functions). */

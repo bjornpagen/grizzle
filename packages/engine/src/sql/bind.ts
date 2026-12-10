@@ -224,7 +224,8 @@ import {
 	Transform,
 	transformExpr,
 	visitExpr,
-	visitLevelExpr
+	visitLevelExpr,
+	aggregatesAll
 } from "#compiler/sql/transform.ts"
 import { digestedHooks } from "#compiler/sql/type-schemas.ts"
 import {
@@ -5251,12 +5252,9 @@ const emptyArm = (b: OperandBody, prover: Prover): boolean => {
 		case "setOp":
 			return plannedArms(b, judgedArms(b, prover)).length === 0
 		case "core": {
-			const ungroupedAggregate =
-				b.groupBy.length === 0 &&
-				(b.having !== undefined || b.targets.some((t) => overRowsOf(t.expr) === "aggregate"))
 			const where = throughConstants(b)
 			return (
-				!ungroupedAggregate &&
+				!aggregatesAll(b) &&
 				(contradictoryClass(where, prover) ||
 					constantFalse(where) ||
 					entriesOf(b.from).some(
@@ -5378,10 +5376,7 @@ const pushedCore = (
 	at: (column: string) => number,
 	folds: boolean
 ): SelectCore | typeof noRow | undefined => {
-	const grouped =
-		body.groupBy.length > 0 ||
-		body.having !== undefined ||
-		body.targets.some((t) => overRowsOf(t.expr) === "aggregate")
+	const grouped = body.groupBy.length > 0 || aggregatesAll(body)
 	const text = exprText
 	const groups = new Set(body.groupBy.map(text))
 	const distinguished =

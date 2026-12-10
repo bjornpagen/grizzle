@@ -52,7 +52,14 @@ import {
 	type TypedLiteral,
 	type VariantOp
 } from "#compiler/ir/expr.ts"
-import type { CompletedOrder, DagTable, Heading, KeySet, TableNode } from "#compiler/ir/rel.ts"
+import type {
+	CompletedOrder,
+	DagTable,
+	FoldOver,
+	Heading,
+	KeySet,
+	TableNode
+} from "#compiler/ir/rel.ts"
 import {
 	type DomainInfo,
 	type PlainType,
@@ -590,6 +597,24 @@ class FormNames {
 }
 
 /**
+ * A fold's FoldOver as its form states it: a grouped fold's nothing, as every fold's form was before a fold could be
+ * total, so its form, and every digest over it, is as it was; a total fold's its identities, each under its column.
+ */
+const overForm = (over: FoldOver, n: FormNames): object => {
+	switch (over.kind) {
+		case "groups":
+			return {}
+		case "total":
+			return {
+				over: {
+					kind: over.kind,
+					identities: over.identities.map((i) => ({ ...i, name: n.column(i.name) }))
+				}
+			}
+	}
+}
+
+/**
  * A node's meaning form: its own fields with each column name numbered and each outside name read through `n`; without
  * its metadata, the claims an analysis proved and what its own fields and its inputs' make (ir/dag-digest.ts unclaimed,
  * ownMeta), its source location, its law, by which its check is recorded, and what digestedFields leaves out of every
@@ -786,9 +811,22 @@ const nodeForm = (node: TableNode, n: FormNames): object => {
 			}
 		}
 		case "Group": {
-			const { kind, id, heading, meta: _meta, loc: _loc, input, bound, keys, aggs, ...rest } = node
+			const {
+				kind,
+				id,
+				heading,
+				meta: _meta,
+				loc: _loc,
+				input,
+				bound,
+				keys,
+				aggs,
+				over,
+				...rest
+			} = node
 			return {
 				...nothing(rest),
+				...overForm(over, n),
 				kind,
 				id,
 				heading: n.heading(heading),

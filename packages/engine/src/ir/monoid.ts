@@ -16,6 +16,7 @@ import type { MonoidName } from "#compiler/core/writings.ts"
 import { integerRanges, MoneyText } from "#compiler/ir/carriers.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
+import type { AggregateFn } from "#compiler/ir/rel.ts"
 import { baseOf, naturalName, type ScalarType } from "#compiler/ir/scalar.ts"
 
 /** The associative operations a plane accumulates by, each total over the carriers its monoid admits: an exact sum, a
@@ -343,3 +344,70 @@ export const monoidSpecs: { readonly [M in MonoidName]: MonoidSpec } = Object.fr
 	max,
 	concat
 })
+
+/**
+ * A sum's value over no row, its identity at the sum's result type (scalar/aggregate.ts sumOverloads): an exact sum's
+ * zero, numeric's or an exact integer's; exact money's zero amount; and a float's -0, IEEE 754's additive identity, the
+ * sum a float sum of no row is as one of rows that are each -0 is (lower/conservative/group signedZero, JavaScript's
+ * Math.sumPrecise of none). A sum has no other result type.
+ */
+const sumOfNone = (result: ScalarType): readonly [] | readonly [TypedLiteral] => {
+	const base = baseOf(result)
+	switch (base.carrier) {
+		case "numeric":
+		case "int2":
+		case "int4":
+		case "int8":
+			return defined(zeroOf(result), "an exact sum's zero")
+		case "exactInteger":
+			return [zeroInteger]
+		case "money":
+		case "exactMoney":
+			return [{ kind: "money", value: defined(MoneyText.parse("0"), "money's zero") }]
+		case "float4":
+		case "float8":
+			return [{ kind: "floatSpecial", value: "-0" }]
+		case "bool":
+		case "uuid":
+		case "date":
+		case "inet":
+		case "cidr":
+		case "text":
+		case "bytes":
+		case "sha256":
+		case "code":
+		case "bits":
+		case "range4":
+		case "range8":
+		case "rangeDate":
+		case "vector":
+		case "tsvector":
+		case "variant":
+			return []
+	}
+}
+
+/**
+ * An aggregate's value over no row of its input, its identity, where it has one: count's zero and a sum's
+ * (sumOfNone), at its result type; none for a mean, a least, a greatest or a boolean fold, whose value over no row is
+ * no value of its type. A total fold (ir/rel.ts FoldOver) holds one for each of its aggregates.
+ */
+export const aggregateIdentity = (
+	fn: AggregateFn,
+	result: ScalarType
+): readonly [] | readonly [TypedLiteral] => {
+	switch (fn) {
+		case "count": {
+			const found = count.identityOf(result)
+			return found === undefined ? [] : [found[0]]
+		}
+		case "sum":
+			return sumOfNone(result)
+		case "avg":
+		case "min":
+		case "max":
+		case "boolAnd":
+		case "boolOr":
+			return []
+	}
+}
