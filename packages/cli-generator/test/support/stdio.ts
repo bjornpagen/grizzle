@@ -15,19 +15,24 @@ export const chunkText = (chunk: string | Uint8Array): Effect.Effect<string> =>
 /** No text, or one: what a run of bytes adds, which is nothing while they end inside a character. */
 const someText = (text: string): ReadonlyArray<string> => (text === "" ? [] : [text])
 
+/** A text written to a test stream as the bytes it reaches the stream as, its UTF-8. */
+const writtenBytes = (text: string): Uint8Array => new TextEncoder().encode(text)
+
 /**
- * A test stream's sink, for `Stdio.layerTest`: `onText` called with each text one run of it receives, in order. A text
- * written is handed on as written; bytes are read as one UTF-8 text across their chunks, so a character a write cuts
- * between two chunks is handed on whole, with the chunk that ends it, and a chunk that only begins one hands on
- * nothing. A sequence still cut when a text is written or the stream ends is no UTF-8, and dies.
+ * A test stream's sink, for `Stdio.layerTest`: `onText` called with each text one run of it receives, in order. The
+ * stream is one UTF-8 text, read by one reader ended once, at the stream's end: a text written is read as its bytes,
+ * as bytes written are, so a character a write cuts between two chunks is handed on whole, with the chunk that ends
+ * it, and a chunk that only begins one hands on nothing. A sequence still cut when the stream ends is no UTF-8, and
+ * dies.
  */
 export const receiving = (onText: (text: string) => void) => () =>
 	Sink.suspend(() => {
 		const reader = utf8Chunks()
 		const read = (chunk: string | Uint8Array): Effect.Effect<ReadonlyArray<string>> =>
-			typeof chunk === "string"
-				? Effect.map(decoded(reader.end()), (held) => [`${held}${chunk}`])
-				: Effect.map(decoded(reader.chunk(chunk)), someText)
+			Effect.map(
+				decoded(reader.chunk(typeof chunk === "string" ? writtenBytes(chunk) : chunk)),
+				someText
+			)
 		const hand = (texts: ReadonlyArray<string>): void => {
 			for (const text of texts) {
 				onText(text)
