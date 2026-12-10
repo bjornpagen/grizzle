@@ -64,7 +64,7 @@ const unbounded = (t: TypeRef): TypeRef | undefined => {
 	if (t.kind === "named") {
 		return t.typmod.length === 0 ? undefined : { ...t, typmod: [] }
 	}
-	return t.name === "numeric" && !t.array && t.precision !== undefined ? types.numeric : undefined
+	return "precision" in t && !t.array ? types.numeric : undefined
 }
 
 /** Whether a cast of a value of base type `from` to `to`, an integer type, widens it. */

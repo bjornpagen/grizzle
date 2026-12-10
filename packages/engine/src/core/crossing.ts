@@ -660,6 +660,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-SCALAR-VALUES (dup-literals#8) deleted the NULL literal: a variant's composite holds an attribute outside its tagged arm as an absent attribute (sql/ast.ts AbsentAttribute), so each recorded NULL literal becomes one, printed as it printed",
 		step: nullLiteralsAbsent
+	},
+	{
+		pin: "dbdd22d9148984467a46a4c960ec683f29cb7791",
+		from: "14:31835331dc286a4d37b6368ffe5709b91f5226608ff911af9f1e02594cc84b80",
+		to: "14:1826cca042c32bcf1cbb070f0fe3973d73224efa3d67c633ffe9cb9c0d534d73",
+		change:
+			"lane R3-SCALAR-VALUES (dup-literals#11) gave a type reference's arms their own fields alone (core/literal.ts TypeRef): a builtin of no typmod holds no precision or scale, bit(n) its length alone and numeric(p, s) a scale always, which moved the record's type and no record: a recorded type reference never held a member the JSON form writes as undefined, and every numeric typmod grizzle recorded holds its scale",
+		step: unchanged
 	}
 ]
 

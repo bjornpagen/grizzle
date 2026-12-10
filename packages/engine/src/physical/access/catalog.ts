@@ -624,8 +624,6 @@ const judgeLogTable = (
 							{
 								kind: "builtin",
 								name: "bigint",
-								precision: undefined,
-								scale: undefined,
 								array: true
 							},
 							true

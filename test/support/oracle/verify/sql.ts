@@ -508,7 +508,7 @@ class StatementAuditor {
 			}
 			return
 		}
-		if (type.precision === undefined) {
+		if (!("precision" in type)) {
 			return
 		}
 		if (
@@ -522,10 +522,9 @@ class StatementAuditor {
 			)
 		}
 		if (
-			type.scale !== undefined &&
-			(!Number.isSafeInteger(type.scale) ||
-				type.scale < numericMinScale ||
-				type.scale > numericMaxScale)
+			!Number.isSafeInteger(type.scale) ||
+			type.scale < numericMinScale ||
+			type.scale > numericMaxScale
 		) {
 			this.report(
 				"type",

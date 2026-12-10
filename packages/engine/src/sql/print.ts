@@ -660,11 +660,7 @@ const builtinTypmod = (type: Extract<TypeRef, { readonly kind: "builtin" }>): st
 	if (type.name === "bit") {
 		return `(${type.length})`
 	}
-	return type.precision === undefined
-		? ""
-		: type.scale === undefined
-			? `(${type.precision})`
-			: `(${type.precision}, ${type.scale})`
+	return "precision" in type ? `(${type.precision}, ${type.scale})` : ""
 }
 
 export const printType = (type: TypeRef): string => {
@@ -1161,11 +1157,9 @@ const aliasList = (columns: ReadonlyArray<string>): string =>
 const plannedApart = (query: string, alias: string, columns: ReadonlyArray<string>): string =>
 	`(${query} OFFSET 0) AS ${quoteIdent(alias)}(${printIdentList(columns)})`
 
-/** Whether a type carries a typmod: numeric(p) or numeric(p, s), bit(n), or a named type's, vector(n). */
+/** Whether a type carries a typmod: numeric(p, s), bit(n), or a named type's, vector(n). */
 const hasTypmod = (type: TypeRef): boolean =>
-	type.kind === "builtin"
-		? type.name === "bit" || type.precision !== undefined
-		: type.typmod.length > 0
+	type.kind === "builtin" ? "length" in type || "precision" in type : type.typmod.length > 0
 
 /** The array type of a column's values: its type, made an array unless it is one. */
 const arrayOf = (type: TypeRef): string => (type.array ? printType(type) : `${printType(type)}[]`)

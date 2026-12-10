@@ -176,8 +176,6 @@ const judgeLogColumnsOf = (s: CreateJudgeLog | CreateJudgeRows): ReadonlyArray<C
 				column(judgeLogColumns.locks, {
 					kind: "builtin",
 					name: "bigint",
-					precision: undefined,
-					scale: undefined,
 					array: true
 				}),
 				column(judgeLogColumns.at, types.tid)

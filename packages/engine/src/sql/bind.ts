@@ -5662,10 +5662,7 @@ const foldTargetOf = (
 	type.name === "numeric"
 		? {
 				carrier: "numeric",
-				typmod:
-					type.precision === undefined
-						? undefined
-						: { precision: type.precision, scale: type.scale ?? 0 }
+				typmod: "precision" in type ? { precision: type.precision, scale: type.scale } : undefined
 			}
 		: foldCarriers.get(type.name)
 

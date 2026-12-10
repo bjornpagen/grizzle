@@ -3982,8 +3982,6 @@ type OrdinalType = "smallint" | "integer" | "bigint"
 const arrayOf = (name: OrdinalType | "tid" | "boolean"): TypeRef => ({
 	kind: "builtin",
 	name,
-	precision: undefined,
-	scale: undefined,
 	array: true
 })
 

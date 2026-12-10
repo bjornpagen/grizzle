@@ -475,9 +475,7 @@ const modifiedBytes = (type: BuiltinRef): number => {
 	if (type.name === "bit") {
 		return setDatumBound(type.length).bytes
 	}
-	return type.precision === undefined
-		? Number.POSITIVE_INFINITY
-		: numericMaximumSize(type.precision)
+	return "precision" in type ? numericMaximumSize(type.precision) : Number.POSITIVE_INFINITY
 }
 
 /**

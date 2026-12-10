@@ -115,8 +115,8 @@ export const theAuditsChecksOfValuesGeneratedADecimalLiteralIsDigitsWithAnOption
 			kills: [
 				{
 					file: "packages/engine/src/sql/build.ts",
-					original: "\tscale: undefined,\n\tarray: false\n})",
-					replacement: "\tscale: undefined,\n\tarray: true\n})",
+					original: "\tname,\n\tarray: false\n})",
+					replacement: "\tname,\n\tarray: true\n})",
 					why: "Operator mutant (boolean) at packages/engine/src/sql/build.ts:56 in builtinType: `false` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6)."
 				}
 			]
@@ -158,8 +158,8 @@ export const theAuditsChecksOfValuesGeneratedAnIntegerLiteralLiesWithinItsType =
 		kills: [
 			{
 				file: "packages/engine/src/sql/build.ts",
-				original: "\tscale: undefined,\n\tarray: false\n})",
-				replacement: "\tscale: undefined,\n\tarray: true\n})",
+				original: "\tname,\n\tarray: false\n})",
+				replacement: "\tname,\n\tarray: true\n})",
 				why: "Operator mutant (boolean) at packages/engine/src/sql/build.ts:56 in builtinType: `false` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
 		]

@@ -1077,10 +1077,10 @@ const requiredBreakTable = breakTable([
 				e.type.kind === "builtin" &&
 				e.type.name === "numeric" &&
 				!e.type.array
-					? [{ ...e, type: numericType(1001, undefined) }]
+					? [{ ...e, type: numericType(1001, 0) }]
 					: [],
 			statement: columnDefs((c) =>
-				c.type.kind === "builtin" && c.type.precision !== undefined
+				c.type.kind === "builtin" && "precision" in c.type
 					? [{ ...c, type: { ...c.type, precision: 1001 } }]
 					: []
 			)

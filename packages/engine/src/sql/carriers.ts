@@ -53,8 +53,6 @@ const decimal = (text: string | undefined): text is string =>
 const textArray: TypeRef = {
 	kind: "builtin",
 	name: "text",
-	precision: undefined,
-	scale: undefined,
 	array: true
 }
 
@@ -79,12 +77,9 @@ export const travellingArray = (definition: ColumnDef): TypeRef => {
 		case "named":
 			return { ...type, array: true }
 		case "builtin":
-			if (type.name === "bit") {
-				defect("a set's bit(n) travels as bit varying")
-			}
-			return type.name === "numeric" && type.precision !== undefined
-				? { ...type, array: true }
-				: { kind: "builtin", name: type.name, precision: undefined, scale: undefined, array: true }
+			return type.name === "bit"
+				? defect("a set's bit(n) travels as bit varying")
+				: { ...type, array: true }
 	}
 }
 

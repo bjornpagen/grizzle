@@ -55,28 +55,32 @@ export interface TypeName {
 	readonly name: string
 }
 
-/** `array` is whether the type is the array of the type it names. */
+/**
+ * A type's reference, each arm with its own fields alone: a pg_catalog type of no typmod (numeric of every value among
+ * them); numeric(p, s), its precision and scale, every typmod grizzle writes holding its scale, as PostgreSQL reads
+ * numeric(p) as numeric(p, 0); bit(n), its length, n of bit(n): a set over a roster has one bit per code, holes
+ * included, and grizzle names no array of one; or a named type of the installation's or the vector extension's schema.
+ * `array` is whether the type is the array of the type it names. A pg_catalog type is `builtin` by its name whatever
+ * its typmod, numeric(p, s) told apart by the precision it holds and bit(n) by its name, so a type's canonical text,
+ * which every name digesting a definition reads (sql/type-schemas.ts digestedHooks), is its name, its typmod's fields
+ * and its array: the meaning of the type, never the arm that carries it.
+ */
 export type TypeRef =
 	| {
 			readonly kind: "builtin"
 			readonly name: BuiltinTypeName
-			readonly precision: undefined
-			readonly scale: undefined
 			readonly array: boolean
 	  }
 	| {
 			readonly kind: "builtin"
 			readonly name: "numeric"
 			readonly precision: number
-			readonly scale: number | undefined
+			readonly scale: number
 			readonly array: boolean
 	  }
 	| {
 			readonly kind: "builtin"
 			readonly name: "bit"
-			readonly precision: undefined
-			readonly scale: undefined
-			/** n of bit(n): a set over a roster has one bit per code, holes included. */
 			readonly length: number
 			readonly array: false
 	  }

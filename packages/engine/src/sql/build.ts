@@ -4,6 +4,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { type DecimalParts, partsText } from "#compiler/core/decimal.ts"
 import type {
 	BuiltinTypeName,
@@ -71,13 +72,11 @@ import { isSetBody, isSetQuery, selectColumns } from "#compiler/sql/ast.ts"
 export const builtinType = (name: BuiltinTypeName): TypeRef => ({
 	kind: "builtin",
 	name,
-	precision: undefined,
-	scale: undefined,
 	array: false
 })
 
-/** numeric(p) when the scale is undefined, or numeric(p, s). Plain numeric is types.numeric. */
-export const numericType = (precision: number, scale: number | undefined): TypeRef => ({
+/** numeric(p, s). Plain numeric is types.numeric. */
+export const numericType = (precision: number, scale: number): TypeRef => ({
 	kind: "builtin",
 	name: "numeric",
 	precision,
@@ -101,10 +100,6 @@ export const namedType = (
 	array: false
 })
 
-/** The n of a bit(n) reference, undefined for every other type. */
-const bitLength = (t: TypeRef): number | undefined =>
-	t.kind === "builtin" && t.name === "bit" ? t.length : undefined
-
 /**
  * Whether two type references name one type: the same variant with the same fields, typmod and array dimension
  * included. A type's identity is its structure, never its printed spelling.
@@ -112,14 +107,7 @@ const bitLength = (t: TypeRef): number | undefined =>
 export const sameTypeRef = (a: TypeRef, b: TypeRef): boolean => {
 	switch (a.kind) {
 		case "builtin":
-			return (
-				b.kind === "builtin" &&
-				a.name === b.name &&
-				a.precision === b.precision &&
-				a.scale === b.scale &&
-				a.array === b.array &&
-				bitLength(a) === bitLength(b)
-			)
+			return b.kind === "builtin" && canonicalEquals(a, b)
 		case "named":
 			return (
 				b.kind === "named" &&
@@ -231,8 +219,6 @@ export const types = {
 	bit: (length: number): TypeRef => ({
 		kind: "builtin",
 		name: "bit",
-		precision: undefined,
-		scale: undefined,
 		length,
 		array: false
 	}),
@@ -242,16 +228,12 @@ export const types = {
 	codes: {
 		kind: "builtin",
 		name: "bigint",
-		precision: undefined,
-		scale: undefined,
 		array: true
 	} satisfies TypeRef,
 	/** name, or name[]: a roster's names constant's element, or the constant. */
 	name: (array: boolean): TypeRef => ({
 		kind: "builtin",
 		name: "name",
-		precision: undefined,
-		scale: undefined,
 		array
 	})
 } as const

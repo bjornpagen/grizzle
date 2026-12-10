@@ -97,7 +97,7 @@ interface Closing {
  * scale, are what a literal, an operator, MIN and MAX or a set operation over differing arms deliver without.
  */
 const inferredAt = (column: TypeRef): boolean =>
-	column.kind === "builtin" && column.precision === undefined && column.name !== "bit"
+	column.kind === "builtin" && !("precision" in column) && column.name !== "bit"
 
 /** The closing of an output column of type `type` that the statement delivers at `delivered` (deliveredTypes): a cast
  * to its column type (ir/physical.ts fieldColumnType) wherever PostgreSQL may type it otherwise, unless the statement
