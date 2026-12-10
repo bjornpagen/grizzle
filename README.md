@@ -61,7 +61,8 @@ export const Post = g.relation(
 export const Blog = g.schema("Blog", [Status, Post], [])
 ```
 
-`g.str.regex` compiles each pattern into a PostgreSQL domain checked on every write. `g.closed.ordered` defines a fixed,
+`g.str.regex` compiles each pattern into a PostgreSQL domain checked on every write, but a pattern every text matches,
+such as `Body`'s, states no rule, and its column is plain text. `g.closed.ordered` defines a fixed,
 ordered roster of handles (`"draft" | "published"`). `Post` is keyed naturally by `["org", "slug"]` — grizzle never
 mints surrogate IDs.
 
@@ -1258,7 +1259,6 @@ submodule consumer), and every `sql` block is verified against `grizzle generate
 - [docs/errors-and-concurrency.md](docs/errors-and-concurrency.md) — `CallError`, `OpenError`, witnesses, `READ COMMITTED` borrow proofs, and `race`.
 - [docs/operations.md](docs/operations.md) — server requirements, `pg_plan_advice`, migrations, transports, deployment, and PostgreSQL known issues.
 - [docs/limits.md](docs/limits.md) — scope, value/regex bounds, keys and index planning, and wire limits.
-- [docs/multi-schema-design.md](docs/multi-schema-design.md) — design record for levels and installations.
 - [docs/open-work.md](docs/open-work.md) — known engine limitations and open engineering items.
 - [packages/cli-generator/README.md](packages/cli-generator/README.md) — generating standalone Effect CLIs from login OpenAPI documents.
 - [packages/grizzle/skills/grizzle/SKILL.md](packages/grizzle/skills/grizzle/SKILL.md) — agent guide to the migration loop, refusals, and fixes.

@@ -560,10 +560,12 @@ such as a domain's bigint. So a query whose cardinality rests on any other of th
 rows where the engine proves at most one: over `Allowed`, if no two rows share a weight, a match that fixes the weight
 by a parameter is at most one row to the engine and many to the types.
 
-It has no table. The migration installs it as content-addressed IMMUTABLE constants, a bit string indexed by its key's
-codes and an array of each open-typed field's values, which PostgreSQL folds into every statement that reads them. A
+It has no table. The migration installs it as content-addressed IMMUTABLE constants, O(rows) whatever its key's code
+space: its rows' cell indexes, the mixed radix of its key's codes, as one sorted `bigint[]`, its payload codes beside
+them, and an array of each open-typed field's values, which PostgreSQL folds into every statement that reads them. A
 rule that reads one from an open row is a CHECK on that row's table, named by its rule, through a row function of the
-columns it reads: a containment of a row's `(kind, flag)` into `Allowed` is one substring read of the row's own codes.
+columns it reads: a containment of a row's `(kind, flag)` into `Allowed` is one `width_bucket` search of the cell its
+row's own codes index.
 
 Three reads stand in a row check, a selection, a generated field's term or a query's filter, never in a value a query
 delivers or binds:
@@ -596,17 +598,17 @@ is the other's. `O`'s key pairs with the key's first fields, roster for
 roster and in order, and every slot follows them. So
 `closed.relation("Follow", { version: closedId(Version), parent: closedId(Kind), from: slotOf, to: slotOf },
 ["version", "parent", "from", "to"], rows)`, with `slotOf` that slot, holds each model's positions squared, not the
-widest model's for every model: its constant is one block per owner, at the owner's own counts. A row whose slot is at
+widest model's for every model: its key space is one block per owner, at the owner's own counts. A row whose slot is at
 or past its owner's count is refused when the installation is planned, and a read at such a key, in a rule, a
 generated field or a query, finds nothing, never another key's row. `Follow.row(version, parent, from)` is the set of
 `to` positions that follow, over `Position`.
 
-**The migration file** states each constant as one hex literal, `X'…'`, four bits a digit, its cells' bits padded with
-0s to a whole digit, under a comment of its row count and content digest. `grizzle check` decodes each literal and
-holds it to that digest and to its function's name: a changed digit, a lowercase digit or a 1 in the padding is
-refused, naming each relation that reads it, the first cell where the literal departs from that relation's declared
-rows, and that cell's key. Relations that share a constant share one literal, so an edit of it names every one.
-`Follow` over 1,217,966 rows drafts a 507,520-byte literal and installs it in 35 ms.
+**The migration file** states each array of a constant as one `bigint[]` literal, the cells' the sentinel -1 then
+each row's index and its successor, ascending, under a comment of its layout, its row count and its content digest.
+`grizzle check` decodes each literal and holds it to that digest and to its function's name: an element out of order or
+spelled otherwise is refused, naming the function, and a changed one names each relation that reads it, the first cell
+where the literal departs from that relation's declared rows, and that cell's key. Relations that share a constant share one literal, so
+an edit of it names every one.
 
 ## Rules
 

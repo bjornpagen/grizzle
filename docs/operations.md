@@ -14,9 +14,11 @@ The reference grizzle's source and tests cite by heading (test/unit/dev/referenc
 
 It owns the schema and the database, and has CREATEROLE to create the PostgreSQL roles of your logins and roles. It needs no superuser. A role without CREATE on the database fails the first migration with 42501 ("permission denied for database") at its first statement, the CREATE SCHEMA of the installed schema: the database's owner holds CREATE on it, and another role only where it is granted. A migration that creates `btree_gist`, a trusted extension, needs it too. It also holds `pg_signal_backend` (`GRANT pg_signal_backend TO <migration role>`, which a superuser gives, or a role holding it WITH ADMIN): a migration that drops a role first ends the sessions holding that role's temporary objects ([Deploying](#deploying)), and PostgreSQL lets a role end a session only where it holds the privileges of the session's login or pg_signal_backend's. Without it, such a migration fails with 42501 ("permission denied to terminate process") and rolls back, as it fails with 2BP01 when nothing ends them.
 
+- **The decoder login's replication right, which `grizzle migrate` gives** where the installation serves a live read, once its files commit: the REPLICATION attribute, which the migration role may give where it is a superuser or holds REPLICATION, or else, on Amazon RDS, a membership in `rds_replication`, which it may grant where it holds ADMIN on that role. Where it may give neither, the files stay committed and migrate is refused (`DecoderUnreplicated`, stage `replication`), naming the decoder login: as a superuser run `ALTER ROLE … REPLICATION`, or on RDS, as a member of `rds_superuser`, `GRANT rds_replication TO … WITH INHERIT TRUE, SET FALSE`, then migrate again.
 - **Each login's sign-in, which `grizzle migrate` sets**: the connection's `signIn`, a function of each login's PostgreSQL role (its decoder login's among them, `roleNameOf(WebServed.decoder, connection.roleSpace)`), yields how it signs in: `{ kind: "password", password }`, a password of printable ASCII (U+0020 to U+007E), the one alphabet every client's SASLprep agrees on; `{ kind: "iam" }`, Amazon RDS's IAM authentication, a membership in `rds_iam` (WITH INHERIT TRUE, SET FALSE) and no password, refused where the cluster has no `rds_iam`; or `{ kind: "peer" }`, the operating-system account over the server's Unix socket or a WebSocket's far end, and no password. Every migrate sets every login's, nothing pending or not, so a rotated secret takes at the next migrate; it calls `signIn` for each login before any file runs, so a secret it cannot read refuses the apply with nothing run (stage `credentials`). No credential is ever text of a statement: migrate computes each password's SCRAM-SHA-256 verifier itself, at the server's `scram_iterations` under a fresh salt, and sends the verifier only as COPY data into a temporary table its transaction drops, which a DO block reads and sets nested and concealed (see [Login sign-in](#login-sign-in)). Each connection authenticates with exactly the password its configuration names: node-postgres never reads `PGPASSWORD` or `~/.pgpass` for one.
 - **TLS with verify-full**, the only mode over the network. Plaintext is refused. Over the server's Unix socket there is no TLS: PostgreSQL offers none there, and nothing crosses a network. Over a WebSocket the TLS is the `wss:` URL's, its runtime's, and no password is sent: the far end admits the caller, and the server signs the session in by the far end's operating-system account (Deploying).
 - **A direct connection.** PgBouncer is not supported.
+- **A live source's WAL.** An installation that serves a live read decodes its changes from the WAL, so the server's `wal_level` is `replica`, PostgreSQL 19's default, which turns logical decoding on by itself when the source's replication slot is made, or `logical`. At `minimal`, which no slot changes, `grizzle migrate` refuses the apply before any statement runs (`WalLevelMinimal`, stage `wal`): a superuser sets `wal_level` and restarts the server.
 
 ## Login sign-in
 
@@ -721,13 +723,14 @@ export const RdsEtlLayer = gRuntime.DbLayer.make({
 or `credential`, and each is a type error and a `config` refusal in a socket's transport: the connection sends no SSLRequest and
 carries no TLS, which PostgreSQL offers over no Unix socket and which nothing crossing no network needs, and the kernel
 tells the server which operating-system account is calling. Authenticate it by that account, mapped to the login's
-role:
+PostgreSQL role, `roleNameOf(login, connection.roleSpace)`: `blog__web` for the README's `web` login of `Blog` under
+`{ kind: "stems" }`:
 
 ```text
 # pg_hba.conf
 local  app  all  peer map=app
 # pg_ident.conf: each account and the role it signs in as
-app    web-app      web
+app    web-app      blog__web
 app    migrator     app_owner
 ```
 
@@ -743,7 +746,7 @@ the same socket.
 splices each binary message's bytes to the server's Unix socket, both ways. Its transport holds no `credential`:
 the far end is the authenticator. It admits the caller by its own means (a secret in the upgrade request, which `open`
 sends), holds the startup to the role it admitted, and the server signs the session in by the far end's account:
-`local app app peer map=edge` in `pg_hba.conf`, `pg_ident.conf` mapping the far end's account to the role. The
+`local app all peer map=edge` in `pg_hba.conf`, `pg_ident.conf` mapping the far end's account to the role. The
 connection's TLS is the WebSocket's, its runtime's, which grizzle neither configures nor verifies, so it sends no
 SSLRequest. A server that asks for a password is refused at the connection, `PasswordAsked`, which a `Db` call reads
 as `credentialRefused` (`driverRefused`), and nothing is sent in answer. A WebSocket that fails or closes before the

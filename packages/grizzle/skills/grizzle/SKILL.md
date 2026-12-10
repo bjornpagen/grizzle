@@ -344,9 +344,9 @@ breaking change may briefly break older application instances that are still run
   chain is free of the names it moves into); then the violation check of each rule over closed relations alone that
   is new or whose closed rows changed, a DO block raising 23000 with the rule's name, so rows that break it refuse the
   migration before it changes anything; then extensions, each new content-addressed constant, and new domains. A
-  closed relation's constant is one hex literal, `X'…'`, its cells' bits padded with 0s to a whole digit, its row
-  count and content digest in a comment, which `grizzle check` decodes and holds to that digest and to its function's
-  name; never edit one by hand; a roster's names constant is its handles as `name[]` in code order, `""` at a hole; a
+  closed relation's constant is stated as `bigint[]` literals, O(rows), its cells the sentinel -1 then each row's index and its
+  successor, ascending, each array's layout, row count and content digest in a comment, which `grizzle check` decodes
+  and holds to that digest and to its function's name; never edit one by hand; a roster's names constant is its handles as `name[]` in code order, `""` at a hole; a
   set's `live` constant is the hex literal of its live codes. The domains are a roster's smallint domain over its
   names constant, a set's `bit(n)` domain over `live`, n its codes rounded up to whole bytes, and each
   `domain` and text domain, one per distinct definition. A schema that declares functions (`fn`) gets here, after its
