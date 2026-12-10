@@ -409,9 +409,8 @@ export const aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBrea
 					file: "packages/engine/src/sql/transform.ts",
 					original:
 						"\t\t\t\t\treturn condition === b.condition && body === b.body ? b : { ...b, condition, body }",
-					replacement:
-						"\t\t\t\t\treturn condition !== b.condition && body === b.body ? b : { ...b, condition, body }",
-					why: "Operator mutant (comparison) at packages/engine/src/sql/transform.ts:1088 in <module>: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+					replacement: "\t\t\t\t\treturn b",
+					why: "Lane CATCH's comparison mutant at sql/transform.ts plStatement (an if branch rebuilt where nothing in it changed and kept where its condition did: its module load passed the 5 min CPU bound), restated as a branch always kept: a break or a rewrite of a PL/pgSQL IF's condition or body is dropped, and the statement prints as it was."
 				}
 			]
 		}
@@ -499,8 +498,8 @@ export const aStatementBrokenAtOneSiteIsAdmittedWhenTheRewriteIsFaithfulAndPrint
 				{
 					file: "packages/engine/src/sql/transform.ts",
 					original: "\t\treturn query === c.query ? c : { ...c, query }",
-					replacement: "\t\treturn query !== c.query ? c : { ...c, query }",
-					why: "Operator mutant (comparison) at packages/engine/src/sql/transform.ts:630 in <module>: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+					replacement: "\t\treturn c",
+					why: "Lane CATCH's comparison mutant at sql/transform.ts cte (a CTE rebuilt where its query did not change and kept where it did: its module load passed the 5 min CPU bound), restated as a CTE always kept: a rewrite inside a WITH entry's query is dropped, and the statement prints as it was, not as the rewrite declares."
 				}
 			]
 		}
