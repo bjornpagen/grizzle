@@ -35,7 +35,7 @@ catalog:
   # Each entry the toolchain's catalog states too is at the toolchain's string, a `>=` or one of its holds, exact, for
   # the reason its pnpm-workspace.yaml gives (the catalog agreement reads them as stated).
   "@effect/platform-node": 4.1.7
-  "@effect/tsgo": ">=0.76.0"
+  "@effect/tsgo": ">=0.76.2"
   "@effect/vitest": 4.1.7
   "@hyperjump/json-schema": 1.18.1
   "@types/node": ">=26.6.11"
@@ -50,8 +50,9 @@ catalog:
   # Held as the toolchain holds it: 1.97.0 crashes in its range-index traverse.
   oxlint: 1.96.0
   pg: ">=8.23.1"
-  # Held as the toolchain holds it: @effect/tsgo 0.76.0 ships tsrs2, tsrs4, tsrs7 and tsrs9 alone.
-  tsrs: 7.1.0-beta.tsrs9
+  # Held as the toolchain holds it: @effect/tsgo 0.76.2 ships tsrs4, tsrs7 and rc.2 alone, and a range takes each tsrs
+  # once a day old, which @effect/tsgo may never ship (none of its releases ships rc.1).
+  tsrs: 7.1.0-rc.2
   turbo: ">=2.11.14"
   typescript: ">=7.1.1-rc"
   vitest: ">=5.1.2"
