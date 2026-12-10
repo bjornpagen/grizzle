@@ -723,7 +723,7 @@ const wholeBody = (command: PlannedCommand, kind: "body" | "body-file"): Expr =>
 			(candidate) => candidate.source._tag === "Body" && candidate.source.kind === kind
 		),
 		{
-			onNone: () => fn("Option.none"),
+			onNone: () => path("Input.unstated"),
 			onSome: (flag) => flagValue(flag.identifier)
 		}
 	)
@@ -753,18 +753,23 @@ const loadedBody = (
 
 /**
  * MED-21: a binary body's `maxLength` counts its octets, so it bounds the upload: the tightest the
- * names plan read under the alternative for `--body-file`, which uploads it.
+ * names plan read under the alternative for `--body-file`, which uploads it, else `Input.unbounded`.
  */
-const byteBound = (command: PlannedCommand, alternative: MediaAlternative): readonly Entry[] =>
-	Arr.flatMap(command.flags, ({ source }) =>
-		source._tag === "Body" && source.kind === "body-file"
-			? readingOf(source.readings, alternative.mediaType).pipe(
-					Option.flatMap(({ facts }) => facts.maxLength),
-					Option.map((bytes): Entry => ["maxBytes", num(bytes)]),
-					Option.toArray
-				)
-			: []
-	)
+const byteBound = (command: PlannedCommand, alternative: MediaAlternative): readonly Entry[] => [
+	[
+		"limit",
+		Option.match(
+			Arr.findFirst(command.flags, ({ source }) =>
+				source._tag === "Body" && source.kind === "body-file"
+					? readingOf(source.readings, alternative.mediaType).pipe(
+							Option.flatMap(({ facts }) => facts.maxLength)
+						)
+					: Option.none()
+			),
+			{ onNone: () => path("Input.unbounded"), onSome: (bytes) => fn("Input.atMost", num(bytes)) }
+		)
+	]
+]
 
 /**
  * The schema a JSON or form body is asserted against (design 4.5): its domain schema, or none when
@@ -1065,6 +1070,12 @@ const formAssertion = (
 /** Whether the operator gave a flag at least once; a repeated flag's value is a list. */
 const gaveFlag = (flag: PlannedFlag): Expr => {
 	const value = flagValue(flag.identifier)
+	if (
+		flag.source._tag === "Body" &&
+		(flag.source.kind === "body" || flag.source.kind === "body-file")
+	) {
+		return fn("Input.stated", value)
+	}
 
 	return repeats(flag)
 		? fn("Option.isSome", fn("Option.fromIterable", value))
@@ -1298,7 +1309,9 @@ const alternativePlan = (
 			)
 		}
 		case "xml": {
-			return Effect.succeed(loadedBody(command, "Input.binaryBody", [], required))
+			return Effect.succeed(
+				loadedBody(command, "Input.binaryBody", [["limit", path("Input.unbounded")]], required)
+			)
 		}
 		case "jsonseq":
 		case "ndjson":

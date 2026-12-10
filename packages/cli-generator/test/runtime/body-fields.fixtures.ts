@@ -1045,10 +1045,10 @@ export const observed = (dir: ScratchDir, drawn: Merge, entry: "merge" | "struct
 		const given = drawn.source
 		const bodyFile =
 			given.kind === "bodyFile" || given.kind === "both"
-				? Option.some(
+				? Input.bodyFileAt(
 						given.kind === "both" ? `${dir}/body.json` : pathFor(dir, "body.json", given.from)
 					)
-				: Option.none<string>()
+				: Input.unstated
 		if (given.kind === "bodyFile" && given.from === "file") {
 			yield* fs.writeFileString(`${dir}/body.json`, given.text)
 		}
@@ -1056,8 +1056,8 @@ export const observed = (dir: ScratchDir, drawn: Merge, entry: "merge" | "struct
 			constants: {},
 			body:
 				given.kind === "body" || given.kind === "both"
-					? Option.some(given.text)
-					: Option.none<string>(),
+					? Input.bodyText(given.text)
+					: Input.unstated,
 			bodyFile,
 			fields: fieldRecord,
 			required: drawn.required,

@@ -219,8 +219,8 @@ const runNumeric = (
 		const command = Command.make("create", { field: numericFieldFlag(kind, name) }, (flags) =>
 			Input.mergeBody({
 				constants: {},
-				body: Option.none(),
-				bodyFile: Option.none(),
+				body: Input.unstated,
+				bodyFile: Input.unstated,
 				fields: { [`/${name}`]: flags.field },
 				required: true,
 				schema: Read.object(

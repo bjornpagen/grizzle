@@ -264,8 +264,8 @@ export const refusalOf = (fault: Fault, items: number) =>
 		Effect.flatMap((context) =>
 			Effect.flip(
 				Input.structuredBody({
-					body: Option.some(jsonText(bodyOf(fault, items))),
-					bodyFile: Option.none(),
+					body: Input.bodyText(jsonText(bodyOf(fault, items))),
+					bodyFile: Input.unstated,
 					fields: {},
 					required: true,
 					schema: body,

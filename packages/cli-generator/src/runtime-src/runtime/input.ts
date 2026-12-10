@@ -45,22 +45,78 @@ export const printStderr = (text: string): Effect.Effect<void, never, Stdio.Stdi
 const bodyFileName = "body-file"
 
 /**
+ * The whole request body a whole-body flag states: none, the text `--body` gives, the file `--body-file` names, or
+ * stdin, which `--body-file -` names.
+ */
+export type BodySource =
+	| { readonly _tag: "Unstated" }
+	| { readonly _tag: "Text"; readonly text: string }
+	| { readonly _tag: "File"; readonly path: string }
+	| { readonly _tag: "Stdin" }
+
+/** What `--body` states: no body, or its text. */
+export type TextSource = Extract<BodySource, { readonly _tag: "Unstated" | "Text" }>
+
+/** What `--body-file` states: no body, a file, or stdin. */
+export type FileSource = Extract<BodySource, { readonly _tag: "Unstated" | "File" | "Stdin" }>
+
+/** A whole-body flag the operator left out, or one a command does not have. */
+export const unstated: { readonly _tag: "Unstated" } = { _tag: "Unstated" }
+
+/** Whether a whole-body flag states a body: the operator gave it. */
+export const stated = (source: BodySource): boolean => source._tag !== "Unstated"
+
+/** The text `--body` gives. */
+export const bodyText = (text: string): TextSource => ({ _tag: "Text", text })
+
+/** The file `--body-file` names: stdin for `-`, which `Flag.String` keeps literal. */
+export const bodyFileAt = (path: string): FileSource =>
+	path !== "-" ? { _tag: "File", path } : { _tag: "Stdin" }
+
+/**
  * Whole request body as text; field flags override it.
  */
 export const bodyFlag = Flag.String("body").pipe(
 	Flag.optional,
+	Flag.map(Option.match({ onNone: (): TextSource => unstated, onSome: bodyText })),
 	Flag.withDescription("Whole request body; field flags override it")
 )
 
 /**
- * Whole request body from a file, or from stdin when the value is `-`. `Flag.String` keeps `-`
- * literal, so no path fix-up is needed here.
+ * Whole request body from a file, or from stdin when the value is `-`.
  */
 export const bodyFileFlag = Flag.String(bodyFileName).pipe(
 	Flag.withMetavar("path|-"),
 	Flag.optional,
+	Flag.map(Option.match({ onNone: (): FileSource => unstated, onSome: bodyFileAt })),
 	Flag.withDescription("Whole request body from a file or stdin")
 )
+
+/** A body the operator's bytes make, read from a file or stdin as it streams. */
+type LoadedBody = Effect.Effect<
+	HttpBody.HttpBody,
+	UsageError,
+	FileSystem.FileSystem | Stdio.Stdio | StdinClaim
+>
+
+/** The two whole-body flags of a command, as it parsed them. */
+interface WholeBody {
+	readonly body: TextSource
+	readonly bodyFile: FileSource
+}
+
+/**
+ * A byte bound on a binary body: none, or the schema's `maxLength`, which counts its octets (MED-21).
+ */
+export type ByteLimit =
+	| { readonly _tag: "Unbounded" }
+	| { readonly _tag: "AtMost"; readonly bytes: number }
+
+/** A binary body whose schema states no `maxLength`. */
+export const unbounded: ByteLimit = { _tag: "Unbounded" }
+
+/** A binary body of at most `bytes` octets. */
+export const atMost = (bytes: number): ByteLimit => ({ _tag: "AtMost", bytes })
 
 /**
  * The invocation's single stdin claim (design 4.5, C1). `claim` succeeds once per layer and then
@@ -238,11 +294,11 @@ const limited = (
  * read permission fails at flag time, then streamed with its size as `Content-Length`. A directory
  * is refused, and so is a pipe or device (a FIFO, `<(cmd)`): it has no size to trust, and the
  * platform file system reads by position, which a pipe refuses. Such input goes through `-`
- * instead. `limit` is the schema's `maxLength` the file is counted against; none streams it whole.
+ * instead. `limit` is the schema's `maxLength` the file is counted against, if it states one.
  */
 const openFile = (
 	path: string,
-	limit: Option.Option<number>
+	limit: ByteLimit
 ): Effect.Effect<HttpBody.HttpBody, UsageError, FileSystem.FileSystem> =>
 	Effect.gen(function* open() {
 		const fs = yield* FileSystem.FileSystem
@@ -252,8 +308,8 @@ const openFile = (
 			return yield* notAFile()
 		}
 
-		if (Option.isSome(limit) && info.size > BigInt(limit.value)) {
-			return yield* overLimit(limit.value)
+		if (limit._tag === "AtMost" && info.size > BigInt(limit.bytes)) {
+			return yield* overLimit(limit.bytes)
 		}
 
 		yield* fs.open(path, { flag: "r" }).pipe(Effect.scoped, Effect.mapError(cannotRead))
@@ -263,11 +319,23 @@ const openFile = (
 			Effect.mapError(cannotRead)
 		)
 
-		return yield* Option.match(limit, {
-			onNone: () => opened,
-			onSome: (bound) => Effect.flatMap(opened, (body) => limited(body, bound))
-		})
+		return yield* boundedBy(opened, limit)
 	})
+
+/** A body under its byte bound: counted against it as it streams, or as it is when it has none. */
+const boundedBy = <R>(
+	body: Effect.Effect<HttpBody.HttpBody, UsageError, R>,
+	limit: ByteLimit
+): Effect.Effect<HttpBody.HttpBody, UsageError, R> => {
+	switch (limit._tag) {
+		case "Unbounded": {
+			return body
+		}
+		case "AtMost": {
+			return Effect.flatMap(body, (opened) => limited(opened, limit.bytes))
+		}
+	}
+}
 
 /**
  * `--body-file -` as a chunked body with no length: stdin under the one stdin claim, streamed as
@@ -289,42 +357,39 @@ const stdinBody: Effect.Effect<HttpBody.HttpBody, UsageError, Stdio.Stdio | Stdi
  * refused, and so is `--body` together with `--body-file`. With neither flag a required body is a `UsageError` naming
  * `--body-file` and an optional one is empty.
  */
-export const binaryBody = (options: {
-	readonly body: Option.Option<string>
-	readonly bodyFile: Option.Option<string>
-	readonly required: boolean
-	readonly maxBytes?: number
-}): Effect.Effect<
-	HttpBody.HttpBody,
-	UsageError,
-	FileSystem.FileSystem | Stdio.Stdio | StdinClaim
-> => {
-	if (Option.isSome(options.body)) {
-		return Effect.fail(
-			usage(
-				"body",
-				Option.isSome(options.bodyFile)
-					? `cannot be used with --${bodyFileName}`
-					: `this request body is binary; use --${bodyFileName}`
-			)
-		)
-	}
+export const binaryBody = (
+	options: WholeBody & { readonly limit: ByteLimit; readonly required: boolean }
+): LoadedBody =>
+	Effect.flatMap(wholeBodyOf(options), (source): LoadedBody => {
+		switch (source._tag) {
+			case "Text": {
+				return Effect.fail(usage("body", `this request body is binary; use --${bodyFileName}`))
+			}
+			case "Unstated": {
+				return absentBody(options.required)
+			}
+			case "Stdin": {
+				return boundedBy(stdinBody, options.limit)
+			}
+			case "File": {
+				return openFile(source.path, options.limit)
+			}
+		}
+	})
 
-	if (Option.isNone(options.bodyFile)) {
-		return options.required
-			? Effect.fail(usage(bodyFileName, `this request needs a body; use --${bodyFileName}`))
-			: Effect.succeed(HttpBody.empty)
-	}
+/**
+ * The one whole body two whole-body flags state: `--body` together with `--body-file` is refused, naming `--body`.
+ */
+const wholeBodyOf = (options: WholeBody): Effect.Effect<BodySource, UsageError> =>
+	options.body._tag === "Text" && stated(options.bodyFile)
+		? Effect.fail(usage("body", `cannot be used with --${bodyFileName}`))
+		: Effect.succeed(options.body._tag === "Text" ? options.body : options.bodyFile)
 
-	const limit = Option.fromUndefinedOr(options.maxBytes)
-
-	return options.bodyFile.value === "-"
-		? Option.match(limit, {
-				onNone: () => stdinBody,
-				onSome: (bound) => Effect.flatMap(stdinBody, (body) => limited(body, bound))
-			})
-		: openFile(options.bodyFile.value, limit)
-}
+/** A body neither whole-body flag states: a `UsageError` naming `--body-file` when it is required, else empty. */
+const absentBody = (required: boolean): Effect.Effect<HttpBody.HttpBody, UsageError> =>
+	required
+		? Effect.fail(usage(bodyFileName, `this request needs a body; use --${bodyFileName}`))
+		: Effect.succeed(HttpBody.empty)
 
 /**
  * A sequential request body (NDJSON, JSON Lines, JSON-seq; design 6.3 Sequential uploads) or a text
@@ -334,31 +399,23 @@ export const binaryBody = (options: {
  * caller sets the declared media type as `Content-Type`. `--body` together with `--body-file` is
  * refused. With neither flag a required body is a `UsageError` and an optional one is empty.
  */
-export const sequentialBody = (options: {
-	readonly body: Option.Option<string>
-	readonly bodyFile: Option.Option<string>
-	readonly required: boolean
-}): Effect.Effect<
-	HttpBody.HttpBody,
-	UsageError,
-	FileSystem.FileSystem | Stdio.Stdio | StdinClaim
-> => {
-	if (Option.isSome(options.body)) {
-		return Option.isSome(options.bodyFile)
-			? Effect.fail(usage("body", `cannot be used with --${bodyFileName}`))
-			: Effect.succeed(HttpBody.text(options.body.value))
-	}
-
-	if (Option.isNone(options.bodyFile)) {
-		return options.required
-			? Effect.fail(usage(bodyFileName, `this request needs a body; use --${bodyFileName}`))
-			: Effect.succeed(HttpBody.empty)
-	}
-
-	const path = options.bodyFile.value
-
-	return path === "-" ? stdinBody : openFile(path, Option.none())
-}
+export const sequentialBody = (options: WholeBody & { readonly required: boolean }): LoadedBody =>
+	Effect.flatMap(wholeBodyOf(options), (source): LoadedBody => {
+		switch (source._tag) {
+			case "Text": {
+				return Effect.succeed(HttpBody.text(source.text))
+			}
+			case "Unstated": {
+				return absentBody(options.required)
+			}
+			case "Stdin": {
+				return stdinBody
+			}
+			case "File": {
+				return openFile(source.path, unbounded)
+			}
+		}
+	})
 
 /**
  * A JSON number kept as its source text. A field flag for an `integer` or `number` property passes
@@ -983,26 +1040,33 @@ const readSecret = (
 		Effect.tap((value) => record({ kind: "secret", label: field.flag, value }))
 	)
 
-const sourceOf = (options: {
-	readonly body: Option.Option<string>
-	readonly bodyFile: Option.Option<string>
-}): Effect.Effect<
+const sourceOf = (
+	options: WholeBody
+): Effect.Effect<
 	Option.Option<{ readonly bytes: Uint8Array; readonly flag: string }>,
 	UsageError,
 	FileSystem.FileSystem | Stdio.Stdio | StdinClaim
-> => {
-	if (Option.isSome(options.body)) {
-		return Option.isSome(options.bodyFile)
-			? Effect.fail(usage("body", `cannot be used with --${bodyFileName}`))
-			: Effect.succeedSome({ bytes: encoder.encode(options.body.value), flag: "body" })
-	}
+> =>
+	Effect.flatMap(wholeBodyOf(options), (source) => {
+		switch (source._tag) {
+			case "Text": {
+				return Effect.succeedSome({ bytes: encoder.encode(source.text), flag: "body" })
+			}
+			case "Unstated": {
+				return Effect.succeedNone
+			}
+			case "Stdin": {
+				return readFileBytes("-")
+			}
+			case "File": {
+				return readFileBytes(source.path)
+			}
+		}
+	})
 
-	return Option.isSome(options.bodyFile)
-		? readBodyFile(options.bodyFile.value).pipe(
-				Effect.map((bytes) => Option.some({ bytes, flag: bodyFileName }))
-			)
-		: Effect.succeedNone
-}
+/** `--body-file`'s bytes, read whole: a file by path, or stdin for `-`. */
+const readFileBytes = (path: string) =>
+	readBodyFile(path).pipe(Effect.map((bytes) => Option.some({ bytes, flag: bodyFileName })))
 
 /**
  * The body members that admit one value, by RFC 6901 pointer from the body root, each as its JSON text: the request
@@ -1010,9 +1074,7 @@ const sourceOf = (options: {
  */
 type Constants = Readonly<Record<string, string>>
 
-interface BodyOptions {
-	readonly body: Option.Option<string>
-	readonly bodyFile: Option.Option<string>
+interface BodyOptions extends WholeBody {
 	readonly constants: Constants
 	readonly fields: Fields
 	readonly required: boolean

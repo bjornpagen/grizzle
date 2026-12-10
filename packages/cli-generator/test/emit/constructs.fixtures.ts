@@ -1022,7 +1022,7 @@ const splitPlant =
 					},
 					{ type: "string", format: "binary", maxLength: 1024 },
 					line === "3.0" ? [] : [formatNotice(line, shared)],
-					[holds("maxBytes: 1024")]
+					[holds("limit: Input.atMost(1024)")]
 				)
 			case "content type":
 				return plant(
