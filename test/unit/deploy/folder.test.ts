@@ -30,6 +30,7 @@
 import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { allOf, assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
@@ -80,6 +81,9 @@ import {
 	isWordsOracle,
 	type LabelFeature,
 	labelSchema,
+	type LevelFeature,
+	levelFieldGen,
+	levelSchema,
 	labelsSpace,
 	type MetaFeature,
 	metaSpace,
@@ -346,8 +350,8 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 		kills: [
 			{
 				file: "packages/engine/src/deploy/render/naming.ts",
-				original: '\treturn local.split(".").map(stemOf).join(".")',
-				replacement: '\treturn local.split(".").join(".")',
+				original: "\t\t.map(stemOf)\n",
+				replacement: "\t\t.map((word) => word)\n",
 				why: "A hashed object's identifier read whole, its digest with it, where its stem names it (R76): a closed relation's changed constant names the folder by its digest's letters and digits."
 			},
 			{
@@ -641,6 +645,57 @@ export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFi
 				replacement:
 					'\t\t: { shape: "concrete", spelled, digest: unwrap(statementDigest(spelled.tokens.slice(1))) }',
 				why: "meta.json records each statement by a digest of fewer tokens than a reader digests, so no redraft's file, nor the draft's own, is recorded as written (lane META8)."
+			}
+		]
+	})
+
+/**
+ * A draft that adds one field to a relation is named after that field alone, `add_<relation>_<field>`, whatever level the
+ * relation stands in: its column stands in its own level's schema, inside its table (naming.ts), so the table's change
+ * with it is no change of its own.
+ */
+export const aDraftThatAddsOneFieldIsNamedAfterTheFieldWhateverLevelItsRelationStandsIn =
+	property.exhaust(finite(levelFieldGen), {
+		needs: {},
+		box: "a field of each of three names added to a relation of the root level or of the level over it",
+		situations: ["the root's relation", "the upper level's relation"] satisfies ReadonlyArray<
+			Reached<LevelFeature>
+		>,
+		check: (_, c: Case<LevelFeature>) => (f) =>
+			Effect.sync(() => {
+				c.note(f.at)
+				const first = defined(
+					draftChain(
+						[{ desc: levelSchema(f, false), options: asDrafted, declared: noDeclarations }],
+						fromEmpty
+					)[0]
+				)
+				const g = succeeded(
+					generateMigration({
+						previous: first.snapshot,
+						installation: compile(levelSchema(f, true), asDrafted),
+						declared: noDeclarations,
+						naming: { kind: "derived" },
+						timestamp: draftedAt(2),
+						abandoned: []
+					})
+				)
+				const relationName = f.at === "the root's relation" ? "note" : "memo"
+				assert.equal(Str.slice(15)(g.folder.name), `add_${relationName}_${f.field}`)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the derived name's rule: a change of an object inside another names the inner one alone"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/deploy/render/naming.ts",
+				original:
+					'\t\tconst column = (c: string) => innerIdent("column", levelSchemaOf(next, now), now.ident, c)\n',
+				replacement:
+					'\t\tconst column = (c: string) => innerIdent("column", next.levels[0].schema, now.ident, c)\n',
+				why: "A column of an upper level's relation is named in the root's schema, outside its table: the draft is named after the table as well, add_memo_and_more."
 			}
 		]
 	})

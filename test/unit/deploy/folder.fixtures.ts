@@ -40,12 +40,13 @@ import {
 	provedRecord,
 	type RecordedFiles
 } from "#compiler/deploy/render/folder.ts"
-import { closedId } from "#compiler/public/fields.ts"
-import { closed, schema } from "#compiler/public/schema.ts"
+import { closedId, int4 } from "#compiler/public/fields.ts"
+import { closed, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { placeholderToken } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { daysIn, digitsOf, type Second, secondGen, secondOfDigits } from "#test/support/calendar.ts"
+import { Id } from "#test/support/ids.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 
 const words = regex("^[a-z0-9]+(?:[_-][a-z0-9]+)*$")
@@ -874,3 +875,47 @@ export const writtenText = (file: DraftedFile): string =>
 		}),
 		";\n"
 	)
+
+/**
+ * Where a draft adds a field: to a relation of the schema's root level, or of the level over it, whose PostgreSQL schema
+ * is its own (snapshot/types.ts levelSchemaOf).
+ */
+export type LevelFeature = "the root's relation" | "the upper level's relation"
+
+/** A field added to a relation of a level, the field's name drawn from a few. */
+interface LevelField {
+	readonly at: LevelFeature
+	readonly field: "body" | "count" | "rank"
+}
+
+export const levelFieldGen: Gen<LevelField> = (source) => ({
+	at: source.draw(element<LevelFeature>(["the root's relation", "the upper level's relation"])),
+	field: source.draw(element(["body", "count", "rank"] as const))
+})
+
+/**
+ * A schema of two levels, NamingRoot holding Note and NamingUpper over it holding Memo, each mutable in a unit of its own
+ * (so no guard function of its changes with it), the relation `at` names holding
+ * the field `field` beside its id where `added`.
+ */
+export const levelSchema = (f: LevelField, added: boolean) => {
+	const noteField = f.at === "the root's relation" && added
+	const memoField = f.at === "the upper level's relation" && added
+	const note = relation(
+		"Note",
+		noteField ? { doc: int4, id: Id, [f.field]: int4 } : { doc: int4, id: Id },
+		["doc", "id"]
+	)
+	const memo = relation(
+		"Memo",
+		memoField ? { memoDoc: int4, id: Id, [f.field]: int4 } : { memoDoc: int4, id: Id },
+		["memoDoc", "id"]
+	)
+	const root = schema("NamingRoot", [note], [unit("NoteDoc", { doc: int4 }), mutable(note)])
+	return schema.extend(
+		[root],
+		"NamingUpper",
+		[memo],
+		[unit("MemoDoc", { memoDoc: int4 }), mutable(memo)]
+	)
+}

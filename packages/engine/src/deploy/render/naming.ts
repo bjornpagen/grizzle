@@ -19,15 +19,24 @@ import {
 import {
 	type DeploySnapshot,
 	type InstallationState,
-	levelsRoot,
+	levelSchemaOf,
 	type SnapshotField
 } from "#compiler/deploy/snapshot/types.ts"
 import { type GraphIdent, innerIdent, parseIdent } from "#compiler/physical/obligations/graph.ts"
 
+/** A change a migration makes: its verb, and the object's identity, as its manifest spells it and parsed once. */
 interface Change {
 	readonly verb: ChangeVerb
 	readonly ident: string
+	readonly parsed: GraphIdent
 }
+
+/** The change `verb` of the object `ident`, its identity parsed once (graph.ts parseIdent). */
+const change = (verb: ChangeVerb, ident: string): Change => ({
+	verb,
+	ident,
+	parsed: parseIdent(ident)
+})
 
 /** The verbs in naming order: add, drop, change. */
 const verbRank: Readonly<Record<ChangeVerb, number>> = { add: 0, drop: 1, change: 2 }
@@ -57,18 +66,20 @@ const kindRank: Readonly<Record<GraphIdent["kind"], number>> = {
 	other: 19
 }
 
-const rank = (ident: string): number => kindRank[parseIdent(ident).kind]
-
 /** The changes in naming order: by verb, then by kind, then by identity. */
 const changeOrder: Comparator<Change> = combineAll([
 	mapInput(compareNumbers, (c: Change) => verbRank[c.verb]),
-	mapInput(compareNumbers, (c: Change) => rank(c.ident)),
+	mapInput(compareNumbers, (c: Change) => kindRank[c.parsed.kind]),
 	mapInput(compareStrings, (c: Change) => c.ident)
 ])
 
-/** What an identity names after its kind: `<name>`, `<schema>.<name>` or `<schema>.<relation>.<name>`; the whole text
- * of an identity that names no kind. */
-const nameOf = (ident: GraphIdent): string => {
+/**
+ * The words of what an object identity names, as a migration's name reads them (folder.ts changeMigrationName takes
+ * them): its names after its schema, which every object of a schema stands in (a table's `task`, a column's
+ * `task.note` of `add_task_note`), whatever level's schema it is; a schema-less object's own name; the whole text of an
+ * identity that names no kind.
+ */
+const wordsOf = (ident: GraphIdent): ReadonlyArray<string> => {
 	switch (ident.kind) {
 		case "schema":
 		case "extension":
@@ -76,7 +87,6 @@ const nameOf = (ident: GraphIdent): string => {
 		case "membership":
 		case "privileges":
 		case "publication":
-			return ident.name
 		case "domain":
 		case "type":
 		case "table":
@@ -86,30 +96,116 @@ const nameOf = (ident: GraphIdent): string => {
 		case "function":
 		case "rowSecurity":
 		case "replicaIdentity":
-			return `${ident.schema}.${ident.name}`
+			return [ident.name]
 		case "column":
 		case "constraint":
 		case "trigger":
 		case "policy":
-			return `${ident.schema}.${ident.relation}.${ident.name}`
+			return [ident.relation, ident.name]
 		case "other":
-			return ident.text
+			return [ident.text]
 	}
 }
 
-/** What an object identity names, as a migration's name reads it (folder.ts changeMigrationName takes its words): its
- * name without its schema, each name in it a readable one's whole, which spells what it is (`task.note` of
- * `add_task_note`), and a hashed one's stem (core/identity.ts stemOf: `__capability_live_<digest>` reads
- * `capability_live`), so no digest and no prose reaches the name; the whole text of an identity that names no kind. */
-const label = (ident: string, schema: string): string => {
-	const rest = nameOf(parseIdent(ident))
-	const local = rest.startsWith(`${schema}.`) ? rest.slice(schema.length + 1) : rest
-	return local.split(".").map(stemOf).join(".")
+/**
+ * What an object identity names, as a migration's name reads it (wordsOf), each name in it a readable one's whole, which
+ * spells what it is, and a hashed one's stem (core/identity.ts stemOf: `__capability_live_<digest>` reads
+ * `capability_live`), so no digest and no prose reaches the name.
+ */
+const label = (ident: GraphIdent): string =>
+	wordsOf(ident)
+		.flatMap((word) => word.split("."))
+		.map(stemOf)
+		.join(".")
+
+/** Whether `inner` is an object of the relation `relation` of the schema `schema`: a column, constraint, trigger or policy of it. */
+const ofRelation = (inner: GraphIdent, schema: string, relation: string): boolean => {
+	switch (inner.kind) {
+		case "column":
+		case "constraint":
+		case "trigger":
+		case "policy":
+			return inner.schema === schema && inner.relation === relation
+		case "schema":
+		case "extension":
+		case "role":
+		case "membership":
+		case "privileges":
+		case "publication":
+		case "domain":
+		case "type":
+		case "table":
+		case "view":
+		case "index":
+		case "statistics":
+		case "function":
+		case "rowSecurity":
+		case "replicaIdentity":
+		case "other":
+			return false
+	}
 }
 
-/** Whether `inner`'s identity lies inside `outer`'s: `column:s.t.c` inside `table:s.t`. */
-const inside = (inner: string, outer: string): boolean =>
-	nameOf(parseIdent(inner)).startsWith(`${nameOf(parseIdent(outer))}.`)
+/** Whether `inner` is an object of the schema `schema`: one that stands in it. */
+const ofSchema = (inner: GraphIdent, schema: string): boolean => {
+	switch (inner.kind) {
+		case "domain":
+		case "type":
+		case "table":
+		case "view":
+		case "index":
+		case "statistics":
+		case "function":
+		case "rowSecurity":
+		case "replicaIdentity":
+		case "column":
+		case "constraint":
+		case "trigger":
+		case "policy":
+			return inner.schema === schema
+		case "schema":
+		case "extension":
+		case "role":
+		case "membership":
+		case "privileges":
+		case "publication":
+		case "other":
+			return false
+	}
+}
+
+/**
+ * Whether `inner`'s object lies inside `outer`'s, by their kinds, never by their texts: an object of a relation (a
+ * column, a constraint, a trigger, a policy) inside its own table or view, and an object of a schema inside its schema.
+ * Nothing lies inside any other object: a role's schema of views is a schema of its own, never the role.
+ */
+const inside = (inner: GraphIdent, outer: GraphIdent): boolean => {
+	switch (outer.kind) {
+		case "table":
+		case "view":
+			return ofRelation(inner, outer.schema, outer.name)
+		case "schema":
+			return ofSchema(inner, outer.name)
+		case "extension":
+		case "role":
+		case "membership":
+		case "privileges":
+		case "publication":
+		case "domain":
+		case "type":
+		case "index":
+		case "statistics":
+		case "function":
+		case "rowSecurity":
+		case "replicaIdentity":
+		case "column":
+		case "constraint":
+		case "trigger":
+		case "policy":
+		case "other":
+			return false
+	}
+}
 
 /** The name `grizzle generate` gives a drafted migration when no `--name` is given.
  *
@@ -141,14 +237,14 @@ export const derivedMigrationName = (
 	for (const [ident, ddl] of after) {
 		const was = before.get(ident)
 		if (was === undefined) {
-			changes.push({ verb: "add", ident })
+			changes.push(change("add", ident))
 		} else if (was !== ddl) {
-			changes.push({ verb: "change", ident })
+			changes.push(change("change", ident))
 		}
 	}
 	for (const ident of before.keys()) {
 		if (!after.has(ident)) {
-			changes.push({ verb: "drop", ident })
+			changes.push(change("drop", ident))
 		}
 	}
 	for (const [name, now] of Object.entries(next.theory.relations)) {
@@ -156,7 +252,8 @@ export const derivedMigrationName = (
 		if (was === undefined || was.ident !== now.ident || now.kind !== "relation") {
 			continue
 		}
-		const column = (c: string) => innerIdent("column", levelsRoot(next.levels).schema, now.ident, c)
+		/** A column of the relation, in its own level's schema (levelSchemaOf), where its table stands. */
+		const column = (c: string) => innerIdent("column", levelSchemaOf(next, now), now.ident, c)
 		/** A derived relation and a roster store no field of their own: a stored relation that took the name adds every
 		 * field. */
 		const wasFields: ReadonlyArray<SnapshotField> = was.kind === "relation" ? was.fields : []
@@ -164,12 +261,12 @@ export const derivedMigrationName = (
 			...now.fields.flatMap((f): ReadonlyArray<Change> => {
 				const old = wasFields.find((w) => w.name === f.name)
 				if (old === undefined) {
-					return [{ verb: "add", ident: column(f.column) }]
+					return [change("add", column(f.column))]
 				}
-				return old.typeDigest === f.typeDigest ? [] : [{ verb: "change", ident: column(f.column) }]
+				return old.typeDigest === f.typeDigest ? [] : [change("change", column(f.column))]
 			}),
 			...wasFields.flatMap((w): ReadonlyArray<Change> =>
-				now.fields.some((f) => f.name === w.name) ? [] : [{ verb: "drop", ident: column(w.column) }]
+				now.fields.some((f) => f.name === w.name) ? [] : [change("drop", column(w.column))]
 			)
 		])
 	}
@@ -178,15 +275,11 @@ export const derivedMigrationName = (
 		(c, i) => changes.findIndex((d) => d.verb === c.verb && d.ident === c.ident) === i
 	)
 	const named = distinct
-		.filter((c) => c.verb !== "change" || !changes.some((d) => inside(d.ident, c.ident)))
+		.filter((c) => c.verb !== "change" || !changes.some((d) => inside(d.parsed, c.parsed)))
 		.toSorted(changeOrder)
 	if (!isNonEmpty(named)) {
 		return updateMigrationName
 	}
 	const [first] = named
-	return changeMigrationName(
-		first.verb,
-		label(first.ident, levelsRoot(next.levels).schema),
-		named.length > 1
-	)
+	return changeMigrationName(first.verb, label(first.parsed), named.length > 1)
 }
