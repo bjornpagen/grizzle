@@ -89,11 +89,11 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 		kept: [
 			{
 				token: ReplayToken(
-					"test/unit/cli/tamper.test.ts#aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesByTheReasonNamingTheEntryAndWritesNothingAndCheckReportsIt:7fff.0:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					"test/unit/cli/tamper.test.ts#aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesByTheReasonNamingTheEntryAndWritesNothingAndCheckReportsIt:3ffff.0:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
-					"under the fork check dropped (its kill), shrunk in 17 candidates: two folders at one second, the first a custom migration of the empty chain, 19700101000000_a beside 19700101000000_init, whose source is its target, so the chain links and generate drafted on the forked chain",
-				since: "2026-11-26"
+					"under the fork check dropped (its kill), shrunk in 18 candidates: two folders at one second, the first a custom migration of the chain's first folder, 19700101000001_a beside 19700101000001_add_customer_tier_and_more, whose source is its target, so the chain links and generate drafts on the forked chain; it replaces the case first found beside the empty chain, which a custom migration no longer stands on (CustomBeforeInstall)",
+				since: "2026-12-10"
 			}
 		],
 		kills: [

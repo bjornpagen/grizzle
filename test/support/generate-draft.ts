@@ -72,6 +72,7 @@ const compilerRefusal = (refusal: CliError): Option.Option<CompileError> => {
 		case "SnapshotForeign":
 		case "ChainRefused":
 		case "RosterReordered":
+		case "CustomBeforeInstall":
 			return Option.none()
 	}
 }

@@ -14,7 +14,7 @@
  *   `--name`'s or the change's; and nothing for a schema that did not change. Each field added to a relation that
  *   already stood is a placeholder, its marker line and its value's line; a schema's first draft beside the directory
  *   of a schema the configuration no longer lists starts under the loss of its rows. `--custom --name` writes an empty
- *   folder of the committed snapshot. `--schema`, by a declared name or a PostgreSQL schema, chooses one of several
+ *   folder of the committed snapshot, and is refused before the schema's first draft (CustomBeforeInstall). `--schema`, by a declared name or a PostgreSQL schema, chooses one of several
  *   schemas, and a custom folder or a declaration needs it there. A drop or rename is drafted only when declared
  *   (`--drop`, `--rename`, in the previous snapshot's names); a roster's handles declared out of their codes' order are
  *   refused; a schema whose directory is a file is refused. A refusal writes nothing for any schema, and exits 2 for a
@@ -73,6 +73,12 @@ export const theLoopOverAGeneratedProjectEveryCommandsExitStatusRefusalAndFolder
 		budget: { floor: 10 },
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/cli/generate.ts",
+				original: '\t\tif (previous.kind === "empty") {\n',
+				replacement: "\t\tif (false) {\n",
+				why: "generate --custom writes a folder before the schema's first draft, at the empty snapshot, which no migrate can apply: its run records into a ledger no file created."
+			},
 			{
 				file: "packages/grizzle/src/cli/timestamp.ts",
 				original: "\t\t\tonSome: (last) => DateTime.add(instantOf(last), timestampResolution)",

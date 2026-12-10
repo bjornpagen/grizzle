@@ -102,11 +102,15 @@ const folderCounts = [1, 2] as const
 /**
  * A case: every kind of tampering on each committed directory, of one folder and of two, the folder tampered with
  * drawn. Every case holds a chain of two folders under every kind, so what tells a chain's newest folder from its
- * oldest (a diverged chain's, a removed folder's) is in every case, the floor's first among them.
+ * oldest (a diverged chain's, a removed folder's) is in every case, the floor's first among them. A fork whose first
+ * folder is a custom one forks beside the newest of two: a custom migration steps on an installed schema, so none
+ * stands beside a chain's first folder (cli/errors.ts CustomBeforeInstall).
  */
 export const casesGen: Gen<ReadonlyArray<Case>> = (source) =>
-	Arr.flatMap(kinds, (kind) =>
-		Arr.map(folderCounts, (folders) => ({ folders, kind, newest: source.draw(boolean) }))
+	Arr.flatMap(kinds, (kind): ReadonlyArray<Case> =>
+		kind === "a fork, a custom folder first"
+			? [{ folders: 2, kind, newest: true }]
+			: Arr.map(folderCounts, (folders) => ({ folders, kind, newest: source.draw(boolean) }))
 	)
 
 /** A directory under `base` holding `name`'s migrations after drafting each of `versions` in turn. */
@@ -312,6 +316,7 @@ const namedOf = (reason: CliError["reason"]): Named => {
 		case "SnapshotUnreadable":
 		case "SnapshotFormat":
 		case "RosterReordered":
+		case "CustomBeforeInstall":
 		case "DraftRefused":
 		case "ServedRefused":
 			return { tag: "another reason", reason: reason._tag }
@@ -359,24 +364,16 @@ interface Committed {
 }
 
 /**
- * The folder a line of work forked from `committed` before `folder` drafts beside it, copied into the schema directory
- * `into`, and its name: the custom migration `a` of the chain before it, the empty one's before the oldest folder, one's
- * before the newest of two, which the command line drafts at that chain's next second, `folder`'s own, its source its
- * target.
+ * The folder a line of work forked from `committed` before the newest of its two folders drafts beside it, copied into
+ * the schema directory `into`, and its name: the custom migration `a` of the chain before that folder, which the
+ * command line drafts at that chain's next second, the newest folder's own, its source its target.
  */
-const customFork = (
-	committed: Committed,
-	folders: ReadonlyArray<string>,
-	folder: string,
-	into: string
-) =>
+const customFork = (committed: Committed, into: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
 			const ws = yield* workspace("fork")
-			if (folder !== folderAt(Arr.head(folders))) {
-				yield* fs.copy(committed.one, ws, { overwrite: true })
-			}
+			yield* fs.copy(committed.one, ws, { overwrite: true })
 			yield* writeConfig(ws, {
 				schemas: [{ name: "TamperShop", fixture: "shop", version: 1, workload: "none" }],
 				connection: unconnected
@@ -543,7 +540,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				return tampered
 			}
 			case "a fork, a custom folder first": {
-				const fork = yield* customFork(committed, folders, folder, schema)
+				const fork = yield* customFork(committed, schema)
 				const tampered: Tampered = {
 					stage: "snapshot",
 					named: { tag: "ChainRefused", fault: "forked", folder, previous: fork },

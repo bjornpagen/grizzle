@@ -1005,6 +1005,20 @@ export class RosterReordered extends Data.TaggedError("RosterReordered")<{
 	}
 }
 
+/**
+ * `grizzle generate --custom` of `declared`, a schema nothing is committed of yet: a custom migration is a data step
+ * over an installed schema, from its committed snapshot to itself, and before the schema's first migration there is
+ * no installation to step on and no ledger to record it in, so the first folder of every chain is the schema's drafted
+ * first migration.
+ */
+export class CustomBeforeInstall extends Data.TaggedError("CustomBeforeInstall")<{
+	readonly declared: string
+}> {
+	override get message(): string {
+		return `a custom migration steps on an installed schema, and nothing of ${this.declared} is committed: draft its first migration first (grizzle generate)`
+	}
+}
+
 /** The step of a draft the compiler refused: the workload, the schema's installation, the draft, or a custom folder. */
 type DraftStep = "workload" | "schema" | "draft" | "custom"
 
@@ -1153,6 +1167,7 @@ type CliReason =
 	| SnapshotForeign
 	| ChainRefused
 	| RosterReordered
+	| CustomBeforeInstall
 	| DraftRefused
 	| ServedRefused
 
@@ -1191,6 +1206,7 @@ const stageOf: { readonly [Tag in CliReason["_tag"]]: CliStage } = {
 	SnapshotForeign: "snapshot",
 	ChainRefused: "snapshot",
 	RosterReordered: "codes",
+	CustomBeforeInstall: "generate",
 	DraftRefused: "generate",
 	ServedRefused: "generate"
 }
@@ -1230,6 +1246,7 @@ const fixOf: { readonly [Tag in CliReason["_tag"]]: CliFix } = {
 	SnapshotForeign: "snapshot",
 	ChainRefused: "snapshot",
 	RosterReordered: "codes",
+	CustomBeforeInstall: "generate",
 	DraftRefused: "generate",
 	ServedRefused: "generate"
 }
@@ -1286,6 +1303,7 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 			case "SnapshotForeign":
 			case "ChainRefused":
 			case "RosterReordered":
+			case "CustomBeforeInstall":
 			case "DraftRefused":
 			case "ServedRefused":
 				return reason.declared

@@ -442,7 +442,7 @@ export const generateMigration = (
 /** `grizzle generate --custom` as a pure function: an empty migration for hand-written data steps, whose source and
  * target are both the current snapshot. */
 export const customMigration = (input: {
-	readonly snapshot: PriorSnapshot
+	readonly snapshot: DeploySnapshot
 	readonly name: MigrationName
 	readonly timestamp: FolderTimestamp
 }): Result.Result<MigrationFolder, CompileError> =>

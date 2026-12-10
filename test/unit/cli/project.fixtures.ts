@@ -558,6 +558,7 @@ type Refusal =
 	| "TreeRefused"
 	| "RosterReordered"
 	| "UndeclaredDrop"
+	| "CustomBeforeInstall"
 	| "a refusal the model has no name for"
 
 /** The longest migration name, at the file name limit once its timestamp prefixes it. */
@@ -691,6 +692,9 @@ const judgeGenerate = (m: Model, p: GenerateParameters): Verdict<Model, Refusal>
 		const s = defined(m.schemas[i], "a selected schema")
 		if (s.blocked) {
 			return refused("TreeRefused")
+		}
+		if (p.naming.kind === "custom" && s.committed === undefined) {
+			return refused("CustomBeforeInstall")
 		}
 		if (p.naming.kind !== "custom") {
 			if (reordered(s)) {
@@ -868,7 +872,6 @@ export type ProjectFeature =
 	| "a draft named after its change"
 	| "a folder named at the file name limit"
 	| "a custom folder"
-	| "a custom folder before the first draft"
 	| "two schemas drafted at once"
 	| "--schema by its declared name"
 	| "--schema by its PostgreSQL schema"
@@ -1097,7 +1100,8 @@ const answerOf = (ran: CliRun): Answer<Refusal> => {
 	if (
 		reason._tag === "SchemaChoiceRefused" ||
 		reason._tag === "TreeRefused" ||
-		reason._tag === "RosterReordered"
+		reason._tag === "RosterReordered" ||
+		reason._tag === "CustomBeforeInstall"
 	) {
 		return refused(reason._tag)
 	}
@@ -1263,12 +1267,8 @@ const runGenerate = (
 			}
 			if (folder.kind === "custom") {
 				r.c.note("a custom folder")
-				if (was.committed === undefined) {
-					r.c.note("a custom folder before the first draft")
-				}
 				const previousSnapshot = Option.match(previousText, {
-					onNone: () =>
-						emptySnapshot({ schemaName: s.current.name, schema: identOf(s.current.name) }),
+					onNone: () => assert.fail("a custom folder is written over a committed snapshot"),
 					onSome: (t) => succeeded(readSnapshot(t), "the committed snapshot").snapshot
 				})
 				const custom = succeeded(
@@ -1707,7 +1707,6 @@ const scriptOf: Readonly<Record<ProjectFeature, Arr.NonEmptyReadonlyArray<Script
 	"a draft named after its change": [derivedStep],
 	"a folder named at the file name limit": [longestStep],
 	"a custom folder": [draftStep, customStep],
-	"a custom folder before the first draft": [customStep],
 	"two schemas drafted at once": [editStep(addSchema), draftStep],
 	"--schema by its declared name": [editStep(addSchema), chosenStep("declared")],
 	"--schema by its PostgreSQL schema": [editStep(addSchema), chosenStep("ident")],
@@ -1728,6 +1727,7 @@ const scriptOf: Readonly<Record<ProjectFeature, Arr.NonEmptyReadonlyArray<Script
 	"generate refused: TreeRefused": [blockStep, draftStep],
 	"generate refused: RosterReordered": [...reorderedScript, draftStep],
 	"generate refused: UndeclaredDrop": [draftStep, editStep(renameRelation), undeclaredStep],
+	"generate refused: CustomBeforeInstall": [customStep],
 	"check passes": [draftStep, checkStep],
 	"check finds placeholder": [...placeholderScript, checkStep],
 	"check finds unresolvedLoss": [...abandonedScript, checkStep],
@@ -1756,9 +1756,6 @@ export const programSpace = aimed(programsGen, {
 		scriptOf["a folder named at the file name limit"]
 	),
 	"a custom folder": scripted(scriptOf["a custom folder"]),
-	"a custom folder before the first draft": scripted(
-		scriptOf["a custom folder before the first draft"]
-	),
 	"two schemas drafted at once": scripted(scriptOf["two schemas drafted at once"]),
 	"--schema by its declared name": scripted(scriptOf["--schema by its declared name"]),
 	"--schema by its PostgreSQL schema": scripted(scriptOf["--schema by its PostgreSQL schema"]),
@@ -1777,6 +1774,9 @@ export const programSpace = aimed(programsGen, {
 	"generate refused: TreeRefused": scripted(scriptOf["generate refused: TreeRefused"]),
 	"generate refused: RosterReordered": scripted(scriptOf["generate refused: RosterReordered"]),
 	"generate refused: UndeclaredDrop": scripted(scriptOf["generate refused: UndeclaredDrop"]),
+	"generate refused: CustomBeforeInstall": scripted(
+		scriptOf["generate refused: CustomBeforeInstall"]
+	),
 	"check passes": scripted(scriptOf["check passes"]),
 	"check finds placeholder": scripted(scriptOf["check finds placeholder"]),
 	"check finds unresolvedLoss": scripted(scriptOf["check finds unresolvedLoss"]),

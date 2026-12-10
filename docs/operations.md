@@ -407,7 +407,8 @@ backfill's window functions and its recursive steps are migration SQL you review
   cost; a declared write proves nothing else of what the step writes, so the step you write is re-checked by the
   reviewer re-check, as any step a reviewer writes is. A relation or field the schema does not declare is refused, and a `--custom` folder takes none.
 - **Data steps** go in a custom migration, `generate --custom`: a folder holding only `meta.json`, from the committed
-  snapshot to itself.
+  snapshot to itself, which is refused before the schema's first migration (`CustomBeforeInstall`), since a data step
+  steps on an installed schema.
   Add `01-<words>.sql`, `02-<words>.sql` and so on, each one transaction unless its first line is
   `-- grizzle: no-transaction`, which runs each statement alone, each ending at a semicolon where psql would end it:
   outside quotes, dollar quotes, comments, parentheses and the `BEGIN ATOMIC … END` body of a function or procedure.

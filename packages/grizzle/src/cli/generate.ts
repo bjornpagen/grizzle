@@ -23,6 +23,7 @@ import {
 } from "#cli/committed.ts"
 import {
 	type CliError,
+	CustomBeforeInstall,
 	DraftRefused,
 	MigrationsUnread,
 	cliError,
@@ -1372,6 +1373,9 @@ const draftFor = Effect.fn("draftFor")(function* (
 	const previous = committed.snapshot
 	const mode = options.mode
 	if (mode.kind === "custom") {
+		if (previous.kind === "empty") {
+			return yield* cliError(new CustomBeforeInstall({ declared: schema.declared }))
+		}
 		const folder = yield* next.pipe(
 			Effect.fromResult,
 			Effect.flatMap((timestamp) =>
