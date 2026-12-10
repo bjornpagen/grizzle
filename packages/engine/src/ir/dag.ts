@@ -63,6 +63,7 @@ import { drive, Fold } from "#compiler/ir/fold.ts"
 import {
 	type ClosedReadFacts,
 	casesRank,
+	type ClosedOrder,
 	factsUnder,
 	meaningForm,
 	type OutsideNames,
@@ -1221,11 +1222,14 @@ export class StatedFacts {
 	}
 
 	/**
-	 * The key fields of the closed relation `relation`, in key order, by whose handles its rows stand in order
-	 * (ir/desc.ts recordAdmitted); none for a relation the installation holds no facts of.
+	 * The order the closed relation `relation`'s rows stand in (ir/meaning-form.ts ClosedOrder): by the handles of its
+	 * key fields, in key order (ir/desc.ts recordAdmitted); as stated for a relation the installation holds no facts of.
 	 */
-	key(relation: string): ClosedFacts["relation"]["primary"]["fields"] | undefined {
-		return this.#closed.get(relation)?.relation.primary.fields
+	key(relation: string): ClosedOrder {
+		const facts = this.#closed.get(relation)
+		return facts === undefined
+			? { kind: "stated" }
+			: { kind: "keyed", key: facts.relation.primary.fields }
 	}
 
 	/** `facts` with its canonical text written once (`texts`). */

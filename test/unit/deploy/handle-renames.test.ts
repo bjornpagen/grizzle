@@ -203,8 +203,8 @@ export const aRuleCheckAHandleRenameOnlyRenamesRunsNoViolationQuery = property.e
 			},
 			{
 				file: "packages/engine/src/ir/meaning-form.ts",
-				original: "\t\tif (key === undefined) {\n",
-				replacement: "\t\tif (key === undefined || rows.length > 0) {\n",
+				original: '\t\tif (order.kind === "stated") {\n',
+				replacement: '\t\tif (order.kind === "stated" || rows.length > 0) {\n',
 				why: "A closed relation's rows, restated, stand in the order the target's names give them: W's rows, b and c swapped, stand by their old names in another order than the record's, and the draft runs the violation query again."
 			},
 			{

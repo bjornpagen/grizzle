@@ -120,15 +120,26 @@ export interface ClosedReadFacts {
  */
 export interface FormFacts {
 	readonly read: (relation: string, payload: ReadonlyArray<string>) => object
-	readonly key: (relation: string) => ClosedKey | undefined
+	readonly key: (relation: string) => ClosedOrder
 }
 
 /** A closed relation's key fields, in key order (ir/dag.ts ClosedFacts primary). */
 type ClosedKey = NonEmptyReadonlyArray<{ readonly name: string }>
 
-/** The handle a closed row's key cell holds, as each admitted closed relation's does (ir/desc.ts closedRowKey). */
-const keyHandle = (cell: TypedLiteral | undefined): string =>
-	cell?.kind === "handle" ? cell.handle : defect("a closed row's key cell holds a handle")
+/**
+ * The order a closed relation's rows stand in (FormFacts `key`): by the handles of its key fields, `key`, or as stated,
+ * for a relation the installation holds no facts of, a Closed node the simplifier makes under a name no declared closed
+ * relation has (lower/optimize/simplify/rules.ts toClosed).
+ */
+export type ClosedOrder =
+	| { readonly kind: "keyed"; readonly key: ClosedKey }
+	| { readonly kind: "stated" }
+
+/** The handle a closed row's key cell at `at` holds, as each admitted closed relation's does (ir/desc.ts closedRowKey). */
+const keyHandle = (row: ReadonlyArray<TypedLiteral>, at: number): string => {
+	const cell = row[at]
+	return cell?.kind === "handle" ? cell.handle : defect("a closed row's key cell holds a handle")
+}
 
 /** A roster as another installation names it (rosterUnder): the roster, and each of its handles by its name there. */
 interface RosterUnder {
@@ -272,7 +283,7 @@ interface HeldForm {
 	readonly rows: (
 		heading: Heading,
 		rows: ClosedReadFacts["rows"],
-		key: ClosedKey | undefined
+		order: ClosedOrder
 	) => ClosedReadFacts["rows"]
 }
 
@@ -370,7 +381,7 @@ class HeldNames implements HeldForm {
 	rows(
 		heading: Heading,
 		rows: ClosedReadFacts["rows"],
-		key: ClosedKey | undefined
+		order: ClosedOrder
 	): ClosedReadFacts["rows"] {
 		const held = rows.map((row) =>
 			row.map((cell, at) =>
@@ -380,7 +391,7 @@ class HeldNames implements HeldForm {
 				)
 			)
 		)
-		return this.#keyed(heading, held, key)
+		return this.#keyed(heading, held, order)
 	}
 
 	/**
@@ -392,12 +403,12 @@ class HeldNames implements HeldForm {
 	#keyed(
 		heading: Heading,
 		rows: ClosedReadFacts["rows"],
-		key: ClosedKey | undefined
+		order: ClosedOrder
 	): ClosedReadFacts["rows"] {
-		if (key === undefined) {
+		if (order.kind === "stated") {
 			return rows
 		}
-		const fields = mapNonEmpty(key, (field) => {
+		const fields = mapNonEmpty(order.key, (field) => {
 			const at = heading.findIndex((c) => c.name === field.name)
 			const column = defined(heading[at], "a closed relation's key field, a column of its facts")
 			const roster = defined(rosterOf(column.type), "a closed relation's key field, a closed id")
@@ -405,7 +416,7 @@ class HeldNames implements HeldForm {
 		})
 		return tupleKeyedSet(
 			rows,
-			(row, k) => keyHandle(row[defined(fields[k], "a key field at each of its places").at]),
+			(row, k) => keyHandle(row, defined(fields[k], "a key field at each of its places").at),
 			mapNonEmpty(fields, (f) => f.handles)
 		)
 	}
@@ -490,12 +501,12 @@ const heldNames = (outside: OutsideNames): HeldNames =>
 export const factsUnder = (
 	facts: ClosedReadFacts,
 	outside: OutsideNames,
-	key: ClosedKey | undefined
+	order: ClosedOrder
 ): object => {
 	const held = heldNames(outside)
 	return Object.freeze({
 		heading: Object.freeze(facts.heading.map((c) => ({ ...c, type: held.type(c.type) }))),
-		rows: Object.freeze(held.rows(facts.heading, facts.rows, key))
+		rows: Object.freeze(held.rows(facts.heading, facts.rows, order))
 	})
 }
 
