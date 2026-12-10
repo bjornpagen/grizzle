@@ -18,7 +18,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TransientTag } from "#compiler/core/errors.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
-import type { Sqlstate } from "#compiler/core/sqlstate.ts"
 import type { KeyFields, RowKey } from "#compiler/live/key.ts"
 import type { WriteOutcome } from "#compiler/live/program.ts"
 import type { BrokenLaws, Witness } from "#compiler/types/changeset/changeset.ts"
@@ -51,8 +50,7 @@ export const credentialReasons = [
 export type CredentialReason = (typeof credentialReasons)[number]
 
 /**
- * The causes no session could be had for now (`unavailable`) that carry nothing beside their name, each one that may
- * pass:
+ * The causes no session could be had for now (`unavailable`), each one that may pass:
  *
  * - `connectionRefused`: nothing accepted the connection at its address: ECONNREFUSED, or ENOENT where a socket's path
  *   is absent;
@@ -95,19 +93,15 @@ export const unavailableCauses = [
 	"leaderFailed"
 ] as const
 
-/** A cause no session could be had for now that carries nothing beside its name (unavailableCauses). */
+/** A cause no session could be had for now (unavailableCauses). */
 export type UnavailableCause = (typeof unavailableCauses)[number]
 
 /**
- * Why no session could be had for now (`unavailable`): a named cause (unavailableCauses); or, for a cause no name
- * classifies, the code that reports it, never its words: `otherSqlstate`, the server's refusal with any other SQLSTATE,
- * 3D000 for a database that does not exist among them; `otherSocketCode`, the socket's failure with any other code,
- * its errno's name for a system error.
+ * Why no session could be had for now (`unavailable`): a named cause (unavailableCauses), each one that may pass. A
+ * cause no name classifies, a server's report with any other SQLSTATE or a socket's failure with any other code, is no
+ * cause that passes, and is `failed`.
  */
-export type UnavailableReason =
-	| { readonly _tag: UnavailableCause }
-	| { readonly _tag: "otherSqlstate"; readonly sqlstate: Sqlstate }
-	| { readonly _tag: "otherSocketCode"; readonly code: string }
+export type UnavailableReason = { readonly _tag: UnavailableCause }
 
 /**
  * What one member of an event's payload holds, by the slot that types it: reset's key fields; a row; a key; the key a
@@ -183,8 +177,9 @@ export type Retry = "safe" | "never"
  *   read, which commits nothing, or of a write before its COMMIT was sent.
  * - `stale`: the database does not hold the snapshot the server was deployed with, so the call ran nothing.
  * - `commitUnknown`: a write's COMMIT was sent and no answer came: it may have committed.
- * - `failed`: the server or the database failed the call otherwise: a statement it refused, a lost connection, an
- *   answer that does not read.
+ * - `failed`: the server or the database failed the call otherwise, the same call meeting it again: a statement it
+ *   refused, a refusal or a socket's failure with a code that names no cause that passes, a lost connection, an answer
+ *   that does not read.
  */
 export const callErrors = {
 	route: { retry: "never", payload: { message: "text" } },

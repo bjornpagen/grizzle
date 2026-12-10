@@ -406,10 +406,12 @@ fails with its `CallError`, by its `_tag`:
   - `slotInvalidated`: the installation's replication slot was invalidated: its live leader makes it again;
   - `leaderFailed`: the live leader's replication stream was ended by the server; a cause every candidacy meets again,
     an answer, a message or a secret it cannot read, a statement past a bound, is `failed`, as at a live read's
-    listener;
-  - `{ _tag: "otherSqlstate", sqlstate }`: the server refused with any other SQLSTATE, such as 3D000 for a database
-    that does not exist;
-  - `{ _tag: "otherSocketCode", code }`: the socket failed with any other code, its errno's name for a system error.
+    listener.
+
+  A refusal with any other SQLSTATE, wherever the server reports it (a connection's startup, a read's or a write's
+  statement, a live source's or its leader's), such as 3D000 for a database that does not exist, 42501 for a privilege
+  the role lacks or 55000 for a setting, and a socket's failure with any other code, such as EACCES, is `failed`: no
+  name says it passes, so it is never retried.
 - **`credentialRefused`**, **`unavailable`** and **`transport`** change nothing. Waiting for a session never fails: a
   call waits until it has one or is interrupted. A server that reaches ReadyForQuery without a cancellation key
   (`NoCancelKey`) is `failed`: every attempt meets it.
@@ -442,9 +444,9 @@ A call's `CallError` is read from the reason that failed it, each reason a class
 
 | Reason                                                                                                                                                                       | `_tag`          |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| the server's `ServerError`, 53200 and 54001 among them; `BeginRefused` and `RollbackRefused`, the server's refusal of a transaction's BEGIN or ROLLBACK, with its report; `StatementTooLarge`, below; `UnreadableAnswer`, rows grizzle cannot read or its compiled proof says the query cannot deliver; `CompileError`; `DriverFailure`, pg's refusal of a query on a connection still standing; `AdviceUnloaded`, a session that does not load `pg_plan_advice` ([Install](../README.md#install)) | `failed`        |
-| `CredentialRefused`; `StartupRefused` of SQLSTATE class 28; `TlsRefused`; `DriverRefused`; `PasswordAsked`, a password asked over a Unix socket or a WebSocket; `BearerUnoffered`, `BearerChannelUnverified`, `BearerMalformed` and `BearerRefused`, an OAUTHBEARER startup the server did not offer, over a channel it did not verify, with a token that is no b64token, or refused | `credentialRefused` |
-| `CredentialUnavailable`; `StartupRefused` of any other SQLSTATE, with the server's report; `SocketFailed`, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `WebSocketFailed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
+| the server's `ServerError`, `BeginRefused` and `RollbackRefused` (its refusal of a statement, of a transaction's BEGIN or of its ROLLBACK) and `StartupRefused`, each read by its SQLSTATE alike: class 28 `credentialRefused`, a code `unavailable` names (57P01, 57P02, 57P03, 53300) `unavailable`, any other, 53200 and 54001 among them, `failed`; `SocketFailed` of a code `unavailable` names none of; `StatementTooLarge`, below; `UnreadableAnswer`, rows grizzle cannot read or its compiled proof says the query cannot deliver; `CompileError`; `DriverFailure`, pg's refusal of a query on a connection still standing; `AdviceUnloaded`, a session that does not load `pg_plan_advice` ([Install](../README.md#install)) | `failed`        |
+| `CredentialRefused`; a server's report of SQLSTATE class 28; `TlsRefused`; `DriverRefused`; `PasswordAsked`, a password asked over a Unix socket or a WebSocket; `BearerUnoffered`, `BearerChannelUnverified`, `BearerMalformed` and `BearerRefused`, an OAUTHBEARER startup the server did not offer, over a channel it did not verify, with a token that is no b64token, or refused | `credentialRefused` |
+| `CredentialUnavailable`; a server's report of a code `unavailable` names; `SocketFailed` of a code it names, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `WebSocketFailed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
 | `NoCancelKey`                                                                                                                                                                 | `failed`        |
 | `ConnectionLost`, `CommitLost`                                                                                                                                               | `transport`     |
 | `EncodingFailure`; `InputTooLarge`, below; `CallInputRefused`, below                                                                                                         | `input`         |

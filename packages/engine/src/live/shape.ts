@@ -15,7 +15,6 @@ import type { Json, Path } from "#compiler/core/canonical.ts"
 import type { Delivery } from "#compiler/core/decoder.ts"
 import { transientTags } from "#compiler/core/errors.ts"
 import { int8Max } from "#compiler/core/integers.ts"
-import { sqlstateSpelling } from "#compiler/core/sqlstate.ts"
 import {
 	type AnswerKind,
 	answers,
@@ -670,23 +669,10 @@ const errorSchema = (kinds: ReadonlySet<string>, schemas: ErrorSchemas): WireSch
 		)
 })
 
-/**
- * The JSON Schema of an unavailable CallError's reason (live/events.ts UnavailableReason): a named cause alone, another
- * SQLSTATE, or another socket code.
- */
-const unavailableReasonSchema: WireSchema = {
-	oneOf: [
-		closedObject([[wireTag, { type: "string", enum: [...unavailableCauses] }]]),
-		closedObject([
-			[wireTag, { const: "otherSqlstate" }],
-			["sqlstate", { type: "string", pattern: patternOf(sqlstateSpelling) }]
-		]),
-		closedObject([
-			[wireTag, { const: "otherSocketCode" }],
-			["code", { type: "string" }]
-		])
-	]
-}
+/** The JSON Schema of an unavailable CallError's reason (live/events.ts UnavailableReason): its named cause. */
+const unavailableReasonSchema: WireSchema = closedObject([
+	[wireTag, { type: "string", enum: [...unavailableCauses] }]
+])
 
 /**
  * The JSON Schema of a paramRejected CallError's place (core/identity.ts ParamPlace): a scalar parameter's name, or a

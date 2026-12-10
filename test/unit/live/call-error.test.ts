@@ -86,6 +86,7 @@ import {
 	paramName,
 	reachedOf,
 	refusalMet,
+	passing,
 	rolledBack,
 	sharedCauseOf,
 	statedOf,
@@ -94,7 +95,8 @@ import {
 
 /**
  * A statement's refusal read by readCallError and applyCallError is retry safe exactly where PostgreSQL rolled back for
- * a concurrent transaction, a pattern's refusal names its place, and the wire carries it.
+ * a concurrent transaction or its SQLSTATE names a cause that may pass, read alike on a read and a write as at a
+ * connection's startup, a pattern's refusal names its place, and the wire carries it.
  */
 export const aStatementsRefusalIsRetrySafeExactlyWherePostgreSQLRolledBackAPatternsNamesItsPlaceAndTheWireCarriesIt =
 	property.exhaust(
@@ -106,6 +108,7 @@ export const aStatementsRefusalIsRetrySafeExactlyWherePostgreSQLRolledBackAPatte
 			needs: {},
 			situations: [
 				"a deadlock's refusal of a write",
+				"a refusal that may pass",
 				"another refusal of a read",
 				"another refusal of a write",
 				"a pattern's refusal of a read",
@@ -118,8 +121,10 @@ export const aStatementsRefusalIsRetrySafeExactlyWherePostgreSQLRolledBackAPatte
 						const { read, write } = refusalMet(refusal)
 						const refused = program === "read" ? read : write
 						const error = program === "read" ? readCallError(read) : applyCallError(write)
+						const passes = refusal.kind === "server" && passing.has(refusal.sqlstate)
 						const safe =
-							program === "write" && refusal.kind === "server" && rolledBack.has(refusal.sqlstate)
+							passes ||
+							(program === "write" && refusal.kind === "server" && rolledBack.has(refusal.sqlstate))
 						assert.equal(error.retry, safe ? "safe" : "never")
 						assertThat(
 							error,
@@ -138,16 +143,18 @@ export const aStatementsRefusalIsRetrySafeExactlyWherePostgreSQLRolledBackAPatte
 							return
 						}
 						c.note(
-							safe
-								? "a deadlock's refusal of a write"
-								: program === "read"
-									? "another refusal of a read"
-									: "another refusal of a write"
+							passes
+								? "a refusal that may pass"
+								: safe
+									? "a deadlock's refusal of a write"
+									: program === "read"
+										? "another refusal of a read"
+										: "another refusal of a write"
 						)
 					}),
 			oracle: {
 				kind: "specification",
-				name: "PostgreSQL's deadlock_detected rolls a write's transaction back; a read retries nothing; a pattern's refusal names its place"
+				name: "PostgreSQL's deadlock_detected rolls a write's transaction back; a SQLSTATE that may pass reads as it does at a startup; a pattern's refusal names its place"
 			},
 			box: "every SQLSTATE the runtime branches on, and a pattern's refusal at every scalar parameter named by one to three of a and ., and every field of one or two a of a relation parameter so named, on a read and on a write",
 			kept: [],
@@ -375,9 +382,10 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
-				original: '): CallErrorIn<"credentialRefused" | "unavailable"> => {',
+				original:
+					"const serverCallError = (sqlstate: Sqlstate, message: string): CallErrorIn<ConnectKind> => {",
 				replacement:
-					'): CallErrorIn<"credentialRefused" | "unavailable"> => {\n\tif (sqlstate === sqlstates.invalidPassword) {\n\t\treturn unavailable("connectionRefused", message)\n\t}',
+					'const serverCallError = (sqlstate: Sqlstate, message: string): CallErrorIn<ConnectKind> => {\n\tif (sqlstate === sqlstates.invalidPassword) {\n\t\treturn unavailable("connectionRefused", message)\n\t}',
 				why: "28P01 reads as `unavailable`, `connectionRefused`; the session-never-had property fails."
 			},
 			{
@@ -391,6 +399,30 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 				original: '\t\t\treturn unavailable("providerUnavailable", message)\n',
 				replacement: '\t\t\treturn credentialRefused("providerRefused", message)\n',
 				why: "A credential provider's outage reads as a refused credential, never retried, as the one CredentialError did; the session-never-had property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original:
+					"\treturn cause === undefined ? messageErrors.failed(message) : unavailable(cause, message)\n}\n\n/**\n * The socket codes",
+				replacement:
+					'\treturn cause === undefined ? unavailable("serverDown", message) : unavailable(cause, message)\n}\n\n/**\n * The socket codes',
+				why: "A SQLSTATE no cause names reads as unavailable, retry safe, as it did before, so a source's 42501 or a startup's 3D000 is retried forever; the session-never-had property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original:
+					"\treturn cause === undefined ? messageErrors.failed(message) : unavailable(cause, message)\n}\n\n/**\n * A session never had",
+				replacement:
+					'\treturn cause === undefined ? unavailable("connectionClosed", message) : unavailable(cause, message)\n}\n\n/**\n * A session never had',
+				why: "A socket code no cause names reads as unavailable, retry safe, as it did before; the session-never-had property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original:
+					"\t\t\tif (isServerReport(reason)) {\n\t\t\t\treturn serverCallError(reportedSqlstate(reason), error.message)\n",
+				replacement:
+					"\t\t\tif (isServerReport(reason)) {\n\t\t\t\treturn messageErrors.failed(error.message)\n",
+				why: "A read reads every refusal the server reported as failed, as readReading did, so its 57P01 is never retried where a startup's is; the session-never-had property fails."
 			}
 		]
 	})

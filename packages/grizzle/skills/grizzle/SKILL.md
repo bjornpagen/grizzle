@@ -858,8 +858,8 @@ and no fix line follows it.
 - Handle a call's failure by its `CallError`'s `_tag`, one of a closed set (`Effect.catchTag("refused", ...)`), and
   its `retry`: `"safe"` when the same
   call may succeed run again (`transient`, its `reason` naming the concurrent work that refused it; `unavailable`, its
-  `reason` a `{ _tag }` naming why no session could be had for now, the network, the server or a released layer, with
-  the SQLSTATE or socket code of a cause no name classifies, `providerUnavailable` a credential provider's outage;
+  `reason` a `{ _tag }` naming why no session could be had for now, the network, the server, a credential provider's
+  outage (`providerUnavailable`) or a released layer, a SQLSTATE or socket code no cause names being `failed`;
   `transport`; `tokenExpired`), `"never"` otherwise
   (`input`; `paramRejected`, its `param` the place whose value PostgreSQL refused by its pattern, a `str.bytes`
   bound among them, `{ kind: "scalar", name }` or `{ kind: "field", name, field }` for a relation parameter's field;

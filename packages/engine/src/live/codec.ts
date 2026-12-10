@@ -17,7 +17,6 @@ import { type TransientTag, transientTags } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import { frozenRecordOf, isIterable, isList, isPlainRecord } from "#compiler/core/record.ts"
-import { Sqlstate } from "#compiler/core/sqlstate.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import {
 	type CallError,
@@ -916,30 +915,15 @@ const isCredentialReason = (value: unknown): value is CredentialReason =>
 const isUnavailableCause = (value: unknown): value is UnavailableCause =>
 	unavailableCauses.some((cause) => cause === value)
 
-/**
- * The JSON of an unavailable CallError's reason (live/events.ts UnavailableReason): a named cause alone, or the
- * SQLSTATE or the socket's code no name classifies, each member exactly as the reason holds it.
- */
+/** The JSON of an unavailable CallError's reason (live/events.ts UnavailableReason): its named cause. */
 const encodeUnavailableReason = (value: unknown): WireJson => {
 	if (isPlainRecord(value)) {
 		const tag = value[wireTag]
 		if (isUnavailableCause(tag)) {
 			return { [wireTag]: tag }
 		}
-		const sqlstate = value["sqlstate"]
-		if (
-			tag === "otherSqlstate" &&
-			typeof sqlstate === "string" &&
-			Sqlstate.parse(sqlstate) !== undefined
-		) {
-			return { [wireTag]: tag, sqlstate }
-		}
-		const code = value["code"]
-		if (tag === "otherSocketCode" && typeof code === "string") {
-			return { [wireTag]: tag, code }
-		}
 	}
-	defect("an unavailable CallError's reason, a named cause or another SQLSTATE or socket code")
+	defect("an unavailable CallError's reason, a named cause")
 }
 
 /**
@@ -971,21 +955,9 @@ const decodeParamPlace = (json: WireJson): ParamPlace => {
 }
 
 /** An unavailable CallError's reason from the server's own JSON. */
-const decodeUnavailableReason = (json: WireJson): UnavailableReason => {
-	const record = trustedRecord(json)
-	const tag = trustedString(trustedMember(record, wireTag))
-	switch (tag) {
-		case "otherSqlstate":
-			return {
-				[wireTag]: tag,
-				sqlstate: trusted<Sqlstate>(trustedString(trustedMember(record, "sqlstate")))
-			}
-		case "otherSocketCode":
-			return { [wireTag]: tag, code: trustedString(trustedMember(record, "code")) }
-		default:
-			return { [wireTag]: trusted<UnavailableCause>(tag) }
-	}
-}
+const decodeUnavailableReason = (json: WireJson): UnavailableReason => ({
+	[wireTag]: trusted<UnavailableCause>(trustedString(trustedMember(trustedRecord(json), wireTag)))
+})
 
 /** The JSON of a CallError: its kind as its `_tag`, its retry and its payload's members by their slots. */
 const encodeError = (witness: RoleWitness<WireScalar>, error: CallError): WireJson => {

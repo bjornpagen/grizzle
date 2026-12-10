@@ -66,6 +66,7 @@ import { type SharedCause, states } from "#test/unit/live/call-error.dictionary.
 /** Where a refusal met the call: a features' pair of the search. */
 export type Met =
 	| "a deadlock's refusal of a write"
+	| "a refusal that may pass"
 	| "another refusal of a read"
 	| "another refusal of a write"
 	| "a pattern's refusal of a read"
@@ -183,14 +184,8 @@ export const joinedPlaces = (name: string): ReadonlyArray<ParamPlace> =>
 /** What a session never had reads as, by the oracle: its kind and its reason, or `failed`, which holds none. */
 type Expected =
 	| { readonly kind: "credentialRefused"; readonly reason: CredentialReason }
-	| { readonly kind: "unavailable"; readonly reason: UnavailableExpected }
+	| { readonly kind: "unavailable"; readonly reason: { readonly _tag: UnavailableCause } }
 	| { readonly kind: "failed" }
-
-/** An unavailable error's reason, as the oracle states it. */
-type UnavailableExpected =
-	| { readonly _tag: UnavailableCause }
-	| { readonly _tag: "otherSqlstate"; readonly sqlstate: string }
-	| { readonly _tag: "otherSocketCode"; readonly code: string }
 
 const credential = (reason: CredentialReason): Expected => ({ kind: "credentialRefused", reason })
 const unavailable = (cause: UnavailableCause): Expected => ({
@@ -279,7 +274,7 @@ const connectionConditions = [
 /**
  * The oracle's table of SQLSTATEs, written from errcodes.txt: the conditions a reason names, by their spec_name; every
  * other code of class 28 (Invalid Authorization Specification) is the login's refusal, as its class's own condition,
- * invalid_authorization_specification, is; any other SQLSTATE is `otherSqlstate`, carrying it.
+ * invalid_authorization_specification, is; any other SQLSTATE names no cause that passes, and is `failed`.
  */
 const sqlstateTable: Arr.NonEmptyReadonlyArray<readonly [string, Expected]> = [
 	["28P01", credential("passwordRefused")],
@@ -290,6 +285,14 @@ const sqlstateTable: Arr.NonEmptyReadonlyArray<readonly [string, Expected]> = [
 	["57P03", unavailable("serverDown")]
 ]
 
+/**
+ * The SQLSTATEs whose refusal may pass, read alike wherever the server reports them (docs/errors-and-concurrency.md
+ * "Errors and outcomes", `unavailable`): retry safe on a read and a write as at a connection's startup.
+ */
+export const passing: ReadonlySet<string> = new Set(
+	Arr.flatMap(sqlstateTable, ([code, expected]) => (expected.kind === "unavailable" ? [code] : []))
+)
+
 /** The oracle's SQLSTATEs (sqlstateTable), by code. */
 const sqlstateOracle: ReadonlyMap<string, Expected> = new Map(sqlstateTable)
 
@@ -299,13 +302,11 @@ const authorizationClass = "28"
 /** What the server's refusal of a startup with `code` reads as (sqlstateOracle). */
 const expectedOfSqlstate = (code: string): Expected =>
 	sqlstateOracle.get(code) ??
-	(Str.startsWith(authorizationClass)(code)
-		? credential("loginRefused")
-		: { kind: "unavailable", reason: { _tag: "otherSqlstate", sqlstate: code } })
+	(Str.startsWith(authorizationClass)(code) ? credential("loginRefused") : { kind: "failed" })
 
 /**
- * The oracle's table of socket codes, written from docs/errors-and-concurrency.md "Errors and outcomes": each code a reason names; any other
- * code is `otherSocketCode`, carrying it.
+ * The oracle's table of socket codes, written from docs/errors-and-concurrency.md "Errors and outcomes": each code a
+ * reason names; any other code names no cause that passes, and is `failed`.
  */
 const socketTable: Arr.NonEmptyReadonlyArray<readonly [string, Expected]> = [
 	["ECONNREFUSED", unavailable("connectionRefused")],
@@ -326,11 +327,7 @@ const socketTable: Arr.NonEmptyReadonlyArray<readonly [string, Expected]> = [
 const socketOracle: ReadonlyMap<string, Expected> = new Map(socketTable)
 
 /** What the socket's failure with `code` reads as (socketOracle). */
-const expectedOfSocket = (code: string): Expected =>
-	socketOracle.get(code) ?? {
-		kind: "unavailable",
-		reason: { _tag: "otherSocketCode", code }
-	}
+const expectedOfSocket = (code: string): Expected => socketOracle.get(code) ?? { kind: "failed" }
 
 /** This platform's system errors, by their errno's names: what a socket's code is, besides the resolver's and Node's. */
 const errnoNames: Arr.NonEmptyReadonlyArray<string> = Arr.dedupe(
@@ -488,8 +485,8 @@ const livePaths: Arr.NonEmptyReadonlyArray<Path> = ["a live source", "a live lea
 
 /**
  * The paths a failure meets a call on: a released layer's lease a read's and a write's alone, never a live source's,
- * whose open connects outside the pool; an open session's loss and a statement's refusal a live source's alone, here
- * (a read's and a write's are the tables' above).
+ * whose open connects outside the pool; an open session's loss a live source's alone, here (a read's and a write's are
+ * the tables' above); and a statement's refusal every path's, its SQLSTATE read alike wherever it is met.
  */
 const pathsOf = (failure: Failure): Arr.NonEmptyReadonlyArray<Path> => {
 	switch (failure.kind) {
@@ -497,8 +494,8 @@ const pathsOf = (failure: Failure): Arr.NonEmptyReadonlyArray<Path> => {
 			return ["a read", "a write"]
 		case "lost by the transport":
 		case "ended by the server":
-		case "statement refused":
 			return livePaths
+		case "statement refused":
 		case "startup":
 		case "socket":
 		case "handshake":
@@ -637,14 +634,17 @@ export const calledWith = (
 		case "a read":
 		case "a write": {
 			assert.ok(
-				cause._tag !== "ConnectionLost" && cause._tag !== "ServerError",
+				cause._tag !== "ConnectionLost",
 				"a read's and a write's lease meets a refusal of a session alone"
 			)
 			if (path === "a read") {
 				const read = new ReadFailure({ reason: cause })
 				return { error: readCallError(read), own: read.message }
 			}
-			const write = new TransportFailure({ reason: cause })
+			const write =
+				cause._tag === "ServerError"
+					? new ExecutionFailure({ reason: cause })
+					: new TransportFailure({ reason: cause })
 			return { error: applyCallError(write), own: write.message }
 		}
 		case "a live source":
@@ -686,8 +686,6 @@ export const decodedOff = (error: CallError): CallError =>
 export type ConnectFeature =
 	| CredentialReason
 	| UnavailableCause
-	| "otherSqlstate"
-	| "otherSocketCode"
 	| "failed"
 	| "a driver's refusal"
 	| Path
@@ -726,7 +724,9 @@ const rosterFailures: Arr.NonEmptyReadonlyArray<Failure> = [
 	{ kind: "released" },
 	{ kind: "lost by the transport" },
 	{ kind: "ended by the server", sqlstate: "57P01" },
-	{ kind: "statement refused", sqlstate: "P0001" }
+	{ kind: "statement refused", sqlstate: "P0001" },
+	{ kind: "statement refused", sqlstate: "42501" },
+	{ kind: "statement refused", sqlstate: "57P01" }
 ]
 
 /** The failures of the roster that `holds` holds of, which the aim at `feature` draws among. */
@@ -768,8 +768,6 @@ export const metGen = aimed(metOf(failureGen), {
 	providerUnavailable: metAt("providerUnavailable"),
 	layerReleased: metAt("layerReleased"),
 	sessionLost: metAt("sessionLost"),
-	otherSqlstate: metAt("otherSqlstate"),
-	otherSocketCode: metAt("otherSocketCode"),
 	failed: metAt("failed"),
 	"a driver's refusal": metAt("a driver's refusal"),
 	"a read": metAt("a read"),

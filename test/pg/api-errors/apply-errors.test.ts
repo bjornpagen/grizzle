@@ -205,8 +205,8 @@ export const applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputN
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
-				original: '\tServerError: "failed",\n\tParamRejected: "paramRejected",\n',
-				replacement: '\tServerError: "failed",\n\tParamRejected: "input",\n',
+				original: '\tDriverFailure: "failed",\n\tParamRejected: "paramRejected",\n',
+				replacement: '\tDriverFailure: "failed",\n\tParamRejected: "input",\n',
 				why: "A write's parameter PostgreSQL refused outside its pattern as it bound it is read as the host's refusal of its input, `input` with no place, where it is `paramRejected` naming the parameter: a host cannot tell which field the database refused."
 			},
 			{

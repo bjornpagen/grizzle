@@ -18,11 +18,14 @@ import type {
 	ReadReason,
 	TransportReason
 } from "#adapter/errors/execution.ts"
-import {
-	type AcquireRefusal,
-	type ConnectionLost,
-	isAcquireRefusal
+import type {
+	AcquireRefusal,
+	BeginRefused,
+	ConnectionLost,
+	RollbackRefused,
+	ServerError
 } from "#adapter/errors/failures.ts"
+import { isAcquireRefusal } from "#adapter/errors/failures.ts"
 import type { LeaderReason } from "#adapter/live/leader.ts"
 import type { SourceLoss, SourceRefusal } from "#adapter/live/source.ts"
 import type {
@@ -64,6 +67,22 @@ const messageErrors: { readonly [K in MessageKind]: (message: string) => CallErr
 	commitUnknown: (message) => callError("commitUnknown", { message }),
 	failed: (message) => callError("failed", { message })
 }
+
+/**
+ * A refusal the server reported, of a read's or a write's statement, its BEGIN or its ROLLBACK: read by its SQLSTATE
+ * (serverCallError) wherever it is met, never by the call it refused.
+ */
+type ServerReport = ServerError | BeginRefused | RollbackRefused
+
+/** The SQLSTATE a server's report of a refusal names. */
+const reportedSqlstate = (report: ServerReport): Sqlstate =>
+	report._tag === "ServerError" ? report.sqlstate : report.failure.sqlstate
+
+/** Whether a read's or a write's reason is the server's report of a refusal (ServerReport). */
+const isServerReport = (reason: { readonly _tag: string }): reason is ServerReport =>
+	reason._tag === "ServerError" ||
+	reason._tag === "BeginRefused" ||
+	reason._tag === "RollbackRefused"
 
 /** A source's reading: each tag of what fails there, with the kind of CallError it reads as, one of the source's. */
 type Reading<Tag extends string, S extends FailureSource> = { readonly [T in Tag]: FailureKind<S> }
@@ -108,20 +127,16 @@ const openReading = {
 } as const satisfies Reading<OpenReason["_tag"], "open">
 
 /**
- * Why a read failed, by its reason, and its refusal by the fence by its class, a session never
- * had aside (connectCallError): a connection broken while it ran is `transport`, since a read commits nothing; the
+ * Why a read failed, by its reason, and its refusal by the fence by its class, a session never had (connectCallError)
+ * and the server's report of a refusal (serverCallError) aside: a connection broken while it ran is `transport`, since a read commits nothing; the
  * host's refusal of its input is `input`; PostgreSQL's refusal of a parameter's value by its pattern as it binds it is
  * `paramRejected`, naming the parameter; a refusal by laws, PostgreSQL's by a domain's or a pattern's domain
  * (LawRejected) or an explain's of the host's key parse (InputRejected), is `refused` with its laws; the fence's refusal
- * is `stale`; the rest is the server's or the driver's, `failed`: the server's refusal of a statement, of the
- * transaction's BEGIN or of its ROLLBACK; pg's refusal of a query on a connection still standing (DriverFailure), which
- * is no connection broken; and a session that does not load pg_plan_advice (AdviceUnloaded), which every call meets
+ * is `stale`; the rest is the server's or the driver's, `failed`: pg's refusal of a query on a connection still
+ * standing (DriverFailure), which is no connection broken; and a session that does not load pg_plan_advice (AdviceUnloaded), which every call meets
  * until the database loads it.
  */
 const readReading = {
-	ServerError: "failed",
-	BeginRefused: "failed",
-	RollbackRefused: "failed",
 	LawRejected: "refused",
 	InputRejected: "refused",
 	ParamRejected: "paramRejected",
@@ -137,27 +152,25 @@ const readReading = {
 	StaleSnapshot: "stale",
 	AdviceUnloaded: "failed"
 } as const satisfies Reading<
-	Exclude<ReadReason["_tag"], AcquireRefusal["_tag"]> | Exclude<ReadError["_tag"], "ReadFailure">,
+	| Exclude<ReadReason["_tag"], AcquireRefusal["_tag"] | ServerReport["_tag"]>
+	| Exclude<ReadError["_tag"], "ReadFailure">,
 	"read"
 >
 
 /**
- * Why a write failed, by the reason of its transport's or its execution's failure, and by its class
- * otherwise, a session never had aside (connectCallError): its session broke before its COMMIT was sent, `transport`;
- * a relation input past its bound, or an input the host refused, `input`; a parameter's value PostgreSQL refused by its
- * pattern as it bound it, `paramRejected`, naming the parameter; a deadlock or a concurrent writer's
- * change, `transient`; the fence's refusal, `stale`; a COMMIT sent and unanswered, `commitUnknown`; the rest is the
- * server's or the driver's, `failed`: the server's refusal of a statement, of the transaction's BEGIN or of its
- * ROLLBACK; pg's refusal of a query on a connection still standing (DriverFailure), which broke no connection; and a
- * session that does not load pg_plan_advice (AdviceUnloaded).
+ * Why a write failed, by the reason of its transport's or its execution's failure, and by its class otherwise, a
+ * session never had (connectCallError) and the server's report of a refusal (serverCallError) aside: its session broke
+ * before its COMMIT was sent, `transport`; a relation input past its bound, or an input the host refused, `input`; a
+ * parameter's value PostgreSQL refused by its pattern as it bound it, `paramRejected`, naming the parameter; a deadlock
+ * or a concurrent writer's change, `transient`; the fence's refusal, `stale`; a COMMIT sent and unanswered,
+ * `commitUnknown`; the rest is the server's or the driver's, `failed`: pg's refusal of a query on a connection still
+ * standing (DriverFailure), which broke no connection; and a session that does not load pg_plan_advice
+ * (AdviceUnloaded).
  */
 const applyReading = {
 	ConnectionLost: "transport",
 	DriverFailure: "failed",
-	ServerError: "failed",
 	ParamRejected: "paramRejected",
-	BeginRefused: "failed",
-	RollbackRefused: "failed",
 	CompileError: "failed",
 	InputTooLarge: "input",
 	StatementTooLarge: "failed",
@@ -169,8 +182,10 @@ const applyReading = {
 	AdviceUnloaded: "failed",
 	CommitUnknown: "commitUnknown"
 } as const satisfies Reading<
-	| Exclude<TransportReason["_tag"], AcquireRefusal["_tag"]>
-	| ExecutionReason["_tag"]
+	| Exclude<
+			TransportReason["_tag"] | ExecutionReason["_tag"],
+			AcquireRefusal["_tag"] | ServerReport["_tag"]
+	  >
 	| Exclude<ApplyError["_tag"], "TransportFailure" | "ExecutionFailure">,
 	"apply"
 >
@@ -280,15 +295,14 @@ const serverCauses: ReadonlyMap<Sqlstate, UnavailableCause> = new Map<Sqlstate, 
 ])
 
 /**
- * The server's refusal with `sqlstate`, of a connection's startup or of a statement of a live source: class 28
- * (invalid authorization specification) is `credentialRefused`, 28P01 the password's and any other code of the class
- * the login's; a code serverCauses names is `unavailable` with its cause; any other is `unavailable`, `otherSqlstate`
- * with the code.
+ * The one reading of the server's report of a refusal with `sqlstate`, wherever it is met: of a connection's startup,
+ * of a read's or a write's statement, BEGIN or ROLLBACK, of a statement of a live source or its leader, and of a
+ * session it ended. Class 28 (invalid authorization specification) is `credentialRefused`, 28P01 the password's and
+ * any other code of the class the login's; a code serverCauses names, one that may pass, is `unavailable` with its
+ * cause; any other is `failed`, since nothing says it passes: a database that does not exist (3D000), a privilege the
+ * role lacks (42501), a setting the server holds (55000, 53400) meet the same call again, so none is retried.
  */
-const serverCallError = (
-	sqlstate: Sqlstate,
-	message: string
-): CallErrorIn<"credentialRefused" | "unavailable"> => {
+const serverCallError = (sqlstate: Sqlstate, message: string): CallErrorIn<ConnectKind> => {
 	if (sqlstateClass(sqlstate) === sqlstateClass(sqlstates.invalidAuthorizationSpecification)) {
 		return credentialRefused(
 			sqlstate === sqlstates.invalidPassword ? "passwordRefused" : "loginRefused",
@@ -296,9 +310,7 @@ const serverCallError = (
 		)
 	}
 	const cause = serverCauses.get(sqlstate)
-	return cause === undefined
-		? callError("unavailable", { message, reason: { _tag: "otherSqlstate", sqlstate } })
-		: unavailable(cause, message)
+	return cause === undefined ? messageErrors.failed(message) : unavailable(cause, message)
 }
 
 /**
@@ -321,12 +333,13 @@ const socketCauses: ReadonlyMap<string, UnavailableCause> = new Map<string, Unav
 	["ECONNABORTED", "connectionClosed"]
 ])
 
-/** The socket's failure with `code`: its cause where socketCauses names one, else `otherSocketCode` with the code. */
-const socketCallError = (code: string, message: string): CallErrorOf<"unavailable"> => {
+/**
+ * The socket's failure with `code`: its cause where socketCauses names one, one that may pass; else `failed`, since
+ * nothing says it passes (EACCES, EINVAL).
+ */
+const socketCallError = (code: string, message: string): CallErrorIn<"unavailable" | "failed"> => {
 	const cause = socketCauses.get(code)
-	return cause === undefined
-		? callError("unavailable", { message, reason: { _tag: "otherSocketCode", code } })
-		: unavailable(cause, message)
+	return cause === undefined ? messageErrors.failed(message) : unavailable(cause, message)
 }
 
 /**
@@ -373,10 +386,7 @@ const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn
  * A connection a live source's session lost: one the server ended with its report reads by its SQLSTATE
  * (serverCallError), 57P01 `serverDown` among them; one the transport lost, `unavailable`, `sessionLost`.
  */
-const lostCallError = (
-	lost: ConnectionLost,
-	message: string
-): CallErrorIn<"credentialRefused" | "unavailable"> =>
+const lostCallError = (lost: ConnectionLost, message: string): CallErrorIn<ConnectKind> =>
 	lost.ended.by === "server"
 		? serverCallError(lost.ended.error.sqlstate, message)
 		: unavailable("sessionLost", message)
@@ -495,6 +505,9 @@ export const readCallError = (error: ReadError): FailureOf<"read"> => {
 			if (isAcquireRefusal(reason)) {
 				return connectCallError(reason, error.message)
 			}
+			if (isServerReport(reason)) {
+				return serverCallError(reportedSqlstate(reason), error.message)
+			}
 			if (reason._tag === "LawRejected") {
 				return callError(readReading.LawRejected, {
 					message: error.message,
@@ -530,13 +543,17 @@ export const applyCallError = (error: ApplyError): FailureOf<"apply"> => {
 			const reason = error.reason
 			return isAcquireRefusal(reason)
 				? connectCallError(reason, error.message)
-				: messageErrors[applyReading[reason._tag]](error.message)
+				: isServerReport(reason)
+					? serverCallError(reportedSqlstate(reason), error.message)
+					: messageErrors[applyReading[reason._tag]](error.message)
 		}
 		case "ExecutionFailure": {
 			const reason = error.reason
-			return reason._tag === "ParamRejected"
-				? callError(applyReading.ParamRejected, { message: error.message, param: reason.param })
-				: messageErrors[applyReading[reason._tag]](error.message)
+			return isServerReport(reason)
+				? serverCallError(reportedSqlstate(reason), error.message)
+				: reason._tag === "ParamRejected"
+					? callError(applyReading.ParamRejected, { message: error.message, param: reason.param })
+					: messageErrors[applyReading[reason._tag]](error.message)
 		}
 		case "TransientFailure":
 			return callError(applyReading.TransientFailure, {

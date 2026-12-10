@@ -1,5 +1,3 @@
-import { RegexBuilder, set } from "@bjornpagen/grizzle-text/regex/ir"
-import { runsOf } from "@bjornpagen/grizzle-text/regex/words"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { nominal } from "#compiler/core/brand.ts"
 
@@ -23,13 +21,6 @@ const sqlstateLength = 5
  * @formatConstant a SQLSTATE's class: its first two characters
  */
 const sqlstateClassLength = 2
-
-/** A SQLSTATE's texts as a regular language: the characters `parse` admits, `sqlstateLength` of them. */
-export const sqlstateSpelling = new RegexBuilder().repeat(
-	set(runsOf("0-9A-Z")),
-	sqlstateLength,
-	sqlstateLength
-)
 
 /** The code a server reported, as a SQLSTATE, or undefined for any other text. */
 const parse = (code: string): Sqlstate | undefined => {
