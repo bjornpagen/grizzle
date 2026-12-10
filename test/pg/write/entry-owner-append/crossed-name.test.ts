@@ -23,7 +23,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
 	type Crossed,
@@ -89,10 +89,17 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 										`${Formatter.format(c)}: the call failed with ${applied.failure._tag}: ${applied.failure.message}`
 									)
 								}
-								assert.equal(
-									applied.success._tag,
-									"accepted",
-									`${Formatter.format(c)}: its outcome, ${Formatter.format(applied.success)}`
+								const outcome = applied.success
+								if (outcome._tag !== "accepted") {
+									return assert.fail(
+										`${Formatter.format(c)}: its outcome, ${Formatter.format(outcome)}`
+									)
+								}
+								const owner = c === "a copied field" ? at.Owner.name : at.Holder.name
+								assert.deepEqual(
+									Arr.findFirst(outcome.counts, (x) => x.relation === owner),
+									Option.some({ relation: owner, added: 1n, deleted: 0n, put: 0n }),
+									`${Formatter.format(c)}: the owner the write inserted, whatever its members' recount rewrote after, counts added against the state before the write`
 								)
 								/** The rows of `table` at `columns`, by their first, each value as its text. */
 								const rows = (table: string, columns: ReadonlyArray<string>) =>
@@ -148,6 +155,12 @@ export const anOwnerInsertedThroughAnEntryFieldNamedAsAnotherFieldOfItsTargetIsS
 		box: "the mutable Owner copied by its counted family's Members, inserted through Labelled naming `note` `tag` and `tag` `label`; the immutable Holder whose generated `many` is its count, inserted through Tallied naming `by` `many`; each beside two members, in one stratum",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/runtime/write/net.ts",
+				original: "\t\tconst made = weight > 0 ? created.get(value.key) : undefined\n",
+				replacement: "\t\tconst made = undefined\n",
+				why: "A key the write made present counts under its last change's tag, so Owner, inserted through Labelled and rewritten by its members' recount, counts under the recount's put, never added."
+			},
 			{
 				file: "packages/engine/src/write/program/decide.ts",
 				original:

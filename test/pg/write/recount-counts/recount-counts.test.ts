@@ -5,11 +5,12 @@
  *
  * The box: Recounted holds Owner(id, v, n), mutable in its unit, and Member(id, name), counted into Owner's n. A case
  * puts the owner at 1 with a drawn v and inserts one or two members of it, after the put in a later stratum or beside
- * it, over a state holding the owner at v 0 and no member, or none.
+ * it, over a state holding the owner at v 0 and no member, or none; or inserts the owner beside its members.
  *
  * The oracle, brute force: the owner's facts before and after, the difference of the two states. Its counts are one
- * put where its fact changed (net.ts: a fact replaced by put is its old fact removed and its new one added), and the
- * members' its insert's count added.
+ * put where a put changed or made its fact (net.ts: a fact replaced by put is its old fact removed and its new one
+ * added), one added where the write inserted it, whatever its members' recount rewrote after, and the members' its
+ * insert's count added.
  *
  * Features: each program over a stored owner and a new one, and with the owner's value kept.
  */
@@ -35,7 +36,7 @@ import { withLayer } from "#test/support/with-layer.ts"
 /** A write's counts net every change of a family's owner by its whole fact, so a put of the owner and a member's insert count the owner once. */
 export const aWritesCountsNetEveryChangeOfAFamilysOwnerByItsWholeFactSoAPutOfTheOwnerAndAMembersInsertCountTheOwnerOnce =
 	property.exhaust(finite(drawnGen), {
-		box: "an owner stored at v 0 or new, put at v 0 or 1, beside one or two members inserted after it or with it",
+		box: "an owner stored at v 0 or new, put at v 0 or 1, beside one or two members inserted after it or with it, or inserted new with them",
 		needs: { fixture: Substrate.fresh(recountTemplate) },
 		situations: [
 			"sequenced, the owner stored",
@@ -43,7 +44,8 @@ export const aWritesCountsNetEveryChangeOfAFamilysOwnerByItsWholeFactSoAPutOfThe
 			"together, the owner stored",
 			"together, the owner new",
 			"sequenced, the owner's value kept",
-			"together, the owner's value kept"
+			"together, the owner's value kept",
+			"inserted, the owner new"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ fixture }, c: Case<Feature>) =>
@@ -51,9 +53,13 @@ export const aWritesCountsNetEveryChangeOfAFamilysOwnerByItsWholeFactSoAPutOfThe
 				Effect.flatMap(fixture, (taken) =>
 					Effect.provideService(
 						Effect.gen(function* () {
-							c.note(`${k.shape}, the owner ${k.stored ? "stored" : "new"}`)
-							if (k.stored && k.v === 0n) {
-								c.note(`${k.shape}, the owner's value kept`)
+							if (k.shape === "inserted") {
+								c.note("inserted, the owner new")
+							} else {
+								c.note(`${k.shape}, the owner ${k.stored ? "stored" : "new"}`)
+								if (k.stored && k.v === 0n) {
+									c.note(`${k.shape}, the owner's value kept`)
+								}
 							}
 							const o = yield* openedIn(
 								Recounted,
@@ -63,18 +69,20 @@ export const aWritesCountsNetEveryChangeOfAFamilysOwnerByItsWholeFactSoAPutOfThe
 							)
 							return yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
-								const facts = {
-									put: { Owner: [{ id: 1n, v: k.v }] },
-									insert: {
-										Member: Array.from({ length: k.members }, (_, name) => ({
-											id: 1n,
-											name: BigInt(name)
-										}))
-									}
-								}
-								const outcome = yield* (
-									k.shape === "sequenced" ? db.workload.sequenced : db.workload.together
-								).once({ params: {}, facts })
+								const owner = [{ id: 1n, v: k.v }]
+								const members = Array.from({ length: k.members }, (_, name) => ({
+									id: 1n,
+									name: BigInt(name)
+								}))
+								const outcome = yield* k.shape === "inserted"
+									? db.workload.inserted.once({
+											params: {},
+											facts: { insert: { Owner: owner, Member: members } }
+										})
+									: (k.shape === "sequenced" ? db.workload.sequenced : db.workload.together).once({
+											params: {},
+											facts: { put: { Owner: owner }, insert: { Member: members } }
+										})
 								if (outcome._tag !== "accepted") {
 									return assert.fail(`the write changes the owner: ${Formatter.format(outcome)}`)
 								}
@@ -82,7 +90,9 @@ export const aWritesCountsNetEveryChangeOfAFamilysOwnerByItsWholeFactSoAPutOfThe
 									Option.getOrUndefined(Arr.findFirst(outcome.counts, (x) => x.relation === name))
 								assert.deepEqual(
 									of("Owner"),
-									{ relation: "Owner", added: 0n, deleted: 0n, put: 1n },
+									k.shape === "inserted"
+										? { relation: "Owner", added: 1n, deleted: 0n, put: 0n }
+										: { relation: "Owner", added: 0n, deleted: 0n, put: 1n },
 									`the owner's counts, its fact before and after: ${Formatter.format(outcome.counts)}`
 								)
 								assert.deepEqual(

@@ -181,13 +181,17 @@ const tally = (xs: Iterable<unknown>, x: unknown) =>
  * members requested them and under insert otherwise, and the facts it made absent under delete when one of its
  * delete members requested them; walking the strata, a change that undoes a pending one of the same fact cancels it,
  * and the counts are the pending changes left at the end, a pending removal no delete requested counted deleted where
- * no pending addition stands at its id, the row at that id gone.
+ * no pending addition stands at its id, the row at that id gone, and a pending addition at an id no initial fact holds
+ * under the kind of the change that first made a fact present at that id.
  */
 export const referenceCounts = (
 	initial: ReadonlyArray<TaskFact>,
 	layers: ReadonlyArray<ReadonlyArray<Member>>
 ) => {
 	let s = new Map(Arr.map(initial, (f) => [key(f), f]))
+	const initialIds = new Set(Arr.map(initial, (f) => f.id))
+	/** Each id no fact held before the write, by the kind of the change that first made a fact present at it. */
+	const created = new Map<number, "added" | "put">()
 	const pendingAdd = new Map<string, { readonly kind: "added" | "put"; readonly id: number }>()
 	const pendingRemove = new Map<string, { readonly deleted: boolean; readonly id: number }>()
 	for (const members of layers) {
@@ -211,6 +215,9 @@ export const referenceCounts = (
 			}
 		}
 		for (const [k, f] of Arr.filter([...next], ([made]) => !s.has(made))) {
+			if (!initialIds.has(f.id) && !created.has(f.id)) {
+				created.set(f.id, puts.has(k) ? "put" : "added")
+			}
 			if (pendingRemove.has(k)) {
 				pendingRemove.delete(k)
 			} else {
@@ -220,7 +227,7 @@ export const referenceCounts = (
 		s = next
 	}
 	const standing = new Set(Arr.map([...pendingAdd.values()], (a) => a.id))
-	const kinds = Arr.map([...pendingAdd.values()], (a) => a.kind)
+	const kinds = Arr.map([...pendingAdd.values()], (a) => created.get(a.id) ?? a.kind)
 	return {
 		added: tally(kinds, "added"),
 		deleted: BigInt(

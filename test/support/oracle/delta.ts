@@ -180,12 +180,15 @@ export const attributeStratum = (
 
 /**
  * The counts netted over the strata in order: an addition cancels a pending removal of the same fact and
- * a removal cancels a pending addition, and each surviving change counts under its tag, a surviving displacement as a
- * deletion where no surviving addition stands at its key (`keyOf`), the row at that key gone.
+ * a removal cancels a pending addition, and each surviving change counts under its tag, against the state before the
+ * write, `initial`: a surviving addition at a key no fact of `initial` holds (`keyOf`) under the tag of the first
+ * addition at that key, whatever rewrote it after, and a surviving displacement as a deletion where no surviving
+ * addition stands at its key, the row at that key gone.
  */
 export const netCounts = (
 	steps: ReadonlyArray<AttributedChange>,
-	keyOf: (identity: FactTexts) => FactTexts
+	keyOf: (identity: FactTexts) => FactTexts,
+	initial: Iterable<FactTexts>
 ): Counts => {
 	const added = new TupleMap<FactTexts, "insert" | "put">()
 	const removed = new TupleMap<FactTexts, "delete" | "displaced">()
@@ -213,10 +216,21 @@ export const netCounts = (
 			add(identity, tag)
 		}
 	}
+	const before = identitySetOf(Arr.map([...initial], keyOf))
+	const created = new TupleMap<FactTexts, "insert" | "put">()
+	for (const step of steps) {
+		for (const [identity, tag] of step.added) {
+			const key = keyOf(identity)
+			if (!before.has(key) && !created.has(key)) {
+				created.set(key, tag)
+			}
+		}
+	}
 	let insert = 0n
 	let put = 0n
 	let deleted = 0n
-	for (const tag of added.values()) {
+	for (const [identity, own] of added) {
+		const tag = created.get(keyOf(identity)) ?? own
 		if (tag === "put") {
 			put += 1n
 		} else {

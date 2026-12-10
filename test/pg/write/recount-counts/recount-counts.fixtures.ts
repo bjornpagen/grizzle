@@ -20,14 +20,15 @@ export const Recounted = schema(
 
 /**
  * The programs a case runs: an owner put whole, then a member inserted into its family in a later stratum, whose
- * recount changes the owner's count; and the same two in one stratum.
+ * recount changes the owner's count; the same two in one stratum; and an owner inserted beside its members.
  */
 const programs = Object.freeze({
 	sequenced: ChangeSet.sequence(
 		ChangeSet.empty(Recounted).put(Owner, []),
 		ChangeSet.empty(Recounted).insert(Member, [])
 	),
-	together: ChangeSet.empty(Recounted).put(Owner, []).insert(Member, [])
+	together: ChangeSet.empty(Recounted).put(Owner, []).insert(Member, []),
+	inserted: ChangeSet.empty(Recounted).insert(Owner, []).insert(Member, [])
 })
 
 /** How the module's fixture is installed: its label and the programs its login's workload holds. */
@@ -48,11 +49,17 @@ export interface Drawn {
 	readonly shape: Shape
 }
 
-export const drawnGen: Gen<Drawn> = (source) => ({
-	stored: source.draw(element([true, false] as const)),
-	v: BigInt(source.draw(int(0, 1))),
-	members: source.draw(int(1, 2)),
-	shape: source.draw(element(["sequenced", "together"] as const))
-})
+export const drawnGen: Gen<Drawn> = (source) => {
+	const shape = source.draw(element(["sequenced", "together", "inserted"] as const))
+	return {
+		stored: shape === "inserted" ? false : source.draw(element([true, false] as const)),
+		v: BigInt(source.draw(int(0, 1))),
+		members: source.draw(int(1, 2)),
+		shape
+	}
+}
 
-export type Feature = `${Shape}, the owner ${"stored" | "new"}` | `${Shape}, the owner's value kept`
+export type Feature =
+	| `${Exclude<Shape, "inserted">}, the owner ${"stored" | "new"}`
+	| `${Exclude<Shape, "inserted">}, the owner's value kept`
+	| "inserted, the owner new"

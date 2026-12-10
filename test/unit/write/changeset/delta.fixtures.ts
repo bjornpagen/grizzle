@@ -37,6 +37,13 @@ const universe = ["a", "b", "c", "d"] as const
 export const keyOf = (identity: FactTexts): FactTexts =>
 	identity[0] === "a" || identity[0] === "b" ? ["ab"] : ["cd"]
 
+/** A state as a relation holds it: at most one fact at each key, the first of `ids` at it. */
+const oneAtEachKey = (ids: ReadonlyArray<string>): ReadonlyArray<string> =>
+	Arr.filter(
+		ids,
+		(id, i) => !Arr.some(ids.slice(0, i), (other) => keyOf([other])[0] === keyOf([id])[0])
+	)
+
 /**
  * The relation names a ChangeSet writes, among them two whose UTF-16 order is not their code point order: U+FF61 is
  * below U+10000 by code point, above it by code unit.
@@ -69,7 +76,7 @@ interface Step {
 }
 
 const step: Gen<Step> = (source) => ({
-	after: source.draw(subarray(universe)),
+	after: oneAtEachKey(source.draw(subarray(universe))),
 	added: source.draw(array(addedBy, { min: universe.length, max: universe.length })),
 	removed: source.draw(array(removedBy, { min: universe.length, max: universe.length })),
 	restored: source.draw(array(boolean, { min: universe.length, max: universe.length }))
@@ -94,7 +101,7 @@ export const sequences: Gen<{
 		written,
 		strata,
 		relations: Arr.map(distinct, () => ({
-			start: source.draw(subarray(universe)),
+			start: oneAtEachKey(source.draw(subarray(universe))),
 			steps: upTo(strata, () => source.draw(option(step)))
 		}))
 	}

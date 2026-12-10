@@ -92,12 +92,53 @@ export const relationChange = (strata: ReadonlyArray<Iterable<ChangeRow>>): Rela
 }
 
 /**
- * Each standing fact of a netted change counted under its tag: added counts insert additions, generated additions
- * included, put counts put additions, and deleted counts delete removals and every displaced occupant whose key no
- * standing addition holds, a row the write left gone, which a later stratum deleted after a put replaced it; an
- * occupant displaced by a fact standing at its key is a replacement, its new fact's count.
+ * Each key no row held before the write, by the tag of the change that made it present: the key's rows in flight
+ * order, the first of which is an addition, the addition of highest rank among those before the key's first removal in
+ * the first stratum that changes it (`tags`). A key a row held before the write is removed by its first row, or left
+ * as it was; a key a stratum adds and its family's recount rewrites in the same stratum is added first.
  */
-const countOf = (change: RelationChange): Counts => {
+const createdKeys = (strata: ReadonlyArray<ReadonlyArray<ChangeRow>>): TextsMap<Tag> => {
+	const seen = new TextsMap<true>()
+	const created = new TextsMap<Tag>()
+	for (const rows of strata) {
+		/** The keys this stratum first changes, each until its first removal here. */
+		const open = new TextsMap<true>()
+		for (const row of rows) {
+			const removal = tags[row.tag].side === "removed"
+			if (seen.get(row.key) === undefined) {
+				seen.set(row.key, true)
+				if (!removal) {
+					open.set(row.key, true)
+					created.set(row.key, row.tag)
+				}
+				continue
+			}
+			if (open.get(row.key) === undefined) {
+				continue
+			}
+			if (removal) {
+				open.delete(row.key)
+				continue
+			}
+			const held = created.get(row.key)
+			if (held !== undefined && tags[row.tag].rank > tags[held].rank) {
+				created.set(row.key, row.tag)
+			}
+		}
+	}
+	return created
+}
+
+/**
+ * Each standing fact of a netted change counted under its tag, against the state before the write: a standing
+ * addition at a key no row held before it (`created`) under the tag of the change that made the key present, whatever
+ * rewrote it after (a family's recount of an owner its write inserted counts that insert), and any other under its
+ * own; added counts insert additions, generated additions included, put counts put additions, and deleted counts
+ * delete removals and every displaced occupant whose key no standing addition holds, a row the write left gone, which
+ * a later stratum deleted after a put replaced it; an occupant displaced by a fact standing at its key is a
+ * replacement, its new fact's count.
+ */
+const countOf = (change: RelationChange, created: TextsMap<Tag>): Counts => {
 	const held = new TextsMap<true>()
 	for (const { weight, value } of change.values()) {
 		if (weight > 0) {
@@ -107,8 +148,9 @@ const countOf = (change: RelationChange): Counts => {
 	let added = 0n
 	let put = 0n
 	let deleted = 0n
-	for (const { value } of change.values()) {
-		switch (value.tag) {
+	for (const { weight, value } of change.values()) {
+		const made = weight > 0 ? created.get(value.key) : undefined
+		switch (made ?? value.tag) {
 			case "insert":
 				added += 1n
 				break
@@ -168,17 +210,13 @@ export const outcomeCounts = (
 	written: ReadonlyArray<StoredRelationName>,
 	strata: ReadonlyArray<ReadonlyMap<StoredRelationName, ReadonlyArray<ChangeRow>>>
 ): ReadonlyArray<RelationCounts> =>
-	[...new Set(written)].toSorted(codePointOrder).map((relation) => ({
-		relation,
-		...countOf(
-			relationChange(
-				strata.flatMap((s) => {
-					const rows = s.get(relation)
-					return rows === undefined ? [] : [rows]
-				})
-			)
-		)
-	}))
+	[...new Set(written)].toSorted(codePointOrder).map((relation) => {
+		const changes = strata.flatMap((s) => {
+			const rows = s.get(relation)
+			return rows === undefined ? [] : [rows]
+		})
+		return { relation, ...countOf(relationChange(changes), createdKeys(changes)) }
+	})
 
 /**
  * The identity function of a heading's facts as a write statement's rows convert them: each field's canonical text in

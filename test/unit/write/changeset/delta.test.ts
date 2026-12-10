@@ -146,16 +146,27 @@ const strataOf = (sequence: Sequence) => {
 	})
 }
 
+/** Whether a row's tag makes its fact absent. */
+const removesFact = (tag: Tag): boolean => tag === "delete" || tag === "displaced"
+
 /**
- * Sequences of per-stratum changes, then the order each stratum's rows arrive in, a whole shuffle of them, for each
- * written relation in code point order and each stratum that changes it, in order.
+ * Sequences of per-stratum changes, then the order each stratum's rows arrive in, a shuffle of them, each removal
+ * before every addition, as a flight returns them: a stratum removes a fact it held before it, a put's occupant or a
+ * deletion's, before any statement adds at its key, and the model holds no fact a stratum both adds and rewrites, for
+ * each written relation in code point order and each stratum that changes it, in order.
  */
 const shuffledSequences = followed(sequences, ({ written, relations }) => (source) => {
 	const distinct = [...new Set(written)]
 	return Arr.map(Arr.sort(distinct, byCodePoints), (relation) =>
 		Arr.map(
 			strataOf(defined(relations[distinct.indexOf(relation)], "a relation's sequence")),
-			({ rows }) => source.draw(shuffledAll(rows))
+			({ rows }) => {
+				const shuffled = source.draw(shuffledAll(rows))
+				return [
+					...Arr.filter(shuffled, (row) => removesFact(row.tag)),
+					...Arr.filter(shuffled, (row) => !removesFact(row.tag))
+				]
+			}
 		)
 	)
 })
@@ -270,7 +281,14 @@ export const aWritesChangeSummedAsAZSetEqualsTheOraclesNettingOfDeltasAndCountsF
 								"the netted delta is the state difference"
 							)
 						}
-						return { relation, ...oracleNetCounts(theirs, keyOf) }
+						return {
+							relation,
+							...oracleNetCounts(
+								theirs,
+								keyOf,
+								Arr.map(sequence.start, (id) => [id])
+							)
+						}
 					})
 					const counts = outcomeCounts(written, mine)
 					assert.deepEqual(counts, expected, "one entry per written relation, in code point order")

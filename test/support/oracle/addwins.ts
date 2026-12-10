@@ -360,7 +360,15 @@ export const applyAddWins = (
 	}
 	const attributed = new Map<string, Array<AttributedChange>>(Arr.map(writes, (name) => [name, []]))
 	/** Every fact each written relation held at a stratum's start or end, by identity: what a change's key is read from. */
-	const held = new Map(Arr.map(writes, (name) => [name, new TupleMap<FactTexts, Fact>()] as const))
+	const held = new Map(
+		Arr.map(writes, (name) => {
+			const facts = new TupleMap<FactTexts, Fact>()
+			for (const [identity, fact] of initial.relations.get(name) ?? factSetOf([])) {
+				facts.set(identity, fact)
+			}
+			return [name, facts] as const
+		})
+	)
 	const traces: Array<ReadonlyMap<string, RelationDelta>> = []
 	let state = initial
 	for (let index = 0; index < changes.strata.length; index++) {
@@ -411,13 +419,17 @@ export const applyAddWins = (
 		const facts = held.get(name)
 		return {
 			relation: name,
-			...netCounts(attributed.get(name) ?? [], (identity) => {
-				const fact = facts?.get(identity)
-				if (fact === undefined) {
-					throw new Error(`a changed fact of ${name} its states held`)
-				}
-				return [keyIdentity(relation, relation.primaryKey.fields, fact)]
-			})
+			...netCounts(
+				attributed.get(name) ?? [],
+				(identity) => {
+					const fact = facts?.get(identity)
+					if (fact === undefined) {
+						throw new Error(`a changed fact of ${name} its states held`)
+					}
+					return [keyIdentity(relation, relation.primaryKey.fields, fact)]
+				},
+				(initial.relations.get(name) ?? factSetOf([])).keys()
+			)
 		}
 	})
 	const delta = new Map(
