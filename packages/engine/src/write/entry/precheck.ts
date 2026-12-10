@@ -36,7 +36,7 @@ import {
 import { internal } from "#compiler/sql/naming.ts"
 import { carrierStash, stashesOf, type WriteCarrier } from "#compiler/write/carriers/carriers.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
-import { renderFilter } from "#compiler/write/entry/render.ts"
+import { composedBy, renderFilter } from "#compiler/write/entry/render.ts"
 import type { WrittenRelation } from "#compiler/write/frontend/compile.ts"
 import { inputNeeds, readInputFields, type WriteInput } from "#compiler/write/insert/input.ts"
 import {
@@ -180,7 +180,7 @@ const membershipOf = (w: WriteContext, check: ActionEntryCheck): Condition => {
 							names: w.cx.options.names,
 							catalog: check.catalog,
 							row: value,
-							composing: w.cx.supply
+							composing: composedBy(w.cx.supply)
 						})
 					)
 			}
@@ -208,7 +208,7 @@ const membershipOf = (w: WriteContext, check: ActionEntryCheck): Condition => {
 									names: w.names,
 									catalog: check.catalog,
 									row: value,
-									composing: w.cx.supply
+									composing: composedBy(w.cx.supply)
 								})
 							)
 			}

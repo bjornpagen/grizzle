@@ -158,6 +158,7 @@ import {
 	type Deferring,
 	type EditedMember,
 	familyInputs,
+	refilledOnly,
 	type RefillRoot,
 	removalsSql
 } from "#compiler/write/family/removals.ts"
@@ -170,7 +171,6 @@ import {
 import type { FamilyWriteSql } from "#compiler/write/family/written.ts"
 import {
 	compileChangeSet,
-	type EditSlot,
 	type EnumeratedInput,
 	type MemberSlot,
 	type SlotGroup,
@@ -603,8 +603,6 @@ const familyProgram = (
 				}
 				return own
 			}
-			const slotOf = (slot: ParamId | undefined): MemberSlot | undefined =>
-				slot === undefined ? undefined : memberSlotOf(frontend, slot)
 			const ownerSlots = (op: "put" | "delete") =>
 				frontend.slots.flatMap((group) =>
 					group.stratum === s
@@ -637,8 +635,7 @@ const familyProgram = (
 					return {
 						relation: rider,
 						layout: layoutOf(name),
-						puts: undefined,
-						deletes: undefined,
+						edits: refilledOnly,
 						families: removedFamilies(rider)
 					}
 				})
@@ -656,8 +653,7 @@ const familyProgram = (
 					return {
 						relation: rider,
 						layout: layoutOf(name),
-						puts: undefined,
-						deletes: undefined,
+						edits: refilledOnly,
 						families: mapNonEmpty(removedFamilies(rider), (f) => {
 							const editWays = f.refills.filter(
 								(way) => way.root.kind === "edit" && way.root.relation === appended.name
@@ -842,14 +838,24 @@ const familyProgram = (
 			}
 			const relation = info(node.member)
 			const memberSlots = stratumEdits.find((e) => e.relation.name === node.member)?.slots ?? []
-			/** The member's slot of `as`, none where the stratum edits it so in no slot. */
-			const editSlotOf = (as: EditSlot["as"]): MemberSlot | undefined =>
-				slotOf(memberSlots.find((e) => e.as === as)?.slot)
+			/** The member's slots of its puts and of its deletes, each where the stratum edits it so. */
+			const put = memberSlots.find((e) => e.as === "puts")
+			const deleted = memberSlots.find((e) => e.as === "deletes")
 			const removing: EditedMember = {
 				relation,
 				layout: layoutOf(relation.name),
-				puts: editSlotOf("puts"),
-				deletes: editSlotOf("deletes"),
+				edits:
+					put === undefined
+						? deleted === undefined
+							? refilledOnly
+							: { kind: "deletes", deletes: memberSlotOf(frontend, deleted.slot) }
+						: deleted === undefined
+							? { kind: "puts", puts: memberSlotOf(frontend, put.slot) }
+							: {
+									kind: "both",
+									puts: memberSlotOf(frontend, put.slot),
+									deletes: memberSlotOf(frontend, deleted.slot)
+								},
 				families: removedFamilies(relation)
 			}
 			const roots = node.refilledFrom.map((root): RefillRoot => ({
@@ -980,9 +986,10 @@ const ridingFamily = (
 	const placed = ridersOver(readBacks, deltas, context, names, sql.parts.length)
 	/** Each carried side's fill, a part of no row after the read-backs', over its CTE, or of no row where none is. */
 	const stashes = carries.map((c, at) => {
+		const returned = c.side === "added" ? added.get(c.relation) : undefined
 		const stash = names.named((supply) =>
 			carriedStash(
-				c.side === "added" ? added.get(c.relation) : undefined,
+				returned === undefined ? { kind: "none" } : { kind: "returned", named: returned },
 				c.carrier,
 				carriedNames(c.carrier, supply)
 			)
@@ -1177,7 +1184,7 @@ const withBorrows = (
 	borrows: FlightBorrows
 ): ReadonlyArray<PlacedStatement> => {
 	const led: ReadonlyArray<readonly [BorrowStep["statement"], WriteStatement<BorrowResult>]> =
-		borrows.guard === undefined
+		borrows.kind === "unguarded"
 			? [["borrow", borrows.borrow]]
 			: [
 					["borrow", borrows.borrow],
@@ -1918,7 +1925,7 @@ const riddenSingle = (
 		)
 		const stash = names.named((supply) =>
 			carriedStash(
-				d.kind === "returned" ? d.name : undefined,
+				d.kind === "returned" ? { kind: "returned", named: d.name } : { kind: "none" },
 				c.carrier,
 				carriedNames(c.carrier, supply)
 			)

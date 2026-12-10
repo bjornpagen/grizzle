@@ -88,7 +88,7 @@ import {
 import type { RelNode } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
-import type { Cte, Expr, Select } from "#compiler/sql/ast.ts"
+import type { Cte, Expr, JoinStep, Select } from "#compiler/sql/ast.ts"
 import {
 	and,
 	asc,
@@ -196,14 +196,17 @@ export type UnitMatch =
 
 /**
  * A relation below a unit's root: its rows go where they are members of a removed row of the owner of one of
- * `families`, each family's owner above it in the unit; a tree's relation (`tree`, its own tree) with the whole tree of
- * each such node.
+ * `families`, each family's owner above it in the unit; a tree's relation (`tree`, its own tree, `UnitTree`) with the
+ * whole tree of each such node.
  */
 export interface UnitMember {
 	readonly relation: RelationInfo
 	readonly families: NonEmptyReadonlyArray<Family>
-	readonly tree: Family | undefined
+	readonly tree: UnitTree
 }
+
+/** Whether a unit's relation is a tree's, its own tree by the shape its nodes are drawn by (`TreeOf`), or of none. */
+export type UnitTree = { readonly kind: "tree"; readonly tree: TreeOf } | { readonly kind: "none" }
 
 /** A delete of one relation's units in a stratum: its rows by `match` from `source`. The relations below every unit
  * root of a stratum are its unit removal's, judged together. */
@@ -249,14 +252,10 @@ interface AddedRead {
 }
 
 /** A tree's prefix the kept rows of its relation need unchanged: its family and the shape its nodes are drawn by. */
-interface TreeOf {
+export interface TreeOf {
 	readonly tree: Family
 	readonly shape: TreeMembers
 }
-
-/** The shape of a tree's family, which its member's tree is: its root fields, its drawn parent, start and end. */
-const treeOf = (tree: Family | undefined): TreeOf | undefined =>
-	tree?.shape.kind === "tree" ? { tree, shape: tree.shape } : undefined
 
 /**
  * The prefix rule a relation's kept rows hold (see the header), where one applies: a tree's relation's, its own tree
@@ -266,6 +265,9 @@ const treeOf = (tree: Family | undefined): TreeOf | undefined =>
 type Prefix =
 	| { readonly kind: "tree"; readonly tree: TreeOf }
 	| { readonly kind: "ordered"; readonly family: Family; readonly index: LawField }
+
+/** The prefix rule a relation's kept rows hold (`Prefix`), or none where none applies. */
+type PrefixRule = Prefix | { readonly kind: "none" }
 
 /** The statement of a stratum's unit deletes (see the header): `added` gives each relation's rows the stratum adds. */
 export const unitSql = (
@@ -757,12 +759,12 @@ export const unitSql = (
 	 */
 	const wholeAcross = (
 		relation: RelationInfo,
-		prefix: Prefix | undefined,
+		prefix: PrefixRule,
 		counted: ReadonlyArray<Family>,
 		doomedKeys: RowKeyset,
 		kept: RowKeyset
 	): RowKeyset => {
-		if (!isNonEmpty(counted) || (prefix === undefined && counted.length === 1)) {
+		if (!isNonEmpty(counted) || (prefix.kind === "none" && counted.length === 1)) {
 			return kept
 		}
 		const broken = w.cx.supply.relation(internal(`broken groups of ${relation.name}`))
@@ -861,18 +863,31 @@ export const unitSql = (
 		 */
 		const afterArm = (
 			after: (n: string, c: string) => Expr,
-			family: Family | undefined,
+			breaks: { readonly kind: "row" } | { readonly kind: "group"; readonly family: Family },
 			tag: number
 		) => {
 			const n = w.cx.supply.relation(internal(`broken row ${relation.name}`))
 			const c = w.cx.supply.relation(internal(`row after ${relation.name}`))
 			const k = w.cx.supply.relation(internal(`kept after ${relation.name}`))
-			const owner =
-				family === undefined
-					? undefined
-					: { family, alias: w.cx.supply.relation(internal(`reached owner ${family.owner.name}`)) }
+			/** The row the entry names, the row after's or its owner's, and the join that reaches its owner. */
+			const named = ((): { readonly row: Expr; readonly steps: ReadonlyArray<JoinStep> } => {
+				switch (breaks.kind) {
+					case "row":
+						return { row: rowOf(c), steps: [] }
+					case "group": {
+						const { family } = breaks
+						const o = w.cx.supply.relation(internal(`reached owner ${family.owner.name}`))
+						return {
+							row: rowOf(o),
+							steps: [
+								{ kind: "on", source: tableAs(w, family.owner.name, o), on: inGroup(family, c, o) }
+							]
+						}
+					}
+				}
+			})()
 			return core(
-				[targetAs(tagOf(tag), f), targetAs(rowOf(owner?.alias ?? c), t)],
+				[targetAs(tagOf(tag), f), targetAs(named.row, t)],
 				[
 					{
 						kind: "joins",
@@ -880,15 +895,7 @@ export const unitSql = (
 						steps: [
 							{ kind: "on", source: tableAs(w, relation.name, c), on: after(n, c) },
 							{ kind: "on", source: cteRefAs(kept.name, k), on: keptAt(c, k) },
-							...(owner === undefined
-								? []
-								: [
-										{
-											kind: "on" as const,
-											source: tableAs(w, owner.family.owner.name, owner.alias),
-											on: inGroup(owner.family, c, owner.alias)
-										}
-									])
+							...named.steps
 						]
 					}
 				],
@@ -896,7 +903,7 @@ export const unitSql = (
 			)
 		}
 		const prefixReaches =
-			prefix === undefined
+			prefix.kind === "none"
 				? []
 				: [
 						...counted.map((family, i) => {
@@ -923,8 +930,8 @@ export const unitSql = (
 							)
 						}),
 						...successors(relation, prefix).flatMap((after) => [
-							afterArm(after, undefined, prefixTag),
-							...counted.map((family, j) => afterArm(after, family, j))
+							afterArm(after, { kind: "row" }, prefixTag),
+							...counted.map((family, j) => afterArm(after, { kind: "group", family }, j))
 						])
 					]
 		const [r0, ...rs] = [...reaches, ...prefixReaches]
@@ -1004,7 +1011,7 @@ export const unitSql = (
 						],
 						[
 							...mapNonEmpty(owners, ({ alias }, i) => unbrokenAt(i, alias)),
-							...(prefix === undefined ? [] : [unbrokenAt(prefixTag, r)])
+							...(prefix.kind === "none" ? [] : [unbrokenAt(prefixTag, r)])
 						]
 					)
 				),
@@ -1035,7 +1042,7 @@ export const unitSql = (
 	 */
 	const doom = (
 		relation: RelationInfo,
-		tree: TreeOf | undefined,
+		tree: UnitTree,
 		families: ReadonlyArray<Family>,
 		reached: NonEmptyReadonlyArray<RowArm>
 	): void => {
@@ -1060,18 +1067,22 @@ export const unitSql = (
 		)
 		const sequence = families.find(isSequence)
 		const index = sequence?.shape.index
-		const prefix: Prefix | undefined =
-			tree !== undefined
-				? { kind: "tree", tree }
+		const prefix: PrefixRule =
+			tree.kind === "tree"
+				? tree
 				: sequence !== undefined && index?.kind === "field"
 					? { kind: "ordered", family: sequence, index: index.field }
-					: undefined
-		const prefixed =
-			prefix === undefined
-				? base
-				: prefix.kind === "tree"
-					? treeKept(relation, prefix.tree, doomedKeys, base)
-					: orderedKept(relation, prefix.family, prefix.index, base)
+					: { kind: "none" }
+		const prefixed = ((): RowKeyset => {
+			switch (prefix.kind) {
+				case "none":
+					return base
+				case "tree":
+					return treeKept(relation, prefix.tree, doomedKeys, base)
+				case "ordered":
+					return orderedKept(relation, prefix.family, prefix.index, base)
+			}
+		})()
 		const kept = wholeAcross(
 			relation,
 			prefix,
@@ -1108,7 +1119,7 @@ export const unitSql = (
 			case "tree":
 				doom(
 					unit.relation,
-					match,
+					{ kind: "tree", tree: match },
 					[],
 					[
 						{
@@ -1128,7 +1139,7 @@ export const unitSql = (
 				const rest = match.fields.filter((f) => !stated.includes(f))
 				doom(
 					unit.relation,
-					undefined,
+					{ kind: "none" },
 					[],
 					[
 						{
@@ -1157,7 +1168,7 @@ export const unitSql = (
 		}
 	}
 	for (const member of below) {
-		const tree = treeOf(member.tree)
+		const tree = member.tree
 		const reached = mapNonEmpty(member.families, (family): RowArm => {
 			const owner = doomedOf(doomed, family.owner.name).doomed
 			const k = w.cx.supply.relation(internal(`doomed owner ${family.owner.name}`))
@@ -1170,19 +1181,19 @@ export const unitSql = (
 				where: [],
 				key: storedKey(
 					w,
-					tree === undefined
+					tree.kind === "none"
 						? { kind: "key", relation: member.relation }
-						: { kind: "root", relation: member.relation, tree: tree.shape },
+						: { kind: "root", relation: member.relation, tree: tree.tree.shape },
 					m
 				),
 				row: rowOf(m)
 			}
 		})
-		if (tree === undefined) {
-			doom(member.relation, undefined, member.families, reached)
+		if (tree.kind === "none") {
+			doom(member.relation, tree, member.families, reached)
 		} else {
 			const roots = keysetFrom(
-				{ kind: "root", relation: member.relation, tree: tree.shape },
+				{ kind: "root", relation: member.relation, tree: tree.tree.shape },
 				reached
 			)
 			const r = w.cx.supply.relation(internal(`doomed root of ${member.relation.name}`))

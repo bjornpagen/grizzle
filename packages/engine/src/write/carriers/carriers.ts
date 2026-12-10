@@ -160,15 +160,19 @@ export type CarrierBound = Rank | "none"
  * call's own, a slot's facts or a family statement's nested rows, `held`; `rows` names them.
  */
 export interface CarriedRows {
-	readonly ranks: NonEmptyReadonlyArray<Rank | undefined>
+	readonly ranks: NonEmptyReadonlyArray<CarrierBound>
 	readonly rows: string
 }
 
 /** The rows of the nodes `nodes`, each ranked by what bounds it (rowsBound), named `rows`. */
 export const nodeRows = (nodes: NonEmptyReadonlyArray<RelNode>, rows: string): CarriedRows => ({
-	ranks: mapNonEmpty(nodes, rowsBound),
+	ranks: mapNonEmpty(nodes, (node) => rowsBound(node) ?? "none"),
 	rows
 })
+
+/** The loosest of `bounds` (lower/optimize/cte-policy loosestRank): `none` where one of them is. */
+const loosestBound = (bounds: NonEmptyReadonlyArray<CarrierBound>): CarrierBound =>
+	loosestRank(bounds.map((b) => (b === "none" ? undefined : b))) ?? "none"
 
 /** A carrier's columns, in heading order. */
 export const carrierColumns = (carrier: WriteCarrier): ReadonlyArray<string> =>
@@ -225,7 +229,7 @@ export class CarrierSupply {
 			name: carrierName(ordinal),
 			heading: columns,
 			declaration,
-			bound: loosestRank(rows.ranks) ?? "none",
+			bound: loosestBound(rows.ranks),
 			rows: rows.rows
 		})
 		this.#all.push(carrier)
@@ -279,19 +283,15 @@ export const carrierStash = (
 	names: StashNames
 ): Select => {
 	const from = derived(namedQuery(source, names.columns), names.alias, false)
-	const stated = (column: string | undefined, value: Expr): Target =>
+	const stated = (setting: string, value: Expr): Target =>
 		target(
-			call("set_config", [
-				lit.text(carrierSetting(carrier.name, column), types.text),
-				cast(value, types.text),
-				lit.bool(true)
-			])
+			call("set_config", [lit.text(setting, types.text), cast(value, types.text), lit.bool(true)])
 		)
 	const columns = carrier.declaration.columns
 	const targets = isNonEmpty(columns)
 		? columns.map((c, i) =>
 				stated(
-					c.name,
+					carrierSetting(carrier.name, c.name),
 					firstNonNull([
 						call("array_agg", [
 							cast(
@@ -303,7 +303,7 @@ export const carrierStash = (
 					])
 				)
 			)
-		: [stated(undefined, countStar())]
+		: [stated(carrierSetting(carrier.name, undefined), countStar())]
 	return provedSelect("oneRow", targets, [from], [])
 }
 

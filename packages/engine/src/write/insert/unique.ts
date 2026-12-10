@@ -852,9 +852,12 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 								pairs.kind === "requestedAnew"
 									? (() => {
 											const row = atRow(w, relation, pairs.repeatsAt, rows.of)
-											return storedAt(w, relation.name, row.access, row.equal, "arbiter")
+											return {
+												kind: "ranked",
+												by: storedAt(w, relation.name, row.access, row.equal, "arbiter")
+											} as const
 										})()
-									: undefined
+									: unranked
 						} satisfies Branch
 					})()
 				]
@@ -862,13 +865,13 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 		...arbiterBranches,
 		...checks.flatMap(({ object, pairs }): ReadonlyArray<Branch> =>
 			pairs === "statement"
-				? [{ branch: { object, meets: "within" }, rows: pairsAt(object), rank: undefined }]
+				? [{ branch: { object, meets: "within" }, rows: pairsAt(object), rank: unranked }]
 				: []
 		),
 		...checks.map(({ object }): Branch => ({
 			branch: { object, meets: "stored" },
 			rows: storedAtCheck(object),
-			rank: undefined
+			rank: unranked
 		}))
 	]
 	if (!isNonEmpty(branches)) {
@@ -900,7 +903,7 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 		query = {
 			...select(coreOf(first, [objectOf(first)])),
 			orderBy: [
-				...(first.rank === undefined ? [] : [asc(first.rank)]),
+				...(first.rank.kind === "unranked" ? [] : [asc(first.rank.by)]),
 				...apart.map((f) => asc(first.rows.of(f)))
 			],
 			limit: rowCount(lit.int(1, types.integer))
@@ -913,13 +916,15 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 		const probedBranch = w.cx.supply.column(internal("probe column"))
 		const probedObject = w.cx.supply.column(internal("probe object"))
 		const allCol = (f: LawField) => col(all, probed.of(f))
-		const ranked = branches.some((b) => b.rank !== undefined)
+		const ranked = branches.some((b) => b.rank.kind === "ranked")
 		const probedRank = ranked ? w.cx.supply.column(internal("probe rank")) : undefined
 		const arm = (b: Branch, k: number): SetCore =>
 			coreOf(b, [
 				target(lit.int(k + 1, types.integer)),
 				objectOf(b),
-				...(probedRank === undefined ? [] : [target(b.rank ?? lit.bool(false))])
+				...(probedRank === undefined
+					? []
+					: [target(b.rank.kind === "ranked" ? b.rank.by : lit.bool(false))])
 			])
 		ctes.push(
 			cte(
@@ -958,9 +963,16 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 	}
 }
 
-/** A branch of a probe as it is built (`buildProbe`): what it finds, its rows, and the rank it gives them, if any. */
+/** A branch of a probe as it is built (`buildProbe`): what it finds, its rows, and the rank it gives them, if any
+ * (`BranchRank`). */
 interface Branch {
 	readonly branch: ProbeBranch
 	readonly rows: BranchRows
-	readonly rank: Expr | undefined
+	readonly rank: BranchRank
 }
+
+/** The rank a probe's branch gives its rows: by an expression, read before its key, or none. */
+type BranchRank = { readonly kind: "ranked"; readonly by: Expr } | { readonly kind: "unranked" }
+
+/** A branch that ranks none of its rows (`BranchRank`). */
+const unranked: BranchRank = { kind: "unranked" }

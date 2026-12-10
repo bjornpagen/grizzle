@@ -93,7 +93,7 @@ export const everyCarrierStatesTheRankItsRowsAreBoundedAt = property.exhaust(fin
 	kills: [
 		{
 			file: "packages/engine/src/write/carriers/carriers.ts",
-			original: '\t\t\tbound: loosestRank(rows.ranks) ?? "none",',
+			original: "\t\t\tbound: loosestBound(rows.ranks),",
 			replacement: '\t\t\tbound: "held",',
 			why: "Every carrier stated held, the call's own rows: a target of one child's items, or of every item, stated as bounded by the call."
 		}

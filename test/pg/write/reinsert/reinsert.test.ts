@@ -358,7 +358,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 			{
 				file: "packages/engine/src/write/delete/unit.ts",
 				original:
-					"\t\tif (!isNonEmpty(counted) || (prefix === undefined && counted.length === 1)) {\n",
+					'\t\tif (!isNonEmpty(counted) || (prefix.kind === "none" && counted.length === 1)) {\n',
 				replacement: "\t\tif (!isNonEmpty(counted) || counted.length === 1) {\n",
 				why: "The kept set closed over a crossing of two counted families alone, each rule's own pass where one counted family and a tree or a sequence apply: the #88 case's owner-4 group kept partially, node 8 kept at slot 1 beside node 7 appended again at slot 2, which the family's deferred predecessor key refuses at the commit."
 			},

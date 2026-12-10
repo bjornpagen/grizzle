@@ -172,7 +172,7 @@ export const deltaCte = (
 
 /**
  * The fill of `carrier`, a carried side's (write/schedule/plan.ts CarriedSide), from the delta CTE `named` of the one
- * statement that makes that side whole, riding that statement as a part of no row (write/carriers/carriers.ts
+ * statement that makes that side whole (`SideReturned`), riding that statement as a part of no row (write/carriers/carriers.ts
  * ridingStash): every row of the side, each of the relation's fields in its column, which the carrier's heading holds in
  * heading order as `named` does, under `names` (`carriedNames`); no row where the statement returns none of the side:
  *
@@ -185,25 +185,32 @@ export const deltaCte = (
  * column's session type, which every base type of a domain admits.
  */
 export const carriedStash = (
-	named: DeltaCteName | undefined,
+	side: SideReturned,
 	carrier: WriteCarrier,
 	names: CarriedNames
 ): Select =>
 	ridingStash(
-		named === undefined
+		side.kind === "none"
 			? emptyStash(carrier)
 			: carrierStash(
 					carrier,
 					provedSelect(
 						"keyed",
-						carrier.heading.map((c) => target(col(named.cte, deltaColumn(named, c.name)))),
-						[cteRef(named.cte)],
+						carrier.heading.map((c) =>
+							target(col(side.named.cte, deltaColumn(side.named, c.name)))
+						),
+						[cteRef(side.named.cte)],
 						[]
 					),
 					names
 				),
 		names
 	)
+
+/** What a statement returns of a carried side: its rows, under the delta CTE `named`, or none. */
+export type SideReturned =
+	| { readonly kind: "returned"; readonly named: DeltaCteName }
+	| { readonly kind: "none" }
 
 /** The names a carried side's fill riding its statement defines (`carriedStash`). */
 type CarriedNames = StashNames & RidingNames

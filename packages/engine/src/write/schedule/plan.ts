@@ -22,12 +22,13 @@ import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import { boundParamsRead, type DeltaSide, inputsOf, type RelNode } from "#compiler/ir/rel.ts"
 import { type ActionAt, actionsAt, type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { BoundAt, BoundInput, ReadBack } from "#compiler/ir/write.ts"
-import { type Rank, rowsBound } from "#compiler/lower/optimize/cte-policy/index.ts"
+import { rowsBound } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { keySetReads } from "#compiler/lower/shapes/share/keys.ts"
 import type { CarriedShare, ChangedBefore } from "#compiler/lower/shapes/share/statements.ts"
 import { queryUses } from "#compiler/schema/walk.ts"
 import {
 	type CarriedRows,
+	type CarrierBound,
 	type CarrierDeclaring,
 	CarrierSupply,
 	nodeRows,
@@ -938,10 +939,10 @@ const sequentialSteps = (
 	const filling =
 		isNonEmpty(shares) ||
 		drafted.some(
-			(draft, i) => draft.action.info.reads.kind === "described" && inlineAt[i] === undefined
+			(draft, i) => draft.action.info.reads.kind === "described" && inlineAt[i]?.kind !== "inline"
 		)
 	const memberFills: Array<MemberFill> = []
-	const placeAction = (draft: ActionDraft, inline: DraftStep | undefined): PlacedAction => {
+	const placeAction = (draft: ActionDraft, inline: InlineRead): PlacedAction => {
 		const { action } = draft
 		const reads = action.info.reads
 		if (reads.kind !== "described") {
@@ -949,11 +950,11 @@ const sequentialSteps = (
 		}
 		const relation = action.info.relation
 		const proof = memberProof(action, reads.node, evidence)
-		if (inline !== undefined && (!filling || readsCarried(reads.node, carried))) {
+		if (inline.kind === "inline" && (!filling || readsCarried(reads.node, carried))) {
 			return {
 				kind: "inline",
 				draft,
-				step: inline,
+				step: inline.step,
 				input: { kind: "described", node: reads.node, proof }
 			}
 		}
@@ -967,7 +968,9 @@ const sequentialSteps = (
 		memberFills.push({ kind: "member", carrier, node: reads.node, relation: relation.name })
 		return { kind: "reread", draft, input: { kind: "carrier", carrier, family: [], proof } }
 	}
-	const placed = drafted.map((draft, i) => placeAction(draft, inlineAt[i]))
+	const placed = drafted.map((draft, i) =>
+		placeAction(draft, defined(inlineAt[i], "an action's inline read"))
+	)
 	const steps: Array<PlanStep> = []
 	const fills = [...shareFills, ...memberFills]
 	if (isNonEmpty(fills)) {
@@ -1113,20 +1116,29 @@ const changedBefore = (
 		reads.some((r) => [r, ...storedReads(frontend.schema.world, r)].some((s) => written.has(s)))
 }
 
+/** How an action's statement of a stratum realized one after another reads its member: inline, at its one statement
+ * `step`, or from the carrier the stratum's first statement fills (`inlineSteps`). */
+type InlineRead =
+	| { readonly kind: "inline"; readonly step: DraftStep }
+	| { readonly kind: "carried" }
+
+/** An action read from its carrier (`InlineRead`). */
+const readCarried: InlineRead = { kind: "carried" }
+
 /**
- * Each action's statement of a stratum realized one after another that may read its described member inline, by the
- * action's index: its one statement, in a stratum that admits nothing, where no addition of it is excepted and no
- * statement before it changes what it reads directly (`changedBefore`), through no copy of `carried`, which the
- * stratum's first statement fills.
+ * How each action's statement of a stratum realized one after another reads its member (`InlineRead`), by the
+ * action's index: inline, its described member at its one statement, in a stratum that admits nothing, where no
+ * addition of it is excepted and no statement before it changes what it reads directly (`changedBefore`), through no
+ * copy of `carried`, which the stratum's first statement fills; else from its carrier.
  */
 const inlineSteps = (
 	frontend: RestatedFrontend,
 	drafted: ReadonlyArray<ActionDraft>,
 	family: ReadonlyArray<FamilyAt>,
 	carried: ReadonlySet<RelNode>
-): ReadonlyArray<DraftStep | undefined> => {
+): ReadonlyArray<InlineRead> => {
 	const admitting = drafted.some((draft) => draft.steps.some((step) => step.op === "admit"))
-	return drafted.map((draft): DraftStep | undefined => {
+	return drafted.map((draft): InlineRead => {
 		const reads = draft.action.info.reads
 		const step = loneStep(draft.steps)
 		if (
@@ -1135,10 +1147,10 @@ const inlineSteps = (
 			step === undefined ||
 			drafted.some((d) => d.excepts.includes(draft.at.index))
 		) {
-			return undefined
+			return readCarried
 		}
 		const changed = changedBefore(frontend, drafted, family, draft.at.index)
-		return changed(directReads(reads.node, carried)) ? undefined : step
+		return changed(directReads(reads.node, carried)) ? readCarried : { kind: "inline", step }
 	})
 }
 
@@ -1164,7 +1176,7 @@ const sequentialChanges =
 				return []
 			}
 			return [
-				inline[i] === undefined
+				inline[i]?.kind !== "inline"
 					? () => false
 					: changedBefore(frontend, drafted, family, draft.at.index)
 			]
@@ -1228,12 +1240,12 @@ const deltaRows = (named: NamedSide, step: Rideable): CarriedRows => {
  * The rank of the rows a write reads as its input bounds them: a described member's node's (rowsBound), a carried
  * member's its carrier's, none for an unbounded one; a relation parameter's facts, the call's own.
  */
-const writtenRank = (input: WriteInput): Rank | undefined => {
+const writtenRank = (input: WriteInput): CarrierBound => {
 	switch (input.kind) {
 		case "described":
-			return rowsBound(input.node)
+			return rowsBound(input.node) ?? "none"
 		case "carrier":
-			return input.carrier.bound === "none" ? undefined : input.carrier.bound
+			return input.carrier.bound
 		case "relation":
 			return "held"
 	}

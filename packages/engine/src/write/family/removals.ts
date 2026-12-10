@@ -210,10 +210,8 @@ export interface EditedMember {
 	readonly relation: RelationInfo
 	/** Every column its rows are written with (statements.ts rowLayout). */
 	readonly layout: RowLayout
-	/** Its puts and deletes, none of either for a member only the stratum's refills rewrite, whose rows are updated in
-	 * place (`Replacing`). */
-	readonly puts: MemberSlot | undefined
-	readonly deletes: MemberSlot | undefined
+	/** Its puts and deletes (`MemberEdits`). */
+	readonly edits: MemberEdits
 	/** Its families, each with the columns its fill layout draws at the member's position in the family, in fill order,
 	 * where its edits draw its groups (ir/fill.ts GroupStart), the member's fields those values read, a put of which draws
 	 * the family again from the member's slot, and the ways the stratum's puts of plain relations reach its members
@@ -225,6 +223,31 @@ export interface EditedMember {
 		readonly inputs: ReadonlyArray<LawField>
 		readonly refills: ReadonlyArray<RefillWay>
 	}>
+}
+
+/**
+ * What a stratum edits of a member, each edit a slot: its puts, its deletes, or both; or neither, `refilled`, a member
+ * only the stratum's refills rewrite, whose rows are updated in place (`Replacing`).
+ */
+export type MemberEdits =
+	| { readonly kind: "refilled" }
+	| { readonly kind: "puts"; readonly puts: MemberSlot }
+	| { readonly kind: "deletes"; readonly deletes: MemberSlot }
+	| { readonly kind: "both"; readonly puts: MemberSlot; readonly deletes: MemberSlot }
+
+/** A member only the stratum's refills rewrite (`MemberEdits`). */
+export const refilledOnly: MemberEdits = { kind: "refilled" }
+
+/** The fields a member's puts state, its caller's, by column key: none where the stratum puts none of it. */
+const putStated = (edits: MemberEdits): ReadonlySet<ColumnKey> => {
+	switch (edits.kind) {
+		case "refilled":
+		case "deletes":
+			return new Set()
+		case "puts":
+		case "both":
+			return new Set(edits.puts.input.stated.map((c) => fieldColumnKey(c)))
+	}
 }
 
 /**
@@ -574,7 +597,7 @@ const memberWrites = (
 	at: DrawIn,
 	drawn: DrawnMembers,
 	relations: ReadonlyMap<string, RelationInfo>,
-	merged: Merged | undefined
+	merged: Merged
 ): ReadonlyArray<FamilyReturning> => {
 	const { w, ctes } = at
 	/** The deletions every insert and update of the statement waits on. */
@@ -585,7 +608,7 @@ const memberWrites = (
 		ctes,
 		deletions.map((d) => d.cte)
 	)
-	if (merged !== undefined) {
+	if (merged.kind === "merged") {
 		/** Each relation the statement writes, in its copies' order, with the parts of its write built once. */
 		const nodes = merged.merging.order.map((node) => {
 			const name = node.relation.name
@@ -697,11 +720,11 @@ export const riderWrites = (
 	riders: ReadonlyArray<EditedMember>,
 	rewritten: (relation: StoredRelationName, family: Family) => Shaped,
 	relations: ReadonlyMap<string, RelationInfo>,
-	merged: Merged | undefined
+	merged: Merged
 ): ReadonlyArray<FamilyReturning> =>
 	memberWrites(
 		at,
-		ridersDrawn(at, riders, new Map(), rewritten, merged !== undefined),
+		ridersDrawn(at, riders, new Map(), rewritten, merged.kind === "merged"),
 		relations,
 		merged
 	)
@@ -771,8 +794,9 @@ export const removalsSql = (
 		},
 		relations,
 		merging === undefined
-			? undefined
+			? writtenApart
 			: {
+					kind: "merged",
 					merging,
 					other: { seams: new Map(), lasts: new Map(), redraws: new Map(), puts: new Map() }
 				}
@@ -968,9 +992,7 @@ const refilled = (
 			key: storedKey(w, { kind: "key", relation }, atLevel(way.hops.length - 1))
 		}
 	}
-	const stated = new Set(
-		member.puts === undefined ? [] : member.puts.input.stated.map((c) => fieldColumnKey(c))
-	)
+	const stated = putStated(member.edits)
 	const sources = concatNonEmpty(
 		edit.updated.map((u) =>
 			keyedSource(
@@ -1096,14 +1118,13 @@ const readEdit = (
 	const columnOf = (key: ColumnKey): NativeColumn => layoutColumn(member.layout, key).column
 	/** The put's facts, and the fields it states of a row it updates in place: its caller's, never the counts and ends
 	 * its slot carries for the rows it inserts, which a stored owner's own members keep. */
+	const edits = member.edits
 	const put =
-		member.puts === undefined
-			? undefined
-			: {
-					facts: slots(name, member.puts),
-					stated: new Set(member.puts.input.stated.map((c) => fieldColumnKey(c)))
-				}
-	const deletes = member.deletes === undefined ? undefined : slots(name, member.deletes)
+		edits.kind === "puts" || edits.kind === "both"
+			? { facts: slots(name, edits.puts), stated: putStated(edits) }
+			: undefined
+	const deletes =
+		edits.kind === "deletes" || edits.kind === "both" ? slots(name, edits.deletes) : undefined
 	const keyFields = relation.primary.fields
 	const at = (alias: string, facts: Shaped, s: string): Expr =>
 		and(
@@ -1975,7 +1996,7 @@ type Replacing =
 
 /** Which of a member relation's written rows the statement re-places (`Replacing`), by its edits and families alone. */
 const replacingKind = (member: EditedMember): Replacing["kind"] =>
-	member.puts === undefined && member.deletes === undefined
+	member.edits.kind === "refilled"
 		? "none"
 		: !member.relation.mutable
 			? "every"
@@ -2589,11 +2610,16 @@ interface FoldedFacts {
 	readonly fields: NonEmptyReadonlyArray<LawField>
 }
 
-/** A merging statement's merge (`Merging`) and the other writes it sets (`OtherWrites`). */
-export interface Merged {
-	readonly merging: Merging
-	readonly other: OtherWrites
-}
+/**
+ * How a family statement writes each relation: merged, its merge (`Merging`) and the other writes it sets
+ * (`OtherWrites`); or apart, each write a statement of its own (`mergingOf`).
+ */
+export type Merged =
+	| { readonly kind: "merged"; readonly merging: Merging; readonly other: OtherWrites }
+	| { readonly kind: "apart" }
+
+/** A family statement that writes each relation apart (`Merged`). */
+export const writtenApart: Merged = { kind: "apart" }
 
 /** The columns a member's own update in place sets (`writesOf`): every settable column, none where the statement
  * re-places every row it writes. */
@@ -2605,9 +2631,7 @@ const ownSettable = (member: EditedMember): ReadonlyArray<RowColumn> =>
  * puts state it, since a refill changes copies alone and a redraw drawn and accumulated columns alone (`refilled`).
  */
 const ownChanging = (member: EditedMember): ReadonlyArray<RowColumn> => {
-	const stated = new Set(
-		member.puts === undefined ? [] : member.puts.input.stated.map((c) => fieldColumnKey(c))
-	)
+	const stated = putStated(member.edits)
 	return ownSettable(member).filter(
 		(c) =>
 			c.column.kind === "law" ||
@@ -2637,7 +2661,10 @@ export const mergingOf = (
 ): Merging | undefined => {
 	interface Entry {
 		readonly relation: RelationInfo
-		readonly member: EditedMember | undefined
+		/** The member the statement edits of the relation, or none, a relation only its other writes reach. */
+		readonly edited:
+			| { readonly kind: "edited"; readonly member: EditedMember }
+			| { readonly kind: "unedited" }
 		/** The families whose groups of the relation's rows the statement recounts, its members' (`recountOf`) and its
 		 * other writes' (`OtherWriters`). */
 		readonly recount: Array<Family>
@@ -2649,7 +2676,7 @@ export const mergingOf = (
 	const entryOf = (relation: RelationInfo): Entry =>
 		entries.getOrInsertComputed(relation.name, () => ({
 			relation,
-			member: undefined,
+			edited: { kind: "unedited" },
 			recount: [],
 			otherRecount: [],
 			fired: []
@@ -2660,7 +2687,7 @@ export const mergingOf = (
 		}
 		entries.set(member.relation.name, {
 			relation: member.relation,
-			member,
+			edited: { kind: "edited", member },
 			recount: [],
 			otherRecount: [],
 			fired: []
@@ -2722,12 +2749,13 @@ export const mergingOf = (
 	}
 	for (const entry of entries.values()) {
 		const name = entry.relation.name
-		if (entry.member !== undefined && isNonEmpty(ownSettable(entry.member))) {
+		const edited = entry.edited
+		if (edited.kind === "edited" && isNonEmpty(ownSettable(edited.member))) {
 			cascade(
 				entry.relation,
 				changesOf(
 					entry.relation,
-					ownSettable(entry.member).map((c) => c.column)
+					ownSettable(edited.member).map((c) => c.column)
 				),
 				[]
 			)
@@ -2735,7 +2763,7 @@ export const mergingOf = (
 				entry,
 				changesOf(
 					entry.relation,
-					ownChanging(entry.member).map((c) => c.column)
+					ownChanging(edited.member).map((c) => c.column)
 				),
 				[]
 			)
@@ -2786,9 +2814,10 @@ export const mergingOf = (
 		entryOf(node.relation)
 	}
 	const merges = [...entries.values()].some((entry) => {
-		const member = entry.member
-		const own = member !== undefined && isNonEmpty(ownSettable(member))
-		const seam = member?.families.some((f) => f.family.owner.mutable) ?? false
+		const edited = entry.edited
+		const own = edited.kind === "edited" && isNonEmpty(ownSettable(edited.member))
+		const seam =
+			edited.kind === "edited" && edited.member.families.some((f) => f.family.owner.mutable)
 		const recount = isNonEmpty(entry.recount)
 		const otherSeam = other.seams.some((r) => r.name === entry.relation.name)
 		const otherRecount = isNonEmpty(entry.otherRecount)
@@ -2802,8 +2831,11 @@ export const mergingOf = (
 		/** A lone family's seams, which no row its update in place writes may be: its written rows are only the ones its
 		 * deletes redraw, from the slot after each seam on. */
 		const seamApart =
-			member?.families.length === 1 && member.puts === undefined && waysOf(member).length === 0
-		const reinserts = member !== undefined && replacingKind(member) !== "none"
+			edited.kind === "edited" &&
+			edited.member.families.length === 1 &&
+			(edited.member.edits.kind === "refilled" || edited.member.edits.kind === "deletes") &&
+			waysOf(edited.member).length === 0
+		const reinserts = edited.kind === "edited" && replacingKind(edited.member) !== "none"
 		return (
 			(writes >= 2 && !(writes === 2 && own && seam && seamApart)) ||
 			(reinserts &&

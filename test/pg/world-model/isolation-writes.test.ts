@@ -79,9 +79,9 @@ export const isolationWrites = programProperty({
 		{
 			file: "packages/engine/src/write/entry/precheck.ts",
 			original:
-				"\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\tcomposing: w.cx.supply\n",
+				"\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\tcomposing: composedBy(w.cx.supply)\n",
 			replacement:
-				"\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\tcomposing: undefined\n",
+				"\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\tcomposing: { start: () => ({ relationStart: 1, columnStart: 1 }), compose: () => {} }\n",
 			why: "A filtered entry's filter inlined into its admission's statement composes none of its names with the statement's: it names its FROM items from r1 again, where its row reads the statement's aliases, so one of them takes the alias of the input whose row it reads, and the sixth kept case's editor write program is an ICE at the printer's scope check (sql/scope.ts), where compile.test.ts's View2 put, which met it until 9e7095ef, no longer reaches the collision."
 		},
 		{

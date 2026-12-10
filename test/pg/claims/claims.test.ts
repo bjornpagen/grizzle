@@ -545,9 +545,9 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 			{
 				file: "packages/engine/src/write/entry/precheck.ts",
 				original:
-					"\t\t\t\t\t\t\tnames: w.cx.options.names,\n\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\tcomposing: w.cx.supply\n",
+					"\t\t\t\t\t\t\tnames: w.cx.options.names,\n\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\tcomposing: composedBy(w.cx.supply)\n",
 				replacement:
-					"\t\t\t\t\t\t\tnames: w.cx.options.names,\n\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\tcomposing: undefined\n",
+					"\t\t\t\t\t\t\tnames: w.cx.options.names,\n\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\tcomposing: { start: () => ({ relationStart: 1, columnStart: 1 }), compose: () => {} }\n",
 				why: "A claims membership inlined into its precheck composes none of its names with the statement's: it names its FROM items from r1 again, where its row reads the statement's aliases, so one of them takes the alias of the input whose row it reads, and generate dies installing the claims-scoped role, the precheck of each of seven student programs an ICE at the printer's scope check (sql/scope.ts)."
 			},
 			{

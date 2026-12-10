@@ -137,7 +137,8 @@ import type {
 	FamilySource,
 	UnitDelete,
 	UnitMatch,
-	UnitMember
+	UnitMember,
+	UnitTree
 } from "#compiler/write/delete/unit.ts"
 import {
 	type NestedLayout,
@@ -1043,27 +1044,35 @@ interface CheckedMember {
 		  }
 }
 
-/** What an action reads before its source is built: its enumerated slot alone, or the roots of its described members,
- * with its slot as one more arm of their union when it has one. */
+/** What an action reads before its source is built: its enumerated slot alone, the roots of its described members, or
+ * both, its slot one more arm of their union (`joined`). */
 type DraftReads =
 	| { readonly kind: "slot"; readonly slot: MemberSlot }
+	| { readonly kind: "described"; readonly roots: NonEmptyReadonlyArray<RelNode> }
 	| {
-			readonly kind: "described"
-			readonly slot: MemberSlot | undefined
+			readonly kind: "joined"
+			readonly slot: MemberSlot
 			readonly roots: NonEmptyReadonlyArray<RelNode>
 	  }
 
-/** What a member reads: its described roots, the slot beside them where it has one; its slot alone; none where it has
- * neither, a member of no facts. */
-const draftReads = (
-	slot: MemberSlot | undefined,
-	roots: ReadonlyArray<RelNode>
-): DraftReads | undefined =>
+/** Whether an operation's members are enumerated, in its slot, or none of them is (each described, or none at all). */
+type DraftSlot =
+	| { readonly kind: "enumerated"; readonly slot: MemberSlot }
+	| { readonly kind: "unenumerated" }
+
+/** An operation none of whose members is enumerated (`DraftSlot`). */
+const unenumerated: DraftSlot = { kind: "unenumerated" }
+
+/** What a member reads: its described roots, with its slot beside them where it has one; its slot alone; none where it
+ * has neither, a member of no facts. */
+const draftReads = (slot: DraftSlot, roots: ReadonlyArray<RelNode>): DraftReads | undefined =>
 	isNonEmpty(roots)
-		? { kind: "described", slot, roots }
-		: slot === undefined
-			? undefined
-			: { kind: "slot", slot }
+		? slot.kind === "enumerated"
+			? { kind: "joined", slot: slot.slot, roots }
+			: { kind: "described", roots }
+		: slot.kind === "enumerated"
+			? { kind: "slot", slot: slot.slot }
+			: undefined
 
 /** What a draft writes: its relation whole, or a query entry through its fill, `reads` its sources in the entry's facts:
  * the fill's root in the write DAG, over its relation parameter `entryRowsParam`, which the sources are substituted
@@ -1129,10 +1138,11 @@ const heldBy = (column: NativeColumn): ReadonlyArray<ColumnKey> =>
 
 /**
  * The sentence of a refused write that changes the family `family` of an immutable owner: `head` names the write and
- * its member relation, and `effect` the owner it changes, where the write appends to one.
+ * its member relation, and `change` how it changes the family, a delete's removing from it or an insert's appending to
+ * an owner the stratum does not insert, which the sentence names.
  */
-const fixedSentence = (head: string, family: Family, effect: string | undefined): string =>
-	`${head}, a member of the family ${family.id.owner}.${family.id.count} of the immutable ${family.owner.name}${effect === undefined ? "" : `, ${effect}`}: an immutable owner's family is fixed when its owner is inserted; declare mutable(${family.owner.name}) to change it`
+const fixedSentence = (head: string, family: Family, change: "removes" | "appends"): string =>
+	`${head}, a member of the family ${family.id.owner}.${family.id.count} of the immutable ${family.owner.name}${change === "removes" ? "" : ", appending to an owner this stratum does not insert"}: an immutable owner's family is fixed when its owner is inserted; declare mutable(${family.owner.name}) to change it`
 
 /**
  * Where a stratum's family additions or removals stands in a cycle its stratum cannot order: the removals' member's
@@ -1648,11 +1658,12 @@ const compile = (
 				defect(`the family that reaches ${name} below ${named}`)
 			}
 			const reaching: NonEmptyReadonlyArray<Family> = [first, ...rest]
-			return Object.freeze({
-				relation: target.relation,
-				families: reaching,
-				tree: families.find((f) => isTreeOf(f, name))
-			})
+			const tree = families.find((f) => isTreeOf(f, name))
+			const unitTree: UnitTree =
+				tree?.shape.kind === "tree"
+					? { kind: "tree", tree: { tree, shape: tree.shape } }
+					: { kind: "none" }
+			return Object.freeze({ relation: target.relation, families: reaching, tree: unitTree })
 		})
 	}
 	/**
@@ -1786,12 +1797,12 @@ const compile = (
 			) === true
 		)
 	}
-	/** What a write's facts are held to: its target's `claims`, or nothing where they are a described source's, `described`,
+	/** What a write's facts are held to: its target's `claims`, or nothing where they are a described source's, `source`,
 	 * every fact of which lies in the world (`claimedRows`). */
-	const heldClaims = (claims: ClaimsCheck, described: RelNode | undefined): ClaimsCheck =>
+	const heldClaims = (claims: ClaimsCheck, source: FamilySource | SourceReads): ClaimsCheck =>
 		claims.kind === "claimed" &&
-		described !== undefined &&
-		claimedRows(described, claims.membership)
+		source.kind === "described" &&
+		claimedRows(source.node, claims.membership)
 			? noCheck
 			: claims
 	/** What a member's relation name writes (see `compileChangeSet`), and the heading its facts carry, decided once. */
@@ -2018,7 +2029,7 @@ const compile = (
 				refuse(
 					"UnsupportedOperation",
 					loc,
-					fixedSentence(`a delete of ${relation.name}`, fixed, undefined)
+					fixedSentence(`a delete of ${relation.name}`, fixed, "removes")
 				)
 			}
 			/** An insert appends to its owners' families, which only an owner the same stratum inserts (`inserted`) may take
@@ -2030,11 +2041,7 @@ const compile = (
 				refuse(
 					"UnsupportedOperation",
 					loc,
-					fixedSentence(
-						`an insert into ${relation.name}`,
-						fixed,
-						"appending to an owner this stratum does not insert"
-					)
+					fixedSentence(`an insert into ${relation.name}`, fixed, "appends")
 				)
 			}
 			/** A nested insert appends each counted member it writes to that member's counted families, as a member's own
@@ -2059,7 +2066,7 @@ const compile = (
 					fixedSentence(
 						`an insert into ${relation.name}, which nests ${nestedFixed.member.name}`,
 						nestedFixed,
-						"appending to an owner this stratum does not insert"
+						"appends"
 					)
 				)
 			}
@@ -2319,7 +2326,7 @@ const compile = (
 		source: FamilySource,
 		claims: ClaimsCheck
 	): void => {
-		const held = heldClaims(claims, source.kind === "described" ? source.node : undefined)
+		const held = heldClaims(claims, source)
 		if (held.kind === "claimed") {
 			memberChecks.push(
 				Object.freeze({ stratum, check: Object.freeze({ relation, source, check: held }) })
@@ -2410,9 +2417,9 @@ const compile = (
 					stated: Heading,
 					beside: Heading,
 					admitted: Heading
-				): MemberSlot | undefined => {
+				): DraftSlot => {
 					if (memberNames === undefined) {
-						return undefined
+						return unenumerated
 					}
 					const slot = memberSlot(act, stated, beside, noneWalked)
 					const starts = slot.input.family.map((c): StartData => {
@@ -2438,7 +2445,7 @@ const compile = (
 							starts: Object.freeze(starts)
 						})
 					)
-					return slot
+					return { kind: "enumerated", slot }
 				}
 				/** The action `act` over its slot and the described members' `roots`, their facts carrying `carried`, when
 				 * it reads any: written whole, through its entry's fill, or refused outright when the fill can fill
@@ -2446,7 +2453,7 @@ const compile = (
 				const draft = (
 					act: ActionOp,
 					carried: Heading,
-					slot: MemberSlot | undefined,
+					slot: DraftSlot,
 					roots: ReadonlyArray<RelNode>,
 					site: SourceLoc,
 					computed: ReadonlyArray<Stamped>
@@ -2497,15 +2504,17 @@ const compile = (
 				const actionsOf = (
 					act: ActionOp,
 					carried: Heading,
-					slot: MemberSlot | undefined,
+					slot: DraftSlot,
 					computed: ReadonlyArray<Stamped>
 				): void => {
 					const joined =
-						slot === undefined ? undefined : headed.find((g) => sameHeading(g.heading, carried))
+						slot.kind === "unenumerated"
+							? undefined
+							: headed.find((g) => sameHeading(g.heading, carried))
 					draft(act, carried, slot, joined?.roots ?? [], loc, computed)
 					for (const g of headed) {
 						if (g !== joined) {
-							draft(act, g.heading, undefined, g.roots, g.loc, [])
+							draft(act, g.heading, unenumerated, g.roots, g.loc, [])
 						}
 					}
 				}
@@ -2555,8 +2564,9 @@ const compile = (
 					const computed = op === "insert" ? computedStamps(s, relation.name) : []
 					const stated = facts.filter((c) => !computed.some((st) => st.field.name === c.name))
 					const act: SingleAct = op === "delete" ? { op, names: "rows" } : { op }
-					const slot = singleInput(act, stated, op === "delete" ? [] : owned, stated)
-					if (slot !== undefined) {
+					const single = singleInput(act, stated, op === "delete" ? [] : owned, stated)
+					if (single.kind === "enumerated") {
+						const { slot } = single
 						const stamps = stampsOf(
 							laws.theory.instants,
 							relation,
@@ -2669,7 +2679,7 @@ const compile = (
 										)
 										precheckMember(stratum, relation, { kind: "slot", input: slot.input }, claims)
 									} else {
-										draft(insert, nesting.top, slot, [], loc, [])
+										draft(insert, nesting.top, { kind: "enumerated", slot }, [], loc, [])
 									}
 								}
 							}
@@ -2741,20 +2751,18 @@ const compile = (
 	 * described members' roots, or their Union, each conformed to `heading`, so a deletion's member is conformed as it
 	 * compares, never cast into a domain it may fall outside. */
 	const sourceOf = (
-		reads: Extract<DraftReads, { readonly kind: "described" }>,
+		reads: Exclude<DraftReads, { readonly kind: "slot" }>,
 		relation: string,
 		heading: Heading
 	): RelNode => {
-		const [first, ...more] = reads.roots
-		if (reads.slot === undefined && more.length === 0) {
-			return glue.conform(first, heading)
+		switch (reads.kind) {
+			case "described": {
+				const [first, ...more] = reads.roots
+				return isNonEmpty(more) ? glue.union(reads.roots, heading) : glue.conform(first, heading)
+			}
+			case "joined":
+				return glue.union([glue.inputSet(reads.slot, relation), ...reads.roots], heading)
 		}
-		return glue.union(
-			reads.slot === undefined
-				? reads.roots
-				: [glue.inputSet(reads.slot, relation), ...reads.roots],
-			heading
-		)
 	}
 
 	/** 3. Each draft's source. */
@@ -2803,10 +2811,11 @@ const compile = (
 								heading: carried,
 								stated: { kind: "slot", slot: reads.slot.slot }
 							}
-						case "described": {
+						case "described":
+						case "joined": {
 							const [first, ...more] = reads.roots
 							const node =
-								reads.slot === undefined && more.length === 0
+								reads.kind === "described" && !isNonEmpty(more)
 									? first
 									: sourceOf(reads, relation.name, readHeading(act.op, carried))
 							return {
@@ -2831,7 +2840,7 @@ const compile = (
 					),
 					entry:
 						entry.kind === "entry" ? Object.freeze({ kind: "entry", entry: entry.entry }) : entry,
-					claims: heldClaims(claims, read.reads.kind === "described" ? read.reads.node : undefined),
+					claims: heldClaims(claims, read.reads),
 					stated: read.stated
 				})
 				return { action: { ...act, relation: relation.name, source: read.source }, info, loc }

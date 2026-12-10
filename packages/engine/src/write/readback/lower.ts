@@ -233,11 +233,14 @@ const keptOf = (reads: PhysicalNames, laws: LawModel): Map<string, Array<Kept>> 
  * digests nothing; a query whose digest is refused is no other's.
  */
 class QueryDigest {
-	#root: RelNode | undefined
-	#digest: string | undefined
+	/** Its root till its digest is taken; then the digest, or its refusal. */
+	#state:
+		| { readonly kind: "untaken"; readonly root: RelNode }
+		| { readonly kind: "taken"; readonly digest: string }
+		| { readonly kind: "refused" }
 
 	constructor(root: RelNode) {
-		this.#root = root
+		this.#state = { kind: "untaken", root }
 	}
 
 	/**
@@ -246,18 +249,27 @@ class QueryDigest {
 	 */
 	equals(other: QueryDigest, templates: DagTemplates): boolean {
 		const digest = this.#taken(templates)
-		return digest !== undefined && digest === other.#taken(templates)
+		if (digest.kind !== "taken") {
+			return false
+		}
+		const theirs = other.#taken(templates)
+		return theirs.kind === "taken" && digest.digest === theirs.digest
 	}
 
-	/** The digest, taken on the first read and the root let go: none where it is refused. */
-	#taken(templates: DagTemplates): string | undefined {
-		const root = this.#root
-		if (root !== undefined) {
-			this.#root = undefined
-			const digest = dagDigest(rooted([root]), "read-back", templates)
-			this.#digest = digest.ok ? digest.value : undefined
+	/** The digest, taken on the first read and the root let go, or its refusal. */
+	#taken(
+		templates: DagTemplates
+	): { readonly kind: "taken"; readonly digest: string } | { readonly kind: "refused" } {
+		const state = this.#state
+		if (state.kind !== "untaken") {
+			return state
 		}
-		return this.#digest
+		const digest = dagDigest(rooted([state.root]), "read-back", templates)
+		const taken = digest.ok
+			? { kind: "taken" as const, digest: digest.value }
+			: { kind: "refused" as const }
+		this.#state = taken
+		return taken
 	}
 }
 

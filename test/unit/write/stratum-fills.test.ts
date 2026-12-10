@@ -77,8 +77,8 @@ export const aStratumReadsItsMembersOnceInItsFirstStatementAndSendsNoMoreStateme
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
 				original:
-					"\t\tif (inline !== undefined && (!filling || readsCarried(reads.node, carried))) {\n",
-				replacement: "\t\tif (inline !== undefined) {\n",
+					'\t\tif (inline.kind === "inline" && (!filling || readsCarried(reads.node, carried))) {\n',
+				replacement: '\t\tif (inline.kind === "inline") {\n',
 				why: "A member is read inline by its own statement wherever it may be, as before: an insert beside a put reads the admitting account again after the put's carrier was filled from it, and the gate refuses it `unowned`, admitStudent's Person insert."
 			},
 			{

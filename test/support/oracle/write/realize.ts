@@ -400,7 +400,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 		}
 		const create = (): WriteCarrier => {
 			const carrier = supply.next(named.heading, {
-				ranks: [undefined],
+				ranks: ["none"],
 				rows: "a delta the oracle holds"
 			})
 			const ast = emptyStash(carrier)

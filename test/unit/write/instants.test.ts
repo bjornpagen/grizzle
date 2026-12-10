@@ -113,9 +113,8 @@ export const aChangeSetWritesAnInstantAsTheSchemasLawsMakeItStampingWhatItLeaves
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original:
-					"\t\t\t\t\t\tslot === undefined ? undefined : headed.find((g) => sameHeading(g.heading, carried))\n",
-				replacement: "\t\t\t\t\t\tslot === undefined ? undefined : headed.find(() => false)\n",
+				original: "\t\t\t\t\t\t\t: headed.find((g) => sameHeading(g.heading, carried))\n",
+				replacement: "\t\t\t\t\t\t\t: headed.find(() => false)\n",
 				why: "The slot of an operation is an action apart from its queries, as before the merge, so Session's host rows and query beside SignIn's insert are two statements stamping SignIn.at, refused where the rule compiles them, and the property fails."
 			},
 			{

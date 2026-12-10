@@ -37,7 +37,12 @@ import {
 	target,
 	withArms
 } from "#compiler/sql/build.ts"
-import { freshNames, type NameSupply } from "#compiler/sql/naming.ts"
+import {
+	freshNames,
+	type NameMap,
+	type NameSupply,
+	type NameSupplyStart
+} from "#compiler/sql/naming.ts"
 import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
 import { withinRow } from "#compiler/write/probe.ts"
 
@@ -54,13 +59,35 @@ export interface MembershipOptions {
 	/** The value of each field of T the filter reads, at the row whose membership is asked: the field, and its position
 	 * among the fields the filter reads (schema/entry.ts EntryFilter `fields`). */
 	readonly row: (field: LawField, position: number) => Expr
-	/**
-	 * The names of the statement that composes the membership, where its row reads that statement's aliases: the
-	 * membership names past them and its names become that statement's (sql/naming.ts NameSupply `composed`), so no FROM
-	 * item inside it takes an alias its row reads. None where the row reads no alias a lowering mints: a policy's
-	 * columns, a filter function's arguments, a probe's r0 (`probeRow`).
-	 */
-	readonly composing: NameSupply | undefined
+	/** The statement that composes the membership, where its row reads that statement's aliases (`Composing`). */
+	readonly composing: Composing
+}
+
+/**
+ * What composes a membership, as the membership's lowering reads it: where its names start (`start`), and what its
+ * names become once lowered (`compose`). A statement whose names its row reads composes it (`composedBy`): the
+ * membership names past that statement's names and its names become that statement's (sql/naming.ts NameSupply
+ * `past`, `composed`), so no FROM item inside it takes an alias its row reads. None composes it (`composedAlone`) where
+ * the row reads no alias a lowering mints: a policy's columns, a filter function's arguments, a probe's r0
+ * (`probeRow`).
+ */
+export interface Composing {
+	readonly start: () => NameSupplyStart
+	readonly compose: (names: NameMap) => void
+}
+
+/** A membership the statement of `supply` composes (`Composing`). */
+export const composedBy = (supply: NameSupply): Composing => ({
+	start: () => supply.past(),
+	compose: (names) => {
+		supply.composed(names)
+	}
+})
+
+/** A membership no statement composes (`Composing`). */
+export const composedAlone: Composing = {
+	start: () => freshNames,
+	compose: () => {}
 }
 
 /** `body` with no output column named: an EXISTS answers no column, so the names of the query it wraps are unobservable. */
@@ -160,7 +187,7 @@ export const renderFilter = (
 		subject: {
 			kind: "membership",
 			row: (name) => columnIn(read, name),
-			start: options.composing?.past() ?? freshNames
+			start: options.composing.start()
 		},
 		context: "transaction",
 		catalog: options.catalog
@@ -186,7 +213,7 @@ export const renderFilter = (
 			)
 		)
 	}
-	options.composing?.composed(parts.delivered.sql.nameMap)
+	options.composing.compose(parts.delivered.sql.nameMap)
 	return Result.ok(exists(unaliased(parts.delivered.ast)))
 }
 

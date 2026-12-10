@@ -160,7 +160,8 @@ import {
 	type Last,
 	mergingOf,
 	riderWrites,
-	type WholeRedraw
+	type WholeRedraw,
+	writtenApart
 } from "#compiler/write/family/removals.ts"
 import {
 	type PerGroup,
@@ -781,10 +782,11 @@ export const additionsSql = (
 		merging === undefined
 			? members.flatMap((member): ReadonlyArray<FamilyReturning> =>
 					isNonEmpty(member.riders)
-						? riderWrites(drawIn(), member.riders, rewritten, relations, undefined)
+						? riderWrites(drawIn(), member.riders, rewritten, relations, writtenApart)
 						: []
 				)
 			: riderWrites(drawIn(), riders, rewritten, relations, {
+					kind: "merged",
 					merging,
 					other: {
 						seams: otherSeams,
@@ -2650,7 +2652,7 @@ const candidatesOf = (
 			)
 		}
 	}
-	const valueOf = (key: ColumnKey, field: LawField | undefined): Expr => {
+	const valueOf = ({ key, column }: RowColumn): Expr => {
 		const drawnValue = drawnBy.get(key) ?? recounted.get(key)
 		if (drawnValue !== undefined) {
 			return drawnValue
@@ -2659,7 +2661,7 @@ const candidatesOf = (
 		if (own !== undefined) {
 			return own
 		}
-		const start = field === undefined ? undefined : startOf(w.names, field)
+		const start = column.kind === "field" ? startOf(w.names, column.field) : undefined
 		if (start === undefined) {
 			defect(`the column ${key} of ${name}, which an appended row is inserted with`)
 		}
@@ -2675,14 +2677,7 @@ const candidatesOf = (
 				provedCore(
 					"keyed",
 					columns.map((c, i) =>
-						targetAs(
-							written(
-								w,
-								valueOf(c.key, c.column.kind === "field" ? c.column.field : undefined),
-								c.type
-							),
-							defined(out[i], "a candidate column")
-						)
+						targetAs(written(w, valueOf(c), c.type), defined(out[i], "a candidate column"))
 					),
 					[from],
 					[]

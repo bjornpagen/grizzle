@@ -529,12 +529,15 @@ interface GuardedSite {
 	readonly relation: string
 }
 
-/** The statements of a write's flight borrows (see the module's header): its borrow statement, and its guard where a
- * site reads a row held under a lock. */
-export interface FlightBorrows {
-	readonly borrow: WriteStatement<BorrowResult>
-	readonly guard: WriteStatement<BorrowResult> | undefined
-}
+/** The statements of a write's flight borrows (see the module's header): its borrow statement alone, where no site
+ * reads a row held under a lock; else its borrow statement and its guard. */
+export type FlightBorrows =
+	| { readonly kind: "unguarded"; readonly borrow: WriteStatement<BorrowResult> }
+	| {
+			readonly kind: "guarded"
+			readonly borrow: WriteStatement<BorrowResult>
+			readonly guard: WriteStatement<BorrowResult>
+	  }
 
 /** The sites the guard of a write borrowing `borrows` reads again (GuardedSite): each site of a unit or rows borrow it
  * takes in flight that reads a row held under a lock. */
@@ -579,8 +582,12 @@ export const borrowStatements = (
 	const borrow = (recorded: boolean) =>
 		buildBorrow(w, () => flightArms(w, bindings, flight), recorded)
 	return isNonEmpty(guarded)
-		? { borrow: borrow(true), guard: buildGuard(w, () => guardArms(w, bindings, guarded)) }
-		: { borrow: borrow(false), guard: undefined }
+		? {
+				kind: "guarded",
+				borrow: borrow(true),
+				guard: buildGuard(w, () => guardArms(w, bindings, guarded))
+			}
+		: { kind: "unguarded", borrow: borrow(false) }
 }
 
 /**

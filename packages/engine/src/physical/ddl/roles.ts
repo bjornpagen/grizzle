@@ -140,7 +140,7 @@ import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { joinedReach, type Reach } from "#compiler/sql/reach.ts"
 import { borrowFunction } from "#compiler/write/borrow/function.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
-import { renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
+import { composedAlone, renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
 import { endColumns } from "#compiler/write/family/statements.ts"
 import {
 	type OutsideProbe,
@@ -710,7 +710,7 @@ export const entryMembership = (
 						names,
 						catalog: cx.catalog,
 						row: (f) => row(f),
-						composing: undefined
+						composing: composedAlone
 					})
 				)
 	return narrowedBy([{ filter: over((f) => col(tableName.name, column(f))), reads, over }])
@@ -923,7 +923,7 @@ const writePlan = (
 			dag: b.model.theory.dag,
 			table: tableName,
 			column,
-			composing: undefined
+			composing: composedAlone
 		})
 	)
 	/** A probe by its identity of its parameters (write/insert/unique.ts probeIdentity, probeParams), each at its base
@@ -968,7 +968,7 @@ const writePlan = (
 			names: b.names,
 			catalog: cx.catalog,
 			row: (f, position) => param(position + 1, baseTypeRef(b.names, f.type)),
-			composing: undefined
+			composing: composedAlone
 		})
 	)
 	const filter = worldFunction(

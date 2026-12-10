@@ -416,8 +416,8 @@ export const scheduleStratum = <A extends Scheduled>(
 			}
 		}
 	}
-	const before = (first: Vertex | undefined, then: Vertex | undefined): void => {
-		if (first !== undefined && then !== undefined && first !== then) {
+	const before = (first: Vertex, then: Vertex): void => {
+		if (first !== then) {
 			then.follows.add(first)
 		}
 	}

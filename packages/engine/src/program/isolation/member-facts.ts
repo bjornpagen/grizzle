@@ -57,7 +57,7 @@ import type { ArtifactsWorld, SchemaArtifacts } from "#compiler/program/schema.t
 import type { Expr, Dml } from "#compiler/sql/ast.ts"
 import { col } from "#compiler/sql/build.ts"
 import { borrowFunction } from "#compiler/write/borrow/function.ts"
-import { renderMembership } from "#compiler/write/entry/render.ts"
+import { composedAlone, renderMembership } from "#compiler/write/entry/render.ts"
 import type { SentFlight } from "#compiler/write/program/artifact.ts"
 import { refusalFunction } from "#compiler/write/refusal.ts"
 
@@ -464,7 +464,7 @@ const roleWorld = (
 						names,
 						catalog: cx.catalog,
 						row: (_, position) => argument(position),
-						composing: undefined
+						composing: composedAlone
 					})
 				)
 			})

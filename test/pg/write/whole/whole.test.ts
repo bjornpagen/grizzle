@@ -567,7 +567,7 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 			{
 				file: "packages/engine/src/write/delete/unit.ts",
 				original:
-					"\t\tif (!isNonEmpty(counted) || (prefix === undefined && counted.length === 1)) {\n",
+					'\t\tif (!isNonEmpty(counted) || (prefix.kind === "none" && counted.length === 1)) {\n',
 				replacement: "\t\tif (true) {\n",
 				why: "A member of two counted families keeps each family's groups by that family's own exclusions alone, so a group another family's exclusion leaves keeps its other members at their slots, and the insert again of the excluded member appends after them, leaving its slot empty: the kept case is refused by the instance's counted predecessor key where it is accepted."
 			},

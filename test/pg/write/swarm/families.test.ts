@@ -576,9 +576,10 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: "\t\t\t\t: [glue.inputSet(reads.slot, relation), ...reads.roots],\n",
+				original:
+					"\t\t\t\treturn glue.union([glue.inputSet(reads.slot, relation), ...reads.roots], heading)\n",
 				replacement:
-					"\t\t\t\t: [glue.inputSet({ slot: reads.slot.slot, heading }, relation), ...reads.roots],\n",
+					"\t\t\t\treturn glue.union([glue.inputSet({ slot: reads.slot.slot, heading }, relation), ...reads.roots], heading)\n",
 				why: "A described deletion's slot is declared at the heading its reader takes, the deletion's unrefined, where every other statement that reads the slot declares the slot's own: the kept SWARM-SLOT-HEADING delete of everything by its rows dies on the internal error that every statement that reads member slot slot:0:delete:none:P0 declares its heading alike."
 			}
 		]

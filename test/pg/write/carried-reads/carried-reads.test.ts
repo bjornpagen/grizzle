@@ -169,8 +169,9 @@ export const aWritesReadBackOfItsOwnDeltaReadsItAsTheWholeWriteLeavesTheStateCar
 			},
 			{
 				file: "packages/engine/src/write/program/compile.ts",
-				original: '\t\t\t\td.kind === "returned" ? d.name : undefined,\n',
-				replacement: "\t\t\t\tundefined,\n",
+				original:
+					'\t\t\t\td.kind === "returned" ? { kind: "returned", named: d.name } : { kind: "none" },\n',
+				replacement: '\t\t\t\t{ kind: "none" },\n',
 				why: "A carried side's carrier its statement fills with no row: the read-back after the writes reads the delta empty."
 			}
 		]

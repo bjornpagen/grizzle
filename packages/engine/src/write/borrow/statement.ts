@@ -164,6 +164,14 @@ export interface BorrowKeys {
 /** What names a borrow query's relations and columns: a statement's name supply, or a function body's own names. */
 export type BorrowNames = Pick<NameSupply, "relation" | "column">
 
+/**
+ * Whether a borrow's locks carry a constant column they are one group by, the borrow query's, which groups them into
+ * the one call of the borrow function; or none, the recorded borrow's, whose one row is ungrouped (`takenLocks`).
+ */
+type LocksGrouping =
+	| { readonly kind: "carried"; readonly column: string }
+	| { readonly kind: "ungrouped" }
+
 /** An array of a builtin type with one. */
 const arrayType = (element: TypeRef): TypeRef =>
 	defined(arrayOf(element), "an array of a builtin type")
@@ -185,8 +193,8 @@ const lockNames = (names: BorrowNames) => {
 
 /**
  * The locks of `arms`, each id once with whether any arm takes it exclusive and its kind's rank, as the derived table
- * `locks` holds them, the id, the mode and the rank under `id`, `exclusive` and `rank` and, where `carried`, a constant
- * column the locks are one group by; and the id's and the mode's arrays over them ordered by rank, then id, the arrays
+ * `locks` holds them, the id, the mode and the rank under `id`, `exclusive` and `rank` and, where `grouping` carries
+ * one, a constant column the locks are one group by (`LocksGrouping`); and the id's and the mode's arrays over them ordered by rank, then id, the arrays
  * the borrow function walks. An id is of one kind, its class field (write/borrow/lock.ts classPrefix), so it has one
  * rank, and its group by id and rank is its group by id.
  */
@@ -194,7 +202,7 @@ const takenLocks = (
 	arms: NonEmptyReadonlyArray<BorrowArm>,
 	terms: LockTerms,
 	{ id, exclusive, rank, each, locks }: ReturnType<typeof lockNames>,
-	carried: string | undefined
+	grouping: LocksGrouping
 ) => {
 	const arm = (a: BorrowArm): SetOperand => {
 		const mode = targetAs(lit.bool(a.exclusive), exclusive)
@@ -229,7 +237,7 @@ const takenLocks = (
 				target(col(each, id)),
 				target(call("bool_or", [col(each, exclusive)])),
 				target(col(each, rank)),
-				...(carried === undefined ? [] : [target(lit.bool(true))])
+				...(grouping.kind === "ungrouped" ? [] : [target(lit.bool(true))])
 			],
 			[
 				derived(
@@ -254,7 +262,9 @@ const takenLocks = (
 		from: derived(
 			namedQuery(
 				operandSelect(byId),
-				carried === undefined ? [id, exclusive, rank] : [id, exclusive, rank, carried]
+				grouping.kind === "ungrouped"
+					? [id, exclusive, rank]
+					: [id, exclusive, rank, grouping.column]
 			),
 			locks,
 			false
@@ -295,7 +305,7 @@ export const borrowQuery = (
 ): Select => {
 	const named = lockNames(names)
 	const carried = names.column(internal("the locks' one group"))
-	const taken = takenLocks(arms, terms, named, carried)
+	const taken = takenLocks(arms, terms, named, { kind: "carried", column: carried })
 	return select(
 		grouped(
 			core(
@@ -326,7 +336,7 @@ const recordedBorrowQuery = (
 	terms: LockTerms,
 	names: BorrowNames
 ): Select => {
-	const taken = takenLocks(arms, terms, lockNames(names), undefined)
+	const taken = takenLocks(arms, terms, lockNames(names), { kind: "ungrouped" })
 	const [ids, exclusive] = [
 		firstNonNull([taken.ids, lit.text("{}", arrayType(types.bigint))]),
 		firstNonNull([taken.exclusive, lit.text("{}", arrayType(types.boolean))])

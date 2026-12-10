@@ -34,7 +34,11 @@
  * judges it there.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { type OperatorNames, typedEq } from "#compiler/ir/compare.ts"
@@ -244,12 +248,8 @@ const selection = (
 	lowering: ScanLowering,
 	fold: FamilyFold,
 	value: (key: ColumnKey) => Expr
-): Expr | undefined => {
-	const [first, ...rest] = fold.where.map((c) =>
-		lowering.expression(c, (name) => value(fieldColumnKey({ name })))
-	)
-	return first === undefined ? undefined : and([first, ...rest])
-}
+): ReadonlyArray<Expr> =>
+	fold.where.map((c) => lowering.expression(c, (name) => value(fieldColumnKey({ name }))))
 
 /**
  * A row's value at each column (`value`), as a write reads it: its own column where it holds one, else a generated
@@ -350,7 +350,7 @@ const runningAfter = (
 	plane: MonoidPlane,
 	first: Expr,
 	delta: CombineStep<Expr>,
-	selected: Expr | undefined,
+	selected: ReadonlyArray<Expr>,
 	running: (fn: Accumulation["aggregate"], args: NonEmptyReadonlyArray<Expr>) => Expr,
 	to: TypeRef
 ): Expr => {
@@ -368,14 +368,13 @@ const runningAfter = (
 				return first
 		}
 	})()
-	const masked: Expr =
-		selected === undefined
-			? value
-			: {
-					kind: "case",
-					whens: [{ when: selected, result: value }],
-					else: neutral
-				}
+	const masked: Expr = isNonEmpty(selected)
+		? {
+				kind: "case",
+				whens: [{ when: and(selected), result: value }],
+				else: neutral
+			}
+		: value
 	return cast(
 		sqlCombine.apply(
 			plane.fn,
@@ -898,7 +897,7 @@ const steppedAfter = (
 	plane: number,
 	befores: NonEmptyReadonlyArray<Expr>,
 	step: CombineStep<Expr>,
-	selected: Expr | undefined
+	selected: ReadonlyArray<Expr>
 ): Expr => {
 	const accumulates = defined(monoidSpecs[fold.monoid].planes[plane], `plane ${plane} of a fold`)
 	const numeric = accumulations[accumulates.fn].exact && step.kind === "value"
@@ -914,9 +913,9 @@ const steppedAfter = (
 			)
 		)
 	)
-	return selected === undefined
-		? after
-		: { kind: "case", whens: [{ when: selected, result: after }], else: before }
+	return isNonEmpty(selected)
+		? { kind: "case", whens: [{ when: and(selected), result: after }], else: before }
+		: after
 }
 
 /**
@@ -949,15 +948,23 @@ const chainLayer = (
 			const n = layout.scanned.get(key)
 			return n === undefined ? undefined : col(alias, n)
 		}
-	/** The chain's columns of the row at `at`, the member before it at `before` (none at a group's first drawn slot). */
-	const drawnAt = (at: string, before: string | undefined): ReadonlyArray<Target> => {
+	/** The chain's columns of the row at `at`, the member before it at `before`'s alias, or none at a group's first drawn
+	 * slot, which its seed starts. */
+	const drawnAt = (
+		at: string,
+		before: { readonly kind: "seeded" } | { readonly kind: "stepped"; readonly alias: string }
+	): ReadonlyArray<Target> => {
 		const memo = new Map<ColumnKey, Expr>()
 		const value = ownValue(
 			spec.member,
 			(key) => (inChain.has(key) ? chained(key) : held(at)(key)),
 			lowering
 		)
-		const previous = ownValue(spec.member, held(before ?? at), lowering)
+		const previous = ownValue(
+			spec.member,
+			held(before.kind === "stepped" ? before.alias : at),
+			lowering
+		)
 		const chained = (key: ColumnKey): Expr => {
 			const known = memo.get(key)
 			if (known !== undefined) {
@@ -971,7 +978,7 @@ const chainLayer = (
 			const expr = ((): Expr => {
 				switch (rule.kind) {
 					case "predecessor":
-						return before === undefined
+						return before.kind === "seeded"
 							? {
 									kind: "case",
 									whens: [
@@ -1028,13 +1035,13 @@ const chainLayer = (
 	const top = lowering.relation(internal("scan chain row"))
 	const seeded = provedCore(
 		"keyed",
-		drawnAt(first, undefined),
+		drawnAt(first, { kind: "seeded" }),
 		[cteRefAs(rows, first)],
 		[eq(col(first, layout.slot), col(first, layout.first))]
 	)
 	const stepped = provedCore(
 		"keyed",
-		drawnAt(next, before),
+		drawnAt(next, { kind: "stepped", alias: before }),
 		[
 			join(
 				cteRefAs(name, before),
