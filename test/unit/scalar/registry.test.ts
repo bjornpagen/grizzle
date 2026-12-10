@@ -516,9 +516,8 @@ export const describeFieldReadsEveryDescriptorABuilderMadeAndAWrittenFieldAsItsV
 		kills: [
 			{
 				file: "packages/engine/src/scalar/registry.ts",
-				original:
-					"\treturn written === undefined ? ownedText.get(value)?.described : registeredField(written)\n",
-				replacement: "\treturn ownedText.get(value)?.described\n",
+				original: '\t\tcase "written":\n\t\t\treturn registeredField(registration.type)\n',
+				replacement: '\t\tcase "written":\n\t\t\treturn undefined\n',
 				why: "A field of a writing of its own is no descriptor, the old refusal: a place passed where a descriptor is asked, edullm's param over ItemSession's place, is refused rather than read as natural, and the live written-field case fails."
 			},
 			{

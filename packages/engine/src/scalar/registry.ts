@@ -28,12 +28,12 @@ import {
 } from "#compiler/core/phantom.ts"
 import { deepFreeze, hasProperties } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
-import {
-	type DomainFieldDesc,
-	type ExprDesc,
-	type FieldDesc,
-	type PgScalarName,
-	type VariantFieldDesc
+import type {
+	DomainFieldDesc,
+	ExprDesc,
+	FieldDesc,
+	PgScalarName,
+	VariantFieldDesc
 } from "#compiler/ir/desc.ts"
 import type { ExprTable } from "#compiler/ir/expr.ts"
 import { isInstantType } from "#compiler/ir/instant.ts"
@@ -223,8 +223,45 @@ type DescriptorMembers = Readonly<Record<string, unknown>> & Columned<unknown>
 export interface Descriptor<out Sql extends SqlTag = SqlTag>
 	extends Described<Sql>, Built, FieldMarked {}
 
-/** Descriptors this package defined. A WeakSet holds no descriptor alive and is never enumerated, so it is no cache. */
-const owned = new WeakSet<object>()
+/**
+ * What the registry holds of a value a builder made, the one table of them:
+ * - `descriptor`: a descriptor this package defined (defineDescriptor), itself;
+ * - `text`: a str.regex, str.and or str.bytes descriptor text/field.ts made (registerTextDescriptor): its patterns and
+ *   the one analysis of them, their language as the text analysis proved it before any byte bound cuts it, which a
+ *   str.bytes over the descriptor cuts and never analyzes again, with what describeField answers for it;
+ * - `written`: a field of a writing of its own (schema/relation.ts: a drawn, accumulated, generated or place field),
+ *   with the descriptor its values are of, a place's natural among them: where a field descriptor is asked of it, it
+ *   describes as that value type, one rule for every field, since a caller that states a value typed by it, a
+ *   parameter's or a relation parameter's column's, states a value of that type.
+ *
+ * A branded value (core/phantom.ts) it holds nothing for is a copy of one, an object spread (isDescriptorCopy).
+ */
+type Registration =
+	| { readonly kind: "descriptor"; readonly described: Described }
+	| {
+			readonly kind: "text"
+			readonly patterns: Patterns
+			readonly analysis: Result.Result<AnalyzedText, CompileError>
+	  }
+	| { readonly kind: "written"; readonly type: object }
+
+/** A text descriptor's patterns as their one analysis proved them (Registration `text`). */
+interface AnalyzedText {
+	readonly language: PatternLanguage
+	readonly described: Described
+}
+
+/**
+ * Every value a builder registered (Registration), by the value. A WeakMap holds nothing alive and is never
+ * enumerated, so it is no cache.
+ */
+const registry = new WeakMap<object, Registration>()
+
+/** What the registry holds of `value`, none for a value no builder registered. */
+const registrationOf = (value: unknown): Registration | undefined =>
+	(typeof value === "object" || typeof value === "function") && value !== null
+		? registry.get(value)
+		: undefined
 
 /**
  * Freezes `target` with its members, registers it as an owned descriptor, and returns it. `target` is an object or,
@@ -285,7 +322,7 @@ const defineDescriptor = <T extends object, M extends DescriptorMembers, Sql ext
 		configurable: false
 	})
 	Object.freeze(descriptor)
-	owned.add(descriptor)
+	registry.set(descriptor, { kind: "descriptor", described: descriptor })
 	return descriptor
 }
 
@@ -330,31 +367,12 @@ export const defineFieldWith = <T extends object, Sql extends SqlTag, M extends 
 }
 
 export const isOwnedDescriptor = (value: unknown): value is Described =>
-	(typeof value === "object" || typeof value === "function") && value !== null && owned.has(value)
+	registrationOf(value)?.kind === "descriptor"
 
 /** What a text descriptor is read from: its patterns and its column. */
 interface TextDescriptor extends Built, Columned<unknown> {
 	readonly patterns: Patterns
 }
-
-/**
- * A text descriptor as its builder registered it: its patterns; their language as the text analysis proved it when the
- * descriptor was made, before any byte bound cuts it, which a str.bytes over the descriptor cuts and never analyzes
- * again; and what describeField answers for it.
- */
-interface RegisteredText {
-	readonly patterns: Patterns
-	readonly language: Result.Result<PatternLanguage, CompileError>
-	readonly described: Result.Result<Described, CompileError>
-}
-
-/**
- * The str.regex, str.and and str.bytes descriptors text/field.ts made, each with its patterns and what describeField
- * answers for it: its Description, which carries its patterns' language as the text analysis proved it once, when its
- * builder registered it, cut to its byte bound, its ScalarType and its column, or the refusal of its patterns. A
- * WeakMap holds nothing alive and is never enumerated.
- */
-const ownedText = new WeakMap<object, RegisteredText>()
 
 /**
  * Registers `value`, a frozen str.regex, str.and or str.bytes descriptor its builder made, with `language`, its
@@ -369,37 +387,32 @@ export const registerTextDescriptor = <T extends TextDescriptor>(
 	octets: number | undefined
 ): T => {
 	const { patterns } = value
-	ownedText.set(value, {
+	registry.set(value, {
+		kind: "text",
 		patterns,
-		language,
-		described: Result.flatMap(
-			Result.map(language, (pattern): FieldDesc => {
-				const cut = octets === undefined ? pattern : languageWithin(pattern, octets)
-				return deepFreeze({
-					kind: "text",
-					patterns,
-					language: cut,
-					bytes: languageOctets(cut)
+		analysis: Result.flatMap(language, (pattern) => {
+			const cut = octets === undefined ? pattern : languageWithin(pattern, octets)
+			const desc: FieldDesc = deepFreeze({
+				kind: "text",
+				patterns,
+				language: cut,
+				bytes: languageOctets(cut)
+			})
+			return Result.map(
+				scalarTypeOf(desc, bareEnv, SourceLoc(patternsText(patterns), [])),
+				(scalar): AnalyzedText => ({
+					language: pattern,
+					described: { sql: "text", desc, scalar, column: value.column }
 				})
-			}),
-			(desc): Result.Result<Described, CompileError> =>
-				Result.map(
-					scalarTypeOf(desc, bareEnv, SourceLoc(patternsText(patterns), [])),
-					(scalar) => ({
-						sql: "text",
-						desc,
-						scalar,
-						column: value.column
-					})
-				)
-		)
+			)
+		})
 	})
 	return value
 }
 
 /**
  * A text descriptor a builder registered (str.regex, str.and, str.bytes): its patterns, their language before any byte
- * bound (RegisteredText), and the byte bound its Description states, none for patterns alone or patterns their analysis
+ * bound (Registration `text`), and the byte bound its Description states, none for patterns alone or patterns their analysis
  * refused; undefined for any other value.
  */
 export const registeredText = (
@@ -411,83 +424,82 @@ export const registeredText = (
 			readonly bytes: number | undefined
 	  }
 	| undefined => {
-	if (!hasProperties(value)) {
+	const known = registrationOf(value)
+	if (known?.kind !== "text") {
 		return undefined
 	}
-	const known = ownedText.get(value)
-	if (known === undefined) {
-		return undefined
-	}
-	const desc = known.described.ok ? known.described.value.desc : undefined
+	const desc = known.analysis.ok ? known.analysis.value.described.desc : undefined
 	return {
 		patterns: known.patterns,
-		language: known.language,
+		language: Result.map(known.analysis, (analyzed) => analyzed.language),
 		bytes: desc?.kind === "text" ? desc.bytes : undefined
 	}
 }
 
-/**
- * A value with the brand (core/phantom.ts) that no builder registered as a descriptor: a copy of one, an object spread
- * that keeps the source's host type phantom whatever members it replaces. It is refused, never read by its members.
- */
-export const isDescriptorCopy = (value: unknown): boolean =>
-	(typeof value === "object" || typeof value === "function") &&
-	value !== null &&
-	built in value &&
-	!owned.has(value) &&
-	!ownedText.has(value)
+/** Whether a value holds the brand every builder-made value holds (core/phantom.ts), registered or a copy of one. */
+export const isBranded = (value: unknown): boolean =>
+	(typeof value === "object" || typeof value === "function") && value !== null && built in value
 
 /**
- * What the registry holds for a field descriptor a builder made: an owned descriptor itself, or what a str.regex,
- * str.and or str.bytes descriptor's registration answered (its Description, or the refusal of its patterns); undefined
- * for any other value, which refusedField refuses where it was passed.
+ * A value with the brand (core/phantom.ts) that no builder registered (Registration): a copy of one, an object spread
+ * that keeps the source's host type phantom whatever members it replaces. It is refused, never read by its members.
+ */
+const isDescriptorCopy = (value: unknown): boolean =>
+	isBranded(value) && registrationOf(value) === undefined
+
+/**
+ * What the registry holds for a field descriptor a builder made: an owned descriptor itself, what a str.regex, str.and
+ * or str.bytes descriptor's analysis answered (its Description, or the refusal of its patterns), or a field of a
+ * writing of its own's value type's; undefined for any other value, which refusedField refuses where it was passed.
  */
 export const registeredField = (
 	value: unknown
 ): Result.Result<Described, CompileError> | undefined => {
-	if (isOwnedDescriptor(value)) {
-		return Result.ok(value)
+	const registration = registrationOf(value)
+	switch (registration?.kind) {
+		case "descriptor":
+			return Result.ok(registration.described)
+		case "text":
+			return Result.map(registration.analysis, (analyzed) => analyzed.described)
+		case "written":
+			return registeredField(registration.type)
+		case undefined:
+			return undefined
 	}
-	if (!hasProperties(value)) {
-		return undefined
-	}
-	const written = writtenFields.get(value)
-	return written === undefined ? ownedText.get(value)?.described : registeredField(written)
 }
 
-/** Whether a value is a str.regex, str.and or str.bytes descriptor its builder registered (ownedText). */
-export const isTextDescriptor = (value: unknown): boolean =>
-	hasProperties(value) && ownedText.has(value)
+/** Whether a value is a str.regex, str.and or str.bytes descriptor its builder registered (Registration `text`). */
+export const isTextDescriptor = (value: unknown): boolean => registrationOf(value)?.kind === "text"
 
-/**
- * Each field of a writing of its own a builder made (schema/relation.ts: a drawn, accumulated, generated or place
- * field), by its value, with the descriptor its values are of, a place's natural among them: where a field
- * descriptor is asked of it, it describes as that value type, one rule for every field, since a caller that states a
- * value typed by it, a parameter's or a relation parameter's column's, states a value of that type. A WeakMap holds
- * nothing alive and is never enumerated, so it is no cache.
- */
-const writtenFields = new WeakMap<object, unknown>()
-
-/** `value`, a field of a writing of its own whose values are of the descriptor `type`, registered (writtenFields). */
-export const registerWrittenField = (value: object, type: unknown): void => {
-	writtenFields.set(value, type)
+/** `value`, a field of a writing of its own whose values are of the descriptor `type`, registered (Registration `written`). */
+export const registerWrittenField = (value: object, type: object): void => {
+	registry.set(value, { kind: "written", type })
 }
 
 /**
- * Whether a descriptor states a law of its own wherever it types a stored field: a str.regex, str.and or str.bytes
- * text, its pattern law, or a domain, grizzle's own (natural) as any other, its domain's law.
+ * Whether a registration states a law of its own wherever its descriptor types a stored field: a str.regex, str.and or
+ * str.bytes text's, its pattern law, or a domain's, grizzle's own (natural) as any other, its domain's law.
  */
-const statesLaw = (value: object): boolean =>
-	ownedText.has(value) || (isOwnedDescriptor(value) && value.desc.kind === "domain")
+const statesLaw = (registration: Registration): boolean => {
+	switch (registration.kind) {
+		case "text":
+			return true
+		case "descriptor":
+			return registration.described.desc.kind === "domain"
+		case "written":
+			return false
+	}
+}
 
 /**
- * A copy of a descriptor that states a law (statesLaw), registered wherever the descriptor it copies is, so every
- * reader reads it as it reads that one: law(...)'s value (schema/law-entries.ts), the copy the catalog entry its author
+ * A copy of a descriptor that states a law (statesLaw), registered as the descriptor it copies is, so every reader
+ * reads it as it reads that one: law(...)'s value (schema/law-entries.ts), the copy the catalog entry its author
  * declares is held for, the descriptor copied left as it was. Every own property is copied as it stands onto a record:
  * no descriptor that states a law is a function. Undefined for any other value, which states no law of its own.
  */
 export const descriptorCopy = <F extends object>(value: F): F | undefined => {
-	if (!statesLaw(value)) {
+	const registration = registrationOf(value)
+	if (registration === undefined || !statesLaw(registration)) {
 		return undefined
 	}
 	const keys = Reflect.ownKeys(value)
@@ -499,26 +511,18 @@ export const descriptorCopy = <F extends object>(value: F): F | undefined => {
 		}
 	}
 	Object.freeze(copy)
-	if (owned.has(value)) {
-		owned.add(copy)
-	}
-	const text = ownedText.get(value)
-	if (text !== undefined) {
-		ownedText.set(copy, text)
-	}
-	const written = writtenFields.get(value)
-	if (written !== undefined) {
-		writtenFields.set(copy, written)
-	}
+	registry.set(copy, registration)
 	return copy
 }
 
 /**
- * The descriptor a field of a writing of its own is of (writtenFields): what a drawn, accumulated, generated or place
- * field's values are; none for any other value, a descriptor among them, which is its own type.
+ * The descriptor a field of a writing of its own is of (Registration `written`): what a drawn, accumulated, generated
+ * or place field's values are; none for any other value, a descriptor among them, which is its own type.
  */
-export const writtenTypeOf = (value: unknown): unknown =>
-	hasProperties(value) ? writtenFields.get(value) : undefined
+export const writtenTypeOf = (value: unknown): object | undefined => {
+	const registration = registrationOf(value)
+	return registration?.kind === "written" ? registration.type : undefined
+}
 
 /**
  * The FieldDesc, ScalarType and column of a field descriptor a builder made, or MalformedDescription, Refused for a
@@ -557,8 +561,8 @@ export const refusedField = (
 }
 
 /**
- * What a branded value that no builder registered as a descriptor is (isDescriptorCopy): a copy of a descriptor, an
- * object spread; or no branded value at all. A field of a writing of its own is registered (writtenFields).
+ * What a value that no builder registered is (isDescriptorCopy): a copy of a descriptor, an object spread; or no
+ * branded value at all.
  */
 type Branded = { readonly kind: "copy" } | { readonly kind: "unbranded" }
 

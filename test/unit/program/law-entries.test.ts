@@ -532,10 +532,9 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 			},
 			{
 				file: "packages/engine/src/scalar/registry.ts",
-				original:
-					'\townedText.has(value) || (isOwnedDescriptor(value) && value.desc.kind === "domain")',
+				original: '\t\t\treturn registration.described.desc.kind === "domain"',
 				replacement:
-					'\townedText.has(value) || (typeof value === "function" && isOwnedDescriptor(value) && value.desc.kind === "domain")',
+					'\t\t\treturn typeof registration.described === "function" && registration.described.desc.kind === "domain"',
 				why: "A domain that is no brand constructor, grizzle's own natural, takes no entry: law(...) of it is refused."
 			},
 			{

@@ -118,8 +118,7 @@ import {
 	carrierSql,
 	type Described,
 	describeField,
-	isDescriptorCopy,
-	isOwnedDescriptor,
+	isBranded,
 	type SqlTag
 } from "#compiler/scalar/registry.ts"
 import type { TextQueryValue as TextQuery } from "#compiler/scalar/search.ts"
@@ -202,8 +201,7 @@ type FieldReading =
 
 const readField = (value: unknown): FieldReading => {
 	if (
-		isOwnedDescriptor(value) ||
-		isDescriptorCopy(value) ||
+		isBranded(value) ||
 		(hasProperties(value) && value["sql"] === "text" && hasProperties(value["patterns"]))
 	) {
 		return { kind: "registry" }
