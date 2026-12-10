@@ -12,28 +12,35 @@
  * 3. PostgreSQL's `~` with the ARE of Xml.pattern's admitted pattern, its source in grizzle's grammar
  *    (scalar/regex/admit.ts matchAre), as a check or a query reads it.
  *
+ * A pattern past PostgreSQL's regex compile space as grizzle measures it (ir/pattern-space.ts pastRawSpace) has no
+ * admitted pattern: Xml.pattern refuses it as ResourceBound (regexCompileSpace) with that measure. The generator
+ * draws both sides, a pattern past the space by the fewest group repetitions that pass it.
+ *
  * And PostgreSQL refuses the count as an ARE writes it, `a{n}` for the count past 255, as an invalid regular expression
  * (SQLSTATE 2201B): the spelling as pieces is needed, not a choice.
  *
  * Oracle: PostgreSQL 19's regex engine, against the host.
  *
- * Features: a least count past 255, a greatest count past 255, an unbounded greatest, a nested count, a text the
- * pattern holds and a text it does not.
+ * Features: a least count past 255, a greatest count past 255, an unbounded greatest, a nested count, a pattern
+ * within the compile space and one past it, a text the pattern holds and a text it does not.
  */
 
 import { Matcher } from "@bjornpagen/grizzle-text/regex/match"
 import { buildNfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import { toAre } from "@bjornpagen/grizzle-text/regex/print"
 import { xsdPattern } from "@bjornpagen/grizzle-text/regex/xsd"
+import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { agree, exact, ordered } from "@bjornpagen/testing/oracle"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Result } from "effect"
+import { CompileError } from "#compiler/core/errors.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
+import { pastRawSpace } from "#compiler/ir/pattern-space.ts"
 import { Xml } from "#compiler/public/compute.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
-import { type CountsFeature, countsCaseGen, showCounts } from "#test/pg/text/xsd-counts.fixtures.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { type CountsFeature, countsSpace, showCounts } from "#test/pg/text/xsd-counts.fixtures.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import { truth } from "#test/support/pg/text/differential.fixtures.ts"
 import { expectSqlstate } from "#test/support/substrate/expect.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -42,7 +49,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 const matchedSql = `SELECT (t.v COLLATE pg_catalog.pg_c_utf8 ~ $2::text)::text FROM jsonb_array_elements_text($1::text::jsonb) WITH ORDINALITY AS t(v, ord) ORDER BY t.ord`
 
 /**
- * An XML Schema pattern of a count past 255: the host's automaton and PostgreSQL's ARE of its IR and of its admitted pattern agree on every text, and PostgreSQL refuses the count written as one.
+ * An XML Schema pattern of a count past 255: the host's automaton and PostgreSQL's ARE of its IR and of its admitted pattern agree on every text, a pattern past the compile space refused by Xml.pattern with the measure that passes it, and PostgreSQL refuses the count written as one.
  *
  * Its budget, measured (fastcycle's cull):
  *
@@ -68,13 +75,15 @@ const matchedSql = `SELECT (t.v COLLATE pg_catalog.pg_c_utf8 ~ $2::text)::text F
  *   runner's floor rule
  */
 export const anXmlSchemaPatternOfACountPast255TheHostsAutomatonAndPostgreSQLsAREOfItsIRAndOfItsAdmittedPatternAgreeOnEveryTextAndPostgreSQLRefusesTheCountWrittenAsOne =
-	property.explore(countsCaseGen, {
+	property.explore(countsSpace, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [
 			"a least count past 255",
 			"a greatest count past 255",
 			"an unbounded greatest",
 			"a nested count",
+			"a pattern within the compile space",
+			"a pattern past the compile space",
 			"a text the pattern holds",
 			"a text the pattern does not hold"
 		] satisfies ReadonlyArray<Reached<CountsFeature>>,
@@ -89,26 +98,52 @@ export const anXmlSchemaPatternOfACountPast255TheHostsAutomatonAndPostgreSQLsARE
 						k.note(feature)
 					}
 					const ir = succeeded(xsdPattern(c.pattern), c.pattern)
-					const matcher = Matcher.of(buildNfa(ir))
-					const host = Arr.map(c.texts, (t) => matcher.matches(t))
-					for (const held of host) {
-						k.note(held ? "a text the pattern holds" : "a text the pattern does not hold")
-					}
-					const batch = jsonText(c.texts)
-					const asked = (are: string) =>
-						Effect.map(db.values(matchedSql, [batch, are]), (rows) =>
-							Arr.map(rows, (row) => truth(row[0]))
-						)
-					const ofIr = yield* asked(toAre(ir))
-					const ofAdmitted = yield* asked(matchAre(Xml.pattern(c.pattern).value.spelling))
-					yield* agree<ReadonlyArray<boolean>>(
-						[
-							["the host's automaton", host],
-							["PostgreSQL's ARE of the IR", ofIr],
-							["PostgreSQL's ARE of the admitted pattern", ofAdmitted]
-						],
-						ordered(exact)
+					assert.deepEqual(
+						pastRawSpace(ir),
+						c.space.kind === "past" ? c.space.measure : undefined,
+						`the side of the compile space ${c.pattern} stands on`
 					)
+					if (c.space.kind === "within") {
+						const matcher = Matcher.of(buildNfa(ir))
+						const host = Arr.map(c.space.texts, (t) => matcher.matches(t))
+						for (const held of host) {
+							k.note(held ? "a text the pattern holds" : "a text the pattern does not hold")
+						}
+						const batch = jsonText(c.space.texts)
+						const asked = (are: string) =>
+							Effect.map(db.values(matchedSql, [batch, are]), (rows) =>
+								Arr.map(rows, (row) => truth(row[0]))
+							)
+						const ofIr = yield* asked(toAre(ir))
+						const ofAdmitted = yield* asked(matchAre(Xml.pattern(c.pattern).value.spelling))
+						yield* agree<ReadonlyArray<boolean>>(
+							[
+								["the host's automaton", host],
+								["PostgreSQL's ARE of the IR", ofIr],
+								["PostgreSQL's ARE of the admitted pattern", ofAdmitted]
+							],
+							ordered(exact)
+						)
+					} else {
+						const thrown = Result.try({
+							try: () => Xml.pattern(c.pattern),
+							catch: (error) => {
+								if (error instanceof CompileError) {
+									return error
+								}
+								throw error
+							}
+						})
+						assert.deepEqual(
+							refused(thrown, "ResourceBound", c.pattern).reason.bound,
+							{
+								kind: "regexCompileSpace",
+								pattern: `the XML Schema pattern ${c.pattern}`,
+								measure: c.space.measure
+							},
+							c.pattern
+						)
+					}
 					yield* expectSqlstate(db.query("SELECT 'a' ~ $1::text", [`a{${c.past}}`]), "2201B")
 				}),
 		oracle: {
@@ -130,6 +165,13 @@ export const anXmlSchemaPatternOfACountPast255TheHostsAutomatonAndPostgreSQLsARE
 				original: '\tanchors: { start: "\\\\A", end: "\\\\Z" },\n\tmostCount: areMaxRepeat',
 				replacement: '\tanchors: { start: "\\\\A", end: "\\\\Z" },\n\tmostCount: "unbounded"',
 				why: "The ARE prints a count past 255 as it stands, which PostgreSQL refuses as an invalid regular expression."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/builders.ts",
+				original: "\tconst past = pastRawSpace(read.value)\n\tif (past !== undefined) {\n",
+				replacement:
+					'\tconst past = pastRawSpace(read.value)\n\tif (past !== undefined && past.kind !== "depth") {\n',
+				why: "Xml.pattern admits a facet whose raw NFA's longest path passes the compile space, which PostgreSQL's regex compiler may refuse as too complex at the first value a check reads."
 			}
 		]
 	})
