@@ -14,6 +14,7 @@ import {
 } from "effect"
 import { isJsDocText } from "#emit/escape.ts"
 import type { JsDocText } from "#emit/escape.ts"
+import type { LaterParts } from "#emit/help.ts"
 import type { EmittedFile } from "#emit/package.ts"
 import {
 	declared,
@@ -118,10 +119,7 @@ export class ApiEmitError extends Data.TaggedError("ApiEmitError")<{
 	readonly subject: string
 }> {}
 
-const own = (record: JsonObject, key: string): Json | undefined =>
-	Record.has(record, key) ? record[key] : undefined
-
-const isNode = (json: Json | undefined): json is JsonObject => json !== undefined && isObject(json)
+const isNode = (json: Json): json is JsonObject => isObject(json)
 
 /**
  * The node a schema reaches after its `$ref` chain through the store, or the key that does not
@@ -129,7 +127,7 @@ const isNode = (json: Json | undefined): json is JsonObject => json !== undefine
  */
 const settle = (
 	defs: JsonObject,
-	start: Json | undefined,
+	start: Json,
 	subject: string
 ): Result.Result<JsonObject, string> => {
 	const passed = new Set<JsonObject>()
@@ -138,18 +136,23 @@ const settle = (
 	while (isNode(current) && !passed.has(current)) {
 		passed.add(current)
 
-		const ref = own(current, "$ref")
-		if (ref === undefined) {
+		const ref = Record.get(current, "$ref")
+		if (Option.isNone(ref)) {
 			return Result.succeed(current)
 		}
 
-		const next = Predicate.isString(ref) ? defsKeyOf(ref) : undefined
+		const next = Predicate.isString(ref.value) ? defsKeyOf(ref.value) : undefined
 		if (next === undefined) {
 			return Result.fail(key)
 		}
 
 		key = next
-		current = own(defs, key)
+		const target = Record.get(defs, key)
+		if (Option.isNone(target)) {
+			return Result.fail(key)
+		}
+
+		current = target.value
 	}
 
 	return Result.fail(key)
@@ -478,9 +481,9 @@ interface ObjectSchemas {
 const allOfNodes = (defs: JsonObject, key: string): readonly JsonObject[] => {
 	const nodes: JsonObject[] = []
 	const seen = new Set<JsonObject>()
-	const pending: (Json | undefined)[] = [own(defs, key)]
-	while (pending.length > 0) {
-		const node = settle(defs, pending.pop(), key)
+	const pending: Json[] = Option.toArray(Record.get(defs, key))
+	for (let top = pending.pop(); top !== undefined; top = pending.pop()) {
+		const node = settle(defs, top, key)
 		if (Result.isFailure(node) || seen.has(node.success)) {
 			continue
 		}
@@ -488,8 +491,10 @@ const allOfNodes = (defs: JsonObject, key: string): readonly JsonObject[] => {
 		seen.add(node.success)
 		nodes.push(node.success)
 
-		const members = own(node.success, "allOf")
-		const listed = members !== undefined && isArray(members) ? Arr.filter(members, isNode) : []
+		const listed = Record.get(node.success, "allOf").pipe(
+			Option.filter(isArray),
+			Option.match({ onNone: () => [], onSome: (members) => Arr.filter(members, isNode) })
+		)
 		for (const next of Arr.reverse(listed)) {
 			pending.push(next)
 		}
@@ -511,13 +516,19 @@ const objectSchemas = (nodes: readonly JsonObject[]): ObjectSchemas => {
 	const properties = new Map<string, Json>()
 	const required = new Set<string>()
 	for (const node of nodes) {
-		const stated = own(node, "properties")
-		for (const [name, schema] of isNode(stated) ? Record.toEntries(stated) : []) {
+		const stated = Option.filter(Record.get(node, "properties"), isNode)
+		for (const [name, schema] of Option.match(stated, {
+			onNone: () => [],
+			onSome: Record.toEntries
+		})) {
 			properties.getOrInsert(name, schema)
 		}
 
-		const names = own(node, "required")
-		for (const name of Arr.isArray(names) ? Arr.filter(names, Predicate.isString) : []) {
+		const names = Record.get(node, "required").pipe(
+			Option.filter(isArray),
+			Option.match({ onNone: () => [], onSome: (listed) => Arr.filter(listed, Predicate.isString) })
+		)
+		for (const name of names) {
 			required.add(name)
 		}
 	}
@@ -815,9 +826,18 @@ interface NestedParts {
  * `positions[i]` and every later file under `item`.
  */
 interface NestedPositions {
-	readonly item?: string
+	readonly item: LaterParts
 	readonly positions: readonly string[]
 }
+
+/**
+ * How a part travels: base64 encoded, as its Encoding `contentEncoding` (or its position rule's) states, or as is
+ * (`verbatim`) where none is stated.
+ */
+type PartTransfer = "base64" | "verbatim"
+
+/** The transfer of the part `rule` encodes: its `contentEncoding` where stated, else verbatim. */
+const transferOf = (rule: EncodingRule): PartTransfer => rule.contentEncoding ?? "verbatim"
 
 /**
  * A part that travels as a `Serialize.ChosenPart` beside `fields` (ENC-10, ENC-03), because it
@@ -848,7 +868,7 @@ type LeafSending =
 export type FormPart =
 	| {
 			readonly _tag: "Leaf"
-			readonly contentEncoding?: "base64"
+			readonly contentEncoding: PartTransfer
 			readonly flag: PlannedFlag
 			readonly name: string
 			readonly sending: LeafSending
@@ -1043,11 +1063,14 @@ const positionalPartOf = (
 		positions.push(type.success)
 	}
 
-	const item =
+	const item: Result.Result<LaterParts, string> =
 		rule.nestedItem === undefined
-			? undefined
-			: nestedType(rule.nestedItem, `the nested items of multipart part ${pointer}`)
-	if (item !== undefined && Result.isFailure(item)) {
+			? Result.succeed({ kind: "closed" })
+			: Result.map(
+					nestedType(rule.nestedItem, `the nested items of multipart part ${pointer}`),
+					(itemType) => ({ contentType: itemType, kind: "repeated" })
+				)
+	if (Result.isFailure(item)) {
 		return Result.fail(item.failure)
 	}
 
@@ -1055,12 +1078,10 @@ const positionalPartOf = (
 		order,
 		part: {
 			_tag: "Leaf",
+			contentEncoding: "verbatim",
 			flag,
 			name,
-			sending: {
-				_tag: "Positions",
-				positions: item === undefined ? { positions } : { item: item.success, positions }
-			}
+			sending: { _tag: "Positions", positions: { item: item.success, positions } }
 		}
 	})
 }
@@ -1073,15 +1094,17 @@ const positionalPartOf = (
 const sendingOf = (
 	contentType: PartType,
 	headers: readonly PartHeader[],
-	key: string | undefined
+	keys: ReadonlyMap<string, string>,
+	name: string
 ): Option.Option<LeafSending> => {
 	if (contentType._tag === "Declared" && headers.length === 0) {
 		return Option.some({ _tag: "Declared", mediaType: contentType.mediaType })
 	}
 
-	return key === undefined
-		? Option.none()
-		: Option.some({ _tag: "Keyed", keying: { contentType, headers, key } })
+	return Option.map(Option.fromUndefinedOr(keys.get(name)), (key): LeafSending => ({
+		_tag: "Keyed",
+		keying: { contentType, headers, key }
+	}))
 }
 
 /**
@@ -1128,7 +1151,7 @@ const partOf = (
 		return Result.fail(headers.failure)
 	}
 
-	const sending = sendingOf(contentType.value, headers.success, context.keys.get(name))
+	const sending = sendingOf(contentType.value, headers.success, context.keys, name)
 	if (Option.isNone(sending)) {
 		return Result.fail(`a form key for multipart part ${pointer}`)
 	}
@@ -1137,10 +1160,10 @@ const partOf = (
 		order,
 		part: {
 			_tag: "Leaf",
+			contentEncoding: transferOf(rule),
 			flag,
 			name,
-			sending: sending.value,
-			...(rule.contentEncoding === undefined ? {} : { contentEncoding: rule.contentEncoding })
+			sending: sending.value
 		}
 	})
 }
@@ -1285,12 +1308,25 @@ export const formParts = (
 }
 
 /**
- * One position rule of a positional body as the writer takes it: one concrete content type and,
- * when the part is sent base64 encoded, its transfer encoding.
+ * One position rule of a positional body as the writer takes it: one concrete content type and its transfer.
  */
 interface PositionRule {
-	readonly contentEncoding?: "base64"
+	readonly contentEncoding: PartTransfer
 	readonly contentType: string
+}
+
+/**
+ * The parts a positional body takes after its prefix: every later part under the rule its `itemEncoding` states
+ * (`repeated`), or none, the body closed at its prefix where it states no `itemEncoding` (`closed`).
+ */
+type ItemRule =
+	| { readonly kind: "closed" }
+	| { readonly kind: "repeated"; readonly rule: PositionRule }
+
+/** A bound the schema states on a positional body's part count: its most parts or its fewest, and the count. */
+interface PartBound {
+	readonly bound: "maxParts" | "minParts"
+	readonly count: number
 }
 
 /**
@@ -1298,9 +1334,8 @@ interface PositionRule {
  * `item` for every later part, and the schema's bounds on the part count.
  */
 interface MixedPlan {
-	readonly item?: PositionRule
-	readonly maxParts?: number
-	readonly minParts?: number
+	readonly bounds: readonly PartBound[]
+	readonly item: ItemRule
 	readonly prefix: readonly PositionRule[]
 }
 
@@ -1315,18 +1350,17 @@ const positionRule = (rule: EncodingRule, index: number): Result.Result<Position
 		return Result.fail(`nested parts in ${at}`)
 	}
 
-	return Result.map(nestedType(rule, at), (contentType) =>
-		rule.contentEncoding === undefined
-			? { contentType }
-			: { contentEncoding: rule.contentEncoding, contentType }
-	)
+	return Result.map(nestedType(rule, at), (contentType) => ({
+		contentEncoding: transferOf(rule),
+		contentType
+	}))
 }
 
 /**
  * The part count bounds of a positional body's array schema, from its `allOf` nodes: the tightest
  * `minItems` and `maxItems`, and `items: false`, which admits no part beyond `prefixItems`.
  */
-const partBounds = (nodes: readonly JsonObject[]): Pick<MixedPlan, "maxParts" | "minParts"> => {
+const partBounds = (nodes: readonly JsonObject[]): readonly PartBound[] => {
 	const maxima = Arr.flatMap(nodes, ({ items, maxItems, prefixItems }) => [
 		...(Predicate.isNumber(maxItems) ? [maxItems] : []),
 		...(items === false ? [Arr.isArray(prefixItems) ? prefixItems.length : 0] : [])
@@ -1335,10 +1369,14 @@ const partBounds = (nodes: readonly JsonObject[]): Pick<MixedPlan, "maxParts" | 
 		Predicate.isNumber(minItems) ? [minItems] : []
 	)
 
-	return {
-		...(Arr.isReadonlyArrayNonEmpty(maxima) ? { maxParts: Arr.min(maxima, Order.Number) } : {}),
-		...(Arr.isReadonlyArrayNonEmpty(minima) ? { minParts: Arr.max(minima, Order.Number) } : {})
-	}
+	return [
+		...(Arr.isReadonlyArrayNonEmpty(maxima)
+			? [{ bound: "maxParts", count: Arr.min(maxima, Order.Number) } as const]
+			: []),
+		...(Arr.isReadonlyArrayNonEmpty(minima)
+			? [{ bound: "minParts", count: Arr.max(minima, Order.Number) } as const]
+			: [])
+	]
 }
 
 /**
@@ -1363,27 +1401,33 @@ export const mixedParts = (
 
 	const bounds = partBounds(bodyNodes(defs, alternative))
 	if (alternative.itemEncoding === undefined) {
-		return Result.succeed({ ...bounds, prefix })
+		return Result.succeed({ bounds, item: { kind: "closed" }, prefix })
 	}
 
-	return Result.map(positionRule(alternative.itemEncoding, prefix.length), (item) => ({
-		...bounds,
-		item,
+	return Result.map(positionRule(alternative.itemEncoding, prefix.length), (rule) => ({
+		bounds,
+		item: { kind: "repeated", rule },
 		prefix
 	}))
 }
 
-const positionEntry = (rule: PositionRule): Expr =>
-	obj([
-		...(rule.contentEncoding === undefined
-			? []
-			: ([["contentEncoding", str(rule.contentEncoding)]] as const)),
-		["contentType", str(rule.contentType)]
-	])
+/** The entries a part's transfer adds to its rule: `contentEncoding` where it is base64, none sent verbatim. */
+const transferEntries = (transfer: PartTransfer): readonly (readonly [string, Expr])[] =>
+	transfer === "verbatim" ? [] : [["contentEncoding", str(transfer)]]
 
+/** The entry a part count bound adds under its name. */
+const boundEntry = ({ bound, count }: PartBound): readonly [string, Expr] => [bound, num(count)]
+
+const positionEntry = (rule: PositionRule): Expr =>
+	obj([...transferEntries(rule.contentEncoding), ["contentType", str(rule.contentType)]])
+
+/**
+ * What an operation's body adds to its builder: its declarations, its `Input` fields and its request's `body` part,
+ * `noBody` for an operation with no body.
+ */
 interface BodyParts {
 	readonly declarations: readonly Statement[]
-	readonly entry?: readonly [string, Expr]
+	readonly entry: readonly [string, Expr]
 	readonly fields: readonly Field[]
 }
 
@@ -1514,11 +1558,10 @@ const mixedEncoder = (
 		return Option.none()
 	}
 
-	const { item, maxParts, minParts, prefix } = mixed.success
+	const { bounds, item, prefix } = mixed.success
 	const options = obj([
-		...(item === undefined ? [] : ([["itemEncoding", positionEntry(item)]] as const)),
-		...(maxParts === undefined ? [] : ([["maxParts", num(maxParts)]] as const)),
-		...(minParts === undefined ? [] : ([["minParts", num(minParts)]] as const)),
+		...(item.kind === "closed" ? [] : ([["itemEncoding", positionEntry(item.rule)]] as const)),
+		...Arr.map(bounds, boundEntry),
 		["prefixEncoding", arr(Arr.map(prefix, positionEntry))],
 		["required", required]
 	])
@@ -1537,7 +1580,7 @@ const mixedEncoder = (
  */
 const positionalForm = ({ item, positions }: NestedPositions): Expr =>
 	obj([
-		...(item === undefined ? [] : ([["item", str(item)]] as const)),
+		...(item.kind === "closed" ? [] : ([["item", str(item.contentType)]] as const)),
 		["kind", str("mixed")],
 		["positions", arr(Arr.map(positions, (type) => str(type)))]
 	])
@@ -1615,7 +1658,7 @@ const encoderOf = (
 			}
 
 			const { contentEncoding, sending } = part
-			const encoding = contentEncoding === undefined ? [] : [str(contentEncoding)]
+			const encoding = contentEncoding === "verbatim" ? [] : [str(contentEncoding)]
 			switch (sending._tag) {
 				case "Positions": {
 					const nesting = positionalForm(sending.positions)
@@ -1784,7 +1827,11 @@ const bodyParts = (
 		const value = member(input, fixedMemberName("body"))
 		switch (selection._tag) {
 			case "None": {
-				return { declarations: [], fields: [] }
+				return {
+					declarations: [],
+					entry: ["body", member(serialize, fixedMemberName("noBody"))],
+					fields: []
+				}
 			}
 			case "Single": {
 				const { alternative, required } = selection
@@ -1919,11 +1966,6 @@ const requiredHeadersOf = (responses: Operation["responses"]): (readonly [string
 		return names.length === 0 ? [] : [[responseKeyText(response.key), strings(names)] as const]
 	})
 
-interface Markable {
-	readonly schema: { readonly key: string }
-	readonly sensitive?: true | undefined
-}
-
 /**
  * The header parameters and multipart part headers the document marks sensitive, by `x-sensitive:
  * true` or a password schema (`isPasswordSchema`), each name once in document order: the runtime's
@@ -1934,11 +1976,15 @@ const sensitiveHeadersOf = (
 	defs: JsonObject,
 	line: Api["line"]
 ): readonly string[] => {
-	const marked = (header: Markable): boolean =>
-		header.sensitive === true || isPasswordSchema(defs, line, header.schema.key)
+	const marked = (sensitive: boolean, schemaKey: string): boolean =>
+		sensitive || isPasswordSchema(defs, line, schemaKey)
 	const parameters = pipe(
 		operation.parameters,
-		Arr.filter((parameter) => parameter.location === "header" && marked(parameter)),
+		Arr.filter(
+			(parameter) =>
+				parameter.location === "header" &&
+				marked(parameter.sensitive === true, parameter.schema.key)
+		),
 		Arr.map((parameter) => parameter.wireName)
 	)
 	const parts = pipe(
@@ -1951,7 +1997,7 @@ const sensitiveHeadersOf = (
 			...(rule.nestedItem === undefined ? [] : [rule.nestedItem])
 		]),
 		Arr.flatMap((rule) => rule.headers),
-		Arr.filter(marked),
+		Arr.filter((header) => marked(header.sensitive === true, header.schema.key)),
 		Arr.map((header) => header.name)
 	)
 
@@ -2010,10 +2056,10 @@ const commandStatements = (
 		const parts: (readonly [string, Expr])[] = [
 			["headers", arr(callsIn("headers"))],
 			["path", fn("path", [str(operation.key.path), arr(callsIn("path"))])],
-			["query", arr(callsIn("query"))]
+			["query", arr(callsIn("query"))],
+			body.entry,
+			["cookies", arr(cookies)]
 		]
-		parts.push(body.entry ?? ["body", member(serialize, fixedMemberName("noBody"))])
-		parts.push(["cookies", arr(cookies)])
 
 		const fields = [
 			...body.fields,

@@ -1072,7 +1072,7 @@ const formAssertion = (
 		 * assertion refuses one more, naming the part's flag, which only this layer spells.
 		 */
 		const positional = Arr.flatMap(leaves, ({ flag, name, sending }) =>
-			sending._tag !== "Positions" || sending.positions.item !== undefined
+			sending._tag !== "Positions" || sending.positions.item.kind === "repeated"
 				? []
 				: [
 						[
@@ -1507,12 +1507,14 @@ const partsHelp = (
 		(alternative) =>
 			mixedParts(alternative, defs).pipe(
 				Result.getSuccess,
-				Option.map(({ item, prefix }): HelpFlag["source"] => {
-					const types = Arr.map(prefix, (rule) => rule.contentType)
-					return item === undefined
-						? { _tag: "Parts", prefix: types }
-						: { _tag: "Parts", item: item.contentType, prefix: types }
-				})
+				Option.map(({ item, prefix }): HelpFlag["source"] => ({
+					_tag: "Parts",
+					item:
+						item.kind === "closed"
+							? item
+							: { contentType: item.rule.contentType, kind: "repeated" },
+					prefix: Arr.map(prefix, (rule) => rule.contentType)
+				}))
 			)
 	)
 
@@ -1527,7 +1529,7 @@ const helpField = (facts: FieldFacts, refusedDefaults: ReadonlySet<string>): Hel
 		({ value }) => value
 	),
 	deprecated: facts.deprecated,
-	enum: Option.getOrUndefined(Arr.head(facts.enums)),
+	enums: facts.enums,
 	readOnly: facts.readOnly
 })
 

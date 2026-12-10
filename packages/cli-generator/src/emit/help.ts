@@ -17,14 +17,23 @@ import { markedUses, nonStandardUses } from "#model/non-standard.ts"
 
 /**
  * The schema annotations of the body property a flag writes, read along its `$ref` chain: its
- * `enum` values, its `default`s (never sent; help names the first), and whether it is read-only or deprecated.
+ * `enum`s (help lists the first's values), its `default`s (never sent; help names the first), and whether it is
+ * read-only or deprecated.
  */
 export interface HelpBodyField {
 	readonly defaults: ReadonlyArray<Json>
 	readonly deprecated: boolean
-	readonly enum: readonly Json[] | undefined
+	readonly enums: ReadonlyArray<ReadonlyArray<Json>>
 	readonly readOnly: boolean
 }
+
+/**
+ * The parts a positional body takes after its positions: every later part of the content type its item rule states
+ * (`repeated`), or none, the body closed at its positions where it states no item rule (`closed`).
+ */
+export type LaterParts =
+	| { readonly kind: "closed" }
+	| { readonly contentType: string; readonly kind: "repeated" }
 
 /**
  * Where a flag's value lands: a parameter (`negatable` for a three-state boolean), a body property
@@ -34,10 +43,10 @@ export interface HelpBodyField {
  * later part.
  */
 export type HelpFlagSource =
-	| { readonly _tag: "Body"; readonly field?: HelpBodyField; readonly pointer: string }
+	| { readonly _tag: "Body"; readonly field: HelpBodyField; readonly pointer: string }
 	| { readonly _tag: "Parameter"; readonly negatable: boolean; readonly parameter: Parameter }
 	| { readonly _tag: "PartOption"; readonly option: HelpPartOption; readonly part: string }
-	| { readonly _tag: "Parts"; readonly item?: string; readonly prefix: readonly string[] }
+	| { readonly _tag: "Parts"; readonly item: LaterParts; readonly prefix: readonly string[] }
 
 /**
  * What a multipart part option sets: the part's content type, one of `choices`, or the value of
@@ -227,9 +236,10 @@ const markedChoices = (operation: Operation, flag: HelpFlag): readonly NonStanda
 /**
  * Each position's content type, then every later part's (HT:B15): `part 1: a; parts 2+: b`.
  */
-const partsNote = (prefix: readonly string[], item: string | undefined): string => {
+const partsNote = (prefix: readonly string[], item: LaterParts): string => {
 	const positions = Arr.map(prefix, (type, index) => `part ${index + 1}: ${line(type)}`)
-	const rest = item === undefined ? [] : [`parts ${prefix.length + 1}+: ${line(item)}`]
+	const rest =
+		item.kind === "closed" ? [] : [`parts ${prefix.length + 1}+: ${line(item.contentType)}`]
 
 	return Arr.join([...positions, ...rest], "; ")
 }
@@ -428,15 +438,14 @@ const kindDetails = (scheme: SecurityScheme): readonly string[] => {
 
 /**
  * The values of a requirement entry: required scopes for a token scheme (SEC-11), role names for
- * any other (SEC-13). Help shows them; they are never sent.
+ * any other, and for a scheme the document does not declare (SEC-13). Help shows them; they are never sent.
  */
-const scopesNote = (scheme: SecurityScheme | undefined, scopes: readonly string[]): string[] => {
+const scopesNote = (tokenScheme: boolean, scopes: readonly string[]): string[] => {
 	if (scopes.length === 0) {
 		return []
 	}
 
-	const type = scheme?.kind.type
-	const label = type === "oauth2Token" || type === "oidcToken" ? "required scopes" : "roles"
+	const label = tokenScheme ? "required scopes" : "roles"
 
 	return [`${label} ${Arr.join(Arr.map(scopes, line), ", ")} (never sent)`]
 }
@@ -445,11 +454,7 @@ const scopesNote = (scheme: SecurityScheme | undefined, scopes: readonly string[
  * Where the credential is read from: a token scheme's file flag and env name, then the TTY prompt
  * when the scheme's credential sources hold it; a mutualTLS scheme's three env names and no flag.
  */
-const sourcesOf = (
-	lookup: UseLookup,
-	scheme: SecurityScheme | undefined,
-	name: string
-): string | undefined => {
+const sourcesOf = (lookup: UseLookup, prompted: boolean, name: string): string | undefined => {
 	const certificate = lookup.certificates.get(name)
 	if (certificate !== undefined) {
 		const envs = Arr.map([certificate.certEnv, certificate.keyEnv, certificate.caEnv], line)
@@ -458,7 +463,7 @@ const sourcesOf = (
 	}
 
 	const credential = lookup.credentials.get(name)
-	const prompt = scheme?.credentialSources.includes("prompt") === true ? ", TTY prompt" : ""
+	const prompt = prompted ? ", TTY prompt" : ""
 
 	return credential === undefined
 		? undefined
@@ -467,14 +472,24 @@ const sourcesOf = (
 
 const useLine = (lookup: UseLookup, use: Use): string => {
 	const name = use.scheme
-	const scheme = lookup.schemes.get(name)
-	const marked = scheme === undefined ? [] : markers(scheme)
-	const mark = marked.length === 0 ? "" : ` [${Arr.join(marked, ", ")}]`
-	const head = scheme === undefined ? line(name) : `${line(name)} (${kindNote(scheme)})${mark}`
-	const sources = sourcesOf(lookup, scheme, name)
+	const scheme = Option.fromUndefinedOr(lookup.schemes.get(name))
+	const head = Option.match(scheme, {
+		onNone: () => line(name),
+		onSome: (known) => {
+			const marked = markers(known)
+			const mark = marked.length === 0 ? "" : ` [${Arr.join(marked, ", ")}]`
+
+			return `${line(name)} (${kindNote(known)})${mark}`
+		}
+	})
+	const prompted = Option.exists(scheme, (known) => known.credentialSources.includes("prompt"))
+	const sources = sourcesOf(lookup, prompted, name)
 	const details = [
-		...(scheme === undefined ? [] : kindDetails(scheme)),
-		...scopesNote(scheme, use.scopes)
+		...Option.match(scheme, { onNone: () => [], onSome: kindDetails }),
+		...scopesNote(
+			Option.exists(scheme, ({ kind }) => kind.type === "oauth2Token" || kind.type === "oidcToken"),
+			use.scopes
+		)
 	]
 	const text = sources === undefined ? head : `${head}: ${sources}`
 
@@ -585,9 +600,7 @@ const isDeprecated = ({ source }: HelpFlag): boolean => {
 		return false
 	}
 
-	return source._tag === "Parameter"
-		? source.parameter.deprecated
-		: source.field?.deprecated === true
+	return source._tag === "Parameter" ? source.parameter.deprecated : source.field.deprecated
 }
 
 /**
@@ -609,15 +622,17 @@ const fieldNotes = (source: HelpFlagSource): readonly string[] => {
 		return option.required ? [`required when --${line(option.partFlag)} is given`] : []
 	}
 
-	const field = source._tag === "Body" ? source.field : undefined
-	if (field === undefined) {
+	if (source._tag !== "Body") {
 		return []
 	}
 
+	const { field } = source
+
 	return [
-		...(field.enum === undefined
-			? []
-			: [`choices: ${Arr.join(Arr.map(field.enum, valueText), ", ")}`]),
+		...Option.match(Arr.head(field.enums), {
+			onNone: () => [],
+			onSome: (values) => [`choices: ${Arr.join(Arr.map(values, valueText), ", ")}`]
+		}),
 		...Option.match(Arr.head(field.defaults), {
 			onNone: () => [],
 			onSome: (value) => [`default: ${valueText(value)}`]

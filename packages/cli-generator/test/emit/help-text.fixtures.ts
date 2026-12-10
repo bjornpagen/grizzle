@@ -27,11 +27,13 @@ import {
 } from "effect"
 import { operationHelp } from "#emit/help.ts"
 import type {
+	HelpBodyField,
 	HelpCertificate,
 	HelpCredential,
 	HelpFlag,
 	HelpFlagSource,
-	HelpInput
+	HelpInput,
+	LaterParts
 } from "#emit/help.ts"
 import {
 	fixedDocumentUri,
@@ -286,21 +288,21 @@ const sourceGen: Gen<HelpFlagSource> = weighted<HelpFlagSource>([
 		(s) => ({
 			_tag: "Body",
 			pointer: `/${s.draw(element(PROPERTIES))}${s.draw(element(["", "/city", "/0"]))}`,
-			...Option.match(
+			field: Option.getOrElse(
 				s.draw(
-					option((t) => ({
+					option((t): HelpBodyField => ({
 						defaults: Option.toArray(t.draw(option(jsonValue))),
 						deprecated: t.draw(boolean),
-						enum: t.draw(
-							weighted<ReadonlyArray<Json> | undefined>([
-								[2, () => undefined],
-								[1, array(jsonValue, { min: 1, max: 3 })]
+						enums: t.draw(
+							weighted<ReadonlyArray<ReadonlyArray<Json>>>([
+								[2, () => []],
+								[1, map(array(jsonValue, { min: 1, max: 3 }), (values) => [values])]
 							])
 						),
 						readOnly: t.draw(boolean)
 					}))
 				),
-				{ onNone: () => ({}), onSome: (field) => ({ field }) }
+				(): HelpBodyField => ({ defaults: [], deprecated: false, enums: [], readOnly: false })
 			)
 		})
 	],
@@ -334,9 +336,9 @@ const sourceGen: Gen<HelpFlagSource> = weighted<HelpFlagSource>([
 		(s) => ({
 			_tag: "Parts",
 			prefix: s.draw(array(element(MEDIA_TYPES), { min: 0, max: 2 })),
-			...Option.match(s.draw(option(element(MEDIA_TYPES))), {
-				onNone: () => ({}),
-				onSome: (item) => ({ item })
+			item: Option.match(s.draw(option(element(MEDIA_TYPES))), {
+				onNone: (): LaterParts => ({ kind: "closed" }),
+				onSome: (contentType): LaterParts => ({ contentType, kind: "repeated" })
 			})
 		})
 	]
@@ -679,7 +681,7 @@ const isDeprecated = (source: HelpFlagSource): boolean => {
 		case "Parameter":
 			return source.parameter.deprecated
 		case "Body":
-			return source.field?.deprecated === true
+			return source.field.deprecated
 		case "PartOption":
 			return source.option.kind === "header" && source.option.deprecated
 		case "Parts":
@@ -702,9 +704,9 @@ const locationOf = (flag: HelpFlag): string => {
 		case "Parts":
 			return Arr.isReadonlyArrayNonEmpty(source.prefix)
 				? `part 1: ${line(Arr.headNonEmpty(source.prefix))}`
-				: source.item === undefined
+				: source.item.kind === "closed"
 					? ""
-					: `parts 1+: ${line(source.item)}`
+					: `parts 1+: ${line(source.item.contentType)}`
 	}
 }
 
@@ -717,7 +719,7 @@ const noteFindings = (
 	note: string
 ): ReadonlyArray<string> => {
 	const { source } = flag
-	const field = source._tag === "Body" ? Option.fromUndefinedOr(source.field) : Option.none()
+	const field = source._tag === "Body" ? Option.some(source.field) : Option.none()
 	const choices = choicesOf(operation, flag)
 	const at = `--${flag.name}`
 	return [
@@ -739,11 +741,12 @@ const noteFindings = (
 		...Option.match(field, {
 			onNone: () => [],
 			onSome: (value) => [
-				...((value.enum === undefined) === !Str.includes("choices: ")(note)
+				...(Arr.isReadonlyArrayEmpty(value.enums) === !Str.includes("choices: ")(note)
 					? []
 					: [`${at}: the choices`]),
-				...Arr.flatMap(value.enum ?? [], (choice) =>
-					Str.includes(valueText(choice))(note) ? [] : [`${at}: a choice`]
+				...Arr.flatMap(
+					Option.getOrElse(Arr.head(value.enums), () => []),
+					(choice) => (Str.includes(valueText(choice))(note) ? [] : [`${at}: a choice`])
 				),
 				...Option.match(Arr.head(value.defaults), {
 					onNone: () =>
@@ -1034,9 +1037,7 @@ const hostile = regex("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}]", "u")
 export const featuresOf = (input: HelpInput): ReadonlyArray<Feature> => {
 	const { operation } = input
 	const sources = Arr.map(input.flags, (flag) => flag.source)
-	const fields = Arr.flatMap(sources, (source) =>
-		source._tag === "Body" && source.field !== undefined ? [source.field] : []
-	)
+	const fields = Arr.flatMap(sources, (source) => (source._tag === "Body" ? [source.field] : []))
 	const uses = Arr.flatMap(operation.security.alternatives, (alternative) => alternative.uses)
 	const declared = (name: string) => Arr.findFirst(input.schemes, (scheme) => scheme.name === name)
 	const usedSchemes = Arr.getSomes(Arr.map(uses, (use) => declared(use.scheme)))
@@ -1058,7 +1059,7 @@ export const featuresOf = (input: HelpInput): ReadonlyArray<Feature> => {
 			"a negatable flag"
 		),
 		...when(
-			Arr.some(fields, (field) => field.enum !== undefined),
+			Arr.some(fields, (field) => Arr.isReadonlyArrayNonEmpty(field.enums)),
 			"a body field with choices"
 		),
 		...when(
