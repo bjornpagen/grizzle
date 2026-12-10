@@ -88,9 +88,9 @@ export const domainKey = boxAgreement(finite(word(domainKeyBox)), {
 		{
 			file: "packages/engine/src/types/fields/constructors.ts",
 			original:
-				"\t\tUniqueKey<NoInfer<K>> &\n\t\tKeyApart<NoInfer<K>, B> &\n\t\tOneDomainName<NoInfer<Name>>,\n\tpredicate?",
-			replacement: "\t\tKeyApart<NoInfer<K>, B> &\n\t\tOneDomainName<NoInfer<Name>>,\n\tpredicate?",
-			why: "A domain takes a key of type symbol, which any symbol is, a registered one among them, so its directive is unused; the program fails."
+				"\t? Refusal<\"a host's key is a unique symbol: its module's own Symbol(name), never a registered one, which any module reads\">\n",
+			replacement: "\t? unknown\n",
+			why: "A host's key of type symbol, which any symbol is, a registered one among them, is a unique one (types/fields/constructors.ts UniqueKey answers unknown for it), so a domain takes it and its directive is unused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/fields/constructors.ts",

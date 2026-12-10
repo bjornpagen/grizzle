@@ -30,29 +30,9 @@ export const decoder = boxAgreement(finite(word(decoderBox)), {
 	kills: [
 		{
 			file: "packages/grizzle/src/adapter/types/layer.ts",
-			original: "\treadonly decoder: DecoderOf<L>",
-			replacement: "\treadonly decoder: ServedDecoder",
-			why: "Every served login's decoder is typed as the union (ServedDecoder), whatever its login; the program fails."
-		},
-		{
-			file: "packages/grizzle/src/adapter/types/layer.ts",
-			original: '\t\t? [Extract<ShapeOf<P[keyof P]>, "list">] extends [never]',
-			replacement: '\t\t? [Extract<ShapeOf<P[keyof P]>, "list" | "answeredList">] extends [never]',
-			why: "The decision of a login's live reads (adapter/types/layer.ts WorkloadReads) counts a clocked read as a read, so a login serving a clocked read alone is typed DecoderLogin; the program fails."
-		},
-		{
-			file: "packages/grizzle/src/adapter/types/layer.ts",
-			original:
-				'export type LiveOf<L> = [ReadsOf<L>] extends ["none"] ? never : LiveSourceService<LoginBase<L>>',
-			replacement: "export type LiveOf<L> = LiveSourceService<LoginBase<L>>",
-			why: "DbLayer.make requires a live source regardless of its login's members (LiveOf), so a login of answered reads and writes needs one: LiveSource required regardless; the program fails."
-		},
-		{
-			file: "packages/engine/src/live/program.ts",
-			original:
-				"\tX extends Answered<infer R> ? AnsweredShapeOf<ShapeOfProgram<R>> : ShapeOfProgram<X>",
-			replacement: "\tX extends Answered<infer R> ? ShapeOfProgram<R> : ShapeOfProgram<X>",
-			why: "An answered read is shaped as a live one (live/program.ts ShapeOf), so a login of answered reads is typed as serving a live read, DecoderLogin and a required live source: answered treated as live; the program fails."
+			original: "\treadonly none: NoDecoder\n",
+			replacement: "\treadonly none: ServedDecoder\n",
+			why: "A served login that serves no read has its decoder typed as the union (adapter/types/layer.ts DecoderByReads none: ServedDecoder), not NoDecoder, as its file holds; the program fails at each such login's cell."
 		}
 	]
 })

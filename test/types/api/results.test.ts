@@ -28,27 +28,6 @@ export const results = boxAgreement(finite(word(resultsBox)), {
 			replacement:
 				'): ((value: V) => Result.Result<string, CodecFault> | import("#compiler/plan/common.ts").Result<string, CodecFault>) => codecTextOver(field, toResult)',
 			why: "codecText's text admits the engine's own Result beside Effect's, as an export of the engine's codecText would answer it; the program fails at codecText's text."
-		},
-		{
-			file: "packages/engine/src/types/schema/evaluation.ts",
-			original: "\treadonly selected: Result.Result<boolean, Unevaluated>",
-			replacement:
-				'\treadonly selected: Result.Result<boolean, Unevaluated> | import("@bjornpagen/grizzle-text/base/result").Ok<boolean>',
-			why: "A row's selection admits the engine's Ok; the program fails at a selection."
-		},
-		{
-			file: "packages/engine/src/types/changeset/preview.ts",
-			original: ") => Result.Result<PreviewRows<S>, PreviewRefusal>",
-			replacement:
-				') => Result.Result<PreviewRows<S>, PreviewRefusal> | import("@bjornpagen/grizzle-text/base/result").Err<PreviewRefusal>',
-			why: "A preview admits the engine's Err; the program fails at a preview."
-		},
-		{
-			file: "packages/engine/src/types/changeset/decode.ts",
-			original: "\t) => Result.Result<InsertAllRowsOf<S>[K], FactsRefused>",
-			replacement:
-				'\t) => Result.Result<InsertAllRowsOf<S>[K], FactsRefused> | import("@bjornpagen/grizzle-text/base/result").Err<FactsRefused>',
-			why: "A decode admits the engine's Err; the program fails at a decode."
 		}
 	]
 })

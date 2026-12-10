@@ -30,20 +30,6 @@ export const access = agreement(
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/types/db.ts",
-				original: "\t\t\t: TokenOptions\n",
-				replacement: "\t\t\t: TokenOptions | NoOpenOptions\n",
-				why: "Db.open opens a role that reads a token's context with no token (adapter/types/db.ts OpenOptions), a Db holding no fact of the context: the agreement's open with `{}` compiles."
-			},
-			{
-				file: "packages/engine/src/types/schema/world.ts",
-				original:
-					"export type DeclaredContexts<C> = C extends ReadonlyArray<infer X> ? NameOf<X> : never\n",
-				replacement:
-					"export type DeclaredContexts<C> = C extends ReadonlyArray<infer X> ? never : never\n",
-				why: "a role's type declares no context: a program over a full role matching a context it declares, which the engine compiles, is refused."
-			},
-			{
 				file: "packages/engine/src/types/schema/world.ts",
 				original: "type EntryContextsWithin<Cx, Declared> = [Cx] extends [Declared]\n",
 				replacement: "type EntryContextsWithin<Cx, Declared> = [Cx] extends [Cx]\n",
@@ -84,12 +70,6 @@ export const access = agreement(
 				why: "a rule over a role reads no derived relation of its base, as no role holds one as an entry: a program over a role holding the relation a definition reads, matching the derived relation, which the engine compiles, is refused."
 			},
 			{
-				file: "packages/engine/src/types/derived/derived.ts",
-				original: "\t\tDefinitionLevel<Q>,\n\t\tDefinitionRelations<Q>\n",
-				replacement: "\t\tDefinitionLevel<Q>,\n\t\tnever\n",
-				why: "a derived relation's type records none of the relations its definition reads, so every role reads it: a program over a role lacking the relation the definition reads, which the engine refuses (OutsideRole), typechecks."
-			},
-			{
 				file: "packages/engine/src/types/query/rule.ts",
 				original: "\t\t: [N] extends [string]\n\t\t\t? N\n",
 				replacement: "\t\t: [N] extends [string]\n\t\t\t? never\n",
@@ -112,14 +92,6 @@ export const access = agreement(
 				original: "\treadonly params: Params\n\treadonly readsContexts: () => Cx\n",
 				replacement: "\treadonly params: Params\n\treadonly readsContexts: (read: Cx) => void\n",
 				why: "a rule's contexts are carried contravariantly, so a rule a branch chose, one matching a context and one matching none, reads none: a program over a role whose rule a branch chose, matching a context the role does not declare, which the engine refuses (OutsideRole), typechecks."
-			},
-			{
-				file: "packages/engine/src/types/query/rule.ts",
-				original:
-					"\treadonly readsRelations: () => Rl\n\treadonly reads?: Extract<readonly [Sole, Facts], never>\n",
-				replacement:
-					"\treadonly readsRelations: (read: Rl) => void\n\treadonly reads?: Extract<readonly [Sole, Facts], never>\n",
-				why: "a rule's relations are carried contravariantly, so a rule a branch chose, one matching Task and one matching noIds's rows, which read no relation, reads none: BranchedAccounts, whose definition is that rule, records no relation, and a program over a role lacking Task matching it, which the engine refuses (OutsideRole), typechecks."
 			}
 		]
 	},

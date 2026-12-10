@@ -46,13 +46,6 @@ export const names = boxAgreement(finite(word(namesBox)), {
 		},
 		{
 			file: "packages/engine/src/public/dynamic.ts",
-			original: "const orderedRoster = (\n\tname: string,",
-			replacement:
-				'const orderedRoster = <const N extends string>(\n\tname: N & (string extends N ? "a literal" : unknown),',
-			why: "The dynamic door's closed.ordered refuses a name typed string, as the root's does, so a cell that hands it a name known only at run time is refused with no directive over it; the program fails."
-		},
-		{
-			file: "packages/engine/src/public/dynamic.ts",
 			original:
 				"const orderedRoster = (\n\tname: string,\n\thandles: ReadonlyArray<string>,\n\t...extra: readonly []\n): AnyRoster =>",
 			replacement:

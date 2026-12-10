@@ -22,15 +22,17 @@ export const anchor = boxAgreement(finite(word(anchorBox)), {
 	kills: [
 		{
 			file: "packages/engine/src/live/program.ts",
-			original: '\t| { readonly kind: "at"; readonly position: number }',
-			replacement: '\t| { readonly kind: "at"; readonly position: number | string }',
-			why: "A position of text is an anchor's, which the runtime refuses; the program fails at the cell of a position of text."
+			original: "type WindowFrom<P> = WindowInput<P>\n",
+			replacement:
+				'type WindowFrom<P> =\n\t| WindowInput<P>\n\t| (Input<P, NoFacts> & {\n\t\t\treadonly window: { readonly anchor: { readonly kind: "at"; readonly position: number | string }; readonly size: number }\n\t  })\n',
+			why: "A paged member's window takes a position of text (live/program.ts WindowFrom, what a caller's window must be), which the runtime refuses; the program fails at the cell of a position of text."
 		},
 		{
 			file: "packages/engine/src/live/program.ts",
-			original: '\t| { readonly kind: "at"; readonly position: number }',
-			replacement: '\t| { readonly kind: "at"; readonly position?: number }',
-			why: "An anchor at no position is a window's, which the runtime refuses; the program fails at the cell at no position."
+			original: "type WindowFrom<P> = WindowInput<P>\n",
+			replacement:
+				'type WindowFrom<P> =\n\t| WindowInput<P>\n\t| (Input<P, NoFacts> & {\n\t\t\treadonly window: { readonly anchor: { readonly kind: "at"; readonly position?: number }; readonly size: number }\n\t  })\n',
+			why: "A paged member's window takes an anchor at no position (live/program.ts WindowFrom, what a caller's window must be), which the runtime refuses; the program fails at the cell at no position."
 		}
 	]
 })
