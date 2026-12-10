@@ -1057,7 +1057,7 @@ Import each entry as a namespace (`import * as g from "@bjornpagen/grizzle"`, `g
 | `@bjornpagen/grizzle/client` | `gClient` | Browser-safe typed HTTP client over a login's OpenAPI document: `clientOf`, `clientCalls`, `handlerClient`. |
 | `@bjornpagen/grizzle/compile` | `gCompile` | In-process compiler tools for tests: `compileServed`, `compileServedMoved`, `insertPreview`, `rowEvaluator`, `lawsOf`, `indexesOf`, `plannedQueriesOf`. |
 | `@bjornpagen/grizzle/dynamic` | `gDynamic` | Builders for relations, rosters, and `records` whose names are determined at runtime. |
-| `@bjornpagen/grizzle/locks` | `gLocks` | `migrationLocks`: peak lock demand of a migrations directory for sizing `max_locks_per_transaction`. |
+| `@bjornpagen/grizzle/locks` | `gLocks` | `migrationLocks`: peak lock demand of a migrations directory; `maxLocksPerTransactionFor`, `maxConnectionsFor`, `lockTableCapacity`: PostgreSQL's lock-table law, to size a cluster by that demand. |
 | `@bjornpagen/grizzle/deploy` | `gDeploy` | `migrate`, `drift`, `roles`, `uninstall`: the commands over a configuration's committed migrations as Effects over its `Deployment`, the command line's own code path, refused with `CliError` or `MigrateError`. |
 
 ## CLI, configuration and connecting

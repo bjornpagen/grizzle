@@ -528,8 +528,12 @@ run. A migration of a schema that holds no proof counts its drift check too, whi
 beside the schema in one transaction, none proven: its first migration, and one after a migration whose drift check
 recorded nothing it proved, refused or interrupted. Every other session's locks share the table and are not counted: a server where
 several migrations or test installs run at once needs the count for each, and a test cluster whose workers each install
-the schema sizes its members by the count times the workers a member serves (`migrationLocks` of
-`@bjornpagen/grizzle/locks` reads a migrations directory's largest count). A file edited past its record and a custom
+the schema sizes its members by the count times the workers a member serves. `@bjornpagen/grizzle/locks` holds both
+halves: `migrationLocks` reads a migrations directory's largest count, as the commands read the directory (a hidden
+entry or an empty directory is no installation, and adds no lock), and the law above, `lockTableCapacity` of the six
+`LockTableSettings` and its `lockTableFormula`, and the least `maxLocksPerTransactionFor` or `maxConnectionsFor` that
+holds a count, the functions LockTableShort states its fix by, so a cluster's specification never restates the
+formula. A file edited past its record and a custom
 migration's file state none, since no count read their statements; a statement the server still refuses for want of
 shared memory stops with SQLSTATE 53200, rolled back whole: the refusal (LockTableExhausted) keeps PostgreSQL's message,
 names `max_locks_per_transaction`, and states the six settings it read from the server.

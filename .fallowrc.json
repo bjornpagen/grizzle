@@ -239,7 +239,7 @@
 			{
 				"name": "committed-cli",
 				"patterns": [
-					"packages/grizzle/src/cli/{args,committed,config,connection,errors,files,files-check,migrate,names,phases,refusals,renames,report,usage}.ts"
+					"packages/grizzle/src/cli/{args,committed,config,connection,errors,files,files-check,locks,migrate,names,phases,refusals,renames,report,usage}.ts"
 				]
 			},
 			{
@@ -251,11 +251,13 @@
 				"patterns": ["packages/grizzle/src/cli/{bin,main,run}.ts"]
 			},
 			{
-				// @bjornpagen/grizzle/deploy: the commands over the committed files as Effects (cli/migrate.ts), which loads what
-				// those commands load and no more: its rule is committed-cli's, and committed-cli by value, so it loads no schema and
-				// no compiler, as the bin running them does not.
+				// @bjornpagen/grizzle/deploy: the commands over the committed files as Effects (cli/migrate.ts), and
+				// @bjornpagen/grizzle/locks: the lock demand a migrations directory states, read by the commands' one reading of it
+				// (cli/locks.ts), and the lock table's law (adapter/migrate/locks.ts). Each loads what those commands load and no
+				// more: its rule is committed-cli's, and committed-cli by value, so it loads no schema and no compiler, as the bin
+				// running them does not.
 				"name": "deploy-entry",
-				"patterns": ["packages/grizzle/src/deploy.ts"]
+				"patterns": ["packages/grizzle/src/{deploy,locks}.ts"]
 			},
 			{
 				// What generate and check load beyond the commands over the committed files (committed-install): drafting and
@@ -293,20 +295,17 @@
 				]
 			},
 			{
-				// The one compile of a login's workload, which only the command line and the compile and locks entries run,
-				// whose served file generate writes and check holds to it, the queries a call of it may plan, which the compile
-				// entry projects (adapter/served/planned.ts, @bjornpagen/grizzle/compile plannedQueriesOf), and the lock demand
-				// a migrations directory states (@bjornpagen/grizzle/locks). The shell's migration, drift, role and manifest
-				// readers and its reader of a committed snapshot are committed-adapter-install's.
+				// The one compile of a login's workload, which only the command line and the compile entry run, whose served file
+				// generate writes and check holds to it, and the queries a call of it may plan, which the compile entry projects
+				// (adapter/served/planned.ts, @bjornpagen/grizzle/compile plannedQueriesOf). The shell's migration, drift, role
+				// and manifest readers and its reader of a committed snapshot are committed-adapter-install's.
 				"name": "adapter-install",
 				"patterns": [
 					"packages/grizzle/src/adapter/public/compile.ts",
-					"packages/grizzle/src/adapter/public/locks.ts",
 					"packages/grizzle/src/adapter/served/compile.ts",
 					"packages/grizzle/src/adapter/served/planned.ts",
 					"packages/grizzle/src/adapter/served/project.ts",
-					"packages/grizzle/src/compile.ts",
-					"packages/grizzle/src/locks.ts"
+					"packages/grizzle/src/compile.ts"
 				]
 			},
 			{

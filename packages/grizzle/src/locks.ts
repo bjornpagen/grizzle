@@ -1,7 +1,18 @@
 /**
  * @bjornpagen/grizzle/locks, read as gLocks: the locks one transaction of `grizzle migrate` holds installing a
- * migrations directory, at most, as its folders state them, which a test cluster's specification sizes its members'
- * max_locks_per_transaction by (the testing library's localCluster), so a cluster that installs the schema in every
- * test file holds what each install takes.
+ * migrations directory, at most, as its folders state them (migrationLocks), and PostgreSQL's law of the lock table that
+ * holds them, by which `grizzle migrate` refuses a server too small (LockTableShort): its capacity from the six settings
+ * that size it (LockTableSettings, lockTableCapacity, lockTableFormula), and the least max_locks_per_transaction or
+ * max_connections at which a server holds a demand (maxLocksPerTransactionFor, maxConnectionsFor). A cluster's
+ * specification sizes its members by these, a test cluster's by the demand times the transactions that run at once, so
+ * no consumer restates the formula. It loads what the commands over the committed files load and no more: no schema, no
+ * compiler.
  */
-export { migrationLocks } from "#adapter/public/locks.ts"
+export { migrationLocks } from "#cli/locks.ts"
+export {
+	type LockTableSettings,
+	lockTableCapacity,
+	lockTableFormula,
+	maxConnectionsFor,
+	maxLocksPerTransactionFor
+} from "#adapter/migrate/locks.ts"

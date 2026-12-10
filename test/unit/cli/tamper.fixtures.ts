@@ -13,11 +13,11 @@ import {
 	Order,
 	String as Str
 } from "effect"
-import { migrationLocks } from "#adapter/public/locks.ts"
 import { check } from "#cli/check.ts"
 import { committedInstallations } from "#cli/committed.ts"
 import { type ChainBreak, CliError, type CliStage, type TreeRefused } from "#cli/errors.ts"
 import { checkFiles } from "#cli/files-check.ts"
+import { migrationLocks } from "#cli/locks.ts"
 import type { refusalText } from "#cli/refusals.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
@@ -810,7 +810,7 @@ export const decidedNeed = {
  * of meta.json's readers, which all decode it through its seal (render/folder.ts readMeta): generate's committed tree,
  * refused at `snapshot` with ChainRefused `unreadableMeta` naming the folder; check, and migrate's reading before it
  * connects (files-check.ts checkFiles), each finding `unreadableMeta` at the folder's meta.json, and migrate itself refused
- * before connecting; and the lock report (adapter/public/locks.ts migrationLocks), refused. The copy as drafted is read by every one of them first.
+ * before connecting; and the lock report (cli/locks.ts migrationLocks), refused. The copy as drafted is read by every one of them first.
  */
 export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 	Effect.scoped(

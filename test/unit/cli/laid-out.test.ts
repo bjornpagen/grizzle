@@ -23,9 +23,9 @@
  *
  * A third property holds every reader of a laid-out file to its name's layout (adapter/boundary/laid-out.ts layouts,
  * isLaidOut): a schema's manifest.json that is a directory, or its snapshot.json laid out in parts, which generate never
- * writes, is refused by the schema's directory's reading (cli/files.ts readSchemaTree) and by the lock report
- * (adapter/public/locks.ts migrationLocks), the report's refusal a MalformedArtifact of the file, never a failed read of
- * a directory as a file nor a snapshot it never reads.
+ * writes, is refused by the schema's directory's reading (cli/files.ts readSchemaTree), and so by the lock report
+ * (cli/locks.ts migrationLocks), which reads the directory by the commands' one reading of it, never a failed read of a
+ * directory as a file nor a snapshot it never reads.
  */
 
 import { chunksOf, chunkUnits, joinedParts, partsOf } from "@bjornpagen/grizzle-text/chunks"
@@ -43,7 +43,6 @@ import {
 	Result,
 	String as Str
 } from "effect"
-import { migrationLocks } from "#adapter/public/locks.ts"
 import {
 	commitFolder,
 	commitSnapshotFiles,
@@ -53,6 +52,7 @@ import {
 	stagingArea,
 	unsplitWithin
 } from "#cli/files.ts"
+import { migrationLocks } from "#cli/locks.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { sha256ChunksHex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
@@ -403,7 +403,6 @@ export const everyReaderOfALaidOutFileHoldsItToItsNamesLayout = property.exhaust
 					const migrations = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-mislaid-" })
 					const directory = path.join(migrations, "s")
 					yield* fs.makeDirectory(directory)
-					const artifact = x === "manifest.json a directory" ? "manifest" : "snapshot"
 					if (x === "manifest.json a directory") {
 						yield* fs.writeFileString(path.join(directory, snapshotFileName), "{}")
 						yield* fs.makeDirectory(path.join(directory, manifestFileName))
@@ -421,16 +420,11 @@ export const everyReaderOfALaidOutFileHoldsItToItsNamesLayout = property.exhaust
 						`${x}: the schema's directory reads`
 					)
 					const locks = yield* Effect.result(migrationLocks(migrations))
-					const refused = Result.isFailure(locks)
-						? locks.failure._tag === "CompileError" &&
-							locks.failure.reason._tag === "MalformedArtifact"
-							? `MalformedArtifact of ${locks.failure.reason.artifact}`
-							: locks.failure._tag
-						: "read"
-					assert.equal(
-						refused,
-						`MalformedArtifact of ${artifact}`,
-						`${x}: the lock report refuses it as a MalformedArtifact of ${artifact}`
+					assert.ok(
+						Result.isFailure(locks) &&
+							locks.failure._tag === "CliError" &&
+							locks.failure.reason._tag === "TreeRefused",
+						`${x}: the lock report refuses it as the schema's directory's reading does, by the one reading of the directory`
 					)
 				})
 			),
@@ -441,16 +435,10 @@ export const everyReaderOfALaidOutFileHoldsItToItsNamesLayout = property.exhaust
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/boundary/laid-out.ts",
-				original: "\t\tif (!(yield* isLaidOut(directory, file, layout))) {",
-				replacement: "\t\tif (false) {",
-				why: "The lock report reads a manifest.json that is a directory as a file, and fails as a read of it, not as a malformed manifest."
-			},
-			{
-				file: "packages/grizzle/src/adapter/public/locks.ts",
-				original: "\tif (Arr.some(entries, (entry) => isEntryOf(entry, snapshotFileName))) {",
-				replacement: "\tif (yield* fs.exists(path.join(directory, snapshotFileName))) {",
-				why: "The lock report reads a snapshot.json in parts as no snapshot, and counts no replay of it."
+				file: "packages/grizzle/src/cli/locks.ts",
+				original: "\tconst installations = yield* committedInstallations(directory)\n",
+				replacement: "\tconst installations = yield* Effect.succeed([])\n",
+				why: "The lock report reads no installation of the directory, so it counts none and refuses no malformed one."
 			}
 		]
 	}
