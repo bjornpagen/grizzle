@@ -778,10 +778,13 @@ export const exprKey = (expr: Expr): IndexKey => ({
 })
 
 /** An unaliased target. */
-export const target = (expr: Expr): Target => ({ expr, alias: undefined })
+export const target = (expr: Expr): Target => ({ expr, name: { kind: "derived" } })
 
 /** `expr AS alias`. */
-export const targetAs = (expr: Expr, alias: string): Target => ({ expr, alias })
+export const targetAs = (expr: Expr, alias: string): Target => ({
+	expr,
+	name: { kind: "as", alias }
+})
 
 export const table = (schema: string, name: string, alias: string): FromSource => ({
 	kind: "table",
@@ -793,7 +796,7 @@ export const table = (schema: string, name: string, alias: string): FromSource =
 export const cteRef = (name: string): FromSource => ({
 	kind: "cte",
 	name,
-	alias: undefined,
+	alias: { kind: "own" },
 	rows: "operand"
 })
 
@@ -801,7 +804,7 @@ export const cteRef = (name: string): FromSource => ({
 export const cteRefAs = (name: string, alias: string): FromSource => ({
 	kind: "cte",
 	name,
-	alias,
+	alias: { kind: "as", alias },
 	rows: "operand"
 })
 
@@ -1280,7 +1283,7 @@ export const definedCte = (
 export const definedRefAs = (defined: DefinedCte, alias: string): FromSource => ({
 	kind: "cte",
 	name: defined.name,
-	alias,
+	alias: { kind: "as", alias },
 	rows: defined.rows
 })
 
@@ -1386,7 +1389,7 @@ export const calledAlone = (fn: ObjectName): Select =>
 					{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "VOLATILE" },
 					[]
 				),
-				alias: undefined
+				name: { kind: "derived" }
 			}
 		],
 		[],

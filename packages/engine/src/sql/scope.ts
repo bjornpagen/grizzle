@@ -23,6 +23,7 @@ import {
 	type SeekBinding,
 	type SelectCore,
 	selectNames,
+	sourceQualifier,
 	type SqlStatement,
 	type TableConstraint,
 	type Target,
@@ -930,7 +931,7 @@ class ScopeWalk {
 			}
 			case "cte": {
 				const cte = this.#cte(source.name, "name")
-				this.#bind(frame, source.alias ?? source.name, cte?.columns, "alias", cte?.cte)
+				this.#bind(frame, sourceQualifier(source), cte?.columns, "alias", cte?.cte)
 				return
 			}
 			case "enclosing": {

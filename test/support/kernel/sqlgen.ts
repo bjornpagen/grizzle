@@ -1620,7 +1620,7 @@ const queryOf = (
 	const names = [...publicNames.slice(start), ...publicNames.slice(0, start)]
 	const body: SetCore =
 		top && d.keep("public names")
-			? mapTargets(c.core, (t, i) => ({ ...t, alias: names[i] ?? `c${i + 1}` }))
+			? mapTargets(c.core, (t, i) => targetAs(t.expr, names[i] ?? `c${i + 1}`))
 			: c.core
 	const order = d.keep("order by") || c.leading.length > 0 ? orderOf(d, c.orderable, c.leading) : []
 	return { select: query(body, order), types: c.types }

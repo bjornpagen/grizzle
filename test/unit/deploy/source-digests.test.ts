@@ -145,8 +145,8 @@ export const everyRecordedSourceDigestsTheBodyItsCreateFunctionWritesWhereverItI
 			},
 			{
 				file: "packages/engine/src/sql/print-once.ts",
-				original: "\t\t\t\talias: source.alias ?? cte.name,\n",
-				replacement: `\t\t\t\talias: \`\${source.alias ?? cte.name}_\${String(Reflect.set(globalThis, "printedAliases", Number(Reflect.get(globalThis, "printedAliases") ?? 0) + 1) && Reflect.get(globalThis, "printedAliases"))}\`,\n`,
+				original: '\t\t\t\talias: source.alias.kind === "as" ? source.alias.alias : cte.name,\n',
+				replacement: `\t\t\t\talias: \`\${source.alias.kind === "as" ? source.alias.alias : cte.name}_\${String(Reflect.set(globalThis, "printedAliases", Number(Reflect.get(globalThis, "printedAliases") ?? 0) + 1) && Reflect.get(globalThis, "printedAliases"))}\`,\n`,
 				why: "A shared alias counter: an alias numbered by every print before it, so a function printed alone, or after others, prints other bytes than its first print, which its record digests."
 			},
 			{

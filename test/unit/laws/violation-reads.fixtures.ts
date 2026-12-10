@@ -16,12 +16,13 @@ import {
 	schema,
 	select
 } from "#compiler/public/schema.ts"
-import type {
-	FromSource,
-	ObjectName,
-	OperandBody,
-	OperandSelect,
-	SelectCore
+import {
+	type FromSource,
+	type ObjectName,
+	type OperandBody,
+	type OperandSelect,
+	type SelectCore,
+	statedSourceAlias
 } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import type { Relation } from "#compiler/types/schema/relation.ts"
@@ -374,9 +375,10 @@ const aliasesOf = (query: OperandSelect): ReadonlySet<string> =>
 	new Set(
 		Arr.flatMap(queriesOf(query), (q) =>
 			Arr.flatMap(bodyCores(q.body), (core) =>
-				Arr.flatMap(sourcesOf(core), (source) =>
-					"alias" in source && typeof source.alias === "string" ? [source.alias] : []
-				)
+				Arr.flatMap(sourcesOf(core), (source) => {
+					const alias = statedSourceAlias(source)
+					return alias === undefined ? [] : [alias]
+				})
 			)
 		)
 	)

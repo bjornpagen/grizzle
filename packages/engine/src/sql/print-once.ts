@@ -158,7 +158,7 @@ const inPlaceHooks = (chosen: ReadonlyMap<string, Cte>): AstHooks => {
 			return {
 				kind: "derived",
 				query: transformQuery(query, hooks),
-				alias: source.alias ?? cte.name,
+				alias: source.alias.kind === "as" ? source.alias.alias : cte.name,
 				lateral: false
 			}
 		}

@@ -118,8 +118,8 @@ export const aFoldedStatementAnswersItsUnfoldedTwinsNamesAndRowsAndItsTextAddsNo
 			{
 				file: "packages/engine/src/sql/print.ts",
 				original:
-					"\t\t\t: [{ at, expr: read.expr, alias: t.alias ?? (named && !kept ? t.expr.column : undefined) }]",
-				replacement: "\t\t\t: [{ at, expr: read.expr, alias: t.alias }]",
+					'\t\t\t\t\t\tname:\n\t\t\t\t\t\t\tt.name.kind === "derived" && named && !kept\n\t\t\t\t\t\t\t\t? { kind: "as" as const, alias: t.expr.column }\n\t\t\t\t\t\t\t\t: t.name\n',
+				replacement: "\t\t\t\t\t\tname: t.name\n",
 				why: "A fold read by name loses its columns' names: the statement's rows are named by the inner targets, and an ORDER BY over a parenthesized body names columns it no longer has."
 			},
 			{

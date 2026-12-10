@@ -31,18 +31,19 @@ import { sessionTypeRef } from "#compiler/ir/physical.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { byLanguage } from "#compiler/physical/ddl/row-functions.ts"
-import type {
-	ColumnDefinition,
-	CreateRowType,
-	Expr,
-	FromSource,
-	ObjectName,
-	OperandSelect,
-	PlDeclaration,
-	PlRecord,
-	PlStatement,
-	SelectCore,
-	TransitionTable
+import {
+	type ColumnDefinition,
+	type CreateRowType,
+	type Expr,
+	type FromSource,
+	type ObjectName,
+	type OperandSelect,
+	type PlDeclaration,
+	type PlRecord,
+	type PlStatement,
+	type SelectCore,
+	sourceQualifier,
+	type TransitionTable
 } from "#compiler/sql/ast.ts"
 import { clauseFree, selectColumns, transitionTables } from "#compiler/sql/ast.ts"
 import {
@@ -268,7 +269,7 @@ const rowsInto = (
 							right,
 							schema: undefined
 						})),
-						alias: undefined
+						name: { kind: "derived" }
 					}
 				],
 				from,
@@ -832,7 +833,7 @@ export const selectionsMade = (
 						"oneRow",
 						emptied.map((_, k) => ({
 							expr: lit.text("{}", deltaArrayType(schema, delta)),
-							alias: `c${k + 1}`
+							name: { kind: "as", alias: `c${k + 1}` }
 						})),
 						[],
 						[]
@@ -847,10 +848,10 @@ export const selectionsMade = (
 					...provedCore(
 						"grouped",
 						[
-							{ expr: col("r1", column), alias: "c1" },
+							{ expr: col("r1", column), name: { kind: "as", alias: "c1" } },
 							{
 								expr: call("array_agg", [deltaRowOf(schema, delta, attributesAt(delta, "r1"))]),
-								alias: "c2"
+								name: { kind: "as", alias: "c2" }
 							}
 						],
 						[unnested(deltaVariable(delta), "r1")],
@@ -1091,7 +1092,7 @@ const fromArray = (
 ): FromSource => ({
 	kind: "function",
 	call: call("unnest", [{ kind: "plVar", name: variable }]),
-	alias: source.alias ?? source.name,
+	alias: sourceQualifier(source),
 	columns: {
 		kind: "named",
 		names: of.delta.columns.map((_, at) => `c${at + 1}`),
@@ -1105,7 +1106,7 @@ const fromArray = (
 const heldRead = (source: FromSource, selections: DeltaSelections): HeldRead | undefined => {
 	if (source.kind === "cte") {
 		const of = selections.delta(source.name)
-		const alias = source.alias ?? source.name
+		const alias = sourceQualifier(source)
 		return of === undefined
 			? undefined
 			: {

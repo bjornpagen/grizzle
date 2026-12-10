@@ -1,8 +1,8 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
-	clauseFree,
 	type Among,
+	clauseFree,
 	countsOf,
 	type Expr,
 	type Fence,
@@ -13,13 +13,14 @@ import {
 	overRowsOf,
 	type PlBlock,
 	returnsSet,
-	type SelectCore,
 	selectColumns,
+	type SelectCore,
+	sourceQualifier,
 	type SqlStatement,
 	type Target,
 	targetColumnName
 } from "#compiler/sql/ast.ts"
-import { and, distinctConjuncts, operandSelect } from "#compiler/sql/build.ts"
+import { and, distinctConjuncts, operandSelect, targetAs } from "#compiler/sql/build.ts"
 import { distinctAmong } from "#compiler/sql/identity.ts"
 import { freeRelations } from "#compiler/sql/scope.ts"
 import {
@@ -283,9 +284,8 @@ const declaredAliases = (from: ReadonlyArray<FromItem>): ReadonlySet<string> =>
 		)
 	)
 
-/** The name a FROM source's columns are read under: its alias, or a CTE's own name where it has none. */
-const sourceAlias = (source: FromSource): ReadonlyArray<string> =>
-	source.alias !== undefined ? [source.alias] : source.kind === "cte" ? [source.name] : []
+/** The name a FROM source's columns are read under (sql/ast.ts sourceQualifier). */
+const sourceAlias = (source: FromSource): ReadonlyArray<string> => [sourceQualifier(source)]
 
 /**
  * Whether a target keeps the level of a call over rows its reader reads it in: it reads a column of the sub-query's
@@ -410,7 +410,7 @@ const namesKept = (rewritten: SelectCore, original: SelectCore): SelectCore => {
 	const kept = (t: Target, i: number): Target => {
 		const before = original.targets[i]
 		const name = before === undefined ? undefined : targetColumnName(before)
-		return name !== undefined && targetColumnName(t) !== name ? { ...t, alias: name } : t
+		return name !== undefined && targetColumnName(t) !== name ? targetAs(t.expr, name) : t
 	}
 	return rewritten.distinct === false
 		? { ...rewritten, targets: rewritten.targets.map(kept) }

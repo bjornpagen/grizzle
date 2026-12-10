@@ -1,4 +1,4 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
@@ -17,7 +17,7 @@ import {
 	type SelectCore,
 	type SetOperand
 } from "#compiler/sql/ast.ts"
-import { mapTargets, withArms } from "#compiler/sql/build.ts"
+import { mapTargets, targetAs, withArms } from "#compiler/sql/build.ts"
 
 /**
  * Single-assignment SQL names.
@@ -315,7 +315,11 @@ const renameCore = (
 	heading: ReadonlyArray<string>
 ): Result.Result<SelectCore, CompileError> =>
 	c.targets.length === heading.length
-		? Result.ok(mapTargets(c, (target, i) => ({ expr: target.expr, alias: heading[i] })))
+		? Result.ok(
+				mapTargets(c, (target, i) =>
+					targetAs(target.expr, defined(heading[i], "a heading name for each target"))
+				)
+			)
 		: Result.err(
 				malformedDescription(
 					SourceLoc("sql outermost select", []),
@@ -424,7 +428,12 @@ export const namedBody = (body: CteBody, names: ReadonlyArray<string>): CteBody 
 			`a name for each of a data-modifying statement's ${body.returning.length} RETURNING targets, not ${names.length}`
 		)
 	}
-	return { ...body, returning: body.returning.map((t, i) => ({ expr: t.expr, alias: names[i] })) }
+	return {
+		...body,
+		returning: body.returning.map((t, i) =>
+			targetAs(t.expr, defined(names[i], "a name for each RETURNING target"))
+		)
+	}
 }
 
 /**

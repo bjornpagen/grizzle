@@ -298,9 +298,9 @@ export const aWholeRulesStatementsReadEveryDeltaAsAnArray = property.exhaust(fin
 		{
 			file: "packages/engine/src/physical/ddl/deltas.ts",
 			original:
-				'\tkind: "function",\n\tcall: call("unnest", [{ kind: "plVar", name: variable }]),\n\talias: source.alias ?? source.name,\n',
+				'\tkind: "function",\n\tcall: call("unnest", [{ kind: "plVar", name: variable }]),\n\talias: sourceQualifier(source),\n',
 			replacement:
-				'\tkind: "table",\n\ttable: { schema: "pg_temp", name: of.delta.name },\n\talias: source.alias ?? source.name,\n',
+				'\tkind: "table",\n\ttable: { schema: "pg_temp", name: of.delta.name },\n\talias: sourceQualifier(source),\n',
 			why: "The judge's statements read a session's delta table, as before the log, so a session stands it up at its first write, writing the catalog, and every plan that reads it is made again after each emptying; the property fails."
 		}
 	]

@@ -10,8 +10,9 @@ import {
 	nameKey,
 	type OperandBody,
 	type OperandSelect,
-	selectColumns,
 	type Select,
+	selectColumns,
+	sourceQualifier,
 	storedColumnKey,
 	type StoredColumnKey
 } from "#compiler/sql/ast.ts"
@@ -85,7 +86,7 @@ class Delivered {
 						this.#items.set(item.alias, item)
 						return
 					case "cte":
-						this.#items.set(item.alias ?? item.name, item)
+						this.#items.set(sourceQualifier(item), item)
 						return
 					case "joins":
 						return

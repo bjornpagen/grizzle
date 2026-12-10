@@ -3,7 +3,13 @@
  * are one, and the core a builder restricts by memberships, each once.
  */
 
-import type { Among, Select, SelectCore } from "#compiler/sql/ast.ts"
+import {
+	type Among,
+	renamedSourceAlias,
+	type Select,
+	type SelectCore,
+	statedSourceAlias
+} from "#compiler/sql/ast.ts"
 import { amongRows, exprText, structuralText } from "#compiler/sql/build.ts"
 import { identityHooks, transformSelect } from "#compiler/sql/transform.ts"
 
@@ -16,8 +22,9 @@ const declaredPlaces = (rows: Select): ReadonlyMap<string, string> => {
 	transformSelect(rows, {
 		...identityHooks,
 		fromSource: (source) => {
-			if (source.alias !== undefined && !places.has(source.alias)) {
-				places.set(source.alias, `#${places.size}`)
+			const alias = statedSourceAlias(source)
+			if (alias !== undefined && !places.has(alias)) {
+				places.set(alias, `#${places.size}`)
 			}
 			return source
 		}
@@ -48,10 +55,7 @@ export const amongIdentity = (among: Among): string =>
 				const table = places.get(e.table)
 				return table === undefined ? e : { ...e, table }
 			},
-			fromSource: (source) => {
-				const alias = source.alias === undefined ? undefined : places.get(source.alias)
-				return alias === undefined ? source : { ...source, alias }
-			}
+			fromSource: (source) => renamedSourceAlias(source, (alias) => places.get(alias) ?? alias)
 		})
 		return structuralText([a.columns.map((c) => [exprText(c.expr), c.schema ?? null]), rows])
 	})

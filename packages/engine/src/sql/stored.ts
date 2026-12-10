@@ -7,7 +7,8 @@ import {
 	type ObjectName,
 	type OperandBody,
 	type OperandSelect,
-	selectColumns
+	selectColumns,
+	sourceQualifier
 } from "#compiler/sql/ast.ts"
 
 /** A stored column as a statement reads it: by the table or view it is a column of, and its name there. */
@@ -46,7 +47,7 @@ export const originIn = (from: ReadonlyArray<FromItem>, ref: Expr): StoredColumn
 		return undefined
 	}
 	const alias = ref.table
-	const source = sourcesOf(from).find((s) => sourceAlias(s) === alias)
+	const source = sourcesOf(from).find((s) => sourceQualifier(s) === alias)
 	if (source === undefined) {
 		return undefined
 	}
@@ -96,7 +97,3 @@ const sourcesOf = (from: ReadonlyArray<FromItem>): ReadonlyArray<FromSource> =>
 	from.flatMap((item): ReadonlyArray<FromSource> =>
 		item.kind === "joins" ? [item.first, ...item.steps.map((s) => s.source)] : [item]
 	)
-
-/** The name a source's columns are qualified by: its alias, or a CTE's own name where it has none. */
-const sourceAlias = (source: FromSource): string =>
-	source.kind === "cte" ? (source.alias ?? source.name) : source.alias

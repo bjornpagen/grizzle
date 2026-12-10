@@ -24,11 +24,12 @@ import {
 	type OperandSelect,
 	type OrderItem,
 	type PlStatement,
-	selectColumns,
 	type Select,
+	selectColumns,
 	type SelectCore,
 	type SetOperand,
 	type SetOperation,
+	sourceQualifier,
 	type SqlStatement,
 	type TableConstraint,
 	type Target,
@@ -241,7 +242,7 @@ const aliasesOf = (item: FromItem): ReadonlyArray<string> => {
 		case "context":
 			return [item.alias]
 		case "cte":
-			return [item.alias ?? item.name]
+			return [sourceQualifier(item)]
 		case "joins":
 			return [
 				...aliasesOf(item.first),
@@ -668,9 +669,15 @@ const refusedIdentifiers = [Str.repeat(64)("t"), "", "a\u0000b", "\ud800"] as co
 const namesKept = (core: SelectCore, original: SelectCore): SelectCore => {
 	const named = (t: Target, at: number): Target => {
 		const was = original.targets[at]
-		return was === undefined || targetColumnName(t) === targetColumnName(was)
+		if (was === undefined) {
+			return t
+		}
+		const name = targetColumnName(was)
+		return targetColumnName(t) === name
 			? t
-			: { ...t, alias: targetColumnName(was) }
+			: name === undefined
+				? target(t.expr)
+				: targetAs(t.expr, name)
 	}
 	return Arr.isReadonlyArrayNonEmpty(core.targets) &&
 		Arr.some(core.targets, (t, at) => named(t, at) !== t)
@@ -876,17 +883,17 @@ const requiredBreakTable = breakTable([
 						return []
 					}
 					const [first, ...rest] = inner.targets
-					const old = first.alias
-					if (old === undefined) {
+					if (first.name.kind === "derived") {
 						return []
 					}
+					const old = first.name.alias
 					return Arr.map(
 						Arr.filter(
 							["Total", "c07", "col1", "r1", "c", "C1"],
-							(alias) => !Arr.some(rest, (t) => t.alias === alias)
+							(alias) => !Arr.some(rest, (t) => t.name.kind === "as" && t.name.alias === alias)
 						),
 						(alias) => {
-							const targets: NonEmptyReadonlyArray<Target> = [{ ...first, alias }, ...rest]
+							const targets: NonEmptyReadonlyArray<Target> = [targetAs(first.expr, alias), ...rest]
 							const renamed = { ...item, query: { ...item.query, body: { ...inner, targets } } }
 							return transformOperand(
 								{
@@ -922,7 +929,7 @@ const requiredBreakTable = breakTable([
 					return []
 				}
 				const [first, ...rest] = right.targets
-				if (Arr.some(right.targets, (t) => t.alias === undefined)) {
+				if (Arr.some(right.targets, (t) => t.name.kind === "derived")) {
 					return []
 				}
 				return [
@@ -932,7 +939,7 @@ const requiredBreakTable = breakTable([
 							q.body,
 							withLastArm(q.body.arms, {
 								...right,
-								targets: [{ ...first, alias: freshColumn }, ...rest]
+								targets: [targetAs(first.expr, freshColumn), ...rest]
 							})
 						)
 					}
@@ -962,7 +969,7 @@ const requiredBreakTable = breakTable([
 							: { kind: "isTrue", expr: eq(t.expr, t.expr) }
 					)
 				return Arr.flatMap(returning, (t, i) =>
-					t.alias === undefined
+					t.name.kind === "derived"
 						? []
 						: [{ ...cte, query: withReturning(body, returning.with(i, unnamed(t))) }]
 				)
@@ -976,7 +983,9 @@ const requiredBreakTable = breakTable([
 			...noHoles,
 			statement: writes((w) => {
 				const [first, ...rest] = w.returning
-				return first?.alias === undefined ? [] : [withReturning(w, [first, ...rest, first])]
+				return first === undefined || first.name.kind === "derived"
+					? []
+					: [withReturning(w, [first, ...rest, first])]
 			})
 		}
 	},
@@ -1197,10 +1206,10 @@ const requiredBreakTable = breakTable([
 						return []
 					}
 					return Arr.flatMap(targets, (t, i) => {
-						const name = t.alias
-						if (name === undefined || hasParam(t.expr)) {
+						if (t.name.kind === "derived" || hasParam(t.expr)) {
 							return []
 						}
+						const { alias: name } = t.name
 						/** EXCLUDED's column of the output's own name, unaliased: PostgreSQL names it by that column. */
 						const derived = {
 							...item,
@@ -1208,10 +1217,7 @@ const requiredBreakTable = breakTable([
 								...item.query,
 								body: {
 									...inner,
-									targets: replaceNonEmpty(targets, i, {
-										expr: { kind: "excluded", column: name },
-										alias: undefined
-									})
+									targets: replaceNonEmpty(targets, i, target({ kind: "excluded", column: name }))
 								}
 							}
 						}
@@ -1622,7 +1628,7 @@ const requiredBreakTable = breakTable([
 		holes: {
 			...noHoles,
 			fromSource: (item) =>
-				item.kind === "cte" && item.alias !== undefined ? [{ ...item, name: freshRelation2 }] : []
+				item.kind === "cte" && item.alias.kind === "as" ? [{ ...item, name: freshRelation2 }] : []
 		}
 	},
 	{

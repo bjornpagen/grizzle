@@ -4,7 +4,14 @@ import type { Step } from "#compiler/deploy/diff/plan.ts"
 import type { SnapshotTheory } from "#compiler/deploy/snapshot/types.ts"
 import type { NativeColumn } from "#compiler/ir/law.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import type { Expr, FromSource, SqlStatement, Update, With } from "#compiler/sql/ast.ts"
+import {
+	type Expr,
+	type FromSource,
+	sourceQualifier,
+	type SqlStatement,
+	type Update,
+	type With
+} from "#compiler/sql/ast.ts"
 import { ctesOfWith } from "#compiler/sql/ast.ts"
 import { identityHooks, transformExpr, transformStatement } from "#compiler/sql/transform.ts"
 
@@ -102,11 +109,7 @@ const isSubquery = (e: Expr): boolean =>
 
 /** The name a FROM source's columns are read under. */
 const aliasOf = (source: FromSource): string | undefined =>
-	source.kind === "cte"
-		? (source.alias ?? source.name)
-		: "alias" in source
-			? source.alias
-			: undefined
+	source.kind === "cte" ? sourceQualifier(source) : "alias" in source ? source.alias : undefined
 
 /** The columns a subquery reads from outside it: each qualified by a FROM item it does not hold, and each unqualified
  * one, which may name an outer row's. */

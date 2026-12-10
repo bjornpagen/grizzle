@@ -183,7 +183,7 @@ export const deliveredRows = (
 		body: {
 			...rows.body,
 			targets: [
-				...rows.body.targets.map((t) => ({ ...t, alias: undefined })),
+				...rows.body.targets.map((t) => target(t.expr)),
 				target({ ...call("row_number", []), over: windowOf([], rows.orderBy) })
 			]
 		}

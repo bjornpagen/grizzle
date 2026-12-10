@@ -6,7 +6,14 @@ import { Array as Arr, Option, Order } from "effect"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
-import type { Expr, FromItem, FromSource, SelectCore, SqlStatement } from "#compiler/sql/ast.ts"
+import {
+	type Expr,
+	type FromItem,
+	type FromSource,
+	type SelectCore,
+	sourceQualifier,
+	type SqlStatement
+} from "#compiler/sql/ast.ts"
 import { identityHooks, transformExpr, transformStatement } from "#compiler/sql/transform.ts"
 import { decodedQuery, type MatchDesc, type VarDesc } from "#test/support/fixtures/ir/desc.ts"
 import { pickGen } from "#test/support/pick.ts"
@@ -104,7 +111,7 @@ const aliasesOf = (item: FromItem): ReadonlyArray<string> =>
 const aliasOf = (item: FromSource): string => {
 	switch (item.kind) {
 		case "cte":
-			return item.alias ?? item.name
+			return sourceQualifier(item)
 		case "derived":
 		case "enclosing":
 		case "transition":

@@ -253,7 +253,7 @@ const definedBy = (
 		case "transition":
 			return { aliases: [item.alias], columns: [] }
 		case "cte":
-			return { aliases: item.alias === undefined ? [] : [item.alias], columns: [] }
+			return { aliases: item.alias.kind === "own" ? [] : [item.alias.alias], columns: [] }
 		case "derived":
 			return { aliases: [item.alias], columns: selectColumns(item.query) }
 		case "values":

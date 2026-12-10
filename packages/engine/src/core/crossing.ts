@@ -576,7 +576,8 @@ const recordStating = (
 	node: Readonly<Record<string, unknown>>,
 	member: string,
 	value: unknown
-): Readonly<Record<string, unknown>> => (Object.hasOwn(node, member) ? node : { ...node, [member]: value })
+): Readonly<Record<string, unknown>> =>
+	Object.hasOwn(node, member) ? node : { ...node, [member]: value }
 
 /** `node` stating `member` (`recordStating`), where it is a record. */
 const stating = (node: unknown, member: string, value: unknown): unknown =>
@@ -612,7 +613,9 @@ const addsColumn: ReadonlySet<unknown> = new Set([
 const columnFacetsNamed = everyNode((node) => {
 	switch (node["kind"]) {
 		case "createTable":
-			return isList(node["columns"]) ? { ...node, columns: node["columns"].map(columnStated) } : node
+			return isList(node["columns"])
+				? { ...node, columns: node["columns"].map(columnStated) }
+				: node
 		case "alterColumnType":
 		case "createDomain":
 			return recordStating(node, "collation", "default")
@@ -641,9 +644,35 @@ const columnFacetsNamed = everyNode((node) => {
 	if (Object.hasOwn(node, "field") && Object.hasOwn(node, "judged")) {
 		return { ...node, column: definitionCollated(node["column"]) }
 	}
-	return !Object.hasOwn(node, "kind") && Object.hasOwn(node, "expr") && Object.hasOwn(node, "direction")
+	return !Object.hasOwn(node, "kind") &&
+		Object.hasOwn(node, "expr") &&
+		Object.hasOwn(node, "direction")
 		? recordStating(node, "zeroSign", "none")
 		: node
+})
+
+/** A recorded alias, a string, as the variant `arm` names it (sql/ast.ts TargetName, CteAlias), `none` where absent. */
+const aliasStated = (alias: unknown, none: string): unknown =>
+	typeof alias === "string" ? { kind: "as", alias } : { kind: none }
+
+/**
+ * Each recorded name a statement may leave unstated names its state (sql/ast.ts): a target's, `as` its alias or
+ * `derived`, the name PostgreSQL derives, where it stated no alias (TargetName), and a CTE read's, `as` its alias or
+ * `own`, its CTE's own name, where it stated none (CteAlias): each what an absent alias stood for and printed as.
+ */
+const aliasesNamed = everyNode((node) => {
+	if (node["kind"] === "cte" && Object.hasOwn(node, "rows") && !isPlainRecord(node["alias"])) {
+		return { ...node, alias: aliasStated(node["alias"], "own") }
+	}
+	if (
+		!Object.hasOwn(node, "kind") &&
+		Object.hasOwn(node, "expr") &&
+		Object.keys(node).every((k) => k === "expr" || k === "alias")
+	) {
+		const { alias, ...target } = node
+		return { ...target, name: aliasStated(alias, "derived") }
+	}
+	return node
 })
 
 /**
@@ -927,6 +956,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane OPT-SQL-NAMES named each state of a column facet a statement may leave unstated (sql/ast.ts): a collation `default`, its type's, an index key's operator class `default`, a column's generation `plain` (ColumnGeneration) and an ORDER BY key's zero sign `none`, where an absent member stood for that state: each such recorded facet states it",
 		step: columnFacetsNamed
+	},
+	{
+		pin: "132770c07c3297fc809b7f0234a01fec6a7aa3b1",
+		from: "14:9fd2ec49ae3f010d9aaac0304ef8bc3cc19a68afd78f8afac92b7acf6d56a43c",
+		to: "14:c3b4c98c2ade5f80a9cfcad21a5368dfdfef07f1fd1678c951855ab2781ac05d",
+		change:
+			"lane OPT-SQL-NAMES named each state of a name a statement may leave unstated (sql/ast.ts): a target's, its alias or derived (TargetName), and a CTE read's, its alias or its CTE's own name (CteAlias), where an absent alias stood for the second: each recorded target and CTE read states it",
+		step: aliasesNamed
 	}
 ]
 

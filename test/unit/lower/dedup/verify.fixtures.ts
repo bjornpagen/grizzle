@@ -32,7 +32,12 @@ import {
 } from "#compiler/lower/shapes/index.ts"
 import { mapTree } from "#compiler/runtime/lower/tree.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import type { Select, UnprintedSql } from "#compiler/sql/ast.ts"
+import {
+	renamedSourceAlias,
+	type Select,
+	statedSourceAlias,
+	type UnprintedSql
+} from "#compiler/sql/ast.ts"
 import { types } from "#compiler/sql/build.ts"
 import { emitText, costChosen } from "#compiler/sql/emit.ts"
 import { identityHooks, transformSelect } from "#compiler/sql/transform.ts"
@@ -407,7 +412,7 @@ export const programSubjectGen: Gen<ProgramSubject> = map(caseGen(programConfig)
 const renamedAlias = (ast: Select, from: string, to: string): Select =>
 	transformSelect(ast, {
 		...identityHooks,
-		fromSource: (item) => ("alias" in item && item.alias === from ? { ...item, alias: to } : item),
+		fromSource: (item) => renamedSourceAlias(item, (alias) => (alias === from ? to : alias)),
 		expr: (e) => (e.kind === "column" && e.table === from ? { ...e, table: to } : e)
 	})
 
@@ -464,8 +469,9 @@ const aliasesOf = (ast: Select): ReadonlyArray<string> => {
 	transformSelect(ast, {
 		...identityHooks,
 		fromSource: (item) => {
-			if ("alias" in item && typeof item.alias === "string") {
-				out.push(item.alias)
+			const alias = statedSourceAlias(item)
+			if (alias !== undefined) {
+				out.push(alias)
 			}
 			return item
 		}

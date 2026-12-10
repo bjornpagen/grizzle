@@ -743,10 +743,17 @@ export interface User {
 	readonly name: "CURRENT_USER" | "SESSION_USER"
 }
 
-/** An unaliased target's alias is undefined. */
+/**
+ * The name a target states for its output: its alias (`as`), printed `AS alias`, or none (`derived`), the name
+ * PostgreSQL derives of its expression (FigureColname), printed bare.
+ */
+export type TargetName =
+	| { readonly kind: "as"; readonly alias: string }
+	| { readonly kind: "derived" }
+
 export interface Target {
 	readonly expr: Expr
-	readonly alias: string | undefined
+	readonly name: TargetName
 }
 
 /**
@@ -955,6 +962,9 @@ export type LevelAccess =
  */
 export type Lateral = boolean | "perValue"
 
+/** The name a CTE's read states it under: an alias (`as`), printed `AS alias`, or its CTE's own name (`own`). */
+export type CteAlias = { readonly kind: "as"; readonly alias: string } | { readonly kind: "own" }
+
 /**
  * A FROM item that is no join chain: a relation, a CTE reference, a derived table, a function's rows, a relation
  * input's arrays, a VALUES list, a context source, or a write's read of a stored table driven by its rows, a probe or
@@ -1022,7 +1032,7 @@ export type FromSource =
 			 */
 			readonly kind: "cte"
 			readonly name: string
-			readonly alias: string | undefined
+			readonly alias: CteAlias
 			readonly rows: SourceRows
 	  }
 	| {
@@ -1086,6 +1096,35 @@ export type FromSource =
 			readonly columns: NonEmptyReadonlyArray<string>
 	  }
 	| ContextSource
+
+/** The name a source's columns are qualified by where it is read: its alias, or a CTE's own name where it states none. */
+export const sourceQualifier = (source: FromSource): string =>
+	source.kind !== "cte"
+		? source.alias
+		: source.alias.kind === "as"
+			? source.alias.alias
+			: source.name
+
+/** The alias a source states, none of a CTE read under its own name (CteAlias `own`). */
+export const statedSourceAlias = (source: FromSource): string | undefined =>
+	source.kind !== "cte" ? source.alias : source.alias.kind === "as" ? source.alias.alias : undefined
+
+/** `source` with the alias it states renamed by `rename`: a CTE read under its own name states none, kept. */
+export const renamedSourceAlias = (
+	source: FromSource,
+	rename: (alias: string) => string
+): FromSource => {
+	if (source.kind !== "cte") {
+		return { ...source, alias: rename(source.alias) }
+	}
+	return source.alias.kind === "own"
+		? source
+		: { ...source, alias: { kind: "as", alias: rename(source.alias.alias) } }
+}
+
+/** `source` read under `alias`. */
+export const sourceAs = (source: FromSource, alias: string): FromSource =>
+	source.kind === "cte" ? { ...source, alias: { kind: "as", alias } } : { ...source, alias }
 
 /**
  * What a FROM source states of its rows where nothing else in it shows it, a CTE's and a function's: `set`, no two of
@@ -1413,8 +1452,12 @@ export type SelectBody = SetCore | SetSetOperation | Select
 export type OperandBody = SelectCore | SetOperation | OperandSelect
 
 /** The name a target delivers its column under: its alias, a bare column's own name, or none for any other. */
+/** The alias a target states (TargetName `as`), which its builder gave it: a defect, naming `what`, where it derives its name. */
+export const statedAlias = (target: Target, what: string): string =>
+	target.name.kind === "as" ? target.name.alias : defect(`${what}: a target that states its alias`)
+
 export const targetColumnName = (target: Target): string | undefined =>
-	target.alias ?? columnRefName(target.expr)
+	target.name.kind === "as" ? target.name.alias : columnRefName(target.expr)
 
 /**
  * The name PostgreSQL gives an unaliased output that is a column reference, whatever relation it reads: a column of a
@@ -1480,7 +1523,7 @@ const isUnitRead = (select: OperandSelect): boolean => {
 	return (
 		only === undefined ||
 		(rest.length === 0 &&
-			only.alias === undefined &&
+			only.name.kind === "derived" &&
 			only.expr.kind === "literal" &&
 			only.expr.value.kind === "bool" &&
 			only.expr.value.value)

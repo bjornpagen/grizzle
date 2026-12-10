@@ -339,7 +339,9 @@ const selectWidth = (select: OperandSelect): number => bodyWidth(select.body)
  * them, which is why they must agree with the union's names when present.
  */
 const bodyAliases = (body: OperandBody): ReadonlyArray<string | undefined> =>
-	Arr.map(firstCore(body).targets, (target) => target.alias)
+	Arr.map(firstCore(body).targets, (target) =>
+		target.name.kind === "as" ? target.name.alias : undefined
+	)
 
 class StatementAuditor {
 	readonly violations: Array<SqlViolation> = []
@@ -1111,7 +1113,7 @@ class StatementAuditor {
 		/** A data-modifying CTE's columns are its RETURNING targets' names, each its alias; one with no RETURNING, a write
 		 * no part of its statement reads (a carried delta's fill, write/readback/deltas.ts carriedFill), has none. */
 		const returning = body.returning
-		if (Arr.some(returning, (target) => target.alias === undefined)) {
+		if (Arr.some(returning, (target) => target.name.kind === "derived")) {
 			this.report("columnList", `data-modifying CTE "${cte.name}" has an unnamed RETURNING column`)
 		}
 		this.at("query", () => {
@@ -1302,29 +1304,27 @@ class StatementAuditor {
 		this.at("expr", () => {
 			this.expr(target.expr, ctx)
 		})
-		if (target.alias === undefined) {
+		if (target.name.kind === "derived") {
 			return
 		}
-		this.ident(target.alias, "column alias", "alias")
-		if (!outermost && !generatedColumnName.test(target.alias)) {
-			this.report(
-				"naming",
-				`nested column alias "${target.alias}" is not a generated c<n>`,
-				"alias"
-			)
+		const { alias } = target.name
+		this.ident(alias, "column alias", "alias")
+		if (!outermost && !generatedColumnName.test(alias)) {
+			this.report("naming", `nested column alias "${alias}" is not a generated c<n>`, "alias")
 		}
 	}
 
 	targetNames(targets: ReadonlyArray<Target>): void {
 		const seen = new Set<string>()
 		for (const [i, target] of targets.entries()) {
-			if (target.alias === undefined) {
+			if (target.name.kind === "derived") {
 				continue
 			}
-			if (seen.has(target.alias)) {
-				this.report("columnList", `output column "${target.alias}" is named twice`, i)
+			const { alias } = target.name
+			if (seen.has(alias)) {
+				this.report("columnList", `output column "${alias}" is named twice`, i)
 			}
-			seen.add(target.alias)
+			seen.add(alias)
 		}
 	}
 
@@ -1400,8 +1400,8 @@ class StatementAuditor {
 			}
 			case "cte": {
 				this.ident(item.name, "CTE reference", "name")
-				if (item.alias !== undefined) {
-					this.defineRelation(item.alias, "alias")
+				if (item.alias.kind === "as") {
+					this.defineRelation(item.alias.alias, "alias")
 				}
 				return
 			}

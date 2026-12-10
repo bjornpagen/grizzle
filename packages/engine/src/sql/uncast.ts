@@ -304,8 +304,8 @@ export const uncastComparisons = (
 			if (source.kind === "derived") {
 				record(source.alias, source.query)
 			}
-			if (source.kind === "cte" && source.alias !== undefined) {
-				references.set(source.alias, source.name)
+			if (source.kind === "cte" && source.alias.kind === "as") {
+				references.set(source.alias.alias, source.name)
 			}
 			return source
 		},

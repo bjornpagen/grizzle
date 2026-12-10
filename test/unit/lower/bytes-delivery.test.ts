@@ -107,7 +107,7 @@ export const aReadDeliveringBytesColumnsLowersToAStatementWhosePublicNamesStandO
 		kills: [
 			{
 				file: "packages/engine/src/lower/delivery.ts",
-				original: "\t\t\t\t...rows.body.targets.map((t) => ({ ...t, alias: undefined })),",
+				original: "\t\t\t\t...rows.body.targets.map((t) => target(t.expr)),",
 				replacement: "\t\t\t\t...rows.body.targets,",
 				why: 'The read\'s targets keep their public names inside the derived table that numbers its rows, as before: the audit refuses a nested target of a public name (`nested column alias "blob" is not a generated c<n>`), and the property fails at every head holding a bytes column.'
 			}

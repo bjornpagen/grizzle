@@ -51,12 +51,13 @@ import {
 	type Among,
 	bodyPositionNames,
 	type Cte,
+	ctesOfWith,
 	type Expr,
 	type FromSource,
 	type OperandBody,
 	type SelectCore,
 	type SqlStatement,
-	ctesOfWith
+	statedSourceAlias
 } from "#compiler/sql/ast.ts"
 import { amongColumnsMapped, col, exprText } from "#compiler/sql/build.ts"
 import { amongIdentity } from "#compiler/sql/identity.ts"
@@ -373,8 +374,7 @@ const sourcesOf = (level: SelectCore): ReadonlyArray<FromSource> =>
 	)
 
 /** The alias a source is read under, if any. */
-const aliasOf = (source: FromSource): string | undefined =>
-	"alias" in source ? source.alias : undefined
+const aliasOf = (source: FromSource): string | undefined => statedSourceAlias(source)
 
 /** What `statement`'s levels read by name. */
 const readsOf = (statement: SqlStatement): Reads => {

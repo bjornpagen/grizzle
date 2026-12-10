@@ -81,14 +81,15 @@ import {
 } from "#compiler/lower/shapes/share/sites.ts"
 import { type NativeOp, nativeOp, operandCarriers } from "#compiler/scalar/compute/registry.ts"
 import { hasCapability } from "#compiler/scalar/registry.ts"
-import type {
-	Among,
-	Expr,
-	FromItem,
-	OperandBody,
-	OperandSelect,
-	Select,
-	SelectCore
+import {
+	type Among,
+	type Expr,
+	type FromItem,
+	type OperandBody,
+	type OperandSelect,
+	type Select,
+	type SelectCore,
+	sourceAs
 } from "#compiler/sql/ast.ts"
 import {
 	amongColumnsMapped,
@@ -1497,7 +1498,7 @@ const chainedSelect = (
 		return derived(
 			fencedRead(
 				columns.map((c) => target(col(inner, c))),
-				{ ...item, alias: inner },
+				sourceAs(item, inner),
 				inside.map((e) => transformExpr(e, atInner)),
 				among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, atInner)))
 			),

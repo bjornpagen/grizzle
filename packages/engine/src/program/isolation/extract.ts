@@ -65,6 +65,7 @@ import {
 	type SelectCore,
 	type SetOperand,
 	type SetOperation,
+	sourceQualifier,
 	type SqlStatement,
 	type Update,
 	type WindowSpec,
@@ -1079,7 +1080,7 @@ const namesWithin = (body: BodyCore): ReadonlySet<string> => {
 				if (item.kind === "joins") {
 					return
 				}
-				out.add(item.kind === "cte" ? (item.alias ?? item.name) : item.alias)
+				out.add(sourceQualifier(item))
 				if (item.kind === "probe") {
 					out.add(item.inner)
 				}
@@ -1266,7 +1267,7 @@ const nameOf = (source: FromSource): readonly [string, "table" | OwnRows["rows"]
 		case "view":
 			return defect(boundView)
 		case "cte":
-			return [source.alias ?? source.name, "many"]
+			return [sourceQualifier(source), "many"]
 		case "context":
 			return [source.alias, "one"]
 		case "probe":
@@ -1586,7 +1587,7 @@ const returnedColumns = (
 const targetNames = (body: OperandBody): ReadonlyArray<string | undefined> => {
 	switch (body.kind) {
 		case "core":
-			return body.targets.map((t) => t.alias)
+			return body.targets.map((t) => (t.name.kind === "as" ? t.name.alias : undefined))
 		case "select":
 			return targetNames(body.body)
 		case "setOp": {

@@ -214,7 +214,10 @@ export const renamed = (statement: SqlStatement): SqlStatement =>
 		expr: (e) =>
 			e.kind === "column" && e.table !== undefined ? { ...e, table: bump(e.table) } : e,
 		fromSource: (item) => (item.kind === "table" ? { ...item, alias: bump(item.alias) } : item),
-		core: (c) => mapTargets(c, (t) => (t.alias === undefined ? t : { ...t, alias: bump(t.alias) }))
+		core: (c) =>
+			mapTargets(c, (t) =>
+				t.name.kind === "derived" ? t : { ...t, name: { kind: "as", alias: bump(t.name.alias) } }
+			)
 	})
 
 /**

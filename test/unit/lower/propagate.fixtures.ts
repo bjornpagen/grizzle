@@ -13,16 +13,17 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import type {
-	Expr,
-	FromItem,
-	FromSource,
-	OperandBody,
-	OperandSelect,
-	SelectCore,
-	SqlStatement,
-	Target,
-	With
+import {
+	type Expr,
+	type FromItem,
+	type FromSource,
+	type OperandBody,
+	type OperandSelect,
+	type SelectCore,
+	sourceQualifier,
+	type SqlStatement,
+	type Target,
+	type With
 } from "#compiler/sql/ast.ts"
 import { selectColumns, ctesOfWith, type Offset } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
@@ -761,7 +762,7 @@ const bodyCarries = (
 				} else if (source.kind === "cte") {
 					const d = defined.get(source.name)
 					if (d !== undefined) {
-						scope.set(source.alias ?? source.name, d)
+						scope.set(sourceQualifier(source), d)
 					}
 				}
 			}
@@ -915,7 +916,9 @@ export const deliveredParamsOf = (sent: Sent): ReadonlyArray<string> => {
 			found.push(
 				Arr.flatMap(original.targets, (t) => {
 					const param = paramOf(t.expr, sent.slots)
-					return param === undefined ? [] : [`${t.alias ?? "a column"} as ${param}`]
+					return param === undefined
+						? []
+						: [`${t.name.kind === "as" ? t.name.alias : "a column"} as ${param}`]
 				})
 			)
 			return core

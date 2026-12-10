@@ -83,11 +83,12 @@ import {
 	type Among,
 	type Cte,
 	type CteBody,
+	ctesOfWith,
 	type Expr,
 	type OperandSelect,
 	readConditions,
-	type SqlStatement,
-	ctesOfWith
+	sourceQualifier,
+	type SqlStatement
 } from "#compiler/sql/ast.ts"
 import { amongRows } from "#compiler/sql/build.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
@@ -674,9 +675,7 @@ const leftSidesHeldAt = (statement: SqlStatement): ReadonlyArray<HeldAt> => {
 		if (c.query.kind !== "select" || c.query.body.kind !== "core") {
 			return ["another condition"]
 		}
-		const own = new Set(
-			Arr.map(sentSources(c.query), (s) => (s.kind === "cte" ? (s.alias ?? s.name) : s.alias))
-		)
+		const own = new Set(Arr.map(sentSources(c.query), (s) => sourceQualifier(s)))
 		const body = c.query.body
 		const conditions = [
 			...Arr.flatMap(body.where, conjunctsOf),

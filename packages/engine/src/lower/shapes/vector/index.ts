@@ -45,6 +45,7 @@ import {
 	type FromSource,
 	type OperandSelect,
 	type OrderItem,
+	sourceQualifier,
 	type Target,
 	targetColumnName,
 	type WithClause
@@ -314,7 +315,7 @@ const carried = (
 			const column = scope.get(source.name)
 			return column === undefined
 				? undefined
-				: { source, value: col(source.alias ?? source.name, column) }
+				: { source, value: col(sourceQualifier(source), column) }
 		}
 		if (source.kind !== "derived") {
 			return undefined

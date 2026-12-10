@@ -116,29 +116,31 @@ import {
 	type PlannedJudge
 } from "#compiler/physical/planned/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
-import type {
-	ConflictAction,
-	CreateRowType,
-	CreateTransitionTrigger,
-	TriggerTwin,
-	Delete,
-	Expr,
-	FromSource,
-	Insert,
-	ObjectName,
-	OnConflict,
-	OperandSelect,
-	PlBlock,
-	PlDeclaration,
-	PlFunction,
-	PlRecord,
-	PlStatement,
-	Revoke,
-	Select,
-	SetOf,
-	SetOperand,
-	TransitionEvent,
-	TriggerEvent
+import {
+	type ConflictAction,
+	type CreateRowType,
+	type CreateTransitionTrigger,
+	type Delete,
+	type Expr,
+	type FromSource,
+	type Insert,
+	type ObjectName,
+	type OnConflict,
+	type OperandSelect,
+	type PlBlock,
+	type PlDeclaration,
+	type PlFunction,
+	type PlRecord,
+	type PlStatement,
+	renamedSourceAlias,
+	type Revoke,
+	type Select,
+	type SetOf,
+	type SetOperand,
+	statedSourceAlias,
+	type TransitionEvent,
+	type TriggerEvent,
+	type TriggerTwin
 } from "#compiler/sql/ast.ts"
 import {
 	judgeLogColumns,
@@ -235,8 +237,9 @@ export const lastNumbered = (statement: OperandSelect): number => {
 	new Transform({
 		...identityHooks,
 		fromSource: (source) => {
-			if ("alias" in source && source.alias !== undefined) {
-				note(source.alias)
+			const alias = statedSourceAlias(source)
+			if (alias !== undefined) {
+				note(alias)
 			}
 			if (source.kind === "cte") {
 				note(source.name)
@@ -272,9 +275,7 @@ const shifted = (statement: OperandSelect, by: number): OperandSelect => {
 			e.kind === "column" && e.table !== undefined ? { ...e, table: moved(e.table) } : e,
 		fromSource: (source) => {
 			const named = source.kind === "cte" ? { ...source, name: moved(source.name) } : source
-			return "alias" in named && named.alias !== undefined
-				? { ...named, alias: moved(named.alias) }
-				: named
+			return renamedSourceAlias(named, moved)
 		},
 		select: (query) =>
 			query.with.kind === "none"
@@ -1097,7 +1098,7 @@ const performed = (fn: ObjectName, args: ReadonlyArray<Expr>): PlStatement => ({
 					{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "VOLATILE" },
 					args
 				),
-				alias: undefined
+				name: { kind: "derived" }
 			}
 		],
 		[],
@@ -1592,7 +1593,10 @@ export const addRules = (
 					kind: "query",
 					query: provedSelect(
 						"keyed",
-						heading.map((_, i) => ({ expr: col(rowsAlias, `c${i + 1}`), alias: undefined })),
+						heading.map((_, i) => ({
+							expr: col(rowsAlias, `c${i + 1}`),
+							name: { kind: "derived" }
+						})),
 						[derived(namedQuery(rows, columnsAt(heading.length)), rowsAlias, false)],
 						[]
 					)
@@ -1716,7 +1720,7 @@ export const addRules = (
 			 */
 			const stale = select(
 				distinctCore(
-					[{ expr: col(seekAlias, "ctid"), alias: undefined }],
+					[{ expr: col(seekAlias, "ctid"), name: { kind: "derived" } }],
 					[
 						derived(
 							namedQuery(shifted(units.statement, 1), columnsAt(units.heading.length)),
@@ -1791,7 +1795,7 @@ export const addRules = (
 			 * `probeEntry`). */
 			const rows = select(
 				distinctCore(
-					[{ expr: col(rowAlias, "ctid"), alias: undefined }],
+					[{ expr: col(rowAlias, "ctid"), name: { kind: "derived" } }],
 					[
 						derived(
 							namedQuery(shifted(lost.statement, 1), columnsAt(fact.length)),
@@ -2148,7 +2152,7 @@ export const addRules = (
 				return removal(
 					select(
 						distinctCore(
-							[{ expr: col(heldAlias, "ctid"), alias: undefined }],
+							[{ expr: col(heldAlias, "ctid"), name: { kind: "derived" } }],
 							[
 								derived(
 									namedQuery(shifted(groupsLeft.statement, 1), columnsAt(heading.length)),
@@ -3117,7 +3121,7 @@ export const addRules = (
 										table: rowsOfTable(t),
 										alias: { kind: "as", name: "r1" },
 										onConflict: { kind: "none" },
-										returning: [{ expr: col("r1", "ctid"), alias: undefined }],
+										returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
 										columns: mapNonEmpty(deltas, (d) => d.name),
 										source: {
 											kind: "values",
@@ -3130,7 +3134,7 @@ export const addRules = (
 									kind: "returnQuery",
 									query: provedSelect(
 										"oneRow",
-										[{ expr: variable(judgeNames.netted), alias: undefined }],
+										[{ expr: variable(judgeNames.netted), name: { kind: "derived" } }],
 										[],
 										[]
 									)
@@ -3191,7 +3195,7 @@ export const addRules = (
 									kind: "returnQuery",
 									query: provedSelect(
 										"oneRow",
-										deltas.map((d) => ({ expr: variable(d.name), alias: undefined })),
+										deltas.map((d) => ({ expr: variable(d.name), name: { kind: "derived" } })),
 										[],
 										[]
 									)
@@ -3294,7 +3298,7 @@ export const addRules = (
 										{
 											kind: "subquery",
 											query: simpleSelect(
-												[{ expr: col(`r${i + 1}`, d.name), alias: undefined }],
+												[{ expr: col(`r${i + 1}`, d.name), name: { kind: "derived" } }],
 												[{ kind: "table", table: rowsOfTable(t), alias: `r${i + 1}` }],
 												[
 													eq(col(`r${i + 1}`, "ctid"), {
@@ -3310,7 +3314,7 @@ export const addRules = (
 										},
 										lit.text("{}", deltaArrayType(b.schema, d))
 									]),
-									alias: undefined
+									name: { kind: "derived" }
 								})),
 								[],
 								[]
@@ -3337,7 +3341,10 @@ export const addRules = (
 							kind: "into",
 							statement: provedSelect(
 								"oneRow",
-								deltas.map((_, at) => ({ expr: col("r1", `c${at + 1}`), alias: undefined })),
+								deltas.map((_, at) => ({
+									expr: col("r1", `c${at + 1}`),
+									name: { kind: "derived" }
+								})),
 								[
 									{
 										kind: "function",
@@ -3480,7 +3487,7 @@ export const addRules = (
 								{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "VOLATILE" },
 								[variable(judgeNames.tids), variable(judgeNames.tags)]
 							),
-							alias: undefined
+							name: { kind: "derived" }
 						}
 					],
 					[],
@@ -3793,7 +3800,12 @@ export const addRules = (
 			{
 				kind: "perform",
 				query: core(
-					[{ expr: col(alias, defined(borrowed, "the borrow's column")), alias: undefined }],
+					[
+						{
+							expr: col(alias, defined(borrowed, "the borrow's column")),
+							name: { kind: "derived" }
+						}
+					],
 					[derived(namedQuery(taken, columns), alias, false)],
 					[]
 				)
@@ -4158,8 +4170,8 @@ const slotRead = (log: JudgeLog): PlStatement => ({
 		alias: { kind: "as", name: "r1" },
 		onConflict: slotConflict({ kind: "doSelect", where: [] }),
 		returning: [
-			{ expr: col("r1", "ctid"), alias: undefined },
-			{ expr: col("r1", judgeLogColumns.last), alias: undefined }
+			{ expr: col("r1", "ctid"), name: { kind: "derived" } },
+			{ expr: col("r1", judgeLogColumns.last), name: { kind: "derived" } }
 		],
 		columns: [judgeLogColumns.xact, judgeLogColumns.moved],
 		source: { kind: "values", rows: [[...slotKey]] }
@@ -4195,7 +4207,7 @@ const anchorMoved = (log: JudgeLog, moveInto: string): PlStatement => ({
 			],
 			region: { kind: "rows", of: "the judge log's slot of the transaction" }
 		}),
-		returning: [{ expr: col("r1", "ctid"), alias: undefined }],
+		returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
 		columns: [judgeLogColumns.xact, judgeLogColumns.moved],
 		source: { kind: "values", rows: [[...slotKey]] }
 	},
@@ -4218,7 +4230,7 @@ const headMade = (
 		table: log.table,
 		alias: { kind: "as", name: "r1" },
 		onConflict: { kind: "none" },
-		returning: into.map(() => ({ expr: col("r1", "ctid"), alias: undefined })),
+		returning: into.map(() => ({ expr: col("r1", "ctid"), name: { kind: "derived" } })),
 		columns: [judgeLogColumns.xact, judgeLogColumns.moved, judgeLogColumns.last],
 		source: { kind: "values", rows: [[...slotKey, variable(newest)]] }
 	}
@@ -4288,10 +4300,10 @@ const walked = (
 			? gt(call("num_nonnulls", [tid]), lit.int(0, types.integer))
 			: { kind: "binary", op: "<>", left: tid, right: variable(judgeNames.seen), schema: undefined }
 	const row = (alias: string) => [
-		{ expr: col(alias, "ctid"), alias: "c1" },
-		{ expr: col(alias, judgeLogColumns.of), alias: "c2" },
-		{ expr: col(alias, judgeLogColumns.prev), alias: "c3" },
-		{ expr: col(alias, judgeLogColumns.at), alias: "c4" }
+		targetAs(col(alias, "ctid"), "c1"),
+		targetAs(col(alias, judgeLogColumns.of), "c2"),
+		targetAs(col(alias, judgeLogColumns.prev), "c3"),
+		targetAs(col(alias, judgeLogColumns.at), "c4")
 	]
 	const into =
 		pass !== "again"
@@ -4330,10 +4342,7 @@ const walked = (
 								provedCore(
 									"keyed",
 									row("r4"),
-									[
-										{ kind: "cte", name: "r1", alias: "r3", rows: "operand" },
-										{ kind: "table", table: log.table, alias: "r4" }
-									],
+									[cteRefAs("r1", "r3"), { kind: "table", table: log.table, alias: "r4" }],
 									[eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))]
 								)
 							]
@@ -4351,21 +4360,21 @@ const walked = (
 			[
 				{
 					expr: firstNonNull([call("array_agg", [col("r5", "c1")]), lit.text("{}", tidArray)]),
-					alias: undefined
+					name: { kind: "derived" }
 				},
 				{
 					expr: firstNonNull([call("array_agg", [col("r5", "c4")]), lit.text("{}", tidArray)]),
-					alias: undefined
+					name: { kind: "derived" }
 				},
 				{
 					expr: firstNonNull([
 						call("array_agg", [col("r5", "c2")]),
 						lit.text("{}", arrayOf(log.tag))
 					]),
-					alias: undefined
+					name: { kind: "derived" }
 				}
 			],
-			[{ kind: "cte", name: "r1", alias: "r5", rows: "operand" }],
+			[cteRefAs("r1", "r5")],
 			[]
 		),
 		orderBy: [],
@@ -4637,7 +4646,7 @@ const logged = (
 											call("array_agg", [col("r2", "c1")]),
 											lit.text("{}", lockIds)
 										]),
-										alias: undefined
+										name: { kind: "derived" }
 									}
 								],
 								[derived(namedQuery(lockIdsOf(own.locks.of), ["c1"]), "r2", false)],
@@ -4661,7 +4670,7 @@ const logged = (
 			table: own.rows,
 			alias: { kind: "as", name: "r1" },
 			onConflict: { kind: "none" },
-			returning: [{ expr: col("r1", "ctid"), alias: undefined }],
+			returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
 			columns: mapNonEmpty(logging, (side) => side.delta.name),
 			source: { kind: "values", rows: [mapNonEmpty(logging, (side) => variable(side.delta.name))] }
 		},
@@ -4678,7 +4687,7 @@ const logged = (
 			table: log.table,
 			alias: { kind: "as", name: "r1" },
 			onConflict: { kind: "none" },
-			returning: [{ expr: col("r1", "ctid"), alias: undefined }],
+			returning: [{ expr: col("r1", "ctid"), name: { kind: "derived" } }],
 			columns: [judgeLogColumns.prev, ...ownColumns],
 			source: { kind: "values", rows: [[variable(captureNames.head), ...ownValues]] }
 		},
@@ -4699,8 +4708,8 @@ const logged = (
 					]
 				}),
 				returning: [
-					{ expr: col("r1", "ctid"), alias: undefined },
-					{ expr: col("r1", judgeLogColumns.last), alias: undefined }
+					{ expr: col("r1", "ctid"), name: { kind: "derived" } },
+					{ expr: col("r1", judgeLogColumns.last), name: { kind: "derived" } }
 				],
 				columns: [judgeLogColumns.xact, judgeLogColumns.moved, ...ownColumns],
 				source: { kind: "values", rows: [[...slotKey, ...ownValues]] }

@@ -225,7 +225,7 @@ const zoneCheck = (zones: NonEmptyReadonlyArray<string>): PlBlock => {
 				query: core(
 					mapNonEmpty(zones, (zone) => ({
 						expr: call("timezone", [lit.text(zone, types.text), epoch]),
-						alias: undefined
+						name: { kind: "derived" }
 					})),
 					[],
 					[]

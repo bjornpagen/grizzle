@@ -26,7 +26,8 @@ import {
 	type OperandSelect,
 	type PlStatement,
 	readConditions,
-	selectColumns
+	selectColumns,
+	sourceQualifier
 } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitExpr, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -339,7 +340,7 @@ const scansOf = (
 		if (scanned === undefined) {
 			return
 		}
-		const alias = from.kind === "cte" ? (from.alias ?? from.name) : from.alias
+		const alias = sourceQualifier(from)
 		const columnOf =
 			from.kind === "cte"
 				? heads.get(from.name)?.columnOf

@@ -87,7 +87,7 @@ const admittedTargets = (
 		const rows = arrays(arraysSource(slots), supply.relation(internal("admitted rows")))
 		return admitted({
 			kind: "subquery",
-			query: operandSelect(core([{ expr: countStar(), alias: undefined }], [rows], []))
+			query: operandSelect(core([{ expr: countStar(), name: { kind: "derived" } }], [rows], []))
 		})
 	})
 }

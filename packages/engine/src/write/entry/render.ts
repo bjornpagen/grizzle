@@ -108,9 +108,7 @@ const unaliasedBody = (body: OperandBody): OperandBody => {
 }
 
 const unaliasedOperand = (operand: SetOperand): SetOperand =>
-	operand.kind === "core"
-		? mapTargets(operand, (t) => ({ ...t, alias: undefined }))
-		: unaliased(operand)
+	operand.kind === "core" ? mapTargets(operand, (t) => target(t.expr)) : unaliased(operand)
 
 const unaliased = (query: OperandSelect): OperandSelect => ({
 	...query,

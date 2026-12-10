@@ -30,10 +30,11 @@ import {
 	nameKey,
 	type OperandBody,
 	type OperandSelect,
-	selectColumns,
 	type Select,
+	selectColumns,
 	type SelectCore,
 	type SetOperand,
+	sourceQualifier,
 	storedColumnKey,
 	type StoredColumnKey,
 	type Target,
@@ -74,7 +75,7 @@ const collectItems = (items: ReadonlyArray<FromItem>, into: Map<string, FromSour
 				collectItems([item.first, ...item.steps.map((step) => step.source)], into)
 				continue
 			case "cte":
-				into.set(item.alias ?? item.name, item)
+				into.set(sourceQualifier(item), item)
 				continue
 			case "table":
 			case "read":

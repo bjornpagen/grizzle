@@ -13,6 +13,7 @@ import {
 	type FromSource,
 	type FunctionCall,
 	type Insert,
+	judgeLogColumns,
 	levelConditions,
 	type ObjectName,
 	type OperandSelect,
@@ -23,8 +24,8 @@ import {
 	type Select,
 	type SelectCore,
 	type SetOperand,
+	sourceQualifier,
 	type SqlStatement,
-	judgeLogColumns,
 	type TableConstraint,
 	tableConstraints,
 	type Update,
@@ -2551,7 +2552,7 @@ class Model {
 				if (r === undefined) {
 					return refuse("42P01", `relation "${source.name}" does not exist`)
 				}
-				return Arr.map(r.rows, (row) => bound(source.alias ?? source.name, row))
+				return Arr.map(r.rows, (row) => bound(sourceQualifier(source), row))
 			}
 			case "enclosing":
 			case "transition":
@@ -2620,7 +2621,7 @@ class Model {
 				const r = ctes.get(source.name)
 				return r === undefined
 					? refuse("42P01", `relation "${source.name}" does not exist`)
-					: nulls(source.alias ?? source.name, r.names)
+					: nulls(sourceQualifier(source), r.names)
 			}
 			case "enclosing":
 			case "transition":
@@ -2760,9 +2761,8 @@ class Model {
 				windows.set(call, values)
 				return values[i]
 			}
-		const names = Arr.map(
-			c.targets,
-			(t) => t.alias ?? (t.expr.kind === "column" ? t.expr.column : "?column?")
+		const names = Arr.map(c.targets, (t) =>
+			t.name.kind === "as" ? t.name.alias : t.expr.kind === "column" ? t.expr.column : "?column?"
 		)
 		const out = Arr.map(
 			rows,
@@ -2816,9 +2816,8 @@ class Model {
 			groups.set(key, members)
 		}
 		const scopeOf = (i: number): Scope => this.#scope(Arr.getUnsafe(rows, i))
-		const names = Arr.map(
-			c.targets,
-			(t) => t.alias ?? (t.expr.kind === "column" ? t.expr.column : "?column?")
+		const names = Arr.map(c.targets, (t) =>
+			t.name.kind === "as" ? t.name.alias : t.expr.kind === "column" ? t.expr.column : "?column?"
 		)
 		return {
 			names,

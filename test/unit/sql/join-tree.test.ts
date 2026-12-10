@@ -40,7 +40,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
-import type { FromSource, Select } from "#compiler/sql/ast.ts"
+import { type FromSource, type Select, statedSourceAlias } from "#compiler/sql/ast.ts"
 import { bindSelect } from "#compiler/sql/bind.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { type JoinMember, memberItems } from "#compiler/sql/plan.ts"
@@ -64,7 +64,7 @@ const topAliases = (bound: Select): ReadonlyArray<string> => {
 	const sources = Arr.flatMap(from, (item): ReadonlyArray<FromSource> =>
 		item.kind === "joins" ? [item.first, ...Arr.map(item.steps, (s) => s.source)] : [item]
 	)
-	return Arr.map(sources, (s) => defined(s.alias, "an entry's alias"))
+	return Arr.map(sources, (s) => defined(statedSourceAlias(s), "an entry's alias"))
 }
 
 /** A level's join tree is the one PostgreSQL's join search builds, and each join's method one it can run. */

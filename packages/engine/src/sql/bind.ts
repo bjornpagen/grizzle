@@ -77,13 +77,13 @@ import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { compareValues } from "#compiler/scalar/values/identity.ts"
 import { uuidIn } from "#compiler/scalar/values/uuid.ts"
 import {
-	clauseFree,
 	type AccessTag,
 	type Among,
 	type AmongOne,
 	type BinaryOperator,
-	closedSearchPath,
 	bodyPositionNames,
+	clauseFree,
+	closedSearchPath,
 	type CreateFunction,
 	type Cte,
 	type CteBody,
@@ -96,39 +96,40 @@ import {
 	type FromSource,
 	type Insert,
 	isSetQuery,
-	isVolatileCall,
-	type ProbedKey,
-	probedColumns,
 	isValuesTarget,
+	isVolatileCall,
 	type JoinStep,
 	type LevelAccess,
 	type Merge,
 	type NameKey,
 	nameKey,
+	type ObjectName,
 	type OperandBody,
 	type OperandSelect,
 	type OrderedColumn,
 	type OrderedUse,
 	type OrderItem,
 	overRowsOf,
-	type RangeUse,
-	readConditions,
-	type RowOperator,
 	type PlBlock,
 	type PlStatement,
-	type ObjectName,
 	type ProbeBy,
 	type ProbeColumn,
+	probedColumns,
+	type ProbedKey,
 	type QualifiedFunctionRef,
+	type RangeUse,
+	readConditions,
 	returnsSet,
+	type RowOperator,
 	type SeekBinding,
 	type Select,
+	selectColumns,
 	type SelectCore,
+	selectNames,
 	type SetArm,
 	type SetOperand,
+	sourceQualifier,
 	type SqlStatement,
-	selectColumns,
-	selectNames,
 	type Target,
 	targetColumnName,
 	type Update,
@@ -553,8 +554,7 @@ export interface BoundStatement<S extends SqlStatement = SqlStatement> {
 }
 
 /** The name a FROM source's columns are read by where it is written: its alias, or an unaliased CTE read's CTE name. */
-const writtenOf = (source: FromSource): string | undefined =>
-	source.kind === "cte" ? (source.alias ?? source.name) : source.alias
+const writtenOf = (source: FromSource): string | undefined => sourceQualifier(source)
 
 /**
  * The names a relation delivers its columns under: each its written name (`written`); or, for a stored read the binding
@@ -1826,7 +1826,7 @@ const impliedMembership = (b: Binding, by: Binding, written: string, here: Env):
 		from?.kind === "cte" &&
 		froms.length === 0 &&
 		here.ctes.get(from.name) === reads.cte &&
-		isBareColumn(b.among.columns[0].key, from.alias ?? from.name, by.value.column)
+		isBareColumn(b.among.columns[0].key, sourceQualifier(from), by.value.column)
 	)
 }
 
@@ -4402,11 +4402,11 @@ const takenThrough = (
 			return undefined
 		}
 		const name = targetColumnName(t)
-		targets.push({
-			expr,
-			alias:
-				name !== undefined && targetColumnName({ expr, alias: undefined }) !== name ? name : t.alias
-		})
+		targets.push(
+			name !== undefined && targetColumnName(target(expr)) !== name
+				? targetAs(expr, name)
+				: { ...t, expr }
+		)
 	}
 	const ordered: Array<OrderItem> = []
 	for (const o of orderBy) {
@@ -7167,7 +7167,10 @@ class Binder {
 				const name = here.ctes.get(source.name)
 				return name === undefined
 					? defect(`a CTE ${source.name} a WITH in reach binds`)
-					: (this.#cteScanned(name) ? produced : rows)({ ...source, name, alias }, "set")
+					: (this.#cteScanned(name) ? produced : rows)(
+							{ ...source, name, alias: { kind: "as", alias } },
+							"set"
+						)
 			}
 			case "probe":
 				return this.statedProbe(source, here, alias, step())

@@ -70,16 +70,17 @@ import {
 	type RelationInfo
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import type {
-	Assignment,
-	Cte,
-	Expr,
-	FromItem,
-	FromSource,
-	Select,
-	SetArm,
-	Target,
-	UpdateRegion
+import {
+	type Assignment,
+	type Cte,
+	type Expr,
+	type FromItem,
+	type FromSource,
+	type Select,
+	type SetArm,
+	statedAlias,
+	type Target,
+	type UpdateRegion
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -3501,8 +3502,11 @@ const mergedWrite = (
 		const keyFields = keyFirst(relation)
 		const factKey = (f: LawField): Expr => col(fa, columnAt(folded.facts, fieldColumnKey(f)))
 		const updatedKey = (f: LawField): string =>
-			defined(
-				facts[keyFields.findIndex((g) => g.name === f.name)]?.alias,
+			statedAlias(
+				defined(
+					facts[keyFields.findIndex((g) => g.name === f.name)],
+					`the updated key ${name}.${f.name}`
+				),
 				`the updated key ${name}.${f.name}`
 			)
 		return sourcedRefusalGuard(w.cx, w.names.schema, [
@@ -3618,7 +3622,7 @@ const mergedWrite = (
 					provedCore(
 						"keyed",
 						p.returned.returning.map((r) => {
-							const alias = defined(r.alias, "a returned column's alias")
+							const alias = statedAlias(r, "a returned column's alias")
 							return targetAs(col(u, alias), alias)
 						}),
 						[cteRefAs(update, u)],

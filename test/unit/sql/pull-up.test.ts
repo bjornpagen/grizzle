@@ -29,7 +29,14 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import type { Expr, FromSource, Select, SelectCore, SetCore } from "#compiler/sql/ast.ts"
+import {
+	type Expr,
+	type FromSource,
+	type Select,
+	type SelectCore,
+	type SetCore,
+	sourceQualifier
+} from "#compiler/sql/ast.ts"
 import {
 	and,
 	col,
@@ -322,14 +329,8 @@ const fromNames = (statement: Select): ReadonlyArray<ReadonlyArray<string>> => {
 			lists.push(
 				Arr.flatMap(c.from, (item) =>
 					item.kind === "joins"
-						? Arr.flatMap([item.first, ...Arr.map(item.steps, (step) => step.source)], (s) =>
-								s.alias !== undefined ? [s.alias] : s.kind === "cte" ? [s.name] : []
-							)
-						: item.alias !== undefined
-							? [item.alias]
-							: item.kind === "cte"
-								? [item.name]
-								: []
+						? Arr.map([item.first, ...Arr.map(item.steps, (step) => step.source)], sourceQualifier)
+						: [sourceQualifier(item)]
 				)
 			)
 			return c
@@ -488,8 +489,9 @@ export const aLevelStatesOnceAMembershipOrAnEqualityTwoPathsStateButASubLinkOrAV
 				},
 				{
 					file: "packages/engine/src/sql/identity.ts",
-					original: "\t\t\t\treturn alias === undefined ? source : { ...source, alias }\n",
-					replacement: "\t\t\t\treturn source\n",
+					original:
+						"\t\t\tfromSource: (source) => renamedSourceAlias(source, (alias) => places.get(alias) ?? alias)\n",
+					replacement: "\t\t\tfromSource: (source) => source\n",
 					why: "A membership's identity reads its rows' aliases as they are written: each statement of one, its rows read under an alias of its own, is a membership apart, and the property fails."
 				},
 				{

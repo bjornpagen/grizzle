@@ -1195,9 +1195,9 @@ const domainBaseText = (domain: Pick<CreateDomain, "base" | "collation">): strin
 		: `AS ${printType(domain.base)} COLLATE ${printObjectName(domain.collation)}`
 
 const printTarget = (target: Target): string =>
-	target.alias === undefined
+	target.name.kind === "derived"
 		? exprText(target.expr)
-		: `${exprText(target.expr)} AS ${quoteIdent(target.alias)}`
+		: `${exprText(target.expr)} AS ${quoteIdent(target.name.alias)}`
 
 /** A select list, a SELECT's or a RETURNING's: refused (ResourceBound, selectList) past PostgreSQL's selectMaxEntries. */
 const printTargets = (targets: ReadonlyArray<Target>): string => {
@@ -1374,9 +1374,9 @@ const printFromItem = (item: FromItem): string => {
 				probeTail(item.inner, item.by)
 			)
 		case "cte":
-			return item.alias === undefined
+			return item.alias.kind === "own"
 				? quoteIdent(item.name)
-				: `${quoteIdent(item.name)} AS ${quoteIdent(item.alias)}`
+				: `${quoteIdent(item.name)} AS ${quoteIdent(item.alias.alias)}`
 		case "enclosing":
 			return `${quoteIdent(item.name)} AS ${quoteIdent(item.alias)}`
 		case "transition":
@@ -1584,7 +1584,16 @@ const passedThrough = (core: SelectCore, named: boolean): SelectCore | undefined
 		const kept = read?.expr.kind === "column" && read.expr.column === t.expr.column
 		return read === undefined
 			? []
-			: [{ at, expr: read.expr, alias: t.alias ?? (named && !kept ? t.expr.column : undefined) }]
+			: [
+					{
+						at,
+						expr: read.expr,
+						name:
+							t.name.kind === "derived" && named && !kept
+								? { kind: "as" as const, alias: t.expr.column }
+								: t.name
+					}
+				]
 	})
 	const anyComputing = body.targets.some((t) => holds(t.expr, computing))
 	const admitted = body.targets.every((t, i) => {
@@ -1600,7 +1609,7 @@ const passedThrough = (core: SelectCore, named: boolean): SelectCore | undefined
 	) {
 		return undefined
 	}
-	const targets = picked.map((p) => ({ expr: p.expr, alias: p.alias }))
+	const targets = picked.map((p): Target => ({ expr: p.expr, name: p.name }))
 	const frame = {
 		kind: "core",
 		from: body.from,
@@ -1657,7 +1666,7 @@ const coreClauses = (
 			? given
 			: foldedCore(given, reader === "named")
 	const core = byPlace(reader)
-		? mapTargets(read, (t) => ({ expr: t.expr, alias: undefined }))
+		? mapTargets(read, (t): Target => ({ expr: t.expr, name: { kind: "derived" } }))
 		: read
 	const head =
 		core.distinct === false

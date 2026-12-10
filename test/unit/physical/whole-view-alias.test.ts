@@ -195,8 +195,8 @@ const definedAliases = (
 					defined.add(item.alias)
 					return
 				case "cte":
-					if (item.alias !== undefined) {
-						defined.add(item.alias)
+					if (item.alias.kind === "as") {
+						defined.add(item.alias.alias)
 					}
 					return
 				case "transition":

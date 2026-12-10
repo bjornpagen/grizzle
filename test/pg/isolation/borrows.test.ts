@@ -140,7 +140,8 @@ export const aCallTakesItsLocksOrderedByRankThenIdEachOnceAtTheStrongestModeItBo
 			{
 				file: "packages/engine/src/write/borrow/statement.ts",
 				original: "\t\torderBy: [asc(col(locks, rank)), asc(col(locks, id))]\n",
-				replacement: '\t\torderBy: [asc(col(locks, rank)), { ...asc(col(locks, id)), direction: "DESC" }]\n',
+				replacement:
+					'\t\torderBy: [asc(col(locks, rank)), { ...asc(col(locks, id)), direction: "DESC" }]\n',
 				why: "The borrow statement hands the function a kind's locks in descending id order: a waiter holds locks after the one it waits for, the order every call shares is lost, and two calls may wait on each other."
 			},
 			{

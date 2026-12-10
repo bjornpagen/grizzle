@@ -1,5 +1,10 @@
 import { Array as Arr } from "effect"
-import type { Expr, OperandSelect, SqlStatement } from "#compiler/sql/ast.ts"
+import {
+	type Expr,
+	type OperandSelect,
+	sourceQualifier,
+	type SqlStatement
+} from "#compiler/sql/ast.ts"
 import {
 	identityHooks,
 	inertVisitor,
@@ -32,7 +37,7 @@ const outerOf = (e: Sublink): ReadonlySet<string> => {
 			if (item.kind === "joins") {
 				return
 			}
-			bound.add(item.kind === "cte" ? (item.alias ?? item.name) : item.alias)
+			bound.add(sourceQualifier(item))
 		}
 	})
 	return new Set(Arr.filter([...qualifiers], (q) => !bound.has(q)))
