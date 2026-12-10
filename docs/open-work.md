@@ -501,13 +501,17 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 ### Open soundness questions (no failing case)
 
 - **BUILDER-RETURN-ANY.** `ReturnType<typeof b>` reads `any` for `relation`, `relation.generated`,
-  `closed.relation`, `derived`, `schema`, `schema.extend`, `fin` and `slots`. Each has a type param bound by another or by a
-  conditional over its arguments (`fin`'s `N extends CountFieldIn<K, OC>` over an unconstrained `K`, a name's
-  `DeclaredName<Name>`), which TypeScript erases to `any` when it reads the builder against `(...args: any) => infer R`.
-  A typed call is exact; a caller that types a built value by the builder's ReturnType reads `any`, which every check
-  passes. The other generic builders hold it (test/types/api/builder-returns.test.ts). Fix: give each such builder's
-  value a named type (`AnyRelation`, `AnySchema`, `Fin<AnyRelation, string>`) a caller reads instead, or bound its
-  params so the erasure keeps them.
+  `closed.relation`, `derived`, `schema`, `schema.extend`, `fin` and `slots`. Cause, measured: lib's
+  `ReturnType<T> = T extends (...args: any) => infer R ? R : any` takes its false branch, `any`, because the `infer R`
+  match fails for a generic signature with a type param inside a type-alias application in a parameter or a
+  constraint (`slots`'s `N extends NaturalFieldOf<C>`; `count: N & NaturalFieldOf<C>` fails as well, with N a plain
+  string), while the same signature matches `(...args: any) => any`. A signature whose params appear bare (`mutable`'s
+  `target: R`) matches. The rest of a list of `never` failed the match the same way (cut over to `readonly []`). A
+  typed call is exact; only a caller typing a value by the builder's ReturnType reads `any`. The other generic
+  builders hold it (test/types/api/builder-returns.test.ts). Fix: restate each such builder so the match holds: the
+  check carried by a parameter whose type is not an alias over another param (a refusal intersected on the result, a
+  branded overload), each candidate checked against the refusal texts the type tests pin, and its cell added to
+  builder-returns.
 - **GATE-SOME.** `analysis/isolation/borrows.ts` `gateOf` passes a write after an unowned fact where it reads any one
   gated carrier (`some`). Unreachable today: a fill's rows come from absence only through an ungrouped aggregate's 0,
   an outer join's NULL or a scalar subquery's NULL, and the grammar has none of them. If it ever gains one, the gate
