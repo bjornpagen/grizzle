@@ -2,7 +2,7 @@
  * A stored derived relation's head names are its table's declared column names: two whose conversions agree
  * (core/identity.ts conversionOf, a name's segments lowercased and joined by single underscores) are one column
  * identifier, so no table could hold the relation's rows, which the installation keeps live for an IdentifierCollision
- * naming that identifier (analysis/derived/storage.ts LiveReason `unrepresentable`), and two whose conversions differ
+ * naming that identifier (core/causes.ts LiveReason `unrepresentable`), and two whose conversions differ
  * install as two columns of its table.
  *
  * Property: over drawn pairs of head names, each a spelling (snake_case, camelCase or PascalCase) of a drawn
@@ -75,7 +75,7 @@ export const derivedRelationViewColumnsKeepLiveTwoHeadNamesConvertingToOneColumn
 					if (holding?.kind !== "live" || holding.why.kind !== "unrepresentable") {
 						return assert.fail("Pairs kept live, its table unable to hold its rows")
 					}
-					const reason = holding.why.refusal.reason
+					const reason = holding.why.refusal
 					if (reason._tag !== "IdentifierCollision") {
 						return assert.fail(`an IdentifierCollision, not ${reason._tag}`)
 					}
@@ -142,7 +142,7 @@ export const aDerivedRelationsClosedIdHeadIsHeldToItsDecodedColumnsBoundAsARelat
 					if (holding?.kind !== "live" || holding.why.kind !== "unrepresentable") {
 						return assert.fail(`Tints kept live, its head ${name} past its decoded column's bound`)
 					}
-					const reason = holding.why.refusal.reason
+					const reason = holding.why.refusal
 					if (reason._tag !== "DecodedColumnTooLong") {
 						return assert.fail(`a DecodedColumnTooLong, not ${reason._tag}`)
 					}

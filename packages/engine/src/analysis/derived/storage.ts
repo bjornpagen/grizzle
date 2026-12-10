@@ -69,7 +69,8 @@ import {
 	unitRooted
 } from "#compiler/analysis/theory/unit.ts"
 import { countedOf, type DeltaBound, type UpkeepBound } from "#compiler/analysis/theory/upkeep.ts"
-import type { CompileError, LiveReason } from "#compiler/core/errors.ts"
+import type { LiveReason } from "#compiler/core/causes.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
@@ -267,7 +268,7 @@ const keptHolding = (
 	}
 	const analyzed = analyze()
 	if (!analyzed.ok) {
-		return live({ kind: "unrepresentable", refusal: analyzed.error })
+		return live({ kind: "unrepresentable", refusal: analyzed.error.reason })
 	}
 	return Object.freeze({
 		kind: "stored",

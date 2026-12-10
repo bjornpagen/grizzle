@@ -676,7 +676,7 @@ export type ProvedCover =
 	  }
 
 /**
- * Why the installation keeps a derived relation live (analysis/derived/storage.ts LiveReason), as manifest.json's report
+ * Why the installation keeps a derived relation live (core/causes.ts LiveReason), as manifest.json's report
  * records it: `notUnitLocal`, the condition of unit-locality its definition lacks, with where; `unboundedUpkeep`, the declared
  * unit its upkeep would re-derive whole, the fields of its unit's key, and why its delta form bounds no upkeep, the
  * condition it lacks and where (core/causes.ts UncheckedDelta); `recursion`, a recursion over a unit no

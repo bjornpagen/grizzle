@@ -1,5 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { AllenRelation } from "#compiler/core/allen.ts"
+import type { CompileReason } from "#compiler/core/errors.ts"
 import type { EntryRole } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 
@@ -290,6 +291,43 @@ export interface UnitLocality {
 	readonly condition: UnitLocalityCondition
 	readonly detail: string
 }
+
+/**
+ * Why the installation reads a derived relation through its definition, never a table of its own
+ * (analysis/derived/storage.ts):
+ *
+ * - `notUnitLocal`: its definition lacks a condition of unit-locality (`lacks`, the first analysis/theory/unit.ts
+ *   storedUnit met): a fact of it may join rows of several units, which two writers may write at once, each blind to the
+ *   other's, so no upkeep at one written unit could keep it exact;
+ * - `unboundedUpkeep`: its upkeep at a written unit would re-derive its whole declared unit (`unit`), a delta of one row
+ *   reading every row of the unit: its unit's key (`fields`) is no wider than the declared unit's, that unit is not
+ *   sealed, so no write is known to write the whole unit (analysis/theory/frozen.ts foundedAt), and its delta form bounds
+ *   no upkeep, checked or monotone over closed relations, which would read what a served write gains and withdraws by
+ *   keys whatever the unit (`delta`, why not, UncheckedDelta);
+ * - `recursion`: its definition recurses over its declared unit (`unit`, its unit's key `fields`), which no one write
+ *   founds whole, so its upkeep at a written unit would derive the recursion again over every row of the unit, which no
+ *   delta rule keeps;
+ * - `unrepresentable`: its table could not hold its rows: derived analysis refused its heading or its keys, for
+ *   `refusal`, a refusal its definition's reading never meets;
+ * - `copy`: its rows are one relation's own (`relation`), projected onto a key of it, no condition stated, so a table of
+ *   them would be a second copy of that relation's, which no reader reads more cheaply than the relation's key index,
+ *   and its upkeep would cost every write of the relation for no reader's gain.
+ */
+export type LiveReason =
+	| { readonly kind: "notUnitLocal"; readonly lacks: UnitLocality }
+	| {
+			readonly kind: "unboundedUpkeep"
+			readonly unit: string
+			readonly fields: NonEmptyReadonlyArray<string>
+			readonly delta: UncheckedDelta
+	  }
+	| {
+			readonly kind: "recursion"
+			readonly unit: string
+			readonly fields: NonEmptyReadonlyArray<string>
+	  }
+	| { readonly kind: "unrepresentable"; readonly refusal: CompileReason }
+	| { readonly kind: "copy"; readonly relation: string }
 
 /**
  * A declaration a column's type names by its name that the schema holds none of: a domain or a variant, which a field

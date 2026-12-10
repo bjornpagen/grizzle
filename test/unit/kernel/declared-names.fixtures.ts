@@ -17,7 +17,7 @@ import {
 	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import type { CompileError } from "#compiler/core/errors.ts"
+import { CompileError } from "#compiler/core/errors.ts"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { closed as dynamicClosed, relation as dynamicRelation } from "#compiler/public/dynamic.ts"
 import { closedId, generated, int4 } from "#compiler/public/fields.ts"
@@ -480,7 +480,7 @@ export const judgedHeading = (
 						return Result.ok(holding)
 					}
 					return holding.why.kind === "unrepresentable"
-						? Result.err(holding.why.refusal)
+						? Result.err(CompileError.make(holding.why.refusal))
 						: assert.fail(
 								`Swatch stored where its heading is admitted, not live for ${holding.why.kind}`
 							)

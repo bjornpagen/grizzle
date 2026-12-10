@@ -16,13 +16,9 @@ import {
 	toJson,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
+import type { LiveReason } from "#compiler/core/causes.ts"
 import type { BorrowLock, EqualedField, WrittenBy } from "#compiler/core/certificate.ts"
-import {
-	type CompileError,
-	compileReasonText,
-	type LiveReason,
-	unsupported
-} from "#compiler/core/errors.ts"
+import { type CompileError, compileReasonText, unsupported } from "#compiler/core/errors.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
 import { declaredAlike, identifierOf, identity, type HeldName } from "#compiler/core/identity.ts"
@@ -954,7 +950,7 @@ const liveDerivedOfReason = (why: LiveReason): LiveDerived => {
 		case "recursion":
 			return { kind: "recursion", unit: why.unit, fields: why.fields }
 		case "unrepresentable":
-			return { kind: "unrepresentable", detail: compileReasonText(why.refusal.reason) }
+			return { kind: "unrepresentable", detail: compileReasonText(why.refusal) }
 		case "copy":
 			return { kind: "copy", relation: why.relation }
 	}

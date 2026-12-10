@@ -39,9 +39,7 @@ import {
 	malformationText,
 	type StaleCause,
 	staleDerivedReadText,
-	type UncheckedDelta,
 	unfillableText,
-	type UnitLocality,
 	type UnwritableCause,
 	unwritableRelationText
 } from "#compiler/core/causes.ts"
@@ -1422,47 +1420,13 @@ const compileErrorMessage = (reason: CompileReason): string => {
 /**
  * A compilation's refusal: its `reason` says why, as plain tagged data (CompileReason), so Effect.catchReason,
  * catchReasons and unwrapReason reach it as they reach the shell's errors; its message is the reason's tag, where it
- * refused and its sentence. within(path) is the same refusal found inside the value at `path`.
+ * refused and its sentence. within(e, path) is the same refusal found inside the value at `path`.
  *
  * It is a plain class with no runtime dependency, an Error so a thrown one keeps its stack, told apart by its `_tag`.
  * Compiler passes return it in a Result (core/result.ts) and never throw it for an expected refusal; the public
  * builders throw it at the user's call, and the shell carries the same value in Effect's error channel. A defect stays
  * a defect (core/invariant.ts).
  */
-/**
- * Why the installation reads a derived relation through its definition, never a table of its own
- * (analysis/derived/storage.ts):
- *
- * - `notUnitLocal`: its definition lacks a condition of unit-locality (`lacks`, the first analysis/theory/unit.ts
- *   storedUnit met): a fact of it may join rows of several units, which two writers may write at once, each blind to the
- *   other's, so no upkeep at one written unit could keep it exact;
- * - `unboundedUpkeep`: its upkeep at a written unit would re-derive its whole declared unit (`unit`), a delta of one row
- *   reading every row of the unit: its unit's key (`fields`) is no wider than the declared unit's, that unit is not
- *   sealed, so no write is known to write the whole unit (analysis/theory/frozen.ts foundedAt), and its delta form bounds
- *   no upkeep, checked or monotone over closed relations, which would read what a served write gains and withdraws by
- *   keys whatever the unit (`delta`, why not, core/causes.ts UncheckedDelta);
- * - `unrepresentable`: its table could not hold its rows: derived analysis refused its heading or its keys
- *   (`refusal`), a refusal its definition's reading never meets;
- * - `copy`: its rows are one relation's own (`relation`), projected onto a key of it, no condition stated, so a table of
- *   them would be a second copy of that relation's, which no reader reads more cheaply than the relation's key index,
- *   and its upkeep would cost every write of the relation for no reader's gain.
- */
-export type LiveReason =
-	| { readonly kind: "notUnitLocal"; readonly lacks: UnitLocality }
-	| {
-			readonly kind: "unboundedUpkeep"
-			readonly unit: string
-			readonly fields: NonEmptyReadonlyArray<string>
-			readonly delta: UncheckedDelta
-	  }
-	| {
-			readonly kind: "recursion"
-			readonly unit: string
-			readonly fields: NonEmptyReadonlyArray<string>
-	  }
-	| { readonly kind: "unrepresentable"; readonly refusal: CompileError }
-	| { readonly kind: "copy"; readonly relation: string }
-
 export class CompileError extends Error {
 	readonly _tag = "CompileError" as const
 	readonly reason: CompileReason
