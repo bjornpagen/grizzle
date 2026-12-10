@@ -2038,9 +2038,10 @@ type SpecChange =
  * the owner's count, fold end and last copies, and draws its members' index and copies along the owner and predecessor
  * axes again; an immutable owner's family is fixed when its owner is inserted, so its member's insert joins only an
  * owner the ChangeSet inserts and its put re-places nothing, and neither changes a stored row of it. A refill of a
- * family changes its owner's fold end and last copies, and its members' predecessor copies and, along a tree, copies
- * of their parent's. A copy along a family's owner axis, a tree's aside, carries a change of what it reads into its
- * member's copy, and `g` follows `v`. A change reaches the values of the families of the row it is on (a fold summing
+ * family changes its owner's fold end and last copies, a tree's node its interval's end too, which the tree's last axis
+ * carries from its last child (analysis/theory/refill.ts madeBy, the refill's recount), and its members' predecessor
+ * copies and, along a tree, copies of their parent's. A copy along a family's owner axis, a tree's aside, carries a
+ * change of what it reads into its member's copy, and `g` follows `v`. A change reaches the values of the families of the row it is on (a fold summing
  * its step, and a predecessor copy, a last copy and a tree's copy of what changed): each is stale, but those the change
  * draws again itself: a write's of the written relation's own families, which its family statements draw, and a
  * refill's of its own family. An insert also edits the counted families of every counted member its nesting writes,
@@ -2135,7 +2136,11 @@ const staleOf = (
 			const own = (x: number): boolean => x === k
 			return [
 				...Arr.map(
-					[...(f.fold === "none" ? [] : [foldName(k)]), ...carried(k, "last")],
+					[
+						...(f.fold === "none" ? [] : [foldName(k)]),
+						...(f.kind === "tree" ? ["end"] : []),
+						...carried(k, "last")
+					],
 					(column) => ({
 						at: f.owner,
 						column,

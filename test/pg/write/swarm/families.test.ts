@@ -520,9 +520,23 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				reason:
 					"SWARM-SLOT-HEADING, drawn by lane S-WRITE's fuzz round against DELETE-COMPARE-HEADING before it landed: R0 owns the counted family 0 of R1 beside a plain set R0 is held into; after a first insert and a follow-up inserting an R1 member, a delete of everything by its rows reads R0's delete slot in two statements of the program. Once a deletion's sources are conformed to its unrefined read heading (write/insert/statement.ts readHeading), the whole path declared the slot's InputSet at that heading where its other reader declares the slot's own, and the compile died on the internal error that every statement that reads member slot slot:0:delete:none:P0 declares its heading alike (write/program/slot-carriers.ts); the InputSet now takes its slot's heading (write/frontend/dag.ts GlueBuilder inputSet) and its reader conforms it",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.0.0.0.1.1.1.0.0.1.3.1.1.0.1.1.0.0.1.3.1.1.0.0.0.1.0.0.0.3.0.0.1.0.1.3.0.0.1.0.1.0.7.1.1.0.2.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.a.0.0.0.0.3.0.3.0.0.3.1.1.0.1.0.0.1.0.0.4.0.0.0.0.0.0.0.0.1.0.1.0.1.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.5.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.1.0.0.0.0.0.0.0"
+				),
+				reason:
+					"R0 owns the tree n1, R1 in the counted n0, n2 and n4 and the ordered n3 of R0; R1 copies R0's end along n3 (c2), R0 copies its last n3 member's c2 (c4), and each tree node copies its parent's c4 (c7). A follow-up puts R1, which changes R0's c4, so the tree n1 is refilled; its refill redraws each node's end, the interval its last axis carries from its last child (analysis/theory/refill.ts madeBy), which R1's c2 copies and n3's last copy reads, so n3 is refilled, whose c4 the tree reads again: the compile refuses the step as StaleDerivedRead, cause cycle, where the reference's refill of a tree changed no end and stated the cause tree (R3-DB's run, 2026-12-10)",
+				since: "2026-12-10"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/families/fill.ts",
+				original: '\t\t\t\t\t\t...(f.kind === "tree" ? ["end"] : []),\n',
+				replacement: "",
+				why: "The reference's refill of a tree changes no node's end, which the tree's last axis carries and its refill redraws: the kept follow-up's refill of the tree n1 reaches n3 through R1's copy of R0's end no more, so the reference finds no cycle and states the cause tree where the compile refuses the step for the cycle n1, n3, n1."
+			},
 			{
 				file: "packages/engine/src/write/family/statements.ts",
 				original:
