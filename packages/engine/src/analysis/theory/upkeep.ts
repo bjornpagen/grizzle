@@ -80,7 +80,7 @@ import {
 	unitForm
 } from "#compiler/analysis/theory/unit.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
-import type { UncheckedDelta } from "#compiler/core/causes.ts"
+import type { UncheckedDelta, UnreachedRule } from "#compiler/core/causes.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
@@ -438,17 +438,14 @@ const classOf = (u: UpkeepInput): UpkeepClass => {
 const deltaClassOf = (d: DeltaInput): DeltaClass => {
 	const read = catchRefusal(() => liveArms(d.name, d.admitted.definition, d.env))
 	if (!read.ok) {
-		return { kind: "unread", why: { reason: "arms", detail: read.error.message } }
+		return { kind: "unread", why: { reason: "arms", refusal: read.error.reason } }
 	}
 	const arms = read.value
 	const query = arms.flatMap((arm) => arm.matches.flatMap((m) => (m.kind === "stored" ? [] : [m])))
 	if (query.length > 0) {
 		return {
 			kind: "unread",
-			why: {
-				reason: "match",
-				detail: "an arm matches a definition of several rules or a fold's groups, read as a query"
-			}
+			why: { reason: "match" }
 		}
 	}
 	const negatedQuery = arms.some((arm) => arm.negated.some((n) => n.source.kind !== "relation"))
@@ -456,22 +453,19 @@ const deltaClassOf = (d: DeltaInput): DeltaClass => {
 		return {
 			kind: "unchecked",
 			arms,
-			why: { reason: "negation", detail: "an arm negates a query, not one relation" }
+			why: { reason: "negation" }
 		}
 	}
 	const unreached = unreachedRule(d)
 	if (unreached !== undefined) {
-		return { kind: "unchecked", arms, why: { reason: "unreached", detail: unreached } }
+		return { kind: "unchecked", arms, why: { reason: "unreached", unreached } }
 	}
 	const lost = lostRules(d, arms)
 	return lost === undefined
 		? {
 				kind: "unchecked",
 				arms,
-				why: {
-					reason: "loss",
-					detail: "a fact a write may withdraw leaves a field of its heading free"
-				}
+				why: { reason: "loss" }
 			}
 		: { kind: "checked", arms, lost }
 }
@@ -512,10 +506,7 @@ export const deltaBoundOf = (d: DeltaInput): DeltaBound => {
 				? { kind: "monotone" }
 				: {
 						kind: "unbounded",
-						why: {
-							reason: "open",
-							detail: `it holds ${open}, open or stored, whose rows a served write removes`
-						}
+						why: { reason: "open", relation: open }
 					}
 		}
 		case "unread":
@@ -535,17 +526,17 @@ export const deltaBoundOf = (d: DeltaInput): DeltaBound => {
  * occurrence the closure does not reach is read across a part of its key. The index each key and seek reads is the index
  * engine's to infer, a missing one an internal compiler error (physical/ddl/rules.ts programRequests).
  */
-const unreachedRule = (d: DeltaInput): string | undefined => {
+const unreachedRule = (d: DeltaInput): UnreachedRule | undefined => {
 	const outermost = new Set(outermostRules(d.admitted.definition.stage))
 	for (const { rule, close } of ruleClosures(d.admitted)) {
 		if (!outermost.has(rule)) {
-			return "a rule of a query it imports is read beside its own"
+			return { kind: "imported" }
 		}
 		const head = Object.values(rule.head).flatMap((h) => (h.kind === "var" ? [h.var] : []))
 		const closure = close(new Set(head))
 		const [left] = closure.unreached
 		if (left !== undefined) {
-			return `its head reaches ${left.relation} by no key`
+			return { kind: "unkeyed", relation: left.relation }
 		}
 		for (const step of closure.steps) {
 			switch (step.by) {
@@ -560,7 +551,7 @@ const unreachedRule = (d: DeltaInput): string | undefined => {
 				}
 				case "successor":
 				case "probe":
-					return `its head reaches ${step.read.relation} by a ${step.by}, not a key`
+					return { kind: "step", relation: step.read.relation, by: step.by }
 			}
 		}
 	}
@@ -578,13 +569,13 @@ const movedByKey = (
 	keyed: ReadonlySet<string>,
 	head: ReadonlyArray<string>,
 	close: (start: ReadonlySet<string>) => RuleClosure
-): string | undefined => {
+): UnreachedRule | undefined => {
 	const at = Object.entries(read.bound).filter(([, v]) => keyed.has(v))
 	const back = close(new Set(at.map(([, v]) => v)))
 	const missing = head.find((v) => !back.keyed.has(v))
 	return missing === undefined
 		? undefined
-		: `a row of ${read.relation} its head reaches by a seek at (${at.map(([f]) => f).join(", ")}) names its facts by no key: ${missing} is bound by no key from them`
+		: { kind: "seek", relation: read.relation, at: at.map(([f]) => f), variable: missing }
 }
 
 /** The rules of a query's outermost stages: its rules, a union's input's and arms, a name's input's. */

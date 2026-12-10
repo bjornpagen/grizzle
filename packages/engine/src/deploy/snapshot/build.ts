@@ -16,9 +16,14 @@ import {
 	toJson,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
-import type { LiveReason } from "#compiler/core/causes.ts"
+import { type LiveReason, unitLocalityText } from "#compiler/core/causes.ts"
 import type { BorrowLock, EqualedField, WrittenBy } from "#compiler/core/certificate.ts"
-import { type CompileError, compileReasonText, unsupported } from "#compiler/core/errors.ts"
+import {
+	type CompileError,
+	compileReasonText,
+	uncheckedDeltaText,
+	unsupported
+} from "#compiler/core/errors.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
 import { formatKey, formatOf } from "#compiler/core/format.ts"
 import { declaredAlike, identifierOf, identity, type HeldName } from "#compiler/core/identity.ts"
@@ -939,13 +944,17 @@ const provedOf = (
 const liveDerivedOfReason = (why: LiveReason): LiveDerived => {
 	switch (why.kind) {
 		case "notUnitLocal":
-			return { kind: "notUnitLocal", condition: why.lacks.condition, detail: why.lacks.detail }
+			return {
+				kind: "notUnitLocal",
+				condition: why.lacks.condition,
+				detail: unitLocalityText(why.lacks)
+			}
 		case "unboundedUpkeep":
 			return {
 				kind: "unboundedUpkeep",
 				unit: why.unit,
 				fields: why.fields,
-				delta: { reason: why.delta.reason, detail: why.delta.detail }
+				delta: { reason: why.delta.reason, detail: uncheckedDeltaText(why.delta) }
 			}
 		case "recursion":
 			return { kind: "recursion", unit: why.unit, fields: why.fields }

@@ -7,7 +7,7 @@
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import type { UpkeepBound } from "#compiler/analysis/theory/upkeep.ts"
-import type { UncheckedDelta } from "#compiler/core/causes.ts"
+import { type UncheckedDelta, unitLocalityText } from "#compiler/core/causes.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { Type } from "#compiler/public/compute.ts"
 import { domain, bool, int4, int8 } from "#compiler/public/fields.ts"
@@ -767,7 +767,7 @@ export const holdingStated = (artifacts: SchemaArtifacts): Holding => {
 			holding === undefined
 				? "no holding"
 				: holding.why.kind === "notUnitLocal"
-					? `${holding.why.lacks.condition}: ${holding.why.lacks.detail}`
+					? `${holding.why.lacks.condition}: ${unitLocalityText(holding.why.lacks)}`
 					: holding.why.kind
 	}
 }

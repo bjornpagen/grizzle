@@ -287,7 +287,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 				original:
 					'\tconst analyzed = analyze()\n\tif (!analyzed.ok) {\n\t\treturn live({ kind: "unrepresentable", refusal: analyzed.error.reason })\n\t}\n',
 				replacement:
-					'\tconst analyzed = analyze()\n\tif (analyzed.ok || !analyzed.ok) {\n\t\treturn live({ kind: "notUnitLocal", lacks: { condition: "noUnit", detail: "" } })\n\t}\n',
+					'\tconst analyzed = analyze()\n\tif (analyzed.ok || !analyzed.ok) {\n\t\treturn live({ kind: "notUnitLocal", lacks: { condition: "noUnit", reads: "stored" } })\n\t}\n',
 				why: "The inference disabled: every derived relation live, so no definition over content is kept at publish and every write and judge reads its holders again."
 			},
 			{
@@ -352,10 +352,8 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			},
 			{
 				file: "packages/engine/src/analysis/theory/unit.ts",
-				original:
-					'\t\tif (k === 1) {\n\t\t\treturn { condition: "hidden", detail: "its head delivers no field that holds its unit" }',
-				replacement:
-					'\t\tif (k >= 1) {\n\t\t\treturn { condition: "hidden", detail: "its head delivers no field that holds its unit" }',
+				original: '\t\tif (k === 1) {\n\t\t\treturn { condition: "hidden", hidden: "head" }',
+				replacement: '\t\tif (k >= 1) {\n\t\t\treturn { condition: "hidden", hidden: "head" }',
 				why: "A head that hides the widest unit kept live, where a narrower unit it delivers stores it: the document's values, which drop the place, kept live."
 			},
 			{

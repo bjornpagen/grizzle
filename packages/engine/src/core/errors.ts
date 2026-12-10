@@ -34,6 +34,8 @@ import {
 	roleRuleText,
 	type ScopeRule,
 	scopeRuleText,
+	type UncheckedDelta,
+	unreachedRuleText,
 	type UnsupportedCapability,
 	unsupportedCapabilityText,
 	type FoldRule,
@@ -999,6 +1001,24 @@ export const unservedText = (relation: string, why: UnservedWhy): string => {
 			return `of ${relation}, whose table refuses it: ${compileErrorMessage(why.refusal)}`
 		case "unheld":
 			return `the installation holds on ${relation}`
+	}
+}
+
+/** Why a definition's delta form bounds no upkeep (UncheckedDelta), as manifest.json's report states where. */
+export const uncheckedDeltaText = (why: UncheckedDelta): string => {
+	switch (why.reason) {
+		case "arms":
+			return compileErrorMessage(why.refusal)
+		case "match":
+			return "an arm matches a definition of several rules or a fold's groups, read as a query"
+		case "negation":
+			return "an arm negates a query, not one relation"
+		case "unreached":
+			return unreachedRuleText(why.unreached)
+		case "loss":
+			return "a fact a write may withdraw leaves a field of its heading free"
+		case "open":
+			return `it holds ${why.relation}, open or stored, whose rows a served write removes`
 	}
 }
 

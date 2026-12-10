@@ -69,7 +69,7 @@ import {
 	unitRooted
 } from "#compiler/analysis/theory/unit.ts"
 import { countedOf, type DeltaBound, type UpkeepBound } from "#compiler/analysis/theory/upkeep.ts"
-import type { LiveReason } from "#compiler/core/causes.ts"
+import type { CallUnfit, LiveReason } from "#compiler/core/causes.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -402,7 +402,7 @@ export const holdersOf = (owned: Owned, reads: ReadonlyArray<string>): ReadonlyA
  */
 const unfitCall =
 	(owned: Owned) =>
-	(fn: string): string | undefined => {
+	(fn: string): CallUnfit | undefined => {
 		const seen = new Set<string>()
 		const pending = [fn]
 		for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
@@ -412,12 +412,12 @@ const unfitCall =
 			seen.add(at)
 			const desc = owned.functions[at]?.desc
 			if (desc === undefined) {
-				return `which this schema declares nowhere`
+				return { kind: "undeclared" }
 			}
 			if (desc.volatility !== "immutable") {
 				return at === fn
-					? `which is ${desc.volatility}`
-					: `whose body calls ${at}, which is ${desc.volatility}`
+					? { kind: "volatile", volatility: desc.volatility }
+					: { kind: "calls", callee: at, volatility: desc.volatility }
 			}
 			for (const called of desc.calls) {
 				pending.push(called)

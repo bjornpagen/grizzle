@@ -67,7 +67,7 @@ import {
 import { successorOf } from "#compiler/analysis/theory/successor.ts"
 import type { CountedForm, DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
 import { canonicalEquals, canonicalTextOf, refuse } from "#compiler/core/canonical.ts"
-import type { UnitLocality } from "#compiler/core/causes.ts"
+import type { CallUnfit, UnitLocality } from "#compiler/core/causes.ts"
 import { type FieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import {
@@ -233,15 +233,10 @@ const callUnfit = (
 ): NotLocal | undefined => {
 	switch (w.calls) {
 		case "rule":
-			return source
-				? lacking("shape", `it reads a call of ${fn} as a source, which no unit holds`)
-				: undefined
+			return source ? lacking({ condition: "shape", shape: { kind: "callSource", fn } }) : undefined
 		case "stored":
 			return args.some((a) => a.kind === "rows" || readsRelation(a))
-				? lacking(
-						"call",
-						`its call of ${fn} passes rows or a relation's existence, which no binding holds`
-					)
+				? lacking({ condition: "call", fn, call: { kind: "passes" } })
 				: undefined
 	}
 }
@@ -376,9 +371,8 @@ class NotLocal {
 	}
 }
 
-/** The query lacks `condition`, as `detail` names where. */
-const lacking = (condition: UnitLocality["condition"], detail: string): NotLocal =>
-	new NotLocal({ condition, detail })
+/** The query lacks the condition of unit-locality `lacks`, with where. */
+const lacking = (lacks: UnitLocality): NotLocal => new NotLocal(lacks)
 
 /**
  * How a query delivers the units of its facts to a rule that matches or negates it: `none`, it reads no stored relation,
@@ -485,10 +479,10 @@ const varsAt = (
 		if (!isNonEmpty(vars)) {
 			const f = headNonEmpty(place)
 			const e = bindings[f]
-			return lacking(
-				"split",
-				`${read} binds its unit field ${f} to ${e === undefined ? "nothing" : "no variable"}, so it reads beyond one unit`
-			)
+			return lacking({
+				condition: "split",
+				split: { kind: "field", read, field: f, bound: e === undefined ? "nothing" : "constant" }
+			})
 		}
 		out.push(vars)
 	}
@@ -835,7 +829,7 @@ const sourceUnit = (
 		}
 		case "query": {
 			if (Object.keys(source.bind).length > 0) {
-				return lacking("shape", "it reads a query under a bind map")
+				return lacking({ condition: "shape", shape: { kind: "bindMap" } })
 			}
 			const inner = walked(
 				source.query,
@@ -860,7 +854,7 @@ const sourceUnit = (
 		}
 		case "self": {
 			if (w.self === undefined) {
-				return lacking("recursion", "it reads self outside a recursion's step")
+				return lacking({ condition: "recursion", recursion: "self" })
 			}
 			const vars = varsAt(bindings, w.self, "a step's read of self")
 			return vars instanceof NotLocal ? vars : { unit: { kind: "vars", vars }, imported: undefined }
@@ -881,7 +875,7 @@ const sourceUnit = (
 		case "delta":
 		case "context":
 		case "row":
-			return lacking("shape", `it reads a ${source.kind} source, which no unit holds`)
+			return lacking({ condition: "shape", shape: { kind: "source", source: source.kind } })
 	}
 }
 
@@ -937,10 +931,14 @@ const walkedExpr = (
 			read.unit.kind === "none" ||
 			(read.unit.kind === "vars" && unit !== undefined && holdsUnit(read.unit.vars, unit))
 		if (!correlated) {
-			const what = e.source.kind === "relation" ? `of ${e.source.name}` : "of a query"
-			return e.kind === "absent"
-				? lacking("negation", `a negation ${what} is not correlated at the unit`)
-				: lacking("negation", `an existence ${what} is not correlated at the unit`)
+			return lacking({
+				condition: "negation",
+				form: e.kind === "absent" ? "negation" : "existence",
+				of:
+					e.source.kind === "relation"
+						? { kind: "relation", relation: e.source.name }
+						: { kind: "query" }
+			})
 		}
 		if (read.imported !== undefined) {
 			imports.set(e, read.imported)
@@ -1004,7 +1002,7 @@ const boundUnit = (vars: ReadonlyArray<ReadonlyArray<Place>>): BoundUnit | undef
 		)
 		const common = place.find((x) => others.every((o) => o.includes(x)))
 		if (common === undefined) {
-			return lacking("split", "a rule's matches bind their unit fields to different variables")
+			return lacking({ condition: "split", split: { kind: "matches" } })
 		}
 		unit.push(common)
 		held.push([common, ...new Set([...place, ...others.flat()].filter((x) => x !== common))])
@@ -1045,12 +1043,7 @@ const ruleBody = (r: InferredRule, at: At, aggregates: boolean, w: Walk): RuleBo
 	const bearing = units.filter((u) => u.kind !== "none")
 	const hidden = bearing.some((u) => u.kind === "hidden")
 	if (hidden && (bearing.length > 1 || aggregates)) {
-		return lacking(
-			"hidden",
-			aggregates
-				? "an aggregate reads a query whose head hides its unit"
-				: "a rule reads a query whose head hides its unit beside another read of a unit"
-		)
+		return lacking({ condition: "hidden", hidden: aggregates ? "aggregate" : "beside" })
 	}
 	const bound = boundUnit(bearing.flatMap((u) => (u.kind === "vars" ? [u.vars] : [])))
 	if (bound instanceof NotLocal) {
@@ -1093,7 +1086,7 @@ const marking = (at: At): At => ({ ...unrequired(at), polarity: "both" })
  */
 const walkedRule = (r: InferredRule, outer: At, w: Walk): WalkedRule | NotLocal => {
 	if (r.interiors.length > 0 || r.attach.length > 0) {
-		return lacking("shape", "a rule nests or attaches a query")
+		return lacking({ condition: "shape", shape: { kind: "nests" } })
 	}
 	const aggregates = Object.values(r.head).some((h) => h.kind === "aggregate")
 	const rooted = ruleRooted(r, outer, aggregates, w)
@@ -1115,7 +1108,7 @@ const walkedRule = (r: InferredRule, outer: At, w: Walk): WalkedRule | NotLocal 
 	const delivered: Delivered =
 		places.length === bound.held.length ? { kind: "at", places } : hiddenUnit
 	if (aggregates && delivered.kind !== "at") {
-		return lacking("aggregate", "an aggregate's groups do not hold the unit")
+		return lacking({ condition: "aggregate" })
 	}
 	return { decided, delivered }
 }
@@ -1239,9 +1232,7 @@ interface WalkedStage {
  */
 const joinedDelivery = (a: Delivered, b: Delivered): Delivered | NotLocal => {
 	if (a.kind === "none" || b.kind === "none") {
-		return a.kind === b.kind
-			? a
-			: lacking("split", "a union's rule reads no stored relation beside one that reads a unit")
+		return a.kind === b.kind ? a : lacking({ condition: "split", split: { kind: "union" } })
 	}
 	if (a.kind === "hidden" || b.kind === "hidden" || a.places.length !== b.places.length) {
 		return hiddenUnit
@@ -1320,7 +1311,7 @@ const unitLocalRecursion = (
 		return delivered
 	}
 	if (delivered?.kind !== "at") {
-		return lacking("recursion", "a recursion's seeds deliver no unit at its row's fields")
+		return lacking({ condition: "recursion", recursion: "seeds" })
 	}
 	const places = delivered.places
 	const stepWalk: Walk = { ...w, self: places }
@@ -1333,10 +1324,7 @@ const unitLocalRecursion = (
 			return step
 		}
 		if (!carries(step.delivered, places)) {
-			return lacking(
-				"recursion",
-				"a recursion's step does not carry the unit from self into its head"
-			)
+			return lacking({ condition: "recursion", recursion: "step" })
 		}
 		read.set(r, step)
 	}
@@ -1439,7 +1427,7 @@ const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
 			case "order":
 			case "take":
 			case "approx":
-				return lacking("shape", `it reads a query of an ${st.kind} stage`)
+				return lacking({ condition: "shape", shape: { kind: "stage", stage: st.kind } })
 		}
 	}
 	const read = stage(query.stage, 0)
@@ -2555,7 +2543,12 @@ const unitAt = (
 	const [first] = stored
 	const key = first.primary.fields.slice(0, k).map((f) => f.type)
 	if (!isNonEmpty(key) || key.length !== k) {
-		return lacking("unitKey", `${first.name}'s primary key holds fewer than ${k} fields`)
+		return lacking({
+			condition: "unitKey",
+			relation: first.name,
+			fields: k,
+			key: { kind: "fewer" }
+		})
 	}
 	const holders: Array<Unit["holders"][number]> = []
 	for (const r of stored) {
@@ -2569,10 +2562,12 @@ const unitAt = (
 				return t !== undefined && sameScalarType(f.type, t)
 			})
 		) {
-			return lacking(
-				"unitKey",
-				`${r.name}'s primary key does not lead with ${k} field${k === 1 ? "" : "s"} of the types ${first.name}'s does`
-			)
+			return lacking({
+				condition: "unitKey",
+				relation: r.name,
+				fields: k,
+				key: { kind: "unlike", first: first.name }
+			})
 		}
 		holders.push({ relation: r.name, fields: names })
 	}
@@ -2605,7 +2600,7 @@ const unitAt = (
 	}
 	const [r0, ...rs] = reads
 	return r0 === undefined
-		? lacking("noUnit", "it reads no stored relation")
+		? lacking({ condition: "noUnit", reads: "stored" })
 		: {
 				unit,
 				reads: [r0, ...rs],
@@ -2706,33 +2701,33 @@ const membershipOf = (
 	memberOf: (relation: string) => DeclaredMember | undefined
 ): Membership => {
 	const [h0, ...hs] = unit.holders
-	const outside = (detail: string): Membership => ({
+	const outside = (
+		borrow: Extract<UnitLocality, { readonly condition: "borrow" }>["borrow"]
+	): Membership => ({
 		kind: "outside",
-		lacks: { condition: "borrow", detail }
+		lacks: { condition: "borrow", borrow }
 	})
 	const first = memberOf(h0.relation)
 	if (first === undefined) {
-		return outside(
-			`${h0.relation} sits in no declared unit, so no borrow covers a write of its rows`
-		)
+		return outside({ kind: "unitless", relation: h0.relation })
 	}
 	for (const h of hs) {
 		const member = memberOf(h.relation)
 		if (member === undefined) {
-			return outside(
-				`${h.relation} sits in no declared unit, so no borrow covers a write of its rows`
-			)
+			return outside({ kind: "unitless", relation: h.relation })
 		}
 		if (member.unit !== first.unit) {
-			return outside(
-				`${h.relation} sits in unit ${member.unit} and ${h0.relation} in ${first.unit}, two borrows`
-			)
+			return outside({
+				kind: "apart",
+				relation: h.relation,
+				unit: member.unit,
+				holder: h0.relation,
+				holderUnit: first.unit
+			})
 		}
 	}
 	return first.fields.length > unit.key.length
-		? outside(
-				`unit ${first.unit}'s key (${first.fields.join(", ")}) is wider than its own (${h0.fields.join(", ")}), so its rows at one unit read several of ${first.unit}'s`
-			)
+		? outside({ kind: "wider", unit: first.unit, fields: first.fields, own: h0.fields })
 		: { kind: "member", member: first }
 }
 
@@ -2932,7 +2927,7 @@ const hiddenAt = (
 	}
 	const hidden: HiddenUnit = {
 		kind: "hidden",
-		lacks: { condition: "hidden", detail: "its head delivers no field that holds its unit" },
+		lacks: { condition: "hidden", hidden: "head" },
 		fields,
 		vars
 	}
@@ -2994,14 +2989,14 @@ export type ReachedKeys = TupleSet<ReadonlyArray<string>>
 export const storedUnit = (
 	definition: InferredQuery,
 	relations: ReadonlyMap<string, TheoryRelation>,
-	unfit: (fn: string) => string | undefined,
+	unfit: (fn: string) => CallUnfit | undefined,
 	units: UnitFacts,
 	frozen: FrozenUnit | undefined
 ): Admitted | FrozenUnit | HiddenUnit | UnitLocality => {
 	for (const fn of [...callsOf(definition)].toSorted(compareStrings)) {
 		const why = unfit(fn)
 		if (why !== undefined) {
-			return { condition: "call", detail: `it calls ${fn}, ${why}` }
+			return { condition: "call", fn, call: { kind: "unfit", unfit: why } }
 		}
 	}
 	if (frozen !== undefined) {
@@ -3011,7 +3006,7 @@ export const storedUnit = (
 	const references = sealedReferences(read, units)
 	const [first, ...rest] = read.filter((r) => !references.has(r.name))
 	if (first === undefined) {
-		return { condition: "noUnit", detail: "it reads no relation a write changes" }
+		return { condition: "noUnit", reads: "changed" }
 	}
 	const all: NonEmptyReadonlyArray<HolderRelation> = [first, ...rest]
 	for (let k = widestOf(all); k >= 1; k--) {
@@ -3047,7 +3042,7 @@ export const storedUnit = (
 			})
 			const unreached = unreachedReference(definition, references, units, relations)
 			if (unreached !== undefined) {
-				return { condition: "reference", detail: unreached }
+				return unreached
 			}
 			const stored: StoredUnit = Object.freeze({
 				kind: "unit",
@@ -3063,7 +3058,7 @@ export const storedUnit = (
 			return hidden
 		}
 		if (k === 1) {
-			return { condition: "hidden", detail: "its head delivers no field that holds its unit" }
+			return { condition: "hidden", hidden: "head" }
 		}
 	}
 	defect("a stored relation's definition decided at some width from its widest to one")
@@ -3113,6 +3108,9 @@ const filtersOf = (
 const allDefined = <T>(xs: ReadonlyArray<T | undefined>): xs is ReadonlyArray<T> =>
 	xs.every((x) => x !== undefined)
 
+/** A read of a sealed unit's relation at a key no row of its own unit reaches (UnitLocality `reference`). */
+type SealedReference = Extract<UnitLocality, { readonly condition: "reference" }>
+
 /**
  * The first read of a relation of `references` in `definition` at a key no row of the definition's own unit reaches
  * (`storedUnit`), named, none where every one stands at a reached key. A key of a sealed unit P is reached in a rule at
@@ -3138,7 +3136,7 @@ const unreachedReference = (
 	references: ReadonlySet<string>,
 	units: UnitFacts,
 	relations: ReadonlyMap<string, TheoryRelation>
-): string | undefined => {
+): SealedReference | undefined => {
 	if (references.size === 0) {
 		return undefined
 	}
@@ -3148,7 +3146,7 @@ const unreachedReference = (
 	const unreachedInRules = (
 		rules: ReadonlyArray<InferredRule>,
 		given: (unit: string, fields: ReadonlyArray<string>) => boolean
-	): string | undefined => {
+	): SealedReference | undefined => {
 		for (const rule of rules) {
 			const own = reachedIn(rule)
 			const reached = (unit: string, vars: ReadonlyArray<string>): boolean => {
@@ -3162,13 +3160,18 @@ const unreachedReference = (
 			const readAt = (
 				source: InferredSource,
 				bindings: Readonly<Record<string, InferredExpr>>
-			): string | undefined => {
+			): SealedReference | undefined => {
 				if (source.kind === "relation" && references.has(source.name)) {
 					const member = defined(sealedMemberOf(units, source.name), "a reference's sealed unit")
 					const vars = member.fields.map((f) => varAt(bindings, f))
 					return allDefined(vars) && reached(member.unit, vars)
 						? undefined
-						: `it reads ${source.name} of sealed unit ${member.unit} at (${member.fields.join(", ")}) where no relation of its own unit it matches holds that key by a containment the schema states`
+						: {
+								condition: "reference",
+								relation: source.name,
+								unit: member.unit,
+								fields: member.fields
+							}
 				}
 				return source.kind === "query"
 					? unreachedIn(source.query, (unit, fields) => {
@@ -3196,8 +3199,8 @@ const unreachedReference = (
 	const unreachedIn = (
 		query: InferredQuery,
 		given: (unit: string, fields: ReadonlyArray<string>) => boolean
-	): string | undefined => {
-		const inStage = (stage: InferredStage): string | undefined => {
+	): SealedReference | undefined => {
+		const inStage = (stage: InferredStage): SealedReference | undefined => {
 			switch (stage.kind) {
 				case "rules":
 					return unreachedInRules(stage.arms, given)

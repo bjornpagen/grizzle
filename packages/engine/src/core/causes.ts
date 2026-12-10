@@ -1,6 +1,7 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { AllenRelation } from "#compiler/core/allen.ts"
 import type { CompileReason } from "#compiler/core/errors.ts"
+import type { FunctionVolatility } from "#compiler/core/function.ts"
 import type { EntryRole } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { MonoidName, WritingKind } from "#compiler/core/writings.ts"
@@ -282,15 +283,239 @@ export type UnitLocalityCondition =
  *   monotone, but a relation it holds is open or stored, so a served write removes a row of it, whose facts its upkeep
  *   could find only across the unit (ledger's UnsettledSitting over its two stored imports).
  */
-export interface UncheckedDelta {
-	readonly reason: "arms" | "match" | "negation" | "unreached" | "loss" | "open"
-	readonly detail: string
+export type UncheckedDelta =
+	| { readonly reason: "arms"; readonly refusal: CompileReason }
+	| { readonly reason: "match" }
+	| { readonly reason: "negation" }
+	| { readonly reason: "unreached"; readonly unreached: UnreachedRule }
+	| { readonly reason: "loss" }
+	| { readonly reason: "open"; readonly relation: string }
+
+/**
+ * Where a rule of a definition is unreached by keys from its head (UncheckedDelta `unreached`,
+ * analysis/theory/upkeep.ts unreachedRule): a rule of a query it imports read beside its own (`imported`); a holder,
+ * `relation`, its head reaches by no key (`unkeyed`), or by a successor or a probe (`step`, `by`); or a seek of
+ * `relation` at the fields `at` whose changed rows name their facts by no key, the head variable `variable` bound by no
+ * key from them (`seek`).
+ */
+export type UnreachedRule =
+	| { readonly kind: "imported" }
+	| { readonly kind: "unkeyed"; readonly relation: string }
+	| { readonly kind: "step"; readonly relation: string; readonly by: "successor" | "probe" }
+	| {
+			readonly kind: "seek"
+			readonly relation: string
+			readonly at: ReadonlyArray<string>
+			readonly variable: string
+	  }
+
+/** Where a rule is unreached by keys from its head, as a delta form's reason names it. */
+export const unreachedRuleText = (u: UnreachedRule): string => {
+	switch (u.kind) {
+		case "imported":
+			return "a rule of a query it imports is read beside its own"
+		case "unkeyed":
+			return `its head reaches ${u.relation} by no key`
+		case "step":
+			return `its head reaches ${u.relation} by a ${u.by}, not a key`
+		case "seek":
+			return `a row of ${u.relation} its head reaches by a seek at (${u.at.join(", ")}) names its facts by no key: ${u.variable} is bound by no key from them`
+	}
 }
 
-/** A condition of unit-locality a query lacks, and where: the first the walk met (analysis/theory/unit.ts). */
-export interface UnitLocality {
-	readonly condition: UnitLocalityCondition
-	readonly detail: string
+/**
+ * Why a call of a declared function is no fit for a stored relation's definition (analysis/derived/storage.ts
+ * unfitCall): the schema declares it nowhere (`undeclared`); it is not immutable, but `volatility` (`volatile`); or a
+ * function its body calls at any depth, `callee`, is not (`calls`).
+ */
+export type CallUnfit =
+	| { readonly kind: "undeclared" }
+	| { readonly kind: "volatile"; readonly volatility: Exclude<FunctionVolatility, "immutable"> }
+	| {
+			readonly kind: "calls"
+			readonly callee: string
+			readonly volatility: Exclude<FunctionVolatility, "immutable">
+	  }
+
+/** Why a call is no fit for a stored relation's definition, the clause after the function's name. */
+const callUnfitText = (u: CallUnfit): string => {
+	switch (u.kind) {
+		case "undeclared":
+			return "which this schema declares nowhere"
+		case "volatile":
+			return `which is ${u.volatility}`
+		case "calls":
+			return `whose body calls ${u.callee}, which is ${u.volatility}`
+	}
+}
+
+/**
+ * A condition of unit-locality a query lacks, and where: the first the walk met (analysis/theory/unit.ts), by its
+ * `condition` (UnitLocalityCondition), each with the facts that name where:
+ * - `unitKey`: `relation`'s primary key holds fewer than `fields` fields (`fewer`), or does not lead with `fields`
+ *   fields of the types `first`'s does (`unlike`);
+ * - `split`: the match `read` binds its unit field `field` to nothing or to no variable (`field`, `bound`), a rule's
+ *   matches bind their unit fields to different variables (`matches`), or a union's rule reads no stored relation
+ *   beside one that reads a unit (`union`);
+ * - `negation`: a negation or an existence (`form`) of a relation or a query (`of`) is not correlated at the unit;
+ * - `recursion`: it reads self outside a recursion's step (`self`), its seeds deliver no unit at its row's fields
+ *   (`seeds`), or its step does not carry the unit from self into its head (`step`);
+ * - `shape`: it reads a call of `fn` as a source (`callSource`), a query under a bind map (`bindMap`), a source of kind
+ *   `source` (`source`), a query of a `stage` stage (`stage`), or a rule nests or attaches a query (`nests`);
+ * - `hidden`: an aggregate reads a query whose head hides its unit (`aggregate`), a rule reads one beside another read
+ *   of a unit (`beside`), or its head delivers no field that holds its unit (`head`);
+ * - `noUnit`: it reads no stored relation (`stored`), or no relation a write changes (`changed`);
+ * - `call`: its call of `fn` passes rows or a relation's existence (`passes`), or it calls `fn`, which is no fit
+ *   (`unfit`, CallUnfit);
+ * - `borrow`: `relation` sits in no declared unit (`unitless`), in `unit` where the first holder, `holder`, sits in
+ *   `holderUnit` (`apart`), or the declared unit `unit`'s key `fields` is wider than its own, `own` (`wider`);
+ * - `reference`: it reads `relation` of the sealed unit `unit` at `fields` where no relation of its own unit it
+ *   matches holds that key by a containment the schema states.
+ */
+export type UnitLocality =
+	| {
+			readonly condition: "unitKey"
+			readonly relation: string
+			readonly fields: number
+			readonly key: { readonly kind: "fewer" } | { readonly kind: "unlike"; readonly first: string }
+	  }
+	| {
+			readonly condition: "split"
+			readonly split:
+				| {
+						readonly kind: "field"
+						readonly read: string
+						readonly field: string
+						readonly bound: "nothing" | "constant"
+				  }
+				| { readonly kind: "matches" }
+				| { readonly kind: "union" }
+	  }
+	| {
+			readonly condition: "negation"
+			readonly form: "negation" | "existence"
+			readonly of:
+				| { readonly kind: "relation"; readonly relation: string }
+				| { readonly kind: "query" }
+	  }
+	| { readonly condition: "aggregate" }
+	| { readonly condition: "recursion"; readonly recursion: "self" | "seeds" | "step" }
+	| {
+			readonly condition: "shape"
+			readonly shape:
+				| { readonly kind: "callSource"; readonly fn: string }
+				| { readonly kind: "bindMap" }
+				| { readonly kind: "source"; readonly source: string }
+				| { readonly kind: "stage"; readonly stage: string }
+				| { readonly kind: "nests" }
+	  }
+	| { readonly condition: "hidden"; readonly hidden: "aggregate" | "beside" | "head" }
+	| { readonly condition: "noUnit"; readonly reads: "stored" | "changed" }
+	| {
+			readonly condition: "call"
+			readonly fn: string
+			readonly call:
+				| { readonly kind: "passes" }
+				| { readonly kind: "unfit"; readonly unfit: CallUnfit }
+	  }
+	| {
+			readonly condition: "borrow"
+			readonly borrow:
+				| { readonly kind: "unitless"; readonly relation: string }
+				| {
+						readonly kind: "apart"
+						readonly relation: string
+						readonly unit: string
+						readonly holder: string
+						readonly holderUnit: string
+				  }
+				| {
+						readonly kind: "wider"
+						readonly unit: string
+						readonly fields: ReadonlyArray<string>
+						readonly own: ReadonlyArray<string>
+				  }
+	  }
+	| {
+			readonly condition: "reference"
+			readonly relation: string
+			readonly unit: string
+			readonly fields: ReadonlyArray<string>
+	  }
+
+/** Where a query lacks a condition of unit-locality, as manifest.json's report and a live relation's reason state it. */
+export const unitLocalityText = (l: UnitLocality): string => {
+	switch (l.condition) {
+		case "unitKey":
+			return l.key.kind === "fewer"
+				? `${l.relation}'s primary key holds fewer than ${l.fields} fields`
+				: `${l.relation}'s primary key does not lead with ${l.fields} field${l.fields === 1 ? "" : "s"} of the types ${l.key.first}'s does`
+		case "split":
+			switch (l.split.kind) {
+				case "field":
+					return `${l.split.read} binds its unit field ${l.split.field} to ${l.split.bound === "nothing" ? "nothing" : "no variable"}, so it reads beyond one unit`
+				case "matches":
+					return "a rule's matches bind their unit fields to different variables"
+				case "union":
+					return "a union's rule reads no stored relation beside one that reads a unit"
+			}
+		case "negation": {
+			const what = l.of.kind === "relation" ? `of ${l.of.relation}` : "of a query"
+			return `${l.form === "negation" ? "a negation" : "an existence"} ${what} is not correlated at the unit`
+		}
+		case "aggregate":
+			return "an aggregate's groups do not hold the unit"
+		case "recursion":
+			switch (l.recursion) {
+				case "self":
+					return "it reads self outside a recursion's step"
+				case "seeds":
+					return "a recursion's seeds deliver no unit at its row's fields"
+				case "step":
+					return "a recursion's step does not carry the unit from self into its head"
+			}
+		case "shape":
+			switch (l.shape.kind) {
+				case "callSource":
+					return `it reads a call of ${l.shape.fn} as a source, which no unit holds`
+				case "bindMap":
+					return "it reads a query under a bind map"
+				case "source":
+					return `it reads a ${l.shape.source} source, which no unit holds`
+				case "stage":
+					return `it reads a query of an ${l.shape.stage} stage`
+				case "nests":
+					return "a rule nests or attaches a query"
+			}
+		case "hidden":
+			switch (l.hidden) {
+				case "aggregate":
+					return "an aggregate reads a query whose head hides its unit"
+				case "beside":
+					return "a rule reads a query whose head hides its unit beside another read of a unit"
+				case "head":
+					return "its head delivers no field that holds its unit"
+			}
+		case "noUnit":
+			return l.reads === "stored"
+				? "it reads no stored relation"
+				: "it reads no relation a write changes"
+		case "call":
+			return l.call.kind === "passes"
+				? `its call of ${l.fn} passes rows or a relation's existence, which no binding holds`
+				: `it calls ${l.fn}, ${callUnfitText(l.call.unfit)}`
+		case "borrow":
+			switch (l.borrow.kind) {
+				case "unitless":
+					return `${l.borrow.relation} sits in no declared unit, so no borrow covers a write of its rows`
+				case "apart":
+					return `${l.borrow.relation} sits in unit ${l.borrow.unit} and ${l.borrow.holder} in ${l.borrow.holderUnit}, two borrows`
+				case "wider":
+					return `unit ${l.borrow.unit}'s key (${l.borrow.fields.join(", ")}) is wider than its own (${l.borrow.own.join(", ")}), so its rows at one unit read several of ${l.borrow.unit}'s`
+			}
+		case "reference":
+			return `it reads ${l.relation} of sealed unit ${l.unit} at (${l.fields.join(", ")}) where no relation of its own unit it matches holds that key by a containment the schema states`
+	}
 }
 
 /**
