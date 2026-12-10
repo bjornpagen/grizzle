@@ -9,7 +9,7 @@ import { Array as Arr, Effect, Formatter } from "effect"
 import { compileServed } from "#adapter/public/compile.ts"
 import { builtLogin } from "#adapter/served/login.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
-import { fieldColumnType } from "#compiler/ir/physical.ts"
+import { variantsEntries } from "#compiler/program/workload/change.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn, Type } from "#compiler/public/compute.ts"
 import { domain, int4, numeric } from "#compiler/public/fields.ts"
@@ -27,7 +27,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
-import { printStatement } from "#compiler/sql/print.ts"
+import { printObjectName, printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation, compiledSnapshot } from "#test/support/compiled-served.ts"
 import { fullWorld } from "#test/support/worlds.ts"
@@ -373,11 +373,17 @@ export const checkCase = (c: TextDomainCase) =>
 				: []
 		)
 		assert.deepEqual(usage, [], `no role holds USAGE on a domain\n${Formatter.format(c)}`)
-		const carried = Arr.flatMap(plan.carriers, (r) =>
-			Arr.flatMap(r.columns, (col) => {
-				const type = fieldColumnType(installation.names, col.type).type
-				return type.kind === "named" ? [type.name] : []
-			})
+		const printedDomains = new Set(
+			Arr.flatMap(installation.statements, (st) =>
+				st.kind === "createDomain" ? [printObjectName(st.name)] : []
+			)
 		)
-		return { carried: carried.length > 0 }
+		const coerced = Arr.flatMap([...plan.changes.values()], (roles) =>
+			Arr.flatMap([...roles.values()], (role) =>
+				Arr.flatMap([...role.members.values()], (variants) =>
+					Arr.flatMap(variantsEntries(variants), (e) => [...e.compiled.reach.types])
+				)
+			)
+		)
+		return { coerced: Arr.some(coerced, (t) => printedDomains.has(t)) }
 	})

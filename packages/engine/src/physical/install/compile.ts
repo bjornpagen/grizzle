@@ -560,8 +560,8 @@ export const installationOfPlan = (
 			plan.logins,
 			statedOnce(
 				installedRoles(plan),
-				options.extensions.flatMap((e) => e.carriers),
-				"carrier statement"
+				options.extensions.flatMap((e) => e.reaches),
+				"served statement"
 			),
 			{ calls: options.extensions.flatMap((e) => e.calls), declared },
 			options.extensions.flatMap((e) => e.worldViews)

@@ -49,7 +49,7 @@ import type { WorkloadPhysical } from "#compiler/physical/access/extension.ts"
 import { type RoleWorldViews, worldViewTypes } from "#compiler/physical/access/world-views.ts"
 import { type ServedTypes, servedTogether, servedTypesOf } from "#compiler/physical/ddl/domains.ts"
 import { namedLogin, namedRole } from "#compiler/physical/ddl/names.ts"
-import type { RoleCall, RoleCarriers, ServedProgram } from "#compiler/physical/install/extension.ts"
+import type { RoleCall, RoleReach, ServedProgram } from "#compiler/physical/install/extension.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 
 import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
@@ -88,6 +88,7 @@ import {
 	loginReads,
 	ReadCompiles,
 	readPlansOf,
+	readReachOf,
 	RoleReaders,
 	type RoleReads
 } from "#compiler/program/workload/reads.ts"
@@ -99,6 +100,7 @@ import { isLevelOf } from "#compiler/schema/levels.ts"
 import { ownBuiltRole, type OwnedLogin, type OwnedRole } from "#compiler/schema/own.ts"
 import { nameKey, type ObjectName } from "#compiler/sql/ast.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import { joinedReach } from "#compiler/sql/reach.ts"
 import { type AccessIndexRequest, rowsText } from "#compiler/sql/requests.ts"
 import { compileChangeSet, type WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ServableWrite } from "#compiler/write/program/served.ts"
@@ -1110,8 +1112,8 @@ export interface WorkloadLogin<S extends ParamSource = ParamSource> extends Chan
  * under the installation's lock order (program/isolation/certification.ts), by the login's name, then the role's name
  * in it: what each login's served file projects; every served write's borrows, which the installation orders its locks,
  * its judge's among them, over (physical/install/extension.ts InstallExtension `borrows`); what every role may write
- * (program/isolation/borrows.ts installationWrites), which the snapshot records; and the roles whose served ChangeSets
- * fill a carrier.
+ * (program/isolation/borrows.ts installationWrites), which the snapshot records; and what every role's served
+ * statements reach.
  */
 export interface ServedWorkloadPlan<S extends ParamSource = ParamSource> extends WorkloadPlan {
 	readonly changes: ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole<S>>>
@@ -1120,9 +1122,9 @@ export interface ServedWorkloadPlan<S extends ParamSource = ParamSource> extends
 	readonly reads: ReadonlyMap<LoginName, ReadonlyMap<RoleName, RoleReads>>
 	readonly borrows: ReadonlyArray<BorrowsAt>
 	readonly writes: ReadonlyArray<InstalledWrite>
-	/** The roles whose served ChangeSets fill a carrier (servedCarriers), each with its carriers' columns, which the
-	 * installation grants EXECUTE on what the CHECKs of those columns' domains call. */
-	readonly carriers: ReadonlyArray<RoleCarriers>
+	/** Every role with what its served statements reach (servedReaches), which the installation grants EXECUTE on every
+	 * constant of, through the CHECKs of the domains they coerce into. */
+	readonly reaches: ReadonlyArray<RoleReach>
 	/** The roles whose served programs reach a declared function, each with the function (servedCalls), which the
 	 * installation grants EXECUTE on the function. */
 	readonly calls: ReadonlyArray<RoleCall>
@@ -1162,19 +1164,30 @@ const variantWrites = (variants: ServableVariants): ReadonlyArray<ServableWrite>
 		: [...variantWrites(variants.holding), ...variantWrites(variants.lacking)]
 
 /**
- * The roles of `served`, each login's ChangeSets in the forms their certificates serve them by role, any of whose served
- * ChangeSets fill a carrier (ServableWrite `carried`), with the field of each column of every program carrier they
- * fill, in login then role order, whose domains' CHECKs the fills call.
+ * Every role of `served` and `reads` with what every statement its served programs may send reaches (RoleReach): each
+ * ChangeSet's in every form its certificates serve it (ServableWrite `reach`, its carriers' fills, read-backs and
+ * admission among them), and each read's on the role (reads.ts readReachOf), in login then role order, a role sending
+ * no statement none.
  */
-const servedCarriers = (
-	served: ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole>>
-): ReadonlyArray<RoleCarriers> =>
-	[...served].flatMap(([login, roles]) =>
-		[...roles].flatMap(([role, changes]): ReadonlyArray<RoleCarriers> => {
-			const columns = [...changes.members.values()].flatMap(variantWrites).flatMap((w) => w.carried)
-			return columns.length > 0 ? [{ login, role, columns }] : []
-		})
-	)
+const servedReaches = (
+	served: ReadonlyMap<LoginName, ReadonlyMap<RoleName, ServableRole>>,
+	reads: ReadonlyMap<LoginName, ReadonlyMap<RoleName, RoleReads>>
+): ReadonlyArray<RoleReach> =>
+	[...new Set([...served.keys(), ...reads.keys()])].toSorted(compareStrings).flatMap((login) => {
+		const changes = served.get(login) ?? new Map<RoleName, ServableRole>()
+		const read = reads.get(login) ?? new Map<RoleName, RoleReads>()
+		return [...new Set([...changes.keys(), ...read.keys()])]
+			.toSorted(compareStrings)
+			.flatMap((role): ReadonlyArray<RoleReach> => {
+				const reaches = [
+					...[...(changes.get(role)?.members.values() ?? [])]
+						.flatMap(variantWrites)
+						.map((w) => w.reach),
+					...[...(read.get(role)?.values() ?? [])].map(readReachOf)
+				]
+				return reaches.length > 0 ? [{ login, role, reach: joinedReach(reaches) }] : []
+			})
+	})
 
 /**
  * The definition a statement of `role` evaluates where it reads the relation `relation` by its name, none where a table
@@ -1386,7 +1399,7 @@ export const servedWorkload = <S extends ParamSource>(
 			reads: compiledReads,
 			borrows: members,
 			writes: compiled.value.writes,
-			carriers: servedCarriers(served),
+			reaches: servedReaches(served, compiledReads),
 			calls,
 			programs,
 			worldViews: servedWorldViews(served, programs)

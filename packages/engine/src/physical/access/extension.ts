@@ -9,8 +9,8 @@ import type { ServedTypes } from "#compiler/physical/ddl/domains.ts"
 import type { InstallOptions } from "#compiler/physical/install/compile.ts"
 import {
 	type InstallExtension,
-	type RoleCarriers,
-	noCarriers,
+	type RoleReach,
+	noReaches,
 	noBorrows,
 	noContribution,
 	noWorldViews,
@@ -50,7 +50,7 @@ export const workloadExtension = (workload: WorkloadPhysical): InstallExtension 
 				),
 	params: () => Result.ok(workload.params),
 	borrows: noBorrows,
-	carriers: noCarriers,
+	reaches: noReaches,
 	calls: noCalls,
 	live: noLive,
 	worldViews: noWorldViews
@@ -60,15 +60,15 @@ export const workloadExtension = (workload: WorkloadPhysical): InstallExtension 
  * The served workload's extension: the workload's (workloadExtension), its parameters' types among it; its programs,
  * each with the plan of every statement its served file may send, whose reads' requests the installation asks an index
  * for (physical/install/compile.ts); the borrows of every served write and what every role may write
- * (program/workload/compile.ts servedWorkload), which the installation orders its locks over; the roles whose served
- * ChangeSets fill a carrier, which it grants EXECUTE on what the CHECKs of their columns' domains call; the roles whose
+ * (program/workload/compile.ts servedWorkload), which the installation orders its locks over; each role with what its
+ * served statements reach, which it grants EXECUTE on every constant of; the roles whose
  * served programs reach a declared function, which it grants EXECUTE on the function; and its live plan.
  */
 export const servedWorkloadExtension = (
 	workload: WorkloadPhysical & {
 		readonly borrows: ReadonlyArray<BorrowsAt>
 		readonly writes: ReadonlyArray<InstalledWrite>
-		readonly carriers: ReadonlyArray<RoleCarriers>
+		readonly reaches: ReadonlyArray<RoleReach>
 		readonly calls: ReadonlyArray<RoleCall>
 		readonly live: LivePlan
 		readonly programs: ReadonlyArray<ServedProgram>
@@ -82,7 +82,7 @@ export const servedWorkloadExtension = (
 			programs: workload.programs
 		})),
 	borrows: { members: workload.borrows, writes: workload.writes },
-	carriers: workload.carriers,
+	reaches: workload.reaches,
 	calls: workload.calls,
 	live: workload.live,
 	worldViews: workload.worldViews

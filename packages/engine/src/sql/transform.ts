@@ -628,7 +628,8 @@ export class Transform {
 			case "context": {
 				const columns = mapNonEmptyKept(item.columns, (c) => {
 					const column = this.columnDefinition(c.column)
-					return column === c.column ? c : { ...c, column }
+					const judged = this.#typeRef(c.judged)
+					return column === c.column && judged === c.judged ? c : { ...c, column, judged }
 				})
 				const refusal = this.#functionRef(item.refusal)
 				const reader = this.#functionRef(item.reader)

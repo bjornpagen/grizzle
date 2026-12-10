@@ -17,7 +17,7 @@ import {
 	roleArtifacts,
 	type SchemaArtifacts
 } from "#compiler/program/schema.ts"
-import { pagePlans, readPlans } from "#compiler/program/served.ts"
+import { pagePlans, pageStatements, readPlans, readStatements } from "#compiler/program/served.ts"
 import {
 	type CompiledTemplate,
 	type ExecutionRequest,
@@ -32,7 +32,9 @@ import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { ParsedWorkload, ReadDesc, WorkloadProgram } from "#compiler/program/workload/value.ts"
 import type { OwnedRole, OwnedWrite } from "#compiler/schema/own.ts"
+import type { SqlStatement } from "#compiler/sql/ast.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /**
@@ -322,6 +324,28 @@ export const readPlansOf = (read: CompiledRead): ReadonlyArray<ReadPlan<AccessIn
 			return readPlans(read.rows.compiled.template)
 		case "paged":
 			return [...readPlans(read.rows.compiled.template), ...pagePlans(read.page.page)]
+	}
+}
+
+/**
+ * What every statement a compiled read's served form may send reaches as PostgreSQL runs it (sql/reach.ts): its rows'
+ * one statement's, and a paged member's every window's besides, a call sending one of them.
+ */
+export const readReachOf = (read: CompiledRead): Reach => {
+	const reach = new ReachOf()
+	for (const s of readStatementsOf(read)) {
+		reach.statement(s)
+	}
+	return reach.reach()
+}
+
+/** Every statement a compiled read's served form may send (`readPlansOf`), as its builder stated it. */
+const readStatementsOf = (read: CompiledRead): ReadonlyArray<SqlStatement> => {
+	switch (read.kind) {
+		case "rows":
+			return readStatements(read.rows.compiled.template)
+		case "paged":
+			return [...readStatements(read.rows.compiled.template), ...pageStatements(read.page.page)]
 	}
 }
 

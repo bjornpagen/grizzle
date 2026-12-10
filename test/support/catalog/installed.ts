@@ -45,7 +45,7 @@ interface NamedType {
  */
 interface RoleScope {
 	readonly role: string
-	readonly closedTypes: ReadonlyArray<NamedType>
+	readonly heldTypes: ReadonlyArray<NamedType>
 }
 
 interface InstalledScope {
@@ -424,7 +424,7 @@ export const installedScope = (
 				})
 			]
 			return {
-				scope: { role: installedRole.role, closedTypes },
+				scope: { role: installedRole.role, heldTypes: [...closedTypes, ...installedRole.coerces] },
 				barrierViews,
 				queryWorld: barrierViews.length > 0 ? [installedRole.role] : [],
 				wholeViews: Arr.map(wholeViews, (view) => [view, installedRole.role] as const)
@@ -542,7 +542,7 @@ export const installedScope = (
 					([view, held]) => [view, new Set(Arr.map(held, ([, role]) => role))] as const
 				)
 			),
-			closedTypes: new Map(Arr.map(scoped, (s) => [s.scope.role, s.scope.closedTypes] as const)),
+			heldTypes: new Map(Arr.map(scoped, (s) => [s.scope.role, s.scope.heldTypes] as const)),
 			liveSource: liveSourceOf(snapshot),
 			functionOwner: Arr.head([...created(snapshot, "functionOwner", roleOf)]),
 			rowTypes: created(snapshot, "rowType", rowTypeOf)
@@ -866,8 +866,8 @@ const loginDefaultProblems = (
 const vectorProblems = (catalog: Catalog, scope: InstalledScope): ReadonlyArray<ReachProblem> => {
 	/** Each role's reached schemas: those whose vector type a column it reads or a table it inserts into rests on. */
 	const reached = new Map(
-		Arr.map(scope.roles, ({ role, closedTypes }) => {
-			const types = [...closedTypes, ...viewedTypes(catalog, role), ...insertedTypes(catalog, role)]
+		Arr.map(scope.roles, ({ role, heldTypes }) => {
+			const types = [...heldTypes, ...viewedTypes(catalog, role), ...insertedTypes(catalog, role)]
 			return [
 				role,
 				new Set(Arr.flatMap(types, (t) => Option.toArray(vectorSchemaOf(catalog, t))))

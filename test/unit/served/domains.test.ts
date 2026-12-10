@@ -44,7 +44,11 @@ import {
 	type Refinement
 } from "#test/unit/served/domains.fixtures.ts"
 
-type TextDomainFeature = Refinement | Placement | Read | "a carrier of a text domain"
+type TextDomainFeature =
+	| Refinement
+	| Placement
+	| Read
+	| "a ChangeSet coercing into an installed domain"
 
 const situations = [
 	"an alternation",
@@ -62,7 +66,7 @@ const situations = [
 	"a function's rows carried",
 	"a text's tokens found",
 	"a text's tokens carried",
-	"a carrier of a text domain"
+	"a ChangeSet coercing into an installed domain"
 ] as const satisfies ReadonlyArray<Reached<TextDomainFeature>>
 
 /**
@@ -86,8 +90,8 @@ export const everyDomainAServedProgramOrItsInstallationTypesAValueByIsInstalled 
 				k.note(c.refinement)
 				k.note(c.place)
 				k.note(c.read)
-				if (compiled.success.carried) {
-					k.note("a carrier of a text domain")
+				if (compiled.success.coerced) {
+					k.note("a ChangeSet coercing into an installed domain")
 				}
 			}),
 		oracle: {

@@ -70,6 +70,7 @@ import {
 	type Revoke
 } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
+import type { Reach } from "#compiler/sql/reach.ts"
 import type { IndexColumn } from "#compiler/sql/requests.ts"
 import { type StoredColumns, storedColumns } from "#compiler/sql/stored.ts"
 import {
@@ -215,14 +216,16 @@ type Evaluated =
 
 /**
  * What a role's statements evaluate of the installation, before any reachability: the statements of the objects they
- * run (the tables it writes, its views), the predicates its policies hold, the domains it names in its own statements
- * and the constants it calls in them.
+ * run (the tables it writes, its views), the predicates its policies hold, the domains and constants its relations,
+ * closed reads and library name, and what its served statements reach as PostgreSQL runs them (sql/reach.ts Reach), the
+ * types they name and the functions they call, by their printed names.
  */
 export interface EvaluationRoots {
 	readonly statements: ReadonlyArray<SqlStatement>
 	readonly predicates: ReadonlyArray<Expr>
 	readonly domains: ReadonlyArray<{ readonly schema: string; readonly name: string }>
 	readonly constants: ReadonlyArray<string>
+	readonly reached: Pick<Reach, "calls" | "types">
 }
 
 /**
@@ -355,6 +358,8 @@ export class InstallBuilder {
 	readonly #providers = new Map<Capability, Node<"setup">>()
 	/** Each domain the installation creates, by its name's key (sql/ast.ts nameKey). */
 	readonly #types = new Map<NameKey, Node<"setup">>()
+	/** Each domain of `#types` by its printed name (sql/print.ts printObjectName), as a statement's reach names it. */
+	readonly #printedTypes = new Map<string, ObjectName>()
 	/** Each constant by identifier: its identity, its object and the types of its parameters, by which a GRANT names
 	 * it. */
 	readonly #constants = new Map<
@@ -730,7 +735,9 @@ export class InstallBuilder {
 			},
 			after
 		)
-		this.#types.set(nameKey({ schema: schema.identifier, name: name.identifier }), node)
+		const created: ObjectName = { schema: schema.identifier, name: name.identifier }
+		this.#types.set(nameKey(created), node)
+		this.#printedTypes.set(printObjectName(created), created)
 		return node
 	}
 
@@ -834,6 +841,14 @@ export class InstallBuilder {
 		for (const domain of roots.domains) {
 			reach({ kind: "domain", identifier: nameKey(domain) })
 		}
+		for (const identifier of this.#constants.keys()) {
+			if (roots.reached.calls.has(printObjectName({ schema: this.schema, name: identifier }))) {
+				reach({ kind: "constant", identifier })
+			}
+		}
+		for (const domain of this.domainsNamed(roots.reached.types)) {
+			reach({ kind: "domain", identifier: nameKey(domain) })
+		}
 		for (const predicate of roots.predicates) {
 			transformExpr(predicate, hooks)
 		}
@@ -850,6 +865,15 @@ export class InstallBuilder {
 				name: { schema: this.schema, name: known.named.identifier, args: known.args },
 				node: known.node
 			}))
+	}
+
+	/** The domains the installation creates of `types`, printed names a statement's reach names (sql/reach.ts Reach
+	 * `types`), in their order: none of a builtin type's. */
+	domainsNamed(types: ReadonlySet<string>): ReadonlyArray<ObjectName> {
+		return [...types].flatMap((type) => {
+			const created = this.#printedTypes.get(type)
+			return created === undefined ? [] : [created]
+		})
 	}
 
 	/** The domain the installation creates under `name`, or "absent" for another type. */

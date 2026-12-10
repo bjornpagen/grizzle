@@ -8,7 +8,6 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	dedupeNonEmpty,
 	extendNonEmpty,
-	mapNonEmpty,
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Array as Arr, Order } from "effect"
@@ -19,7 +18,6 @@ import {
 	servableRoles,
 	variantsEntries
 } from "#compiler/plan/change.ts"
-import type { SqlStatement } from "#compiler/plan/common.ts"
 import {
 	enterQuery,
 	type CallOf,
@@ -28,7 +26,6 @@ import {
 	type PlannedQueries,
 	type PlannedRealization,
 	type PlannedSession,
-	pageVariants,
 	plannedQueries,
 	type RealizedEntries,
 	realizedQueries,
@@ -36,16 +33,12 @@ import {
 	sealQuery,
 	writeCall
 } from "#compiler/plan/migration.ts"
-import type { CompiledTemplate } from "#compiler/plan/read.ts"
+import { pageStatements, readStatements } from "#compiler/plan/read.ts"
 
 export type { PlannedQueries } from "#compiler/plan/migration.ts"
 
 /** Each role of a login, by its name, each member of its workload by its name with its bound (PlannedQueries). */
 export type PlannedLogin = ReadonlyMap<string, ReadonlyMap<string, PlannedQueries>>
-
-/** A read template's statement. */
-const statementOf = (compiled: CompiledTemplate): SqlStatement =>
-	compiled.template.run.statement.ast
 
 /**
  * The greater of two entries, each count apart: the most entries of either (`queries`), and the most of either by
@@ -119,14 +112,9 @@ const rolesOf = (compiled: SnapshotCompiled): ReadonlyArray<RoleCalls> => {
 			switch (form.kind) {
 				case "read":
 				case "key":
-					return { kind: "read", call: readCall([statementOf(form.form.compiled)]) }
-				case "paged": {
-					const requests = form.form.page.template.artifact.requests
-					return {
-						kind: "read",
-						call: readCall(mapNonEmpty(pageVariants, (v) => requests[v].program.statement.ast))
-					}
-				}
+					return { kind: "read", call: readCall(readStatements(form.form.compiled.template)) }
+				case "paged":
+					return { kind: "read", call: readCall(pageStatements(form.form.page.template)) }
 				case "change":
 					return {
 						kind: "change",

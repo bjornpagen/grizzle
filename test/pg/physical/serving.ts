@@ -61,7 +61,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
 	type InstallExtension,
 	noCalls,
-	noCarriers,
+	noReaches,
 	noBorrows,
 	noContribution,
 	noWorldViews,
@@ -320,7 +320,7 @@ export const drawnRequests = (specs: ReadonlyArray<RequestSpec>): InstallExtensi
 	},
 	params: servesNoParams,
 	borrows: noBorrows,
-	carriers: noCarriers,
+	reaches: noReaches,
 	calls: noCalls,
 	live: noLive,
 	worldViews: noWorldViews

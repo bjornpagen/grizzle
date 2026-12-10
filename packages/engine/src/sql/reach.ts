@@ -53,6 +53,14 @@ export interface Reach {
 	readonly writes: ReadonlyArray<Written>
 }
 
+/** What any of `reaches` reaches: their names, each once, and every write of each. */
+export const joinedReach = (reaches: ReadonlyArray<Reach>): Reach => ({
+	calls: new Set(reaches.flatMap((r) => [...r.calls])),
+	relations: new Set(reaches.flatMap((r) => [...r.relations])),
+	types: new Set(reaches.flatMap((r) => [...r.types])),
+	writes: reaches.flatMap((r) => r.writes)
+})
+
 /** The update event of an assignment list. */
 const updateOf = (set: Assignments): WriteEvent => ({
 	kind: "update",

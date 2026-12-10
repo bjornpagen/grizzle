@@ -5,12 +5,12 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import type { LoginName, ProgramName, RoleName } from "#compiler/core/ids.ts"
 import type { ProgramDesc } from "#compiler/ir/desc.ts"
 import type { AskedIndexRequest } from "#compiler/ir/products.ts"
-import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import type { RoleWorldViews } from "#compiler/physical/access/world-views.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { noServedTypes, type ServedTypes } from "#compiler/physical/ddl/domains.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
+import type { Reach } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /**
@@ -66,12 +66,12 @@ export interface InstallExtension {
 	 */
 	readonly borrows: ServedBorrows
 	/**
-	 * The roles whose served ChangeSets fill a carrier (write/carriers/carriers.ts), with the fields of its program
-	 * carriers' columns (RoleCarriers), which the installation grants EXECUTE on what the CHECKs of those fields' domains
-	 * call (physical/ddl/roles.ts addWorlds): the served workload's, derived from the ChangeSets it serves (program/workload/compile.ts servedWorkload); every other
-	 * extension's, none (`noCarriers`).
+	 * Each role of its logins with what its served statements reach (RoleReach), which the installation grants EXECUTE on
+	 * every constant of, through the CHECKs of the domains they coerce into (physical/ddl/roles.ts addWorlds): the served
+	 * workload's, read off the statements it serves (program/workload/compile.ts servedWorkload); every other extension's,
+	 * none (`noReaches`).
 	 */
-	readonly carriers: ReadonlyArray<RoleCarriers>
+	readonly reaches: ReadonlyArray<RoleReach>
 	/**
 	 * The roles whose served programs reach a declared function (schema/function.ts fn), each with the function's name,
 	 * which the installation grants EXECUTE on the function (physical/ddl/roles.ts addWorlds), and no role else: the
@@ -119,17 +119,18 @@ export interface ServedBorrows {
 /** No borrow: what an extension that compiles no served workload states. */
 export const noBorrows: ServedBorrows = { members: [], writes: [] }
 
-/** No role that creates a carrier: what an extension that compiles no served workload states. */
-export const noCarriers: ReadonlyArray<RoleCarriers> = []
+/** No role that sends a statement: what an extension that compiles no served workload states. */
+export const noReaches: ReadonlyArray<RoleReach> = []
 
 /**
- * A role of a login whose served ChangeSets fill a carrier, with the field of each column of every program carrier
- * they fill (write/carriers/carriers.ts WriteCarrier): a carrier holds each by its session type, no domain, and the
- * statements that fill it cast into the field's domains, a function result's or a token's refinement among them,
- * whatever the role reads or writes.
+ * A role of a login with what every statement its served programs may send reaches as PostgreSQL runs it (sql/reach.ts
+ * Reach): each read's, each page window's, and each ChangeSet variant's, its carriers' fills, its read-backs and its
+ * admission among them, read off each statement's AST (program/workload/compile.ts servedReaches). PostgreSQL checks
+ * EXECUTE against the role on every function a statement runs, each a domain it coerces a value into calls in its CHECK
+ * among them: a claim decoded into its field's type, a parameter, a carrier's column, a value written.
  */
-export interface RoleCarriers extends RoleOfLogin {
-	readonly columns: ReadonlyArray<HeadingColumn>
+export interface RoleReach extends RoleOfLogin {
+	readonly reach: Reach
 }
 
 /** A role of a login whose served programs reach the declared function `function` (program/workload/compile.ts

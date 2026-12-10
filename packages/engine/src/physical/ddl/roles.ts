@@ -98,7 +98,7 @@ import {
 } from "#compiler/physical/ddl/session.ts"
 import type { StampFunction } from "#compiler/physical/ddl/stamps.ts"
 import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
-import type { RoleCall, RoleCarriers } from "#compiler/physical/install/extension.ts"
+import type { RoleCall, RoleReach } from "#compiler/physical/install/extension.ts"
 import { enforcement, type Node, type ObjectSpec } from "#compiler/physical/obligations/graph.ts"
 import type { EntryDeletes, HeadStanding } from "#compiler/schema/entry.ts"
 import {
@@ -137,6 +137,7 @@ import {
 	target
 } from "#compiler/sql/build.ts"
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
+import { joinedReach, type Reach } from "#compiler/sql/reach.ts"
 import { borrowFunction } from "#compiler/write/borrow/function.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
@@ -191,14 +192,17 @@ const vectorLibraryLoad = (vectorSchema: TypeSchema): Select =>
 	)
 
 /**
- * One installed role, by its declared name: its theory role, and each instance past its first of a query entry's view
+ * One installed role, by its declared name: its theory role; each instance past its first of a query entry's view
  * its schema holds beside the view, one for each further time a statement of the workload reads the view (sql/bind.ts
- * Binder `#world`, ReadPlan `instances`), in entry then instance order.
+ * Binder `#world`, ReadPlan `instances`), in entry then instance order; and each domain of the installation its served
+ * statements name (RoleReach), a claim's, a parameter's or a cast's they coerce a value into among them, whose CHECKs
+ * it is granted EXECUTE on what they call of (`roleExecutes`).
  */
 export interface InstalledRole {
 	readonly name: string
 	readonly role: string
 	readonly instances: ReadonlyArray<ObjectName>
+	readonly coerces: ReadonlyArray<ObjectName>
 }
 
 /** One installed login, by its declared name: its PostgreSQL role, and its roles, in name order (addLogin). */
@@ -1567,21 +1571,25 @@ const covers = (own: Membership, family: Membership): boolean =>
  * The constants a role is granted EXECUTE on, with their objects: every one its statements evaluate, transitively
  * through constants' bodies and domains' base types and CHECKs (InstallBuilder.evaluated), since PostgreSQL checks
  * EXECUTE against the invoker. Its statements evaluate the domains its own statements name, those its columns are typed
- * by, which a write's carriers and casts coerce into; every statement on a table it writes or updates an owner's count
+ * by, which a write's casts coerce into; every statement on a table it writes or updates an owner's count
  * in, its columns' types and defaults, its CHECKs and generated columns, each cast to a domain in them included, and its
  * indexes' expressions; its policies' predicates; its views' columns, a closed id's decoded name among them; every
  * closed relation's constants, which its queries' closed reads call; every zone roster's names constant, which its
- * queries' Time.wall reads a zone's name from; and every library function the installation installs, which its
- * queries may call.
+ * queries' Time.wall reads a zone's name from; every library function the installation installs, which its queries
+ * may call; and what its served statements reach (`reached`, RoleReach): every type they name and every function they
+ * call, read off the statements themselves, so a domain a statement coerces a value into, a claim's decoded into its
+ * field's type, a parameter's or a carrier's column's among them, is evaluated whatever the role's relations hold.
  */
 const roleExecutes = (
 	b: InstallBuilder,
 	use: TypeUse,
 	written: ReadonlyArray<string>,
 	policies: ReadonlyArray<Membership>,
-	views: ReadonlyArray<SqlStatement>
+	views: ReadonlyArray<SqlStatement>,
+	reached: Pick<Reach, "calls" | "types">
 ): ReadonlyArray<{ readonly name: FunctionName; readonly node: Node<"setup"> }> =>
 	b.evaluated({
+		reached,
 		statements: [...written.flatMap((relation) => b.evaluatedOn(relation)), ...views],
 		predicates: policies.flatMap((m) =>
 			m.kind === "narrowed" ? [narrowedFilter(m.disjuncts)] : []
@@ -1605,15 +1613,15 @@ const roleExecutes = (
  * through its relation's whole view (`whole`, addWholeViews), which the role is granted SELECT on, with USAGE on its
  * schema. A roster whole entry has no view: its handles are read as codes, typed by its domain, which the role uses. The
  * filter function a policy calls, then the probes, each come after every relation, type and function their statements
- * read. EXECUTE on what the CHECKs call of the domains its carriers' fields are typed by, which the statements filling
- * a carrier cast into (`carried`, the carriers its login's role fills), is among its grants, and EXECUTE on each function of `held`. */
+ * read. EXECUTE on what its served statements reach (`reached`), the CHECKs of every domain they coerce into among it,
+ * is among its grants, and EXECUTE on each function of `held`. */
 const addRole = (
 	b: InstallBuilder,
 	cx: WorldsContext,
 	{ theory: named, views: viewNames, checked }: CheckedRole,
 	whole: ReadonlyMap<string, WholeViewObject>,
 	login: { readonly role: string; readonly object: Node<"publish"> },
-	carried: ReadonlyArray<RoleCarriers>,
+	reached: Pick<Reach, "calls" | "types">,
 	{ called: held, released }: Held,
 	{ views: worldViews, instances: instancesRead }: Pick<RoleWorldViews, "views" | "instances">
 ): RoleOutcome => {
@@ -1814,9 +1822,6 @@ const addRole = (
 		}
 	}
 	after.push(b.refusal, b.session.entry, b.session.reader)
-	for (const c of carried) {
-		columnDomains(b, c.columns, use)
-	}
 
 	const privileges: Array<ManifestStatement> = [
 		grant(["USAGE"], {
@@ -1850,7 +1855,8 @@ const addRole = (
 			...holds.flatMap((h) => (isNonEmpty(h.update) ? [h.owner.name] : []))
 		],
 		writers.map((w) => w.membership),
-		viewStatements
+		viewStatements,
+		reached
 	)
 	if (isNonEmpty(executes)) {
 		privileges.push(
@@ -1887,7 +1893,12 @@ const addRole = (
 		]
 	)
 	return {
-		installed: { name: role.name, role: theory, instances: ownInstances },
+		installed: {
+			name: role.name,
+			role: theory,
+			instances: ownInstances,
+			coerces: b.domainsNamed(reached.types)
+		},
 		vector: use.vector,
 		writers,
 		schemas: ownSchema,
@@ -1900,7 +1911,7 @@ const addLogin = (
 	cx: WorldsContext,
 	{ login, roles }: CheckedLogin,
 	whole: ReadonlyMap<string, WholeViewObject>,
-	carriers: ReadonlyArray<RoleCarriers>,
+	reaches: ReadonlyArray<RoleReach>,
 	held: (role: CheckedRole) => Held,
 	worldViews: (role: CheckedRole) => Pick<RoleWorldViews, "views" | "instances">
 ): {
@@ -1967,7 +1978,11 @@ const addLogin = (
 				r,
 				whole,
 				{ role, object: roleObject },
-				carriers.filter((c) => c.login === login.name && c.role === r.checked.world.role.name),
+				joinedReach(
+					reaches.flatMap((c) =>
+						c.login === login.name && c.role === r.checked.world.role.name ? [c.reach] : []
+					)
+				),
 				held(r),
 				worldViews(r)
 			)
@@ -2139,17 +2154,15 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   it delivers through it (lower/conservative/deliver.ts checkedAttachment), on any role, one that writes nothing among
  *   them; PostgreSQL checks EXECUTE on every function of a plan as the plan starts, a branch never taken included, and
  *   the function reads and writes nothing, so holding it confers nothing. EXECUTE on every constant its statements evaluate,
- *   through constants' bodies and domains' base types and CHECKs alike (`roleExecutes`): the domains its relations'
- *   columns and its carriers' fields are typed by (`use.domains`), down a domain's base chain, roster, bits and
- *   structural text domains alike; every statement on a table it writes or updates an owner's count in, its column
- *   types, defaults, CHECKs,
- *   generated columns and index expressions, each cast to a domain in them included; its policies' predicates; its
- *   views' decoded columns; and every closed relation's constants, which its queries' closed reads call, and no other
- *   constant. That source is wider than what the role's statements evaluate: a domain only a column the role reads is
- *   typed by is one no statement of it coerces into; the exact source, were EXECUTE ever held to least privilege, is the
- *   domains the role's compiled statements coerce into (assignment targets, explicit casts, every parameter's type,
- *   scalar ones included, its contexts and its functions' results), read from the statements, never a list of the
- *   schema's facts, which would miss scalar parameters and the casts inside a query. No role holds USAGE on a domain:
+ *   through constants' bodies and domains' base types and CHECKs alike (`roleExecutes`): every type its served
+ *   statements name and every function they call, read off the statements themselves (program/workload/compile.ts
+ *   servedReaches), so each domain a statement coerces a value into, a claim decoded into its field's type, a
+ *   parameter's, a carrier's column's or a cast's, is evaluated whatever its relations hold; the domains its relations'
+ *   columns are typed by (`use.domains`), which a direct statement of the role coerces into, down a domain's base
+ *   chain, roster, bits and structural text domains alike; every statement on a table it writes or updates an owner's
+ *   count in, its column types, defaults, CHECKs, generated columns and index expressions, each cast to a domain in them
+ *   included; its policies' predicates; its views' decoded columns; and every closed relation's constants, which its
+ *   queries' closed reads call, and no other constant. No role holds USAGE on a domain:
  *   PostgreSQL checks it only where a statement creates an object of the type (PostgreSQL 19.0, 2026-11-23: a role
  *   holding none cast into a domain, bound a parameter of it, wrote a column of it, called a function of it and read
  *   its arrays, and was refused only a temporary table and a function naming it, 42501), and a role creates no object
@@ -2182,7 +2195,7 @@ export const addWorlds = (
 	stamps: ReadonlyMap<string, ReadonlyArray<StampFunction>>,
 	revocable: Revocable,
 	checkedLogins: ReadonlyArray<CheckedLogin>,
-	carriers: ReadonlyArray<RoleCarriers>,
+	reaches: ReadonlyArray<RoleReach>,
 	calls: {
 		readonly calls: ReadonlyArray<RoleCall>
 		readonly declared: ReadonlyMap<string, InstalledFunction>
@@ -2246,7 +2259,7 @@ export const addWorlds = (
 				}),
 				instances: []
 			}
-		const added = addLogin(b, cx, login, whole, carriers, held, worldViews)
+		const added = addLogin(b, cx, login, whole, reaches, held, worldViews)
 		worlds.push(added.installed)
 		appendAll(schemas, added.schemas)
 		appendAll(views, added.views)

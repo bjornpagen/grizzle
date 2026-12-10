@@ -47,7 +47,7 @@ import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { joinPlans, type ReadPlan } from "#compiler/sql/plan.ts"
 import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
-import { type CarrierColumn, carrierSettings } from "#compiler/write/carriers/carriers.ts"
+import { carrierSettings } from "#compiler/write/carriers/carriers.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
 import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
 import type { CompiledWrite, LockProof } from "#compiler/write/program/compile.ts"
@@ -136,11 +136,11 @@ const servedStatements = (s: ArtifactStatement): ReadonlyArray<ServedStatement> 
 /**
  * A compiled write as everything past its compile reads it: its application and the served file that holds it
  * (projectWrite, flightOf; adapter/served/project.ts), the installation's grants (program/workload/compile.ts
- * servedCarriers) and its role's classifier (adapter/served/project.ts refusalsOf). What its flight was proved by
+ * servedReaches) and its role's classifier (adapter/served/project.ts refusalsOf). What its flight was proved by
  * (write/program/compile.ts LockProof) and the rank of each lock kind it borrows (lower/conservative/types.ts LockRank),
  * which certification gives it; its statements as its application runs them, but the read-backs', which their own
  * programs run, each its text, parts and slots (ServedStatement); its read-backs
- * as its served file holds them (served/spine.ts servedReadBacks), and the columns of its program carriers; its declared and clocked
+ * as its served file holds them (served/spine.ts servedReadBacks); its declared and clocked
  * parameters, its binding; and of its front end the schema it compiled against, the relations it writes and the codes it reads. A compiled write's
  * artifact holds each statement's SQL AST beside its text, which its certification's facts read and nothing after
  * (program/isolation/member-facts.ts), so the servable write holds no AST, no schedule, no placement and no analysis:
@@ -153,7 +153,6 @@ export interface ServableWrite {
 	readonly immediate: WriteImmediate
 	readonly statements: ReadonlyArray<ServedStatement>
 	readonly readBacks: ReadonlyArray<ServedReadBack>
-	readonly carried: ReadonlyArray<CarrierColumn>
 	/** The statement setting what its flight's statements set for later ones to its text over nothing
 	 * (`nothingRecordedOf`). */
 	readonly nothingRecorded: NothingRecorded
@@ -240,7 +239,6 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 		immediate: compiled.immediate,
 		statements: Object.freeze(artifact.statements.flatMap(servedStatements)),
 		readBacks: Object.freeze(servedReadBacks(artifact.readBacks)),
-		carried: Object.freeze(artifact.carriers.flatMap((c) => c.heading)),
 		nothingRecorded: Object.freeze(nothingRecordedOf(flightSettings(artifact))),
 		params: compiled.params,
 		clocked: compiled.clocked,

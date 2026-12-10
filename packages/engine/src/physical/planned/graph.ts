@@ -63,7 +63,7 @@ import { domainPredicate } from "#compiler/sql/build.ts"
 import { printedFunction } from "#compiler/sql/print-once.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { holdsSubquery } from "#compiler/sql/pull-up.ts"
-import { type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
+import { joinedReach, type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
 import { generationColumns, identityHooks, Transform } from "#compiler/sql/transform.ts"
 
 /** A trigger event's kind: what fires a trigger, a referential action among them. */
@@ -914,14 +914,6 @@ const outlineOf = (
 	return outline(printed.body.body, "undispatched")
 }
 
-/** What every one of `reaches` reaches, at once. */
-const joined = (reaches: ReadonlyArray<Reach>): Reach => ({
-	calls: new Set(reaches.flatMap((r) => [...r.calls])),
-	relations: new Set(reaches.flatMap((r) => [...r.relations])),
-	types: new Set(reaches.flatMap((r) => [...r.types])),
-	writes: reaches.flatMap((r) => r.writes)
-})
-
 /**
  * The walk of an outlined body as a trigger fired by `event` on `table` runs it, or as a call runs it where `event` is
  * none (see the header): every run it meets, an IF's branches tested in turn, the body of each the event does not
@@ -984,7 +976,7 @@ const walkOutline = (outline: Outline, runner: Runner): Walked => {
 		raises: met.flatMap((run) =>
 			run.raises.map((options) => options.map((q) => q.identity(runner)))
 		),
-		reach: joined(met.map((run) => run.reach)),
+		reach: joinedReach(met.map((run) => run.reach)),
 		guarded
 	}
 }

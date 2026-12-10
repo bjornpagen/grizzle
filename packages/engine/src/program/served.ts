@@ -1,4 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Advice } from "#compiler/core/advice.ts"
 import { type DecoderForm, formRosters, type RowDecoder } from "#compiler/core/decoder.ts"
@@ -15,7 +16,7 @@ import type {
 	PageRequestProgram,
 	PageTemplate
 } from "#compiler/lower/shapes/page/compile.ts"
-import type { PageVariant } from "#compiler/lower/shapes/page/seek.ts"
+import { type PageVariant, pageVariants } from "#compiler/lower/shapes/page/seek.ts"
 import { sentSpec } from "#compiler/lower/template.ts"
 import type { QueryTemplate } from "#compiler/program/compile.ts"
 import type { CompiledTemplate } from "#compiler/program/template.ts"
@@ -39,6 +40,7 @@ import {
 } from "#compiler/served/read.ts"
 import { servedSpine } from "#compiler/served/spine.ts"
 import { transactionAdvice } from "#compiler/sql/advice.ts"
+import type { SqlStatement } from "#compiler/sql/ast.ts"
 import type { PlanResolver } from "#compiler/sql/index-ref.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
@@ -69,6 +71,15 @@ export const servedRead = (
 export const readPlans = (template: QueryTemplate): ReadonlyArray<ReadPlan<AccessIndexRequest>> => [
 	template.run.statement.spec.plan
 ]
+
+/** The one statement a read of `template` sends, as its builder stated it (`readPlans`). */
+export const readStatements = (template: QueryTemplate): NonEmptyReadonlyArray<SqlStatement> => [
+	template.run.statement.ast
+]
+
+/** The statements a page of `page` may send, every window variant's, a call sending one (`pagePlans`). */
+export const pageStatements = (page: PageTemplate): NonEmptyReadonlyArray<SqlStatement> =>
+	mapNonEmpty(pageVariants, (v) => page.artifact.requests[v].program.statement.ast)
 
 /** The plans of the statements a page of `page` may send, every window variant's, one scope's (served/forms.ts
  * ServedPage). */

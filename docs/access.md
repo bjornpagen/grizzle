@@ -467,9 +467,11 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
     any role serves a read-back, one that writes nothing among them;
   - every constant a statement it runs evaluates, since PostgreSQL checks EXECUTE as the invoker: each constant reached
     through constants' bodies and through the CHECKs of every domain a value is written or cast into (a roster's names
-    constant, a set's live constant), from the domains of its columns, from every CHECK, generated field, default and
-    index of a table it writes, a cast into a domain inside them included, and from its policies and its views; and
-    the closed constants its queries read.
+    constant, a set's live constant), from every type its served statements name and every function they call, read
+    off the statements themselves (a claim decoded into its field's type, a parameter, a carrier's column and a cast
+    among them, whatever its relations hold), from the domains of its columns, from every CHECK, generated field,
+    default and index of a table it writes, a cast into a domain inside them included, and from its policies and its
+    views; and the closed constants its queries read.
 - EXECUTE on the claims entry and the claims reader ([The claims](#the-claims)), never on the seal.
 - EXECUTE on the stand-up of each table it writes that a rule over a query reads, which makes the rule judge's
   temporary tables of the session, as the judge's own definer ([Rules over queries](schema.md#rules-over-queries)).

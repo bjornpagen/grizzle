@@ -25,7 +25,7 @@ import { lowerDefinition } from "#compiler/physical/derived/definition.ts"
 import {
 	type InstallContribution,
 	type InstallExtension,
-	noCarriers,
+	noReaches,
 	noCalls,
 	noBorrows,
 	noContribution,
@@ -472,7 +472,7 @@ export const storedTablesExtension: InstallExtension = {
 		}),
 	params: servesNoParams,
 	borrows: noBorrows,
-	carriers: noCarriers,
+	reaches: noReaches,
 	calls: noCalls,
 	live: noLive,
 	worldViews: noWorldViews

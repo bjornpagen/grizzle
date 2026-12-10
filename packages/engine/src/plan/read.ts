@@ -60,7 +60,9 @@ export { queryInput, type QueryInput } from "#compiler/program/input.ts"
 export {
 	pageAdvice,
 	pageKey,
+	pageStatements,
 	readAdvice,
+	readStatements,
 	servedPage,
 	servedRead,
 	servedReadLive,

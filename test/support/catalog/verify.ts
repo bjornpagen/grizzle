@@ -163,10 +163,12 @@ export interface ErasureExpectation {
 	 */
 	readonly wholeViews: ReadonlyMap<string, ReadonlySet<string>>
 	/**
-	 * Each world role's whole closed relations' types, by its PostgreSQL role: each roster it holds whole, its roster's
-	 * domain, which its reads of the roster's handles are typed by and no view or table of it shows (domainUsers).
+	 * Each world role's types no view or table of it shows, by its PostgreSQL role (domainUsers): each roster it holds
+	 * whole, its roster's domain, which its reads of the roster's handles are typed by; and each domain its served
+	 * statements coerce a value into, a claim's, a parameter's or a cast's (physical/ddl/roles.ts InstalledRole
+	 * `coerces`).
 	 */
-	readonly closedTypes: ReadonlyMap<string, ReadonlyArray<TypeName>>
+	readonly heldTypes: ReadonlyMap<string, ReadonlyArray<TypeName>>
 	/**
 	 * The installation's live source (physical/ddl/live.ts): none, or its decoder login, which holds USAGE on the schema
 	 * and SELECT on the secret (InstalledTable `liveSecret`) and nothing else, and its publication, the one publication
@@ -973,8 +975,8 @@ const tablesOn = (j: Judging, domain: string): ReadonlyArray<string> => {
 /**
  * The world roles that use the domain `domain`, whose CHECK's constants each runs as the invoker (restingOn): each
  * holding SELECT on a view, its world's or a whole view, with a column resting on it; INSERT, UPDATE or SELECT on a
- * whole table with such a column, or INSERT or UPDATE on such a column; or a whole closed relation, a roster, whose
- * type rests on it (ErasureExpectation `closedTypes`). A SELECT on a column alone, a family owner's key or copied field
+ * whole table with such a column, or INSERT or UPDATE on such a column; a whole closed relation, a roster, whose
+ * type rests on it; or a served statement coercing a value into a type resting on it (ErasureExpectation `heldTypes`). A SELECT on a column alone, a family owner's key or copied field
  * its members' writer reads, is no use of its domain.
  */
 const domainUsers = (j: Judging, domain: string): ReadonlySet<string> => {
@@ -1009,7 +1011,7 @@ const domainUsers = (j: Judging, domain: string): ReadonlySet<string> => {
 				)
 			]
 		}),
-		...Arr.flatMap([...j.expect.closedTypes], ([role, types]) =>
+		...Arr.flatMap([...j.expect.heldTypes], ([role, types]) =>
 			Arr.some([...types], rests) ? [role] : []
 		)
 	])

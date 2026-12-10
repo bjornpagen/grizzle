@@ -5,7 +5,7 @@ import type { IndexRequest } from "#compiler/ir/products.ts"
 import { noLive } from "#compiler/live/notify.ts"
 import {
 	type InstallExtension,
-	noCarriers,
+	noReaches,
 	noBorrows,
 	noContribution,
 	noWorldViews,
@@ -33,7 +33,7 @@ export const requesting = (requests: ReadonlyArray<IndexRequest>): InstallExtens
 		}),
 	params: servesNoParams,
 	borrows: noBorrows,
-	carriers: noCarriers,
+	reaches: noReaches,
 	calls: noCalls,
 	live: noLive,
 	worldViews: noWorldViews

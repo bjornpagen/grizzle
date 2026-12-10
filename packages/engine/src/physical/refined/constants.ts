@@ -4,7 +4,7 @@ import { noLive } from "#compiler/live/notify.ts"
 import { constantValidationObjects } from "#compiler/lower/shapes/refined/index.ts"
 import {
 	type InstallExtension,
-	noCarriers,
+	noReaches,
 	noCalls,
 	noBorrows,
 	noContribution,
@@ -36,7 +36,7 @@ export const refinedConstantsExtension: InstallExtension = {
 		}),
 	params: servesNoParams,
 	borrows: noBorrows,
-	carriers: noCarriers,
+	reaches: noReaches,
 	calls: noCalls,
 	live: noLive,
 	worldViews: noWorldViews
