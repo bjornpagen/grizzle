@@ -169,11 +169,10 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/literal.ts",
-				original:
-					"\treturn position === undefined || indexes === undefined ? undefined : indexes[position]\n",
+				original: "\t\tconst cell = cells.elements[position]\n",
 				replacement:
-					"\treturn position === undefined || indexes === undefined\n\t\t? undefined\n\t\t: indexes[Math.min(position, indexes.length - 1)]\n",
-				why: "A payload past every cell read as the last cell's (physical/ddl/literal.ts cellApart): the finding names a cell the edit left alone."
+					"\t\tconst cell = cells.elements[Math.min(position, cells.elements.length - 1)]\n",
+				why: "A payload past every cell read as the last cell's (physical/ddl/literal.ts readersOf partingOf): the finding names a cell the edit left alone."
 			},
 			{
 				file: "packages/grizzle/src/cli/files-check.ts",

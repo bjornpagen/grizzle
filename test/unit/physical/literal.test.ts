@@ -37,6 +37,7 @@
  * literal out of its printed form.
  */
 
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -55,7 +56,13 @@ import {
 	payloadsLiteralOf,
 	payloadsOfLiteral
 } from "#compiler/ir/cells.ts"
-import { literalPackFault } from "#compiler/physical/ddl/literal.ts"
+import {
+	type CellApart,
+	literalPackFault,
+	type OwnerRole,
+	type PackReader,
+	type Parting
+} from "#compiler/physical/ddl/literal.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import type { ObjectName, PackConstant, PackLayout } from "#compiler/sql/ast.ts"
@@ -88,7 +95,6 @@ import {
 	odometer,
 	oracleRead,
 	pointsOf,
-	type Reader,
 	restated,
 	rosterName,
 	schemaOf,
@@ -302,7 +308,7 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 								: {
 										kind: "content",
 										function: printObjectName(fn),
-										readers: [{ relation: undefined, differs: undefined }]
+										readers: [{ kind: "unchecked" }]
 									},
 							`${edit.what}: ${edit.text} for ${array.text}`
 						)
@@ -427,21 +433,31 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 					relation === "Model"
 						? Arr.map(odometer([2, 2]), ([v, k]) => [versionAt(defined(v)), kindAt(defined(k))])
 						: pointsOf(d)
-				/** A constant the names read, and the relation it is its own of, none for an owner function. */
+				/** A constant the names read: the relation whose it is, and whether its own or an owner function. */
 				interface Named {
 					readonly functions: ConstantFunctions
-					readonly relation: string | undefined
+					readonly relation: string
+					readonly owns: { readonly kind: "own" } | OwnerRole
 				}
 				/** Each constant the names read. */
 				const constants = Arr.flatMap(
 					["Model", ...keyedNamesOf(d)],
 					(name): ReadonlyArray<Named> => {
 						const closed = installation.names.closed(name)
-						const owners =
-							closed.key.kind === "product" ? [] : [closed.key.bases, ...closed.key.counts]
+						const owners: ReadonlyArray<Named> =
+							closed.key.kind === "product"
+								? []
+								: [
+										{ functions: closed.key.bases, relation: name, owns: { kind: "bases" } },
+										...Arr.map(closed.key.counts, (functions, count): Named => ({
+											functions,
+											relation: name,
+											owns: { kind: "count", count }
+										}))
+									]
 						return [
-							{ functions: closed.constant, relation: name },
-							...Arr.map(owners, (functions): Named => ({ functions, relation: undefined }))
+							{ functions: closed.constant, relation: name, owns: { kind: "own" } },
+							...owners
 						]
 					}
 				)
@@ -473,11 +489,11 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 							(k.functions.payloads.kind === "codes" &&
 								printObjectName(k.functions.payloads.function) === fn)
 					)
-					if (Arr.some(owners, (k) => k.relation === undefined)) {
+					if (Arr.some(owners, (k) => k.owns.kind !== "own")) {
 						c.note("an owner function")
 					}
 					if (
-						Arr.dedupe(Arr.flatMap(owners, (k) => (k.relation === undefined ? [] : [k.relation])))
+						Arr.dedupe(Arr.flatMap(owners, (k) => (k.owns.kind === "own" ? [k.relation] : [])))
 							.length > 1
 					) {
 						c.note("an array two relations read")
@@ -499,28 +515,45 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 						/**
 						 * What the edit changes of `owner`'s rows, none for the pack no constant the names read: the first
 						 * cell apart of a cells literal, or a payloads literal's first place apart read in the owner's cells,
-						 * and the cell's point where the owner is a relation's own.
+						 * a place past them past every cell, and the cell's point where the owner is a relation's own.
 						 */
-						const readerOf = (owner: Named | undefined): Reader => {
-							const cell =
-								p.layout.kind === "cells"
-									? firstCellApart(was, read.elements)
-									: owner === undefined || place === undefined
-										? undefined
-										: elementsOf(printObjectName(owner.functions.cells))[place]
-							const relation = owner?.relation
-							return {
-								relation,
-								differs:
-									cell === undefined
-										? undefined
-										: {
-												cell,
-												key:
-													relation === undefined
-														? undefined
-														: defined(keysOf(relation)[Number(cell)], "the cell's point")
-											}
+						const partsOf = (owner: Named | undefined): Parting<CellApart> => {
+							if (p.layout.kind === "cells") {
+								const cell = firstCellApart(was, read.elements)
+								return cell === undefined ? { kind: "alike" } : { kind: "cell", cell }
+							}
+							if (owner === undefined) {
+								return { kind: "unplanned" }
+							}
+							if (place === undefined) {
+								return { kind: "alike" }
+							}
+							const cell = elementsOf(printObjectName(owner.functions.cells))[place]
+							return cell === undefined ? { kind: "past" } : { kind: "cell", cell }
+						}
+						/** The point of a relation's cell, its handles in key order. */
+						const pointAt = (relation: string, cell: bigint): NonEmptyReadonlyArray<string> => {
+							const point = defined(keysOf(relation)[Number(cell)], "the cell's point")
+							return Arr.isReadonlyArrayNonEmpty(point) ? point : assert.fail("a key holds a field")
+						}
+						const readerOf = (owner: Named): PackReader => {
+							const parts = partsOf(owner)
+							switch (owner.owns.kind) {
+								case "own":
+									return {
+										kind: "relation",
+										relation: owner.relation,
+										parts:
+											parts.kind === "cell"
+												? {
+														...parts,
+														key: { kind: "handles", handles: pointAt(owner.relation, parts.cell) }
+													}
+												: parts
+									}
+								case "bases":
+								case "count":
+									return { kind: "owner", relation: owner.relation, owns: owner.owns, parts }
 							}
 						}
 						assert.deepEqual(
@@ -531,7 +564,7 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 								readers: canonicalReaders(
 									Arr.isReadonlyArrayNonEmpty(owners)
 										? Arr.map(owners, readerOf)
-										: [readerOf(undefined)]
+										: [{ kind: "unread", parts: partsOf(undefined) }]
 								)
 							},
 							`${edit.what} of ${fn}`
@@ -572,8 +605,10 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 			},
 			{
 				file: "packages/engine/src/physical/ddl/literal.ts",
-				original: "\t\t\t\t\t: compareStrings(a.relation, b.relation),",
-				replacement: "\t\t\t\t\t: compareStrings(b.relation, a.relation),",
+				original:
+					"\t\t(a: PackReader, b: PackReader) => compareStrings(relationOf(a), relationOf(b)),",
+				replacement:
+					"\t\t(a: PackReader, b: PackReader) => compareStrings(relationOf(b), relationOf(a)),",
 				why: "The readers of an array two relations read are named in the reverse order of their relations' names, not the canonical one (the kept case)."
 			}
 		]

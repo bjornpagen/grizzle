@@ -234,13 +234,18 @@ const faultOf = (
 		function: fn,
 		readers: [
 			{
+				kind: "relation",
 				relation: "Grid",
-				differs:
+				parts:
 					cell === undefined
-						? undefined
+						? { kind: "past" }
 						: {
+								kind: "cell",
 								cell,
-								key: [rowAt(Math.floor(Number(cell) / 2)), colAt(Number(cell) % 2)]
+								key: {
+									kind: "handles",
+									handles: [rowAt(Math.floor(Number(cell) / 2)), colAt(Number(cell) % 2)]
+								}
 							}
 			}
 		]

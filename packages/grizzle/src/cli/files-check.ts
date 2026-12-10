@@ -34,8 +34,12 @@ import {
 } from "#compiler/plan/migrate.ts"
 import type {
 	Installation as EngineInstallation,
+	CellApart,
+	KeyAt,
+	OwnerRole,
 	PackFault,
-	PackReader
+	PackReader,
+	Parting
 } from "#compiler/plan/migration.ts"
 import type { PriorSnapshot } from "#compiler/plan/serve.ts"
 
@@ -423,25 +427,63 @@ const layoutFaultText = (
 	}
 }
 
+/** Where an edited literal parts from its reader's declared rows, in words (Parting): a cell, or past them, or none. */
+const partingText = (parts: Parting<CellApart>): ReadonlyArray<string> => {
+	switch (parts.kind) {
+		case "unplanned":
+		case "alike":
+			return []
+		case "past":
+			return ["past every declared cell"]
+		case "cell":
+			return [`first at cell ${parts.cell}`]
+	}
+}
+
+/** A relation's cell's key, in words (KeyAt). */
+const keyText = (key: KeyAt): string => {
+	switch (key.kind) {
+		case "handles":
+			return `key (${Arr.join(key.handles, ", ")})`
+		case "unblocked":
+			return "in no owner's block"
+	}
+}
+
+/** Which owner function a reader is, in words (OwnerRole). */
+const ownerText = (owns: OwnerRole, relation: string): string => {
+	switch (owns.kind) {
+		case "bases":
+			return `the block bases of closed relation ${relation}`
+		case "count":
+			return `count ${owns.count + 1} of closed relation ${relation}`
+	}
+}
+
 /**
- * A reader of an edited literal, in words (PackReader): the closed relation whose own constant reads it, the first cell
- * where the literal parts from that constant's declared rows and that cell's key, each where it is known.
+ * A reader of an edited literal, in words (PackReader): the closed relation whose own constant or owner function reads
+ * it, the first cell where the literal parts from that constant's declared rows and, for a relation's own, that cell's
+ * key, each where it is known.
  */
-const readerText = (reader: PackReader): string =>
-	Arr.join(
-		[
-			...(reader.relation === undefined ? [] : [`closed relation ${reader.relation}`]),
-			...(reader.differs === undefined
-				? []
-				: [
-						`first at cell ${reader.differs.cell}`,
-						...(reader.differs.key === undefined
-							? []
-							: [`key (${Arr.join(reader.differs.key, ", ")})`])
-					])
-		],
-		", "
-	)
+const readerText = (reader: PackReader): string => {
+	switch (reader.kind) {
+		case "relation":
+			return Arr.join(
+				[
+					`closed relation ${reader.relation}`,
+					...partingText(reader.parts),
+					...(reader.parts.kind === "cell" ? [keyText(reader.parts.key)] : [])
+				],
+				", "
+			)
+		case "owner":
+			return Arr.join([ownerText(reader.owns, reader.relation), ...partingText(reader.parts)], ", ")
+		case "unread":
+			return Arr.join(partingText(reader.parts), ", ")
+		case "unchecked":
+			return ""
+	}
+}
 
 /**
  * What a literal pack's fault is, in words: its form, its layout, or its content, with each constant that reads it and

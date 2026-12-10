@@ -8,6 +8,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Option, Order, Predicate, Record as Rec, String as Str } from "effect"
 import type { Constant, Entry, LiteralFault } from "#compiler/ir/cells.ts"
 import type { ExprDesc, LiteralDesc } from "#compiler/ir/desc.ts"
+import type { PackReader } from "#compiler/physical/ddl/literal.ts"
 import { closedId, natural, slot } from "#compiler/public/fields.ts"
 import { closed, schema, slots } from "#compiler/public/schema.ts"
 import { admitClosedRelation, closedBuilder, relationDescOf } from "#compiler/schema/relation.ts"
@@ -139,34 +140,38 @@ export const firstPlaceApart = (
 		)
 	)
 
-/**
- * What an edit of an installed array changes of one constant that reads it, by the oracle's reading: the relation whose
- * own the constant is, none for an owner function's or for an array no constant reads, and the first cell it changes
- * with that cell's point, its handles, where the constant is a relation's.
- */
-export interface Reader {
-	readonly relation: string | undefined
-	readonly differs:
-		| { readonly cell: bigint; readonly key: ReadonlyArray<string> | undefined }
-		| undefined
-}
+/** A reader's kind as the canonical order ranks it: a relation's own, an owner function, then the rest. */
+const rankOf = (r: PackReader): number =>
+	r.kind === "relation" ? 0 : r.kind === "owner" ? 1 : r.kind === "unread" ? 2 : 3
 
-/** Two readers by relation, each relation's by its name and the one no relation names after them, then by cell. */
-const readerOrder: Order.Order<Reader> = Order.combine(
-	Order.mapInput(Order.Boolean, (r: Reader) => r.relation === undefined),
+/** Two readers by kind, then relation by name, an owner function by its place (bases, then counts), then by cell. */
+const readerOrder: Order.Order<PackReader> = Order.combine(
+	Order.mapInput(Order.Number, rankOf),
 	Order.combine(
-		Order.mapInput(Order.String, (r: Reader) => r.relation ?? ""),
+		Order.mapInput(Order.String, (r: PackReader) =>
+			r.kind === "relation" || r.kind === "owner" ? r.relation : ""
+		),
 		Order.combine(
-			Order.mapInput(Order.Boolean, (r: Reader) => r.differs === undefined),
-			Order.mapInput(Order.BigInt, (r: Reader) => r.differs?.cell ?? 0n)
+			Order.mapInput(Order.Number, (r: PackReader) =>
+				r.kind === "owner" ? (r.owns.kind === "bases" ? 0 : r.owns.count + 1) : -1
+			),
+			Order.combine(
+				Order.mapInput(
+					Order.Boolean,
+					(r: PackReader) => r.kind === "unchecked" || r.parts.kind !== "cell"
+				),
+				Order.mapInput(Order.BigInt, (r: PackReader) =>
+					r.kind !== "unchecked" && r.parts.kind === "cell" ? r.parts.cell : 0n
+				)
+			)
 		)
 	)
 )
 
 /** The readers an edit names, in the canonical order (`readerOrder`), each relation and cell once. */
 export const canonicalReaders = (
-	readers: NonEmptyReadonlyArray<Reader>
-): NonEmptyReadonlyArray<Reader> =>
+	readers: NonEmptyReadonlyArray<PackReader>
+): NonEmptyReadonlyArray<PackReader> =>
 	Arr.dedupeWith(Arr.sort(readers, readerOrder), (a, b) => readerOrder(a, b) === 0)
 
 /** An edit of a literal: the edited text, and what the edit did, in words. */

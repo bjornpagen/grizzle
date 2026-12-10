@@ -122,9 +122,13 @@ export {
 export { servedWorkloadExtension } from "#compiler/physical/access/extension.ts"
 export { completeInstallOptions } from "#compiler/physical/complete.ts"
 export {
+	type CellApart,
+	type KeyAt,
 	literalPackFault,
+	type OwnerRole,
 	type PackFault,
-	type PackReader
+	type PackReader,
+	type Parting
 } from "#compiler/physical/ddl/literal.ts"
 export type { Installation } from "#compiler/physical/install/compile.ts"
 export { noAdvice } from "#compiler/sql/advice.ts"

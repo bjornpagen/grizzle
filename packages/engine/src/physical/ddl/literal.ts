@@ -59,18 +59,64 @@ export type PackFault =
 	  }
 
 /**
- * A constant an edited literal's function is read as (PackFault `content`): the declared closed relation whose own
- * array it is, none for a dependent key's owner function's, or for a function no constant the installation's names read
- * (a side's, or one the schema no longer plans); and the first cell where the literal and that constant's declared rows
- * part, with the key's handles there for a relation's, where the schema still plans the function and, for a payloads
- * literal, the constant's cells pair with it.
+ * Where an edited literal parts from the rows the installation's schema declares the constant that reads it:
+ * `unplanned`, where the schema plans no function of its name, or a payloads literal no constant's cells pair with, so
+ * no declared row stands to part from; `alike`, where its elements are the declared ones, its comment or its name the
+ * edit; `past`, a payloads literal holding a code past every cell its constant declares; or `cell`, the first cell where
+ * they part (Cell, a relation's with its key there).
  */
-export interface PackReader {
-	readonly relation: string | undefined
-	readonly differs:
-		| { readonly cell: bigint; readonly key: ReadonlyArray<string> | undefined }
-		| undefined
+export type Parting<Cell> =
+	| { readonly kind: "unplanned" }
+	| { readonly kind: "alike" }
+	| { readonly kind: "past" }
+	| Cell
+
+/** The first cell where a literal parts from its constant's declared rows. */
+export interface CellApart {
+	readonly kind: "cell"
+	readonly cell: bigint
 }
+
+/**
+ * The key of a relation's cell, each field's handle (keyAt), or `unblocked`, a cell of a dependent key that no owner's
+ * block holds.
+ */
+export type KeyAt =
+	| { readonly kind: "handles"; readonly handles: NonEmptyReadonlyArray<string> }
+	| { readonly kind: "unblocked" }
+
+/** A relation's first cell apart, with its key there. */
+export interface KeyedCellApart extends CellApart {
+	readonly key: KeyAt
+}
+
+/** Which of a dependent key's owner functions a constant is: its blocks' bases, or its `count`-th count. */
+export type OwnerRole =
+	| { readonly kind: "bases" }
+	| { readonly kind: "count"; readonly count: number }
+
+/**
+ * A constant an edited literal's function is read as (PackFault `content`), with where the literal parts from its
+ * declared rows (Parting):
+ * - `relation`: a declared closed relation's own array, its key's handles at the cell;
+ * - `owner`: one of a declared closed relation's dependent key's owner functions (OwnerRole);
+ * - `unread`: a function no constant the installation's names read (a side's, or one the schema no longer plans);
+ * - `unchecked`: any, where no installation is given to read it by.
+ */
+export type PackReader =
+	| {
+			readonly kind: "relation"
+			readonly relation: string
+			readonly parts: Parting<KeyedCellApart>
+	  }
+	| {
+			readonly kind: "owner"
+			readonly relation: string
+			readonly owns: OwnerRole
+			readonly parts: Parting<CellApart>
+	  }
+	| { readonly kind: "unread"; readonly parts: Parting<CellApart> }
+	| { readonly kind: "unchecked" }
 
 /** A literal read over its layout: its elements, an index or a payload code each, or the fault it is refused for. */
 const elementsOf = (
@@ -180,22 +226,19 @@ const packsOf = (installation: Installation): ReadonlyMap<string, PackConstant> 
 	)
 
 /**
- * A constant the installation's names read: its functions, and the declared closed relation whose own it is, with the
- * key its readers index its cells by; none for a dependent key's owner function's, which no relation names.
+ * A constant the installation's names read: its functions, the declared closed relation whose constant it is, and
+ * whether it is the relation's own array, with the key its readers index its cells by, or one of its dependent key's
+ * owner functions.
  */
 interface NamedConstant {
 	readonly functions: ConstantFunctions
-	readonly relation:
-		| {
-				readonly desc: Extract<RelationDesc, { readonly kind: "closedRelation" }>
-				readonly key: ClosedKey
-		  }
-		| undefined
+	readonly desc: Extract<RelationDesc, { readonly kind: "closedRelation" }>
+	readonly role: { readonly kind: "own"; readonly key: ClosedKey } | OwnerRole
 }
 
 /**
- * Every constant the installation's names read (NamedConstant): each closed relation's, then its dependent key's owner
- * functions.
+ * Every constant the installation's names read (NamedConstant): each closed relation's own, then its dependent key's
+ * owner functions, its bases' and each count's.
  */
 const namedConstants = (installation: Installation): ReadonlyArray<NamedConstant> =>
 	Object.values(installation.owned.relations).flatMap((r): ReadonlyArray<NamedConstant> => {
@@ -204,10 +247,18 @@ const namedConstants = (installation: Installation): ReadonlyArray<NamedConstant
 			return []
 		}
 		const c = installation.names.closed(desc.name)
-		const owners = c.key.kind === "product" ? [] : [c.key.bases, ...c.key.counts]
+		const own: NamedConstant = { functions: c.constant, desc, role: { kind: "own", key: c.key } }
+		if (c.key.kind === "product") {
+			return [own]
+		}
 		return [
-			{ functions: c.constant, relation: { desc, key: c.key } },
-			...owners.map((functions) => ({ functions, relation: undefined }))
+			own,
+			{ functions: c.key.bases, desc, role: { kind: "bases" } },
+			...c.key.counts.map((functions, count): NamedConstant => ({
+				functions,
+				desc,
+				role: { kind: "count", count }
+			}))
 		]
 	})
 
@@ -223,9 +274,10 @@ const readsFunction = (functions: ConstantFunctions, fn: string): boolean =>
 const keyAt = (
 	installation: Installation,
 	packs: ReadonlyMap<string, PackConstant>,
-	relation: NonNullable<NamedConstant["relation"]>,
+	desc: NamedConstant["desc"],
+	key: ClosedKey,
 	cell: bigint
-): ReadonlyArray<string> | undefined => {
+): KeyAt => {
 	/** A pack the installation installs, of a function its names read. */
 	const packOf = (fn: ObjectName): PackConstant =>
 		defined(
@@ -249,8 +301,7 @@ const keyAt = (
 			}
 		}
 	}
-	const codes = keyCodesAt(relation.key, cell, valuesOf)
-	const { desc } = relation
+	const codes = keyCodesAt(key, cell, valuesOf)
 	/** A closed id's handle by the installation's codes; a fin slot's index, which no roster names. */
 	const handleOf = (field: string, code: bigint): string => {
 		const type = defined(desc.fields[field], "a closed relation declares each of its key fields")
@@ -264,37 +315,73 @@ const keyAt = (
 		return defined(codec.names[Number(code)], "a key code below its roster's size")
 	}
 	return codes === undefined
-		? undefined
-		: desc.key.map((field, i) => handleOf(field, defined(codes[i], "a code of each key field")))
+		? { kind: "unblocked" }
+		: {
+				kind: "handles",
+				handles: mapNonEmpty(desc.key, (field, i) =>
+					handleOf(field, defined(codes[i], "a code of each key field"))
+				)
+			}
 }
 
+/** A reader's rank in the canonical order: a relation's own array's, then an owner function's, then the rest. */
+const readerRank: { readonly [K in PackReader["kind"]]: number } = {
+	relation: 0,
+	owner: 1,
+	unread: 2,
+	unchecked: 3
+}
+
+/** A reader's relation, the empty name for a reader no relation names. */
+const relationOf = (r: PackReader): string => {
+	switch (r.kind) {
+		case "relation":
+		case "owner":
+			return r.relation
+		case "unread":
+		case "unchecked":
+			return ""
+	}
+}
+
+/** An owner function's place among its relation's: its bases, then its counts in order; the rest none. */
+const ownedPlace = (r: PackReader): number =>
+	r.kind !== "owner" ? -1 : r.owns.kind === "bases" ? 0 : r.owns.count + 1
+
+/** Where a reader parts, as an order: a cell by its index, before every reader that parts at none. */
+const partingPlace = (r: PackReader): bigint => {
+	if (r.kind === "unchecked" || r.parts.kind !== "cell") {
+		return -1n
+	}
+	return r.parts.cell
+}
+
+/** Two places, a cell at 0 or past before none (-1). */
+const comparePlaces = (x: bigint, y: bigint): number =>
+	x === y ? 0 : x < 0n ? 1 : y < 0n ? -1 : x < y ? -1 : 1
+
 /**
- * Two readers of an edited literal in the canonical order: by the relation whose own its constant is, by name, the
- * reader no relation names after every relation's, then by the cell it parts at, a cell before none.
+ * Two readers of an edited literal in the canonical order: by kind (readerRank), by the relation whose constant it is,
+ * by name, by an owner function's place, then by the cell it parts at, a cell before none.
  */
 const readerOrder: Comparator<PackReader> = thenBy(
-	(a: PackReader, b: PackReader) =>
-		a.relation === b.relation
-			? 0
-			: a.relation === undefined
-				? 1
-				: b.relation === undefined
-					? -1
-					: compareStrings(a.relation, b.relation),
-	(a: PackReader, b: PackReader) => {
-		const x = a.differs?.cell
-		const y = b.differs?.cell
-		return x === y ? 0 : x === undefined ? 1 : y === undefined ? -1 : x < y ? -1 : 1
-	}
+	(a: PackReader, b: PackReader) => readerRank[a.kind] - readerRank[b.kind],
+	thenBy(
+		(a: PackReader, b: PackReader) => compareStrings(relationOf(a), relationOf(b)),
+		thenBy(
+			(a: PackReader, b: PackReader) => ownedPlace(a) - ownedPlace(b),
+			(a: PackReader, b: PackReader) => comparePlaces(partingPlace(a), partingPlace(b))
+		)
+	)
 )
 
 /**
  * The readers of an edited literal of the function `fn`, `read` its elements (PackReader): each constant the
  * installation's names read `fn` as (namedConstants), at the first cell where the literal and its declared rows part, a
  * cells literal's first cell apart, a payloads literal's first position apart read as the cell the constant's own cells
- * hold there; or, where no constant the names read reads it, one reader no relation names, at a cells literal's first
- * cell apart. In the canonical order (`readerOrder`), each reader once: relations whose arrays are alike read the one
- * function their contents name, so an edit of it names every one.
+ * hold there; or, where no constant the names read reads it, one unread reader, at a cells literal's first cell apart.
+ * In the canonical order (`readerOrder`), each reader once: relations whose arrays are alike read the one function
+ * their contents name, so an edit of it names every one.
  */
 const readersOf = (
 	installation: Installation | undefined,
@@ -302,46 +389,59 @@ const readersOf = (
 	read: ReadonlyArray<bigint>
 ): NonEmptyReadonlyArray<PackReader> => {
 	if (installation === undefined) {
-		return [{ relation: undefined, differs: undefined }]
+		return [{ kind: "unchecked" }]
 	}
 	const packs = packsOf(installation)
 	const planned = packs.get(fn)
-	const expected = planned?.elements
-	/** The cell where the literal parts from the rows of a constant whose cells are `cells`, none for no constant. */
-	const cellOf = (cells: ConstantFunctions["cells"] | undefined): bigint | undefined => {
-		if (planned === undefined || expected === undefined) {
-			return undefined
+	/** Where the literal parts from the rows of the constant whose cells are `cells`, a pack the names read or none. */
+	const partingOf = (cells: PackConstant | undefined): Parting<CellApart> => {
+		if (planned === undefined) {
+			return { kind: "unplanned" }
 		}
 		if (planned.layout.kind === "cells") {
-			return firstCellApart(expected, read)
+			const cell = firstCellApart(planned.elements, read)
+			return cell === undefined ? { kind: "alike" } : { kind: "cell", cell }
 		}
-		const position = firstPositionApart(expected, read)
-		const paired = cells === undefined ? undefined : packs.get(printObjectName(cells))
-		const indexes = paired?.elements
-		return position === undefined || indexes === undefined ? undefined : indexes[position]
+		if (cells === undefined) {
+			return { kind: "unplanned" }
+		}
+		const position = firstPositionApart(planned.elements, read)
+		if (position === undefined) {
+			return { kind: "alike" }
+		}
+		const cell = cells.elements[position]
+		return cell === undefined ? { kind: "past" } : { kind: "cell", cell }
 	}
-	/** The reader of a constant of `relation`'s, none for one no relation names, whose cells are `cells`. */
-	const readerOf = (
-		relation: NamedConstant["relation"],
-		cells: ConstantFunctions["cells"] | undefined
-	): PackReader => {
-		const cell = cellOf(cells)
-		return {
-			relation: relation?.desc.name,
-			differs:
-				cell === undefined
-					? undefined
-					: {
-							cell,
-							key: relation === undefined ? undefined : keyAt(installation, packs, relation, cell)
-						}
+	/** The reader of a constant the names read. */
+	const readerOf = (c: NamedConstant): PackReader => {
+		const parts = partingOf(
+			defined(
+				packs.get(printObjectName(c.functions.cells)),
+				"the pack of every cells function the names read"
+			)
+		)
+		switch (c.role.kind) {
+			case "own": {
+				const key = c.role.key
+				return {
+					kind: "relation",
+					relation: c.desc.name,
+					parts:
+						parts.kind === "cell"
+							? { ...parts, key: keyAt(installation, packs, c.desc, key, parts.cell) }
+							: parts
+				}
+			}
+			case "bases":
+			case "count":
+				return { kind: "owner", relation: c.desc.name, owns: c.role, parts }
 		}
 	}
 	const named = namedConstants(installation).filter((c) => readsFunction(c.functions, fn))
 	const [head, ...rest] = sortNonEmpty(
 		isNonEmpty(named)
-			? mapNonEmpty(named, (c) => readerOf(c.relation, c.functions.cells))
-			: [readerOf(undefined, undefined)],
+			? mapNonEmpty(named, readerOf)
+			: [{ kind: "unread", parts: partingOf(undefined) }],
 		readerOrder
 	)
 	return rest.reduce<NonEmptyReadonlyArray<PackReader>>(
