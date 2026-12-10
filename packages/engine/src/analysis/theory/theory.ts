@@ -115,7 +115,7 @@ import {
 } from "#compiler/ir/law.ts"
 import type { CheckedTheory } from "#compiler/ir/products.ts"
 import {
-	type CallFunction,
+	type CalledForm,
 	exprsOf,
 	type HeadingColumn,
 	type KeySet,
@@ -919,7 +919,7 @@ const readsStable = (dag: ValidDag): boolean =>
  * Whether a call of `fn` reads a stable value: a declared function's rows, or a field of its one row, where the function
  * is stable; never one of grizzle's splits, a series or a variant's arm, each a function of its arguments alone.
  */
-const callsStable = (fn: CallFunction): boolean => {
+const callsStable = (fn: CalledForm): boolean => {
 	switch (fn.kind) {
 		case "declared":
 		case "field":

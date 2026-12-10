@@ -62,7 +62,9 @@ import {
 import type { NativeProof, OperationProof } from "#compiler/ir/proof.ts"
 import {
 	aggregateExprs,
-	type CallFunction,
+	type CallArg,
+	callArgs,
+	type SplitCallOver,
 	type CompletedOrder,
 	type CountedOver,
 	type DagTable,
@@ -98,7 +100,6 @@ import {
 	type TakeBound,
 	type Telling,
 	type TerminationCert,
-	type TextSplit,
 	type ValidDag,
 	type VarDecl,
 	windowExprs,
@@ -107,7 +108,6 @@ import {
 } from "#compiler/ir/rel.ts"
 import {
 	calledFunctionFields,
-	calledFunctionShape,
 	literalShape,
 	scalarTypeShape,
 	tableExprShape
@@ -1663,7 +1663,7 @@ class Checker {
 						"a call of at least one column"
 					)
 				}
-				for (const arg of node.args) {
+				for (const arg of callArgs(node.function)) {
 					if (arg.kind === "rows") {
 						this.requireColumns(
 							"a call's rows argument delivers its heading's fields",
@@ -2728,6 +2728,21 @@ const twoArgumentProducer = S.structStated(
 	{}
 )
 
+/** A call's value argument (ir/rel.ts CallValueOver): an expression and its declared type. */
+const callValueShape = S.struct({ expr: exprIdShape, type: scalarTypeShape })
+
+/** A declared function's arguments, each a value or rows by its parameter's name (ir/rel.ts CallArg). */
+const callArgsShape = S.array(
+	S.tagged<CallArg<TableRefs>>()("kind", {
+		value: S.struct({ name: S.nonEmptyString, expr: exprIdShape, type: scalarTypeShape }),
+		rows: S.struct({
+			name: S.nonEmptyString,
+			rows: nodeIdShape,
+			columns: S.nonEmptyArray(S.struct({ name: fieldNameShape, type: scalarTypeShape }))
+		})
+	})
+)
+
 /** What a count counts (ir/rel.ts CountedOver): every row, or the rows its predicate holds of. */
 const countedShape = S.tagged<CountedOver<ExprId>>()("kind", {
 	every: S.struct({}),
@@ -3040,38 +3055,29 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 	Call: S.structStated(
 		{
 			...common,
-			function: S.tagged<CallFunction>()("kind", {
-				declared: calledFunctionShape,
+			function: S.tagged<TableOf<"Call">["function"]>()("kind", {
+				declared: S.struct({ ...calledFunctionFields, args: callArgsShape }),
 				field: S.struct({
 					...calledFunctionFields,
 					field: S.nonEmptyString,
-					row: S.nonEmptyArray(S.nonEmptyString)
+					row: S.nonEmptyArray(S.nonEmptyString),
+					args: callArgsShape
 				}),
 				split: S.struct({
-					split: S.tagged<TextSplit>()("kind", {
-						tokens: S.struct({}),
-						pieces: S.struct({ separator: S.nonEmptyString }),
-						rest: S.struct({}),
-						decodedPath: S.struct({}),
-						resolvedWithin: S.struct({}),
-						splitLast: S.struct({ separator: S.nonEmptyString }),
-						srcset: S.struct({}),
-						srcsetTrail: S.struct({})
+					split: S.tagged<SplitCallOver<ExprId>>()("kind", {
+						tokens: S.struct({ text: callValueShape }),
+						pieces: S.struct({ separator: S.nonEmptyString, text: callValueShape }),
+						rest: S.struct({ text: callValueShape, prefix: callValueShape }),
+						decodedPath: S.struct({ text: callValueShape }),
+						resolvedWithin: S.struct({ base: callValueShape, reference: callValueShape }),
+						splitLast: S.struct({ separator: S.nonEmptyString, text: callValueShape }),
+						srcset: S.struct({ text: callValueShape }),
+						srcsetTrail: S.struct({ text: callValueShape })
 					})
 				}),
-				series: S.struct({}),
-				arm: S.struct({ handle: S.nonEmptyString })
-			}),
-			args: S.array(
-				S.tagged<TableOf<"Call">["args"][number]>()("kind", {
-					value: S.struct({ name: S.nonEmptyString, expr: exprIdShape, type: scalarTypeShape }),
-					rows: S.struct({
-						name: S.nonEmptyString,
-						rows: nodeIdShape,
-						columns: S.nonEmptyArray(S.struct({ name: fieldNameShape, type: scalarTypeShape }))
-					})
-				})
-			)
+				series: S.struct({ low: callValueShape, high: callValueShape }),
+				arm: S.struct({ handle: S.nonEmptyString, value: callValueShape })
+			})
 		},
 		commonStated,
 		{}

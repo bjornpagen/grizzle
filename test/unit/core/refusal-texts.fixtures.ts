@@ -302,7 +302,6 @@ const checkFaultKinds: { readonly [K in CheckFault["kind"]]: K } = {
 	argumentColumn: "argumentColumn",
 	splitArguments: "splitArguments",
 	splitText: "splitText",
-	splitArgument: "splitArgument",
 	separator: "separator",
 	undeclaredFunction: "undeclaredFunction",
 	functionArguments: "functionArguments",
@@ -3553,16 +3552,6 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 			}
 		},
 		sentence: "a text for Text.split's text; the term given it is int4"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: {
-				kind: "check",
-				fault: { kind: "splitArgument", argument: "text", builder: "Text.split" }
-			}
-		},
-		sentence: "the argument text of Text.split"
 	},
 	{
 		reason: {

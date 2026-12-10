@@ -16,11 +16,15 @@
  * Features: names followed and labelled; a DAG of every kind of node and generated DAGs.
  */
 
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
+import { word } from "@bjornpagen/testing/dictionary"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { maxStringLength } from "#compiler/core/canonical.ts"
+import { statedFieldName } from "#compiler/core/field-name.ts"
 import { ExprId } from "#compiler/core/ids.ts"
 import {
 	DagDigests,
@@ -49,16 +53,22 @@ import {
 import { Fold } from "#compiler/ir/fold.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import {
+	type CallValueOver,
+	conservativeMeta,
 	type CountedOver,
 	exprsOf,
 	type LiveRefs,
 	mapNode,
 	metaSpecOf,
+	type NodeOf,
 	type RelDag,
 	type RelNode,
 	type SpecRefs
 } from "#compiler/ir/rel.ts"
+import { decodeWith } from "#compiler/ir/shape.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
+import { toTable } from "#test/support/dag.ts"
+import { dagTableShape } from "#test/support/oracle/dag-validate.ts"
 import {
 	boundCaseGen,
 	type DigestFeature,
@@ -67,6 +77,8 @@ import {
 	tableUnits
 } from "#test/support/unit/ir/dag-digest.fixtures.ts"
 import { scalarTypes } from "#test/support/unit/ir/fixture.ts"
+import { Q, T } from "#test/support/unit/lower/conservative/fixtures.ts"
+import { type CallKind, callKinds } from "#test/unit/ir/dag-digest.dictionary.ts"
 
 /** Every sub-query's digest from its DAG's templates is its normal form's table's digest, and each node's and expression's template is written once for all of them. */
 export const everySubQuerysDigestFromItsDAGsTemplatesIsItsNormalFormsTablesDigestAndEachTemplateIsWrittenOnceForAllOfThem =
@@ -372,6 +384,209 @@ export const everyFormOfANodeWritesACountsWhatItCountsAsTheFieldFilterSoACountsO
 				original: "\t\treturn { ...over, ...countedForm(counted) }",
 				replacement: "\t\treturn node",
 				why: "A window's count is written as it is held, its variant counted: every key over a window's count moves."
+			}
+		]
+	})
+
+/** The function a form writes for a call of `kind` (calledDag), apart from its arguments: its kind, an arm's handle, a split's kind and separator. */
+const calledForm = (kind: CallKind): object => {
+	switch (kind) {
+		case "series":
+			return { kind }
+		case "arm":
+			return { kind, handle: "shown" }
+		case "pieces":
+		case "splitLast":
+			return { kind: "split", split: { kind, separator: "," } }
+		case "tokens":
+		case "rest":
+		case "decodedPath":
+		case "resolvedWithin":
+		case "srcset":
+		case "srcsetTrail":
+			return { kind: "split", split: { kind } }
+	}
+}
+
+/**
+ * A DAG of one call of `kind` (CallKind), each of its values a parameter named as its argument is, and the names, in
+ * order, the encoding passes its values by: a series' low and high ends, an arm's value, a split's text, a rest's text
+ * and prefix, and a target within a base's base and reference.
+ */
+const calledDag = (
+	kind: CallKind
+): { readonly dag: RelDag; readonly names: ReadonlyArray<string> } => {
+	const q = new Q()
+	const value = (name: string): CallValueOver<ScalarExpr> => ({
+		expr: q.param(name, T.text, "compare"),
+		type: T.text
+	})
+	const called = ((): NodeOf<"Call">["function"] => {
+		switch (kind) {
+			case "series":
+				return { kind, low: value("low"), high: value("high") }
+			case "arm":
+				return { kind, handle: "shown", value: value("value") }
+			case "pieces":
+			case "splitLast":
+				return { kind: "split", split: { kind, separator: ",", text: value("text") } }
+			case "tokens":
+			case "decodedPath":
+			case "srcset":
+			case "srcsetTrail":
+				return { kind: "split", split: { kind, text: value("text") } }
+			case "rest":
+				return { kind: "split", split: { kind, text: value("text"), prefix: value("prefix") } }
+			case "resolvedWithin":
+				return {
+					kind: "split",
+					split: { kind, base: value("base"), reference: value("reference") }
+				}
+		}
+	})()
+	const root = q.node({
+		kind: "Call",
+		function: called,
+		heading: [{ name: statedFieldName("x"), type: T.text }],
+		loc: undefined,
+		meta: conservativeMeta
+	})
+	const names: ReadonlyArray<string> =
+		kind === "series"
+			? ["low", "high"]
+			: kind === "arm"
+				? ["value"]
+				: kind === "rest"
+					? ["text", "prefix"]
+					: kind === "resolvedWithin"
+						? ["base", "reference"]
+						: ["text"]
+	return { dag: q.build(root).dag, names }
+}
+
+/** Every form of a node writes a call's function apart from its arguments and its arguments by their names, in the order a call passes them, so a function's own arguments move no digest. */
+export const everyFormOfANodeWritesACallsFunctionApartFromItsArgumentsAndItsArgumentsByNameSoAFunctionsOwnArgumentsMoveNoDigest =
+	property.exhaust(finite(word(callKinds)), {
+		box: "a series, an arm and each split, each value a parameter named as its argument is",
+		needs: {},
+		situations: callKinds satisfies ReadonlyArray<Reached<CallKind>>,
+		check: (_, c: Case<CallKind>) => (kind) =>
+			Effect.sync(() => {
+				const { dag, names } = calledDag(kind)
+				const normal = succeeded(
+					normalizeReach(dag, unnarrowed, dag.roots, "followed", ownCasesRank)
+				)
+				for (const node of Rec.values(normal.nodes)) {
+					if (node.kind !== "Call") {
+						continue
+					}
+					const form = derivationForm(node)
+					assert.deepEqual(
+						Reflect.get(form, "function") satisfies unknown,
+						calledForm(kind),
+						`the function of a ${kind}`
+					)
+					/** The expression of the parameter named `name`, as the table numbers it. */
+					const param = (name: string): string =>
+						defined(
+							Arr.findFirst(
+								Rec.toEntries(normal.exprs),
+								([, e]) => e.kind === "param" && e.param === name
+							).pipe(
+								Option.map(([id]) => id),
+								Option.getOrUndefined
+							),
+							`the parameter ${name}`
+						)
+					assert.deepEqual(
+						Reflect.get(form, "args") satisfies unknown,
+						Arr.map(names, (name) => ({ kind: "value", name, expr: param(name), type: T.text })),
+						`the arguments of a ${kind}`
+					)
+					c.note(kind)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "each call's derivation form, its function apart from its arguments and its arguments by name in the order a call passes them (ir/rel.ts calledForm, callArgs)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/rel.ts",
+				original: "\t\t\t\t\treturn [named(text, split.text), named(prefix, split.prefix)]",
+				replacement: "\t\t\t\t\treturn [named(prefix, split.text), named(text, split.prefix)]",
+				why: "A rest's text is written under the name prefix and its prefix under text: every key over a rest moves, and a key of one rest is another's of its arguments swapped."
+			},
+			{
+				file: "packages/engine/src/ir/rel.ts",
+				original: "\t\t\treturn { kind: called.kind }\n",
+				replacement: "\t\t\treturn called\n",
+				why: "A series' function is written with its ends inside it, beside its arguments: every key over a series moves."
+			},
+			{
+				file: "packages/engine/src/ir/dag-digest.ts",
+				original:
+					"\t\treturn { ...node, function: calledForm(node.function), args: callArgs(node.function) }",
+				replacement: "\t\treturn node",
+				why: "A call is written as it is held, its arguments inside its function and no list of them: every key over a call moves."
+			}
+		]
+	})
+
+/** A call of grizzle's own functions is refused by the table's shape where it holds another argument than its kind's or lacks one of its kind's: no malformed call is a table. */
+export const aCallOfGrizzlesOwnFunctionsHoldingAnotherArgumentThanItsKindsOrLackingOneIsRefusedByTheTablesShape =
+	property.exhaust(finite(word(callKinds)), {
+		box: "a series, an arm and each split, each its table's call missing its first value and holding one more",
+		needs: {},
+		situations: callKinds satisfies ReadonlyArray<Reached<CallKind>>,
+		check: (_, c: Case<CallKind>) => (kind) =>
+			Effect.sync(() => {
+				const { dag, names } = calledDag(kind)
+				const table = succeeded(toTable(dag))
+				assert.ok(decodeWith(dagTableShape, table, "relational DAG").ok, `the table of a ${kind}`)
+				const [first] = names
+				const reshaped = (edit: (args: Readonly<Record<string, unknown>>) => object): unknown => ({
+					...table,
+					nodes: Rec.map(table.nodes, (node) => {
+						if (node.kind !== "Call") {
+							return node
+						}
+						const called: Readonly<Record<string, unknown>> = { ...node.function }
+						const split = Reflect.get(called, "split")
+						return {
+							...node,
+							function:
+								node.function.kind === "split" && typeof split === "object" && split !== null
+									? { ...called, split: edit({ ...split }) }
+									: edit(called)
+						}
+					})
+				})
+				for (const malformed of [
+					reshaped((held) => Rec.remove(held, defined(first, "a call's first value"))),
+					reshaped((held) => ({ ...held, extra: held[defined(first, "a call's first value")] })),
+					reshaped((held) => ({ ...held, args: [] }))
+				]) {
+					assert.ok(
+						!decodeWith(dagTableShape, malformed, "relational DAG").ok,
+						`a malformed ${kind}`
+					)
+				}
+				c.note(kind)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the table's shape (test/support/oracle/dag-validate.ts dagTableShape): each call of its kind's values, every one and none other"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/shape.ts",
+				original:
+					"\t\tcheckStructKeys(parts, value, path, skip)\n\t\treturn yield* read(value, path, skip)",
+				replacement: "\t\treturn yield* read(value, path, skip)",
+				why: "A case of a tagged union admits a property its arm has none of: a call holding one more value, or the list of arguments its function holds none of, is a table."
 			}
 		]
 	})

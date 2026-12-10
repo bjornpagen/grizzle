@@ -55,6 +55,8 @@ import { drive, Fold } from "#compiler/ir/fold.ts"
 import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import {
 	aggregateForm,
+	callArgs,
+	calledForm,
 	conservativeMeta,
 	countedForm,
 	inputsOf,
@@ -319,6 +321,9 @@ export const digestedFields = (node: TableNode): object => {
 	}
 	if (node.kind === "Base") {
 		return digestedBase(node)
+	}
+	if (node.kind === "Call") {
+		return { ...node, function: calledForm(node.function), args: callArgs(node.function) }
 	}
 	return node
 }

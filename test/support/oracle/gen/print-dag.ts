@@ -8,7 +8,8 @@ import { freeVars, nodeScopes, nodesByLabel, topoOrder } from "#compiler/ir/dag.
 import { decimalPayload } from "#compiler/ir/decimal.ts"
 import { describeOp, exprClosure, type ScalarExpr, type TypedLiteral } from "#compiler/ir/expr.ts"
 import {
-	type CallFunction,
+	callArgs,
+	type CalledForm,
 	type CompletedOrder,
 	type CountedOver,
 	exprsOf,
@@ -189,7 +190,7 @@ class ExprPrinter {
 }
 
 /** The function a call reads the rows of, as the printed DAG names it: a field's of its function's row by both. */
-const calledName = (called: CallFunction): string => {
+const calledName = (called: CalledForm): string => {
 	switch (called.kind) {
 		case "declared":
 			return called.name
@@ -323,7 +324,7 @@ const printBody = (n: RelNode, printer: ExprPrinter): string => {
 			return `Step ${n.input.id}`
 		case "Call":
 			return `Call ${calledName(n.function)}(${Arr.join(
-				Arr.map(n.args, (a) =>
+				Arr.map(callArgs(n.function), (a) =>
 					a.kind === "value" ? `${a.name}=${e(a.expr)}` : `${a.name}=${a.rows.id}`
 				),
 				", "

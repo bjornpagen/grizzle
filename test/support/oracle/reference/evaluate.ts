@@ -19,30 +19,30 @@ import { ecmaMatches } from "#test/support/regex.ts"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { matchFlags } from "#compiler/ir/pattern.ts"
 import {
+	type CallValueOver,
 	decodedPathHeading,
+	type ExistenceTest,
 	exprsOf,
 	type FrameBound,
 	type Heading,
 	inputsOf,
-	type ExistenceTest,
+	mapSplitCall,
 	type NodeOf,
 	type Occurrence,
 	type OrderKey,
+	piecesHeading,
 	type RelDag,
 	type RelNode,
-	piecesHeading,
 	resolvedWithinHeading,
 	restHeading,
-	seriesArguments,
-	splitArguments,
+	soleOrder,
+	type SplitCallOver,
 	splitLastHeading,
 	srcsetHeading,
 	srcsetTrailHeading,
 	type TakeBound,
-	type TextSplit,
 	tokensHeading,
-	type VarDecl,
-	soleOrder
+	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { type RegexRef, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
@@ -210,9 +210,6 @@ export const srcsetOf = (input: string): SrcsetRead => {
 	}
 }
 
-/** A split's argument, by name: one its kind names (ir/rel.ts splitArguments). */
-type SplitArgument = (typeof splitArguments)[TextSplit["kind"]][number]
-
 /**
  * The maker of a split's rows, each of its kind's columns, the names `kind` holds (ir/rel.ts tokensHeading and the
  * rest), in `heading`'s order. A split's heading is its kind's, each of its columns once and no other (ir/rel.ts
@@ -243,7 +240,7 @@ const splitShape = <K extends string>(
 }
 
 /**
- * A split's rows over its arguments `args`, its texts by the names its kind reads them by (ir/rel.ts splitArguments),
+ * A split's rows over its texts (ir/rel.ts SplitCallOver), each evaluated,
  * under its kind's heading in `heading`'s order (splitShape), by its own reading of each kind: a token split's by
  * XML's reading of a whitespace-separated list (XML Schema Part 2 §4.3.6 whiteSpace collapse, §3.3.10's lists), each
  * maximal run of no XML whitespace (S: tab, LF, CR, space) a token, at its place among them from 0, none of a text of
@@ -255,8 +252,7 @@ const splitShape = <K extends string>(
  * each at its place from 0, and its trail, by HTML's own algorithm (srcsetOf).
  */
 const splitRows = (
-	split: TextSplit,
-	args: (name: SplitArgument) => string,
+	split: SplitCallOver<string>,
 	heading: Heading,
 	id: NodeId
 ): ReadonlyArray<Row> => {
@@ -264,40 +260,40 @@ const splitRows = (
 		case "tokens": {
 			const row = splitShape(heading, tokensHeading, id)
 			return Arr.map(
-				Arr.filter(Str.split(args("text"), xmlSpaceRuns), (token) => token !== ""),
+				Arr.filter(Str.split(split.text.expr, xmlSpaceRuns), (token) => token !== ""),
 				(token, place) => row({ at: BigInt(place), token })
 			)
 		}
 		case "pieces": {
 			const row = splitShape(heading, piecesHeading, id)
-			return Arr.map(Str.split(args("text"), split.separator), (piece, place) =>
+			return Arr.map(Str.split(split.text.expr, split.separator), (piece, place) =>
 				row({ at: BigInt(place), piece })
 			)
 		}
 		case "rest": {
 			const row = splitShape(heading, restHeading, id)
-			const text = args("text")
-			const prefix = args("prefix")
+			const text = split.text.expr
+			const prefix = split.prefix.expr
 			return Str.startsWith(prefix)(text) ? [row({ rest: Str.slice(prefix.length)(text) })] : []
 		}
 		case "decodedPath": {
 			const row = splitShape(heading, decodedPathHeading, id)
-			return Option.match(decodedPathOf(args("text")), {
+			return Option.match(decodedPathOf(split.text.expr), {
 				onNone: () => [],
 				onSome: (path) => [row({ path })]
 			})
 		}
 		case "resolvedWithin": {
 			const row = splitShape(heading, resolvedWithinHeading, id)
-			const base = args("base")
-			const reference = args("reference")
+			const base = split.base.expr
+			const reference = split.reference.expr
 			return climbsOf(base, reference) === 0
 				? [row({ target: resolvedReference(base, reference) })]
 				: []
 		}
 		case "splitLast": {
 			const row = splitShape(heading, splitLastHeading, id)
-			const text = args("text")
+			const text = split.text.expr
 			return Option.match(Str.lastIndexOf(split.separator)(text), {
 				onNone: () => [],
 				onSome: (last) => [
@@ -310,7 +306,7 @@ const splitRows = (
 		}
 		case "srcset": {
 			const row = splitShape(heading, srcsetHeading, id)
-			return Arr.map(srcsetOf(args("text")).candidates, (candidate, place) =>
+			return Arr.map(srcsetOf(split.text.expr).candidates, (candidate, place) =>
 				row({
 					at: BigInt(place),
 					lead: candidate.lead,
@@ -321,7 +317,7 @@ const splitRows = (
 		}
 		case "srcsetTrail": {
 			const row = splitShape(heading, srcsetTrailHeading, id)
-			return [row({ trail: srcsetOf(args("text")).trail })]
+			return [row({ trail: srcsetOf(split.text.expr).trail })]
 		}
 	}
 }
@@ -1500,14 +1496,14 @@ export class Reference {
 		const called = node.function
 		switch (called.kind) {
 			case "declared": {
-				const result = this.#modelled(node, called.name, scope)
+				const result = this.#modelled(called, scope)
 				if (result.kind !== "rows" || result.rows === null) {
 					throw new Error(`the model of ${called.name} returns rows, a set, never NULL`)
 				}
 				return this.#calledRows(node, called.name, result.rows, "a row holding NULL")
 			}
 			case "field": {
-				const result = this.#modelled(node, called.name, scope)
+				const result = this.#modelled(called, scope)
 				if (result.kind !== "row") {
 					throw new Error(`the model of ${called.name} returns one row`)
 				}
@@ -1527,45 +1523,16 @@ export class Reference {
 				)
 			}
 			case "split": {
-				/**
-				 * Each argument the split's kind names, evaluated in the order a call passes them: a text a call passes
-				 * by value (ir/rel.ts splitArguments), so a missing one, or one of rows, is a defect of the DAG.
-				 */
-				const names: ReadonlyArray<SplitArgument> = splitArguments[called.split.kind]
-				const texts = new Map(
-					Arr.map(names, (name): readonly [SplitArgument, string] => {
-						const a = defined(
-							Option.getOrUndefined(Arr.findFirst(node.args, (x) => x.name === name)),
-							`${node.id}: a split's argument ${name}`
-						)
-						if (a.kind !== "value") {
-							assert.fail(`${node.id}: a split's argument ${name} of rows, not a text`)
-						}
-						return [name, asString(this.expr(a.expr, scope))]
-					})
-				)
-				return splitRows(
-					called.split,
-					(name) =>
-						defined(texts.get(name), `${node.id}: an argument ${name} its split's kind names`),
-					node.heading,
-					node.id
-				)
+				/** Each text of the split, evaluated in the order a call passes them (ir/rel.ts callArgs). */
+				const texts = mapSplitCall(called.split, (e) => asString(this.expr(e, scope)))
+				return splitRows(texts, node.heading, node.id)
 			}
 			case "series": {
-				/** A series end, an integer a call passes by value (ir/rel.ts seriesArguments); a missing one is a defect. */
-				const end = (name: string): bigint => {
-					const a = defined(
-						Option.getOrUndefined(Arr.findFirst(node.args, (x) => x.name === name)),
-						`${node.id}: a series' argument ${name}`
-					)
-					if (a.kind !== "value") {
-						return assert.fail(`${node.id}: a series' argument ${name} of rows, not an integer`)
-					}
-					return asBigint(this.expr(a.expr, scope))
-				}
-				const low = end(seriesArguments.low)
-				const high = end(seriesArguments.high)
+				/** A series end, an integer (ir/rel.ts CallFunctionOver `series`). */
+				const end = (value: CallValueOver<ScalarExpr>): bigint =>
+					asBigint(this.expr(value.expr, scope))
+				const low = end(called.low)
+				const high = end(called.high)
 				return Array.from({ length: low > high ? 0 : Number(high - low + 1n) }, (_, i): Row => [
 					low + BigInt(i)
 				])
@@ -1576,7 +1543,11 @@ export class Reference {
 	}
 
 	/** A declared function's result at a call's arguments, by its model: each value's, and each rows argument's set. */
-	#modelled(node: NodeOf<"Call">, name: string, scope: Bindings): ModelResult {
+	#modelled(
+		called: Extract<NodeOf<"Call">["function"], { readonly kind: "declared" | "field" }>,
+		scope: Bindings
+	): ModelResult {
+		const name = called.name
 		const model = this.input.functions.get(name)
 		if (model === undefined) {
 			referenceUnsupported(
@@ -1584,7 +1555,7 @@ export class Reference {
 			)
 		}
 		const args = new Map<string, ModelArg>()
-		for (const a of node.args) {
+		for (const a of called.args) {
 			if (a.kind === "value") {
 				args.set(a.name, { kind: "value", value: this.expr(a.expr, scope) })
 			} else {
@@ -1602,7 +1573,7 @@ export class Reference {
 				})
 			}
 		}
-		return modelledCall(model, node.function.kind === "declared" ? "rows" : "row", args)
+		return modelledCall(model, called.kind === "declared" ? "rows" : "row", args)
 	}
 
 	/**

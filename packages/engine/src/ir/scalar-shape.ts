@@ -880,8 +880,6 @@ export const calledFunctionFields = {
 	definition: S.branded(admittedFunctionDigest, S.nonEmptyString)
 } as const satisfies S.ShapesOf<CalledFunction>
 
-export const calledFunctionShape: S.Shape<CalledFunction> = S.struct(calledFunctionFields)
-
 /** A function a term calls (ir/expr.ts TermFunction): an immutable or a stable one, never a volatile one. */
 const termFunctionShape: S.Shape<TermFunction> = S.struct({
 	...calledFunctionFields,

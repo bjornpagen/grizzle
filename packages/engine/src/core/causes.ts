@@ -3719,7 +3719,7 @@ export type ParamKind = "relation" | "scalar" | "bound"
  * - `undeclaredFunction`, `functionArguments`, `argumentType`, `argumentValue`, `rowsFunction`, `nestedRows`,
  *   `rowFunction`, `volatileRow`, `rowField`, `valueArgument`, `rowsArgument`, `nestedArgument`, `argumentColumn` (by
  *   Delivered): a declared function's call or rows malformed;
- * - `splitArguments` (by SplitProblem), `splitText`, `splitArgument`, `separator`: a text split's call malformed.
+ * - `splitArguments` (by SplitProblem), `splitText`, `separator`: a text split's call malformed.
  */
 export type CheckFault =
 	| { readonly kind: "notInterior"; readonly stage: string }
@@ -3806,7 +3806,6 @@ export type CheckFault =
 			readonly argument: string
 			readonly type: string
 	  }
-	| { readonly kind: "splitArgument"; readonly argument: string; readonly builder: string }
 	| { readonly kind: "separator"; readonly builder: string; readonly separator: string }
 	| { readonly kind: "undeclaredFunction"; readonly name: string }
 	| {
@@ -3954,8 +3953,6 @@ const checkFaultText = (f: CheckFault): string => {
 			return `the arguments of ${f.builder}, ${f.names.join(", ")}; ${f.problem.kind === "missing" ? `${f.problem.argument} is missing` : `${f.problem.stray.join(", ")} ${f.problem.stray.length === 1 ? "is" : "are"} none of them`}`
 		case "splitText":
 			return `a text for ${f.builder}'s ${f.argument}; the term given it is ${f.type}`
-		case "splitArgument":
-			return `the argument ${f.argument} of ${f.builder}`
 		case "separator":
 			return `a separator of ${f.builder}, one Unicode scalar value but U+0000; ${JSON.stringify(f.separator)} is not one`
 		case "undeclaredFunction":

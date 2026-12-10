@@ -1226,6 +1226,12 @@ export interface OrderedSetAggregate<R extends RefKinds> extends NodeCommon<R> {
 	readonly rule: string
 }
 
+/** A value argument of a call: an expression of the scope the call stands in, of the argument's declared type `type`. */
+export interface CallValueOver<E> {
+	readonly expr: E
+	readonly type: ScalarType
+}
+
 /**
  * An argument of a call, in its function's parameters' order, its arguments' names' code point order: a value, an
  * expression of the scope the call stands in, of the argument's declared type `type`; or rows, a node whose heading
@@ -1233,12 +1239,7 @@ export interface OrderedSetAggregate<R extends RefKinds> extends NodeCommon<R> {
  * `columns`' order, the heading's, its row type's attributes', each of its declared type.
  */
 export type CallArg<R extends RefKinds> =
-	| {
-			readonly kind: "value"
-			readonly name: string
-			readonly expr: R["expr"]
-			readonly type: ScalarType
-	  }
+	| ({ readonly kind: "value"; readonly name: string } & CallValueOver<R["expr"]>)
 	| {
 			readonly kind: "rows"
 			readonly name: string
@@ -1247,8 +1248,8 @@ export type CallArg<R extends RefKinds> =
 	  }
 
 /**
- * grizzle's splits of a text into rows, each a source a rule matches (CallFunction `split`), each by its kind, of the
- * arguments its kind names (splitArguments):
+ * grizzle's splits of a text into rows, each a source a rule matches (CallFunctionOver `split`), each by its kind, of
+ * the texts its kind reads (SplitCallOver):
  *
  * - `tokens`, a whitespace-separated list's tokens (r.tokens): the text collapsed and split at its spaces, each token
  *   at its place from 0, under `tokensHeading`, none of a text of whitespace alone (XML Schema's empty list).
@@ -1305,15 +1306,97 @@ export const separatorPoint = (separator: string): number | undefined => {
 }
 
 /**
- * The function a Call reads the rows of: a declared function that returns rows (Fn.rows); a field of the one row
- * a declared function returns (Fn.row), `field`, one of the row's fields `row`, in its row type's attribute
- * order, which holds rows of a heading of values; each of which PostgreSQL alone evaluates, so no host evaluator reads
- * one but through a model of the function it is given; or one of grizzle's splits (TextSplit) of the value arguments
- * its kind names (splitArguments), which the reference evaluator evaluates as PostgreSQL does. Every read of a field of
- * one call of an immutable or stable function at one argument tuple reads one evaluation of the call, whose row holds
- * every field: the lowering evaluates it once for all of them (lower/conservative/call).
+ * Each split's texts (TextSplit), by its kind, each a text of the scope the call stands in: a split's `text`, a rest's
+ * `text` and its `prefix`, and a target within a base's `base` and `reference`.
  */
-export type CallFunction =
+export type SplitCallOver<E> =
+	| (Extract<
+			TextSplit,
+			{
+				readonly kind: "tokens" | "pieces" | "decodedPath" | "splitLast" | "srcset" | "srcsetTrail"
+			}
+	  > & { readonly text: CallValueOver<E> })
+	| (Extract<TextSplit, { readonly kind: "rest" }> & {
+			readonly text: CallValueOver<E>
+			readonly prefix: CallValueOver<E>
+	  })
+	| (Extract<TextSplit, { readonly kind: "resolvedWithin" }> & {
+			readonly base: CallValueOver<E>
+			readonly reference: CallValueOver<E>
+	  })
+
+/** A split without its texts (SplitCallOver): its kind and a separator split's separator. */
+const textSplitOf = <E>(split: SplitCallOver<E>): TextSplit => {
+	switch (split.kind) {
+		case "pieces":
+		case "splitLast":
+			return { kind: split.kind, separator: split.separator }
+		case "tokens":
+		case "rest":
+		case "decodedPath":
+		case "resolvedWithin":
+		case "srcset":
+		case "srcsetTrail":
+			return { kind: split.kind }
+	}
+}
+
+/** `split` with each text's expression mapped by `f`, in the order a call passes them (callArgs). */
+export const mapSplitCall = <E, F>(split: SplitCallOver<E>, f: (e: E) => F): SplitCallOver<F> => {
+	const text = (v: CallValueOver<E>): CallValueOver<F> => ({ expr: f(v.expr), type: v.type })
+	switch (split.kind) {
+		case "pieces":
+		case "splitLast":
+			return { kind: split.kind, separator: split.separator, text: text(split.text) }
+		case "tokens":
+		case "decodedPath":
+		case "srcset":
+		case "srcsetTrail":
+			return { kind: split.kind, text: text(split.text) }
+		case "rest":
+			return { kind: split.kind, text: text(split.text), prefix: text(split.prefix) }
+		case "resolvedWithin":
+			return { kind: split.kind, base: text(split.base), reference: text(split.reference) }
+	}
+}
+
+/**
+ * The function a Call reads the rows of, with its own arguments: a declared function that returns rows (Fn.rows); a
+ * field of the one row a declared function returns (Fn.row), `field`, one of the row's fields `row`, in its row type's
+ * attribute order, which holds rows of a heading of values; each of which PostgreSQL alone evaluates, so no host
+ * evaluator reads one but through a model of the function it is given, and each of which takes its arguments, `args`,
+ * by its parameters' names; one of grizzle's splits (TextSplit) of its texts (SplitCallOver), which the reference
+ * evaluator evaluates as PostgreSQL does; a series of its `low` end and its `high` end, each included, each a term of an
+ * integer type; or the arm `handle` of its `value`, a variant's. Every read of a field of one call of an immutable or
+ * stable function at one argument tuple reads one evaluation of the call, whose row holds every field: the lowering
+ * evaluates it once for all of them (lower/conservative/call).
+ */
+export type CallFunctionOver<R extends RefKinds> =
+	| ({ readonly kind: "declared"; readonly args: ReadonlyArray<CallArg<R>> } & CalledFunction)
+	| ({
+			readonly kind: "field"
+			readonly field: string
+			readonly row: NonEmptyReadonlyArray<string>
+			readonly args: ReadonlyArray<CallArg<R>>
+	  } & CalledFunction)
+	| { readonly kind: "split"; readonly split: SplitCallOver<R["expr"]> }
+	| {
+			readonly kind: "series"
+			readonly low: CallValueOver<R["expr"]>
+			readonly high: CallValueOver<R["expr"]>
+	  }
+	| {
+			/**
+			 * The fields of the arm `handle` of `value`, a variant's: one row, of the arm's fields in declared order, where
+			 * the value's tag is that arm, none where it is another (V.arm, ir/desc.ts SourceDesc `arm`).
+			 */
+			readonly kind: "arm"
+			readonly handle: string
+			readonly value: CallValueOver<R["expr"]>
+	  }
+
+/** A function a Call reads, without its arguments: its kind's own facts (CallFunctionOver), as a form writes them. */
+export type CalledForm =
 	| ({ readonly kind: "declared" } & CalledFunction)
 	| ({
 			readonly kind: "field"
@@ -1322,43 +1405,116 @@ export type CallFunction =
 	  } & CalledFunction)
 	| { readonly kind: "split"; readonly split: TextSplit }
 	| { readonly kind: "series" }
-	| {
-			/**
-			 * The fields of the arm `handle` of its one argument, a variant's value (armArgument): one row, of the arm's
-			 * fields in declared order, where the value's tag is that arm, none where it is another (V.arm, ir/desc.ts
-			 * SourceDesc `arm`).
-			 */
-			readonly kind: "arm"
-			readonly handle: string
-	  }
+	| { readonly kind: "arm"; readonly handle: string }
+
+/** `called` without its arguments (CalledForm), as every form of a node writes its function. */
+export const calledForm = <R extends RefKinds>(called: CallFunctionOver<R>): CalledForm => {
+	switch (called.kind) {
+		case "declared":
+			return {
+				kind: called.kind,
+				name: called.name,
+				volatility: called.volatility,
+				definition: called.definition
+			}
+		case "field":
+			return {
+				kind: called.kind,
+				field: called.field,
+				row: called.row,
+				name: called.name,
+				volatility: called.volatility,
+				definition: called.definition
+			}
+		case "split":
+			return { kind: called.kind, split: textSplitOf(called.split) }
+		case "series":
+			return { kind: called.kind }
+		case "arm":
+			return { kind: called.kind, handle: called.handle }
+	}
+}
 
 /**
- * Each split's value arguments (CallFunction `split`), by name, in the order a call passes them, each a text of the
- * scope the match stands in: a split's text, `text`, and a rest's prefix, `prefix`; a target within a base's `base` and
- * `reference`.
+ * The names a call of grizzle's own functions passes its value arguments by, in the order it passes them: each split's
+ * texts by its kind (SplitCallOver), a series' two ends, its low end and its high end, each a term of an integer type,
+ * and an arm's value. A description states each by its name (ir/desc.ts SourceDesc), and every form writes each under it
+ * (callArgs).
  */
-export const splitArguments = {
-	tokens: ["text"],
-	pieces: ["text"],
-	rest: ["text", "prefix"],
-	decodedPath: ["text"],
-	resolvedWithin: ["base", "reference"],
-	splitLast: ["text"],
-	srcset: ["text"],
-	srcsetTrail: ["text"]
-} as const satisfies { readonly [K in TextSplit["kind"]]: NonEmptyReadonlyArray<string> }
+export const callArgumentNames = {
+	split: {
+		tokens: ["text"],
+		pieces: ["text"],
+		rest: ["text", "prefix"],
+		decodedPath: ["text"],
+		resolvedWithin: ["base", "reference"],
+		splitLast: ["text"],
+		srcset: ["text"],
+		srcsetTrail: ["text"]
+	},
+	series: ["low", "high"],
+	arm: ["value"]
+} as const satisfies {
+	readonly split: { readonly [K in TextSplit["kind"]]: NonEmptyReadonlyArray<string> }
+	readonly series: readonly [string, string]
+	readonly arm: readonly [string]
+}
+
+/** A value argument named `name`, of a call's arguments as a form writes them (callArgs). */
+const named = <R extends RefKinds>(name: string, value: CallValueOver<R["expr"]>): CallArg<R> => ({
+	kind: "value",
+	name,
+	expr: value.expr,
+	type: value.type
+})
 
 /**
- * The two arguments of a series (CallFunction `series`, r.series): its low end and its high end, each included, each a
- * term of an integer type of the scope the match stands in.
+ * A call's arguments as every form of a node writes them, each by its name, in the order a call passes them: a declared
+ * function's and a field's its own, and each of grizzle's own functions' its values by the names it passes them by
+ * (callArgumentNames).
  */
-export const seriesArguments = { low: "low", high: "high" } as const
-
-/** An arm source's one value argument (CallFunction `arm`): the variant's value whose arm's fields it reads. */
-export const armArgument = "value"
+export const callArgs = <R extends RefKinds>(
+	called: CallFunctionOver<R>
+): ReadonlyArray<CallArg<R>> => {
+	switch (called.kind) {
+		case "declared":
+		case "field":
+			return called.args
+		case "split": {
+			const split = called.split
+			switch (split.kind) {
+				case "rest": {
+					const [text, prefix] = callArgumentNames.split[split.kind]
+					return [named(text, split.text), named(prefix, split.prefix)]
+				}
+				case "resolvedWithin": {
+					const [base, reference] = callArgumentNames.split[split.kind]
+					return [named(base, split.base), named(reference, split.reference)]
+				}
+				case "tokens":
+				case "pieces":
+				case "decodedPath":
+				case "splitLast":
+				case "srcset":
+				case "srcsetTrail": {
+					const [text] = callArgumentNames.split[split.kind]
+					return [named(text, split.text)]
+				}
+			}
+		}
+		case "series": {
+			const [low, high] = callArgumentNames.series
+			return [named(low, called.low), named(high, called.high)]
+		}
+		case "arm": {
+			const [value] = callArgumentNames.arm
+			return [named(value, called.value)]
+		}
+	}
+}
 
 /**
- * A series' heading (CallFunction `series`): `at`, each integer from its low end to its high end, none where the low end
+ * A series' heading (CallFunctionOver `series`): `at`, each integer from its low end to its high end, none where the low end
  * lies above the high end, PostgreSQL's generate_series(low, high).
  */
 export const seriesHeading = { at: "at" } as const
@@ -1399,7 +1555,7 @@ export const srcsetHeading = {
 export const srcsetTrailHeading = { trail: "trail" } as const
 
 /**
- * How the rows of one evaluation of a call stand among themselves (CallFunction), which keys them at its arguments, the
+ * How the rows of one evaluation of a call stand among themselves (CallFunctionOver), which keys them at its arguments, the
  * rows of one evaluation, as a row number keys the rows of its partition (logical/props.ts, ir/keys.ts numberedRow):
  *
  * - `numbered`: a column numbers them, no two alike: a token or separator split's place, the count of the pieces before
@@ -1439,13 +1595,13 @@ export const callNumberings = {
 	series: { kind: "numbered", ordinal: seriesHeading.at },
 	arm: { kind: "one" }
 } as const satisfies {
-	readonly [K in Exclude<CallFunction["kind"], "split">]: CallNumbering<string>
+	readonly [K in Exclude<CalledForm["kind"], "split">]: CallNumbering<string>
 } & {
 	readonly split: { readonly [K in TextSplit["kind"]]: CallNumbering<string> }
 }
 
 /** How the rows of one evaluation of `called` stand among themselves (CallNumbering, callNumberings). */
-export const callNumbering = (called: CallFunction): CallNumbering => {
+export const callNumbering = (called: CalledForm): CallNumbering => {
 	const numbering: CallNumbering<string> =
 		called.kind === "split" ? callNumberings.split[called.split.kind] : callNumberings[called.kind]
 	return numbering.kind === "numbered"
@@ -1454,15 +1610,14 @@ export const callNumbering = (called: CallFunction): CallNumbering => {
 }
 
 /**
- * A call of a function that returns rows (CallFunction): the rows it returns for its arguments, under its result's
+ * A call of a function that returns rows (CallFunctionOver): the rows it returns for its arguments, under its result's
  * heading, a set, every repeat of a row one row. Its value arguments and its rows arguments' nodes may read the scope it
  * stands in, as a correlated source of a region does (lower/conservative/match-region), so a region places it after
  * what its arguments read.
  */
 export interface Call<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "Call"
-	readonly function: CallFunction
-	readonly args: ReadonlyArray<CallArg<R>>
+	readonly function: CallFunctionOver<R>
 }
 
 /**
@@ -1827,16 +1982,49 @@ export function* mapNode<R extends RefKinds, S extends RefKinds>(
 			return { ...n, input, fractions, meta: m.meta(n.meta) }
 		}
 		case "Call": {
-			const args: Array<CallArg<S>> = []
-			for (const a of n.args) {
-				if (a.kind === "value") {
-					args.push({ ...a, expr: m.expr(a.expr) })
-				} else {
-					const rows: S["node"] = yield a.rows
-					args.push({ kind: "rows", name: a.name, rows, columns: a.columns })
+			const called = n.function
+			const value = (v: CallValueOver<R["expr"]>): CallValueOver<S["expr"]> => ({
+				expr: m.expr(v.expr),
+				type: v.type
+			})
+			const mapped = function* (
+				args: ReadonlyArray<CallArg<R>>
+			): Generator<R["node"], ReadonlyArray<CallArg<S>>, S["node"]> {
+				const out: Array<CallArg<S>> = []
+				for (const a of args) {
+					if (a.kind === "value") {
+						out.push({ ...a, expr: m.expr(a.expr) })
+					} else {
+						const rows: S["node"] = yield a.rows
+						out.push({ kind: "rows", name: a.name, rows, columns: a.columns })
+					}
 				}
+				return out
 			}
-			return { ...n, args, meta: m.meta(n.meta) }
+			const meta = m.meta(n.meta)
+			switch (called.kind) {
+				case "declared":
+				case "field":
+					return { ...n, function: { ...called, args: yield* mapped(called.args) }, meta }
+				case "split":
+					return {
+						...n,
+						function: { kind: called.kind, split: mapSplitCall(called.split, (e) => m.expr(e)) },
+						meta
+					}
+				case "series":
+					return {
+						...n,
+						function: { kind: called.kind, low: value(called.low), high: value(called.high) },
+						meta
+					}
+				case "arm":
+					return {
+						...n,
+						function: { kind: called.kind, handle: called.handle, value: value(called.value) },
+						meta
+					}
+			}
 		}
 	}
 }
@@ -1929,19 +2117,29 @@ export function* replacedEdges<R extends RefKinds, A>(
 			return { ...n, violation }
 		}
 		case "Call": {
-			if (valueArgsOnly(n.args)) {
-				return { ...n, args: n.args }
-			}
-			const args: Array<CallArg<WithNode<R, A>>> = []
-			for (const a of n.args) {
-				if (a.kind === "value") {
-					args.push(a)
-				} else {
-					const rows: A = yield a.rows
-					args.push({ ...a, rows })
+			const called = n.function
+			switch (called.kind) {
+				case "declared":
+				case "field": {
+					if (valueArgsOnly(called.args)) {
+						return { ...n, function: { ...called, args: called.args } }
+					}
+					const args: Array<CallArg<WithNode<R, A>>> = []
+					for (const a of called.args) {
+						if (a.kind === "value") {
+							args.push(a)
+						} else {
+							const rows: A = yield a.rows
+							args.push({ ...a, rows })
+						}
+					}
+					return { ...n, function: { ...called, args } }
 				}
+				case "split":
+				case "series":
+				case "arm":
+					return { ...n, function: called }
 			}
-			return { ...n, args }
 		}
 	}
 }
@@ -1994,7 +2192,7 @@ export const edgesOf = <N>(n: NodeOver<EdgeRefs<N>>): ReadonlyArray<N> => {
 		case "Forbid":
 			return [n.violation]
 		case "Call":
-			return n.args.flatMap((a) => (a.kind === "rows" ? [a.rows] : []))
+			return callArgs(n.function).flatMap((a) => (a.kind === "rows" ? [a.rows] : []))
 	}
 }
 
@@ -2217,7 +2415,7 @@ export const scopeExprs = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 		case "Group":
 			return n.over.kind === "total" ? n.over.keys.map((k) => k.expr) : noScopeExprs
 		case "Call":
-			return callValues(n.args)
+			return callValues(callArgs(n.function))
 		case "Base":
 		case "Closed":
 		case "Context":

@@ -26,7 +26,8 @@ const evaluationDigest = (digests: DagDigests, node: NodeOf<"Call">): string => 
 			kind: "declared",
 			name: called.name,
 			volatility: called.volatility,
-			definition: called.definition
+			definition: called.definition,
+			args: called.args
 		},
 		heading: [],
 		meta: conservativeMeta
@@ -113,7 +114,7 @@ export class EvaluationKeys {
 		if (called.kind !== "field") {
 			defect("the evaluation identity of a read of a field of a call")
 		}
-		const args = read.args.map((a) =>
+		const args = called.args.map((a) =>
 			a.kind === "rows"
 				? `rows\u0001${a.name}\u0001${this.#number(a.rows)}\u0001${unwrap(encode(a.columns, everyProperty))}`
 				: `value\u0001${a.name}\u0001${this.#number(a.expr)}\u0001${unwrap(encode(a.type, everyProperty))}`
@@ -137,7 +138,7 @@ export class EvaluationKeys {
 		if (called.kind !== "field") {
 			defect("the evaluation shape of a read of a field of a call")
 		}
-		const args = read.args.map((a) =>
+		const args = called.args.map((a) =>
 			a.kind === "rows" ? `rows ${a.name} ${this.#shapes.of(a.rows)}` : `value ${a.name}`
 		)
 		return sha256Hex(

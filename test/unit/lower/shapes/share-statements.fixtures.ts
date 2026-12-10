@@ -276,9 +276,9 @@ export const drawnCalls = (volatility: FunctionVolatility, twice: boolean) => {
 				kind: "declared",
 				name: "drawn",
 				volatility,
-				definition: functionDigest(`drawn ${volatility}`, withoutSourceLocs)
+				definition: functionDigest(`drawn ${volatility}`, withoutSourceLocs),
+				args: [{ kind: "value", name: "n", expr: q.param("n", T.int8, "compare"), type: T.int8 }]
 			},
-			args: [{ kind: "value", name: "n", expr: q.param("n", T.int8, "compare"), type: T.int8 }],
 			heading: heading(["id", T.uuid]),
 			loc: undefined,
 			meta: conservativeMeta

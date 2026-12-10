@@ -1,7 +1,7 @@
 /**
  * A row's calls (test/types/evidence/call-keys.ts, test/unit/program/describe.test.ts): a row keyed by its id, of a
  * variant cell, a list, a base and a series' two ends, matched with the rows a call returns at the fields it reads
- * (ir/rel.ts CallFunction): its cell's arm (V.arm), its list's tokens (r.tokens) and pieces at a comma (r.split), its
+ * (ir/rel.ts CallFunctionOver): its cell's arm (V.arm), its list's tokens (r.tokens) and pieces at a comma (r.split), its
  * list's rest after a prefix (r.rest), the path it spells (r.decodedPath), its target within the row's base
  * (r.resolvedWithin), its split at its last comma (r.splitLast), a series from its low to its high (r.series), a declared
  * function's rows at its list (Fn.rows) and the rows a field of a declared function's row holds at it (Fn.row); each

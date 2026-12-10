@@ -24,7 +24,7 @@ import { NodeId } from "#compiler/core/ids.ts"
 import type { Certificate, ElisionRule, MultiplicityRule } from "#compiler/ir/certificate.ts"
 import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
 import { contextAdmits, type EvidenceCatalog, type TemplateContext } from "#compiler/ir/evidence.ts"
-import { deliveredInput, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
+import { callArgs, deliveredInput, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
 import { elisionKinds, placementTarget } from "#compiler/lower/optimize/dedup/policy.ts"
 import { problem, type VerificationProblem } from "#test/support/oracle/verify/problems.ts"
 
@@ -203,7 +203,7 @@ export const observingEdges = (
 			case "Attach":
 				return by(node.child, "a delivered attachment is a set per parent")
 			case "Call":
-				return Arr.flatMap(node.args, (a) =>
+				return Arr.flatMap(callArgs(node.function), (a) =>
 					a.kind === "rows" ? by(a.rows, "a call reads its rows argument whole") : []
 				)
 			case "Base":

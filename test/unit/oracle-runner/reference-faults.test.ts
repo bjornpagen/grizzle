@@ -52,7 +52,7 @@ import {
 /** The reference throws each structural fault of a DAG as a defect, never a refusal of the case or a set of rows. */
 export const theReferenceThrowsEachStructuralFaultOfADagAsADefectNeverARefusalOfTheCaseOrASetOfRows =
 	property.exhaust(finite(word(faults)), {
-		box: "a predicate of int4, a heading naming a column twice, a union arm without the union's column of no row and of a row, a node's rows wider than its heading, a range overlap of one operand, a token split under a separator split's heading of a token and of none, a region's occurrence binding y of a source of x and no row, an anti-join's pair naming z of a right side of y and no row, a sum over a text, and a series of its low end alone",
+		box: "a predicate of int4, a heading naming a column twice, a union arm without the union's column of no row and of a row, a node's rows wider than its heading, a range overlap of one operand, a token split under a separator split's heading of a token and of none, a region's occurrence binding y of a source of x and no row, an anti-join's pair naming z of a right side of y and no row, and a sum over a text",
 		needs: {},
 		situations: faults satisfies ReadonlyArray<Reached<FaultFeature>>,
 		check: (_, c: Case<FaultFeature>) => (fault) =>
@@ -71,12 +71,6 @@ export const theReferenceThrowsEachStructuralFaultOfADagAsADefectNeverARefusalOf
 				original: `\t\t\treturn assert.fail(\`sum over \${carrier}, which no sum overload takes\`)`,
 				replacement: `\t\t\treturn referenceUnsupported(\`sum over \${carrier}\`)`,
 				why: "A sum over a carrier no sum overload takes is a refusal of the case again, as before neon-r2 h-reference#a3, so a suite that skips refusals skips a DAG no checker gives."
-			},
-			{
-				file: "test/support/oracle/reference/evaluate.ts",
-				original: `\t\t\t\t\tconst a = defined(\n\t\t\t\t\t\tOption.getOrUndefined(Arr.findFirst(node.args, (x) => x.name === name)),\n\t\t\t\t\t\t\`\${node.id}: a series' argument \${name}\`\n\t\t\t\t\t)\n`,
-				replacement: `\t\t\t\t\tconst a =\n\t\t\t\t\t\tOption.getOrUndefined(Arr.findFirst(node.args, (x) => x.name === name)) ??\n\t\t\t\t\t\treferenceUnsupported(\`a series' \${name} end that is no integer\`)\n`,
-				why: "A series missing an end is a refusal of the case again, as before neon-r2 h-reference#a3, so a suite that skips refusals skips a DAG no checker gives."
 			},
 			{
 				file: "test/support/oracle/reference/evaluate.ts",

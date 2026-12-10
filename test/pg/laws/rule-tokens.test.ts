@@ -1,5 +1,5 @@
 /**
- * A text's tokens, r.tokens (ir/rel.ts CallFunction `tokens`, lower/conservative/call), a source a derived relation's
+ * A text's tokens, r.tokens (ir/rel.ts CallFunctionOver `tokens`, lower/conservative/call), a source a derived relation's
  * definition matches, and the rules over that relation, judged whole: a unit-local rule over a relation of tokens of
  * stored rows reads those rows' tokens alone (analysis/theory/unit.ts, a token split a source of no unit of its own). On
  * PostgreSQL 19, over pantry in small (rule-tokens.fixtures.ts): each document's attributes, an IDREFS one listed,
@@ -73,8 +73,10 @@ export const aRuleOverATextsTokensIsJudgedAsXMLReadsTheListItsTokensSplitAtEachR
 			},
 			{
 				file: "packages/engine/src/lower/conservative/call/index.ts",
-				original: '\t\t\t\tcollapsedText(splitArgument(node, "text", cx, env)),',
-				replacement: '\t\t\t\tsplitArgument(node, "text", cx, env),',
+				original:
+					'\t\t\tcall("string_to_array", [collapsedText(splitText(text, cx, env)), lit.text(" ", types.text)])',
+				replacement:
+					'\t\t\tcall("string_to_array", [splitText(text, cx, env), lit.text(" ", types.text)])',
 				why: "The text is split at each space as written, uncollapsed: a run of two spaces is an empty token, which no target is, a tab, LF or CR stays inside a token, and a leading space is an empty first token, so a list XML reads as targets alone is refused by Idref target."
 			},
 			{

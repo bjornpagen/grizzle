@@ -345,7 +345,7 @@ const tokenCarriers = Object.freeze({
 /**
  * r.tokens(text): the tokens of a whitespace-separated list, a source a rule matches as it matches a call's rows, of
  * `tokensHeading`: `at`, each token's place from 0, and `token`, its run of no XML whitespace, the text collapsed and
- * split at its spaces (ir/rel.ts CallFunction `tokens`). `text` is a term, a parameter or a JavaScript value, as a
+ * split at its spaces (ir/rel.ts CallFunctionOver `tokens`). `text` is a term, a parameter or a JavaScript value, as a
  * call's value argument is (`valueArgument`), which the checker holds to a text.
  */
 export const tokensRows = (text: unknown): Made & Headed<typeof tokenCarriers> => {
@@ -613,7 +613,7 @@ const seriesCarriers = Object.freeze({ [seriesHeading.at]: exactIntegerDescripto
 /**
  * r.series(low, high): each integer from `low` to `high`, both included, a source a rule matches as it matches a call's
  * rows, of `seriesHeading`, `at` each integer, an exact integer, none where `low` lies above `high` (ir/rel.ts
- * CallFunction `series`). Each end is a term of the rule's scope (seriesEnd), and every element lies between the least
+ * CallFunctionOver `series`). Each end is a term of the rule's scope (seriesEnd), and every element lies between the least
  * value `low` takes and the greatest `high` takes, which a term of the rule reads of it (check/checker.ts
  * Checker.series).
  */
@@ -635,7 +635,7 @@ export const seriesRows = (low: unknown, high: unknown): Made & Headed<typeof se
  * V.arm(value, handle): the fields of the arm `arm` of a value of the variant `variant`, a source a rule matches as it
  * matches a call's rows: one fact of the arm's fields, each at its own type and carried by its own descriptor, as the
  * variant's admission read them (schema/variant.ts readArms), where the value's tag is that arm, none where it is
- * another (ir/rel.ts CallFunction `arm`), so a rule that matches it keeps only the bindings whose value holds that arm,
+ * another (ir/rel.ts CallFunctionOver `arm`), so a rule that matches it keeps only the bindings whose value holds that arm,
  * its fields bound as columns. `value` is a term, a parameter or a JavaScript value, as a call's value argument is
  * (`valueArgument`), which the checker holds to the variant. An arm of no field is refused: its tag is compared instead
  * (V.tag).

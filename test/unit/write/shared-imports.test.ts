@@ -58,7 +58,7 @@ import { Array as Arr, Effect, String as Str } from "effect"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { unnarrowed } from "#compiler/ir/narrowing.ts"
-import type { RelNode } from "#compiler/ir/rel.ts"
+import { callArgs, type RelNode } from "#compiler/ir/rel.ts"
 import { EvaluationKeys } from "#compiler/lower/conservative/call/keys.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { compiled } from "#test/support/unit/write/changeset/fixtures.ts"
@@ -150,7 +150,9 @@ export const aClosedImportReadByEveryMemberOfAWriteIsOneNodeOfItsDagItsEveryRead
 					"the reads' keys are digested only where two reads are of one evaluation shape, once for each evaluation they read"
 				)
 				const argumentsOf = (n: RelNode): ReadonlyArray<RelNode> =>
-					n.kind === "Call" ? Arr.flatMap(n.args, (a) => (a.kind === "rows" ? [a.rows] : [])) : []
+					n.kind === "Call"
+						? Arr.flatMap(callArgs(n.function), (a) => (a.kind === "rows" ? [a.rows] : []))
+						: []
 				const [first, ...rest] = calls
 				for (const call of rest) {
 					assert.ok(

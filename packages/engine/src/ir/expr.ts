@@ -406,7 +406,7 @@ export interface CalledFunction {
 
 /**
  * A declared function a term calls (ExprSpecOver `call`): an immutable or a stable one, never a volatile one, which a
- * term cannot call, being a function of its operands (a match calls one as a source, ir/rel.ts CallFunction). Its
+ * term cannot call, being a function of its operands (a match calls one as a source, ir/rel.ts CallFunctionOver). Its
  * volatility is the call's own, the one copy of it (ownEffects).
  */
 export interface TermFunction extends CalledFunction {

@@ -18,7 +18,7 @@ import {
 	type InferredStage,
 	type Located
 } from "#compiler/ir/desc.ts"
-import { armArgument, seriesArguments } from "#compiler/ir/rel.ts"
+import { callArgumentNames } from "#compiler/ir/rel.ts"
 
 export interface StructureOptions {
 	/**
@@ -199,11 +199,11 @@ class Structure {
 				}
 				return
 			case "series":
-				this.expr(s.low, vars, interiors, cx, childLoc(loc, seriesArguments.low))
-				this.expr(s.high, vars, interiors, cx, childLoc(loc, seriesArguments.high))
+				this.expr(s.low, vars, interiors, cx, childLoc(loc, callArgumentNames.series[0]))
+				this.expr(s.high, vars, interiors, cx, childLoc(loc, callArgumentNames.series[1]))
 				return
 			case "arm":
-				this.expr(s.value, vars, interiors, cx, childLoc(loc, armArgument))
+				this.expr(s.value, vars, interiors, cx, childLoc(loc, callArgumentNames.arm[0]))
 				return
 			case "relation":
 			case "param":

@@ -53,7 +53,7 @@ import { isInstantDesc } from "#compiler/ir/instant.ts"
 import type { PatternValue } from "#compiler/ir/pattern.ts"
 import { declaredAdmits } from "#compiler/ir/positions.ts"
 import { type Fact, factNames, factsSorted } from "#compiler/ir/proof.ts"
-import { armArgument, type DeltaSide, seriesArguments, type TextSplit } from "#compiler/ir/rel.ts"
+import { callArgumentNames, type DeltaSide, type TextSplit } from "#compiler/ir/rel.ts"
 import {
 	calendarDateShape,
 	decimalValueShape,
@@ -901,11 +901,11 @@ export const bindTerms = <L, R extends Refs>(
 			return Object.entries(s.args)
 		case "series":
 			return [
-				[seriesArguments.low, s.low],
-				[seriesArguments.high, s.high]
+				[callArgumentNames.series[0], s.low],
+				[callArgumentNames.series[1], s.high]
 			]
 		case "arm":
-			return [[armArgument, s.value]]
+			return [[callArgumentNames.arm[0], s.value]]
 		case "relation":
 		case "param":
 		case "paramOf":
@@ -1240,7 +1240,7 @@ export type SourceDesc<L = Located, R extends Refs = Spelled> =
 			 * `splitLastHeading` or none; r.srcset(text), a `srcset`'s image candidates (HTML §4.8.4.3.10), each a fact
 			 * of `srcsetHeading`; and r.srcsetTrail(text), what follows its last candidate, one fact of
 			 * `srcsetTrailHeading`.
-			 * `args` holds the split's arguments by name (ir/rel.ts splitArguments), each a text term of the scope the
+			 * `args` holds the split's arguments by name (ir/rel.ts callArgumentNames), each a text term of the scope the
 			 * match stands in: a variable, a parent variable, a parameter or a typed constant, as a call's value argument
 			 * is, or a term computed from them there, as a series' end is, so the facts are a function of the binding the
 			 * match stands at.
@@ -1264,7 +1264,7 @@ export type SourceDesc<L = Located, R extends Refs = Spelled> =
 	| {
 			/**
 			 * V.arm(value, handle): the fields of the arm `handle` of a value of the variant `variant`, one fact of the
-			 * arm's fields where the value's tag is that arm and none where it is another (ir/rel.ts CallFunction `arm`).
+			 * arm's fields where the value's tag is that arm and none where it is another (ir/rel.ts CallFunctionOver `arm`).
 			 * `value` is a term of the scope the match stands in, a variable, a parent variable, a parameter or a typed
 			 * constant, as a call's value argument is, so the fact is a function of the binding the match stands at.
 			 */

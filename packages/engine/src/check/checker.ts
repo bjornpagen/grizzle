@@ -128,9 +128,10 @@ import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	type AggregateCallOver,
 	type AggregateSpec,
-	armArgument,
 	builtSides,
 	type CallArg,
+	callArgumentNames,
+	type CallValueOver,
 	type CompletedOrder,
 	conservativeMeta,
 	type Correlation,
@@ -144,6 +145,7 @@ import {
 	inputsOf,
 	type KeySet,
 	type LiveRefs,
+	mapSplitCall,
 	type Occurrence,
 	type OrderKey,
 	piecesHeading,
@@ -155,9 +157,8 @@ import {
 	restHeading,
 	semiJoinRight,
 	separatorPoint,
-	seriesArguments,
 	seriesHeading,
-	splitArguments,
+	type SplitCallOver,
 	splitLastHeading,
 	srcsetHeading,
 	srcsetTrailHeading,
@@ -919,6 +920,44 @@ const hasColumn = (heading: Heading, name: FieldName): boolean =>
 	heading.some((c) => c.name === name)
 
 /** The builder each split is called by (ir/rel.ts TextSplit), as a refusal of its arguments names it. */
+/** A split's text as the checker parses it (Checker #splitSource): its expression, and what its type holds of a text. */
+interface SplitText {
+	readonly expr: ScalarExpr
+	readonly info: TextInfo
+}
+
+/**
+ * A split's texts by its kind (ir/rel.ts SplitCallOver), each read by `text` under its name, in the order a call passes
+ * them (callArgumentNames).
+ */
+const splitCall = <E>(
+	split: TextSplit,
+	text: (name: string) => CallValueOver<E>
+): SplitCallOver<E> => {
+	switch (split.kind) {
+		case "pieces":
+		case "splitLast": {
+			const [name] = callArgumentNames.split[split.kind]
+			return { kind: split.kind, separator: split.separator, text: text(name) }
+		}
+		case "tokens":
+		case "decodedPath":
+		case "srcset":
+		case "srcsetTrail": {
+			const [name] = callArgumentNames.split[split.kind]
+			return { kind: split.kind, text: text(name) }
+		}
+		case "rest": {
+			const [name, prefix] = callArgumentNames.split[split.kind]
+			return { kind: split.kind, text: text(name), prefix: text(prefix) }
+		}
+		case "resolvedWithin": {
+			const [base, reference] = callArgumentNames.split[split.kind]
+			return { kind: split.kind, base: text(base), reference: text(reference) }
+		}
+	}
+}
+
 const splitBuilders: { readonly [K in TextSplit["kind"]]: string } = {
 	tokens: "r.tokens",
 	pieces: "r.split",
@@ -2509,7 +2548,7 @@ export class Checker {
 	}
 
 	/**
-	 * An arm of a variant's value (V.arm), a call of grizzle's arm (CallFunction `arm`): its one argument, the value, a
+	 * An arm of a variant's value (V.arm), a call of grizzle's arm (CallFunctionOver `arm`): its one argument, the value, a
 	 * term of the scope the match stands in of the variant's type, and one row of the arm's fields, each at its own type,
 	 * where the value's tag is that arm, none where it is another. An arm of no field delivers no column: its tag is
 	 * compared instead (V.tag).
@@ -2529,20 +2568,17 @@ export class Checker {
 		if (first === undefined) {
 			return refuseCheck(loc, { kind: "fieldlessArm", handle: src.handle })
 		}
-		const at = childLoc(loc, armArgument)
-		const value = bind(src.value, armArgument, at)
+		const [argument] = callArgumentNames.arm
+		const at = childLoc(loc, argument)
+		const value = bind(src.value, argument, at)
 		return this.node(
 			{
 				kind: "Call",
-				function: { kind: "arm", handle: src.handle },
-				args: [
-					{
-						kind: "value",
-						name: armArgument,
-						expr: this.#boundArgument(value, type, armArgument, at),
-						type
-					}
-				],
+				function: {
+					kind: "arm",
+					handle: src.handle,
+					value: { expr: this.#boundArgument(value, type, argument, at), type }
+				},
 				heading: [first, ...rest].map((f) => ({ name: statedFieldName(f.name), type: f.type }))
 			},
 			loc
@@ -2550,7 +2586,7 @@ export class Checker {
 	}
 
 	/**
-	 * A series (r.series), a call of grizzle's series (CallFunction `series`): each integer from its low end to its high
+	 * A series (r.series), a call of grizzle's series (CallFunctionOver `series`): each integer from its low end to its high
 	 * end, both included, none where the low end lies above the high end. Each end is a term of the scope the match
 	 * stands in, lowered there (`lower`) and of an integer type; the element `at` is an exact integer of the wider end's
 	 * digits, as integer arithmetic computes one, and lies between the least value the low end takes and the greatest
@@ -2571,8 +2607,9 @@ export class Checker {
 			}
 			return term
 		}
-		const low = end(src.low, seriesArguments.low)
-		const high = end(src.high, seriesArguments.high)
+		const [lowEnd, highEnd] = callArgumentNames.series
+		const low = end(src.low, lowEnd)
+		const high = end(src.high, highEnd)
 		const type = exactType(
 			"exactInteger",
 			Math.max(
@@ -2583,11 +2620,11 @@ export class Checker {
 		const node = this.node(
 			{
 				kind: "Call",
-				function: { kind: "series" },
-				args: [
-					{ kind: "value", name: seriesArguments.low, expr: low.expr, type },
-					{ kind: "value", name: seriesArguments.high, expr: high.expr, type }
-				],
+				function: {
+					kind: "series",
+					low: { expr: low.expr, type },
+					high: { expr: high.expr, type }
+				},
 				heading: [{ name: grizzleFieldName(seriesHeading.at), type }]
 			},
 			loc
@@ -2634,9 +2671,9 @@ export class Checker {
 						kind: "declared",
 						name: fn.name,
 						volatility: fn.desc.volatility,
-						definition: fn.definition
+						definition: fn.definition,
+						args
 					},
-					args,
 					heading: this.#calledHeading(returned, loc)
 				},
 				loc
@@ -2695,9 +2732,9 @@ export class Checker {
 							row: mapNonEmpty(returns.heading, (f) => f.name),
 							name: fn.name,
 							volatility: fn.desc.volatility,
-							definition: fn.definition
+							definition: fn.definition,
+							args
 						},
-						args,
 						heading: this.#calledHeading(read, loc)
 					},
 					loc
@@ -2800,8 +2837,8 @@ export class Checker {
 	}
 
 	/**
-	 * A split of a text (ir/rel.ts TextSplit), a call of one of grizzle's splits (CallFunction `split`). Its arguments
-	 * are its kind's (splitArguments), every one and none other, each a text term of the scope the split stands in: a
+	 * A split of a text (ir/rel.ts TextSplit), a call of one of grizzle's splits (CallFunctionOver `split`). Its arguments
+	 * are its kind's (callArgumentNames), every one and none other, each a text term of the scope the split stands in: a
 	 * variable, a parent variable, a parameter or a constant bound as a call's value argument is (`bind`), a variable at
 	 * its own type, a parameter or a constant at any text's; any other term computed in that scope (`lower`), as a
 	 * series' end is, at the type it computes. Its heading is its split's over its texts (#splitHeading).
@@ -2813,14 +2850,15 @@ export class Checker {
 		lower: TermLowerer
 	): RelNode {
 		const builder = splitBuilders[src.split.kind]
-		const names: NonEmptyReadonlyArray<string> = splitArguments[src.split.kind]
+		const names: NonEmptyReadonlyArray<string> = callArgumentNames.split[src.split.kind]
 		const named = (problem: SplitProblem): never =>
 			refuseCheck(childLoc(loc, "args"), { kind: "splitArguments", builder, names, problem })
 		const stray = Object.keys(src.args).filter((name) => !names.includes(name))
 		if (stray.length > 0) {
 			named({ kind: "stray", stray })
 		}
-		const args = mapNonEmpty(names, (name) => {
+		/** The split's text `name`: its expression, what its type holds of a text, and its type. */
+		const text = (name: string): CallValueOver<SplitText> => {
 			const at = childLoc(loc, name)
 			const { expr, type } = this.#splitArgument(
 				src.args[name] ?? named({ kind: "missing", argument: name }),
@@ -2829,24 +2867,17 @@ export class Checker {
 				bind,
 				lower
 			)
-			const text =
+			const info =
 				textOf(type) ??
 				refuseCheck(at, { kind: "splitText", builder, argument: name, type: typeLabel(type) })
-			const arg: CallArg<LiveRefs> = { kind: "value", name, expr, type }
-			return { arg, text }
-		})
+			return { expr: { expr, info }, type }
+		}
+		const split = splitCall(src.split, text)
 		return this.node(
 			{
 				kind: "Call",
-				function: { kind: "split", split: src.split },
-				args: args.map((a) => a.arg),
-				heading: this.#splitHeading(
-					src.split,
-					(name) =>
-						args.find((a) => a.arg.name === name)?.text ??
-						refuseCheck(loc, { kind: "splitArgument", argument: name, builder }),
-					loc
-				)
+				function: { kind: "split", split: mapSplitCall(split, (t) => t.expr) },
+				heading: this.#splitHeading(split, loc)
 			},
 			loc
 		)
@@ -2925,55 +2956,58 @@ export class Checker {
 	 *   within the text's byte bound, since each is a stretch of it (#stretchedType);
 	 * - a srcset's trail's (`srcsetTrailHeading`): `trail`, as a lead is.
 	 */
-	#splitHeading(split: TextSplit, texts: (name: string) => TextInfo, loc: SourceLoc): Heading {
+	#splitHeading(split: SplitCallOver<SplitText>, loc: SourceLoc): Heading {
 		switch (split.kind) {
 			case "tokens":
 				return [
 					{ name: grizzleFieldName(tokensHeading.at), type: countOverload().result },
-					{ name: grizzleFieldName(tokensHeading.token), type: this.#tokenType(texts("text"), loc) }
+					{
+						name: grizzleFieldName(tokensHeading.token),
+						type: this.#tokenType(split.text.expr.info, loc)
+					}
 				]
 			case "pieces":
 				return [
 					{ name: grizzleFieldName(piecesHeading.at), type: countOverload().result },
 					{
 						name: grizzleFieldName(piecesHeading.piece),
-						type: this.#stretchType(texts("text"), single(this.#separator(split, loc)), loc)
+						type: this.#stretchType(split.text.expr.info, single(this.#separator(split, loc)), loc)
 					}
 				]
 			case "rest":
 				return [
 					{
 						name: grizzleFieldName(restHeading.rest),
-						type: this.#stretchType(texts("text"), [], loc)
+						type: this.#stretchType(split.text.expr.info, [], loc)
 					}
 				]
 			case "decodedPath":
 				return [
 					{
 						name: grizzleFieldName(decodedPathHeading.path),
-						type: this.#stretchedType(wildcardPattern, texts("text"), loc)
+						type: this.#stretchedType(wildcardPattern, split.text.expr.info, loc)
 					}
 				]
 			case "resolvedWithin":
 				return [
 					{
 						name: grizzleFieldName(resolvedWithinHeading.target),
-						type: this.#targetType(texts, loc)
+						type: this.#targetType(split.base.expr.info, split.reference.expr.info, loc)
 					}
 				]
 			case "splitLast":
 				return [
 					{
 						name: grizzleFieldName(splitLastHeading.before),
-						type: this.#stretchType(texts("text"), [], loc)
+						type: this.#stretchType(split.text.expr.info, [], loc)
 					},
 					{
 						name: grizzleFieldName(splitLastHeading.after),
-						type: this.#stretchType(texts("text"), single(this.#separator(split, loc)), loc)
+						type: this.#stretchType(split.text.expr.info, single(this.#separator(split, loc)), loc)
 					}
 				]
 			case "srcset": {
-				const text = texts("text")
+				const text = split.text.expr.info
 				const pieces = srcsetSources(textPatterns(text), this.patterns)
 				return [
 					{ name: grizzleFieldName(srcsetHeading.at), type: countOverload().result },
@@ -2992,7 +3026,7 @@ export class Checker {
 				]
 			}
 			case "srcsetTrail": {
-				const text = texts("text")
+				const text = split.text.expr.info
 				const pieces = srcsetSources(textPatterns(text), this.patterns)
 				return [
 					{
@@ -3025,9 +3059,9 @@ export class Checker {
 	 * resolveReference), which a query holds only within the most bytes one varlena holds: the target is built by
 	 * concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value.
 	 */
-	#targetType(texts: (name: string) => TextInfo, loc: SourceLoc): ScalarType {
-		const base = textInfoBounds(texts("base"))?.bytes
-		const reference = textInfoBounds(texts("reference"))?.bytes
+	#targetType(baseText: TextInfo, referenceText: TextInfo, loc: SourceLoc): ScalarType {
+		const base = textInfoBounds(baseText)?.bytes
+		const reference = textInfoBounds(referenceText)?.bytes
 		const bytes =
 			base === undefined || reference === undefined
 				? undefined

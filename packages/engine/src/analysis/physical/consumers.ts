@@ -4,7 +4,7 @@ import { outerReads, subtree } from "#compiler/check/approximate/trace.ts"
 import type { VarId } from "#compiler/core/ids.ts"
 import { columnReads, evaluatesCall } from "#compiler/ir/expr.ts"
 import type { ConsumerSensitivity } from "#compiler/ir/multiplicity.ts"
-import { exprsOf, type Occurrence, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
+import { callArgs, exprsOf, type Occurrence, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
 
 /** The role an input plays for the node that consumes it. */
 export type InputRole =
@@ -255,7 +255,9 @@ const consumerEdges = (node: RelNode, env: ClassifyEnv): ReadonlyArray<ConsumerE
 		case "Forbid":
 			return [ignore(node.violation, "violation")]
 		case "Call":
-			return node.args.flatMap((a) => (a.kind === "rows" ? [observe(a.rows, "argument")] : []))
+			return callArgs(node.function).flatMap((a) =>
+				a.kind === "rows" ? [observe(a.rows, "argument")] : []
+			)
 	}
 }
 

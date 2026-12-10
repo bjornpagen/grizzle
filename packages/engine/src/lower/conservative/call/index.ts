@@ -14,22 +14,22 @@ import {
 	variantTagAttribute
 } from "#compiler/ir/physical.ts"
 import {
-	armArgument,
-	type CallFunction,
+	type CallValueOver,
 	decodedPathHeading,
 	type Heading,
 	type NodeOf,
 	piecesHeading,
 	resolvedWithinHeading,
 	restHeading,
-	seriesArguments,
 	seriesHeading,
+	type SplitCallOver,
 	splitLastHeading,
 	srcsetHeading,
 	srcsetTrailHeading,
-	type TextSplit,
 	tokensHeading
 } from "#compiler/ir/rel.ts"
+
+import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
 	columnIn,
@@ -79,6 +79,12 @@ import {
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 
+/** A Call's function of the kind `K` (ir/rel.ts CallFunctionOver), with its arguments. */
+type CalledOf<K extends NodeOf<"Call">["function"]["kind"]> = Extract<
+	NodeOf<"Call">["function"],
+	{ readonly kind: K }
+>
+
 /** The node a call's names are minted for, and the label refusals name it by. */
 const originOf = (node: NodeOf<"Call">) => ({ kind: "node", node: node.id }) as const
 
@@ -100,14 +106,14 @@ const originOf = (node: NodeOf<"Call">) => ({ kind: "node", node: node.id }) as 
  */
 const calledItem = (
 	node: NodeOf<"Call">,
-	name: string,
+	called: CalledOf<"declared" | "field">,
 	count: number,
 	itemRows: SourceRows,
 	cx: LowerContext,
 	env: Env
 ): { readonly item: FromSource; readonly columns: ReadonlyArray<Expr> } => {
-	const fn = cx.names.declaredFunction(name)
-	const args = node.args.map((a): Expr => {
+	const fn = cx.names.declaredFunction(called.name)
+	const args = called.args.map((a): Expr => {
 		if (a.kind === "value") {
 			return cast(lowerExpr(cx, a.expr, env), cx.baseTypeRef(a.type))
 		}
@@ -214,12 +220,12 @@ const calledRows = (
  */
 const lowerDeclared = (
 	node: NodeOf<"Call">,
-	called: Extract<CallFunction, { readonly kind: "declared" }>,
+	called: CalledOf<"declared">,
 	cx: LowerContext,
 	env: Env
 ): OperandSelect => {
 	return cx.evaluationOf(node, env, () => {
-		const { item, columns } = calledItem(node, called.name, node.heading.length, "operand", cx, env)
+		const { item, columns } = calledItem(node, called, node.heading.length, "operand", cx, env)
 		if (!isNonEmpty(columns)) {
 			defect("a call's heading, its result's fields, of at least one field")
 		}
@@ -228,8 +234,8 @@ const lowerDeclared = (
 	})
 }
 
-/** The place of the field a read reads among the fields of the call's row (CallFunction `field`). */
-const fieldAt = (called: Extract<CallFunction, { readonly kind: "field" }>): number => {
+/** The place of the field a read reads among the fields of the call's row (CallFunctionOver `field`). */
+const fieldAt = (called: CalledOf<"field">): number => {
 	const at = called.row.indexOf(called.field)
 	if (at < 0) {
 		defect(`${called.field}, a field of ${called.name}'s row`)
@@ -244,7 +250,7 @@ const fieldAt = (called: Extract<CallFunction, { readonly kind: "field" }>): num
  */
 const evaluationOf = (
 	node: NodeOf<"Call">,
-	called: Extract<CallFunction, { readonly kind: "field" }>,
+	called: CalledOf<"field">,
 	cx: LowerContext,
 	env: Env
 ): {
@@ -252,7 +258,7 @@ const evaluationOf = (
 	readonly attributes: NonEmptyReadonlyArray<Expr>
 	readonly check: Expr
 } => {
-	const { item, columns } = calledItem(node, called.name, called.row.length, "set", cx, env)
+	const { item, columns } = calledItem(node, called, called.row.length, "set", cx, env)
 	if (!isNonEmpty(columns)) {
 		defect(`the row of ${called.name}, of at least one field`)
 	}
@@ -270,7 +276,7 @@ const evaluationOf = (
  */
 const ownEvaluation = (
 	node: NodeOf<"Call">,
-	called: Extract<CallFunction, { readonly kind: "field" }>,
+	called: CalledOf<"field">,
 	cx: LowerContext,
 	env: Env
 ): {
@@ -526,7 +532,7 @@ const definedEvaluation = (
  */
 const lowerField = (
 	node: NodeOf<"Call">,
-	called: Extract<CallFunction, { readonly kind: "field" }>,
+	called: CalledOf<"field">,
 	cx: LowerContext,
 	env: Env
 ): OperandSelect => {
@@ -544,7 +550,7 @@ const lowerField = (
  */
 const fieldRows = (
 	node: NodeOf<"Call">,
-	called: Extract<CallFunction, { readonly kind: "field" }>,
+	called: CalledOf<"field">,
 	cx: LowerContext,
 	evaluated: {
 		readonly from: ReadonlyArray<FromSource>
@@ -579,14 +585,9 @@ const fieldRows = (
 	return calledRows(node, reads, [...evaluated.from, rows], [...evaluated.where, noNullRow], cx)
 }
 
-/** A split's value argument `name`, lowered in the scope its call stands in (ir/rel.ts splitArguments). */
-const splitArgument = (node: NodeOf<"Call">, name: string, cx: LowerContext, env: Env): Expr => {
-	const a = node.args.find((x) => x.name === name)
-	if (a?.kind !== "value") {
-		defect(`a split's ${name}, a value argument`)
-	}
-	return lowerExpr(cx, a.expr, env)
-}
+/** A split's text, lowered in the scope its call stands in (ir/rel.ts SplitCallOver). */
+const splitText = (text: CallValueOver<ScalarExpr>, cx: LowerContext, env: Env): Expr =>
+	lowerExpr(cx, text.expr, env)
 
 /**
  * The columns of a split's FROM item, minted for its call's node before its arguments are lowered: the alias they are
@@ -660,15 +661,17 @@ const placeFromZero = (ordinality: Expr): Expr => binary("-", ordinality, lit.in
  * 1, so a token's place is its number less 1; two tokens never share one, so the rows are a set its place keys, and no
  * token is NULL.
  */
-const lowerTokens = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSelect => {
+const lowerTokens = (
+	node: NodeOf<"Call">,
+	text: CallValueOver<ScalarExpr>,
+	cx: LowerContext,
+	env: Env
+): OperandSelect => {
 	const columns = splitColumns(node, 2, cx)
 	const { read } = columns
 	const item = splitItem(
 		call("unnest", [
-			call("string_to_array", [
-				collapsedText(splitArgument(node, "text", cx, env)),
-				lit.text(" ", types.text)
-			])
+			call("string_to_array", [collapsedText(splitText(text, cx, env)), lit.text(" ", types.text)])
 		]),
 		columns,
 		true
@@ -709,6 +712,7 @@ const lowerTokens = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandS
 const lowerPieces = (
 	node: NodeOf<"Call">,
 	separator: string,
+	text: CallValueOver<ScalarExpr>,
 	cx: LowerContext,
 	env: Env
 ): OperandSelect => {
@@ -716,7 +720,7 @@ const lowerPieces = (
 	const { read } = columns
 	const written = lit.text(separator, types.text)
 	const item = splitItem(
-		call("string_to_table", [binary("||", written, splitArgument(node, "text", cx, env)), written]),
+		call("string_to_table", [binary("||", written, splitText(text, cx, env)), written]),
 		columns,
 		true
 	)
@@ -749,11 +753,16 @@ const lowerPieces = (
  * code points, plus 1, is every code point past it: the text itself after the empty prefix, the empty text after the
  * text. The one row is the rest, which the call's arguments determine.
  */
-const lowerRest = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSelect => {
+const lowerRest = (
+	node: NodeOf<"Call">,
+	split: { readonly text: CallValueOver<ScalarExpr>; readonly prefix: CallValueOver<ScalarExpr> },
+	cx: LowerContext,
+	env: Env
+): OperandSelect => {
 	const columns = splitColumns(node, 1, cx)
 	const { read } = columns
-	const text = splitArgument(node, "text", cx, env)
-	const prefix = splitArgument(node, "prefix", cx, env)
+	const text = splitText(split.text, cx, env)
+	const prefix = splitText(split.prefix, cx, env)
 	const item = splitItem(
 		call("substring", [
 			text,
@@ -785,12 +794,17 @@ const lowerRest = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSel
  * or of none where the text is no percent-encoding of a path, so its elements are the split's rows, the one row its
  * argument determines.
  */
-const lowerDecodedPath = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSelect => {
+const lowerDecodedPath = (
+	node: NodeOf<"Call">,
+	text: CallValueOver<ScalarExpr>,
+	cx: LowerContext,
+	env: Env
+): OperandSelect => {
 	const columns = splitColumns(node, 1, cx)
 	const { read } = columns
 	const library = cx.names.library("decodedPath")
 	const item = splitItem(
-		call("unnest", [qualifiedCall(library, [splitArgument(node, "text", cx, env)])]),
+		call("unnest", [qualifiedCall(library, [splitText(text, cx, env)])]),
 		columns,
 		false
 	)
@@ -817,16 +831,21 @@ const lowerDecodedPath = (node: NodeOf<"Call">, cx: LowerContext, env: Env): Ope
  * The installation's library function resolvedWithin (physical/ddl/library.ts) returns the target as an array of it, or
  * of none where the walk climbs, so its elements are the split's rows, the one row its arguments determine.
  */
-const lowerResolvedWithin = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSelect => {
+const lowerResolvedWithin = (
+	node: NodeOf<"Call">,
+	split: {
+		readonly base: CallValueOver<ScalarExpr>
+		readonly reference: CallValueOver<ScalarExpr>
+	},
+	cx: LowerContext,
+	env: Env
+): OperandSelect => {
 	const columns = splitColumns(node, 1, cx)
 	const { read } = columns
 	const library = cx.names.library("resolvedWithin")
 	const item = splitItem(
 		call("unnest", [
-			qualifiedCall(library, [
-				splitArgument(node, "base", cx, env),
-				splitArgument(node, "reference", cx, env)
-			])
+			qualifiedCall(library, [splitText(split.base, cx, env), splitText(split.reference, cx, env)])
 		]),
 		columns,
 		false
@@ -864,12 +883,13 @@ const lowerResolvedWithin = (node: NodeOf<"Call">, cx: LowerContext, env: Env): 
 const lowerSplitLast = (
 	node: NodeOf<"Call">,
 	separator: string,
+	split: CallValueOver<ScalarExpr>,
 	cx: LowerContext,
 	env: Env
 ): OperandSelect => {
 	const columns = splitColumns(node, 1, cx)
 	const { read } = columns
-	const text = splitArgument(node, "text", cx, env)
+	const text = splitText(split, cx, env)
 	const item = splitItem(
 		call("strpos", [call("reverse", [text]), lit.text(separator, types.text)]),
 		columns,
@@ -909,12 +929,17 @@ const everyMatch = "g"
  * never share one, so the rows are a set its place keys. regexp_matches reads code points under the database's
  * C.UTF-8, so its classes are the characters the grammar names, and a multibyte character is one of them.
  */
-const lowerSrcset = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSelect => {
+const lowerSrcset = (
+	node: NodeOf<"Call">,
+	text: CallValueOver<ScalarExpr>,
+	cx: LowerContext,
+	env: Env
+): OperandSelect => {
 	const columns = splitColumns(node, 2, cx)
 	const { read } = columns
 	const item = splitItem(
 		call("regexp_matches", [
-			splitArgument(node, "text", cx, env),
+			splitText(text, cx, env),
 			lit.text(srcsetCandidateRegex, types.text),
 			lit.text(everyMatch, types.text)
 		]),
@@ -960,12 +985,17 @@ const lowerSrcset = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandS
  * leaves what follows it: the trail, the whole text where it holds none. The one row is the trail, which the call's
  * argument determines.
  */
-const lowerSrcsetTrail = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSelect => {
+const lowerSrcsetTrail = (
+	node: NodeOf<"Call">,
+	text: CallValueOver<ScalarExpr>,
+	cx: LowerContext,
+	env: Env
+): OperandSelect => {
 	const columns = splitColumns(node, 1, cx)
 	const { read } = columns
 	const item = splitItem(
 		call("regexp_replace", [
-			splitArgument(node, "text", cx, env),
+			splitText(text, cx, env),
 			lit.text(srcsetCandidateRegex, types.text),
 			lit.text("", types.text),
 			lit.text(everyMatch, types.text)
@@ -990,27 +1020,27 @@ const lowerSrcsetTrail = (node: NodeOf<"Call">, cx: LowerContext, env: Env): Ope
 /** A split's rows (ir/rel.ts TextSplit), by its kind. */
 const lowerSplit = (
 	node: NodeOf<"Call">,
-	split: TextSplit,
+	split: SplitCallOver<ScalarExpr>,
 	cx: LowerContext,
 	env: Env
 ): OperandSelect => {
 	switch (split.kind) {
 		case "tokens":
-			return lowerTokens(node, cx, env)
+			return lowerTokens(node, split.text, cx, env)
 		case "pieces":
-			return lowerPieces(node, split.separator, cx, env)
+			return lowerPieces(node, split.separator, split.text, cx, env)
 		case "rest":
-			return lowerRest(node, cx, env)
+			return lowerRest(node, split, cx, env)
 		case "decodedPath":
-			return lowerDecodedPath(node, cx, env)
+			return lowerDecodedPath(node, split.text, cx, env)
 		case "resolvedWithin":
-			return lowerResolvedWithin(node, cx, env)
+			return lowerResolvedWithin(node, split, cx, env)
 		case "splitLast":
-			return lowerSplitLast(node, split.separator, cx, env)
+			return lowerSplitLast(node, split.separator, split.text, cx, env)
 		case "srcset":
-			return lowerSrcset(node, cx, env)
+			return lowerSrcset(node, split.text, cx, env)
 		case "srcsetTrail":
-			return lowerSrcsetTrail(node, cx, env)
+			return lowerSrcsetTrail(node, split.text, cx, env)
 	}
 }
 
@@ -1025,20 +1055,20 @@ const lowerSplit = (
  * are a set its one column keys, and none is NULL (an end is never NULL). Each element lies between its row's ends,
  * which is what a rule reads of it (check/checker.ts Checker.series).
  */
-const lowerSeries = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSelect => {
-	const end = (name: string): Expr => {
-		const a = node.args.find((x) => x.name === name)
-		if (a?.kind !== "value") {
-			defect(`a series' ${name} end, a value argument`)
-		}
-		return cast(lowerExpr(cx, a.expr, env), cx.baseTypeRef(a.type))
-	}
+const lowerSeries = (
+	node: NodeOf<"Call">,
+	called: CalledOf<"series">,
+	cx: LowerContext,
+	env: Env
+): OperandSelect => {
+	const end = (value: CallValueOver<ScalarExpr>): Expr =>
+		cast(lowerExpr(cx, value.expr, env), cx.baseTypeRef(value.type))
 	const origin = originOf(node)
 	const alias = cx.relationAlias(origin)
 	const element = cx.supply.column(origin)
 	const item: FromSource = {
 		kind: "function",
-		call: call("generate_series", [end(seriesArguments.low), end(seriesArguments.high)]),
+		call: call("generate_series", [end(called.low), end(called.high)]),
 		alias,
 		columns: { kind: "named", names: [element], ordinality: false },
 		lateral: false,
@@ -1063,14 +1093,11 @@ const lowerSeries = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandS
  */
 const lowerArm = (
 	node: NodeOf<"Call">,
-	called: Extract<CallFunction, { readonly kind: "arm" }>,
+	called: CalledOf<"arm">,
 	cx: LowerContext,
 	env: Env
 ): OperandSelect => {
-	const a = node.args.find((x) => x.name === armArgument)
-	if (a?.kind !== "value") {
-		defect("an arm's value, a value argument")
-	}
+	const a = called.value
 	const base = baseOf(a.type)
 	if (base.carrier !== "variant") {
 		defect("an arm's value, a variant's")
@@ -1109,7 +1136,7 @@ const lowerArm = (
 }
 
 /**
- * Call: the rows a function returns for its arguments, a set, by its function (ir/rel.ts CallFunction): a declared
+ * Call: the rows a function returns for its arguments, a set, by its function (ir/rel.ts CallFunctionOver): a declared
  * function's (lowerDeclared), a field's of a declared function's one row (lowerField), one of grizzle's splits'
  * (lowerSplit), a series' (lowerSeries), or a variant's arm's (lowerArm).
  */
@@ -1123,7 +1150,7 @@ const lowerCall: NodeLowerer<"Call"> = (node, cx, env) => {
 		case "split":
 			return lowerSplit(node, called.split, cx, env)
 		case "series":
-			return lowerSeries(node, cx, env)
+			return lowerSeries(node, called, cx, env)
 		case "arm":
 			return lowerArm(node, called, cx, env)
 	}

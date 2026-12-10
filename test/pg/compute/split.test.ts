@@ -163,9 +163,8 @@ export const aTextsPiecesAtASeparatorAreJavaScriptsSplitOfItAndItsRestAfterAPref
 			{
 				file: "packages/engine/src/lower/conservative/call/index.ts",
 				original:
-					'\t\tcall("string_to_table", [binary("||", written, splitArgument(node, "text", cx, env)), written]),',
-				replacement:
-					'\t\tcall("string_to_table", [splitArgument(node, "text", cx, env), written]),',
+					'\t\tcall("string_to_table", [binary("||", written, splitText(text, cx, env)), written]),',
+				replacement: '\t\tcall("string_to_table", [splitText(text, cx, env), written]),',
 				why: "No separator is written ahead of the text, so its first piece is dropped and the empty text has no piece, where JavaScript reads one empty piece."
 			},
 			{

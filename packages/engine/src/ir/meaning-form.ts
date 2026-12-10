@@ -54,6 +54,8 @@ import {
 } from "#compiler/ir/expr.ts"
 import {
 	aggregateForm,
+	callArgs,
+	calledForm,
 	type CompletedOrder,
 	type DagTable,
 	type FoldOverOf,
@@ -1050,14 +1052,14 @@ const nodeForm = (node: TableNode, n: FormNames): object => {
 			}
 		}
 		case "Call": {
-			const { kind, id, heading, meta: _meta, loc: _loc, function: called, args, ...rest } = node
+			const { kind, id, heading, meta: _meta, loc: _loc, function: called, ...rest } = node
 			return {
 				...nothing(rest),
 				kind,
 				id,
 				heading: n.sourced(heading),
-				function: called,
-				args: args.map((a) =>
+				function: calledForm(called),
+				args: callArgs(called).map((a) =>
 					a.kind === "value"
 						? { ...a, type: n.type(a.type) }
 						: { ...a, columns: n.heading(a.columns) }

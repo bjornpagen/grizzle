@@ -975,25 +975,25 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			kind: "declared",
 			name: "graded",
 			volatility: "immutable",
-			definition: functionDigest("graded", withoutSourceLocs)
+			definition: functionDigest("graded", withoutSourceLocs),
+			args: [
+				{
+					kind: "value",
+					name: "shift",
+					expr: x.lit({ kind: "int", value: 1n }, scalarTypes.int8),
+					type: scalarTypes.int8
+				},
+				{
+					kind: "rows",
+					name: "accounts",
+					rows: fenced,
+					columns: [
+						{ name: statedFieldName("account"), type: scalarTypes.uuid },
+						{ name: statedFieldName("amount"), type: scalarTypes.int8 }
+					]
+				}
+			]
 		},
-		args: [
-			{
-				kind: "value",
-				name: "shift",
-				expr: x.lit({ kind: "int", value: 1n }, scalarTypes.int8),
-				type: scalarTypes.int8
-			},
-			{
-				kind: "rows",
-				name: "accounts",
-				rows: fenced,
-				columns: [
-					{ name: statedFieldName("account"), type: scalarTypes.uuid },
-					{ name: statedFieldName("amount"), type: scalarTypes.int8 }
-				]
-			}
-		],
 		heading: accountAmount,
 		loc: undefined,
 		meta: conservativeMeta

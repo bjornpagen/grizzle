@@ -1,5 +1,5 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
+import { callArgs, type NodeOf, type RelNode } from "#compiler/ir/rel.ts"
 import { capsOf, typeLabel } from "#compiler/ir/scalar.ts"
 import {
 	columnIn,
@@ -65,7 +65,7 @@ const nonPositive = (node: RelNode): Blocking | undefined => {
 			return { inputs: [node.base, node.step], what: "a recursion over the feedback" }
 		case "Call":
 			return {
-				inputs: node.args.flatMap((a) => (a.kind === "rows" ? [a.rows] : [])),
+				inputs: callArgs(node.function).flatMap((a) => (a.kind === "rows" ? [a.rows] : [])),
 				what: "a declared function's call over the feedback"
 			}
 		case "Base":

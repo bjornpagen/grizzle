@@ -464,5 +464,5 @@ const mintFunctionDigest = nominal<string, FunctionDigest>()
 export const functionDigest = (definition: unknown, options: EncodeOptions): FunctionDigest =>
 	mintFunctionDigest(ownedDigest("function-definition", definition, options))
 
-/** A function digest an outside form reads back (ir/scalar-shape.ts calledFunctionShape), unchecked as every brand is. */
+/** A function digest an outside form reads back (ir/scalar-shape.ts calledFunctionFields), unchecked as every brand is. */
 export const admittedFunctionDigest = (text: string): FunctionDigest => mintFunctionDigest(text)

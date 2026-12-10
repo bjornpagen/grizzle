@@ -200,9 +200,9 @@ export const aSrcsetsImageCandidatesAndTrailAreTheHtmlStandardsAndSpellTheText =
 			{
 				file: "packages/engine/src/lower/conservative/call/index.ts",
 				original:
-					'\t\tcall("regexp_replace", [\n\t\t\tsplitArgument(node, "text", cx, env),\n\t\t\tlit.text(srcsetCandidateRegex, types.text),\n\t\t\tlit.text("", types.text),\n\t\t\tlit.text(everyMatch, types.text)\n\t\t]),',
+					'\t\tcall("regexp_replace", [\n\t\t\tsplitText(text, cx, env),\n\t\t\tlit.text(srcsetCandidateRegex, types.text),\n\t\t\tlit.text("", types.text),\n\t\t\tlit.text(everyMatch, types.text)\n\t\t]),',
 				replacement:
-					'\t\tcall("regexp_replace", [\n\t\t\tsplitArgument(node, "text", cx, env),\n\t\t\tlit.text(srcsetCandidateRegex, types.text),\n\t\t\tlit.text("", types.text)\n\t\t]),',
+					'\t\tcall("regexp_replace", [\n\t\t\tsplitText(text, cx, env),\n\t\t\tlit.text(srcsetCandidateRegex, types.text),\n\t\t\tlit.text("", types.text)\n\t\t]),',
 				why: "Only the first candidate is removed, so a text of several candidates keeps the others in its trail."
 			},
 			{

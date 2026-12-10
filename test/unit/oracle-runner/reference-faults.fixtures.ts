@@ -20,8 +20,6 @@ import {
 	headingOrder,
 	type orderedSetFns,
 	type RelNode,
-	seriesArguments,
-	seriesHeading,
 	unchosen,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
@@ -114,15 +112,13 @@ const tokensUnderPieces = (text: string): Outcome => {
 	const q = new Q()
 	const root = q.node({
 		kind: "Call",
-		function: { kind: "split", split: { kind: "tokens" } },
-		args: [
-			{
-				kind: "value",
-				name: "text",
-				expr: q.lit({ kind: "text", value: text }, T.text),
-				type: T.text
+		function: {
+			kind: "split",
+			split: {
+				kind: "tokens",
+				text: { expr: q.lit({ kind: "text", value: text }, T.text), type: T.text }
 			}
-		],
+		},
 		heading: [
 			{ name: statedFieldName("at"), type: int8Type },
 			{ name: statedFieldName("piece"), type: T.text }
@@ -246,25 +242,6 @@ export const faultOutcome = (fault: FaultFeature): Outcome => {
 				[{ name: "total", fn: "sum", op: "sum(text)", args: ["w"], type: T.text }],
 				conservativeMeta
 			)
-			return outcomeAt(q, root, {})
-		}
-		case "a series of one end": {
-			const q = new Q()
-			const root = q.node({
-				kind: "Call",
-				function: { kind: "series" },
-				args: [
-					{
-						kind: "value",
-						name: seriesArguments.low,
-						expr: q.lit({ kind: "int", value: 1n }, int8Type),
-						type: int8Type
-					}
-				],
-				heading: [{ name: statedFieldName(seriesHeading.at), type: int8Type }],
-				loc: undefined,
-				meta: conservativeMeta
-			})
 			return outcomeAt(q, root, {})
 		}
 	}

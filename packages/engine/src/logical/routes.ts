@@ -6,6 +6,7 @@ import { groupedSets, type NonEmptyReadonlySet } from "#compiler/core/set.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import {
+	callArgs,
 	type Heading,
 	type NodeOf,
 	type RelDag,
@@ -234,7 +235,9 @@ const reads = (node: RelNode, r: Restriction): ReadonlyArray<readonly [RelNode, 
 		case "ApproximateNearest":
 			return [[node.source, unrestricted]]
 		case "Call":
-			return node.args.flatMap((a) => (a.kind === "rows" ? [[a.rows, unrestricted] as const] : []))
+			return callArgs(node.function).flatMap((a) =>
+				a.kind === "rows" ? [[a.rows, unrestricted] as const] : []
+			)
 		case "Recursive":
 			return [
 				[node.base, unrestricted],

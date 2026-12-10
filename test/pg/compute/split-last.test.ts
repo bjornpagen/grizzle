@@ -177,9 +177,9 @@ export const aTextSplitAtItsLastSeparatorIsTheTextAroundJavaScriptsLastIndexOfAn
 			{
 				file: "packages/engine/src/check/checker.ts",
 				original:
-					'\t\t\t\t\t\tname: grizzleFieldName(splitLastHeading.after),\n\t\t\t\t\t\ttype: this.#stretchType(texts("text"), single(this.#separator(split, loc)), loc)',
+					"\t\t\t\t\t\tname: grizzleFieldName(splitLastHeading.after),\n\t\t\t\t\t\ttype: this.#stretchType(split.text.expr.info, single(this.#separator(split, loc)), loc)",
 				replacement:
-					'\t\t\t\t\t\tname: grizzleFieldName(splitLastHeading.after),\n\t\t\t\t\t\ttype: this.#stretchType(texts("text"), [], loc)',
+					"\t\t\t\t\t\tname: grizzleFieldName(splitLastHeading.after),\n\t\t\t\t\t\ttype: this.#stretchType(split.text.expr.info, [], loc)",
 				why: "The text after is typed as any character of its text, the separator among them, so the text after a comma cast into its text's characters but the comma is refused and the fixture does not compile."
 			},
 			{

@@ -82,10 +82,8 @@ export const aSeriesDeliversExactlyTheIntegersFromItsLowEndToItsHighEndNoneWhere
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/call/index.ts",
-				original:
-					'\t\tcall: call("generate_series", [end(seriesArguments.low), end(seriesArguments.high)]),\n',
-				replacement:
-					'\t\tcall: call("generate_series", [end(seriesArguments.low), end(seriesArguments.low)]),\n',
+				original: '\t\tcall: call("generate_series", [end(called.low), end(called.high)]),\n',
+				replacement: '\t\tcall: call("generate_series", [end(called.low), end(called.low)]),\n',
 				why: "A series ends at its low end, so a series of several integers delivers its low end alone."
 			}
 		]

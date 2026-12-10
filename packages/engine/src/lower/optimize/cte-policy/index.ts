@@ -24,13 +24,15 @@ import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
+	callArgs,
 	type ColumnPair,
 	deliveredInput,
 	edgesOf,
 	emptiedBy,
+	type ExistenceTest,
+	type HeadingColumn,
 	inputsOf,
 	keptRowsOf,
-	type ExistenceTest,
 	type NodeOf,
 	type Occurrence,
 	regionLocals,
@@ -39,8 +41,7 @@ import {
 	type RelNode,
 	unionArms,
 	type ValidDag,
-	type VarDecl,
-	type HeadingColumn
+	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, fewValued, type ScalarType, textBoundsOf, textOf } from "#compiler/ir/scalar.ts"
 import {
@@ -800,7 +801,8 @@ const extendedChain = (
 		return {
 			at: seek,
 			bound:
-				heldSet(source) || (source.kind === "Call" && source.args.every((a) => a.kind === "value"))
+				heldSet(source) ||
+				(source.kind === "Call" && callArgs(source.function).every((a) => a.kind === "value"))
 					? { rank: "prefix", length: 0.5, derived: false }
 					: none
 		}
@@ -1474,7 +1476,9 @@ export const restrictedByValues = (node: RelNode): boolean => {
 			case "Intersect":
 				return restrictedByValues(node.left) || restrictedByValues(node.right)
 			case "Call":
-				return node.args.every((a) => a.kind === "value" || restrictedByValues(a.rows))
+				return callArgs(node.function).every(
+					(a) => a.kind === "value" || restrictedByValues(a.rows)
+				)
 			case "Attach":
 				return restrictedByValues(node.parent)
 			case "Forbid":
@@ -1893,7 +1897,7 @@ export const computedApart = (node: RelNode): boolean => {
 		case "MatchRegion":
 			return node.occurrences.some((o) => computedApart(o.source))
 		case "Call":
-			return !node.args.every((a) => a.kind === "value")
+			return !callArgs(node.function).every((a) => a.kind === "value")
 		case "Union":
 		case "Group":
 		case "Take":
@@ -2351,7 +2355,7 @@ const evaluationsOf = (order: ReadonlyArray<RelNode>): ReadonlyMap<RelNode, Eval
 		if (fn.kind === "split" || fn.kind === "series" || fn.kind === "arm") {
 			continue
 		}
-		const args = node.args.map((a) => numberOf(a.kind === "rows" ? a.rows : a.expr))
+		const args = callArgs(node.function).map((a) => numberOf(a.kind === "rows" ? a.rows : a.expr))
 		groups.getOrInsertComputed(`${fn.name} ${args.join(" ")}`, () => []).push(node)
 	}
 	const out = new Map<RelNode, Evaluation>()
