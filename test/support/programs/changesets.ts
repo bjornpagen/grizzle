@@ -10,6 +10,7 @@ export type { Phantom } from "#compiler/core/phantom.ts"
 export { ChangeSet } from "#compiler/public/changeset.ts"
 export { workload } from "#compiler/public/workload.ts"
 export type { Addition, AdditionIn, InsertAllRowsOf } from "#compiler/public/changeset.ts"
+export type { StoredWritesOf } from "#compiler/types/changeset/changeset.ts"
 export {
 	Crypto,
 	Distance,

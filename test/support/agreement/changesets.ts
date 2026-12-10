@@ -88,7 +88,8 @@ import { upTo } from "#test/support/up-to.ts"
  * - an admitted ChangeSet's parameters, writes, read-backs and schema are the engine's, and so are the rows of each
  *   relation it writes, the fields its caller writes (Addition) and those its addition holds (AdditionIn); its
  *   call's error, success and service channels are the CallError of its role's base's laws, Work's
- *   (CallError<LawNameOf<typeof Work>>), the WriteOutcome of its read-backs, and none, each asserted exactly.
+ *   (CallError<LawNameOf<typeof Work>>), the WriteOutcome of its read-backs and the stored relations it writes
+ *   (StoredWritesOf), and none, each asserted exactly.
  *
  * The engine is judged too where a stratum puts an owner and inserts it with its members nested (ownerPairings): at
  * one key the two are two rows at that key, which it refuses on the key before any SQL (README Families).
@@ -3619,7 +3620,7 @@ const blockOf = (c: ChangeSetCase, i: number): string => {
 	const channels =
 		c.called.kind === "admitted"
 			? [
-					`export type E${i} = [Expect<Equals<Effect.Error<ReturnType<typeof b${i}>>, CallError<LawNameOf<typeof Work>>>>, Expect<Equals<Effect.Success<ReturnType<typeof b${i}>>, WriteOutcome<${readsText}>>>, Expect<Equals<Effect.Services<ReturnType<typeof b${i}>>, never>>]`
+					`export type E${i} = [Expect<Equals<Effect.Error<ReturnType<typeof b${i}>>, CallError<LawNameOf<typeof Work>>>>, Expect<Equals<Effect.Success<ReturnType<typeof b${i}>>, WriteOutcome<${readsText}, StoredWritesOf<typeof c${i}>>>>, Expect<Equals<Effect.Services<ReturnType<typeof b${i}>>, never>>]`
 				]
 			: []
 	return Arr.join(
