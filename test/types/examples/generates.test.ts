@@ -53,14 +53,8 @@ export const everyProgramTheReadmeShowsIsServedByALoginGrizzleGenerates = proper
 			{
 				file: "test/types/examples/fixtures/readme.ts",
 				original: "\tworkload: [g.workload(DriveReader, { folderSizes: g.answered(folderSizes) })]",
-				replacement: "\tworkload: []",
-				why: "The README's folderSizes is served by no login, so no generate run compiles the program its tree recipe shows."
-			},
-			{
-				file: "test/types/examples/fixtures/readme.ts",
-				original: 'export const FrontDesk = g.role(Rooms, "front_desk", ',
-				replacement: 'export const FrontDesk = g.role(Rooms, "rooms", ',
-				why: "The booking recipe's role takes its login's name, which grizzle generate refuses (a role named apart from its login): the README's program does not generate."
+				replacement: "\tworkload: [g.workload(DriveReader, { subtree: g.answered(subtree) })]",
+				why: "The README's drive login serves its subtree in place of folderSizes, so folderSizes is served by no login and no generate run compiles the program its tree recipe shows."
 			}
 		]
 	}
