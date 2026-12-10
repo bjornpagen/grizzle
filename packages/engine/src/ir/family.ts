@@ -3,7 +3,8 @@
  * three axes every lemma, fold copy and tree law rides.
  *
  * A family Φ has a member relation F, an owner O with primary key k…, a group g… on F paired with k… in order, a count
- * n (a drawn natural of O), an index i (a drawn field when ordered, a drawn law column when counted), and ‹s›, each
+ * n (a drawn field of O: a natural for a counted family and a tree, any drawn type for an ordered family, whose index
+ * is of its count's type), an index i (a drawn field when ordered, a drawn law column when counted), and ‹s›, each
  * member's successor: the slot after its own where a member follows it, its own slot where none does, at its group's
  * last. Its three axes are foreign keys: owner (member to an owner that holds a member, its count above 0, deferred,
  * its holding reference), predecessor (each member to the one before it, whose successor it is) and last (the owner to
@@ -45,7 +46,10 @@ export interface Family {
 	readonly law: Identity<"law">
 	/** O: an ordinary relation of the schema, as its member is. */
 	readonly owner: RelationInfo
-	/** n: a drawn natural of the owner. */
+	/**
+	 * n: a drawn field of the owner, of a type grizzle draws (ir/desc.ts isDrawnType): a natural for a counted family and
+	 * a tree, whose hidden index and interval are naturals; any drawn type for an ordered family, its index of the same.
+	 */
 	readonly count: LawField
 	readonly member: RelationInfo
 	/** g…: each member field with the owner primary-key field it pairs with, in key order. */
@@ -204,7 +208,7 @@ const accumulatorOf = (family: Family, column: NativeColumn): FoldPlane | undefi
 
 /**
  * The type of a column of a family's member or owner the family fills: a field's own; ‹s› and ‹i› the count's
- * natural, a hidden accumulator its plane's end's; none for a law column the family does not draw.
+ * type, a hidden accumulator its plane's end's; none for a law column the family does not draw.
  */
 export const familyColumnType = (family: Family, column: NativeColumn): ScalarType | undefined => {
 	if (column.kind === "field") {
