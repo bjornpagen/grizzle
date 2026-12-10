@@ -401,15 +401,7 @@ export const languageEquivalentSpellingsShareOneCanonicalKeyGivesAFiniteLanguage
 			name: "a finite language's members, which its pattern's construction gives"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/scalar/compute/types.ts",
-				original:
-					"\treturn ra === undefined || rb === undefined\n\t\t? ra === rb\n\t\t: compatible(ra.range.endpoint, rb.range.endpoint)\n",
-				replacement: "\treturn false\n",
-				why: "Operator mutant 8ab20ec726 at packages/engine/src/scalar/compute/types.ts in sameEndpoint: two types never share an endpoint, whether ranges or not; the property fails (the census, lane TESTPOLICY2)."
-			}
-		]
+		kills: []
 	})
 
 /**

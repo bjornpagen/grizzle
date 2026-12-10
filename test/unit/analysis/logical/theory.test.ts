@@ -195,6 +195,13 @@ export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactl
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/scalar/compute/types.ts",
+				original:
+					"\treturn ra === undefined || rb === undefined\n\t\t? ra === rb\n\t\t: compatible(ra.range.endpoint, rb.range.endpoint)\n",
+				replacement: "\treturn ra === undefined || rb === undefined\n\t\t? ra === rb\n\t\t: true\n",
+				why: "Census mutant 8ab20ec726 (scalar/compute/types.ts sameEndpoint, `return false`: no two types share a carrier, which survived on the membership property it was assigned, a property that pairs no fields), restated on the range arm: two ranges are one carrier whatever their endpoints, so a range over a domain is paired with a range over its base, which carrierOf keeps apart."
+			},
+			{
 				file: "packages/engine/src/analysis/theory/theory.ts",
 				original: "\t\t\t\t\t\tk.tracked,\n\t\t\t\t\t\tsameCarrier,\n",
 				replacement: "\t\t\t\t\t\tk.tracked,\n\t\t\t\t\t\tcompatible,\n",
