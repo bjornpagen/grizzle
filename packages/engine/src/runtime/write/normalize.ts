@@ -73,7 +73,7 @@ import {
 	type CarrierSpec
 } from "#compiler/scalar/values/identity.ts"
 import type { RangeValue } from "#compiler/scalar/values/range.ts"
-import type { KeyHost, RecordedLaw } from "#compiler/types/changeset/changeset.ts"
+import type { KeyHost } from "#compiler/types/changeset/changeset.ts"
 import type { SingleAct, SlotFacts } from "#compiler/write/frontend/compile.ts"
 
 /** A slot's normal facts (ir/products.ts NormalFacts): the distinct admitted facts, in canonical order of their
@@ -166,7 +166,6 @@ interface KeyRefusal {
 	readonly kind: "keyConflict"
 	readonly relation: StoredRelationName
 	readonly law: LawId
-	readonly described: RecordedLaw
 	readonly witness: KeyWitness
 }
 
@@ -440,7 +439,6 @@ export interface HostChecks {
  * (`KeyCompares`). */
 export interface HostKey {
 	readonly law: LawId
-	readonly described: RecordedLaw
 	readonly fields: ReadonlyArray<HostKeyField>
 	readonly compares: KeyCompares
 }
@@ -449,7 +447,6 @@ export interface HostKey {
  * (`KeyCompares`). */
 export interface HostRangeKey {
 	readonly law: LawId
-	readonly described: RecordedLaw
 	readonly equal: ReadonlyArray<HostKeyField>
 	readonly range: { readonly field: string; readonly type: RangeType }
 	readonly compares: KeyCompares
@@ -477,7 +474,6 @@ interface KeySpec {
 /** A declared key as the host compares facts at it (`HostKey`), each field by its spec. */
 interface CheckedKey {
 	readonly law: LawId
-	readonly described: RecordedLaw
 	readonly fields: ReadonlyArray<KeySpec>
 	readonly compares: KeyCompares
 }
@@ -488,7 +484,6 @@ interface CheckedKeys {
 	readonly keys: ReadonlyArray<CheckedKey>
 	readonly ranges: ReadonlyArray<{
 		readonly law: LawId
-		readonly described: RecordedLaw
 		readonly equal: ReadonlyArray<KeySpec>
 		readonly range: {
 			readonly field: string
@@ -529,7 +524,6 @@ const checkedFacts = (
 		host: Object.freeze({
 			keys: host.keys.map((k) => ({
 				law: k.law,
-				described: k.described,
 				fields: k.fields.map(specOf),
 				compares: k.compares
 			})),
@@ -544,7 +538,6 @@ const checkedFacts = (
 				}
 				return {
 					law: check.law,
-					described: check.described,
 					equal,
 					range,
 					witness: [...equal, { field: range.field, spec: range.spec }],
@@ -676,12 +669,11 @@ const conflictOf = <E>(
 	value: EntryReading<E>["value"],
 	entry: E,
 	fields: ReadonlyArray<KeySpec>,
-	law: { readonly law: LawId; readonly described: RecordedLaw }
+	law: LawId
 ): KeyRefusal => ({
 	kind: "keyConflict",
 	relation: facts.relation,
-	law: law.law,
-	described: law.described,
+	law,
 	witness: keyWitness(facts.stated, keyValues(value, entry, fields))
 })
 
@@ -702,7 +694,7 @@ const primaryConflict = <E>(
 	if (primary === undefined) {
 		defect(`the primary key of ${facts.relation}, which a nested write keys its rows by`)
 	}
-	return conflictOf(facts, value, entry, primary.fields, primary)
+	return conflictOf(facts, value, entry, primary.fields, primary.law)
 }
 
 /** A stratum's additions of one relation, its puts' and its inserted facts' apart, which a key over a field its insert
@@ -733,7 +725,7 @@ const keyConflictIn = <E>(
 			const k = keyOf(e)
 			const prior = seen.get(k)
 			if (prior !== undefined && reading.order(prior, e) !== 0) {
-				return conflictOf(facts, reading.value, e, fields, key)
+				return conflictOf(facts, reading.value, e, fields, key.law)
 			}
 			seen.set(k, e)
 		}
@@ -798,7 +790,7 @@ const firstConflict = <E>(
 			let reach: bigint | undefined
 			for (const { entry, range: value } of ordered) {
 				if (reach !== undefined && position(value.start) < reach) {
-					return conflictOf(facts, reading.value, entry, witness, check)
+					return conflictOf(facts, reading.value, entry, witness, check.law)
 				}
 				if (reach === undefined || position(value.end) > reach) {
 					reach = position(value.end)

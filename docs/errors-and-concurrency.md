@@ -37,14 +37,17 @@ grizzle decided them:
   each, in canonical order (primary keys, then statements, as the snapshot lists them, however you wrote the schema),
   whichever check PostgreSQL tried first. A domain refusing a value of a row you stated names the rule of each field of
   that row it types whose value it refuses: a pattern rule names its relation and field, so of two fields of one
-  pattern it names the one you broke, or both. Any other refusal names the one rule its constraint states.
+  pattern it names the one you broke, or both. A row check refusing a row grizzle does not find breaking it, on a table
+  whose checks state rules through that one check alone, names its rules: no other check could have refused. Any other
+  refusal names the one rule its constraint states.
 - **`some`**: one PostgreSQL object that discharges two rules or more refused the write, and nothing grizzle holds says
   which: at least one is broken, maybe more, each named once, in the order of their identities, however you wrote the
   schema. The object is a family's foreign key, which carries every containment merged into it, a key's index that
   serves several rules (a counted family's numbering under a count's fold), or a domain serving every field of one
   pattern or of one domain's definition, where grizzle
   judges no row you stated whole (a row a query computes, or a value it cannot evaluate on the host); a domain names
-  the rules of the fields it types in the tables the statement writes.
+  the rules of the fields it types in the tables the statement writes, or, where a row you stated breaks it and one of
+  that row's fields it types holds a value grizzle cannot evaluate, the rules of the fields it types in that row's table.
 - **`first`**: a row check refused a row grizzle cannot judge: one only PostgreSQL computes, which no ChangeSet states
   (a query's, or one grizzle fills on a family), a row you stated whose table has a check reading a value the host
   does not hold, such as a count or an end a put keeps from the stored row, or one of two rows you stated that grizzle
@@ -57,10 +60,12 @@ grizzle decided them:
   fold and its family's counted law, at least one of them broken, as `some` says of your own. Nothing is said of any
   other law above. `refused.own` is what grizzle finds of your own levels' checks on the rows of that table the refused
   statement states: `every`, `refused.laws`, every rule of them the first stated row breaking one breaks, as `every`
-  would name them were the level's check not installed, that row the witness; `none`, every row the statement writes
-  is one you stated and holds them all, the witness `unreported`; `unjudged`, nothing is said of them, the witness
-  `unreported`: a refusal at COMMIT, by a foreign key or a rule over a query of the level above, or a row grizzle
-  cannot judge. Only `every` carries `refused.laws`.
+  would name them were the level's check not installed, that row `refused.witness`; `none`, every row the statement
+  writes is one you stated and holds them all; `unjudged`, nothing is said of them: a refusal at COMMIT, by a foreign
+  key or a rule over a query of the level above, or a row grizzle cannot judge. Only `every` carries `refused.laws` and
+  `refused.witness`. The outcome's own witness is the row the object above refused: where that object is a check, a row
+  check or a containment into a closed relation alike, the one row of its table the statement writes, where the
+  statement writes only rows you stated, and `unreported` otherwise.
 
 **Witness**: `{ kind: "key", relation, values }`, the key of one row that breaks the rule and never another column;
 `{ kind: "drawn", relation, values, drawn }`, that key where the database supplies a field of it as its statement

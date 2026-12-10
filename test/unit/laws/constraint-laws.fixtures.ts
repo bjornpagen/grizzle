@@ -57,14 +57,14 @@ export const constraintEntriesByName = (
 	artifacts: SchemaArtifacts
 ): ReadonlyMap<
 	string,
-	ReadonlyArray<Extract<ConstraintLaw, { readonly kind: "constraint" | "trigger" }>>
+	ReadonlyArray<Exclude<ConstraintLaw, { readonly kind: "domainConstraint" }>>
 > => {
 	const byName = new Map<
 		string,
-		Array<Extract<ConstraintLaw, { readonly kind: "constraint" | "trigger" }>>
+		Array<Exclude<ConstraintLaw, { readonly kind: "domainConstraint" }>>
 	>()
 	for (const c of artifacts.constraintLaws) {
-		if (c.kind === "constraint" || c.kind === "trigger") {
+		if (c.kind !== "domainConstraint") {
 			const key = `${c.owner} ${c.name}`
 			byName.set(key, [...(byName.get(key) ?? []), c])
 		}
@@ -74,7 +74,7 @@ export const constraintEntriesByName = (
 
 /** The laws of a table constraint's entries, each once, in code point order: what a refusal of it names. */
 export const lawsServed = (
-	entries: ReadonlyArray<Extract<ConstraintLaw, { readonly kind: "constraint" | "trigger" }>>
+	entries: ReadonlyArray<Exclude<ConstraintLaw, { readonly kind: "domainConstraint" }>>
 ): ReadonlyArray<LawId> =>
 	Arr.sort(
 		Arr.dedupe(Arr.flatMap(entries, (c) => Arr.map(c.laws, (l) => l.law))),
@@ -86,7 +86,7 @@ export const lawsServed = (
 const writingAll = (relations: ReadonlyArray<StoredRelationName>): WrittenAt => ({
 	relations,
 	judge: () => ({ witness: { kind: "unreported" }, laws: { kind: "object" } }),
-	above: () => ({ own: "unjudged" })
+	above: () => ({ own: { own: "unjudged" }, witness: { kind: "unreported" } })
 })
 
 /**

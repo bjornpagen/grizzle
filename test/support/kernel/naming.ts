@@ -467,7 +467,7 @@ const refused = (error: CompileError): Error =>
 
 /** What a constraint lives on, as PostgreSQL reports it: a table constraint's table, or a domain constraint's domain. */
 export const constraintOwner = (c: ConstraintLaw): ConstraintOwner =>
-	c.kind === "constraint" || c.kind === "trigger"
+	c.kind !== "domainConstraint"
 		? { kind: "table", name: c.owner }
 		: { kind: "domain", name: c.owner }
 
@@ -751,9 +751,7 @@ const lawNamesOver = (
 ): LawNames => {
 	const holding = holdingOf(model)
 	/** What installs a table constraint the law model maps: the one native of its owner that names it. */
-	const nativeKind = (
-		c: Extract<TableConstraintLaw, { readonly kind: "constraint" }>
-	): NativeKind =>
+	const nativeKind = (c: TableConstraintLaw): NativeKind =>
 		single(
 			Arr.flatMap(model.natives, (n): ReadonlyArray<NativeKind> =>
 				n.namespace === "constraint" && n.owner === c.owner && identifierOf(n.named) === c.name

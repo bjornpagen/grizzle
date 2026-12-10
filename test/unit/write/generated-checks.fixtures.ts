@@ -95,6 +95,12 @@ export const caseGen: Gen<CheckCase> = (source) => {
 	return { check, rows: [...before, "breaks"] }
 }
 
+/** A case none of whose rows breaks its CHECK: a refusal PostgreSQL raised at a row the ChangeSet does not state. */
+export const holdingGen: Gen<CheckCase> = (source) => ({
+	check: source.draw(element(checks)),
+	rows: source.draw(array(element(["holds"] as const), { min: 1, max: 2 }))
+})
+
 /** The first row of a case that breaks its CHECK, by its place among the rows. */
 export const firstBreaking = (c: CheckCase): number =>
 	defined(
@@ -175,7 +181,7 @@ export const judgementOf = (c: CheckCase) =>
 			witness,
 			bound.value.stated,
 			{ kind: "write", stratum: group.stratum, relations: [name] },
-			{ kind: "constraint", owner: table.ident, name: check.name }
+			{ kind: "check", owner: table.ident, name: check.name }
 		)
 		return {
 			kind: "judged",

@@ -218,7 +218,10 @@ export const refusalReader = (
 	const constraints = new Map<RelationIdent, Map<string, ReadonlyArray<LawId>>>()
 	for (const c of installation.constraintLaws) {
 		switch (c.kind) {
-			case "constraint":
+			case "check":
+			case "unique":
+			case "foreignKey":
+			case "seal":
 			case "trigger": {
 				const named = constraints.get(c.owner) ?? new Map<string, ReadonlyArray<LawId>>()
 				named.set(

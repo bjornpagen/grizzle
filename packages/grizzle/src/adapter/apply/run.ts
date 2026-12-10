@@ -251,8 +251,7 @@ export const hostInputs = (
 				kind: "rejected",
 				refused: entry.witness.laws.hostRefused({
 					relation: bound.value.relation,
-					law: bound.value.law,
-					described: bound.value.described
+					law: bound.value.law
 				}),
 				witness: bound.value.witness
 			} as const

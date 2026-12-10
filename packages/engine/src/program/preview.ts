@@ -321,7 +321,14 @@ export const previewThrough = (
 			case "invariant-rejected":
 				return Result.err({
 					_tag: "KeyConflict",
-					law: namedLaw(write.described),
+					law: namedLaw(
+						lawDescription(
+							defined(
+								model.theory.laws.find((l) => l.id === write.law),
+								`the key law ${write.law} of the theory, which a same-key conflict breaks`
+							)
+						)
+					),
 					witness: write.witness
 				})
 			case "bound":

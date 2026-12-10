@@ -616,7 +616,7 @@ const plannedCarried = (installation: Installation): boolean => {
 	return Arr.some(
 		installation.laws.constraints,
 		(c) =>
-			c.kind === "constraint" && foreignKeys.has(c.name) && Arr.some(c.laws, (l) => l.law === rule)
+			c.kind === "foreignKey" && foreignKeys.has(c.name) && Arr.some(c.laws, (l) => l.law === rule)
 	)
 }
 

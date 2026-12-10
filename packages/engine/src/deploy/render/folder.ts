@@ -42,7 +42,7 @@ import {
 import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
 import { daysInMonth } from "#compiler/ir/date.ts"
 import { decodeFormatted } from "#compiler/ir/format-codec.ts"
-import type { ConstraintLaws } from "#compiler/ir/products.ts"
+import type { FolderConstraintLaws } from "#compiler/ir/products.ts"
 
 export const metaFileName = "meta.json"
 
@@ -131,7 +131,7 @@ export type DraftedFile = FileRecord<DraftedStep>
  */
 export interface FolderLaws {
 	readonly schemas: ReadonlyArray<string>
-	readonly constraintToLaw: ConstraintLaws
+	readonly constraintToLaw: FolderConstraintLaws
 }
 
 interface MetaFields {

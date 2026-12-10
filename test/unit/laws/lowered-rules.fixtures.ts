@@ -651,7 +651,9 @@ const lawsBesidePrimary = (installation: Installation): ReadonlyArray<LawId> => 
 		lawsOfConstraint(installation.constraintToLaw, { kind: "table", name: table }, primaryName) ??
 		[]
 	return Arr.filter(
-		Arr.dedupe(Arr.flatten(Rec.values(installation.constraintToLaw.tables[table] ?? {}))),
+		Arr.dedupe(
+			Arr.flatMap(Rec.values(installation.constraintToLaw.tables[table] ?? {}), (c) => c.laws)
+		),
 		(l) => !Arr.contains(primaryLaws, l)
 	)
 }

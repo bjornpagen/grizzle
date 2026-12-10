@@ -461,7 +461,10 @@ const raisableConstraint = (
 	raised: ReadonlySet<LawId>
 ): ReadonlyArray<ConstraintLaw> => {
 	switch (c.kind) {
-		case "constraint":
+		case "check":
+		case "unique":
+		case "foreignKey":
+		case "seal":
 			return tables.has(c.owner) || into.get(c.owner)?.has(c.name) === true ? [c] : []
 		case "trigger":
 			return c.laws.some((l) => raised.has(l.law)) ? [c] : []

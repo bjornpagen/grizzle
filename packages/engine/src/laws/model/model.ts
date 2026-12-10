@@ -118,7 +118,7 @@ import {
 	sameNativeColumn,
 	type StoredDerivedRelation
 } from "#compiler/ir/law.ts"
-import type { ConstraintLaws } from "#compiler/ir/products.ts"
+import type { ConstraintLaws, ConstraintEntry, TableConstraintKind } from "#compiler/ir/products.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { type DomainInfo, regexRefOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { existenceConstraints } from "#compiler/laws/model/catalog.ts"
@@ -337,28 +337,40 @@ export interface DomainUse {
 }
 
 /**
- * A table's entry of the constraint-to-LawId map: the identifier a violation reports (a table constraint, a rule's
- * constraint trigger, or a sealed unit's member's seal trigger), the table that owns it, and every law it discharges
- * with its description, each once, in code point order of the laws' identities (canonicalLaws), so a refusal naming
- * them names them alike whatever order the schema states them in: a merged family axis lists its former's law and every
- * containment that rides it, and a key's index each law it serves. A rule's trigger is one per table the rule reads,
- * each its law and every containment riding its axis it implies (RuleTrigger `implied`), and no native object: its violation is the rule's query, which no host judges. The law model emits
- * these, and the installation a `constraint` entry of each seal trigger, its unit's seal law, which a write of its
- * table raises (physical/ddl/seal.ts sealConstraintLaws).
+ * A table's entry of the constraint-to-LawId map: the identifier a violation reports, the table that owns it, its kind
+ * (ir/products.ts TableConstraintKind: a CHECK, a key's object, a foreign key, a sealed unit's member's seal trigger or a
+ * rule's constraint trigger), and every law it discharges with its description, each once, in code point order of the
+ * laws' identities (canonicalLaws), so a refusal naming them names them alike whatever order the schema states them in:
+ * a merged family axis lists its former's law and every containment that rides it, and a key's index each law it
+ * serves. A rule's trigger is one per table the rule reads, each its law and every containment riding its axis it
+ * implies (RuleTrigger `implied`), and no native object: its violation is the rule's query, which no host judges. The
+ * law model emits these, and the installation a `seal` entry of each seal trigger, its unit's seal law, which a write of
+ * its table raises (physical/ddl/seal.ts sealConstraintLaws).
  */
-export type TableConstraintLaw =
-	| {
-			readonly kind: "constraint"
-			readonly name: ConstraintName
-			readonly owner: RelationIdent
-			readonly laws: NonEmptyReadonlyArray<ConstraintLawOf>
-	  }
-	| {
-			readonly kind: "trigger"
-			readonly name: ConstraintName
-			readonly owner: RelationIdent
-			readonly laws: NonEmptyReadonlyArray<ConstraintLawOf>
-	  }
+export interface TableConstraintLaw {
+	readonly kind: TableConstraintKind
+	readonly name: ConstraintName
+	readonly owner: RelationIdent
+	readonly laws: NonEmptyReadonlyArray<ConstraintLawOf>
+}
+
+/** The kind of table constraint a law model native is installed as (TableConstraintKind). */
+const nativeConstraintKind = (
+	kind: ConstraintNativeKind
+): Exclude<TableConstraintKind, "seal" | "trigger"> => {
+	switch (kind) {
+		case "TableCheck":
+		case "ClosedCheck":
+			return "check"
+		case "PrimaryKey":
+		case "Unique":
+		case "WithoutOverlaps":
+			return "unique"
+		case "ForeignKey":
+		case "PeriodForeignKey":
+			return "foreignKey"
+	}
+}
 
 /**
  * A domain's entry of the constraint-to-LawId map: its CHECK's identifier, the domain that owns it, every law a
@@ -403,41 +415,47 @@ export const canonicalLaws = <L>(
 const lawIdsOf = (c: ConstraintLaw): NonEmptyReadonlyArray<LawId> =>
 	mapNonEmpty(c.laws, (l) => l.law)
 
-/** One kind of owner's constraint names to their laws, each set canonical (canonicalLaws), frozen as the map holds it. */
-const frozenOwners = (
-	byOwner: ReadonlyMap<string, ReadonlyMap<string, NonEmptyReadonlyArray<LawId>>>
-): Readonly<Record<string, Readonly<Record<string, NonEmptyReadonlyArray<LawId>>>>> =>
+/** One kind of owner's constraint names to their entries, each frozen as the map holds it. */
+const frozenOwners = <E>(
+	byOwner: ReadonlyMap<string, ReadonlyMap<string, E>>
+): Readonly<Record<string, Readonly<Record<string, E>>>> =>
 	Object.freeze(
 		Object.fromEntries(
-			[...byOwner].map(([owner, named]) => [
-				owner,
-				Object.freeze(
-					Object.fromEntries(
-						[...named].map(([name, laws]) => [
-							name,
-							Object.freeze(canonicalLaws(laws, (law) => law))
-						])
-					)
-				)
-			])
+			[...byOwner].map(([owner, named]) => [owner, Object.freeze(Object.fromEntries(named))])
 		)
 	)
 
+/** The laws of one owner's entries of one name, each once, in code point order (canonicalLaws), frozen. */
+const canonicalIds = (laws: NonEmptyReadonlyArray<LawId>): NonEmptyReadonlyArray<LawId> =>
+	Object.freeze(canonicalLaws(laws, (law) => law))
+
 /**
  * The constraint map of a list of entries, by owner and name, each to every law a violation of it can break: the laws
- * of every entry of that owner and name, each once, in code point order (canonicalLaws). A constraint name is scoped to
- * its table or domain, so the entries of one owner and name are one constraint's.
+ * of every entry of that owner and name, each once, in code point order (canonicalLaws), a table's with its kind. A
+ * constraint name is scoped to its table or domain, so the entries of one owner and name are one constraint's, of one
+ * kind.
  */
 export const constraintLawMap = (entries: ReadonlyArray<ConstraintLaw>): ConstraintLaws => {
-	const tables = new Map<string, Map<string, NonEmptyReadonlyArray<LawId>>>()
+	const tables = new Map<string, Map<string, ConstraintEntry>>()
 	const domains = new Map<string, Map<string, NonEmptyReadonlyArray<LawId>>>()
 	for (const c of entries) {
-		const byOwner = c.kind === "constraint" || c.kind === "trigger" ? tables : domains
-		const named = byOwner.getOrInsertComputed(
-			c.owner,
-			() => new Map<string, NonEmptyReadonlyArray<LawId>>()
+		if (c.kind === "domainConstraint") {
+			const named = domains.getOrInsertComputed(c.owner, () => new Map())
+			named.set(c.name, canonicalIds(concatNonEmpty(named.get(c.name) ?? [], lawIdsOf(c))))
+			continue
+		}
+		const named = tables.getOrInsertComputed(c.owner, () => new Map())
+		const held = named.get(c.name)
+		if (held !== undefined && held.kind !== c.kind) {
+			defect(`the constraint ${c.name} of ${c.owner}, one constraint of one kind`)
+		}
+		named.set(
+			c.name,
+			Object.freeze({
+				kind: c.kind,
+				laws: canonicalIds(concatNonEmpty(held?.laws ?? [], lawIdsOf(c)))
+			})
 		)
-		named.set(c.name, concatNonEmpty(named.get(c.name) ?? [], lawIdsOf(c)))
 	}
 	return Object.freeze({ tables: frozenOwners(tables), domains: frozenOwners(domains) })
 }
@@ -1459,7 +1477,7 @@ class Specializer {
 			natives.push(named)
 			if (named.namespace === "constraint") {
 				constraints.push({
-					kind: "constraint",
+					kind: nativeConstraintKind(named.object.kind),
 					name: identifierOf(named.named),
 					owner: named.owner,
 					laws: canonicalLaws(

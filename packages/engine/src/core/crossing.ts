@@ -377,6 +377,88 @@ const levelsOverChain = (record: CrossedRecord): Result.Result<CrossedRecord, Co
 }
 
 /**
+ * The kind of each recorded table constraint (ir/products.ts ConstraintEntry), which its installation's manifest records
+ * of the object it names: before the constraint map recorded it, an entry held its laws alone. A table constraint is a
+ * CHECK, a key's object or a foreign key the manifest records as the table's constraint (`constraint:<schema>.<table>.<name>`,
+ * its check, primaryKey, unique or foreignKey), a derived relation's unique index (`index:<schema>.<name>` on the table),
+ * a sealed unit's member's seal trigger, the trigger of its name the manifest records on the table
+ * (`trigger:<schema>.<table>.<name>`), or a rule's trigger, which installs no object of its name, its refusal its rule's
+ * query: every entry the installation lists is one of these.
+ */
+const tableConstraintKinds = (
+	record: CrossedRecord
+): Result.Result<CrossedRecord, CompileError> => {
+	const map = record.snapshot["constraintToLaw"]
+	const manifest = record.manifest["manifest"]
+	const objects = isPlainRecord(manifest) ? manifest["objects"] : undefined
+	const tables = isPlainRecord(map) ? map["tables"] : undefined
+	if (!isPlainRecord(map) || !isPlainRecord(tables) || !isList(objects)) {
+		return Result.err(
+			malformedArtifact(
+				"snapshot",
+				["constraintToLaw", "tables"],
+				"the table constraints a snapshot of its format records, beside manifest.json's objects"
+			)
+		)
+	}
+	const kinds = new Map<string, string>()
+	for (const object of objects) {
+		const ident = isPlainRecord(object) ? object["ident"] : undefined
+		const kind = isPlainRecord(object) ? object["kind"] : undefined
+		if (typeof ident !== "string" || typeof kind !== "string") {
+			continue
+		}
+		const [namespace, path] = ident.split(":")
+		const parts = path?.split(".") ?? []
+		if (namespace === "constraint" && parts.length === 3) {
+			const constraintKind =
+				kind === "check"
+					? "check"
+					: kind === "primaryKey" || kind === "unique"
+						? "unique"
+						: kind === "foreignKey"
+							? "foreignKey"
+							: undefined
+			if (constraintKind !== undefined) {
+				kinds.set(`${parts[1]}.${parts[2]}`, constraintKind)
+			}
+		} else if (namespace === "index" && kind === "uniqueIndex" && parts.length === 2) {
+			const ddl = isPlainRecord(object) ? object["ddl"] : undefined
+			const create = isList(ddl) ? ddl[0] : undefined
+			const table = isPlainRecord(create) ? create["table"] : undefined
+			const tableName = isPlainRecord(table) ? table["name"] : undefined
+			if (typeof tableName === "string") {
+				kinds.set(`${tableName}.${parts[1]}`, "unique")
+			}
+		} else if (namespace === "trigger" && kind === "lawTrigger" && parts.length === 3) {
+			kinds.set(`${parts[1]}.${parts[2]}`, "seal")
+		}
+	}
+	return Result.ok({
+		...record,
+		snapshot: {
+			...record.snapshot,
+			constraintToLaw: {
+				...map,
+				tables: Object.fromEntries(
+					Object.entries(tables).map(([owner, named]) => [
+						owner,
+						isPlainRecord(named)
+							? Object.fromEntries(
+									Object.entries(named).map(([name, laws]) => [
+										name,
+										{ kind: kinds.get(`${owner}.${name}`) ?? "trigger", laws }
+									])
+								)
+							: named
+					])
+				)
+			}
+		}
+	})
+}
+
+/**
  * Each approximate search's take, a positive integer before a search's take was a take's bound (ir/desc.ts approx
  * stage TakeDesc), stated as the literal bound of that number; a take no positive safe integer is no take a grizzle
  * wrote, refused naming the stage.
@@ -684,6 +766,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R2-SQL-BIND-2 (neon-r2 sql-bind#19) made a membership of one column a condition of its own (sql/ast.ts Expr `among`), which moved the record's type and no record: the binding lowers each to the `= ANY` of its rows' array it prints as, so a recorded statement holds none and each recorded `= ANY` is the one it was",
 		step: unchanged
+	},
+	{
+		pin: "a4b3bb1bc86cca18bc7a6cd100a05c1b21acbbf2",
+		from: "14:02941baefca36e13d90391c856ee433acbf6c0e639104e5bd616a61d9c6052cc",
+		to: "14:35a3346c4e33ea0467f42b2967f26f75ef378a533e9384a04f739d6e0247f0d1",
+		change:
+			"lane R3-WITNESS-2 (neon-r3 dup-witness#1, #3, #8) recorded each table constraint's kind in the constraint map (ir/products.ts ConstraintEntry), a CHECK, a key's object, a foreign key, a seal or a rule's trigger, read from the manifest's object of its name",
+		step: tableConstraintKinds
 	}
 ]
 

@@ -394,7 +394,8 @@ export const classifiedOf = (d: DiagnosisSketch): Classified => {
 							kind: "above",
 							own: "every",
 							above: [above],
-							laws: [refusedOf(second)]
+							laws: [refusedOf(second)],
+							witness
 						},
 						witness
 					}

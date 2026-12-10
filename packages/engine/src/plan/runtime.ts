@@ -59,7 +59,7 @@ export { temporarySchema } from "#compiler/core/temporary.ts"
 export { isDecimal, type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
 export { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 export { codeNames, rosterCodebook } from "#compiler/ir/codes.ts"
-export { lawsOfConstraint } from "#compiler/ir/products.ts"
+export { lawsOfConstraint, tableConstraintOf } from "#compiler/ir/products.ts"
 export { mergeOrder } from "#compiler/ir/rel.ts"
 export {
 	type CallError,

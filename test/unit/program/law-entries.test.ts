@@ -132,7 +132,7 @@ const entriesSpace = followed(entriesCaseGen, (c) => (source) => {
 const unjudged: WrittenAt = {
 	relations: [],
 	judge: () => ({ witness: { kind: "unreported" }, laws: { kind: "object" } }),
-	above: () => ({ own: "unjudged" })
+	above: () => ({ own: { own: "unjudged" }, witness: { kind: "unreported" } })
 }
 
 export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatNamesIt =
@@ -357,7 +357,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						return Arr.map(namedLaws(violation.refused), (r) => r.law)
 					}
 					for (const constraint of artifacts.constraintLaws) {
-						const table = constraint.kind === "constraint" || constraint.kind === "trigger"
+						const table = constraint.kind !== "domainConstraint"
 						for (const l of classified(
 							{
 								sqlstate: sqlstates.checkViolation,
@@ -431,7 +431,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						const owned = [
 							...Arr.map(Rec.toEntries(served.constraintToLaw.tables), ([owner, constraints]) => ({
 								owner: { table: owner },
-								constraints
+								constraints: Rec.map(constraints, (c) => c.laws)
 							})),
 							...Arr.map(Rec.toEntries(served.constraintToLaw.domains), ([owner, constraints]) => ({
 								owner: { dataType: owner },

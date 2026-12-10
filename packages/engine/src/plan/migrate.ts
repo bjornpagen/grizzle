@@ -115,7 +115,7 @@ export {
 	snapshotFileName,
 	snapshotRoot
 } from "#compiler/deploy/snapshot/types.ts"
-export { lawsOfConstraint } from "#compiler/ir/products.ts"
+export { folderLawsOf } from "#compiler/ir/products.ts"
 export {
 	dataStepBracket,
 	immutableTriggerName,

@@ -156,7 +156,7 @@ export const anInstallationsMapIsTheInstallationPostgreSQLHolds = property.exhau
 			},
 			{
 				file: "packages/engine/src/program/install.ts",
-				original: '\t\t\t\t\tkind: entry.kind === "constraint" ? "native" : "judged",\n',
+				original: '\t\t\t\t\tkind: entry.kind === "trigger" ? "judged" : "native",\n',
 				replacement: '\t\t\t\t\tkind: "native",\n',
 				why: "The map gives a rule's name on a table it reads as a native constraint, which no object of PostgreSQL's holds: the judge decides it at COMMIT."
 			}

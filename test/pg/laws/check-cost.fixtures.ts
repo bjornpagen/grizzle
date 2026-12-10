@@ -458,7 +458,10 @@ const stepFiles = (migrated: Installed): ReadonlyArray<StepFile> => {
 					planned,
 					sent: planned,
 					holds: Arr.dedupe(
-						Arr.flatten(Rec.values(installation.constraintToLaw.tables[table.name] ?? {}))
+						Arr.flatMap(
+							Rec.values(installation.constraintToLaw.tables[table.name] ?? {}),
+							(c) => c.laws
+						)
 					)
 				}
 			}

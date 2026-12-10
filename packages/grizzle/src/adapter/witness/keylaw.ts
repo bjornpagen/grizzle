@@ -11,9 +11,10 @@ import type {
 	LawId,
 	RelationIdent,
 	RosterCodec,
-	StoredRelationName
+	StoredRelationName,
+	TableConstraintKind
 } from "#compiler/plan/common.ts"
-import { defect, lawsOfConstraint, namedLaw } from "#compiler/plan/runtime.ts"
+import { defect, lawsOfConstraint, namedLaw, tableConstraintOf } from "#compiler/plan/runtime.ts"
 import type { DescribedLaw, ServedKeyLaws, ServedSnapshot } from "#compiler/plan/serve.ts"
 
 /** The names a violation reports, as the wire admitted them (wire/failure.ts serverFailure). */
@@ -94,27 +95,30 @@ export interface KeyLaws {
 /**
  * A refusal the host decides before any write statement, as PostgreSQL would refuse the same write: a same-key conflict
  * among the facts a ChangeSet adds to a stored relation, by the relation's declared name and the key's law, which the
- * key's UNIQUE constraint on the relation's table refuses.
+ * key's object on the relation's table refuses, its primary key, UNIQUE or WITHOUT OVERLAPS, described as the table's
+ * constraint map describes it.
  */
 export interface HostRefusal {
 	readonly relation: StoredRelationName
 	readonly law: LawId
-	readonly described: RecordedLaw
 }
 
 /**
  * Every law one native constraint on a table can report: of the Db's own levels, a table constraint's or a trigger's,
- * each described, in the order the installation lists them; or the laws of the levels above its object serves, as
- * those levels name them: one row check over the relation of `table`, the table it is installed on, whose refusal the
- * host judges against its own CHECKs there (runtime/write/witness.ts aboveJudgement), or any other object's, a foreign
- * key's, a key's index under every law it serves or a rule over a query's trigger, each once, in code point order of
- * their identities.
+ * by its kind (TableConstraintKind), each law described, in the order the installation lists them; or the laws of the
+ * levels above its object serves, as those levels name them: a CHECK's, installed on `table`, whose refusal the host
+ * judges against its own CHECKs there (runtime/write/witness.ts aboveJudgement), or any other object's, a foreign key's,
+ * a key's index under every law it serves or a rule over a query's trigger, each once, in code point order of their
+ * identities.
  */
 export type TableLaws =
-	| { readonly kind: "object"; readonly laws: Arr.NonEmptyReadonlyArray<DescribedLaw> }
+	| {
+			readonly kind: TableConstraintKind
+			readonly laws: Arr.NonEmptyReadonlyArray<DescribedLaw>
+	  }
 	| {
 			readonly kind: "aboveCheck"
-			readonly law: DescribedLaw<LawId, AboveLaw<RecordedLaw>>
+			readonly laws: Arr.NonEmptyReadonlyArray<DescribedLaw<LawId, AboveLaw<RecordedLaw>>>
 			readonly table: RelationIdent
 	  }
 	| AboveLaws
@@ -209,20 +213,30 @@ const ownedBy = <O, K, V>(byOwner: Map<O, Map<K, V>>, owner: O): Map<K, V> => {
 export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook): KeyLaws => {
 	const tables = new Map<RelationIdent, Map<ConstraintName, TableLaws>>()
 	const domains = new Map<DomainName, Map<ConstraintName, DomainLaws>>()
-	/** Each table constraint's name by its table and each law it discharges, the first the installation lists. */
-	const discharging = new Map<RelationIdent, Map<LawId, ConstraintName>>()
+	/** Each key's object by its table and each law it discharges, its name and that law's description: what a
+	 * same-key conflict the host decides is refused by. A key law several key objects discharge (a family member's key
+	 * beside its counted or ordered axis) is refused by the first the installation lists, the first index PostgreSQL
+	 * checks, as it creates them in that order. */
+	const keyObjects = new Map<RelationIdent, Map<LawId, RefusedLaw>>()
 	for (const c of data.constraintLaws) {
 		switch (c.kind) {
-			case "constraint": {
-				ownedBy(tables, c.owner).set(c.name, { kind: "object", laws: c.laws })
-				const byLaw = ownedBy(discharging, c.owner)
-				for (const { law } of c.laws) {
-					byLaw.getOrInsert(law, c.name)
+			case "unique": {
+				const byLaw = ownedBy(keyObjects, c.owner)
+				for (const { law, described } of c.laws) {
+					byLaw.getOrInsert(law, {
+						law: namedLaw(described),
+						id: law,
+						by: { kind: "constraint", table: c.owner, name: c.name }
+					})
 				}
+				ownedBy(tables, c.owner).set(c.name, { kind: c.kind, laws: c.laws })
 				break
 			}
+			case "check":
+			case "foreignKey":
+			case "seal":
 			case "trigger":
-				ownedBy(tables, c.owner).set(c.name, { kind: "object", laws: c.laws })
+				ownedBy(tables, c.owner).set(c.name, { kind: c.kind, laws: c.laws })
 				break
 			case "domainConstraint":
 				ownedBy(domains, c.owner).set(c.name, { kind: "domain", laws: c.laws, uses: c.uses })
@@ -239,10 +253,6 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 		rosters.set(named.code, { carrier: "code", codec })
 		rosters.set(named.bits, { carrier: "bits", codec })
 	}
-	/** Each written table's relation, by the table: what a row check above over that relation is installed on. */
-	const relationOf = new Map(
-		Arr.map([...data.tables], ([relation, table]) => [table, relation] as const)
-	)
 	/**
 	 * The laws of the levels above the Db's own an object's violation names under `owner`, the laws it serves; none
 	 * where it serves no law of theirs.
@@ -259,8 +269,9 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 		return Arr.isReadonlyArrayNonEmpty(laws) ? { kind: "above", laws } : undefined
 	}
 	/**
-	 * The laws above the Db's level a table object's violation names on `table`: one row check over the table's
-	 * relation, judged against the table's own CHECKs, or every law of the levels above it serves.
+	 * The laws above the Db's level a table object's violation names on `table`: a CHECK's, by the installed
+	 * constraint's kind, judged against the table's own CHECKs, or every law of the levels above any other object
+	 * serves.
 	 */
 	const aboveTableLaws = (
 		table: RelationIdent,
@@ -270,11 +281,8 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 		if (found === undefined) {
 			return undefined
 		}
-		const [law, ...rest] = found.laws
-		return rest.length === 0 &&
-			law.described.law.kind === "check" &&
-			law.described.law.relation === relationOf.get(table)
-			? { kind: "aboveCheck", law, table }
+		return tableConstraintOf(above.constraints, table, constraint)?.kind === "check"
+			? { kind: "aboveCheck", laws: found.laws, table }
 			: found
 	}
 	const tableOf = (relation: StoredRelationName): RelationIdent => {
@@ -286,15 +294,11 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 	}
 	const hostRefused = (refusal: HostRefusal): RefusedLaw => {
 		const table = tableOf(refusal.relation)
-		const name = discharging.get(table)?.get(refusal.law)
-		if (name === undefined) {
-			defect(`the installation installs a constraint of ${table} for its key law ${refusal.law}`)
+		const refused = keyObjects.get(table)?.get(refusal.law)
+		if (refused === undefined) {
+			defect(`the installation installs a key object of ${table} for its key law ${refusal.law}`)
 		}
-		return {
-			law: namedLaw(refusal.described),
-			id: refusal.law,
-			by: { kind: "constraint", table, name }
-		}
+		return refused
 	}
 	return {
 		schemas: new Set([...data.schemas, ...above.schemas]),

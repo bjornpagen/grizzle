@@ -645,36 +645,79 @@ export type ConstraintOwner =
 	| { readonly kind: "table"; readonly name: RelationIdent }
 	| { readonly kind: "domain"; readonly name: DomainName }
 
-/**
- * One kind of owner's constraint names, by owner, to every law a violation of the constraint can break: each law it
- * serves, once, in code point order, so the set is the constraint's whatever order its schema states its laws in.
- */
-type OwnedConstraintLaws = Readonly<
-	Record<string, Readonly<Record<string, NonEmptyReadonlyArray<LawId>>>>
->
+/** Each owner's constraint names, by owner, to what the map holds of each (`E`). */
+type Owned<E> = Readonly<Record<string, Readonly<Record<string, E>>>>
 
 /**
- * Each owner's constraint names to the laws a violation names (OwnedConstraintLaws): a table's constraints and unique
- * indexes under the table, a domain's constraints under the domain. One constraint can serve several laws (a key's
- * unique index under a count's fold and its family's counted law), and a refusal names every one of them, the rules it
- * broke among them. A write statement's refusal raises under the law's identity itself and reports no owner, so it is no
- * entry (write/refusal.ts).
+ * The kind of installed object a table constraint is, which decides how its violation is judged: a CHECK (23514), which
+ * the host judges against the rows a statement states; a key's object, a primary key, a UNIQUE, a WITHOUT OVERLAPS or a
+ * derived relation's unique index (23505, 23P01); a foreign key (23503); a sealed unit's member's seal trigger, which
+ * raises 23503 under its own name (physical/ddl/seal.ts); or a rule's trigger, whose refusal is its rule's query, which no
+ * host judges (laws/model/model.ts RuleTrigger).
+ */
+export type TableConstraintKind = "check" | "unique" | "foreignKey" | "seal" | "trigger"
+
+/**
+ * One table constraint as the map holds it: its kind, and every law a violation of it can break, each once, in code
+ * point order, so the set is the constraint's whatever order its schema states its laws in.
+ */
+export type ConstraintEntry = {
+	readonly kind: TableConstraintKind
+	readonly laws: NonEmptyReadonlyArray<LawId>
+}
+
+/**
+ * Each owner's constraint names to what a violation names (Owned): a table's constraints and unique indexes under the
+ * table, each with its kind (ConstraintEntry), a domain's constraints under the domain, each with its laws. One
+ * constraint can serve several laws (a key's unique index under a count's fold and its family's counted law), and a
+ * refusal names every one of them, the rules it broke among them. A write statement's refusal raises under the law's
+ * identity itself and reports no owner, so it is no entry (write/refusal.ts).
  */
 export type ConstraintLaws = {
-	readonly tables: OwnedConstraintLaws
-	readonly domains: OwnedConstraintLaws
+	readonly tables: Owned<ConstraintEntry>
+	readonly domains: Owned<NonEmptyReadonlyArray<LawId>>
 }
+
+/**
+ * The constraint map a migration folder's meta.json records (deploy/render/folder.ts FolderLaws), by which `grizzle
+ * migrate` names the laws a refused statement of the folder breaks: each constraint's laws alone, a table's and a
+ * domain's alike, since a refused migration statement is judged against no row.
+ */
+export type FolderConstraintLaws = {
+	readonly tables: Owned<NonEmptyReadonlyArray<LawId>>
+	readonly domains: Owned<NonEmptyReadonlyArray<LawId>>
+}
+
+/** The entry of constraint `name` under `owner` in a map by owner, when the map holds it. */
+const ownedEntry = <E>(owned: Owned<E>, owner: string, name: string): E | undefined => {
+	if (!Object.hasOwn(owned, owner)) {
+		return undefined
+	}
+	const named = owned[owner]
+	return named !== undefined && Object.hasOwn(named, name) ? named[name] : undefined
+}
+
+/** A table constraint `name` of `table` as the map holds it, its kind and laws, when the map holds it. */
+export const tableConstraintOf = (
+	laws: ConstraintLaws,
+	table: RelationIdent,
+	name: string
+): ConstraintEntry | undefined => ownedEntry(laws.tables, table, name)
+
+/** The laws a folder's constraint `name` of `owner` serves, when its map holds it (FolderConstraintLaws). */
+export const folderLawsOf = (
+	laws: FolderConstraintLaws,
+	owner: ConstraintOwner,
+	name: string
+): NonEmptyReadonlyArray<LawId> | undefined =>
+	ownedEntry(owner.kind === "table" ? laws.tables : laws.domains, owner.name, name)
 
 /** The laws the constraint `name` of `owner` serves, when the map holds it. */
 export const lawsOfConstraint = (
 	laws: ConstraintLaws,
 	owner: ConstraintOwner,
 	name: string
-): NonEmptyReadonlyArray<LawId> | undefined => {
-	const owned = owner.kind === "table" ? laws.tables : laws.domains
-	if (!Object.hasOwn(owned, owner.name)) {
-		return undefined
-	}
-	const named = owned[owner.name]
-	return named !== undefined && Object.hasOwn(named, name) ? named[name] : undefined
-}
+): NonEmptyReadonlyArray<LawId> | undefined =>
+	owner.kind === "table"
+		? ownedEntry(laws.tables, owner.name, name)?.laws
+		: ownedEntry(laws.domains, owner.name, name)

@@ -90,8 +90,8 @@ export const aRefusalOfAConstraintNamesEveryLawItServesInOneOrderWhateverOrderTh
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/model.ts",
-				original: "\t\tnamed.set(c.name, concatNonEmpty(named.get(c.name) ?? [], lawIdsOf(c)))",
-				replacement: "\t\tnamed.set(c.name, [lawIdsOf(c)[0]])",
+				original: "\t\t\t\tlaws: canonicalIds(concatNonEmpty(held?.laws ?? [], lawIdsOf(c)))\n",
+				replacement: "\t\t\t\tlaws: [lawIdsOf(c)[0]]\n",
 				why: "The constraint map keeps one law per constraint, its last entry's first, as it did, so a constraint serving the counted law and the fold's records one of them and the map property fails."
 			},
 			{

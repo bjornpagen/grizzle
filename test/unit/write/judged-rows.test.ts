@@ -297,7 +297,7 @@ export const aRefusedNestedOwnerIsNamedBreakingExactlyTheLawsAndItsWitnessIsExac
 						w,
 						bound.stated,
 						{ kind: "write", stratum: stratum.stratum, relations: [tName] },
-						{ kind: "constraint", owner: table.ident, name: refusing.name }
+						{ kind: "check", owner: table.ident, name: refusing.name }
 					)
 					assert.deepEqual(
 						judged.witness,

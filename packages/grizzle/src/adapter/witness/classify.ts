@@ -339,7 +339,8 @@ export const canonicalRefusal = (refused: BrokenLaws): BrokenLaws => {
 						kind: "above",
 						own: "every",
 						above: byIdentity(refused.above),
-						laws: byIdentity(refused.laws)
+						laws: byIdentity(refused.laws),
+						witness: refused.witness
 					}
 				: { kind: "above", own: refused.own, above: byIdentity(refused.above) }
 	}
@@ -359,9 +360,10 @@ const objectRefused = (laws: Arr.NonEmptyReadonlyArray<RefusedLaw>): BrokenLaws 
 
 /**
  * The laws a native refusal names, as the host judged it (runtime/write/witness.ts RefusedLaws): every law of its
- * table's CHECKs or of its domain's columns the stated row breaks; the CHECK PostgreSQL reported first, `broken`,
- * where no stated row breaks it or the host leaves one of its table's CHECKs unjudged; and for any other refusal the
- * laws its one object discharges that the statement can break, `broken`, decided where it is one.
+ * table's CHECKs or of its domain's columns the stated row breaks; some of its domain's laws on the row's table, where
+ * the host leaves one of the row's columns unjudged; the CHECK PostgreSQL reported first, `broken`, where no stated row
+ * breaks it or the host leaves one of its table's CHECKs unjudged; and for any other refusal the laws its one object
+ * discharges that the statement can break, `broken`, decided where it is one.
  */
 const refusedBy = (
 	laws: RefusedLaws,
@@ -369,7 +371,8 @@ const refusedBy = (
 ): BrokenLaws => {
 	switch (laws.kind) {
 		case "every":
-			return { kind: "every", laws: laws.laws }
+		case "some":
+			return laws
 		case "first":
 			return { kind: "first", laws: broken }
 		case "object":
@@ -387,33 +390,38 @@ const aboveRefused = (
 	by
 })
 
-/** Nothing said of the Db's own laws: a refusal by a level above's object other than a CHECK on a table it wrote. */
-const ownUnjudged: AboveJudgement = Object.freeze({ own: "unjudged" })
+/** Nothing said of the Db's own laws or of the row refused: a refusal by a level above's object other than a CHECK. */
+const aboveUnjudged: AboveJudgement = Object.freeze({
+	own: Object.freeze({ own: "unjudged" }),
+	witness: Object.freeze({ kind: "unreported" })
+})
 
 const unreported: Witness = Object.freeze({ kind: "unreported" })
 
 /**
  * A refusal by an object of a level above PostgreSQL named, naming every law of theirs it serves (`above`), beside what
  * the host finds of its own CHECKs there (`own`): every law of theirs the first stated row breaking one breaks,
- * witnessed by that row, or none, or nothing said.
+ * witnessed by that row, or none, or nothing said; its witness the row the object above refused, where the host finds
+ * it (AboveJudgement `witness`).
  */
 const aboveRejection = (
 	above: Arr.NonEmptyReadonlyArray<AboveRefusedLaw>,
-	own: AboveJudgement
+	judged: AboveJudgement
 ): Violation => {
+	const own = judged.own
 	switch (own.own) {
 		case "every":
 			return {
 				kind: "rejected",
-				refused: { kind: "above", own: "every", above, laws: own.laws },
-				witness: own.witness
+				refused: { kind: "above", own: "every", above, laws: own.laws, witness: own.witness },
+				witness: judged.witness
 			}
 		case "none":
 		case "unjudged":
 			return {
 				kind: "rejected",
 				refused: { kind: "above", own: own.own, above },
-				witness: unreported
+				witness: judged.witness
 			}
 	}
 }
@@ -576,7 +584,7 @@ export const violationClassifier =
 				case "above":
 					return aboveRejection(
 						Arr.map(native.laws, (law) => aboveRefused(law, by)),
-						ownUnjudged
+						aboveUnjudged
 					)
 				case "domain": {
 					const judged = written.judge({
@@ -599,19 +607,36 @@ export const violationClassifier =
 		}
 		switch (native.kind) {
 			case "aboveCheck":
-				return aboveRejection([aboveRefused(native.law, by)], written.above(native.table))
+				return aboveRejection(
+					Arr.map(native.laws, (law) => aboveRefused(law, by)),
+					written.above(native.table)
+				)
 			case "above":
 				return aboveRejection(
 					Arr.map(native.laws, (law) => aboveRefused(law, by)),
-					ownUnjudged
+					aboveUnjudged
 				)
-			case "object": {
-				const judged = written.judge({ kind: "constraint", owner: owner.name, name: constraint })
+			case "check":
+			case "unique": {
+				const discharged = objectLaws(native.laws, by)
+				const judged = written.judge(
+					native.kind === "check"
+						? { kind: "check", owner: owner.name, name: constraint }
+						: { kind: "unique", owner: owner.name, name: constraint }
+				)
 				return {
 					kind: "rejected",
-					refused: refusedBy(judged.laws, objectLaws(native.laws, by)),
+					refused: refusedBy(judged.laws, discharged),
 					witness: judged.witness
 				}
 			}
+			case "foreignKey":
+			case "seal":
+			case "trigger":
+				return {
+					kind: "rejected",
+					refused: objectRefused(objectLaws(native.laws, by)),
+					witness: unreported
+				}
 		}
 	}

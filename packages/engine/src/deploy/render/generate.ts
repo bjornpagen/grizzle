@@ -65,6 +65,7 @@ import {
 	snapshotRoot
 } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
+import type { ConstraintEntry } from "#compiler/ir/products.ts"
 import { hashedNames } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { assertFolderCreatesHeld } from "#compiler/physical/obligations/created.ts"
@@ -118,15 +119,16 @@ export type MigrationDraft = DraftOf<Omit<DraftedFolder, "name">>
 /** A draft whose folder is named `<timestamp>_<name>`, as `grizzle generate` writes it. */
 export type GenerateResult = DraftOf<DraftedFolder>
 
-/** One table's constraint names to their laws, each also under every name `swaps` builds it under on `table`. */
+/** One table's constraint names to their laws (FolderConstraintLaws), each also under every name `swaps` builds it
+ * under on `table`. */
 const builtUnder = (
 	table: string,
-	named: Readonly<Record<string, NonEmptyReadonlyArray<LawId>>>,
+	named: Readonly<Record<string, ConstraintEntry>>,
 	swaps: ReadonlyArray<Swap>
 ): Readonly<Record<string, NonEmptyReadonlyArray<LawId>>> =>
 	Object.fromEntries(
 		Object.entries(named).flatMap(
-			([name, laws]): ReadonlyArray<readonly [string, NonEmptyReadonlyArray<LawId>]> => [
+			([name, { laws }]): ReadonlyArray<readonly [string, NonEmptyReadonlyArray<LawId>]> => [
 				[name, laws],
 				...swaps
 					.filter((s) => s.table.name === table && s.of === name)
@@ -156,7 +158,11 @@ const folderLaws = (
 					...Object.entries(target.tables).map(
 						([table, named]) => [table, builtUnder(table, named, swaps)] as const
 					),
-					...Object.entries(before.tables).filter(([table]) => !Object.hasOwn(target.tables, table))
+					...Object.entries(before.tables).flatMap(([table, named]) =>
+						Object.hasOwn(target.tables, table)
+							? []
+							: [[table, builtUnder(table, named, [])] as const]
+					)
 				].toSorted(([a], [b]) => compareStrings(a, b))
 			),
 			domains: Object.fromEntries(

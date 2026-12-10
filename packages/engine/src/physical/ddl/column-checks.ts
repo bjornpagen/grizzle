@@ -136,7 +136,7 @@ export const valueCheckLaws = (
 			? []
 			: [
 					{
-						kind: "constraint",
+						kind: "check",
 						name: identifierOf(check.named(relation.name, field)),
 						owner: relation.ident,
 						laws: [

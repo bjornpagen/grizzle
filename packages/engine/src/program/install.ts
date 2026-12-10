@@ -254,11 +254,14 @@ export const installationMapOf = (schema: AnySchema): InstallationMap => {
 	const constraints = new Map<string, Array<MappedConstraint>>()
 	for (const entry of installation.constraintLaws) {
 		switch (entry.kind) {
-			case "constraint":
+			case "check":
+			case "unique":
+			case "foreignKey":
+			case "seal":
 			case "trigger": {
 				const of = constraints.get(entry.owner) ?? []
 				of.push({
-					kind: entry.kind === "constraint" ? "native" : "judged",
+					kind: entry.kind === "trigger" ? "judged" : "native",
 					constraint: entry.name,
 					laws: entry.laws.map((l) => l.law)
 				})

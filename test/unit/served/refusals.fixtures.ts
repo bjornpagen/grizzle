@@ -99,7 +99,8 @@ const keyTextGen = (codes: Codebook, type: ScalarType): Gen<string> =>
 /** What refused a statement, as the host is asked about it: its kind and every object it names. */
 const refuserText = (refuser: Refuser): string => {
 	switch (refuser.kind) {
-		case "constraint":
+		case "check":
+		case "unique":
 			return `constraint ${refuser.owner} ${refuser.name}`
 		case "domain":
 			return `domain ${refuser.domain} ${refuser.name} ${Arr.join(
@@ -119,7 +120,7 @@ const statementAt = (relations: ReadonlyArray<StoredRelationName>): WrittenAt =>
 		witness: { kind: "key", relation: "host", values: { refuser: refuserText(refuser) } },
 		laws: { kind: "object" }
 	}),
-	above: () => ({ own: "unjudged" })
+	above: () => ({ own: { own: "unjudged" }, witness: { kind: "unreported" } })
 })
 
 /** The relations a statement raising a refusal writes: one of `at` where it names some, and any of `written` beside. */
@@ -163,7 +164,10 @@ const refusalsGen =
 		const writtenTables = new Set<string>(Arr.map([...written], (r) => names.relation(r).name))
 		const constraints = Arr.flatMap(raised.constraints, (c): ReadonlyArray<Refusal> => {
 			switch (c.kind) {
-				case "constraint":
+				case "check":
+				case "unique":
+				case "foreignKey":
+				case "seal":
 				case "trigger":
 					return [
 						{

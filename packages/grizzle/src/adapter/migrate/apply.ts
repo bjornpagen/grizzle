@@ -155,7 +155,7 @@ import {
 	emitCatalog,
 	immutableTriggerName,
 	immutableTruncateTriggerName,
-	lawsOfConstraint,
+	folderLawsOf,
 	loadedModuleColumns,
 	planAdviceModule,
 	proofsIdent,
@@ -893,7 +893,7 @@ const brokenLaws = (laws: FolderLaws): ((failure: StatementFailure) => ReadonlyA
 		const owner = reportedOwner(failure, schemas)
 		return owner === undefined
 			? []
-			: (lawsOfConstraint(laws.constraintToLaw, owner, failure.constraint.name) ?? [])
+			: (folderLawsOf(laws.constraintToLaw, owner, failure.constraint.name) ?? [])
 	}
 }
 

@@ -2142,9 +2142,11 @@ export type DrawnBy = "clock" | "place" | "call"
  *   one of them the row broke, as `some` says of the Db's own, and nothing is said of any other law above. `own` is what
  *   the host finds of its own levels' CHECKs on the rows the refused statement states of that table: `every`, `laws`,
  *   every rule of them the first stated row that breaks one breaks, each judged, as the refusal would name them were no
- *   law above installed, that row the witness; `none`, every row the statement writes is a stated one and holds every
+ *   law above installed, that row its `witness`; `none`, every row the statement writes is a stated one and holds every
  *   one of them; `unjudged`, nothing is said of them: a refusal at COMMIT, by a foreign key or a rule over a query
- *   above, a row the ChangeSet does not state, or a CHECK the host cannot evaluate there. Only `every` holds `laws`.
+ *   above, a row the ChangeSet does not state, or a CHECK the host cannot evaluate there. Only `every` holds `laws` and
+ *   their witness. The outcome's own witness is the row the object above refused: where it is a CHECK, the one row of its
+ *   table the refused statement writes where the statement writes the stated rows alone, and otherwise `unreported`.
  */
 export type BrokenLaws<N extends string = string> =
 	| {
@@ -2164,6 +2166,7 @@ export type BrokenLaws<N extends string = string> =
 			readonly own: "every"
 			readonly above: readonly [AboveRefusedLaw, ...Array<AboveRefusedLaw>]
 			readonly laws: readonly [RefusedLaw<OwnLaw<N>>, ...Array<RefusedLaw<OwnLaw<N>>>]
+			readonly witness: Witness
 	  }
 	| {
 			readonly kind: "above"

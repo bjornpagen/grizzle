@@ -639,7 +639,8 @@ export type WitnessFeature =
 /** What refused a statement, as the host's witness is asked about it: its kind and the objects it names. */
 export const refuserText = (refuser: Refuser): string => {
 	switch (refuser.kind) {
-		case "constraint":
+		case "check":
+		case "unique":
 			return `constraint ${refuser.owner} ${refuser.name}`
 		case "domain":
 			return `domain ${Arr.join(
@@ -676,8 +677,8 @@ export const hostWitnessOf = (at: StatementAt, refuser: string): Witness => ({
 /** Whether an installed constraint is a table's, a constraint or a rule's trigger, rather than a domain's CHECK. */
 export const isTableConstraint = (
 	c: ConstraintLaw
-): c is Extract<ConstraintLaw, { readonly kind: "constraint" | "trigger" }> =>
-	c.kind === "constraint" || c.kind === "trigger"
+): c is Exclude<ConstraintLaw, { readonly kind: "domainConstraint" }> =>
+	c.kind !== "domainConstraint"
 
 /** The laws of a domain's uses, each once, in the order of the first use stating it. */
 export const usesLaws = (uses: ReadonlyArray<DomainUse>): ReadonlyArray<ConstraintLawOf> =>

@@ -136,7 +136,7 @@ export const enforcementProblem = (host: HostSchema, names: Names): string | und
 	const stated = new Set<LawId>(Arr.map(host.laws, (l) => l.law))
 	const unstated = new Set<LawId>(
 		Arr.flatMap(names.model.constraints, (c) =>
-			c.kind === "constraint"
+			c.kind !== "trigger"
 				? Arr.filter(
 						Arr.map(c.laws, (l) => l.law),
 						(law) => !stated.has(law)

@@ -744,7 +744,8 @@ export const reportsCheckAs = (
 		installation.names.relation(law.relation).name
 	)
 	return (
-		found?.kind === "object" && Arr.some(found.laws, (l) => sameLaw(namedLaw(l.described), law))
+		(found?.kind === "check" || found?.kind === "trigger") &&
+		Arr.some(found.laws, (l) => sameLaw(namedLaw(l.described), law))
 	)
 }
 
@@ -768,11 +769,14 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 			return []
 		}
 		switch (found.kind) {
-			case "object":
+			case "check":
+			case "unique":
+			case "foreignKey":
+			case "seal":
+			case "trigger":
 			case "domain":
 				return Arr.map(found.laws, (l) => ({ law: namedLaw(l.described), id: l.law }))
 			case "aboveCheck":
-				return [{ law: namedAbove(found.law.described), id: found.law.law }]
 			case "above":
 				return Arr.map(found.laws, (l) => ({ law: namedAbove(l.described), id: l.law }))
 		}
@@ -917,7 +921,7 @@ export const statedBy = (
 		return text.ok ? Arr.findFirstIndex(texts, (t) => t === text.value) : Option.none()
 	}
 	const seals = Arr.flatMap(installation.constraintLaws, (c) =>
-		c.kind === "constraint"
+		c.kind === "seal"
 			? Arr.flatMap(c.laws, (l) => (l.described.kind === "sealed" ? [l.described] : []))
 			: []
 	)

@@ -10,8 +10,8 @@
  * PostgreSQL refuses the described action's statement by Small, a stored S row's x past 10.
  *
  * The oracle, the specification: the host's judgement of that statement names no witness, `unreported`, whatever the
- * enumerated fact, which its own statement writes, and its laws are what the host decides with no stated row: the CHECK
- * PostgreSQL reported (`first`). The enumerated action's statement, refused by Small, is witnessed by its own fact
+ * enumerated fact, which its own statement writes, and its laws are what the host decides with no stated row: every law of
+ * Small, T's only law CHECK and so the one PostgreSQL refused by (`every`). The enumerated action's statement, refused by Small, is witnessed by its own fact
  * where it breaks Small.
  *
  * Features: the enumerated fact breaking Small, or holding it; the enumerated action written before the described one,
@@ -111,7 +111,7 @@ export const aRefusedDescribedActionsStatementIsJudgedOverItsOwnActionsFactsAlon
 					"T's witness table"
 				)
 				const small = defined(Arr.head(table.checks).pipe(Option.getOrUndefined), "Small's CHECK")
-				const refuser = { kind: "constraint", owner: table.ident, name: small.name } as const
+				const refuser = { kind: "check", owner: table.ident, name: small.name } as const
 				const strata = Arr.flatMap(strataAt(w.data.actions), ([stratum, actions]) =>
 					Arr.flatMap(actionsAt(actions), ([index, action]) =>
 						action.relation === tName ? [{ stratum, index, source: action.source.kind }] : []
@@ -137,7 +137,12 @@ export const aRefusedDescribedActionsStatementIsJudgedOverItsOwnActionsFactsAlon
 					{ kind: "unreported" },
 					"the described statement states no fact the host holds, and names none of another statement's"
 				)
-				assertVariant(ofDescribed.laws, "kind", "first", "no stated row decides the CHECK's laws")
+				assertVariant(
+					ofDescribed.laws,
+					"kind",
+					"every",
+					"T's only law CHECK decides the laws with no stated row"
+				)
 				if (breaking) {
 					const ofSlot = hostJudgement(
 						w,

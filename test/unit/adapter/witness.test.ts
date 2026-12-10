@@ -327,7 +327,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 											: hostWitnessOf(at, refuserText(refuser)),
 									laws: { kind: "object" }
 								}),
-								above: () => ({ own: "unjudged" })
+								above: () => ({ own: { own: "unjudged" }, witness: { kind: "unreported" } })
 							})
 						})
 						/**
@@ -494,14 +494,16 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 										: n.laws,
 									(l) => namedLaw(l.described)
 								),
-								witness: hostWitness(
-									isTableConstraint(n)
-										? `constraint ${n.owner} ${n.name}`
-										: `domain ${Arr.join(
+								witness: !isTableConstraint(n)
+									? hostWitness(
+											`domain ${Arr.join(
 												Arr.map(coercing, (u) => `${u.table}.${u.column}`),
 												","
 											)}`
-								)
+										)
+									: n.kind === "check" || n.kind === "unique"
+										? hostWitness(`constraint ${n.owner} ${n.name}`)
+										: { kind: "unreported" }
 							}
 						})()
 						switch (meaning.kind) {

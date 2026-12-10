@@ -303,7 +303,13 @@ export const refusedGen: Gen<Public.BrokenLaws> = (source) => {
 			{ kind: "every", laws: [first, ...rest] },
 			{ kind: "first", laws: [first, ...rest] },
 			{ kind: "some", laws: [first, second, ...rest] },
-			{ kind: "above", own: "every", above: [above, ...moreAbove], laws: [first, ...rest] },
+			{
+				kind: "above",
+				own: "every",
+				above: [above, ...moreAbove],
+				laws: [first, ...rest],
+				witness: { kind: "unreported" }
+			},
 			{ kind: "above", own: "none", above: [above, ...moreAbove] },
 			{ kind: "above", own: "unjudged", above: [above, ...moreAbove] }
 		])
@@ -355,7 +361,8 @@ export const canonicalOf = (refused: Public.BrokenLaws): Public.BrokenLaws => {
 						kind: "above",
 						own: "every",
 						above: canonicalList(refused.above),
-						laws: canonicalList(refused.laws)
+						laws: canonicalList(refused.laws),
+						witness: refused.witness
 					}
 				: { kind: "above", own: refused.own, above: canonicalList(refused.above) }
 	}

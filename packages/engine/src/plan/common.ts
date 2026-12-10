@@ -164,7 +164,8 @@ export type {
 	ParamDecl,
 	PhysicalReason,
 	RelationParamDecl,
-	StatementSpec
+	StatementSpec,
+	TableConstraintKind
 } from "#compiler/ir/products.ts"
 export { type Carrier, patternsText, type Roster, type ScalarType } from "#compiler/ir/scalar.ts"
 export type { DomainUse } from "#compiler/laws/model/model.ts"

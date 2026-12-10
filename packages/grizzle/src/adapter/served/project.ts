@@ -30,7 +30,8 @@ import {
 	servedLiveOf,
 	servedSession,
 	writesOf,
-	type Identifier
+	type Identifier,
+	type LawId
 } from "#compiler/plan/common.ts"
 import {
 	memberWire,
@@ -407,20 +408,30 @@ const roleOf = (
 	})
 
 /** One kind of owner's constraints above as a served file holds them: each one serving a law of `laws`, with those of
- * its laws alone, under its owner, an owner none of whose constraints serves one left out. */
-const reportingAbove = (
-	owned: LawsAbove["constraints"]["tables"],
-	laws: LawsAbove["laws"]
-): LawsAbove["constraints"]["tables"] =>
+ * its laws alone (`cut`, which gives none where it serves none), under its owner, an owner none of whose constraints
+ * serves one left out. */
+const reportingAbove = <E>(
+	owned: Readonly<Record<string, Readonly<Record<string, E>>>>,
+	cut: (entry: E) => E | undefined
+): Readonly<Record<string, Readonly<Record<string, E>>>> =>
 	Rec.fromEntries(
 		Arr.flatMap(Rec.toEntries(owned), ([owner, named]) => {
 			const reporting = Arr.flatMap(Rec.toEntries(named), ([name, served]) => {
-				const above = Arr.filter(served, (law) => laws.has(law))
-				return Arr.isReadonlyArrayNonEmpty(above) ? [[name, above] as const] : []
+				const kept = cut(served)
+				return kept === undefined ? [] : [[name, kept] as const]
 			})
 			return reporting.length === 0 ? [] : [[owner, Rec.fromEntries(reporting)] as const]
 		})
 	)
+
+/** Those of `served` that are laws of `laws`, none where none is. */
+const aboveOf = (
+	served: Arr.NonEmptyReadonlyArray<LawId>,
+	laws: LawsAbove["laws"]
+): Arr.NonEmptyReadonlyArray<LawId> | undefined => {
+	const above = Arr.filter(served, (law) => laws.has(law))
+	return Arr.isReadonlyArrayNonEmpty(above) ? above : undefined
+}
 
 /**
  * The laws above a login's base as its served file holds them: every level schema, the laws of the levels above, and
@@ -431,8 +442,11 @@ const reportingAbove = (
 const servedAbove = (above: LawsAbove): ServedAbove => ({
 	schemas: above.schemas,
 	constraints: {
-		tables: reportingAbove(above.constraints.tables, above.laws),
-		domains: reportingAbove(above.constraints.domains, above.laws)
+		tables: reportingAbove(above.constraints.tables, (c) => {
+			const laws = aboveOf(c.laws, above.laws)
+			return laws === undefined ? undefined : { kind: c.kind, laws }
+		}),
+		domains: reportingAbove(above.constraints.domains, (laws) => aboveOf(laws, above.laws))
 	},
 	laws: above.laws
 })

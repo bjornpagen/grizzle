@@ -265,14 +265,16 @@ const hostField = (row: JudgedRow, field: Pick<WitnessField, "name" | "writing">
 }
 
 /**
- * What refused a statement, as PostgreSQL reported it on an object of the installation's own levels: a table constraint
- * by its owner and name; a domain's CHECK by the domain and the constraint's name, and the columns it types in the
+ * What refused a statement, as PostgreSQL reported it on an object of the installation's own levels: a table's CHECK, or
+ * its key's or exclusion's object, by its owner and name, the kind its installation records of it (ir/products.ts
+ * TableConstraintKind), a foreign key, a seal or a rule's trigger being judged on no row; a domain's CHECK by the domain and the constraint's name, and the columns it types in the
  * tables the statement writes, each with the law its field states of it (DomainUse), none where the statement writes
  * none of them, since PostgreSQL names the domain and never the column. A CHECK a level above installs on a table is none of these: the host judges the statement's rows against its own CHECKs there
  * (aboveJudgement).
  */
 export type Refuser =
-	| { readonly kind: "constraint"; readonly owner: RelationIdent; readonly name: ConstraintName }
+	| { readonly kind: "check"; readonly owner: RelationIdent; readonly name: ConstraintName }
+	| { readonly kind: "unique"; readonly owner: RelationIdent; readonly name: ConstraintName }
 	| {
 			readonly kind: "domain"
 			readonly domain: DomainName
@@ -315,13 +317,20 @@ export type StatementAt =
  * - first: a table CHECK's refusal where no stated row breaks it, or where the row that breaks it has a law CHECK the
  *   host leaves unjudged, which the row may break too: the laws of the CHECK PostgreSQL tried first, which it orders
  *   by the CHECKs' installed names, an order no version keeps;
- * - object: any other refusal, a domain's where no stated row breaks it or the row that breaks it has a column the
- *   host leaves unjudged: the laws its one object discharges that the statement can break, which the classifier names,
- *   decided where there is one and `some` where there are several.
+ * - some: a domain's refusal of a row the ChangeSet states that breaks it, one of whose columns the domain types the
+ *   host leaves unjudged, which the row may break too: the laws of the domain's uses on the row's table, each once, at
+ *   least one of which the row breaks, `every` where they are one;
+ * - object: any other refusal, a unique object's and a domain's where no stated row breaks it: the laws its one object
+ *   discharges that the statement can break, which the classifier names, decided where there is one and `some` where
+ *   there are several.
  */
 export type RefusedLaws =
 	| { readonly kind: "every"; readonly laws: NonEmptyReadonlyArray<RefusedLaw> }
 	| { readonly kind: "first" }
+	| {
+			readonly kind: "some"
+			readonly laws: readonly [RefusedLaw, RefusedLaw, ...Array<RefusedLaw>]
+	  }
 	| { readonly kind: "object" }
 
 const refusedFirst: RefusedLaws = Object.freeze({ kind: "first" })
@@ -1221,22 +1230,36 @@ const domainRow = (
 	if (!isNonEmpty(broken)) {
 		return judged.some((j) => j.verdict === "unjudged") ? unjudged : holds
 	}
-	if (judged.some((j) => j.verdict === "unjudged")) {
-		return { kind: "breaks", laws: refusedByObject }
-	}
-	const once = onceByLaw(broken, (l) => l.law)
 	const by: RefusingObject = { kind: "domain", domain: refuser.domain, name: refuser.name }
-	return {
-		kind: "breaks",
-		laws: {
-			kind: "every",
-			laws: mapNonEmpty(once, (l) => ({ law: namedLaw(l.described), id: l.law, by }))
+	const refused = (
+		laws: NonEmptyReadonlyArray<ConstraintLawOf>
+	): NonEmptyReadonlyArray<RefusedLaw> =>
+		mapNonEmpty(
+			onceByLaw(laws, (l) => l.law),
+			(l) => ({ law: namedLaw(l.described), id: l.law, by })
+		)
+	if (judged.some((j) => j.verdict === "unjudged")) {
+		const [first, second, ...more] = refused([
+			broken[0],
+			...broken.slice(1),
+			...judged.map((j) => j.use.law)
+		])
+		return {
+			kind: "breaks",
+			laws:
+				second === undefined
+					? { kind: "every", laws: [first] }
+					: { kind: "some", laws: [first, second, ...more] }
 		}
 	}
+	return { kind: "breaks", laws: { kind: "every", laws: refused(broken) } }
 }
 
 /** How the host judges stated rows against `refuser` (RefuserJudge). */
-const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
+const refuserJudge = (
+	w: Witnessing,
+	refuser: Exclude<Refuser, { readonly kind: "unique" }>
+): RefuserJudge => {
 	const judge = w.judge
 	switch (refuser.kind) {
 		case "domain":
@@ -1244,13 +1267,17 @@ const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
 				row: (relation, reading) => domainRow(judge, relation, refuser, reading),
 				none: refusedByObject
 			}
-		case "constraint": {
+		case "check": {
 			const table = w.data.tables.find((r) => r.ident === refuser.owner)
-			const checks = table === undefined ? [] : lawChecks(judge, table)
-			const refusing = checks.find((c) => c.name === refuser.name)
-			if (refusing === undefined) {
-				return { row: () => unjudged, none: refusedByObject }
+			if (table === undefined) {
+				return { row: () => holds, none: refusedByObject }
 			}
+			const checks = lawChecks(judge, table)
+			const refusing = defined(
+				checks.find((c) => c.name === refuser.name),
+				`the CHECK ${refuser.name} of ${table.name}, a law CHECK its witness table lists`
+			)
+			const [only, ...others] = checks
 			return {
 				row: (relation, reading) => {
 					if (relation.ident !== refuser.owner) {
@@ -1264,7 +1291,10 @@ const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
 							}
 						: unbroken(verdict)
 				},
-				none: refusedFirst
+				none:
+					only === refusing && !isNonEmpty(others)
+						? { kind: "every", laws: brokenLaws(table, refusing, []) }
+						: refusedFirst
 			}
 		}
 	}
@@ -1315,13 +1345,20 @@ export const hostJudgement = (
 	refuser: Refuser
 ): HostJudgement => {
 	const { rows, facts } = statedFacts(w, stated, at)
-	if (refuser.kind === "constraint") {
-		for (const table of w.data.tables) {
-			const unique = table.uniques.find((u) => u.name === refuser.name)
-			if (table.ident === refuser.owner && unique !== undefined) {
-				return uniqueJudgement(w, rows, facts, table, unique)
-			}
-		}
+	if (refuser.kind === "unique") {
+		const table = w.data.tables.find((r) => r.ident === refuser.owner)
+		return table === undefined
+			? { witness: unreported, laws: refusedByObject }
+			: uniqueJudgement(
+					w,
+					rows,
+					facts,
+					table,
+					defined(
+						table.uniques.find((u) => u.name === refuser.name),
+						`the unique object ${refuser.name} of ${table.name}, which its witness table lists`
+					)
+				)
 	}
 	const judging = refuserJudge(w, refuser)
 	const judged = facts.map((fact) => ({
@@ -1346,7 +1383,7 @@ export const hostJudgement = (
  * the refusal one of them would name were the level's CHECK not installed; `none`, every row the statement writes is a
  * stated one and holds each of them; `unjudged`, the host says nothing of them.
  */
-export type AboveJudgement =
+export type OwnJudgement =
 	| {
 			readonly own: "every"
 			readonly laws: NonEmptyReadonlyArray<RefusedLaw>
@@ -1354,29 +1391,36 @@ export type AboveJudgement =
 	  }
 	| { readonly own: "none" | "unjudged" }
 
-const ownNone: AboveJudgement = Object.freeze({ own: "none" })
-const ownUnjudged: AboveJudgement = Object.freeze({ own: "unjudged" })
+/**
+ * What the host makes of a statement PostgreSQL refused by a CHECK a level above installs on `owner`'s table: what it
+ * finds of its own CHECKs there (`own`), and the witness of the row the level's CHECK refused (`witness`), the one fact of
+ * the table the statement states where it writes `every` row of its stated facts alone, which is then the only row of the
+ * table PostgreSQL could have refused, whether the host holds it whole or it is an owner written only where no stored row
+ * holds its key; else unreported, since the host holds no predicate of the level's CHECK to tell several rows apart.
+ */
+export interface AboveJudgement {
+	readonly own: OwnJudgement
+	readonly witness: Witness
+}
+
+const ownNone: OwnJudgement = Object.freeze({ own: "none" })
+const ownUnjudged: OwnJudgement = Object.freeze({ own: "unjudged" })
 
 /**
- * The host's judgement of the rows a statement PostgreSQL refused by a CHECK a level above installs on `owner`'s table
- * states there (`AboveJudgement`), in the order the statement states them: a row that holds every own CHECK passes; the
- * first that does not decides, `every` where it is a row the statement surely writes and the host judges every CHECK on
- * it, and `unjudged` where a CHECK reads what the host does not hold there or the row may not be written; where every
- * row passes, `none` exactly when the statement writes no row the ChangeSet does not state.
+ * The host's judgement of its own CHECKs on `owner`'s table over the rows a statement PostgreSQL refused by a CHECK a
+ * level above installs there states (`OwnJudgement`), in the order the statement states them: a row that holds every
+ * own CHECK passes; the first that does not decides, `every` where it is a row the statement surely writes and the host
+ * judges every CHECK on it, and `unjudged` where a CHECK reads what the host does not hold there or the row may not be
+ * written; where every row passes, `none` exactly when the statement writes no row the ChangeSet does not state.
  */
-export const aboveJudgement = (
+const ownJudgement = (
 	w: Witnessing,
-	stated: StatedRows,
-	at: StatementAt,
-	owner: RelationIdent
-): AboveJudgement => {
-	const { rows, facts } = statedFacts(w, stated, at)
-	const table = w.data.tables.find((r) => r.ident === owner)
-	const checks = table === undefined ? [] : lawChecks(w.judge, table)
+	rows: StatementFacts["rows"],
+	facts: ReadonlyArray<StatedFact>,
+	table: WitnessTable
+): OwnJudgement => {
+	const checks = lawChecks(w.judge, table)
 	for (const fact of facts) {
-		if (fact.relation.ident !== owner) {
-			continue
-		}
 		const reading = w.judge.reading(fact.relation, fact.row)
 		const verdicts = checks.map((check) => ({
 			check,
@@ -1400,6 +1444,31 @@ export const aboveJudgement = (
 		}
 	}
 	return rows === "every" ? ownNone : ownUnjudged
+}
+
+/**
+ * The host's judgement of a statement PostgreSQL refused by a CHECK a level above installs on `owner`'s table
+ * (`AboveJudgement`): of its own CHECKs there (ownJudgement), and of the row the level's CHECK refused, a written table's
+ * one stated fact where the statement writes `every` row the host judges.
+ */
+export const aboveJudgement = (
+	w: Witnessing,
+	stated: StatedRows,
+	at: StatementAt,
+	owner: RelationIdent
+): AboveJudgement => {
+	const { rows, facts } = statedFacts(w, stated, at)
+	const table = w.data.tables.find((r) => r.ident === owner)
+	if (table === undefined) {
+		return { own: rows === "every" ? ownNone : ownUnjudged, witness: unreported }
+	}
+	const owned = facts.filter((fact) => fact.relation.ident === owner)
+	const [sole, ...others] = owned
+	return {
+		own: ownJudgement(w, rows, owned, table),
+		witness:
+			rows === "every" && sole !== undefined && !isNonEmpty(others) ? sole.witness : unreported
+	}
 }
 
 /**

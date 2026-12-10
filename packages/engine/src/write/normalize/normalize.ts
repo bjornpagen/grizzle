@@ -14,7 +14,6 @@ import type {
 	HostRangeKey,
 	KeyGeneration
 } from "#compiler/runtime/write/normalize.ts"
-import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import {
 	arbiterPairs,
 	hostHeld,
@@ -91,7 +90,6 @@ export const hostChecks = (
 	keyLaws: ReadonlyArray<{
 		readonly fields: ReadonlyArray<LawField>
 		readonly law: LawId
-		readonly described: RecordedLaw
 	}>,
 	uniques: RelationUniques,
 	stamped: ReadonlyArray<Stamped>
@@ -104,7 +102,6 @@ export const hostChecks = (
 				: [
 						Object.freeze({
 							law: k.law,
-							described: k.described,
 							fields: held.map(hostKeyField),
 							compares: "every" as const
 						})
@@ -118,7 +115,6 @@ export const hostChecks = (
 				: [
 						Object.freeze({
 							law: check.law,
-							described: check.described,
 							equal: check.equal.map(hostKeyField),
 							range: { field: check.range.name, type: check.range.type },
 							compares: "every" as const
@@ -140,7 +136,6 @@ export const computedChecks = (
 	keyLaws: ReadonlyArray<{
 		readonly fields: ReadonlyArray<LawField>
 		readonly law: LawId
-		readonly described: RecordedLaw
 	}>,
 	uniques: RelationUniques,
 	computed: ReadonlyArray<Stamped>
@@ -174,7 +169,6 @@ export const computedChecks = (
 			rangeKeys.push(
 				Object.freeze({
 					law: check.law,
-					described: check.described,
 					fields: held(check.equal),
 					compares: "insert" as const
 				})

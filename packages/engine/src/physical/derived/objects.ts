@@ -73,7 +73,7 @@ const proofLaws = (model: LawModel, checked: CheckedSchema): ProofLaws => {
 	return {
 		constraints: new Map(
 			model.constraints.flatMap((c) =>
-				c.kind === "constraint" ? [[c.name, c.laws.map((l) => l.law)] as const] : []
+				c.kind === "trigger" ? [] : [[c.name, c.laws.map((l) => l.law)] as const]
 			)
 		),
 		indexes,

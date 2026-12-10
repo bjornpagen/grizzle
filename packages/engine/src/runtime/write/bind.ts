@@ -112,7 +112,7 @@ import {
 	type HostValue,
 	heldValue
 } from "#compiler/scalar/values/identity.ts"
-import type { DrawnBy, RecordedLaw, Witness } from "#compiler/types/changeset/changeset.ts"
+import type { DrawnBy, Witness } from "#compiler/types/changeset/changeset.ts"
 import type { SingleAct, StatedIn } from "#compiler/write/frontend/compile.ts"
 import type { Proposal } from "#compiler/write/insert/statement.ts"
 
@@ -242,7 +242,6 @@ interface Rejected {
 	readonly kind: "invariant-rejected"
 	readonly relation: StoredRelationName
 	readonly law: LawId
-	readonly described: RecordedLaw
 	readonly witness: Witness
 }
 
@@ -426,7 +425,6 @@ const hostRows = (
 			kind: "invariant-rejected",
 			relation: normalized.relation,
 			law: normalized.law,
-			described: normalized.described,
 			witness: normalized.witness
 		})
 	}

@@ -361,7 +361,10 @@ export const raisedBy = (
 		tables.has(owner) || Arr.some(into, (fk) => fk.owner === owner && fk.name === name)
 	const constraints = Arr.flatMap(artifacts.constraintLaws, (c): ReadonlyArray<ConstraintLaw> => {
 		switch (c.kind) {
-			case "constraint":
+			case "check":
+			case "unique":
+			case "foreignKey":
+			case "seal":
 			case "trigger":
 				return meets(c.owner, c.name) ? [c] : []
 			case "domainConstraint": {
@@ -408,7 +411,10 @@ export const raisedBy = (
 /** An installed constraint as text, which two cuts compare by: its kind, owner and name, and its laws or uses. */
 export const constraintText = (c: ConstraintLaw): string => {
 	switch (c.kind) {
-		case "constraint":
+		case "check":
+		case "unique":
+		case "foreignKey":
+		case "seal":
 		case "trigger":
 			return `${c.kind} ${c.owner} ${c.name}: ${Arr.join(
 				Arr.map(c.laws, (l) => l.law),

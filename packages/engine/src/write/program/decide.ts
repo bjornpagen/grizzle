@@ -1006,7 +1006,7 @@ const lawChecksOf = (
 	relation: Pick<RelationInfo, "ident" | "name" | "fields">
 ): ReadonlyArray<LawCheckData> => {
 	const model = laws.constraints.flatMap((c): ReadonlyArray<LawCheckData> => {
-		if (c.kind !== "constraint" || c.owner !== relation.ident) {
+		if (c.kind !== "check" || c.owner !== relation.ident) {
 			return []
 		}
 		const native = defined(

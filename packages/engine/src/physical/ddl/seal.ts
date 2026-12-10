@@ -141,7 +141,7 @@ const memberTable = (owned: Owned, relation: string): RelationIdent => {
 export const sealConstraintLaws = (owned: Owned): ReadonlyArray<TableConstraintLaw> =>
 	sealLaws(owned).flatMap((law) =>
 		law.unit.members.map((m): TableConstraintLaw => ({
-			kind: "constraint",
+			kind: "seal",
 			name: sealTriggerName,
 			owner: memberTable(owned, m.relation),
 			laws: [{ law: law.id, described: law.described }]

@@ -154,7 +154,7 @@ export const aNestedWriteUnderAStampedOwnerBindsEveryMemberWithItsOwnersStampLef
 					assert.equal(bound.kind, "invariant-rejected", "two owners of one group meet at its key")
 					if (bound.kind === "invariant-rejected") {
 						assert.deepEqual(
-							{ described: bound.described, witness: bound.witness },
+							{ described: artifacts.described.get(bound.law), witness: bound.witness },
 							{
 								described: { kind: "primaryKey", relation: "Owner", fields: ["g", "h", "s"] },
 								witness: { kind: "key", relation: "Owner", values: { g: 1, h: 7 } }

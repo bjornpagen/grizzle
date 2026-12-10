@@ -24,6 +24,7 @@ import {
 	caseGen,
 	type CheckSituation,
 	firstBreaking,
+	holdingGen,
 	judgementOf
 } from "#test/unit/write/generated-checks.fixtures.ts"
 
@@ -85,6 +86,66 @@ export const aRefusalByACheckOverAGeneratedFieldNamesTheFirstRowThatBreaksItAndE
 				original: "\t\t\t\tconst value = reading.field(test.field)\n",
 				replacement: "\t\t\t\tconst value = nullEvaluated\n",
 				why: "An endpoint CHECK's range field, a generated one among them, is read as holding nothing, so the CHECK is unjudged and the refusal names no row."
+			}
+		]
+	})
+
+/**
+ * A refusal by a table's law CHECK at no stated row (runtime/write/witness.ts refuserJudge `none`): Item's containment,
+ * its table's only law CHECK, is the one CHECK PostgreSQL could have refused by, so the refusal names every law of it;
+ * Slot's endpoint CHECKs are two, its window's and its copy's, and the refusal names the laws of the one PostgreSQL tried
+ * first. Neither has a witness: no stated row breaks it.
+ */
+export const aRefusalByATablesOnlyLawCheckAtNoStatedRowNamesEveryLawOfItAndBesideAnotherTheFirst =
+	property.exhaust(finite(holdingGen), {
+		needs: {},
+		situations: [
+			"a containment over a generated field",
+			"an endpoint CHECK over a generated range field"
+		] satisfies ReadonlyArray<Reached<CheckSituation>>,
+		check: (_, k: Case<CheckSituation>) => (c) =>
+			Effect.gen(function* () {
+				const outcome = yield* judgementOf(c)
+				assert.equal(outcome.kind, "judged", "the insert binds")
+				if (outcome.kind !== "judged") {
+					return
+				}
+				assert.deepEqual(
+					outcome.judged.witness,
+					{ kind: "unreported" },
+					"no stated row is the witness"
+				)
+				const named = outcome.judged.laws
+				assert.equal(
+					named.kind,
+					c.check === "closed" ? "every" : "first",
+					"the only law CHECK's laws, decided; of two, the first PostgreSQL tried"
+				)
+				if (named.kind === "every") {
+					assert.deepEqual(
+						Arr.map(named.laws, (l): string => l.id),
+						Arr.map(outcome.laws, (l): string => l),
+						"the laws the refusal names"
+					)
+				}
+				k.note(
+					c.check === "closed"
+						? "a containment over a generated field"
+						: "an endpoint CHECK over a generated range field"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a table's only law CHECK names every law of it; beside another, the first PostgreSQL tried"
+		},
+		box: "Item's one containment and Slot's two endpoint CHECKs, one or two rows each holding them",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/runtime/write/witness.ts",
+				original: "\t\t\t\t\tonly === refusing && !isNonEmpty(others)\n",
+				replacement: "\t\t\t\t\tfalse\n",
+				why: "A table's only law CHECK at no stated row names the laws of the CHECK PostgreSQL tried first, `first`, though no other CHECK of the table states a law: Item's containment is no longer decided."
 			}
 		]
 	})
