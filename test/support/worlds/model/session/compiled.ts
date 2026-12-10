@@ -274,7 +274,7 @@ export const createdIndexes = (
 					{
 						relation: i.relation,
 						name: i.index.name,
-						shape: [i.relation, i.method, i.keys, i.unique, i.predicate]
+						shape: [i.relation, i.method, i.keys, i.unique, i.rows]
 					}
 				]
 			: []

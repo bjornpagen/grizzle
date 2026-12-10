@@ -32,7 +32,7 @@ export const dataStepOf = (
 } =>
 	dataStepBracket(
 		Arr.map(installation.names.levels, identifierOf),
-		installation.recheck === undefined ? [] : [dataStepRecheckIn(installation.names.schema)]
+		installation.recheck === "none" ? [] : [dataStepRecheckIn(installation.names.schema)]
 	)
 
 /**

@@ -251,7 +251,7 @@ const rowsInto = (
 	values: NonEmptyReadonlyArray<Expr>,
 	from: ReadonlyArray<FromSource>,
 	where: ReadonlyArray<Expr>,
-	before: Expr | undefined
+	before: readonly [] | readonly [Expr]
 ): PlStatement => {
 	const rows = aggregated(schema, delta, deltaRowOf(schema, delta, values))
 	return {
@@ -261,10 +261,13 @@ const rowsInto = (
 				"oneRow",
 				[
 					{
-						expr:
-							before === undefined
-								? rows
-								: { kind: "binary", op: "||", left: before, right: rows, schema: undefined },
+						expr: [...before, rows].reduce((left, right): Expr => ({
+							kind: "binary",
+							op: "||",
+							left,
+							right,
+							schema: undefined
+						})),
 						alias: undefined
 					}
 				],
@@ -291,6 +294,14 @@ const imageOf = (relation: TheoryTable, side: JudgedSide): NonEmptyReadonlyArray
 }
 
 /**
+ * The transition tables a capture reads (`captured`): the one it reads its rows off, and, for an UPDATE, the other one,
+ * whose images it holds none of.
+ */
+export type CapturedRead =
+	| readonly [rows: TransitionTable]
+	| readonly [rows: TransitionTable, other: TransitionTable]
+
+/**
  * The rows of one side a statement wrote, as the array a capture appends to the transaction's log, the empty array
  * where it wrote none of them (`aggregated`): every row of the transition table `rows`, or, for an UPDATE, each row the other transition table holds
  * no row of with the same image (`imageOf`), so an UPDATE of columns no rule reads there captures nothing. Every row
@@ -303,22 +314,19 @@ export const captured = (
 	schema: string,
 	relation: TheoryTable,
 	side: JudgedSide,
-	rows: TransitionTable,
-	other: TransitionTable | undefined,
-	before: Expr | undefined
+	read: CapturedRead,
+	before: readonly [] | readonly [Expr]
 ): PlStatement => {
-	const unchanged =
-		other === undefined
-			? []
-			: [
-					notExists(
-						simpleSelect(
-							[],
-							[{ kind: "transition", table: other, alias: "r2" }],
-							mapNonEmpty(imageOf(relation, side), (c) => eq(col("r2", c), col("r1", c)))
-						)
-					)
-				]
+	const [rows, ...other] = read
+	const unchanged = other.map((o) =>
+		notExists(
+			simpleSelect(
+				[],
+				[{ kind: "transition", table: o, alias: "r2" }],
+				mapNonEmpty(imageOf(relation, side), (c) => eq(col("r2", c), col("r1", c)))
+			)
+		)
+	)
 	const values = mapNonEmpty(side.delta.columns, (c) => col("r1", c.name))
 	const [first, ...rest] =
 		side.side === "added"
@@ -362,7 +370,7 @@ export const eventRow = (
 		[defined(first, "an event row's value"), ...rest],
 		[],
 		[],
-		undefined
+		[]
 	)
 }
 
@@ -432,7 +440,7 @@ export const loggedRows = (
 			}
 		],
 		[eq(col("r1", "c2"), tag), eq(col("r2", "ctid"), col("r1", "c1"))],
-		undefined
+		[]
 	)
 
 /**
@@ -514,7 +522,7 @@ const nettedFrom = (
 				: lt(col("r2", sum), lit.int(0, types.bigint)),
 			eq(col("r2", rank), lit.int(1, types.bigint))
 		],
-		undefined
+		[]
 	)
 }
 
@@ -785,7 +793,7 @@ export const selectionsMade = (
 			attributesAt(s.delta, "r1"),
 			[unnested(deltaVariable(s.delta), "r1")],
 			s.conditions,
-			undefined
+			[]
 		)
 	/** The variables of the `at`-th grouped pass: its group's key, by its column's type, and its rows. */
 	const groupOf = (at: number) => ({
@@ -809,7 +817,7 @@ export const selectionsMade = (
 							attributesAt(delta, "r1"),
 							[unnested(rows, "r1")],
 							k.rest,
-							undefined
+							[]
 						)
 					: { kind: "assign", target: k.selection.variable, value: rows }
 			)
@@ -879,11 +887,12 @@ export const selectionsMade = (
 	}
 }
 
-/** Each of `xs`, or none where one is none. */
+/** `over` of each of `xs`, or none where one is none. */
 const everyOf = (
-	xs: NonEmptyReadonlyArray<Expr | undefined>
+	xs: NonEmptyReadonlyArray<Expr>,
+	over: (x: Expr) => Expr | undefined
 ): NonEmptyReadonlyArray<Expr> | undefined => {
-	const [first, ...rest] = xs
+	const [first, ...rest] = mapNonEmpty(xs, over)
 	const kept: Array<Expr> = []
 	for (const x of rest) {
 		if (x === undefined) {
@@ -937,7 +946,7 @@ const overDelta = (
 			case "coalesce":
 			case "greatest":
 			case "least": {
-				const args = everyOf(mapNonEmpty(x.args, over))
+				const args = everyOf(x.args, over)
 				return args === undefined ? undefined : { ...x, args }
 			}
 			case "between": {
@@ -951,15 +960,11 @@ const overDelta = (
 			case "inList": {
 				const [a, b, ...more] = x.list
 				const expr = over(x.expr)
-				const first = over(a)
 				const second = over(b)
-				const rest = everyOf([first, ...more.map(over)])
-				return expr === undefined ||
-					first === undefined ||
-					second === undefined ||
-					rest === undefined
+				const kept = everyOf([a, ...more], over)
+				return expr === undefined || second === undefined || kept === undefined
 					? undefined
-					: { ...x, expr, list: [first, second, ...rest.slice(1)] }
+					: { ...x, expr, list: [kept[0], second, ...kept.slice(1)] }
 			}
 			case "equalsAny": {
 				const expr = x.schema === undefined ? over(x.expr) : undefined

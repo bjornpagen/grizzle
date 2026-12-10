@@ -86,6 +86,7 @@ import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { definerTrigger, revokedFromPublic, revokeExecute } from "#compiler/physical/ddl/definer.ts"
 import {
+	type CapturedRead,
 	captured,
 	type RuleDelta,
 	deltaArrayType,
@@ -136,7 +137,6 @@ import type {
 	SetOf,
 	SetOperand,
 	TransitionEvent,
-	TransitionTable,
 	TriggerEvent
 } from "#compiler/sql/ast.ts"
 import {
@@ -224,8 +224,8 @@ const generatedNumber = (name: string): number | undefined => {
 /** The greatest n of a generated relation name r<n> `statement` defines, a CTE's or an alias's, 0 where it names none. */
 export const lastNumbered = (statement: OperandSelect): number => {
 	let last = 0
-	const note = (name: string | undefined): void => {
-		const n = name === undefined ? undefined : generatedNumber(name)
+	const note = (name: string): void => {
+		const n = generatedNumber(name)
 		if (n !== undefined) {
 			last = Math.max(last, n)
 		}
@@ -233,7 +233,9 @@ export const lastNumbered = (statement: OperandSelect): number => {
 	new Transform({
 		...identityHooks,
 		fromSource: (source) => {
-			note("alias" in source ? source.alias : undefined)
+			if ("alias" in source && source.alias !== undefined) {
+				note(source.alias)
+			}
 			if (source.kind === "cte") {
 				note(source.name)
 			}
@@ -482,13 +484,13 @@ const judgedStatement = (
 /**
  * Who asks a judged read's indexes (`routineRequests`): its justification, a rule's law or a stored relation's enforcement;
  * the unit its reads stand in, a whole rule's or a stored relation's upkeep's, whose key leads each request's first
- * block (`unitLead`), none for a probed rule; the relations it reads by reference, outside its unit, a stored
+ * block (`unitLead`), or "probed" for a probed rule's and a delta form's; the relations it reads by reference, outside its unit, a stored
  * relation's (ir/unit.ts StoredUnit `references`), each read at the keys its unit's rows name; and how a refusal names
  * it.
  */
 export interface Requester {
 	readonly justification: LawIndexRequest["justification"]
-	readonly unit: Unit | undefined
+	readonly unit: Unit | "probed"
 	readonly references: ReadonlyArray<string>
 	readonly display: string
 }
@@ -496,7 +498,7 @@ export interface Requester {
 /** A rule's requests' requester (`Requester`): its law, and its unit where it is whole. */
 const ruleRequester = (rule: RuleTrigger): Requester => ({
 	justification: { kind: "law", law: rule.law.id },
-	unit: rule.rule.kind === "whole" ? rule.rule.unit : undefined,
+	unit: rule.rule.kind === "whole" ? rule.rule.unit : "probed",
 	references: [],
 	display: `the whole rule ${rule.law.named.display}`
 })
@@ -526,9 +528,10 @@ const unitLead = (
 	keys: NonEmptyReadonlyArray<LawEqualityKey>
 ): NonEmptyReadonlyArray<LawKeyBlock> => {
 	const relation = target.name
-	const holder = by.references.includes(relation)
-		? undefined
-		: by.unit?.holders.find((h) => h.relation === relation)
+	const holder =
+		by.references.includes(relation) || by.unit === "probed"
+			? undefined
+			: by.unit.holders.find((h) => h.relation === relation)
 	if (holder === undefined) {
 		return [keys]
 	}
@@ -1755,7 +1758,7 @@ export const addRules = (
 		/** A delta form's requester: its reads are a probe's, led by no unit, each a lookup by the columns bound before it. */
 		const deltaRequester: Requester = {
 			justification,
-			unit: undefined,
+			unit: "probed",
 			references: u.stored.references,
 			display
 		}
@@ -2262,11 +2265,8 @@ export const addRules = (
 		)
 		/** The installed tables of `relations`, each an ordinary relation's; none where one is a stored derived relation,
 		 * whose table its fill writes. */
-		const tablesOf = (relations: NonEmptyReadonlyArray<string> | undefined): EveryRowStarts => {
-			const ordinary = relations?.every(
-				(name) => b.model.theory.relations[name]?.kind === "relation"
-			)
-			return relations !== undefined && ordinary === true
+		const tablesOf = (relations: NonEmptyReadonlyArray<string>): EveryRowStarts =>
+			relations.every((name) => b.model.theory.relations[name]?.kind === "relation")
 				? {
 						kind: "tables",
 						tables: mapNonEmpty(relations, (name) => {
@@ -2275,13 +2275,12 @@ export const addRules = (
 						})
 					}
 				: { kind: "standing" }
-		}
+		const starts =
+			r.kind === "whole"
+				? mapNonEmpty(r.unit.holders, (h) => h.relation)
+				: everyRowStarts(r, stored)
 		return {
-			starts: tablesOf(
-				r.kind === "whole"
-					? mapNonEmpty(r.unit.holders, (h) => h.relation)
-					: everyRowStarts(r, stored)
-			),
+			starts: starts === undefined ? { kind: "standing" } : tablesOf(starts),
 			query
 		}
 	}
@@ -2487,8 +2486,13 @@ export const addRules = (
 			side === "met" || !reads(side)
 				? undefined
 				: rowSides.find((s) => s.relation.name === relation.name && s.side === side)?.delta
-		const news = deltaAt("added")
-		const olds = deltaAt("removed")
+		/** The delta of `side` the probes read of the table, each of none or one. */
+		const deltasAt = (side: "added" | "removed"): ReadonlyArray<RuleDelta> => {
+			const delta = deltaAt(side)
+			return delta === undefined ? [] : [delta]
+		}
+		const news = deltasAt("added")
+		const olds = deltasAt("removed")
 		const deltas = (name: string, side: DeltaSide): DeltaRelation | undefined => {
 			const delta = name === relation.name ? deltaAt(side) : undefined
 			return delta === undefined ? undefined : deltaRelation(relation, delta)
@@ -2622,37 +2626,30 @@ export const addRules = (
 		].toSorted((x, y) => compareStrings(x.order, y.order))
 		const own = made.filter((selection) => isNonEmpty(selection.conditions))
 		const making = selectionsMade(b.schema, own)
-		/** The side's delta its record `name` fills: its row, none where the side holds no delta of the probes'. */
-		const rowOf = (delta: RuleDelta | undefined, side: ProbeSide, name: "NEW" | "OLD") =>
-			delta === undefined ? [] : [eventRow(b.schema, delta, side, record(name))]
-		const noRow = (delta: RuleDelta | undefined) =>
-			delta === undefined ? [] : [noEventRow(b.schema, delta)]
+		/** The side's deltas its record `name` fills: its row in each, none where the side holds no delta of the probes'. */
+		const rowOf = (sided: ReadonlyArray<RuleDelta>, side: ProbeSide, name: "NEW" | "OLD") =>
+			sided.map((delta) => eventRow(b.schema, delta, side, record(name)))
+		const noRow = (sided: ReadonlyArray<RuleDelta>) =>
+			sided.map((delta) => noEventRow(b.schema, delta))
 		/** An UPDATE's row on `side`: its record where its image there moved, else none. */
 		const moved = (
-			delta: RuleDelta | undefined,
+			sided: ReadonlyArray<RuleDelta>,
 			side: ProbeSide,
 			name: "NEW" | "OLD"
-		): ReadonlyArray<PlStatement> => {
-			if (delta === undefined) {
-				return []
-			}
-			const image = imageOf(side)
-			return [
-				{
-					kind: "if",
-					branches: [
-						{
-							condition: compareRows(
-								"<>",
-								mapNonEmpty(image, (c) => [field("OLD", c), field("NEW", c)] as const)
-							),
-							body: [eventRow(b.schema, delta, side, record(name))]
-						}
-					],
-					else: [noEventRow(b.schema, delta)]
-				}
-			]
-		}
+		): ReadonlyArray<PlStatement> =>
+			sided.map((delta): PlStatement => ({
+				kind: "if",
+				branches: [
+					{
+						condition: compareRows(
+							"<>",
+							mapNonEmpty(imageOf(side), (c) => [field("OLD", c), field("NEW", c)] as const)
+						),
+						body: [eventRow(b.schema, delta, side, record(name))]
+					}
+				],
+				else: [noEventRow(b.schema, delta)]
+			}))
 		const event = (op: "INSERT" | "UPDATE" | "DELETE", body: ReadonlyArray<PlStatement>) => {
 			const [first, ...rest] = body
 			return first === undefined
@@ -2676,9 +2673,10 @@ export const addRules = (
 		const ddl: readonly [PlFunction, Revoke] = definerTrigger(
 			fn,
 			[
-				...[news, olds].flatMap((delta) =>
-					delta === undefined ? [] : [{ name: delta.name, type: deltaArrayType(b.schema, delta) }]
-				),
+				...[...news, ...olds].map((delta) => ({
+					name: delta.name,
+					type: deltaArrayType(b.schema, delta)
+				})),
 				...own.map((selection) => ({
 					name: selection.variable,
 					type: deltaArrayType(b.schema, selection.delta)
@@ -2714,11 +2712,7 @@ export const addRules = (
 				reasons: why,
 				phase: "validate"
 			},
-			[
-				tableNode(b, relation),
-				...blocks.map((k) => k.node),
-				...typesOf([news, olds].flatMap((delta) => (delta === undefined ? [] : [delta])))
-			]
+			[tableNode(b, relation), ...blocks.map((k) => k.node), ...typesOf([...news, ...olds])]
 		)
 		const [u0, ...us] = [
 			...new Set(blocks.flatMap((k) => imageOf(k.side)).toSorted(compareStrings))
@@ -4179,20 +4173,24 @@ const anchorMoved = (log: JudgeLog, moveInto: string): PlStatement => ({
  * `newest` as its newest row: `INSERT INTO <log> AS r1 (__xact, __moved, __last) VALUES (pg_current_xact_id(), false, <newest>)
  * [RETURNING r1.ctid INTO <into>]`. A head holds no delta, so its making queues no judge (`anchored`).
  */
-const headMade = (log: JudgeLog, newest: string, into: string | undefined): PlStatement => {
+const headMade = (
+	log: JudgeLog,
+	newest: string,
+	into: readonly [] | readonly [string]
+): PlStatement => {
 	const insert: Insert = {
 		kind: "insert",
 		with: { kind: "none" },
 		table: log.table,
 		alias: { kind: "as", name: "r1" },
 		onConflict: { kind: "none" },
-		returning: into === undefined ? [] : [{ expr: col("r1", "ctid"), alias: undefined }],
+		returning: into.map(() => ({ expr: col("r1", "ctid"), alias: undefined })),
 		columns: [judgeLogColumns.xact, judgeLogColumns.moved, judgeLogColumns.last],
 		source: { kind: "values", rows: [[...slotKey, variable(newest)]] }
 	}
-	return into === undefined
-		? { kind: "modify", statement: insert }
-		: { kind: "into", statement: insert, into: [into] }
+	return isNonEmpty(into)
+		? { kind: "into", statement: insert, into }
+		: { kind: "modify", statement: insert }
 }
 
 /**
@@ -4359,7 +4357,7 @@ const walked = (
 								),
 								body: [
 									anchorMoved(log, judgeNames.head),
-									headMade(log, judgeNames.head, judgeNames.slot)
+									headMade(log, judgeNames.head, [judgeNames.slot])
 								]
 							}
 						],
@@ -4708,11 +4706,7 @@ const logged = (
 						call("num_nonnulls", [variable(captureNames.slot)]),
 						lit.int(0, types.integer)
 					),
-					body: [
-						anchorMoved(log, captureNames.head),
-						beside,
-						headMade(log, captureNames.row, undefined)
-					]
+					body: [anchorMoved(log, captureNames.head), beside, headMade(log, captureNames.row, [])]
 				}
 			],
 			else: []
@@ -4762,18 +4756,16 @@ const addCapture = (
 	const side = (s: ProbeSide): JudgedSide | undefined => t.sides.find((x) => x.side === s)
 	const news = side("added")
 	const olds = side("removed")
-	/** A transition table a side reads its rows off, and the other one of an UPDATE, whose images it holds none of. */
-	type Read = readonly [TransitionTable, TransitionTable | undefined]
 	/**
 	 * `side`'s array of the rows `reads` read, each a `captured` read of a transition table, the second's appended to the
 	 * first's.
 	 */
 	const into = (
 		s: JudgedSide,
-		reads: readonly [Read] | readonly [Read, Read]
+		reads: readonly [CapturedRead] | readonly [CapturedRead, CapturedRead]
 	): ReadonlyArray<PlStatement> =>
-		reads.map(([rows, other], at) =>
-			captured(b.schema, relation, s, rows, other, at === 0 ? undefined : variable(s.delta.name))
+		reads.map((read, at) =>
+			captured(b.schema, relation, s, read, at === 0 ? [] : [variable(s.delta.name)])
 		)
 	/**
 	 * An event's capture: the sides it fills, and its statements, each of `writes` into its side's array, then the logging
@@ -4783,7 +4775,7 @@ const addCapture = (
 		event: TransitionEvent,
 		writes: NonEmptyReadonlyArray<{
 			readonly side: JudgedSide
-			readonly values: readonly [Read] | readonly [Read, Read]
+			readonly values: readonly [CapturedRead] | readonly [CapturedRead, CapturedRead]
 		}>
 	): {
 		readonly event: TransitionEvent
@@ -4811,7 +4803,7 @@ const addCapture = (
 	const branches = [
 		...(news === undefined
 			? []
-			: [branch("insert", [{ side: news, values: [[transitionTables.news, undefined]] }])]),
+			: [branch("insert", [{ side: news, values: [[transitionTables.news]] }])]),
 		...(u0 === undefined
 			? []
 			: [
@@ -4836,7 +4828,7 @@ const addCapture = (
 						"delete",
 						mapNonEmpty([d0, ...ds], (s) => ({
 							side: s,
-							values: [[transitionTables.olds, undefined]] as const
+							values: [[transitionTables.olds]] as const
 						}))
 					)
 				])

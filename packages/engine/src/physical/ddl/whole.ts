@@ -53,16 +53,12 @@ const inlineSubcommand = (a: AlterTableAction): InlineSubcommand | undefined => 
 	}
 }
 
-/** The subcommands of `actions` an ALTER TABLE of their table still runs: each its CREATE TABLE states itself
- * (inlineSubcommand) goes into `created`, the subcommands of a table created whole, and every one stays where the table
- * is not created (`created` none). */
+/** The subcommands of `actions` an ALTER TABLE of their created table still runs: each its CREATE TABLE states itself
+ * (inlineSubcommand) goes into `created`, the subcommands of the table created whole. */
 export const notInline = (
 	actions: ReadonlyArray<AlterTableAction>,
-	created: Array<InlineSubcommand> | undefined
+	created: Array<InlineSubcommand>
 ): ReadonlyArray<AlterTableAction> => {
-	if (created === undefined) {
-		return actions
-	}
 	const rest: Array<AlterTableAction> = []
 	for (const a of actions) {
 		const inline = inlineSubcommand(a)
@@ -118,7 +114,8 @@ export const wholeTables = (
 			created.set(nameKey(s.table), [])
 			kept.push(s)
 		} else if (s.kind === "alterTable") {
-			const rest = notInline(s.actions, created.get(nameKey(s.table)))
+			const inline = created.get(nameKey(s.table))
+			const rest = inline === undefined ? s.actions : notInline(s.actions, inline)
 			if (isNonEmpty(rest)) {
 				kept.push(rest.length === s.actions.length ? s : { ...s, actions: rest })
 			}

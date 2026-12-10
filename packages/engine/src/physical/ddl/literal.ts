@@ -384,17 +384,18 @@ const readerOrder: Comparator<PackReader> = thenBy(
  * their contents name, so an edit of it names every one.
  */
 const readersOf = (
-	installation: Installation | undefined,
+	against: PackAgainst,
 	fn: string,
 	read: ReadonlyArray<bigint>
 ): NonEmptyReadonlyArray<PackReader> => {
-	if (installation === undefined) {
+	if (against.kind === "stated") {
 		return [{ kind: "unchecked" }]
 	}
+	const { installation } = against
 	const packs = packsOf(installation)
 	const planned = packs.get(fn)
-	/** Where the literal parts from the rows of the constant whose cells are `cells`, a pack the names read or none. */
-	const partingOf = (cells: PackConstant | undefined): Parting<CellApart> => {
+	/** Where the literal parts from the rows of the constant whose cells are `cells`, a pack the names read or "unread". */
+	const partingOf = (cells: PackConstant | "unread"): Parting<CellApart> => {
 		if (planned === undefined) {
 			return { kind: "unplanned" }
 		}
@@ -402,7 +403,7 @@ const readersOf = (
 			const cell = firstCellApart(planned.elements, read)
 			return cell === undefined ? { kind: "alike" } : { kind: "cell", cell }
 		}
-		if (cells === undefined) {
+		if (cells === "unread") {
 			return { kind: "unplanned" }
 		}
 		const position = firstPositionApart(planned.elements, read)
@@ -441,7 +442,7 @@ const readersOf = (
 	const [head, ...rest] = sortNonEmpty(
 		isNonEmpty(named)
 			? mapNonEmpty(named, readerOf)
-			: [{ kind: "unread", parts: partingOf(undefined) }],
+			: [{ kind: "unread", parts: partingOf("unread") }],
 		readerOrder
 	)
 	return rest.reduce<NonEmptyReadonlyArray<PackReader>>(
@@ -449,6 +450,12 @@ const readersOf = (
 		[head]
 	)
 }
+
+/** What a literal pack is held to (literalPackFault): the installation the schema drafts, or the digest and the row
+ * count the pack states alone. */
+export type PackAgainst =
+	| { readonly kind: "installation"; readonly installation: Installation }
+	| { readonly kind: "stated" }
 
 /**
  * A migration statement's literal pack held to its content (PackFault): none for a statement that is no literal pack,
@@ -458,7 +465,7 @@ const readersOf = (
  * given and its schema still plans that function (`readersOf`).
  */
 export const literalPackFault = (
-	installation: Installation | undefined,
+	against: PackAgainst,
 	statement: string
 ): PackFault | undefined => {
 	if (!looksLikeLiteralPack(statement)) {
@@ -483,6 +490,6 @@ export const literalPackFault = (
 	return {
 		kind: "content",
 		function: pack.function,
-		readers: readersOf(installation, pack.function, read.value)
+		readers: readersOf(against, pack.function, read.value)
 	}
 }

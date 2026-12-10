@@ -32,10 +32,10 @@ import {
 	snapshotFileName
 } from "#compiler/plan/migrate.ts"
 import type {
-	Installation as EngineInstallation,
 	CellApart,
 	KeyAt,
 	OwnerRole,
+	PackAgainst,
 	PackFault,
 	PackReader,
 	Parting
@@ -321,14 +321,6 @@ const checkTree = Effect.fn("checkTree")(function* (
 	}
 })
 
-/**
- * What a literal pack is held to (packFindings): the installation the schema drafts, or none, the digest and the row
- * count the pack states.
- */
-export type PackAgainst =
-	| { readonly kind: "installation"; readonly installation: EngineInstallation }
-	| { readonly kind: "stated" }
-
 const statedPacks: PackAgainst = { kind: "stated" }
 
 /**
@@ -420,10 +412,7 @@ export const packFindings = (
 	against: PackAgainst
 ): ReadonlyArray<CheckFinding> =>
 	Arr.flatMap(packs, (pack) => {
-		const fault = literalPackFault(
-			against.kind === "installation" ? against.installation : undefined,
-			pack.statement
-		)
+		const fault = literalPackFault(against, pack.statement)
 		return fault === undefined
 			? []
 			: [

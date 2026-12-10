@@ -651,7 +651,7 @@ export const deltaRun = (
 		 * holder its definition's rows again. */
 		const bracket = dataStepBracket(
 			c.open ? [] : [installation.names.schema],
-			installation.recheck === undefined
+			installation.recheck === "none"
 				? []
 				: [objectName(installation.names.schema, identifierOf(identity.dataStepRecheck()))]
 		)

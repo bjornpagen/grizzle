@@ -224,7 +224,12 @@ export const addImmutableGuards = (b: InstallBuilder): void => {
 		const fixed = fixedFields(relation)
 		/** The refusal of a write of the table, its message `message` and its hint `hint`. */
 		const refusal = (message: string, hint: string): PlStatement =>
-			triggerRefusal({ errcode: "insufficient_privilege", constraint: undefined, message, hint })
+			triggerRefusal({
+				errcode: "insufficient_privilege",
+				constraint: { kind: "none" },
+				message,
+				hint
+			})
 		const named = identity.immutableGuard(relation.name)
 		const fn = objectName(b.schema, b.name(named))
 		const ddl: readonly [PlFunction, Revoke] = definerTrigger(

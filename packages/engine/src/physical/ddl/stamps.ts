@@ -129,13 +129,20 @@ import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { headValue, stampClockParam, stampParams } from "#compiler/write/insert/stamp.ts"
 
 /** A head's stamp function as a grant names it and orders after it: its object, and its name with its parameters'
- * types; and, for a place's head, its table, which a role that deletes from the place's relation deletes the heads of
- * the groups it removes from (write/insert/stamp.ts placeReleases). */
+ * types; and what a role that deletes from its relation releases (`Released`). */
 export interface StampFunction {
 	readonly node: Node<"structure">
 	readonly name: FunctionName
-	readonly released: ObjectName | undefined
+	readonly released: Released
 }
+
+/**
+ * What a role that deletes from a head's relation releases of it: a place's head's table, whose heads of the groups it
+ * removes from it deletes (write/insert/stamp.ts placeReleases); nothing of a clock's.
+ */
+export type Released =
+	| { readonly kind: "table"; readonly table: ObjectName }
+	| { readonly kind: "nothing" }
 
 /** A function's argument as its body reads it, by name. */
 const argument = (p: FunctionParam): Expr => ({ kind: "plVar", name: p.name })
@@ -455,9 +462,10 @@ export const addStamps = (b: InstallBuilder): ReadonlyMap<string, ReadonlyArray<
 		const params = stampParams(head, (f) => fieldColumnType(b.names, f.type).type)
 		const fn = stampFunction(head, fnName, tableName, params)
 		const relations = headSources(instants, head).map((s) => s.relation)
+		const { level: at } = named
 		const ident = (kind: "table" | "function", of: typeof named.table | typeof named.stamp) =>
-			named.relation === undefined ? b.qualified(kind, of) : b.qualifiedOf(kind, named.relation, of)
-		const level = named.relation === undefined ? b.schemaNode : b.levelNode(named.relation)
+			at.kind === "root" ? b.qualified(kind, of) : b.qualifiedOf(kind, at.relation, of)
+		const level = at.kind === "root" ? b.schemaNode : b.levelNode(at.relation)
 		const revokeTable: Revoke = revokedFromPublic(["ALL"], { kind: "TABLE", names: [tableName] })
 		const revokeFunction: Revoke = revokedFromPublic(["EXECUTE"], {
 			kind: "FUNCTION",
@@ -490,7 +498,8 @@ export const addStamps = (b: InstallBuilder): ReadonlyMap<string, ReadonlyArray<
 				.push({
 					node,
 					name: functionNameOf(fn),
-					released: head.kind === "place" ? tableName : undefined
+					released:
+						head.kind === "place" ? { kind: "table", table: tableName } : { kind: "nothing" }
 				})
 		}
 	}

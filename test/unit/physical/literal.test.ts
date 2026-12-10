@@ -295,14 +295,14 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 						text: array.text
 					})
 					assert.equal(
-						literalPackFault(undefined, printed),
+						literalPackFault({ kind: "stated" }, printed),
 						undefined,
 						"an untampered literal holds"
 					)
 					for (const edit of editsOf(array.text, array.layout)) {
 						const read = oracleRead(edit.text, array.layout)
 						assert.deepEqual(
-							literalPackFault(undefined, restated(printed, array.text, edit.text)),
+							literalPackFault({ kind: "stated" }, restated(printed, array.text, edit.text)),
 							read.kind === "fault"
 								? { kind: "layout", function: printObjectName(fn), fault: read.fault }
 								: {
@@ -320,7 +320,7 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 					}
 					assert.deepEqual(
 						literalPackFault(
-							undefined,
+							{ kind: "stated" },
 							Str.replace(`: ${rows} rows `, `: ${rows + 1} rows `)(printed)
 						),
 						{
@@ -330,20 +330,20 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 							held: BigInt(rows)
 						}
 					)
-					assert.deepEqual(literalPackFault(undefined, Str.replace("'{", "'[")(printed)), {
+					assert.deepEqual(literalPackFault({ kind: "stated" }, Str.replace("'{", "'[")(printed)), {
 						kind: "layout",
 						function: printObjectName(fn),
 						fault: { kind: "array" }
 					})
 					assert.deepEqual(
-						literalPackFault(undefined, `${printed} || '{1}'::bigint[]`),
+						literalPackFault({ kind: "stated" }, `${printed} || '{1}'::bigint[]`),
 						{ kind: "form" },
 						"a literal joined to another is out of the form"
 					)
 					if (array.layout.kind === "payloads") {
 						assert.deepEqual(
 							literalPackFault(
-								undefined,
+								{ kind: "stated" },
 								Str.replace(
 									` of ${array.layout.points} payload codes`,
 									" of 0 payload codes"
@@ -476,7 +476,7 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 				for (const p of packs) {
 					const printed = printStatement(p)
 					assert.equal(
-						literalPackFault(installation, printed),
+						literalPackFault({ kind: "installation", installation }, printed),
 						undefined,
 						"the drafted literal holds"
 					)
@@ -500,7 +500,10 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 					}
 					const was = elementsOf(fn)
 					for (const edit of editsOf(p.text, p.layout)) {
-						const fault = literalPackFault(installation, restated(printed, p.text, edit.text))
+						const fault = literalPackFault(
+							{ kind: "installation", installation },
+							restated(printed, p.text, edit.text)
+						)
 						const read = oracleRead(edit.text, p.layout)
 						if (read.kind === "fault") {
 							assert.deepEqual(

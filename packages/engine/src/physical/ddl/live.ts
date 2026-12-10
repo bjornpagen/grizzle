@@ -99,7 +99,7 @@ const identityOf = (b: InstallBuilder, table: LiveTable): "key" | "full" => {
 
 /** The object that creates a footprint table: an authored relation's table, or a stored derived relation's. */
 const footprintTable = (b: InstallBuilder, table: LiveTable): Node<"setup" | "structure"> => {
-	const node = b.readObject(table.relation)
+	const [node] = b.readObjects(table.relation)
 	if (node === undefined) {
 		defect(`the table of the footprint relation ${table.relation}`)
 	}

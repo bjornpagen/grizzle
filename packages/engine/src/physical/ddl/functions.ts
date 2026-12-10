@@ -259,13 +259,13 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 			}
 			const { variant } = base
 			const domain = b.names.variantDomain(variant.name)
-			const node = b.typeNamed(domain)
-			if (node === undefined) {
+			const created = b.typeNamed(domain)
+			if (created.kind === "absent") {
 				missing(
 					`function ${fn.name}'s variant ${variant.name}, which a relation of the schema holds`
 				)
 			}
-			used.push(node)
+			used.push(created.node)
 			const layout = variantAttributes(variant, b.names.codes)
 			const arm = layout.find((a) => a.handle === spelling.handle)
 			if (arm === undefined) {

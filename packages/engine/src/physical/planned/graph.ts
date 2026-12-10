@@ -37,6 +37,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
 import { canonicalTextOf, unwrap } from "#compiler/core/canonical.ts"
 import { type ContentKey, contentCensus, contentDigest } from "#compiler/core/identity.ts"
+import { Lazy } from "#compiler/core/lazy.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
@@ -407,12 +408,20 @@ const tgOp: { readonly [K in PlannedEventKind]: string } = {
 }
 
 /**
- * Whether an IF condition holds of a trigger fired by `event`: true or false where it compares TG_OP with a text
- * literal, none where the event does not decide it, a function no trigger fires among them.
+ * How a body runs (see the header): as a trigger fired by `event` on `table`, or as a call, where no event decides its
+ * tests of TG_OP and no row of a relation is the trigger's.
  */
-const decided = (condition: Expr, event: PlannedEventKind | undefined): boolean | undefined => {
+type Runner =
+	| { readonly kind: "trigger"; readonly event: PlannedEventKind; readonly table: string }
+	| { readonly kind: "call" }
+
+/**
+ * Whether an IF condition holds of a body run by `runner`: true or false where a trigger runs it and it compares TG_OP
+ * with a text literal, none where the event does not decide it or a call runs it.
+ */
+const decided = (condition: Expr, runner: Runner): boolean | undefined => {
 	if (
-		event === undefined ||
+		runner.kind === "call" ||
 		condition.kind !== "binary" ||
 		condition.op !== "=" ||
 		condition.left.kind !== "plSpecial" ||
@@ -422,7 +431,7 @@ const decided = (condition: Expr, event: PlannedEventKind | undefined): boolean 
 	) {
 		return undefined
 	}
-	return condition.right.value.value === tgOp[event]
+	return condition.right.value.value === tgOp[runner.event]
 }
 
 /** A body's or a constant's walk: the identities of the queries it plans and what they reach, and what it reaches
@@ -455,7 +464,10 @@ class BodyQuery {
 	readonly #parts: ReadonlyArray<unknown>
 	readonly #value: unknown
 	readonly #row: boolean
-	readonly #identities = new Map<string | undefined, string>()
+	/** Its identity where it reads no row of a trigger's relation, or a call runs it: one on every relation. */
+	readonly #unrowed = new Lazy<string>()
+	/** Its identity on each relation a trigger that runs it is on, where it reads a row of it. */
+	readonly #rowed = new Map<string, string>()
 
 	constructor(parts: ReadonlyArray<unknown>, value: unknown, row: boolean) {
 		this.#parts = parts
@@ -463,19 +475,17 @@ class BodyQuery {
 		this.#row = row
 	}
 
-	/** Its identity where a trigger on `table` runs its body, or a call runs it where `table` is none (see the header). */
-	identity(table: string | undefined): string {
-		const on = this.#row ? table : undefined
-		const known = this.#identities.get(on)
+	/** Its identity where `runner` runs its body (see the header). */
+	identity(runner: Runner): string {
+		if (!this.#row || runner.kind === "call") {
+			return this.#unrowed.read(() => identityOf([...this.#parts, this.#value]))
+		}
+		const known = this.#rowed.get(runner.table)
 		if (known !== undefined) {
 			return known
 		}
-		const made = identityOf([
-			...this.#parts,
-			...(on === undefined ? [] : [["row", on]]),
-			this.#value
-		])
-		this.#identities.set(on, made)
+		const made = identityOf([...this.#parts, ["row", runner.table], this.#value])
+		this.#rowed.set(runner.table, made)
 		return made
 	}
 }
@@ -488,13 +498,25 @@ interface Run {
 	readonly reach: Reach
 }
 
-/** An IF of a body: each branch's condition, the test of the judge's deltas it is where it is one (`holdsOf`), the run
- * of its condition's query (conditionRun) and its body; its ELSE. */
+/** An IF of a body: each branch's condition, the run of its condition's query (conditionRun) and its body; its ELSE. */
 interface Branching {
 	readonly kind: "if"
 	readonly branches: ReadonlyArray<{
 		readonly condition: Expr
-		readonly holds: PlannedHolds | undefined
+		readonly conditionRun: Run
+		readonly body: Outline
+	}>
+	readonly else: Outline
+}
+
+/**
+ * An IF whose every condition is a test of the judge's deltas (`holdsOf`): each branch's test, the run of its
+ * condition's query (conditionRun) and its body; its ELSE.
+ */
+interface DeltasBranching {
+	readonly kind: "deltas"
+	readonly branches: ReadonlyArray<{
+		readonly holds: PlannedHolds
 		readonly conditionRun: Run
 		readonly body: Outline
 	}>
@@ -618,7 +640,10 @@ const holdsOf = (
  * A PL/pgSQL body as its walks meet it (`outlineOf`): its runs and its IFs in its order, so the walk of each event a
  * trigger of it fires for chooses the runs it meets (`walkOutline`), every query of them canonical already.
  */
-type Outline = ReadonlyArray<Run | Branching>
+type Outline = ReadonlyArray<Run | Branching | DeltasBranching>
+
+/** The tag a judge's loop over the walked tags runs a body at (`dispatchedAt`), or "undispatched" outside such a loop. */
+type Dispatch = bigint | "undispatched"
 
 /**
  * The outline of PL/pgSQL function `fn`'s printed body (`Outline`): every query it may plan (see the header), each made
@@ -698,10 +723,10 @@ const outlineOf = (
 	/** The outline of statements `list`: each of its IFs, and each run of the statements between them. */
 	/**
 	 * The tag a judge's loop over the walked tags runs its body at, which decides each of its `<variable> < <n>` tests
-	 * (rules.ts dispatched); none outside such a loop.
+	 * (rules.ts dispatched), or "undispatched" outside such a loop.
 	 */
-	const dispatchedAt = (condition: Expr, tag: bigint | undefined): boolean | undefined =>
-		tag !== undefined &&
+	const dispatchedAt = (condition: Expr, tag: Dispatch): boolean | undefined =>
+		tag !== "undispatched" &&
 		within.kind === "other" &&
 		condition.kind === "binary" &&
 		condition.op === "<" &&
@@ -711,8 +736,8 @@ const outlineOf = (
 		condition.right.value.kind === "int"
 			? tag < condition.right.value.value
 			: undefined
-	const outline = (list: ReadonlyArray<PlStatement>, dispatchTag: bigint | undefined): Outline => {
-		const steps: Array<Run | Branching> = []
+	const outline = (list: ReadonlyArray<PlStatement>, dispatchTag: Dispatch): Outline => {
+		const steps: Array<Run | Branching | DeltasBranching> = []
 		let queries: Array<BodyQuery> = []
 		let raises: Array<ReadonlyArray<BodyQuery>> = []
 		let reach = new ReachOf()
@@ -755,23 +780,28 @@ const outlineOf = (
 						return statements(taken ? only.body : s.else)
 					}
 					ended()
-					steps.push({
-						kind: "if",
-						branches: s.branches.map((branch) => ({
-							condition: branch.condition,
-							holds: holdsOf(branch.condition, deltaVariables, within),
-							conditionRun: {
-								kind: "run",
-								queries: executed(branch.condition)
-									? [bodyQuery("expr", (t) => t.expr(branch.condition), { kind: "read" })]
-									: [],
-								raises: [],
-								reach: new ReachOf().expr(branch.condition).reach()
-							},
-							body: outline(branch.body, dispatchTag)
-						})),
-						else: outline(s.else, dispatchTag)
+					const branches = s.branches.map((branch) => ({
+						condition: branch.condition,
+						conditionRun: {
+							kind: "run" as const,
+							queries: executed(branch.condition)
+								? [bodyQuery("expr", (t) => t.expr(branch.condition), { kind: "read" })]
+								: [],
+							raises: [],
+							reach: new ReachOf().expr(branch.condition).reach()
+						},
+						body: outline(branch.body, dispatchTag)
+					}))
+					const tested = branches.flatMap(({ condition, conditionRun, body }) => {
+						const holds = holdsOf(condition, deltaVariables, within)
+						return holds === undefined ? [] : [{ holds, conditionRun, body }]
 					})
+					const otherwise = outline(s.else, dispatchTag)
+					steps.push(
+						tested.length === branches.length
+							? { kind: "deltas", branches: tested, else: otherwise }
+							: { kind: "if", branches, else: otherwise }
+					)
 					return
 				}
 				case "assign":
@@ -795,10 +825,9 @@ const outlineOf = (
 					ended()
 					for (const [tag, holds] of within.walked) {
 						steps.push({
-							kind: "if",
+							kind: "deltas",
 							branches: [
 								{
-									condition: { kind: "plVar", name: within.variable },
 									holds,
 									conditionRun: {
 										kind: "run",
@@ -882,7 +911,7 @@ const outlineOf = (
 		ended()
 		return steps
 	}
-	return outline(printed.body.body, undefined)
+	return outline(printed.body.body, "undispatched")
 }
 
 /** What every one of `reaches` reaches, at once. */
@@ -898,19 +927,21 @@ const joined = (reaches: ReadonlyArray<Reach>): Reach => ({
  * none (see the header): every run it meets, an IF's branches tested in turn, the body of each the event does not
  * decide against, until one the event decides holds, and its ELSE where none does.
  */
-const walkOutline = (
-	outline: Outline,
-	event: PlannedEventKind | undefined,
-	table: string | undefined
-): Walked => {
+const walkOutline = (outline: Outline, runner: Runner): Walked => {
 	const met: Array<Run> = []
 	const guarded: Array<{ readonly when: PlannedHolds; readonly walked: Walked }> = []
 	const walk = (steps: Outline): void => {
 		for (const step of steps) {
-			if (step.kind === "run") {
-				met.push(step)
-			} else {
-				branching(step)
+			switch (step.kind) {
+				case "run":
+					met.push(step)
+					break
+				case "if":
+					branching(step)
+					break
+				case "deltas":
+					decidedByDeltas(step)
+					break
 			}
 		}
 	}
@@ -919,34 +950,25 @@ const walkOutline = (
 	 * the negation of every condition before it, the ELSE by the negation of them all, so a call takes the bodies whose
 	 * guard its writes may make hold (PlannedReach `guarded`).
 	 */
-	const decidedByDeltas = (step: Branching): boolean => {
-		const tests = step.branches.map((b) => b.holds)
-		if (!tests.every((h) => h !== undefined)) {
-			return false
-		}
+	const decidedByDeltas = (step: DeltasBranching): void => {
 		const negated: Array<PlannedHolds> = []
-		for (const [at, branch] of step.branches.entries()) {
+		for (const branch of step.branches) {
 			met.push(branch.conditionRun)
-			const holds = defined(tests[at], "a branch's test of the judge's deltas")
 			guarded.push({
-				when: { kind: "and", of: [...negated, holds] },
-				walked: walkOutline(branch.body, event, table)
+				when: { kind: "and", of: [...negated, branch.holds] },
+				walked: walkOutline(branch.body, runner)
 			})
-			negated.push({ kind: "not", of: holds })
+			negated.push({ kind: "not", of: branch.holds })
 		}
 		guarded.push({
 			when: { kind: "and", of: negated },
-			walked: walkOutline(step.else, event, table)
+			walked: walkOutline(step.else, runner)
 		})
-		return true
 	}
 	const branching = (step: Branching): void => {
-		if (decidedByDeltas(step)) {
-			return
-		}
 		for (const branch of step.branches) {
 			met.push(branch.conditionRun)
-			const holds = decided(branch.condition, event)
+			const holds = decided(branch.condition, runner)
 			if (holds !== false) {
 				walk(branch.body)
 			}
@@ -958,9 +980,9 @@ const walkOutline = (
 	}
 	walk(outline)
 	return {
-		identities: met.flatMap((run) => run.queries.map((q) => q.identity(table))),
+		identities: met.flatMap((run) => run.queries.map((q) => q.identity(runner))),
 		raises: met.flatMap((run) =>
-			run.raises.map((options) => options.map((q) => q.identity(table)))
+			run.raises.map((options) => options.map((q) => q.identity(runner)))
 		),
 		reach: joined(met.map((run) => run.reach)),
 		guarded
@@ -1047,6 +1069,11 @@ class Indexed {
 	/** What a role's read of each relation reaches beyond its rows: a view's query and a table's policies' filters. */
 	readonly reads = new Map<string, ReachOf>()
 	readonly triggers: Array<TriggerShape> = []
+
+	/** The columns of the table of printed name `table`, none where the graph holds no shape of it. */
+	columnsOf(table: string): ReadonlyArray<ColumnDef> {
+		return this.tables.get(table)?.columns ?? []
+	}
 
 	shape(name: ObjectName): TableShape {
 		const key = printObjectName(name)
@@ -1225,13 +1252,16 @@ class Indexed {
 	}
 }
 
-/** The columns of a table whose assignment can change one of `columns`: each, and every column a generated one reads. */
+/**
+ * The columns of a table of columns `shaped` (Indexed `columnsOf`) whose assignment can change one of `columns`: each,
+ * and every column a generated one reads.
+ */
 const assignedThrough = (
-	shape: TableShape | undefined,
+	shaped: ReadonlyArray<ColumnDef>,
 	columns: ReadonlyArray<string>
 ): ReadonlyArray<string> => {
 	const out = new Set(columns)
-	for (const c of shape?.columns ?? []) {
+	for (const c of shaped) {
 		if (columns.includes(c.name)) {
 			for (const read of generationColumns(c.generated)) {
 				out.add(read)
@@ -1250,7 +1280,7 @@ const referenceTriggers = (
 	child: string,
 	childShape: TableShape,
 	fk: ForeignKey,
-	parentShape: TableShape | undefined
+	parentColumns: ReadonlyArray<ColumnDef>
 ): ReadonlyArray<{ readonly table: string; readonly trigger: WalkedTrigger }> => {
 	const parent = printObjectName(fk.references)
 	const fkColumns = fk.columns.map((c) => c.column)
@@ -1278,7 +1308,7 @@ const referenceTriggers = (
 			table: child,
 			trigger: {
 				event: "update",
-				columns: assignedThrough(childShape, fkColumns),
+				columns: assignedThrough(childShape.columns, fkColumns),
 				fires,
 				capture: false,
 				walked: check
@@ -1292,7 +1322,7 @@ const referenceTriggers = (
 			table: parent,
 			trigger: {
 				event: "update",
-				columns: assignedThrough(parentShape, pkColumns),
+				columns: assignedThrough(parentColumns, pkColumns),
 				fires,
 				capture: false,
 				walked: noAction
@@ -1346,7 +1376,7 @@ export const plannedGraph = (
 		)
 		outlines.set(name, outline)
 		if (fn.returns !== "trigger") {
-			functions.set(name, { kind: "definer", walked: walkOutline(outline, undefined, undefined) })
+			functions.set(name, { kind: "definer", walked: walkOutline(outline, { kind: "call" }) })
 		}
 	}
 	for (const [name, reach] of indexed.sqlFunctions) {
@@ -1372,10 +1402,10 @@ export const plannedGraph = (
 		for (const { event, columns } of shape.events) {
 			attach(shape.table, {
 				event,
-				columns: assignedThrough(indexed.tables.get(shape.table), columns),
+				columns: assignedThrough(indexed.columnsOf(shape.table), columns),
 				fires: firesOf(shape.kind),
 				capture: shape.kind === "capture",
-				walked: walkOutline(outline, event, shape.table)
+				walked: walkOutline(outline, { kind: "trigger", event, table: shape.table })
 			})
 		}
 	}
@@ -1388,7 +1418,7 @@ export const plannedGraph = (
 				child,
 				shape,
 				fk,
-				indexed.tables.get(printObjectName(fk.references))
+				indexed.columnsOf(printObjectName(fk.references))
 			)) {
 				attach(table, trigger)
 			}
@@ -1455,8 +1485,7 @@ export const plannedGraph = (
 		keys.push({ key, canonical, display: `the planned reach ${canonical}` })
 		return key
 	}
-	const reached = (reach: Reach | undefined): PlannedReachKey =>
-		planned(unguarded([], reach ?? new ReachOf().reach()))
+	const reached = (reach: Reach): PlannedReachKey => planned(unguarded([], reach))
 	const relationNames = new Set([
 		...indexed.tables.keys(),
 		...indexed.reads.keys(),
@@ -1480,8 +1509,8 @@ export const plannedGraph = (
 				[
 					name,
 					{
-						read: reached(indexed.reads.get(name)?.reach()),
-						row: reached(rows.get(name)),
+						read: reached((indexed.reads.get(name) ?? new ReachOf()).reach()),
+						row: reached(rows.get(name) ?? new ReachOf().reach()),
 						triggers: (triggers.get(name) ?? []).map((t): PlannedTrigger => ({
 							event: t.event,
 							columns: t.columns,

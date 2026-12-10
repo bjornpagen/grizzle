@@ -346,11 +346,11 @@ const called = (
  * expression, of the column's type, and a partial one's selection, a boolean, and expression apart. */
 export const rowGeneration = (
 	scope: RowScope,
-	generated: StoredGeneration | undefined,
+	generated: StoredGeneration,
 	type: TypeRef,
 	install: (fn: RowFunction) => void
-): StoredGeneration | undefined => {
-	switch (generated?.kind) {
+): StoredGeneration => {
+	switch (generated.kind) {
 		case "stored":
 			return { kind: "stored", expr: rowExpression(scope, generated.expr, type, install) }
 		case "partial":
@@ -359,8 +359,6 @@ export const rowGeneration = (
 				when: rowExpression(scope, generated.when, types.boolean, install),
 				expr: rowExpression(scope, generated.expr, type, install)
 			}
-		case undefined:
-			return generated
 	}
 }
 

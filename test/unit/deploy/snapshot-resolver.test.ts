@@ -116,8 +116,8 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 						`the installation's index ${name}`
 					)
 				for (const r of access) {
-					const own = landedOn(installation.resolve.index(r, undefined))
-					const recorded = landedOn(resolve.index(r, undefined))
+					const own = landedOn(installation.resolve.index(r, "planning"))
+					const recorded = landedOn(resolve.index(r, "planning"))
 					assert.deepEqual(
 						{
 							name: recorded.name,
@@ -144,7 +144,7 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 					c.note("a lookup resolved to an index the specification admits")
 				}
 				for (const r of access) {
-					const needs = landedOn(installation.resolve.index(r, undefined)).stores
+					const needs = landedOn(installation.resolve.index(r, "planning")).stores
 					assert.equal(
 						resolve.pinned(r, needs),
 						installation.resolve.pinned(r, needs),
@@ -152,7 +152,7 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 					)
 					c.note("a bitmap read's pin read through the snapshot")
 				}
-				const key = indexNamed(landedOn(resolve.index(unplannedKeyRead, undefined)).name.name)
+				const key = indexNamed(landedOn(resolve.index(unplannedKeyRead, "planning")).name.name)
 				assert.ok(
 					key.index.kind === "installed" &&
 						key.unique &&
@@ -161,12 +161,12 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 				)
 				c.note("a key read no request planned resolved")
 				assert.equal(
-					resolve.index(unservedRead, undefined).kind,
+					resolve.index(unservedRead, "planning").kind,
 					"unserved",
 					"a read no index of the installation serves lands on none through the snapshot"
 				)
 				assert.equal(
-					installation.resolve.index(unservedRead, undefined).kind,
+					installation.resolve.index(unservedRead, "planning").kind,
 					"unserved",
 					"a read no index of the installation serves lands on none through its own resolver"
 				)

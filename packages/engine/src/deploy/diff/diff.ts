@@ -1498,7 +1498,7 @@ class Differ {
 		actions: NonEmptyReadonlyArray<AlterTableAction>
 	): void {
 		const created = slot === "structure" ? this.created.get(nameKey(table)) : undefined
-		const altering = notInline(actions, created?.inline)
+		const altering = created === undefined ? actions : notInline(actions, created.inline)
 		if (isNonEmpty(altering)) {
 			this.altered(slot, table, altering)
 		}
@@ -3233,7 +3233,7 @@ class Differ {
 		writes: ReadonlySet<StoredColumnKey>
 	): ReadonlyArray<LawId> {
 		const r = this.input.installation.recheck
-		if (r === undefined) {
+		if (r === "none") {
 			return []
 		}
 		const meets = (reads: Iterable<StoredColumnKey>): boolean =>

@@ -87,7 +87,7 @@ export const aDataStepReadsThroughTheKeyThatHoldsTheColumnsItReads = property.ex
 				file: "packages/engine/src/deploy/render/advise.ts",
 				original: "\t\t\t\tresolve: resolverOf(standing, installedAs)\n",
 				replacement:
-					"\t\t\t\tresolve: { ...resolverOf(standing, installedAs), index: (request) => resolverOf(standing, installedAs).index(request, undefined) }\n",
+					'\t\t\t\tresolve: { ...resolverOf(standing, installedAs), index: (request) => resolverOf(standing, installedAs).index(request, "planning") }\n',
 				why: "A step's read lands by its request alone: the step reading S's b reads S through the key over (ref, a), the request's own landing, with a heap fetch for each row, where the key over (ref, b) holds every column it reads."
 			}
 		]

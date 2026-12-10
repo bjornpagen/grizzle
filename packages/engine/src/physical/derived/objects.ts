@@ -338,14 +338,7 @@ const viewObjects = (
 			reasons: [enforcement(`derived relation ${name}`), ...primaryPlan.reasons],
 			phase: "structure"
 		},
-		[
-			b.levelNode(name),
-			...a.reads.flatMap((read) => {
-				const from = b.readObject(read)
-				return from === undefined ? [] : [from]
-			}),
-			...usedNodes(use)
-		]
+		[b.levelNode(name), ...a.reads.flatMap((read) => b.readObjects(read)), ...usedNodes(use)]
 	)
 
 	/** Each key with the object that installs its index. */

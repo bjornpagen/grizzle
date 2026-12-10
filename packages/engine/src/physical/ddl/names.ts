@@ -618,8 +618,8 @@ export const headIdentities = (
 	readonly table: Identity<"head" | "unitHead">
 	readonly key: Identity<"headKey" | "unitHeadKey">
 	readonly stamp: Identity<"stamp" | "unitStamp">
-	/** The relation whose level's schema holds its objects, none for a unit's head, which the root's schema holds. */
-	readonly relation: string | undefined
+	/** The level whose schema holds its objects: its relation's, or the root's for a unit's head. */
+	readonly level: HeadLevel
 } => {
 	switch (named.kind) {
 		case "field":
@@ -627,17 +627,22 @@ export const headIdentities = (
 				table: identity.head(named.relation, named.field),
 				key: identity.headKey(named.relation, named.field),
 				stamp: identity.stamp(named.relation, named.field),
-				relation: named.relation
+				level: { kind: "relation", relation: named.relation }
 			}
 		case "unit":
 			return {
 				table: identity.unitHead(named.unit),
 				key: identity.unitHeadKey(named.unit),
 				stamp: identity.unitStamp(named.unit),
-				relation: undefined
+				level: { kind: "root" }
 			}
 	}
 }
+
+/** The level a head's objects stand in (headIdentities): its relation's, or the root's. */
+export type HeadLevel =
+	| { readonly kind: "relation"; readonly relation: string }
+	| { readonly kind: "root" }
 
 /** The installed names of one schema, gathered under the PostgreSQL schema the installation targets, so the installer,
  * the grants and the query lowerings (`PhysicalNames`) address one set of objects. Every name is minted at the naming
@@ -667,8 +672,8 @@ export const installNames = (input: NamesInput): InstallNames => {
 	const levelOf = (relation: string): Identity<"schema"> =>
 		installedAt(levels, levelIndexOf(relation))
 	/** The schema a head's objects stand in (headIdentities): its relation's level's, or the root's. */
-	const headSchema = (relation: string | undefined): string =>
-		identifierOf(relation === undefined ? installation : levelOf(relation))
+	const headSchema = (level: HeadLevel): string =>
+		identifierOf(level.kind === "root" ? installation : levelOf(level.relation))
 	/**
 	 * Each declared domain, minted once from its definition's digest: an inner domain's is read while an outer one's
 	 * is spelled.
@@ -802,11 +807,11 @@ export const installNames = (input: NamesInput): InstallNames => {
 		rosterConstants: constantsOf,
 		head: (head) => {
 			const named = headIdentities(head)
-			return { schema: headSchema(named.relation), name: identifierOf(named.table) }
+			return { schema: headSchema(named.level), name: identifierOf(named.table) }
 		},
 		stamp: (head) => {
 			const named = headIdentities(head)
-			return { schema: headSchema(named.relation), name: identifierOf(named.stamp) }
+			return { schema: headSchema(named.level), name: identifierOf(named.stamp) }
 		},
 		primaryKey: (relation) => {
 			const r = relationOf(owned, relation)

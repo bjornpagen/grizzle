@@ -689,7 +689,7 @@ export const aReadTwoIndexesServeAlikeLandsOnTheOneHoldingEveryColumnItReadsInEv
 					`a read of (${Arr.join(needs, ", ")}) through the index it lands on is index-only`
 				)
 				assert.equal(
-					landedOn(installation.resolve.index(lookup, undefined)).name.name,
+					landedOn(installation.resolve.index(lookup, "planning")).name.name,
 					named("c, d"),
 					"the lookup on c resolved with no columns it reads, as planning lands it, lands on the set's first index, (c, d)"
 				)
@@ -703,7 +703,7 @@ export const aReadTwoIndexesServeAlikeLandsOnTheOneHoldingEveryColumnItReadsInEv
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
-					"\t\tmapInput(\n\t\t\tcompareBooleans,\n\t\t\t(c: InstalledIndex) => needs !== undefined && !onlyIndex(c.ref, needs)\n\t\t),\n",
+					'\t\tmapInput(\n\t\t\tcompareBooleans,\n\t\t\t(c: InstalledIndex) => needs !== "planning" && !onlyIndex(c.ref, needs)\n\t\t),\n',
 				replacement: "",
 				why: "A landing reads no read's columns, as it did at 28ef03b0: the set's one order breaks the tie alone, and the lookup reading e lands on (c, d), which holds no e, in every arrival order."
 			}
@@ -779,15 +779,15 @@ export const aBitmapReadIsReadThroughItsSearchsLandingExactlyWhereNoOtherIndexOf
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
-					"\t\tstanding.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))\n",
+					'\t\tstanding.every((index) => index.rows.kind === "every" && !onlyIndex(index.ref, needs))\n',
 				replacement: "\t\tstanding.every((index) => !onlyIndex(index.ref, needs))\n",
 				why: "A partial index held no path of the read: PostgreSQL scans one whole for a bitmap wherever the read's conditions imply its predicate, which coverage proves nothing of, and the read is held to its landing's bitmap beside Rack's partial index of e."
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
-					"\t\tstanding.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))\n",
-				replacement: "\t\tstanding.every((index) => index.predicate === undefined)\n",
+					'\t\tstanding.every((index) => index.rows.kind === "every" && !onlyIndex(index.ref, needs))\n',
+				replacement: '\t\tstanding.every((index) => index.rows.kind === "every")\n',
 				why: "An index storing every column the read reads held no path of it: an index-only scan of (c) whole answers the search of c that reads c alone (check_index_only), and the read is held to its bitmap."
 			},
 			{
@@ -921,7 +921,9 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 						),
 						`the index ${r.relation}'s request landed on`
 					)
-					const ref = landedOn(installation.resolve.index({ ...r, keys: { ...r.keys } }, undefined))
+					const ref = landedOn(
+						installation.resolve.index({ ...r, keys: { ...r.keys } }, "planning")
+					)
 					assert.deepEqual(
 						{
 							name: ref.name.name,
@@ -955,7 +957,7 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 							installation.indexes,
 							(x) =>
 								x.index.name ===
-								landedOn(installation.resolve.index(unplannedKeyRead, undefined)).name.name
+								landedOn(installation.resolve.index(unplannedKeyRead, "planning")).name.name
 						)
 					),
 					"the index Ledger's key read resolves to"
@@ -967,12 +969,12 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 					`a read by Ledger's key, which no request asks, resolves to its key's index, not ${key.index.name}`
 				)
 				assert.equal(
-					installation.resolve.index(unplannedRequest, undefined).kind,
+					installation.resolve.index(unplannedRequest, "planning").kind,
 					"unserved",
 					"a request by a column its relation does not hold resolves to none"
 				)
 				assert.equal(
-					installation.resolve.index(unservedRead, undefined).kind,
+					installation.resolve.index(unservedRead, "planning").kind,
 					"unserved",
 					"a request no index of its relation serves resolves to none"
 				)

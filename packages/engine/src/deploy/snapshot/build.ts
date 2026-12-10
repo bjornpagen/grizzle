@@ -1789,7 +1789,10 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): FormRecord<Snapsho
 						: { kind: k.opclass.kind, schema: k.opclass.schema }
 			})),
 			unique: i.unique,
-			...(i.predicate === undefined ? {} : { predicate: i.predicate }),
+			rows:
+				i.rows.kind === "every"
+					? { kind: "every" }
+					: { kind: "partial", predicate: i.rows.predicate },
 			standing: { kind: i.standing.kind },
 			ref: {
 				name: { schema: i.ref.name.schema, name: i.ref.name.name },

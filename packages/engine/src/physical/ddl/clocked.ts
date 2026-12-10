@@ -138,7 +138,7 @@ const stampedHere = (
 const refusalOf = (clock: Clock, constraint: string, what: string): PlStatement =>
 	triggerRefusal({
 		errcode: "check_violation",
-		constraint,
+		constraint: { kind: "constraint", name: constraint },
 		message: `a row of ${clock.relation} is ${what} an instant of ${clock.relation}.${clock.field.name} its transaction did not stamp at its key`,
 		hint: `leave ${clock.field.name} out of a served insert, which stamps it; a direct writer calls its scope's stamp function first and states the instant it returns`
 	})

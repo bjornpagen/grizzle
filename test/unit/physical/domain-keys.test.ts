@@ -57,7 +57,7 @@ export const aReadByAFieldsCastToItsDomainReadsABTreeOfTheCast = property.exhaus
 							)
 						: []
 				)
-				const ref = landedOn(installation.resolve.index(request, undefined))
+				const ref = landedOn(installation.resolve.index(request, "planning"))
 				assert.deepEqual(
 					{
 						indexes: created.length,

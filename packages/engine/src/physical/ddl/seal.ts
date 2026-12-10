@@ -295,7 +295,7 @@ const guardBody = (
 					body: [
 						triggerRefusal({
 							errcode: "foreign_key_violation",
-							constraint: sealTriggerName,
+							constraint: { kind: "constraint", name: sealTriggerName },
 							message: `a row of sealed unit ${unit.name} is inserted at a key another transaction founded`,
 							hint: `insert every row of unit ${unit.name} at a key in the transaction that inserts the first of them`
 						})

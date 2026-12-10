@@ -91,6 +91,10 @@ export interface DataStepRecheck {
 	readonly checks: ReadonlyArray<LawCheck>
 }
 
+/** An installation's re-check of a data step (`addDataStepRecheck`): its DataStepRecheck, or "none" where no rule and no
+ * stored relation reads a closed relation. */
+export type InstalledRecheck = DataStepRecheck | "none"
+
 /**
  * A law's violation check, the block a migration runs it by, a DO block of its own (deploy/render/sql.ts) or a statement
  * of the re-check (`recheckBlock`): its violation query read whole, SQLSTATE 23000 raised under the law's identity when
@@ -212,7 +216,7 @@ export const dataStepRecheckIn = (root: string): ObjectName =>
 export const addDataStepRecheck = (
 	b: InstallBuilder,
 	checks: ReadonlyMap<LawId, EveryRowCheck>
-): DataStepRecheck | undefined => {
+): InstalledRecheck => {
 	const relations = b.model.theory.relations
 	const readsClosed = (names: Iterable<string>): boolean =>
 		[...names].some((name) => isClosedRelation(relations[name]))
@@ -278,7 +282,7 @@ export const addDataStepRecheck = (
 		})
 	}
 	if (!isNonEmpty(rechecked.refills) && !isNonEmpty(rechecked.checks)) {
-		return undefined
+		return "none"
 	}
 	const named = identity.dataStepRecheck()
 	b.name(named)

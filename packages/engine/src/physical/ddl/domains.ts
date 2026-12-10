@@ -45,7 +45,11 @@ import {
 	type VariantInfo
 } from "#compiler/ir/scalar.ts"
 import { domainCheck, type LawModel } from "#compiler/laws/model/model.ts"
-import { type InstallBuilder, isVectorRef } from "#compiler/physical/ddl/context.ts"
+import {
+	type CreatedType,
+	type InstallBuilder,
+	isVectorRef
+} from "#compiler/physical/ddl/context.ts"
 import { lowerPersistent } from "#compiler/physical/ddl/expr.ts"
 import { calledLibrary } from "#compiler/physical/ddl/library.ts"
 import type { DomainSource, InstallNames } from "#compiler/physical/ddl/names.ts"
@@ -70,14 +74,14 @@ import type { DeclaredEntry, StatedLaw } from "#compiler/types/changeset/changes
 export const structuralRegex = (t: ScalarType): RegexRef | undefined =>
 	t.carrier === "text" && t.domain === undefined ? regexOf(t.text) : undefined
 
-/** A domain columns are typed by: its name, the identity it was minted from, and its object, when the installation
- * creates one. */
+/** A domain columns are typed by: its name, the identity it was minted from, and its object, where the installation
+ * creates one (`created`). */
 export interface UsedType {
 	readonly name: ObjectName
 	readonly identity: Identity<
 		"domain" | "textDomain" | "rosterDomain" | "bitsDomain" | "digestDomain" | "variantDomain"
 	>
-	readonly node: Node<"setup"> | undefined
+	readonly created: CreatedType
 }
 
 /** The domains columns are typed by, by name; and whether one is a vector. */
@@ -99,7 +103,7 @@ const typeDomains = (b: InstallBuilder, t: ScalarType, use: TypeUse): void => {
 		use.domains.set(nameKey(name), {
 			name,
 			identity: b.names.domainNamed(domain.name),
-			node: b.typeNamed(name)
+			created: b.typeNamed(name)
 		})
 		restingDomains(b, domain.base, use)
 		return
@@ -111,7 +115,7 @@ const typeDomains = (b: InstallBuilder, t: ScalarType, use: TypeUse): void => {
 		use.domains.set(nameKey(name), {
 			name,
 			identity: b.names.textNamed(regex),
-			node: b.typeNamed(name)
+			created: b.typeNamed(name)
 		})
 	}
 }
@@ -145,7 +149,7 @@ const carrierDomains = (b: InstallBuilder, t: PlainType, use: TypeUse): void => 
 		use.domains.set(nameKey(name), {
 			name,
 			identity: b.names.rosterNamed(t.roster.closed),
-			node: b.typeNamed(name)
+			created: b.typeNamed(name)
 		})
 	}
 	if (t.carrier === "bits") {
@@ -153,7 +157,7 @@ const carrierDomains = (b: InstallBuilder, t: PlainType, use: TypeUse): void => 
 		use.domains.set(nameKey(name), {
 			name,
 			identity: b.names.bitsNamed(t.roster.closed),
-			node: b.typeNamed(name)
+			created: b.typeNamed(name)
 		})
 	}
 	if (t.carrier === "sha256") {
@@ -161,7 +165,7 @@ const carrierDomains = (b: InstallBuilder, t: PlainType, use: TypeUse): void => 
 		use.domains.set(nameKey(name), {
 			name,
 			identity: identity.digestDomain(),
-			node: b.digestDomain
+			created: { kind: "created", node: b.digestDomain }
 		})
 	}
 	if (t.carrier === "vector") {
@@ -172,7 +176,7 @@ const carrierDomains = (b: InstallBuilder, t: PlainType, use: TypeUse): void => 
 		use.domains.set(nameKey(name), {
 			name,
 			identity: identity.variantDomain(t.variant.name),
-			node: b.typeNamed(name)
+			created: b.typeNamed(name)
 		})
 		for (const arm of t.variant.arms) {
 			for (const f of arm.fields) {
@@ -195,7 +199,7 @@ export const columnDomains = (
 
 /** The objects of the domains `use` holds, each the installation creates. */
 export const usedNodes = (use: TypeUse): ReadonlyArray<Node<"setup">> =>
-	[...use.domains.values()].flatMap((t) => (t.node === undefined ? [] : [t.node]))
+	[...use.domains.values()].flatMap((t) => (t.created.kind === "absent" ? [] : [t.created.node]))
 
 /** A pattern law as grizzle's artifacts record it: with the entry its field's type declares, where it declares one. */
 type RecordedPattern =
@@ -661,10 +665,11 @@ export const addParamDomains = (
 		}
 		seen.add(named.canonical)
 		const structural = b.names.textNamed(regex)
-		const textNode = defined(
-			b.typeNamed({ schema: b.names.types, name: identifierOf(structural) }),
-			"the structural text domain of a served parameter's pattern"
-		)
+		const structuralType = b.typeNamed({ schema: b.names.types, name: identifierOf(structural) })
+		const textNode =
+			structuralType.kind === "created"
+				? structuralType.node
+				: missing("the structural text domain of a served parameter's pattern")
 		const ddl = createDomain(
 			paramDomainDefinition(structural, b.names.types),
 			{ schema: b.names.types, name: b.name(named) },
@@ -860,8 +865,8 @@ export const addTextDomains = (
 	plans.flatMap(({ domain, regex }) => {
 		const reasons = [enforcement(`text refinement ${patternsText(regex.patterns)}`)]
 		const known = b.typeNamed({ schema: b.schema, name: domain.name })
-		if (known !== undefined) {
-			b.graph.addReasons(known, reasons)
+		if (known.kind === "created") {
+			b.graph.addReasons(known.node, reasons)
 			return []
 		}
 		const ddl = createDomain(
@@ -923,8 +928,8 @@ const addDomain = (
 	const named = b.names.domainNamed(domain.name)
 	const name: ObjectName = { schema: b.schema, name: identifierOf(named) }
 	const known = b.typeNamed(name)
-	if (known !== undefined) {
-		b.graph.addReasons(known, reasons)
+	if (known.kind === "created") {
+		b.graph.addReasons(known.node, reasons)
 		return name
 	}
 	const ddl = createDomain(

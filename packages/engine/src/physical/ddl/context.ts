@@ -12,6 +12,7 @@ import type { LockOrder } from "#compiler/core/certificate.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
 import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, Identifier, IdentityKind } from "#compiler/core/ids.ts"
+import { Lazy } from "#compiler/core/lazy.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -286,6 +287,11 @@ export const constantRevoke = (create: CreateConstant): Revoke =>
 		names: [{ ...create.name, args: create.params.map((p) => p.type) }]
 	})
 
+/** A type the installation may create (InstallBuilder `typeNamed`): its object, where it creates it, or "absent". */
+export type CreatedType =
+	| { readonly kind: "created"; readonly node: Node<"setup"> }
+	| { readonly kind: "absent" }
+
 /** What every DDL generator of one installation shares: the owned schema, its law model, the installed names, the
  * obligation graph the objects go into, and the identities the installation names its own objects by (`name`).
  *
@@ -378,7 +384,7 @@ export class InstallBuilder {
 	/** The columns each table and view the objects so far create holds, by its qualified name. */
 	readonly #columns = new Map<string, number>()
 	/** Every text column of the installation's stored tables (`texts`), read once on first use. */
-	#texts: StoredColumns | undefined = undefined
+	readonly #texts = new Lazy<StoredColumns>()
 
 	constructor(input: {
 		readonly owned: Owned
@@ -646,7 +652,8 @@ export class InstallBuilder {
 		}
 		const column = (c: ColumnDef): ColumnDef => ({
 			...c,
-			generated: rowGeneration(scope, c.generated, c.type, install)
+			generated:
+				c.generated === undefined ? undefined : rowGeneration(scope, c.generated, c.type, install)
 		})
 		const check = <C extends TableConstraint>(c: C): C | (C & { readonly kind: "check" }) =>
 			c.kind === "check" ? { ...c, predicate: rowCheck(scope, c.predicate, install) } : c
@@ -845,9 +852,10 @@ export class InstallBuilder {
 			}))
 	}
 
-	/** The domain the installation creates under `name`; none for another type. */
-	typeNamed(name: { readonly schema: string; readonly name: string }): Node<"setup"> | undefined {
-		return this.#types.get(nameKey(name))
+	/** The domain the installation creates under `name`, or "absent" for another type. */
+	typeNamed(name: { readonly schema: string; readonly name: string }): CreatedType {
+		const node = this.#types.get(nameKey(name))
+		return node === undefined ? { kind: "absent" } : { kind: "created", node }
 	}
 
 	/** Adds the table of the stored relation `relation`, which every object on it is created after (`table`). */
@@ -893,25 +901,29 @@ export class InstallBuilder {
 		return table
 	}
 
-	/** The object a read of `relation` waits for: its table, its roster's domain, or the stored table of the canonical
+	/** The objects a read of `relation` waits for: its table, its roster's domain, or the stored table of the canonical
 	 * relation it names, a derived relation's or an anonymous one's (analysis/derived/canonical.ts); none for a relation
 	 * the installation holds no object of (a canonical relation no extension installs, a closed relation, which a read
 	 * reads through the constants its statements call). */
-	readObject(relation: string): Node<"setup" | "structure"> | undefined {
+	readObjects(relation: string): ReadonlyArray<Node<"setup" | "structure">> {
 		const r = this.owned.relations[relation]
 		switch (r?.kind) {
 			case "relation":
-				return this.table(relation)
+				return [this.table(relation)]
 			case "closed":
-				return defined(
-					this.#types.get(nameKey(this.names.rosterDomain(r.name))),
-					`roster ${r.name}'s domain is installed before any reader of it (physical/ddl/constants.ts addRosters)`
-				)
+				return [
+					defined(
+						this.#types.get(nameKey(this.names.rosterDomain(r.name))),
+						`roster ${r.name}'s domain is installed before any reader of it (physical/ddl/constants.ts addRosters)`
+					)
+				]
 			case "derived":
-			case undefined:
-				return this.storedTable(relation)
+			case undefined: {
+				const stored = this.storedTable(relation)
+				return stored === undefined ? [] : [stored]
+			}
 			case "closedRelation":
-				return undefined
+				return []
 		}
 	}
 
@@ -1004,23 +1016,24 @@ export class InstallBuilder {
 	 * B-tree its plan asks for serves it.
 	 */
 	get texts(): StoredColumns {
-		this.#texts ??= storedColumns(
-			Object.entries(this.model.theory.relations).flatMap(([relation, r]) =>
-				r.kind === "closed"
-					? []
-					: r.fields.flatMap((f) =>
-							baseOf(f.type).carrier === "text"
-								? [
-										{
-											table: this.names.relation(relation),
-											column: this.names.column(relation, f.name)
-										}
-									]
-								: []
-						)
+		return this.#texts.read(() =>
+			storedColumns(
+				Object.entries(this.model.theory.relations).flatMap(([relation, r]) =>
+					r.kind === "closed"
+						? []
+						: r.fields.flatMap((f) =>
+								baseOf(f.type).carrier === "text"
+									? [
+											{
+												table: this.names.relation(relation),
+												column: this.names.column(relation, f.name)
+											}
+										]
+									: []
+							)
+				)
 			)
 		)
-		return this.#texts
 	}
 
 	/** What the relation a request names, `relation`, has its indexes and statistics built on (RelationTarget): its

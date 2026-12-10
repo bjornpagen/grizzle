@@ -146,47 +146,50 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 		kills: [
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
-				original: "\t\t\t\twalked: walkOutline(outline, event, shape.table)\n",
+				original:
+					'\t\t\t\twalked: walkOutline(outline, { kind: "trigger", event, table: shape.table })\n',
 				replacement:
-					'\t\t\t\twalked: walkOutline(outlineOf(defined(indexed.plFunctions.get(printObjectName(shape.function)), "the trigger\'s function")), event, shape.table)\n',
+					'\t\t\t\twalked: walkOutline(outlineOf(defined(indexed.plFunctions.get(printObjectName(shape.function)), "the trigger\'s function")), { kind: "trigger", event, table: shape.table })\n',
 				why: "Each event a trigger fires for outlines its body again, every piece made canonical and identified again, as each event's walk of the body did."
 			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
-				original: "\t\tconst on = this.#row ? table : undefined\n",
-				replacement: "\t\tconst on = table\n",
+				original: '\t\tif (!this.#row || runner.kind === "call") {\n',
+				replacement: '\t\tif (runner.kind === "call") {\n',
 				why: "A query that reads no row is identified on each relation whose trigger meets it: one query id, two identities, the bound counting it twice."
 			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
-				original: "\t\tconst on = this.#row ? table : undefined\n",
-				replacement: "\t\tconst on = undefined\n",
+				original:
+					'\t\tconst made = identityOf([...this.#parts, ["row", runner.table], this.#value])\n',
+				replacement: "\t\tconst made = identityOf([...this.#parts, this.#value])\n",
 				why: "A query that reads a row is identified once whatever relation it reads it of: two relations' query ids, one identity, the bound counting one."
 			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
-				original: "\t\tconst known = this.#identities.get(on)\n\t\tif (known !== undefined) {\n",
+				original:
+					"\t\tconst known = this.#rowed.get(runner.table)\n\t\tif (known !== undefined) {\n",
 				replacement:
-					"\t\tconst known = this.#identities.get(on)\n\t\tif (known !== undefined && this.#identities.size < 0) {\n",
+					"\t\tconst known = this.#rowed.get(runner.table)\n\t\tif (known !== undefined && this.#rowed.size < 0) {\n",
 				why: "A query is identified again at each walk that meets it on a relation it was identified on."
 			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original: "\t\t\tif (holds !== false) {\n",
-				replacement: "\t\t\tif (holds !== false || event !== undefined) {\n",
+				replacement: '\t\t\tif (holds !== false || runner.kind === "trigger") {\n',
 				why: "A trigger's walk meets the body of a branch its event decides against."
 			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original: "\t\t\tif (holds === true) {\n\t\t\t\treturn\n",
-				replacement: "\t\t\tif (holds === true && event === undefined) {\n\t\t\t\treturn\n",
+				replacement: '\t\t\tif (holds === true && runner.kind === "call") {\n\t\t\t\treturn\n',
 				why: "A trigger's walk goes on past a branch its event decides for, to the branches and the ELSE it never runs."
 			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
 				original:
-					"\t\t\tmet.push(branch.conditionRun)\n\t\t\tconst holds = decided(branch.condition, event)\n",
-				replacement: "\t\t\tconst holds = decided(branch.condition, event)\n",
+					"\t\t\tmet.push(branch.conditionRun)\n\t\t\tconst holds = decided(branch.condition, runner)\n",
+				replacement: "\t\t\tconst holds = decided(branch.condition, runner)\n",
 				why: "A walk plans no branch's condition, which PL/pgSQL plans at each test of it."
 			}
 		]

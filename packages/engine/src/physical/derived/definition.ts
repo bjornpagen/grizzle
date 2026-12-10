@@ -9,14 +9,13 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import { type DerivedRows, servedQuery } from "#compiler/ir/derived.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
-import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
+import { type ColumnType, fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import type { Heading, RootedDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { loweringEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { deliveredTypes } from "#compiler/lower/conservative/delivered-types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import type {
-	Collation,
 	Expr,
 	FromSource,
 	OperandBody,
@@ -83,11 +82,11 @@ export interface LoweredDefinition {
 	readonly nameMap: NameMap
 }
 
-/** How one output column is closed to its view column: a cast to its column type, then the collation; each
- * undefined when the column needs none. */
+/** How one output column is closed to its view column: a cast to its column type, or "kept" where it needs none, then
+ * its column type's collation (ColumnType `collation`). */
 interface Closing {
-	readonly cast: TypeRef | undefined
-	readonly collation: Collation | undefined
+	readonly cast: TypeRef | "kept"
+	readonly collation: ColumnType["collation"]
 }
 
 /**
@@ -99,25 +98,21 @@ interface Closing {
 const inferredAt = (column: TypeRef): boolean =>
 	column.kind === "builtin" && !("precision" in column) && column.name !== "bit"
 
-/** The closing of an output column of type `type` that the statement delivers at `delivered` (deliveredTypes): a cast
- * to its column type (ir/physical.ts fieldColumnType) wherever PostgreSQL may type it otherwise, unless the statement
- * delivers it there; then its column type's collation. */
+/** The closing of an output column of type `type`, whether the statement delivers it at a type being `delivers`
+ * (deliveredTypes): a cast to its column type (ir/physical.ts fieldColumnType) wherever PostgreSQL may type it
+ * otherwise, unless the statement delivers it there; then its column type's collation. */
 const closingOf = (
 	names: PhysicalNames,
 	type: ScalarType,
-	delivered: TypeRef | undefined
+	delivers: (column: TypeRef) => boolean
 ): Closing => {
 	const column = fieldColumnType(names, type)
-	const kept =
-		inferredAt(column.type) || (delivered !== undefined && sameTypeRef(delivered, column.type))
-	return { cast: kept ? undefined : column.type, collation: column.collation }
+	const kept = inferredAt(column.type) || delivers(column.type)
+	return { cast: kept ? "kept" : column.type, collation: column.collation }
 }
 
-const closed = (expr: Expr, closing: Closing | undefined): Expr => {
-	if (closing === undefined) {
-		return expr
-	}
-	const typed: Expr = closing.cast === undefined ? expr : cast(expr, closing.cast)
+const closed = (expr: Expr, closing: Closing): Expr => {
+	const typed: Expr = closing.cast === "kept" ? expr : cast(expr, closing.cast)
 	return closing.collation === undefined
 		? typed
 		: { kind: "collate", expr: typed, collation: closing.collation }
@@ -135,8 +130,15 @@ const withColumnTypes = (
 	relation: string
 ): Result.Result<{ readonly query: Select; readonly nameMap: NameMap }, CompileError> => {
 	const delivered = deliveredTypes(ast, dag, names)
-	const closings = heading.map((c, i) => closingOf(names, c.type, delivered(i)))
-	if (closings.every((c) => c.cast === undefined && c.collation === undefined)) {
+	const closings = heading.map((c, i) =>
+		closingOf(names, c.type, (column) => {
+			const at = delivered(i)
+			return at !== undefined && sameTypeRef(at, column)
+		})
+	)
+	/** The closing of the `i`-th output column, one of each heading column's. */
+	const closingAt = (i: number): Closing => defined(closings[i], "a closing of each heading column")
+	if (closings.every((c) => c.cast === "kept" && c.collation === undefined)) {
 		return Result.ok({ query: ast, nameMap })
 	}
 	const at = SourceLoc(`derived ${relation}`, [])
@@ -154,7 +156,7 @@ const withColumnTypes = (
 		}
 		const targets: ReadonlyArray<Target> = outer.targets.map((t, i) => ({
 			...t,
-			expr: closed(t.expr, closings[i])
+			expr: closed(t.expr, closingAt(i))
 		}))
 		return Result.ok({ query: { ...ast, body: { ...outer, targets } }, nameMap })
 	}
@@ -164,7 +166,7 @@ const withColumnTypes = (
 			query: select(
 				provedCore(
 					"keyed",
-					heading.map((c, i): Target => targetAs(closed(reading.read(i), closings[i]), c.name)),
+					heading.map((c, i): Target => targetAs(closed(reading.read(i), closingAt(i)), c.name)),
 					[reading.from],
 					[]
 				)

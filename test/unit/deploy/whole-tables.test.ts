@@ -43,8 +43,9 @@ export const aFirstMigrationCreatesEachTableWholeEveryColumnAndOwnConstraintInIt
 			},
 			{
 				file: "packages/engine/src/physical/ddl/whole.ts",
-				original: "\t\t\tconst rest = notInline(s.actions, created.get(nameKey(s.table)))\n",
-				replacement: "\t\t\tconst rest = notInline(s.actions, undefined)\n",
+				original:
+					"\t\t\tconst rest = inline === undefined ? s.actions : notInline(s.actions, inline)\n",
+				replacement: "\t\t\tconst rest = s.actions\n",
 				why: "The installation's script creates each table and then adds its law columns and own constraints by an ALTER TABLE each, as it did before the script took the Differ's path: its CREATE TABLE is not the first migration's, and the property fails."
 			}
 		]

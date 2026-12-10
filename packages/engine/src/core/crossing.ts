@@ -774,6 +774,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-WITNESS-2 (neon-r3 dup-witness#1, #3, #8) recorded each table constraint's kind in the constraint map (ir/products.ts ConstraintEntry), a CHECK, a key's object, a foreign key, a seal or a rule's trigger, read from the manifest's object of its name",
 		step: tableConstraintKinds
+	},
+	{
+		pin: "41a7cd1c16b1076304fcadc76ef39dc965f53cba",
+		from: "14:35a3346c4e33ea0467f42b2967f26f75ef378a533e9384a04f739d6e0247f0d1",
+		to: "14:048527329b89451be6c8a9f0a342bfd21a4171d720822654bfe16e0b93b828f0",
+		change:
+			"lane OPT-E2-DEPLOY named an index's rows (physical/indexes/coverage.ts KeyedIndex `rows`, sql/requests.ts IndexRows), every row or a partial index's by its predicate's text, where an absent predicate stood for every row, which moved the record's type and no record: the index set is the snapshot's derived facts (SnapshotDerived `indexSet`), which generate writes again from its compile and no crossing restates",
+		step: unchanged
 	}
 ]
 

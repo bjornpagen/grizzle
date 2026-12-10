@@ -61,6 +61,7 @@ import {
 	type IndexedTable,
 	type InstalledIndex,
 	type KeyedIndex,
+	type Directed,
 	type Keys,
 	type IndexPlacement,
 	type Standing,
@@ -81,6 +82,8 @@ import {
 	orderKeyOf,
 	ownMethod,
 	predicateText,
+	indexRowsOf,
+	sameRows,
 	readColumn,
 	readColumns,
 	requestLabel,
@@ -108,6 +111,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
 import {
+	everyRow,
 	holdsKeyOf,
 	type IndexColumn,
 	type IndexKey,
@@ -474,7 +478,7 @@ const draftOf = (planned: Planned): Draft => {
 				method: own.method,
 				blocks: own.blocks,
 				leaders: own.blocks[0],
-				orders: own.directed === undefined ? [] : [own.directed]
+				orders: own.directed === "undirected" ? [] : [own.directed]
 			}
 		case "placed":
 			return { method: "gist", blocks: [own.bound], leaders: own.lead, orders: [] }
@@ -503,7 +507,7 @@ const refinedBy = (draft: Draft, placement: IndexPlacement): Draft | undefined =
 				return undefined
 			}
 			const { directed } = placement
-			if (directed === undefined) {
+			if (directed === "undirected") {
 				return { method, blocks, leaders, orders: draft.orders }
 			}
 			return draft.orders.every((order) => together(order, directed))
@@ -879,6 +883,7 @@ const planOver = (
 					opclass: defaultOpclass
 				})),
 				unique: true,
+				rows: everyRow,
 				object: k.object,
 				requests: []
 			},
@@ -1079,7 +1084,7 @@ const planOver = (
 					method: c.index.method,
 					keys: c.index.keys,
 					unique: c.index.unique,
-					...(c.index.predicate === undefined ? {} : { predicate: c.index.predicate }),
+					rows: c.index.rows,
 					standing: c.standing,
 					ref: refOf(c.index)
 				}
@@ -1099,7 +1104,7 @@ const planOver = (
 		}
 		const hosts = indexHosts(set)
 		for (const entry of landed) {
-			const host = hostIn(hosts, entry, undefined)
+			const host = hostIn(hosts, entry, "planning")
 			const candidate = host === undefined ? undefined : placed[host.at]?.candidate
 			if (candidate === undefined) {
 				return defect(
@@ -1184,9 +1189,9 @@ const plannedRoles =
 interface Chained {
 	readonly entry: Planned
 	readonly blocks: NonEmptyReadonlyArray<Block>
-	/** An order's order keys (BlocksPlacement `directed`), whose directions its index takes up to reversal; none for any
-	 * other request. */
-	readonly directed: Keys | undefined
+	/** An order's order keys (BlocksPlacement `directed`), whose directions its index takes up to reversal; "undirected"
+	 * for any other request. */
+	readonly directed: Directed
 }
 
 /**
@@ -1238,12 +1243,16 @@ interface Chain {
  * as blocks of its chain's sets less the set before each, each block's columns in heading order (`keysOf`), every key an
  * equality where any request it holds binds it so.
  */
+/** The order a chain's request asks its index to hold (ir/chains.ts SharingRequest `order`): its order keys', none for
+ * a request no order directs. */
+const orderOf = (directed: Directed) => (directed === "undirected" ? [] : directed.map(orderKeyOf))
+
 const chainsOf = (entries: ReadonlyArray<Chained>): ReadonlyArray<Chain> => {
 	const needed = entries.map(setsOf)
 	return fewestSharingGroups(
 		needed.map((sets, at) => ({
 			sets: mapNonEmpty(sets, (x) => x.members),
-			order: entries[at]?.directed?.map(orderKeyOf) ?? []
+			order: orderOf(defined(entries[at], "a chained entry of each request's sets").directed)
 		}))
 	).groups.map((group): Chain => {
 		const holds = mapNonEmpty(group, (at) => defined(entries[at], "a member of a group"))
@@ -1280,7 +1289,7 @@ const chainsOf = (entries: ReadonlyArray<Chained>): ReadonlyArray<Chain> => {
 				method: "btree",
 				blocks,
 				leaders: blocks[0],
-				orders: holds.flatMap(({ directed }) => (directed === undefined ? [] : [directed]))
+				orders: holds.flatMap(({ directed }) => (directed === "undirected" ? [] : [directed]))
 			},
 			roleOf
 		}
@@ -1347,7 +1356,7 @@ const createIndex = (
 		others.some(
 			(c) =>
 				c.index.method === method &&
-				c.index.predicate === predicate?.text &&
+				sameRows(c.index.rows, indexRowsOf(request)) &&
 				c.index.keys.length === keys.length &&
 				c.index.keys.every((k, at) => {
 					const held = keys[at]
@@ -1364,7 +1373,7 @@ const createIndex = (
 		method,
 		keys,
 		unique: false,
-		...(predicate === undefined ? {} : { predicate: predicate.text })
+		rows: indexRowsOf(request)
 	}
 	const filtered = [
 		...new Set(

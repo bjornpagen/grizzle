@@ -126,6 +126,7 @@ export {
 	type KeyAt,
 	literalPackFault,
 	type OwnerRole,
+	type PackAgainst,
 	type PackFault,
 	type PackReader,
 	type Parting

@@ -390,7 +390,7 @@ const wholeView = (
 	name: ObjectName,
 	relation: string,
 	heading: NonEmptyReadonlyArray<HeadingColumn>,
-	read: Node<"setup" | "structure"> | undefined
+	reads: ReadonlyArray<Node<"setup" | "structure">>
 ): ViewPlan => {
 	const source = b.names.relation(relation)
 	const alias = wholeViewAlias(source)
@@ -415,7 +415,7 @@ const wholeView = (
 				[]
 			)
 		},
-		reads: read === undefined ? [] : [read],
+		reads,
 		heading
 	}
 }
@@ -454,10 +454,7 @@ const worldViewPlan = (
 			barrier: true,
 			query: k === 1 ? view.bound : view.instanceBody(k)
 		},
-		reads: analysis.reads.flatMap((read) => {
-			const object = b.readObject(read)
-			return object === undefined ? [] : [object]
-		}),
+		reads: analysis.reads.flatMap((read) => b.readObjects(read)),
 		heading: analysis.heading
 	}
 }
@@ -470,14 +467,14 @@ type ViewedWhole = Extract<RoleRelation, { readonly kind: "stored" | "derived" }
 const wholeViewOf = (b: InstallBuilder, name: ObjectName, r: ViewedWhole): ViewPlan => {
 	switch (r.kind) {
 		case "stored":
-			return wholeView(b, name, r.relation.name, r.relation.fields, b.readObject(r.relation.name))
+			return wholeView(b, name, r.relation.name, r.relation.fields, b.readObjects(r.relation.name))
 		case "derived":
 			return wholeView(
 				b,
 				name,
 				r.entry.relation.name,
 				r.analysis.heading,
-				b.readObject(r.entry.relation.name)
+				b.readObjects(r.entry.relation.name)
 			)
 	}
 }
@@ -527,7 +524,7 @@ const addWholeViews = (
 			if (!held.has(t.name)) {
 				held.set(t.name, {
 					view: b.names.canonicalWholeView(t.name),
-					plan: (name) => wholeView(b, name, t.name, t.heading, b.readObject(t.name))
+					plan: (name) => wholeView(b, name, t.name, t.heading, b.readObjects(t.name))
 				})
 			}
 		}
@@ -1596,14 +1593,14 @@ const roleExecutes = (
  * schema. A roster whole entry has no view: its handles are read as codes, typed by its domain, which the role uses. The
  * filter function a policy calls, then the probes, each come after every relation, type and function their statements
  * read. EXECUTE on what the CHECKs call of the domains its carriers' fields are typed by, which the statements filling
- * a carrier cast into (`carried`), is among its grants, and EXECUTE on each function of `held`. */
+ * a carrier cast into (`carried`, the carriers its login's role fills), is among its grants, and EXECUTE on each function of `held`. */
 const addRole = (
 	b: InstallBuilder,
 	cx: WorldsContext,
 	{ theory: named, views: viewNames, checked }: CheckedRole,
 	whole: ReadonlyMap<string, WholeViewObject>,
 	login: { readonly role: string; readonly object: Node<"publish"> },
-	carried: RoleCarriers | undefined,
+	carried: ReadonlyArray<RoleCarriers>,
 	{ called: held, released }: Held,
 	{ views: worldViews, instances: instancesRead }: Pick<RoleWorldViews, "views" | "instances">
 ): RoleOutcome => {
@@ -1804,8 +1801,8 @@ const addRole = (
 		}
 	}
 	after.push(b.refusal, b.session.entry, b.session.reader)
-	if (carried !== undefined) {
-		columnDomains(b, carried.columns, use)
+	for (const c of carried) {
+		columnDomains(b, c.columns, use)
 	}
 
 	const privileges: Array<ManifestStatement> = [
@@ -1957,7 +1954,7 @@ const addLogin = (
 				r,
 				whole,
 				{ role, object: roleObject },
-				carriers.find((c) => c.login === login.name && c.role === r.checked.world.role.name),
+				carriers.filter((c) => c.login === login.name && c.role === r.checked.world.role.name),
 				held(r),
 				worldViews(r)
 			)
@@ -2213,7 +2210,7 @@ export const addWorlds = (
 			const released = granted.flatMap(([relation, privileges]) =>
 				privileges.has("DELETE")
 					? (stamps.get(relation) ?? []).flatMap((f) =>
-							f.released === undefined ? [] : [{ node: f.node, table: f.released }]
+							f.released.kind === "nothing" ? [] : [{ node: f.node, table: f.released.table }]
 						)
 					: []
 			)

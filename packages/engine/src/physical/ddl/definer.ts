@@ -58,13 +58,18 @@ export const definerTrigger = (
 	revokeExecute(name, [])
 ]
 
+/** The constraint a trigger's refusal reports (triggerRefusal): one of its name, or none. */
+export type ReportedConstraint =
+	| { readonly kind: "constraint"; readonly name: string }
+	| { readonly kind: "none" }
+
 /**
  * The refusal a trigger raises of a write of its table: the SQLSTATE `errcode`, the constraint it reports where it
  * reports one, its message and its hint, its table named by the trigger's own TG_TABLE_SCHEMA and TG_TABLE_NAME.
  */
 export const triggerRefusal = (refusal: {
 	readonly errcode: string
-	readonly constraint: string | undefined
+	readonly constraint: ReportedConstraint
 	readonly message: string
 	readonly hint: string
 }): PlStatement => ({
@@ -72,9 +77,9 @@ export const triggerRefusal = (refusal: {
 	message: refusal.message,
 	using: [
 		{ option: "ERRCODE", value: lit.text(refusal.errcode, types.text) },
-		...(refusal.constraint === undefined
+		...(refusal.constraint.kind === "none"
 			? []
-			: [{ option: "CONSTRAINT", value: lit.text(refusal.constraint, types.text) } as const]),
+			: [{ option: "CONSTRAINT", value: lit.text(refusal.constraint.name, types.text) } as const]),
 		{ option: "SCHEMA", value: { kind: "plSpecial", name: "TG_TABLE_SCHEMA" } },
 		{ option: "TABLE", value: { kind: "plSpecial", name: "TG_TABLE_NAME" } },
 		{ option: "HINT", value: lit.text(refusal.hint, types.text) }

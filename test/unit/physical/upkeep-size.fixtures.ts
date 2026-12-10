@@ -365,7 +365,7 @@ export const sizesOf = (stack: Stack): Sizes => {
 		)
 	)
 	const refills = Arr.filter(
-		installation.recheck?.refills ?? [],
+		installation.recheck === "none" ? [] : installation.recheck.refills,
 		(r) => nameKey(r.statement.table) === table
 	)
 	/** W's view's body: the one view the installation creates behind a security barrier (physical/ddl/roles.ts

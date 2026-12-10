@@ -38,7 +38,7 @@ import { type DirectedKey, keyedWithin, ledBy, ordersTogether } from "#compiler/
 import type { LawIndexKey, LawIndexKeys, LawKeyBlock, NativeColumn } from "#compiler/ir/law.ts"
 import type { IndexRequest } from "#compiler/ir/products.ts"
 import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
-import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
+import type { IndexResolver, IndexServing, ReadNeeds } from "#compiler/physical/indexes/ref.ts"
 import { type DatumBound, lookupEntry, pgDatumBound } from "#compiler/schema/representability.ts"
 import {
 	type IndexLanding,
@@ -51,13 +51,16 @@ import {
 	type AccessUse,
 	type ComputedKey,
 	computedKeyType,
+	everyRow,
 	type IndexColumn,
 	type IndexKey,
+	type IndexRows,
 	type KeyTerm,
 	type KeyTyping,
 	keysInOrder,
 	keyTermText,
-	readNames
+	readNames,
+	recordedRows
 } from "#compiler/sql/requests.ts"
 
 /** A native object's column as an index names it, by its arm. */
@@ -217,14 +220,14 @@ const accessStated = (request: AccessIndexRequest, keys: Keys): StatedKeys => {
 export type Holds = "few" | "many" | "range"
 
 /** What serving reads of an index (see engine.ts `planIndexes`): its relation, access method, keys in index order, and whether it
- * holds at most one row per key; and, a partial index's, the text of its predicate (requests.ts AccessIndexRequest
- * `predicate`), which serves only the requests of that predicate (`predicateText`), none for an index of every row. */
+ * holds at most one row per key; and its rows, every row or a partial index's, by the text of its predicate (requests.ts
+ * AccessIndexRequest `rows`), which serves only the requests of that predicate (`indexRowsOf`). */
 export interface KeyedIndex {
 	readonly relation: string
 	readonly method: IndexMethod
 	readonly keys: ReadonlyArray<IndexKey>
 	readonly unique: boolean
-	readonly predicate?: string
+	readonly rows: IndexRows<string>
 }
 
 /**
@@ -233,6 +236,15 @@ export interface KeyedIndex {
  */
 export const predicateText = (r: IndexRequest): string | undefined =>
 	r.role === "access" && r.rows.kind === "partial" ? r.rows.predicate.text : undefined
+
+/** The rows of the index that serves `r` (KeyedIndex `rows`): an access request's, a partial index's by its
+ * predicate's text (`recordedRows`); every row for any other. */
+export const indexRowsOf = (r: IndexRequest): IndexRows<string> =>
+	r.role === "access" ? recordedRows(r.rows) : everyRow
+
+/** Whether two indexes' rows (KeyedIndex `rows`) are one: every row, or one predicate's by its text. */
+export const sameRows = (a: IndexRows<string>, b: IndexRows<string>): boolean =>
+	a.kind === "every" ? b.kind === "every" : b.kind === "partial" && a.predicate === b.predicate
 
 /**
  * What coverage reads of the table a relation's indexes are on (see engine.ts `planIndexes`): what each column an index of it may
@@ -322,6 +334,10 @@ const indexKeyOf = (k: LawIndexKey): IndexKey => ({
 	opclass: k.opclass
 })
 
+/** An ordered request's order keys, whose directions its index takes up to reversal (BlocksPlacement `directed`), or
+ * "undirected" for a request no order directs. */
+export type Directed = Keys | "undirected"
+
 /**
  * Columns leading an index as blocks, each block's columns in any order among themselves, an ordered request's order
  * keys in their directions or all opposite: a B-tree's, which narrows its scan by its leading columns in order whatever
@@ -334,10 +350,10 @@ interface BlocksPlacement {
 	readonly blocks: NonEmptyReadonlyArray<Block>
 	/**
 	 * An ordered request's order keys, those past the columns it fixes by equality, each a block of its own after them,
-	 * whose directions its index takes up to reversal (`together`); none for any other request, and none for a fixed
-	 * column, which one value holds within the seek, so any direction serves it.
+	 * whose directions its index takes up to reversal (`together`); "undirected" for any other request, and none for a
+	 * fixed column, which one value holds within the seek, so any direction serves it.
 	 */
-	readonly directed: Keys | undefined
+	readonly directed: Directed
 }
 
 /**
@@ -400,7 +416,7 @@ const gistLed = (
 	blocks.every((block) =>
 		block.every((k) => columns.holds(k.column) !== "range" && k.opclass.kind === "default")
 	)
-		? [{ kind: "blocks", method: "gist", blocks, directed: undefined }]
+		? [{ kind: "blocks", method: "gist", blocks, directed: "undirected" }]
 		: []
 
 /**
@@ -419,7 +435,7 @@ const lawPlacements = (
 ): Placements => {
 	const bound = keys.filter((_, at) => roles[at] === "equality")
 	return {
-		own: { kind: "blocks", method: "btree", blocks, directed: undefined },
+		own: { kind: "blocks", method: "btree", blocks, directed: "undirected" },
 		others: [
 			...(isNonEmpty(bound)
 				? [{ kind: "keyed" as const, method: "btree" as const, within: bound }]
@@ -436,7 +452,7 @@ const lawPlacements = (
  * the key's DDL states it serves the range key's lookups (physical/ddl/tables.ts). So a key lookup is served by its
  * key's own index whatever the key, and planning never drafts a B-tree beside a range key's for one. */
 const equalityPlacements = (keys: Keys, columns: Columns): Placements => ({
-	own: { kind: "blocks", method: "btree", blocks: [keys], directed: undefined },
+	own: { kind: "blocks", method: "btree", blocks: [keys], directed: "undirected" },
 	others: [
 		{ kind: "keyed", method: "btree", within: keys },
 		{ kind: "keyed", method: "gist", within: keys },
@@ -447,7 +463,7 @@ const equalityPlacements = (keys: Keys, columns: Columns): Placements => ({
 /** A lookup binding a key by membership (AccessUse `membership lookup`): an equality lookup's B-tree placements alone,
  * no GiST index led by its keys, which reads the membership as a filter (amsearcharray). */
 const membershipPlacements = (keys: Keys): Placements => ({
-	own: { kind: "blocks", method: "btree", blocks: [keys], directed: undefined },
+	own: { kind: "blocks", method: "btree", blocks: [keys], directed: "undirected" },
 	others: [{ kind: "keyed", method: "btree", within: keys }]
 })
 
@@ -458,7 +474,7 @@ const prefixedRangePlacements = (
 	bounded: IndexKey,
 	columns: Columns
 ): Placements => ({
-	own: { kind: "blocks", method: "btree", blocks: [prefix, [bounded]], directed: undefined },
+	own: { kind: "blocks", method: "btree", blocks: [prefix, [bounded]], directed: "undirected" },
 	others: [
 		{ kind: "keyed", method: "btree", within: prefix },
 		...gistLed([prefix, [bounded]], columns)
@@ -467,7 +483,7 @@ const prefixedRangePlacements = (
 
 /** One range column alone: an index led by it. */
 const bareRangePlacements = (bounded: IndexKey, columns: Columns): Placements => ({
-	own: { kind: "blocks", method: "btree", blocks: [[bounded]], directed: undefined },
+	own: { kind: "blocks", method: "btree", blocks: [[bounded]], directed: "undirected" },
 	others: gistLed([[bounded]], columns)
 })
 
@@ -500,7 +516,7 @@ const orderedPlacements = (keys: Keys, fixed: number): Placements => {
 						order.map((k): Block => [k])
 					)
 				: mapNonEmpty(keys, (k): Block => [k]),
-			directed: isNonEmpty(order) ? order : undefined
+			directed: isNonEmpty(order) ? order : "undirected"
 		},
 		others: isNonEmpty(bound) ? [{ kind: "keyed", method: "btree", within: bound }] : []
 	}
@@ -536,7 +552,7 @@ const gistPlacements = (keys: Keys, columns: Columns, label: string): Placements
  * a hash index, nor a hash request on another.
  */
 const hashPlacements = (keys: Keys): Placements => ({
-	own: { kind: "blocks", method: "hash", blocks: [keys], directed: undefined },
+	own: { kind: "blocks", method: "hash", blocks: [keys], directed: "undirected" },
 	others: []
 })
 
@@ -545,7 +561,7 @@ const hashPlacements = (keys: Keys): Placements => ({
  * class indexes each lexeme a document holds, so a match reads the documents of the query's lexemes and no other row.
  */
 const textSearchPlacements = (keys: Keys): Placements => ({
-	own: { kind: "blocks", method: "gin", blocks: [keys], directed: undefined },
+	own: { kind: "blocks", method: "gin", blocks: [keys], directed: "undirected" },
 	others: []
 })
 
@@ -561,7 +577,7 @@ const containmentPlacements = (keys: Keys): Placements => ({
 
 /** The nearest vectors, which only an HNSW index on the column under its class finds. */
 const nearestPlacements = (keys: Keys): Placements => ({
-	own: { kind: "blocks", method: "hnsw", blocks: [keys], directed: undefined },
+	own: { kind: "blocks", method: "hnsw", blocks: [keys], directed: "undirected" },
 	others: []
 })
 
@@ -677,7 +693,7 @@ const placed = (index: KeyedIndex, placement: IndexPlacement, columns: Columns):
 		case "blocks":
 			return (
 				ledBy(sameKey)(keys, placement.blocks) &&
-				(placement.directed === undefined || together(keys, placement.directed))
+				(placement.directed === "undirected" || together(keys, placement.directed))
 			)
 	}
 }
@@ -789,11 +805,11 @@ export const ownMethod = (planned: Covered): IndexMethod => methodOf(planned.pla
 
 /** Whether an index's relation, access method and keys serve a request (see engine.ts `planIndexes`): it holds one of the
  * request's placements, as an index of that placement's method, or one of them without the keys the request's entry
- * leaves out as filters (`leavingOut`); and its predicate is the request's (`predicateText`), a partial index's rows
- * those of its own predicate alone, an index of every row a request of none. */
+ * leaves out as filters (`leavingOut`); and its rows are the request's (`indexRowsOf`), a partial index's those of its own
+ * predicate alone, an index of every row a request of none. */
 export const serves = (index: KeyedIndex, planned: Covered): boolean =>
 	index.relation === planned.request.relation &&
-	index.predicate === predicateText(planned.request) &&
+	sameRows(index.rows, indexRowsOf(planned.request)) &&
 	[planned.placements.own, ...planned.placements.others].some((p) => {
 		const holds = (at: IndexPlacement): boolean =>
 			methodOf(at) === index.method && placed(index, at, planned.columns)
@@ -875,17 +891,14 @@ export const indexOrder: Comparator<InstalledIndex> = combineAll([
  * it in nor the order its statement stands in. So a request lands alike in every installation that holds the same
  * indexes, whatever order the plan created them in, and a read on the cheaper of two indexes that serve it alike, never
  * on the one the set's order puts first. */
-const hostOrder = (
-	entry: Covered,
-	needs: ReadonlyArray<string> | undefined
-): Comparator<InstalledIndex> =>
+const hostOrder = (entry: Covered, needs: ReadNeeds): Comparator<InstalledIndex> =>
 	combineAll([
 		mapInput(compareBooleans, (c: InstalledIndex) => c.standing.kind === "created"),
 		mapInput(compareBooleans, (c: InstalledIndex) => c.method !== ownMethod(entry)),
 		mapInput(compareBooleans, (c: InstalledIndex) => c.standing.kind !== "primary"),
 		mapInput(
 			compareBooleans,
-			(c: InstalledIndex) => needs !== undefined && !onlyIndex(c.ref, needs)
+			(c: InstalledIndex) => needs !== "planning" && !onlyIndex(c.ref, needs)
 		),
 		indexOrder
 	])
@@ -927,11 +940,7 @@ export const admitting = (
 /** The index of `hosts` a request lands on (see engine.ts `planIndexes`): the first by `hostOrder` of those of its relation that
  * `hosts` admits and that serve it, read with the columns its read reads (`needs`), none given where planning lands it;
  * none where none serves it. */
-export const hostIn = (
-	hosts: IndexHosts,
-	entry: Covered,
-	needs: ReadonlyArray<string> | undefined
-): Hosted | undefined => {
+export const hostIn = (hosts: IndexHosts, entry: Covered, needs: ReadNeeds): Hosted | undefined => {
 	const order = hostOrder(entry, needs)
 	const [host] = (hosts.byRelation.get(entry.request.relation) ?? [])
 		.filter((c) => serves(c.index, entry) && hosts.admits(c.index))
@@ -970,7 +979,7 @@ const landingIn = (
 	hosts: IndexHosts,
 	installedAs: (relation: string) => string,
 	request: IndexRequest,
-	needs: ReadonlyArray<string> | undefined
+	needs: ReadNeeds
 ): IndexLanding => {
 	const asked = installedRequest(request, installedAs)
 	const relation = asked.relation
@@ -1025,7 +1034,7 @@ const pinnedIn = (
 	)
 	return (
 		keyed.length === 1 &&
-		standing.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))
+		standing.every((index) => index.rows.kind === "every" && !onlyIndex(index.ref, needs))
 	)
 }
 
@@ -1038,7 +1047,7 @@ const pinnedIn = (
 export const servingOf =
 	(hosts: IndexHosts, installedAs: (relation: string) => string): IndexServing =>
 	(request) => {
-		const landing = landingIn(hosts, installedAs, request, undefined)
+		const landing = landingIn(hosts, installedAs, request, "planning")
 		return landing.kind === "served" ? landing.index : undefined
 	}
 

@@ -55,7 +55,7 @@ import { addImmutableGuards } from "#compiler/physical/ddl/immutable.ts"
 import { addLibrary } from "#compiler/physical/ddl/library.ts"
 import { addLiveSource } from "#compiler/physical/ddl/live.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
-import { addDataStepRecheck, type DataStepRecheck } from "#compiler/physical/ddl/recheck.ts"
+import { addDataStepRecheck, type InstalledRecheck } from "#compiler/physical/ddl/recheck.ts"
 import { addWorlds, type InstalledLogin } from "#compiler/physical/ddl/roles.ts"
 import { addRules, type EveryRowCheck, routineRequests } from "#compiler/physical/ddl/rules.ts"
 import { addSeals } from "#compiler/physical/ddl/seal.ts"
@@ -216,11 +216,11 @@ export interface Installation extends InstallPlan {
 		readonly requests: ReadonlyArray<AccessIndexRequest>
 	}
 	/**
-	 * The re-check a data step runs after its statements (physical/ddl/recheck.ts), none where no rule and no stored
+	 * The re-check a data step runs after its statements (physical/ddl/recheck.ts), "none" where no rule and no stored
 	 * relation reads a closed relation: what a draft's Structure runs after the reviewer's data step
 	 * (deploy/diff/diff.ts structure.recheck), and the body of the function a custom migration's data step calls.
 	 */
-	readonly recheck: DataStepRecheck | undefined
+	readonly recheck: InstalledRecheck
 }
 
 /**
