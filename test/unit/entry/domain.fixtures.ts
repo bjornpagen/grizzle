@@ -14,7 +14,7 @@ export const probedDomainProgram = (checkout: string) => probedRun(checkout, pro
  * plan-domain, domain), the text-language analysis its checker is typed by, whose bytes a check prints in are data
  * of its own (dsl-text-language), and the runtime's zones beneath the runtime's judgment of a value's domain, which the
  * parse runs, and beneath the shell's spelling of a Result (adapter-runtime): the core, the IR, the scalars with their
- * predicate lowering, the codecs, the decode sites, the served forms and the live model they share. No SQL printer, no
+ * predicate lowering, the codecs, the decode sites and the shell's decode facade (plan-decode), the served forms and the live model they share. No SQL printer, no
  * schema builder, check, analysis, laws, logical, query, lower, write, physical, deploy, program or install zone.
  */
 export const domainZones = [
@@ -39,6 +39,7 @@ export const domainZones = [
 	"live-model",
 	"live-served",
 	"live-wire",
+	"plan-decode",
 	"plan-domain",
 	"plan-runtime",
 	"reader",
