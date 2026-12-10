@@ -11,6 +11,9 @@ import { assert, defined } from "@bjornpagen/testing/assert"
  *   probeObjects), and computes the first member's generated field `g`, a unique object's field, once, in the probe's
  *   requested facts (unique.ts requestedFacts), however many places the probe reads it: its text is counted, never
  *   timed, as PostgreSQL parses and plans each byte of it on a brand-new backend.
+ * - **A wrapper renames nothing.** A query a level PostgreSQL names reads through one item (sql/bind.ts `wrapper`)
+ *   by the query's own output names where they name each output once, so no statement renames an output `c<n>` and
+ *   back: its text is parsed and planned on a brand-new backend, each rename two names more.
  * - **A warm call plans nothing.** A session plans each statement it runs once, every statement served under its
  *   generic plan and every PL/pgSQL statement's plan kept by its function for the backend's life, so a later call on
  *   the same session plans none of what its first planned: the hot path's planning is zero.
@@ -59,6 +62,25 @@ const armsOf = (sql: string): ReadonlyArray<string> => {
 /** How many times `text` holds `part`, never overlapping. */
 const occurrences = (text: string, part: string): number => Str.split(part)(text).length - 1
 
+/**
+ * The outputs a statement reads through a wrapper renamed back (sql/bind.ts `wrapper`): each `"<alias>"."c<n>" AS "`,
+ * a column the wrapper named by its place read under another name.
+ */
+const wrapperRenames = (sql: string): number =>
+	Arr.length(
+		Arr.filter(Arr.dropRight(Str.split(`" AS "`)(sql), 1), (before) =>
+			Option.match(Str.lastIndexOf(`"."c`)(before), {
+				onNone: () => false,
+				onSome: (at) => {
+					const digits = Str.slice(at + 4)(before)
+					return (
+						Str.isNonEmpty(digits) && Arr.every(Str.split("")(digits), (d) => d >= "0" && d <= "9")
+					)
+				}
+			})
+		)
+	)
+
 /** The steps of a statement that writes a relation's facts (SentStep). */
 const writing: ReadonlySet<string> = new Set(["write", "single", "familyWrite"])
 
@@ -89,6 +111,11 @@ export const aPublishWritesAtItsWidthAndPlansNothingWarm = property.explore(publ
 								Arr.dedupe(arms).length === arms.length,
 								`a ${st.step} statement raises one object's refusal in more than one arm: ${Arr.join(arms, "; ")}`
 							)
+							const renamed = wrapperRenames(st.sql)
+							assert.ok(
+								renamed === 0,
+								`a ${st.step} statement renames ${String(renamed)} outputs a wrapper reads by their own names`
+							)
 							const computed = occurrences(st.sql, generationCall)
 							assert.ok(
 								computed <= 1,
@@ -115,6 +142,12 @@ export const aPublishWritesAtItsWidthAndPlansNothingWarm = property.explore(publ
 	show: Formatter.format,
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/sql/bind.ts",
+			original: "\tconst own = named ? ownNames(outputs) : undefined\n",
+			replacement: "\tconst own = undefined\n",
+			why: "A wrapper names every output it reads by its place, c1 to ck, and renames each back to its own name: a publish's single statement renames 28 outputs (floor seed 0xe17d5688, case 0)."
+		},
 		{
 			file: "packages/engine/src/write/insert/unique.ts",
 			original:

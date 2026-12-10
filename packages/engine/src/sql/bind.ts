@@ -4518,14 +4518,32 @@ const readsCte = (q: OperandSelect, name: string): boolean => {
 	return reads
 }
 
-/** The query `q` read through one item of the scope's, whatever it reads, fenced by `fence` (`wrapped`). */
+/**
+ * The output names a wrapper reads a query by where its reader reads them by name (`wrapper`): the query's own, where
+ * each output has one and no two share one, so the wrapper reads each as itself and renames nothing; none where an
+ * output has no name or shares one.
+ */
+const ownNames = (
+	outputs: ReadonlyArray<string | undefined>
+): ReadonlyArray<string> | undefined => {
+	const named = outputs.filter((o) => o !== undefined)
+	return named.length === outputs.length && new Set(named).size === named.length ? named : undefined
+}
+
+/**
+ * The query `q` read through one item of the scope's, whatever it reads, fenced by `fence` (`wrapped`): read by its own
+ * output names where its reader reads them by name and they name each output once (`ownNames`), each read as itself,
+ * so no output is renamed; else its outputs named `c<n>`, each read back under its own name where its reader reads
+ * them by name and as `c<n>` where it reads them by place.
+ */
 const wrapper = (q: OperandSelect, named: boolean, fence: Fence): OperandSelect => {
 	const outputs = bodyPositionNames(q.body)
-	const names = outputs.map((_, i) => `c${i + 1}`)
-	const inner = namedQuery(q, names)
+	const own = named ? ownNames(outputs) : undefined
+	const names = own ?? outputs.map((_, i) => `c${i + 1}`)
+	const inner = own === undefined ? namedQuery(q, names) : q
 	const targets = names.map((n, i) => {
 		const output = outputs[i]
-		return output === undefined || !named
+		return output === undefined || !named || output === n
 			? target(col(wrapperAlias, n))
 			: targetAs(col(wrapperAlias, n), output)
 	})
