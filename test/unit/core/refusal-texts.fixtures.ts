@@ -467,7 +467,6 @@ const navigationKinds: { readonly [K in NavigationFault["kind"]]: K } = {
 /** Every arm of AnalysisGap (UnsupportedOperation analysis), complete by its type. */
 const analysisGapKinds: { readonly [K in AnalysisGap["kind"]]: K } = {
 	searchWriting: "searchWriting",
-	storedAccumulated: "storedAccumulated",
 	storedGenerated: "storedGenerated",
 	nativeOp: "nativeOp",
 	partialOp: "partialOp",
@@ -4631,17 +4630,6 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"textSearch: R.d of tsvector is a search document, which only searchDocument's generation parses from its row's texts; it is caller"
-	},
-	{
-		reason: {
-			kind: "capability",
-			capability: {
-				kind: "analysis",
-				gap: { kind: "storedAccumulated", relation: "R", field: "a", type: "bytea" }
-			}
-		},
-		sentence:
-			"storage: accumulated field R.a of bytea, which is stored only, written by its caller and never by grizzle's fill"
 	},
 	{
 		reason: {

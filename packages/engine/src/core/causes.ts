@@ -4686,7 +4686,7 @@ const multiplicityNeeds: { readonly [N in MultiplicityNeed]: string } = {
 /**
  * What the analysis does not support (UnsupportedCapability `analysis`), each with the facts its sentence names:
  * - `searchWriting`: a search document `relation.field` of `type` written by `writing`, not searchDocument's generation;
- * - `storedAccumulated`, `storedGenerated`: an accumulated or generated field of a stored-only `type`;
+ * - `storedGenerated`: a generated field of a stored-only `type`;
  * - `nativeOp`, `partialOp`, `numericOp`, `numericCarrier`, `nativeCast`: a law's violation query computing what it
  *   does not (analysis/theory/build.ts): no native `fn` over `carriers`, one not defined on every value, a numeric
  *   `fn` other than a difference, a `carrier` with no exact numeric bound, or no total cast from `source` to `target`;
@@ -4704,7 +4704,7 @@ export type AnalysisGap =
 			readonly writing: WritingKind
 	  }
 	| {
-			readonly kind: "storedAccumulated" | "storedGenerated"
+			readonly kind: "storedGenerated"
 			readonly relation: string
 			readonly field: string
 			readonly type: string
@@ -4726,8 +4726,6 @@ const analysisGapText = (g: AnalysisGap): string => {
 	switch (g.kind) {
 		case "searchWriting":
 			return `textSearch: ${g.relation}.${g.field} of ${g.type} is a search document, which only searchDocument's generation parses from its row's texts; it is ${g.writing}`
-		case "storedAccumulated":
-			return `storage: accumulated field ${g.relation}.${g.field} of ${g.type}, which is stored only, written by its caller and never by grizzle's fill`
 		case "storedGenerated":
 			return `storage: generated field ${g.relation}.${g.field} of ${g.type}, which is stored only, written by its caller and never by PostgreSQL from its row`
 		case "nativeOp":
