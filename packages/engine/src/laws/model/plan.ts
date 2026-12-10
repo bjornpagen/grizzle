@@ -1005,12 +1005,14 @@ type ContainmentDischarge =
  * What the rows holder's probes cannot yet read of a containment into a target a write changes (`targetDischarge`),
  * which therefore stays its foreign key, PostgreSQL's RESTRICT check at each write that changes the target its RI query
  * the server plans (`targetChanges`), against FOREIGN-KEYS F1 (docs/open-work.md FK-MUTABLE-TARGETS): a PERIOD
- * coverage (`coverage`), which needs a coverage rule kind; a pred term (`pred`) or a side whose selection computes,
- * casts or branches (`computed`), which need the probes to read the term or the selection at its stored law column;
- * and a family axis over law columns (`lawColumns`), a predecessor's or last axis's ‹p›, ‹s› and ‹pn›, or an owner
- * axis carrying a fold's hidden accumulator. Each arm closes as the judge reads it, and with the last the type goes.
+ * coverage (`coverage`), which needs a coverage rule kind; a pred term (`pred`), which a probe can bind at its target's
+ * natural only as a total value, `x - 1` being an exact integer that casts to natural only where x is above zero, so it
+ * needs the probes to read the term at its stored law column ‹p›; and a family axis over law columns (`lawColumns`), a
+ * predecessor's or last axis's ‹p›, ‹s› and ‹pn›, or an owner axis carrying a fold's hidden accumulator, which need the
+ * probes to read a law column as a stored column. Each arm closes as the judge reads it, and with the last the type
+ * goes.
  */
-type Unjudged = "coverage" | "pred" | "computed" | "lawColumns"
+type Unjudged = "coverage" | "pred" | "lawColumns"
 
 /** A containment into a target no write changes: its foreign key, which PostgreSQL checks only at a source row's
  * write, by its direct probe of the referenced key's index. */
@@ -1130,11 +1132,13 @@ const targetChanges = (to: ResolvedSide): boolean => to.rel.kind === "relation" 
  *
  * - a coverage, a pairing of ranges, is its PERIOD foreign key (`#coverage`): into a target a write changes as what the
  *   probes cannot yet read (`targetDischarge`, Unjudged `coverage`), and into any other as PostgreSQL checks it there;
- * - into a target a write changes, a containment with a pred term or a side whose selection does not read alike is its
- *   foreign key, what the probes cannot yet read named (`targetDischarge`, Unjudged `pred`, `computed`);
- * - a containment of field terms whose sides read alike in a query and a generated column (`sideReadsAlike`) into a
- *   target a write changes (`targetChanges`) is held by its own row triggers (RuleHolder `rows`), by its probes
- *   (`probedSideOf`), wherever its sides lie: at COMMIT each row a transaction inserted into its source, or updated at a
+ * - into a target a write changes, a containment with a pred term is its foreign key, what the probes cannot yet read
+ *   named (`targetDischarge`, Unjudged `pred`);
+ * - any other containment into a target a write changes (`targetChanges`), its terms fields and its sides selected by
+ *   any predicate, a computed one's too, is held by its own row triggers (RuleHolder `rows`), by its probes
+ *   (`probedSideOf`), wherever its sides lie, each probe reading a selection at the probed row as the violation query
+ *   does, where a foreign key read it at the law columns its generated columns computed: at COMMIT each row a
+ *   transaction inserted into its source, or updated at a
  *   column the side reads, probes its target at that row's fields, through the index the target's columns lead, and
  *   each row it deleted of its target, or updated at a column the side reads, probes its source at the lost row's
  *   fields, through the source's index over its referencing columns, and its target again there, so a row deleted and
@@ -1218,10 +1222,11 @@ const probedRuleOf = (law: TheoryLaw, d: ContainmentDetail): QueryRule => ({
 
 /**
  * The first rung of a containment's discharge (`containmentDischarge`), the one every containment meets, a family's
- * axis among them: into a target a write changes (`targetChanges`), a containment of field terms whose sides read alike
- * (`sideReadsAlike`) is held by its own row triggers' probes (RuleHolder `rows`), and any other is its foreign key, what
- * the probes cannot yet read of it named (`Unjudged`): a coverage, a pred term, a selection that does not read alike.
- * None into an unchanging target, whose foreign key PostgreSQL checks only by its direct probe of a source row's write.
+ * axis among them: into a target a write changes (`targetChanges`), a scalar containment is held by its own row
+ * triggers' probes (RuleHolder `rows`), its terms fields and its sides selected by any predicate, and a coverage or a
+ * containment with a pred term is its foreign key, what the probes cannot yet read of it named (`Unjudged`). None into
+ * an unchanging target, whose foreign key
+ * PostgreSQL checks only by its direct probe of a source row's write.
  */
 const targetDischarge = (
 	law: TheoryLaw,
@@ -1230,17 +1235,11 @@ const targetDischarge = (
 	if (!targetChanges(d.to)) {
 		return undefined
 	}
-	const unjudged: Unjudged | undefined =
-		d.pairing.kind === "range"
-			? "coverage"
-			: [...d.from.terms, ...d.to.terms].some((t) => t.kind === "pred")
-				? "pred"
-				: sideReadsAlike(d.from) && sideReadsAlike(d.to)
-					? undefined
-					: "computed"
-	return unjudged === undefined
-		? { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" }
-		: unjudgedNative(unjudged)
+	return d.pairing.kind === "range"
+		? unjudgedNative("coverage")
+		: [...d.from.terms, ...d.to.terms].some((t) => t.kind === "pred")
+			? unjudgedNative("pred")
+			: { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" }
 }
 
 /**

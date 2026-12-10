@@ -17,14 +17,15 @@
  * unit, the group's holding H, B, C, E, F and G; H is immutable.
  *
  * - **discharge**: the specification, the decision table: every containment into a mutable target judged, its sides
- *   selected by comparisons, across units too, the plain ones among them; every plain containment into an immutable
+ *   selected by comparisons or a computed value, across units too, the plain ones among them; every plain containment
+ *   into an immutable
  *   target a key holds native, at its declared key or a superkey, its foreign key stating it exactly with no law
  *   column, the plain one into E's every field immediate, the existence evidence a read inside a transaction relies
- *   on; one with a side selected by a computed value native, its law column computing it where a query's site may
- *   refuse it; one joined across units into an immutable target native; the selected ones judged, over immutable
+ *   on; one with a side selected by a computed value into an immutable target native, its law column computing it
+ *   where a query's site may refuse it; one joined across units into an immutable target native; the selected ones judged, over immutable
  *   relations or one unit's mutable ones alike; and the plain one into a target no key holds judged where it is
  *   unit-local, its relations immutable or all in one declared unit, or its target mutable, the schema refused anywhere
- *   else, as one across units into an immutable target or selected by a computed value is. Each law is held exactly one
+ *   else, as one across units or selected by a computed value into an immutable target is. Each law is held exactly one
  *   way, and the laws that give containment evidence are those whose source selects by fixed fields alone
  *   (analysis/theory/theory.ts evidenceSides), whatever their discharge, a judged one's committed-snapshot, which the
  *   law model's existence evidence reads too where its sides select nothing.
@@ -88,6 +89,7 @@ type Feature =
 	| "a judged plain containment into a mutable target"
 	| "a judged containment across units into a mutable target"
 	| "a judged containment into a target no key holds across units, its target mutable"
+	| "a judged containment selected by a computed value into a mutable target"
 	| "a refusal across units"
 	| "a refusal of a computed selection"
 
@@ -115,6 +117,7 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 			"a judged plain containment into a mutable target",
 			"a judged containment across units into a mutable target",
 			"a judged containment into a target no key holds across units, its target mutable",
+			"a judged containment selected by a computed value into a mutable target",
 			"a refusal across units",
 			"a refusal of a computed selection"
 		] satisfies ReadonlyArray<Reached<Feature>>,
@@ -211,12 +214,22 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 					k.note(
 						c.unkeyed === "unkeyed across"
 							? "a judged containment into a target no key holds across units, its target mutable"
-							: "a judged plain containment into a target no key holds"
+							: c.unkeyed === "unkeyed computed"
+								? "a judged containment selected by a computed value into a mutable target"
+								: "a judged plain containment into a target no key holds"
 					)
 					if (c.unkeyed === "unkeyed" && c.mutable !== "none" && c.mutable !== "D") {
 						k.note("a judged plain containment into a target no key holds over a mutable relation")
 					}
 					const existence = Arr.filter(installation.laws.existence, (e) => e.laws.includes(law.id))
+					if (c.unkeyed === "unkeyed computed") {
+						assert.deepEqual(
+							existence,
+							[],
+							"the unkeyed computed containment, its source selected by a computed value, gives no existence evidence"
+						)
+						continue
+					}
 					assert.deepEqual(
 						Arr.map(existence, (e) => e.context),
 						["committedSnapshot"],
@@ -228,7 +241,7 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 					Arr.map(theory.evidence.containments, (e) => String(e.laws[0])),
 					multisetOf([
 						...Arr.map(evidenced, (of) => String(lawOf(theory.laws, of).id)),
-						...Arr.map(judged, (law) => String(law.id))
+						...Arr.map(c.unkeyed === "unkeyed computed" ? [] : judged, (law) => String(law.id))
 					]),
 					`the containments that give evidence, each whose source selects by fixed fields alone, whichever way it is discharged, ${c.mutable} mutable, ${c.unkeyed}`
 				)

@@ -7,6 +7,7 @@ import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic, Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import {
 	contained,
@@ -42,6 +43,8 @@ const D = relation("D", { t: int4, k: int4 }, ["t", "k"])
 /** A closed target, which no write changes, and its closed source. */
 const E = relation("E", { e: int4 }, ["e"])
 const F = relation("F", { f: int4, e: int4 }, ["f"])
+/** A closed source whose weighted rows name a T open by a computed value: both sides selected by a computed value. */
+const G = relation("G", { g: int4, t: int4, w: int4 }, ["g"])
 
 /**
  * The oracle's schema: four containments into T, which a write deletes from and changes in place, the rule judge's
@@ -52,11 +55,13 @@ const F = relation("F", { f: int4, e: int4 }, ["f"])
  * - C(t) where live = 1 in T(t) where open = 1: two selected sides, C mutable, so an update of either moves a row into
  *   or out of its side;
  * - D(t) in T(t): plain, inside T's unit;
+ * - G(t) where w + 1 = 2 in T(t) where open + 1 = 2: both sides selected by a computed value, which a generated column
+ *   would compute, so an update of a T's openness moves it out of the side;
  * - F(e) in E(e): plain, into a closed target, native.
  */
 const Judged = schema(
 	"JudgedContainment",
-	[T, A, B, C, D, E, F],
+	[T, A, B, C, D, E, F, G],
 	[
 		unit("Tu", { t: int4 }),
 		unit("Cu", { c: int4 }),
@@ -76,6 +81,16 @@ const Judged = schema(
 			)
 		),
 		contained(on(D, "t"), on(T, "t")),
+		contained(
+			on(
+				select(G, (g) => Logic.eq(Num.add(g.w, 1), 2n)),
+				"t"
+			),
+			on(
+				select(T, (t) => Logic.eq(Num.add(t.open, 1), 2n)),
+				"t"
+			)
+		),
 		contained(on(F, "e"), on(E, "e"))
 	]
 )
@@ -144,6 +159,7 @@ type Op =
 	| { readonly kind: "insert D"; readonly t: number; readonly k: number }
 	| { readonly kind: "insert E"; readonly e: number }
 	| { readonly kind: "insert F"; readonly f: number; readonly e: number }
+	| { readonly kind: "insert G"; readonly g: number; readonly t: number; readonly w: number }
 
 /** The values every field draws from: three of T's keys and names, two of every other. */
 const tKeys = [1, 2, 3] as const
@@ -188,7 +204,16 @@ const opGen: Gen<Op> = (s) =>
 			[1, (d) => ({ kind: "delete C", c: d.draw(element(small)) })],
 			[1, (d) => ({ kind: "insert D", t: d.draw(element(tKeys)), k: d.draw(element(small)) })],
 			[1, (d) => ({ kind: "insert E", e: d.draw(element(small)) })],
-			[1, (d) => ({ kind: "insert F", f: d.draw(element(small)), e: d.draw(element(small)) })]
+			[1, (d) => ({ kind: "insert F", f: d.draw(element(small)), e: d.draw(element(small)) })],
+			[
+				1,
+				(d) => ({
+					kind: "insert G",
+					g: d.draw(element(small)),
+					t: d.draw(element(tKeys)),
+					w: d.draw(element(flags))
+				})
+			]
 		])
 	)
 
@@ -201,6 +226,7 @@ interface State {
 	readonly d: ReadonlySet<string>
 	readonly e: ReadonlySet<number>
 	readonly f: ReadonlyMap<number, number>
+	readonly g: ReadonlyMap<number, { readonly t: number; readonly w: number }>
 }
 
 /** A case: a lawful state written first, then one to five writes, the judge run after each. */
@@ -209,7 +235,8 @@ interface JudgedCase {
 	readonly ops: ReadonlyArray<Op>
 }
 
-/** A lawful state: Ts of distinct names, and every source row at a T it names, C's live rows at open Ts. */
+/** A lawful state: Ts of distinct names, and every source row at a T it names, C's live rows and G's weighted rows at
+ * open Ts. */
 const seedGen: Gen<State> = (s) => {
 	const names = s.draw(array(element(tKeys), { min: 3, max: 3 }))
 	const t = new Map(
@@ -275,6 +302,17 @@ const seedGen: Gen<State> = (s) => {
 					Option.toArray
 				)
 			)
+		),
+		g: new Map(
+			Arr.flatMap(
+				small,
+				(g): ReadonlyArray<readonly [number, { readonly t: number; readonly w: number }]> =>
+					s.draw(int(0, 2)) === 0
+						? []
+						: Arr.isReadonlyArrayNonEmpty(open) && s.draw(int(0, 1)) === 1
+							? [[g, { t: s.draw(element(open)), w: 1 }] as const]
+							: [[g, { t: s.draw(element(tKeys)), w: 0 }] as const]
+			)
 		)
 	}
 }
@@ -322,11 +360,13 @@ const applied = (state: State, op: Op): State => {
 			return { ...state, e: new Set([...state.e, op.e]) }
 		case "insert F":
 			return { ...state, f: kept(state.f, op.f, op.e) }
+		case "insert G":
+			return { ...state, g: kept(state.g, op.g, { t: op.t, w: op.w }) }
 	}
 }
 
 /** The laws `state` breaks, each by the containment or key it breaks. */
-type Law = "T's name" | "A in T" | "B in T" | "C in T" | "D in T" | "F in E"
+type Law = "T's name" | "A in T" | "B in T" | "C in T" | "D in T" | "G in T" | "F in E"
 
 /** The laws a state breaks, as the schema states them, restated over the oracle's rows. */
 const brokenIn = (state: State): ReadonlySet<Law> => {
@@ -347,6 +387,9 @@ const brokenIn = (state: State): ReadonlySet<Law> => {
 	}
 	if (Arr.some([...state.d], (x) => !state.t.has(Number(Str.split(":")(x)[0])))) {
 		broken.add("D in T")
+	}
+	if (Arr.some([...state.g.values()], (g) => g.w + 1 === 2 && state.t.get(g.t)?.open !== 1)) {
+		broken.add("G in T")
 	}
 	if (Arr.some([...state.f.values()], (e) => !state.e.has(e))) {
 		broken.add("F in E")
@@ -374,7 +417,13 @@ const spelling = (installed: Installed) => {
 		},
 		d: { table: names.table(D), t: names.column(D, "t"), k: names.column(D, "k") },
 		e: { table: names.table(E), e: names.column(E, "e") },
-		f: { table: names.table(F), f: names.column(F, "f"), e: names.column(F, "e") }
+		f: { table: names.table(F), f: names.column(F, "f"), e: names.column(F, "e") },
+		g: {
+			table: names.table(G),
+			g: names.column(G, "g"),
+			t: names.column(G, "t"),
+			w: names.column(G, "w")
+		}
 	}
 }
 
@@ -426,6 +475,10 @@ const statementsOf = (n: Spelling, op: Op): ReadonlyArray<string> => {
 			return [
 				`INSERT INTO ${n.f.table} (${n.f.f}, ${n.f.e}) VALUES (${op.f}, ${op.e}) ON CONFLICT DO NOTHING`
 			]
+		case "insert G":
+			return [
+				`INSERT INTO ${n.g.table} (${n.g.g}, ${n.g.t}, ${n.g.w}) VALUES (${op.g}, ${op.t}, ${op.w}) ON CONFLICT DO NOTHING`
+			]
 	}
 }
 
@@ -452,7 +505,8 @@ const seeded = (n: Spelling, s: State): ReadonlyArray<string> => {
 		...values([...s.b], n.b.table, [n.b.b, n.b.name], ([b, name]) => [b, name]),
 		...values([...s.c], n.c.table, [n.c.c, n.c.t, n.c.live], ([c, r]) => [c, r.t, r.live]),
 		...values([...s.d], n.d.table, [n.d.t, n.d.k], (x) => Arr.map(Str.split(":")(x), Number)),
-		...values([...s.f], n.f.table, [n.f.f, n.f.e], ([f, e]) => [f, e])
+		...values([...s.f], n.f.table, [n.f.f, n.f.e], ([f, e]) => [f, e]),
+		...values([...s.g], n.g.table, [n.g.g, n.g.t, n.g.w], ([g, r]) => [g, r.t, r.w])
 	]
 }
 
@@ -494,6 +548,7 @@ export const judgedFeatures: readonly [JudgedFeature, ...Array<JudgedFeature>] =
 	"refused breaking B in T",
 	"refused breaking C in T",
 	"refused breaking D in T",
+	"refused breaking G in T",
 	"refused breaking F in E",
 	"a T replaced at its key under its sources"
 ]
@@ -511,7 +566,7 @@ export const runJudged = (
 ) =>
 	Effect.gen(function* () {
 		const installation = installed.installation
-		for (const from of ["A", "B", "C", "D"] as const) {
+		for (const from of ["A", "B", "C", "D", "G"] as const) {
 			assert.equal(
 				heldBy(installation, containmentLaw(installation, from, "T")),
 				"judged",
@@ -582,6 +637,10 @@ const Test = relation("Test", { test: int4, v: int4 }, ["test"])
 /** A child's heading: its test, its own wide k and its n. */
 const childFields = { test: int4, k: Wide, n: int4 } as const
 
+/** The child whose containment selects both sides by a computed value, which every row the budget loads holds: its
+ * probes read the selection at the probed row, by the same seeks as a plain one's. */
+const computedChild = relation("Child19", childFields, ["test", "k"])
+
 /**
  * The children, twenty, as many containments as reference metis's Test (metis packages/schema/src/catalog.ts at
  * e72f46dc1, FOREIGN-KEYS.html §03), each keyed (test, k) like metis's, with a declared key (n, test) holding test
@@ -607,7 +666,7 @@ const children = [
 	relation("Child16", childFields, ["test", "k"]),
 	relation("Child17", childFields, ["test", "k"]),
 	relation("Child18", childFields, ["test", "k"]),
-	relation("Child19", childFields, ["test", "k"])
+	computedChild
 ] as const
 
 const Referenced = schema(
@@ -617,10 +676,18 @@ const Referenced = schema(
 		unit("Exam", { test: int4 }),
 		mutable(Test),
 		...Arr.map(children, (child) => mutable(child)),
-		...Arr.flatMap(children, (child) => [
-			key(on(child, "n", "test")),
-			contained(on(child, "test"), on(Test, "test"))
-		])
+		...Arr.flatMap(children, (child) => [key(on(child, "n", "test"))]),
+		...Arr.map(children.slice(0, -1), (child) => contained(on(child, "test"), on(Test, "test"))),
+		contained(
+			on(
+				select(computedChild, (r) => Logic.ge(Num.add(r.test, 1), 1n)),
+				"test"
+			),
+			on(
+				select(Test, (r) => Logic.ge(Num.add(r.v, 1), 1n)),
+				"test"
+			)
+		)
 	]
 )
 

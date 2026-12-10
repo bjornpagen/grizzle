@@ -14,11 +14,15 @@ import { assert } from "@bjornpagen/testing/assert"
  *   source row or of an E, a put or delete of a C, the judge run after each (SET CONSTRAINTS ALL IMMEDIATE).
  *   Oracle: the laws restated over the state the writes leave, kept apart from PostgreSQL: the transaction refuses
  *   exactly when T's name repeats or a source row names no target fact it meets, under 23503 or 23505; every
- *   containment into T is held by the rule judge, F in E by its foreign key.
+ *   containment into T is held by the rule judge, F in E by its foreign key. G(t) where w + 1 = 2 into T(t) where
+ *   open + 1 = 2, both sides selected by a computed value, is judged too: each probe reads the selection at the probed
+ *   row, where a foreign key read it at its generated law columns.
  * - **budget**: metis's Test, referenced by 20 children's containments, each child keyed (test, k) with a wide k and
  *   a declared key (n, test), the sibling a skip scan reads for test alone: a test deleted with its one row of each
- *   child, beside 200 tests of 50 rows each, every table in each pg_class state production leaves one in (never
- *   vacuumed, counted empty, analyzed, skewed, large; test/support/advice.ts standIn). The bound, from first principles:
+ *   child, the last child's containment selecting both sides by a computed value its every row holds (v + 1 and
+ *   test + 1 at least 1), beside 200 tests of 50 rows each, every table in each pg_class state production leaves one
+ *   in (never vacuumed, counted empty, analyzed, skewed, large; test/support/advice.ts standIn). The bound, from first
+ *   principles:
  *   the delete's check is one probe of each child at the deleted key, an existence read of the child's key (test, k)
  *   at test, one descent of its h pages, root to the leaf holding the victim's entry, which the same transaction
  *   deleted, so the probe reads that row's one heap page and finds it gone; no child row stands, so no probe reads Test
@@ -94,6 +98,13 @@ export const aContainmentIntoATargetAWriteChangesIsJudgedAtCommitAndRefusesExact
 				original: "\tif (!targetChanges(d.to)) {\n",
 				replacement: "\tif (true) {\n",
 				why: "A containment into a mutable target is its foreign key again, whose RESTRICT check PostgreSQL plans: A, B and D in T are native; the property fails at its first case."
+			},
+			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original: '\t\t\t: { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" }\n',
+				replacement:
+					'\t\t\t: sideReadsAlike(d.from) && sideReadsAlike(d.to) ? { kind: "judged", rule: probedRuleOf(law, d), holder: "rows" } : unjudgedNative("pred")\n',
+				why: "A containment into a mutable target whose side is selected by a computed value is its foreign key again, over the law columns its generated columns compute: G in T is native; the property fails at its first case."
 			}
 		]
 	})

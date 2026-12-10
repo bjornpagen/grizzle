@@ -242,16 +242,16 @@ const targets: { readonly [K in Containment]: Name } = {
 
 /**
  * The discharge the box's statement of each containment states in a case (the specification, laws/model/plan.ts
- * containmentDischarge): judged wherever its target is mutable, which a write deletes from and changes in place, and
- * its sides select by comparisons of their fields, every term a field, as every statement but `computed` does, by its
- * probes across units too; else judged exactly where it selects, each side selects by comparisons of its fields, every
+ * containmentDischarge): judged wherever its target is mutable, which a write deletes from and changes in place, by its
+ * probes across units too, whatever its sides select, `computed`'s computed value among them; else judged exactly where
+ * it selects, each side selects by comparisons of its fields, every
  * relation it reads is immutable or all of them sit in one declared unit, and its two sides join within one unit,
  * which the box's every statement but `across` does, the group's unit holding B, C, E, F, G and H wherever B or C is
  * mutable; native everywhere else, every plain containment into an immutable target among them, each into a target a
  * key holds apart, at a declared key's fields or a superkey's.
  */
 export const expected = (c: Case, of: Containment): Discharged => {
-	if (of !== "computed" && isMutable(c.mutable, targets[of])) {
+	if (isMutable(c.mutable, targets[of])) {
 		return "judged"
 	}
 	switch (of) {
@@ -278,11 +278,11 @@ export const readsMutable = (c: Case, of: Containment): boolean =>
 
 /**
  * What the box's statement of a case's unkeyed containment states (the specification, laws/model/plan.ts
- * containmentDischarge): no native constraint states it, so it is judged where its sides select by comparisons of their
- * fields and its target is mutable, by its probes across units too, as unkeyed across does into a mutable D, or where
- * every relation it reads is immutable or all of them sit in one declared unit and its two sides join within one unit,
- * as unkeyed does over C and B, mutable or not; and the schema is refused anywhere else, across units into an immutable
- * target, or selected by a computed value.
+ * containmentDischarge): no native constraint states it, so it is judged where its target is mutable, by its probes
+ * across units too and whatever its sides select, as unkeyed across does into a mutable D and unkeyed computed into a
+ * mutable B, or where every relation it reads is immutable or all of them sit in one declared unit and its two sides
+ * join within one unit, as unkeyed does over C and B, mutable or not; and the schema is refused anywhere else, across
+ * units into an immutable target, or selected by a computed value into an immutable one.
  */
 export const unkeyedExpected = (c: Case): "absent" | "judged" | "refused" => {
 	switch (c.unkeyed) {
@@ -293,7 +293,7 @@ export const unkeyedExpected = (c: Case): "absent" | "judged" | "refused" => {
 		case "unkeyed across":
 			return c.mutable === "D" ? "judged" : "refused"
 		case "unkeyed computed":
-			return "refused"
+			return isMutable(c.mutable, "B") ? "judged" : "refused"
 	}
 }
 
