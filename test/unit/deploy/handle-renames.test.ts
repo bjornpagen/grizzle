@@ -317,22 +317,22 @@ export const aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifi
 			{
 				file: "packages/engine/src/laws/model/restate.ts",
 				original:
-					"\t\t\t\tconst roster = field === undefined ? undefined : descRoster(field.desc)\n",
-				replacement: "\t\t\t\tconst roster = undefined\n",
+					"\t\t\t\tconst roster = field === undefined ? unhandled : descRoster(field.desc)\n",
+				replacement: "\t\t\t\tconst roster = unhandled\n",
 				why: "A make's arguments typed by nothing: the code a make gives its arm's closed id field keeps the target's handle, so a rename of b restates the make to another value."
 			},
 			{
 				file: "packages/engine/src/laws/model/restate.ts",
 				original:
-					"\t\t\t\t\tarm.check === undefined ? undefined : restatedExpr(arm.check, undefined, value, names)\n",
+					"\t\t\t\t\tarm.check === undefined ? undefined : restatedExpr(arm.check, unhandled, value, names)\n",
 				replacement: "\t\t\t\t\tarm.check === undefined ? undefined : arm.check\n",
 				why: "A variant's arm check kept as the target states it: the handle its arm's field op names and the code it holds apart keep the target's names, so the type a make makes restates to another variant."
 			},
 			{
 				file: "packages/engine/src/laws/model/restate.ts",
 				original:
-					"\tconst handled = new Map<string, Handled | undefined>(\n\t\theading.map((c) => [c.name, typeHandled(c.type)] as const)\n\t)\n",
-				replacement: "\tconst handled = new Map<string, Handled | undefined>()\n",
+					"\tconst handled = new Map<string, Handled>(\n\t\theading.map((c) => [c.name, typeHandled(c.type)] as const)\n\t)\n",
+				replacement: "\tconst handled = new Map<string, Handled>()\n",
 				why: "A live derived relation's head typed by nothing, as before Neon laws.4 #1's follow-up: the literals D's selection holds its code and its tag apart from keep the target's handles, and its cases read the arms by them, so a rename of the handles restates D's containment to a law the first installation never stated."
 			},
 			{
@@ -364,23 +364,23 @@ export const aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifi
 			{
 				file: "packages/engine/src/laws/model/restate.ts",
 				original:
-					"\t\t\t\t\t\tarms: nonEmptyInRosterOrder(names.order(tags), arms, (arm) => arm.handle)\n",
+					"\t\t\t\t\t\tarms: nonEmptyInRosterOrder(names.order(tags.roster), arms, (arm) => arm.handle)\n",
 				replacement: "\t\t\t\t\t\tarms\n",
 				why: "A cases restated keeps its arms in the order the target's names give them: over the unordered roster, a rename that reorders the handles restates the selection's cases with its arms in another order than the previous snapshot's, a law the first installation never stated."
 			},
 			{
 				file: "packages/engine/src/laws/model/restate.ts",
 				original:
-					"\t\t\t\tconst handle = tags === undefined ? undefined : names.handle(tags, arm.handle)\n",
-				replacement: "\t\t\t\tconst handle = tags === undefined ? undefined : arm.handle\n",
+					'\t\t\t\tconst handle = tags.kind === "none" ? undefined : names.handle(tags.roster, arm.handle)\n',
+				replacement: '\t\t\t\tconst handle = tags.kind === "none" ? undefined : arm.handle\n',
 				why: "A cases' arm keeps the target's handle: a rename of a or c restates the selection's cases to arms the previous snapshot names otherwise, a law it never stated."
 			},
 			{
 				file: "packages/engine/src/laws/model/restate.ts",
 				original:
-					"\t\t\t\t\t: restatedExpr(t.predicate, undefined, valueScope(descHandled(t.base)), names)\n",
+					"\t\t\t\t\t: restatedExpr(t.predicate, unhandled, valueScope(descHandled(t.base)), names)\n",
 				replacement:
-					"\t\t\t\t\t: restatedExpr(t.predicate, undefined, valueScope(undefined), names)\n",
+					"\t\t\t\t\t: restatedExpr(t.predicate, unhandled, valueScope(unhandled), names)\n",
 				why: "A domain's predicate restated over a VALUE typed by nothing: NotB's b, which arm a's q of the make's variant holds apart, keeps the target's name, so a rename of b restates the make to another variant, a law the first installation never stated."
 			},
 			{

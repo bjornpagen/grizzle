@@ -612,10 +612,10 @@ export type NativePlan =
 			readonly pairs: NonEmptyReadonlyArray<NativePair<PlannedColumn, PlannedColumn>>
 			readonly deferral: ForeignKeyDeferral
 			/**
-			 * The laws it discharges, the reported one first, where it is a family axis whose pairs state several (its
-			 * former's and every containment that rides it); undefined for a foreign key of one law, the law that plans it.
+			 * The laws it discharges, the reported one first: a family axis's pairs state several (its former's and every
+			 * containment that rides it), any other foreign key the one law that plans it.
 			 */
-			readonly laws: NonEmptyReadonlyArray<LawId> | undefined
+			readonly laws: NonEmptyReadonlyArray<LawId>
 			/** The index its reverse probe reads on its referencing side, which every foreign key carries (`Reversed`). */
 			readonly reverse: PlannedReverse
 	  }
@@ -2282,9 +2282,15 @@ type AxisPlan = { readonly natives: ReadonlyArray<NativePlan> } & (
  * axis is no rule.
  */
 interface Riders {
-	readonly base: RulePart | undefined
-	readonly carrying: ReadonlyMap<LawId, RulePart | undefined>
+	readonly base: Riding
+	readonly carrying: ReadonlyMap<LawId, Riding>
 }
+
+/** How a containment riding a judged axis is judged: implied by a rule of its family, or by itself. */
+type Riding = { readonly kind: "implied"; readonly part: RulePart } | { readonly kind: "alone" }
+
+/** A containment riding a judged axis that no rule of its family implies. */
+const alone: Riding = { kind: "alone" }
 
 /** An axis held by its foreign key (`AxisPlan`). */
 type NativeAxis = Extract<AxisPlan, { readonly kind: "native" }>
@@ -2802,11 +2808,13 @@ export class Recognizer {
 						...pins
 					])
 				case "judged": {
-					const part = axis.riders.carrying.has(law.id)
-						? axis.riders.carrying.get(law.id)
-						: axis.riders.base
-					if (part !== undefined) {
-						return impliedPlan(law, { kind: "rule", law: ridden.planned.law.id, part }, pins)
+					const riding = axis.riders.carrying.get(law.id) ?? axis.riders.base
+					if (riding.kind === "implied") {
+						return impliedPlan(
+							law,
+							{ kind: "rule", law: ridden.planned.law.id, part: riding.part },
+							pins
+						)
 					}
 				}
 			}
@@ -2967,7 +2975,7 @@ export class Recognizer {
 				target: toRel,
 				pairs: pairColumns(reference.columns, reference.targetColumns, containment),
 				deferral,
-				laws: undefined,
+				laws: [part.law],
 				reverse: plannedReverse(
 					this.keys,
 					sourceColumns,
@@ -3573,18 +3581,18 @@ class FamilyPlanner {
 		const rules: ReadonlyArray<PlannedRule> =
 			ruled?.kind === "judged" ? [{ rule: ruled.rule, holder: ruled.holder, part: ownerPart }] : []
 		/** Each law a carried pair states, by the rule that states every pair it carries, the owner axis's, or none. */
-		const carrying = new Map<LawId, RulePart | undefined>()
+		const carrying = new Map<LawId, Riding>()
 		for (const law of new Set(copied.flatMap((c) => c.laws))) {
 			const stated =
 				isNonEmpty(rules) &&
 				copied.every((c) => !c.laws.includes(law) || c.laws.includes(this.#law.id))
-			carrying.set(law, stated ? ownerPart : undefined)
+			carrying.set(law, stated ? { kind: "implied", part: ownerPart } : alone)
 		}
 		return {
 			kind: "judged",
 			natives: [],
 			rules,
-			riders: { base: holding.kind === "judged" ? holding.riders.base : undefined, carrying }
+			riders: { base: holding.kind === "judged" ? holding.riders.base : alone, carrying }
 		}
 	}
 
@@ -3631,7 +3639,7 @@ class FamilyPlanner {
 					kind: "judged",
 					natives: [],
 					rules: [{ rule: changing.rule, holder: changing.holder, part: holdingPart }],
-					riders: { base: holdingPart, carrying: new Map() }
+					riders: { base: { kind: "implied", part: holdingPart }, carrying: new Map() }
 				}
 			: this.#holdingReference(group, keyed, ownerKey)
 	}

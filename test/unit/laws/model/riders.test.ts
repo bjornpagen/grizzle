@@ -122,7 +122,7 @@ export const aContainmentRidingAJudgedOwnerAxisWhosePairsTheFamilysRuleStatesIns
 			kills: [
 				{
 					file: "packages/engine/src/laws/model/plan.ts",
-					original: "\t\t\t\t\tif (part !== undefined) {\n",
+					original: '\t\t\t\t\tif (riding.kind === "implied") {\n',
 					replacement: "\t\t\t\t\tif (false) {\n",
 					why: "Every rider of a judged axis is judged by its own rule beside the family's: the base rider's probes repeat the holding rule's at every write that touches Item or Owner."
 				},

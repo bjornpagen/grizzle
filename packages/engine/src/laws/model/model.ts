@@ -1688,9 +1688,9 @@ class Specializer {
 	}
 
 	/**
-	 * The laws a native object first seen in `plan` discharges, the reported one first: a family axis's every law its
-	 * plan names, its former's first; a generated UNIQUE a key implies (`#implyingKey`), that key's law and then its own;
-	 * any other, its plan's law.
+	 * The laws a native object first seen in `plan` discharges, the reported one first: a foreign key's every law its
+	 * plan names (a family axis's former's first); a generated UNIQUE a key implies (`#implyingKey`), that key's law and
+	 * then its own; any other, its plan's law.
 	 */
 	#firstLaws(
 		n: PlacedNative,
@@ -1699,7 +1699,7 @@ class Specializer {
 			unique: Extract<PlacedNative, { readonly kind: "Unique" }>
 		) => TheoryLaw | undefined
 	): [LawId, ...Array<LawId>] {
-		if (n.kind === "ForeignKey" && n.laws !== undefined) {
+		if (n.kind === "ForeignKey") {
 			const [first, ...rest] = n.laws
 			return [
 				first,

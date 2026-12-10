@@ -496,14 +496,14 @@ export const aLawOverAQueryNamesItsObjectsAsTheSameLawOverAStoredRelationDoes = 
 			},
 			{
 				file: "packages/engine/src/laws/model/restate.ts",
-				original: "\t\t\t\tside.heading,\n\t\t\t\tside.selection.conjuncts,",
-				replacement: "\t\t\t\t[],\n\t\t\t\tside.selection.conjuncts,",
+				original: "\t\t\tside.heading,\n\t\t\tside.selection.conjuncts,",
+				replacement: "\t\t\t[],\n\t\t\tside.selection.conjuncts,",
 				why: "A rule's side restated over no heading (restate.ts PreviousSpelling ruleConjuncts): its conjuncts read no field under the previous names, so a migration renaming nothing restates the law over Seen under a selection as another; the fifth box fails."
 			},
 			{
 				file: "packages/engine/src/laws/model/restate.ts",
-				original: "\t\t\t\trelation.fields.map((f) => f.name),",
-				replacement: "\t\t\t\t[],",
+				original: "\t\t\trelation.fields.map((f) => f.name),",
+				replacement: "\t\t\t[],",
 				why: "A stored relation's side restated over no fields (restate.ts PreviousSpelling conjuncts): its conjuncts read no field under the previous names, so a migration renaming nothing restates the law over Thing under a selection as another; the fifth box fails."
 			}
 		]
