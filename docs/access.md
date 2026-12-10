@@ -51,7 +51,9 @@ Roles:
   role writes whole: all but the rosters, the closed relations and the derived tables. `wholeWritesOf(S)` takes each
   of them to its mode as `S` declares it: `"insert"` every closed table, `"write"` every `mutable` one. Their types are
   exactly these, so `wholeEntriesOf` never holds a closed relation and `wholeWritesOf` never writes a table by a mode
-  the role refuses. A role that holds every table whole, such as `role(Blog, "staff", wholeEntriesOf(Blog), { writes:
+  the role refuses. `writesUnder(mode, names)` is the writes of each of a list of names by one mode, typed by the names,
+  so a records value's relations are written as `...writesUnder("insert", X.relations.map((r) => r.name))` beside the
+  rest of a role's writes. A role that holds every table whole, such as `role(Blog, "staff", wholeEntriesOf(Blog), { writes:
   {}, contexts: [], scope: {} })`, also runs every query and ChangeSet over the schema itself, such as `postPage`. So
   does a role over a higher level for each level below it whose every table, and every table below it, it holds whole: a role over `Ledger` holding `wholeEntriesOf(Qti)` runs every query over `Qti`
   ([Levels](schema.md#levels)). A role with a scope runs them over its world, each member of a unit its claims bind at the keys

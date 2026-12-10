@@ -103,6 +103,14 @@ export const recordsAgree = agreement(
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/types/schema/world.ts",
+				original:
+					"export type WrittenAs<N extends string, M extends WriteMode> = { readonly [K in N]: M }\n",
+				replacement:
+					"export type WrittenAs<N extends string, M extends WriteMode> = { readonly [K in N | string]: M }\n",
+				why: "writesUnder types its record by no name, an index signature, so a role writing a records value's relations by it writes no name its ChangeSets' types know: the records' insert over the writer is refused (a ChangeSet writes only relations its role's write list names); the program fails."
+			},
+			{
 				file: "test/support/programs/records.ts",
 				original: 'export { int4 } from "#compiler/public/fields.ts"\n',
 				replacement: "",

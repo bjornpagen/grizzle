@@ -197,6 +197,8 @@ const caseLines = (stated: StatedShape, at: number): ReadonlyArray<string> => {
 		`export type Immediate${at} = Expect<Equals<ImmediateHeadOf<typeof read${at}>, ImmediateHeadOf<typeof q${at}>>>`,
 		`export const write${at} = (rows: ReadonlyArray<HeadOf<typeof q${at}>>) => ChangeSet.empty(level${at}).insertAll(recordsFacts(level${at}, kept${at})(rows.map((row) => [${ownerValues(shape)}, row] as const)))`,
 		`export const Reader${at} = role(level${at}, "reader", wholeEntriesOf(level${at}), { writes: {}, contexts: [], scope: {} })`,
+		`export const Writer${at} = role(level${at}, "writer", wholeEntriesOf(level${at}), { writes: writesUnder("insert", kept${at}.relations.map((r) => r.name)), contexts: [], scope: {} })`,
+		`export const written${at} = (rows: ReadonlyArray<HeadOf<typeof q${at}>>) => ChangeSet.empty(Writer${at}).insertAll(recordsFacts(level${at}, kept${at})(rows.map((row) => [${ownerValues(shape)}, row] as const)))`,
 		`export const App${at} = login(level${at}, "app", [Reader${at}], { workload: [workload(Reader${at}, { read: read${at} })] })`,
 		`const strayNames${at} = { "${shape.books.name}": "Okay", nowhere: "Stray" } as const`,
 		"// @ts-expect-error -- refusal: records' names name only the query's attachments, each by its path",

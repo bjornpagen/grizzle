@@ -13,7 +13,8 @@ export {
 	recordsQuery,
 	role,
 	schema,
-	wholeEntriesOf
+	wholeEntriesOf,
+	writesUnder
 } from "#compiler/public/schema.ts"
 export { workload } from "#compiler/public/workload.ts"
 export { int4 } from "#compiler/public/fields.ts"

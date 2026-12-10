@@ -83,6 +83,7 @@ import type {
 	WholeWritesOf,
 	World,
 	WritableNameOf,
+	WrittenAs,
 	WrittenUnder
 } from "#compiler/types/schema/world.ts"
 
@@ -865,6 +866,45 @@ export const writableNamesOf = <Base extends AnySchema>(
 	base: Base
 ): ReadonlyArray<WritableNameOf<Base>> =>
 	Object.freeze(ordinaryNames<Base>(schemaRelations(base, "writableNamesOf")))
+
+/**
+ * writesUnder(mode, names): the writes of a role writing each role relation of `names` by `mode`, typed by the names
+ * themselves (WrittenAs): the record a role's `writes` takes for a list of names known as a type,
+ * such as the relations of a records value, `writesUnder("insert", X.relations.map((r) => r.name))`, spread beside the
+ * names a role writes otherwise. A name listed twice is one write. Its mode is insert or write, and each name a
+ * declared name, as role(...) reads its writes.
+ */
+export const writesUnder = <const M extends WriteMode, const N extends string>(
+	mode: M,
+	names: ReadonlyArray<N>,
+	...extra: ReadonlyArray<never>
+): WrittenAs<N, M> => {
+	const label = "writesUnder"
+	if (extra.length > 0) {
+		throw malformed(label, "writesUnder(mode, names): two arguments")
+	}
+	if (mode !== "insert" && mode !== "write") {
+		throw malformed(label, '"insert" or "write"')
+	}
+	if (!isList(names)) {
+		throw malformed(label, "a list of role relation names")
+	}
+	const writes: RoleWrites = Object.freeze(
+		Object.fromEntries(
+			names.map((name): readonly [string, WriteMode] => [
+				requireName(name, label, "a role relation name"),
+				mode
+			])
+		)
+	)
+	/** The one site of the fact "a record of each of `names` to `mode` is { [K in N]: M }": the names and the mode the
+	 * record is built of are N and M, a correlation no TypeScript type ties. */
+	const isWritesUnder = (given: RoleWrites): given is WrittenAs<N, M> => given === writes
+	if (!isWritesUnder(writes)) {
+		return defect("writesUnder: its record")
+	}
+	return writes
+}
 
 /**
  * wholeWritesOf(base): the writes of a role that writes every whole entry it may as the base declares its relation,

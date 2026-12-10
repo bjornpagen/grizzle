@@ -30,7 +30,6 @@ import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { owning } from "#test/support/policy.ts"
-import { writesUnder } from "#test/support/role-writes.ts"
 
 const Name = str.bytes(64, str.regex("^[a-z_0-9]+$"))
 
@@ -137,15 +136,7 @@ export const shapeGen: FiniteSpace<Shape> = finite((source) => ({
 	mutability: source.draw(element(["closed", "open"] as const))
 }))
 
-/** The entries the case's role inserts through. */
-const insertsOf = (shape: Shape): ReadonlyArray<"MyOwner" | "MyLeft" | "MyRight" | "MyMark"> => [
-	...(shape.owner === "entry" ? (["MyOwner"] as const) : []),
-	"MyLeft",
-	...(shape.beside === "Right" ? (["MyRight"] as const) : []),
-	...(shape.beside === "Mark" ? (["MyMark"] as const) : [])
-]
-
-/** The role writing the case's entries, every relation read whole beside them. */
+/** The role writing the case's entries, each by insert, every relation read whole beside them. */
 const writerOf = (shape: Shape) => {
 	const world = worlds[shape.mutability]
 	return role(
@@ -161,7 +152,16 @@ const writerOf = (shape: Shape) => {
 			MyRight: shape.filter === "claim" ? world.myRights : world.firstRights,
 			MyMark: shape.filter === "claim" ? world.myMarks : world.firstMarks
 		},
-		{ writes: writesUnder("insert", insertsOf(shape)), contexts: [Session], scope: {} }
+		{
+			writes: {
+				...(shape.owner === "entry" ? ({ MyOwner: "insert" } as const) : {}),
+				MyLeft: "insert",
+				...(shape.beside === "Right" ? ({ MyRight: "insert" } as const) : {}),
+				...(shape.beside === "Mark" ? ({ MyMark: "insert" } as const) : {})
+			},
+			contexts: [Session],
+			scope: {}
+		}
 	)
 }
 

@@ -507,6 +507,9 @@ type ClosedWritten<Rs, N, Open> = N extends keyof Rs
 /** The base relation an entry value writes, as its type shows it: a whole entry's own. */
 type WholeWritten<V> = V extends AnyRelation ? V : never
 
+/** The writes of each of the names N by the mode M, by name: writesUnder's record (schema/world.ts). */
+export type WrittenAs<N extends string, M extends WriteMode> = { readonly [K in N]: M }
+
 /** How a role writes each role relation it writes, by its name (ir/desc.ts WriteMode). */
 export type RoleWrites = Readonly<Record<string, WriteMode>>
 
