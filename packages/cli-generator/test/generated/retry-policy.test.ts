@@ -128,7 +128,7 @@ export const retryPolicy = property.explore(cases, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/client.ts",
 			original: '\tif (server._tag === "Delay" && exceedsCap(server.delay, timeout)) {',
-			replacement: "\tif (false) {",
+			replacement: '\tif (server._tag === "Delay" && exceedsCap(server.delay, 0)) {',
 			why: "A Retry-After longer than the effective timeout is waited, where the run stops naming the server's delay; the property fails."
 		}
 	]
