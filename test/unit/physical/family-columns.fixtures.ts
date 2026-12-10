@@ -16,6 +16,7 @@ import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
+import { relationDescOf } from "#compiler/schema/relation.ts"
 import { loginDescOf, roleBuilder as role, wholeWritesOf } from "#compiler/schema/world.ts"
 import type { SqlStatement, TableConstraint } from "#compiler/sql/ast.ts"
 import type { AnyRelation } from "#compiler/types/schema/relation.ts"
@@ -130,7 +131,23 @@ const listsOver = (
 	}
 }
 
-/** The clerk over `Families`: a query entry of every field of each relation of `written`, each in its list. */
+/** The fields of `relation` its families write, which no fact states: drawn and accumulated ones. */
+const familyWritten = (relation: AnyRelation): ReadonlySet<string> => {
+	const desc = relationDescOf(relation, relation.name)
+	return new Set(
+		desc.kind === "relation"
+			? Arr.flatMap(Rec.toEntries(desc.fields), ([field, decl]) =>
+					decl.writing.kind === "drawn" || decl.writing.kind === "accumulated" ? [field] : []
+				)
+			: []
+	)
+}
+
+/**
+ * The clerk over `Families`: a query entry of every field of each relation of `written`, each in its list, a field its
+ * families write held under a name of its own (`<field>Held`), which no entry over a closed owner may name as one of
+ * the owner's counts or ends (schema/entry.ts headNamedAsOwnedField).
+ */
 const clerkOf = (
 	Families: ReturnType<typeof familiesOf>,
 	r: Resolved,
@@ -142,11 +159,17 @@ const clerkOf = (
 		Rec.fromEntries(
 			Arr.map(written, (name) => {
 				const relation = relationNamed(r, name)
+				const renamed = familyWritten(relation)
 				return [
 					entryName(name),
 					queryOver(Families).rule((rule: RuleValue) => {
 						const vars = varsOver(relation, "written")
-						return rule.match(relation, vars).find(vars)
+						const head = Rec.fromEntries(
+							Arr.map(Rec.toEntries(vars), ([field, x]) =>
+								renamed.has(field) ? ([`${field}Held`, x] as const) : ([field, x] as const)
+							)
+						)
+						return rule.match(relation, vars).find(head)
 					})
 				] as const
 			})

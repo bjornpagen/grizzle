@@ -730,6 +730,7 @@ export type WritabilityReason =
 	| { readonly kind: "filterReadsFamily"; readonly field: string }
 	| { readonly kind: "keyHoldsFamily"; readonly field: string }
 	| { readonly kind: "keyHoldsGeneration"; readonly field: string }
+	| { readonly kind: "headNamedAsOwnedField"; readonly field: string }
 
 /** What a role relation a write list names is: an ordinary, closed or derived whole entry, or a query entry. */
 export type EntryKind = "relation" | "closed" | "derived" | "query"
@@ -985,6 +986,8 @@ const unwritableText = (reason: WritabilityReason): string => {
 			return `a key of the written relation holds its field ${reason.field}, which its family draws: no fact through the entry states it, so no write names or probes that key`
 		case "keyHoldsGeneration":
 			return `the written relation's primary key holds its key generation ${reason.field}, which grizzle writes from its reads: a fact through the entry would state it, so this cut writes such a relation whole, never through an entry`
+		case "headNamedAsOwnedField":
+			return `its field ${reason.field} is named as the written relation's ${reason.field}, a family's count or end: an insert of the closed owner through the entry carries its counts and ends beside the entry's fields by their names, so name the entry's field otherwise`
 		case "filterReadsFamily":
 			return `its filter reads the written relation's field ${reason.field}, which its family draws: the owner's membership would move with member writes no write through the entry states, and no policy can judge the owner at its insert`
 	}

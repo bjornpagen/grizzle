@@ -104,7 +104,9 @@ export interface EntryFilter<F> {
  *   names (`keyHoldsFamily`);
  * - every other match, negation and predicate only filters, and reads no field T's family draws: the owner's
  *   membership would then move with member writes that no write through the entry states, and the policy's WITH CHECK
- *   could not judge an owner at its insert, before its family's count is written (`filterReadsFamily`).
+ *   could not judge an owner at its insert, before its family's count is written (`filterReadsFamily`);
+ * - over a closed T that owns a family and is no family's member, no head field is named as one of T's counts or ends:
+ *   T's insert through the entry carries them beside the head fields by their names (`headNamedAsOwnedField`).
  *
  * T's primary key is then in the head or fixed, since every field of T in a key is one or the other. Anything else listed in
  * `write` is refused, with the reason named (WritabilityRefused).
@@ -191,14 +193,29 @@ const keysOfRelation = (
 	})
 ]
 
-/** What a delete through an entry over T does (EntryDeletes): none where a family or a tree of `statements` is owned by
- * T, its rows else. */
-const deletesOf = (statements: ReadonlyArray<StatementDesc>, target: OrdinaryDesc): EntryDeletes =>
-	statements.some(
-		(s) => (s.kind === "family" || s.kind === "tree") && s.slots.owner === target.name
+/**
+ * T's place among the base's families: `root`, it owns a family and is no family's member, so every field its families
+ * write is one of its own counts or ends; `nested`, it owns a family and is another's member too; `none`, it owns none.
+ */
+type FamilyPlace = "root" | "nested" | "none"
+
+const familyPlaceOf = (
+	statements: ReadonlyArray<StatementDesc>,
+	target: OrdinaryDesc
+): FamilyPlace => {
+	const owns = statements.some((s) => s.kind === "family" && s.slots.owner === target.name)
+	const member = statements.some(
+		(s) => (s.kind === "family" || s.kind === "tree") && s.member.relation === target.name
 	)
-		? "none"
-		: "rows"
+	return owns ? (member ? "nested" : "root") : "none"
+}
+
+/** What a delete through an entry over T does, by T's place among the families (EntryDeletes): none where T owns one. */
+const deletesOf: Readonly<Record<FamilyPlace, EntryDeletes>> = {
+	root: "none",
+	nested: "none",
+	none: "rows"
+}
 
 /** The variables an expression reads in its own scope (ir/desc.ts exprChildren). */
 const exprVars = (e: ExprDesc, into: Set<string>): void => {
@@ -507,7 +524,23 @@ export const writableEntry = (
 		heading[field] = decl.type
 		filterFields.push(field)
 	}
-	const deletes = deletesOf(statements, target)
+	/**
+	 * A closed root owner's insert through the entry carries its counts and ends beside the entry's head fields, every
+	 * one by its name (write/frontend/compile.ts `owned`), so no head field of such an entry is named as a field its
+	 * families write, its own counts and ends alone, whichever field of T the head field writes: the slot would hold two
+	 * columns of one name. A nested owner's entry writes nothing (a family member's edit through a query entry is
+	 * refused), and an open owner's insert carries none.
+	 */
+	const place = familyPlaceOf(statements, target)
+	const closed = !statements.some((s) => s.kind === "mutable" && s.relation === target.name)
+	const shadowing =
+		place === "root" && closed
+			? [...head.keys()].find((headField) => family(target, headField))
+			: undefined
+	if (shadowing !== undefined) {
+		return refused(name, { kind: "headNamedAsOwnedField", field: shadowing })
+	}
+	const deletes = deletesOf[place]
 	const filtersNothing = others.length === 0 && arm.where.length === 0 && arm.interiors.length === 0
 	if (filterFields.length === 0 && filtersNothing) {
 		return Result.ok({ kind: "unfiltered", entry: name, target: target.name, head, deletes })

@@ -310,6 +310,7 @@ export const allowedBy = (
 		case "filterReadsFamily":
 		case "keyHoldsFamily":
 		case "keyHoldsGeneration":
+		case "headNamedAsOwnedField":
 			return []
 	}
 }

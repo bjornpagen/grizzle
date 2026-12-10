@@ -302,7 +302,9 @@ export const worldSpace: Steered<InsertWorld, InsertFeature> = steeredAt(worldGe
 	"an owner's recount granted": grantedRecountGen
 })
 
-/** The query entry holding every row of `t`, by its name in the role. */
+/** The query entry holding every row of `t`, by its name in the role: an owner's holds its counts and ends under names
+ * of their own, which an entry over a closed owner names in no head field as its own (schema/entry.ts
+ * headNamedAsOwnedField). */
 const allEntry = (s: Shops, t: Exclude<Written, "Slot">): readonly [string, EntryValue] => {
 	const q = query(s)
 	switch (t) {
@@ -313,7 +315,7 @@ const allEntry = (s: Shops, t: Exclude<Written, "Slot">): readonly [string, Entr
 					const { id, region, label, items: n, stock } = v(Store, "store")
 					return r
 						.match(Store, { id, region, label, items: n, stock })
-						.find({ id, region, label, items: n, stock })
+						.find({ id, region, label, itemCount: n, stockEnd: stock })
 				})
 			]
 		case "Item":
@@ -329,7 +331,7 @@ const allEntry = (s: Shops, t: Exclude<Written, "Slot">): readonly [string, Entr
 				"AllShelves",
 				q.rule((r) => {
 					const { id, tag, slots: n } = v(Shelf, "shelf")
-					return r.match(Shelf, { id, tag, slots: n }).find({ id, tag, slots: n })
+					return r.match(Shelf, { id, tag, slots: n }).find({ id, tag, slotCount: n })
 				})
 			]
 		case "Ticket":

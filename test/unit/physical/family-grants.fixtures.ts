@@ -170,7 +170,7 @@ const queryEntry = (
 					const { id, region, label, items: n, stock } = v(Store, "store")
 					return r
 						.match(Store, { id, region, label, items: n, stock })
-						.find({ id, region, label, items: n, stock })
+						.find({ id, region, label, itemCount: n, stockEnd: stock })
 				})
 			]
 		case "Store:copy":
@@ -180,7 +180,7 @@ const queryEntry = (
 					const { id, label, items: n, stock } = v(Store, "store")
 					return r
 						.match(Store, { id, region: "north", label, items: n, stock })
-						.find({ id, label, items: n, stock })
+						.find({ id, label, itemCount: n, stockEnd: stock })
 				})
 			]
 		case "Item:all":
@@ -231,7 +231,7 @@ const queryEntry = (
 				"AllShelves",
 				q.rule((r) => {
 					const { id, tag, slots: n } = v(Shelf, "shelf")
-					return r.match(Shelf, { id, tag, slots: n }).find({ id, tag, slots: n })
+					return r.match(Shelf, { id, tag, slots: n }).find({ id, tag, slotCount: n })
 				})
 			]
 		case "Shelf:other":
@@ -239,7 +239,7 @@ const queryEntry = (
 				"TaggedShelves",
 				q.rule((r) => {
 					const { id, slots: n } = v(Shelf, "shelf")
-					return r.match(Shelf, { id, tag: "a", slots: n }).find({ id, slots: n })
+					return r.match(Shelf, { id, tag: "a", slots: n }).find({ id, slotCount: n })
 				})
 			]
 		case "Slot:all":

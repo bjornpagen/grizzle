@@ -218,7 +218,7 @@ policy on the claims could hold them.
 A query entry a role writes is writable when it has one rule, all its columns come straight from one table, every column
 of that table it leaves out, a key column included, is fixed by the query to a constant or a claim, and every other
 match only filters. A field the table's family draws (a count, an end, an index, a tree's start) is the exception: the
-entry holds it among its columns, or leaves it out unfixed. `myPosts` qualifies: its columns come from `Post`, and the
+entry holds it among its columns, a closed owner's count or end under a name of its own, or leaves it out unfixed. `myPosts` qualifies: its columns come from `Post`, and the
 token fixes `author` and `org`. Writes naming any other query entry are `RoleRefused` (`writeUnwritable`), with the
 reason.
 
@@ -231,12 +231,14 @@ reason.
 - **An entry over a family's owner writes the owner as a write of the table does.** No row states its counts and ends,
   and a put updates the entry's own columns in place and leaves the family as it is. An insert through it of a closed
   owner takes its families' appends in its stratum as an insert of the table does, its rows carrying the owner's counts
-  and ends beside the entry's columns by their names, so an entry naming a column as one of them is
-  `UnsupportedOperation` when the ChangeSet compiles. grizzle draws a fresh owner's counts from the rows the call
+  and ends beside the entry's columns by their names, so an entry over a closed owner that is no family's member naming a
+  column as one of them, its own count under its own name among them, is `RoleRefused` (`writeUnwritable`) with `why`
+  `headNamedAsOwnedField`, naming the column. grizzle draws a fresh owner's counts from the rows the call
   states, and those hold no claim: such an insert through an entry that fixes to a claim a column its family groups
   its members by is `UnsupportedOperation`, and one whose members copy such a column `UnfillableField` (`claimed`). A
   role writing an owner through an entry whose filter narrows it, and members of its families whose filters admit
-  other owners, members written whole among them, is `UnsupportedOperation` when it installs where the owner is open,
+  other owners, members written whole among them, is `UnsupportedOperation` when `grizzle generate` compiles its
+  installation where the owner is open,
   or its members hold an accumulated copy of a column of it: one policy holds the role on the owner, and its member
   writes read the owner's rows under it. Any other closed owner is held to its entry's filter alone, its family fixed
   when it is inserted, so a member naming a stored owner the filter hides is `refused` as one naming an owner it shows

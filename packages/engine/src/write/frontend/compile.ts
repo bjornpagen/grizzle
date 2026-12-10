@@ -2549,7 +2549,8 @@ const compile = (
 				 * its fill writes them at their starts, a member of the owner whose head holds only the fields its facts state
 				 * (check/member.ts memberHeading), and the stratum's appends to it take its count statement. Only these: the
 				 * copies, indexes and accumulators it holds as a member are drawn by the families it is a member of, which a fresh
-				 * owner's fill reads from its facts, where a start would stand in for them. */
+				 * owner's fill reads from its facts, where a start would stand in for them. No field of an immutable owner's
+				 * query entry is named as one of them (schema/entry.ts headNamedAsOwnedField), so the slot holds each name once. */
 				const ownedNames = new Set(
 					families.flatMap((f) =>
 						f.owner.name === relation.name
@@ -2561,18 +2562,6 @@ const compile = (
 					target.kind === "whole" || !relation.mutable
 						? relation.heading.filter((c) => ownedNames.has(c.name)).map(carriedColumn)
 						: []
-				/** A query entry's field named as a count or end its slot carries beside it, which its slot holds by name. */
-				const shadowed =
-					target.kind === "entry"
-						? owned.find((c) => target.member.heading.some((h) => h.name === c.name))
-						: undefined
-				if (shadowed !== undefined) {
-					refuse(
-						"UnsupportedOperation",
-						loc,
-						`a ${op} of ${relation.name} through the query entry ${written.name}, whose field ${shadowed.name} is named as ${relation.name}'s ${shadowed.name}, a family's count or end: its rows carry ${relation.name}'s counts and ends beside the entry's fields by their names, so name the entry's field otherwise`
-					)
-				}
 				if (
 					managed(relation.name) &&
 					!families.some((f) => isTreeOf(f, relation.name)) &&
