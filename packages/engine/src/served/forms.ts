@@ -4,9 +4,7 @@ import type { Advice } from "#compiler/core/advice.ts"
 import type { DecoderForm } from "#compiler/core/decoder.ts"
 import type { ParamPlace, HeldName } from "#compiler/core/identity.ts"
 import type {
-	ColumnIdent,
 	DomainName,
-	GeneratedLawId,
 	Identifier,
 	LawId,
 	RelationIdent,
@@ -26,7 +24,6 @@ import type { PageStatementSlot } from "#compiler/lower/conservative/types.ts"
 import type { PageRequestProgram } from "#compiler/lower/shapes/page/compile.ts"
 import type { PageComparator, PageVariant, VariantFill } from "#compiler/lower/shapes/page/seek.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
-import type { RecordedGenerated } from "#compiler/runtime/law-entry.ts"
 import type { RecordsLayout } from "#compiler/runtime/records.ts"
 import type { ServedWrite } from "#compiler/runtime/write/flight.ts"
 import type { ArrayMember } from "#compiler/runtime/write/members.ts"
@@ -478,7 +475,7 @@ export type ServedVariants =
  * (ServedFile above): its levels' PostgreSQL schemas; every installed constraint a member's statement may meet, with
  * its owner and laws, a domain's that types stored columns by the uses on the written tables; every law of the theory
  * a write statement may raise, under its identity; each written relation's table; the two domains of each roster that
- * types a written column; and each generated field's law, with its identity, by its table and column.
+ * types a written column.
  */
 export interface ServedKeyLaws {
 	readonly schemas: ReadonlyArray<string>
@@ -489,12 +486,6 @@ export interface ServedKeyLaws {
 		readonly roster: HeldName
 		readonly code: DomainName
 		readonly bits: DomainName
-	}>
-	readonly generated: ReadonlyArray<{
-		readonly table: RelationIdent
-		readonly column: ColumnIdent
-		readonly law: RecordedGenerated
-		readonly id: GeneratedLawId
 	}>
 }
 

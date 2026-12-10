@@ -12,7 +12,9 @@
  * - **Property:** over the row-function boxes (test/support/unit/physical/row-functions.fixtures.ts), boxes calling each
  *   library function a schema reaches, Text.resolveReference and Crypto.sha256 in a generated field, Xml.isPattern in a
  *   CHECK, and a key over a generated Crypto.sha256 of a text of no byte bound, and a box whose generated set field reads no
- *   column, a closed relation's closed id at a handle it holds a row of or none (installed-functions.fixtures.ts),
+ *   column, the singleton of a closed relation's closed id at a handle it holds, which folds to a literal of the roster's
+ *   bits domain, a row function of no parameter over a roster of more bits than a row's expression keeps inline
+ *   (installed-functions.fixtures.ts),
  *   each installed by the migrator in a database of its own, whose install runs the structural audit, which holds every
  *   alias of every statement, a library body's among them, to the name supply's, the drift check, which builds the
  *   snapshot's replay beside it, and the checker, the catalog holds every function the installation's constant objects

@@ -9,6 +9,7 @@ import { type LawChecks, lawChecks } from "#compiler/deploy/snapshot/violation.t
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { Bit, closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
@@ -192,7 +193,9 @@ const schemaOf = (shape: Shape, version: "first" | "second") => {
 			check("Positive", D1, (d) => d.ge(d.b, bound)),
 			check("Small", D2, (d) => d.le(d.b, 100)),
 			contained(on(TierNext, "next"), on(TierRank, "tier")),
-			check("Capped", D3, (d) => d.le(d.b, Cap.at("cap", d.tier))),
+			check("Capped", D3, (d) =>
+				Logic.whenHolds(Cap.has(d.tier), () => d.le(d.b, Cap.at("cap", d.tier)), false)
+			),
 			check("Listed", D3, (d) => Cap.has(d.tier)),
 			check("Covered", D3, (d) => Bit.subset(Bit.singleton(d.tier), Cap.row()))
 		]

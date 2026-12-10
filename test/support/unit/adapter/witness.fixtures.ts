@@ -63,7 +63,7 @@ import { unitCarrierName } from "#test/support/sql.ts"
  * names the entry outside which a fact fell where its constraint is a query entry the installation's role writes
  * through, and is no outcome otherwise (a schema's installation writes through none); a 23514 on one of the
  * installation's roster domains
- * is grizzle's own defect; a 23000 on a law's identity with grizzle's DETAIL rejects that law at the refused key, decoded
+ * is grizzle's own defect, and so is any 23502, since grizzle writes no NULL and every generated field's term has a value; a 23000 on a law's identity with grizzle's DETAIL rejects that law at the refused key, decoded
  * through its columns (a uuid as its text, an integer as its number, a closed id's code as its handle, a text as itself);
  * any other class 23 violation reported in the installation's schema rejects the laws its constraint maps to under the
  * owner it reports, a shared domain's (a text pattern's, or one definition's domains', typing several columns, each
@@ -617,8 +617,6 @@ export type WitnessFeature =
 	| "a shared domain's every law"
 	| "rejected at a refused key"
 	| "a refused key holding a closed id"
-	| "rejected under a generated column"
-	| "execution: a NOT NULL on no generated column"
 	| "a concurrent change"
 	| "outside an entry"
 	| "execution: a precheck naming no entry the role writes through"
@@ -628,6 +626,7 @@ export type WitnessFeature =
 	| "UnseenOccupant"
 	| "defect on a code domain"
 	| "defect on a bits domain"
+	| "defect on a NOT NULL"
 	| "execution: another schema"
 	| "execution: no constraint"
 	| "execution: a constraint its owner lacks"
@@ -647,8 +646,6 @@ export const refuserText = (refuser: Refuser): string => {
 				Arr.map(refuser.uses, (u) => `${u.table}.${u.column}`),
 				","
 			)}`
-		case "generated":
-			return `generated ${refuser.table}.${refuser.column}`
 	}
 }
 
@@ -721,10 +718,9 @@ const witnessGen = (report: Gen<ReportSketch>): Gen<WitnessSketch> => witnessOf(
 /**
  * A NOT NULL violation the installation's schema reports at a column of the table of an installed constraint, its
  * generated column where the table holds one, under a law level whose counter holds a generated column and a table CHECK:
- * a rejection under the generated column whenever the constraint drawn is one of the counter's. A drawn report is one
- * only as a NOT NULL violation among fourteen SQLSTATEs, of the counter's own table, at its generated column.
+ * grizzle's defect, whatever column it names, as grizzle writes no NULL and every generated field's term has a value.
  */
-const generatedColumnCase: Gen<WitnessSketch> = witnessOf(
+const notNullCase: Gen<WitnessSketch> = witnessOf(
 	map(lawLevelGen, (level): LawLevel => ({ ...level, generated: true, check: true })),
 	(source) => ({
 		...source.draw(reportGen),
@@ -780,14 +776,14 @@ const closedChangeCase: Gen<WitnessSketch> = witnessGen((source) => ({
 
 /**
  * A case, drawn: its report a drawn one, or, where its turn aims at a situation a drawn report seldom is, a report
- * shaped to reach it: a defect on a roster's domain of each carrier (defectReportGen), a rejection under a generated
- * column, a shared domain narrowed by the relations written, a constraint its owner lacks, and a concurrent change at a
+ * shaped to reach it: a defect on a roster's domain of each carrier (defectReportGen), a defect on a generated
+ * column's NOT NULL, a shared domain narrowed by the relations written, a constraint its owner lacks, and a concurrent change at a
  * closed relation.
  */
 export const witnessCases = steeredAt(witnessGen(reportGen), {
 	"defect on a code domain": witnessGen(defectReportGen("code")),
 	"defect on a bits domain": witnessGen(defectReportGen("bits")),
-	"rejected under a generated column": generatedColumnCase,
+	"defect on a NOT NULL": notNullCase,
 	"a shared domain narrowed by the relations written": sharedDomainCase,
 	"execution: a constraint its owner lacks": lackingOwnerCase,
 	"execution: a concurrent change at a closed relation": closedChangeCase

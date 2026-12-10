@@ -41,14 +41,13 @@ import { modelViews } from "#compiler/laws/model/catalog.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { parseBuiltSchema } from "#compiler/program/input.ts"
 import { type CompiledSchema, compiledSchema } from "#compiler/program/schema.ts"
-import { namedGenerated, namedLaw, recordedGenerated } from "#compiler/runtime/law-entry.ts"
+import { namedLaw } from "#compiler/runtime/law-entry.ts"
 import { bindRows, type HostBinding, type InsertedRow } from "#compiler/runtime/write/bind.ts"
 import type { CountedFamily } from "#compiler/runtime/write/binding.ts"
 import { type ArrayMember, memberFactsOf } from "#compiler/runtime/write/members.ts"
 import type { MemberFacts } from "#compiler/runtime/write/normalize.ts"
 import type { Transport } from "#compiler/runtime/write/transport.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
-import { fieldEntry } from "#compiler/schema/declared-entries.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import { writesOf } from "#compiler/schema/reach.ts"
 import { insertableNamesOf, writableNamesOf } from "#compiler/schema/world.ts"
@@ -324,21 +323,6 @@ export const previewThrough = (
 					_tag: "KeyConflict",
 					law: namedLaw(write.described),
 					witness: write.witness
-				})
-			case "generated-rejected":
-				return Result.err({
-					_tag: "GeneratedNull",
-					law: namedGenerated(
-						recordedGenerated(
-							write.rejection.law,
-							fieldEntry(
-								model.owned.declared.generated,
-								write.rejection.law.relation,
-								write.rejection.law.field
-							)
-						)
-					),
-					witness: write.rejection.witness
 				})
 			case "bound":
 				break

@@ -1,8 +1,10 @@
 /** What installed-functions.test.ts draws: schemas whose installation creates a function of each kind the installer
  * names a constant by (physical/ddl/context.ts addConstant). */
 
-import { element, type Gen, subset } from "@bjornpagen/testing/gen"
+import { defined } from "@bjornpagen/testing/assert"
+import { element, type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { inlineLiteralMaxBytes } from "#compiler/physical/ddl/row-functions.ts"
 import { Crypto, Text, Xml } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, sha256, int4 } from "#compiler/public/fields.ts"
 import { check, closed, key, login, on, relation, schema } from "#compiler/public/schema.ts"
@@ -25,9 +27,10 @@ import {
  * or keyed by the explicit digest of a text of no byte bound, a generated Crypto.sha256 its key holds (README's key
  * rule refuses a key over the text itself, never holding it by a digest of its own), with a login of a role
  * that writes the relation and one that reads it; or a relation whose generated set field reads no column, the
- * singleton of a closed relation's closed id at the handle `at`, the relation holding a row at each handle of `held`:
- * at a handle it holds no row of, the field is the call of a row function of no parameter, which
- * PostgreSQL evaluates as it creates the table, the drift check's replay included, and its result's bits domain's
+ * singleton of a closed relation's closed id at the handle `at`, one of `held`, the handles the relation holds a row
+ * at (a closed read stands only at a key its relation holds): the read folds to its value, a literal of the roster's
+ * bits domain, which over a roster of more bits than inlineLiteralMaxBytes's bytes is a row function of no parameter,
+ * which PostgreSQL evaluates as it creates the table, the drift check's replay included, and its result's bits domain's
  * CHECK reads the roster's live constant.
  */
 type FunctionCase =
@@ -55,12 +58,14 @@ export const functionCaseGen: Gen<FunctionCase> = (s) => {
 			return { kind: "rows", row: s.draw(rowCaseGen) }
 		case "library":
 			return { kind: "library", use: s.draw(element(libraryUses)) }
-		case "unread":
+		case "unread": {
+			const held = s.draw(subset(handles, { min: 1, max: handles.length }))
 			return {
 				kind: "unread",
-				held: s.draw(subset(handles, { min: 0, max: handles.length })),
-				at: s.draw(element(handles))
+				held,
+				at: defined(held[s.draw(int(0, held.length - 1))], "a held handle")
 			}
+		}
 	}
 }
 
@@ -97,7 +102,14 @@ const librarySchemaOf = (use: LibraryUse, name: string) => {
 	}
 }
 
-const H = closed.ordered("H", handles)
+/**
+ * The roster the unread case's set ranges over: the drawn handles, then enough more that a set of it holds more bytes
+ * than a row's expression keeps inline (row-functions.ts inlineLiteralMaxBytes), so the set's literal is a row function's.
+ */
+const H = closed.ordered("H", [
+	...handles,
+	...Array.from({ length: (inlineLiteralMaxBytes + 1) * 8 - handles.length }, (_, i) => `pad${i}`)
+])
 
 /** An unread case's schema: Picks holds (h, h) at each handle h of `held`, and T's generated set field g is the
  * singleton of Picks' f at the handle `at`, reading no column of T. */

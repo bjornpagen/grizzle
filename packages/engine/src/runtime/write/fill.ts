@@ -46,13 +46,7 @@ import type { MonoidName } from "#compiler/core/writings.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type ExprTable, tableReads, type TypedLiteral } from "#compiler/ir/expr.ts"
 import { type FillAt, type FillStep, layoutKey } from "#compiler/ir/fill.ts"
-import {
-	familyKey,
-	generatedLaw,
-	type GeneratedLaw,
-	type ColumnKey,
-	fieldColumnKey
-} from "#compiler/ir/law.ts"
+import { familyKey, type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import { type CombineBuild, type CombineStep, combine, monoidSpecs } from "#compiler/ir/monoid.ts"
 import type { LiteralBound, MessageBound } from "#compiler/ir/products.ts"
 import type { ClosedRows, ClosedTable, HeadingColumn, IndexedClosed } from "#compiler/ir/rel.ts"
@@ -73,7 +67,6 @@ import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
 import { isAdmittedBytes } from "#compiler/scalar/values/bytes.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import {
-	admitted,
 	storedValue,
 	type Carrier,
 	type CarrierHost,
@@ -160,82 +153,46 @@ export type HostEvaluator = (
 
 /**
  * Why a fill has no value for a column, the nesting's walk and a family's edit alike: an expression the host cannot
- * evaluate over its row, a fold's selection among them (its stop, as the evaluator gives it); a generated field the fill
- * reads that is NULL, a closed read at a key its relation holds no row at, by the field's law, which its column's NOT
- * NULL refuses; or a value it draws, a fold's after or a copy outside its column's carrier, which PostgreSQL would refuse.
+ * evaluate over its row, a fold's selection among them (its stop, as the evaluator gives it); or a value it draws, a
+ * fold's after or a copy outside its column's carrier, which PostgreSQL would refuse.
  */
 export type FillStop =
 	| { readonly kind: "evaluation"; readonly stop: EvalStop }
-	| { readonly kind: "null"; readonly law: GeneratedLaw }
 	| { readonly kind: "range" }
 
-/**
- * Why a nesting cannot be filled (`FillStop`), at its row, by the path of count fields and member positions from the
- * nesting's root, and its column; and the row's key as the walk filled it, its first declared key whose every field the
- * walk holds, by field name (runtime/write/witness.ts statedKey), none where none is whole.
- */
-export interface FillRefusal {
-	readonly path: ReadonlyArray<string | number>
-	readonly relation: StoredRelationName
-	readonly column: string
-	readonly stop: FillStop
-	readonly key: Readonly<Record<string, KeyHost>> | undefined
-}
-
-/**
- * A generated field with no value at a row a fill reads, by its law: the write is `invariant-rejected` on that law, as
- * PostgreSQL's NOT NULL refuses the row (23502) where no fill reads the field.
- */
-export interface GeneratedNull {
-	readonly _tag: "GeneratedNull"
-	readonly law: GeneratedLaw
-}
-
-/** What refuses a fill's row but a generated field with no value: its encoding failure, or a bound its row passes. */
+/** What refuses a fill's row: its encoding failure, or a bound its row passes. */
 type FillFailure = EncodingFailure | MessageBound | LiteralBound
 
 /**
- * The fills of `items`, each by `fill`, in order; or the write's refusal: the first of them but a generated field with
- * no value, else the first generated field with no value. A generated field with no value refuses its write by its law
- * only once every other item has filled, so an encoding failure of any item is the write's refusal instead, whatever
- * order the items come in. Every fill of many rows refuses by it: a nesting's walk of its facts, a fresh fill of its
- * owners, a single input's key generations, and normalization of a write's inputs.
+ * The fills of `items`, each by `fill`, in order; or the write's refusal, the first item's that fails. Every fill of
+ * many rows refuses by it: a nesting's walk of its facts, a fresh fill of its owners, a single input's key generations,
+ * and normalization of a write's inputs.
  */
-export const filledEach = <A, B, E extends FillFailure | GeneratedNull>(
+export const filledEach = <A, B, E extends FillFailure>(
 	items: Iterable<A>,
 	fill: (item: A) => Result.Result<B, E>
 ): Result.Result<ReadonlyArray<B>, E> => {
 	const filled: Array<B> = []
-	let stopped: E | undefined
 	for (const item of items) {
 		const one = fill(item)
-		if (one.ok) {
-			filled.push(one.value)
-		} else if (one.error._tag === "GeneratedNull") {
-			stopped ??= one.error
-		} else {
-			return Result.err(one.error)
+		if (!one.ok) {
+			return one
 		}
+		filled.push(one.value)
 	}
-	return stopped === undefined ? Result.ok(filled) : Result.err(stopped)
+	return Result.ok(filled)
 }
 
 /**
  * What a fill's stop refuses its write with: an encoding failure at `place` before any statement is sent, factShape for
- * a value the host cannot evaluate and integerRange for one outside its column's carrier; or, for a generated field
- * with no value, that field's law (`GeneratedNull`).
+ * a value the host cannot evaluate and integerRange for one outside its column's carrier.
  */
-export const fillRefusal = (
-	stop: FillStop,
-	place: EncodingPlace
-): EncodingFailure | GeneratedNull => {
+export const fillRefusal = (stop: FillStop, place: EncodingPlace): EncodingFailure => {
 	switch (stop.kind) {
 		case "evaluation":
 			return encodeFailure("factShape", place)
 		case "range":
 			return encodeFailure("integerRange", place)
-		case "null":
-			return { _tag: "GeneratedNull", law: stop.law }
 	}
 }
 
@@ -309,7 +266,7 @@ export type Filler = (
 	root: HostNode,
 	position: FillAt,
 	left: StatementFills
-) => Result.Result<FilledNode, FillRefusal>
+) => Result.Result<FilledNode, FillStop>
 
 /** A relation as the host fills its rows (`HostFill`): its name, its fields with their types, which an expression over a
  * row reads, and its declared keys by their fields' names, the primary key first, which a refusal states a row by. */
@@ -751,13 +708,9 @@ const outsideCarrier: FillStop = Object.freeze({ kind: "range" })
  * (ir/desc.ts isDrawnType). One past the carrier is refused before any statement is sent, where PostgreSQL would
  * refuse its row (22003); one past a domain's bound within it is its CHECK's to refuse.
  */
-const drawnValue = (
-	row: Row,
-	column: Column,
-	value: number
-): Result.Result<unknown, FillRefusal> => {
+const drawnValue = (column: Column, value: number): Result.Result<unknown, FillStop> => {
 	const stored = storedValue(column.spec, integerHostOf(column.spec.carrier, BigInt(value)))
-	return stored.ok ? Result.ok(stored.value) : Result.err(refusalAt(row, column, outsideCarrier))
+	return stored.ok ? Result.ok(stored.value) : Result.err(outsideCarrier)
 }
 
 /** One step of a fold's combine on host values (ir/monoid.ts combine), plane `plane`'s after, at the after's carrier, a
@@ -856,7 +809,7 @@ interface Interval {
  * (`root`); or a member the walk reaches in its owner's family, by key, at its slot `at` under the family's count field
  * `count`, after the member before it (`predecessor`, none at its first slot), a tree node at its interval (`tree`, none
  * for a member of a family that is no tree of its relation). A member holds its one step from its owner, never its whole
- * path, which `pathOf` walks only for a refusal, so a chain of any depth fills in linear time and space.
+ * path, so a chain of any depth fills in linear time and space.
  */
 type Place =
 	| { readonly kind: "top" }
@@ -890,7 +843,7 @@ const valueOf = (
 	row: Row,
 	at: number,
 	evaluate: HostEvaluator
-): Result.Result<unknown, FillRefusal> => {
+): Result.Result<unknown, FillStop> => {
 	const held = row.values[at]
 	if (held !== undefined) {
 		return Result.ok(held)
@@ -907,24 +860,6 @@ const valueOf = (
 	return value
 }
 
-/** A row's path from the nesting's root: each owner's count field and member position, root first. */
-const pathOf = (row: Row): ReadonlyArray<string | number> => {
-	const steps: Array<string | number> = []
-	for (let at = row.place; at.kind === "member"; at = at.owner.place) {
-		steps.push(at.at, at.count)
-	}
-	return steps.toReversed()
-}
-
-/** A refusal at a row's column. */
-const refusalAt = (row: Row, column: Column, stop: FillStop): FillRefusal => ({
-	path: pathOf(row),
-	relation: row.layout.relation.name,
-	column: column.name,
-	stop,
-	key: keyOf(row)
-})
-
 /**
  * A key field's admitted value as a key value (types/changeset KeyHost), the one narrowing of a value to a key's: every
  * carrier's host value but a set's and bytes', which ownership refuses a key over, so neither is a key field's.
@@ -938,8 +873,8 @@ export const keyHostOf = (value: CarrierHost[Carrier]): KeyHost => {
 
 /**
  * A row's key: the first of a relation's declared keys `keys`, its primary key first, whose every field `read` gives a
- * key value of, by field name; none where none is whole. The walk's rows (`keyOf`) and the witness's stated rows
- * (runtime/write/witness.ts statedKey) are keyed by it.
+ * key value of, by field name; none where none is whole. The witness's stated rows (runtime/write/witness.ts
+ * statedKey) are keyed by it.
  */
 export const wholeKey = (
 	keys: ReadonlyArray<ReadonlyArray<string>>,
@@ -963,16 +898,6 @@ export const wholeKey = (
 	return undefined
 }
 
-/** A row's key as the walk holds it (`wholeKey`), each field's value admitted at its column's carrier. */
-const keyOf = (row: Row): Readonly<Record<string, KeyHost>> | undefined =>
-	wholeKey(row.layout.relation.keys, (name) => {
-		const column = row.layout.columns.get(fieldColumnKey({ name }))
-		const raw = column === undefined ? undefined : row.values[column.at]
-		return column === undefined || raw === undefined
-			? undefined
-			: keyHostOf(admitted(column.spec, raw))
-	})
-
 /**
  * A column of a row the walk filled before the row it fills now reads it, which the fill order guarantees: its value, a
  * generated field's evaluated where it is first read, over the columns of its row it reads, each filled before it
@@ -986,7 +911,7 @@ const filledBefore = (
 	at: number,
 	reader: Row,
 	evaluate: HostEvaluator
-): Result.Result<unknown, FillRefusal> => {
+): Result.Result<unknown, FillStop> => {
 	const held = from.values[at]
 	if (held !== undefined) {
 		return Result.ok(held)
@@ -1018,7 +943,7 @@ const ruleValue = (
 	row: Row,
 	column: Column,
 	evaluate: HostEvaluator
-): Result.Result<unknown, FillRefusal> => {
+): Result.Result<unknown, FillStop> => {
 	const rule = column.rule
 	switch (rule.kind) {
 		case "given":
@@ -1031,29 +956,28 @@ const ruleValue = (
 		case "base":
 			return Result.ok(rule.base)
 		case "index":
-			return drawnValue(row, column, row.place.kind === "member" ? row.place.at : 0)
+			return drawnValue(column, row.place.kind === "member" ? row.place.at : 0)
 		case "next":
 			switch (row.place.kind) {
 				case "top":
 					defect(`a row of ${row.layout.relation.name} in a family`)
 				case "entered":
 				case "root":
-					return drawnValue(row, column, 0)
+					return drawnValue(column, 0)
 				case "member": {
 					const at = row.place.at
 					return drawnValue(
-						row,
 						column,
 						at + 1 < (row.place.owner.counts.get(row.place.family) ?? 0) ? at + 1 : at
 					)
 				}
 			}
 		case "count":
-			return drawnValue(row, column, row.counts.get(rule.family) ?? 0)
+			return drawnValue(column, row.counts.get(rule.family) ?? 0)
 		case "start":
-			return drawnValue(row, column, treeOf(row).start)
+			return drawnValue(column, treeOf(row).start)
 		case "end":
-			return drawnValue(row, column, treeOf(row).end)
+			return drawnValue(column, treeOf(row).end)
 		case "predecessor":
 			return row.place.kind !== "member" || row.place.predecessor === undefined
 				? Result.ok(rule.base)
@@ -1076,7 +1000,7 @@ const ruleValue = (
 				rule.fold.where,
 				evaluate,
 				(field) => fieldOf(row, field, evaluate),
-				(stop) => refusalAt(row, column, { kind: "evaluation", stop })
+				(stop): FillStop => ({ kind: "evaluation", stop })
 			)
 			if (!selected.ok) {
 				return selected
@@ -1089,26 +1013,18 @@ const ruleValue = (
 			if (!x.ok) {
 				return x
 			}
-			const after = stepped(rule.fold, rule.plane, befores, x.value, column.spec)
-			return after.ok ? after : Result.err(refusalAt(row, column, after.error))
+			return stepped(rule.fold, rule.plane, befores, x.value, column.spec)
 		}
 		case "generated": {
 			const read = readFields(rule.reads, (field) => fieldOf(row, field, evaluate))
 			if (!read.ok) {
 				return read
 			}
-			return Result.mapError(
-				generation(
-					evaluate,
-					row.layout.evaluated,
-					{
-						expr: rule.expr,
-						type: rule.type,
-						law: generatedLaw(row.layout.relation.name, column.name)
-					},
-					(field) => read.value.get(field)
-				),
-				(stop) => refusalAt(row, column, stop)
+			return generation(
+				evaluate,
+				row.layout.evaluated,
+				{ expr: rule.expr, type: rule.type },
+				(field) => read.value.get(field)
 			)
 		}
 	}
@@ -1116,33 +1032,35 @@ const ruleValue = (
 
 /**
  * A generated field as the host computes it: the expression PostgreSQL generates it by (`expr`), of the field's type
- * `type`, and the field's law, which its NOT NULL refuses a NULL by.
+ * `type`.
  */
 export interface Generation {
 	readonly expr: ExprTable
 	readonly type: ScalarType
-	readonly law: GeneratedLaw
 }
 
 /**
  * The one host computation of a generated field over a row of `relation`, each field `read` gives by its name: its
  * expression's value as its field holds it (values/identity.ts heldValue), or why the row has none, an expression the
- * host cannot evaluate over it, or NULL, which the field's NOT NULL refuses by its law. A nesting's walk fills a row's
- * generated columns by it (`ruleValue`), and normalization a stated fact's key generations, before any key of it is
- * compared (runtime/write/normalize.ts filledFacts), so every key the host compares is the key PostgreSQL stores.
+ * host cannot evaluate over it. A generated field's term has a value at every row, as its typing proves every node of
+ * it holds one (a closed read only at a key its relation is proved to hold), so NULL is a defect. A nesting's walk fills
+ * a row's generated columns by it (`ruleValue`), and normalization a stated fact's key generations, before any key of
+ * it is compared (runtime/write/normalize.ts filledFacts), so every key the host compares is the key PostgreSQL stores.
  */
 export const generation = (
 	evaluate: HostEvaluator,
 	relation: EvaluatedRelation,
 	generated: Generation,
 	read: (field: string) => unknown
-): Result.Result<HostValue, Exclude<FillStop, { readonly kind: "range" }>> => {
+): Result.Result<HostValue, Extract<FillStop, { readonly kind: "evaluation" }>> => {
 	const v = evaluate(relation, generated.expr, read)
-	return !v.ok
-		? Result.err({ kind: "evaluation", stop: v.error })
-		: v.value === sqlNull
-			? Result.err({ kind: "null", law: generated.law })
-			: Result.ok(heldValue(generated.type, v.value))
+	if (!v.ok) {
+		return Result.err({ kind: "evaluation", stop: v.error })
+	}
+	if (v.value === sqlNull) {
+		return defect("a value of a generated field's term over its row")
+	}
+	return Result.ok(heldValue(generated.type, v.value))
 }
 
 /** A row's field, filled on demand: its value, none where the row has no such column, or why it has none. */
@@ -1150,7 +1068,7 @@ const fieldOf = (
 	row: Row,
 	field: string,
 	evaluate: HostEvaluator
-): Result.Result<unknown, FillRefusal> => {
+): Result.Result<unknown, FillStop> => {
 	const column = row.layout.columns.get(fieldColumnKey({ name: field }))
 	return column === undefined ? Result.ok(undefined) : valueOf(row, column.at, evaluate)
 }
@@ -1186,7 +1104,7 @@ const fillStage = (
 	row: Row,
 	stage: ReadonlyArray<Column>,
 	evaluate: HostEvaluator
-): Result.Result<void, FillRefusal> => {
+): Result.Result<void, FillStop> => {
 	for (const column of stage) {
 		const v = valueOf(row, column.at, evaluate)
 		if (!v.ok) {
@@ -1356,7 +1274,7 @@ export const filler = (
 		root: HostNode,
 		position: FillAt,
 		left: StatementFills
-	): Result.Result<FilledNode, FillRefusal> => {
+	): Result.Result<FilledNode, FillStop> => {
 		const layouts = layoutsOf(left)
 		const tree = position.kind === "root" ? familyOf(position.family.id) : undefined
 		const sizes =

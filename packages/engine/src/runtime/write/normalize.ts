@@ -25,12 +25,7 @@ import type { ParamBinary } from "#compiler/core/wire.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
 import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
-import {
-	fieldColumnKey,
-	type GeneratedLaw,
-	generatedLaw,
-	type RangeType
-} from "#compiler/ir/law.ts"
+import { fieldColumnKey, type RangeType } from "#compiler/ir/law.ts"
 import type {
 	IdentifiedFact,
 	KeyedFacts,
@@ -47,16 +42,13 @@ import { keptReads } from "#compiler/runtime/write/decoded.ts"
 import {
 	type EvaluatedRelation,
 	evaluatedRelation,
-	type FillRefusal,
 	filledEach,
 	fillRefusal,
-	type GeneratedNull,
 	type Generation,
 	generation,
 	type HostEvaluator,
 	keyHostOf,
-	type StatementFills,
-	wholeKey
+	type StatementFills
 } from "#compiler/runtime/write/fill.ts"
 import {
 	nestedConflict,
@@ -186,18 +178,7 @@ export interface Normalized {
 	readonly nested: ReadonlyMap<StratumAt, ReadonlyMap<StoredRelationName, ReadonlyArray<NestedRow>>>
 }
 
-/**
- * A nested write's generated field with no value, which its walk found (nesting.ts NestedGeneratedNull):
- * invariant-rejected on the field's law, whose witness is the key of the row the walk stopped at, none where it holds no
- * whole key.
- */
-interface GeneratedRefusal {
-	readonly kind: "generatedNull"
-	readonly law: GeneratedLaw
-	readonly values: Readonly<Record<string, KeyHost>> | undefined
-}
-
-export type Normalization = Normalized | KeyRefusal | GeneratedRefusal
+export type Normalization = Normalized | KeyRefusal
 
 /** The facts each member slot of the ChangeSet value supplies: its array's. */
 export type MemberFacts = ReadonlyMap<string, Iterable<unknown>>
@@ -301,19 +282,14 @@ interface SlotFill {
  * The single input's facts `stated`, member `member`'s, each with its key generations filled (`SlotFill`), its identity
  * the one admission gave it, since a key generation is a function of the fields it reads; or their refusal, as every
  * fill of many rows refuses (fill.ts filledEach): an expression the host cannot evaluate over a fact is an encoding
- * failure at the member slot (fill.ts fillRefusal), and NULL its field's law, its witness the first such fact's first
- * declared key it states whole.
+ * failure at the member slot (fill.ts fillRefusal).
  */
 const filledFacts = (
 	fill: SlotFill,
-	facts: CheckedFacts,
 	evaluate: HostEvaluator,
 	member: string,
 	stated: ReadonlyArray<IdentifiedFact>
-): Result.Result<
-	ReadonlyArray<IdentifiedFact>,
-	EncodingFailure | (GeneratedNull & { readonly key: FillRefusal["key"] })
-> =>
+): Result.Result<ReadonlyArray<IdentifiedFact>, EncodingFailure> =>
 	fill.generations.length === 0
 		? Result.ok(stated)
 		: filledEach(stated, (e) => {
@@ -325,12 +301,7 @@ const filledFacts = (
 								generation(evaluate, fill.stated, g, read),
 								(value) => [field, value] as const
 							),
-							(stop) => {
-								const refusal = fillRefusal(stop, slotPlace(member))
-								return refusal._tag === "GeneratedNull"
-									? { ...refusal, key: statedKey(facts, e.fact) }
-									: refusal
-							}
+							(stop) => fillRefusal(stop, slotPlace(member))
 						)
 					),
 					(values): IdentifiedFact => ({
@@ -339,27 +310,6 @@ const filledFacts = (
 					})
 				)
 			})
-
-/** A stated fact's first declared key, its primary key first, whose every field it holds, by field name (fill.ts
- * wholeKey); none where it holds none whole. */
-const statedKey = (
-	facts: CheckedFacts,
-	fact: Fact
-): Readonly<Record<string, KeyHost>> | undefined => {
-	const specs = new Map(
-		facts.host.keys.flatMap((k) => k.fields).map((f) => [f.field, f.spec] as const)
-	)
-	return wholeKey(
-		facts.host.keys.map((k) => k.fields.map((f) => f.field)),
-		(name) => {
-			const value = fact[name]
-			const spec = specs.get(name)
-			return value === undefined || spec === undefined
-				? undefined
-				: keyHostOf(admitted(spec, value))
-		}
-	)
-}
 
 /** The member slots a compiled ChangeSet reads, each once, in the order its slot groups name them: the slots whose
  * facts `MemberFacts` must hold. */
@@ -638,10 +588,7 @@ export const bindGroup = (group: GroupData, codes: Codebook): BindGroup => {
 		st.start.kind === "zero" ? 0n : hostOfLiteral(st.start.type.carrier, st.start.literal)
 	/** Each key generation of the group's written relation, by its field, as the host fills it (fill.ts Generation). */
 	const generations = new Map(
-		group.facts.generations.map((g) => [
-			g.field,
-			{ expr: g.generation, type: g.type, law: generatedLaw(group.relation, g.field) }
-		])
+		group.facts.generations.map((g) => [g.field, { expr: g.generation, type: g.type }])
 	)
 	/** A single input's fill (`SlotFill`): each key generation its slot's heading lists, every one its statement writes,
 	 * whichever keys the host checks, so the checks the facts meet and the rows the statement sends hold exactly the
@@ -879,17 +826,13 @@ const setOf = (act: SingleAct): keyof GroupSets => {
 
 /**
  * A slot group once every input of the ChangeSet is admitted: its facts, by how its inputs write them, with the slot of
- * each, to be judged by the keys its relation declares; or the first nested write of it whose generated field has no
- * value, whose law refuses the application when every other input admits.
+ * each, to be judged by the keys its relation declares.
  */
-type AdmittedGroup =
-	| {
-			readonly kind: "admitted"
-			readonly facts: CheckedFacts
-			readonly sets: GroupSets
-			readonly slotOf: ReadonlyMap<keyof GroupSets, SlotData>
-	  }
-	| GeneratedRefusal
+interface AdmittedGroup {
+	readonly facts: CheckedFacts
+	readonly sets: GroupSets
+	readonly slotOf: ReadonlyMap<keyof GroupSets, SlotData>
+}
 
 /** Normalizes every enumerated slot of a compiled ChangeSet over the facts its member slots supply.
  *
@@ -909,8 +852,7 @@ type AdmittedGroup =
  * An enumerated member is the query over a relation parameter its array binds, so the host owns its set
  * property and its null ban. For each stratum and each relation, over the write front end's slots
  * (`SlotGroup`), it does what follows, step 1 over every slot before any slot is judged: an input that does not admit
- * is its EncodingFailure whatever law the others break, and a nested write's generated field with no value refuses the
- * application only once every input admits.
+ * is its EncodingFailure whatever law the others break.
  *
  * 1. Admits every fact through its heading's exact carriers, each fact read once and refused by the first fault of
  *    that read (values/identity.ts readFact): the fact whole, NULL or of another shape than its heading's, then each
@@ -985,8 +927,7 @@ export const normalizeChangeSet = (
 				: Result.ok(given)
 		}
 		/** Each input's facts admitted into the group's sets, a single input's with its key generations filled before any
-		 * key of it is compared (`filledFacts`), a generated field with no value refusing the group only once every input
-		 * after it is admitted (fill.ts filledEach), a nested write's as a single input's key generations'. */
+		 * key of it is compared (`filledFacts`), the first input a fill refuses refusing the write (fill.ts filledEach). */
 		const admittedInputs = filledEach(enumerated, (input) => {
 			switch (input.kind) {
 				case "nested": {
@@ -1030,7 +971,7 @@ export const normalizeChangeSet = (
 								admit(member.normalize, member.name, given, book, transport),
 								(admittedFacts) =>
 									Result.map(
-										filledFacts(input.fill, facts, evaluate, member.name, admittedFacts),
+										filledFacts(input.fill, evaluate, member.name, admittedFacts),
 										(filled) => {
 											/** A slot that carries fields beyond its facts' holds each at its start
 											 * (frontend/compile.ts EnumeratedInput "single"), its identity its facts'. */
@@ -1057,22 +998,11 @@ export const normalizeChangeSet = (
 			}
 		})
 		if (!admittedInputs.ok) {
-			if (admittedInputs.error._tag !== "GeneratedNull") {
-				return Result.err(admittedInputs.error)
-			}
-			admittedGroups.push({
-				kind: "generatedNull",
-				law: admittedInputs.error.law,
-				values: admittedInputs.error.key
-			})
-			continue
+			return Result.err(admittedInputs.error)
 		}
-		admittedGroups.push({ kind: "admitted", facts, sets, slotOf })
+		admittedGroups.push({ facts, sets, slotOf })
 	}
 	for (const group of admittedGroups) {
-		if (group.kind === "generatedNull") {
-			return Result.ok(group)
-		}
 		const { facts, sets, slotOf } = group
 		for (const [id] of sets.put) {
 			sets.insert.delete(id)

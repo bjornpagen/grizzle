@@ -9,10 +9,10 @@
  * test/pg/write/fresh-groups), half the time the fill order's (trees, ordered and counted families, folds and copies
  * along each axis; test/support/families/fill.ts admittedFillSpecGen), with an instance of it; beside it a palette of
  * closed ids over the ordered roster Hue: Swatch, keyed by a closed id, whose generated lum reads the closed relation
- * Glow at its tone, owning Dab's counted family (a max fold over closed ids, an or fold over sets, owner copies of a
+ * Glow at its tone where Glow holds it, guarded by Glow.has, and is 0 where it does not, owning Dab's counted family (a max fold over closed ids, an or fold over sets, owner copies of a
  * closed id and of the generated lum) and Stroke's ordered family (a predecessor copy of a closed id, its base a). Its
  * call states the whole instance, now and then with a fault: a handle the history dropped, two rows at one key, a tone
- * whose lum is NULL with dabs reading it and without, a dab whose swatch the call does not insert, a label past its
+ * Glow holds no lum of with dabs reading its lum and without, a dab whose swatch the call does not insert, a label past its
  * domain whose tag the dabs copy. Each refusal is aimed
  * at by a case constructed to reach it.
  *
@@ -21,13 +21,10 @@
  * drops b and appends e, so its codes hold a hole: c, d and e are 2, 3 and 4, where the preview's are 1, 2 and 3. In
  * each, a served insertAll over every top-level relation applies the call, and:
  *
- * - where the preview gives rows and rowEvaluator finds every generated field of them a value, the write is accepted
- *   and each writable relation's stored rows, every field, read as the owner, are the preview's with their generated
- *   fields, as sets;
- * - where a generated field of a preview's row is NULL, which no fill read, the write is refused by that field's law,
- *   which PostgreSQL judges after the statements run;
- * - where the preview refuses the input, the write fails as `input`; where it refuses two rows at one key or a NULL a
- *   fill reads, the write is refused by the same law with the same witness; where it refuses an orphan counted member,
+ * - where the preview gives rows, the write is accepted and each writable relation's stored rows, every field, read as
+ *   the owner, are the preview's with their generated fields as rowEvaluator computes them, as sets;
+ * - where the preview refuses the input, the write fails as `input`; where it refuses two rows at one key, the write is
+ *   refused by the same law with the same witness; where it refuses an orphan counted member,
  *   the write is refused by the member's counted family's law among the laws its foreign key carries;
  * - where a row the preview gives is past its domain, rowEvaluator's DomainRefused, the write is refused by that
  *   field's domain law, which PostgreSQL judges once it stores the row: a long label, past Label, and the tag and
@@ -117,8 +114,8 @@ export const thePreviewsRowsAreTheRowsTheSameInsertAllStoresFreshAndMigratedAndI
 			},
 			{
 				file: "packages/engine/src/runtime/write/fill.ts",
-				original: "\t\t\treturn drawnValue(row, column, treeOf(row).end)",
-				replacement: "\t\t\treturn drawnValue(row, column, treeOf(row).end + 1)",
+				original: "\t\t\treturn drawnValue(column, treeOf(row).end)",
+				replacement: "\t\t\treturn drawnValue(column, treeOf(row).end + 1)",
 				why: "A tree node's end is one past its interval's; the preview gives it and PostgreSQL refuses the tree."
 			},
 			{

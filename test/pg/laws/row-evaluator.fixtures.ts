@@ -1,5 +1,5 @@
 /**
- * The cases of row-evaluator.test.ts: a world of the NULL language (test/support/null/language.ts), rows of it each
+ * The cases of row-evaluator.test.ts: a world of the language of test/support/null/language.ts, rows of it each
  * with two refined values, a generated field, one to three row checks, a selection and a selection of the world's
  * closed relation Pick, drawn over the language; the schema that states them; and one case's check, the host's
  * rowEvaluator against PostgreSQL.
@@ -52,7 +52,6 @@ import {
 	type StoredSort,
 	textSql,
 	storedFieldGen,
-	type Truth,
 	type World,
 	worldGen
 } from "#test/support/null/language.ts"
@@ -85,29 +84,24 @@ interface EvalCase {
 }
 
 /**
- * What a case reaches: each domain's refusal, each stored sort, a NULL generated value, and each truth of a check, of
- * the selection and of the selection of Pick.
+ * What a case reaches: each domain's refusal, each stored sort, and each truth of a check, of the selection and of the
+ * selection of Pick.
  */
 export type Feature =
 	| "a row its pattern refuses"
 	| "a row its domain refuses"
 	| "a row both its domains refuse"
 	| `a generated ${StoredSort}`
-	| "a NULL generated value refused by its NOT NULL"
 	| "a check holds"
 	| "a check breaks at false"
-	| "a check breaks at NULL"
 	| "a derived check holds"
 	| "a derived check breaks at false"
-	| "a derived check breaks at NULL"
 	| "a row every check holds of stored"
 	| "a refusal naming one check of several a row breaks"
 	| "a row selected"
 	| "a row its selection leaves at false"
-	| "a row its selection leaves at NULL"
 	| "a closed row selected"
 	| "a closed row its selection leaves at false"
-	| "a closed row its selection leaves at NULL"
 
 /** Every situation a witness must reach. */
 export const required: NonEmptyReadonlyArray<Feature> = [
@@ -123,21 +117,16 @@ export const required: NonEmptyReadonlyArray<Feature> = [
 	"a generated bool",
 	"a generated f8",
 	"a generated f4",
-	"a NULL generated value refused by its NOT NULL",
 	"a check holds",
 	"a check breaks at false",
-	"a check breaks at NULL",
 	"a derived check holds",
 	"a derived check breaks at false",
-	"a derived check breaks at NULL",
 	"a row every check holds of stored",
 	"a refusal naming one check of several a row breaks",
 	"a row selected",
 	"a row its selection leaves at false",
-	"a row its selection leaves at NULL",
 	"a closed row selected",
-	"a closed row its selection leaves at false",
-	"a closed row its selection leaves at NULL"
+	"a closed row its selection leaves at false"
 ]
 
 const Short = str.regex("^[a-c]{0,3}$")
@@ -363,33 +352,16 @@ const evaluatedItem = <A>(item: Result.Result<A, Unevaluated> | undefined, what:
 			: assert.fail(`the host evaluates ${what}: ${item.failure.why}`)
 
 /** A truth's verdict as `CHECK ((p) IS TRUE)` reads it, and its note. */
-const checkNote = (truth: Truth): Feature =>
-	truth === true
-		? "a check holds"
-		: truth === false
-			? "a check breaks at false"
-			: "a check breaks at NULL"
+const checkNote = (truth: boolean): Feature => (truth ? "a check holds" : "a check breaks at false")
 
-const derivedNote = (truth: Truth): Feature =>
-	truth === true
-		? "a derived check holds"
-		: truth === false
-			? "a derived check breaks at false"
-			: "a derived check breaks at NULL"
+const derivedNote = (truth: boolean): Feature =>
+	truth ? "a derived check holds" : "a derived check breaks at false"
 
-const selectionNote = (truth: Truth): Feature =>
-	truth === true
-		? "a row selected"
-		: truth === false
-			? "a row its selection leaves at false"
-			: "a row its selection leaves at NULL"
+const selectionNote = (truth: boolean): Feature =>
+	truth ? "a row selected" : "a row its selection leaves at false"
 
-const closedSelectionNote = (truth: Truth): Feature =>
-	truth === true
-		? "a closed row selected"
-		: truth === false
-			? "a closed row its selection leaves at false"
-			: "a closed row its selection leaves at NULL"
+const closedSelectionNote = (truth: boolean): Feature =>
+	truth ? "a closed row selected" : "a closed row its selection leaves at false"
 
 /**
  * The evaluation of a row of a closed relation, a roster among them, as a row of that relation, its domains admitting
@@ -541,31 +513,21 @@ export const rowEvaluatorCase = (ec: EvalCase, k: Case<Feature>) =>
 			)
 			const g = evaluatedItem(ofGen.success.generated.g, `g at ${at}`)
 			const stored = yield* insert(Gen, id, row)
-			if (g === null) {
-				assert.ok(
-					Option.isSome(stored) &&
-						stored.value.code === "23502" &&
-						Option.getOrUndefined(stored.value.column) === names.columnIdent(Gen, "g"),
-					`PostgreSQL refuses ${at} by g's NOT NULL, the host's NULL, not ${Formatter.format(stored)}`
-				)
-				k.note("a NULL generated value refused by its NOT NULL")
-			} else {
-				assert.ok(
-					Option.isNone(stored),
-					`PostgreSQL stores ${at} in Gen: ${Formatter.format(stored)}`
-				)
-				const storedG = yield* session.values(
-					`SELECT ${names.column(Gen, "g")}::text FROM ${names.table(Gen)} WHERE ${names.column(Gen, "id")} = ${id}`,
-					[]
-				)
-				const read = onlyValue(storedG, `g of ${at}`)
-				assert.deepEqual(
-					fromHost(ec.generated.sort, g),
-					fromStored(ec.generated.sort, read),
-					`the host's g at ${at} is PostgreSQL's stored value`
-				)
-				k.note(`a generated ${ec.generated.sort}`)
-			}
+			assert.ok(
+				Option.isNone(stored),
+				`PostgreSQL stores ${at} in Gen: ${Formatter.format(stored)}`
+			)
+			const storedG = yield* session.values(
+				`SELECT ${names.column(Gen, "g")}::text FROM ${names.table(Gen)} WHERE ${names.column(Gen, "id")} = ${id}`,
+				[]
+			)
+			const read = onlyValue(storedG, `g of ${at}`)
+			assert.deepEqual(
+				fromHost(ec.generated.sort, g),
+				fromStored(ec.generated.sort, read),
+				`the host's g at ${at} is PostgreSQL's stored value`
+			)
+			k.note(`a generated ${ec.generated.sort}`)
 			const allVerdicts = ofAll.success.checks
 			assertThat(
 				Rec.keys(allVerdicts),
@@ -698,10 +660,7 @@ export const rowEvaluatorCase = (ec: EvalCase, k: Case<Feature>) =>
 			Rec.fromEntries(
 				Arr.map(truths, ([code, truth]) => {
 					k.note(closedSelectionNote(parseTruth(truth)))
-					return [
-						kindOf(Number(textOf(code, "a Pick row's kind"))),
-						parseTruth(truth) === true
-					] as const
+					return [kindOf(Number(textOf(code, "a Pick row's kind"))), parseTruth(truth)] as const
 				})
 			),
 			`the host selects the rows of Pick PostgreSQL's WHERE keeps, of ${Formatter.format(ec)}`

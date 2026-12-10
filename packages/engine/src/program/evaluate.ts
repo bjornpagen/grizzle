@@ -7,7 +7,7 @@
  * A row is evaluated as a row of a source: a relation of the schema, stored, derived or closed, or a selection of one,
  * select(R, φ). A relation is its selection of every row, select(R, TRUE), so every source states one predicate, which
  * is read once, where the source is first evaluated. Its evaluation is what PostgreSQL computes of the row:
- * - each field PostgreSQL generates, its value, NULL as null, by the generation expression its column holds;
+ * - each field PostgreSQL generates, its value, by the generation expression its column holds;
  * - each row check of the relation, check(name, R, φ), its verdict as both its discharges judge it, a NULL φ breaking
  *   it: a stored relation's CHECK, `CHECK ((φ) IS TRUE)`, and a derived relation's rule's violation query,
  *   `WHERE (φ) IS NOT TRUE` over the derived row (ir/desc.ts refusalCondition), φ its statement's, lowered over the row
@@ -343,24 +343,21 @@ const unevaluated = (stop: EvalStop): Unevaluated => {
 	return { _tag: "Unevaluated", why: stop.what }
 }
 
-/** A generated field's value (Evaluated): its value, NULL as null, or Unevaluated. */
-const valueOf = (e: Evaluated): Result.Result<unknown, Unevaluated> => {
+/**
+ * A generated field's value (Evaluated) as its field of type `type` holds it (values/identity.ts heldValue), or
+ * Unevaluated. A generated field's term has a value at every row inside its domains, as its typing proves every node of
+ * it holds one, so NULL is a defect.
+ */
+const generatedOf = (type: ScalarType, e: Evaluated): Result.Result<unknown, Unevaluated> => {
 	switch (e.kind) {
 		case "value":
-			return Result.ok(e.value)
+			return Result.ok(heldValue(type, e.value))
 		case "null":
-			return Result.ok(null)
+			return defect("a value of a generated field's term over a row inside its domains")
 		case "unknown":
 			return Result.err(unevaluated(e.stop))
 	}
 }
-
-/** A generated field's value as its field of type `type` holds it (values/identity.ts heldValue), NULL as null. */
-const heldOf = (
-	type: ScalarType,
-	value: Result.Result<unknown, Unevaluated>
-): Result.Result<unknown, Unevaluated> =>
-	Result.map(value, (v) => (v === null ? null : heldValue(type, v)))
 
 /** A truth as the evaluation states it, each one value. */
 const truths = { true: Result.ok(true), false: Result.ok(false) } as const
@@ -460,7 +457,7 @@ const itemsOf = (relation: RelationReading, reading: RowReading, answers: Answer
 	generated: Object.freeze(
 		Object.fromEntries(
 			relation.generated.map(
-				(f) => [f.name, answers.answer(heldOf(f.type, valueOf(reading.generated(f.name))))] as const
+				(f) => [f.name, answers.answer(generatedOf(f.type, reading.generated(f.name)))] as const
 			)
 		)
 	),

@@ -4,8 +4,8 @@
  * a selection keeps it, the host computes alike, and a row PostgreSQL's domains refuse the host refuses at a field they
  * refuse.
  *
- * The box: a world of the NULL language (test/support/null/language.ts World), closed relations over two rosters with
- * some keys held by no row, so a closed read is NULL; two to six of its rows, each with a text of the pattern
+ * The box: a world of the language of test/support/null/language.ts (World), closed relations over two rosters, each
+ * one a term reads by C.at holding a row at every key, so every closed read has a value; two to six of its rows, each with a text of the pattern
  * ^[a-c]{0,3}$ and an integer of the domain Units (u ≤ 5), each outside its domain at times; a generated field of a
  * drawn sort (every sort a generated field stores, a closed id, a set, a numeric and both floats among them); one to
  * three row checks; one to three checks of derived relations, in the vocabulary both a check and a query admit; and a
@@ -20,15 +20,13 @@
  * - PostgreSQL's domains refuse it (pg_input_is_valid, and the insert's 23514 naming a domain's CHECK) exactly where the
  *   host's evaluation of it, as a row of every source, Refined's among them, is DomainRefused, at a field a domain
  *   refuses, and otherwise Refined's evaluation is a closed row's (below);
- * - otherwise the host's g is PostgreSQL's stored value of the column, or NULL where PostgreSQL refuses the row by g's
- *   NOT NULL (23502);
+ * - otherwise the host's g is PostgreSQL's stored value of the column;
  * - each check's verdict is PostgreSQL's: a row of the relation under it alone is stored where it holds and refused by
- *   its CHECK (23514, the constraint the installation names for it) where it breaks, whether its predicate is false or
- *   NULL; All's evaluation judges each check alike, under every name; and All stores the row exactly where every check
+ *   its CHECK (23514, the constraint the installation names for it) where it breaks, its predicate false; All's evaluation judges each check alike, under every name; and All stores the row exactly where every check
  *   holds, naming one it breaks;
  * - each derived check's verdict is its rule's: a row of SrcJ is stored where the check of DJ, every row of SrcJ, holds
  *   of it, and refused at its commit by the rule's trigger (23514, named as constraintNamesOf names the check) where it
- *   breaks, its predicate false or NULL, as the rule's violation query, WHERE (p) IS NOT TRUE, reads it;
+ *   breaks, its predicate false, as the rule's violation query, WHERE (p) IS NOT TRUE, reads it;
  * - the selection keeps it exactly where `SELECT … WHERE φ` does, φ written in plain SQL from its meaning alone.
  *
  * And for the world's closed relations, rosters among them, a closed relation being a row source as a stored one is:
@@ -40,7 +38,7 @@
  *
  * Oracle: PostgreSQL itself, its domains, its stored generated column, its CHECKs and its WHERE.
  *
- * Features: each domain's refusal and both at once, a generated value of every stored sort and a NULL one, each truth
+ * Features: each domain's refusal and both at once, a generated value of every stored sort, each truth
  * of a check, of a derived check, of the selection and of the selection of Pick, a row every check holds of, and a
  * refusal among several broken checks.
  */
@@ -88,12 +86,6 @@ export const theHostEvaluatesARowAsPostgreSQLDoesItsDomainsRefusalItsGeneratedVa
 			},
 			{
 				file: "packages/engine/src/program/evaluate.ts",
-				original: '\t\tcase "null":\n\t\t\treturn truths.false',
-				replacement: '\t\tcase "null":\n\t\t\treturn truths.true',
-				why: "A predicate NULL at a row is read as true, where IS TRUE reads it as false: a check its row leaves NULL holds, and a selection keeps a row its predicate leaves NULL."
-			},
-			{
-				file: "packages/engine/src/program/evaluate.ts",
 				original:
 					'\t\t: { relation: selection.relation, predicate: connectiveExpr("and", [selection.predicate]) }',
 				replacement: '\t\t: { relation: selection.relation, predicate: connectiveExpr("and", []) }',
@@ -116,19 +108,6 @@ export const theHostEvaluatesARowAsPostgreSQLDoesItsDomainsRefusalItsGeneratedVa
 				original: "judgeOf(checked.closedTable(), checked.patterns)",
 				replacement: "judgeOf(new Map(), checked.patterns)",
 				why: "The judge reads none of the schema's closed relations, so a closed read is no value of the host's."
-			},
-			{
-				file: "packages/engine/src/program/evaluate.ts",
-				original: "\t\t\treturn Result.ok(null)",
-				replacement: '\t\t\treturn Result.err({ _tag: "Unevaluated", why: "NULL" })',
-				why: "A generated value PostgreSQL computes as NULL is no value of the host's, where it is NULL, the NOT NULL's refusal."
-			},
-			{
-				file: "packages/engine/src/ir/desc.ts",
-				original:
-					'\tkind: "cond",\n\tpred: predicate,\n\tonTrue: connectiveUnit("or"),\n\tonFalse: connectiveUnit("and")',
-				replacement: '\tkind: "not",\n\targ: predicate',
-				why: "A derived relation's rule refuses a row where NOT (p) holds, so a derived row its predicate leaves NULL passes it, where its table twin's CHECK ((p) IS TRUE), and the README's law, refuse that row."
 			},
 			{
 				file: "packages/engine/src/program/evaluate.ts",

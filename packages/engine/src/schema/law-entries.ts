@@ -12,7 +12,6 @@ import {
 } from "#compiler/schema/declared-entries.ts"
 import type { CanonicalStatement } from "#compiler/schema/own.ts"
 import { isName, malformed, ownedCopy, ownedEntry } from "#compiler/schema/protocol.ts"
-import { generatedFieldCopy } from "#compiler/schema/relation.ts"
 import type { DeclaredEntry } from "#compiler/types/changeset/changeset.ts"
 
 /** What law(...) takes for a catalog entry. */
@@ -20,7 +19,7 @@ const anEntry = "a catalog entry { name, source }, each a nonempty storable text
 
 /** What law(...) takes for the declaration it names. */
 const aDeclaration =
-	"a declaration a law comes from: a statement built by key, check, contained, mirrors, series, ordered, counted, tree, fold or unit.sealed, a relation, a field generated(type, term) made, a str.regex, str.and or str.bytes type, or a domain"
+	"a declaration a law comes from: a statement built by key, check, contained, mirrors, series, ordered, counted, tree, fold or unit.sealed, a relation, a str.regex, str.and or str.bytes type, or a domain"
 
 /** A catalog entry its author declares, read once, here: a plain record of a name and a source, nonempty texts. */
 const admitEntry = (entry: unknown): DeclaredEntry => {
@@ -44,14 +43,11 @@ const declaredIn = (canonical: CanonicalStatement, entry: DeclaredEntry): Canoni
 }
 
 /**
- * The entries law(...) declared, by the copy it returned: a relation's, for its primary key; a generated field's, for its
- * generated law; and a type's, a refined text's for its fields' pattern laws or a domain's for its law. A WeakMap holds
+ * The entries law(...) declared, by the copy it returned: a relation's, for its primary key; and a type's, a refined
+ * text's for its fields' pattern laws or a domain's for its law. A WeakMap holds
  * nothing alive and is never enumerated, so none is a cache.
  */
 const declaredRelations = new WeakMap<object, DeclaredEntry>()
-
-/** The entries law(...) declared at generated fields, by the copy it returned (`declaredRelations`'s kin). */
-const declaredGenerated = new WeakMap<object, DeclaredEntry>()
 
 /** The entries law(...) declared at types, by the copy it returned (`declaredRelations`'s kin). */
 const declaredTypes = new WeakMap<object, DeclaredEntry>()
@@ -86,7 +82,6 @@ const held = <S extends object>(
  *
  * - a statement, for every law it states, held beside its canonical form (own.ts CanonicalStatement);
  * - a relation, for its primary key's law;
- * - a field generated(type, term) made, for its generated law;
  * - a str.regex, str.and or str.bytes type, for the pattern law of every stored field it types, one entry for the type,
  *   whatever field it types;
  * - a domain, for its law.
@@ -135,10 +130,6 @@ export const lawBuilder = <S extends object>(
 	if (relation !== undefined) {
 		return held(declaredRelations, declaration, ownedCopy(declaration, relation), named)
 	}
-	const generated = generatedFieldCopy(declaration)
-	if (generated !== undefined) {
-		return held(declaredGenerated, declaration, generated, named)
-	}
 	const type = descriptorCopy(declaration)
 	if (type === undefined) {
 		throw malformed("law", aDeclaration)
@@ -179,7 +170,7 @@ const visitNested = (type: unknown, visit: (descriptor: unknown) => void): void 
 
 /**
  * The entries the declarations `values` of one level declare (schema/declared-entries.ts DeclaredEntries): each ordinary
- * relation's, for its primary key; each of its fields' a generated law's, where law(...) named the field; the entry of
+ * relation's, for its primary key; the entry of
  * the type of each of its stored fields, where law(...) named a str.regex, str.and or str.bytes type, for the field's
  * pattern law, the type's one entry at every field it types, a field of a writing of its own (a drawn, accumulated or
  * generated one) typed by the descriptor its values are of (registry.ts writtenTypeOf), as every reader types it; and
@@ -192,7 +183,6 @@ export const declaredEntriesOf = (
 	conflict: (what: string) => never
 ): DeclaredEntries => {
 	const primaryKeys = new Map<string, DeclaredEntry>()
-	const generated = new Map<string, Map<string, DeclaredEntry>>()
 	const patterns = new Map<string, Map<string, DeclaredEntry>>()
 	const domains = new Map<string, DeclaredEntry>()
 	const atField = (
@@ -216,10 +206,6 @@ export const declaredEntriesOf = (
 			primaryKeys.set(name, key)
 		}
 		for (const [field, member] of Object.entries(membersOf(relation.value.fields) ?? {})) {
-			const generatedEntry = declaredAt(declaredGenerated, member)
-			if (generatedEntry !== undefined) {
-				atField(generated, name, field, generatedEntry)
-			}
 			const type = writtenTypeOf(member) ?? member
 			const typeEntry = declaredAt(declaredTypes, type)
 			if (typeEntry !== undefined && isTextDescriptor(type)) {
@@ -239,7 +225,7 @@ export const declaredEntriesOf = (
 			})
 		}
 	}
-	return primaryKeys.size + generated.size + patterns.size + domains.size === 0
+	return primaryKeys.size + patterns.size + domains.size === 0
 		? noDeclaredEntries
-		: Object.freeze({ primaryKeys, generated, patterns, domains })
+		: Object.freeze({ primaryKeys, patterns, domains })
 }

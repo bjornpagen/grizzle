@@ -3,25 +3,22 @@
  * spells it (core/causes.ts Malformation selfComparison, query/build/self-comparison.ts selfComparison, which r.find's
  * spelling reads of each term of the rule it spells, walk.ts spellExpr): an eq, ne, lt, le, gt or ge of one term, a
  * between whose argument is its low or high bound, and an r.allen of one range under any mask; a comparison of two
- * terms is admitted. A closed relation's payload at one key is one term, NULL where no fact holds the key, and so is a
- * strict operation over it: its comparison true of every value states that the key is held, and its refusal names
- * C.has(k…). serving's drawn r.allen(v2, before, v2) held no row and scanned every page of its relation, and main ruled
+ * terms is admitted. A closed relation's payload at one key is one term, and so is a strict operation over it.
+ * serving's drawn r.allen(v2, before, v2) held no row and scanned every page of its relation, and main ruled
  * it refused, payload reads with it (2026-12-02).
  *
  * Oracle: the model of self-comparisons.fixtures.ts (expected): refused exactly where the operands are one term, the
- * same variable, parameter, payload read or compute of one term, its refusal stating what the type decides, and where
- * the term reads C's payload, that it is NULL at a key C holds no fact at and, where the comparison is true of every
- * value, C.has.
+ * same variable, parameter, payload read or compute of one term, its refusal stating what the type decides.
  *
  * Features: refused by a variable, by a parameter, by a compute term, by a payload read, by an operation over a payload
- * read and by a range; refused naming C.has; refused under r.or; admitted, two terms.
+ * read and by a range; refused under r.or; admitted, two terms.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, String as Str } from "effect"
+import { Effect } from "effect"
 import {
 	type Comparison,
 	comparisons,
@@ -35,7 +32,6 @@ type Feature =
 	| "refused, one compute term"
 	| "refused, one payload read"
 	| "refused, one operation over a payload read"
-	| "refused, naming C.has"
 	| "refused, one range"
 	| "refused, under r.or"
 	| "admitted, two terms"
@@ -59,7 +55,6 @@ export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneT
 				"refused, one compute term",
 				"refused, one payload read",
 				"refused, one operation over a payload read",
-				"refused, naming C.has",
 				"refused, one range",
 				"refused, under r.or",
 				"admitted, two terms"
@@ -84,9 +79,6 @@ export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneT
 												? "refused, one operation over a payload read"
 												: "refused, one variable"
 						)
-						if (Str.includes("C.has")(model)) {
-							c.note("refused, naming C.has")
-						}
 						if (comparison.placed === "under or") {
 							c.note("refused, under r.or")
 						}
@@ -125,19 +117,7 @@ export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneT
 						'\t\tcase "call":\n\t\tcase "absent":\n\t\tcase "exists":\n\t\t\treturn false\n',
 					replacement:
 						'\t\tcase "call":\n\t\tcase "absent":\n\t\tcase "exists":\n\t\tcase "closedAt":\n\t\t\treturn false\n',
-					why: "A closed relation's payload is no term with itself: r.eq(C.at(v, k), C.at(v, k)), NULL where C holds no fact at k and true elsewhere, is admitted."
-				},
-				{
-					file: "packages/engine/src/query/build/self-comparison.ts",
-					original: "\t\t\treturn [x.relation, ...x.args.flatMap(read)]\n",
-					replacement: "\t\t\treturn x.args.flatMap(read)\n",
-					why: "A payload read is a value on every row: r.ge(C.at(v, k), C.at(v, k)) is refused as true of every row, naming no C.has(k…)."
-				},
-				{
-					file: "packages/engine/src/core/causes.ts",
-					original: "\t\tif (unheld.length === 0) {\n",
-					replacement: "\t\tif (true) {\n",
-					why: "The nullable arm of the refusal is dropped: r.le(C.at(v, k) + 1, C.at(v, k) + 1), which states that C holds k, is refused naming no C.has(k…)."
+					why: "A closed relation's payload is no term with itself: r.eq(C.at(v, k), C.at(v, k)), true of every row, is admitted."
 				}
 			]
 		}

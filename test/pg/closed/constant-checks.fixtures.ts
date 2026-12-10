@@ -6,6 +6,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import { MigrateError } from "#adapter/migrate/errors.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { closedId, natural } from "#compiler/public/fields.ts"
 import { closed, contained, on, schema, select } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
@@ -79,7 +80,7 @@ export const historyGen: Gen<History> = (source) => {
 /**
  * The schema of a version under the declared name `name`: Key, and Cap, Draw and Refused, closed relations keyed by it,
  * Refused of no row; and the law that no draw of a key Cap holds passes its cap, a containment of the draws past it,
- * read through Cap's `has` and `at`, in Refused, so it reads closed relations alone and the migration that states
+ * read through Cap's `at` under its `has`, in Refused, so it reads closed relations alone and the migration that states
  * their rows discharges it once (deploy/snapshot/violation.ts MigrationCheck), its query calling Cap's constants.
  */
 const versionOf = (name: string, rows: Rows) => {
@@ -96,7 +97,9 @@ const versionOf = (name: string, rows: Rows) => {
 		Arr.map(rows.draws, (r) => ({ key: r.key, items: BigInt(r.n) }))
 	)
 	const Refused = closed.relation("Refused", { key: closedId(Key) }, ["key"], [])
-	const past = select(Draw, (d) => d.and([Cap.has(d.key), d.gt(d.items, Cap.at("cap", d.key))]))
+	const past = select(Draw, (d) =>
+		Logic.whenHolds(Cap.has(d.key), () => d.gt(d.items, Cap.at("cap", d.key)), false)
+	)
 	const law = contained(on(past, "key"), on(Refused, "key"))
 	return { schema: schema(name, [Key, Cap, Draw, Refused], [law]), law }
 }

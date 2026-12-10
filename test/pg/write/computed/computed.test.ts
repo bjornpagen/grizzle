@@ -276,14 +276,6 @@ export const everyRowOfACallHoldsItsOneValueOfEachComputedFieldTheOwnerAndEveryM
 				original: '\t\t\t\t\t\t? ("clock" as const)\n\t\t\t\t\t\t: ("call" as const)',
 				replacement: '\t\t\t\t\t\t? ("call" as const)\n\t\t\t\t\t\t: ("call" as const)',
 				why: "A computed field that reads the call's clock is named as the statement's term, not the clock's: the Deep's due, the database's clock reading plus its delay, is witnessed drawn by the call."
-			},
-			{
-				file: "packages/engine/src/runtime/write/witness.ts",
-				original:
-					'\t\t\tjudgedGeneration(field) !== undefined && reading.generated(field.name).kind === "null"',
-				replacement:
-					'\t\t\tjudgedGeneration(field) !== undefined && reading.generated(field.name).kind !== "value"',
-				why: "A generated field the host cannot evaluate is read as its NOT NULL refusing its row, as before main's ruling on the generated field over a drawn value: Listed's refusal of the Flat at queue 0, whose held is generated over its until, the database's clock reading plus its budget, finds no row and is witnessed `unreported`."
 			}
 		]
 	})

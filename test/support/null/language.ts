@@ -22,25 +22,26 @@ import {
 import { upTo } from "#test/support/up-to.ts"
 
 /**
- * A world of closed relations over two rosters, Kind (k0 … k(K−1)) and Flag (f0 … f(F−1)), in which a read finds no
- * row at some keys:
+ * A world of closed relations over two rosters, Kind (k0 … k(K−1)) and Flag (f0 … f(F−1)), each read of which has a
+ * value: C.at is total (scalar/compute/typing.ts heldKey), so every relation a term reads by C.at holds a row at every
+ * key of its rosters, which proves every key a term can be held:
  *
- * - Pick: at each kind it holds, a payload of a flag, an integer, a numeric(3, 1) in tenths, a text, a boolean, a double
+ * - Pick: at each kind, a payload of a flag, an integer, a numeric(3, 1) in tenths, a text, a boolean, a double
  *   precision and a real;
- * - Wt: at each flag it holds, an integer weight;
- * - Succ: at each flag it holds, a flag, so a flag read at a flag Pick reads NULL at is a read at a NULL key;
- * - Next: each flag's completions, empty for a flag it completes nowhere;
+ * - Wt: at each flag, an integer weight;
+ * - Succ: at each flag, a flag;
+ * - Next: each flag's completions, empty for a flag it completes nowhere, so Next.has is false at a pair it lacks;
  * - Allowed: the flags each kind admits, the target of a selection's containment.
  *
- * No closed relation holds a range (closed.relation refuses a range field), so a range never reads NULL: a range's endpoint
- * meets a NULL only beside a NULL operand of its parent.
+ * No field holds NULL and every operation is total over its operands' values, so no term of the language is NULL: its
+ * logic is two-valued.
  */
 export interface World {
 	readonly kinds: number
 	readonly flags: number
-	readonly pick: ReadonlyArray<Payload | undefined>
-	readonly weight: ReadonlyArray<number | undefined>
-	readonly succ: ReadonlyArray<number | undefined>
+	readonly pick: ReadonlyArray<Payload>
+	readonly weight: ReadonlyArray<number>
+	readonly succ: ReadonlyArray<number>
 	readonly next: ReadonlyArray<ReadonlyArray<number>>
 	readonly allowed: ReadonlyArray<ReadonlyArray<number>>
 }
@@ -132,9 +133,8 @@ export type ListLiteral =
 export type CompareOp = "eq" | "ne" | "lt" | "le" | "gt" | "ge"
 
 /**
- * A term. Its sort follows from its shape and its operands' sorts (sortOf). The NULL sources are `at`, `weight` and
- * `row`, closed reads at a key their relation holds no row at, or at a NULL key; every other operation yields NULL
- * from a NULL operand by its SQL semantics, but where it decides otherwise: a conditional, a guard and an extremum.
+ * A term. Its sort follows from its shape and its operands' sorts (sortOf). Each has a value at every row: `at`,
+ * `weight` and `succ` read relations that hold every key, and `row` is a set, empty where nothing completes its flag.
  */
 export type NullTerm =
 	| { readonly t: "field"; readonly field: Field }
@@ -198,9 +198,8 @@ export type NullTerm =
 	| { readonly t: "endpoint"; readonly op: "lower" | "upper" | "width" }
 
 /**
- * The key a presence reads, `C.has`: Pick's at a kind, never NULL; Wt's at a flag term; Next's at two flag terms. A
- * flag term is NULL where it reads a closed relation at an absent or a NULL key, so a key value is NULL in each key
- * position of a one-field and a two-field key.
+ * The key a presence reads, `C.has`: Pick's at a kind and Wt's at a flag term, which hold every key; Next's at two flag
+ * terms, false at a pair Next lacks.
  */
 export type HasKey =
 	| { readonly rel: "pick"; readonly key: KindKey }
@@ -406,7 +405,10 @@ const payloadGen =
 		y: s.draw(floatGen)
 	})
 
-/** A world of one to three kinds and one to four flags, each closed relation holding a drawn part of its keys. */
+/**
+ * A world of one to three kinds and one to four flags: Pick, Wt and Succ a drawn row at every key, Next and Allowed a
+ * drawn part of their keys.
+ */
 export const worldGen: Gen<World> = (s) => {
 	const kinds = s.draw(int(1, 3))
 	const flags = s.draw(int(1, 4))
@@ -414,11 +416,9 @@ export const worldGen: Gen<World> = (s) => {
 	return {
 		kinds,
 		flags,
-		pick: Arr.map(codesBelow(kinds), () =>
-			s.draw(boolean) ? s.draw(payloadGen(flags)) : undefined
-		),
-		weight: Arr.map(codes, () => (s.draw(boolean) ? s.draw(smallInt) : undefined)),
-		succ: Arr.map(codes, () => (s.draw(boolean) ? s.draw(int(0, flags - 1)) : undefined)),
+		pick: Arr.map(codesBelow(kinds), () => s.draw(payloadGen(flags))),
+		weight: Arr.map(codes, () => s.draw(smallInt)),
+		succ: Arr.map(codes, () => s.draw(int(0, flags - 1))),
 		next: Arr.map(codes, () => s.draw(subarray(codes))),
 		allowed: Arr.map(codesBelow(kinds), () => s.draw(subarray(codes)))
 	}
@@ -629,7 +629,7 @@ const leavesOf = (w: World, sort: Sort, v: Vocabulary): ReadonlyArray<Weighted<N
 	return Arr.filter(options, (option): option is Weighted<NullTerm> => option !== undefined)
 }
 
-/** A leaf of a sort: a literal, a field, or a closed read, which is NULL at a key its relation holds no row at. */
+/** A leaf of a sort: a literal, a field, or a closed read. */
 const leafGen = (w: World, sort: Sort, v: Vocabulary): Gen<NullTerm> =>
 	weighted([
 		[1, (s): NullTerm => ({ t: "lit", literal: s.draw(literalGen(w, sort)) })],
@@ -1092,7 +1092,7 @@ const storedNumGen = (w: World, depth: number): Gen<NullTerm> =>
 const storedGen = (w: World, sort: StoredSort, depth: number): Gen<NullTerm> =>
 	sort === "num" ? storedNumGen(w, depth) : termGen(w, sort, depth, "check")
 
-/** The operator families a NULL operand reaches, each judged by its own SQL semantics. */
+/** The operator families, each judged by its own SQL semantics. */
 export const families = [
 	"compare",
 	"between",
@@ -1111,48 +1111,32 @@ export const families = [
 ] as const
 export type Family = (typeof families)[number]
 
-/** Where NULL comes from: a read at a key its relation holds no row at, or at a NULL key. */
-export type Source = "a read at an absent key" | "a read at a NULL key"
-
 /**
- * What a node decides of a NULL operand that two-valued logic would decide otherwise: the semantics the defects broke.
+ * What a node decides that its operands alone do not spell: the empty set of a flag completed nowhere, a presence false
+ * at a key no row holds, a guard's otherwise and a conditional's else.
  */
 export type Decision =
-	| "NOT keeps unknown unknown"
-	| "OR holds over unknown"
-	| "AND fails over unknown"
-	| "a guard takes its otherwise at NULL"
-	| "a conditional takes its else at unknown"
-	| "greatest or least skips a NULL"
-	| "BETWEEN is false with one bound unknown"
-	| "IN is unknown at a NULL subject"
 	| "a set read at a flag completed nowhere is empty"
-	| "a float quotient of NULL by zero is NULL"
-	| "a singleton of an id read at an absent key is NULL"
-	| "a singleton of an id read at a NULL key is NULL"
-	| "a singleton of an id an operation leaves NULL is NULL"
 	| "a presence of a key no row holds is false"
+	| "a guard takes its otherwise"
+	| "a conditional takes its else"
 
-/** What an evaluation notes of the nodes it evaluates. */
+/** What an evaluation notes of the nodes it evaluates: each node's family, and what it decided. */
 export interface Trace {
 	readonly reached: (family: Family) => void
-	readonly source: (source: Source) => void
 	readonly decided: (decision: Decision) => void
 }
 
 /** A trace that notes nothing. */
-export const silent: Trace = { reached: () => {}, source: () => {}, decided: () => {} }
+export const silent: Trace = { reached: () => {}, decided: () => {} }
 
 /**
  * A value of the model: an integer of any integer sort, and a numeric's tenths, as a bigint; a flag's code, a set's
- * mask of codes (bit `code` for each member) and a float as a number; a text; a boolean. NULL is null. A float's zero
+ * mask of codes (bit `code` for each member) and a float as a number; a text; a boolean. A float's zero
  * keeps its sign, -0 a value of its own, as PostgreSQL computes it (float8um of 0 is -0) and grizzle stores, computes
  * and delivers it (scalar/values/float.ts), equal to 0 under every comparison (order).
  */
 export type Val = bigint | number | string | boolean
-
-/** Kleene's truth values, unknown null. */
-export type Truth = boolean | null
 
 const maskOf = (codes: ReadonlyArray<number>): number =>
 	Arr.reduce(codes, 0, (mask, code) => mask | (1 << code))
@@ -1249,14 +1233,6 @@ const floatArithmetic = (op: "add" | "sub" | "mul" | "div", a: number, b: number
 const floatUnary = (op: "neg" | "abs" | "sign", a: number): number =>
 	op === "neg" ? -a : op === "abs" ? Math.abs(a) : a > 0 ? 1 : a < 0 ? -1 : 0
 
-const truthOf = (holds: boolean): Truth => holds
-
-const both = (a: Truth, b: Truth): Truth =>
-	a === false || b === false ? false : a === true && b === true ? true : null
-
-const either = (a: Truth, b: Truth): Truth =>
-	a === true || b === true ? true : a === false && b === false ? false : null
-
 const holdsOf = (op: CompareOp, o: -1 | 0 | 1): boolean => {
 	switch (op) {
 		case "eq":
@@ -1287,120 +1263,53 @@ const asText = (v: Val): string =>
 /** Truncated division and remainder, as PostgreSQL's div and mod over integers. */
 const divide = (op: "div" | "mod", a: bigint, d: bigint): bigint => (op === "div" ? a / d : a % d)
 
-/** Where a singleton's NULL id comes from: a read at a key its relation holds no row at, at a NULL key, or an operation. */
-const singletonOfNull = (w: World, item: Item, id: NullTerm): Decision =>
-	id.t === "at" || (id.t === "succ" && evalTerm(w, item, id.flag, silent) !== null)
-		? "a singleton of an id read at an absent key is NULL"
-		: id.t === "succ"
-			? "a singleton of an id read at a NULL key is NULL"
-			: "a singleton of an id an operation leaves NULL is NULL"
-
-/** The model's value of a term over a row: SQL's, NULL included, each node noting what it reached. */
-export const evalTerm = (w: World, item: Item, term: NullTerm, trace: Trace): Val | null => {
-	const ev = (t: NullTerm): Val | null => evalTerm(w, item, t, trace)
-	const ranged = (operands: ReadonlyArray<NullTerm>): void => {
-		if (Arr.some(operands, (o) => o.t === "endpoint")) {
-			trace.reached("range")
-		}
-	}
+/** The model's value of a term over a row, each node noting its family and what it decided. */
+export const evalTerm = (w: World, item: Item, term: NullTerm, trace: Trace): Val => {
+	const ev = (t: NullTerm): Val => evalTerm(w, item, t, trace)
 	switch (term.t) {
 		case "field":
 			return fieldValue(item, term.field)
 		case "lit":
 			return literalValue(term.literal)
-		case "at": {
-			const payload = w.pick[term.key.k === "own" ? item.kind : term.key.code]
-			if (payload === undefined) {
-				trace.source("a read at an absent key")
-				return null
-			}
-			return payloadValue(payload, term.field)
-		}
-		case "weight": {
-			const flag = ev(term.flag)
-			if (flag === null) {
-				trace.source("a read at a NULL key")
-				return null
-			}
-			const weight = w.weight[asNumber(flag)]
-			if (weight === undefined) {
-				trace.source("a read at an absent key")
-				return null
-			}
-			return BigInt(weight)
-		}
-		case "succ": {
-			const flag = ev(term.flag)
-			if (flag === null) {
-				trace.source("a read at a NULL key")
-				return null
-			}
-			const to = w.succ[asNumber(flag)]
-			if (to === undefined) {
-				trace.source("a read at an absent key")
-				return null
-			}
-			return to
-		}
-		case "singleton": {
-			const a = ev(term.a)
-			if (a === null) {
-				trace.reached("set")
-				trace.decided(singletonOfNull(w, item, term.a))
-				return null
-			}
-			return 1 << asNumber(a)
-		}
+		case "at":
+			return payloadValue(
+				held(w.pick[term.key.k === "own" ? item.kind : term.key.code], "Pick"),
+				term.field
+			)
+		case "weight":
+			return BigInt(held(w.weight[asNumber(ev(term.flag))], "Wt"))
+		case "succ":
+			return held(w.succ[asNumber(ev(term.flag))], "Succ")
+		case "singleton":
+			trace.reached("set")
+			return 1 << asNumber(ev(term.a))
 		case "row": {
-			const flag = ev(term.flag)
-			if (flag === null) {
-				trace.source("a read at a NULL key")
-				return null
-			}
-			const completions = w.next[asNumber(flag)] ?? []
+			const completions = w.next[asNumber(ev(term.flag))] ?? []
 			if (completions.length === 0) {
 				trace.decided("a set read at a flag completed nowhere is empty")
 			}
 			return maskOf(completions)
 		}
 		case "arith": {
-			const a = ev(term.a)
-			const b = ev(term.b)
-			if (a === null || b === null) {
-				trace.reached("arith")
-				ranged([term.a, term.b])
-				return null
-			}
-			const x = asBig(a)
-			const y = asBig(b)
+			trace.reached("arith")
+			const x = asBig(ev(term.a))
+			const y = asBig(ev(term.b))
 			return term.op === "add" ? x + y : term.op === "sub" ? x - y : x * y
 		}
-		case "farith": {
-			const a = ev(term.a)
-			const b = ev(term.b)
-			if (a === null || b === null) {
-				trace.reached("arith")
-				if (term.op === "div" && a === null && b === 0) {
-					trace.decided("a float quotient of NULL by zero is NULL")
-				}
-				return null
-			}
-			return floatOf(sortOf(term), floatArithmetic(term.op, asNumber(a), asNumber(b)))
-		}
+		case "farith":
+			trace.reached("arith")
+			return floatOf(
+				sortOf(term),
+				floatArithmetic(term.op, asNumber(ev(term.a)), asNumber(ev(term.b)))
+			)
 		case "tofloat": {
+			trace.reached("cast")
 			const e = ev(term.e)
-			if (e === null) {
-				trace.reached("cast")
-				return null
-			}
 			return typeof e === "bigint" ? Number(e) : asNumber(e)
 		}
 		case "unary": {
+			trace.reached("arith")
 			const a = ev(term.a)
-			if (a === null) {
-				trace.reached("arith")
-				return null
-			}
 			if (typeof a === "number") {
 				return floatOf(sortOf(term), floatUnary(term.op, a))
 			}
@@ -1419,234 +1328,136 @@ export const evalTerm = (w: World, item: Item, term: NullTerm, trace: Trace): Va
 							: 0n
 		}
 		case "extremum": {
+			trace.reached("extremum")
 			const a = ev(term.a)
 			const b = ev(term.b)
-			if (a === null || b === null) {
-				trace.reached("extremum")
-				ranged([term.a, term.b])
-				if (a !== b) {
-					trace.decided("greatest or least skips a NULL")
-				}
-				return a ?? b
-			}
 			const o = order(a, b)
 			return term.op === "greatest" ? (o >= 0 ? a : b) : o <= 0 ? a : b
 		}
 		case "cond": {
+			trace.reached("cond")
 			const p = evalPred(w, item, term.p, trace)
-			if (p === null) {
-				trace.reached("cond")
-				trace.decided("a conditional takes its else at unknown")
+			if (!p) {
+				trace.decided("a conditional takes its else")
 			}
-			const chosen = ev(p === true ? term.a : term.b)
-			if (chosen === null) {
-				trace.reached("cond")
-			}
-			return chosen
+			return ev(p ? term.a : term.b)
 		}
 		case "divide": {
-			const d = ev(term.d)
-			if (d === null) {
-				trace.reached("guard")
-				trace.decided("a guard takes its otherwise at NULL")
+			trace.reached("guard")
+			const d = asBig(ev(term.d))
+			if (d === 0n) {
+				trace.decided("a guard takes its otherwise")
 				return ev(term.o)
 			}
-			if (asBig(d) === 0n) {
-				return ev(term.o)
-			}
-			const a = ev(term.a)
-			if (a === null) {
-				trace.reached("guard")
-				return null
-			}
-			return divide(term.op, asBig(a), asBig(d))
+			return divide(term.op, asBig(ev(term.a)), d)
 		}
 		case "narrow": {
-			const e = ev(term.e)
-			if (e === null) {
-				trace.reached("guard")
-				trace.decided("a guard takes its otherwise at NULL")
-				return ev(term.o)
+			trace.reached("guard")
+			const x = asBig(ev(term.e))
+			if (x >= BigInt(-narrowBound) && x <= BigInt(narrowBound)) {
+				return x
 			}
-			const x = asBig(e)
-			return x >= BigInt(-narrowBound) && x <= BigInt(narrowBound) ? x : ev(term.o)
+			trace.decided("a guard takes its otherwise")
+			return ev(term.o)
 		}
-		case "widen": {
-			const e = ev(term.e)
-			if (e === null) {
-				trace.reached("cast")
-			}
-			return e
-		}
-		case "concat": {
-			const a = ev(term.a)
-			const b = ev(term.b)
-			if (a === null || b === null) {
-				trace.reached("text")
-				return null
-			}
-			return `${asText(a)}${asText(b)}`
-		}
-		case "charLength": {
-			const a = ev(term.a)
-			if (a === null) {
-				trace.reached("text")
-				return null
-			}
-			return BigInt(asText(a).length)
-		}
+		case "widen":
+			trace.reached("cast")
+			return ev(term.e)
+		case "concat":
+			trace.reached("text")
+			return `${asText(ev(term.a))}${asText(ev(term.b))}`
+		case "charLength":
+			trace.reached("text")
+			return BigInt(asText(ev(term.a)).length)
 		case "affix": {
-			const a = ev(term.a)
-			const b = ev(term.b)
-			if (a === null || b === null) {
-				trace.reached("text")
-				return null
-			}
-			return term.op === "startsWith"
-				? Str.startsWith(asText(b))(asText(a))
-				: Str.endsWith(asText(b))(asText(a))
+			trace.reached("text")
+			const a = asText(ev(term.a))
+			const b = asText(ev(term.b))
+			return term.op === "startsWith" ? Str.startsWith(b)(a) : Str.endsWith(b)(a)
 		}
 		case "setop": {
-			const a = ev(term.a)
-			const b = ev(term.b)
-			if (a === null || b === null) {
-				trace.reached("set")
-				return null
-			}
-			const x = asNumber(a)
-			const y = asNumber(b)
+			trace.reached("set")
+			const x = asNumber(ev(term.a))
+			const y = asNumber(ev(term.b))
 			return term.op === "union" ? x | y : term.op === "intersection" ? x & y : x & ~y
 		}
 		case "card": {
-			const a = ev(term.a)
-			if (a === null) {
-				trace.reached("set")
-				return null
-			}
-			return BigInt(
-				Arr.filter(codesBelow(w.flags), (code) => ((asNumber(a) >> code) & 1) === 1).length
-			)
+			trace.reached("set")
+			const a = asNumber(ev(term.a))
+			return BigInt(Arr.filter(codesBelow(w.flags), (code) => ((a >> code) & 1) === 1).length)
 		}
 		case "settest": {
-			const a = ev(term.a)
-			const b = ev(term.b)
-			if (a === null || b === null) {
-				trace.reached("set")
-				return null
-			}
-			const x = asNumber(a)
-			const y = asNumber(b)
+			trace.reached("set")
+			const x = asNumber(ev(term.a))
+			const y = asNumber(ev(term.b))
 			return term.op === "subset" ? (x & ~y) === 0 : (x & y) === 0
 		}
 		case "endpoint": {
+			trace.reached("range")
 			const [start, end] = item.s
 			return BigInt(term.op === "lower" ? start : term.op === "upper" ? end : end - start)
 		}
 	}
 }
 
-/** The model's truth of a predicate over a row: Kleene's, each node noting what it reached. */
 /**
- * A presence's truth at a row: NULL where a key value is NULL, else whether its relation holds the key, false where
- * none does.
+ * A closed relation's row at a key a read takes, which the world holds at every key of its rosters (World), so its
+ * absence is a world built against the language, never a value.
  */
-const heldOf = (w: World, item: Item, key: HasKey, trace: Trace): Truth => {
-	const code = (t: NullTerm): number | null => {
-		const v = evalTerm(w, item, t, trace)
-		return v === null ? null : asNumber(v)
-	}
-	const unknown = (): Truth => {
-		trace.reached("presence")
-		trace.source("a read at a NULL key")
-		return null
-	}
-	const decided = (held: boolean): Truth => {
-		if (!held) {
-			trace.decided("a presence of a key no row holds is false")
+const held = <A>(row: A | undefined, relation: string): A =>
+	row ?? assert.fail(`${relation} holds a row at every key a read of it takes`)
+
+/** A presence's truth at a row: whether its relation holds the key, false where none does. */
+const heldOf = (w: World, item: Item, key: HasKey, trace: Trace): boolean => {
+	const code = (t: NullTerm): number => asNumber(evalTerm(w, item, t, trace))
+	trace.reached("presence")
+	const holds = ((): boolean => {
+		switch (key.rel) {
+			case "pick":
+				return w.pick[key.key.k === "own" ? item.kind : key.key.code] !== undefined
+			case "wt":
+				return w.weight[code(key.flag)] !== undefined
+			case "next":
+				return w.next[code(key.from)]?.includes(code(key.to)) === true
 		}
-		return held
+	})()
+	if (!holds) {
+		trace.decided("a presence of a key no row holds is false")
 	}
-	switch (key.rel) {
-		case "pick":
-			return decided(w.pick[key.key.k === "own" ? item.kind : key.key.code] !== undefined)
-		case "wt": {
-			const flag = code(key.flag)
-			return flag === null ? unknown() : decided(w.weight[flag] !== undefined)
-		}
-		case "next": {
-			const from = code(key.from)
-			const to = code(key.to)
-			return from === null || to === null ? unknown() : decided(w.next[from]?.includes(to) === true)
-		}
-	}
+	return holds
 }
 
-export const evalPred = (w: World, item: Item, pred: Pred, trace: Trace): Truth => {
-	const ev = (t: NullTerm): Val | null => evalTerm(w, item, t, trace)
+/** The model's truth of a predicate over a row, each node noting its family and what it decided. */
+export const evalPred = (w: World, item: Item, pred: Pred, trace: Trace): boolean => {
+	const ev = (t: NullTerm): Val => evalTerm(w, item, t, trace)
 	switch (pred.p) {
 		case "has":
 			return heldOf(w, item, pred.key, trace)
-		case "cmp": {
-			const a = ev(pred.a)
-			const b = ev(pred.b)
-			if (a === null || b === null) {
-				trace.reached("compare")
-				if (pred.a.t === "endpoint" || pred.b.t === "endpoint") {
-					trace.reached("range")
-				}
-				return null
-			}
-			return truthOf(holdsOf(pred.op, order(a, b)))
-		}
+		case "cmp":
+			trace.reached("compare")
+			return holdsOf(pred.op, order(ev(pred.a), ev(pred.b)))
 		case "between": {
+			trace.reached("between")
 			const a = ev(pred.a)
-			const lo = ev(pred.lo)
-			const hi = ev(pred.hi)
-			const above = a === null || lo === null ? null : order(a, lo) >= 0
-			const below = a === null || hi === null ? null : order(a, hi) <= 0
-			const holds = both(above, below)
-			if (a === null || lo === null || hi === null) {
-				trace.reached("between")
-				if (holds === false) {
-					trace.decided("BETWEEN is false with one bound unknown")
-				}
-			}
-			return holds
+			const above = order(a, ev(pred.lo)) >= 0
+			const below = order(a, ev(pred.hi)) <= 0
+			return above && below
 		}
 		case "in": {
+			trace.reached("in")
 			const a = ev(pred.a)
-			if (a === null) {
-				trace.reached("in")
-				trace.decided("IN is unknown at a NULL subject")
-				return null
-			}
 			return Arr.some(pred.values, (v) => order(a, literalValue(v)) === 0)
 		}
 		case "and":
 		case "or": {
+			trace.reached("connective")
 			const x = evalPred(w, item, pred.args[0], trace)
 			const y = evalPred(w, item, pred.args[1], trace)
-			const holds = pred.p === "and" ? both(x, y) : either(x, y)
-			if (x === null || y === null) {
-				trace.reached("connective")
-				if (pred.p === "and" && holds === false) {
-					trace.decided("AND fails over unknown")
-				}
-				if (pred.p === "or" && holds === true) {
-					trace.decided("OR holds over unknown")
-				}
-			}
-			return holds
+			return pred.p === "and" ? x && y : x || y
 		}
-		case "not": {
-			const x = evalPred(w, item, pred.arg, trace)
-			if (x === null) {
-				trace.reached("not")
-				trace.decided("NOT keeps unknown unknown")
-				return null
-			}
-			return !x
-		}
+		case "not":
+			trace.reached("not")
+			return !evalPred(w, item, pred.arg, trace)
 	}
 }
 
@@ -1714,7 +1525,7 @@ const floatSortOf = (term: NullTerm): FloatSort => {
 
 /**
  * A term in plain SQL over the world's relations as values (worldSql) and the row `r`, written from the language's
- * meaning alone: a closed read is a scalar subquery, NULL where no row is; integers compute as numeric; a set is a bit
+ * meaning alone: a closed read is a scalar subquery; integers compute as numeric; a set is a bit
  * string, bit `code` at position `code`; a guard is a CASE.
  */
 const termSql = (w: World, term: NullTerm): string => {
@@ -1748,7 +1559,7 @@ const termSql = (w: World, term: NullTerm): string => {
 			const b = sql(term.b)
 			const type = floatType(floatSortOf(term))
 			return term.op === "div"
-				? `(CASE WHEN (${a}) IS NULL OR (${b}) IS NULL THEN NULL WHEN (${b}) = 0 THEN CASE WHEN (${a}) = 'NaN'::${type} OR (${a}) = 0 THEN 'NaN'::${type} WHEN (${a}) > 0 THEN 'Infinity'::${type} ELSE '-Infinity'::${type} END ELSE (${a}) / (${b}) END)`
+				? `(CASE WHEN (${b}) = 0 THEN CASE WHEN (${a}) = 'NaN'::${type} OR (${a}) = 0 THEN 'NaN'::${type} WHEN (${a}) > 0 THEN 'Infinity'::${type} ELSE '-Infinity'::${type} END ELSE (${a}) / (${b}) END)`
 				: `((${a}) ${term.op === "add" ? "+" : term.op === "sub" ? "-" : "*"} (${b}))`
 		}
 		case "tofloat":
@@ -1802,22 +1613,17 @@ const compareSql: Readonly<Record<CompareOp, string>> = {
 }
 
 /**
- * A presence in plain SQL from its meaning alone: NULL where a key value is NULL, else whether its relation's rows hold
- * the key, Next's as the bit of the key's last flag among its first flag's completions.
+ * A presence in plain SQL from its meaning alone: whether its relation's rows hold the key, Next's as the bit of the
+ * key's last flag among its first flag's completions.
  */
 const hasSql = (w: World, key: HasKey): string => {
 	switch (key.rel) {
 		case "pick":
 			return `(EXISTS (SELECT FROM pick p WHERE p.kind = ${key.key.k === "own" ? "r.kind" : `${key.key.code}`}))`
-		case "wt": {
-			const flag = termSql(w, key.flag)
-			return `(CASE WHEN (${flag}) IS NULL THEN NULL ELSE EXISTS (SELECT FROM wt x WHERE x.flag = (${flag})) END)`
-		}
-		case "next": {
-			const from = termSql(w, key.from)
-			const to = termSql(w, key.to)
-			return `(CASE WHEN (${from}) IS NULL OR (${to}) IS NULL THEN NULL ELSE EXISTS (SELECT FROM nxt x WHERE x.flag = (${from}) AND get_bit(x.bits, (${to})) = 1) END)`
-		}
+		case "wt":
+			return `(EXISTS (SELECT FROM wt x WHERE x.flag = (${termSql(w, key.flag)})))`
+		case "next":
+			return `(EXISTS (SELECT FROM nxt x WHERE x.flag = (${termSql(w, key.from)}) AND get_bit(x.bits, (${termSql(w, key.to)})) = 1))`
 	}
 }
 
@@ -1867,10 +1673,10 @@ export const answerSql = (w: World, term: NullTerm): string => {
 /** A predicate's truth as text PostgreSQL prints. */
 export const truthSql = (w: World, pred: Pred): string => `(${predSql(w, pred)})::text`
 
-/** The value of a term PostgreSQL printed (answerSql), NULL as null. */
-export const parseAnswer = (sort: Sort, text: unknown): Val | null => {
-	if (text === null || typeof text !== "string") {
-		return null
+/** The value of a term PostgreSQL printed (answerSql), which no term of the language leaves NULL. */
+export const parseAnswer = (sort: Sort, text: unknown): Val => {
+	if (typeof text !== "string") {
+		return assert.fail(`PostgreSQL prints a value of ${sort}, not ${String(text)}`)
 	}
 	switch (sort) {
 		case "int":
@@ -1895,8 +1701,12 @@ export const parseAnswer = (sort: Sort, text: unknown): Val | null => {
 }
 
 /** A predicate's truth PostgreSQL printed (truthSql). */
-export const parseTruth = (text: unknown): Truth =>
-	text === "true" ? true : text === "false" ? false : null
+export const parseTruth = (text: unknown): boolean =>
+	text === "true"
+		? true
+		: text === "false"
+			? false
+			: assert.fail(`PostgreSQL prints a truth, not ${String(text)}`)
 
 const valuesCte = (
 	name: string,
@@ -1958,25 +1768,23 @@ const worldWith = (w: World, rows: ReadonlyArray<readonly [id: number, item: Ite
 	const pick = valuesCte(
 		"pick",
 		"kind, flag, n, d, t, b, x, y",
-		Arr.flatMap(w.pick, (payload, kind) =>
-			payload === undefined
-				? []
-				: [
-						`(${kind}, ${payload.flag}, ${payload.n}, (${tenthsText(payload.d)})::numeric, ${textSql(payload.t)}, ${payload.b ? "true" : "false"}, ${floatSql(payload.x, "f8")}, ${floatSql(payload.y, "f4")})`
-					]
+		Arr.map(
+			w.pick,
+			(payload, kind) =>
+				`(${kind}, ${payload.flag}, ${payload.n}, (${tenthsText(payload.d)})::numeric, ${textSql(payload.t)}, ${payload.b ? "true" : "false"}, ${floatSql(payload.x, "f8")}, ${floatSql(payload.y, "f4")})`
 		),
 		"0, 0, 0, 0::numeric, ''::text, false, 0::float8, 0::real"
 	)
 	const wt = valuesCte(
 		"wt",
 		"flag, w",
-		Arr.flatMap(w.weight, (weight, flag) => (weight === undefined ? [] : [`(${flag}, ${weight})`])),
+		Arr.map(w.weight, (weight, flag) => `(${flag}, ${weight})`),
 		"0, 0"
 	)
 	const succ = valuesCte(
 		"succ",
 		"flag, target",
-		Arr.flatMap(w.succ, (target, flag) => (target === undefined ? [] : [`(${flag}, ${target})`])),
+		Arr.map(w.succ, (target, flag) => `(${flag}, ${target})`),
 		"0, 0"
 	)
 	const nxt = valuesCte(
@@ -2020,63 +1828,38 @@ export const selectedSql = (
 export const pickTruthSql = (w: World, pred: Pred): string =>
 	`${worldWith(w, [])} SELECT r.kind::text, ${truthSql(w, pred)} FROM pick r ORDER BY r.kind`
 
-/** The world an aim draws under: its last kind held by no Pick row, so a read at it is NULL at every row. */
-export const aimedWorld = (w: World): World => ({
-	...w,
-	pick: Arr.map(w.pick, (payload, kind) => (kind === w.kinds - 1 ? undefined : payload))
-})
-
 /**
- * An aimed world with two kinds at least, the first held by Pick and the last not: a row written at every kind is on
- * a selection that reads Pick at its own kind at the first, and unknown to it at the last, under one integer.
+ * A world with two kinds and two flags at least, Pick's flag f0 at its first kind and f1 at its last: a row written at
+ * every kind is kept by a selection of the flag its kind picks (firstKindPred) at the first and left out at the last,
+ * under one integer.
  */
 export const twoKindWorld = (w: World): World => {
 	const kinds = Math.max(2, w.kinds)
-	const held: Payload = w.pick[0] ?? { flag: 0, n: 0, d: 0, t: "", b: false, x: 0, y: 0 }
+	const flags = Math.max(2, w.flags)
+	const payload = (kind: number): Payload => {
+		const drawn = w.pick[kind] ?? w.pick[0] ?? { flag: 0, n: 0, d: 0, t: "", b: false, x: 0, y: 0 }
+		return {
+			...drawn,
+			flag: kind === 0 ? 0 : kind === kinds - 1 ? 1 : drawn.flag
+		}
+	}
 	return {
-		...w,
 		kinds,
-		pick: upTo(kinds, (kind) =>
-			kind === kinds - 1 ? undefined : kind === 0 ? held : w.pick[kind]
-		),
+		flags,
+		pick: upTo(kinds, payload),
+		weight: upTo(flags, (flag) => w.weight[flag] ?? 0),
+		succ: upTo(flags, (flag) => w.succ[flag] ?? 0),
+		next: upTo(flags, (flag) => w.next[flag] ?? []),
 		allowed: upTo(kinds, (kind) => w.allowed[kind] ?? [])
 	}
 }
 
-/** A selection that holds at a row whose kind Pick holds and is unknown at one it holds none at. */
-export const heldKindPred: Pred = {
+/** A selection true at a row whose kind picks f0 and false at one whose kind picks another flag. */
+export const firstKindPred: Pred = {
 	p: "cmp",
 	op: "eq",
-	a: { t: "at", field: "n", key: { k: "own" } },
-	b: { t: "at", field: "n", key: { k: "own" } }
-}
-
-/** A term of a sort that is NULL at every row of an aimed world: a read at its last kind, or an operation over one. */
-const nullOf = (w: World, sort: Sort): NullTerm => {
-	const absent: KindKey = { k: "handle", code: w.kinds - 1 }
-	const at = (field: PickField): NullTerm => ({ t: "at", field, key: absent })
-	switch (sort) {
-		case "int":
-			return at("n")
-		case "num":
-			return at("d")
-		case "text":
-			return at("t")
-		case "code":
-			return at("flag")
-		case "bool":
-			return at("b")
-		case "set":
-			return { t: "row", flag: at("flag") }
-		case "big":
-			return { t: "widen", e: at("n") }
-		case "exact":
-			return { t: "arith", op: "add", a: at("n"), b: { t: "field", field: "n" } }
-		case "f8":
-			return at("x")
-		case "f4":
-			return at("y")
-	}
+	a: { t: "at", field: "flag", key: { k: "own" } },
+	b: { t: "lit", literal: { sort: "code", code: 0 } }
 }
 
 /** A comparison operator over a sort: a set's equality alone. */
@@ -2098,59 +1881,50 @@ const comparedWith =
 		}
 	}
 
-/** A comparison whose left side is NULL at every row of an aimed world. */
-const nullCompare =
+/** An operand of an aimed node: a term of exactly a sort, at most one operation deep. */
+const operandGen = (w: World, sort: Sort, v: OpenVocabulary): Gen<NullTerm> =>
+	strictGen(w, sort, 1, v)
+
+/** A comparison of two drawn terms of a drawn sort. */
+const drawnCompare =
 	(w: World, v: OpenVocabulary): Gen<Pred> =>
 	(s) =>
-		s.draw(comparedWith(w, nullOf(w, s.draw(element(comparedSorts))), v))
+		s.draw(comparedWith(w, s.draw(operandGen(w, s.draw(element(comparedSorts)), v)), v))
 
 /**
- * A predicate in which a node of `family` meets a NULL operand at every row of an aimed world, in a query a
- * comparison's and a BETWEEN's terms apart from its first (apartGen). A presence of a NULL key stands under NOT, where
- * one read as false would hold.
+ * A predicate built around a node of `family` over drawn operands, in a query a comparison's and a BETWEEN's terms
+ * apart from its first (apartGen).
  */
 export const aimedPredGen = (w: World, family: Family, v: OpenVocabulary): Gen<Pred> => {
 	switch (family) {
 		case "compare":
-			return nullCompare(w, v)
+			return drawnCompare(w, v)
 		case "between":
 			return (s) => {
 				const sort = s.draw(element(orderedSorts))
-				const other = termGen(w, sort, 1, v)
-				const at = s.draw(int(0, 2))
-				const unknown = nullOf(w, sort)
-				const a = at === 0 ? unknown : s.draw(apartGen(w, sort, v, unknown, other))
-				const bound = (place: number): NullTerm =>
-					at === place ? unknown : s.draw(apartGen(w, sort, v, a, other))
-				return { p: "between", a, lo: bound(1), hi: bound(2) }
+				const term = termGen(w, sort, 1, v)
+				const a = s.draw(term)
+				return {
+					p: "between",
+					a,
+					lo: s.draw(apartGen(w, sort, v, a, term)),
+					hi: s.draw(apartGen(w, sort, v, a, term))
+				}
 			}
 		case "in":
 			return (s) => {
 				const sort = s.draw(element(listSorts))
-				return s.draw(inGen(w, sort, nullOf(w, sort)))
+				return s.draw(inGen(w, sort, s.draw(operandGen(w, sort, v))))
 			}
 		case "presence":
-			return (s) => {
-				const absent = nullOf(w, "code")
-				const other = s.draw(termGen(w, "code", 1, v))
-				const keys: NonEmptyReadonlyArray<HasKey> = [
-					{ rel: "wt", flag: absent },
-					{ rel: "next", from: absent, to: other },
-					{ rel: "next", from: other, to: absent }
-				]
-				return { p: "not", arg: { p: "has", key: s.draw(element(keys)) } }
-			}
+			return (s) => ({ p: "has", key: s.draw(hasKeyGen(w, 1, v)) })
 		case "connective":
-			return (s) => {
-				const unknown = s.draw(nullCompare(w, v))
-				const other = s.draw(predGen(w, 1, v))
-				return {
-					p: s.draw(element(["and", "or"] as const)),
-					args: s.draw(boolean) ? [unknown, other] : [other, unknown]
-				}
-			}
+			return (s) => ({
+				p: s.draw(element(["and", "or"] as const)),
+				args: [s.draw(drawnCompare(w, v)), s.draw(predGen(w, 1, v))]
+			})
 		case "not":
-			return (s) => ({ p: "not", arg: s.draw(nullCompare(w, v)) })
+			return (s) => ({ p: "not", arg: s.draw(drawnCompare(w, v)) })
 		case "arith":
 		case "extremum":
 		case "cast":
@@ -2163,15 +1937,16 @@ export const aimedPredGen = (w: World, family: Family, v: OpenVocabulary): Gen<P
 	}
 }
 
-/** A term in which a node of `family` meets a NULL operand at every row of an aimed world. */
+/** A term built around a node of `family` over drawn operands. */
 const aimedTermGen = (w: World, family: Family, v: OpenVocabulary): Gen<NullTerm> => {
 	const int1 = termGen(w, "int", 1, v)
+	const operand = (sort: Sort): Gen<NullTerm> => operandGen(w, sort, v)
 	switch (family) {
 		case "arith": {
 			const exact: Gen<NullTerm> = (s) => ({
 				t: "arith",
 				op: s.draw(element(["add", "sub", "mul"] as const)),
-				a: nullOf(w, "int"),
+				a: s.draw(int1),
 				b: s.draw(int1)
 			})
 			const float: Gen<NullTerm> = (s) => {
@@ -2180,8 +1955,8 @@ const aimedTermGen = (w: World, family: Family, v: OpenVocabulary): Gen<NullTerm
 				return {
 					t: "farith",
 					op: s.draw(element(["add", "sub", "mul", "div"] as const)),
-					a: nullOf(w, sort),
-					b: s.draw(boolean) ? zero : s.draw(termGen(w, sort, 1, v))
+					a: s.draw(operand(sort)),
+					b: s.draw(boolean) ? zero : s.draw(operand(sort))
 				}
 			}
 			return v === "query" ? oneOf<NullTerm>([exact, float]) : exact
@@ -2192,27 +1967,27 @@ const aimedTermGen = (w: World, family: Family, v: OpenVocabulary): Gen<NullTerm
 				return {
 					t: "extremum",
 					op: v === "query" && s.draw(boolean) ? "least" : "greatest",
-					a: nullOf(w, sort),
-					b: s.draw(termGen(w, sort, 1, v))
+					a: s.draw(operand(sort)),
+					b: s.draw(operand(sort))
 				}
 			}
 		case "cast":
 			return oneOf<NullTerm>([
-				() => ({ t: "widen", e: nullOf(w, "int") }),
-				(s) => ({ t: "tofloat", e: nullOf(w, s.draw(element(["int", "f4"] as const))) })
+				(s) => ({ t: "widen", e: s.draw(int1) }),
+				(s) => ({ t: "tofloat", e: s.draw(operand(s.draw(element(["int", "f4"] as const)))) })
 			])
 		case "text": {
 			const affix: Gen<NullTerm> = (s) => ({
 				t: "affix",
 				op: s.draw(element(["startsWith", "endsWith"] as const)),
-				a: nullOf(w, "text"),
-				b: s.draw(termGen(w, "text", 1, v))
+				a: s.draw(operand("text")),
+				b: s.draw(operand("text"))
 			})
 			return v === "query"
 				? affix
 				: oneOf<NullTerm>([
-						(s) => ({ t: "concat", a: nullOf(w, "text"), b: s.draw(termGen(w, "text", 1, v)) }),
-						() => ({ t: "charLength", a: nullOf(w, "text") }),
+						(s) => ({ t: "concat", a: s.draw(operand("text")), b: s.draw(operand("text")) }),
+						(s) => ({ t: "charLength", a: s.draw(operand("text")) }),
 						affix
 					])
 		}
@@ -2221,17 +1996,16 @@ const aimedTermGen = (w: World, family: Family, v: OpenVocabulary): Gen<NullTerm
 				(s) => ({
 					t: "setop",
 					op: s.draw(element(["union", "intersection", "difference"] as const)),
-					a: nullOf(w, "set"),
-					b: s.draw(termGen(w, "set", 1, v))
+					a: s.draw(operand("set")),
+					b: s.draw(operand("set"))
 				}),
-				() => ({ t: "card", a: nullOf(w, "set") }),
-				() => ({ t: "singleton", a: nullOf(w, "code") }),
-				() => ({ t: "singleton", a: { t: "succ", flag: nullOf(w, "code") } }),
+				(s) => ({ t: "card", a: s.draw(operand("set")) }),
+				(s) => ({ t: "singleton", a: s.draw(operand("code")) }),
 				(s) => ({
 					t: "settest",
 					op: s.draw(element(["subset", "disjoint"] as const)),
-					a: nullOf(w, "set"),
-					b: s.draw(termGen(w, "set", 1, v))
+					a: s.draw(operand("set")),
+					b: s.draw(operand("set"))
 				})
 			])
 		case "range":
@@ -2239,10 +2013,10 @@ const aimedTermGen = (w: World, family: Family, v: OpenVocabulary): Gen<NullTerm
 				t: "extremum",
 				op: "greatest",
 				a: { t: "endpoint", op: s.draw(element(["lower", "upper"] as const)) },
-				b: nullOf(w, "int")
+				b: s.draw(int1)
 			})
 		case "cond":
-			return (s) => ({ t: "cond", p: s.draw(nullCompare(w, v)), a: s.draw(int1), b: s.draw(int1) })
+			return (s) => ({ t: "cond", p: s.draw(drawnCompare(w, v)), a: s.draw(int1), b: s.draw(int1) })
 		case "guard":
 			return oneOf<NullTerm>([
 				(s) => {
@@ -2251,11 +2025,11 @@ const aimedTermGen = (w: World, family: Family, v: OpenVocabulary): Gen<NullTerm
 						t: "divide",
 						op,
 						a: s.draw(int1),
-						d: nullOf(w, "int"),
+						d: s.draw(int1),
 						o: s.draw(op === "div" ? exactGen(w, 1, v) : int1)
 					}
 				},
-				(s) => ({ t: "narrow", e: nullOf(w, "exact"), o: s.draw(int1) })
+				(s) => ({ t: "narrow", e: s.draw(exactGen(w, 1, v)), o: s.draw(int1) })
 			])
 		case "compare":
 		case "between":
@@ -2272,58 +2046,6 @@ const aimedTermGen = (w: World, family: Family, v: OpenVocabulary): Gen<NullTerm
 	}
 }
 
-/**
- * A query's filter over a float quotient of NULL by zero, at every row of an aimed world: NULL, so the row is dropped,
- * where a quotient by zero that forgot its dividend would be a float, which `ne` keeps whichever float it is and an
- * order keeps on its side.
- */
-export const nullQuotientGen =
-	(w: World, ops: NonEmptyReadonlyArray<CompareOp>): Gen<Pred> =>
-	(s) => {
-		const sort = s.draw(element(["f8", "f4"] as const))
-		return {
-			p: "cmp",
-			op: s.draw(element(ops)),
-			a: {
-				t: "farith",
-				op: "div",
-				a: nullOf(w, sort),
-				b: { t: "lit", literal: { sort, value: 0 } }
-			},
-			b: { t: "lit", literal: { sort, value: 0.5 } }
-		}
-	}
-
-/** Where a singleton's NULL id comes from, as an aim builds it. */
-export type NullIdSource = "absent key" | "NULL key" | "operation"
-
-/**
- * A singleton's id NULL at every row of an aimed world, from `source`: Pick's flag at the absent kind, Succ's flag at
- * that NULL, or greatest of two such reads.
- */
-export const nullIdOf = (w: World, source: NullIdSource): NullTerm => {
-	const absent = nullOf(w, "code")
-	switch (source) {
-		case "absent key":
-			return absent
-		case "NULL key":
-			return { t: "succ", flag: absent }
-		case "operation":
-			return { t: "extremum", op: "greatest", a: absent, b: { t: "succ", flag: absent } }
-	}
-}
-
-/**
- * A predicate over a singleton of a NULL id: unequal to the set of the first flag, so it is unknown, and a singleton
- * that read its NULL id as the empty set would make it true.
- */
-export const nullSingletonPred = (w: World, source: NullIdSource): Pred => ({
-	p: "cmp",
-	op: "ne",
-	a: { t: "singleton", a: nullIdOf(w, source) },
-	b: { t: "lit", literal: { sort: "set", codes: [0] } }
-})
-
 /** A generated field's sort and term. */
 export interface Stored {
 	readonly sort: StoredSort
@@ -2338,7 +2060,7 @@ const storedOf = (term: NullTerm, otherwise: NullTerm): Stored => {
 		: { sort, term }
 }
 
-/** A generated field in which a node of `family` meets a NULL operand at every row of an aimed world. */
+/** A generated field built around a node of `family` over drawn operands. */
 export const aimedStoredGen =
 	(w: World, family: Family): Gen<Stored> =>
 	(s) => {

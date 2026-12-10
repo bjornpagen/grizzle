@@ -2,7 +2,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import type { Stream } from "effect"
 import type { RowDecoder } from "#compiler/core/decoder.ts"
-import type { ConstraintName, GeneratedLawId, LawId } from "#compiler/core/ids.ts"
+import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import type { Built, Delivering, delta, Phantom, phantom } from "#compiler/core/phantom.ts"
 import type { closedChangeRefusals, Refused } from "#compiler/core/refusals.ts"
 import type { MonoidName } from "#compiler/core/writings.ts"
@@ -2172,12 +2172,12 @@ export type BrokenLaws<N extends string = string> =
 
 /**
  * A law of a schema with its identity: the law as the schema states it (`law`) and its identity (`id`), a theory law's
- * or a text pattern's the key of the snapshot's theory.laws and a generated field's the one its derived facts hold.
+ * or a text pattern's the key of the snapshot's theory.laws.
  * lawsOf lists a schema's, and a refusal names each law it breaks as one (RefusedLaw).
  */
 export interface IdentifiedLaw<L extends Law = Law> {
 	readonly law: L
-	readonly id: LawId | GeneratedLawId
+	readonly id: LawId
 }
 
 /**
@@ -2193,20 +2193,18 @@ export type AboveRefusedLaw = RefusedLaw<AboveLaw>
 
 /**
  * The installed object that refused a law, as the snapshot's constraintToLaw names it. A refusal the host decides, a
- * same-key conflict or a NULL a generated column would hold, names the object PostgreSQL would have refused with.
+ * same-key conflict, names the object PostgreSQL would have refused with.
  *
  * - `constraint`: a table's CHECK, key, foreign key or exclusion constraint, or a sealed unit's member's seal trigger, by
  *   its table's installed name and its own;
  * - `domain`: a domain's CHECK, by the domain's installed name and the constraint's;
  * - `statement`: a write statement or a rule over a query's trigger, which raises the law under its identity and
- *   installs no constraint for it;
- * - `notNull`: a generated column's NOT NULL, the generated law, by its table's and its column's installed names.
+ *   installs no constraint for it.
  */
 export type RefusingObject =
 	| { readonly kind: "constraint"; readonly table: string; readonly name: ConstraintName }
 	| { readonly kind: "domain"; readonly domain: string; readonly name: ConstraintName }
 	| { readonly kind: "statement" }
-	| { readonly kind: "notNull"; readonly table: string; readonly column: string }
 
 /**
  * What a law states, as the schema states it: its identity, which an application matches on directly, and which OwnLaw
@@ -2237,8 +2235,6 @@ export type RefusingObject =
  *   variant's arms, each field of that arm a value of its type, a domain's and a pattern's among them, and the arm's
  *   check holding of it: one law per field, as a pattern's is, so a refusal names the field whose value broke it,
  *   whichever domain PostgreSQL reports, the variant's own or the domain's or pattern's domain of an arm's field;
- * - `generated`: a generated field, by its relation and field: its term has a value at every row, which a closed read
- *   `C.at` at a key its closed relation holds no row at does not, so PostgreSQL refuses the row by the column's NOT NULL;
  * - `sealed`: a sealed unit's seal, unit.sealed(name, heading), by the unit's name: every row of every relation under
  *   it at a key is inserted by the one transaction that founds it there, which each member's seal trigger refuses
  *   otherwise at the statement that inserts the row.
@@ -2287,7 +2283,6 @@ export type StatedLaw =
 			readonly field: string
 			readonly variant: string
 	  }
-	| { readonly kind: "generated"; readonly relation: string; readonly field: string }
 	| { readonly kind: "sealed"; readonly unit: string }
 
 /**

@@ -6,25 +6,11 @@ import {
 	type QueryRule,
 	type RuleLaw
 } from "#compiler/analysis/theory/query.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
-import type { GeneratedLawId } from "#compiler/core/ids.ts"
 import { everyFact, type ExprDesc, type SideDesc, type TermDesc } from "#compiler/ir/desc.ts"
 import { type Family, orderOf } from "#compiler/ir/family.ts"
-import {
-	fieldNames,
-	generatedLaw,
-	generationOf,
-	isPrimaryKey,
-	type LawField,
-	type TheoryTable
-} from "#compiler/ir/law.ts"
-import {
-	type RecordedGenerated,
-	recordedGenerated,
-	recordedLaw
-} from "#compiler/runtime/law-entry.ts"
-import { fieldEntry } from "#compiler/schema/declared-entries.ts"
-import type { DeclaredEntry, RecordedLaw, StatedLaw } from "#compiler/types/changeset/changeset.ts"
+import { fieldNames, isPrimaryKey } from "#compiler/ir/law.ts"
+import { recordedLaw } from "#compiler/runtime/law-entry.ts"
+import type { RecordedLaw, StatedLaw } from "#compiler/types/changeset/changeset.ts"
 
 /**
  * The description of a law as grizzle's artifacts record it (types/changeset RecordedLaw): what the law states, which an
@@ -137,46 +123,6 @@ const ruleSideOf = (side: LawSide): SideDesc => sideDesc(side, [...side.selectio
 
 /** A domain's law, wherever the domain is installed (theory.ts domainLawIdentity): its name. */
 export const domainLaw = (domain: string): StatedLaw => Object.freeze({ kind: "domain", domain })
-
-/**
- * A stored field generated from its row, by PostgreSQL or, a key generation, by grizzle (ir/law.ts generationOf): its
- * relation, the field, the field's law (generatedLaw) and the law's identifier
- * (core/identity.ts generatedLaw), which no fingerprinted part of a snapshot holds.
- */
-export interface GeneratedFieldLaw {
-	readonly relation: TheoryTable
-	readonly field: LawField
-	readonly law: RecordedGenerated
-	readonly id: GeneratedLawId
-}
-
-/**
- * The generated fields of `relations`, in their order, each relation's fields in declared order, each with its law,
- * recorded with the catalog entry its field's author declares (`declared`, Owned declared's `generated`), where one
- * does: what a NOT NULL violation on a generated column reports (adapter/witness/keylaw.ts generatedOf) and what lawsOf
- * lists, read from these same fields, so the two can never disagree.
- */
-export const generatedFieldLaws = (
-	relations: ReadonlyArray<TheoryTable>,
-	declared: ReadonlyMap<string, ReadonlyMap<string, DeclaredEntry>>
-): ReadonlyArray<GeneratedFieldLaw> =>
-	relations.flatMap((relation) =>
-		relation.fields.flatMap((field): ReadonlyArray<GeneratedFieldLaw> =>
-			generationOf(field) !== undefined
-				? [
-						Object.freeze({
-							relation,
-							field,
-							law: recordedGenerated(
-								generatedLaw(relation.name, field.name),
-								fieldEntry(declared, relation.name, field.name)
-							),
-							id: identifierOf(identity.generatedLaw(relation.name, field.name))
-						})
-					]
-				: []
-		)
-	)
 
 /** A side of a law as its statement declares it: its relation, its terms and its selection's conjuncts. */
 const sideOf = (side: ResolvedSide): SideDesc =>

@@ -1,9 +1,9 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { generatedFieldLaws, lawDescription } from "#compiler/analysis/theory/description.ts"
+import { lawDescription } from "#compiler/analysis/theory/description.ts"
 import { encode, omitSourceLocs, orThrow } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import type { GeneratedLawId, LawId } from "#compiler/core/ids.ts"
+import type { LawId } from "#compiler/core/ids.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import {
@@ -16,7 +16,7 @@ import {
 import { sealLaws } from "#compiler/physical/ddl/seal.ts"
 import { parseBuiltSchema } from "#compiler/program/input.ts"
 import { builtLawModel, compiledSchema } from "#compiler/program/schema.ts"
-import { namedGenerated, namedLaw } from "#compiler/runtime/law-entry.ts"
+import { namedLaw } from "#compiler/runtime/law-entry.ts"
 import { malformed } from "#compiler/schema/protocol.ts"
 import { statementTextsOf } from "#compiler/schema/statements.ts"
 import type { IdentifiedLaw, OwnLaw, StatedLaw } from "#compiler/types/changeset/changeset.ts"
@@ -43,7 +43,7 @@ interface CheckName {
  */
 export interface SchemaLaws {
 	readonly laws: ReadonlyArray<IdentifiedLaw<OwnLaw>>
-	readonly ids: ReadonlyMap<string, LawId | GeneratedLawId>
+	readonly ids: ReadonlyMap<string, LawId>
 	readonly byStatement: ReadonlyMap<string, ReadonlyArray<PlacedLaw>>
 	readonly checks: ReadonlyArray<CheckName>
 }
@@ -87,11 +87,11 @@ const statedText = (law: StatedLaw): string | undefined => {
 
 /**
  * The theory's laws in theory order, each described as an outcome describes it, each owned statement's beside it as
- * its normalization merged them (analysis/theory/laws.ts KeptLaw); then each stored field's pattern law, variant law
- * and generated field's law, which no statement states; then each sealed unit's seal law (physical/ddl/seal.ts), its
- * unit statement's. Each with the identity a refusal names it by: a theory law's own, a pattern law's under the text domain
- * its pattern's key is planned as (planTextDomains, patternLawId), as the installation identifies it, a variant law's
- * under its variant's domain (variantLawId), a generated field's and a seal's.
+ * its normalization merged them (analysis/theory/laws.ts KeptLaw); then each stored field's pattern law and variant law,
+ * which no statement states; then each sealed unit's seal law (physical/ddl/seal.ts), its unit statement's. Each with
+ * the identity a refusal names it by: a theory law's own, a pattern law's under the text domain its pattern's key is
+ * planned as (planTextDomains, patternLawId), as the installation identifies it, a variant law's under its variant's
+ * domain (variantLawId), and a seal's.
  */
 const derivedLaws = (model: LawModel): SchemaLaws => {
 	const theory = model.theory.laws.map((law, position) => ({
@@ -116,10 +116,6 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
 	const variants = fieldVariantLaws(model).map((v): IdentifiedLaw<OwnLaw> =>
 		Object.freeze({ law: namedLaw(v.law), id: variantLawId(v) })
 	)
-	const generated = generatedFieldLaws(
-		[...model.relations.values()].map((r) => r.relation),
-		model.owned.declared.generated
-	).map((g): IdentifiedLaw<OwnLaw> => Object.freeze({ law: namedGenerated(g.law), id: g.id }))
 	/** Each unit statement's index, by its unit's name: a unit is stated by one statement (schema/own.ts ownUnits). */
 	const unitStatements = new Map(
 		model.owned.statements.flatMap(({ statement }, at) =>
@@ -128,7 +124,7 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
 	)
 	const seals = sealLaws(model.owned).map((s, i) => ({
 		placed: Object.freeze({
-			position: theory.length + patterns.length + variants.length + generated.length + i,
+			position: theory.length + patterns.length + variants.length + i,
 			identified: Object.freeze({ law: namedLaw(s.described), id: s.id })
 		}),
 		statements: [defined(unitStatements.get(s.unit.name), "a sealed unit's statement")]
@@ -143,7 +139,6 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
 		...theory.map((t) => t.placed.identified),
 		...patterns,
 		...variants,
-		...generated,
 		...seals.map((t) => t.placed.identified)
 	])
 	return {
@@ -176,19 +171,17 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
  * (runtime/law-entry.ts derivedEntry), so `sameLaw` holds of a law here and a law an outcome names exactly when they
  * are one law, and every law an outcome over the schema names is one of these; and `id`, the one a refusal's RefusedLaw names it by: a theory law's LawId, a
  * stored field's pattern law's LawId under the text domain its pattern is installed as, a stored field's variant law's
- * LawId under its variant's domain, a generated field's
- * GeneratedLawId, and a sealed unit's seal law's LawId. An application that names the laws it handles keys its names by these ids and reads a refusal's laws
+ * LawId under its variant's domain, and a sealed unit's seal law's LawId. An application that names the laws it handles keys its names by these ids and reads a refusal's laws
  * by their ids, with no search and no table of ids of its own.
  *
  * In the schema's canonical order of laws, whatever order the schema declares its relations and statements in: the
  * theory's laws in theory order (each ordinary relation's primary key level by level, by relation name within one, then
  * the statements' laws in canonical statement order, then each domain's level by level, by domain name within one),
  * each described as an outcome describes it (analysis/theory/description.ts lawDescription); then each stored field's
- * pattern law (physical/ddl/domains.ts fieldPatternLaws); then each stored field's variant law (fieldVariantLaws); then
- * each generated field's law (generatedFieldLaws); the last three level by level, by relation name within one, and
- * each relation's fields in declared order; then each sealed unit's seal law, by unit name (physical/ddl/seal.ts
- * sealLaws). The installation reads its text, variant and arm fields' domains' and generated columns' laws from those
- * same fields, and its seal triggers' laws from the same units, so the two can never disagree. A law two statements
+ * pattern law (physical/ddl/domains.ts fieldPatternLaws); then each stored field's variant law (fieldVariantLaws); the
+ * last two level by level, by relation name within one, and each relation's fields in declared order; then each sealed
+ * unit's seal law, by unit name (physical/ddl/seal.ts sealLaws). The installation reads its text, variant and arm
+ * fields' domains' laws from those same fields, and its seal triggers' laws from the same units, so the two can never disagree. A law two statements
  * state, such as a key that restates the primary key, is listed once.
  *
  * It throws CompileError for any other value, a role's included, and for a schema that does not compile. A built
@@ -205,9 +198,7 @@ export const lawsOf = (schema: AnySchema): ReadonlyArray<IdentifiedLaw<OwnLaw>> 
  * sameLaw compares laws but for their entries. None for a law the schema does not state. It throws CompileError for a
  * value lawsOf refuses; a lookup compiles nothing.
  */
-export const lawIdOf = (
-	schema: AnySchema
-): ((law: StatedLaw) => LawId | GeneratedLawId | undefined) => {
+export const lawIdOf = (schema: AnySchema): ((law: StatedLaw) => LawId | undefined) => {
 	const { ids } = schemaLaws(schema, "lawIdOf")
 	return (law) => {
 		const text = statedText(law)

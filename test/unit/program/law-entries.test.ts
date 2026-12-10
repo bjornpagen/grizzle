@@ -14,13 +14,14 @@
  * declares an entry carries that entry, `declared`, with its name and source as written; every other law the entry
  * grizzle derives from what it states, `derived`. Two statements of one law, or two copies of one statement, that
  * declare two entries are refused (MalformedDescription), a unit's copies among them, which state no law but carry one
- * entry, keyed by the unit's own text; and so is law(...) of a mutable, which states no law, and of a statement
+ * entry, keyed by the unit's own text; and so is law(...) of a mutable or of a generated field, which state no law, and of
+ * a statement
  * law(...) has named already. Every place a law is named carries the expected entry:
  *
  * - lawsOf and lawsByStatement, the schema's identity sites;
  * - the classifier a served Db reads PostgreSQL's refusals through (adapter/served/refusals.ts installationWitness): a
  *   violation of every constraint the installation lists, a table's or a domain's, naming every law it serves; a write
- *   statement's raised refusal of every law of the theory; a generated column's NOT NULL;
+ *   statement's raised refusal of every law of the theory;
  * - on two levels, snapshot.json written and read back as a Db over the base serves it (adapter/boundary/snapshot.ts
  *   parseSnapshot, witness/keylaw.ts lawsAbove): each law of the level above, and the classifier of the base naming
  *   each as an `above` refusal of every constraint of the level above.
@@ -59,6 +60,7 @@ import {
 	catalogAt,
 	cataloguedDeclarations,
 	cataloguedEntries,
+	cataloguedGenerated,
 	entriesCaseGen,
 	expectedEntry,
 	namedSubjectOf,
@@ -84,11 +86,10 @@ type EntriesFeature =
 	| "a table constraint's refusal"
 	| "a domain's refusal"
 	| "a statement's raised refusal"
-	| "a generated field's refusal"
 	| "a law above, read back from snapshot.json"
 	| "a refusal by a law above"
 	| "a relation's declared primary-key entry"
-	| "a generated field's declared entry"
+	| "a generated field refused"
 	| "one type's declared entry at its two fields"
 	| "a domain's declared entry"
 	| "a builtin domain's declared entry"
@@ -149,11 +150,10 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 			"a table constraint's refusal",
 			"a domain's refusal",
 			"a statement's raised refusal",
-			"a generated field's refusal",
 			"a law above, read back from snapshot.json",
 			"a refusal by a law above",
 			"a relation's declared primary-key entry",
-			"a generated field's declared entry",
+			"a generated field refused",
 			"one type's declared entry at its two fields",
 			"a domain's declared entry",
 			"a builtin domain's declared entry",
@@ -242,9 +242,6 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 								case "primaryKey":
 									k.note("a relation's declared primary-key entry")
 									break
-								case "generated":
-									k.note("a generated field's declared entry")
-									break
 								case "domain":
 									k.note(
 										l.domain === "natural"
@@ -278,6 +275,16 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						).length === 2
 					) {
 						k.note("one type's declared entry at its two fields")
+					}
+					const generatedEntry = c.catalogued.generated
+					if (Option.isSome(generatedEntry)) {
+						throwsRefused(
+							() =>
+								lawBuilder(catalogAt(generatedEntry.value), cataloguedGenerated(c.catalogued), []),
+							"MalformedDescription",
+							"law(...) of a generated field, which states no law, is refused"
+						)
+						k.note("a generated field refused")
 					}
 					for (const declaration of cataloguedDeclarations(c.catalogued)) {
 						throwsRefused(
@@ -381,26 +388,6 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 								named(l, "the classifier's raised refusal")
 							}
 							k.note("a statement's raised refusal")
-						}
-					}
-					for (const relation of artifacts.checked.relations.values()) {
-						for (const field of relation.fields) {
-							if (field.writing.kind !== "generated") {
-								continue
-							}
-							for (const l of classified(
-								{
-									sqlstate: sqlstates.notNullViolation,
-									schema: schemaName,
-									table: artifacts.names.relation(relation.name).name,
-									column: field.column
-								},
-								{ ...unjudged, relations: [relation.name] },
-								`a NULL in the generated ${relation.name}.${field.name}`
-							)) {
-								named(l, "the classifier's generated refusal")
-							}
-							k.note("a generated field's refusal")
 						}
 					}
 
@@ -535,12 +522,6 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 				original: "\t\t\t\t? this.owned.declared.primaryKeys.get(detail.relation)",
 				replacement: "\t\t\t\t? undefined",
 				why: "A relation's declared entry for its primary key is dropped, the key named by its derived one."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/description.ts",
-				original: "\t\t\t\t\t\t\t\tfieldEntry(declared, relation.name, field.name)",
-				replacement: "\t\t\t\t\t\t\t\tundefined",
-				why: "A generated field's declared entry is dropped, its law named by its derived one."
 			},
 			{
 				file: "packages/engine/src/physical/install/plan.ts",

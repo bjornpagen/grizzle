@@ -106,8 +106,6 @@ const refuserText = (refuser: Refuser): string => {
 				Arr.map(refuser.uses, (u) => `${u.table}.${u.column}=${u.law.law}`),
 				","
 			)}`
-		case "generated":
-			return `generated ${refuser.table}.${refuser.column}`
 	}
 }
 

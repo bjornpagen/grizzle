@@ -34,7 +34,7 @@ import { bindFrame } from "#adapter/wire/batch.ts"
 import type { CallError, CallErrorOf } from "#compiler/live/index.ts"
 import { type PreviewRowsByName, previewOver } from "#compiler/program/preview.ts"
 import { sameLaw } from "#compiler/public/changeset.ts"
-import { Text, Type } from "#compiler/public/compute.ts"
+import { Logic, Text, Type } from "#compiler/public/compute.ts"
 import {
 	accumulated,
 	Bit,
@@ -109,8 +109,8 @@ export type PreviewFeature =
 	| "a closed id the two installations code apart"
 	| "a handle the history dropped, refused as input"
 	| "two rows at one key, refused by the key"
-	| "a generated NULL a fill reads, refused before any SQL"
-	| "a generated NULL no fill reads, refused by PostgreSQL alone"
+	| "a guarded closed read at a key Glow lacks, which a fill reads"
+	| "a guarded closed read at a key Glow lacks, which no fill reads"
 	| "a counted member whose owner the call does not insert, refused"
 	| "a drawn value past its target domain, refused by the domain's law"
 
@@ -125,8 +125,8 @@ export const previewFeatures: Arr.NonEmptyReadonlyArray<PreviewFeature> = [
 	"a closed id the two installations code apart",
 	"a handle the history dropped, refused as input",
 	"two rows at one key, refused by the key",
-	"a generated NULL a fill reads, refused before any SQL",
-	"a generated NULL no fill reads, refused by PostgreSQL alone",
+	"a guarded closed read at a key Glow lacks, which a fill reads",
+	"a guarded closed read at a key Glow lacks, which no fill reads",
 	"a counted member whose owner the call does not insert, refused",
 	"a drawn value past its target domain, refused by the domain's law"
 ]
@@ -152,7 +152,7 @@ const Label = str.bytes(4, str.regex("^[a-z]*$"))
 
 /**
  * The palette of a version: Hue, ordered; Glow, a closed relation of a lum per hue, holding none for d; Swatch(hue, id),
- * keyed by a closed id, its lum generated from Glow at its tone, NULL at d, owning Dab's counted family, with a max
+ * keyed by a closed id, its lum generated from Glow at its tone where Glow holds it and 0 where it does not, owning Dab's counted family, with a max
  * fold of its members' shades and an or fold of their marks, and Stroke's ordered family; Dab, whose tone and lum are
  * copies of its swatch's along the counted family's owner axis, the lum a copy of a generated field the fresh fill
  * evaluates; Stroke, whose prior is a predecessor copy of its sequence's shades, a at its base. A swatch's label is a
@@ -197,7 +197,10 @@ const paletteOf = (hues: Hues) => {
 		},
 		["hue", "id"],
 		(row) => ({
-			lum: generated(int8, Glow.at("lum", row.tone)),
+			lum: generated(
+				int8,
+				Logic.when(Glow.has(row.tone), () => Glow.at("lum", row.tone), 0n)
+			),
 			tag: generated(Label, Type.cast(Text.collapse(row.label), Label)),
 			width: generated(int4, Text.octetLength(Type.cast(Text.collapse(row.label), Label)))
 		})
@@ -269,8 +272,8 @@ interface SwatchRow {
 /**
  * What a case's call states beyond its drawn instance, each aimed at one refusal: nothing; a dab's shade b, the handle
  * the history dropped (InputRefused); its first swatch stated again with another tone (KeyConflict); its first swatch's
- * tone d, which Glow holds no lum of, where it has dabs, whose copy of the lum the fresh fill evaluates
- * (GeneratedNull), or where it has none, so PostgreSQL alone computes the NULL and its NOT NULL refuses it; a dab of a
+ * tone d, which Glow holds no lum of, so its lum is its guard's 0, where it has dabs, whose copy of the lum the fresh
+ * fill evaluates, or where it has none, so PostgreSQL alone computes it, each stored as the preview gives it; a dab of a
  * swatch the call does not insert (OwnerAbsent); its first swatch's label of 5 bytes, past Label, where it has dabs,
  * whose copy of its tag, the label cast into Label, the fresh fill evaluates, which the domain refuses once PostgreSQL
  * stores it (a drawn value past its target domain).
@@ -285,7 +288,7 @@ export interface PreviewCase {
 	readonly fault: Fault
 }
 
-/** The handles a case's values are drawn from: every one Glow holds a lum of, d left to the faults. */
+/** The handles a case's values are drawn from: every one Glow holds a lum of, d left to the dark tone. */
 const lit: Arr.NonEmptyReadonlyArray<Hue> = ["a", "c", "e"]
 
 /** A swatch numbered `id`, its dabs and strokes numbered after `next`, the next free number. */
@@ -396,17 +399,17 @@ export const drawnCaseGen = caseOf(
 )
 
 /**
- * The cases: mostly faultless, now and then a fault, and each refusal aimed at by a case constructed to reach it, the
- * dark tone with dabs and without.
+ * The cases: mostly faultless, now and then a fault, and each aimed at by a case constructed to reach it, the dark tone
+ * with dabs and without.
  */
 export const caseGen = steeredAt(drawnCaseGen, {
 	"a handle the history dropped, refused as input": caseOf(element(["dropped handle"] as const)),
 	"two rows at one key, refused by the key": caseOf(element(["key conflict"] as const)),
-	"a generated NULL a fill reads, refused before any SQL": map(
+	"a guarded closed read at a key Glow lacks, which a fill reads": map(
 		caseOf(element(["dark tone"] as const)),
 		withDab
 	),
-	"a generated NULL no fill reads, refused by PostgreSQL alone": map(
+	"a guarded closed read at a key Glow lacks, which no fill reads": map(
 		caseOf(element(["dark tone"] as const)),
 		withoutDabs
 	),
@@ -601,8 +604,8 @@ const faultFeature = (k: PreviewCase): Option.Option<PreviewFeature> => {
 		case "dark tone":
 			return Option.some(
 				Arr.some(k.swatches.slice(0, 1), (s) => s.dabs.length > 0)
-					? "a generated NULL a fill reads, refused before any SQL"
-					: "a generated NULL no fill reads, refused by PostgreSQL alone"
+					? "a guarded closed read at a key Glow lacks, which a fill reads"
+					: "a guarded closed read at a key Glow lacks, which no fill reads"
 			)
 		case "orphan dab":
 			return Option.some("a counted member whose owner the call does not insert, refused")
@@ -718,8 +721,7 @@ const refusedBy = (stored: StoredAnswer, what: string, where: string): Refused =
 
 /**
  * The preview held to what the store answered and stored (see preview.test.ts): rows the store stores exactly, each
- * with its generated fields as rowEvaluator computes them, where every one has a value; refused by a generated field's
- * law where one is NULL, which PostgreSQL alone judges; refused by a field's domain law where a row is past its domain,
+ * with its generated fields as rowEvaluator computes them; refused by a field's domain law where a row is past its domain,
  * which the fill never refuses, a drawn value's included (a long label's); and each refusal the store's, its law and
  * witness.
  */
@@ -749,8 +751,7 @@ const judged = (
 					`the store refuses the call's input as the preview does (${refusal.failure._tag}), not ${Formatter.format(stored.answer)}: ${where}`
 				)
 				return
-			case "KeyConflict":
-			case "GeneratedNull": {
+			case "KeyConflict": {
 				const refused = refusedBy(stored.answer, refusal._tag, where)
 				assert.ok(
 					Arr.some(namedLaws(refused.refused), (l) => sameLaw(l.law, refusal.law)),
@@ -778,7 +779,6 @@ const judged = (
 		}
 	}
 	const evaluate = succeeded(rowEvaluator<AnySchema>(value), "the case's schema evaluates")
-	const nulls: Array<{ readonly relation: string; readonly field: string }> = []
 	const outside: Array<{ readonly relation: string; readonly field: string }> = []
 	const expected = new Map(
 		Arr.map(relations, (relation) => {
@@ -796,17 +796,11 @@ const judged = (
 						relation,
 						admitted.success
 					).generated
-					const generated = Rec.map(items, (item, field) => {
-						if (Result.isFailure(item)) {
-							return assert.fail(
-								`the host evaluates ${relation.name}.${field}: ${item.failure.why}`
-							)
-						}
-						if (item.success === null) {
-							nulls.push({ relation: relation.name, field })
-						}
-						return item.success
-					})
+					const generated = Rec.map(items, (item, field) =>
+						Result.isFailure(item)
+							? assert.fail(`the host evaluates ${relation.name}.${field}: ${item.failure.why}`)
+							: item.success
+					)
 					return [{ ...row, ...generated }]
 				})
 			] as const
@@ -826,23 +820,6 @@ const judged = (
 					)
 			),
 			`the store refuses a row past its domain, ${Formatter.format(outside)}, by the field's domain law, not ${Formatter.format(namedLaws(refused.refused))}: ${where}`
-		)
-		return
-	}
-	if (Arr.isReadonlyArrayNonEmpty(nulls)) {
-		const refused = refusedBy(stored.answer, "a generated NULL", where)
-		assert.ok(
-			Arr.some(
-				namedLaws(refused.refused),
-				(l) =>
-					l.law.kind === "generated" &&
-					Arr.some(
-						nulls,
-						(n) =>
-							l.law.kind === "generated" && n.relation === l.law.relation && n.field === l.law.field
-					)
-			),
-			`the store refuses a generated field the preview's rows leave NULL, ${Formatter.format(nulls)}, not ${Formatter.format(namedLaws(refused.refused))}: ${where}`
 		)
 		return
 	}

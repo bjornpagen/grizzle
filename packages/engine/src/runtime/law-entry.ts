@@ -6,12 +6,10 @@ import {
 	type TermDesc,
 	termText
 } from "#compiler/ir/desc.ts"
-import type { GeneratedLaw } from "#compiler/ir/law.ts"
 import { predicateSource, spelledPattern } from "#compiler/scalar/compute/predicate-source.ts"
 import type {
 	AboveLaw,
 	BrokenLaws,
-	DeclaredEntry,
 	Law,
 	LawEntry,
 	OwnLaw,
@@ -73,8 +71,7 @@ const derived = (name: string, source: string): LawEntry =>
  * The entry grizzle derives for a law whose schema's author declares none (LawEntry `derived`), from what it states: its
  * name as the naming door displays the law, but a check's and a domain's, which are their declared names, and its
  * source the statement that states it, as grizzle spells it. A primary key is its relation's, a pattern law its field's
- * text refinement, a variant law its field's variant and a generated law its generated field's, which no statement
- * states.
+ * text refinement and a variant law its field's variant, which no statement states.
  */
 export const derivedEntry = (law: StatedLaw): LawEntry => {
 	switch (law.kind) {
@@ -124,11 +121,6 @@ export const derivedEntry = (law: StatedLaw): LawEntry => {
 				`variant of ${law.relation}.${law.field}`,
 				`${law.relation}.${law.field}: variant(${quoted(law.variant)}, …)`
 			)
-		case "generated":
-			return derived(
-				`generated ${law.relation}.${law.field}`,
-				`relation.generated(${quoted(law.relation)}, …) field ${quoted(law.field)}`
-			)
 		case "sealed":
 			return derived(`sealed ${law.unit}`, `unit.sealed(${quoted(law.unit)}, …)`)
 	}
@@ -151,24 +143,6 @@ export const recordedLaw = (law: StatedLaw, entry: StatedEntry): RecordedLaw =>
 /** A law with the entry grizzle derives for it, as an application reads a law no author's entry names. */
 export const derivedLaw = (law: StatedLaw): OwnLaw =>
 	Object.freeze({ ...law, entry: derivedEntry(law) })
-
-/**
- * A generated field's law as its artifacts record it: its entry beside it where the field's author declares one
- * (DeclaredEntries `generated`), and nothing beside it otherwise.
- */
-export type RecordedGenerated = GeneratedLaw | (GeneratedLaw & { readonly entry: DeclaredEntry })
-
-/** A generated field's law, recorded with the entry `entry` its field's author declares, or none (RecordedGenerated). */
-export const recordedGenerated = (
-	law: GeneratedLaw,
-	entry: DeclaredEntry | undefined
-): RecordedGenerated => (entry === undefined ? law : Object.freeze({ ...law, entry }))
-
-/** A generated field's law as an application reads it: its declared entry, or its derived one. */
-export const namedGenerated = (
-	law: RecordedGenerated
-): Extract<OwnLaw, { readonly kind: "generated" }> =>
-	"entry" in law ? law : Object.freeze({ ...law, entry: derivedEntry(law) })
 
 /** A recorded law as an application reads it (types/changeset OwnLaw): its declared entry, or its derived one. */
 export const namedLaw = (law: RecordedLaw): OwnLaw => ("entry" in law ? law : derivedLaw(law))

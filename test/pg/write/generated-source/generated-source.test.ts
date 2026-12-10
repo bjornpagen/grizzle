@@ -4,15 +4,14 @@
  * Items holds two relations of one heading, Item, closed, and Spot, open, mutable inside the unit of its id: each a key
  * `id`, four written fields (`v`, a tier, a numeral `k`, also a candidate key, and a day's text, one per numeral) and
  * four generated fields of three kinds: `copy`, the written `v` itself; `rate`, a closed read of the tier's rate, which
- * Rate holds for low and mid and not for high, so a high row's `rate` has no value; `parsed`, the numeral cast into a
- * bigint; and `when`, the day's text parsed into a date, which a generated column holds only as an IMMUTABLE
+ * Rate holds for every tier, so the read is total; `parsed`, the numeral cast into a bigint; and `when`, the day's text parsed into a date, which a generated column holds only as an IMMUTABLE
  * expression. Each case stores up to three lawful rows, then writes one to three rows, each fresh or a repeat of a
  * stored one, from a query over a relation parameter, a source the write cannot prove unique on the key: an insert into
  * Item, or an insert or a put into Spot. The write's statements request the rows' written fields alone, and a requested
  * fact's generated values are its generation expressions over them.
  *
  * The oracle is the write restated over the drawn rows: the source's rows as a set; two at one key that differ is
- * the primary key's refusal; a high row the generated `rate`'s; an insert at a stored key that differs, the primary
+ * the primary key's refusal; an insert at a stored key that differs, the primary
  * key's; two source rows, or two rows after the write, that share `k` under two keys, the candidate key's; any other
  * write is applied, the stored rows after it each source row at its key over the rows before, every generated field
  * its expression's value, accepted where it changed a row and unchanged otherwise. A refused write names one of the
@@ -60,7 +59,6 @@ export const aQuerySourcedWriteIntoGeneratedFieldsAgainstPostgreSQL19AnInsertOrA
 			"Spot insert applied",
 			"Spot put applied",
 			"refused by primaryKey",
-			"refused by generated",
 			"refused by key",
 			"an unchanged write"
 		] satisfies ReadonlyArray<Reached<Feature>>,
@@ -137,13 +135,7 @@ export const aQuerySourcedWriteIntoGeneratedFieldsAgainstPostgreSQL19AnInsertOrA
 										)
 										assertThat(after, setOf(before), "a refused write changes nothing")
 										for (const law of broken) {
-											c.note(
-												law.kind === "generated"
-													? "refused by generated"
-													: law.kind === "key"
-														? "refused by key"
-														: "refused by primaryKey"
-											)
+											c.note(law.kind === "key" ? "refused by key" : "refused by primaryKey")
 										}
 										return
 									}

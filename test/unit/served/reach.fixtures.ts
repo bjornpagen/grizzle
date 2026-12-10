@@ -96,12 +96,6 @@ const refusalsReach = (role: ServedRoleForm, raised: Raised, printed: () => stri
 		`role ${role.name}'s roster domains`,
 		printed
 	)
-	exactly(
-		Arr.map(laws.generated, (g) => `${g.table}.${g.column}`),
-		Arr.map(raised.generated, (g) => `${g.table}.${g.column}`),
-		`role ${role.name}'s generated columns`,
-		printed
-	)
 	exactly(laws.tables.keys(), raised.relations, `role ${role.name}'s tables`, printed)
 	exactly(role.refusals.relations.keys(), raised.relations, `role ${role.name}'s headings`, printed)
 	exactly(

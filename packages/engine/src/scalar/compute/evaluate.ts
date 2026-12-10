@@ -1187,8 +1187,8 @@ const operationExpr = (args: ReadonlyArray<CompiledExpr>, op: Operation): Compil
 
 /**
  * A read of a closed relation (C.at, C.row, C.has) at its operands' values, each evaluated left to right, the first
- * stop ending it: NULL where one is NULL, else what the leaves' closed relations answer, unsupported where they hold
- * none.
+ * stop ending it: what the leaves' closed relations answer, unsupported where they hold none. Every operand is a value,
+ * as every grizzle term is (scalar/compute/typing.ts heldKey), so a NULL key is a defect of the IR.
  */
 const closedExpr = (
 	read: TableExprOf<"closedAt" | "closedRow" | "closedHas">,
@@ -1197,48 +1197,18 @@ const closedExpr = (
 	const stop = unsupported(`a read of the closed relation ${read.relation}`)
 	return (leaves, patterns) => {
 		const key: Array<HostValue> = []
-		let absent = false
 		for (const arg of args) {
 			const v = arg(leaves, patterns)
 			if (!v.ok) {
 				return v
 			}
 			if (v.value === sqlNull) {
-				absent = true
-			} else {
-				key.push(v.value)
+				return defect(`a key of the closed relation ${read.relation}, a value as every term is`)
 			}
-		}
-		if (absent) {
-			return nullValue
+			key.push(v.value)
 		}
 		const value = leaves.closed(read, key)
 		return value === undefined ? stop : Result.ok(value)
-	}
-}
-
-/**
- * A strict declared function's call (nonNull "strict") at its operands' values, each evaluated left to right, the first
- * stop ending it: NULL where one is NULL, as PostgreSQL answers a STRICT function's call without running its body;
- * unsupported where every one is a value, since PostgreSQL alone runs a body.
- */
-const strictCallExpr = (
-	call: TableExprOf<"call">,
-	args: ReadonlyArray<CompiledExpr>
-): CompiledExpr => {
-	const stop = unsupported(
-		`a call of the declared function ${call.function.name} at values, which PostgreSQL alone evaluates`
-	)
-	return (leaves, patterns) => {
-		let absent = false
-		for (const arg of args) {
-			const v = arg(leaves, patterns)
-			if (!v.ok) {
-				return v
-			}
-			absent ||= v.value === sqlNull
-		}
-		return absent ? nullValue : stop
 	}
 }
 
@@ -1451,14 +1421,9 @@ const compiledTable = (exprs: Readonly<Record<ExprId, TableExpr>>, root: ExprId)
 					expr.args.map((a) => entryOf(a)?.type)
 				)
 			case "call":
-				switch (expr.nonNull) {
-					case "returned":
-						return refusedExpr(
-							`a call of the declared function ${expr.function.name}, which PostgreSQL alone evaluates`
-						)
-					case "strict":
-						return strictCallExpr(expr, expr.args.map(node))
-				}
+				return refusedExpr(
+					`a call of the declared function ${expr.function.name}, which PostgreSQL alone evaluates`
+				)
 		}
 	}
 	/** A cast of the operand `operand` into `to`, its value NULL where the operand's is (caster). */

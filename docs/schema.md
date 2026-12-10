@@ -352,10 +352,8 @@ for a read beyond its row). The term has the field's type, except for a text's p
 which the field's domain checks: `generated(Ids, Text.concat(row.head, row.tail))` fills a refined text, and a
 generated value outside the domain refuses its row, `refused` on the pattern's rule; a term whose type shares no value with the field's, `Text.lowerAscii` of a text of capitals into a field of capitals, would refuse every row, and is `GeneratedRefused` (`disjoint`) wherever the text analysis proves it, by the two patterns together or by the tighter byte bound. Nothing is cast
 implicitly: a term of another integer width, numeric typmod or domain, `natural` included, is `GeneratedRefused`
-(`type`); write the `Type.cast`. A term with no value at a row, such as `C.at` at a key no row holds, refuses the
-row, `refused` on `{ kind: "generated", relation, field }`, witnessed by the first row you stated whose term
-has no value. It is one outcome whoever finds the NULL: grizzle, filling a nested write or a family's values that read
-the field, before any SQL, or PostgreSQL's NOT NULL.
+(`type`); write the `Type.cast`. A term is total: every read it makes has a value at every row, a closed read
+among them, whose key is proved held (Closed relations, below), so a generated field is never absent.
 
 **Keys.** A fact and a query's row hold every field. A primary key holds no set, bytea, generated or accumulated field.
 Another key may hold a generated field, such as a `value` generated from a text to keep two spellings of one value
@@ -565,17 +563,22 @@ columns it reads: a containment of a row's `(kind, flag)` into `Allowed` is one 
 Three reads stand in a row check, a selection, a generated field's term or a query's filter, never in a value a query
 delivers or binds:
 
-- **`Allowed.at("weight", kind, flag)`**: the payload field at that key, NULL where no row holds it.
+- **`Allowed.at("weight", kind, flag)`**: the payload field at that key, a key the relation is proved to hold.
 - **`Allowed.row(kind)`**: the set of the last key field's handles that complete the prefix, empty where none does.
-- **`Allowed.has(kind, flag)`**: a predicate, true where a row holds the key and false where none does.
+- **`Allowed.has(kind, flag)`**: a predicate, true where a row holds the key and false where none does, and the guard
+  of a read at a key the relation may lack.
 
-Each is NULL where a key value is NULL. `has` states what holds at an absent key:
-`Logic.or([Logic.not(Allowed.has(kind, flag)), Logic.ge(Allowed.at("weight", kind, flag), 1)])` holds of every
-pair `Allowed` lacks, and `Logic.cond(Allowed.has(kind, flag), Allowed.at("weight", kind, flag), 0)` is the weight,
-0 where there is none. NULL follows SQL's three-valued logic: a row check, over a table or a derived relation, refuses a
-row its condition leaves unknown, and holds where another arm of an `or` holds; a selection keeps only the rows its
-condition is true of; and a generated field's NULL term is refused by its column's NOT NULL. Every domain admits NULL,
-so no cast to a domain, pattern, roster or set refuses a read first.
+`at` is total: compiling the schema admits it only at a key the relation is proved to hold, and refuses any other as
+`PartialOperation` (`held`). A key is held when its handles are ones the rows hold (`Allowed.at("weight", "a", "x")`
+over a row `(a, x)`); when every value its terms can be is one, a closed id's every handle (a relation with a row per
+kind reads `Weight.at("w", kind)` at any kind) and a closed read's every value (`Weight.at("w", Rename.at("to", kind))`
+where each `to` is a kind `Weight` holds); or inside a guard of `has` over the same terms, whose otherwise branch is
+what holds where the key is absent: `Logic.whenHolds(Allowed.has(kind, flag), () => Logic.ge(Allowed.at("weight",
+kind, flag), 1), true)` holds of every pair `Allowed` lacks, and `Logic.when(Allowed.has(kind, flag), () =>
+Allowed.at("weight", kind, flag), 0)` is the weight, 0 where there is none. Each is a CASE, so PostgreSQL reads the
+payload only where the key is held, and absence is a branch the author states, never a value. A guard proves the key
+its own terms are, at every occurrence of them in its branch; a guard over other terms proves nothing of this key. Each
+read is NULL only where a key value is, which no stored field is.
 
 A rule over closed relations alone is checked once, by PostgreSQL, in the migration that installs them: a violating
 row refuses the migration and leaves nothing behind. A containment from a closed relation into an open one is

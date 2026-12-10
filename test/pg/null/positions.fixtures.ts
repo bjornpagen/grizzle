@@ -71,20 +71,15 @@ import {
 import {
 	aimedPredGen,
 	aimedStoredGen,
-	aimedWorld,
 	answerSql,
 	type Decision,
 	evalPred,
 	evalTerm,
 	families,
 	type Family,
-	heldKindPred,
+	firstKindPred,
 	type Item,
 	itemGen,
-	nullIdOf,
-	type NullIdSource,
-	nullQuotientGen,
-	nullSingletonPred,
 	type NullTerm,
 	parseAnswer,
 	parseTruth,
@@ -93,12 +88,10 @@ import {
 	readsClosed,
 	silent,
 	sortOf,
-	type Source,
 	type Stored,
 	storedFieldGen,
 	termGen,
 	type Trace,
-	type Truth,
 	truthSql,
 	twoKindWorld,
 	type Val,
@@ -118,20 +111,19 @@ const positions = ["check", "contained", "key", "generated", "fold", "filter", "
 type Position = (typeof positions)[number]
 
 type Verdict =
-	| "a check refuses a row it leaves unknown"
-	| "a check holds of a row through a NULL"
-	| "a refusal names an unknown check and a false one together"
-	| "a containment spares a row its selection leaves unknown outside its target"
-	| "a key holds apart only its selection: an unknown row shares a selected value"
-	| "a NULL generated field is refused by its NOT NULL"
-	| "a NULL generated field is named alone beside a check its row breaks"
-	| "a fold skips a member its selection leaves unknown"
-	| "a filter drops a row it leaves unknown"
-	| "an aggregate over rows its filter leaves unknown delivers no row"
+	| "a check refuses a row it finds false"
+	| "a refusal names two false checks together"
+	| "a generated field's row refused by its check alone"
+	| "a containment spares a row its selection leaves out, outside its target"
+	| "a containment refuses a selected row outside its target"
+	| "a key holds apart only its selection: a row it leaves out shares a selected value"
+	| "a fold skips a member its selection makes false"
+	| "a filter drops a row it makes false"
+	| "an aggregate whose filter keeps no row delivers none"
 	| "a head refuses a closed read"
 	| "a head delivers its value"
 
-export type Feature = Family | Position | Source | Decision | Verdict
+export type Feature = Family | Position | Decision | Verdict
 
 /** A generated relation's field and its row check. */
 interface GeneratedSpec extends Stored {
@@ -195,54 +187,42 @@ const caseGen: Gen<NullCase> = (s) => {
 	}
 }
 
-/** Every operator family in every position: what a NULL operand must reach. */
+/** Every operator family in every position. */
 const pairs: ReadonlyArray<readonly [Feature, Feature]> = Arr.flatMap(positions, (position) =>
 	Arr.map(families, (family) => [family, position] as const)
 )
 
 export const situations: NonEmptyReadonlyArray<Reached<Feature>> = [
-	"a read at an absent key",
-	"a read at a NULL key",
-	"NOT keeps unknown unknown",
-	"OR holds over unknown",
-	"AND fails over unknown",
-	"a guard takes its otherwise at NULL",
-	"a conditional takes its else at unknown",
-	"greatest or least skips a NULL",
-	"BETWEEN is false with one bound unknown",
-	"IN is unknown at a NULL subject",
+	"a guard takes its otherwise",
+	"a conditional takes its else",
 	"a set read at a flag completed nowhere is empty",
-	"a float quotient of NULL by zero is NULL",
-	"a singleton of an id read at an absent key is NULL",
-	"a singleton of an id read at a NULL key is NULL",
-	"a singleton of an id an operation leaves NULL is NULL",
 	"a presence of a key no row holds is false",
-	"a check refuses a row it leaves unknown",
-	"a check holds of a row through a NULL",
-	"a refusal names an unknown check and a false one together",
-	"a containment spares a row its selection leaves unknown outside its target",
-	"a key holds apart only its selection: an unknown row shares a selected value",
-	"a NULL generated field is refused by its NOT NULL",
-	"a NULL generated field is named alone beside a check its row breaks",
-	"a fold skips a member its selection leaves unknown",
-	"a filter drops a row it leaves unknown",
-	"an aggregate over rows its filter leaves unknown delivers no row",
+	"a check refuses a row it finds false",
+	"a refusal names two false checks together",
+	"a generated field's row refused by its check alone",
+	"a containment spares a row its selection leaves out, outside its target",
+	"a containment refuses a selected row outside its target",
+	"a key holds apart only its selection: a row it leaves out shares a selected value",
+	"a fold skips a member its selection makes false",
+	"a filter drops a row it makes false",
+	"an aggregate whose filter keeps no row delivers none",
 	"a head refuses a closed read",
 	"a head delivers its value",
 	...pairs
 ]
 
 /**
- * `nc` aimed at what is `pending`: for each position a NULL operand has not reached some family in yet, its expression
- * drawn around a node of such a family, under the world whose last kind Pick holds no row at.
+ * `nc` aimed at what is `pending`: for each position some family has not been reached in yet, its expression drawn
+ * around a node of such a family; and where the key's sharing is pending, its world one of two kinds whose rows a
+ * selection keeps at the first kind and leaves out at the last (twoKindWorld, firstKindPred).
  */
 const aimedGen =
 	(nc: NullCase, pending: Pending<Feature>): Gen<NullCase> =>
 	(s) => {
 		const shares = pending.has(
-			"a key holds apart only its selection: an unknown row shares a selected value"
+			"a key holds apart only its selection: a row it leaves out shares a selected value"
 		)
-		const w = shares ? twoKindWorld(nc.world) : aimedWorld(nc.world)
+		const w = shares ? twoKindWorld(nc.world) : nc.world
 		const missing = (position: Position): ReadonlyArray<Family> =>
 			Arr.filter(families, (family) => pending.has([family, position]))
 		const pred = (position: Position, drawnPred: Pred): Pred => {
@@ -258,13 +238,6 @@ const aimedGen =
 						)
 					)
 		}
-		const quotient = pending.has("a float quotient of NULL by zero is NULL")
-		const singletons: ReadonlyArray<readonly [Decision, NullIdSource]> = [
-			["a singleton of an id read at an absent key is NULL", "absent key"],
-			["a singleton of an id read at a NULL key is NULL", "NULL key"],
-			["a singleton of an id an operation leaves NULL is NULL", "operation"]
-		]
-		const [single] = Arr.filter(singletons, ([decision]) => pending.has(decision))
 		const [genFirst, ...genRest] = missing("generated")
 		const stored = (spec: GeneratedSpec): GeneratedSpec =>
 			genFirst === undefined
@@ -279,26 +252,14 @@ const aimedGen =
 			checks: [
 				pred("check", nc.checks[0]),
 				pred("check", nc.checks[1]),
-				single === undefined ? nc.checks[2] : nullSingletonPred(w, single[1])
+				pred("check", nc.checks[2])
 			],
 			contained: pred("contained", nc.contained),
-			keyed: shares ? heldKindPred : pred("key", nc.keyed),
-			generated: [
-				stored(nc.generated[0]),
-				stored(nc.generated[1]),
-				single === undefined
-					? nc.generated[2]
-					: {
-							sort: "set",
-							term: { t: "singleton", a: nullIdOf(w, single[1]) },
-							check: nc.generated[2].check
-						}
-			],
+			keyed: shares ? firstKindPred : pred("key", nc.keyed),
+			generated: [stored(nc.generated[0]), stored(nc.generated[1]), stored(nc.generated[2])],
 			fold: pred("fold", nc.fold),
-			filter: quotient ? s.draw(nullQuotientGen(w, ["ne"])) : pred("filter", nc.filter),
-			aggregate: quotient
-				? s.draw(nullQuotientGen(w, ["lt", "gt", "ne"]))
-				: pred("aggregate", nc.aggregate)
+			filter: pred("filter", nc.filter),
+			aggregate: pred("aggregate", nc.aggregate)
 		}
 	}
 
@@ -406,31 +367,15 @@ const schemaOf = (nc: NullCase) => {
 	}
 }
 
-/** A trace that notes, for a position, each family a NULL operand reaches, the pair of both, and what decided. */
+/** A trace that notes, for a position, each family its expression reaches, the pair of both, and what decided. */
 const traceAt = (notes: Case<Feature>, position: Position): Trace => ({
 	reached: (family) => {
 		notes.note(family)
 		notes.note(position)
 		notes.pair(family, position)
 	},
-	source: (source) => notes.note(source),
 	decided: (decision) => notes.note(decision)
 })
-
-/** Whether evaluating a predicate at a row meets a NULL anywhere in it. */
-const meetsNull = (w: World, item: Item, pred: Pred): boolean => {
-	let met = false
-	evalPred(w, item, pred, {
-		reached: () => {
-			met = true
-		},
-		source: () => {
-			met = true
-		},
-		decided: () => {}
-	})
-	return met
-}
 
 /** One expression judged at rows: a predicate's truth or a term's value. */
 type Judged =
@@ -457,7 +402,7 @@ const postgresAnswers = (
 				(row) =>
 					[
 						Number(row[0]),
-						Arr.map(judged, (j, at): Val | Truth => {
+						Arr.map(judged, (j, at): Val => {
 							const text = row[at + 1]
 							return j.kind === "pred" ? parseTruth(text) : parseAnswer(sortOf(j.term), text)
 						})
@@ -475,9 +420,8 @@ const hostValueOf = (closed: EvalLeaves["closed"], expr: ScalarExpr, item: Item,
 	)
 }
 
-/** Kleene's AND of truths. */
-const conjunction = (truths: ReadonlyArray<Truth>): Truth =>
-	truths.includes(false) ? false : truths.includes(null) ? null : true
+/** The AND of truths. */
+const conjunction = (truths: ReadonlyArray<boolean>): boolean => !truths.includes(false)
 
 /** The checks and guards the law model installs, by what each judges: each its predicate's conjuncts. */
 const lawExprs = (model: LawModel): ReadonlyMap<string, ReadonlyArray<ScalarExpr>> => {
@@ -520,13 +464,11 @@ const generatedExpr = (model: LawModel, relation: string): ScalarExpr => {
 const closedRowsOf = (model: LawModel): EvalLeaves["closed"] =>
 	closedLeaf(model.checked.closedTable())
 
-/** The laws an outcome names, by its relation and kind: a check by its name, a generated field as "g". */
+/** The laws an outcome names, by its relation and kind: a check by its name. */
 const lawName = (law: Law): string => {
 	switch (law.kind) {
 		case "check":
 			return `${law.relation}.${law.name}`
-		case "generated":
-			return `${law.relation}.${law.field}`
 		case "contained":
 			return `${law.from.relation} contained`
 		case "key":
@@ -614,16 +556,16 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 			{ kind: "term", term: nc.head, position: "filter" }
 		]
 		const answers = yield* postgresAnswers(w, [...itemRows, ...keyedIds], judged)
-		const answer = (id: number, at: number): Val | Truth => {
+		const answer = (id: number, at: number): Val => {
 			const row = answers.get(id)
 			if (row === undefined || at >= row.length) {
 				return assert.fail(`PostgreSQL answered row ${id}'s expression ${at}`)
 			}
-			return row[at] ?? null
+			return row[at] ?? assert.fail(`PostgreSQL answered row ${id}'s expression ${at}`)
 		}
-		const truthAt = (id: number, at: number): Truth => {
+		const truthAt = (id: number, at: number): boolean => {
 			const value = answer(id, at)
-			return typeof value === "boolean" || value === null
+			return typeof value === "boolean"
 				? value
 				: assert.fail(`expression ${at} at row ${id} is a truth`)
 		}
@@ -635,7 +577,7 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 					j.kind === "pred"
 						? evalPred(w, item, j.pred, counted)
 						: evalTerm(w, item, j.term, counted)
-				yield* agree<Val | Truth>(
+				yield* agree<Val>(
 					[
 						[`PostgreSQL, expression ${at} at row ${id}`, answer(id, at)],
 						["the model of language.ts", model]
@@ -659,15 +601,15 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 			conjuncts: ReadonlyArray<ScalarExpr>,
 			item: Item,
 			id: number
-		): Truth | string => {
-			const truths: Array<Truth> = []
+		): boolean | string => {
+			const truths: Array<boolean> = []
 			for (const expr of conjuncts) {
 				const value = hostValueOf(closed, expr, item, id)
 				if (!value.ok) {
 					return `no value: ${Formatter.format(value.error)}`
 				}
 				const v = fromHost("bool", value.value)
-				if (typeof v !== "boolean" && v !== null) {
+				if (typeof v !== "boolean") {
 					return `a value no truth is: ${String(v)}`
 				}
 				truths.push(v)
@@ -681,7 +623,7 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 			rows: ReadonlyArray<readonly [number, Item]>
 		) =>
 			Effect.forEach(rows, ([id, item]) =>
-				agree<Val | Truth | string>(
+				agree<Val | string>(
 					[
 						[`PostgreSQL, ${name} at row ${id}`, answer(id, at)],
 						["grizzle's host evaluator", hostTruth(conjuncts, item, id)]
@@ -700,7 +642,7 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 			const sort = sortOf(nc.generated[g].term)
 			yield* Effect.forEach(itemRows, ([id, item]) => {
 				const value = hostValueOf(closed, expr, item, id)
-				return agree<Val | Truth | string>(
+				return agree<Val | string>(
 					[
 						[`PostgreSQL, G${g}.g at row ${id}`, answer(id, 5 + g)],
 						[
@@ -782,23 +724,14 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 					)
 				for (const [id, item] of itemRows) {
 					const broken = Arr.flatMap([0, 1, 2] as const, (j) =>
-						truthAt(id, j) === true ? [] : [`Checked.Holds${j}`]
+						truthAt(id, j) ? [] : [`Checked.Holds${j}`]
 					)
 					yield* judge("Checked", [itemFact(c, item, id)], "insert", broken, where("Checked", id))
-					const truths = Arr.map([0, 1, 2] as const, (j) => truthAt(id, j))
-					if (truths.includes(null) && broken.length > 0) {
-						notes.note("a check refuses a row it leaves unknown")
+					if (broken.length > 0) {
+						notes.note("a check refuses a row it finds false")
 					}
-					if (truths.includes(null) && truths.includes(false)) {
-						notes.note("a refusal names an unknown check and a false one together")
-					}
-					if (
-						Arr.some(
-							[0, 1, 2] as const,
-							(j) => truthAt(id, j) === true && meetsNull(w, item, nc.checks[j])
-						)
-					) {
-						notes.note("a check holds of a row through a NULL")
+					if (broken.length > 1) {
+						notes.note("a refusal names two false checks together")
 					}
 				}
 				for (const [id, item] of itemRows) {
@@ -808,15 +741,19 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 						"Contained",
 						[itemFact(c, item, id)],
 						"insert",
-						t === true && !inside ? ["Contained contained"] : [],
+						t && !inside ? ["Contained contained"] : [],
 						where("Contained", id)
 					)
-					if (t === null && !inside) {
-						notes.note("a containment spares a row its selection leaves unknown outside its target")
+					if (!inside) {
+						notes.note(
+							t
+								? "a containment refuses a selected row outside its target"
+								: "a containment spares a row its selection leaves out, outside its target"
+						)
 					}
 				}
 				const selected: Array<number> = []
-				const unknown: Array<number> = []
+				const left: Array<number> = []
 				for (const [id, item] of keyedIds) {
 					const t = truthAt(id, 4)
 					const taken = selected.includes(item.n)
@@ -824,35 +761,33 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 						"Keyed",
 						[itemFact(c, item, id)],
 						"insert",
-						t === true && taken ? ["Keyed key"] : [],
+						t && taken ? ["Keyed key"] : [],
 						where("Keyed", id)
 					)
-					if (t === true && !taken) {
+					if (t && !taken) {
 						selected.push(item.n)
 					}
-					if (t === null) {
-						unknown.push(item.n)
+					if (!t) {
+						left.push(item.n)
 					}
 				}
-				if (Arr.some(unknown, (n) => selected.includes(n))) {
-					notes.note("a key holds apart only its selection: an unknown row shares a selected value")
+				if (Arr.some(left, (n) => selected.includes(n))) {
+					notes.note(
+						"a key holds apart only its selection: a row it leaves out shares a selected value"
+					)
 				}
 				for (const g of [0, 1, 2] as const) {
 					for (const [id, item] of itemRows) {
-						const value = answer(id, 5 + g)
 						const holds = truthAt(id, 8 + g)
 						yield* judge(
 							`G${g}`,
 							[itemFact(c, item, id)],
 							"insert",
-							value === null ? [`G${g}.g`] : holds === true ? [] : [`G${g}.GenHolds${g}`],
+							holds ? [] : [`G${g}.GenHolds${g}`],
 							where(`G${g}`, id)
 						)
-						if (value === null) {
-							notes.note("a NULL generated field is refused by its NOT NULL")
-							if (holds !== true) {
-								notes.note("a NULL generated field is named alone beside a check its row breaks")
-							}
+						if (!holds) {
+							notes.note("a generated field's row refused by its check alone")
 						}
 					}
 				}
@@ -878,8 +813,8 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 					)
 				}
 				yield* judge("Member", [memberFact(nc.items[0], 0, 0)], "delete", [], where("Member", 0))
-				if (Arr.some(itemRows, ([id, item]) => item.n !== 0 && truthAt(id, 11) === null)) {
-					notes.note("a fold skips a member its selection leaves unknown")
+				if (Arr.some(itemRows, ([id, item]) => item.n !== 0 && !truthAt(id, 11))) {
+					notes.note("a fold skips a member its selection makes false")
 				}
 				yield* judge(
 					"Rows",
@@ -910,16 +845,16 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 		)
 		const field = (row: unknown, name: "id" | "g" | "kind" | "total" | "count"): unknown =>
 			Predicate.hasProperty(row, name) ? row[name] : undefined
-		const filterTrue = Arr.filter(itemRows, ([id]) => truthAt(id, 12) === true)
+		const filterTrue = Arr.filter(itemRows, ([id]) => truthAt(id, 12))
 		assertThat(
 			Arr.map(delivered.filtered, (row) => Number(field(row, "id"))),
 			multisetOf(Arr.map(filterTrue, ([id]) => id)),
 			`the filter returns the rows it makes true: ${Formatter.format(nc)}`
 		)
-		if (Arr.some(itemRows, ([id]) => truthAt(id, 12) === null)) {
-			notes.note("a filter drops a row it leaves unknown")
+		if (Arr.some(itemRows, ([id]) => !truthAt(id, 12))) {
+			notes.note("a filter drops a row it makes false")
 		}
-		const aggregated = Arr.filter(itemRows, ([id]) => truthAt(id, 13) === true)
+		const aggregated = Arr.filter(itemRows, ([id]) => truthAt(id, 13))
 		const byKind = Arr.groupBy(aggregated, ([, item]) => kindOf(item.kind))
 		assertThat(
 			Arr.map(
@@ -943,8 +878,8 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 				: [String(Arr.reduce(aggregated, 0n, (sum, [, item]) => sum + BigInt(item.n)))],
 			`the aggregate with no key delivers one row where its filter makes one true, none otherwise: ${Formatter.format(nc)}`
 		)
-		if (aggregated.length === 0 && Arr.some(itemRows, ([id]) => truthAt(id, 13) === null)) {
-			notes.note("an aggregate over rows its filter leaves unknown delivers no row")
+		if (aggregated.length === 0) {
+			notes.note("an aggregate whose filter keeps no row delivers none")
 		}
 		const headSort = sortOf(nc.head)
 		if (readsClosed(nc.head)) {
@@ -969,9 +904,9 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 					head.rows.success,
 					(row) => [Number(field(row, "id")), fromDelivered(headSort, field(row, "g"))] as const
 				),
-				Order.mapInput(Order.Number, ([id]: readonly [number, Val | null]) => id)
+				Order.mapInput(Order.Number, ([id]: readonly [number, Val]) => id)
 			)
-			yield* agree<ReadonlyArray<readonly [number, Val | Truth | null]>>(
+			yield* agree<ReadonlyArray<readonly [number, Val]>>(
 				[
 					[
 						"PostgreSQL's head",
@@ -993,9 +928,9 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 			)
 			const expected = Arr.flatMap(itemRows, ([id]) => {
 				const value = answer(id, 5 + g)
-				return value === null || truthAt(id, 8 + g) !== true ? [] : [[id, value] as const]
+				return truthAt(id, 8 + g) ? [[id, value] as const] : []
 			})
-			yield* agree<ReadonlyArray<readonly [number, Val | Truth | null]>>(
+			yield* agree<ReadonlyArray<readonly [number, Val]>>(
 				[
 					[`PostgreSQL's plain SELECT of G${g}.g`, expected],
 					[
@@ -1014,28 +949,32 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 			[]
 		)
 		const sumOf = (rows: ReadonlyArray<readonly [number, Item]>): string =>
-			String(
-				Arr.reduce(rows, 0, (sum, [id, item]) => (truthAt(id, 11) === true ? sum + item.n : sum))
-			)
+			String(Arr.reduce(rows, 0, (sum, [id, item]) => (truthAt(id, 11) ? sum + item.n : sum)))
 		assert.deepEqual(
 			Arr.map(totals, (row) => `${String(row[0])} ${String(row[1])}`),
 			[`0 ${sumOf(itemRows.slice(1))}`, `1 ${sumOf(itemRows)}`],
-			`each owner's total sums the members its selection makes true, none it leaves unknown: ${Formatter.format(nc)}`
+			`each owner's total sums the members its selection makes true: ${Formatter.format(nc)}`
 		)
 	}).pipe(Effect.scoped)
 
-/** Kind {k0, k1} and Flag {f0, f1}: Pick holds k0 alone, so every read at a row of kind k1 is NULL. */
+/**
+ * Kind {k0, k1} and Flag {f0, f1}: Pick holds both kinds, k1's flag f1, which Next completes nowhere, its integer 0 and
+ * its text "b".
+ */
 const keptWorld: World = {
 	kinds: 2,
 	flags: 2,
-	pick: [{ flag: 0, n: 1, d: 5, t: "a", b: true, x: 0.5, y: 0.5 }, undefined],
-	weight: [undefined, 1],
-	succ: [1, undefined],
+	pick: [
+		{ flag: 0, n: 1, d: 5, t: "a", b: true, x: 0.5, y: 0.5 },
+		{ flag: 1, n: 0, d: -5, t: "b", b: false, x: 0, y: 0 }
+	],
+	weight: [0, 1],
+	succ: [1, 0],
 	next: [[1], []],
 	allowed: [[0], []]
 }
 
-/** A row of kind k1, where Pick holds no row, outside Allowed. */
+/** A row of kind k1 outside Allowed, whose integer 2 is not Pick's at k1 and whose text "bb" is Pick's "b" and "b". */
 const keptItem: Item = {
 	kind: 1,
 	flag: 0,
@@ -1043,7 +982,7 @@ const keptItem: Item = {
 	n: 2,
 	m: 0,
 	d: 0,
-	t: "",
+	t: "bb",
 	b: false,
 	x: 0,
 	y: 0,
@@ -1069,7 +1008,8 @@ const holdsInQuery: Pred = {
 
 const fails: Pred = { p: "cmp", op: "ne", a: nOf, b: nOf }
 
-const unknownAtN: Pred = { p: "cmp", op: "eq", a: atN, b: nOf }
+/** Pick's integer at the row's kind equal to the row's: false at the kept item. */
+const falseAtN: Pred = { p: "cmp", op: "eq", a: atN, b: nOf }
 
 const plain: GeneratedSpec = { sort: "int", term: nOf, check: holds }
 
@@ -1111,10 +1051,10 @@ const keptCase = (over: Partial<NullCase>): NullCase => ({
 })
 
 /**
- * The downstream cases NULL positions once judged unlike PostgreSQL, kept by value since the space reaches none of
- * them within toolchain-test keep's 5400 s each, or, a head neg(0.0::float8) and a filter of flags equal to the empty
- * set, since a token the space draws moves with it (language.ts apartGen): each a case of the kept world (keptCase),
- * recorded beside the steered space (gen.ts recorded).
+ * The downstream cases the positions once judged unlike PostgreSQL, restated over a world that holds every key, kept
+ * by value since the space reaches none of them within toolchain-test keep's 5400 s each, or, a head neg(0.0::float8)
+ * and a filter of flags equal to the empty set, since a token the space draws moves with it (language.ts apartGen):
+ * each a case of the kept world (keptCase), recorded beside the steered space (gen.ts recorded).
  */
 export const recordedNullCases: Arr.NonEmptyReadonlyArray<NullCase> = [
 	keptCase({
@@ -1149,10 +1089,9 @@ export const recordedNullCases: Arr.NonEmptyReadonlyArray<NullCase> = [
 			plain
 		]
 	}),
-	keptCase({ contained: unknownAtN }),
-	keptCase({ fold: unknownAtN }),
-	keptCase({ checks: [unknownAtN, fails, holds] }),
-	keptCase({ generated: [{ sort: "int", term: atN, check: fails }, plain, plain] }),
+	keptCase({ contained: falseAtN }),
+	keptCase({ fold: falseAtN }),
+	keptCase({ checks: [falseAtN, fails, holds] }),
 	keptCase({ checks: [concatNe, holds, holds], contained: concatNe }),
 	keptCase({
 		generated: [

@@ -17,7 +17,7 @@ import {
 } from "#compiler/codec/recordset.ts"
 import { carrierSpecOf, cellOfText, paramOfText } from "#compiler/codec/scalar.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
-import type { EncodingFailure, EncodingPlace } from "#compiler/core/errors.ts"
+import type { EncodingFailure } from "#compiler/core/errors.ts"
 import type { ColumnIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import { compareTextsIds, type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -49,10 +49,8 @@ import type { MemberCell, MemberKey } from "#compiler/runtime/write/draw.ts"
 import {
 	type FilledNode,
 	type Filler,
-	type FillRefusal,
 	filledEach,
 	fillRefusal,
-	type GeneratedNull,
 	type HostNode,
 	type StatementFills
 } from "#compiler/runtime/write/fill.ts"
@@ -225,24 +223,6 @@ export interface NestedSet {
 export const nestedSet = (): NestedSet => ({ tops: new Map(), rows: new Map() })
 
 /**
- * A nested write's generated field with no value (`GeneratedNull`), with the key of the row its walk stopped at
- * (FillRefusal key): the first of the write's rows whose term has no value, since the walk evaluates every generated
- * field of each row it meets before the next.
- */
-export interface NestedGeneratedNull extends GeneratedNull {
-	readonly key: FillRefusal["key"]
-}
-
-/** A walk's refusal as the nested write's (fill.ts fillRefusal), a generated field with no value at the row it stopped. */
-const nestedRefusal = (
-	refused: FillRefusal,
-	place: EncodingPlace
-): EncodingFailure | NestedGeneratedNull => {
-	const refusal = fillRefusal(refused.stop, place)
-	return refusal._tag === "GeneratedNull" ? { ...refusal, key: refused.key } : refusal
-}
-
-/**
  * The facts of a nested member `member` added into `into`, the stratum's nested set, by the nesting's levels'
  * normalizers for that member, each walked leaving `left`, the nesting's statement fills (`statementFills`), to its
  * family statement; their own rows, each insert's own relation's when it is no tree's, for its slot's own
@@ -250,9 +230,8 @@ const nestedRefusal = (
  * is an array decode admitted, its levels read under equal headings, taken as decode read it at these levels re-keyed by
  * decode's families (runtime/write/decoded.ts keptReadings), then its levels measured and admitted, before any is
  * filled, then each is
- * filled and cut into whole rows. A fill that finds a generated field with no value refuses the write by its law
- * (NestedGeneratedNull, the first such fact's) only once every other fact has filled, so an encoding failure of any
- * fact is the write's refusal instead (fill.ts filledEach). A fact `into` holds already, at its key with every row it nests, adds nothing.
+ * filled and cut into whole rows, the first fact a fill refuses refusing the write (fill.ts filledEach). A fact `into`
+ * holds already, at its key with every row it nests, adds nothing.
  * A level's row whose binary arrays no Bind message of `transport` carries alone, with the row's placeholders, is
  * refused as its MessageBound before any of its bytes is read, since the statement that sends the row carries it whole.
  */
@@ -265,7 +244,7 @@ export const nestedRows = (
 	into: NestedSet,
 	book: DigestBook,
 	transport: Transport
-): Result.Result<ReadonlyArray<Fact>, EncodingFailure | MessageBound | NestedGeneratedNull> => {
+): Result.Result<ReadonlyArray<Fact>, EncodingFailure | MessageBound> => {
 	const levelOf = (relation: StoredRelationName, level: ReadLevel): Level => {
 		const columns = walk.columns(relation)
 		return {
@@ -353,8 +332,8 @@ export const nestedRows = (
 	}
 	const hosts = taken.value
 	const filled = filledEach(hosts, (host) =>
-		Result.mapError(walk.fill(host, nesting.start, left), (refused) =>
-			nestedRefusal(refused, slotPlace(member))
+		Result.mapError(walk.fill(host, nesting.start, left), (stop) =>
+			fillRefusal(stop, slotPlace(member))
 		)
 	)
 	if (!filled.ok) {

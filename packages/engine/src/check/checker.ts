@@ -221,12 +221,10 @@ import {
 } from "#compiler/scalar/compute/types.ts"
 import {
 	adoptedType,
-	type ClosedRelations,
 	type HeldLeaf,
 	type LeafDesc,
 	type LowerParams,
 	mergedSlashBytes,
-	noClosedRelations,
 	type ParamRef
 } from "#compiler/scalar/compute/typing.ts"
 import { type PlainCarrier, plainType } from "#compiler/scalar/native.ts"
@@ -930,20 +928,6 @@ const splitSources: { readonly [K in TextSplit["kind"]]: string } = {
 type QueryEnv = Extract<LowerEnv<Resolved>, { readonly mode: "query" }> & {
 	readonly params: Extract<LowerParams<Resolved>, { readonly kind: "scope" }>
 }
-
-/**
- * Where a query's expression stands: in a rule's filter, a predicate whose IS TRUE refuses a value that is absent, or
- * in a value the query delivers or binds, which is never absent.
- */
-type ExprReading = "filter" | "value"
-
-/**
- * What a value the query delivers or binds applies of the closed relations: none, since C.at at a key no tuple holds
- * reads no value (ir/expr.ts closedAt), and only a predicate and a generated column refuse it.
- */
-const deliveredValue: ClosedRelations = noClosedRelations(
-	"a closed read stands in a rule's filter or a generated field's expression, where a key no tuple holds is refused, never in a value the query delivers or binds"
-)
 
 /**
  * The result column of each aggregate head key, in order: its own name, or `__agg_<name>_<n>` for the least n from 2
@@ -3778,9 +3762,9 @@ export class Checker {
 
 	/**
 	 * The environment a scalar description lowers in: leaves are columns of the node labelled `node` (a reserved region
-	 * or a built node), the input of the consumer the expression belongs to, resolved by `leaf`. A rule's filter applies
-	 * the schema's closed relations (`reads` "filter"); every other expression, a value the query delivers or binds,
-	 * applies none.
+	 * or a built node), the input of the consumer the expression belongs to, resolved by `leaf`. Every expression applies
+	 * the schema's closed relations, a filter's and a value the query delivers or binds alike: a closed read stands only
+	 * at a key its relation is proved to hold (scalar/compute/typing.ts heldKey).
 	 */
 	env(
 		node: NodeId,
@@ -3794,7 +3778,6 @@ export class Checker {
 			cell: ParamCell,
 			loc: SourceLoc
 		) => { readonly name: FieldName; readonly type: ScalarType },
-		reads: ExprReading,
 		held: ReadonlyArray<HeldLeaf>,
 		marks: ReadonlyMap<WellFormedText, FieldName>
 	): QueryEnv {
@@ -3802,7 +3785,7 @@ export class Checker {
 			mode: "query",
 			loc,
 			held,
-			closed: reads === "filter" ? this.schema.closedReads : deliveredValue,
+			closed: this.schema.closedReads,
 			functions: (name) => this.schema.owned.functions[name],
 			emit: (spec) => this.emit(spec),
 			leaf: (desc, at) =>
@@ -4818,7 +4801,7 @@ class RuleCheck {
 			const series =
 				match.source.kind === "series"
 					? this.cx.series(match.source, loc, (e, at) =>
-							unwrap(lowerTerm(e, this.env(this.region, at, "value")))
+							unwrap(lowerTerm(e, this.env(this.region, at)))
 						)
 					: undefined
 			const source =
@@ -4829,7 +4812,7 @@ class RuleCheck {
 					this.rule.interiors,
 					loc,
 					(term, param, at) => this.#bindValue(term, param, at, this.region),
-					(term, at) => unwrap(lowerTerm(term, this.env(this.region, at, "value")))
+					(term, at) => unwrap(lowerTerm(term, this.env(this.region, at)))
 				)
 			const narrowed = this.#narrow(source, match.bindings, loc)
 			const heading = narrowed.heading
@@ -5203,22 +5186,17 @@ class RuleCheck {
 		return { name: slot.name, type: this.slotType(slot) }
 	}
 
-	env(node: NodeId, loc: SourceLoc, reads: ExprReading): QueryEnv {
-		return this.#envWith(node, loc, reads, this.#marked.get(node) ?? noMarks)
+	env(node: NodeId, loc: SourceLoc): QueryEnv {
+		return this.#envWith(node, loc, this.#marked.get(node) ?? noMarks)
 	}
 
 	/** The environment over `node` whose existences read the marks `marks`. */
-	#envWith(
-		node: NodeId,
-		loc: SourceLoc,
-		reads: ExprReading,
-		marks: ReadonlyMap<WellFormedText, FieldName>
-	): QueryEnv {
+	#envWith(node: NodeId, loc: SourceLoc, marks: ReadonlyMap<WellFormedText, FieldName>): QueryEnv {
 		const held = this.#elements.map((e): HeldLeaf => {
 			const slot = this.#userSlot(e.id, loc)
 			return { leaf: storedColumn(node, slot.name, this.slotType(slot)), bounds: e.bounds }
 		})
-		return this.cx.env(node, loc, this.#leaf, this.scope, this.#paramColumn, reads, held, marks)
+		return this.cx.env(node, loc, this.#leaf, this.scope, this.#paramColumn, held, marks)
 	}
 
 	/**
@@ -5246,7 +5224,7 @@ class RuleCheck {
 		if (e.kind === "param") {
 			return this.#paramConstant(e, column, loc)
 		}
-		const term = unwrap(lowerTerm(e, this.env(this.region, loc, "value")))
+		const term = unwrap(lowerTerm(e, this.env(this.region, loc)))
 		if (!meets(term.nominal, column.type)) {
 			refuse(
 				"MalformedDescription",
@@ -5374,7 +5352,7 @@ class RuleCheck {
 		const marks = marksOf(noMarks, this.#filterMarks)
 		const conditions = scalar.flatMap(([i, e]) => {
 			const condition = unwrap(
-				lowerPredicate(e, this.#envWith(this.region, this.at("where", i), "filter", marks))
+				lowerPredicate(e, this.#envWith(this.region, this.at("where", i), marks))
 			).expr
 			const pair = this.#variablePair(condition)
 			if (pair === undefined) {
@@ -5888,7 +5866,7 @@ class RuleCheck {
 				this.rule.interiors,
 				loc,
 				(term, param, at) => this.#bindValue(term, param, at, left.id),
-				(term, at) => unwrap(lowerTerm(term, this.env(left.id, at, "value")))
+				(term, at) => unwrap(lowerTerm(term, this.env(left.id, at)))
 			),
 			filter.bindings,
 			loc
@@ -6120,7 +6098,7 @@ class RuleCheck {
 		col: HeadingColumn,
 		at: SourceLoc
 	): NegatedBinding {
-		const term = unwrap(lowerTerm(e, this.env(left.id, at, "value")))
+		const term = unwrap(lowerTerm(e, this.env(left.id, at)))
 		if (!meets(term.nominal, col.type)) {
 			refuse(
 				"MalformedDescription",
@@ -6177,7 +6155,7 @@ class RuleCheck {
 				"r.not as a head term: relational negation is a rule-level filter"
 			)
 		}
-		const term = unwrap(lowerTerm(h, this.env(input.id, loc, "value")))
+		const term = unwrap(lowerTerm(h, this.env(input.id, loc)))
 		return { expr: this.#nominal(term), type: term.nominal, literal: undefined }
 	}
 
@@ -6462,7 +6440,7 @@ class RuleCheck {
 		if (head.fn === "count") {
 			return { overload: countOverload(), call: { fn: "count", args: [] } }
 		}
-		const env = this.env(over, at, "value")
+		const env = this.env(over, at)
 		const arg = unwrap(
 			returnsInput[head.fn] ? lowerReturned(head.arg, env) : lowerTerm(head.arg, env)
 		)
@@ -6500,7 +6478,7 @@ class RuleCheck {
 		groupInput: RelNode,
 		at: SourceLoc
 	): { readonly call: ProducerCallOver<ScalarExpr>; readonly type: ScalarType } {
-		const env = this.env(groupInput.id, at, "value")
+		const env = this.env(groupInput.id, at)
 		const range = (a: ResolvedExpr, i: number) => {
 			const t = unwrap(lowerTerm(a, env))
 			if (rangeOf(t.nominal) === undefined) {

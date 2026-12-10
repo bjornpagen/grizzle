@@ -481,7 +481,6 @@ const lawOf = (refused: Law): CurriculumLaw | undefined => {
 		case "coverage":
 		case "family":
 		case "fold":
-		case "generated":
 		case "pattern":
 		case "variant":
 		case "sealed":

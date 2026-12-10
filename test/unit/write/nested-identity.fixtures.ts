@@ -1,7 +1,7 @@
 /** What the properties of nested-identity.test.ts read: its spaces, models and helpers. */
 
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { defined } from "@bjornpagen/testing/assert"
 import {
 	array,
 	constant,
@@ -336,8 +336,6 @@ export const boundSet = (facts: ReadonlyArray<StatedFact>) =>
 				} as const
 			case "invariant-rejected":
 				return { kind: "refused", law: write.law, witness: write.witness } as const
-			case "generated-rejected":
-				return assert.fail("an owner's insert fills no generated field")
 		}
 	})
 

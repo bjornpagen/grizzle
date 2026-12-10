@@ -54,7 +54,6 @@ import type { BuiltSchema, SchemaInput } from "#compiler/program/input.ts"
 import type { SchemaLaws } from "#compiler/program/laws.ts"
 import type { FamilyInserts } from "#compiler/program/preview.ts"
 import { usesLaws } from "#compiler/runtime/write/laws.ts"
-import type { DeclaredEntries } from "#compiler/schema/declared-entries.ts"
 import { type Owned, own } from "#compiler/schema/own.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import { type UnmatchedQuery, unmatchedQueryOf } from "#compiler/write/unmatched.ts"
@@ -430,8 +429,7 @@ export interface Judged {
  * delete or a key's update there meets; each domain constraint whole whose domain a cast value's type meets (its
  * domain chain's domains and its pattern's), and otherwise with its uses narrowed to the written relations' columns,
  * which a value written there breaks, kept while one stays, its laws theirs; each law of the theory reading a written
- * relation, which a write statement's refusal raises; the written relations, whose generated fields a NOT NULL names
- * and whose keys a refusal's DETAIL decodes; and the rosters typing a column
+ * relation, which a write statement's refusal raises; the written relations, whose keys a refusal's DETAIL decodes; and the rosters typing a column
  * of them or a cast value, by declared name, whose code or bits domain such a value meets. A write meets no other constraint and raises no other law: no foreign
  * key writes a row, a copy write reaches no relation writesOf does not close over, a rule's trigger fires only on its own table, and every literal is
  * judged by its type before it is served.
@@ -446,8 +444,6 @@ export interface Raisable {
 	 */
 	readonly unmatched: ReadonlyArray<UnmatchedQuery>
 	readonly rosters: ReadonlySet<HeldName>
-	/** The catalog entries the schema's authors declare for its generated fields' laws (Owned declared `generated`). */
-	readonly generatedEntries: DeclaredEntries["generated"]
 }
 
 /**
@@ -580,7 +576,6 @@ export const raisableOf = (
 		theoryLaws: artifacts.theoryLaws.filter((l) => raised.has(l.law)),
 		relations,
 		unmatched,
-		rosters: new Set(typed.flatMap((t) => rosterOf(t)?.closed ?? [])),
-		generatedEntries: artifacts.laws.owned.declared.generated
+		rosters: new Set(typed.flatMap((t) => rosterOf(t)?.closed ?? []))
 	}
 }

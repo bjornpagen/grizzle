@@ -18,7 +18,7 @@ import { checking, checkOptions } from "#test/support/policy.ts"
 
 /**
  * A scalar term a comparison reads: the variables x and y, at R's a and b, the parameter p, the compute x + 1, C's
- * payload v at R's key k, c, NULL where C holds no fact at k, and c + 1, each built anew where it is read, and the
+ * payload v at R's key k, c, which C holds at every k, and c + 1, each built anew where it is read, and the
  * literal 1, which stands only where a term is met.
  */
 type ScalarTerm = "x" | "y" | "p" | "x + 1" | "c" | "c + 1" | 1
@@ -96,34 +96,23 @@ const selfHolds: Readonly<Record<Op, boolean>> = {
 	ge: true
 }
 
-/** Whether a term reads C's payload, NULL where C holds no fact at R's k. */
-const nullable = (t: ScalarTerm): boolean => t === "c" || t === "c + 1"
-
-/**
- * What a refusal states of a term NULL at a key C holds no fact at: that it reads C so, and, where the comparison is
- * true of every value, that it states the key is held, which C.has states.
- */
-const nulls = (t: ScalarTerm, holds: boolean): string =>
-	nullable(t) ? `, unheld at C${holds ? ", naming C.has(k…)" : ""}` : ""
-
 /**
  * The model: a comparison is refused exactly where it compares one term with itself, the same variable, parameter,
  * payload read or compute of one term, and its refusal states what the term's type decides of it: an operator's result
  * on every value, the bound a between's argument is, and whether an r.allen's mask holds equals, the one relation a
- * range has to itself; where the term reads C's payload, NULL at a key no fact of C holds, it states so, and names
- * C.has where the comparison is true of every value, which then states that the key is held. Anything else is admitted.
+ * range has to itself. Anything else is admitted.
  */
 export const expected = (c: Comparison): string => {
 	switch (c.kind) {
 		case "compare":
 			return c.left === c.right
-				? `${c.op} of one term, ${selfHolds[c.op] ? "true" : "false"}${nulls(c.left, selfHolds[c.op])}`
+				? `${c.op} of one term, ${selfHolds[c.op] ? "true" : "false"}`
 				: "admitted"
 		case "between": {
 			const low = c.arg === c.low
 			const high = c.arg === c.high
 			return low || high
-				? `between at its ${low && high ? "both" : low ? "low" : "high"} bound${nulls(c.arg, low && high)}`
+				? `between at its ${low && high ? "both" : low ? "low" : "high"} bound`
 				: "admitted"
 		}
 		case "allen":
@@ -134,8 +123,16 @@ export const expected = (c: Comparison): string => {
 }
 
 const K = closed.ordered("K", ["k0", "k1"])
-/** A payload v at k0 alone, so C.at("v", k) is NULL where k is k1. */
-const C = closed.relation("C", { k: closedId(K), v: int4 }, ["k"], [{ k: "k0", v: 1 }])
+/** A payload v at every k, so C.at("v", k) is a value at each, its key held. */
+const C = closed.relation(
+	"C",
+	{ k: closedId(K), v: int4 },
+	["k"],
+	[
+		{ k: "k0", v: 1 },
+		{ k: "k1", v: 2 }
+	]
+)
 const R = relation(
 	"R",
 	{ id: int4, a: int4, b: int4, s: range(int4), t: range(int4), k: closedId(K) },
@@ -208,16 +205,12 @@ export const outcomeOf = (c: Comparison): string => {
 	const refused = reason.what.comparison
 	/** Whether the sentence states the comparison true of every value, as the type decides it (causes.ts selfHolds). */
 	const holds = Str.includes("so it is true")(malformationText(reason.what)) ? "true" : "false"
-	const unheld =
-		reason.what.unheld.length === 0
-			? ""
-			: `, unheld at ${Arr.join(reason.what.unheld, ", ")}${Str.includes("C.has(k…)")(malformationText(reason.what)) ? ", naming C.has(k…)" : ""}`
 	switch (refused.kind) {
 		case "compare":
-			return `${refused.op} of one term, ${holds}${unheld}`
+			return `${refused.op} of one term, ${holds}`
 		case "between":
-			return `between at its ${refused.bound} bound${unheld}`
+			return `between at its ${refused.bound} bound`
 		case "allen":
-			return `allen of one range, ${holds}${unheld}`
+			return `allen of one range, ${holds}`
 	}
 }

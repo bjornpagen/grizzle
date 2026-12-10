@@ -488,6 +488,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane O-PURGE3-CASE split the SQL expression CASE (sql/ast.ts Expr `case`, its operand and its ELSE each undefined where absent) into its three states, a searched CASE with its ELSE (`case`), a simple CASE with its ELSE (`simpleCase`) and an exhaustive simple CASE with none (`exhaustiveCase`), each recorded CASE over an operand now the kind its ELSE states",
 		step: casesByKind
+	},
+	{
+		pin: "cbbd5dac5d40f1af71a09174b49847c6a233a997",
+		from: "14:5fbc6c1dfbb31a754123b89f6cd5991bb85b950686a5e85472f89beaff58a598",
+		to: "14:ea3a9d9c4c1a54313b5b39bab871e95ee594581f7705ddb3a08ffeab35243f1e",
+		change:
+			"lane O-NULL made C.at total, compiling only at a key its closed relation is proved to hold, so a generated field's term has a value at every row, and deleted the generated field's law (the law kind generated, its identity and its refusal), which moved the record's type and no record: a committed record's laws are its theory's, and no theory law was ever a generated field's, which lawsOf and a served file's key laws alone listed",
+		step: unchanged
 	}
 ]
 

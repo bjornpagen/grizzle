@@ -876,15 +876,14 @@ and no fix line follows it.
 - A broken rule is a write's `refused` `CallError`, its `retry` `"never"`. It carries `refused`,
   `{ kind: "every" | "first" | "some", laws }`, whose `laws` are never empty, each `{ law, id, by }`: `law` the law as
   the schema states it, such as `{ kind: "check", relation: "Grant", name: "WithinGrant" }`, which you match on
-  directly, never on a constraint's name; `id` its identity, a LawId, or a GeneratedLawId for a generated field's law;
-  and `by` the installed object that refused it, `{ kind: "constraint", table, name }`, `{ kind: "domain", domain,
-  name }`, `{ kind: "statement" }` for a write statement's refusal, or `{ kind: "notNull", table, column }` for a
-  generated column. A pattern's law names its field, `{ kind: "pattern", relation, field, patterns }`, each `{ source, flags }`
+  directly, never on a constraint's name; `id` its identity, a LawId; and `by` the installed object that refused it,
+  `{ kind: "constraint", table, name }`, `{ kind: "domain", domain, name }`, or `{ kind: "statement" }` for a write
+  statement's refusal. A pattern's law names its field, `{ kind: "pattern", relation, field, patterns }`, each `{ source, flags }`
   spelled as that field spells it, every pattern of a `str.and` in order and one law for the field all the same, so two
   fields of one pattern are two laws. `lawsOf(schema)` (from `@bjornpagen/grizzle/compile`, as are `lawsByStatement`,
   `constraintNamesOf`, `rowEvaluator`, `insertPreview` and `codecText`) lists every law a schema states,
   each once, as `{ law, id }`, `law` as an outcome names it and `id` the one a refused law carries: each table's primary key, each statement's laws, each domain's, each stored
-  field's pattern law and each generated field's law, none for a pattern every text matches, which grizzle drops, or
+  field's pattern law and each variant field's law, none for a pattern every text matches, which grizzle drops, or
   for a domain's pattern, whose law is the domain's. Key your names for laws by these ids and read a refusal by
   `id`, never through a table of ids you keep, and never keep a list of laws by hand. For one statement's laws, bind `const lawsOfStatement = lawsByStatement(schema)` once, which
   compiles, then look each statement up with `lawsOfStatement(statement)`: its laws from lawsOf's list as `{ law, id }`, in its order, a
@@ -997,12 +996,12 @@ and no fix line follows it.
   `Bit.difference`, `Bit.cardinality`, `Bit.subset`, `Bit.disjoint` and `Bit.singleton`, and no
   complement. Test a closed id's membership in a set as `Bit.subset(Bit.singleton(id), set)`:
   `Bit.singleton(id)` is the set of the id's one handle, and a NULL id gives a NULL set.
-- A closed relation read at a key no row holds: `C.at(field, k…)` is NULL there, which a check refuses, as does a
-  generated field's NOT NULL, on `{ kind: "generated", relation, field }` (23502 on its column to a direct writer;
-  grizzle refuses a nested write or a family fill that reads the field before any SQL, with the same outcome), and
-  `C.has(k…)` is false there, so say what holds where the key is absent with `has`, never with a null-object row:
-  `Logic.or([Logic.not(C.has(k…)), φ(C.at(field, k…))])`, or a value there,
-  `Logic.cond(C.has(k…), C.at(field, k…), d)`. Every closed read is NULL where a key value is NULL.
+- `C.at(field, k…)` compiles only at a key its closed relation is proved to hold: literal handles its rows hold, key
+  terms every value of which it holds (a closed id over a roster whose every handle it holds, another `C.at`'s values),
+  or inside `Logic.when(C.has(k…), () => C.at(field, k…), d)` or `Logic.whenHolds(C.has(k…), () => φ(C.at(field, k…)),
+  b)` over the same key terms; any other is `PartialOperation` (`held`). So a generated field's term has a value at
+  every row, and no write is refused for a generated field with no value. `C.has(k…)` is false where no row holds the
+  key: say what holds there with `has`, never with a null-object row.
 - A `bytea` field, a `Uint8Array`, is written and read back whole and nothing more: never in a key, a rule's side, a
   filter, a parameter, a domain, a generated or accumulated field, or a scalar term but `Crypto.sha256(x)`, its
   SHA-256 digest, a `sha256` value of 32 bytes (`Sha256` on the host), never a hex text. Store a digest PostgreSQL
@@ -1174,7 +1173,7 @@ and no fix line follows it.
   field but the generated ones and those the insert stamps, a clock's instant and a place, as host values, a closed id
   its handle, a stored instant a `bigint`: `evaluate.admit(R, row)` takes one as it is where R has neither, and one of
   a relation with a clock or a place once you state them; or a tagged
-  refusal, the write's before any SQL: `InputRefused`, `KeyConflict`, `GeneratedNull`, `OwnerAbsent`, a counted
+  refusal, the write's before any SQL: `InputRefused`, `KeyConflict`, `OwnerAbsent`, a counted
   member whose owner the call does not insert, or `Uncompiled`, the `CompileError` of an insert of the call's families
   that does not compile. Binding compiles the law model alone; each call compiles, once, the insert of the families
   its rows write, so a preview costs what it previews. Never draw a count, an index, an interval, a fold or a copy in your own

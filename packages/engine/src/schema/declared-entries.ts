@@ -23,13 +23,11 @@ export const mergedEntry = (a: StatedEntry, b: StatedEntry): StatedEntry | undef
 
 /**
  * The catalog entries a schema's authors declare for the laws no statement states, each at the declaration the law
- * comes from (law(...), schema/law-entries.ts): a relation's primary key's, by the relation; a generated field's, by
- * its relation and field; a refined text's pattern law's, by the relation and field its type types, the type's one entry
+ * comes from (law(...), schema/law-entries.ts): a relation's primary key's, by the relation; a refined text's pattern law's, by the relation and field its type types, the type's one entry
  * for every field it types; and a domain's, by the domain's name. A law none of these names derives its entry.
  */
 export interface DeclaredEntries {
 	readonly primaryKeys: ReadonlyMap<string, DeclaredEntry>
-	readonly generated: ReadonlyMap<string, ReadonlyMap<string, DeclaredEntry>>
 	readonly patterns: ReadonlyMap<string, ReadonlyMap<string, DeclaredEntry>>
 	readonly domains: ReadonlyMap<string, DeclaredEntry>
 }
@@ -37,7 +35,6 @@ export interface DeclaredEntries {
 /** No entry declared at any declaration: a schema read from its description, whose values declare none. */
 export const noDeclaredEntries: DeclaredEntries = Object.freeze({
 	primaryKeys: new Map(),
-	generated: new Map(),
 	patterns: new Map(),
 	domains: new Map()
 })
@@ -103,7 +100,6 @@ export const mergedDeclared = (
 			(e) => e.primaryKeys,
 			(r) => `the primary key of ${r}`
 		),
-		generated: byField((e) => e.generated, "generated field"),
 		patterns: byField((e) => e.patterns, "pattern"),
 		domains: keyed(
 			(e) => e.domains,

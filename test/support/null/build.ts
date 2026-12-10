@@ -20,7 +20,7 @@ import {
 import { closed, relation, type RelationName } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { computeCore as C } from "#compiler/scalar/compute/builders.ts"
-import { type SqlValue, sqlNull } from "#compiler/scalar/compute/evaluate.ts"
+import type { SqlValue } from "#compiler/scalar/compute/evaluate.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import {
 	type HasKey,
@@ -54,7 +54,10 @@ const handlesOf = (n: number, h: (code: number) => string): NonEmptyReadonlyArra
 /** A numeric(3, 1) of `tenths` tenths. */
 export const decimalOf = (tenths: number): Numeric => Numeric.of(tenthsText(tenths))
 
-/** The world's rosters and closed relations, each holding the rows the world draws: Succ a flag's flag. */
+/**
+ * The world's rosters and closed relations, each holding the rows the world draws: Pick, Wt and Succ a row at every key
+ * (language.ts World), so each C.at the language makes is proved held; Succ a flag's flag.
+ */
 export const closedOf = (w: World) => {
 	const Kind = closed.ordered("Kind", handlesOf(w.kinds, kindOf))
 	const Flag = closed.ordered("Flag", handlesOf(w.flags, flagOf))
@@ -71,38 +74,28 @@ export const closedOf = (w: World) => {
 			y: float4
 		},
 		["kind"],
-		Arr.flatMap(w.pick, (payload, kind) =>
-			payload === undefined
-				? []
-				: [
-						{
-							kind: kindOf(kind),
-							flag: flagOf(payload.flag),
-							n: payload.n,
-							d: decimalOf(payload.d),
-							t: payload.t,
-							b: payload.b,
-							x: payload.x,
-							y: payload.y
-						}
-					]
-		)
+		Arr.map(w.pick, (payload, kind) => ({
+			kind: kindOf(kind),
+			flag: flagOf(payload.flag),
+			n: payload.n,
+			d: decimalOf(payload.d),
+			t: payload.t,
+			b: payload.b,
+			x: payload.x,
+			y: payload.y
+		}))
 	)
 	const Wt = closed.relation(
 		"Wt",
 		{ flag: closedId(Flag), w: int4 },
 		["flag"],
-		Arr.flatMap(w.weight, (weight, flag) =>
-			weight === undefined ? [] : [{ flag: flagOf(flag), w: weight }]
-		)
+		Arr.map(w.weight, (weight, flag) => ({ flag: flagOf(flag), w: weight }))
 	)
 	const Succ = closed.relation(
 		"Succ",
 		{ flag: closedId(Flag), to: closedId(Flag) },
 		["flag"],
-		Arr.flatMap(w.succ, (to, flag) =>
-			to === undefined ? [] : [{ flag: flagOf(flag), to: flagOf(to) }]
-		)
+		Arr.map(w.succ, (to, flag) => ({ flag: flagOf(flag), to: flagOf(to) }))
 	)
 	const Next = closed.relation(
 		"Next",
@@ -416,11 +409,11 @@ const codeOfHandle = (handle: string): number => Number(Str.slice(1)(handle))
 const maskOfHandles = (handles: Iterable<string>): number =>
 	Arr.reduce(Arr.fromIterable(handles), 0, (mask, handle) => mask | (1 << codeOfHandle(handle)))
 
-/** A host value as the model's, by the sort it was evaluated at; NULL as null. */
-export const fromHost = (sort: Sort, value: unknown): Val | null => {
-	if (value === sqlNull) {
-		return null
-	}
+/**
+ * A host value as the model's, by the sort it was evaluated at; any other value, NULL among them, which no term of the
+ * language is, the disagreement itself (undefinedValue).
+ */
+export const fromHost = (sort: Sort, value: unknown): Val => {
 	switch (sort) {
 		case "int":
 			return typeof value === "number" ? BigInt(value) : undefinedValue(sort, value)
@@ -447,10 +440,13 @@ export const fromHost = (sort: Sort, value: unknown): Val | null => {
 const undefinedValue = (sort: Sort, value: unknown): string =>
 	`a value no ${sort} is: ${String(value)}`
 
-/** A value PostgreSQL stored, as its column's text: a code as its number, a set as its bits, padded past the roster. */
-export const fromStored = (sort: StoredSort, text: unknown): Val | null => {
+/**
+ * A value PostgreSQL stored, as its column's text: a code as its number, a set as its bits, padded past the roster; a
+ * NULL, which no generated field of the language stores, the disagreement itself (undefinedValue).
+ */
+export const fromStored = (sort: StoredSort, text: unknown): Val => {
 	if (typeof text !== "string") {
-		return null
+		return undefinedValue(sort, text)
 	}
 	switch (sort) {
 		case "int":
@@ -475,7 +471,7 @@ export const fromStored = (sort: StoredSort, text: unknown): Val | null => {
 }
 
 /** A value a query delivered, as the model's, by its sort: a float's zero with its sign. */
-export const fromDelivered = (sort: Sort, value: unknown): Val | null => {
+export const fromDelivered = (sort: Sort, value: unknown): Val => {
 	switch (sort) {
 		case "int":
 			return typeof value === "number" ? BigInt(value) : undefinedValue(sort, value)

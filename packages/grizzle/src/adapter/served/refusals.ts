@@ -2,13 +2,7 @@ import { Array as Arr, Record as Rec } from "effect"
 import { type InstallationWitness, servedWitness } from "#adapter/witness/index.ts"
 import type { LawsAbove } from "#adapter/witness/keylaw.ts"
 import { type InstallNames, paramDomainsOf } from "#compiler/plan/catalog.ts"
-import {
-	claimsKeyOf,
-	entryKeyOf,
-	generatedFieldLaws,
-	headingColumns,
-	type TheoryTable
-} from "#compiler/plan/change.ts"
+import { claimsKeyOf, entryKeyOf, headingColumns, type TheoryTable } from "#compiler/plan/change.ts"
 import {
 	identifierOf,
 	type ParamDecl,
@@ -25,7 +19,7 @@ import type { ServedKeyLaws, ServedRefusals } from "#compiler/plan/serve.ts"
  *
  * What the key-law tables are drawn from: the installation's names (its schemas, each relation's table, each roster's
  * two domains, with the codes the installation holds), the installed constraints with their owners and laws, the laws
- * of the theory, the stored relations, whose generated fields a NOT NULL violation names, and the rosters whose
+ * of the theory, the stored relations, and the rosters whose
  * domains a violation can report.
  */
 interface KeyLawInput {
@@ -37,7 +31,6 @@ interface KeyLawInput {
 	readonly theoryLaws: SchemaArtifacts["theoryLaws"]
 	readonly relations: ReadonlyArray<TheoryTable>
 	readonly rosters: Raisable["rosters"]
-	readonly generatedEntries: Raisable["generatedEntries"]
 }
 
 /**
@@ -61,14 +54,6 @@ export const keyLawsData = (input: KeyLawInput): ServedKeyLaws => ({
 					}
 				]
 			: []
-	),
-	generated: Arr.flatMap(input.relations, (r) =>
-		Arr.map(generatedFieldLaws([r], input.generatedEntries), (g) => ({
-			table: r.ident,
-			column: g.field.column,
-			law: g.law,
-			id: g.id
-		}))
 	)
 })
 
@@ -132,8 +117,7 @@ export const refusalsOf = (
 			constraintLaws: raisable.constraintLaws,
 			theoryLaws: raisable.theoryLaws,
 			relations,
-			rosters: raisable.rosters,
-			generatedEntries: raisable.generatedEntries
+			rosters: raisable.rosters
 		}),
 		relations: new Map(Arr.map(relations, (r) => [r.name, headingColumns(r.heading)] as const)),
 		entries: writtenEntries(artifacts, new Set(Arr.map(relations, (r) => r.name))),
@@ -163,8 +147,7 @@ export const installationRefusals = (
 			theoryLaws: artifacts.theoryLaws,
 			relations: [...artifacts.checked.relations.values()],
 			unmatched: unmatchedOf(artifacts, () => true),
-			rosters: new Set(artifacts.names.codes.rosters.keys()),
-			generatedEntries: artifacts.laws.owned.declared.generated
+			rosters: new Set(artifacts.names.codes.rosters.keys())
 		},
 		[],
 		new Set(

@@ -20,16 +20,16 @@
  * The oracle is the installation's own constraint-to-law map (adapter/witness/keylaw.ts keyLawsOf), the map a refusal is
  * read through: the laws of every table constraint, unique index and domain constraint the install script creates, read
  * under the table or domain that owns it as PostgreSQL reports a violation; every law a write statement's refusal
- * raises; the generated law of every column the script creates; and the seal law of every seal trigger it creates. Every law it can report is in lawsOf exactly once,
+ * raises; and the seal law of every seal trigger it creates. Every law it can report is in lawsOf exactly once,
  * by sameLaw, and lawsOf holds no law it cannot report. The order is held to the case's declarations: lawsOf opens with
  * each ordinary relation's primary key level by level, by relation name within one, as the relation declares it, and closes with the pattern law of
  * every stored text field whose column a planned text domain types, spelled as the case declares it (a core tree's
  * root texts, on its relation and on the members of a family it owns, among them: fill.ts rootTextFieldsOf), then the
  * variant law of every variant field, which its variant's domain and every domain of its arms' fields report at its
- * column, then the law of every generated field, each level by level, by relation name within one, and each relation's fields in declared order, then the sealed unit's
+ * column, each level by level, by relation name within one, and each relation's fields in declared order, then the sealed unit's
  * seal law; between them every domain's law follows every statement's, level by level and by domain name within one; and the same schema declared in another order of its
  * relations and statements lists the same laws in the same order. Planted in a scratch copy, lawsOf leaving out the
- * primary keys, the pattern laws or the generated laws, listing a law twice, or ordering the pattern laws by declaration
+ * primary keys or the pattern laws, listing a law twice, or ordering the pattern laws by declaration
  * each fail it.
  *
  * lawsByStatement(schema) looks up exactly the laws each statement states. The oracle is the naming door and the
@@ -38,7 +38,7 @@
  * that holds one, as the installation describes the law its objects report. Every statement of the schema, and every
  * statement of its twin built again in another order, gives exactly those laws, in lawsOf's order, each one the
  * installation can report; every law lawsOf lists
- * is some statement's, a primary key's, a domain's, a pattern's, a variant field's or a generated field's, and every statement's law is
+ * is some statement's, a primary key's, a domain's, a pattern's or a variant field's, and every statement's law is
  * one lawsOf lists. A statement of another drawn schema gives the laws the installation's theory holds for it when this
  * schema states it, and is refused as MalformedDescription when it does not, as is a copy of a statement no builder
  * made. Planted in a scratch copy, a mirrors giving only its first containment fails it.
@@ -303,34 +303,17 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 							)
 					})
 				)
-				const generated = Arr.flatMap(relations, (r): ReadonlyArray<OwnLaw> => {
-					const core = Arr.findFirst(c.core.fill.relations, (_, i) => relationName(i) === r.name)
-					return Option.isSome(core)
-						? core.value.generated.kind !== "none"
-							? [derivedLaw({ kind: "generated", relation: r.name, field: "g" })]
-							: []
-						: Option.match(tableAt(r.name), {
-								onNone: () => [],
-								onSome: (t) =>
-									Arr.map(t.generated, ([field]): OwnLaw =>
-										derivedLaw({ kind: "generated", relation: r.name, field })
-									)
-							})
-				})
 				const seals: ReadonlyArray<OwnLaw> = c.sealed
 					? [derivedLaw({ kind: "sealed", unit: "Victor" })]
 					: []
 				const middle = Arr.drop(
-					Arr.take(
-						laws,
-						laws.length - patterns.length - variants.length - generated.length - seals.length
-					),
+					Arr.take(laws, laws.length - patterns.length - variants.length - seals.length),
 					primaryKeys.length
 				)
 				assert.deepEqual(
 					laws,
-					[...primaryKeys, ...middle, ...patterns, ...variants, ...generated, ...seals],
-					"lawsOf opens with the primary keys and closes with the pattern laws, then the variant fields' laws, then the generated fields' laws, then the sealed units' seal laws, as the case declares them"
+					[...primaryKeys, ...middle, ...patterns, ...variants, ...seals],
+					"lawsOf opens with the primary keys and closes with the pattern laws, then the variant fields' laws, then the sealed units' seal laws, as the case declares them"
 				)
 				const domains = Arr.flatMap(middle, (l) => (l.kind === "domain" ? [l.domain] : []))
 				const baseDomains = baseDomainsOf(c)
@@ -441,15 +424,14 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 					...primaryKeys,
 					...Arr.filter(reported, (l) => l.kind === "domain"),
 					...patterns,
-					...variants,
-					...generated
+					...variants
 				]
 				const knownTexts = Arr.map([...fromStatements, ...unstated], lawText)
 				for (const law of laws) {
 					const text = lawText(law)
 					assert.ok(
 						Arr.some(knownTexts, (l) => sameLawText(text, l)),
-						`lawsOf's ${law.kind} law is a statement's, a primary key's, a domain's, a pattern's, a variant field's or a generated field's: ${Formatter.format(law)}`
+						`lawsOf's ${law.kind} law is a statement's, a primary key's, a domain's, a pattern's or a variant field's: ${Formatter.format(law)}`
 					)
 				}
 				for (const law of fromStatements) {

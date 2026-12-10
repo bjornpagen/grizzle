@@ -2,9 +2,8 @@
  * The change plan: what a compiled ChangeSet is, and what the shell runs it by — its write program, the normalization of
  * its facts, its statements' binding, and the outcome, witness and refusal its rows are read into.
  */
-export { generatedFieldLaws } from "#compiler/analysis/theory/description.ts"
 export type { Family } from "#compiler/ir/family.ts"
-export { generatedLaw, headingColumns } from "#compiler/ir/law.ts"
+export { headingColumns } from "#compiler/ir/law.ts"
 export type { TheoryTable } from "#compiler/ir/law.ts"
 export type {
 	AboveLaw,
@@ -103,12 +102,7 @@ export { type GroupData, type MemberFacts, memberSlots } from "#compiler/runtime
 export { valueBytes } from "#compiler/runtime/write/read-call.ts"
 export type { CarrierScope, OwnStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 export type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
-export {
-	bindWrite,
-	type BoundStatement,
-	type BoundWrite,
-	type GeneratedRejection
-} from "#compiler/runtime/write/bind.ts"
+export { bindWrite, type BoundStatement, type BoundWrite } from "#compiler/runtime/write/bind.ts"
 export { type CompiledWrite, compileWrite, type LockPlan } from "#compiler/write/program/compile.ts"
 export type { ExecutionPart } from "#compiler/runtime/write/executions.ts"
 export type { ClosedRows, ClosedTable } from "#compiler/ir/rel.ts"

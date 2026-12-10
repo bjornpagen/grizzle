@@ -179,7 +179,7 @@ export const negativeTerm = (negative: Negative): ScalarExpr => {
 						field: "f",
 						args: [kind],
 						type: int2,
-						nonNull: "absentRefused"
+						nonNull: "strict"
 					}),
 					smallint(out, 633n)
 				)

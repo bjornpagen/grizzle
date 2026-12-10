@@ -1,7 +1,7 @@
 /** What the properties of constant-texts.test.ts read: its spaces, models and helpers. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import {
 	array,
 	boolean,
@@ -109,27 +109,31 @@ const textGen: Gen<string> = string(
 	{ min: 0, max: 3 }
 )
 
-const atomGen = (kinds: number): Gen<Atom> =>
+/** A literal, or a read of Pick at a kind it holds (`held`), the only key a closed read stands at. */
+const atomGen = (held: NonEmptyReadonlyArray<number>): Gen<Atom> =>
 	oneOf<Atom>([
 		(s) => ({ kind: "literal", text: s.draw(textGen) }),
-		(s) => ({ kind: "pick", handle: s.draw(int(0, kinds - 1)) })
+		(s) => ({
+			kind: "pick",
+			handle: defined(held[s.draw(int(0, held.length - 1))], "a held kind")
+		})
 	])
 
-const textTermGen = (kinds: number): Gen<TextTerm> =>
+const textTermGen = (held: NonEmptyReadonlyArray<number>): Gen<TextTerm> =>
 	weighted<TextTerm>([
-		[3, atomGen(kinds)],
+		[3, atomGen(held)],
 		[
 			2,
 			(s) => ({
 				kind: s.draw(element(["concat", "greatest"] as const)),
-				a: s.draw(atomGen(kinds)),
-				b: s.draw(atomGen(kinds))
+				a: s.draw(atomGen(held)),
+				b: s.draw(atomGen(held))
 			})
 		]
 	])
 
-const constGen = (kinds: number, depth: number): Gen<Const> => {
-	const term = textTermGen(kinds)
+const constGen = (held: NonEmptyReadonlyArray<number>, depth: number): Gen<Const> => {
+	const term = textTermGen(held)
 	const leaf = oneOf<Const>([
 		(s) => ({
 			kind: "compare",
@@ -156,17 +160,17 @@ const constGen = (kinds: number, depth: number): Gen<Const> => {
 					1,
 					(s) => ({
 						kind: s.draw(element(["and", "or"] as const)),
-						args: [s.draw(constGen(kinds, depth - 1)), s.draw(constGen(kinds, depth - 1))]
+						args: [s.draw(constGen(held, depth - 1)), s.draw(constGen(held, depth - 1))]
 					})
 				],
-				[1, (s) => ({ kind: "not", arg: s.draw(constGen(kinds, depth - 1)) })]
+				[1, (s) => ({ kind: "not", arg: s.draw(constGen(held, depth - 1)) })]
 			])
 }
 
 const phiGen =
-	(kinds: number): Gen<Phi> =>
+	(held: NonEmptyReadonlyArray<number>): Gen<Phi> =>
 	(s) => ({
-		constant: s.draw(constGen(kinds, 1)),
+		constant: s.draw(constGen(held, 1)),
 		mixed: s.draw(
 			oneOf<Mixed>([
 				() => ({ kind: "alone" }),
@@ -182,15 +186,20 @@ export const caseGen: Gen<ConstantCase> = (s) => {
 		n: t.draw(int(0, 2)),
 		m: t.draw(int(0, 2))
 	})
+	const pick = upTo(kinds, (kind) => (kind === 0 || s.draw(boolean) ? s.draw(textGen) : undefined))
+	const held: NonEmptyReadonlyArray<number> = [
+		0,
+		...Arr.flatMap(pick, (t, kind) => (kind > 0 && t !== undefined ? [kind] : []))
+	]
 	return {
 		kinds,
-		pick: upTo(kinds, () => (s.draw(boolean) ? s.draw(textGen) : undefined)),
+		pick,
 		allowed: upTo(kinds, () => s.draw(boolean)),
-		generated: s.draw(phiGen(kinds)),
-		text: s.draw(textTermGen(kinds)),
-		checked: s.draw(phiGen(kinds)),
-		keyed: s.draw(phiGen(kinds)),
-		contained: s.draw(phiGen(kinds)),
+		generated: s.draw(phiGen(held)),
+		text: s.draw(textTermGen(held)),
+		checked: s.draw(phiGen(held)),
+		keyed: s.draw(phiGen(held)),
+		contained: s.draw(phiGen(held)),
 		items: [s.draw(item), ...s.draw(array(item, { min: 0, max: 3 }))]
 	}
 }
@@ -467,19 +476,16 @@ export type Feature =
 	| `a constant ${Truth} in a containment's selection`
 	| "a constant beside a row arm"
 	| "a closed read at a constant key it holds"
-	| "a closed read at a constant key it holds no row at"
 	| "a constant text generated"
-	| "a NULL constant text generated, refused by its NOT NULL"
 	| "a list value no value of its concatenation, refused"
 
-const truths: ReadonlyArray<Truth> = ["true", "false", "unknown"]
+/** The truths a constant takes: every read it makes has a value, a closed read's key held, so none is unknown. */
+const truths: ReadonlyArray<Truth> = ["true", "false"]
 
 export const situations: NonEmptyReadonlyArray<Feature> = [
 	"a constant beside a row arm",
 	"a closed read at a constant key it holds",
-	"a closed read at a constant key it holds no row at",
 	"a constant text generated",
-	"a NULL constant text generated, refused by its NOT NULL",
 	...Arr.flatMap(truths, (t): ReadonlyArray<Feature> => [
 		`a constant ${t} in a generated field`,
 		`a constant ${t} in a row check`,
@@ -532,9 +538,7 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 					})
 					.pipe(writeAnswerOf, Effect.result)
 				lawVerdict(genText, "GenText", text !== undefined, where("GenText", id), "its laws")
-				if (text === undefined) {
-					notes.note("a NULL constant text generated, refused by its NOT NULL")
-				} else {
+				if (text !== undefined) {
 					texts.push(`${id} ${text}`)
 					notes.note("a constant text generated")
 				}
@@ -615,8 +619,5 @@ export const constantCase = (c: ConstantCase, notes: Case<Feature>) =>
 		const picks = Arr.flatMap(phis, (phi) => picksOf(phi.constant))
 		if (Arr.some(picks, (h) => c.pick[h] !== undefined)) {
 			notes.note("a closed read at a constant key it holds")
-		}
-		if (Arr.some(picks, (h) => c.pick[h] === undefined)) {
-			notes.note("a closed read at a constant key it holds no row at")
 		}
 	}).pipe(Effect.scoped)

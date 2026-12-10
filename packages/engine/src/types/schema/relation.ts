@@ -3,6 +3,7 @@ import type { Decoded, RowDecoder } from "#compiler/core/decoder.ts"
 import type { Delivering, Phantom } from "#compiler/core/phantom.ts"
 import type { RosterOrder } from "#compiler/ir/scalar.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
+import type { Guard } from "#compiler/types/compute/scalar.ts"
 import type {
 	Carrier,
 	ColumnFacts,
@@ -13,7 +14,6 @@ import type {
 	LanguageOf,
 	Meets,
 	ParamsOfEach,
-	Predicate,
 	Refusal,
 	Repeats,
 	RosterBrands,
@@ -403,8 +403,10 @@ export interface ClosedRelation<
 	readonly heading: Fields
 	/**
 	 * C.at(field, k…): the relation applied as a function, payload field `field` of the row whose key is k…, of that
-	 * field's type. A key no row holds reads NULL, which a predicate's IS TRUE refuses and a generated column's NOT NULL
-	 * refuses: absence is never a value.
+	 * field's type. It is total: compilation admits it only at a key the relation is proved to hold, a key of handles its
+	 * rows hold, a key every value of whose terms it holds (a closed id's every handle, a closed read's every value), or
+	 * a key inside Logic.when(C.has(k…), () => …, otherwise), whose otherwise is what holds where the key is absent.
+	 * Any other key is refused (PartialOperation), so a closed read is never absent.
 	 */
 	readonly at: <const P extends PayloadFieldOf<Fields, Key>, const A extends KeyTerms<Fields, Key>>(
 		field: P,
@@ -425,13 +427,11 @@ export interface ClosedRelation<
 	) => ClosedRead<Bits<LastKeyRoster<Fields, Key>>, "bit", Facts, Bits<LastKeyRoster<Fields, Key>>>
 	/**
 	 * C.has(k…): whether a row holds the key k…, one argument per key field in key order, as C.at's key. It is a
-	 * predicate, false where no row holds the key, so a law states what holds there by its own connectives:
-	 * `or([not(C.has(k…)), φ(C.at(f, k…))])`, or a value, `Logic.cond(C.has(k…), C.at(f, k…), d)`. A NULL key value is
-	 * NULL, as at every closed read.
+	 * predicate, false where no row holds the key, and the guard of a read at a key the relation may lack:
+	 * `Logic.when(C.has(k…), () => φ(C.at(f, k…)), otherwise)` reads C.at at k… inside the branch, where the key is
+	 * held, and the otherwise branch states what holds where it is absent. The branch receives the key as given.
 	 */
-	readonly has: <const A extends KeyTerms<Fields, Key>>(
-		...key: A & ParameterlessKey<A>
-	) => Predicate
+	readonly has: <const A extends KeyTerms<Fields, Key>>(...key: A & ParameterlessKey<A>) => Guard<A>
 }
 
 /** Any closed relation of either form: a roster, which introduces handles, or a closed relation, which relates them. */

@@ -12,7 +12,7 @@ import { noLevelAbove } from "#adapter/witness/keylaw.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { type ConstraintName, type LawId } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
-import { derivedLaw, namedLaw, namedLaws } from "#compiler/runtime/law-entry.ts"
+import { namedLaw, namedLaws } from "#compiler/runtime/law-entry.ts"
 import type { StatementAt } from "#compiler/runtime/write/witness.ts"
 import type { Law, RefusingObject, Witness } from "#compiler/types/changeset/changeset.ts"
 import { parsedName, wild } from "#test/support/kernel/naming.ts"
@@ -92,8 +92,6 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 				"a shared domain's every law",
 				"rejected at a refused key",
 				"a refused key holding a closed id",
-				"rejected under a generated column",
-				"execution: a NOT NULL on no generated column",
 				"a concurrent change",
 				"execution: a precheck naming no entry the role writes through",
 				"Deadlock",
@@ -102,6 +100,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 				"UnseenOccupant",
 				"defect on a code domain",
 				"defect on a bits domain",
+				"defect on a NOT NULL",
 				"execution: another schema",
 				"execution: no constraint",
 				"execution: a constraint its owner lacks",
@@ -418,6 +417,9 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 							if (!Str.startsWith("23")(state)) {
 								return { kind: "execution" }
 							}
+							if (state === sqlstates.notNullViolation) {
+								return { kind: "defect" }
+							}
 							const own = reported.schema === schemaName
 							const owner = !own
 								? undefined
@@ -437,33 +439,6 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 								)
 							) {
 								return { kind: "defect" }
-							}
-							if (state === sqlstates.notNullViolation) {
-								const table = owner?.kind === "table" ? owner.name : undefined
-								const relation = Arr.findFirst(
-									stored,
-									(r) => table !== undefined && names.relation(r.name).name === table
-								).pipe(Option.getOrUndefined)
-								const field =
-									relation === undefined
-										? undefined
-										: Arr.findFirst(
-												relation.fields,
-												(f) => f.writing.kind === "generated" && f.column === reported.column
-											).pipe(Option.getOrUndefined)
-								return relation === undefined || field === undefined
-									? { kind: "execution" }
-									: {
-											kind: "rejected",
-											laws: [
-												derivedLaw({
-													kind: "generated",
-													relation: relation.name,
-													field: field.name
-												})
-											],
-											witness: hostWitness(`generated ${table}.${field.column}`)
-										}
 							}
 							if (reported.constraint === undefined) {
 								return { kind: "execution" }
@@ -539,25 +514,19 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 								)
 								unorderedEqual(refusedLaws(classified.refused), meaning.laws, "the laws")
 								const by: RefusingObject =
-									reported.sqlstate === sqlstates.notNullViolation
-										? {
-												kind: "notNull",
-												table: defined(reported.table, "the reported table"),
-												column: defined(reported.column, "the reported column")
-											}
-										: reported.sqlstate === sqlstates.integrityConstraintViolation
-											? { kind: "statement" }
-											: reported.table !== undefined
-												? {
-														kind: "constraint",
-														table: reported.table,
-														name: defined(chosen.name, "the reported constraint")
-													}
-												: {
-														kind: "domain",
-														domain: defined(reported.dataType, "the reported data type"),
-														name: defined(chosen.name, "the reported constraint")
-													}
+									reported.sqlstate === sqlstates.integrityConstraintViolation
+										? { kind: "statement" }
+										: reported.table !== undefined
+											? {
+													kind: "constraint",
+													table: reported.table,
+													name: defined(chosen.name, "the reported constraint")
+												}
+											: {
+													kind: "domain",
+													domain: defined(reported.dataType, "the reported data type"),
+													name: defined(chosen.name, "the reported constraint")
+												}
 								for (const r of namedLaws(classified.refused)) {
 									assert.deepEqual(
 										r.by,
@@ -566,9 +535,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 									)
 								}
 								assert.deepEqual(classified.witness, meaning.witness)
-								if (reported.sqlstate === sqlstates.notNullViolation) {
-									k.note("rejected under a generated column")
-								} else if (reported.sqlstate === sqlstates.integrityConstraintViolation) {
+								if (reported.sqlstate === sqlstates.integrityConstraintViolation) {
 									k.note("rejected at a refused key")
 									if (
 										Arr.some(
@@ -617,11 +584,13 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 							case "defect":
 								assert.ok(classified.kind === "defect", `a defect, not ${classified.kind}`)
 								k.note(
-									sketch.constraint.kind === "a roster domain's check" &&
-										sketch.constraint.carrier === "bits" &&
-										sketch.owner === "the constraint's own"
-										? "defect on a bits domain"
-										: "defect on a code domain"
+									reported.sqlstate === sqlstates.notNullViolation
+										? "defect on a NOT NULL"
+										: sketch.constraint.kind === "a roster domain's check" &&
+											  sketch.constraint.carrier === "bits" &&
+											  sketch.owner === "the constraint's own"
+											? "defect on a bits domain"
+											: "defect on a code domain"
 								)
 								return
 							case "execution": {
@@ -646,17 +615,15 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 											? "execution: another class"
 											: reported.schema !== undefined && reported.schema !== schemaName
 												? "execution: another schema"
-												: state === sqlstates.notNullViolation
-													? "execution: a NOT NULL on no generated column"
-													: reported.constraint === undefined
-														? "execution: no constraint"
-														: state === sqlstates.integrityConstraintViolation
-															? sketch.detail.kind === "a refusal"
-																? "execution: a refused key no relation holds"
-																: "execution: a refusal without its DETAIL"
-															: sketch.owner === "a bits domain at a width the installation lacks"
-																? "execution: a bits domain the installation lacks"
-																: "execution: a constraint its owner lacks"
+												: reported.constraint === undefined
+													? "execution: no constraint"
+													: state === sqlstates.integrityConstraintViolation
+														? sketch.detail.kind === "a refusal"
+															? "execution: a refused key no relation holds"
+															: "execution: a refusal without its DETAIL"
+														: sketch.owner === "a bits domain at a width the installation lacks"
+															? "execution: a bits domain the installation lacks"
+															: "execution: a constraint its owner lacks"
 								)
 								return
 							}

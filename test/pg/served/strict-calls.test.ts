@@ -1,7 +1,8 @@
 /**
  * A strict declared function's call at a NULL argument is NULL, or no row for a function of rows, without running its
- * body, on PostgreSQL 19, in its own call, in the reference's model of it, in the host's evaluation and through a
- * served program; a function called on NULL input runs its body there.
+ * body, on PostgreSQL 19, in its own call and in the reference's model of it; a function called on NULL input runs its
+ * body there. A served program's argument is never NULL: every grizzle term has a value (a closed read compiles only at
+ * a key its relation holds), so a served program calls a function at values alone, where its answer is PostgreSQL's.
  *
  * - **Property:** the box, exhausted: each function's signature (`plain`, an integer and a text; `coded`, a digest's
  *   bytea and a closed id's code), its result (a value, or rows of a heading), its language, its null input (`called`
@@ -10,23 +11,21 @@
  *   or one of two values: PostgreSQL's answer is the declaration's meaning (a strict function's at a NULL argument NULL,
  *   or no row, every other call its body's answer, its failure among them), and the reference's call of the function's
  *   model (reference/functions.ts modelledCall) is PostgreSQL's. A plain function of a value is called besides by a
- *   served program over every probe of two keys, whose filter reads the call at Pick's payload at each key, NULL at the
- *   key Pick holds no row at: the host evaluates the call grizzle checks NULL exactly where it is strict and an argument
- *   is NULL, declining every other, and the program keeps exactly the probes whose call answers a value, a strict
- *   call's NULL leaving its probe unknown, or fails as PostgreSQL's calls fail, 22004 where a function called on NULL
- *   input answers NULL.
+ *   served program over every probe of two keys and a value, which keeps the probes whose value is the call at Pick's
+ *   payload at their keys, values since Pick holds every key: the host declines every such call, PostgreSQL alone
+ *   running a body, and the program keeps at each pair of keys exactly the probe holding PostgreSQL's direct call at
+ *   its pattern.
  * - **Oracle:** PostgreSQL's own call of each installed function at literal arguments, as the owner, and the
  *   declaration's meaning: STRICT's, and the body's text read in TypeScript.
- * - **Features:** every axis of the box, each kind of call at a NULL argument, the host's NULL, a probe a strict filter
- *   leaves unknown, and a served call refused.
+ * - **Features:** every axis of the box, each kind of call at a NULL argument, and a served call at every probe.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result } from "effect"
-import { memberCalls, memberExplains } from "#adapter/db/handles.ts"
+import { Array as Arr, Effect } from "effect"
+import { memberCalls } from "#adapter/db/handles.ts"
 import {
 	anyNull,
 	byPattern,
@@ -41,10 +40,10 @@ import {
 	nameOf,
 	patterns,
 	probeFacts,
-	probePattern,
 	programOf,
 	referenceAnswer,
 	type Served,
+	servedOf,
 	type StrictFeature,
 	strictTemplate,
 	worldOf
@@ -54,7 +53,7 @@ import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-/** A strict function's call at a NULL argument is NULL or no row, its body never run, wherever it is evaluated. */
+/** A strict function's call at a NULL argument is NULL or no row, its body never run; a served call is at values. */
 export const aStrictFunctionsCallAtANullArgumentIsNullWithoutRunningItsBody = property.exhaust(
 	finite(caseGen),
 	{
@@ -103,20 +102,15 @@ export const aStrictFunctionsCallAtANullArgumentIsNullWithoutRunningItsBody = pr
 								return
 							}
 							for (const { pattern, answer } of hostAnswers(c)) {
-								const strictAtNull = c.nullInput === "strict" && anyNull(pattern)
 								assert.equal(
 									answer,
-									strictAtNull ? "null" : "declined",
-									`the host evaluates ${nameOf(c)} at ${Arr.join(Arr.map(pattern, String), ", ")} NULL exactly where it is strict and an argument is NULL`
+									"declined",
+									`the host declines ${nameOf(c)} at ${Arr.join(Arr.map(pattern, String), ", ")}, PostgreSQL alone running its body`
 								)
-								if (strictAtNull) {
-									notes.note("the host's NULL of a strict call at a NULL argument")
-								}
 							}
 							yield* loadMigrated(installed, probeFacts)
-							const expected = expectedServed(c, direct)
 							const world = worldOf(installed.declared)
-							const served: Served = yield* withServedDb(
+							const served: ReadonlyArray<Served> = yield* withServedDb(
 								installed,
 								world.server.roles.app,
 								{},
@@ -124,46 +118,26 @@ export const aStrictFunctionsCallAtANullArgumentIsNullWithoutRunningItsBody = pr
 									Effect.gen(function* () {
 										const loaded = yield* loadWithTables(programOf(c, installed.declared))
 										const run = member(loaded.members, nameOf(c))
-										const input = { params: {}, facts: {} }
-										const answered = yield* Effect.result(readOnce(memberCalls(db, run))(input))
-										if (Result.isSuccess(answered)) {
-											return {
-												kind: "kept",
-												probes: Arr.sort(
-													Arr.map(answered.success, (row) =>
-														probePattern(Reflect.get(row, "key"), Reflect.get(row, "other"))
-													),
-													byPattern
+										const answered = yield* readOnce(memberCalls(db, run))({
+											params: {},
+											facts: {}
+										})
+										return Arr.sort(
+											Arr.map(answered, (row) =>
+												servedOf(
+													Reflect.get(row, "key"),
+													Reflect.get(row, "other"),
+													Reflect.get(row, "v")
 												)
-											} satisfies Served
-										}
-										const explains = memberExplains(db, loaded.tables, run)
-										if (explains.kind !== "read") {
-											return assert.fail("a read explains as a read")
-										}
-										const ran = yield* Effect.result(explains.explainAnalyze(input))
-										return Result.isFailure(ran) &&
-											ran.failure._tag === "ReadFailure" &&
-											ran.failure.reason._tag === "ServerError"
-											? ({ kind: "refused", code: ran.failure.reason.sqlstate } satisfies Served)
-											: assert.fail(
-													`a refused call's statement raises: ${Formatter.format(answered.failure)}`
-												)
+											),
+											byPattern
+										)
 									})
 							)
-							if (served.kind === "refused") {
-								notes.note("a served call refused")
-							}
-							if (
-								c.nullInput === "strict" &&
-								served.kind === "kept" &&
-								served.probes.length < patterns.length
-							) {
-								notes.note("a strict filter leaving a probe unknown")
-							}
+							notes.note("a served call keeping PostgreSQL's answer at every probe")
 							assert.deepEqual(
 								served,
-								expected,
+								expectedServed(direct),
 								`the program over ${nameOf(c)} answers PostgreSQL's calls of it at every probe`
 							)
 						}),
@@ -184,24 +158,6 @@ export const aStrictFunctionsCallAtANullArgumentIsNullWithoutRunningItsBody = pr
 				original: "\t\t\t\t\t\tnullInput: nullInputClause[nullInputOf(fn.desc)],",
 				replacement: '\t\t\t\t\t\tnullInput: "CALLED ON NULL INPUT",',
 				why: "A strict function installs called on NULL input, so its body runs at a NULL argument: it answers 7, or fails, where STRICT answers NULL."
-			},
-			{
-				file: "packages/engine/src/lower/conservative/expr/index.ts",
-				original: '\t\texpr.nonNull === "strict" && value.args.length > 0',
-				replacement: "\t\tfalse",
-				why: "A strict call's NULL at a NULL argument is refused 22004 as a NULL its body returned, so a strict filter fails where it leaves a probe unknown."
-			},
-			{
-				file: "packages/engine/src/scalar/compute/typing.ts",
-				original: "\t\t\tnonNull: callNonNull[nullInputOf(fn.desc)],",
-				replacement: '\t\t\tnonNull: "returned",',
-				why: "A strict call is typed as one called on NULL input, never NULL, so the host declines its NULL at a NULL argument and the lowering refuses it 22004."
-			},
-			{
-				file: "packages/engine/src/scalar/compute/evaluate.ts",
-				original: "\t\t\t\t\t\treturn strictCallExpr(expr, expr.args.map(node))",
-				replacement: '\t\t\t\t\t\treturn refusedExpr("a call of a declared function")',
-				why: "The host declines a strict call at a NULL argument, whose value PostgreSQL answers NULL without running its body."
 			},
 			{
 				file: "test/support/oracle/reference/functions.ts",

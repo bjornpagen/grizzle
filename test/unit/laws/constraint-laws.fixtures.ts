@@ -5,7 +5,7 @@ import { Array as Arr } from "effect"
 import { installationWitness } from "#adapter/served/refusals.ts"
 import type { WrittenAt } from "#adapter/witness/classify.ts"
 import { noLevelAbove } from "#adapter/witness/keylaw.ts"
-import { type GeneratedLawId, type LawId, StoredRelationName } from "#compiler/core/ids.ts"
+import { type LawId, StoredRelationName } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import type { ConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
@@ -97,7 +97,7 @@ export const refusedIds = (
 	artifacts: SchemaArtifacts,
 	table: string,
 	constraint: string
-): ReadonlyArray<LawId | GeneratedLawId> => {
+): ReadonlyArray<LawId> => {
 	const classify = installationWitness(artifacts, noLevelAbove).classify
 	const outcome = classify(
 		serverError({

@@ -336,9 +336,9 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 				{
 					file: "packages/engine/src/runtime/write/fill.ts",
 					original:
-						'\t\t\treturn drawnValue(row, column, row.place.kind === "member" ? row.place.at : 0)',
+						'\t\t\treturn drawnValue(column, row.place.kind === "member" ? row.place.at : 0)',
 					replacement:
-						'\t\t\treturn drawnValue(row, column, row.place.kind === "member" ? row.place.at + 1 : 0)',
+						'\t\t\treturn drawnValue(column, row.place.kind === "member" ? row.place.at + 1 : 0)',
 					why: "The walk draws an ordered member's index one past its slot: the first insert stores each member at the slot after the reference writer's, and the family's bound CHECK (i < n) refuses its last member (23514)."
 				},
 				{

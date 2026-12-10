@@ -90,7 +90,6 @@ export type IdentityKind =
 	| "law"
 	| "patternLaw"
 	| "variantLaw"
-	| "generatedLaw"
 	| "login"
 	| "role"
 	| "roleSchema"
@@ -181,12 +180,6 @@ type RaisedLawKind = "law" | "patternLaw" | "variantLaw" | "sealLaw"
  * (types/changeset Law).
  */
 export type LawId = Identifier<RaisedLawKind>
-/**
- * A generated field's law's identifier: its column's NOT NULL refuses the law, and no constraint, function or
- * fingerprinted part of a snapshot names it. An outcome names it beside the law's description (types/changeset
- * RefusedLaw), as it names a LawId.
- */
-export type GeneratedLawId = Identifier<"generatedLaw">
 /**
  * The table of a stored relation, the domain of a roster, the table of a stored derived relation, a relation's
  * whole view, which every role holding it whole reads it through, or a role's query entry's view.

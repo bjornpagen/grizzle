@@ -41,14 +41,17 @@ import { Id } from "#test/support/ids.ts"
 import { checking } from "#test/support/policy.ts"
 import { descOf, parsedOf, uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
-/** The kinds Weights gives a weight; `unweighed` is the kind it lacks. */
-const Kind = closed.ordered("Kind", ["light", "unweighed"] as const)
+/** The kinds Weights gives a weight, every one of them. */
+const Kind = closed.ordered("Kind", ["light", "heavy"] as const)
 
 const Weights = closed.relation(
 	"Weights",
 	{ kind: closedId(Kind), weight: int8 },
 	["kind"],
-	[{ kind: "light", weight: 1n }]
+	[
+		{ kind: "light", weight: 1n },
+		{ kind: "heavy", weight: 2n }
+	]
 )
 
 const tallKey = Symbol("RefusalTall")
@@ -63,28 +66,28 @@ const smallintMost = 32767
  * Where a value past its column's carrier is drawn, each read by an owner's generated field `g`:
  * - `count`: an ordered family's count over Tall, its owner inserted with its members nested, which the walk draws;
  *   each member copies `g`, so the walk evaluates `g` over the count as it fills the first member; a member's own
- *   generated `w` is NULL at the kind Weights lacks;
+ *   generated `w` is its kind's weight;
  * - `fold end`: a counted family's sum of its members' quantities, its owner inserted beside its members' puts, which
- *   the owner's fresh fill draws, `g` over the sum among the columns it draws, NULL at the kind Weights lacks.
+ *   the owner's fresh fill draws, `g` over the sum among the columns it draws.
  */
 const places = ["count", "fold end"] as const
 
 type Place = (typeof places)[number]
 
-/** Where an owner with a generated field of no value, its own or its member's, stands beside the owner past the carrier,
- * in their key order: none, before, after. */
-const nulls = ["none", "before", "after"] as const
+/** Where an owner whose every field fills, one heavy member its own, stands beside the owner past the carrier, in
+ * their key order: none, before, after. */
+const neighbours = ["none", "before", "after"] as const
 
-type NullAt = (typeof nulls)[number]
+type NeighbourAt = (typeof neighbours)[number]
 
 interface RefusalCase {
 	readonly place: Place
-	readonly nullAt: NullAt
+	readonly neighbour: NeighbourAt
 }
 
 export const caseGen: Gen<RefusalCase> = (source) => ({
 	place: source.draw(element(places)),
-	nullAt: source.draw(element(nulls))
+	neighbour: source.draw(element(neighbours))
 })
 
 const Owner = relation.generated("Owner", { id: Id, n: drawn(Tall, tallKey) }, ["id"], (r) => ({
@@ -142,13 +145,13 @@ const foldSchema = schema(
 const half = 2n ** 62n
 
 /**
- * A case's ChangeSet: the owner past the carrier at key 1 or 2, weighed, and where the case has one, an owner with one
- * member at the other key, of the kind Weights lacks.
+ * A case's ChangeSet: the owner past the carrier at key 1 or 2, and where the case has one, an owner with one heavy
+ * member at the other key, whose every field fills.
  */
 const changeOf = (c: RefusalCase): { readonly schema: FixtureSchema; readonly value: unknown } => {
-	const past = c.nullAt === "before" ? uuidOf(2) : uuidOf(1)
-	const unweighed = c.nullAt === "before" ? uuidOf(1) : uuidOf(2)
-	const withNull = c.nullAt !== "none"
+	const past = c.neighbour === "before" ? uuidOf(2) : uuidOf(1)
+	const beside = c.neighbour === "before" ? uuidOf(1) : uuidOf(2)
+	const withNeighbour = c.neighbour !== "none"
 	switch (c.place) {
 		case "count": {
 			const owners = [
@@ -159,7 +162,7 @@ const changeOf = (c: RefusalCase): { readonly schema: FixtureSchema; readonly va
 						kind: "light"
 					}))
 				},
-				...(withNull ? [{ id: unweighed, n: [{ id: uuidOf(99), kind: "unweighed" }] }] : [])
+				...(withNeighbour ? [{ id: beside, n: [{ id: uuidOf(99), kind: "heavy" }] }] : [])
 			]
 			return {
 				schema: countSchema,
@@ -169,12 +172,12 @@ const changeOf = (c: RefusalCase): { readonly schema: FixtureSchema; readonly va
 		case "fold end": {
 			const accounts = [
 				{ id: past, kind: "light" },
-				...(withNull ? [{ id: unweighed, kind: "unweighed" }] : [])
+				...(withNeighbour ? [{ id: beside, kind: "heavy" }] : [])
 			]
 			const facts = [
 				{ id: uuidOf(100), owner: past, qty: half },
 				{ id: uuidOf(101), owner: past, qty: half },
-				...(withNull ? [{ id: uuidOf(99), owner: unweighed, qty: 0n }] : [])
+				...(withNeighbour ? [{ id: uuidOf(99), owner: beside, qty: 0n }] : [])
 			]
 			return {
 				schema: foldSchema,
@@ -216,5 +219,5 @@ export const bindOutcome = (c: RefusalCase) =>
 export type RefusalSituation =
 	| "a count past its carrier, read by a generated field"
 	| "a fold's end past its carrier, read by a generated field"
-	| "a generated field with no value before it"
-	| "a generated field with no value after it"
+	| "an owner whose every field fills before it"
+	| "an owner whose every field fills after it"

@@ -75,6 +75,7 @@ export const Num: NumApi = Object.freeze<NumApi>({
 export const Logic: LogicApi = Object.freeze<LogicApi>({
 	cond: (p, then, otherwise) => C.cond(p, then, otherwise),
 	when: (guard, then, otherwise) => C.when(guard, then(guard[guarded]), otherwise),
+	whenHolds: (guard, then, otherwise) => C.whenHolds(guard, then(guard[guarded]), otherwise),
 	not: (p) => C.not(p),
 	and: (ps) => C.and(ps),
 	or: (ps) => C.or(ps),

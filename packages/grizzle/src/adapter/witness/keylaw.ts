@@ -2,7 +2,6 @@ import * as Arr from "effect/Array"
 import type { AboveLaw, RecordedLaw, RefusedLaw } from "#compiler/plan/change.ts"
 import type {
 	Codebook,
-	ColumnIdent,
 	ConstraintLaws,
 	ConstraintName,
 	ConstraintOwner,
@@ -13,7 +12,7 @@ import type {
 	RosterCodec,
 	StoredRelationName
 } from "#compiler/plan/common.ts"
-import { defect, lawsOfConstraint, namedGenerated, namedLaw } from "#compiler/plan/runtime.ts"
+import { defect, lawsOfConstraint, namedLaw } from "#compiler/plan/runtime.ts"
 import type { DescribedLaw, ServedKeyLaws, ServedSnapshot } from "#compiler/plan/serve.ts"
 
 /** The names a violation reports, as the wire admitted them (wire/failure.ts serverFailure). */
@@ -85,12 +84,6 @@ export interface KeyLaws {
 	readonly raised: ReadonlyMap<ConstraintName, DescribedLaw>
 	/** The roster domain `domain` is, the installation's; undefined for any other domain. */
 	readonly rosterDomainOf: (domain: DomainName) => RosterDomain | undefined
-	/**
-	 * The generated field a column of a table is, as an outcome names its law (types/changeset Law `generated`), with
-	 * its identity, refused by the column's NOT NULL: what a NOT NULL violation on it, which only its generation
-	 * expression's NULL raises, breaks; undefined for any other column.
-	 */
-	readonly generatedOf: (table: RelationIdent, column: ColumnIdent) => RefusedLaw | undefined
 	/** A refusal the host decides, named as PostgreSQL's refusal of the same write would name it (HostRefusal). */
 	readonly hostRefused: (refusal: HostRefusal) => RefusedLaw
 }
@@ -98,17 +91,13 @@ export interface KeyLaws {
 /**
  * A refusal the host decides before any write statement, as PostgreSQL would refuse the same write: a same-key conflict
  * among the facts a ChangeSet adds to a stored relation, by the relation's declared name and the key's law, which the
- * key's UNIQUE constraint on the relation's table refuses; or a row whose generated field has no value, by the
- * relation's and the field's declared names, which the field's column's NOT NULL refuses.
+ * key's UNIQUE constraint on the relation's table refuses.
  */
-export type HostRefusal =
-	| {
-			readonly kind: "key"
-			readonly relation: StoredRelationName
-			readonly law: LawId
-			readonly described: RecordedLaw
-	  }
-	| { readonly kind: "generated"; readonly relation: StoredRelationName; readonly field: string }
+export interface HostRefusal {
+	readonly relation: StoredRelationName
+	readonly law: LawId
+	readonly described: RecordedLaw
+}
 
 /**
  * Every law one native constraint on a table can report: of the Db's own levels, a table constraint's or a trigger's,
@@ -247,17 +236,6 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 		rosters.set(named.code, { carrier: "code", codec })
 		rosters.set(named.bits, { carrier: "bits", codec })
 	}
-	const generated = new Map<RelationIdent, Map<ColumnIdent, RefusedLaw>>()
-	const generatedFields = new Map<string, Map<string, RefusedLaw>>()
-	for (const { table, column, law, id } of data.generated) {
-		const refused: RefusedLaw = {
-			law: namedGenerated(law),
-			id,
-			by: { kind: "notNull", table, column }
-		}
-		ownedBy(generated, table).set(column, refused)
-		ownedBy(generatedFields, law.relation).set(law.field, refused)
-	}
 	/** Each written table's relation, by the table: what a row check above over that relation is installed on. */
 	const relationOf = new Map(
 		Arr.map([...data.tables], ([relation, table]) => [table, relation] as const)
@@ -304,30 +282,15 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 		return table
 	}
 	const hostRefused = (refusal: HostRefusal): RefusedLaw => {
-		switch (refusal.kind) {
-			case "key": {
-				const table = tableOf(refusal.relation)
-				const name = discharging.get(table)?.get(refusal.law)
-				if (name === undefined) {
-					defect(
-						`the installation installs a constraint of ${table} for its key law ${refusal.law}`
-					)
-				}
-				return {
-					law: namedLaw(refusal.described),
-					id: refusal.law,
-					by: { kind: "constraint", table, name }
-				}
-			}
-			case "generated": {
-				const refused = generatedFields.get(refusal.relation)?.get(refusal.field)
-				if (refused === undefined) {
-					defect(
-						`the installation holds the generated field ${refusal.relation}.${refusal.field}, whose row the host filled`
-					)
-				}
-				return refused
-			}
+		const table = tableOf(refusal.relation)
+		const name = discharging.get(table)?.get(refusal.law)
+		if (name === undefined) {
+			defect(`the installation installs a constraint of ${table} for its key law ${refusal.law}`)
+		}
+		return {
+			law: namedLaw(refusal.described),
+			id: refusal.law,
+			by: { kind: "constraint", table, name }
 		}
 	}
 	return {
@@ -342,7 +305,6 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 			Arr.map(data.theoryLaws, (l): readonly [ConstraintName, DescribedLaw] => [l.law, l])
 		),
 		rosterDomainOf: (domain) => rosters.get(domain),
-		generatedOf: (table, column) => generated.get(table)?.get(column),
 		hostRefused
 	}
 }

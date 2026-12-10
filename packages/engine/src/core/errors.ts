@@ -299,7 +299,7 @@ const boundText = (bound: CompileBound): string => {
  * parse's lexical form, a regex function's subject within the bytes PostgreSQL's regex engine reads, an instant within
  * PostgreSQL's timestamptz range.
  */
-export type PreconditionKind =
+export type ScalarPrecondition =
 	| "nonzero"
 	| "nonnegative"
 	| "finite"
@@ -313,6 +313,9 @@ export type PreconditionKind =
 	| "lexical"
 	| "bounded"
 	| "clock"
+
+/** A precondition of a partial operation: a scalar operation's (ScalarPrecondition), or a closed read's, its key held. */
+export type PreconditionKind = ScalarPrecondition | "held"
 
 /**
  * The test a PartialOperation's guard puts in Logic.when over its operand, which fits the operand's type: over a
@@ -349,6 +352,7 @@ export type GuardTest =
 	| { readonly kind: "integral"; readonly target: string }
 	| { readonly kind: "typed" }
 	| { readonly kind: "proves"; readonly domain: string }
+	| { readonly kind: "has"; readonly relation: string }
 
 /**
  * The Logic.when to write around `operation`, its test `check` over the operand: its branch binds the operand, proved,
@@ -415,6 +419,8 @@ const remedyText = (
 			return `use a value whose type has no fraction digits (an integer, numeric(p, 0) or an exact integer), or the text ${operand} was parsed from cast into ${remedy.target} itself, Logic.when(Text.matches(text, lexicalForm(${remedy.target})), (t) => Type.cast(t, ${remedy.target}), <your value>) over that text: no guard bounds ${operand}'s fraction digits, and nothing rounds into ${remedy.target}`
 		case "typed":
 			return `use a value of the target's type, a parameter its binding checks or a literal its admission judges: no scalar test over ${operand}'s type proves the target's domain`
+		case "has":
+			return `guard it: Logic.whenHolds(${remedy.relation}.has(${operand}), () => <the predicate over ${operation}>, <what holds where the key is absent>) in a predicate, Logic.when(${remedy.relation}.has(${operand}), () => ${operation}, <your value>) in a term, or read it at a key whose every value ${remedy.relation}'s rows hold`
 	}
 }
 
@@ -446,6 +452,8 @@ const preconditionText = (kind: PreconditionKind, operand: string): string => {
 			return `${operand} is at most ${regexTextMaxBytes} UTF-8 bytes, the longest text PostgreSQL's regex engine reads`
 		case "clock":
 			return `${operand} is an instant PostgreSQL's timestamptz holds, in milliseconds since the Unix epoch`
+		case "held":
+			return `the key ${operand} is one its closed relation holds`
 	}
 }
 

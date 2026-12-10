@@ -16,8 +16,8 @@ const tiers = ["low", "mid", "high"] as const
 
 type TierHandle = (typeof tiers)[number]
 
-/** Each tier's rate, as Rate holds it: high holds none, so a high row's rate has no value. */
-const rates: Readonly<Record<TierHandle, number | undefined>> = { low: 1, mid: 2, high: undefined }
+/** Each tier's rate, as Rate holds it: Rate holds every tier, so `Rate.at("rate", r.tier)` is total over a row. */
+const rates: Readonly<Record<TierHandle, number>> = { low: 1, mid: 2, high: 3 }
 
 const Tier = closed.ordered("Tier", tiers)
 
@@ -27,7 +27,8 @@ const Rate = closed.relation(
 	["tier"],
 	[
 		{ tier: "low", rate: 1 },
-		{ tier: "mid", rate: 2 }
+		{ tier: "mid", rate: 2 },
+		{ tier: "high", rate: 3 }
 	]
 )
 
@@ -145,7 +146,7 @@ export type Write =
 	| { readonly target: "Spot"; readonly op: "insert" | "put" }
 
 type Case = Write & {
-	/** The rows stored before the write: lawful, at distinct keys and numerals, of tiers Rate holds. */
+	/** The rows stored before the write: lawful, at distinct keys and numerals. */
 	readonly stored: ReadonlyArray<Row>
 	/** The rows the write's query delivers. */
 	readonly source: Arr.NonEmptyReadonlyArray<Row>
@@ -157,18 +158,16 @@ const writeGen: Gen<Write> = (source) =>
 		? { target: "Item", op: "insert" }
 		: { target: "Spot", op: source.draw(element(["insert", "put"] as const)) }
 
-const rowGen =
-	(tierGen: Gen<TierHandle>): Gen<Row> =>
-	(source) => ({
-		id: source.draw(int(1, 3)),
-		v: BigInt(source.draw(int(0, 2))),
-		tier: source.draw(tierGen),
-		k: source.draw(element(numerals))
-	})
+const rowGen: Gen<Row> = (source) => ({
+	id: source.draw(int(1, 3)),
+	v: BigInt(source.draw(int(0, 2))),
+	tier: source.draw(element(tiers)),
+	k: source.draw(element(numerals))
+})
 
 /**
- * Stored rows at distinct keys and numerals by construction, of tiers Rate holds: the keys drawn as a sequence of
- * distinct ids, and as many distinct numerals, paired in order.
+ * Stored rows at distinct keys and numerals by construction: the keys drawn as a sequence of distinct ids, and as many
+ * distinct numerals, paired in order.
  */
 const storedGen: Gen<ReadonlyArray<Row>> = (source) => {
 	const ids = source.draw(shuffled([1, 2, 3], { min: 0, max: 3 }))
@@ -176,7 +175,7 @@ const storedGen: Gen<ReadonlyArray<Row>> = (source) => {
 	return Arr.zipWith(ids, ks, (id, k) => ({
 		id,
 		v: BigInt(source.draw(int(0, 2))),
-		tier: source.draw(element(["low", "mid"] as const)),
+		tier: source.draw(element(tiers)),
 		k
 	}))
 }
@@ -187,8 +186,8 @@ const anyCaseGen: Gen<Case> = (source) => {
 	const stored = source.draw(storedGen)
 	/** A source row: a fresh one, or, half the time, a repeat of a stored one. */
 	const row: Gen<Row> = Arr.isReadonlyArrayNonEmpty(stored)
-		? oneOf([rowGen(element(tiers)), element(stored)])
-		: rowGen(element(tiers))
+		? oneOf([rowGen, element(stored)])
+		: rowGen
 	const first = source.draw(row)
 	const more = source.draw(array(row, { min: 0, max: 2 }))
 	return { ...write, stored, source: [first, ...more] }
@@ -196,9 +195,9 @@ const anyCaseGen: Gen<Case> = (source) => {
 
 /**
  * A case the write applies and that changes a row: up to two stored rows, and one source row at an id and a numeral no
- * stored row holds, of a tier Rate holds, so no law refuses it. Any case reaches it about one time in sixty (a fresh
- * row's id and numeral each clear of the stored rows', its tier one Rate holds), so a run of the property's budget may
- * meet none at a relation and operation.
+ * stored row holds, so no law refuses it. Any case reaches it rarely (a fresh row's id and numeral each clear of the
+ * stored rows', and no second source row at its id or numeral), so a run of the property's budget may meet none at a
+ * relation and operation.
  */
 const freshCaseGen: Gen<Case> = (source) => {
 	const write = source.draw(writeGen)
@@ -207,7 +206,7 @@ const freshCaseGen: Gen<Case> = (source) => {
 	const rows = Arr.zipWith(ids, ks, (id, k) => ({
 		id,
 		v: BigInt(source.draw(int(0, 2))),
-		tier: source.draw(element(["low", "mid"] as const)),
+		tier: source.draw(element(tiers)),
 		k
 	}))
 	const [first, ...stored] = nonEmpty(rows, "a fresh case's rows, one id at least")
@@ -244,9 +243,6 @@ export const expectedOf = (c: Case): Expected => {
 	if (Arr.some(source, (a) => Arr.some(source, (b) => a.id === b.id && !sameRow(a, b)))) {
 		laws.push("primaryKey")
 	}
-	if (Arr.some(source, (r) => rates[r.tier] === undefined)) {
-		laws.push("generated")
-	}
 	if (
 		c.op === "insert" &&
 		Arr.some(source, (r) => Arr.some(c.stored, (s) => s.id === r.id && !sameRow(r, s)))
@@ -280,7 +276,7 @@ export type Feature =
 	| "Item insert applied"
 	| "Spot insert applied"
 	| "Spot put applied"
-	| `refused by ${"primaryKey" | "generated" | "key"}`
+	| `refused by ${"primaryKey" | "key"}`
 	| "an unchanged write"
 
 /** The situation of a write applied. */

@@ -19,7 +19,7 @@ import { isSha256Text } from "#compiler/core/digest.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { FunctionDigest } from "#compiler/core/fingerprint.ts"
-import type { FunctionNullInput, FunctionVolatility } from "#compiler/core/function.ts"
+import type { FunctionVolatility } from "#compiler/core/function.ts"
 import type { IdentityValue } from "#compiler/core/identity.ts"
 import { ExprId, type NodeId, type ParamId } from "#compiler/core/ids.ts"
 import { type Comparator, compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
@@ -401,20 +401,6 @@ export interface CalledFunction {
 	readonly definition: FunctionDigest
 }
 
-/**
- * A declared function's call's non-null proof, by its function's null input (core/function.ts FunctionNullInput):
- * `returned`, a function called on NULL input, whose NULL value is refused where it is returned, so the call is never
- * NULL; `strict`, a strict function, NULL exactly where an argument is NULL, as every strict operation is.
- */
-export const callNonNulls = ["returned", "strict"] as const
-export type CallNonNull = (typeof callNonNulls)[number]
-
-/** A call's non-null proof by its function's null input (CallNonNull). */
-export const callNonNull: { readonly [N in FunctionNullInput]: CallNonNull } = {
-	called: "returned",
-	strict: "strict"
-}
-
 /** The free parameters and source nodes an expression reads, transitively ("dependencies"). */
 export interface ExprDeps {
 	readonly params: ReadonlyArray<ParamId>
@@ -572,14 +558,14 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 	| {
 			/**
 			 * C.at(field, t…): the payload field `field` of the closed relation `relation` at the key its arguments are, one
-			 * per key field in key order. A key the relation holds no tuple at reads NULL, never a value of the type: the
-			 * reader refuses it, IS TRUE in a predicate and NOT NULL in a generated column, so absence is no value.
+			 * per key field in key order. It is total: compilation admits it only at a key the relation is proved to hold
+			 * (scalar/compute/typing.ts heldKey), so it reads a row's payload, NULL only where a key argument is.
 			 */
 			readonly kind: "closedAt"
 			readonly relation: string
 			readonly field: string
 			readonly args: NonEmptyReadonlyArray<R["expr"]>
-			readonly nonNull: "absentRefused"
+			readonly nonNull: "strict"
 	  }
 	| {
 			/**
@@ -608,11 +594,9 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 			/**
 			 * Fn.call(f, args) of a declared function `function` that returns a value: its value at its arguments, one
 			 * per declared argument in declared order, each passed at its declared type's base (`params`), and its value
-			 * of its declared type, which the lowering casts it to. Its non-null proof is its function's null input
-			 * (CallNonNull): a function called on NULL input runs its body at every argument and a NULL value is refused
-			 * where it is returned, so the value is never NULL ("returned"); a strict one's value is NULL exactly where
-			 * an argument is, its body never run there, and a NULL it returns at values is refused ("strict"). PostgreSQL
-			 * alone runs a body, so a host evaluator reads a strict call's value at a NULL argument alone. Its volatility
+			 * of its declared type, which the lowering casts it to. Its non-null proof is its refusal ("returned"): every
+			 * argument is a value, as every term is, so the function's body runs, whatever its null input, and a NULL
+			 * value is refused where it is returned. PostgreSQL alone runs a body. Its volatility
 			 * is its function's, an immutable or a stable one: a term is a function of its operands, so a volatile
 			 * function is called as a source alone.
 			 */
@@ -620,7 +604,7 @@ export type ExprSpecOver<R extends ArgKinds> = { readonly type: ScalarType } & (
 			readonly function: CalledFunction
 			readonly params: ReadonlyArray<ScalarType>
 			readonly args: ReadonlyArray<R["expr"]>
-			readonly nonNull: CallNonNull
+			readonly nonNull: "returned"
 			readonly volatility: Volatility
 	  }
 )
@@ -655,8 +639,8 @@ export const storedColumn = (node: NodeId, name: FieldName, type: ScalarType): E
  * expressions, its output descriptor, its non-null proof, its volatility, and its dependencies. No node raises on a
  * value its operands admit: the registry's Totality of its overload says how it is defined on every one, and the
  * scalar lowering emits a partial overload only with the proof of its precondition.
- * There is no NULL literal, no COALESCE and no NULLIF node: absence is zero rows. The one value that may be absent is a
- * closed relation's application at a key it holds no tuple at (closedAt), which its reader refuses.
+ * There is no NULL literal, no COALESCE and no NULLIF node: absence is zero rows, and a closed relation's
+ * application (closedAt) reads only a key the relation is proved to hold.
  *
  * An expression holds its arguments themselves: one frozen tree, shared by every node that reads it. A column reference
  * names the node whose heading supplies the column, a name compared and never followed, so an expression is meaningful

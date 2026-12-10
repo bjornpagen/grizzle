@@ -1,7 +1,7 @@
 /** What the properties of operators.test.ts read: its spaces, models and helpers. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { agree, exact } from "@bjornpagen/testing/oracle"
 import type { Case } from "@bjornpagen/testing/property"
@@ -27,7 +27,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import { computeCore as C } from "#compiler/scalar/compute/builders.ts"
-import { compiledExpr, sqlNull, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import { compiledExpr, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { type NativeOp, nativeOps } from "#compiler/scalar/compute/registry.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { generatedField, generatedRelation } from "#compiler/schema/relation.ts"
@@ -64,7 +64,6 @@ import {
 	sortOf,
 	type NullTerm,
 	type Trace,
-	type Truth,
 	truthSql,
 	type Val,
 	type World,
@@ -74,19 +73,21 @@ import { checking, owning } from "#test/support/policy.ts"
 import type { CaseSession } from "#test/support/substrate/session.ts"
 import { upTo } from "#test/support/up-to.ts"
 
-/** The world every case reads: Pick holds k0 and k1, two payloads apart in every field, and no row at k2. */
+/**
+ * The world every case reads: Pick holds k0 and k1, two payloads apart in every field, the first's integer 0, so a
+ * divisor read at k0 is zero; Wt, Succ and Next a row at every flag, which no case reads but Next's.
+ */
 const world: World = {
-	kinds: 3,
+	kinds: 2,
 	flags: 2,
 	pick: [
 		{ flag: 0, n: 0, d: -5, t: "a", b: true, x: 0.5, y: 1.5 },
-		{ flag: 1, n: 2, d: 15, t: "ab", b: false, x: Number.NaN, y: Number.POSITIVE_INFINITY },
-		undefined
+		{ flag: 1, n: 2, d: 15, t: "ab", b: false, x: Number.NaN, y: Number.POSITIVE_INFINITY }
 	],
-	weight: [undefined, undefined],
-	succ: [undefined, undefined],
+	weight: [0, 0],
+	succ: [0, 0],
 	next: [[1], [0, 1]],
-	allowed: [[], [], []]
+	allowed: [[], []]
 }
 
 /** The one row the cases are evaluated at: no case reads it. */
@@ -104,13 +105,10 @@ const row: Item = {
 	s: [0, 1]
 }
 
-/** An operand slot: the first value, the second, or NULL. */
-type Slot = 0 | 1 | 2
+/** An operand slot: the first value or the second, Pick's payload at k0 or at k1. */
+type Slot = 0 | 1
 
-const slotGen: Gen<Slot> = (s) => {
-	const slot = s.draw(int(0, 2))
-	return slot === 0 ? 0 : slot === 1 ? 1 : 2
-}
+const slotGen: Gen<Slot> = (s) => (s.draw(int(0, 1)) === 0 ? 0 : 1)
 
 const keyOf = (slot: Slot): KindKey => ({ k: "handle", code: slot })
 
@@ -146,7 +144,7 @@ const slotTerm = (sort: Sort, slot: Slot): NullTerm => {
 	}
 }
 
-/** A predicate that is true, false or unknown by the slot: Pick's boolean compared with true. */
+/** A predicate that is true or false by the slot: Pick's boolean compared with true. */
 const slotTruth = (slot: Slot): Pred => ({
 	p: "cmp",
 	op: "eq",
@@ -323,7 +321,7 @@ type Expression =
 
 /** A case's expression over its slots. */
 const expressionOf = ({ operation, slots }: OperatorCase): Expression => {
-	const [a = 2, b = 2, c = 2] = slots
+	const [a = 0, b = 0, c = 0] = slots
 	const pred = (p: Pred): Expression => ({ kind: "pred", pred: p })
 	const term = (t: NullTerm): Expression => ({ kind: "term", term: t })
 	switch (operation.form) {
@@ -453,16 +451,12 @@ const checkedPred = (e: Extract<Expression, { readonly kind: "pred" | "term" }>)
 export type Feature =
 	| Family
 	| Decision
-	| "a NULL operand"
-	| "no NULL operand"
 	| `a ${RoundingPosition} refuses a rounding`
 	| "the host declines a rounding"
-	| "a rounding of NULL is NULL"
 
 /** A trace noting each family and decision a case reaches. */
 const tracing = (c: Case<Feature>): Trace => ({
 	reached: (family) => c.note(family),
-	source: () => c.note("a NULL operand"),
 	decided: (decision) => c.note(decision)
 })
 
@@ -610,20 +604,12 @@ const roundingSchemas = (
 	]
 }
 
-/** A rounding's value in plain SQL, over Pick's numeric at the slot's kind: NULL at k2. */
-const roundingSql = (op: Rounding, slot: Slot): string =>
-	`((${op}((SELECT p.d FROM pick p WHERE p.kind = ${slot})${scaled[op] ? ", 1" : ""}) * 10)::bigint)::text`
-
 /**
  * A rounding of a slot: a check that states it is refused where the host would evaluate it, as UnsupportedOperation;
  * and the host's evaluator, over the registry's node of it at a column holding the slot's value, claims no value for
- * it but NULL's, PostgreSQL's NULL of a NULL operand.
+ * it, declining it as unsupported.
  */
-const roundingCase = (
-	owner: CaseSession,
-	e: Extract<Expression, { readonly kind: "rounding" }>,
-	c: Case<Feature>
-) =>
+const roundingCase = (e: Extract<Expression, { readonly kind: "rounding" }>, c: Case<Feature>) =>
 	Effect.gen(function* () {
 		const read: NullTerm = { t: "at", field: "d", key: keyOf(e.slot) }
 		const rounded = (r: Row): unknown => {
@@ -686,32 +672,26 @@ const roundingCase = (
 			},
 			ExprId("rounded")
 		)
-		const payload = world.pick[e.slot]
+		const payload = defined(world.pick[e.slot], "Pick's payload at the slot's kind")
 		const table = predicateTable(node)
 		const host = compiledExpr(table)(
 			{
 				value: undefined,
-				column: (ref) =>
-					ref.name !== "d" ? undefined : payload === undefined ? sqlNull : decimalOf(payload.d),
+				column: (ref) => (ref.name !== "d" ? undefined : decimalOf(payload.d)),
 				closed: () => undefined,
 				param: noParamLeaf
 			},
 			ProgramPatterns.of(tablePatterns(table))
 		)
-		const rows = yield* owner.values(worldSql(world, [[0, row]], [roundingSql(e.op, e.slot)]), [])
-		const postgres = parseAnswer("num", rows[0]?.[1])
-		const hostAnswer: Val | string | null = host.ok
+		const hostAnswer: Val | string = host.ok
 			? fromHost("num", host.value)
 			: host.error.kind === "unsupported"
 				? "declined"
 				: `no value: ${Formatter.format(host.error)}`
-		c.note(postgres === null ? "a rounding of NULL is NULL" : "the host declines a rounding")
-		yield* agree<Val | string | null>(
+		c.note("the host declines a rounding")
+		yield* agree<Val | string>(
 			[
-				[
-					`the host's specification for ${Formatter.format(e)}: PostgreSQL's NULL, and no other value`,
-					postgres === null ? null : "declined"
-				],
+				[`the host's specification for ${Formatter.format(e)}: declined, no value`, "declined"],
 				["grizzle's host evaluator", hostAnswer]
 			],
 			exact
@@ -722,7 +702,7 @@ export const operatorCase = (owner: CaseSession, oc: OperatorCase, c: Case<Featu
 	Effect.gen(function* () {
 		const e = expressionOf(oc)
 		if (e.kind === "rounding") {
-			return yield* roundingCase(owner, e, c)
+			return yield* roundingCase(e, c)
 		}
 		const pred = checkedPred(e)
 		const model = modelOf(pred)
@@ -750,14 +730,11 @@ export const operatorCase = (owner: CaseSession, oc: OperatorCase, c: Case<Featu
 			[]
 		)
 		const text = read[0]?.[1]
-		const postgres: Val | Truth = e.kind === "pred" ? parseTruth(text) : parseAnswer(sort, text)
+		const postgres: Val = e.kind === "pred" ? parseTruth(text) : parseAnswer(sort, text)
 		const trace = tracing(c)
 		const modelled =
 			e.kind === "pred" ? evalPred(world, row, e.pred, trace) : evalTerm(world, row, e.term, trace)
-		if (!oc.slots.includes(2)) {
-			c.note("no NULL operand")
-		}
-		yield* agree<Val | Truth | string>(
+		yield* agree<Val | string>(
 			[
 				[`PostgreSQL's ${Formatter.format(oc)}`, postgres],
 				["the model of language.ts", modelled],

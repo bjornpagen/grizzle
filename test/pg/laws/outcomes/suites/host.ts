@@ -55,11 +55,11 @@ import { withLayer } from "#test/support/with-layer.ts"
 const tiers = ["bronze", "silver", "gold"] as const
 type TierHandle = (typeof tiers)[number]
 
-/** Each tier's rate, as the closed relation Rate holds it: gold holds none, so a gold account's rate is NULL. */
-const rates: Readonly<Record<TierHandle, number | undefined>> = {
+/** Each tier's rate, as the closed relation Rate holds it, one at every tier: gold's is Units' bound. */
+const rates: Readonly<Record<TierHandle, number>> = {
 	bronze: 100,
 	silver: 500,
-	gold: undefined
+	gold: 1000
 }
 
 const Tier = closed.ordered("Tier", tiers)
@@ -69,7 +69,8 @@ const Rate = closed.relation(
 	["tier"],
 	[
 		{ tier: "bronze", rate: 100 },
-		{ tier: "silver", rate: 500 }
+		{ tier: "silver", rate: 500 },
+		{ tier: "gold", rate: 1000 }
 	]
 )
 const unitsKey = Symbol("Units")
@@ -129,8 +130,7 @@ const lawOf = {
 		relation: "Account",
 		field: "alias",
 		patterns: [{ source: codeSource, flags: "u" }]
-	}),
-	rate: derivedLaw({ kind: "generated", relation: "Account", field: "rate" })
+	})
 } as const satisfies Readonly<Record<string, Law>>
 type Broken = keyof typeof lawOf
 
@@ -234,13 +234,12 @@ const one = (account: Gen<Stated>): Gen<AccountCase> => writeOf((source) => [sou
  * The case a witness whose turn aims at a situation draws (aimed), each a write constructed to reach it, where a drawn
  * write meets it seldom: four drawn accounts are rarely all inside every rule, and the pattern's and Units' domains,
  * which PostgreSQL meets as it casts a row, refuse most drawn accounts before any row CHECK is read. One account
- * breaking each rule alone (gold's rate, NULL, refused by the generated column's NOT NULL), the code and the alias
+ * breaking each rule alone, the code and the alias
  * both, two row CHECKs at once (past its rate, its vectors alike), one to four accounts inside every rule, and two
  * accounts breaking one rule.
  */
 const accountAims = {
 	accepted: writeOf(array(lawful, { min: 1, max: 4 })),
-	"refused by rate": one(accountGen("gold", withinBronze, inPattern, inPattern, "apart")),
 	"refused by units": one(accountGen("bronze", pastUnits, inPattern, inPattern, "apart")),
 	"refused by positive": one(accountGen("bronze", notPositive, inPattern, inPattern, "apart")),
 	"refused by withinRate": one(accountGen("bronze", pastBronze, inPattern, inPattern, "apart")),
@@ -291,8 +290,6 @@ const brokenOf = (law: Law): Broken | undefined => {
 					: law.field === "alias"
 						? "alias"
 						: undefined
-		case "generated":
-			return law.relation === "Account" && law.field === "rate" ? "rate" : undefined
 		case "primaryKey":
 		case "key":
 		case "contained":
@@ -322,16 +319,13 @@ const isCode = (code: string): boolean =>
 const brokenBy = (a: Stated): ReadonlySet<Broken> => {
 	const out = new Set<Broken>()
 	const rate = rates[a.tier]
-	if (rate === undefined) {
-		out.add("rate")
-	}
 	if (a.units > 1000) {
 		out.add("units")
 	}
 	if (a.units <= 0) {
 		out.add("positive")
 	}
-	if (rate !== undefined && a.units <= 1000 && a.units > rate) {
+	if (a.units <= 1000 && a.units > rate) {
 		out.add("withinRate")
 	}
 	if (!isCode(a.code)) {
@@ -359,9 +353,8 @@ export type AccountFeature =
  * Accounts holds, on one relation, every native refusal the host judges a stated fact against: a row CHECK over a
  * written field (Positive), a row CHECK over a generated field (WithinRate, units at most the rate), a row CHECK over two
  * vector fields (Distinct, from <> to), which the host evaluates over the vectors' own host values, a declared domain
- * (Units, at most 1000), a pattern's domain (^[a-z]{1,8}$), which the code and the alias share, each its own law, and a
- * generated column's NOT NULL (rate, Rate.at("rate", tier), which Rate holds no row of for gold). Each case writes one
- * to four accounts, inserted or put, each drawn inside or outside each rule.
+ * (Units, at most 1000), and a pattern's domain (^[a-z]{1,8}$), which the code and the alias share, each its own law;
+ * the rate is Rate.at("rate", tier), which Rate holds at every tier. Each case writes one to four accounts, inserted or put, each drawn inside or outside each rule.
  *
  * The oracle is the rules restated over the drawn fields: a write none of whose accounts breaks a rule is accepted;
  * any other is invariant-rejected, `every`, its witness the key of an account that breaks what it names, never

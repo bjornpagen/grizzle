@@ -1,5 +1,5 @@
 /**
- * What the property of compiled.test.ts reads: its cases, a world of the NULL language (test/support/null/language.ts)
+ * What the property of compiled.test.ts reads: its cases, a world of the language of test/support/null/language.ts
  * with rows of it, a generated field, two row checks and a selection drawn over it, and the schema that states them.
  */
 
@@ -39,12 +39,11 @@ export interface CompiledCase {
 	readonly selection: Pred
 }
 
-/** What a case reaches: each truth of a check and of the selection, a generated value and a NULL one, several rows. */
+/** What a case reaches: each truth of a check and of the selection, a generated value, several rows. */
 export type CompiledFeature =
 	| "a check holds"
 	| "a check breaks"
 	| "a generated value"
-	| "a NULL generated value"
 	| "a row selected"
 	| "a row its selection leaves"
 	| "several rows"

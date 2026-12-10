@@ -1,5 +1,5 @@
 /**
- * What the properties of share.test.ts read: their cases, a world of the NULL language (test/support/null/language.ts)
+ * What the properties of share.test.ts read: their cases, a world of the language of test/support/null/language.ts
  * with rows of it and a generated field built to read one subterm more than once, the schema that states it beside a
  * second generated field of that subterm alone, and the installation and law model the schema compiles to; and the
  * cases of a factoring's work, a world whose Pick holds as many values as it has kinds (`countedWorld`) and a
@@ -53,13 +53,12 @@ import { ownedInput } from "#test/support/policy.ts"
  * - "a boolean twice": `greatest(cond(b, X, Y), cond(b, Z, W))` over integer leaves (`leafGen`), `b` a predicate the
  *   rewrite proves never NULL (`exactPredGen`),
  *   which a split on `b` evaluates once;
- * - "a flag compared twice": `cond(f = v1, X, cond(f = v2, Y, Z))`, `f` Pick's flag at the row's kind, NULL where Pick
- *   holds no row at it, a chain of equalities the lowering prints as one simple CASE over `f`;
+ * - "a flag compared twice": `cond(f = v1, X, cond(f = v2, Y, Z))`, `f` Pick's flag at the row's kind, a chain of
+ *   equalities the lowering prints as one simple CASE over `f`;
  * - "a flag in two conditionals": `greatest(cond(f = v1, 5, 2), cond(f = v2, 3, 4))`, `f` as above and `v1 <> v2`, which
- *   no split may take, since `f` is NULL where Pick holds no row: the world's last kind holds none and a row reads it,
- *   and every flag Pick holds is `v1` or `v2`, so the value at a NULL flag, 4, is the value at none of Pick's flags (5
- *   and 3);
- * - "a guarded flag": the same under `cond(Pick.has(kind), …, V)`, where `f` is never NULL, so a split may take it;
+ *   no split may take, since `f` is a third flag at the world's last kind, which a row reads, and every flag Pick holds
+ *   at another kind is `v1` or `v2`, so the value at the third flag, 4, is the value at neither of theirs (5 and 3);
+ * - "a guarded flag": the same under `cond(Pick.has(kind), …, V)`;
  * - "two arms of one context": `cond(p, greatest(X, 0), greatest(Y, 0))`, whose arms a factoring takes apart at X and Y;
  * - "a guarded chain": `cond(Pick.has(kind), cond(f = v1, 1, cond(f = v2, 2, 3)), 3)`, shape D's own
  *   (lower/conservative/expr/share.ts): its ELSE arm is the chain at the flag `k` Pick holds at the first kind, beside
@@ -82,16 +81,13 @@ type ShareShape =
 	| "a drawn term"
 
 /**
- * What a case reaches: each shape, a NULL shared read at a row, one between the flags Pick holds, a NULL value and a
- * value, several rows.
+ * What a case reaches: each shape, a shared subterm printed once, a shared flag read at neither value it is compared
+ * with, several rows.
  */
 export type ShareFeature =
 	| ShareShape
 	| "a shared subterm printed once"
-	| "a NULL shared read"
-	| "a NULL flag beside the flags Pick holds"
-	| "a NULL value"
-	| "a value"
+	| "a shared flag at neither value it is compared with"
 	| "several rows"
 
 /** A case's shared subterm: a predicate, a term of a flag, or a term of a double. */
@@ -130,7 +126,7 @@ const holds = (value: unknown, part: unknown): boolean =>
 		? Arr.some(value, (v) => holds(v, part))
 		: isRecord(value) && Arr.some(Rec.values(value), (v) => holds(v, part)))
 
-/** Pick's flag at the row's own kind: NULL where Pick holds no row at it. */
+/** Pick's flag at the row's own kind. */
 const flagRead: Term = { t: "at", field: "flag", key: { k: "own" } }
 
 /** Whether `term` is the flag literal `code`. */
@@ -225,7 +221,7 @@ export const caseGen: Gen<ShareCase> = (s) => {
 		world.flags < 2
 			? always
 			: world.flags < 3
-				? [...always, "a flag in two conditionals"]
+				? always
 				: [...always, "a flag in two conditionals", "a guarded chain"]
 	const shape = s.draw(element(shapes))
 	const flag = { kind: "flag", term: flagRead } as const
@@ -259,20 +255,21 @@ export const caseGen: Gen<ShareCase> = (s) => {
 				}
 			}
 		case "a flag in two conditionals": {
-			const absent = world.kinds - 1
+			const last = world.kinds - 1
 			const first = s.draw(code)
 			const second = (first + s.draw(int(1, world.flags - 1))) % world.flags
+			/** The least flag that is neither tested one: the world holds three flags at least. */
+			const third = first !== 0 && second !== 0 ? 0 : first !== 1 && second !== 1 ? 1 : 2
 			const lit = (value: number): Term => ({ t: "lit", literal: { sort: "int", value } })
 			return {
 				world: {
 					...world,
-					pick: Arr.map(world.pick, (p, kind) =>
-						kind === absent || p === undefined
-							? undefined
-							: { ...p, flag: s.draw(element([first, second] as const)) }
-					)
+					pick: Arr.map(world.pick, (p, kind) => ({
+						...p,
+						flag: kind === last ? third : s.draw(element([first, second] as const))
+					}))
 				},
-				items: [...items, { ...s.draw(item), kind: absent }],
+				items: [...items, { ...s.draw(item), kind: last }],
 				shape,
 				sort: "int",
 				shared: flag,
@@ -335,7 +332,7 @@ export const caseGen: Gen<ShareCase> = (s) => {
 					...world,
 					kinds,
 					pick: Array.from({ length: kinds }, (_, kind) =>
-						kind === 0 ? holding(k) : kind === 1 ? holding(first) : world.pick[kind]
+						kind === 0 ? holding(k) : kind === 1 ? holding(first) : (world.pick[kind] ?? holding(k))
 					),
 					allowed: [
 						...world.allowed,
@@ -365,11 +362,9 @@ export const caseGen: Gen<ShareCase> = (s) => {
 					...world,
 					kinds,
 					pick: Array.from({ length: kinds }, (_, kind) => {
+						const held = world.pick[kind] ?? { flag: 0, n: 0, d: 0, t: "", b: false, x: 0, y: 0 }
 						const zero = zeros[kind]
-						const held = world.pick[kind]
-						return zero === undefined
-							? held
-							: { ...(held ?? { flag: 0, n: 0, d: 0, t: "", b: false, x: 0, y: 0 }), x: zero }
+						return zero === undefined ? held : { ...held, x: zero }
 					}),
 					allowed: [
 						...world.allowed,
@@ -558,7 +553,8 @@ export const loweredG = (installation: Installation, g: ScalarExpr): string =>
 
 /**
  * A world of `kinds` kinds and `flags` flags whose Pick holds a row at every kind, its integer `n` the kind's code, so a
- * read of Pick's `n` takes `kinds` values; and no row of Wt and Next, whose reads no case here makes.
+ * read of Pick's `n` takes `kinds` values; Wt and Succ a row of 0 at every flag and Next none, whose reads no case
+ * here makes.
  */
 export const countedWorld = (kinds: number, flags: number): World => ({
 	kinds,
@@ -572,8 +568,8 @@ export const countedWorld = (kinds: number, flags: number): World => ({
 		x: 0,
 		y: 0
 	})),
-	weight: Array.from({ length: flags }, () => undefined),
-	succ: Array.from({ length: flags }, () => undefined),
+	weight: Array.from({ length: flags }, () => 0),
+	succ: Array.from({ length: flags }, () => 0),
 	next: Array.from({ length: flags }, () => []),
 	allowed: Array.from({ length: kinds }, () => [])
 })

@@ -119,7 +119,6 @@ export {
 export {
 	derivedLaw,
 	namedAbove,
-	namedGenerated,
 	namedLaw,
 	namedLaws,
 	type RefusalVerdict,

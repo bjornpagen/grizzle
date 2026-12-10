@@ -1,19 +1,23 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { malformedDescription } from "#compiler/core/errors.ts"
 import { captureLoc, type SourceLoc } from "#compiler/core/loc.ts"
+import { builtMark } from "#compiler/core/phantom.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { scalarTerm } from "#compiler/scalar/compute/builders.ts"
+import { plainColumns } from "#compiler/scalar/compute/tables.ts"
 import {
+	type GuardValue,
+	guarded,
 	predicateExpr,
-	type PredicateValue,
-	predicateValue,
+	registerGuard,
 	type ScalarTerm,
 	type TermCarrier,
 	typedTermOf
 } from "#compiler/scalar/compute/term.ts"
 import { meets } from "#compiler/scalar/compute/types.ts"
 import { literalDescFor } from "#compiler/scalar/literal.ts"
+import { plainType } from "#compiler/scalar/native.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import { describeFault } from "#compiler/scalar/values/fault.ts"
 
@@ -116,17 +120,27 @@ export const closedAtKey = (
 }
 
 /**
- * C.has(k…): the predicate that `closed` holds a row at the key k…, its full key (fullKey). A key no row holds is
- * false, never NULL, so a law states what holds where the key is absent: `or([not(C.has(k…)), φ(C.at(f, k…))])`, or a
- * value there, `Logic.cond(C.has(k…), C.at(f, k…), d)`. A NULL key value is NULL, as at C.at and C.row.
+ * C.has(k…): the guard that `closed` holds a row at the key k…, its full key (fullKey). As a predicate it is false at a
+ * key no row holds, never NULL; as Logic.when's guard it establishes the key held inside the branch, so C.at reads a
+ * row there: `Logic.when(C.has(k…), () => φ(C.at(f, k…)), otherwise)`, absence the otherwise branch. Its branch
+ * receives the key's arguments as they were given, a tuple: held is a fact of the key's occurrences, never of one
+ * parameter (scalar/compute/typing.ts heldKey).
  */
-export const closedHasPredicate = (
+export const closedHasGuard = <const A extends ReadonlyArray<unknown>>(
 	closed: ClosedReadTyping,
-	args: ReadonlyArray<unknown>
-): PredicateValue => {
+	args: A
+): GuardValue<A> => {
 	const what = `${closed.relation}.has`
 	const key = fullKey(closed, args, captureLoc(what, []), what)
-	return predicateValue({ kind: "closedHas", relation: closed.relation, args: key })
+	const expr: OpenExpr = { kind: "closedHas", relation: closed.relation, args: key }
+	const subject = scalarTerm(expr, plainType("bool"), { column: plainColumns.bool, sql: "bool" })
+	return registerGuard(
+		Object.freeze({ ...builtMark, predicate: true, expr, [guarded]: args }),
+		expr,
+		{ kind: "refines", guard: { kind: "held" } },
+		subject,
+		args
+	)
 }
 
 /**

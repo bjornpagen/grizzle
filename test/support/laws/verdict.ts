@@ -1,7 +1,7 @@
 /**
  * A write's outcome held to a model's verdict over one relation's laws (pg/closed/absent, pg/closed/constant-texts):
  * accepted where the row is lawful, and otherwise refused by the law the relation holds, its check, its selection's
- * containment or key, or its generated field, never a domain's or a pattern's domain, and never a defect.
+ * containment or key, never a domain's or a pattern's domain, and never a defect.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -11,11 +11,10 @@ import type { Law } from "#compiler/public/changeset.ts"
 import type { WriteAnswer } from "#test/support/calls.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 
-/** Whether a law is the one `relation` holds: its check, its selection's containment or key, or its generated field. */
+/** Whether a law is the one `relation` holds: its check, or its selection's containment or key. */
 const namesLaw = (law: Law, relation: string): boolean => {
 	switch (law.kind) {
 		case "check":
-		case "generated":
 			return law.relation === relation
 		case "contained":
 			return law.from.relation === relation

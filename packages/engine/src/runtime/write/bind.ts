@@ -20,13 +20,7 @@ import { isIterable } from "#compiler/core/record.ts"
 import { type TextsId, TextsMap, textsId } from "#compiler/core/text.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import type { FillAt } from "#compiler/ir/fill.ts"
-import {
-	familyKey,
-	type FamilyKey,
-	type GeneratedLaw,
-	type ColumnKey,
-	fieldColumnKey
-} from "#compiler/ir/law.ts"
+import { familyKey, type FamilyKey, type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import { holds, type NeededInput } from "#compiler/ir/needs.ts"
 import {
 	type DeclaredSlot,
@@ -68,7 +62,6 @@ import {
 	type Filler,
 	filledEach,
 	fillRefusal,
-	type GeneratedNull,
 	type HostNode
 } from "#compiler/runtime/write/fill.ts"
 import {
@@ -97,14 +90,12 @@ import {
 	slicedSlot,
 	type SlotData
 } from "#compiler/runtime/write/normalize.ts"
-import { keyWitness } from "#compiler/runtime/write/outcome.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
 import { type OwnStep, sentWhere } from "#compiler/runtime/write/steps.ts"
 import type { Batching, Transport } from "#compiler/runtime/write/transport.ts"
 import {
 	drawnBy,
 	type FilledColumn,
-	hostJudgement,
 	type JudgedRow,
 	type StatedRows,
 	targetFact,
@@ -210,18 +201,6 @@ export interface InsertedStratum {
 }
 
 /**
- * A write the host refuses before any write statement, filling a row whose generated field has no value
- * (runtime/write/fill.ts GeneratedNull): `invariant-rejected` on the field's law, witnessed as PostgreSQL's NOT NULL
- * refusal of the statement that writes the row is (witness.ts hostJudgement), so the outcome is one whoever finds the
- * NULL.
- */
-export interface GeneratedRejection {
-	readonly _tag: "GeneratedRejection"
-	readonly law: GeneratedLaw
-	readonly witness: Witness
-}
-
-/**
  * An application's rows of its member slots and nested writes: each member slot's facts, and a stratum's nested rows of
  * a relation, as normalization leaves them or as the write's statements send them.
  */
@@ -254,23 +233,18 @@ type ColumnsSource = "stated" | "walk" | "drawn"
 
 const unfilled: FilledColumn = Object.freeze({ kind: "unfilled" })
 
-/** The witness of a refusal no row the ChangeSet states is found breaking. */
-const unreportedWitness: Witness = Object.freeze({ kind: "unreported" })
-
 /**
  * A binding's refusal before any SQL: a same-key conflict among its facts, by its key law, the stored relation whose
  * key's constraint refuses it (`relation`, a query entry's target) and its witness, in the words the facts were stated
- * in; or a generated field's refusal.
+ * in.
  */
-type Rejected =
-	| {
-			readonly kind: "invariant-rejected"
-			readonly relation: StoredRelationName
-			readonly law: LawId
-			readonly described: RecordedLaw
-			readonly witness: Witness
-	  }
-	| { readonly kind: "generated-rejected"; readonly rejection: GeneratedRejection }
+interface Rejected {
+	readonly kind: "invariant-rejected"
+	readonly relation: StoredRelationName
+	readonly law: LawId
+	readonly described: RecordedLaw
+	readonly witness: Witness
+}
 
 /** What binding one application's rows on the host gives (`bindRows`): its bound rows, or its refusal. */
 type RowsResult = BoundRows | Rejected
@@ -354,8 +328,9 @@ const noneComputed: CallFields = Object.freeze({ values: new Map(), drawn: new M
  * Each stratum's computed fields of each relation it inserts computing some (binding.ts ComputedFields), by stratum and
  * relation (CallFields): each field's term over the call's parameters as their admission holds them, `params`,
  * evaluated once a call, its value the one every row of the call holds there, which the statement that writes them
- * fills; a term the host does not evaluate, one reading the call's clock among them, is the database's to supply, named
- * by its source; and a term NULL, which the field's NOT NULL refuses, neither.
+ * fills; and a term the host does not evaluate, one reading the call's clock among them, is the database's to supply,
+ * named by its source. A term has a value at every call, as its typing proves every node of it holds one, so NULL is a
+ * defect.
  */
 const computedValues = (
 	computed: ReadonlyArray<ComputedFields>,
@@ -370,7 +345,9 @@ const computedValues = (
 			const value = evaluate(field.term, params)
 			if (!value.ok) {
 				drawn.set(field.name, field.source)
-			} else if (value.value !== sqlNull) {
+			} else if (value.value === sqlNull) {
+				defect(`a value of the computed field ${field.name}'s term over its call`)
+			} else {
 				values.set(field.name, heldValue(field.type, value.value))
 			}
 		}
@@ -444,19 +421,6 @@ const hostRows = (
 		return Result.err(normalization.error)
 	}
 	const normalized = normalization.value
-	if (normalized.kind === "generatedNull") {
-		return Result.ok({
-			kind: "generated-rejected",
-			rejection: {
-				_tag: "GeneratedRejection",
-				law: normalized.law,
-				witness:
-					normalized.values === undefined
-						? unreportedWitness
-						: keyWitness(normalized.law.relation, normalized.values)
-			}
-		})
-	}
 	if (normalized.kind === "keyConflict") {
 		return Result.ok({
 			kind: "invariant-rejected",
@@ -630,29 +594,6 @@ const hostRows = (
 		)
 	}
 	/**
-	 * A generated field with no value a stratum's plan filled a row by (runtime/write/fill.ts GeneratedNull) as its
-	 * write's refusal: the field's law, witnessed by the first row the ChangeSet states of its relation at `stratum`
-	 * whose term has no value, as PostgreSQL's NOT NULL refusal of the statement writing them is (witness.ts
-	 * hostJudgement); unreported where the ChangeSet writes no row of the relation.
-	 */
-	const generatedRejection = (stratum: StratumAt, stop: GeneratedNull): GeneratedRejection => {
-		const relation = prepared.witness.tables.get(stop.law.relation)
-		const field = relation?.fields.find((f) => f.name === stop.law.field)
-		return {
-			_tag: "GeneratedRejection",
-			law: stop.law,
-			witness:
-				relation === undefined || field === undefined
-					? unreportedWitness
-					: hostJudgement(
-							prepared.witness,
-							statedRowsOf({ kind: "unplanned", rows: normalRows }),
-							{ kind: "write", stratum, relations: [relation.name] },
-							{ kind: "generated", table: relation.ident, column: field.column }
-						).witness
-		}
-	}
-	/**
 	 * Each owner slot of a stratum whose family work is one additions statement (write/family/additions.ts), its facts'
 	 * counts and ends of each counted family the stratum appends to as the stratum's own appends to the owner draw them,
 	 * the owner fresh (`freshOwners`). An owner stored at the fact's key is the insert's exact repeat or its conflict,
@@ -679,14 +620,7 @@ const hostRows = (
 			)
 	)
 	if (!freshlyCounted.ok) {
-		const refusal = freshlyCounted.error
-		if (refusal._tag === "EncodingFailure") {
-			return Result.err(refusal)
-		}
-		return Result.ok({
-			kind: "generated-rejected",
-			rejection: generatedRejection(refusal.stratum, refusal)
-		})
+		return Result.err(freshlyCounted.error)
 	}
 	const fresh = freshlyCounted.value.slots
 	/** A counted family's fresh groups' members at a stratum, as its fresh fill drew them (`freshOwners`): none where the
@@ -1230,11 +1164,6 @@ const partOf = (step: OwnStep): ExecutionPart => {
 	}
 }
 
-/** A generated field with no value an owner's fresh fill read, at the stratum whose owner it fills. */
-interface FreshGeneratedNull extends GeneratedNull {
-	readonly stratum: StratumAt
-}
-
 /** A fact of a slot inserting an owner (binding.ts OwnerSlot) as a fact of the owner: a query entry's in its target's
  * words (witness.ts targetFact), which leaves out the counts and ends it carries beside its head, the fill's to draw
  * and the slot's family part to take back (OwnerSlot `family`); one stated in the owner's own words is its own. */
@@ -1242,7 +1171,7 @@ const ownerFact = (stated: StatedIn, fact: Fact): Fact =>
 	stated.kind === "entry" ? targetFact(stated.entry, fact) : fact
 
 /** A part of a fresh fill filled, or its refusal (fill.ts filledEach). */
-type FreshFill = Result.Result<unknown, EncodingFailure | FreshGeneratedNull>
+type FreshFill = Result.Result<unknown, EncodingFailure>
 
 /**
  * What a fresh fill leaves (`freshOwners`): each owner slot's facts and, by stratum and relation, each nested owner's
@@ -1292,7 +1221,7 @@ const freshOwners = (
 		stratum: StratumAt,
 		relation: StoredRelationName
 	) => (values: Cells, texts: Texts) => ReadonlyArray<MemberCell>
-): Result.Result<FreshCounts, EncodingFailure | FreshGeneratedNull> => {
+): Result.Result<FreshCounts, EncodingFailure> => {
 	const slotsOut = new Map<ParamId, NormalizedSlot>()
 	const nestedOut = new Map<StratumAt, Map<StoredRelationName, ReadonlyArray<NestedRow>>>()
 	const membersOut = new Map<StratumAt, ReadonlyMap<FamilyKey, ReadonlyArray<CellRow>>>()
@@ -1442,15 +1371,10 @@ const freshOwners = (
 					)
 					return filled
 				}
-				/** An owner's row filled (`filledOf`), or the fill's refusal at the owner's slot, a generated field with no value
-				 * at the stratum. */
+				/** An owner's row filled (`filledOf`), or the fill's refusal at the owner's slot. */
 				const filledRow = (row: CellRow, position: FillAt, inputs: ReturnType<typeof inputsOf>) =>
-					Result.mapError(
-						filledOf(row, position, inputs),
-						({ stop }): EncodingFailure | FreshGeneratedNull => {
-							const refusal = fillRefusal(stop, slotPlace(owner))
-							return refusal._tag === "GeneratedNull" ? { ...refusal, stratum: s } : refusal
-						}
+					Result.mapError(filledOf(row, position, inputs), (stop) =>
+						fillRefusal(stop, slotPlace(owner))
 					)
 				const { inserting, nested } = defined(owners.get(owner), `the fresh owner ${owner}`)
 				const inserted = filledEach(inserting, ({ slot, stated, family }) => {
@@ -1493,7 +1417,7 @@ const freshOwners = (
 						)
 					})
 				})
-				if (nested.kind === "none") {
+				if (!inserted.ok || nested.kind === "none") {
 					return inserted
 				}
 				const ownerCells = cellsOf(s, owner)
@@ -1513,8 +1437,7 @@ const freshOwners = (
 					byRelation.set(owner, nestedFilled.value)
 					nestedOut.set(s, byRelation)
 				}
-				const parts: ReadonlyArray<FreshFill> = [inserted, nestedFilled]
-				return filledEach(parts, (part) => part)
+				return nestedFilled
 			})
 			return Result.map(ownersFilled, () => {
 				membersOut.set(

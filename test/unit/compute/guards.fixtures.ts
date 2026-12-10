@@ -1,5 +1,9 @@
 import { Array as Arr, Record as Rec, String as Str } from "effect"
-import { regexTextMaxBytes, type GuardTest, type PreconditionKind } from "#compiler/core/errors.ts"
+import {
+	regexTextMaxBytes,
+	type GuardTest,
+	type ScalarPrecondition
+} from "#compiler/core/errors.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
 import type { OpenExpr } from "#compiler/ir/open.ts"
 import type { Carrier } from "#compiler/ir/scalar.ts"
@@ -19,7 +23,7 @@ import {
 	testPg
 } from "#test/support/unit/compute/support.ts"
 
-export const kinds: Arr.NonEmptyReadonlyArray<PreconditionKind> = [
+export const kinds: Arr.NonEmptyReadonlyArray<ScalarPrecondition> = [
 	"nonzero",
 	"nonnegative",
 	"finite",
@@ -225,7 +229,7 @@ const clock = (operand: TestField): Plant => ({
 })
 
 /** The planted faults of each precondition kind, over each operand type the registry admits for its operation. */
-export const plants: { readonly [K in PreconditionKind]: Arr.NonEmptyReadonlyArray<Plant> } = {
+export const plants: { readonly [K in ScalarPrecondition]: Arr.NonEmptyReadonlyArray<Plant> } = {
 	nonzero: [
 		nonzero(testPg.smallint),
 		nonzero(testPg.integer),
@@ -332,7 +336,7 @@ export const plants: { readonly [K in PreconditionKind]: Arr.NonEmptyReadonlyArr
  * Where each kind's plant is lowered: a query's, whose operations are the widest, or a check's for a text's UTF-16
  * units, which only a check, a domain predicate or a generated field reads.
  */
-const modeOf: { readonly [K in PreconditionKind]: "query" | "check" } = {
+const modeOf: { readonly [K in ScalarPrecondition]: "query" | "check" } = {
 	nonzero: "query",
 	nonnegative: "query",
 	finite: "query",
@@ -396,13 +400,13 @@ export const writable = (carrier: Carrier): ReadonlyArray<GuardTest["kind"]> => 
 
 /** What a case reached: each kind refused with a guard, a text's and an untestable type's guards, a mending admitted. */
 export type Feature =
-	| `refused for ${PreconditionKind}`
+	| `refused for ${ScalarPrecondition}`
 	| "a text operand's guard"
 	| "a guard no scalar test writes"
 	| "a named guard, written, admitted"
 
 export const lowered = (
-	kind: PreconditionKind,
+	kind: ScalarPrecondition,
 	expr: { readonly expr: OpenExpr },
 	operand: TestOperand
 ) =>

@@ -110,6 +110,8 @@ const guardSource = (guard: GuardDesc, subject: string, pattern: PatternPrinting
 			return `${spelling.within}(${subject}, ${literalSource(guard.low, pattern)}, ${literalSource(guard.high, pattern)})`
 		case "matches":
 			return `${spelling.matches}(${subject}, ${pattern(guard.pattern)})`
+		case "held":
+			return subject
 	}
 }
 

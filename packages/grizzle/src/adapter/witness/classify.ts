@@ -83,6 +83,9 @@ type ViolationFields = Pick<
  *   writes only live handles, so no statement grizzle sends can raise it. It is grizzle's own defect, never a law
  *   outcome: the domains are the codes' range proof and discharge no law, and a law over closed relations is a table
  *   CHECK named by its law on its table, which the next case reads.
+ * - SQLSTATE 23502, a column's NOT NULL: grizzle writes no NULL, and every generated field's term has a value at every
+ *   row, its typing proving every node of it holds one, so no statement grizzle sends can raise it. It is grizzle's
+ *   own defect, never a law outcome.
  * - Any other class 23 SQLSTATE on a native constraint (23505 a key or a partial UNIQUE index, 23503 a foreign key,
  *   23514 a table CHECK, a declared domain or a text refinement domain, 23P01 a range key) reports the laws its
  *   constraint name maps to under the owner PostgreSQL reports it on, the table, or the data type of a domain
@@ -104,10 +107,6 @@ type ViolationFields = Pick<
  *   names it, and, where it is a row check over the relation of the table it stands on, what the host finds of its own
  *   CHECKs on the rows the ChangeSet states for the statement there (runtime/write/witness.ts aboveJudgement), with that
  *   finding's witness; of any other, a foreign key or a rule's trigger at COMMIT, nothing of its own laws.
- * - SQLSTATE 23502 on a generated column of the installation's: grizzle writes no NULL, so only the column's generation
- *   expression is NULL there, a closed read at a key its relation holds no row at, and the outcome names the generated
- *   field's law (types/changeset Law `generated`) with the host's witness of the stated fact whose term has no value.
- *   A 23502 on any other column, or one reporting no column, is no law outcome.
  *   The outcome names exactly the laws the violation breaks wherever what grizzle controls decides them, and `some` of
  *   the laws the violated object discharges where it cannot decide among several:
  *   - one law, for an object that discharges one: a key, a table CHECK, a declared domain, or a pattern's domain
@@ -141,8 +140,8 @@ type ViolationFields = Pick<
  * context every write entry fills from the layer's witness, packages/grizzle/src/adapter/apply/compile.ts): its answers are exactly that
  * mapping's `rejected` and `aborted` cases (ViolationClassifier), and `undefined` is its ExecutionFailure.
  *
- * A violation's meaning as a law outcome, a fact outside a query entry, a concurrent change a write statement met, or a
- * roster domain's refusal of a value grizzle wrote, which is grizzle's defect.
+ * A violation's meaning as a law outcome, a fact outside a query entry, a concurrent change a write statement met, or
+ * grizzle's defect (GrizzleBreak).
  */
 export type Violation =
 	| {
@@ -152,8 +151,22 @@ export type Violation =
 	  }
 	| { readonly kind: "outside"; readonly relation: EntryName }
 	| { readonly kind: "aborted"; readonly reason: ConcurrentChange }
-	| { readonly kind: "defect"; readonly domain: DomainName; readonly roster: RosterDomain }
+	| { readonly kind: "defect"; readonly broken: GrizzleBreak }
 	| ({ readonly kind: "param" } & ServedParamDomain)
+
+/**
+ * What a violation that only a defect of grizzle's raises broke: a roster domain's CHECK, by the domain and its roster,
+ * which refuses a value grizzle wrote, since grizzle writes only live handles; or a column's NOT NULL (23502), by the
+ * table and column the server reports, each undefined where it reports none, since grizzle writes no NULL and every
+ * generated field's term has a value at every row, its typing proving every node of it holds one.
+ */
+export type GrizzleBreak =
+	| { readonly kind: "roster"; readonly domain: DomainName; readonly roster: RosterDomain }
+	| {
+			readonly kind: "notNull"
+			readonly table: string | undefined
+			readonly column: string | undefined
+	  }
 
 /**
  * What the failing statement wrote: the stored relations it writes or casts its facts into, by declared name (none for
@@ -194,20 +207,23 @@ const liveCodesText = (roster: RosterDomain): string => {
 }
 
 /**
- * What breaks when a roster domain's violation is raised at `at`, a statement of grizzle's or its COMMIT: the domain,
- * its roster and the codes it admits, which are every code grizzle's codec writes. A defect of grizzle's, which the
- * write's flight dies of (adapter/apply/run.ts).
+ * What breaks when a violation only grizzle's defect raises is raised at `at`, a statement of grizzle's or its COMMIT
+ * (GrizzleBreak): a roster domain, its roster and the codes it admits, which are every code grizzle's codec writes; or a
+ * column's NOT NULL. A defect of grizzle's, which the write's flight dies of (adapter/apply/run.ts).
  */
-export const rosterDomainBreak = (
-	violation: Extract<Violation, { readonly kind: "defect" }>,
-	at: string
-): string => {
-	const { carrier, codec } = violation.roster
-	const admits =
-		carrier === "code"
-			? `a live handle's code (${liveCodesText(violation.roster)})`
-			: `a set of live handles' bits, bit(${codec.width}) with a 0 at every hole and every padding bit past code ${codec.size - 1} (${liveCodesText(violation.roster)})`
-	return `grizzle writes only live handles, and ${carrier === "code" ? "the code" : "the bits"} domain ${violation.domain} of roster ${codec.roster} admits ${admits}, yet ${at} raised 23514 on it`
+export const grizzleBreakText = (broken: GrizzleBreak, at: string): string => {
+	switch (broken.kind) {
+		case "roster": {
+			const { carrier, codec } = broken.roster
+			const admits =
+				carrier === "code"
+					? `a live handle's code (${liveCodesText(broken.roster)})`
+					: `a set of live handles' bits, bit(${codec.width}) with a 0 at every hole and every padding bit past code ${codec.size - 1} (${liveCodesText(broken.roster)})`
+			return `grizzle writes only live handles, and ${carrier === "code" ? "the code" : "the bits"} domain ${broken.domain} of roster ${codec.roster} admits ${admits}, yet ${at} raised 23514 on it`
+		}
+		case "notNull":
+			return `grizzle writes no NULL and every generated field's term has a value at every row, yet ${at} raised 23502 on column ${broken.column ?? "(none reported)"} of table ${broken.table ?? "(none reported)"}`
+	}
 }
 
 /** The write statement that raised a law it refused under its identity (write/refusal.ts). */
@@ -399,30 +415,6 @@ const aboveRejection = (
 }
 
 /**
- * A NOT NULL violation's law outcome: on a generated column of the installation's, the generated field's law, which
- * only its generation expression's NULL, a closed read at a key its relation holds no row at, breaks, since grizzle
- * writes no NULL; undefined on any other column, or none.
- */
-const generatedViolation = (
-	laws: KeyLaws,
-	owner: ConstraintOwner | undefined,
-	column: ViolationFields["column"],
-	written: WrittenAt
-): Violation | undefined => {
-	if (owner?.kind !== "table" || column === undefined) {
-		return undefined
-	}
-	const law = laws.generatedOf(owner.name, column)
-	return law === undefined
-		? undefined
-		: {
-				kind: "rejected",
-				refused: { kind: "every", laws: [law] },
-				witness: written.judge({ kind: "generated", table: owner.name, column }).witness
-			}
-}
-
-/**
  * What a violation names the installation's relations by, as the server reports them: its stored relations, by declared
  * name, which a put's conflict names (PutTargetConflict); the relations its writes' guards read held, which a moved
  * lookup names (LookupMoved), a stored derived relation or one the role only reads among them (served/forms.ts
@@ -448,7 +440,7 @@ const castRefusal = (
 ): Extract<Violation, { readonly kind: "defect" | "param" }> | undefined => {
 	const roster = laws.rosterDomainOf(domain)
 	if (roster !== undefined) {
-		return { kind: "defect", domain, roster }
+		return { kind: "defect", broken: { kind: "roster", domain, roster } }
 	}
 	const param = params.get(domain)
 	return param === undefined ? undefined : { kind: "param", ...param }
@@ -529,6 +521,12 @@ export const violationClassifier =
 		if (sqlstateClass(failure.sqlstate) !== sqlstateClass(sqlstates.integrityConstraintViolation)) {
 			return undefined
 		}
+		if (failure.sqlstate === sqlstates.notNullViolation) {
+			return {
+				kind: "defect",
+				broken: { kind: "notNull", table: failure.table, column: failure.column }
+			}
+		}
 		/**
 		 * The reported table or data type names an object of the installation only when the reported schema is the
 		 * installation's.
@@ -539,9 +537,6 @@ export const violationClassifier =
 			if (cast !== undefined) {
 				return cast
 			}
-		}
-		if (failure.sqlstate === sqlstates.notNullViolation) {
-			return generatedViolation(laws, owner, failure.column, written)
 		}
 		const constraint = failure.constraint
 		if (constraint === undefined) {

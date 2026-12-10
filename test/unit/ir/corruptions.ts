@@ -2276,7 +2276,7 @@ const expressions: ReadonlyArray<DagCorruption> = [
 					field: "f",
 					args,
 					type: x.type,
-					nonNull: "absentRefused",
+					nonNull: "strict",
 					volatility: "immutable",
 					deps: x.deps
 				})

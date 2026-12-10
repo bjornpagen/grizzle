@@ -52,13 +52,14 @@ const Allowed = closed.relation(
 		{ kind: "k1", flag: "e" }
 	]
 )
-/** Each kind's flag. */
+/** Each kind's flag, every kind's: a closed read stands only at a key its relation holds. */
 const Pick = closed.relation(
 	"Pick",
 	{ kind: closedId(Kind), flag: closedId(Flag) },
 	["kind"],
 	[
 		{ kind: "k0", flag: "b" },
+		{ kind: "k1", flag: "a" },
 		{ kind: "k2", flag: "d" }
 	]
 )

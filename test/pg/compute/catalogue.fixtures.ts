@@ -1037,6 +1037,8 @@ export const justified = (
 		case "bounded":
 		case "clock":
 			return true
+		case "held":
+			return false
 	}
 }
 

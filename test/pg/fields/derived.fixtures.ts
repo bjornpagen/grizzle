@@ -9,8 +9,7 @@ import {
 	type Real,
 	refused,
 	type Step,
-	took,
-	type Verdict
+	took
 } from "@bjornpagen/testing/commands"
 import { boolean, constant, element, type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
@@ -45,6 +44,7 @@ import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { login } from "#compiler/program/workload/login.ts"
+import { Logic } from "#compiler/public/compute.ts"
 import { Bit, bit, closedId, generated, int4, int8 } from "#compiler/public/fields.ts"
 import {
 	type AnyClosed,
@@ -77,7 +77,6 @@ import {
 	type RosterState,
 	sizeOf
 } from "#test/support/closed/generate.ts"
-import { asDataStep } from "#test/support/data-step.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { generatedDraft, noPlaceholders, type Version } from "#test/support/install-migrate.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -138,7 +137,17 @@ const literalExprs: ReadonlyArray<SetExpr> = ["a ∪ L", "a ∩ L", "a − L"]
 /** The expressions that hold the singleton of the row's tier. */
 const singletonExprs = ["{tier}", "a ∪ {tier}", "Pair.row(tier) ∩ {tier}"] as const
 
-const weightExprs = ['Weight.at("w", tier)', 'Weight.at("v", tier)'] as const
+/**
+ * The weight expressions: Weight's payload at the row's tier where Weight holds it, else `unweighed`, each read guarded
+ * by Weight.has, since Weight may lack a live handle.
+ */
+const weightExprs = [
+	'Weight.has(tier) ? Weight.at("w", tier) : 7',
+	'Weight.has(tier) ? Weight.at("v", tier) : 7'
+] as const
+
+/** A weight expression's value at a tier Weight lacks: outside both payloads' ranges (closedRowsGen). */
+const unweighed = 7
 
 type CountExpr = (typeof countExprs)[number]
 
@@ -211,9 +220,6 @@ interface Params {
 	readonly regenerate: Readonly<Record<string, never>>
 }
 
-/** What the model refuses: a writer's value for a generated column, and a written row whose w reads an absent key. */
-type Refusal = "generated always" | "absent key"
-
 export type Feature =
 	| "a roster with a hole"
 	| "a row written"
@@ -221,15 +227,15 @@ export type Feature =
 	| "a row written under {tier} at a tier whose code is no position"
 	| "a row written under a ∪ {tier} at a tier whose code is no position"
 	| "a row written under Pair.row(tier) ∩ {tier} at a tier that pairs with itself and whose code is no position"
-	| "a write refused at an absent key"
+	| "a row written at a tier Weight lacks"
 	| "an insert supplying a generated column refused"
 	| "an update of a generated column refused"
 	| "a generated field added over rows"
-	| "an addition refused at an absent key"
+	| "w added over a row at a tier Weight lacks"
 	| "a generated field re-expressed over rows"
 	| "a generated field dropped"
 	| "closed rows changed under a closed read"
-	| "closed rows refused at an absent key"
+	| "closed rows unweighing a row's tier under w"
 	| "nothing drafted"
 
 /**
@@ -323,8 +329,8 @@ const choiceGen =
 	}
 
 /**
- * Rows of Weight and Pair over the live handles of `state`: every handle weighed or some of them, so C.at meets both a
- * relation that holds every key a row can name and one that lacks some; and some pairs.
+ * Rows of Weight and Pair over the live handles of `state`: every handle weighed or some of them, so w's guard meets both
+ * a relation that holds every key a row can name and one that lacks some; and some pairs.
  */
 const closedRowsGen =
 	(state: RosterState): Gen<ClosedRows> =>
@@ -344,23 +350,14 @@ const closedRowsGen =
 		}
 	}
 
-/** The rows of `m` whose tier w, where R holds it, reads at a key Weight holds no tuple at. */
-const absentRows = (m: Model): ReadonlyArray<Row> =>
+/** The rows of `m` whose tier Weight holds no tuple at, where R holds w, so w is `unweighed`. */
+const unweighedRows = (m: Model): ReadonlyArray<Row> =>
 	m.generated.w === undefined
 		? []
 		: Arr.filter(m.rows, (row) => !Arr.some(m.closedRows.weight, (x) => x.tier === row.tier))
 
-/**
- * A migration to `next`: accepted, its rows less those whose tier w would read at a key Weight does not hold, which
- * PostgreSQL refuses until a data step deletes them (migrateTo).
- */
-const migrationVerdict = (next: Model): Verdict<Model, Refusal> => {
-	const absent = new Set(Arr.map(absentRows(next), (row) => row.id))
-	return accepted({ ...next, rows: Arr.filter(next.rows, (row) => !absent.has(row.id)) })
-}
-
-/** The machine over the model. */
-export const machine = (initial: Model): Machine<Model, Params, Refusal> => ({
+/** The machine over the model, whose one refusal is a writer's value for a generated column. */
+export const machine = (initial: Model): Machine<Model, Params, "generated always"> => ({
 	initial,
 	commands: {
 		write: {
@@ -371,12 +368,8 @@ export const machine = (initial: Model): Machine<Model, Params, Refusal> => ({
 				a: source.draw(liveSubsetGen(m.tier)),
 				b: source.draw(liveSubsetGen(m.tier))
 			}),
-			judge: (m, p) => {
-				const row: Row = { id: m.nextId, ...p }
-				return absentRows({ ...m, rows: [row] }).length > 0
-					? refused("absent key")
-					: accepted({ ...m, rows: [...m.rows, row], nextId: m.nextId + 1 })
-			}
+			judge: (m, p) =>
+				accepted({ ...m, rows: [...m.rows, { id: m.nextId, ...p }], nextId: m.nextId + 1 })
 		},
 		supply: {
 			weight: 2,
@@ -398,7 +391,7 @@ export const machine = (initial: Model): Machine<Model, Params, Refusal> => ({
 						m.generated
 					)
 				),
-			judge: (m, p) => migrationVerdict({ ...m, generated: withChoice(m.generated, p) })
+			judge: (m, p) => accepted({ ...m, generated: withChoice(m.generated, p) })
 		},
 		change: {
 			weight: 2,
@@ -410,7 +403,7 @@ export const machine = (initial: Model): Machine<Model, Params, Refusal> => ({
 						m.generated
 					)
 				),
-			judge: (m, p) => migrationVerdict({ ...m, generated: withChoice(m.generated, p) })
+			judge: (m, p) => accepted({ ...m, generated: withChoice(m.generated, p) })
 		},
 		drop: {
 			weight: 1,
@@ -424,7 +417,7 @@ export const machine = (initial: Model): Machine<Model, Params, Refusal> => ({
 			weight: 2,
 			applies: () => true,
 			parameters: (m) => closedRowsGen(m.tier),
-			judge: (m, p) => migrationVerdict({ ...m, closedRows: p })
+			judge: (m, p) => accepted({ ...m, closedRows: p })
 		},
 		regenerate: {
 			weight: 1,
@@ -512,10 +505,10 @@ export const builtOf = (name: string, m: Model, declaration: Declaration): Built
 			}
 			const weightOf = (expr: WeightExpr) => {
 				switch (expr) {
-					case 'Weight.at("w", tier)':
-						return Weight.at("w", r.tier)
-					case 'Weight.at("v", tier)':
-						return Weight.at("v", r.tier)
+					case 'Weight.has(tier) ? Weight.at("w", tier) : 7':
+						return Logic.when(Weight.has(r.tier), () => Weight.at("w", r.tier), unweighed)
+					case 'Weight.has(tier) ? Weight.at("v", tier) : 7':
+						return Logic.when(Weight.has(r.tier), () => Weight.at("v", r.tier), unweighed)
 				}
 			}
 			return {
@@ -536,7 +529,7 @@ export const builtOf = (name: string, m: Model, declaration: Declaration): Built
 /**
  * The generated fields a case's installation declares from the start: each present or not, with an expression of its
  * kind, so a short program meets a closed read over rows without first adding the field that makes it. w is present a
- * quarter of the time, so most programs that add it add it over rows already written, some at keys Weight lacks.
+ * quarter of the time, so most programs that add it add it over rows already written, some at tiers Weight lacks.
  */
 const generatedGen: Gen<Generated> = (source) => ({
 	k: source.draw(boolean) ? source.draw(element(countExprs)) : undefined,
@@ -616,7 +609,7 @@ const supplyingRunGen: Gen<Run> = (source) => {
 }
 
 /**
- * A run aimed at closed rows refused at an absent key: w reads Weight, and the program only writes rows and changes the
+ * A run aimed at closed rows unweighing a row's tier: w reads Weight, and the program only writes rows and changes the
  * closed rows, so a change that leaves out the Weight row of a tier a row was written at may follow a write.
  */
 const closingSwarm: Swarm<keyof Params> = { write: 1, "closed rows": 1 }
@@ -641,8 +634,9 @@ const closingRunGen: Gen<Run> = (source) => {
 }
 
 /**
- * A run aimed at an addition over a key Weight lacks: Weight holds every live handle but one, w is no first generated
- * field, and the program only writes rows and adds fields, so a row at the lacking handle may come before w is added.
+ * A run aimed at w added over a row at a tier Weight lacks: Weight holds every live handle but one, w is no first
+ * generated field, and the program only writes rows and adds fields, so a row at the lacking handle may come before w
+ * is added.
  */
 const lackingSwarm: Swarm<keyof Params> = { write: 1, add: 1 }
 
@@ -721,15 +715,15 @@ const singletonRunGen =
 	}
 
 /**
- * The runs aimed at what a witness's turn aims at (aimed): at an addition refused at an absent key, which a run lacking
- * a key's Weight row reaches; at closed rows refused at one, which a run that only writes rows and changes the closed
- * rows under a w reaches; at an update of a generated column refused, which a run that only writes rows and supplies
+ * The runs aimed at what a witness's turn aims at (aimed): at w added over a row at a tier Weight lacks, which a run
+ * lacking a tier's Weight row reaches; at closed rows unweighing a row's tier, which a run that only writes rows and
+ * changes the closed rows under a w reaches; at an update of a generated column refused, which a run that only writes rows and supplies
  * generated columns reaches; and at each singleton expression's feature.
  */
 export const runAims: ReadonlyArray<readonly [Feature, Gen<Run>]> = [
-	["an addition refused at an absent key", lackingRunGen],
+	["w added over a row at a tier Weight lacks", lackingRunGen],
 	["an update of a generated column refused", supplyingRunGen],
-	["closed rows refused at an absent key", closingRunGen],
+	["closed rows unweighing a row's tier under w", closingRunGen],
 	...Arr.map(Struct.keys(singletonFeatures), (expr): readonly [Feature, Gen<Run>] => [
 		singletonFeatures[expr],
 		singletonRunGen(expr)
@@ -853,56 +847,16 @@ export const applyWith = (
 
 /**
  * A migration to `proposed`, the model a command proposes, declaring `declared`, drafted and applied, after which the
- * system holds `after`. Where w would read a key Weight does not hold for some rows, PostgreSQL refuses it first with
- * 23502 naming w's column; grizzle's runner applies a folder file by file, so the files before the refused one stay
- * applied and the ledger holds the folder unfinished. The data step then deletes those rows, as an operator's would, in
- * a transaction of its own as a data step over R (data-step.ts asDataStep), the one way a closed relation's rows are
- * removed, and the same folder applied again resumes and completes: the model's `after` holds the other rows.
+ * system holds `after`.
  */
 const migrateTo = (sys: System, proposed: Model, after: Model, declared: Declarations) =>
 	Effect.gen(function* () {
-		const { g, names, installation } = yield* draftNext(
+		const { g, names } = yield* draftNext(
 			sys,
 			builtOf(sys.m.declared, proposed, liveOf(proposed.tier)),
 			declared
 		)
 		const folder = reviewedSource(g, kept)
-		const absent = absentRows(proposed)
-		if (Arr.isReadonlyArrayNonEmpty(absent)) {
-			const failure = yield* Effect.match(applyWith(sys, [folder], g.snapshot), {
-				onFailure: (e): MigrateError | undefined => e,
-				onSuccess: () => undefined
-			})
-			if (failure === undefined) {
-				sys.names = names
-				const held = yield* sys.m.owner.values(
-					`SELECT ${columnOf(sys, "tier")}::text, ${columnOf(sys, "w")}::text FROM ${tableOf(sys)} ORDER BY ${columnOf(sys, "id")}`,
-					[]
-				)
-				return assert.fail(
-					`the migration applied, though w reads a key Weight does not hold: R's (tier code, w) are ${Formatter.format(held)}`
-				)
-			}
-			const server = failure.server
-			if (server.by !== "server") {
-				return assert.fail(`the server reports the failure: ${failure.message}`)
-			}
-			assert.deepEqual(
-				{ sqlstate: String(server.error.sqlstate), column: String(server.error.column) },
-				{ sqlstate: notNullViolation, column: names.column(relationName, "w") },
-				"the migration fails with 23502 naming w's column"
-			)
-			yield* sys.m.owner.begin
-			for (const sql of asDataStep(installation, [
-				`DELETE FROM ${tableOf(sys)} WHERE ${columnOf(sys, "id")} IN (${Arr.join(
-					Arr.map(absent, (row) => `${row.id}`),
-					", "
-				)})`
-			])) {
-				yield* sys.m.owner.query(sql, [])
-			}
-			yield* sys.m.owner.commit
-		}
 		yield* applyWith(sys, [folder], g.snapshot)
 		sys.folders.push(folder)
 		sys.previous = fromSnapshot(g.snapshot)
@@ -1020,16 +974,10 @@ const naive = (expr: Expr, row: Row, rows: ClosedRows, marked: ReadonlySet<strin
 			return comparable(new Set([...pairedWith(rows, row.tier), ...row.a]))
 		case "Pair.row(tier) ∩ {tier}":
 			return comparable(new Set(Arr.filter([...pairedWith(rows, row.tier)], (h) => h === row.tier)))
-		case 'Weight.at("w", tier)':
-			return weighed.pipe(
-				Option.map((x) => BigInt(x.w)),
-				Option.getOrUndefined
-			)
-		case 'Weight.at("v", tier)':
-			return weighed.pipe(
-				Option.map((x) => BigInt(x.v)),
-				Option.getOrUndefined
-			)
+		case 'Weight.has(tier) ? Weight.at("w", tier) : 7':
+			return BigInt(Option.match(weighed, { onNone: () => unweighed, onSome: (x) => x.w }))
+		case 'Weight.has(tier) ? Weight.at("v", tier) : 7':
+			return BigInt(Option.match(weighed, { onNone: () => unweighed, onSome: (x) => x.v }))
 	}
 }
 
@@ -1065,8 +1013,8 @@ const modelRow = (row: Row): ReadonlyMap<string, ModelValue> =>
 	])
 
 /**
- * The model's closed relations as the host evaluator reads them: C.at's cell of Weight, an integer at a tier it holds,
- * and C.row's set of Pair, the completions of a tier.
+ * The model's closed relations as the host evaluator reads them: C.has of Weight, whether it holds a tier; C.at's cell of
+ * Weight, an integer at a tier it holds; and C.row's set of Pair, the completions of a tier.
  */
 const closedReader =
 	(rows: ClosedRows) =>
@@ -1079,6 +1027,9 @@ const closedReader =
 			return pairedWith(rows, key)
 		}
 		const weighed = Arr.findFirst(rows.weight, (x) => x.tier === key)
+		if (read.relation === weightName && read.kind === "closedHas") {
+			return Option.isSome(weighed)
+		}
 		if (read.relation !== weightName || read.kind !== "closedAt" || Option.isNone(weighed)) {
 			return undefined
 		}
@@ -1211,9 +1162,6 @@ export const sameAsModel = (sys: System, model: Model) =>
  */
 const generatedAlways = "428C9"
 
-/** PostgreSQL's refusal of NULL in a NOT NULL column: 23502, not_null_violation (errcodes.txt). */
-const notNullViolation = "23502"
-
 /** A value of the type of generated field `name` over a roster of `size` codes, which its column refuses whatever it is. */
 const valueFor = (size: number, name: GeneratedName): string => {
 	switch (name) {
@@ -1237,8 +1185,8 @@ const serverFields = (e: SqlError) =>
 export const real = (
 	sys: System,
 	note: (f: Feature) => void
-): Real<Model, Params, Refusal, StepError, Substrate | Scope.Scope> => ({
-	write: (p, before, after, verdict) =>
+): Real<Model, Params, "generated always", StepError, Substrate | Scope.Scope> => ({
+	write: (p, before, after) =>
 		Effect.gen(function* () {
 			const n = sizeOf(before.tier)
 			const code = (h: string): number => defined(codeAt(before.tier, h), "a live handle")
@@ -1258,35 +1206,27 @@ export const real = (
 				),
 				{ onFailure: (e): SqlError | undefined => e, onSuccess: () => undefined }
 			)
-			if (verdict.kind === "accepted") {
-				assert.equal(failure, undefined, `the row is written: ${failure?.message ?? ""}`)
-				yield* sys.writer.commit
-				note("a row written")
-				if (after.generated.s !== undefined && literalExprs.includes(after.generated.s)) {
-					note("a row written under a literal set operand")
-				}
-				if (codeAt(after.tier, p.tier) !== liveOf(after.tier).indexOf(p.tier)) {
-					for (const expr of singletonExprs) {
-						if (
-							(after.generated.s === expr || after.generated.p === expr) &&
-							holdsTier(expr, p.tier, after.closedRows)
-						) {
-							note(singletonFeatures[expr])
-						}
+			assert.equal(failure, undefined, `the row is written: ${failure?.message ?? ""}`)
+			yield* sys.writer.commit
+			note("a row written")
+			if (unweighedRows({ ...after, rows: [{ id: before.nextId, ...p }] }).length > 0) {
+				note("a row written at a tier Weight lacks")
+			}
+			if (after.generated.s !== undefined && literalExprs.includes(after.generated.s)) {
+				note("a row written under a literal set operand")
+			}
+			if (codeAt(after.tier, p.tier) !== liveOf(after.tier).indexOf(p.tier)) {
+				for (const expr of singletonExprs) {
+					if (
+						(after.generated.s === expr || after.generated.p === expr) &&
+						holdsTier(expr, p.tier, after.closedRows)
+					) {
+						note(singletonFeatures[expr])
 					}
 				}
-				yield* sameAsModel(sys, after)
-				return took
 			}
-			yield* sys.writer.rollback
-			note("a write refused at an absent key")
-			assert.deepEqual(
-				serverFields(defined(failure, "the row is refused")),
-				{ code: notNullViolation, column: columnName(sys, "w") },
-				"a row whose tier Weight does not hold is refused with 23502 naming w's column"
-			)
-			yield* sameAsModel(sys, before)
-			return refused("absent key")
+			yield* sameAsModel(sys, after)
+			return took
 		}),
 	supply: (p, before) =>
 		Effect.gen(function* () {
@@ -1323,11 +1263,10 @@ export const real = (
 		Effect.gen(function* () {
 			const proposed = { ...before, generated: withChoice(before.generated, p) }
 			if (before.rows.length > 0) {
-				note(
-					absentRows(proposed).length > 0
-						? "an addition refused at an absent key"
-						: "a generated field added over rows"
-				)
+				note("a generated field added over rows")
+			}
+			if (before.generated.w === undefined && unweighedRows(proposed).length > 0) {
+				note("w added over a row at a tier Weight lacks")
 			}
 			return yield* migrateTo(sys, proposed, after, noDeclarations)
 		}),
@@ -1374,11 +1313,14 @@ export const real = (
 				before.rows.length > 0 &&
 				(before.generated.w !== undefined || before.generated.p !== undefined)
 			) {
-				note(
-					absentRows(proposed).length > 0
-						? "closed rows refused at an absent key"
-						: "closed rows changed under a closed read"
-				)
+				note("closed rows changed under a closed read")
+			}
+			const unweighing = Arr.differenceWith<Row>((x, y) => x.id === y.id)(
+				unweighedRows(proposed),
+				unweighedRows(before)
+			)
+			if (Arr.isReadonlyArrayNonEmpty(unweighing)) {
+				note("closed rows unweighing a row's tier under w")
 			}
 			return yield* migrateTo(sys, proposed, after, noDeclarations)
 		}),

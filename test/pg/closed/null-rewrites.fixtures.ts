@@ -1,7 +1,7 @@
 /** What the properties of null-rewrites.test.ts read: its spaces, models and helpers. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import {
 	array,
 	boolean,
@@ -92,9 +92,13 @@ interface Picked {
 	readonly f: number
 }
 
+/**
+ * A case: the roster's size; Pick's text and double at every kind, so each read of it, at the row's kind or at a written
+ * handle, is at a key Pick is proved to hold (C.at is total); Allowed's kinds; each position's predicate; and the rows.
+ */
 interface RewriteCase {
 	readonly kinds: number
-	readonly pick: ReadonlyArray<Picked | undefined>
+	readonly pick: NonEmptyReadonlyArray<Picked>
 	readonly allowed: ReadonlyArray<boolean>
 	readonly checked: Pred
 	readonly generated: Pred
@@ -160,25 +164,18 @@ const queryBoundGen =
 	}
 
 /**
- * A pattern operand, never the row's own text: a literal, or Pick's text at the row's kind or a written handle where
- * Pick holds a row, since a pattern must take a value the schema states when it compiles.
+ * A pattern operand, never the row's own text: a literal, or Pick's pattern at the row's kind or a written handle, since
+ * a pattern must take a value the schema states when it compiles.
  */
-const patternGen = (kinds: number, held: boolean): Gen<PatternOperand> => {
-	const literal: Gen<PatternOperand> = (s) => ({ kind: "literal", text: s.draw(textGen) })
-	return held
-		? oneOf<PatternOperand>([
-				() => ({ kind: "pick" }),
-				(s) => ({ kind: "pickAt", handle: s.draw(int(0, kinds - 1)) }),
-				literal
-			])
-		: literal
-}
+const patternGen = (kinds: number): Gen<PatternOperand> =>
+	oneOf<PatternOperand>([
+		() => ({ kind: "pick" }),
+		(s) => ({ kind: "pickAt", handle: s.draw(int(0, kinds - 1)) }),
+		(s) => ({ kind: "literal", text: s.draw(textGen) })
+	])
 
-/**
- * A predicate of up to `depth` connectives; a pattern reads Pick only where it `held` a row, and a BETWEEN in a query
- * (`inQuery`) bounds its operand by two others (queryBoundGen).
- */
-const predGen = (kinds: number, held: boolean, depth: number, inQuery: boolean): Gen<Pred> => {
+/** A predicate of up to `depth` connectives; a BETWEEN in a query (`inQuery`) bounds its operand by two others (queryBoundGen). */
+const predGen = (kinds: number, depth: number, inQuery: boolean): Gen<Pred> => {
 	const operand = operandGen(kinds)
 	const leaves: NonEmptyReadonlyArray<Gen<Pred>> = [
 		(s) => ({
@@ -197,7 +194,7 @@ const predGen = (kinds: number, held: boolean, depth: number, inQuery: boolean):
 		(s) => ({
 			kind: "matches",
 			subject: s.draw(operand),
-			pattern: s.draw(patternGen(kinds, held))
+			pattern: s.draw(patternGen(kinds))
 		}),
 		(s) => {
 			const a = s.draw(operand)
@@ -221,12 +218,12 @@ const predGen = (kinds: number, held: boolean, depth: number, inQuery: boolean):
 					(s) => ({
 						kind: s.draw(element(["and", "or"] as const)),
 						args: [
-							s.draw(predGen(kinds, held, depth - 1, inQuery)),
-							s.draw(predGen(kinds, held, depth - 1, inQuery))
+							s.draw(predGen(kinds, depth - 1, inQuery)),
+							s.draw(predGen(kinds, depth - 1, inQuery))
 						]
 					})
 				],
-				[2, (s) => ({ kind: "not", arg: s.draw(predGen(kinds, held, depth - 1, inQuery)) })]
+				[2, (s) => ({ kind: "not", arg: s.draw(predGen(kinds, depth - 1, inQuery)) })]
 			])
 }
 
@@ -239,122 +236,66 @@ const caseGen: Gen<RewriteCase> = (s) => {
 		n: t.draw(int(0, 2)),
 		m: t.draw(int(0, 2))
 	})
-	const pick = upTo(kinds, (): Picked | undefined =>
-		s.draw(boolean) ? { t: s.draw(textGen), f: s.draw(doubleGen) } : undefined
-	)
-	const held = Arr.some(pick, (p) => p !== undefined)
-	const pred = predGen(kinds, held, 2, false)
+	const picked: Gen<Picked> = (t) => ({ t: t.draw(textGen), f: t.draw(doubleGen) })
+	const pred = predGen(kinds, 2, false)
 	return {
 		kinds,
-		pick,
+		pick: [s.draw(picked), ...upTo(kinds - 1, () => s.draw(picked))],
 		allowed: upTo(kinds, () => s.draw(boolean)),
 		checked: s.draw(pred),
 		generated: s.draw(pred),
 		contained: s.draw(pred),
 		keyed: s.draw(pred),
-		queried: s.draw(predGen(kinds, held, 2, true)),
+		queried: s.draw(predGen(kinds, 2, true)),
 		items: [s.draw(item), ...s.draw(array(item, { min: 0, max: 3 }))]
 	}
 }
 
-type Truth = "true" | "false" | "unknown"
+/** Pick's row at a kind: every kind's, as the roster's every handle is held. */
+const pickAt = (c: RewriteCase, kind: number): Picked =>
+	defined(c.pick[kind], "Pick's row at every kind")
 
-const truthOf = (holds: boolean): Truth => (holds ? "true" : "false")
-
-const not = (t: Truth): Truth => (t === "unknown" ? t : t === "true" ? "false" : "true")
-
-const both = (a: Truth, b: Truth): Truth =>
-	a === "false" || b === "false" ? "false" : a === "true" && b === "true" ? "true" : "unknown"
-
-const either = (a: Truth, b: Truth): Truth => not(both(not(a), not(b)))
-
-/** An operand's text over a row, undefined where it is NULL: a read at a kind Pick holds no row at. */
-const textOf = (c: RewriteCase, item: Item, o: Operand): string | undefined => {
+/** An operand's text over a row. */
+const textOf = (c: RewriteCase, item: Item, o: Operand): string => {
 	switch (o.kind) {
 		case "row":
 			return item.t
 		case "pick":
-			return c.pick[item.kind]?.t
+			return pickAt(c, item.kind).t
 		case "pickAt":
-			return c.pick[o.handle]?.t
+			return pickAt(c, o.handle).t
 		case "literal":
 			return o.text
 	}
 }
 
-/** Whether a predicate reads Pick at a kind it holds no row at, over a row: what makes a rewrite's operand NULL. */
-const readsAbsent = (c: RewriteCase, item: Item, p: Pred): boolean => {
-	const absent = (o: Operand): boolean =>
-		o.kind !== "literal" && o.kind !== "row" && textOf(c, item, o) === undefined
-	switch (p.kind) {
-		case "concat":
-			return absent(p.head) || absent(p.whole)
-		case "startsWith":
-		case "endsWith":
-			return absent(p.a) || absent(p.b)
-		case "matches":
-			return absent(p.subject) || absent(p.pattern)
-		case "between":
-			return absent(p.a) || absent(p.low) || absent(p.high)
-		case "in":
-			return absent(p.a)
-		case "negative":
-			return c.pick[item.kind] === undefined
-		case "and":
-		case "or":
-			return readsAbsent(c, item, p.args[0]) || readsAbsent(c, item, p.args[1])
-		case "not":
-			return readsAbsent(c, item, p.arg)
-	}
-}
-
-/** A predicate's plain meaning over a row, by SQL's three-valued logic. */
-const truth = (c: RewriteCase, item: Item, p: Pred): Truth => {
+/** A predicate's plain meaning over a row: texts ordered by code point, a pattern of letters matching where the text holds it, IEEE 754's division. */
+const truth = (c: RewriteCase, item: Item, p: Pred): boolean => {
 	switch (p.kind) {
 		case "concat": {
-			const head = textOf(c, item, p.head)
-			const whole = textOf(c, item, p.whole)
-			if (head === undefined || whole === undefined) {
-				return "unknown"
-			}
-			const equal = head + p.tail === whole
-			return truthOf(p.ne ? !equal : equal)
+			const equal = textOf(c, item, p.head) + p.tail === textOf(c, item, p.whole)
+			return p.ne ? !equal : equal
 		}
 		case "startsWith":
-		case "endsWith": {
-			const a = textOf(c, item, p.a)
-			const b = textOf(c, item, p.b)
-			return a === undefined || b === undefined
-				? "unknown"
-				: truthOf(p.kind === "startsWith" ? Str.startsWith(b)(a) : Str.endsWith(b)(a))
-		}
-		case "matches": {
-			const subject = textOf(c, item, p.subject)
-			const pattern = textOf(c, item, p.pattern)
-			return subject === undefined || pattern === undefined
-				? "unknown"
-				: truthOf(Str.includes(pattern)(subject))
-		}
+			return Str.startsWith(textOf(c, item, p.b))(textOf(c, item, p.a))
+		case "endsWith":
+			return Str.endsWith(textOf(c, item, p.b))(textOf(c, item, p.a))
+		case "matches":
+			return Str.includes(textOf(c, item, p.pattern))(textOf(c, item, p.subject))
 		case "between": {
 			const a = textOf(c, item, p.a)
-			const order = (x: string | undefined, y: string | undefined): Truth =>
-				x === undefined || y === undefined ? "unknown" : truthOf(x <= y)
-			return both(order(textOf(c, item, p.low), a), order(a, textOf(c, item, p.high)))
+			return textOf(c, item, p.low) <= a && a <= textOf(c, item, p.high)
 		}
-		case "in": {
-			const a = textOf(c, item, p.a)
-			return a === undefined ? "unknown" : truthOf(p.values.includes(a))
-		}
-		case "negative": {
-			const f = c.pick[item.kind]?.f
-			return f === undefined ? "unknown" : truthOf(f / item.x < 0)
-		}
+		case "in":
+			return p.values.includes(textOf(c, item, p.a))
+		case "negative":
+			return pickAt(c, item.kind).f / item.x < 0
 		case "and":
-			return both(truth(c, item, p.args[0]), truth(c, item, p.args[1]))
+			return truth(c, item, p.args[0]) && truth(c, item, p.args[1])
 		case "or":
-			return either(truth(c, item, p.args[0]), truth(c, item, p.args[1]))
+			return truth(c, item, p.args[0]) || truth(c, item, p.args[1])
 		case "not":
-			return not(truth(c, item, p.arg))
+			return !truth(c, item, p.arg)
 	}
 }
 
@@ -452,9 +393,7 @@ const schemaOf = (c: RewriteCase) => {
 		"Pick",
 		{ kind: closedId(Kind), t: Short, p: PickPattern, f: float8 },
 		["kind"],
-		Arr.flatMap(c.pick, (p, kind) =>
-			p === undefined ? [] : [{ kind: kindOf(kind), t: p.t, p: p.t, f: p.f }]
-		)
+		Arr.map(c.pick, (p, kind) => ({ kind: kindOf(kind), t: p.t, p: p.t, f: p.f }))
 	)
 	const Allowed = closed.relation(
 		"Allowed",
@@ -570,16 +509,10 @@ const betweenPair =
 	"a generation expression holds a BETWEEN whose operand and one bound are values that read no row, and whose other bound reads the row" as const
 
 const matchPair =
-	"a generation expression holds a match of a text that reads the row against a value that reads no row" as const
+	"a generation expression holds a match of a text that reads the row against a literal pattern" as const
 
-export type Feature =
-	| `${"a check" | "a generated field" | "a containment's selection" | "a key's selection" | "a query's filter"} meets a NULL rewrite operand, unknown`
-	| "a predicate is true though a rewrite's operand is NULL"
-	| "a concatenation's inequation over a NULL operand"
-	| "a concatenation's equation the suffix alone would decide false"
-	| "a division by a zero divisor over a NULL dividend"
-	| typeof betweenPair
-	| typeof matchPair
+const matchPickPair =
+	"a generation expression holds a match of a text that reads the row against Pick's pattern at a written handle" as const
 
 const positions = [
 	"a check",
@@ -591,59 +524,77 @@ const positions = [
 
 type Position = (typeof positions)[number]
 
+export type Feature =
+	| `${Position} finds a rewritten comparison ${"true" | "false"}`
+	| "a concatenation's equation true"
+	| "a concatenation's equation the suffix alone decides false"
+	| "a concatenation's equation its suffix admits, decided false by its length or prefix"
+	| "a division by a zero divisor"
+	| typeof betweenPair
+	| typeof matchPair
+	| typeof matchPickPair
+
 export const situations: NonEmptyReadonlyArray<Feature> = [
-	"a concatenation's inequation over a NULL operand",
-	"a concatenation's equation the suffix alone would decide false",
-	"a division by a zero divisor over a NULL dividend",
+	"a concatenation's equation true",
+	"a concatenation's equation the suffix alone decides false",
+	"a concatenation's equation its suffix admits, decided false by its length or prefix",
+	"a division by a zero divisor",
 	betweenPair,
 	matchPair,
-	"a predicate is true though a rewrite's operand is NULL",
-	...Arr.map(positions, (at): Feature => `${at} meets a NULL rewrite operand, unknown`)
+	matchPickPair,
+	...Arr.flatMap(positions, (at): ReadonlyArray<Feature> => [
+		`${at} finds a rewritten comparison true`,
+		`${at} finds a rewritten comparison false`
+	])
 ]
 
-/** Every concatenation's equation of a predicate. */
-const concatsOf = (p: Pred): ReadonlyArray<Extract<Pred, { readonly kind: "concat" }>> => {
+/**
+ * Every comparison of a predicate the lowering or PostgreSQL decides by another form: a concatenation's equation, an
+ * ends_with, a match against Pick's pattern, a BETWEEN, an IN and a division.
+ */
+const rewritesOf = (p: Pred): ReadonlyArray<Pred> => {
 	switch (p.kind) {
 		case "concat":
-			return [p]
-		case "startsWith":
 		case "endsWith":
-		case "matches":
 		case "between":
 		case "in":
 		case "negative":
+			return [p]
+		case "matches":
+			return p.pattern.kind === "literal" ? [] : [p]
+		case "startsWith":
 			return []
 		case "and":
 		case "or":
-			return [...concatsOf(p.args[0]), ...concatsOf(p.args[1])]
+			return [...rewritesOf(p.args[0]), ...rewritesOf(p.args[1])]
 		case "not":
-			return concatsOf(p.arg)
+			return rewritesOf(p.arg)
 	}
 }
 
-/** Whether an operand reads no row: Pick.at at a handle written in the term, or a literal. */
+/** Whether an operand reads no row: Pick.at at a handle written in the term, or a literal, each a value. */
 const readsNoRow = (o: Operand): boolean => o.kind === "pickAt" || o.kind === "literal"
-
-/** Whether an operand is a value that reads no row: a literal, or Pick.at at a written handle Pick holds a row at. */
-const constantValue = (c: RewriteCase, o: Operand): boolean =>
-	o.kind === "literal" || (o.kind === "pickAt" && c.pick[o.handle] !== undefined)
 
 /**
  * The forms of a predicate that set two values that read no row side by side in PostgreSQL's reading of a node that
  * reads the row: BETWEEN's comparisons, and a match's CASE over its pattern. Only a generation expression refuses them
- * (42P22): a generated field, and a key's law column over its selection. A NULL among them is no such pair, since
- * PostgreSQL takes a strict comparison of a NULL constant as NULL without calling it.
+ * (42P22): a generated field, and a key's law column over its selection.
  */
-const constantPairs = (c: RewriteCase, p: Pred): ReadonlyArray<Feature> => {
+const constantPairs = (p: Pred): ReadonlyArray<Feature> => {
 	switch (p.kind) {
 		case "between":
-			return constantValue(c, p.a) &&
-				((constantValue(c, p.low) && !readsNoRow(p.high)) ||
-					(constantValue(c, p.high) && !readsNoRow(p.low)))
+			return readsNoRow(p.a) &&
+				((readsNoRow(p.low) && !readsNoRow(p.high)) || (readsNoRow(p.high) && !readsNoRow(p.low)))
 				? [betweenPair]
 				: []
 		case "matches":
-			return !readsNoRow(p.subject) && constantValue(c, p.pattern) ? [matchPair] : []
+			return readsNoRow(p.subject)
+				? []
+				: p.pattern.kind === "literal"
+					? [matchPair]
+					: p.pattern.kind === "pickAt"
+						? [matchPickPair]
+						: []
 		case "concat":
 		case "startsWith":
 		case "endsWith":
@@ -652,36 +603,15 @@ const constantPairs = (c: RewriteCase, p: Pred): ReadonlyArray<Feature> => {
 			return []
 		case "and":
 		case "or":
-			return [...constantPairs(c, p.args[0]), ...constantPairs(c, p.args[1])]
+			return [...constantPairs(p.args[0]), ...constantPairs(p.args[1])]
 		case "not":
-			return constantPairs(c, p.arg)
-	}
-}
-
-/** Whether a predicate reads a quotient. */
-const readsQuotient = (p: Pred): boolean => {
-	switch (p.kind) {
-		case "negative":
-			return true
-		case "concat":
-		case "startsWith":
-		case "endsWith":
-		case "matches":
-		case "between":
-		case "in":
-			return false
-		case "and":
-		case "or":
-			return readsQuotient(p.args[0]) || readsQuotient(p.args[1])
-		case "not":
-			return readsQuotient(p.arg)
+			return constantPairs(p.arg)
 	}
 }
 
 const namesLaw = (law: Law, relation: string): boolean => {
 	switch (law.kind) {
 		case "check":
-		case "generated":
 			return law.relation === relation
 		case "contained":
 			return law.from.relation === relation
@@ -725,47 +655,36 @@ const verdict = (
 	)
 }
 
-/** The situation of a query's division whose dividend, Pick's f at a kind Pick holds no row at, is NULL over x = 0. */
-const nullDivision = "a division by a zero divisor over a NULL dividend" satisfies Feature
+const zeroDivision = "a division by a zero divisor" satisfies Feature
 
 /**
  * A case as the generator draws it, aimed by draws of its own while a witness is pending (Steered), each aim at half
- * its cases: its generated field at a BETWEEN of two literals and the row's text beside a match of the row's text
- * against a literal while no witness has put either in a generation expression (aimedPairs); its query at a division
- * over a NULL dividend while none has met one (aimedDivision). A rotating case, and a kept case, is drawn unaimed.
+ * its cases: its generated field at a BETWEEN of two literals and the row's text beside matches of the row's text
+ * against a literal and against Pick's pattern at a written handle while no witness has put them in a generation
+ * expression (aimedPairs); its query at a division by a zero divisor while none has met one (aimedDivision). A rotating
+ * case, and a kept case, is drawn unaimed.
  */
 export const aimedCaseGen: Steered<RewriteCase, Feature>["under"] = (steering) => (source) => {
 	const pending = (feature: Feature): boolean =>
 		Option.exists(steering, (features) => features.has(feature))
 	const c = source.draw(caseGen)
 	const paired =
-		(pending(betweenPair) || pending(matchPair)) && source.draw(boolean)
+		(pending(betweenPair) || pending(matchPair) || pending(matchPickPair)) && source.draw(boolean)
 			? source.draw(aimedPairs(c))
 			: c
-	return pending(nullDivision) && source.draw(boolean) ? aimedDivision(paired) : paired
+	return pending(zeroDivision) && source.draw(boolean) ? aimedDivision(paired) : paired
+}
+
+/** `c`'s query filter the sign of Pick's f over the row's double, and its first item at x = 0: a zero divisor. */
+const aimedDivision = (c: RewriteCase): RewriteCase => {
+	const [first, ...rest] = c.items
+	return { ...c, queried: { kind: "negative" }, items: [{ ...first, x: 0 }, ...rest] }
 }
 
 /**
- * `c`'s query filter the sign of Pick's f over the row's double, and its first item at x = 0 at the first kind Pick holds
- * no row at, where one is: a division by a zero divisor whose dividend is NULL. A case whose Pick holds every kind is
- * left as drawn, since dropping a row would leave a pattern read of it unadmitted.
+ * `c`'s generated field a BETWEEN of two literals and the row's text beside a match of the row's text against a literal
+ * and one against Pick's pattern at a written handle.
  */
-const aimedDivision = (c: RewriteCase): RewriteCase => {
-	const [first, ...rest] = c.items
-	return Option.match(
-		Arr.findFirstIndex(c.pick, (p) => p === undefined),
-		{
-			onNone: () => c,
-			onSome: (absent): RewriteCase => ({
-				...c,
-				queried: { kind: "negative" },
-				items: [{ ...first, kind: absent, x: 0 }, ...rest]
-			})
-		}
-	)
-}
-
-/** `c`'s generated field a BETWEEN of two literals and the row's text beside a match of the row's text against a literal. */
 const aimedPairs =
 	(c: RewriteCase): Gen<RewriteCase> =>
 	(source) => {
@@ -775,12 +694,20 @@ const aimedPairs =
 		const between: Pred = source.draw(boolean)
 			? { kind: "between", a: value, low: bound, high: row }
 			: { kind: "between", a: value, low: row, high: bound }
-		const match: Pred = {
+		const literal: Pred = {
 			kind: "matches",
 			subject: row,
 			pattern: { kind: "literal", text: source.draw(textGen) }
 		}
-		return { ...c, generated: { kind: "and", args: [between, match] } }
+		const picked: Pred = {
+			kind: "matches",
+			subject: row,
+			pattern: { kind: "pickAt", handle: source.draw(int(0, c.kinds - 1)) }
+		}
+		return {
+			...c,
+			generated: { kind: "and", args: [between, { kind: "or", args: [literal, picked] }] }
+		}
 	}
 
 export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
@@ -798,32 +725,30 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 			n: item.n,
 			m: item.m
 		})
-		/** Notes what a position met over a row: a NULL operand of a rewrite, and φ's value there. */
+		/** Notes what a position met over a row: each rewritten comparison's value there, and its concatenations' forms. */
 		const met = (at: Position, p: Pred, item: Item) => {
-			const t = truth(c, item, p)
-			if (readsAbsent(c, item, p) && t === "unknown") {
-				notes.note(`${at} meets a NULL rewrite operand, unknown`)
-			}
-			if (readsAbsent(c, item, p) && t === "true") {
-				notes.note("a predicate is true though a rewrite's operand is NULL")
-			}
-			for (const cat of concatsOf(p)) {
-				const head = textOf(c, item, cat.head)
-				const whole = textOf(c, item, cat.whole)
-				if (cat.ne && (head === undefined || whole === undefined)) {
-					notes.note("a concatenation's inequation over a NULL operand")
+			for (const rewrite of rewritesOf(p)) {
+				notes.note(
+					`${at} finds a rewritten comparison ${truth(c, item, rewrite) ? "true" : "false"}`
+				)
+				if (rewrite.kind === "concat") {
+					const whole = textOf(c, item, rewrite.whole)
+					notes.note(
+						textOf(c, item, rewrite.head) + rewrite.tail === whole
+							? "a concatenation's equation true"
+							: Str.endsWith(rewrite.tail)(whole)
+								? "a concatenation's equation its suffix admits, decided false by its length or prefix"
+								: "a concatenation's equation the suffix alone decides false"
+					)
 				}
-				if (head === undefined && whole !== undefined && !Str.endsWith(cat.tail)(whole)) {
-					notes.note("a concatenation's equation the suffix alone would decide false")
+				if (rewrite.kind === "negative" && item.x === 0) {
+					notes.note(zeroDivision)
 				}
 			}
 			if (at === "a generated field" || at === "a key's selection") {
-				for (const pair of constantPairs(c, p)) {
+				for (const pair of constantPairs(p)) {
 					notes.note(pair)
 				}
-			}
-			if (readsQuotient(p) && c.pick[item.kind] === undefined && item.x === 0) {
-				notes.note("a division by a zero divisor over a NULL dividend")
 			}
 		}
 		const result = yield* Effect.gen(function* () {
@@ -837,7 +762,7 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 						facts: { insert: { Checked: [fact(item, id)] } }
 					})
 					.pipe(writeAnswerOf, Effect.result)
-				verdict(checked, "Checked", truth(c, item, c.checked) === "true", where("Checked", id))
+				verdict(checked, "Checked", truth(c, item, c.checked), where("Checked", id))
 				met("a check", c.checked, item)
 				const gen = yield* db.workload.insertGenCond
 					.once({
@@ -846,7 +771,7 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 					})
 					.pipe(writeAnswerOf, Effect.result)
 				verdict(gen, "GenCond", true, where("GenCond", id))
-				conds.push(`${id} ${truth(c, item, c.generated) === "true" ? item.n : item.m}`)
+				conds.push(`${id} ${truth(c, item, c.generated) ? item.n : item.m}`)
 				met("a generated field", c.generated, item)
 				const inside = c.allowed[item.kind] === true
 				const containedRow = yield* db.workload.insertContained
@@ -858,12 +783,12 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 				verdict(
 					containedRow,
 					"Contained",
-					truth(c, item, c.contained) !== "true" || inside,
+					!truth(c, item, c.contained) || inside,
 					where("Contained", id)
 				)
 				met("a containment's selection", c.contained, item)
 				const k = truth(c, item, c.keyed)
-				const taken = k === "true" && selected.includes(item.n)
+				const taken = k && selected.includes(item.n)
 				const keyed = yield* db.workload.insertKeyed
 					.once({
 						params: {},
@@ -871,7 +796,7 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 					})
 					.pipe(writeAnswerOf, Effect.result)
 				verdict(keyed, "Keyed", !taken, where("Keyed", id))
-				if (k === "true" && !taken) {
+				if (k && !taken) {
 					selected.push(item.n)
 				}
 				met("a key's selection", c.keyed, item)
@@ -891,7 +816,7 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 			result.ids,
 			multisetOf(
 				Arr.filterMap(c.items, (item, id) =>
-					truth(c, item, c.queried) === "true" ? Result.succeed(id) : Result.failVoid
+					truth(c, item, c.queried) ? Result.succeed(id) : Result.failVoid
 				)
 			),
 			`the filter returns exactly the rows its condition is true of: ${Formatter.format(c)}`

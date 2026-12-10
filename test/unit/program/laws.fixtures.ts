@@ -50,7 +50,7 @@ import {
 	statementDescOf,
 	unitBuilder
 } from "#compiler/schema/statements.ts"
-import { type ColumnDef, type ObjectName, tableConstraints } from "#compiler/sql/ast.ts"
+import { type ObjectName, tableConstraints } from "#compiler/sql/ast.ts"
 import { regexField } from "#compiler/text/field.ts"
 import type { IdentifiedLaw, Law, OwnLaw } from "#compiler/types/changeset/changeset.ts"
 import type { AnyVariant, FieldBase } from "#compiler/types/fields/field.ts"
@@ -720,8 +720,7 @@ const keyLawsOf = (installation: Installation) =>
 			constraintLaws: installation.constraintLaws,
 			theoryLaws: installation.theoryLaws,
 			relations: [...installation.checked.relations.values()],
-			rosters: new Set(installation.names.codes.rosters.keys()),
-			generatedEntries: installation.laws.owned.declared.generated
+			rosters: new Set(installation.names.codes.rosters.keys())
 		}),
 		noLevelAbove,
 		installation.names.codes
@@ -750,7 +749,7 @@ export const reportsCheckAs = (
  * (adapter/witness/keylaw.ts keyLawsOf, as adapter/served/refusals.ts installationWitness builds it): the laws of each table
  * constraint, unique index and domain constraint the install script creates, read under the table or domain that owns
  * it, as PostgreSQL reports a violation's constraint and owner; every law a write statement's refusal raises; and the
- * generated law of each column the script creates, which a NOT NULL violation reports; and the seal law each seal
+ * seal law each seal
  * trigger's refusal reports under the trigger's name. Each as often as an object reports it.
  */
 export const reportable = (installation: Installation): ReadonlyArray<IdentifiedLaw> => {
@@ -778,34 +777,21 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 		installed(table)
 			? native({ kind: "table", name: admittedIdentifier(table.name) }, constraint)
 			: []
-	const ofColumn = (table: ObjectName, column: ColumnDef): ReadonlyArray<IdentifiedLaw> =>
-		installed(table)
-			? Option.fromNullishOr(
-					map.generatedOf(admittedIdentifier(table.name), admittedIdentifier(column.name))
-				).pipe(
-					Option.map((refused) => ({ law: refused.law, id: refused.id })),
-					Option.toArray
-				)
-			: []
 	const created = Arr.flatMap(installation.statements, (s): ReadonlyArray<IdentifiedLaw> => {
 		switch (s.kind) {
 			case "createTable":
-				return [
-					...Arr.flatMap(tableConstraints(s), (c) => ofTable(s.table, c.name)),
-					...Arr.flatMap(s.columns, (column) => ofColumn(s.table, column))
-				]
+				return Arr.flatMap(tableConstraints(s), (c) => ofTable(s.table, c.name))
 			case "alterTable":
 				return Arr.flatMap(s.actions, (a): ReadonlyArray<IdentifiedLaw> => {
 					switch (a.kind) {
-						case "addColumn":
-						case "addColumnPlaceholder":
-						case "addColumnDefault":
-						case "addColumnUnchecked":
-							return ofColumn(s.table, a.column)
 						case "addConstraint":
 							return ofTable(s.table, a.constraint.name)
 						case "addConstraintUsingIndex":
 							return ofTable(s.table, a.name)
+						case "addColumn":
+						case "addColumnPlaceholder":
+						case "addColumnDefault":
+						case "addColumnUnchecked":
 						case "dropColumn":
 						case "dropDefault":
 						case "setNotNull":
@@ -970,7 +956,6 @@ export const lawKinds = {
 	domain: "a domain law",
 	pattern: "a pattern law",
 	variant: "a variant law",
-	generated: "a generated law",
 	sealed: "a sealed law"
 } as const satisfies { readonly [K in OwnLaw["kind"]]: `a ${K} law` }
 

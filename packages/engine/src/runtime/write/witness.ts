@@ -262,8 +262,7 @@ const hostField = (row: JudgedRow, field: Pick<WitnessField, "name" | "writing">
  * What refused a statement, as PostgreSQL reported it on an object of the installation's own levels: a table constraint
  * by its owner and name; a domain's CHECK by the domain and the constraint's name, and the columns it types in the
  * tables the statement writes, each with the law its field states of it (DomainUse), none where the statement writes
- * none of them, since PostgreSQL names the domain and never the column; or a generated column's NOT NULL. A CHECK a level
- * above installs on a table is none of these: the host judges the statement's rows against its own CHECKs there
+ * none of them, since PostgreSQL names the domain and never the column. A CHECK a level above installs on a table is none of these: the host judges the statement's rows against its own CHECKs there
  * (aboveJudgement).
  */
 export type Refuser =
@@ -274,7 +273,6 @@ export type Refuser =
 			readonly name: ConstraintName
 			readonly uses: ReadonlyArray<DomainUse>
 	  }
-	| { readonly kind: "generated"; readonly table: RelationIdent; readonly column: ColumnIdent }
 
 /**
  * What a refused statement states, as the host reads it: the statement of a stratum's actions (ir.strata[stratum]
@@ -1014,19 +1012,6 @@ const endpointsOf = (value: unknown): ReadonlyArray<unknown> =>
 		? [value.start, value.end]
 		: []
 
-/**
- * Whether a generated field's NOT NULL refuses a row: PostgreSQL checks every NOT NULL of a row before any CHECK of it,
- * so a row whose generated field's expression the host evaluates to NULL is refused there, and no CHECK of its table
- * judges it. A generated field the host cannot evaluate, one over a value the database draws (a clocked computed
- * field's) or a closed read it does not hold, refuses nothing here: a refusal by a CHECK proves every row PostgreSQL
- * reached held its NOT NULLs, the refused row among them, so its CHECK verdict is the CHECK's own.
- */
-const refusedByNotNull = (relation: WitnessTable, reading: RowReading): boolean =>
-	relation.fields.some(
-		(field) =>
-			judgedGeneration(field) !== undefined && reading.generated(field.name).kind === "null"
-	)
-
 /** The verdict of the first of `verdicts` that decides: a break, else a hold, else unjudged. */
 const firstBreak = (verdicts: ReadonlyArray<Verdict>): Verdict =>
 	verdicts.includes("breaks")
@@ -1079,13 +1064,6 @@ const verdictOf = (judge: Judge, test: CheckTest): ((reading: RowReading) => Ver
 }
 
 /**
- * A law CHECK's verdict on a stated row, as PostgreSQL meets it: a row whose generated field's NOT NULL refuses it
- * never reaches its CHECKs (refusedByNotNull).
- */
-const checkVerdict = (relation: WitnessTable, check: LawCheck, reading: RowReading): Verdict =>
-	refusedByNotNull(relation, reading) ? "holds" : check.verdict(reading)
-
-/**
  * The laws a refused row names, `refusing` the CHECK PostgreSQL reported among its table's law CHECKs `checks`:
  * `every` law of those CHECKs the row breaks, each once, so the order PostgreSQL tries CHECKs in decides nothing but
  * which of them a law is refused by, where the host judges every one of them, the refusal naming them in the canonical
@@ -1098,10 +1076,7 @@ const refusedLaws = (
 	checks: ReadonlyArray<LawCheck>,
 	reading: RowReading
 ): RefusedLaws => {
-	const judged = checks.map((check) => ({
-		check,
-		verdict: checkVerdict(relation, check, reading)
-	}))
+	const judged = checks.map((check) => ({ check, verdict: check.verdict(reading) }))
 	return judged.some((j) => j.verdict === "unjudged")
 		? refusedFirst
 		: {
@@ -1167,7 +1142,6 @@ const levelStates = (level: ScalarType, law: StatedLaw): boolean => {
 		case "family":
 		case "tree":
 		case "fold":
-		case "generated":
 		case "sealed":
 			return false
 	}
@@ -1259,28 +1233,6 @@ const domainRow = (
 const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
 	const judge = w.judge
 	switch (refuser.kind) {
-		case "generated":
-			return {
-				row: (relation, reading) => {
-					const field = relation.fields.find((f) => f.column === refuser.column)
-					if (
-						relation.ident !== refuser.table ||
-						field === undefined ||
-						judgedGeneration(field) === undefined
-					) {
-						return holds
-					}
-					switch (reading.generated(field.name).kind) {
-						case "null":
-							return { kind: "breaks", laws: refusedByObject }
-						case "value":
-							return holds
-						case "unknown":
-							return unjudged
-					}
-				},
-				none: refusedByObject
-			}
 		case "domain":
 			return {
 				row: (relation, reading) => domainRow(judge, relation, refuser, reading),
@@ -1298,7 +1250,7 @@ const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
 					if (relation.ident !== refuser.owner) {
 						return holds
 					}
-					const verdict = checkVerdict(relation, refusing, reading)
+					const verdict = refusing.verdict(reading)
 					return verdict === "breaks"
 						? {
 								kind: "breaks",
@@ -1315,18 +1267,14 @@ const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
 /**
  * Witnessing a native refusal on the host.
  *
- * PostgreSQL states the row a CHECK, a domain's CHECK or a generated column's NOT NULL refused only in its message's
- * prose, which grizzle never reads. The host holds what the refused statement wrote wherever the ChangeSet states it:
+ * PostgreSQL states the row a CHECK or a domain's CHECK refused only in its message's prose, which grizzle never reads. The host holds what the refused statement wrote wherever the ChangeSet states it:
  * an enumerated insert's or put's facts, a query entry's as facts of its target, and a nesting's rows, each as its
  * write fills it (`StatedRows`): its counts, ends, indexes and copies at the values its stratum's plan draws, never at
  * the starts its slot carries, and a value the host does not hold unfilled. So it judges each of them, by the one host
  * evaluation of a check's expression (scalar/compute/evaluate.ts) over the row's fields, the generated fields
  * PostgreSQL computes from them and the law columns its write fills, against what PostgreSQL reported:
  *
- * - a row CHECK, `CHECK ((p) IS TRUE)`: a fact at which p is FALSE, or NULL by SQL's three-valued logic, a closed read
- *   at a key its relation holds no row at left unknown; never a fact a generated field's NOT NULL refuses, which
- *   PostgreSQL checks before any CHECK of its row, and a fact whatever its generated fields the host cannot evaluate,
- *   whose NOT NULLs the CHECK's refusal proves held (refusedByNotNull);
+ * - a row CHECK, `CHECK ((p) IS TRUE)`: a fact at which p is FALSE, or NULL by SQL's three-valued logic;
  * - a containment into a closed relation, a table CHECK: a fact its guard is true of, never one it leaves unknown, that
  *   no row of the target's side meets at every pair;
  * - a range's endpoint CHECK of a domain: a fact whose range has an endpoint inside every level below the domain
@@ -1335,9 +1283,7 @@ const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
  *   statement's tables holds a value inside every level below its law's and outside its law's own, a variant column's
  *   value outside its variant, each field of its arm judged by its own type and the arm's check, whichever of the
  *   domains its CHECK casts to raised, a generated field the value PostgreSQL generates into its domain from the row
- *   (domainRow);
- * - a generated column's NOT NULL: a fact at which its generation expression is NULL, by a closed read at a key its
- *   relation holds no row at.
+ *   (domainRow).
  *
  * The host never decides whether a write is refused: PostgreSQL has refused it. The host only names a row that breaks
  * what refused it, its witness the key it was stated at, in the words it was stated in (a query entry's, through
@@ -1428,7 +1374,7 @@ export const aboveJudgement = (
 		const reading = w.judge.reading(fact.relation, fact.row)
 		const verdicts = checks.map((check) => ({
 			check,
-			verdict: checkVerdict(fact.relation, check, reading)
+			verdict: check.verdict(reading)
 		}))
 		if (verdicts.every((v) => v.verdict === "holds")) {
 			continue

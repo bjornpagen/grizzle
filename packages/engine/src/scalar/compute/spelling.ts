@@ -34,6 +34,7 @@ export const spelling = {
 	within: "Num.within",
 	cond: "Logic.cond",
 	when: "Logic.when",
+	whenHolds: "Logic.whenHolds",
 	not: "Logic.not",
 	and: "Logic.and",
 	or: "Logic.or",

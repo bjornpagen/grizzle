@@ -270,7 +270,6 @@ const refusedByOf = (reader: RefusalReader, refused: RefusedLaw<Law>): Effect.Ef
 		}
 		case "domain":
 		case "statement":
-		case "notNull":
 			return Effect.succeed({ kind: "other" })
 	}
 }

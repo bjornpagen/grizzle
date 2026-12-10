@@ -87,13 +87,13 @@ export interface ValueRefused<R> {
 }
 
 /**
- * A row's evaluation over S: each generated field of its relation, its value or NULL, null; each row check of its
+ * A row's evaluation over S: each generated field of its relation, its value; each row check of its
  * relation, its verdict; and whether its source selects it, the truth of the source's predicate, a relation's being
  * select(R, TRUE). Each item is its own Result, Effect's, so an item the host cannot evaluate leaves the others theirs.
  */
 export interface RowEvaluation<S, R> {
 	readonly generated: {
-		readonly [K in GeneratedFieldOf<R>]: Result.Result<Fact<R>[K] | null, Unevaluated>
+		readonly [K in GeneratedFieldOf<R>]: Result.Result<Fact<R>[K], Unevaluated>
 	}
 	readonly checks: { readonly [N in CheckNameOf<S, R>]: Result.Result<CheckVerdict, Unevaluated> }
 	readonly selected: Result.Result<boolean, Unevaluated>

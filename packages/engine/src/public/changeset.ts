@@ -51,7 +51,7 @@ export type {
 	Witness,
 	WritableOf
 } from "#compiler/types/changeset/changeset.ts"
-export type { GeneratedLawId, LawId } from "#compiler/core/ids.ts"
+export type { LawId } from "#compiler/core/ids.ts"
 export type { FactsDecoder, FactsRefused, RowPlace } from "#compiler/types/changeset/decode.ts"
 export type {
 	InsertPreview,

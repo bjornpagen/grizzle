@@ -66,8 +66,8 @@ interface EntriesCase {
 
 /**
  * The catalog entry its author declares, an index into `catalog`, or none, at each declaration a law no statement states
- * comes from, on the relation Catalogued: the relation itself, for its primary key's law; its generated field `g`, for
- * its generated law; the refined text type of its two fields `a` and `b`, for their pattern laws, one entry for the
+ * comes from, on the relation Catalogued: the relation itself, for its primary key's law; its generated field `g`, which
+ * states no law, its term having a value at every row, so law(...) of it is refused; the refined text type of its two fields `a` and `b`, for their pattern laws, one entry for the
  * type; the domain of its field `n`, for the domain's law; grizzle's own domain natural, the type of its field
  * `m`, for natural's law; and the refined text type of CatalogLine's pieces, whose concat fold accumulates them into
  * CatalogLine's and CatalogDoc's accumulated fields, for the pattern laws of the written field and the accumulated
@@ -140,6 +140,7 @@ const cataloguedOf = (
 	readonly relations: ReadonlyArray<AnyRelation>
 	readonly statements: ReadonlyArray<Statement>
 	readonly declarations: ReadonlyArray<object>
+	readonly generated: object
 } => {
 	const text = declaredAs(c.text, regexField(cataloguedPattern.source, [cataloguedPattern.flags]))
 	const units = declaredAs(
@@ -157,7 +158,7 @@ const cataloguedOf = (
 			"Catalogued",
 			{ id: Id, a: text, b: text, n: units, m: count, k: int4 },
 			["id"],
-			(row) => ({ g: declaredAs(c.generated, generatedField(int4, row["k"], [])) }),
+			(row) => ({ g: generatedField(int4, row["k"], []) }),
 			[]
 		)
 	)
@@ -186,14 +187,17 @@ const cataloguedOf = (
 		],
 		declarations: [
 			...at(c.key, Catalogued),
-			...at(c.generated, Catalogued.fields.g),
 			...at(c.text, text),
 			...at(c.domain, units),
 			...at(c.natural, count),
 			...at(c.joined, joined)
-		]
+		],
+		generated: Catalogued.fields.g
 	}
 }
+
+/** Catalogued's generated field `g`, which states no law, so law(...) of it is refused. */
+export const cataloguedGenerated = (c: Catalogued): object => cataloguedOf(c).generated
 
 /** Catalogued's declarations as its case names them: each a value law(...) refuses to name again where it named it. */
 export const cataloguedDeclarations = (c: Catalogued): ReadonlyArray<object> =>
@@ -201,7 +205,7 @@ export const cataloguedDeclarations = (c: Catalogued): ReadonlyArray<object> =>
 
 /**
  * The laws Catalogued's declarations state with no statement, each by its identity text, with the catalog entry its
- * case declares: its primary key's, its generated field's, its two fields' pattern laws, the type's one entry at both,
+ * case declares: its primary key's, its two fields' pattern laws, the type's one entry at both,
  * and its domain's.
  */
 export const cataloguedEntries = (c: Catalogued): ReadonlyArray<readonly [string, number]> => {
@@ -220,7 +224,6 @@ export const cataloguedEntries = (c: Catalogued): ReadonlyArray<readonly [string
 	): StatedLaw => ({ kind: "pattern", relation, field, patterns: [spelled] })
 	return [
 		...stated(c.key, { kind: "primaryKey", relation: "Catalogued", fields: ["id"] }),
-		...stated(c.generated, { kind: "generated", relation: "Catalogued", field: "g" }),
 		...stated(c.text, pattern("Catalogued", "a", cataloguedPattern)),
 		...stated(c.text, pattern("Catalogued", "b", cataloguedPattern)),
 		...stated(c.domain, { kind: "domain", domain: cataloguedDomain }),

@@ -1,7 +1,7 @@
 /** What the properties of absent.test.ts read: its spaces, models and helpers. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import {
 	array,
 	boolean,
@@ -17,7 +17,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, Record as Rec } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Logic } from "#compiler/public/compute.ts"
+import { Logic, Type } from "#compiler/public/compute.ts"
 import {
 	accumulated,
 	Bit,
@@ -74,13 +74,13 @@ interface Payload {
 
 /**
  * What the double lookup reads: the sizes of the rosters Kind and Flag; FlagRel's completions of each flag, in code
- * order; and Slot's flag at each kind and flag, undefined where it holds none.
+ * order; and Slot's flag at each kind and flag, Slot holding every pair.
  */
 interface Lookups {
 	readonly kinds: number
 	readonly flags: number
 	readonly next: ReadonlyArray<ReadonlyArray<number>>
-	readonly slot: ReadonlyArray<ReadonlyArray<number | undefined>>
+	readonly slot: ReadonlyArray<ReadonlyArray<number>>
 }
 
 /**
@@ -109,70 +109,84 @@ interface Item extends Keys {
 	readonly p: string
 }
 
-const pickFields = ["flag", "n", "d", "t", "u", "p"] as const
+/** Pick's payload fields other than its flag, which a flag read reads. */
+const pickFields = ["n", "d", "t", "u", "p"] as const
 
 type PickField = (typeof pickFields)[number]
 
 /**
- * Where a FlagRel or FlagW read takes its flag: the row's own; Pick.at("flag", kind), NULL at an absent kind; or
- * Slot.at("slot", kind, flag), a read keyed by two fields, NULL at a pair Slot lacks, so FlagRel.row of it is the double
- * lookup.
+ * Where a read takes its flag: the row's own; `picked`, `Logic.when(Pick.has(kind), () => Pick.at("flag", kind),
+ * last)`, Pick's flag where it holds the kind and the last flag where it does not; `slotted`, Slot.at("slot", kind,
+ * flag), a read keyed by two fields that Slot, holding every pair, holds at any row, so FlagRel.row of it is the double
+ * lookup; or `held`, Pick.at("flag", kind) bare, which stands only inside a guard of Pick.has(kind).
  */
 const flagSources = ["own", "picked", "slotted"] as const
 
 type FlagSource = (typeof flagSources)[number]
 
-/** The Pick fields a conditional over `C.has` reads, each with the literal it takes where Pick holds no row. */
-const orFields = ["n", "flag"] as const
+type Source = FlagSource | "held"
 
-type OrField = (typeof orFields)[number]
+/** Where a Pick payload read takes its value: guarded by its own Logic.when, or bare inside a guard. */
+type PickSource<S extends Source> = Extract<S, "picked" | "held">
 
-/** The literal a conditional over `C.has` takes where the key is absent or NULL: no payload a world draws is it. */
-const orInteger = 9
+/** The literal a guarded integer read takes where its key is absent: no payload a world draws is it. */
+const absentInteger = 9
 
-type Read =
-	| { readonly kind: "at"; readonly field: PickField }
-	| { readonly kind: "row"; readonly of: FlagSource }
-	| { readonly kind: "weight"; readonly of: FlagSource }
-	| { readonly kind: "single"; readonly of: FlagSource }
-	| { readonly kind: "joined"; readonly of: FlagSource }
-	| { readonly kind: "atOr"; readonly field: OrField }
-	| { readonly kind: "weightOr"; readonly of: FlagSource }
+/** The literals a guarded Pick read takes where Pick lacks the kind, none a payload a world draws. */
+const absentPayload = { n: absentInteger, d: 95, t: "z", u: 5, p: "z" } as const satisfies Readonly<
+	Record<PickField, number | string>
+>
 
 /**
- * The key a presence reads: Pick's at the row's kind; FlagW's at a flag; Allowed's at the kind and a flag; FlagRel's at
- * two flags. Each flag is the row's own, or the one its kind picks, NULL where Pick holds no row at the kind.
+ * A read: a Pick payload field; a flag; FlagRel.row, a weight (`Logic.when(FlagW.has(flag), () => FlagW.at("w",
+ * flag), 9)`), `Bit.singleton` or the union of the own flag's FlagRel.row with a singleton, each at a flag.
  */
-type HasKey =
-	| { readonly relation: "Pick" }
-	| { readonly relation: "FlagW"; readonly of: FlagSource }
-	| { readonly relation: "Allowed"; readonly of: FlagSource }
-	| { readonly relation: "FlagRel"; readonly from: FlagSource; readonly to: FlagSource }
+type Read<S extends Source> =
+	| { readonly kind: "at"; readonly field: PickField; readonly of: PickSource<S> }
+	| { readonly kind: "flag" | "row" | "weight" | "single" | "joined"; readonly of: S }
 
-/** The set a membership tests a flag against: the row's flags, or FlagRel.row at the own or the picked flag. */
-type Within = { readonly kind: "flags" } | { readonly kind: "row"; readonly of: FlagSource }
+/** The key a presence reads: Pick's at the row's kind; FlagW's at a flag; Allowed's at the kind and a flag; FlagRel's at two flags. */
+type HasKey<S extends Source> =
+	| { readonly relation: "Pick" }
+	| { readonly relation: "FlagW" | "Allowed"; readonly of: S }
+	| { readonly relation: "FlagRel"; readonly from: S; readonly to: S }
+
+/** The set a membership tests a flag against: the row's flags, or FlagRel.row at a flag. */
+type Within<S extends Source> =
+	| { readonly kind: "flags" }
+	| { readonly kind: "row"; readonly of: S }
 
 /** A value a read or a row's field holds: a code, an integer or tenths, a text, or a set's codes in order. */
 type Value = number | string | ReadonlyArray<number>
 
 type Against = { readonly kind: "field" } | { readonly kind: "literal"; readonly value: Value }
 
-type Pred =
-	| { readonly kind: "eq"; readonly read: Read; readonly against: Against }
-	| { readonly kind: "subset"; readonly of: FlagSource }
-	| { readonly kind: "admits"; readonly of: FlagSource }
-	| { readonly kind: "member"; readonly of: FlagSource; readonly within: Within }
-	| { readonly kind: "has"; readonly key: HasKey }
+/**
+ * A predicate over sources S. `guarded` is `Logic.whenHolds(Pick.has(kind), () => arg, otherwise)`, whose branch may
+ * read Pick at the kind bare (`held`).
+ */
+type Pred<S extends Source> =
+	| { readonly kind: "eq"; readonly read: Read<S>; readonly against: Against }
+	| { readonly kind: "subset" | "admits"; readonly of: S }
+	| { readonly kind: "member"; readonly of: S; readonly within: Within<S> }
+	| { readonly kind: "has"; readonly key: HasKey<S> }
 	| { readonly kind: "kind"; readonly ne: boolean; readonly handle: number }
-	| { readonly kind: "and" | "or"; readonly args: readonly [Pred, Pred] }
-	| { readonly kind: "not"; readonly arg: Pred }
+	| { readonly kind: "and" | "or"; readonly args: readonly [Pred<S>, Pred<S>] }
+	| { readonly kind: "not"; readonly arg: Pred<S> }
+	| { readonly kind: "guarded"; readonly arg: Pred<S | "held">; readonly otherwise: boolean }
+
+/** A rule's predicate: no bare Pick read outside a guard. */
+type Rule = Pred<FlagSource>
+
+/** A predicate's leaf, one that reads no other predicate. */
+type Leaf<S extends Source> = Exclude<Pred<S>, { readonly kind: "and" | "or" | "not" | "guarded" }>
 
 interface AbsentCase {
 	readonly world: World
-	readonly checks: readonly [Pred, Pred]
-	readonly contained: Pred
-	readonly keyed: Pred
-	readonly folded: Pred
+	readonly checks: readonly [Rule, Rule]
+	readonly contained: Rule
+	readonly keyed: Rule
+	readonly folded: Rule
 	readonly items: NonEmptyReadonlyArray<Item>
 }
 
@@ -206,7 +220,7 @@ const payloadGen =
 		p: s.draw(shortGen)
 	})
 
-/** Rosters of one to three kinds and one to eight flags, each flag's completions, and Slot holding a drawn subset of the pairs. */
+/** Rosters of one to three kinds and one to eight flags, each flag's completions, and Slot's flag at every pair. */
 const lookupsGen: Gen<Lookups> = (s) => {
 	const kinds = s.draw(int(1, 3))
 	const flags = s.draw(int(1, 8))
@@ -215,9 +229,7 @@ const lookupsGen: Gen<Lookups> = (s) => {
 		kinds,
 		flags,
 		next: Arr.map(codes, () => s.draw(subarray(codes))),
-		slot: Arr.map(codesBelow(kinds), () =>
-			Arr.map(codes, () => (s.draw(boolean) ? s.draw(int(0, flags - 1)) : undefined))
-		)
+		slot: Arr.map(codesBelow(kinds), () => Arr.map(codes, () => s.draw(int(0, flags - 1))))
 	}
 }
 
@@ -234,37 +246,49 @@ const worldGen: Gen<World> = (s) => {
 	}
 }
 
-const readGen: Gen<Read> = oneOf<Read>([
-	(s) => ({ kind: "at", field: s.draw(element(pickFields)) }),
-	(s) => ({ kind: "row", of: s.draw(element(flagSources)) }),
-	(s) => ({ kind: "weight", of: s.draw(element(flagSources)) }),
-	(s) => ({ kind: "single", of: s.draw(element(flagSources)) }),
-	(s) => ({ kind: "joined", of: s.draw(element(flagSources)) }),
-	(s) => ({ kind: "atOr", field: s.draw(element(orFields)) }),
-	(s) => ({ kind: "weightOr", of: s.draw(element(flagSources)) })
-])
+/** The sources a predicate draws its flags from, and the ones it reads Pick's payload by. */
+interface Sources<S extends Source> {
+	readonly flags: NonEmptyReadonlyArray<S>
+	readonly picks: NonEmptyReadonlyArray<PickSource<S>>
+}
 
-const hasKeyGen: Gen<HasKey> = oneOf<HasKey>([
-	() => ({ relation: "Pick" }),
-	(s) => ({ relation: "FlagW", of: s.draw(element(flagSources)) }),
-	(s) => ({ relation: "Allowed", of: s.draw(element(flagSources)) }),
-	(s) => ({
-		relation: "FlagRel",
-		from: s.draw(element(flagSources)),
-		to: s.draw(element(flagSources))
-	})
-])
+const ruleSources: Sources<FlagSource> = { flags: flagSources, picks: ["picked"] }
 
-const withinGen: Gen<Within> = oneOf<Within>([
-	() => ({ kind: "flags" }),
-	(s) => ({ kind: "row", of: s.draw(element(flagSources)) })
-])
+/** A guard's branch reads Pick bare: its flags and payload are the held ones. */
+const heldSources: Sources<"held"> = { flags: ["held"], picks: ["held"] }
+
+const readGen = <S extends Source>(sources: Sources<S>): Gen<Read<S>> =>
+	oneOf<Read<S>>([
+		(s) => ({ kind: "at", field: s.draw(element(pickFields)), of: s.draw(element(sources.picks)) }),
+		(s) => ({
+			kind: s.draw(element(["flag", "row", "weight", "single", "joined"] as const)),
+			of: s.draw(element(sources.flags))
+		})
+	])
+
+const hasKeyGen = <S extends Source>(sources: Sources<S>): Gen<HasKey<S>> =>
+	oneOf<HasKey<S>>([
+		() => ({ relation: "Pick" }),
+		(s) => ({
+			relation: s.draw(element(["FlagW", "Allowed"] as const)),
+			of: s.draw(element(sources.flags))
+		}),
+		(s) => ({
+			relation: "FlagRel",
+			from: s.draw(element(sources.flags)),
+			to: s.draw(element(sources.flags))
+		})
+	])
+
+const withinGen = <S extends Source>(sources: Sources<S>): Gen<Within<S>> =>
+	oneOf<Within<S>>([
+		() => ({ kind: "flags" }),
+		(s) => ({ kind: "row", of: s.draw(element(sources.flags)) })
+	])
 
 /** A literal of a payload field's type. */
-const atLiteralGen = (w: World, field: PickField): Gen<Value> => {
+const atLiteralGen = (field: PickField): Gen<Value> => {
 	switch (field) {
-		case "flag":
-			return int(0, w.flags - 1)
 		case "n":
 		case "u":
 			return smallInt
@@ -277,73 +301,81 @@ const atLiteralGen = (w: World, field: PickField): Gen<Value> => {
 	}
 }
 
-/** A literal of a read's type. */
-const literalGen = (w: World, read: Read): Gen<Value> => {
+/** A literal of a read's type, the integer a guarded read takes at an absent key among them. */
+const literalGen = <S extends Source>(w: World, read: Read<S>): Gen<Value> => {
 	switch (read.kind) {
 		case "at":
-			return atLiteralGen(w, read.field)
+			return oneOf<Value>([atLiteralGen(read.field), () => absentPayload[read.field]])
+		case "flag":
+			return int(0, w.flags - 1)
 		case "row":
 		case "single":
 		case "joined":
 			return subarray(codesBelow(w.flags))
 		case "weight":
-		case "weightOr":
-			return oneOf<Value>([smallInt, () => orInteger])
-		case "atOr":
-			return read.field === "n" ? oneOf<Value>([smallInt, () => orInteger]) : int(0, w.flags - 1)
+			return oneOf<Value>([smallInt, () => absentInteger])
 	}
 }
 
+const againstGen = <S extends Source>(w: World, read: Read<S>): Gen<Against> =>
+	oneOf<Against>([
+		() => ({ kind: "field" }),
+		(s) => ({ kind: "literal", value: s.draw(literalGen(w, read)) })
+	])
+
 /**
- * A leaf: a read compared, a FlagRel.row within the flags or the flags within it, a membership, the downstream
- * membership of the own flag in FlagRel.row of the flag its kind picks, NULL at a kind Pick lacks, a presence or its
- * negation, the guard that compares Pick's payload only where Pick holds the row's kind, or the kind compared with a
- * handle.
+ * A leaf over `sources`: a presence or its negation, a read compared, a FlagRel.row within the flags or the flags
+ * within it, a membership, the downstream membership of the own flag in FlagRel.row of the flag its kind picks, or the
+ * kind compared with a handle.
  */
-const leafGen = (w: World): Gen<Pred> =>
-	oneOf<Pred>([
-		(s) => ({ kind: "has", key: s.draw(hasKeyGen) }),
-		(s) => ({ kind: "not", arg: { kind: "has", key: s.draw(hasKeyGen) } }),
+const leafGen = <S extends Source>(
+	w: World,
+	sources: Sources<S>,
+	own: S,
+	picked: S
+): Gen<Pred<S>> =>
+	oneOf<Pred<S>>([
+		(s) => ({ kind: "has", key: s.draw(hasKeyGen(sources)) }),
+		(s) => ({ kind: "not", arg: { kind: "has", key: s.draw(hasKeyGen(sources)) } }),
 		(s) => {
-			const field = s.draw(element(pickFields))
-			const read: Read = { kind: "at", field }
-			return {
-				kind: "or",
-				args: [
-					{ kind: "not", arg: { kind: "has", key: { relation: "Pick" } } },
-					{
-						kind: "eq",
-						read,
-						against: s.draw(boolean)
-							? { kind: "field" }
-							: { kind: "literal", value: s.draw(literalGen(w, read)) }
-					}
-				]
-			}
+			const read = s.draw(readGen(sources))
+			return { kind: "eq", read, against: s.draw(againstGen(w, read)) }
 		},
-		(s) => {
-			const read = s.draw(readGen)
-			return {
-				kind: "eq",
-				read,
-				against: s.draw(boolean)
-					? { kind: "field" }
-					: { kind: "literal", value: s.draw(literalGen(w, read)) }
-			}
-		},
-		(s) => ({ kind: "subset", of: s.draw(element(flagSources)) }),
-		(s) => ({ kind: "admits", of: s.draw(element(flagSources)) }),
-		(s) => ({ kind: "member", of: s.draw(element(flagSources)), within: s.draw(withinGen) }),
-		() => ({ kind: "member", of: "own", within: { kind: "row", of: "picked" } }),
+		(s) => ({
+			kind: s.draw(element(["subset", "admits"] as const)),
+			of: s.draw(element(sources.flags))
+		}),
+		(s) => ({
+			kind: "member",
+			of: s.draw(element(sources.flags)),
+			within: s.draw(withinGen(sources))
+		}),
+		() => ({ kind: "member", of: own, within: { kind: "row", of: picked } }),
 		(s) => ({ kind: "kind", ne: s.draw(boolean), handle: s.draw(int(0, w.kinds - 1)) })
 	])
 
-/** A predicate nested at most `depth` levels: a leaf, AND or OR of two, or NOT of one. */
-const predGen = (w: World, depth: number): Gen<Pred> =>
-	depth === 0
-		? leafGen(w)
-		: weighted<Pred>([
-				[2, leafGen(w)],
+/**
+ * A guard: `Logic.whenHolds(Pick.has(kind), () => φ, otherwise)`, φ a leaf that reads Pick bare at the kind, the
+ * downstream shape among them, its otherwise what holds where Pick lacks the kind.
+ */
+const guardGen =
+	(w: World): Gen<Rule> =>
+	(s) => ({
+		kind: "guarded",
+		arg: s.draw(leafGen<FlagSource | "held">(w, heldSources, "own", "held")),
+		otherwise: s.draw(boolean)
+	})
+
+/** A predicate nested at most `depth` levels: a leaf, a guard, AND or OR of two, or NOT of one. */
+const predGen = (w: World, depth: number): Gen<Rule> => {
+	const leaf = weighted<Rule>([
+		[3, leafGen(w, ruleSources, "own", "picked")],
+		[1, guardGen(w)]
+	])
+	return depth === 0
+		? leaf
+		: weighted<Rule>([
+				[2, leaf],
 				[
 					2,
 					(s) => ({
@@ -353,6 +385,7 @@ const predGen = (w: World, depth: number): Gen<Pred> =>
 				],
 				[1, (s) => ({ kind: "not", arg: s.draw(predGen(w, depth - 1)) })]
 			])
+}
 
 const itemGen =
 	(w: World): Gen<Item> =>
@@ -381,109 +414,81 @@ export const caseGen: Gen<AbsentCase> = (s) => {
 	}
 }
 
-/** Kleene's truth values: what a predicate is over a row whose reads may be NULL. */
-type Truth = "true" | "false" | "unknown"
+/** Where a read stands: at a row, and inside a guard the Pick payload it holds at the row's kind. */
+interface At {
+	readonly item: Item
+	readonly held: Payload | undefined
+}
 
-const truthOf = (holds: boolean): Truth => (holds ? "true" : "false")
+/** The payload a bare Pick read reads: its guard's, which holds the row's kind. */
+const heldOf = (at: At): Payload => defined(at.held, "a bare Pick read stands inside its guard")
 
-const not = (t: Truth): Truth => (t === "unknown" ? t : t === "true" ? "false" : "true")
-
-const both = (a: Truth, b: Truth): Truth =>
-	a === "false" || b === "false" ? "false" : a === "true" && b === "true" ? "true" : "unknown"
-
-const either = (a: Truth, b: Truth): Truth => not(both(not(a), not(b)))
-
-/**
- * The flag a FlagRel or FlagW read keys on: undefined, NULL, where it is Pick's at a kind Pick holds no row at, or
- * Slot's at a kind and flag Slot holds no row at.
- */
-const flagFrom = (w: World, keys: Keys, of: FlagSource): number | undefined => {
+/** The flag a read keys on: every source's is a flag, the picked one the last flag where Pick lacks the kind. */
+const flagFrom = (w: World, at: At, of: Source): number => {
 	switch (of) {
 		case "own":
-			return keys.flag
+			return at.item.flag
 		case "picked":
-			return w.pick[keys.kind]?.flag
+			return w.pick[at.item.kind]?.flag ?? w.flags - 1
 		case "slotted":
-			return w.slot[keys.kind]?.[keys.flag]
+			return defined(w.slot[at.item.kind]?.[at.item.flag], "Slot holds every pair")
+		case "held":
+			return heldOf(at).flag
 	}
 }
 
-/**
- * Whether a presence's relation holds its key at a row: undefined, NULL, where a key value is NULL, a flag picked at a
- * kind Pick holds no row at.
- */
-const heldOf = (w: World, keys: Keys, key: HasKey): boolean | undefined => {
+/** FlagRel.row of a flag: its completions, empty where it completes nowhere. */
+const rowOf = (w: World, flag: number): ReadonlyArray<number> => w.next[flag] ?? []
+
+/** Whether a presence's relation holds its key at a row. */
+const presentOf = <S extends Source>(w: World, at: At, key: HasKey<S>): boolean => {
 	switch (key.relation) {
 		case "Pick":
-			return w.pick[keys.kind] !== undefined
-		case "FlagW": {
-			const flag = flagFrom(w, keys, key.of)
-			return flag === undefined ? undefined : w.weight[flag] !== undefined
-		}
-		case "Allowed": {
-			const flag = flagFrom(w, keys, key.of)
-			return flag === undefined ? undefined : w.allowed[keys.kind]?.includes(flag) === true
-		}
-		case "FlagRel": {
-			const from = flagFrom(w, keys, key.from)
-			const to = flagFrom(w, keys, key.to)
-			return from === undefined || to === undefined
-				? undefined
-				: w.next[from]?.includes(to) === true
-		}
+			return w.pick[at.item.kind] !== undefined
+		case "FlagW":
+			return w.weight[flagFrom(w, at, key.of)] !== undefined
+		case "Allowed":
+			return w.allowed[at.item.kind]?.includes(flagFrom(w, at, key.of)) === true
+		case "FlagRel":
+			return rowOf(w, flagFrom(w, at, key.from)).includes(flagFrom(w, at, key.to))
 	}
 }
 
-/** A read's value over a row, undefined where it is NULL: at an absent key, or at a NULL argument. */
-const readOf = (w: World, keys: Keys, read: Read): Value | undefined => {
+/** A read's value over a row: each read has one, a guarded read its literal where its key is absent. */
+const readOf = <S extends Source>(w: World, at: At, read: Read<S>): Value => {
 	switch (read.kind) {
-		case "atOr": {
-			const payload = w.pick[keys.kind]
-			return payload !== undefined
-				? payload[read.field]
-				: read.field === "n"
-					? orInteger
-					: w.flags - 1
-		}
-		case "weightOr": {
-			const flag = flagFrom(w, keys, read.of)
-			return (flag === undefined ? undefined : w.weight[flag]) ?? orInteger
-		}
 		case "at":
-			return w.pick[keys.kind]?.[read.field]
-		case "row": {
-			const flag = flagFrom(w, keys, read.of)
-			return flag === undefined ? undefined : w.next[flag]
-		}
-		case "weight": {
-			const flag = flagFrom(w, keys, read.of)
-			return flag === undefined ? undefined : w.weight[flag]
-		}
-		case "single": {
-			const flag = flagFrom(w, keys, read.of)
-			return flag === undefined ? undefined : [flag]
-		}
-		case "joined": {
-			const flag = flagFrom(w, keys, read.of)
-			return flag === undefined
-				? undefined
-				: Arr.sort(Arr.dedupe([...(w.next[keys.flag] ?? []), flag]), Order.Number)
-		}
+			return read.of === "held"
+				? heldOf(at)[read.field]
+				: (w.pick[at.item.kind]?.[read.field] ?? absentPayload[read.field])
+		case "flag":
+			return flagFrom(w, at, read.of)
+		case "row":
+			return rowOf(w, flagFrom(w, at, read.of))
+		case "weight":
+			return w.weight[flagFrom(w, at, read.of)] ?? absentInteger
+		case "single":
+			return [flagFrom(w, at, read.of)]
+		case "joined":
+			return Arr.sort(
+				Arr.dedupe([...rowOf(w, at.item.flag), flagFrom(w, at, read.of)]),
+				Order.Number
+			)
 	}
 }
 
 /** The row's own field a read is compared with: the field of its type, the integer for a weight. */
-const fieldOf = (item: Item, read: Read): Value => {
+const fieldOf = <S extends Source>(item: Item, read: Read<S>): Value => {
 	switch (read.kind) {
 		case "at":
-		case "atOr":
 			return item[read.field]
+		case "flag":
+			return item.flag
 		case "row":
 		case "single":
 		case "joined":
 			return item.flags
 		case "weight":
-		case "weightOr":
 			return item.n
 	}
 }
@@ -493,147 +498,132 @@ const sameValue = (a: Value, b: Value): boolean =>
 		? a.length === b.length && Arr.every(a, (x, i) => x === b[i])
 		: a === b
 
-/** A membership's flag and set over a row, each undefined where it is NULL. */
-const membershipOf = (
-	w: World,
-	item: Item,
-	p: Extract<Pred, { readonly kind: "member" }>
-): { readonly flag: number | undefined; readonly set: ReadonlyArray<number> | undefined } => {
-	const set =
-		p.within.kind === "flags" ? item.flags : readOf(w, item, { kind: "row", of: p.within.of })
-	return { flag: flagFrom(w, item, p.of), set: typeof set === "object" ? set : undefined }
-}
+/** A membership's set over a row: the row's flags, or FlagRel.row at a flag. */
+const withinOf = <S extends Source>(w: World, at: At, within: Within<S>): ReadonlyArray<number> =>
+	within.kind === "flags" ? at.item.flags : rowOf(w, flagFrom(w, at, within.of))
 
-/** A predicate's truth over a row: SQL's three-valued logic, a read at an absent key unknown. */
-const truth = (w: World, item: Item, p: Pred): Truth => {
+/** A leaf's truth over a row. */
+const leafTruth = <S extends Source>(w: World, at: At, p: Leaf<S>): boolean => {
 	switch (p.kind) {
 		case "eq": {
-			const left = readOf(w, item, p.read)
-			const right = p.against.kind === "field" ? fieldOf(item, p.read) : p.against.value
-			return left === undefined ? "unknown" : truthOf(sameValue(left, right))
+			const right = p.against.kind === "field" ? fieldOf(at.item, p.read) : p.against.value
+			return sameValue(readOf(w, at, p.read), right)
 		}
-		case "subset": {
-			const set = readOf(w, item, { kind: "row", of: p.of })
-			return set === undefined || typeof set !== "object"
-				? "unknown"
-				: truthOf(Arr.every(set, (code) => item.flags.includes(code)))
-		}
+		case "subset":
+			return Arr.every(rowOf(w, flagFrom(w, at, p.of)), (code) => at.item.flags.includes(code))
 		case "admits": {
-			const set = readOf(w, item, { kind: "row", of: p.of })
-			return set === undefined || typeof set !== "object"
-				? "unknown"
-				: truthOf(Arr.every(item.flags, (code) => set.includes(code)))
+			const set = rowOf(w, flagFrom(w, at, p.of))
+			return Arr.every(at.item.flags, (code) => set.includes(code))
 		}
-		case "member": {
-			const { flag, set } = membershipOf(w, item, p)
-			return flag === undefined || set === undefined ? "unknown" : truthOf(set.includes(flag))
-		}
-		case "has": {
-			const held = heldOf(w, item, p.key)
-			return held === undefined ? "unknown" : truthOf(held)
-		}
+		case "member":
+			return withinOf(w, at, p.within).includes(flagFrom(w, at, p.of))
+		case "has":
+			return presentOf(w, at, p.key)
 		case "kind":
-			return truthOf((item.kind === p.handle) !== p.ne)
+			return (at.item.kind === p.handle) !== p.ne
+	}
+}
+
+/**
+ * A predicate's truth over a row, two-valued: every read has a value, and a guard is its branch where Pick holds the
+ * row's kind and its otherwise where it does not. `visit` meets each leaf the truth evaluates, where it stands.
+ */
+const truthAt = <S extends Source>(
+	w: World,
+	at: At,
+	p: Pred<S>,
+	visit: (leaf: Leaf<Source>, at: At) => void
+): boolean => {
+	switch (p.kind) {
 		case "and":
-			return both(truth(w, item, p.args[0]), truth(w, item, p.args[1]))
-		case "or":
-			return either(truth(w, item, p.args[0]), truth(w, item, p.args[1]))
+		case "or": {
+			const left = truthAt(w, at, p.args[0], visit)
+			const right = truthAt(w, at, p.args[1], visit)
+			return p.kind === "and" ? left && right : left || right
+		}
 		case "not":
-			return not(truth(w, item, p.arg))
+			return !truthAt(w, at, p.arg, visit)
+		case "guarded": {
+			const held = w.pick[at.item.kind]
+			return held === undefined ? p.otherwise : truthAt(w, { item: at.item, held }, p.arg, visit)
+		}
+		case "eq":
+		case "subset":
+		case "admits":
+		case "member":
+		case "has":
+		case "kind":
+			visit(p, at)
+			return leafTruth(w, at, p)
+	}
+}
+
+const truth = (w: World, item: Item, p: Rule): boolean =>
+	truthAt(w, { item, held: undefined }, p, () => undefined)
+
+/** Every leaf a predicate states, inside its guards among them. */
+const leavesOf = <S extends Source>(p: Pred<S>): ReadonlyArray<Leaf<Source>> => {
+	switch (p.kind) {
+		case "and":
+		case "or":
+			return [...leavesOf(p.args[0]), ...leavesOf(p.args[1])]
+		case "not":
+			return leavesOf(p.arg)
+		case "guarded":
+			return leavesOf(p.arg)
+		case "eq":
+		case "subset":
+		case "admits":
+		case "member":
+		case "has":
+		case "kind":
+			return [p]
+	}
+}
+
+/** Whether a predicate states a guard. */
+const guards = <S extends Source>(p: Pred<S>): boolean => {
+	switch (p.kind) {
+		case "and":
+		case "or":
+			return guards(p.args[0]) || guards(p.args[1])
+		case "not":
+			return guards(p.arg)
+		case "guarded":
+			return true
+		case "eq":
+		case "subset":
+		case "admits":
+		case "member":
+		case "has":
+		case "kind":
+			return false
+	}
+}
+
+/** The flags whose FlagRel.row a leaf reads. */
+const rowSourcesOf = (leaf: Leaf<Source>): ReadonlyArray<Source> => {
+	switch (leaf.kind) {
+		case "eq":
+			return leaf.read.kind === "row" ? [leaf.read.of] : []
+		case "subset":
+		case "admits":
+			return [leaf.of]
+		case "member":
+			return leaf.within.kind === "row" ? [leaf.within.of] : []
+		case "has":
+		case "kind":
+			return []
 	}
 }
 
 /**
  * Whether a predicate is one set read, a subset or an admission of a FlagRel row, whose set at the row is the empty set
- * of a flag completed nowhere: the documented read the host's fill of a fold must take as the empty set, never NULL.
+ * of a flag completed nowhere: the documented read the host's fill of a fold must take as the empty set.
  */
-const oneEmptySetRead = (w: World, item: Item, p: Pred): boolean => {
-	if (p.kind !== "subset" && p.kind !== "admits") {
-		return false
-	}
-	const set = readOf(w, item, { kind: "row", of: p.of })
-	return typeof set === "object" && set.length === 0
-}
-
-/** Every membership a predicate states. */
-const membershipsOf = (p: Pred): ReadonlyArray<Extract<Pred, { readonly kind: "member" }>> => {
-	switch (p.kind) {
-		case "member":
-			return [p]
-		case "eq":
-		case "subset":
-		case "admits":
-		case "has":
-		case "kind":
-			return []
-		case "and":
-		case "or":
-			return [...membershipsOf(p.args[0]), ...membershipsOf(p.args[1])]
-		case "not":
-			return membershipsOf(p.arg)
-	}
-}
-
-/** Every read a predicate states. */
-const readsOf = (p: Pred): ReadonlyArray<Read> => {
-	switch (p.kind) {
-		case "eq":
-			return [p.read]
-		case "subset":
-		case "admits":
-			return [{ kind: "row", of: p.of }]
-		case "member":
-			return [
-				{ kind: "single", of: p.of },
-				...(p.within.kind === "row" ? [{ kind: "row", of: p.within.of } as const] : [])
-			]
-		case "has":
-		case "kind":
-			return []
-		case "and":
-		case "or":
-			return [...readsOf(p.args[0]), ...readsOf(p.args[1])]
-		case "not":
-			return readsOf(p.arg)
-	}
-}
-
-/** Every presence a predicate negates directly, `not(C.has(k…))`. */
-const negatedPresencesOf = (p: Pred): ReadonlyArray<HasKey> => {
-	switch (p.kind) {
-		case "not":
-			return p.arg.kind === "has" ? [p.arg.key] : negatedPresencesOf(p.arg)
-		case "eq":
-		case "subset":
-		case "admits":
-		case "member":
-		case "has":
-		case "kind":
-			return []
-		case "and":
-		case "or":
-			return [...negatedPresencesOf(p.args[0]), ...negatedPresencesOf(p.args[1])]
-	}
-}
-
-/** Every presence a predicate states. */
-const presencesOf = (p: Pred): ReadonlyArray<HasKey> => {
-	switch (p.kind) {
-		case "has":
-			return [p.key]
-		case "eq":
-		case "subset":
-		case "admits":
-		case "member":
-		case "kind":
-			return []
-		case "and":
-		case "or":
-			return [...presencesOf(p.args[0]), ...presencesOf(p.args[1])]
-		case "not":
-			return presencesOf(p.arg)
-	}
-}
+const oneEmptySetRead = (w: World, item: Item, p: Rule): boolean =>
+	(p.kind === "subset" || p.kind === "admits") &&
+	rowOf(w, flagFrom(w, { item, held: undefined }, p.of)).length === 0
 
 const kindOf = (code: number): string => `k${code}`
 
@@ -655,37 +645,24 @@ const Short = str.regex("^[a-z]{1,8}$", "u")
 
 /** The generated relations, each holding one generated field g, the read named. */
 const generatedReads = {
-	GenFlag: { kind: "at", field: "flag" },
-	GenN: { kind: "at", field: "n" },
-	GenD: { kind: "at", field: "d" },
-	GenT: { kind: "at", field: "t" },
-	GenU: { kind: "at", field: "u" },
-	GenP: { kind: "at", field: "p" },
+	GenFlag: { kind: "flag", of: "picked" },
+	GenSlot: { kind: "flag", of: "slotted" },
+	GenN: { kind: "at", field: "n", of: "picked" },
+	GenD: { kind: "at", field: "d", of: "picked" },
+	GenT: { kind: "at", field: "t", of: "picked" },
+	GenU: { kind: "at", field: "u", of: "picked" },
+	GenP: { kind: "at", field: "p", of: "picked" },
 	GenRowOwn: { kind: "row", of: "own" },
 	GenRowPicked: { kind: "row", of: "picked" },
+	GenRowSlotted: { kind: "row", of: "slotted" },
 	GenWeightOwn: { kind: "weight", of: "own" },
 	GenWeightPicked: { kind: "weight", of: "picked" },
 	GenSingleOwn: { kind: "single", of: "own" },
 	GenSinglePicked: { kind: "single", of: "picked" },
-	GenJoinedPicked: { kind: "joined", of: "picked" },
-	GenOrN: { kind: "atOr", field: "n" },
-	GenOrFlag: { kind: "atOr", field: "flag" },
-	GenOrWeightPicked: { kind: "weightOr", of: "picked" }
-} as const satisfies Readonly<Record<string, Read>>
+	GenJoinedPicked: { kind: "joined", of: "picked" }
+} as const satisfies Readonly<Record<string, Read<FlagSource>>>
 
 type Generated = keyof typeof generatedReads
-
-/**
- * The generated relations whose read is never NULL: each reads the row's own flag alone, or takes its literal where
- * its presence is false or NULL.
- */
-const neverNull = ["GenRowOwn", "GenSingleOwn", "GenOrN", "GenOrFlag", "GenOrWeightPicked"] as const
-
-type NeverNull = (typeof neverNull)[number]
-
-/** Whether a generated relation's read may be NULL: it is none of neverNull. */
-const nullable = (name: Generated): name is Exclude<Generated, NeverNull> =>
-	!Arr.some(neverNull, (n) => n === name)
 
 /** The lookups' rosters Kind and Flag and closed relations FlagRel and Slot. */
 const lookupsOf = (sizes: Lookups) => {
@@ -704,9 +681,11 @@ const lookupsOf = (sizes: Lookups) => {
 		{ kind: closedId(Kind), flag: closedId(Flag), slot: closedId(Flag) },
 		["kind", "flag"],
 		Arr.flatMap(sizes.slot, (slots, kind) =>
-			Arr.flatMap(slots, (slot, flag) =>
-				slot === undefined ? [] : [{ kind: kindOf(kind), flag: flagOf(flag), slot: flagOf(slot) }]
-			)
+			Arr.map(slots, (slot, flag) => ({
+				kind: kindOf(kind),
+				flag: flagOf(flag),
+				slot: flagOf(slot)
+			}))
 		)
 	)
 	return { Kind, Flag, FlagRel, Slot }
@@ -778,19 +757,27 @@ const schemaOf = (c: AbsentCase) => {
 	const itemOf = <const N extends string>(name: RelationName<N>) =>
 		relation(name, itemFields, ["id"])
 	type ItemRow = RowScalars<ReturnType<typeof itemOf>>
-	const flagTerm = (r: ItemRow, of: FlagSource) => {
+	const lastFlag = flagOf(w.flags - 1)
+	type KeyRow = Pick<ItemRow, "kind" | "flag">
+	const pickedFlag = (r: KeyRow) =>
+		Logic.when(Pick.has(r.kind), () => Pick.at("flag", r.kind), lastFlag)
+	const flagTerm = (r: KeyRow, of: Source) => {
 		switch (of) {
 			case "own":
 				return r.flag
 			case "picked":
-				return Pick.at("flag", r.kind)
+				return pickedFlag(r)
 			case "slotted":
 				return Slot.at("slot", r.kind, r.flag)
+			case "held":
+				return Pick.at("flag", r.kind)
 		}
 	}
-	const joinedTerm = (r: ItemRow, of: FlagSource) =>
+	const weightTerm = (r: KeyRow, of: Source) =>
+		Logic.when(FlagW.has(flagTerm(r, of)), () => FlagW.at("w", flagTerm(r, of)), absentInteger)
+	const joinedTerm = (r: KeyRow, of: Source) =>
 		Bit.union(FlagRel.row(r.flag), Bit.singleton(flagTerm(r, of)))
-	const presence = (r: ItemRow, key: HasKey): Predicate => {
+	const presence = <S extends Source>(r: ItemRow, key: HasKey<S>): Predicate => {
 		switch (key.relation) {
 			case "Pick":
 				return Pick.has(r.kind)
@@ -802,64 +789,72 @@ const schemaOf = (c: AbsentCase) => {
 				return FlagRel.has(flagTerm(r, key.from), flagTerm(r, key.to))
 		}
 	}
-	const orN = (r: ItemRow) => Logic.cond(Pick.has(r.kind), Pick.at("n", r.kind), orInteger)
-	const orFlag = (r: ItemRow) =>
-		Logic.cond(Pick.has(r.kind), Pick.at("flag", r.kind), flagOf(w.flags - 1))
-	const orWeight = (r: ItemRow, of: FlagSource) =>
-		Logic.cond(FlagW.has(flagTerm(r, of)), FlagW.at("w", flagTerm(r, of)), orInteger)
-	const eqAt = (r: ItemRow, field: PickField, literal: Value | undefined): Predicate => {
+	const pickTerms = (r: KeyRow) => ({
+		n: Logic.when(Pick.has(r.kind), () => Pick.at("n", r.kind), absentPayload.n),
+		d: Logic.when(
+			Pick.has(r.kind),
+			() => Pick.at("d", r.kind),
+			Type.literal(numeric(3, 1), Numeric.of(tenthsText(absentPayload.d)))
+		),
+		t: Logic.when(Pick.has(r.kind), () => Pick.at("t", r.kind), absentPayload.t),
+		u: Logic.when(Pick.has(r.kind), () => Pick.at("u", r.kind), toUnits(absentPayload.u)),
+		p: Logic.when(Pick.has(r.kind), () => Pick.at("p", r.kind), absentPayload.p)
+	})
+	const setOf = (r: ItemRow, literal: Value | undefined) =>
+		typeof literal === "object" ? Bit.of(Flag, Arr.map(literal, flagOf)) : r.flags
+	const eqAt = (
+		r: ItemRow,
+		field: PickField,
+		of: Source,
+		literal: Value | undefined
+	): Predicate => {
+		const held = of === "held"
 		switch (field) {
-			case "flag":
-				return r.eq(Pick.at("flag", r.kind), typeof literal === "number" ? flagOf(literal) : r.flag)
 			case "n":
-				return r.eq(Pick.at("n", r.kind), typeof literal === "number" ? literal : r.n)
+				return r.eq(
+					held ? Pick.at("n", r.kind) : pickTerms(r).n,
+					typeof literal === "number" ? literal : r.n
+				)
 			case "d":
 				return r.eq(
-					Pick.at("d", r.kind),
+					held ? Pick.at("d", r.kind) : pickTerms(r).d,
 					typeof literal === "number" ? Numeric.of(tenthsText(literal)) : r.d
 				)
 			case "t":
-				return r.eq(Pick.at("t", r.kind), typeof literal === "string" ? literal : r.t)
+				return r.eq(
+					held ? Pick.at("t", r.kind) : pickTerms(r).t,
+					typeof literal === "string" ? literal : r.t
+				)
 			case "u":
-				return r.eq(Pick.at("u", r.kind), typeof literal === "number" ? literal : r.u)
+				return r.eq(
+					held ? Pick.at("u", r.kind) : pickTerms(r).u,
+					typeof literal === "number" ? literal : r.u
+				)
 			case "p":
-				return r.eq(Pick.at("p", r.kind), typeof literal === "string" ? literal : r.p)
+				return r.eq(
+					held ? Pick.at("p", r.kind) : pickTerms(r).p,
+					typeof literal === "string" ? literal : r.p
+				)
 		}
 	}
-	const eqRead = (r: ItemRow, read: Read, against: Against): Predicate => {
+	const eqRead = <S extends Source>(r: ItemRow, read: Read<S>, against: Against): Predicate => {
 		const literal = against.kind === "literal" ? against.value : undefined
 		switch (read.kind) {
 			case "at":
-				return eqAt(r, read.field, literal)
+				return eqAt(r, read.field, read.of, literal)
+			case "flag":
+				return r.eq(flagTerm(r, read.of), typeof literal === "number" ? flagOf(literal) : r.flag)
 			case "row":
-				return Logic.eq(
-					FlagRel.row(flagTerm(r, read.of)),
-					typeof literal === "object" ? Bit.of(Flag, Arr.map(literal, flagOf)) : r.flags
-				)
+				return Logic.eq(FlagRel.row(flagTerm(r, read.of)), setOf(r, literal))
 			case "weight":
-				return r.eq(
-					FlagW.at("w", flagTerm(r, read.of)),
-					typeof literal === "number" ? literal : r.n
-				)
+				return r.eq(weightTerm(r, read.of), typeof literal === "number" ? literal : r.n)
 			case "single":
-				return Logic.eq(
-					Bit.singleton(flagTerm(r, read.of)),
-					typeof literal === "object" ? Bit.of(Flag, Arr.map(literal, flagOf)) : r.flags
-				)
+				return Logic.eq(Bit.singleton(flagTerm(r, read.of)), setOf(r, literal))
 			case "joined":
-				return Logic.eq(
-					joinedTerm(r, read.of),
-					typeof literal === "object" ? Bit.of(Flag, Arr.map(literal, flagOf)) : r.flags
-				)
-			case "atOr":
-				return read.field === "n"
-					? r.eq(orN(r), typeof literal === "number" ? literal : r.n)
-					: r.eq(orFlag(r), typeof literal === "number" ? flagOf(literal) : r.flag)
-			case "weightOr":
-				return r.eq(orWeight(r, read.of), typeof literal === "number" ? literal : r.n)
+				return Logic.eq(joinedTerm(r, read.of), setOf(r, literal))
 		}
 	}
-	const predicate = (p: Pred, r: ItemRow): PredicateLike => {
+	const predicate = <S extends Source>(p: Pred<S>, r: ItemRow): PredicateLike => {
 		switch (p.kind) {
 			case "eq":
 				return eqRead(r, p.read, p.against)
@@ -881,6 +876,8 @@ const schemaOf = (c: AbsentCase) => {
 				return r[p.kind]([predicate(p.args[0], r), predicate(p.args[1], r)])
 			case "not":
 				return r.not(predicate(p.arg, r))
+			case "guarded":
+				return Logic.whenHolds(Pick.has(r.kind), () => predicate(p.arg, r), p.otherwise)
 		}
 	}
 	const Owner = relation(
@@ -907,67 +904,51 @@ const schemaOf = (c: AbsentCase) => {
 	const genFields = { id: int4, kind: closedId(Kind), flag: closedId(Flag) }
 	const generatedRelations = {
 		GenFlag: relation.generated("GenFlag", genFields, ["id"], (r) => ({
-			g: generated(closedId(Flag), Pick.at("flag", r.kind))
+			g: generated(closedId(Flag), pickedFlag(r))
+		})),
+		GenSlot: relation.generated("GenSlot", genFields, ["id"], (r) => ({
+			g: generated(closedId(Flag), Slot.at("slot", r.kind, r.flag))
 		})),
 		GenN: relation.generated("GenN", genFields, ["id"], (r) => ({
-			g: generated(int4, Pick.at("n", r.kind))
+			g: generated(int4, pickTerms(r).n)
 		})),
 		GenD: relation.generated("GenD", genFields, ["id"], (r) => ({
-			g: generated(numeric(3, 1), Pick.at("d", r.kind))
+			g: generated(numeric(3, 1), pickTerms(r).d)
 		})),
 		GenT: relation.generated("GenT", genFields, ["id"], (r) => ({
-			g: generated(Wild, Pick.at("t", r.kind))
+			g: generated(Wild, pickTerms(r).t)
 		})),
 		GenU: relation.generated("GenU", genFields, ["id"], (r) => ({
-			g: generated(Units, Pick.at("u", r.kind))
+			g: generated(Units, pickTerms(r).u)
 		})),
 		GenP: relation.generated("GenP", genFields, ["id"], (r) => ({
-			g: generated(Short, Pick.at("p", r.kind))
+			g: generated(Short, pickTerms(r).p)
 		})),
 		GenRowOwn: relation.generated("GenRowOwn", genFields, ["id"], (r) => ({
 			g: generated(bit(Flag), FlagRel.row(r.flag))
 		})),
 		GenRowPicked: relation.generated("GenRowPicked", genFields, ["id"], (r) => ({
-			g: generated(bit(Flag), FlagRel.row(Pick.at("flag", r.kind)))
+			g: generated(bit(Flag), FlagRel.row(pickedFlag(r)))
+		})),
+		GenRowSlotted: relation.generated("GenRowSlotted", genFields, ["id"], (r) => ({
+			g: generated(bit(Flag), FlagRel.row(Slot.at("slot", r.kind, r.flag)))
 		})),
 		GenWeightOwn: relation.generated("GenWeightOwn", genFields, ["id"], (r) => ({
-			g: generated(int4, FlagW.at("w", r.flag))
+			g: generated(int4, weightTerm(r, "own"))
 		})),
 		GenWeightPicked: relation.generated("GenWeightPicked", genFields, ["id"], (r) => ({
-			g: generated(int4, FlagW.at("w", Pick.at("flag", r.kind)))
+			g: generated(int4, weightTerm(r, "picked"))
 		})),
 		GenSingleOwn: relation.generated("GenSingleOwn", genFields, ["id"], (r) => ({
 			g: generated(bit(Flag), Bit.singleton(r.flag))
 		})),
 		GenSinglePicked: relation.generated("GenSinglePicked", genFields, ["id"], (r) => ({
-			g: generated(bit(Flag), Bit.singleton(Pick.at("flag", r.kind)))
+			g: generated(bit(Flag), Bit.singleton(pickedFlag(r)))
 		})),
 		GenJoinedPicked: relation.generated("GenJoinedPicked", genFields, ["id"], (r) => ({
-			g: generated(
-				bit(Flag),
-				Bit.union(FlagRel.row(r.flag), Bit.singleton(Pick.at("flag", r.kind)))
-			)
-		})),
-		GenOrN: relation.generated("GenOrN", genFields, ["id"], (r) => ({
-			g: generated(int4, Logic.cond(Pick.has(r.kind), Pick.at("n", r.kind), orInteger))
-		})),
-		GenOrFlag: relation.generated("GenOrFlag", genFields, ["id"], (r) => ({
-			g: generated(
-				closedId(Flag),
-				Logic.cond(Pick.has(r.kind), Pick.at("flag", r.kind), flagOf(w.flags - 1))
-			)
-		})),
-		GenOrWeightPicked: relation.generated("GenOrWeightPicked", genFields, ["id"], (r) => ({
-			g: generated(
-				int4,
-				Logic.cond(
-					FlagW.has(Pick.at("flag", r.kind)),
-					FlagW.at("w", Pick.at("flag", r.kind)),
-					orInteger
-				)
-			)
+			g: generated(bit(Flag), joinedTerm(r, "picked"))
 		}))
-	}
+	} satisfies Readonly<Record<Generated, unknown>>
 	const statements = [
 		check("Holds0", Checked0, (r) => predicate(c.checks[0], r)),
 		check("Holds1", Checked1, (r) => predicate(c.checks[1], r)),
@@ -1034,6 +1015,7 @@ const schemaOf = (c: AbsentCase) => {
 			insertKeyed: ChangeSet.empty(Absent).insert(Keyed, []),
 			insertGenerated: ChangeSet.empty(Absent).insertAll({
 				GenFlag: [],
+				GenSlot: [],
 				GenN: [],
 				GenD: [],
 				GenT: [],
@@ -1041,14 +1023,12 @@ const schemaOf = (c: AbsentCase) => {
 				GenP: [],
 				GenRowOwn: [],
 				GenRowPicked: [],
+				GenRowSlotted: [],
 				GenWeightOwn: [],
 				GenWeightPicked: [],
 				GenSingleOwn: [],
 				GenSinglePicked: [],
-				GenJoinedPicked: [],
-				GenOrN: [],
-				GenOrFlag: [],
-				GenOrWeightPicked: []
+				GenJoinedPicked: []
 			}),
 			insertOwner: ChangeSet.empty(Absent).insert(Owner, []),
 			putMember: ChangeSet.empty(Absent).put(Member, []),
@@ -1058,34 +1038,35 @@ const schemaOf = (c: AbsentCase) => {
 }
 
 export type Feature =
-	| "a check holds of a row with a NULL read"
-	| "a check refuses a row it leaves unknown"
+	| "a check holds of a row"
 	| "a check refuses a row it finds false"
-	| "a check reads a set at a NULL prefix"
 	| "a check reads the empty set of a flag completed nowhere"
-	| "a containment holds of a row its selection leaves unknown, outside its target"
-	| "a containment refuses a selected row outside its target"
-	| "a key holds apart only its selection: a row it leaves unknown shares a selected value"
-	| "a key refuses a selected row at a selected row's value"
+	| "a check reads FlagRel.row at the flag a guard takes where Pick lacks the kind"
 	| "a check finds a membership true"
 	| "a check finds a membership false"
-	| "a check leaves a membership unknown at a NULL id"
-	| "a check leaves a membership unknown at a NULL set"
+	| "a check decides a membership of the flag a guard takes where Pick lacks the kind"
+	| "a check decides a membership in a FlagRel row that the reversed pair decides otherwise"
+	| "a check finds a key held"
+	| "a check finds a key absent"
+	| "a check holds of a row at a key its presence finds absent"
+	| "a check's guard reads its branch where Pick holds the kind"
+	| "a check's guard holds its otherwise true where Pick lacks the kind"
+	| "a check's guard holds its otherwise false where Pick lacks the kind"
+	| "a containment holds of a row its selection leaves out, outside its target"
+	| "a containment refuses a selected row outside its target"
+	| "a key holds apart only its selection: a row it leaves out shares a selected value"
+	| "a key refuses a selected row at a selected row's value"
 	| "a containment's selection reads a membership"
 	| "a key's selection reads a membership"
 	| "a fold's selection reads a membership"
-	| "a check finds a key held"
-	| "a check finds a key absent"
-	| "a check leaves a presence unknown at a NULL key value"
-	| "a check leaves a negated presence unknown at a NULL key value"
-	| "a check holds of a row at a key its presence finds absent"
 	| "a containment's selection reads a presence"
 	| "a key's selection reads a presence"
 	| "a fold's selection reads a presence"
+	| "a containment's selection reads a guard"
+	| "a key's selection reads a guard"
+	| "a fold's selection reads a guard"
 	| "a conditional stores its payload at a held key"
 	| "a conditional stores its literal at an absent key"
-	| "a conditional stores its literal at a NULL key value"
-	| `${Exclude<Generated, NeverNull>} refused by its NOT NULL`
 	| "a generated set stored empty"
 	| "a singleton stored at the first code"
 	| "a singleton stored at the last code"
@@ -1093,89 +1074,94 @@ export type Feature =
 	| "a singleton stored over a padded roster"
 	| "a fold steps a member its selection makes true"
 	| "a fold steps a member its selection, one set read, makes true at the empty set of a flag completed nowhere"
-	| "a fold skips a member its selection leaves unknown, filled with its owner"
-	| "a fold skips a member its selection leaves unknown, filled into a stored owner"
-	| "a fold refills past a deleted member, skipping one its selection leaves unknown"
+	| "a fold decides a member by its guard's otherwise where Pick lacks the kind"
+	| "a fold skips a member its selection makes false, filled with its owner"
+	| "a fold skips a member its selection makes false, filled into a stored owner"
+	| "a fold refills past a deleted member, skipping one its selection makes false"
 	| "the fold's CHECK refuses the unstepped after of a member its selection makes true"
-	| "the fold's CHECK refuses the stepped after of a member its selection leaves unknown"
 	| "the fold's CHECK refuses the stepped after of a member its selection makes false"
 
 export const situations: NonEmptyReadonlyArray<Feature> = [
-	"a check holds of a row with a NULL read",
-	"a check refuses a row it leaves unknown",
+	"a check holds of a row",
 	"a check refuses a row it finds false",
-	"a check reads a set at a NULL prefix",
 	"a check reads the empty set of a flag completed nowhere",
-	"a containment holds of a row its selection leaves unknown, outside its target",
-	"a containment refuses a selected row outside its target",
-	"a key holds apart only its selection: a row it leaves unknown shares a selected value",
-	"a key refuses a selected row at a selected row's value",
-	"GenFlag refused by its NOT NULL",
-	"GenN refused by its NOT NULL",
-	"GenD refused by its NOT NULL",
-	"GenT refused by its NOT NULL",
-	"GenU refused by its NOT NULL",
-	"GenP refused by its NOT NULL",
-	"GenRowPicked refused by its NOT NULL",
-	"GenWeightOwn refused by its NOT NULL",
-	"GenWeightPicked refused by its NOT NULL",
-	"GenSinglePicked refused by its NOT NULL",
-	"GenJoinedPicked refused by its NOT NULL",
-	"a generated set stored empty",
+	"a check reads FlagRel.row at the flag a guard takes where Pick lacks the kind",
 	"a check finds a membership true",
 	"a check finds a membership false",
-	"a check leaves a membership unknown at a NULL id",
-	"a check leaves a membership unknown at a NULL set",
+	"a check decides a membership of the flag a guard takes where Pick lacks the kind",
+	"a check decides a membership in a FlagRel row that the reversed pair decides otherwise",
+	"a check finds a key held",
+	"a check finds a key absent",
+	"a check holds of a row at a key its presence finds absent",
+	"a check's guard reads its branch where Pick holds the kind",
+	"a check's guard holds its otherwise true where Pick lacks the kind",
+	"a check's guard holds its otherwise false where Pick lacks the kind",
+	"a containment holds of a row its selection leaves out, outside its target",
+	"a containment refuses a selected row outside its target",
+	"a key holds apart only its selection: a row it leaves out shares a selected value",
+	"a key refuses a selected row at a selected row's value",
 	"a containment's selection reads a membership",
 	"a key's selection reads a membership",
 	"a fold's selection reads a membership",
-	"a check finds a key held",
-	"a check finds a key absent",
-	"a check leaves a presence unknown at a NULL key value",
-	"a check leaves a negated presence unknown at a NULL key value",
-	"a check holds of a row at a key its presence finds absent",
 	"a containment's selection reads a presence",
 	"a key's selection reads a presence",
 	"a fold's selection reads a presence",
+	"a containment's selection reads a guard",
+	"a key's selection reads a guard",
+	"a fold's selection reads a guard",
 	"a conditional stores its payload at a held key",
 	"a conditional stores its literal at an absent key",
-	"a conditional stores its literal at a NULL key value",
+	"a generated set stored empty",
 	"a singleton stored at the first code",
 	"a singleton stored at the last code",
 	"a singleton stored over a roster of whole bytes",
 	"a singleton stored over a padded roster",
 	"a fold steps a member its selection makes true",
 	"a fold steps a member its selection, one set read, makes true at the empty set of a flag completed nowhere",
-	"a fold skips a member its selection leaves unknown, filled with its owner",
-	"a fold skips a member its selection leaves unknown, filled into a stored owner",
-	"a fold refills past a deleted member, skipping one its selection leaves unknown",
+	"a fold decides a member by its guard's otherwise where Pick lacks the kind",
+	"a fold skips a member its selection makes false, filled with its owner",
+	"a fold skips a member its selection makes false, filled into a stored owner",
+	"a fold refills past a deleted member, skipping one its selection makes false",
 	"the fold's CHECK refuses the unstepped after of a member its selection makes true",
-	"the fold's CHECK refuses the stepped after of a member its selection leaves unknown"
+	"the fold's CHECK refuses the stepped after of a member its selection makes false"
 ]
 
 /** A generated value as PostgreSQL prints it: a code, an integer, a numeric, a text, or a set's bits. */
-const storedText = (w: World, read: Read, value: Value): string =>
+const storedText = (w: World, read: Read<FlagSource>, value: Value): string =>
 	typeof value === "object"
 		? setText(w.flags, value)
 		: read.kind === "at" && read.field === "d" && typeof value === "number"
 			? tenthsText(value)
 			: String(value)
 
+/**
+ * The key a generated read's guard tests, where its value is a conditional: Pick's at the row's kind for a Pick read
+ * at the picked kind, FlagW's at its flag for a weight; none for a read with no guard of its own.
+ */
+const conditionalOf = (read: Read<FlagSource>): HasKey<FlagSource> | undefined =>
+	read.kind === "at" || (read.kind === "flag" && read.of === "picked")
+		? { relation: "Pick" }
+		: read.kind === "weight"
+			? { relation: "FlagW", of: read.of }
+			: undefined
+
 /** The id of the member of the stored owner 1 the item at `i` is written as, one insert each. */
 const memberOfLater = (i: number): number => 100 + i
 
 /** An owner's fold total over `members`: the sum of the integers of the members its selection makes true. */
 const foldedTotal = (c: AbsentCase, members: ReadonlyArray<Item>): number =>
-	Arr.reduce(members, 0, (sum, item) =>
-		truth(c.world, item, c.folded) === "true" ? sum + item.n : sum
-	)
+	Arr.reduce(members, 0, (sum, item) => (truth(c.world, item, c.folded) ? sum + item.n : sum))
 
 /**
- * The rows written into Keyed: each item at every kind, so a row the selection keeps and one it leaves unknown, at a
- * kind Pick holds no row at, share their integer wherever the selection reads Pick.
+ * The rows written into Keyed: each item at every kind, so a row the selection keeps and one it leaves out, at a kind
+ * Pick holds no row at, share their integer wherever the selection reads Pick.
  */
 const keyedRows = (c: AbsentCase): ReadonlyArray<Item> =>
 	Arr.flatMap(c.items, (item) => Arr.map(codesBelow(c.world.kinds), (kind) => ({ ...item, kind })))
+
+/** Whether a rule's guards decide it at a row where Pick lacks the kind: it states one, and Pick holds no row there. */
+const guardedAbsent = (w: World, item: Item, p: Rule): boolean =>
+	guards(p) && w.pick[item.kind] === undefined
 
 /**
  * A case aimed at a fold stepping a member by the empty set of a flag completed nowhere, which a case whose turn aims at
@@ -1223,12 +1209,83 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 			u: toUnits(item.u),
 			p: item.p
 		})
+		/** The notes of one leaf a check's truth evaluates, where it stands. */
+		const noteLeaf = (leaf: Leaf<Source>, at: At, absent: Array<boolean>) => {
+			for (const of of rowSourcesOf(leaf)) {
+				if (rowOf(w, flagFrom(w, at, of)).length === 0) {
+					notes.note("a check reads the empty set of a flag completed nowhere")
+				}
+				if (of === "picked" && w.pick[at.item.kind] === undefined) {
+					notes.note(
+						"a check reads FlagRel.row at the flag a guard takes where Pick lacks the kind"
+					)
+				}
+			}
+			if (leaf.kind === "member") {
+				notes.note(
+					withinOf(w, at, leaf.within).includes(flagFrom(w, at, leaf.of))
+						? "a check finds a membership true"
+						: "a check finds a membership false"
+				)
+				if (leaf.within.kind === "row") {
+					const flag = flagFrom(w, at, leaf.of)
+					const prefix = flagFrom(w, at, leaf.within.of)
+					if (rowOf(w, prefix).includes(flag) !== rowOf(w, flag).includes(prefix)) {
+						notes.note(
+							"a check decides a membership in a FlagRel row that the reversed pair decides otherwise"
+						)
+					}
+				}
+				if (leaf.of === "picked" && w.pick[at.item.kind] === undefined) {
+					notes.note(
+						"a check decides a membership of the flag a guard takes where Pick lacks the kind"
+					)
+				}
+			}
+			if (leaf.kind === "has") {
+				const present = presentOf(w, at, leaf.key)
+				absent.push(!present)
+				notes.note(present ? "a check finds a key held" : "a check finds a key absent")
+			}
+		}
+		/** The notes of a check's guards at a row. */
+		const noteGuards = (p: Rule, item: Item): void => {
+			switch (p.kind) {
+				case "and":
+				case "or":
+					noteGuards(p.args[0], item)
+					noteGuards(p.args[1], item)
+					return
+				case "not":
+					noteGuards(p.arg, item)
+					return
+				case "guarded":
+					notes.note(
+						w.pick[item.kind] !== undefined
+							? "a check's guard reads its branch where Pick holds the kind"
+							: p.otherwise
+								? "a check's guard holds its otherwise true where Pick lacks the kind"
+								: "a check's guard holds its otherwise false where Pick lacks the kind"
+					)
+					return
+				case "eq":
+				case "subset":
+				case "admits":
+				case "member":
+				case "has":
+				case "kind":
+					return
+			}
+		}
 		const stored = yield* Effect.gen(function* () {
 			const db = yield* Db.open(o.served.login.roles.app, {})
 			for (const [at, relation] of built.checked.entries()) {
 				const pred = c.checks[at === 0 ? 0 : 1]
 				for (const [id, item] of c.items.entries()) {
-					const t = truth(w, item, pred)
+					const absent: Array<boolean> = []
+					const t = truthAt(w, { item, held: undefined }, pred, (leaf, place) =>
+						noteLeaf(leaf, place, absent)
+					)
 					const applied = yield* Effect.result(
 						at === 0
 							? writeAnswerOf(
@@ -1244,80 +1301,29 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 									})
 								)
 					)
-					lawVerdict(applied, relation.name, t === "true", where(relation.name, id), "one law")
-					const reads = Arr.map(readsOf(pred), (read) => readOf(w, item, read))
-					if (t === "true" && Arr.some(reads, (value) => value === undefined)) {
-						notes.note("a check holds of a row with a NULL read")
-					}
-					if (t === "unknown") {
-						notes.note("a check refuses a row it leaves unknown")
-					}
-					if (t === "false") {
-						notes.note("a check refuses a row it finds false")
-					}
-					if (
-						Arr.some(
-							readsOf(pred),
-							(read) => read.kind === "row" && readOf(w, item, read) === undefined
-						)
-					) {
-						notes.note("a check reads a set at a NULL prefix")
-					}
-					if (
-						Arr.some(readsOf(pred), (read) => {
-							const value = read.kind === "row" ? readOf(w, item, read) : undefined
-							return typeof value === "object" && value.length === 0
-						})
-					) {
-						notes.note("a check reads the empty set of a flag completed nowhere")
-					}
-					for (const membership of membershipsOf(pred)) {
-						const { flag, set } = membershipOf(w, item, membership)
-						notes.note(
-							flag === undefined
-								? "a check leaves a membership unknown at a NULL id"
-								: set === undefined
-									? "a check leaves a membership unknown at a NULL set"
-									: set.includes(flag)
-										? "a check finds a membership true"
-										: "a check finds a membership false"
-						)
-					}
-					const held = Arr.map(presencesOf(pred), (key) => heldOf(w, item, key))
-					for (const presence of held) {
-						notes.note(
-							presence === undefined
-								? "a check leaves a presence unknown at a NULL key value"
-								: presence
-									? "a check finds a key held"
-									: "a check finds a key absent"
-						)
-					}
-					if (t === "true" && Arr.some(held, (presence) => presence === false)) {
+					lawVerdict(applied, relation.name, t, where(relation.name, id), "one law")
+					notes.note(t ? "a check holds of a row" : "a check refuses a row it finds false")
+					if (t && absent.includes(true)) {
 						notes.note("a check holds of a row at a key its presence finds absent")
 					}
-					if (Arr.some(negatedPresencesOf(pred), (key) => heldOf(w, item, key) === undefined)) {
-						notes.note("a check leaves a negated presence unknown at a NULL key value")
-					}
+					noteGuards(pred, item)
 				}
 			}
-			if (membershipsOf(c.contained).length > 0) {
-				notes.note("a containment's selection reads a membership")
-			}
-			if (membershipsOf(c.keyed).length > 0) {
-				notes.note("a key's selection reads a membership")
-			}
-			if (membershipsOf(c.folded).length > 0) {
-				notes.note("a fold's selection reads a membership")
-			}
-			if (presencesOf(c.contained).length > 0) {
-				notes.note("a containment's selection reads a presence")
-			}
-			if (presencesOf(c.keyed).length > 0) {
-				notes.note("a key's selection reads a presence")
-			}
-			if (presencesOf(c.folded).length > 0) {
-				notes.note("a fold's selection reads a presence")
+			for (const [rule, at] of [
+				[c.contained, "a containment's"],
+				[c.keyed, "a key's"],
+				[c.folded, "a fold's"]
+			] as const) {
+				const leaves = leavesOf(rule)
+				if (Arr.some(leaves, (leaf) => leaf.kind === "member")) {
+					notes.note(`${at} selection reads a membership`)
+				}
+				if (Arr.some(leaves, (leaf) => leaf.kind === "has")) {
+					notes.note(`${at} selection reads a presence`)
+				}
+				if (guards(rule)) {
+					notes.note(`${at} selection reads a guard`)
+				}
 			}
 			for (const [id, item] of c.items.entries()) {
 				const t = truth(w, item, c.contained)
@@ -1328,19 +1334,17 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 						facts: { insert: { Contained: [itemFact(item, id)] } }
 					})
 					.pipe(writeAnswerOf, Effect.result)
-				lawVerdict(applied, "Contained", t !== "true" || inside, where("Contained", id), "one law")
+				lawVerdict(applied, "Contained", !t || inside, where("Contained", id), "one law")
 				if (!inside) {
 					notes.note(
-						t === "true"
+						t
 							? "a containment refuses a selected row outside its target"
-							: t === "unknown"
-								? "a containment holds of a row its selection leaves unknown, outside its target"
-								: "a containment refuses a selected row outside its target"
+							: "a containment holds of a row its selection leaves out, outside its target"
 					)
 				}
 			}
 			const selected: Array<number> = []
-			const unknown: Array<number> = []
+			const left: Array<number> = []
 			for (const [id, item] of keyedRows(c).entries()) {
 				const t = truth(w, item, c.keyed)
 				const taken = selected.includes(item.n)
@@ -1350,27 +1354,28 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 						facts: { insert: { Keyed: [itemFact(item, id)] } }
 					})
 					.pipe(writeAnswerOf, Effect.result)
-				lawVerdict(applied, "Keyed", t !== "true" || !taken, where("Keyed", id), "one law")
-				if (taken && t === "true") {
+				lawVerdict(applied, "Keyed", !t || !taken, where("Keyed", id), "one law")
+				if (taken && t) {
 					notes.note("a key refuses a selected row at a selected row's value")
 				}
-				if (t === "true" && !taken) {
+				if (t && !taken) {
 					selected.push(item.n)
 				}
-				if (t === "unknown") {
-					unknown.push(item.n)
+				if (!t) {
+					left.push(item.n)
 				}
 			}
-			if (Arr.some(unknown, (n) => selected.includes(n))) {
+			if (Arr.some(left, (n) => selected.includes(n))) {
 				notes.note(
-					"a key holds apart only its selection: a row it leaves unknown shares a selected value"
+					"a key holds apart only its selection: a row it leaves out shares a selected value"
 				)
 			}
 			const kept: Array<{ readonly relation: Generated; readonly rows: ReadonlyArray<string> }> = []
 			for (const [name, read] of Arr.fromRecord(generatedReads)) {
 				const rows: Array<string> = []
 				for (const [id, item] of c.items.entries()) {
-					const value = readOf(w, item, read)
+					const at: At = { item, held: undefined }
+					const value = readOf(w, at, read)
 					const fact = { id, kind: kindOf(item.kind), flag: flagOf(item.flag) }
 					const applied = yield* db.workload.insertGenerated
 						.once({
@@ -1382,42 +1387,31 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 							}
 						})
 						.pipe(writeAnswerOf, Effect.result)
-					lawVerdict(applied, name, value !== undefined, where(name, id), "one law")
-					if (read.kind === "atOr" || read.kind === "weightOr") {
-						const held =
-							read.kind === "atOr"
-								? heldOf(w, item, { relation: "Pick" })
-								: heldOf(w, item, { relation: "FlagW", of: read.of })
+					lawVerdict(applied, name, true, where(name, id), "one law")
+					rows.push(`${id} ${storedText(w, read, value)}`)
+					const guard = conditionalOf(read)
+					if (guard !== undefined) {
 						notes.note(
-							held === undefined
-								? "a conditional stores its literal at a NULL key value"
-								: held
-									? "a conditional stores its payload at a held key"
-									: "a conditional stores its literal at an absent key"
+							presentOf(w, at, guard)
+								? "a conditional stores its payload at a held key"
+								: "a conditional stores its literal at an absent key"
 						)
 					}
-					if (value === undefined) {
-						if (nullable(name)) {
-							notes.note(`${name} refused by its NOT NULL`)
+					if (read.kind === "row" && typeof value === "object" && value.length === 0) {
+						notes.note("a generated set stored empty")
+					}
+					if (read.kind === "single" && typeof value === "object") {
+						if (value.includes(0)) {
+							notes.note("a singleton stored at the first code")
 						}
-					} else {
-						rows.push(`${id} ${storedText(w, read, value)}`)
-						if (read.kind === "row" && typeof value === "object" && value.length === 0) {
-							notes.note("a generated set stored empty")
+						if (w.flags > 1 && value.includes(w.flags - 1)) {
+							notes.note("a singleton stored at the last code")
 						}
-						if (read.kind === "single" && typeof value === "object") {
-							if (value.includes(0)) {
-								notes.note("a singleton stored at the first code")
-							}
-							if (w.flags > 1 && value.includes(w.flags - 1)) {
-								notes.note("a singleton stored at the last code")
-							}
-							notes.note(
-								w.flags % 8 === 0
-									? "a singleton stored over a roster of whole bytes"
-									: "a singleton stored over a padded roster"
-							)
-						}
+						notes.note(
+							w.flags % 8 === 0
+								? "a singleton stored over a roster of whole bytes"
+								: "a singleton stored over a padded roster"
+						)
 					}
 				}
 				kept.push({ relation: name, rows })
@@ -1458,32 +1452,28 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 				.pipe(writeAnswerOf, Effect.result)
 			lawVerdict(deleted, "Member", true, where("Member", 0), "one law")
 			for (const item of c.items) {
-				if (item.n > 0 && truth(w, item, c.folded) === "true") {
+				const t = truth(w, item, c.folded)
+				if (item.n > 0 && t) {
 					notes.note("a fold steps a member its selection makes true")
 				}
-				if (
-					item.n > 0 &&
-					truth(w, item, c.folded) === "true" &&
-					oneEmptySetRead(w, item, c.folded)
-				) {
+				if (item.n > 0 && t && oneEmptySetRead(w, item, c.folded)) {
 					notes.note(
 						"a fold steps a member its selection, one set read, makes true at the empty set of a flag completed nowhere"
 					)
 				}
-				if (item.n > 0 && truth(w, item, c.folded) === "unknown") {
-					notes.note("a fold skips a member its selection leaves unknown, filled with its owner")
-					notes.note(
-						"a fold skips a member its selection leaves unknown, filled into a stored owner"
-					)
+				if (item.n > 0 && guardedAbsent(w, item, c.folded)) {
+					notes.note("a fold decides a member by its guard's otherwise where Pick lacks the kind")
+				}
+				if (item.n > 0 && !t) {
+					notes.note("a fold skips a member its selection makes false, filled with its owner")
+					notes.note("a fold skips a member its selection makes false, filled into a stored owner")
 				}
 			}
 			if (
 				c.items.length > 1 &&
-				Arr.some(c.items.slice(1), (item) => item.n > 0 && truth(w, item, c.folded) === "unknown")
+				Arr.some(c.items.slice(1), (item) => item.n > 0 && !truth(w, item, c.folded))
 			) {
-				notes.note(
-					"a fold refills past a deleted member, skipping one its selection leaves unknown"
-				)
+				notes.note("a fold refills past a deleted member, skipping one its selection makes false")
 			}
 			return kept
 		}).pipe(Effect.scoped, withLayer(o.served.layer))
@@ -1501,7 +1491,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 			assert.deepEqual(
 				lines,
 				rows,
-				`${relation} stores each accepted row's read, a set its exact bits: ${Formatter.format(c)}`
+				`${relation} stores each row's read, a set its exact bits: ${Formatter.format(c)}`
 			)
 		}
 		const totals = yield* owner.values(
@@ -1514,7 +1504,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 		assert.deepEqual(
 			totalLines,
 			[`0 ${foldedTotal(c, c.items.slice(1))}`, `1 ${foldedTotal(c, c.items)}`],
-			`each owner's total sums the members its selection makes true, none it leaves unknown: ${Formatter.format(c)}`
+			`each owner's total sums the members its selection makes true: ${Formatter.format(c)}`
 		)
 		const probes = [
 			...Arr.map(c.items.slice(1), (item, i) => ({ item, id: i + 1 })),
@@ -1523,7 +1513,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 		for (const { item, id } of probes) {
 			const t = truth(w, item, c.folded)
 			const before = names.column(built.Member, "before")
-			const unstepped = t === "true" ? before : `${before} + ${names.column(built.Member, "n")}`
+			const unstepped = t ? before : `${before} + ${names.column(built.Member, "n")}`
 			const updated = yield* Effect.result(
 				owner.query(
 					`UPDATE ${names.table(built.Member)} SET ${names.column(built.Member, "after")} = ${unstepped} WHERE ${names.column(built.Member, "id")} = ${id}`,
@@ -1538,11 +1528,9 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 			const fields = updated._tag === "Failure" ? pgErrorFields(updated.failure) : undefined
 			assert.equal(fields?.code, "23514", `${at} is refused by the fold's CHECK`)
 			notes.note(
-				t === "true"
+				t
 					? "the fold's CHECK refuses the unstepped after of a member its selection makes true"
-					: t === "unknown"
-						? "the fold's CHECK refuses the stepped after of a member its selection leaves unknown"
-						: "the fold's CHECK refuses the stepped after of a member its selection makes false"
+					: "the fold's CHECK refuses the stepped after of a member its selection makes false"
 			)
 		}
 	}).pipe(Effect.scoped)

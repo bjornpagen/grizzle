@@ -13,6 +13,7 @@ import {
 } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
+import { inlineLiteralMaxBytes } from "#compiler/physical/ddl/row-functions.ts"
 import { hashedNames } from "#compiler/physical/install/comments.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -52,7 +53,16 @@ type Fixture = "shop" | "ledger" | "definitions"
 /** The fixtures, each declared under one name and installed under two. */
 const declaredUnder = "names"
 
-const handles = ["k0", "k1", "k2"] as const
+/**
+ * K's handles: three the closed relations name, then enough more that a set of K holds more bytes than a row's
+ * expression keeps inline (row-functions.ts inlineLiteralMaxBytes), so g's literal set is a row function's.
+ */
+const handles = [
+	"k0",
+	"k1",
+	"k2",
+	...Array.from({ length: (inlineLiteralMaxBytes + 1) * 8 - 3 }, (_, i) => `pad${i}`)
+] as const
 
 const handleKey = Symbol("Handle")
 const innerKey = Symbol("Inner")
@@ -62,8 +72,10 @@ const patternedKey = Symbol("Patterned")
  * A schema each of whose objects named by its definition's digest has a definition that reads the installation's own
  * names: a domain over another domain, one over a closed id, its roster's domain, and one calling Xml.isPattern,
  * the installation's library function; T's CHECK that its (k, n) is a row of the closed relation Pairs, a row function
- * of T's columns calling Pairs' constant; and T's generated set field g, the singleton of Picks' f at k2, a key Picks
- * holds no row of, so g reads no column and is a row function of no parameter, returning the roster's bits domain.
+ * of T's columns calling Pairs' constant; and T's generated set field g, the singleton of Picks' f at k0, a literal key Picks
+ * holds, which folds to its value, a literal set of K, so g reads no column, and K holds more handles than a row's
+ * expression keeps the bytes of inline, so the literal is a row function of no parameter returning the roster's bits
+ * domain.
  * Each identity digests its definition read in no schema (sql/type-schemas.ts digestedHooks).
  */
 const definitionsOf = (name: string) => {
@@ -93,7 +105,7 @@ const definitionsOf = (name: string) => {
 		"T",
 		{ id: Id, k: closedId(K), n: natural, outer: Outer, handle: Handle, pattern: Patterned },
 		["id"],
-		() => ({ g: generatedField(bit(K), Bit.singleton(Picks.at("f", "k2")), []) })
+		() => ({ g: generatedField(bit(K), Bit.singleton(Picks.at("f", "k0")), []) })
 	)
 	const s = schema(name, [K, Pairs, Picks, T], [contained(on(T, "k", "n"), on(Pairs, "k", "n"))])
 	return {

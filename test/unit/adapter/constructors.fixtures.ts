@@ -271,11 +271,7 @@ const refusingGen: Gen<Public.RefusingObject> = oneOf<Public.RefusingObject>([
 		(source) => ({ domain: source.draw(nameGen), name: wild.constraint(source.draw(nameGen)) }),
 		(o): Public.RefusingObject => ({ kind: "domain", domain: o.domain, name: o.name })
 	),
-	constant({ kind: "statement" }),
-	map(
-		(source) => ({ table: source.draw(nameGen), column: source.draw(nameGen) }),
-		(o): Public.RefusingObject => ({ kind: "notNull", table: o.table, column: o.column })
-	)
+	constant({ kind: "statement" })
 ])
 
 const refusedLawGen: Gen<Public.RefusedLaw> = (source) => ({

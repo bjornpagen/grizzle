@@ -45,7 +45,7 @@ export const box: Gen<Chain> = oneOf(
 )
 
 const Code = closed.ordered("Code", ["c0", "c1", "c2", "c3"])
-/** Each code's next, partial: a read of a code it leaves out is absent. */
+/** Each code's next, every code's: a closed read stands only at a key its relation holds. */
 const Next = closed.relation(
 	"Next",
 	{ from: closedId(Code), to: closedId(Code) },
@@ -53,19 +53,23 @@ const Next = closed.relation(
 	[
 		{ from: "c0", to: "c1" },
 		{ from: "c1", to: "c2" },
-		{ from: "c2", to: "c0" }
+		{ from: "c2", to: "c0" },
+		{ from: "c3", to: "c3" }
 	]
 )
-/** A code of each pair of codes, partial: a read keyed by two fields. */
+const codes = ["c0", "c1", "c2", "c3"] as const
+/** A code of each pair of codes, every pair's, their codes' sum modulo four: a read keyed by two fields. */
 const Pair = closed.relation(
 	"Pair",
 	{ from: closedId(Code), with: closedId(Code), to: closedId(Code) },
 	["from", "with"],
-	[
-		{ from: "c0", with: "c0", to: "c3" },
-		{ from: "c1", with: "c2", to: "c0" },
-		{ from: "c3", with: "c1", to: "c1" }
-	]
+	Arr.flatMap(codes, (from, i) =>
+		Arr.map(codes, (other, j) => ({
+			from,
+			with: other,
+			to: defined(codes[(i + j) % codes.length], "a code")
+		}))
+	)
 )
 /** Which codes each code admits: the rows a chain's end reads. */
 const Admits = closed.relation(

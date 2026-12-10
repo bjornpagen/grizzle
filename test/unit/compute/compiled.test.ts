@@ -1,8 +1,8 @@
 /**
  * The host evaluator compiles an expression's table once, where it is first evaluated (scalar/compute/evaluate.ts
- * compiledExpr): rowEvaluator over a schema of the NULL language evaluates a row's generated field, its row checks and
+ * compiledExpr): rowEvaluator over a schema of the language of test/support/null evaluates a row's generated field, its row checks and
  * its selection, and every later row, the first one again among them, compiles no table and no expression, its
- * evaluation reading the compiled form alone; and each value is the NULL language's.
+ * evaluation reading the compiled form alone; and each value is the language's.
  *
  * And an admitted row is read once (runtime/write/witness.ts RowReading): evaluated as a row of Gen and of the
  * selection, its relation's items are computed once for both sources and each of its columns is read at most once,
@@ -17,7 +17,7 @@
  * each generated value the language's value of its term (language.ts evalTerm), each check holding exactly where the
  * language's truth of its predicate is true (evalPred), and the selection keeping exactly those rows.
  *
- * Features: each truth of a check and of the selection, a generated value and a NULL one, several rows.
+ * Features: each truth of a check and of the selection, a generated value, several rows.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -49,7 +49,6 @@ export const aTableIsCompiledOnceWhereItIsFirstEvaluatedEveryLaterRowsEvaluation
 			"a check holds",
 			"a check breaks",
 			"a generated value",
-			"a NULL generated value",
 			"a row selected",
 			"a row its selection leaves",
 			"several rows"
@@ -101,17 +100,15 @@ export const aTableIsCompiledOnceWhereItIsFirstEvaluatedEveryLaterRowsEvaluation
 							[
 								"rowEvaluator",
 								Result.isSuccess(answer.g)
-									? answer.g.success === null
-										? null
-										: fromHost(sort, answer.g.success)
+									? fromHost(sort, answer.g.success)
 									: `no value: ${answer.g.failure.why}`
 							]
 						],
 						exact
 					)
-					k.note(model === null ? "a NULL generated value" : "a generated value")
+					k.note("a generated value")
 					for (const [j, [pred, verdict]] of Arr.zip(cc.checks, answer.checks).entries()) {
-						const holds = evalPred(cc.world, answer.item, pred, silent) === true
+						const holds = evalPred(cc.world, answer.item, pred, silent)
 						yield* agree(
 							[
 								[`the NULL language, Holds${j} at ${at}`, holds ? "holds" : "breaks"],
@@ -124,7 +121,7 @@ export const aTableIsCompiledOnceWhereItIsFirstEvaluatedEveryLaterRowsEvaluation
 						)
 						k.note(holds ? "a check holds" : "a check breaks")
 					}
-					const selects = evalPred(cc.world, answer.item, cc.selection, silent) === true
+					const selects = evalPred(cc.world, answer.item, cc.selection, silent)
 					yield* agree(
 						[
 							[`the NULL language, the selection at ${at}`, selects],

@@ -1,18 +1,18 @@
 /**
  * A term's shared subterms are evaluated once on every path (lower/conservative/expr/share.ts), and the rewrite keeps the
- * term's value on every row, NULL included.
+ * term's value on every row.
  *
- * Each case draws a world of closed relations over two rosters, some keys held by no row (test/support/null/language.ts
- * World), one to five rows of it, and a generated field g built to read one subterm more than once
- * (share.fixtures.ts ShareShape): a predicate never NULL in two conditionals, a closed read of a flag compared to
- * literals in a chain, or in two conditionals, bare where Pick holds no row at the row's kind and under that presence,
- * two arms of one context, a chain guarded by Pick's presence whose ELSE arm is the chain at a flag Pick holds (shape
+ * Each case draws a world of closed relations over two rosters, Pick holding a row at every kind
+ * (test/support/null/language.ts World), one to five rows of it, and a generated field g built to read one subterm more
+ * than once (share.fixtures.ts ShareShape): a predicate in two conditionals, a closed read of a flag compared to
+ * literals in a chain, or in two conditionals, read at a third flag beside the two it is compared with, bare and under
+ * Pick's presence, two arms of one context, a chain guarded by Pick's presence whose ELSE arm is the chain at a flag Pick holds (shape
  * D's), the extremum of a closed read of a double Pick holds as 0 at one kind and -0 at another with itself, or a drawn
  * term.
  * Beside it, h generates the shared subterm alone, so its SQL is the subterm's as the site prints it.
  *
  * - Meaning: the host evaluates g's expression and its rewrite, every rewrite a split or a factoring may take accepted
- *   (a size that never refuses), to one result at every row, a value, NULL or no value alike, a float's zero by its
+ *   (a size that never refuses), to one result at every row, a value or no value alike, a float's zero by its
  *   sign (scalar/compute/evaluate.ts).
  * - Work: in g's installed column, the shared predicate of "a boolean twice" and the flag of "a flag compared twice"
  *   occur once in the text, so on every path they are evaluated at most once, where unshared they are read twice
@@ -21,8 +21,8 @@
  * Oracle: the term's own value, the host's evaluation of the expression before the rewrite; and the count of the shared
  * subterm's SQL in the column's.
  *
- * Features: each shape, a shared subterm printed once, a NULL shared read and one beside the flags Pick holds, a NULL
- * value and a value, several rows.
+ * Features: each shape, a shared subterm printed once, a shared flag at neither value it is compared with, several
+ * rows.
  *
  * The rewrite's work, counted, never timed (kernel/calls.ts callCounts):
  *
@@ -43,16 +43,11 @@ import { Array as Arr, Effect, Formatter } from "effect"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { FieldNumbers, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
-import {
-	compiledExpr,
-	type EvalLeaves,
-	sqlNull,
-	noParamLeaf
-} from "#compiler/scalar/compute/evaluate.ts"
+import { compiledExpr, type EvalLeaves, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { hostColumns } from "#test/support/null/build.ts"
-import { evalTerm, type Item, silent } from "#test/support/null/language.ts"
+import type { Item } from "#test/support/null/language.ts"
 import {
 	type ApartCase,
 	type ApartRead,
@@ -77,7 +72,7 @@ import {
 const valueText = (value: unknown): string =>
 	Object.is(value, -0) ? "-0" : Formatter.format(value)
 
-/** What the host evaluates `expr` to at row `id`, as text: its value, NULL, or why it has none. */
+/** What the host evaluates `expr` to at row `id`, as text: its value, or why it has none. */
 const hostAt =
 	(expr: ScalarExpr, closed: EvalLeaves["closed"]) =>
 	(item: Item, id: number): string => {
@@ -86,11 +81,7 @@ const hostAt =
 			{ value: undefined, column: hostColumns(item, id), closed, param: noParamLeaf },
 			ProgramPatterns.of(tablePatterns(table))
 		)
-		return value.ok
-			? value.value === sqlNull
-				? "NULL"
-				: valueText(value.value)
-			: `no value: ${Formatter.format(value.error)}`
+		return value.ok ? valueText(value.value) : `no value: ${Formatter.format(value.error)}`
 	}
 
 /** A term's shared subterms are evaluated once: its rewrite keeps its value at every row, and its column reads them once. */
@@ -107,10 +98,7 @@ export const aTermsSharedSubtermsAreEvaluatedOnceItsRewriteKeepsItsValueAtEveryR
 			"a float read twice",
 			"a drawn term",
 			"a shared subterm printed once",
-			"a NULL shared read",
-			"a NULL flag beside the flags Pick holds",
-			"a NULL value",
-			"a value",
+			"a shared flag at neither value it is compared with",
 			"several rows"
 		] satisfies ReadonlyArray<Reached<ShareFeature>>,
 		check: (_, k: Case<ShareFeature>) => (sc: ShareCase) =>
@@ -136,15 +124,8 @@ export const aTermsSharedSubtermsAreEvaluatedOnceItsRewriteKeepsItsValueAtEveryR
 						],
 						exact
 					)
-					k.note(evalTerm(sc.world, item, sc.term, silent) === null ? "a NULL value" : "a value")
-					if (sc.shared.kind === "flag" && sc.world.pick[item.kind] === undefined) {
-						k.note("a NULL shared read")
-						if (
-							sc.shape === "a flag in two conditionals" &&
-							Arr.some(sc.world.pick, (p) => p !== undefined)
-						) {
-							k.note("a NULL flag beside the flags Pick holds")
-						}
+					if (sc.shape === "a flag in two conditionals" && item.kind === sc.world.kinds - 1) {
+						k.note("a shared flag at neither value it is compared with")
 					}
 				}
 				if (sc.items.length > 1) {
@@ -177,12 +158,6 @@ export const aTermsSharedSubtermsAreEvaluatedOnceItsRewriteKeepsItsValueAtEveryR
 				original: `\t\t\t\t\tkey += \`\${position}:\${this.#value(value)};\`\n`,
 				replacement: `\t\t\t\t\tkey += \`\${position};\`\n`,
 				why: "An expression's own fields are numbered by which fields it holds, not by their values (FieldNumbers fieldsOf): two literals of one type are one structure, so a chain's comparisons of a flag to its values are interned as one and the rewrite's value differs at a row of another flag."
-			},
-			{
-				file: "packages/engine/src/lower/conservative/expr/share.ts",
-				original: "\t\t\t\t\tthis.#nonNullAt(s, facts) &&\n",
-				replacement: "\t\t\t\t\ttrue &&\n",
-				why: "A split takes a subterm that may be NULL: a NULL flag reaches the ELSE arm, the arm of the last value, where the term's own conditionals take their ELSE arms, so the rewrite's value differs at a row Pick holds no row for."
 			},
 			{
 				file: "packages/engine/src/lower/conservative/expr/share.ts",
@@ -232,7 +207,7 @@ const rowReads = Object.freeze({
 	read: { file: "packages/engine/src/lower/conservative/expr/share.ts", name: "closedReadValues" }
 })
 
-/** A case of the NULL language and how many times its g is lowered: twice or three times. */
+/** A case of the language and how many times its g is lowered: twice or three times. */
 const loweredTimesGen: Gen<{ readonly sc: ShareCase; readonly times: 2 | 3 }> = (s) => ({
 	sc: s.draw(caseGen),
 	times: s.draw(element([2, 3] as const))

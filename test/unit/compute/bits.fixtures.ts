@@ -234,7 +234,7 @@ export const agrees = ({ live, a, b }: Pattern, c: Case<Situation>) =>
 				field: "kind",
 				args: [handleLiteral(liveCodes[0])],
 				type: code,
-				nonNull: "absentRefused"
+				nonNull: "strict"
 			},
 			ExprId("absent")
 		)

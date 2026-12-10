@@ -39,7 +39,6 @@ export const aRefusedWriteNamesOneLawItsAccountsBreakAndTheKeyOfAnAccountThatBre
 	property.explore(accountCases, {
 		needs: { accounts: Substrate.fresh(accountsTemplate) },
 		situations: [
-			"refused by rate",
 			"refused by units",
 			"refused by positive",
 			"refused by withinRate",

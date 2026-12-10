@@ -58,16 +58,6 @@ interface KeyConflict {
 }
 
 /**
- * A generated field with no value at a row a family's fill reads it of, a closed read at a key its relation lacks,
- * refused by the field's law, witnessed as PostgreSQL's NOT NULL refusal of the row is.
- */
-interface GeneratedNull {
-	readonly _tag: "GeneratedNull"
-	readonly law: Extract<OwnLaw, { readonly kind: "generated" }>
-	readonly witness: Witness
-}
-
-/**
  * A counted family's member whose owner the call does not insert, which no installation holding no row stores: `law`
  * the family's law, its member's containment in its owner, as lawsOf(S) lists it, so `sameLaw` reads it.
  */
@@ -91,7 +81,7 @@ interface Uncompiled {
  * check, a containment or a rule over a query, is none of these: the preview gives the rows, which rowEvaluator and
  * the laws judge.
  */
-export type PreviewRefusal = InputRefused | KeyConflict | GeneratedNull | OwnerAbsent | Uncompiled
+export type PreviewRefusal = InputRefused | KeyConflict | OwnerAbsent | Uncompiled
 
 /**
  * The preview of an insertion into S (program/preview.ts insertPreviewOver): the rows its write stores, or its refusal,

@@ -584,9 +584,8 @@ class Sharing {
 	 * Whether `e` is never NULL wherever `facts` hold: a closed payload read only at a key a fact holds the relation
 	 * at, a conjunction's later operand where its earlier ones hold, a conditional's THEN arm where its condition holds
 	 * (a NULL condition takes the ELSE arm), a variant's arm's field where its subject is never NULL, since only the
-	 * branch of its arm reads it (scalar/compute/typing.ts), and every other expression where its arguments are never NULL, a
-	 * declared function's call called on NULL input always (its NULL is refused), a strict one's as every strict
-	 * operation's.
+	 * branch of its arm reads it (scalar/compute/typing.ts), a declared function's call always (its NULL is refused),
+	 * and every other expression where its arguments are never NULL.
 	 */
 	#nonNullAt(e: ScalarExpr, facts: Facts): boolean {
 		const memo = this.#nonNull.getOrInsertComputed(facts, () => new Map())
@@ -602,7 +601,7 @@ class Sharing {
 				case "literal":
 					return true
 				case "call":
-					return e.nonNull === "returned" || e.args.every((a) => this.#nonNullAt(a, facts))
+					return true
 				case "variant":
 					return e.args.every((a) => this.#nonNullAt(a, facts))
 				case "closedAt":

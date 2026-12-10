@@ -23,8 +23,8 @@ the write, `refused`, which names the rules it broke and a row that breaks them.
 - **`refused`**: `refused`, the broken rules, and `witness`. Each entry of `refused.laws` is `{ law, id,
   by }`: the rule as your schema states it, which you match directly, `law` being
   `{ kind: "check", relation: "Grant", name: "WithinGrant" }`; its identity, the one the snapshot records; and the
-  installed object that refused it, a table's `constraint` or a `domain`'s by table or domain and name, a write
-  `statement`, or a generated column's `notNull`.
+  installed object that refused it, a table's `constraint` or a `domain`'s by table or domain and name, or a write
+  `statement`.
 - **`outsideWorld`**: `relation`, the role's table a row cannot belong to.
 
 `refused.laws` is never empty where it stands: every refusal but an `above` one whose `own` is `none` or `unjudged`,
@@ -174,7 +174,7 @@ what it is: `sameLaw` reads it, but its identity, the schema's fingerprint and t
 drafts no migration and only rewrites the snapshot's record and the served files. Declare one with
 `law({ name, source }, declaration)`, any two nonempty texts (a catalog's name for the rule and the specification
 section it reads, say), at the declaration the rule comes from: a statement, for every rule it states, a sealed unit's seal and a series' containment among them; a relation, for
-its primary key's rule; a `generated(type, term)` field, for its generated rule; a `str.regex`, `str.and` or `str.bytes`
+its primary key's rule; a `str.regex`, `str.and` or `str.bytes`
 type, for the pattern rule of every stored field it types, one entry for the type whatever field it types, a drawn,
 accumulated or generated field of it included; and a domain, grizzle's own `natural` among them, for its rule. No
 declaration names a variant field's rule, which carries the entry grizzle derives. `law(...)` returns a copy of the declaration carrying the entry and leaves the declaration as it
@@ -183,7 +183,8 @@ was, so declare the copy where you use it. Every rule so declared carries `{ kin
 nothing declares one for carries `{ kind: "derived", name, source }`: a check and a domain by their own names, any
 other rule by its shape as grizzle names it (`key Grant(id)`, `Grant(owner) in Owner(id)`), and its source the statement
 that states it, as grizzle spells it. One rule takes one entry: two declarations of it that declare two entries are
-refused as `MalformedDescription`, and so is `law(...)` of a `mutable` or `race`, which states no rule, of a value that
+refused as `MalformedDescription`, and so is `law(...)` of a `mutable`, a `race` or a `generated(type, term)` field,
+which states no rule, its term having a value at every row, of a value that
 declares none, or of a declaration already given one.
 
 The names are types too. `law(...)`'s copy states its name (`LawNamed<N>`), and `LawNameOf<typeof S>` is every name the
@@ -205,8 +206,7 @@ law's own. Name the rules you handle by their ids once, then read a refusal's `l
 table of ids of your own. In order, however you declared the schema: each table's primary key, by table
 name, level by level; the rules of the schema's statements in canonical order, one for a key, check, containment,
 series, family, tree or fold, two containments for a mirrors, none for `mutable`, `race` or a unit; each domain's, by
-name, level by level; then each stored field's pattern rule, then each variant field's rule, then each generated field's
-rule, each level by level, by table name and each table's fields in declared order; then each sealed unit's seal rule,
+name, level by level; then each stored field's pattern rule, then each variant field's rule, each level by level, by table name and each table's fields in declared order; then each sealed unit's seal rule,
 by unit name. A rule two statements state, such as a key over a table's primary key, is listed once. A pattern every
 text matches, such as `"^.*$"` under `"su"`, states no rule: grizzle drops it, and the column is plain text. Neither
 does a domain's pattern, whose refusal names the domain, nor a closed relation's, whose rows the schema fixes. A
@@ -252,8 +252,8 @@ another schema, one that extends it among them, does not take it. Its domains ju
 checks, selected }`, each item its own `Result`, computed where it is first read and kept on the admitted row, so every
 source of the relation over it shares the generated values and verdicts it reads:
 
-- `generated`: each generated field's value, by name, or `null` where PostgreSQL computes NULL, as a closed read at a
-  key no row holds does, which the column's NOT NULL refuses;
+- `generated`: each generated field's value, by name, which every row inside its domains has, as a generated field's
+  term reads a closed relation only at a key it is proved to hold;
 - `checks`: each row check of the relation, by name, `"holds"` or `"breaks"`, as the database judges it, NULL breaking
   it: a table's by its `CHECK ((p) IS TRUE)`, a derived relation's by its rule's violation query, `WHERE (p) IS NOT
   TRUE` over the derived row;
@@ -313,15 +313,12 @@ SQL, a tagged value, never thrown:
   the write meets as `input`;
 - `KeyConflict`: two rows of one relation at one key that differ, `law` the key's and `witness` its values, as the
   write's `refused` names them;
-- `GeneratedNull`: a generated field with no value at a row a family's fill reads it of, `law` the field's and
-  `witness` the row's key;
 - `OwnerAbsent`: a counted family's member whose owner the call does not insert, which no installation holding no row
   stores, `law` the family's as `lawsOf` lists it, so `sameLaw` reads it.
 - `Uncompiled`: `error`, the `CompileError` the insert of the call's families refuses as it compiles, a relation no
   insert can write, such as an instant no one clock stamps; each call that writes those families meets it.
 
-A law PostgreSQL judges once the statements run, a check, a containment, a rule over a query, a generated field's NOT
-NULL where no fill reads it, refuses no preview: its rows are the rows the write would send, which `rowEvaluator` and
+A law PostgreSQL judges once the statements run, a check, a containment, a rule over a query, refuses no preview: its rows are the rows the write would send, which `rowEvaluator` and
 the laws judge. A code is a storage detail of one installation: a preview binds under its rosters' declared order and
 gives handles alone, so its rows are the same whatever codes an installation holds
 (test/pg/write/preview/preview.test.ts holds them to a fresh installation's and to one migrated past a dropped handle).

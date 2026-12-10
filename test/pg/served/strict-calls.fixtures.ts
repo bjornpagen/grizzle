@@ -37,7 +37,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
-import { compiledExpr, sqlNull, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
+import { compiledExpr, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -68,8 +68,8 @@ import { fullWorld } from "#test/support/worlds.ts"
 /** Any text. */
 const Text = str.regex("^.*$", "su")
 
-/** The keys of Pick: it holds k0 and k1, and no row at k2, where each of its reads is NULL. */
-const keys = ["k0", "k1", "k2"] as const
+/** The keys of Pick, which holds a row at each, so each of its reads is total. */
+const keys = ["k0", "k1"] as const
 type KeyHandle = (typeof keys)[number]
 
 const Key = closed.ordered("Key", keys)
@@ -79,7 +79,7 @@ const moods = ["calm", "keen"] as const
 /** The roster of a coded function's closed id, passed as its code. */
 const Mood = closed.ordered("Mood", moods)
 
-/** The values a plain call's arguments read: Pick's at k0 and k1, NULL at k2. */
+/** The values a plain call's arguments read: Pick's at each key, the first value of an argument at k0, its second at k1. */
 const Pick = closed.relation(
 	"Pick",
 	{ key: closedId(Key), n: int4, t: Text },
@@ -90,8 +90,15 @@ const Pick = closed.relation(
 	]
 )
 
-/** The probes a served program reads, each pair of keys, the first a's and the second b's. */
-const Probe = relation("Probe", { key: closedId(Key), other: closedId(Key) }, ["key", "other"])
+/**
+ * The probes a served program reads: each pair of keys, the first a's and the second b's, beside each value a plain
+ * call can answer at values (probedValues).
+ */
+const Probe = relation("Probe", { key: closedId(Key), other: closedId(Key), v: int4 }, [
+	"key",
+	"other",
+	"v"
+])
 
 /** A set-returning function's heading. */
 const Measured = rows({ v: int4 })
@@ -230,9 +237,9 @@ const strictSchema = (name: string) =>
 	schema(name, [Key, Mood, Pick, Probe, ...Arr.map(allCases, functionOf)], [])
 
 /**
- * Each plain value function's program, by the function's name: the probes whose call of the function, at Pick's n at
- * the probe's key and Pick's t at its other key, is at least 0, which holds of every value the box's functions answer,
- * so a probe is kept exactly where the call answers a value.
+ * Each plain value function's program, by the function's name: the probes whose value is the call of the function, at
+ * Pick's n at the probe's key and Pick's t at its other key, both values since Pick holds every key, so it keeps at
+ * each pair of keys the one probe holding the call's value.
  */
 const programsOver = (s: ReturnType<typeof strictSchema>) =>
 	Rec.fromEntries(
@@ -243,11 +250,11 @@ const programsOver = (s: ReturnType<typeof strictSchema>) =>
 					[
 						nameOf(c),
 						query(s).rule((r) => {
-							const { key, other } = v(Probe, "probe")
+							const { key, other, v: value } = v(Probe, "probe")
 							return r
-								.match(Probe, { key, other })
-								.where(r.ge(Fn.call(f, { a: Pick.at("n", key), b: Pick.at("t", other) }), 0))
-								.find({ key, other })
+								.match(Probe, { key, other, v: value })
+								.where(r.eq(Fn.call(f, { a: Pick.at("n", key), b: Pick.at("t", other) }), value))
+								.find({ key, other, v: value })
 						})
 					] as const
 				]
@@ -280,9 +287,14 @@ export const programOf = (c: StrictCase, declared: string) =>
 /** Whether a case has a served program: a plain function of a value. */
 export const isServed = (c: StrictCase): boolean => Option.isSome(servedFunctionOf(c))
 
-/** Every probe, each pair of keys: the facts every case loads. */
+/** The values a probe holds: every measure a plain body answers at values (measureAt), 2 to 4, and 7, a mark's. */
+const probedValues = [2, 3, 4, 7] as const
+
+/** Every probe, each pair of keys beside each probed value: the facts every case loads. */
 export const probeFacts = Object.freeze({
-	Probe: Arr.flatMap(keys, (key) => Arr.map(keys, (other) => ({ key, other })))
+	Probe: Arr.flatMap(keys, (key) =>
+		Arr.flatMap(keys, (other) => Arr.map(probedValues, (v) => ({ key, other, v })))
+	)
 })
 
 /** An argument's slot: its first value, its second, or NULL. */
@@ -300,8 +312,8 @@ export const patterns: ReadonlyArray<Pattern> = Arr.flatMap(slots, (x) =>
 /** A pattern's NULL arguments: whether one is. */
 export const anyNull = (p: Pattern): boolean => p[0] === 2 || p[1] === 2
 
-/** The slot a probe's key reads: Pick's row at k0 and k1, NULL at k2. */
-const slotOfKey = (key: KeyHandle): Slot => (key === "k0" ? 0 : key === "k1" ? 1 : 2)
+/** The slot a probe's key reads: Pick's row at it, its first value at k0 and its second at k1. */
+const slotOfKey = (key: KeyHandle): Slot => (key === "k0" ? 0 : 1)
 
 /** Each argument value of a signature at its slots, as SQL: an unknown literal PostgreSQL types as the parameter. */
 const argumentSql: {
@@ -538,14 +550,14 @@ const servedCall = (c: StrictCase): ScalarExpr => {
 const pickPayload = { n: [1, 2], t: ["x", "yz"] } as const
 
 /**
- * The host's evaluation of a served case's call (scalar/compute/evaluate.ts) at a probe: its closed reads Pick's, its
- * payload at k0 and k1 and NULL at k2, its columns the probe's keys. NULL, or none where the host has no value.
+ * The host's evaluation of a served case's call (scalar/compute/evaluate.ts) at a probe: its closed reads Pick's
+ * payload, its columns the probe's keys. A value where the host computes one, or none where it declines.
  */
 export const hostAnswers = (
 	c: StrictCase
 ): ReadonlyArray<{
 	readonly pattern: Pattern
-	readonly answer: "null" | "declined"
+	readonly answer: "valued" | "declined"
 }> => {
 	const table = predicateTable(servedCall(c))
 	const evaluate = compiledExpr(table)
@@ -556,11 +568,10 @@ export const hostAnswers = (
 					value: undefined,
 					column: (ref) => (ref.name === "key" ? key : ref.name === "other" ? other : undefined),
 					closed: (read, args) => {
-						const at = args[0] === "k0" ? 0 : args[0] === "k1" ? 1 : 2
 						if (read.kind !== "closedAt" || (read.field !== "n" && read.field !== "t")) {
 							return undefined
 						}
-						return at === 2 ? sqlNull : pickPayload[read.field][at]
+						return pickPayload[read.field][args[0] === "k0" ? 0 : 1]
 					},
 					param: noParamLeaf
 				},
@@ -568,59 +579,49 @@ export const hostAnswers = (
 			)
 			return {
 				pattern: [slotOfKey(key), slotOfKey(other)] as const,
-				answer: value.ok && value.value === sqlNull ? ("null" as const) : ("declined" as const)
+				answer: value.ok ? ("valued" as const) : ("declined" as const)
 			}
 		})
 	)
 }
 
-/** What a served program answers over every probe: the probes it keeps, or its statement's failure. */
-export type Served =
-	| { readonly kind: "kept"; readonly probes: ReadonlyArray<Pattern> }
-	| { readonly kind: "refused"; readonly code: string }
-
-/** A probe as its pattern, the slots its keys read. */
-export const probePattern = (key: unknown, other: unknown): Pattern => {
-	const slot = (k: unknown): Slot => (k === "k0" ? 0 : k === "k1" ? 1 : 2)
-	return [slot(key), slot(other)]
+/** A kept probe: its pattern, the slots its keys read, beside the value it holds, its call's. */
+export interface Served {
+	readonly pattern: Pattern
+	readonly value: number
 }
 
-/** The order patterns compare in. */
-export const byPattern: Order.Order<Pattern> = Order.Tuple([Order.Number, Order.Number])
+/** A served program's row as a kept probe. */
+export const servedOf = (key: unknown, other: unknown, value: unknown): Served => {
+	const slot = (k: unknown): Slot => (k === "k0" ? 0 : 1)
+	return { pattern: [slot(key), slot(other)], value: Number(value) }
+}
+
+/** The order kept probes compare in: their patterns'. */
+export const byPattern: Order.Order<Served> = Order.mapInput(
+	Order.Tuple([Order.Number, Order.Number]),
+	(s: Served) => s.pattern
+)
 
 /**
- * What a served case's program answers, by PostgreSQL's direct calls at each probe's pattern: refused 22004 where a
- * call answers NULL the function was run for, grizzle holding no NULL; refused as PostgreSQL refuses a call; otherwise
- * the probes whose call answers a value, a strict call's NULL at a NULL argument leaving its probe unknown.
+ * What a served case's program keeps, by PostgreSQL's direct calls: at each pattern of values, the one probe holding
+ * the direct call's value at it.
  */
 export const expectedServed = (
-	c: StrictCase,
 	direct: ReadonlyArray<{ readonly pattern: Pattern; readonly answer: Answer }>
-): Served => {
-	const raised = Arr.findFirst(direct, ({ answer }) => answer.kind === "raised")
-	if (Option.isSome(raised) && raised.value.answer.kind === "raised") {
-		return { kind: "refused", code: raised.value.answer.code }
-	}
-	const refusedNull = Arr.some(
-		direct,
-		({ pattern, answer }) =>
-			answer.kind === "value" &&
-			answer.value === null &&
-			!(c.nullInput === "strict" && anyNull(pattern))
+): ReadonlyArray<Served> =>
+	Arr.sort(
+		Arr.flatMap(direct, ({ pattern, answer }) => {
+			if (anyNull(pattern)) {
+				return []
+			}
+			if (answer.kind !== "value" || answer.value === null) {
+				throw new Error("a plain function of a value answers a value at values")
+			}
+			return [{ pattern, value: answer.value }]
+		}),
+		byPattern
 	)
-	if (refusedNull) {
-		return { kind: "refused", code: "22004" }
-	}
-	return {
-		kind: "kept",
-		probes: Arr.sort(
-			Arr.flatMap(direct, ({ pattern, answer }) =>
-				answer.kind === "value" && answer.value !== null ? [pattern] : []
-			),
-			byPattern
-		)
-	}
-}
 
 export type StrictFeature =
 	| `a ${Signature} signature`
@@ -631,9 +632,7 @@ export type StrictFeature =
 	| "a strict call at a NULL argument, its body never run"
 	| "a called call at a NULL argument, its body run"
 	| "a strict set-returning call at a NULL argument, no row"
-	| "the host's NULL of a strict call at a NULL argument"
-	| "a strict filter leaving a probe unknown"
-	| "a served call refused"
+	| "a served call keeping PostgreSQL's answer at every probe"
 
 /** What a case reaches by its axes. */
 export const drawnFeatures = (c: StrictCase): ReadonlyArray<StrictFeature> => [
@@ -654,7 +653,5 @@ export const features: ReadonlyArray<StrictFeature> = [
 	"a strict call at a NULL argument, its body never run",
 	"a called call at a NULL argument, its body run",
 	"a strict set-returning call at a NULL argument, no row",
-	"the host's NULL of a strict call at a NULL argument",
-	"a strict filter leaving a probe unknown",
-	"a served call refused"
+	"a served call keeping PostgreSQL's answer at every probe"
 ]

@@ -15,7 +15,7 @@ import {
 import type { ApplyOutcomeConstructor } from "#adapter/types/db.ts"
 import {
 	canonicalRefusal,
-	rosterDomainBreak,
+	grizzleBreakText,
 	type ViolationClassifier,
 	type WrittenAt
 } from "#adapter/witness/classify.ts"
@@ -348,7 +348,10 @@ export const classifyServerError = (failure: ServerError, context: ClassifyConte
 				error: new TransientFailure({ reason: transientReason(violation.reason), error: failure })
 			}
 		case "defect":
-			return { kind: "defect", what: rosterDomainBreak(violation, originText(context.origin)) }
+			return {
+				kind: "defect",
+				what: grizzleBreakText(violation.broken, originText(context.origin))
+			}
 		case "param":
 			return {
 				kind: "failed",

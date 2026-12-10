@@ -12,7 +12,7 @@
  * to the binding of the same rows by the served write of insertAll over every top-level relation an insert compiles of,
  * compiled whole, projected and loaded as an application runs it (preview.fixtures.ts servedWrite), read as a preview
  * reads a write (previewThrough): its rows, every writable relation's as a set, and its refusals, InputRefused,
- * KeyConflict, GeneratedNull and OwnerAbsent, each exactly; and each row of a relation whose key holds a field the
+ * KeyConflict and OwnerAbsent, each exactly; and each row of a relation whose key holds a field the
  * database stamps, a clock or a place, is a fact the call states, each its own row, two in one place's group
  * included, its stamped field unknown. A call stating rows of the relation no clock stamps is refused as Uncompiled by
  * the very refusal the whole write's compile meets.

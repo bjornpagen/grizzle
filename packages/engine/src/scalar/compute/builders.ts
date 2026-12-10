@@ -1251,6 +1251,36 @@ const when = (guard: unknown, branch: unknown, otherwise: unknown): CarriedCheck
 	)
 }
 
+/**
+ * Logic.whenHolds: Logic.when over predicates, CASE WHEN <guard> THEN <branch> ELSE <otherwise> END, a predicate whose
+ * branch its function built from the guard's parameter and whose otherwise is a predicate or a boolean. PostgreSQL
+ * computes the branch only where the guard holds.
+ */
+const whenHolds = (guard: unknown, branch: unknown, otherwise: unknown): PredicateValue => {
+	const call = new Call(spelling.whenHolds)
+	const g = guardOf(guard)
+	if (g === undefined) {
+		return malformed(call.loc, guardRequired)
+	}
+	const s = call.term(g.subject, "whenHolds's subject")
+	const t = call.predicate(branch, "whenHolds's branch", "holds")
+	const e: { readonly real: OpenExpr; readonly ph: ExprDesc } =
+		typeof otherwise === "boolean"
+			? { real: { kind: "literal", value: otherwise }, ph: { kind: "literal", value: otherwise } }
+			: call.predicate(otherwise, "whenHolds's otherwise", "holds")
+	if (g.guardTest.kind === "tests") {
+		const pred = call.predicate(guard, "whenHolds's guard", "holds")
+		return call.finishPredicate(
+			{ kind: "cond", pred: pred.real, onTrue: t.real, onFalse: e.real },
+			{ kind: "cond", pred: pred.ph, onTrue: t.ph, onFalse: e.ph }
+		)
+	}
+	return call.finishPredicate(
+		{ kind: "when", guard: g.guardTest.guard, subject: s.real, proved: t.real, otherwise: e.real },
+		{ kind: "when", guard: g.guardTest.guard, subject: s.ph, proved: t.ph, otherwise: e.ph }
+	)
+}
+
 /** A literal of a descriptor's type, built by `call`: the value is checked as a value of that type. */
 const typedLiteral = (call: Call, field: DescribedField, value: unknown): Checked => {
 	const t = field.scalar
@@ -1382,6 +1412,7 @@ const checks = Object.freeze({
 	minScale: unary("minScale"),
 	cond,
 	when,
+	whenHolds,
 	nonzero: factGuard("nonzero"),
 	nonnegative: factGuard("nonnegative"),
 	positive: factGuard("positive"),
@@ -1666,6 +1697,9 @@ export const compute = Object.freeze({
 		branch: TermCarrier<T, S>,
 		otherwise: unknown
 	): ScalarTerm<T, S> => carried(checks.when(guard, branch, otherwise), branch),
+	/** The branch is the predicate the caller's function built from the guard's parameter (public/compute.ts). */
+	whenHolds: (guard: unknown, branch: unknown, otherwise: unknown): PredicateValue =>
+		checks.whenHolds(guard, branch, otherwise),
 	nonzero: <T, S extends SqlTag>(x: TermCarrier<T, S>) => guardValue(checks.nonzero(x), x),
 	nonnegative: <T, S extends SqlTag>(x: TermCarrier<T, S>) => guardValue(checks.nonnegative(x), x),
 	positive: <T, S extends SqlTag>(x: TermCarrier<T, S>) => guardValue(checks.positive(x), x),
@@ -1828,6 +1862,20 @@ export const computeCore = Object.freeze({
 		const branch: unknown = Reflect.apply(then, undefined, [parameter])
 		const checked = checks.when(guard, branch, otherwise)
 		return scalarTerm(checked.expr, checked.type, checked.carrier)
+	},
+	/** A JavaScript caller's guarded predicate: its function, applied to the guard's parameter. */
+	whenHolds: (guard: unknown, then: unknown, otherwise: unknown): PredicateValue => {
+		const parameter = guardOf(guard)?.parameter
+		if (parameter === undefined) {
+			return malformed(captureLoc(spelling.whenHolds, []), guardRequired)
+		}
+		if (typeof then !== "function") {
+			return malformed(
+				captureLoc(spelling.whenHolds, []),
+				"a function of the guarded subject as whenHolds's branch"
+			)
+		}
+		return checks.whenHolds(guard, Reflect.apply(then, undefined, [parameter]), otherwise)
 	},
 	nonzero: (x: unknown) => guardBy(checks.nonzero(x)),
 	nonnegative: (x: unknown) => guardBy(checks.nonnegative(x)),

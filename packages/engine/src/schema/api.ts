@@ -948,7 +948,7 @@ export const fold = <
  * law({ name, source }, declaration): the declaration, with the catalog entry its author declares for the laws it
  * states, which lawsOf and every outcome that names one of those laws carry as the law's `entry` (types/changeset
  * LawEntry `declared`), where a law nothing declares one for carries the entry grizzle derives: a statement's laws; a
- * relation's primary key's law; a generated(type, term) field's law; a str.regex, str.and or str.bytes type's pattern law
+ * relation's primary key's law; a str.regex, str.and or str.bytes type's pattern law
  * at every stored field it types, one entry for the type; and a domain's law. `name` and `source` are any nonempty
  * texts: a catalog's name for the law, say, and the specification section it reads. The entry is no part of the law's
  * identity, so a changed entry is no migration. One law takes one entry. Its type states the name (LawNamed), which
@@ -964,13 +964,11 @@ export const law = <const N extends string, const S extends LawDeclaration>(
 
 /**
  * What law(entry, declaration) takes: a declaration that states a law of its own (scalar/registry.ts statesLaw): a
- * statement but a mutable and a race, a relation, a generated(type, term) field, a str.regex, str.and or str.bytes
- * text, or a domain.
+ * statement but a mutable and a race, a relation, a str.regex, str.and or str.bytes text, or a domain.
  */
 type LawDeclaration =
 	| Exclude<Statement, Mutable<unknown> | Race<unknown>>
 	| AnyRelation
-	| GeneratedField<FieldBase>
 	| TextField<string>
 	| AnyDomain
 

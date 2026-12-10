@@ -14,7 +14,7 @@ import {
 	type PreparedStatement,
 	runFramed
 } from "#adapter/wire/batch.ts"
-import { rosterDomainBreak } from "#adapter/witness/classify.ts"
+import { grizzleBreakText } from "#adapter/witness/classify.ts"
 import {
 	type FailureOf,
 	type AnsweredListEvent,
@@ -122,7 +122,7 @@ const readFailureOf =
 		}
 		switch (refusal.kind) {
 			case "defect":
-				return Effect.sync(() => defect(rosterDomainBreak(refusal, "a read's statement")))
+				return Effect.sync(() => defect(grizzleBreakText(refusal.broken, "a read's statement")))
 			case "param":
 				return Effect.fail(
 					new ReadFailure({

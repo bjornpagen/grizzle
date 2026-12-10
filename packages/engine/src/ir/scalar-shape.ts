@@ -22,7 +22,6 @@ import { type CalendarDate, toCalendarDate } from "#compiler/ir/date.ts"
 import { DecimalText, type DecimalValue, decimalTag } from "#compiler/ir/decimal.ts"
 import {
 	type CalledFunction,
-	callNonNulls,
 	type ColumnRef,
 	definedOp,
 	type ExprDeps,
@@ -901,7 +900,7 @@ export const tableExprShape: S.Shape<TableExpr> = S.tagged<TableExpr>()("kind", 
 		handles: S.nonEmptyArray(S.nonEmptyString)
 	}),
 	closedAt: S.struct({
-		...common(S.nonEmptyArray(exprIdShape), S.literalsShape(["absentRefused"])),
+		...common(S.nonEmptyArray(exprIdShape), S.literalsShape(["strict"])),
 		relation: S.nonEmptyString,
 		field: S.nonEmptyString
 	}),
@@ -914,7 +913,7 @@ export const tableExprShape: S.Shape<TableExpr> = S.tagged<TableExpr>()("kind", 
 		relation: S.nonEmptyString
 	}),
 	call: S.struct({
-		...common(S.array(exprIdShape), S.literalsShape(callNonNulls)),
+		...common(S.array(exprIdShape), S.literalsShape(["returned"])),
 		function: calledFunctionShape,
 		params: S.array(scalarTypeShape)
 	}),

@@ -1081,26 +1081,27 @@ export interface LogicApi {
 	 * branch's type or a literal of it, is the caller's value where the guard fails: Logic.when(Num.nonzero(b),
 	 * (b) => Num.div(a, b), 0n). The subject is read off the guard itself, so a guard its builder refused, never (Admitted), hands the
 	 * branch never, and the refusal is its one diagnostic. Its branch and its otherwise share one type (SharesType), so an
-	 * exact quotient beside an integer otherwise is refused: cast the quotient into the integer's type.
+	 * exact quotient beside an integer otherwise is refused: cast the quotient into the integer's type. A guarded
+	 * predicate is Logic.whenHolds.
 	 */
-	when<Gd extends Guard<TermBase, never>, X, PT, OT, S extends SqlTag, V, L, const Otherwise>(
+	when<Gd extends Guard<unknown, never>, X, PT, OT, S extends SqlTag, V, L, const Otherwise>(
 		guard: Gd,
 		then: (subject: Gd[typeof guarded]) => Term<X, PT, OT, S, V, Facts, L> & FirstOrigin<OT>,
 		otherwise: Fit<Otherwise, NoInfer<ValueOperand<X, S, L>>> &
 			DomainAdmits<
-				Every<[Takes<Gd, Guard<TermBase, never>>, Takes<Otherwise, ValueOperand<X, S, L>>]>,
+				Every<[Takes<Gd, Guard<unknown, never>>, Takes<Otherwise, ValueOperand<X, S, L>>]>,
 				ColumnFacts<Term<X, PT, OT, S, V, Facts, L>>,
 				Otherwise
 			> &
 			SharesType<
-				Every<[Takes<Gd, Guard<TermBase, never>>, Takes<Otherwise, ValueOperand<X, S, L>>]>,
+				Every<[Takes<Gd, Guard<unknown, never>>, Takes<Otherwise, ValueOperand<X, S, L>>]>,
 				S,
 				Otherwise
 			>
 	): Admitted<
 		Every<
 			[
-				Takes<Gd, Guard<TermBase, never>>,
+				Takes<Gd, Guard<unknown, never>>,
 				Takes<Otherwise, ValueOperand<X, S, L>>,
 				Not<RefutedAt<Term<X, PT, OT, S, V, Facts, L>, Otherwise>>,
 				OneType<S, Otherwise>
@@ -1116,6 +1117,21 @@ export interface LogicApi {
 			L
 		>
 	>
+	/**
+	 * Logic.when over predicates: CASE WHEN <guard> THEN <then> ELSE <otherwise> END, a predicate, its branch a
+	 * function of the guard's subject as Logic.when's is, so a partial operation or a closed read the guard proves
+	 * stands inside it and is computed only where the guard holds; the otherwise branch, a predicate or a boolean, what
+	 * holds where it does not: Logic.whenHolds(C.has(k), () => Logic.ne(x, C.at("f", k)), true).
+	 */
+	whenHolds<
+		Gd extends Guard<unknown, never>,
+		Q extends PredicateBase | BooleanTerm,
+		const Otherwise extends boolean | PredicateBase | BooleanTerm
+	>(
+		guard: Gd,
+		then: (subject: Gd[typeof guarded]) => Q,
+		otherwise: Otherwise
+	): Predicate<P<Gd> & P<Q> & P<Otherwise>, ComputedOrigin<O<Gd> | O<Q> | O<Otherwise>>>
 	not<Q extends PredicateBase | BooleanTerm>(p: Q): Predicate<P<Q>, ComputedOrigin<O<Q>>>
 	/**
 	 * A conjunction states what each conjunct states, as the rule's does, and holds a relational negation where one of

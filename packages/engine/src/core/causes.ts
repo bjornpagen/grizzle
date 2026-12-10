@@ -1697,10 +1697,9 @@ export const headingMismatchText = (m: HeadingMismatch): string => {
  *   of one text: the matched fact is a negated one, so the arm holds no row (check/checker.ts RuleCheck #vacuous);
  * - `secondDigest`: a stored relation `relation` declaring two SHA-256 digests of its text field `text`, `digests` in
  *   declared order: a text has one declared digest, which every read binding it seeks by (ir/law.ts textDigestsOf);
- * - `selfComparison`: a comparison of `term` with itself (SelfComparison), whose result its type decides on every row
- *   where the term is a value; `unheld`, the closed relations whose payload the term reads where it may be NULL, a C.at
- *   at a key no fact holds, none where it is a value on every row (query/build/self-comparison.ts selfComparison, read
- *   where query/build/walk.ts spellExpr spells what its author wrote, so of none grizzle writes).
+ * - `selfComparison`: a comparison of `term` with itself (SelfComparison), whose result its type decides on every row,
+ *   every term a value on every row (query/build/self-comparison.ts selfComparison, read where query/build/walk.ts
+ *   spellExpr spells what its author wrote, so of none grizzle writes).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1739,7 +1738,6 @@ export type Malformation =
 			readonly kind: "selfComparison"
 			readonly term: string
 			readonly comparison: SelfComparison
-			readonly unheld: ReadonlyArray<string>
 	  }
 
 /**
@@ -1773,30 +1771,11 @@ const selfCompares: {
 const selfHolds = (c: Extract<SelfComparison, { readonly kind: "compare" | "allen" }>): boolean =>
 	c.kind === "compare" ? selfCompares[c.op] : c.relations.includes("equals")
 
-/**
- * A self-comparison's sentence (Malformation selfComparison), at `term` which reads the payload of each closed relation
- * of `unheld` where it may be NULL. Such a term is NULL at a key no fact holds, and a comparison NULL there and true of
- * every value states that the key is held, which C.has(k…) states, grizzle's one test that a key is held; one false of
- * every value holds of no row either way.
- */
-const selfComparisonText = (
-	term: string,
-	c: SelfComparison,
-	unheld: ReadonlyArray<string>
-): string => {
+/** A self-comparison's sentence (Malformation selfComparison), at `term`. */
+const selfComparisonText = (term: string, c: SelfComparison): string => {
 	const remedy = `compare ${term} with another term, or delete the comparison`
 	/** What a comparison true of every value of `term`, or false of every one, states of a row. */
-	const decided = (holds: boolean): string => {
-		const value = holds ? "true" : "false"
-		if (unheld.length === 0) {
-			return `${value} of every row: ${remedy}`
-		}
-		const read = `${value} of every row where ${term} is a value and NULL where it is NULL, at a key no fact of ${unheld.join(" or ")} holds (${unheld.map((r) => `${r}.at`).join(", ")})`
-		const held = unheld.map((r) => `${r}.has(k…)`).join(" and ")
-		return holds
-			? `${read}, so it states that the key is held: state ${held}, grizzle's one test that a key is held, or ${remedy}`
-			: `${read}, so it holds of no row: ${remedy}`
-	}
+	const decided = (holds: boolean): string => `${holds ? "true" : "false"} of every row: ${remedy}`
 	switch (c.kind) {
 		case "compare":
 			return `a comparison of two terms; ${c.op} compares ${term} with itself, each value equal to itself, so it is ${decided(selfHolds(c))}`
@@ -1829,7 +1808,7 @@ export const malformationText = (m: Malformation): string => {
 		case "secondDigest":
 			return `one declared SHA-256 digest of each text field of ${m.relation}; ${m.text} has two, ${m.digests[0]} and ${m.digests[1]}: declare one, and key or read by it`
 		case "selfComparison":
-			return selfComparisonText(m.term, m.comparison, m.unheld)
+			return selfComparisonText(m.term, m.comparison)
 	}
 }
 

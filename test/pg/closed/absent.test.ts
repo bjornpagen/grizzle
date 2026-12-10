@@ -1,82 +1,77 @@
 /**
- * A closed read at an absent key is judged by the rule that reads it, never refused by a cast, on PostgreSQL 19.
+ * A closed read at a key its relation may lack is total, on PostgreSQL 19: each `C.at` stands at a key proved held, by
+ * the relation's rows or inside a guard of `C.has` over its terms, so the rule that reads it is two-valued and its
+ * author states, as a guard's otherwise, what holds where the key is absent.
  *
- * The documented domain: `C.at` at a key its closed relation holds no row at reads NULL, `C.row` of a prefix the
- * relation completes nowhere reads the empty set and of a NULL prefix NULL, `C.has` of a key no row holds is false and
- * of a NULL key value NULL, and the rule's three-valued logic decides.
- * A row check holds where its predicate is true, a selection keeps the rows it is true of, and a generated field's
- * NULL term is refused by its column's NOT NULL. Every domain admits NULL, so no cast to a roster's, a set's, a
- * domain's or a pattern's domain refuses a read first.
+ * The documented domain: `C.has` of a key no row holds is false; `C.row` of a prefix the relation completes nowhere is
+ * the empty set; `Logic.when(C.has(k…), () => term, otherwise)` is the term where the relation holds the key and its
+ * otherwise where it does not, and `Logic.whenHolds(C.has(k…), () => φ, otherwise)` the same of a predicate; a closed
+ * read at a key the relation holds at every value its terms can be reads that row. A row check holds where its
+ * predicate is true, a selection keeps the rows it is true of, and a generated field stores its term.
  *
  * Each case draws a world: rosters Kind and Flag of one to three and one to eight handles, so a set over Flag is padded
  * by seven bits down to none; Pick, keyed by a kind, whose payload is a flag, an integer, a numeric(3, 1), a text, a
  * domain over an integer and a refined text, holding a drawn subset of the kinds; FlagRel, a set of (from, to) flags,
  * whose row of a flag is its completions, empty for a flag it completes nowhere; FlagW, a flag's integer weight,
  * holding a drawn subset of the flags; Allowed, a set of (kind, flag) pairs; and Slot, keyed by a kind and a flag,
- * whose payload is a flag, holding a drawn subset of the pairs. A read is Pick.at of a payload field at the row's kind,
- * or FlagRel.row, FlagW.at or `Bit.singleton` at the row's own flag or, nested, at Pick.at("flag", kind) or at
- * Slot.at("slot", kind, flag), so FlagRel.row of the slotted flag is the double lookup, a set read whose key is a
- * closed read keyed by two fields, read at a NULL prefix where Slot lacks the pair; or the union of FlagRel.row at the
- * own flag with such a singleton, or a `Logic.cond` over `C.has` of Pick.at at the row's kind or of FlagW.at at a
- * flag, its literal where the key is absent or NULL. A presence is `C.has` of Pick at the row's kind, of FlagW at a
- * flag, of Allowed at the kind and a flag, or of FlagRel at two flags, each flag the own, the picked or the slotted
- * one, so a key value is NULL in every key position. Its positions:
+ * whose payload is a flag, holding every pair. A flag is the row's own; the picked one,
+ * `Logic.when(Pick.has(kind), () => Pick.at("flag", kind), last)`, the last flag where Pick lacks the kind; the slotted
+ * one, Slot.at("slot", kind, flag) bare, which Slot holds at every closed id the row's fields can be, so FlagRel.row of
+ * it is the double lookup; or, inside a guard, Pick.at("flag", kind) bare. A read is a Pick payload field, guarded by
+ * its own `Logic.when` with a literal no world draws or bare inside a guard; a flag; or FlagRel.row, a weight
+ * `Logic.when(FlagW.has(f), () => FlagW.at("w", f), 9)`, `Bit.singleton` or the union of the own flag's FlagRel.row
+ * with a singleton, each at a flag. A presence is `C.has` of Pick at the row's kind, of FlagW or Allowed at a flag, or
+ * of FlagRel at two flags. Its positions:
  *
- * - two row checks, each a drawn predicate: a read equal to the row's field of its type or to a literal, the
- *   downstream `Bit.subset(FlagRel.row(…), flags)` equal to true and its converse, the flags within the read, a
- *   flag's membership in a set, `Bit.subset(Bit.singleton(flag), set)` of the own, picked or slotted flag in
- *   the row's flags or a FlagRel.row, a presence, the kind equal or unequal to a handle, and AND, OR and NOT of them,
- *   the guard `or([not(C.has(k…)), φ(C.at(…, k…))])` among them;
+ * - two row checks, each a drawn predicate: a read equal to the row's field of its type or to a literal,
+ *   `Bit.subset(FlagRel.row(f), flags)` and its converse, a flag's membership in a set,
+ *   `Bit.subset(Bit.singleton(f), set)` of a flag in the row's flags or a FlagRel.row, the downstream membership of the
+ *   own flag in FlagRel.row of the flag its kind picks, a presence or its negation, the kind equal or unequal to a
+ *   handle, AND, OR and NOT of them, and the guard `Logic.whenHolds(Pick.has(kind), () => φ, otherwise)`, φ a leaf
+ *   reading Pick bare at the kind and otherwise a drawn boolean;
  * - a containment of a selection's (kind, flag) into Allowed, under a drawn predicate: a table CHECK whose guard is
  *   the selection;
  * - a key over a selection's integer, under a drawn predicate: a law column `CASE WHEN φ THEN n END`, which grizzle's
  *   writer probes by a query that lowers the selection again, and which no borrow reads: a write's borrow never looks
  *   the relation it writes up at a key its probe binds (analysis/isolation/borrows.ts memberBorrows looksUpWritten).
- *   Each drawn row is written at every kind, so a row the selection keeps and one it leaves unknown share their
- *   integer;
- * - a generated field of each read, each its own relation: a closed id, an integer, a numeric, a text, a domain and
- *   a refined text read by Pick.at; a set and an integer read by FlagRel.row and FlagW.at at the own and at the picked
- *   flag; the singleton of the own and of the picked flag; the union of the own flag's FlagRel.row with the picked
- *   flag's singleton; and the conditionals over `C.has`, which store their literal where the key is absent or NULL;
+ *   Each drawn row is written at every kind, so a row the selection keeps and one it leaves out share their integer;
+ * - a generated field of each read, each its own relation: a closed id at the picked and at the slotted flag; an
+ *   integer, a numeric, a text, a domain and a refined text read by Pick under its guard; a set read by FlagRel.row at
+ *   the own, the picked and the slotted flag; a weight at the own and at the picked flag; the singleton of the own and
+ *   of the picked flag; and the union of the own flag's FlagRel.row with the picked flag's singleton. A guarded read
+ *   stores its payload where the key is held and its literal where it is absent;
  * - a fold, the sum of an ordered family's integers under a drawn selection of its members. On the host, grizzle's
  *   writer fills it: an owner with every row nested as its members, a stored owner one member put at a time at its
- *   end, and a refill past the first owner's deleted first member; each owner's total must be the sum over the members the
- *   selection makes true. On the server, each stored member's after set to its other branch (its before where the
- *   selection is true, its stepped value where it is false or unknown) must be refused by the fold's CHECK, 23514,
- *   wherever its integer is not 0. Coverage requires a member stepped by a selection that is one set read, true at the
- *   empty set of a flag completed nowhere, which the host's fill reads as the domain does; the generator constructs it
- *   for a case whose turn aims at it (emptySetFoldGen).
+ *   end, and a refill past the first owner's deleted first member; each owner's total must be the sum over the members
+ *   the selection makes true, a guard's otherwise deciding a member whose kind Pick lacks. On the server, each stored
+ *   member's after set to its other branch (its before where the selection is true, its stepped value where it is
+ *   false) must be refused by the fold's CHECK, 23514, wherever its integer is not 0. Coverage requires a member
+ *   stepped by a selection that is one set read, true at the empty set of a flag completed nowhere, which the host's
+ *   fill reads as the domain does; the generator constructs it for a case whose turn aims at it (emptySetFoldGen).
  *
  * Each drawn row is written into each relation by grizzle's writer through the full world's served workload, one
  * insert per call: into a generated relation through the one insert of them all whose call holds the row in that
- * relation alone, and into each other relation through its own. The oracle is the
- * documented domain restated over the world's rows: Kleene's three-valued logic over reads that are NULL exactly at
- * an absent key or a NULL argument. A lawful row is accepted; an unlawful one is `invariant-rejected` naming its
- * relation's one law; and every stored generated value is the read's, a set its exact bits. A domain's refusal of a
- * NULL is a 23514 on a roster's or a set's domain, which grizzle's writer dies with as its own defect, or names a
- * domain's or a pattern's law: neither is what the domain names.
+ * relation alone, and into each other relation through its own. The oracle is the documented domain restated over the
+ * world's rows, two-valued: every read has a value. A lawful row is accepted; an unlawful one is `invariant-rejected`
+ * naming its relation's one law; and every stored generated value is the read's, a set its exact bits.
  *
- * The planted bugs: a domain CHECK that refuses NULL refuses the downstream case and every generated closed id, set,
- * domain or pattern field at an absent key; a C.row of a prefix completed nowhere read as NULL refuses a subset
- * check and a generated set the domain stores empty; a host evaluator that reads a closed read at an absent key as
- * unsupported refuses a fold write whose selection it leaves unknown; a fold CHECK that steps where `NOT φ` fails,
- * not where φ holds, refuses the host's fill of such a member; a singleton whose bit is set at its code plus one, or
- * counted from the right, stores another set and decides a membership otherwise; a singleton of a NULL id read as
- * the empty set, on the host or in PostgreSQL, decides a membership the domain leaves unknown and stores a set where
- * the domain refuses the row; a C.has read as NULL at an absent key, on the host or in PostgreSQL, refuses the
- * guard's row the domain holds and skips a fold's member its negation makes true; and a C.has of a NULL key value read
- * as false holds a negated presence the domain leaves unknown.
+ * The planted bugs: a C.row of a prefix completed nowhere read as NULL refuses a subset check and a generated set the
+ * domain stores empty; a C.has read as NULL or true at an absent key, on the host or in PostgreSQL, takes a guard's
+ * branch where its otherwise holds, refuses a negated presence the domain holds and steps a fold's member its
+ * selection makes false; a guard whose otherwise is dropped or swapped decides every row Pick lacks the kind of
+ * otherwise; a host evaluator that cannot evaluate a guard at an absent key refuses a fold write; a fold CHECK that
+ * steps where `NOT φ` fails, not where φ holds, refuses the host's fill of such a member; a singleton whose bit is set
+ * at its code plus one, or counted from the right, stores another set and decides a membership otherwise; and a
+ * membership in a closed row that reads the key set at the code before the row's prefix decides the downstream
+ * membership by another key's bit.
  *
- * The world's Flag has one to eight handles, so a set over it is a whole byte (eight flags) or padded,
- * and a singleton meets the first and the last code; the downstream shape a diagonal closed relation once spelled, a
- * row's own flag in FlagRel.row of the flag its kind picks, is a kept case, at a kind Pick holds and at one it lacks;
- * so is the downstream count bound, a payload compared only where `C.has` holds the key, and the conditional that reads
- * a payload where the key is held and a literal where it is not.
+ * The world's Flag has one to eight handles, so a set over it is a whole byte (eight flags) or padded, and a singleton
+ * meets the first and the last code.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { steeredAt } from "@bjornpagen/testing/gen"
-import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
+import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	absentCase,
@@ -88,11 +83,11 @@ import {
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * A closed read at an absent key is judged by the rule that reads it, never refused by a domain's cast.
+ * A closed read is total: every rule reading one is two-valued, a guard's otherwise holding where the key is absent.
  *
  * Its pre-conversion budget: runs 24, coverage cases 64 (test/pg/closed/absent.test.ts at d8eed1786).
  */
-export const aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByADomainsCast =
+export const aClosedReadIsTotalSoEveryRuleThatReadsOneIsTwoValuedAGuardsOtherwiseHoldingWhereItsKeyIsAbsent =
 	property.explore(
 		steeredAt(caseGen, {
 			"a fold steps a member its selection, one set read, makes true at the empty set of a flag completed nowhere":
@@ -111,35 +106,10 @@ export const aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByA
 					),
 			oracle: {
 				kind: "specification",
-				name: "the documented domain over the world's rows: C.at NULL at an absent key, C.row empty where nothing completes its prefix and NULL at a NULL prefix, C.has false at an absent key and NULL at a NULL key value, Kleene's three-valued logic, a selection holding where it is true, and a generated field's NULL refused by its NOT NULL"
+				name: "the documented domain over the world's rows: C.has false at an absent key, C.row empty where nothing completes its prefix, Logic.when and Logic.whenHolds over C.has their branch where the key is held and their otherwise where it is absent, two-valued logic, a selection holding where it is true, and a generated field storing its term"
 			},
 			budget: { floor: 6, steered: 64 },
-			kept: [
-				{
-					token: ReplayToken(
-						"test/pg/closed/absent.test.ts#aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByADomainsCast:-:1.1.1.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.8.1.0.0.4.1.1.1.0.8.1.0.0.3.0.0.0.0.0.4.1.0.4.1.0.4.1.1.0.0.0.0.0.0.0.0.0"
-					),
-					reason:
-						"downstream: Kind {a, b} and Flag {x, y}, Pick holds only a → x, FlagSelf the diagonal; SetItem's check or(ne(kind, a), subset(FlagSelf.row(Pick.at(flag, kind)), flags)) and ScalarItem's or(ne(kind, a), eq(Pick.at(flag, kind), x)) hold of kind b with no flags",
-					since: "2026-11-19"
-				},
-				{
-					token: ReplayToken(
-						"test/pg/closed/absent.test.ts#aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByADomainsCast:-:1.1.1.0.1.1.0.0.0.0.1.0.1.0.0.0.0.0.0.0.1.0.1.1.1.1.0.8.1.0.0.6.0.1.1.0.6.0.1.1.0.6.0.1.1.0.6.0.1.1.0.6.0.1.1.0.0.1.0.1.0.0.0.0.2.1.1.0.0.2.0.0.0.0.0.1.0.1.3.0.0.0.0"
-					),
-					reason:
-						"downstream, with no diagonal: Kind {a, b} and Flag {x, y}, Pick holds only a → x, FlagRel x → {x} and y → {x, y}; Checked0's or(ne(kind, a), subset(singleton(flag), FlagRel.row(Pick.at(flag, kind)))) holds of kind a with flag x and of kind b, whose Pick read is NULL; Checked1's membership alone refuses kind b's unknown row and kind a's flag y; every selection reads the membership, and the picked singleton is refused by its NOT NULL at kind b",
-					since: "2026-11-19"
-				},
-				{
-					token: ReplayToken(
-						"test/pg/closed/absent.test.ts#aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByADomainsCast:-:1.1.1.0.0.1.0.0.0.0.1.0.1.0.0.0.0.0.1.2.0.1.0.1.1.0.2.1.1.2.1.0.0.0.3.0.0.0.0.0.0.1.1.0.1.2.0.0.2.1.1.0.0.1.0.1.0.0.0.0.2.0.1.0.0.2.0.0.0.0.1.1.0.1.3.0.0.0.0"
-					),
-					reason:
-						"downstream, absence stated by C.has: Kind {a, b} and Flag {x, y}, Pick holds only a → (x, n 1), FlagW only x; Checked0 is the count bound, or(not(Pick.has(kind)), eq(Pick.at(n, kind), n)), which holds of kind b at any n and refuses kind a's n 2; Checked1 negates a guarded comparison, not(and(Pick.has(kind), eq(Pick.at(flag, kind), x))), true at kind b; the selections read presences, FlagW's at the picked flag NULL at kind b; and the conditionals store Pick's payload at kind a and their literal at kind b, the picked weight's at its NULL key",
-					since: "2026-11-19"
-				}
-			],
+			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/lower/conservative/expr/index.ts",
@@ -147,7 +117,7 @@ export const aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByA
 						'\t\t? closedRead(site, set, [...set.args.map(lower), lower(code)], { kind: "has" })\n',
 					replacement:
 						'\t\t? closedRead(site, set, [lower(code), ...set.args.map(lower)], { kind: "has" })\n',
-					why: "A membership in a closed row reads the key set at the code before the row's prefix, another key's bit; the kept FlagRel case, x → {x} and y → {x, y}, accepts kind a's flag y, which FlagRel.row(x) does not hold."
+					why: "A membership in a closed row reads the key set at the code before the row's prefix, FlagRel.has(f, g) for f in FlagRel.row(g): the required situation of a membership the reversed pair decides otherwise (a check decides a membership in a FlagRel row that the reversed pair decides otherwise) reads its other value there, and the check reading it goes red wherever that membership decides it."
 				}
 			]
 		}

@@ -250,24 +250,11 @@ export const hostInputs = (
 			return {
 				kind: "rejected",
 				refused: entry.witness.laws.hostRefused({
-					kind: "key",
 					relation: bound.value.relation,
 					law: bound.value.law,
 					described: bound.value.described
 				}),
 				witness: bound.value.witness
-			} as const
-		}
-		if (bound.value.kind === "generated-rejected") {
-			const { law, witness } = bound.value.rejection
-			return {
-				kind: "rejected",
-				refused: entry.witness.laws.hostRefused({
-					kind: "generated",
-					relation: law.relation,
-					field: law.field
-				}),
-				witness
 			} as const
 		}
 		const ready = executionInputs(entry.codecs, host)

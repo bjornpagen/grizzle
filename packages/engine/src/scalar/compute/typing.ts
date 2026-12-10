@@ -36,7 +36,6 @@ import {
 	type FieldDesc,
 	type FunctionDesc,
 	functionTypeLabel,
-	nullInputOf,
 	type GuardDesc,
 	type LiteralDesc,
 	type Located,
@@ -46,7 +45,6 @@ import {
 	type Spelled
 } from "#compiler/ir/desc.ts"
 import {
-	callNonNull,
 	closedHandles,
 	type ExprSpec,
 	type ExprSpecOver,
@@ -381,11 +379,15 @@ export interface ClosedPayloadField extends ClosedField {
 
 /**
  * A closed relation as C.at and C.row read it: its key fields in key order, which an application's terms meet one by
- * one, and its payload fields, one of which C.at reads.
+ * one, and its payload fields, one of which C.at reads; and its content as a proof of a key reads it: whether it holds
+ * a row at every key of the product of one set of handles per key field, every key field a closed id (`holdsEvery`),
+ * and the handles a closed-id payload field's rows hold, each once (`values`, none for a field of no closed id).
  */
 export interface ClosedHeading {
 	readonly key: NonEmptyReadonlyArray<ClosedField>
 	readonly payload: ReadonlyArray<ClosedPayloadField>
+	readonly holdsEvery: (candidates: NonEmptyReadonlyArray<ReadonlySet<string>>) => boolean
+	readonly values: (field: string) => ReadonlySet<string> | undefined
 }
 
 /**
@@ -1367,7 +1369,7 @@ const concatParts = <R extends Refs>(
 }
 
 /** A guard that states facts of a numeric subject: every guard but a match, which states a language. */
-type FactGuard = Exclude<GuardDesc, { readonly kind: "matches" }>
+type FactGuard = Exclude<GuardDesc, { readonly kind: "matches" | "held" }>
 
 /** What a Logic.when guard establishes of its subject inside the guarded branch (bounds.ts Refinement). */
 const guardRefinement = (
@@ -1571,6 +1573,29 @@ type WhenGuard =
 export type WhenScope =
 	| { readonly kind: "parameter"; readonly guard: GuardDesc; readonly holds: WhenGuard }
 	| { readonly kind: "occurrences"; readonly holds: WhenGuard }
+	| HeldScope
+
+/**
+ * What a Logic.when of C.has(k…) establishes inside its branch: the closed relation `relation` holds the key whose
+ * terms are `key`, one per key field in key order, at every occurrence of them (sameNode), so C.at there reads a row
+ * (Typing.heldKey). It is a fact of the key's tuple, never of one term, so it refines no node's type.
+ */
+interface HeldScope {
+	readonly kind: "held"
+	readonly relation: string
+	readonly key: NonEmptyReadonlyArray<TypedNode>
+}
+
+/**
+ * What a held guard's subject establishes (HeldScope): C.has(k…), that its relation holds the key its terms are; any
+ * other subject, a builder's placeholder among them, nothing.
+ */
+const keyScope = (subject: Typed): ReadonlyArray<HeldScope> => {
+	const shape = shapeOf(subject.node)
+	return shape?.kind === "closedHas"
+		? [{ kind: "held", relation: shape.relation, key: shape.args }]
+		: []
+}
 
 /** What a Logic.when establishes of its parameter (WhenScope). */
 type WhenParameter = Extract<WhenScope, { readonly kind: "parameter" }>
@@ -1976,6 +2001,9 @@ class Typing<R extends Refs> {
 				? factsOfType(nominal)
 				: Object.freeze({ ...carrierFacts(nominal), ...proved.facts })
 		for (const scope of this.#scope) {
+			if (scope.kind === "held") {
+				continue
+			}
 			const holds =
 				scope.kind === "parameter" ? held.includes(scope) : sameNode(scope.holds.subject, entry)
 			if (!holds) {
@@ -3786,14 +3814,79 @@ class Typing<R extends Refs> {
 				`a payload field of ${desc.relation} named ${JSON.stringify(desc.field)}`
 			)
 		}
+		const key = this.fullKey("C.at", desc.relation, desc.args, heading, here)
+		if (!this.heldKey(desc.relation, key, heading)) {
+			throw new Refusal(
+				CompileError.make({
+					_tag: "PartialOperation",
+					at: here,
+					operation: `${desc.relation}.at("${desc.field}", …)`,
+					precondition: "held",
+					operand: key.map(nodeText).join(", "),
+					guard: { kind: "has", relation: desc.relation }
+				})
+			)
+		}
 		return this.emit({
 			kind: "closedAt",
 			relation: desc.relation,
 			field: desc.field,
-			args: this.fullKey("C.at", desc.relation, desc.args, heading, here),
+			args: key,
 			type: payload.type,
-			nonNull: "absentRefused"
+			nonNull: "strict"
 		})
+	}
+
+	/**
+	 * Whether the closed relation `relation` (`heading`) is proved to hold the key whose terms are `key`: an enclosing
+	 * Logic.when of C.has over the same terms holds it (HeldScope); or it holds a row at every key the terms can be, each
+	 * term's handles (keyHandles) taken together. A key no proof reaches may be absent, where C.at reads no row.
+	 */
+	heldKey(
+		relation: string,
+		key: NonEmptyReadonlyArray<TypedNode>,
+		heading: ClosedHeading
+	): boolean {
+		const scoped = this.#scope.some(
+			(scope) =>
+				scope.kind === "held" &&
+				scope.relation === relation &&
+				scope.key.length === key.length &&
+				scope.key.every((n, i) => sameNode(n, defined(key[i], "a key term per key field")))
+		)
+		if (scoped) {
+			return true
+		}
+		const candidates = mapNonEmpty(key, (node) => this.keyHandles(node))
+		return heading.holdsEvery(candidates)
+	}
+
+	/**
+	 * The handles a key term of a closed read can be, a superset of its values: a literal's own handle; a closed read's
+	 * payload values, each a row's (a C.at is itself held); either branch's of a conditional; and otherwise every live
+	 * handle of its closed id's roster, every key field being a closed id.
+	 */
+	keyHandles(node: TypedNode): ReadonlySet<string> {
+		const shape = shapeOf(node)
+		if (shape?.kind === "literal" && shape.value.kind === "handle") {
+			return new Set([shape.value.handle])
+		}
+		if (shape?.kind === "closedAt") {
+			const heading = closedHeadingOf(this.env.closed, "C.at", shape.relation, this.env.loc)
+			return heading.values(shape.field) ?? this.rosterHandles(node)
+		}
+		if (shape?.kind === "cond") {
+			const [, onTrue, onFalse] = shape.args
+			return new Set([...this.keyHandles(onTrue), ...this.keyHandles(onFalse)])
+		}
+		return this.rosterHandles(node)
+	}
+
+	/** Every live handle of the roster a key term's closed id is over, none where its type is of no roster. */
+	rosterHandles(node: TypedNode): ReadonlySet<string> {
+		const shape = shapeOf(node)
+		const roster = shape === undefined ? undefined : rosterOf(shape.type)
+		return new Set(roster?.handles ?? [])
 	}
 
 	/**
@@ -3866,7 +3959,7 @@ class Typing<R extends Refs> {
 			params: args.map((a) => a.type),
 			args: args.map((a) => a.node),
 			type,
-			nonNull: callNonNull[nullInputOf(fn.desc)],
+			nonNull: "returned",
 			volatility: fn.desc.volatility === "stable" ? "stable" : "immutable"
 		})
 	}
@@ -4378,6 +4471,9 @@ class Typing<R extends Refs> {
 		at: SourceLoc
 	): ReadonlyArray<WhenScope> {
 		const analysis = this.env.analysis
+		if (guard.kind === "held") {
+			return keyScope(subject)
+		}
 		if (guard.kind !== "matches") {
 			const parameter: WhenScope = {
 				kind: "parameter",
@@ -4529,6 +4625,8 @@ class Typing<R extends Refs> {
 					predicate: this.matchesOver(subject, { kind: "literal", value: guard.pattern }, at),
 					within: undefined
 				}
+			case "held":
+				return { predicate: subject, within: undefined }
 		}
 	}
 

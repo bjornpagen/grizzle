@@ -689,7 +689,6 @@ export const outcomeOf = (flight: FlightWrite, rows: ArrayRows) =>
 					inserted: write.inserted()
 				} as const
 			case "invariant-rejected":
-			case "generated-rejected":
 				return { outcome: { kind: "rejected", write }, inserted: [] } as const
 		}
 	})
