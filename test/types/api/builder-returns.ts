@@ -15,8 +15,10 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * their value's member), a count bounded by its owner's fields, which are none at an owner typed any or at the
  * builder's bound for it (fin and slots bound it by every name there, schema/api.ts CountOf), and laws read off the
  * statements by a conditional, none at `Statement` and any at any (schema, schema.extend and fragment bound their
- * statements by `Statement & LawNamed<string>`). Each builder is a cell; the oracle: its ReturnType is no `any`. derived reads `any` for a result whose conditional reads one branch at the bound and another
- * at any, docs/open-work.md BUILDER-RETURN-ANY, and is no cell.
+ * statements by `Statement & LawNamed<string>`), and whether a rule reads a derived relation, read off its
+ * definition's arms by a conditional, none refused at `DefinitionQuery`, which states no arms, and every arm's refusal
+ * at any (derived reads arms typed any as the bound's, none refused, types/derived ArmsRefusals). Each builder is a
+ * cell; the oracle: its ReturnType is no `any`.
  */
 const builders = [
 	"relation",
@@ -24,6 +26,7 @@ const builders = [
 	"closed.relation",
 	"fin",
 	"slots",
+	"derived",
 	"schema",
 	"schema.extend",
 	"fragment",

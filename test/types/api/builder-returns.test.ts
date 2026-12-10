@@ -75,6 +75,13 @@ export const builderReturns = boxAgreement(finite(word(builderReturnsBox)), {
 			why: "fragment's statements, their old bound: Statement, so ReturnType<typeof fragment> is any and its cell fails."
 		},
 		{
+			file: "packages/engine/src/types/derived/derived.ts",
+			original:
+				"type ArmsRefusalsIn<Arms> = 0 extends 1 & Arms\n\t? never\n\t: Arms extends UnionArms",
+			replacement: "type ArmsRefusalsIn<Arms> = Arms extends UnionArms",
+			why: "arms typed any read as every arm's refusal, as they were, where derived's bound reads none: RuleReadOf at derived's bound is true and at an argument typed any every arm's refusal, so ReturnType<typeof derived> is any and its cell fails."
+		},
+		{
 			file: "packages/engine/src/schema/api.ts",
 			original:
 				"export const mutable = <R extends AnyRelation>(target: R, ...extra: readonly []): Mutable<R> =>",

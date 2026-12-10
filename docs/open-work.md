@@ -500,14 +500,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Open soundness questions (no failing case)
 
-- **BUILDER-RETURN-ANY.** `ReturnType<typeof derived>` reads `any`. Cause, measured: lib's
-  `ReturnType<T> = T extends (...args: any) => infer R ? R : any` infers R as the builder's result at its type params'
-  bounds, then relates the builder to `(...args: any) => R` at arguments typed any, and takes its false branch, `any`,
-  where the result at any is no instance of the result at the bounds. `derived`'s `RuleReadOf<Q>` is `true` at
-  `DefinitionQuery`, whose phantom states no arms, and every arm's refusal at any. A typed call is exact; only a caller
-  typing a value by the builder's ReturnType reads `any`. The other generic builders hold it
-  (test/types/api/builder-returns.test.ts). Fix: a definition whose type states no arms reads as refused by every arm's
-  refusal, so `RuleReadOf` at the bound holds its value at any, and `derived` becomes a cell of builder-returns.
 - **GATE-SOME.** `analysis/isolation/borrows.ts` `gateOf` passes a write after an unowned fact where it reads any one
   gated carrier (`some`). Unreachable today: a fill's rows come from absence only through an ungrouped aggregate's 0,
   an outer join's NULL or a scalar subquery's NULL, and the grammar has none of them. If it ever gains one, the gate

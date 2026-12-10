@@ -8,6 +8,7 @@ export {
 	contained,
 	context,
 	counted,
+	derived,
 	fin,
 	fn,
 	fold,

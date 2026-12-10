@@ -69,9 +69,20 @@ type KeysOfCarrier<C, X> = {
 	readonly [K in keyof C]-?: [C[K]] extends [never] ? never : C[K] extends X ? K : never
 }[keyof C]
 
-/** The refusals of the arms of Q's definition, or never where every arm joins, selects and projects. */
+/**
+ * The refusals of the arms of Q's definition, or never where every arm joins, selects and projects. Arms its type does
+ * not state, none (derived's bound, DefinitionQuery, whose phantom has none) or any (a definition typed any), are read
+ * alike, as no refusal: the type knows no arm a rule cannot read, and the engine judges the definition it is given
+ * (analysis/derived). So RuleReadOf at a definition typed any is RuleReadOf at derived's bound, `true`, and
+ * ReturnType<typeof derived>, which reads derived's result at its bounds and relates it at arguments typed any, is
+ * derived's own result, never `any`; read at any as every arm's refusal, it was no instance of the bound's.
+ */
 type ArmsRefusals<Q> = ArmsRefusalsIn<PhantomOf<Q>["arms" & keyof PhantomOf<Q>]>
-type ArmsRefusalsIn<Arms> = Arms extends UnionArms ? ArmRefusal<Arms[number]> : never
+type ArmsRefusalsIn<Arms> = 0 extends 1 & Arms
+	? never
+	: Arms extends UnionArms
+		? ArmRefusal<Arms[number]>
+		: never
 
 /**
  * Whether a rule may read a derived relation over the definition Q: `true`, or its arms' refusals (RuleRead). Its check
