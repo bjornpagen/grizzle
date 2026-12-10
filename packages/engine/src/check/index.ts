@@ -7,12 +7,13 @@ import {
 	type CheckOptions
 } from "#compiler/check/checker.ts"
 import { validateQueryStructure } from "#compiler/check/description.ts"
+import { refuseApproximate } from "#compiler/check/fail.ts"
 import { checkMemberHeading } from "#compiler/check/member.ts"
 import { resolveImport, resolveQuery } from "#compiler/check/params.ts"
 import type { MemberRelation, SchemaReading } from "#compiler/check/schema.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
 import { nominal } from "#compiler/core/brand.ts"
-import { catchRefusal, refuse, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { noClock } from "#compiler/ir/clock.ts"
@@ -41,7 +42,7 @@ const admitted = nominal<LogicalQuery, AdmittedQuery>()
 const admit = (query: LogicalQuery, loc: SourceLoc): AdmittedQuery => {
 	const overSearch = pipelinedOverSearch(query.dag.roots[0])
 	if (overSearch !== undefined) {
-		refuse("UnsupportedOperation", loc, overSearch)
+		refuseApproximate(loc, overSearch)
 	}
 	return admitted(query)
 }

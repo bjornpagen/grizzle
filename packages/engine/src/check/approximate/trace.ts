@@ -1,6 +1,7 @@
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { hnswPolicy } from "#compiler/check/approximate/policy.ts"
+import type { ApproximateGap, ScoreLabel, SourceShape } from "#compiler/core/causes.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
@@ -103,9 +104,6 @@ export type QueryVector =
 			readonly expr: ScalarExpr
 			readonly anchors: NonEmptyReadonlyArray<Anchor>
 	  }
-
-/** The operation every refusal of an approximate source names first. */
-export const operation = "approximateNearest"
 
 /**
  * The keys of a matched source a match may fix to make it hold at most one row: a relation's declared keys, a view's
@@ -250,29 +248,29 @@ const queryVectorOf = (
 }
 
 /** What a source that is not one rule's projection is, for the refusal. */
-const sourceShape = (kind: RelKind): string => {
+const sourceShape = (kind: RelKind): SourceShape => {
 	switch (kind) {
 		case "Group":
-			return "an aggregate rule, whose output is a nonlinear fold rather than a distance of one stored vector"
+			return { kind: "aggregate" }
 		case "Union":
-			return "a union of rules, which no single index orders"
+			return { kind: "union" }
 		case "Take":
-			return "a bounded subset, whose own order already selects among the rows"
+			return { kind: "take" }
 		case "ApproximateNearest":
-			return "another approximate search"
+			return { kind: "approximate" }
 		case "Recursive":
 		case "SelfRef":
-			return "a recursive relation"
+			return { kind: "recursive" }
 		case "Attach":
-			return "a query with attachments"
+			return { kind: "attach" }
 		case "OrderedResult":
-			return "an ordered delivery"
+			return { kind: "ordered" }
 		case "Step":
-			return "a navigation step of a rule's probe"
+			return { kind: "step" }
 		case "Call":
-			return "a declared function's rows, which no index of a table orders"
+			return { kind: "call" }
 		case "MarkJoin":
-			return "a rule whose head marks an existence, a column no stored vector's index orders by"
+			return { kind: "mark" }
 		case "Base":
 		case "Closed":
 		case "Context":
@@ -284,45 +282,46 @@ const sourceShape = (kind: RelKind): string => {
 		case "SemiJoin":
 		case "AntiJoin":
 		case "Produce":
-			return "a rule whose head produces ranges, facts per binding rather than its projection"
+			return { kind: "produce" }
 		case "Intersect":
 		case "Difference":
 		case "Forbid":
 		case "Window":
 		case "OrderedSetAggregate":
-			return `a ${kind} node`
+			return { kind: "node", node: kind }
 	}
 }
 
-const exprLabel = (e: ScalarExpr): string => {
+/** What a score's term is, for the refusal. */
+const exprLabel = (e: ScalarExpr): ScoreLabel => {
 	switch (e.kind) {
 		case "column":
-			return `the plain column ${e.column.name}`
+			return { kind: "column", column: e.column.name }
 		case "param":
-			return `the parameter ${e.param}`
+			return { kind: "param", param: e.param }
 		case "literal":
-			return "a literal"
+			return { kind: "literal" }
 		case "op":
-			return `the operation ${describeOp(e.op)}`
+			return { kind: "operation", op: describeOp(e.op) }
 		case "cast":
 		case "domainCast":
-			return "a cast"
+			return { kind: "cast" }
 		case "cond":
-			return "a conditional"
+			return { kind: "cond" }
 		case "cases":
-			return "a cases"
+			return { kind: "cases" }
 		case "variant":
-			return "a variant's operation"
+			return { kind: "variant" }
 		case "value":
-			return "a domain value"
+			return { kind: "value" }
 		case "closedAt":
-			return `a read of closed relation ${e.relation}'s ${e.field}`
+			return { kind: "closedAt", relation: e.relation, field: e.field }
 		case "closedRow":
-			return `a row of closed relation ${e.relation}`
+			return { kind: "closedRow", relation: e.relation }
 		case "closedHas":
-			return `a membership test of closed relation ${e.relation}`
+			return { kind: "closedHas", relation: e.relation }
 		case "call":
-			return `a call of declared function ${e.function.name}`
+			return { kind: "call", fn: e.function.name }
 	}
 }
 
@@ -381,13 +380,11 @@ const toRegion = (start: RelNode): Region => {
 	}
 }
 
-/** The refusal of a source that is not one rule's projection. */
-const sourceRefusal = (kind: RelKind, score: string): string =>
-	`${operation}: a source that is one rule's projection, its ${score} a head term; this source is ${sourceShape(kind)}`
-
 /** The refusal of a source that reads outer rows (outerReads). */
-export const outerRefusal = (outer: ReadonlyArray<NodeId>): string =>
-	`${operation}: a source evaluated once per execution; this one reads the outer rows of ${outer.join(", ")} (an import bound to an outer variable, or an attachment's parent), which would run one search per outer row`
+export const outerRefusal = (outer: ReadonlyArray<NodeId>): ApproximateGap => ({
+	kind: "outer",
+	outer
+})
 
 /**
  * The admitted approximate fragment: tracing `by` to a stored vector.
@@ -426,7 +423,7 @@ export const outerRefusal = (outer: ReadonlyArray<NodeId>): string =>
 export const traceApproximate = (
 	source: RelNode,
 	score: string
-): Result.Result<ApproximateTrace, string> => {
+): Result.Result<ApproximateTrace, ApproximateGap> => {
 	const upper: Array<UpperNode> = []
 	let below = source
 	while (below.kind === "Filter" || below.kind === "SemiJoin" || below.kind === "AntiJoin") {
@@ -435,28 +432,24 @@ export const traceApproximate = (
 	}
 	const projection = below
 	if (projection.kind !== "ProjectSet") {
-		return Result.err(sourceRefusal(projection.kind, score))
+		return Result.err({ kind: "source", score, shape: sourceShape(projection.kind) })
 	}
 	const names = projection.heading.map((c) => c.name).join("\u0000")
 	const reshaped = upper.find((u) => u.heading.map((c) => c.name).join("\u0000") !== names)
 	if (reshaped !== undefined) {
-		return Result.err(
-			`${operation}: the rule's filters and negations keeping the projection's heading; ${reshaped.id} (${reshaped.kind}) does not`
-		)
+		return Result.err({ kind: "reshaped", node: reshaped.id, nodeKind: reshaped.kind })
 	}
 	const out = projection.out.find((o) => o.name === score)
 	if (out === undefined) {
-		return Result.err(`${operation}: by names ${score}, a column of the source's heading`)
+		return Result.err({ kind: "unknownScore", score })
 	}
 	const scored = canonicalPeeled(out.expr).term
 	if (scored.kind !== "op" || scored.op !== cosineDistanceOp) {
-		return Result.err(
-			`${operation}: by ${score} names ${exprLabel(scored)}, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score`
-		)
+		return Result.err({ kind: "score", score, label: exprLabel(scored) })
 	}
 	const [a, b] = scored.args
 	if (a === undefined || b === undefined || scored.args.length !== 2) {
-		return Result.err(`${operation}: a cosine distance of two operands`)
+		return Result.err({ kind: "operands" })
 	}
 	const rowColumn = (e: ScalarExpr): boolean =>
 		e.kind === "column" && e.column.node === projection.input.id
@@ -469,21 +462,17 @@ export const traceApproximate = (
 		rowColumn(a) && qb !== undefined ? [a, qb] : rowColumn(b) && qa !== undefined ? [b, qa] : []
 	if (vector === undefined || query === undefined || vector.kind !== "column") {
 		return Result.err(
-			qa === undefined && qb === undefined
-				? `${operation}: a distance from one query vector; ${score} compares two vectors read from rows, neither a field of a match whose key the match fixes to parameters or literals, which no index orders`
-				: `${operation}: a distance between a stored vector the rule matches and one query vector, a parameter, a literal or a field of a match whose key the match fixes to them`
+			qa === undefined && qb === undefined ? { kind: "rowVectors", score } : { kind: "queryVector" }
 		)
 	}
 	const column = vector.column.name
 	if (!regioned.ok) {
-		return Result.err(
-			`${operation}: the ranked vector ${column} read from a relation the scoring rule matches; it comes from ${sourceShape(regioned.error)}`
-		)
+		return Result.err({ kind: "rankedSource", column, shape: sourceShape(regioned.error) })
 	}
 	const { chain, region } = regioned.value
 	const decl = region.vars.find((v) => v.name === column)
 	if (decl === undefined) {
-		return Result.err(`${operation}: a variable ${column} of the scoring rule's region`)
+		return Result.err({ kind: "regionVariable", column })
 	}
 	const binders = region.occurrences.flatMap((o) =>
 		o.bindings.filter((x) => x.var === decl).map((x) => ({ occurrence: o, column: x.column }))
@@ -495,33 +484,38 @@ export const traceApproximate = (
 		region.equalities.some((e) => e.a === decl || e.b === decl) ||
 		region.correlated.some((c) => c.var === decl)
 	) {
-		return Result.err(
-			`${operation}: the ranked vector ${column} bound by exactly one match of a stored relation, and by no equality or outer value, so one index orders it`
-		)
+		return Result.err({ kind: "binder", column })
 	}
 	if (
 		query.kind === "keyed" &&
 		query.anchors.some((anchor) => anchor.occurrence === binder.occurrence)
 	) {
-		return Result.err(
-			`${operation}: a query vector of another match than the ranked vector ${column}'s; its own match, keyed to one row, holds the vector the search would rank its one row by, which no index search serves`
-		)
+		return Result.err({ kind: "anchoredQuery", column })
 	}
 	const base = binder.occurrence.source
 	if (base.kind !== "Base" || base.relationKind !== "relation") {
-		return Result.err(
-			`${operation}: the ranked vector ${column} read from a stored relation's scan, which an HNSW index serves; it is bound from ${base.kind === "Base" ? `the ${base.relationKind} relation ${base.relation}` : sourceShape(base.kind)}`
-		)
+		return Result.err({
+			kind: "rankedScan",
+			column,
+			from:
+				base.kind === "Base"
+					? { kind: "relation", relationKind: base.relationKind, relation: base.relation }
+					: { kind: "shape", shape: sourceShape(base.kind) }
+		})
 	}
 	const field = base.heading.find((c) => c.name === binder.column)
 	const dimensions = field === undefined ? undefined : vectorDimensions(baseOf(field.type))
 	if (dimensions === undefined) {
-		return Result.err(`${operation}: a vector field ${base.relation}.${binder.column}`)
+		return Result.err({ kind: "vectorField", relation: base.relation, field: binder.column })
 	}
 	if (dimensions > hnswPolicy.maxDimensions) {
-		return Result.err(
-			`${operation}: an indexed vector of at most ${hnswPolicy.maxDimensions} dimensions, HNSW's limit; ${base.relation}.${binder.column} has ${dimensions}, and the compiler never truncates, casts to halfvec or quantizes a vector`
-		)
+		return Result.err({
+			kind: "dimensions",
+			most: hnswPolicy.maxDimensions,
+			relation: base.relation,
+			field: binder.column,
+			dimensions
+		})
 	}
 	return Result.ok({
 		upper,

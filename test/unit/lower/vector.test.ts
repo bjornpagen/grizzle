@@ -126,9 +126,9 @@ export const attachmentsOneSearchPerExecutionNeverOnePerParentAdmitsAPlacementOn
 			{
 				file: "packages/engine/src/lower/shapes/vector/index.ts",
 				original:
-					'\t\tif (outer.length > 0) {\n\t\t\trefuseStep("UnsupportedOperation", at, outerRefusal(outer))\n\t\t}\n\t\tconst attached = attachmentRefusal(cx.dag, node)\n\t\tif (attached !== undefined) {',
+					"\t\tif (outer.length > 0) {\n\t\t\trefuseSearch(at, outerRefusal(outer))\n\t\t}\n\t\tconst attached = attachmentRefusal(cx.dag, node)\n\t\tif (attached !== undefined) {",
 				replacement:
-					'\t\tif (outer.length < 0) {\n\t\t\trefuseStep("UnsupportedOperation", at, outerRefusal(outer))\n\t\t}\n\t\tconst attached = attachmentRefusal(cx.dag, node)\n\t\tif (attached === null) {',
+					"\t\tif (outer.length < 0) {\n\t\t\trefuseSearch(at, outerRefusal(outer))\n\t\t}\n\t\tconst attached = attachmentRefusal(cx.dag, node)\n\t\tif (attached === null) {",
 				why: "The optimized lowering lowers a search over a source that reads the parent, and one an attachment's statement would compute again, where it must refuse them; the placement search fails."
 			},
 			{

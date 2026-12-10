@@ -6,8 +6,9 @@ import {
 	traceApproximate
 } from "#compiler/check/approximate/trace.ts"
 import type { ApproximatePlugin, ApproximateStage, CheckServices } from "#compiler/check/context.ts"
+import { refuseApproximate } from "#compiler/check/fail.ts"
 import { nominal } from "#compiler/core/brand.ts"
-import { canonicalTextOf, refuse, unwrap } from "#compiler/core/canonical.ts"
+import { canonicalTextOf, refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -64,11 +65,11 @@ export const approximate: ApproximatePlugin = {
 	check: (stage, input, take, loc, cx) => {
 		const heading = input.heading
 		if (!heading.some((c) => c.name === stage.by)) {
-			refuse(
-				"MalformedDescription",
-				loc,
-				`approximateNearest: by naming a column of the source's heading; ${JSON.stringify(stage.by)} is none`
-			)
+			refuseWith({
+				_tag: "MalformedDescription",
+				at: loc,
+				what: { kind: "approximateBy", by: stage.by }
+			})
 		}
 		/**
 		 * A source that reads an attachment's parent variable is a search per parent row, whether a filter compares it
@@ -77,7 +78,7 @@ export const approximate: ApproximatePlugin = {
 		 */
 		const parents = parentReads(stage.input)
 		if (parents.length > 0) {
-			refuse("UnsupportedOperation", loc, parentRefusal(parents))
+			refuseApproximate(loc, parentRefusal(parents))
 		}
 		/**
 		 * The source's own subgraph, rooted at it: every node it holds is complete, so the snapshot traces it exactly as
@@ -91,18 +92,14 @@ export const approximate: ApproximatePlugin = {
 			outer.some((id) => cx.reserved(id)) ||
 			[...subtree(input)].some((n) => n.kind === "SelfRef" && cx.reserved(n.recursive))
 		) {
-			refuse(
-				"UnsupportedOperation",
-				loc,
-				"approximateNearest: a source evaluated once per execution; this one reads a row of the enclosing rule (an import bound to an outer variable), which would run one search per outer row"
-			)
+			refuseApproximate(loc, { kind: "enclosingRow" })
 		}
 		const trace = traceApproximate(input, stage.by)
 		if (!trace.ok) {
-			refuse("UnsupportedOperation", loc, trace.error)
+			refuseApproximate(loc, trace.error)
 		}
 		if (outer.length > 0) {
-			refuse("UnsupportedOperation", loc, outerRefusal(outer))
+			refuseApproximate(loc, outerRefusal(outer))
 		}
 		/**
 		 * One search per sealed source: a second stage over an equal source, with the same bindings, score and bound, is

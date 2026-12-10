@@ -7,7 +7,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { clockInstant } from "#compiler/check/clock.ts"
 import { refuse, refuseWith } from "#compiler/core/canonical.ts"
-import type { LoweringGap } from "#compiler/core/causes.ts"
+import type { ApproximateGap, LoweringGap } from "#compiler/core/causes.ts"
 import { type BorrowLock, type LockFact, sameLock } from "#compiler/core/certificate.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
@@ -547,6 +547,14 @@ export const refuseGap = (at: string, gap: LoweringGap): never =>
 		_tag: "UnsupportedOperation",
 		at: loweringAt(at),
 		capability: { kind: "lowering", gap }
+	})
+
+/** An approximate search a lowering does not run, refused at the lowering step labelled `at` (ApproximateGap). */
+export const refuseSearch = (at: string, gap: ApproximateGap): never =>
+	refuseWith({
+		_tag: "UnsupportedOperation",
+		at: loweringAt(at),
+		capability: { kind: "approximate", gap }
 	})
 
 export const nodeLabel = (node: RelNode): string => `node ${node.id} (${node.kind})`

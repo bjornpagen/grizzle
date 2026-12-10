@@ -7,7 +7,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { attachmentRefusal } from "#compiler/check/approximate/attach.ts"
 import { hnswPolicy } from "#compiler/check/approximate/policy.ts"
-import { approximateMisuse } from "#compiler/check/approximate/provenance.ts"
+import { approximateMisuse, misuseGap } from "#compiler/check/approximate/provenance.ts"
 import {
 	type Anchor,
 	type ApproximateTrace,
@@ -32,7 +32,7 @@ import {
 	type LowerContext,
 	nodeLabel,
 	type NodeLowerer,
-	refuseStep
+	refuseSearch
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { existenceOf, noPair, type Witness } from "#compiler/lower/conservative/semi-join/exists.ts"
@@ -78,14 +78,14 @@ const approximateRule = (shape: ApproximateShape): CertificateRule => `approxima
 const refuseMisuse = (cx: LowerContext, facts: ShapeFacts, at: string): void => {
 	const misuse = approximateMisuse(cx.dag, { derivedDefinition: facts.derivedDefinition })
 	if (misuse !== undefined) {
-		refuseStep("UnsupportedOperation", at, misuse.capability)
+		refuseSearch(at, misuseGap(misuse))
 	}
 }
 
 /** The source's trace on the DAG the rewrites left, which must keep the admitted fragment. */
 const traceOf = (node: NodeOf<"ApproximateNearest">, at: string): ApproximateTrace => {
 	const trace = traceApproximate(node.source, node.score)
-	return !trace.ok ? refuseStep("UnsupportedOperation", at, trace.error) : trace.value
+	return !trace.ok ? refuseSearch(at, trace.error) : trace.value
 }
 
 /**
@@ -488,20 +488,16 @@ export const approximateLowerer =
 		const trace = traceOf(node, at)
 		const outer = outerReads(node.source)
 		if (outer.length > 0) {
-			refuseStep("UnsupportedOperation", at, outerRefusal(outer))
+			refuseSearch(at, outerRefusal(outer))
 		}
 		const attached = attachmentRefusal(cx.dag, node)
 		if (attached !== undefined) {
-			refuseStep("UnsupportedOperation", at, attached)
+			refuseSearch(at, attached)
 		}
 		const { projection } = trace
 		for (const member of trace.chain) {
 			if (facts.realization(member) === "distinct") {
-				refuseStep(
-					"UnsupportedOperation",
-					at,
-					`approximateNearest: the eligible universe below the ranking read without a set boundary of its own; ${member.id} owes a DISTINCT that would hide the vector column from the HNSW index`
-				)
+				refuseSearch(at, { kind: "distinctUniverse", member: member.id })
 			}
 		}
 		const origin: NameOrigin = { kind: "node", node: trace.base.id }
@@ -513,11 +509,7 @@ export const approximateLowerer =
 				? carried(cx, region.item.query, ordered, distance, origin, new Map())
 				: undefined
 		if (widened === undefined || region.item.kind !== "derived") {
-			return refuseStep(
-				"UnsupportedOperation",
-				at,
-				`approximateNearest: the searched relation ${trace.relation} read through its ordered stream alone`
-			)
+			return refuseSearch(at, { kind: "orderedStream", relation: trace.relation })
 		}
 		const distanceColumn = widened.column
 		const input: InputSource = {
@@ -691,11 +683,7 @@ const eligibility = (
 	for (const u of [...trace.upper].toReversed()) {
 		const scope = extendEnv(env, [[below.id, outputs]])
 		if (u.kind !== "Filter" && cx.readsFeedback(u.right)) {
-			refuseStep(
-				"UnsupportedOperation",
-				at,
-				"approximateNearest: an eligible universe that reads no recursive feedback"
-			)
+			refuseSearch(at, { kind: "feedbackUniverse" })
 		}
 		if (u.kind === "Filter") {
 			conditions.push(lowerExpr(cx, u.pred, scope))

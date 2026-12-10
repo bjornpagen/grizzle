@@ -1,4 +1,5 @@
 import { subtree } from "#compiler/check/approximate/trace.ts"
+import type { ApproximateGap, ApproximateUse } from "#compiler/core/causes.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { RelDag, RelNode } from "#compiler/ir/rel.ts"
@@ -10,8 +11,6 @@ const byLabel = (a: RelNode, b: RelNode): number => compareStrings(a.id, b.id)
 const approximateSources = (node: RelNode): ReadonlyArray<RelNode> =>
 	[...subtree(node)].filter((n) => n.kind === "ApproximateNearest").toSorted(byLabel)
 
-type ApproximateUse = "recursion" | "page" | "law" | "derived"
-
 interface ApproximateMisuse {
 	readonly use: ApproximateUse
 	/**
@@ -20,27 +19,15 @@ interface ApproximateMisuse {
 	 */
 	readonly consumer: RelNode
 	readonly approximate: RelNode
-	readonly capability: string
 }
 
-const capabilityOf = (
-	use: ApproximateUse,
-	consumerNode: RelNode,
-	approximateNode: RelNode
-): string => {
-	const consumer = consumerNode.id
-	const approximate = approximateNode.id
-	switch (use) {
-		case "recursion":
-			return `recursion: approximate source ${approximate} feeding ${consumer}: approximate candidates are not a complete relation, and they never enter recursive feedback`
-		case "page":
-			return `approximateNearest: approximate candidates ${approximate} under the page ${consumer}; exact page membership never rests on approximate retrieval, and two searches need not retrieve the same set`
-		case "law":
-			return `approximateNearest: approximate candidates ${approximate} in the violation query ${consumer} of a law; approximation never proves a law`
-		case "derived":
-			return `approximateNearest: approximate candidates ${approximate} in a derived relation's definition, whose stored rows and inherited keys every reader takes as exact evidence`
-	}
-}
+/** The refusal of a banned use of approximate candidates. */
+export const misuseGap = (misuse: ApproximateMisuse): ApproximateGap => ({
+	kind: "misuse",
+	use: misuse.use,
+	approximate: misuse.approximate.id,
+	consumer: misuse.consumer.id
+})
 
 /**
  * The banned use of approximate candidates by a page over a compiled query's result, or undefined. The page compiler
@@ -49,14 +36,7 @@ const capabilityOf = (
  */
 export const approximatePageMisuse = (root: RelNode): ApproximateMisuse | undefined => {
 	const [approximate] = approximateSources(root)
-	return approximate === undefined
-		? undefined
-		: {
-				use: "page",
-				consumer: root,
-				approximate,
-				capability: capabilityOf("page", root, approximate)
-			}
+	return approximate === undefined ? undefined : { use: "page", consumer: root, approximate }
 }
 
 /**
@@ -89,7 +69,7 @@ export const approximateMisuse = (
 		for (const input of inputs) {
 			const [approximate] = approximateSources(input)
 			if (approximate !== undefined) {
-				return { use, consumer, approximate, capability: capabilityOf(use, consumer, approximate) }
+				return { use, consumer, approximate }
 			}
 		}
 		return undefined

@@ -1,8 +1,9 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { operation, subtree } from "#compiler/check/approximate/trace.ts"
+import { subtree } from "#compiler/check/approximate/trace.ts"
 import type { ResolvedStage } from "#compiler/check/params.ts"
 import { parentUse } from "#compiler/check/scan.ts"
+import type { ApproximateGap, PipelinedWhy } from "#compiler/core/causes.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { inputsOf, keptRowsOf, type NodeOf, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
@@ -13,8 +14,11 @@ import { inputsOf, keptRowsOf, type NodeOf, type RelDag, type RelNode } from "#c
 export const parentReads = (source: ResolvedStage): ReadonlyArray<string> =>
 	[...parentUse({ stage: source }).columns].toSorted(compareStrings)
 
-export const parentRefusal = (parents: ReadonlyArray<string>): string =>
-	`${operation}: a source evaluated once per execution; this one reads the parent variable${parents.length === 1 ? "" : "s"} ${parents.join(", ")} of an attachment, so the child's candidates for each parent row are a search of their own, which the first release does not run, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share`
+/** The refusal of a source that reads the parent variables `parents` of an attachment. */
+export const parentRefusal = (parents: ReadonlyArray<string>): ApproximateGap => ({
+	kind: "parents",
+	parents
+})
 
 /**
  * The searches an attachment's correlation column `column` passes through, traced from the child `start` down to the
@@ -118,7 +122,7 @@ const reachableAvoiding = (dag: RelDag, avoid: RelNode): ReadonlySet<RelNode> =>
 }
 
 /** The refusal of the search `search` under some attachment of the DAG, or undefined. */
-export const attachmentRefusal = (dag: RelDag, search: RelNode): string | undefined => {
+export const attachmentRefusal = (dag: RelDag, search: RelNode): ApproximateGap | undefined => {
 	for (const node of topoOrder(dag).toSorted((a, b) => compareStrings(a.id, b.id))) {
 		if (node.kind !== "Attach") {
 			continue
@@ -127,31 +131,30 @@ export const attachmentRefusal = (dag: RelDag, search: RelNode): string | undefi
 			searchesOnCorrelation(node.child, c.child).has(search)
 		)
 		if (correlated !== undefined) {
-			return correlatedRefusal(node, correlated.parent, correlated.child, search)
+			return {
+				kind: "correlated",
+				attachment: node.name,
+				node: node.id,
+				parent: correlated.parent,
+				child: correlated.child,
+				search: search.id
+			}
 		}
 		if (subtree(node.child).has(search) && reachableAvoiding(dag, node.child).has(search)) {
-			return `${operation}: a search evaluated once per execution; ${search.id} is read by the attachment ${node.name} (${node.id}) and outside its child, and an attachment over an approximate source is a statement of its own, so the two statements would run two searches, which need not retrieve the same set`
+			return { kind: "sharedSearch", search: search.id, attachment: node.name, node: node.id }
 		}
 	}
 	return undefined
 }
-
-const correlatedRefusal = (
-	node: NodeOf<"Attach">,
-	parent: string,
-	child: string,
-	search: RelNode
-): string =>
-	`${operation}: a source evaluated once per execution; the attachment ${node.name} (${node.id}) equates its parent's ${parent} with the column ${child} of the search ${search.id}, bound by the search's own source, so the child's candidates for each parent row would be a search of their own, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share`
 
 /**
  * What in a child's subtree makes its attachment a statement of its own even under parent rows that read an
  * approximate search, the one case an attachment otherwise fuses (lower/shapes/index.ts OptimizedDelivery rowsPart),
  * or undefined.
  */
-const pipelinedOnly = (child: RelNode): string | undefined => {
+const pipelinedOnly = (child: RelNode): PipelinedWhy | undefined => {
 	if (child.heading.some((column) => column.type.carrier === "bytes")) {
-		return "a child delivering bytea delivers each value in chunks, which no array carries"
+		return "bytea"
 	}
 	const seen = new Set<RelNode>([child])
 	const queue = [child]
@@ -171,18 +174,16 @@ const pipelinedOnly = (child: RelNode): string | undefined => {
 }
 
 /** Why a node of a child's subtree makes its attachment a statement of its own, or undefined; `top` marks the child. */
-const pipelinedReason = (node: RelNode, top: boolean): string | undefined => {
+const pipelinedReason = (node: RelNode, top: boolean): PipelinedWhy | undefined => {
 	switch (node.kind) {
 		case "Recursive":
-			return "a recursive child is seeded once from the parent keys"
+			return "recursive"
 		case "ApproximateNearest":
-			return "an approximate source evaluates once per execution"
+			return "approximate"
 		case "Attach":
-			return "a child with attachments of its own delivers nested sets"
+			return "attached"
 		case "Union":
-			return node.groups.length > 1 && top
-				? "a heterogeneous union delivers one statement per group"
-				: undefined
+			return node.groups.length > 1 && top ? "heterogeneous" : undefined
 		case "Base":
 		case "Closed":
 		case "InputSet":
@@ -310,11 +311,9 @@ const deliveredAttachments = (root: RelNode): ReadonlyArray<DeliveredAttachment>
  * header), or undefined. An attachment's child that has attachments of its own is one too, so a search further up the
  * chain is refused at the attachment nearest it.
  */
-export const pipelinedOverSearch = (root: RelNode): string | undefined => {
+export const pipelinedOverSearch = (root: RelNode): ApproximateGap | undefined => {
 	for (const { attach, statement, nested } of deliveredAttachments(root)) {
-		const why = nested
-			? "an attachment of an attachment's child is a statement of its own"
-			: pipelinedOnly(attach.child)
+		const why = nested ? "nested" : pipelinedOnly(attach.child)
 		if (why === undefined) {
 			continue
 		}
@@ -322,7 +321,13 @@ export const pipelinedOverSearch = (root: RelNode): string | undefined => {
 		if (search === undefined) {
 			continue
 		}
-		return `${operation}: a search evaluated once per execution; the attachment ${attach.name} (${attach.id}) is a statement of its own (${why}), which computes the rows it attaches to again in the same snapshot, and those rows read the search ${search.id}, so the search would run twice and need not retrieve the same set; query the nearest rows first, then attach to their keys in a second query`
+		return {
+			kind: "pipelined",
+			attachment: attach.name,
+			node: attach.id,
+			why,
+			search: search.id
+		}
 	}
 	return undefined
 }

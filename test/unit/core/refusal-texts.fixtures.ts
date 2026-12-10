@@ -6,6 +6,7 @@ import type {
 	DeclarationFault,
 	TermFault,
 	TermGap,
+	ApproximateGap,
 	Malformation,
 	UnsupportedCapability
 } from "#compiler/core/causes.ts"
@@ -27,6 +28,11 @@ type RefusalArm =
 	| { readonly family: "termGap"; readonly kind: TermGap["kind"] }
 	| { readonly family: "builder"; readonly kind: BuilderFault["kind"] }
 	| { readonly family: "declaration"; readonly kind: DeclarationFault["kind"] }
+	| { readonly family: "approximate"; readonly kind: ApproximateGap["kind"] }
+	| {
+			readonly family: "malformation"
+			readonly kind: Extract<Malformation["kind"], "approximateBy">
+	  }
 
 /** Every arm of TermFault (MalformedDescription term), complete by its type. */
 const termFaultKinds: { readonly [K in TermFault["kind"]]: K } = {
@@ -193,6 +199,39 @@ const declarationFaultKinds: { readonly [K in DeclarationFault["kind"]]: K } = {
 	searchConfiguration: "searchConfiguration"
 }
 
+/** Every arm of ApproximateGap (UnsupportedOperation approximate), complete by its type. */
+const approximateGapKinds: { readonly [K in ApproximateGap["kind"]]: K } = {
+	parents: "parents",
+	enclosingRow: "enclosingRow",
+	outer: "outer",
+	correlated: "correlated",
+	sharedSearch: "sharedSearch",
+	pipelined: "pipelined",
+	misuse: "misuse",
+	source: "source",
+	reshaped: "reshaped",
+	unknownScore: "unknownScore",
+	score: "score",
+	operands: "operands",
+	rowVectors: "rowVectors",
+	queryVector: "queryVector",
+	rankedSource: "rankedSource",
+	regionVariable: "regionVariable",
+	binder: "binder",
+	anchoredQuery: "anchoredQuery",
+	rankedScan: "rankedScan",
+	vectorField: "vectorField",
+	dimensions: "dimensions",
+	distinctUniverse: "distinctUniverse",
+	orderedStream: "orderedStream",
+	feedbackUniverse: "feedbackUniverse"
+}
+
+/** Every arm of Malformation whose facts stand in its own arm, complete by its type. */
+const malformationKinds: { readonly [K in Extract<Malformation["kind"], "approximateBy">]: K } = {
+	approximateBy: "approximateBy"
+}
+
 /** Every arm of the closed causes whose sites wrote a sentence, each of its family. */
 export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(termFaultKinds), (kind): RefusalArm => ({ family: "term", kind })),
@@ -201,15 +240,26 @@ export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(declarationFaultKinds), (kind): RefusalArm => ({
 		family: "declaration",
 		kind
+	})),
+	...Arr.map(Rec.values(approximateGapKinds), (kind): RefusalArm => ({
+		family: "approximate",
+		kind
+	})),
+	...Arr.map(Rec.values(malformationKinds), (kind): RefusalArm => ({
+		family: "malformation",
+		kind
 	}))
 ]
 
 /** The arm a cause is, by its family and its kind: the key refusalTexts' entries are found by. */
 export const armKey = (reason: RefusalCause): string => {
 	if (reason.kind === "capability") {
+		if (reason.capability.kind === "approximate") {
+			return `approximate:${reason.capability.gap.kind}`
+		}
 		return reason.capability.kind === "term"
 			? `termGap:${reason.capability.gap.kind}`
-			: reason.capability.kind
+			: `capability:${reason.capability.kind}`
 	}
 	const what = reason.what
 	if (what.kind === "term") {
@@ -221,7 +271,7 @@ export const armKey = (reason: RefusalCause): string => {
 	if (what.kind === "declaration") {
 		return `declaration:${what.fault.kind}`
 	}
-	return what.kind
+	return `malformation:${what.kind}`
 }
 
 /**
@@ -1878,5 +1928,721 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"rangeEndpoint: T is not an admitted range endpoint; ranges are over int4, int8, date and domains over them"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "parents", parents: ["x"] } }
+		},
+		sentence:
+			"approximateNearest: a source evaluated once per execution; this one reads the parent variable x of an attachment, so the child's candidates for each parent row are a search of their own, which the first release does not run, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "parents", parents: ["x", "y"] } }
+		},
+		sentence:
+			"approximateNearest: a source evaluated once per execution; this one reads the parent variables x, y of an attachment, so the child's candidates for each parent row are a search of their own, which the first release does not run, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "enclosingRow" } }
+		},
+		sentence:
+			"approximateNearest: a source evaluated once per execution; this one reads a row of the enclosing rule (an import bound to an outer variable), which would run one search per outer row"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "outer", outer: ["n1", "n3"] } }
+		},
+		sentence:
+			"approximateNearest: a source evaluated once per execution; this one reads the outer rows of n1, n3 (an import bound to an outer variable, or an attachment's parent), which would run one search per outer row"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: {
+					kind: "correlated",
+					attachment: "kids",
+					node: "n4",
+					parent: "p",
+					child: "c",
+					search: "n2"
+				}
+			}
+		},
+		sentence:
+			"approximateNearest: a source evaluated once per execution; the attachment kids (n4) equates its parent's p with the column c of the search n2, bound by the search's own source, so the child's candidates for each parent row would be a search of their own, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "sharedSearch", search: "n2", attachment: "kids", node: "n4" }
+			}
+		},
+		sentence:
+			"approximateNearest: a search evaluated once per execution; n2 is read by the attachment kids (n4) and outside its child, and an attachment over an approximate source is a statement of its own, so the two statements would run two searches, which need not retrieve the same set"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "pipelined", attachment: "kids", node: "n4", why: "nested", search: "n2" }
+			}
+		},
+		sentence:
+			"approximateNearest: a search evaluated once per execution; the attachment kids (n4) is a statement of its own (an attachment of an attachment's child is a statement of its own), which computes the rows it attaches to again in the same snapshot, and those rows read the search n2, so the search would run twice and need not retrieve the same set; query the nearest rows first, then attach to their keys in a second query"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "pipelined", attachment: "kids", node: "n4", why: "bytea", search: "n2" }
+			}
+		},
+		sentence:
+			"approximateNearest: a search evaluated once per execution; the attachment kids (n4) is a statement of its own (a child delivering bytea delivers each value in chunks, which no array carries), which computes the rows it attaches to again in the same snapshot, and those rows read the search n2, so the search would run twice and need not retrieve the same set; query the nearest rows first, then attach to their keys in a second query"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "pipelined", attachment: "kids", node: "n4", why: "recursive", search: "n2" }
+			}
+		},
+		sentence:
+			"approximateNearest: a search evaluated once per execution; the attachment kids (n4) is a statement of its own (a recursive child is seeded once from the parent keys), which computes the rows it attaches to again in the same snapshot, and those rows read the search n2, so the search would run twice and need not retrieve the same set; query the nearest rows first, then attach to their keys in a second query"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "pipelined", attachment: "kids", node: "n4", why: "approximate", search: "n2" }
+			}
+		},
+		sentence:
+			"approximateNearest: a search evaluated once per execution; the attachment kids (n4) is a statement of its own (an approximate source evaluates once per execution), which computes the rows it attaches to again in the same snapshot, and those rows read the search n2, so the search would run twice and need not retrieve the same set; query the nearest rows first, then attach to their keys in a second query"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "pipelined", attachment: "kids", node: "n4", why: "attached", search: "n2" }
+			}
+		},
+		sentence:
+			"approximateNearest: a search evaluated once per execution; the attachment kids (n4) is a statement of its own (a child with attachments of its own delivers nested sets), which computes the rows it attaches to again in the same snapshot, and those rows read the search n2, so the search would run twice and need not retrieve the same set; query the nearest rows first, then attach to their keys in a second query"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: {
+					kind: "pipelined",
+					attachment: "kids",
+					node: "n4",
+					why: "heterogeneous",
+					search: "n2"
+				}
+			}
+		},
+		sentence:
+			"approximateNearest: a search evaluated once per execution; the attachment kids (n4) is a statement of its own (a heterogeneous union delivers one statement per group), which computes the rows it attaches to again in the same snapshot, and those rows read the search n2, so the search would run twice and need not retrieve the same set; query the nearest rows first, then attach to their keys in a second query"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "misuse", use: "recursion", approximate: "n2", consumer: "n7" }
+			}
+		},
+		sentence:
+			"recursion: approximate source n2 feeding n7: approximate candidates are not a complete relation, and they never enter recursive feedback"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "misuse", use: "page", approximate: "n2", consumer: "n7" }
+			}
+		},
+		sentence:
+			"approximateNearest: approximate candidates n2 under the page n7; exact page membership never rests on approximate retrieval, and two searches need not retrieve the same set"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "misuse", use: "law", approximate: "n2", consumer: "n7" }
+			}
+		},
+		sentence:
+			"approximateNearest: approximate candidates n2 in the violation query n7 of a law; approximation never proves a law"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "misuse", use: "derived", approximate: "n2", consumer: "n7" }
+			}
+		},
+		sentence:
+			"approximateNearest: approximate candidates n2 in a derived relation's definition, whose stored rows and inherited keys every reader takes as exact evidence"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "aggregate" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is an aggregate rule, whose output is a nonlinear fold rather than a distance of one stored vector"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "union" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is a union of rules, which no single index orders"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "take" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is a bounded subset, whose own order already selects among the rows"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "approximate" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is another approximate search"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "recursive" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is a recursive relation"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "attach" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is a query with attachments"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "ordered" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is an ordered delivery"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "step" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is a navigation step of a rule's probe"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "call" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is a declared function's rows, which no index of a table orders"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "mark" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is a rule whose head marks an existence, a column no stored vector's index orders by"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "produce" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is a rule whose head produces ranges, facts per binding rather than its projection"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "source", score: "dist", shape: { kind: "node", node: "Window" } }
+			}
+		},
+		sentence:
+			"approximateNearest: a source that is one rule's projection, its dist a head term; this source is a Window node"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "reshaped", node: "n5", nodeKind: "Filter" } }
+		},
+		sentence:
+			"approximateNearest: the rule's filters and negations keeping the projection's heading; n5 (Filter) does not"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "unknownScore", score: "dist" } }
+		},
+		sentence: "approximateNearest: by names dist, a column of the source's heading"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "column", column: "c" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names the plain column c, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "param", param: "p" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names the parameter p, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "literal" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names a literal, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "operation", op: "add(int4,int4)" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names the operation add(int4,int4), not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "cast" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names a cast, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "cond" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names a conditional, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "cases" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names a cases, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "variant" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names a variant's operation, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "value" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names a domain value, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: {
+					kind: "score",
+					score: "dist",
+					label: { kind: "closedAt", relation: "R", field: "f" }
+				}
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names a read of closed relation R's f, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "closedRow", relation: "R" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names a row of closed relation R, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "closedHas", relation: "R" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names a membership test of closed relation R, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "score", score: "dist", label: { kind: "call", fn: "f" } }
+			}
+		},
+		sentence:
+			"approximateNearest: by dist names a call of declared function f, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "approximate", gap: { kind: "operands" } } },
+		sentence: "approximateNearest: a cosine distance of two operands"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "rowVectors", score: "dist" } }
+		},
+		sentence:
+			"approximateNearest: a distance from one query vector; dist compares two vectors read from rows, neither a field of a match whose key the match fixes to parameters or literals, which no index orders"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "queryVector" } }
+		},
+		sentence:
+			"approximateNearest: a distance between a stored vector the rule matches and one query vector, a parameter, a literal or a field of a match whose key the match fixes to them"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "aggregate" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from an aggregate rule, whose output is a nonlinear fold rather than a distance of one stored vector"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "union" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from a union of rules, which no single index orders"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "take" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from a bounded subset, whose own order already selects among the rows"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "approximate" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from another approximate search"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "recursive" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from a recursive relation"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "attach" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from a query with attachments"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "ordered" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from an ordered delivery"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "step" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from a navigation step of a rule's probe"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "call" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from a declared function's rows, which no index of a table orders"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "mark" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from a rule whose head marks an existence, a column no stored vector's index orders by"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "produce" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from a rule whose head produces ranges, facts per binding rather than its projection"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedSource", column: "v", shape: { kind: "node", node: "Window" } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a relation the scoring rule matches; it comes from a Window node"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "regionVariable", column: "v" } }
+		},
+		sentence: "approximateNearest: a variable v of the scoring rule's region"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "binder", column: "v" } }
+		},
+		sentence:
+			"approximateNearest: the ranked vector v bound by exactly one match of a stored relation, and by no equality or outer value, so one index orders it"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "anchoredQuery", column: "v" } }
+		},
+		sentence:
+			"approximateNearest: a query vector of another match than the ranked vector v's; its own match, keyed to one row, holds the vector the search would rank its one row by, which no index search serves"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: {
+					kind: "rankedScan",
+					column: "v",
+					from: { kind: "relation", relationKind: "derived", relation: "R" }
+				}
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a stored relation's scan, which an HNSW index serves; it is bound from the derived relation R"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "rankedScan", column: "v", from: { kind: "shape", shape: { kind: "step" } } }
+			}
+		},
+		sentence:
+			"approximateNearest: the ranked vector v read from a stored relation's scan, which an HNSW index serves; it is bound from a navigation step of a rule's probe"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "vectorField", relation: "R", field: "e" } }
+		},
+		sentence: "approximateNearest: a vector field R.e"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "approximate",
+				gap: { kind: "dimensions", most: 2000, relation: "R", field: "e", dimensions: 3000 }
+			}
+		},
+		sentence:
+			"approximateNearest: an indexed vector of at most 2000 dimensions, HNSW's limit; R.e has 3000, and the compiler never truncates, casts to halfvec or quantizes a vector"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "distinctUniverse", member: "n9" } }
+		},
+		sentence:
+			"approximateNearest: the eligible universe below the ranking read without a set boundary of its own; n9 owes a DISTINCT that would hide the vector column from the HNSW index"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "orderedStream", relation: "R" } }
+		},
+		sentence: "approximateNearest: the searched relation R read through its ordered stream alone"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "feedbackUniverse" } }
+		},
+		sentence: "approximateNearest: an eligible universe that reads no recursive feedback"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "approximateBy", by: "dist" } },
+		sentence: 'approximateNearest: by naming a column of the source\'s heading; "dist" is none'
 	}
 ]

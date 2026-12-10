@@ -5,7 +5,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { approximatePageMisuse } from "#compiler/check/approximate/provenance.ts"
+import { approximatePageMisuse, misuseGap } from "#compiler/check/approximate/provenance.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription, reportedAt } from "#compiler/core/errors.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
@@ -46,6 +46,7 @@ import {
 	keptEnv,
 	LowerContext,
 	nodeLabel,
+	refuseSearch,
 	refuseStep,
 	restrictedEnv,
 	type StatementParams,
@@ -1158,7 +1159,7 @@ export const compilePage = (input: PageCompileInput): Result.Result<PageTemplate
 		/** Exact page membership never rests on approximate retrieval. */
 		const misuse = approximatePageMisuse(checkedRoot)
 		if (misuse !== undefined) {
-			refuseStep("UnsupportedOperation", at, misuse.capability)
+			refuseSearch(at, misuseGap(misuse))
 		}
 		/**
 		 * The page records no shape certificate, and can rely on no premise its cache entry lacks: a shape's certificate

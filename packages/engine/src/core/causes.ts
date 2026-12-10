@@ -1703,7 +1703,8 @@ export const headingMismatchText = (m: HeadingMismatch): string => {
  *   spellExpr spells what its author wrote, so of none grizzle writes);
  * - `term`: a term's description malformed as its typing reads it (TermFault);
  * - `builder`: a public scalar builder's call malformed (BuilderFault);
- * - `declaration`: a scalar declaration malformed (DeclarationFault).
+ * - `declaration`: a scalar declaration malformed (DeclarationFault);
+ * - `approximateBy`: an approximate search whose `by` names no column of its source's heading.
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1746,6 +1747,7 @@ export type Malformation =
 	| { readonly kind: "term"; readonly fault: TermFault }
 	| { readonly kind: "builder"; readonly fault: BuilderFault }
 	| { readonly kind: "declaration"; readonly fault: DeclarationFault }
+	| { readonly kind: "approximateBy"; readonly by: string }
 
 /**
  * A comparison of a term with itself (Malformation selfComparison), each by what decides what its type gives of it
@@ -1822,6 +1824,8 @@ export const malformationText = (m: Malformation): string => {
 			return builderFaultText(m.fault)
 		case "declaration":
 			return declarationFaultText(m.fault)
+		case "approximateBy":
+			return `approximateNearest: by naming a column of the source's heading; ${JSON.stringify(m.by)} is none`
 	}
 }
 
@@ -1841,7 +1845,8 @@ export type ConcatBound =
  *   never fails on a value, so it is resolved in a domain predicate, row check or generated field;
  * - `migration`: a change a migration's draft does not make (DraftRefusal);
  * - `lowering`: what a lowering does not emit (LoweringGap);
- * - `term`: what a term's typing does not support (TermGap).
+ * - `term`: what a term's typing does not support (TermGap);
+ * - `approximate`: an approximate search grizzle does not run (ApproximateGap).
  */
 export type UnsupportedCapability =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1849,6 +1854,7 @@ export type UnsupportedCapability =
 	| { readonly kind: "migration"; readonly migration: DraftRefusal }
 	| { readonly kind: "lowering"; readonly gap: LoweringGap }
 	| { readonly kind: "term"; readonly gap: TermGap }
+	| { readonly kind: "approximate"; readonly gap: ApproximateGap }
 
 /**
  * What a lowering does not emit (UnsupportedCapability `lowering`), by what it meets:
@@ -3086,6 +3092,284 @@ const draftRefusalText = (m: DraftRefusal): string => {
 	}
 }
 
+/**
+ * What an approximate search's source is where the search ranks one rule's projection (ApproximateGap `source`,
+ * `rankedSource`, `rankedScan`): an aggregate, a union, a bounded subset, another search, a recursion, a query with
+ * attachments, an ordered delivery, a probe's navigation step, a declared function's rows, a rule marking an
+ * existence, a rule producing ranges (every node kind a projection's own region holds), or the node kind `node`.
+ */
+export type SourceShape =
+	| { readonly kind: "aggregate" }
+	| { readonly kind: "union" }
+	| { readonly kind: "take" }
+	| { readonly kind: "approximate" }
+	| { readonly kind: "recursive" }
+	| { readonly kind: "attach" }
+	| { readonly kind: "ordered" }
+	| { readonly kind: "step" }
+	| { readonly kind: "call" }
+	| { readonly kind: "mark" }
+	| { readonly kind: "produce" }
+	| { readonly kind: "node"; readonly node: string }
+
+/** A source's shape, as an approximate search's refusal names it. */
+const sourceShapeText = (s: SourceShape): string => {
+	switch (s.kind) {
+		case "aggregate":
+			return "an aggregate rule, whose output is a nonlinear fold rather than a distance of one stored vector"
+		case "union":
+			return "a union of rules, which no single index orders"
+		case "take":
+			return "a bounded subset, whose own order already selects among the rows"
+		case "approximate":
+			return "another approximate search"
+		case "recursive":
+			return "a recursive relation"
+		case "attach":
+			return "a query with attachments"
+		case "ordered":
+			return "an ordered delivery"
+		case "step":
+			return "a navigation step of a rule's probe"
+		case "call":
+			return "a declared function's rows, which no index of a table orders"
+		case "mark":
+			return "a rule whose head marks an existence, a column no stored vector's index orders by"
+		case "produce":
+			return "a rule whose head produces ranges, facts per binding rather than its projection"
+		case "node":
+			return `a ${s.node} node`
+	}
+}
+
+/**
+ * What a search's `by` names where Distance.cosine stands (ApproximateGap `score`): a plain column, a parameter, a
+ * literal, the operation `op`, a cast, a conditional, a cases, a variant's operation, a domain value, a read, a row or
+ * a membership test of a closed relation, or a call of a declared function.
+ */
+export type ScoreLabel =
+	| { readonly kind: "column"; readonly column: string }
+	| { readonly kind: "param"; readonly param: string }
+	| { readonly kind: "literal" }
+	| { readonly kind: "operation"; readonly op: string }
+	| { readonly kind: "cast" }
+	| { readonly kind: "cond" }
+	| { readonly kind: "cases" }
+	| { readonly kind: "variant" }
+	| { readonly kind: "value" }
+	| { readonly kind: "closedAt"; readonly relation: string; readonly field: string }
+	| { readonly kind: "closedRow"; readonly relation: string }
+	| { readonly kind: "closedHas"; readonly relation: string }
+	| { readonly kind: "call"; readonly fn: string }
+
+/** A score's term, as an approximate search's refusal names it. */
+const scoreLabelText = (l: ScoreLabel): string => {
+	switch (l.kind) {
+		case "column":
+			return `the plain column ${l.column}`
+		case "param":
+			return `the parameter ${l.param}`
+		case "literal":
+			return "a literal"
+		case "operation":
+			return `the operation ${l.op}`
+		case "cast":
+			return "a cast"
+		case "cond":
+			return "a conditional"
+		case "cases":
+			return "a cases"
+		case "variant":
+			return "a variant's operation"
+		case "value":
+			return "a domain value"
+		case "closedAt":
+			return `a read of closed relation ${l.relation}'s ${l.field}`
+		case "closedRow":
+			return `a row of closed relation ${l.relation}`
+		case "closedHas":
+			return `a membership test of closed relation ${l.relation}`
+		case "call":
+			return `a call of declared function ${l.fn}`
+	}
+}
+
+/**
+ * Why an attachment is a statement of its own (ApproximateGap `pipelined`): it is an attachment of an attachment's
+ * child (`nested`), or its child delivers bytea, is recursive, is an approximate source, has attachments of its own,
+ * or is a heterogeneous union.
+ */
+export type PipelinedWhy =
+	| "nested"
+	| "bytea"
+	| "recursive"
+	| "approximate"
+	| "attached"
+	| "heterogeneous"
+
+/** Why an attachment is a statement of its own, as its refusal names it. */
+const pipelinedWhyText: { readonly [W in PipelinedWhy]: string } = {
+	nested: "an attachment of an attachment's child is a statement of its own",
+	bytea: "a child delivering bytea delivers each value in chunks, which no array carries",
+	recursive: "a recursive child is seeded once from the parent keys",
+	approximate: "an approximate source evaluates once per execution",
+	attached: "a child with attachments of its own delivers nested sets",
+	heterogeneous: "a heterogeneous union delivers one statement per group"
+}
+
+/**
+ * A use that would read approximate candidates as exact evidence (ApproximateGap `misuse`): recursive feedback, a
+ * page, a law's violation query or a derived relation's definition.
+ */
+export type ApproximateUse = "recursion" | "page" | "law" | "derived"
+
+/** Where the ranked vector is bound from, where a stored relation's scan binds none (ApproximateGap `rankedScan`). */
+export type RankedFrom =
+	| { readonly kind: "relation"; readonly relationKind: string; readonly relation: string }
+	| { readonly kind: "shape"; readonly shape: SourceShape }
+
+/**
+ * An approximate search grizzle does not run (UnsupportedCapability `approximate`, check/approximate and
+ * lower/shapes/vector), by what it meets:
+ * - `parents`, `enclosingRow`, `outer`, `correlated`: a source read per row, at the attachment parent variables
+ *   `parents`, a row of the enclosing rule, the outer rows of `outer`, or the attachment `attachment` (`node`)
+ *   equating its parent's `parent` with `child` of the search `search`;
+ * - `sharedSearch`, `pipelined`: the search `search` read by the attachment `attachment` (`node`) and outside it, or
+ *   under its statement of its own, for `why`;
+ * - `misuse`: candidates `approximate` under `consumer`, a `use` that reads them as exact evidence;
+ * - `source`, `reshaped`, `unknownScore`, `score`, `operands`, `rowVectors`, `queryVector`: a source that is no one
+ *   rule's projection, a filter or negation `node` (`nodeKind`) reshaping its heading, a `by` naming no column, one
+ *   naming `label`, a cosine distance of other than two operands, two vectors read from rows, or no query vector;
+ * - `rankedSource`, `regionVariable`, `binder`, `anchoredQuery`, `rankedScan`, `vectorField`, `dimensions`: the ranked
+ *   vector `column` from a `shape`, of no region variable, bound by other than one match, ranked against its own
+ *   match's vector, from no stored relation's scan, of no vector field `relation`.`field`, or of `dimensions` past
+ *   HNSW's `most`;
+ * - `distinctUniverse`, `orderedStream`, `feedbackUniverse`: an eligible universe `member` owing a DISTINCT, the
+ *   searched `relation` read through more than its ordered stream, or a universe reading recursive feedback.
+ */
+export type ApproximateGap =
+	| { readonly kind: "parents"; readonly parents: ReadonlyArray<string> }
+	| { readonly kind: "enclosingRow" }
+	| { readonly kind: "outer"; readonly outer: ReadonlyArray<string> }
+	| {
+			readonly kind: "correlated"
+			readonly attachment: string
+			readonly node: string
+			readonly parent: string
+			readonly child: string
+			readonly search: string
+	  }
+	| {
+			readonly kind: "sharedSearch"
+			readonly search: string
+			readonly attachment: string
+			readonly node: string
+	  }
+	| {
+			readonly kind: "pipelined"
+			readonly attachment: string
+			readonly node: string
+			readonly why: PipelinedWhy
+			readonly search: string
+	  }
+	| {
+			readonly kind: "misuse"
+			readonly use: ApproximateUse
+			readonly approximate: string
+			readonly consumer: string
+	  }
+	| { readonly kind: "source"; readonly score: string; readonly shape: SourceShape }
+	| { readonly kind: "reshaped"; readonly node: string; readonly nodeKind: string }
+	| { readonly kind: "unknownScore"; readonly score: string }
+	| { readonly kind: "score"; readonly score: string; readonly label: ScoreLabel }
+	| { readonly kind: "operands" }
+	| { readonly kind: "rowVectors"; readonly score: string }
+	| { readonly kind: "queryVector" }
+	| { readonly kind: "rankedSource"; readonly column: string; readonly shape: SourceShape }
+	| { readonly kind: "regionVariable"; readonly column: string }
+	| { readonly kind: "binder"; readonly column: string }
+	| { readonly kind: "anchoredQuery"; readonly column: string }
+	| { readonly kind: "rankedScan"; readonly column: string; readonly from: RankedFrom }
+	| { readonly kind: "vectorField"; readonly relation: string; readonly field: string }
+	| {
+			readonly kind: "dimensions"
+			readonly most: number
+			readonly relation: string
+			readonly field: string
+			readonly dimensions: number
+	  }
+	| { readonly kind: "distinctUniverse"; readonly member: string }
+	| { readonly kind: "orderedStream"; readonly relation: string }
+	| { readonly kind: "feedbackUniverse" }
+
+/** A use of approximate candidates as exact evidence, as its refusal names it. */
+const approximateMisuseText = (g: Extract<ApproximateGap, { readonly kind: "misuse" }>): string => {
+	switch (g.use) {
+		case "recursion":
+			return `recursion: approximate source ${g.approximate} feeding ${g.consumer}: approximate candidates are not a complete relation, and they never enter recursive feedback`
+		case "page":
+			return `approximateNearest: approximate candidates ${g.approximate} under the page ${g.consumer}; exact page membership never rests on approximate retrieval, and two searches need not retrieve the same set`
+		case "law":
+			return `approximateNearest: approximate candidates ${g.approximate} in the violation query ${g.consumer} of a law; approximation never proves a law`
+		case "derived":
+			return `approximateNearest: approximate candidates ${g.approximate} in a derived relation's definition, whose stored rows and inherited keys every reader takes as exact evidence`
+	}
+}
+
+/** An approximate search grizzle does not run, as its refusal names it. */
+const approximateGapText = (g: ApproximateGap): string => {
+	switch (g.kind) {
+		case "parents":
+			return `approximateNearest: a source evaluated once per execution; this one reads the parent variable${g.parents.length === 1 ? "" : "s"} ${g.parents.join(", ")} of an attachment, so the child's candidates for each parent row are a search of their own, which the first release does not run, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share`
+		case "enclosingRow":
+			return "approximateNearest: a source evaluated once per execution; this one reads a row of the enclosing rule (an import bound to an outer variable), which would run one search per outer row"
+		case "outer":
+			return `approximateNearest: a source evaluated once per execution; this one reads the outer rows of ${g.outer.join(", ")} (an import bound to an outer variable, or an attachment's parent), which would run one search per outer row`
+		case "correlated":
+			return `approximateNearest: a source evaluated once per execution; the attachment ${g.attachment} (${g.node}) equates its parent's ${g.parent} with the column ${g.child} of the search ${g.search}, bound by the search's own source, so the child's candidates for each parent row would be a search of their own, and one search over every parent's candidates filtered afterwards would hand each parent an arbitrary share`
+		case "sharedSearch":
+			return `approximateNearest: a search evaluated once per execution; ${g.search} is read by the attachment ${g.attachment} (${g.node}) and outside its child, and an attachment over an approximate source is a statement of its own, so the two statements would run two searches, which need not retrieve the same set`
+		case "pipelined":
+			return `approximateNearest: a search evaluated once per execution; the attachment ${g.attachment} (${g.node}) is a statement of its own (${pipelinedWhyText[g.why]}), which computes the rows it attaches to again in the same snapshot, and those rows read the search ${g.search}, so the search would run twice and need not retrieve the same set; query the nearest rows first, then attach to their keys in a second query`
+		case "misuse":
+			return approximateMisuseText(g)
+		case "source":
+			return `approximateNearest: a source that is one rule's projection, its ${g.score} a head term; this source is ${sourceShapeText(g.shape)}`
+		case "reshaped":
+			return `approximateNearest: the rule's filters and negations keeping the projection's heading; ${g.node} (${g.nodeKind}) does not`
+		case "unknownScore":
+			return `approximateNearest: by names ${g.score}, a column of the source's heading`
+		case "score":
+			return `approximateNearest: by ${g.score} names ${scoreLabelText(g.label)}, not Distance.cosine over vectors; approximate retrieval never ranks by an arbitrary score`
+		case "operands":
+			return "approximateNearest: a cosine distance of two operands"
+		case "rowVectors":
+			return `approximateNearest: a distance from one query vector; ${g.score} compares two vectors read from rows, neither a field of a match whose key the match fixes to parameters or literals, which no index orders`
+		case "queryVector":
+			return "approximateNearest: a distance between a stored vector the rule matches and one query vector, a parameter, a literal or a field of a match whose key the match fixes to them"
+		case "rankedSource":
+			return `approximateNearest: the ranked vector ${g.column} read from a relation the scoring rule matches; it comes from ${sourceShapeText(g.shape)}`
+		case "regionVariable":
+			return `approximateNearest: a variable ${g.column} of the scoring rule's region`
+		case "binder":
+			return `approximateNearest: the ranked vector ${g.column} bound by exactly one match of a stored relation, and by no equality or outer value, so one index orders it`
+		case "anchoredQuery":
+			return `approximateNearest: a query vector of another match than the ranked vector ${g.column}'s; its own match, keyed to one row, holds the vector the search would rank its one row by, which no index search serves`
+		case "rankedScan":
+			return `approximateNearest: the ranked vector ${g.column} read from a stored relation's scan, which an HNSW index serves; it is bound from ${g.from.kind === "relation" ? `the ${g.from.relationKind} relation ${g.from.relation}` : sourceShapeText(g.from.shape)}`
+		case "vectorField":
+			return `approximateNearest: a vector field ${g.relation}.${g.field}`
+		case "dimensions":
+			return `approximateNearest: an indexed vector of at most ${g.most} dimensions, HNSW's limit; ${g.relation}.${g.field} has ${g.dimensions}, and the compiler never truncates, casts to halfvec or quantizes a vector`
+		case "distinctUniverse":
+			return `approximateNearest: the eligible universe below the ranking read without a set boundary of its own; ${g.member} owes a DISTINCT that would hide the vector column from the HNSW index`
+		case "orderedStream":
+			return `approximateNearest: the searched relation ${g.relation} read through its ordered stream alone`
+		case "feedbackUniverse":
+			return "approximateNearest: an eligible universe that reads no recursive feedback"
+	}
+}
+
 /** What a compile does not support, as its sentence. */
 export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
 	switch (c.kind) {
@@ -3097,6 +3381,8 @@ export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
 			return loweringGapText(c.gap)
 		case "term":
 			return termGapText(c.gap)
+		case "approximate":
+			return approximateGapText(c.gap)
 		case "unboundedResolve":
 			return `resolveReference in a query over texts whose patterns bound the target within ${c.limit} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${c.bound.kind === "unbounded" ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${c.bound.bytes} bytes`}, so bound them, or resolve in a domain predicate, row check or generated field`
 	}
