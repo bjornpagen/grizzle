@@ -197,7 +197,7 @@ requests and no git hooks: the gate is a script, and the land queue runs it.
   change that conflicts with the stack is refused, to be rebased and submitted again. After `landed`, the lane abandons
   its own change (`jj abandon`) and starts again from `jj new main@origin`.
 - **The land gate is `pnpm check`**, one systemd unit, which passes only when every check does: every project's
-  typecheck; every test module loaded apart (`toolchain-test load`); the formats (record-shape, crossing, manifest);
+  typecheck; every test module loaded (`toolchain-test load`); the formats (record-shape, crossing, manifest);
   the documents (the old-names and references properties, and the README's, test/types/examples blocks, generates and
   examples), so the README cannot drift from the code; every package's oxlint and the root's, with the test tiers'
   layering; the workspace gate; `pnpm dedupe --check`; the CLI generator's runtime gate and benchmark; oxfmt's check;
