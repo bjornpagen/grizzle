@@ -93,7 +93,18 @@ Size each login's `connections` from its pool: at least its `max` times the inst
 
 ## Plan advice
 
-grizzle carries each statement's proven plan to PostgreSQL as plan advice, which PostgreSQL 19's contrib module `pg_plan_advice` enforces; without the library loaded, PostgreSQL ignores the advice silently and plans by its own costs. A superuser loads it once, for the database (`ALTER DATABASE <db> SET session_preload_libraries = 'pg_plan_advice'`, read by each new session) or for the server (`shared_preload_libraries = 'pg_plan_advice'`, a restart); never on a role, whose own settings are drift. It has no extension to create. `grizzle migrate` refuses a session that has not loaded it before anything runs (stage `advice`), and refuses a migration role that sets its own `session_preload_libraries` (`MigratorPreloads`), whose session would load the library where the logins' sessions may not: reset it on the role and load the library for the database or the server. Every transaction of a Db checks first and fails with `AdviceUnloaded` before any statement. Leave `pg_plan_advice.feedback_warnings` off, its default.
+grizzle carries each statement's proven plan to PostgreSQL as plan advice, which PostgreSQL 19's contrib module `pg_plan_advice` enforces; without the library loaded, PostgreSQL ignores the advice silently and plans by its own costs. grizzle assumes the library. A superuser loads it once, for the database (`ALTER DATABASE <db> SET session_preload_libraries = 'pg_plan_advice'`, read by each new session) or for the server (`shared_preload_libraries = 'pg_plan_advice'`, a restart); never on a role, whose own settings are drift. It has no extension to create. `grizzle migrate` refuses a session that has not loaded it before anything runs (stage `advice`), and refuses a migration role that sets its own `session_preload_libraries` (`MigratorPreloads`), whose session would load the library where the logins' sessions may not: reset it on the role and load the library for the database or the server. Every transaction of a Db checks first and fails with `AdviceUnloaded` before any statement. Leave `pg_plan_advice.feedback_warnings` off, its default.
+
+The configuration's required `planAdvice` states whether the database has the library:
+
+- `"pinned"`: it does, and everything above holds. Every routine `grizzle generate` drafts states `SET pg_plan_advice.advice = '<advice>'`, every Db transaction's prologue and every migration file's transaction sets its own advice, the snapshot guard refuses a session that did not load the library, `ensureDatabase` and `copyDatabase` make the database preload it, and the drift check plans its catalog reads under advice.
+- `"absent"`: the host offers no `pg_plan_advice` (stock PlanetScale today), so no statement grizzle drafts names it, and none it sends sets or requires it (`grizzle migrate`'s survey still reads which modules its session loaded, PostgreSQL's `pg_get_loaded_modules()`, and refuses nothing by it). No routine states its advice: without the library the setting is a placeholder, and `CREATE FUNCTION ... SET` of a placeholder by a role that is not a superuser is refused (42501, permission denied to set parameter). The snapshot guard reads no loaded module, no Db transaction or migration file sets advice, and no Db transaction fails with `AdviceUnloaded`; `grizzle migrate` does not require the library (no stage `advice`, no `MigratorPreloads`), `ensureDatabase` and `copyDatabase` do not preload it, and the drift check reads the catalog unadvised.
+
+`grizzle generate` compiles under the configuration's `planAdvice` and the committed snapshot records it (`snapshot.json`'s `planAdvice`, under its fingerprint), with every routine's recorded statement; `grizzle migrate`, `grizzle drift` and every Db act by the committed snapshot's, never the configuration's, so what they do is what was drafted. `grizzle check` holds the committed snapshot to the configuration, so a `planAdvice` changed without `grizzle generate` is refused there.
+
+The switch is for a host that lacks the library, until it offers it. Advice is speed, never correctness: under `"absent"` every check, law, refusal, borrow and lock order stands as under `"pinned"`, each fixed by construction rather than by a plan, and every answer is the one the pinned plan gives, in the same order. What moves is the plan PostgreSQL chooses by its own costs, statement by statement: a keyed read may become a bitmap scan or a sequential scan, a join may change its method, a carried write may plan in parallel, and its cost may be orders of magnitude above the proved plan's (a keyed two-table join over a million rows, with statistics that say a table is empty, measured 2.6 s and 10 million buffers against 0.6 ms and 534 under its advice). One edge depends on the plan without changing any row: a read that evaluates a declared function or a domain's check on a row a later join discards may raise its error (22004, or the domain's) under one join method and not another, so under `"absent"` whether such a read fails can change with the statistics, where under `"pinned"` it is fixed.
+
+Turning `"absent"` back to `"pinned"` is a change `grizzle generate` drafts like any other: a migration that replaces every routine with its advice again, the snapshot guard with its library check among them, and the logins' served files written again; the database must load the library before `grizzle migrate` applies it. A migrations directory replays its folders in order, each as it was drafted, so a chain whose early folders were drafted under `"pinned"` does not install on a database without the library (42501 at the first routine): an installation moving to such a host is drafted afresh under `"absent"`.
 
 ## Migrations
 
@@ -110,6 +121,7 @@ export default g.defineConfig({
 	installations: () => import("./src/installations.ts"),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
+	planAdvice: "pinned",
 	connection: Effect.sync(() => ({
 		driver: pgDriver,
 		transport: {
@@ -165,6 +177,9 @@ Every setting is required, and nothing else is configurable:
   63 bytes under a prefix that long, naming the role, its bytes and the limit, before anything is written, so
   `generate` never drafts a role `migrate` would cut short; and every command that connects refuses a connection whose
   role space's prefix is longer.
+- **`planAdvice`**: whether the database has `pg_plan_advice`, `"pinned"` or `"absent"`, a fact of the deployment,
+  stated and never defaulted ([Plan advice](#plan-advice)): the routines `generate` drafts, and the advice `migrate`,
+  `drift` and every Db transaction set, follow it.
 - **`connection`**: an Effect yielding where `migrate`, `drift`, `roles` and `uninstall` connect, as the
   role that owns the schemas, run under the command line's `FileSystem` and `Path`, so it reads a CA file as any Effect
   does; a failure or defect is refused as `ConnectionFailed`. Only they run it, so `generate`, `check` and `names` read
@@ -208,8 +223,8 @@ configured schema: it is accepted only when the directory commits several, and `
 installation, needs it there, refusing to choose for you (`SchemaChoiceRefused`, a usage error).
 
 A program deploys without spawning the command line: `@bjornpagen/grizzle/deploy` holds `migrate`, `drift`, `roles`
-and `uninstall` as Effects over a `Deployment`, the configuration's `migrations` (absolute), `rolePrefixBytes` and
-`connection`, and the one committed installation it acts on, named by its declared name or its PostgreSQL schema
+and `uninstall` as Effects over a `Deployment`, the configuration's `migrations` (absolute), `rolePrefixBytes`,
+`planAdvice` and `connection`, and the one committed installation it acts on, named by its declared name or its PostgreSQL schema
 (`SchemaChoiceRefused` where the directory commits none of that name); the command line resolves `--schema` and calls
 them once for each installation it takes. The commands run exactly these and render what they
 return, so a program is refused as the command line is: a `CliError` before the apply runner, whose `reason` is a
@@ -228,15 +243,16 @@ export const deploy = gDeploy.migrate(deployment, "blog")
 ```
 
 The deployment's database itself, its connection's `database`, is the migration identity's to make and drop, from
-another database of the cluster it connects to (`maintenance`, `postgres` on most), with CREATEDB and SET on
-`session_preload_libraries` (`GRANT SET ON PARAMETER session_preload_libraries TO <migration role>`, a superuser's):
+another database of the cluster it connects to (`maintenance`, `postgres` on most), with CREATEDB, and where its
+`planAdvice` is `"pinned"` SET on `session_preload_libraries` (`GRANT SET ON PARAMETER session_preload_libraries TO
+<migration role>`, a superuser's):
 `gDeploy.ensureDatabase(deployment, maintenance)` makes it from `template0` under the builtin provider's `C.UTF-8` in
 UTF-8, the one locale every installation assumes, its sessions preloading `pg_plan_advice` by the database's own
-`session_preload_libraries` ([Plan advice](#plan-advice)), where none of that name stands (`made`), takes one standing under
+`session_preload_libraries` where its `planAdvice` is `"pinned"` ([Plan advice](#plan-advice)), where none of that name stands (`made`), takes one standing under
 that locale as it is (`stood`), and refuses one under another (`DatabaseUnfit`, stage `database`);
 `gDeploy.copyDatabase(deployment, { maintenance, template })` makes it as a byte copy of `template`, which PostgreSQL
 refuses while another session is connected to the template, so a test suite installs once and copies per file, its
-sessions preloading `pg_plan_advice` as well, a per-database setting no copy carries; and
+sessions preloading `pg_plan_advice` as well where its `planAdvice` is `"pinned"`, a per-database setting no copy carries; and
 `gDeploy.dropDatabase(deployment, maintenance)` closes it to new sessions (`ALLOW_CONNECTIONS false`), ends every
 client's and WAL sender's session on it, so no replication slot made in it is active, and drops it without `FORCE`:
 PostgreSQL drops its inactive slots with it and ends its autovacuum workers itself (a drop `WITH (FORCE)` refuses an

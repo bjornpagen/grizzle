@@ -154,7 +154,7 @@ export const installationOf = (owned: Owned, codes: Codebook): Installation => {
 	return succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [login], [], codes)
+			completeInstallOptions(owned, installationsOf(owned), [login], [], codes, "pinned")
 		)
 	)
 }

@@ -362,7 +362,14 @@ export const installationOf = (desc: SchemaDesc): Installation => {
 	return succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [], [], firstCodebook(rostersOf(owned)))
+			completeInstallOptions(
+				owned,
+				installationsOf(owned),
+				[],
+				[],
+				firstCodebook(rostersOf(owned)),
+				"pinned"
+			)
 		),
 		"every target a key holds compiles"
 	)
@@ -394,7 +401,8 @@ export const placementsOf = (desc: SchemaDesc): Placements => {
 		installationsOf(owned),
 		[],
 		[],
-		firstCodebook(rostersOf(owned))
+		firstCodebook(rostersOf(owned)),
+		"pinned"
 	)
 	const basis = succeeded(
 		installBasis(owned, options.codes, new Set()),

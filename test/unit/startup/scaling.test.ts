@@ -74,7 +74,8 @@ const callsAt = (scale: Scale) =>
 							installationsOf(owned),
 							[],
 							[],
-							firstCodebook(rostersOf(owned))
+							firstCodebook(rostersOf(owned)),
+							"pinned"
 						)
 					),
 					"the generated schema compiles"

@@ -84,6 +84,7 @@ export const whatGenerateKeepsOfALoginsServedCompileHoldsItsTextsAloneNoPartOfIt
 							installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
+							planAdvice: "pinned",
 							connection: Effect.succeed(offlineOwner)
 						}),
 						file

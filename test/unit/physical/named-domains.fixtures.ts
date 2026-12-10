@@ -89,7 +89,8 @@ export const installationOf = (c: NamedCase): Installation => {
 				installationsOf(owned),
 				[login],
 				[],
-				firstCodebook(rostersOf(owned))
+				firstCodebook(rostersOf(owned)),
+				"pinned"
 			)
 		)
 	)

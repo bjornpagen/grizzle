@@ -103,6 +103,7 @@ export const runRefused = (shape: Shape, c: Case<EveryRefusedFeature>) =>
 					installations: () => Promise.resolve({ schemas: [S], logins }),
 					migrations: "migrations",
 					rolePrefixBytes: 0,
+					planAdvice: "pinned",
 					connection: Effect.succeed(offlineOwner)
 				}),
 				file

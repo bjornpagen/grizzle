@@ -127,7 +127,7 @@ const draft = (previous: PriorSnapshot, m: Model, declared: Declarations): Migra
 	const installation = succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value)
+			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value, "pinned")
 		)
 	)
 	return succeeded(draftMigration({ previous, installation, declared, abandoned: [] }))

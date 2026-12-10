@@ -95,7 +95,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	)
 	const read = schema.extend([top], "Read", [Seen], [])
 	return Result.flatMap(ownedInput(read), (owned) =>
-		compileInstallation(owned, installOptions(owned))
+		compileInstallation(owned, installOptions(owned, "pinned"))
 	)
 }
 

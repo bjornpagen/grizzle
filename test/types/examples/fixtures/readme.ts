@@ -97,6 +97,8 @@ export default g.defineConfig({
 	installations: () => import("#test/types/examples/fixtures/src/installations.ts"),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
+	/** The database loads pg_plan_advice: every statement is planned as grizzle proved it. */
+	planAdvice: "pinned",
 	/** Where `grizzle migrate` connects, as the role that owns the schema. */
 	connection: Effect.sync(() => ({
 		driver: pgDriver,

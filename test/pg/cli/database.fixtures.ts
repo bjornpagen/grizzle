@@ -150,6 +150,7 @@ export const databaseLifecycle = (c: DatabaseCase) =>
 		const into = (database: string): gDeploy.Deployment => ({
 			migrations: `${ws}/migrations`,
 			rolePrefixBytes: config.rolePrefixBytes,
+			planAdvice: "pinned",
 			connection: Effect.map(config.connection, (connection) => ({ ...connection, database }))
 		})
 		const maintenance = substrate.database

@@ -58,6 +58,7 @@ import type {
 import {
 	levelsRoot,
 	adviceSettingName,
+	type PlanAdvice,
 	C,
 	CompileError,
 	decoderLoginOf,
@@ -1909,15 +1910,22 @@ interface Sending {
 	readonly query: <Row>(query: CatalogQuery<Row>, params: ReadonlyArray<ParamText>) => Slot<Row>
 }
 
+/** `read`'s statements sent into `flight` under `advice` (advisedUnder). */
+type Advised = <A>(flight: Sending, advice: string, read: () => A) => A
+
 /**
- * `read`'s statements sent into `flight` under `advice`, the plans a pinned read states (sql/catalog.ts PinnedArm),
- * then the advice set to none, so no other read of the flight is planned under it.
+ * `read`'s statements sent into `flight` under `advice`, under each PlanAdvice of the database: under `pinned`, the
+ * plans a pinned read states (sql/catalog.ts PinnedArm), then the advice set to none, so no other read of the flight is
+ * planned under it; under `absent`, as they are, the database having no pg_plan_advice whose setting it would be.
  */
-const advised = <A>(flight: Sending, advice: string, read: () => A): A => {
-	flight.command(adviseCatalogReads(advice))
-	const out = read()
-	flight.command(adviseCatalogReads(""))
-	return out
+const advisedUnder: { readonly [M in PlanAdvice]: Advised } = {
+	pinned: (flight, advice, read) => {
+		flight.command(adviseCatalogReads(advice))
+		const out = read()
+		flight.command(adviseCatalogReads(""))
+		return out
+	},
+	absent: (_flight, _advice, read) => read()
 }
 
 const sending = (): Sending => {
@@ -2280,6 +2288,7 @@ export const driftCheck = (
 	folders: ReadonlyArray<DriftFolder>
 ): Result.Result<DriftCheck, CompileError> =>
 	Result.gen(function* () {
+		const advised = advisedUnder[snapshot.planAdvice]
 		const schema = levelsRoot(snapshot.levels).schema
 		const { objects, statements } = manifestStatements(snapshot)
 		const sources = recordedSources(snapshot)

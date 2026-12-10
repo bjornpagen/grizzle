@@ -1,6 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
+import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import { type EncodeOptions, unwrap } from "#compiler/core/canonical.ts"
 import type { UncheckedDelta, UnitLocalityCondition } from "#compiler/core/causes.ts"
@@ -270,6 +271,14 @@ interface SnapshotMembers<M> {
 	 * installation signals a change of is part of what it is.
 	 */
 	readonly live: LivePlan
+	/**
+	 * Whether the database the installation is deployed to has pg_plan_advice (core/advice.ts PlanAdvice), as its
+	 * installation was compiled under it (physical/ddl/context.ts InstallSettings `planAdvice`), which its every routine
+	 * states by its advice or none: what `grizzle migrate` and the drift check set advice and require the library by,
+	 * and what a login's served prologue enters by (served/forms.ts ServedPrologue `planAdvice`). snapshot.json holds
+	 * it, under the fingerprint.
+	 */
+	readonly planAdvice: PlanAdvice
 }
 
 /**
@@ -341,7 +350,7 @@ export const snapshotRoot = (s: PriorSnapshot): SnapshotRoot => {
  * committed snapshot's members, or, before the first migration, nothing, no level among it. Only a draft reads it;
  * every snapshot a file records holds at least its root (DeploySnapshot).
  */
-export type InstallationState = Omit<DeploySnapshot, "kind" | "levels"> & {
+export type InstallationState = Omit<DeploySnapshot, "kind" | "levels" | "planAdvice"> & {
 	readonly levels: ReadonlyArray<SnapshotLevel>
 }
 
@@ -383,6 +392,7 @@ export interface SnapshotJson {
 	readonly levels: DeploySnapshot["levels"]
 	readonly constraintToLaw: ConstraintLaws
 	readonly live: LivePlan
+	readonly planAdvice: PlanAdvice
 	readonly rosters: Readonly<Record<string, RosterCodes>>
 	readonly derived: FileForm<SnapshotDerived>
 }
@@ -460,6 +470,8 @@ export interface ServedSnapshot {
 	readonly codes: Codebook
 	/** The installation's derived runtime facts, as snapshot.json records them beside its content. */
 	readonly derived: SnapshotDerived
+	/** Whether its database has pg_plan_advice (SnapshotMembers `planAdvice`): what its logins' prologues enter by. */
+	readonly planAdvice: PlanAdvice
 }
 
 /**

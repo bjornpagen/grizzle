@@ -343,7 +343,8 @@ export const sizesOf = (stack: Stack): Sizes => {
 				installationsOf(owned),
 				[succeeded(ownLogin(defined(loginDescOf(desk), "a login built by login(...)")))],
 				[],
-				firstCodebook(rostersOf(owned))
+				firstCodebook(rostersOf(owned)),
+				"pinned"
 			)
 		),
 		"every stack compiles"

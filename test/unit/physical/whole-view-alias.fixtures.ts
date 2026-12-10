@@ -141,7 +141,7 @@ export const installedAndRead = (
 		Result.flatMap(installBasis(owned, codes, installed), (basis) =>
 			installationOver(
 				basis,
-				completeInstallOptions(owned, installationsOf(owned), [login], [], codes),
+				completeInstallOptions(owned, installationsOf(owned), [login], [], codes, "pinned"),
 				silentPhases
 			)
 		),

@@ -274,5 +274,12 @@ export const statementTexts = (owned: {
 export const installedAlone = (owned: Owned): Result.Result<Installation, CompileError> =>
 	compileInstallation(
 		owned,
-		completeInstallOptions(owned, installationsOf(owned), [], [], firstCodebook(rostersOf(owned)))
+		completeInstallOptions(
+			owned,
+			installationsOf(owned),
+			[],
+			[],
+			firstCodebook(rostersOf(owned)),
+			"pinned"
+		)
 	)

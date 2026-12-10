@@ -21,6 +21,7 @@ export default g.defineConfig({
 	installations: () => Promise.resolve({ schemas: [Notes], logins: [Web] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
+	planAdvice: "pinned",
 	connection: Effect.succeed({
 		driver: pgDriver,
 		transport: {

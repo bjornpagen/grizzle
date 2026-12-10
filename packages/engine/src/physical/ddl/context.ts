@@ -7,6 +7,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { type QueryColumns, queryColumns } from "#compiler/analysis/theory/columns.ts"
+import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { type KeyLedger, Refusal } from "#compiler/core/canonical.ts"
 import type { LockOrder } from "#compiler/core/certificate.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
@@ -97,6 +98,12 @@ export interface InstallSettings {
 	readonly extensionSchema: string
 	/** The logins over the schema, each with its roles: the worlds installed beside it. */
 	readonly logins: ReadonlyArray<OwnedLogin>
+	/**
+	 * Whether the database has pg_plan_advice (core/advice.ts PlanAdvice): every routine installed states its advice under
+	 * `pinned` and none under `absent` (physical/install/compile.ts routineUnder), and the snapshot guard refuses a
+	 * session that did not load the library under `pinned` alone (physical/ddl/ledger.ts snapshotGuardDdl).
+	 */
+	readonly planAdvice: PlanAdvice
 }
 
 /** A stored table an extension installs that takes indexes like a table (a stored derived relation's): its fields,
@@ -457,7 +464,7 @@ export class InstallBuilder {
 			{
 				kind: "snapshotGuard",
 				ident: this.qualified("function", identity.snapshotGuard()),
-				ddl: snapshotGuardDdl(this.schema),
+				ddl: snapshotGuardDdl(this.schema, input.settings.planAdvice),
 				reasons: [enforcement(`the snapshot every Db of schema ${input.owned.name} runs against`)],
 				phase: "setup"
 			},

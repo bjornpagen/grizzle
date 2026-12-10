@@ -3,7 +3,8 @@
  * which the snapshot guard reads, and its columns, and the guard itself. The ledger's own statements and its state are
  * the deploy layer's (deploy/ledger/ledger.ts), which reads these.
  */
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { concatNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -224,6 +225,21 @@ const refuseWhen = (condition: Expr, raise: PlStatement): PlStatement => ({
 })
 
 /**
+ * The snapshot guard's refusals of a session by the library it loaded, first in its body, under each PlanAdvice: under
+ * `pinned`, a session that did not load pg_plan_advice (adviceLoaded), whose every statement PostgreSQL would plan by
+ * its own costs; under `absent`, none, the database having no such library to load.
+ */
+const libraryRefusals: { readonly [M in PlanAdvice]: ReadonlyArray<PlStatement> } = {
+	pinned: [
+		refuseWhen(
+			not(adviceLoaded("r2")),
+			raiseAs(adviceUnloadedMessage, sqlstates.grizzleAdviceUnloaded)
+		)
+	],
+	absent: []
+}
+
+/**
  * What the ledger's head says of a Db at a snapshot (snapshotGuardDdl): `admitted`, the latest folder complete and its
  * target the Db's; `migrating`, a folder unfinished; `migrated`, another latest target, or no folder recorded at all.
  */
@@ -255,7 +271,7 @@ const verdictName = "verdict"
  * The guard, `"<schema>".__require_snapshot(fingerprint text) RETURNS void`, reads the session's libraries and the
  * ledger's head as its owner and refuses:
  *
- *   IF NOT EXISTS (pg_plan_advice among the backend's loaded modules) THEN
+ *   IF NOT EXISTS (pg_plan_advice among the backend's loaded modules) THEN   -- under `pinned` alone
  *     RAISE EXCEPTION ... USING ERRCODE = '55Z04';   -- the session plans by no advice (adviceLoaded)
  *   END IF;
  *   verdict := coalesce((SELECT CASE WHEN NOT h.complete THEN 'migrating'
@@ -276,10 +292,15 @@ const verdictName = "verdict"
  * whatever the ledger holds, a whole read of a table of one row, bound and
  * advised as every routine's statement is (sql/bind.ts bindRoutine), where the rule read every folder row and counted
  * each one's files in every Db transaction. Admission (`guard`) and every Db transaction (`enter`) call this one
- * function behind the one fence, so they cannot disagree. The library comes first: a transaction of a session that
- * did not load it runs nothing, and its every statement would be planned, and replanned, by PostgreSQL's costs alone.
+ * function behind the one fence, so they cannot disagree. The library comes first, under an installation whose advice is
+ * `pinned` (core/advice.ts PlanAdvice): a transaction of a session that did not load it runs nothing, and its every
+ * statement would be planned, and replanned, by PostgreSQL's costs alone. Under `absent` the guard reads no library
+ * (libraryRefusals), the database having none.
  */
-export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] => {
+export const snapshotGuardDdl = (
+	schema: string,
+	planAdvice: PlanAdvice
+): readonly [PlFunction, Revoke] => {
 	const fn = snapshotGuardFunction(schema)
 	const fingerprint: Expr = { kind: "plVar", name: "fingerprint" }
 	const verdict: Expr = { kind: "plVar", name: verdictName }
@@ -320,11 +341,7 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 			security: "DEFINER",
 			body: {
 				declare: [{ name: verdictName, type: types.text }],
-				body: [
-					refuseWhen(
-						not(adviceLoaded("r2")),
-						raiseAs(adviceUnloadedMessage, sqlstates.grizzleAdviceUnloaded)
-					),
+				body: concatNonEmpty(libraryRefusals[planAdvice], [
 					{ kind: "assign", target: verdictName, value: read },
 					{
 						kind: "if",
@@ -350,7 +367,7 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 						],
 						else: []
 					}
-				]
+				])
 			}
 		},
 		revokedFromPublic(["EXECUTE"], { kind: "FUNCTION", names: [fn] })

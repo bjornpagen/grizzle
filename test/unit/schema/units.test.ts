@@ -117,7 +117,14 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 					Result.map(
 						compileInstallation(
 							o,
-							completeInstallOptions(o, installationsOf(o), [], [], firstCodebook(rostersOf(o)))
+							completeInstallOptions(
+								o,
+								installationsOf(o),
+								[],
+								[],
+								firstCodebook(rostersOf(o)),
+								"pinned"
+							)
 						),
 						() => o
 					)

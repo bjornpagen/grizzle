@@ -81,7 +81,8 @@ export const aRostersBitsDomainIsCreatedExactlyWhereASetOverItIsTypedBeforeEvery
 							installationsOf(owned),
 							[],
 							[],
-							firstCodebook(rostersOf(owned))
+							firstCodebook(rostersOf(owned)),
+							"pinned"
 						)
 					)
 					const i = compiled.ok ? compiled.value : assert.fail(compiled.error.message)

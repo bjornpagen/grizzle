@@ -142,7 +142,7 @@ export const oracleRanges: Readonly<Record<RangeVariant, SubstrateTemplate<Scrip
 				)
 				return succeeded(
 					compileInstallation(owned, {
-						...installOptions(owned),
+						...installOptions(owned, "pinned"),
 						levels: [identity.schema(parsedSchemaName(schema))],
 						extensions: [],
 						logins: [oracleOwnedLogin(owned.desc)]

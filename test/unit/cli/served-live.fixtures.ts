@@ -124,6 +124,7 @@ export const liveIsTheUnion = (
 					}),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
+				planAdvice: "pinned",
 				connection: Effect.succeed(offlineOwner)
 			}),
 			file

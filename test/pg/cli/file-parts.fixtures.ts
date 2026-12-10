@@ -228,6 +228,7 @@ export const partsCase = (p: PartsCase, c: Case<PartsFeature>) =>
 					installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
 					migrations: "migrations",
 					rolePrefixBytes,
+					planAdvice: "pinned",
 					connection: Effect.succeed({
 						...connectionOf(substrate.cluster, ownerOn(substrate.cluster, w.database)),
 						...placedIn(w)

@@ -399,7 +399,7 @@ export const containmentsOf = (left: MirrorLeft): ReadonlyArray<Statement> =>
 export const installed = (statements: ReadonlyArray<Statement>): Installation => {
 	const relations = [Owner, Item, Note, Profile, Seat] as const
 	const owned = owning(schema("Projections", relations, statements))
-	const result = compileInstallation(owned, installOptions(owned))
+	const result = compileInstallation(owned, installOptions(owned, "pinned"))
 	if (!result.ok) {
 		throw result.error
 	}

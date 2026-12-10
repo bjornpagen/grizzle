@@ -180,7 +180,7 @@ const limitReadsOf = (statement: OperandSelect): number => {
  */
 export const judgedOnce = (c: Budgets, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	/** The delta whose judge reads the limits at several sites: the budgets' added rows, or under `names` the assignments'. */
 	const relation = c.kind === "facts" ? "Budget" : "Assignment"
 	const over = defined(

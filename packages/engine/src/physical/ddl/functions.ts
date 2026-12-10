@@ -1,5 +1,6 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { routineAdviceUnder } from "#compiler/core/advice.ts"
 import type { FunctionNullInput, FunctionVolatility } from "#compiler/core/function.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -32,6 +33,7 @@ import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import type { OwnedFunction } from "#compiler/schema/function-own.ts"
+import { noAdvice } from "#compiler/sql/advice.ts"
 import {
 	type CreateDeclaredFunction,
 	type DeclaredNullInput,
@@ -64,7 +66,7 @@ import { installationTypes } from "#compiler/sql/type-schemas.ts"
  *   arguments' names (schema/function.ts byName), RETURNS <type> | SETOF <row type> LANGUAGE <language> <volatility>
  *   [STRICT, a strict function's] SECURITY DEFINER SET search_path = pg_catalog, <level>[, <installation>], pg_temp
  *   SET pg_plan_advice.advice = '' AS <body>, under no plan advice, its caller's included (sql/print.ts
- *   declaredAdviceClause), the body byte for byte but for each heading it names, which is its row type's name alone, and each variant's
+ *   adviceClause; no SET clause of it under an installation whose advice is `absent`), the body byte for byte but for each heading it names, which is its row type's name alone, and each variant's
  *   spelling, which names the variant's composite and domain alone, the ones the pinned search_path resolves
  *   (sql/print.ts typeOnSearchPath), the installation's types schema on it after the level's wherever a body at a level
  *   below the installation's own names a variant (sql/ast.ts CreateDeclaredFunction `namedAlone`), and which the
@@ -386,7 +388,13 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 						volatility: volatilityClause[fn.desc.volatility],
 						nullInput: nullInputClause[nullInputOf(fn.desc)],
 						namedAlone,
-						body: declaredBody(body)
+						body: declaredBody(body),
+						/** No advice, PostgreSQL's empty advice, set on every call and the caller's given back on return:
+						 * grizzle binds no statement of the application's body, so no advice is its; and the advice a Db
+						 * transaction or a routine is in force under names relations by aliases its own scope minted (`r<n>`),
+						 * which a body may spell too, so an inherited item that met a relation the body reads under the same
+						 * alias would constrain the body's plan by a scan grizzle proved of another statement. */
+						advice: routineAdviceUnder[b.settings.planAdvice](noAdvice)
 					},
 					revokedFromPublic(["ALL"], { kind: "FUNCTION", names: [signature] }),
 					{ kind: "handOverFunction", name: signature, owner: ownerRole }

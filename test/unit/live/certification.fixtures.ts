@@ -259,6 +259,7 @@ export const draftOf = (c: Case, withReads: boolean) =>
 					installations: () => Promise.resolve({ schemas: [built.schema], logins: built.logins }),
 					migrations: "migrations",
 					rolePrefixBytes: 0,
+					planAdvice: "pinned",
 					connection: Effect.succeed(offlineOwner)
 				}),
 				configFile

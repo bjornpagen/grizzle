@@ -253,7 +253,14 @@ export const closedMemberReverseIndexes: ReadonlyArray<ReadonlyArray<string>> = 
 	const installation = succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [], [], firstCodebook(rostersOf(owned)))
+			completeInstallOptions(
+				owned,
+				installationsOf(owned),
+				[],
+				[],
+				firstCodebook(rostersOf(owned)),
+				"pinned"
+			)
 		),
 		"the closed family compiles"
 	)

@@ -209,6 +209,7 @@ export const probedDeploy = (checkout: string, argv: ReadonlyArray<string>) =>
 						`\tinstallations: () => import("./${installationsFile}"),`,
 						'\tmigrations: "migrations",',
 						"\trolePrefixBytes: 0,",
+						'\tplanAdvice: "pinned",',
 						'\tconnection: Effect.die(new Error("the probe connects nowhere"))',
 						"})",
 						""

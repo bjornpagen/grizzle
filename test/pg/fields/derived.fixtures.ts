@@ -791,7 +791,8 @@ export const versionInstallation = (
 				[identity.schema(parsedSchemaName(declared))],
 				logins,
 				[],
-				codes
+				codes,
+				"pinned"
 			)
 		),
 		`the installation of ${declared}`

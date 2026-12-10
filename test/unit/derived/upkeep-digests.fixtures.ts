@@ -120,7 +120,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 			})
 		)
 		return Result.flatMap(ownedInput(schema.extend([middle], "Top", [copiedOnce], [])), (owned) =>
-			compileInstallation(owned, installOptions(owned))
+			compileInstallation(owned, installOptions(owned, "pinned"))
 		)
 	}
 	const copied = queryOver(base).rule((r: RuleValue) => {
@@ -137,7 +137,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	})
 	const top = schema.extend([base], "Top", [derivedBuilder("Copied", copied, [])], [])
 	return Result.flatMap(ownedInput(top), (owned) =>
-		compileInstallation(owned, installOptions(owned))
+		compileInstallation(owned, installOptions(owned, "pinned"))
 	)
 }
 

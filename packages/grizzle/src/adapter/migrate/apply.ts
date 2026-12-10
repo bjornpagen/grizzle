@@ -79,7 +79,7 @@ import {
 	type ParsedTarget
 } from "#adapter/migrate/input.ts"
 
-import { ownSettingsQuery } from "#adapter/admission/roles.ts"
+import { ownSettingsQuery, type StoredSetting } from "#adapter/admission/roles.ts"
 import { toResult } from "#adapter/engine.ts"
 import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import { lockedStep, lockHeld, type TriedLock } from "#adapter/migrate/apply-lock.ts"
@@ -159,6 +159,7 @@ import {
 	folderLawsOf,
 	loadedModuleColumns,
 	planAdviceModule,
+	type PlanAdvice,
 	proofsIdent,
 	proofStatements,
 	replayLocks,
@@ -187,11 +188,12 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  *    drafted; no file controls the transaction itself.
  * 2. The survey step, one flight for every schema under its apply lock: the session's role, the server's settings and whether its backend
  *    loaded pg_plan_advice, its role's own stored settings, then for each schema its owner, its apply lock, its
- *    ledger and its proofs, each statement apart. The session must have loaded the library, by the modules its backend loaded, and its
+ *    ledger and its proofs, each statement apart. Where a schema's snapshot records its planAdvice `pinned`
+ *    (requiredAdvice, libraryRefusal), the session must have loaded the library, by the modules its backend loaded, and its
  *    role must store no session_preload_libraries of its own, so that every login's session, which takes the
  *    database's and the server's, loads it too (AdviceUnloaded, MigratorPreloads): a statement the server plans without
  *    it ignores the advice grizzle carries, and a function's advice is parsed as its CREATE FUNCTION runs only where the
- *    library is loaded. Its answers are judged for each schema in the order given:
+ *    library is loaded. Where it is `absent`, neither is required, and no file's transaction sets advice (`advised`). Its answers are judged for each schema in the order given:
  *    - Identity. Migrations run as the migration identity, which owns the schema: the role that connects, whatever its
  *      name, for neither the snapshot nor the drafted SQL names it. A schema that exists must be the session role's;
  *      one that does not yet is created by the first migration, and so the role's. Anything else is refused.
@@ -659,6 +661,40 @@ const sessionReads = (
 const sessionPreloads = "session_preload_libraries"
 
 /**
+ * The PlanAdvice the survey holds the migration session to: `pinned` where any schema it applies records it
+ * (SnapshotMembers `planAdvice`), whose routines and files set advice the session must plan by; `absent` where none
+ * does.
+ */
+const requiredAdvice = (checked: ReadonlyArray<Checked>): PlanAdvice =>
+	Arr.some(checked, (c) => c.snapshot.planAdvice === "pinned") ? "pinned" : "absent"
+
+/**
+ * The survey's refusal of the migration session by the libraries it loads, under the PlanAdvice it holds it to
+ * (requiredAdvice), from whether its backend loaded pg_plan_advice and its role's own stored
+ * settings: under `pinned`, a session that did not load the library (AdviceUnloaded), then a role that stores its own
+ * session_preload_libraries (MigratorPreloads), none where the session speaks for every login's, a login's own
+ * settings being the snapshot's (admission/roles.ts), none of them this, so its sessions load what the database's
+ * setting and the server's load, as this one does where its role stores none; under `absent`, none, the database
+ * having no such library.
+ */
+const libraryRefusal: {
+	readonly [M in PlanAdvice]: (
+		adviceLoaded: boolean,
+		own: ReadonlyArray<StoredSetting>
+	) => Option.Option<AdviceUnloaded | MigratorPreloads>
+} = {
+	pinned: (adviceLoaded, own) => {
+		const preloads = Arr.filter(own, (setting) => setting.parameter === sessionPreloads)
+		return !adviceLoaded
+			? Option.some(new AdviceUnloaded())
+			: Arr.isReadonlyArrayNonEmpty(preloads)
+				? Option.some(new MigratorPreloads({ settings: preloads }))
+				: Option.none()
+	},
+	absent: () => Option.none()
+}
+
+/**
  * Each schema with where its answers start in the survey step: behind the session's reads, then the reads of the
  * schemas before it.
  */
@@ -800,17 +836,9 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	if (Option.isSome(pages)) {
 		return yield* stopped(pages.value)
 	}
-	if (!adviceLoaded) {
-		return yield* stopped(new AdviceUnloaded())
-	}
-	/**
-	 * The migration role's own session_preload_libraries, none where the session speaks for every login's: a login's
-	 * own settings are the snapshot's (admission/roles.ts), none of them this, so its sessions load what the database's
-	 * setting and the server's load, as this one does where its role stores none.
-	 */
-	const preloads = Arr.filter(own, (setting) => setting.parameter === sessionPreloads)
-	if (Arr.isReadonlyArrayNonEmpty(preloads)) {
-		return yield* stopped(new MigratorPreloads({ settings: preloads }))
+	const library = libraryRefusal[requiredAdvice(checked)](adviceLoaded, own)
+	if (Option.isSome(library)) {
+		return yield* stopped(library.value)
 	}
 	const [sourced] = Arr.filter(checked, (c) => c.decoder.kind === "decoder")
 	const refused =
@@ -1018,6 +1046,22 @@ export const fileSteps = (standing: RecordedStanding, count: number): ReadonlyAr
 
 const adviceStage: FileStage = { kind: "advice" }
 
+/**
+ * A migration file's advice as its transaction sets it (LedgerStatements `advise`, at the `advice` stage), under the
+ * PlanAdvice its schema's snapshot records (SnapshotMembers `planAdvice`): the advice set, under `pinned`; nothing
+ * under `absent`, the database having no pg_plan_advice whose setting it would be.
+ */
+const advised: {
+	readonly [M in PlanAdvice]: (
+		statements: LedgerStatements
+	) => (advice: string) => ReadonlyArray<FileStatement>
+} = {
+	pinned: (statements) => (advice) => [
+		{ stage: adviceStage, statement: adviceSet(statements, advice) }
+	],
+	absent: () => () => []
+}
+
 const lockStage: FileStage = { kind: "lock" }
 
 /** The stage of the bracket's own statements, before a run of a person's statements and after its checks (MigrationStage `bracket`). */
@@ -1054,6 +1098,7 @@ const noLevels: DataStepBracket = dataStepBracket([], [])
 const runFile = (
 	session: MigrationSession,
 	schema: string,
+	planAdvice: PlanAdvice,
 	statements: LedgerStatements,
 	folder: ParsedFolder,
 	file: ParsedFile,
@@ -1067,7 +1112,7 @@ const runFile = (
 	 * it may drop or add to.
 	 */
 	const levels = folder.meta.laws.schemas
-	const advise = (advice: string) => adviceSet(statements, advice)
+	const advise = advised[planAdvice](statements)
 	const statementFailed = (index: number) => (failure: StatementFailure) =>
 		stopped(
 			new StatementFailed({
@@ -1131,12 +1176,12 @@ const runFile = (
 		): ReadonlyArray<FileStatement> =>
 			Arr.map(texts, (sql) => ({ stage, statement: oneShotStatement(sql, []) }))
 		const staged: ReadonlyArray<FileStatement> = [
-			{ stage: adviceStage, statement: advise(file.standing.advice) },
+			...advise(file.standing.advice),
 			...fenceOf(statements, ledger),
 			...Arr.flatMap(steps, (step): ReadonlyArray<FileStatement> => {
 				switch (step.kind) {
 					case "advise":
-						return [{ stage: adviceStage, statement: advise(step.advice) }]
+						return advise(step.advice)
 					case "statement":
 						return [
 							{
@@ -1503,7 +1548,16 @@ const runPlan = Effect.fn("runPlan")(function* (
 		let held: FolderLedger = r.kind === "start" ? ledger : "open"
 		const broken = brokenLaws(r.folder.meta.laws)
 		for (const f of runFiles(r)) {
-			yield* runFile(session, plan.schema, statements, r.folder, f, held, broken)
+			yield* runFile(
+				session,
+				plan.schema,
+				snapshot.planAdvice,
+				statements,
+				r.folder,
+				f,
+				held,
+				broken
+			)
 			held = "open"
 			ledger = "installed"
 		}

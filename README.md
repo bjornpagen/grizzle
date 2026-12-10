@@ -151,6 +151,8 @@ export default g.defineConfig({
 	installations: () => import("./src/installations.ts"),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
+	/** The database loads pg_plan_advice: every statement is planned as grizzle proved it. */
+	planAdvice: "pinned",
 	/** Where `grizzle migrate` connects, as the role that owns the schema. */
 	connection: Effect.sync(() => ({
 		driver: pgDriver,
@@ -1117,9 +1119,10 @@ interrupted. See [docs/operations.md "Migrations"](docs/operations.md#migrations
 
 ### Configuration and transports
 
-`g.defineConfig` takes four required settings and no others: `installations` (lazy import of `{ schemas, logins }`),
+`g.defineConfig` takes five required settings and no others: `installations` (lazy import of `{ schemas, logins }`),
 `migrations` (directory path), `rolePrefixBytes` (max bytes of any deployment's role prefix, `0` when every one is at
-its stems), and `connection` (Effect yielding the owner's `driver`, `database`, `roleSpace`, `role` and `transport`,
+its stems), `planAdvice` (`"pinned"` where the database loads pg_plan_advice, `"absent"` where its host offers no such
+library; see [docs/operations.md "Plan advice"](docs/operations.md#plan-advice)), and `connection` (Effect yielding the owner's `driver`, `database`, `roleSpace`, `role` and `transport`,
 which holds its credential, executed only by connecting commands).
 
 Both `connection` and `gRuntime.DbLayer.make` accept three transports, and state their installation's `roleSpace`:

@@ -62,7 +62,7 @@ const install = (c: DigestCase) => {
 				})
 	return Result.flatMap(
 		Result.flatMap(parseSchemaInput(schema("OneDigest", [T], [])), ownInput),
-		(owned) => compileInstallation(owned, installOptions(owned))
+		(owned) => compileInstallation(owned, installOptions(owned, "pinned"))
 	)
 }
 

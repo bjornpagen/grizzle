@@ -216,7 +216,7 @@ export const lawOf = (
 export const entries = (desc: SchemaDesc): ReadonlyArray<Result.Result<unknown, CompileError>> => [
 	ownedInput(desc),
 	Result.flatMap(ownedInput(desc), (owned) => checkedSchema(owned)),
-	Result.flatMap(ownedInput(desc), (o) => compileInstallation(o, installOptions(o)))
+	Result.flatMap(ownedInput(desc), (o) => compileInstallation(o, installOptions(o, "pinned")))
 ]
 
 /** Every entry that reads a schema refuses it alike: the refusal, at each. */

@@ -426,7 +426,9 @@ export const checkShape = (s: Shape): void => {
 	const model = modelOf(desc)
 	assertWellFormed(model)
 	const owned = owning(desc)
-	assertReferencesServed(succeeded(compileInstallation(owned, installOptions(owned))).statements)
+	assertReferencesServed(
+		succeeded(compileInstallation(owned, installOptions(owned, "pinned"))).statements
+	)
 	assertThat(
 		foreignKeyShapes(model),
 		multisetOf(expectedForeignKeys(s)),

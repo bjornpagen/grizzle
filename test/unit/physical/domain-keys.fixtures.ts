@@ -40,7 +40,7 @@ const Docs = schema("Docs", [Doc], [])
 export const installDocs = (requests: ReadonlyArray<AccessIndexRequest>) => {
 	const owned = owning(Docs)
 	return compileInstallation(owned, {
-		...installOptions(owned),
+		...installOptions(owned, "pinned"),
 		extensions: [requesting(requests)]
 	})
 }

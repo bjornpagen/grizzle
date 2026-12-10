@@ -86,7 +86,7 @@ const rowArmsOf = (q: InferredQuery): number => {
 export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const built = schemaOf(shape)
 	const owned = owning(built)
-	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	const laws = succeeded(testArtifacts(built, testCompile)).laws
 	const proofs = lawProofs(laws.theory)
 	for (const rule of laws.rules) {

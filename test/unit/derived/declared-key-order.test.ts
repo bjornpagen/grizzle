@@ -53,7 +53,7 @@ export const aKeyLawOverAStoredDerivedRelationIsHeldByAnIndexInTheLawsOrder = pr
 			Effect.sync(() => {
 				const owned = owning(schemaOf(order))
 				const installation = succeeded(
-					compileInstallation(owned, installOptions(owned)),
+					compileInstallation(owned, installOptions(owned, "pinned")),
 					"the installation compiles"
 				)
 				const placed = installation.checked.canonicalOf("Placed")
@@ -101,7 +101,7 @@ export const aKeyLawOverAStoredDerivedRelationsTextOfNoByteBoundIsRefusedAsUnrep
 			check: (_, c: Case<TextFeature>) => (text) =>
 				Effect.sync(() => {
 					const owned = owning(textSchemaOf(text))
-					const compiled = compileInstallation(owned, installOptions(owned))
+					const compiled = compileInstallation(owned, installOptions(owned, "pinned"))
 					c.note(`value ${text}`)
 					if (text === "bounded") {
 						succeeded(compiled, "a key law over a bounded text installs")

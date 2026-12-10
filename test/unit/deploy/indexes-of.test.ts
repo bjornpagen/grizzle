@@ -76,7 +76,8 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 							installationsOf(owned),
 							[],
 							[],
-							firstCodebook(rostersOf(owned))
+							firstCodebook(rostersOf(owned)),
+							"pinned"
 						)
 					)
 				)

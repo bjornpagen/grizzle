@@ -147,7 +147,8 @@ export const readingsOf = (c: MembershipCase, written: Written): Readings => {
 				installationsOf(owned),
 				[login],
 				[],
-				firstCodebook(rostersOf(owned))
+				firstCodebook(rostersOf(owned)),
+				"pinned"
 			)
 		)
 	)

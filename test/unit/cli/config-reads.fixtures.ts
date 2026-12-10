@@ -95,6 +95,7 @@ export default g.defineConfig({
 	installations: () => Promise.resolve({ schemas: [Book], logins: [App] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
+	planAdvice: "pinned",
 	connection: Effect.die(new Error("grizzle generate connects to nothing"))
 })
 `

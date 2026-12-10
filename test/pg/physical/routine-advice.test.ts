@@ -53,7 +53,7 @@ export const aRoutineIsPlannedUnderItsOwnAdviceInEveryCall = property.explore(ro
 })
 
 /**
- * An application's declared function runs under no advice, its caller's included (sql/print.ts declaredAdviceClause):
+ * An application's declared function runs under no advice, its caller's included (physical/ddl/functions.ts, sql/print.ts adviceClause):
  * grizzle proves no plan of its body, and a body that reads a relation under an alias a scope mints, `r1`, would
  * otherwise be planned under an item of the calling transaction's advice of that alias. Each case, inside one owner
  * transaction of the shared clone that rolls back: a declared SQL function whose body reads pg_class as `r1` and answers
@@ -81,7 +81,7 @@ export const aDeclaredFunctionIsPlannedUnderNoAdvice = property.explore(declared
 	kills: [
 		{
 			file: "packages/engine/src/sql/print.ts",
-			original: `.join(", ")}\${declaredAdviceClause}\`\n`,
+			original: `.join(", ")}\${adviceClause(fn.advice)}\`\n`,
 			replacement: `.join(", ")}\`\n`,
 			why: "A declared function plans its body under its caller's advice, whose items name relations by the aliases a grizzle scope mints, so a body that reads one under the same alias is held to a scan grizzle proved of another statement; the property fails, the function seeing the caller's advice."
 		}

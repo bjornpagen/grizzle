@@ -212,7 +212,8 @@ export const installedWork = (
 				[identity.schema(parsedSchemaName("membership"))],
 				[],
 				[],
-				firstCodebook(rostersOf(owned))
+				firstCodebook(rostersOf(owned)),
+				"pinned"
 			)
 		)
 	)

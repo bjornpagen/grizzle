@@ -18,6 +18,7 @@ import type { FromSource, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { owning } from "#test/support/policy.ts"
+import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
 /** Whose head a case's clocks stamp: the unit's every relation of it shares, or each clock its own child's. */
 type Scope = "unit" | "child"
@@ -138,7 +139,7 @@ const storedReadOf = (
 /** Every read of a head's table in a routine `shape`'s installation creates, at any depth of its body. */
 export const headReadsOf = (shape: Shape): ReadonlyArray<HeadRead> => {
 	const owned = owning(schemaOf(shape))
-	const { statements } = succeeded(compileInstallation(owned, installOptions(owned)))
+	const { statements } = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	const heads = headsIn(statements)
 	return Arr.flatMap(statements, (s) => {
 		if (s.kind !== "createFunction") {
@@ -158,7 +159,7 @@ export const headReadsOf = (shape: Shape): ReadonlyArray<HeadRead> => {
 						routine: s.name.name,
 						alias: read.alias,
 						key: head.value.key,
-						advice: s.advice
+						advice: pinnedAdvice(s.advice)
 					})
 				}
 				return source

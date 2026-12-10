@@ -167,7 +167,7 @@ const capturesOf = (installation: Installation): ReadonlyArray<string> =>
 /** `shape`'s installation under its first spelling, its readers named in T's heading's order. */
 export const installedShape = (shape: Shape): Installation => {
 	const owned = owning(schemaOf(shape, readerNames.slice(0, shape.read)))
-	return succeeded(compileInstallation(owned, installOptions(owned)))
+	return succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 }
 
 /**
@@ -178,7 +178,10 @@ export const respelled = (shape: Shape, note: (r: Reached) => void): void => {
 	note(shape.read === 2 ? "two readers" : "three readers")
 	const [first, ...others] = Arr.map(spellingsOf(shape), (spelling) => {
 		const owned = owning(schemaOf(shape, spelling))
-		return { spelling, installation: succeeded(compileInstallation(owned, installOptions(owned))) }
+		return {
+			spelling,
+			installation: succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
+		}
 	})
 	assert.ok(first !== undefined, "a spelling")
 	const nettings = nettingsOf(first.installation)

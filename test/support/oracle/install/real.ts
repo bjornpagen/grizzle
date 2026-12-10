@@ -226,7 +226,8 @@ const build = (input: FixtureSchema, options: RealPlanOptions): RealInstallPlan 
 			installationsOf(declared),
 			[],
 			options.extensions,
-			options.codes
+			options.codes,
+			"pinned"
 		)
 	)
 	if (!compiled.ok) {

@@ -68,7 +68,7 @@ export const strBytesMeetsATextAByteBoundRefinesMeetsEveryTextItsPatternMeetsAnd
 				]
 				const installation = succeeded(
 					Result.flatMap(ownedInput(schema("Meets", [A, B], statements, [])), (owned) =>
-						compileInstallation(owned, installOptions(owned))
+						compileInstallation(owned, installOptions(owned, "pinned"))
 					),
 					"the containment compiles"
 				)

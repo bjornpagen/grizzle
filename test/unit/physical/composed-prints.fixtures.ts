@@ -117,7 +117,7 @@ export const printsAt = (shape: Shape) =>
 	Effect.gen(function* () {
 		const owned = owning(schemaOf(shape))
 		const [, counts] = yield* everyCallCount(
-			Effect.sync(() => succeeded(compileInstallation(owned, installOptions(owned)))),
+			Effect.sync(() => succeeded(compileInstallation(owned, installOptions(owned, "pinned")))),
 			(file) => file === counted
 		)
 		const callsOf = (name: string): number =>

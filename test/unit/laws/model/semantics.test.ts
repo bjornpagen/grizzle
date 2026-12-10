@@ -89,7 +89,7 @@ export const aSchemaThatStatesNoLawCompilesRostersAndClosedRelationsToNaturalsLa
 					)
 					assert.deepEqual([m.constraints, m.migrationLaws], [[], []])
 					const owned = owning(desc)
-					succeeded(compileInstallation(owned, installOptions(owned)))
+					succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 				})
 			}),
 		oracle: {

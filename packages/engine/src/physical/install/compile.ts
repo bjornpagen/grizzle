@@ -4,6 +4,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { installationOrder } from "#compiler/analysis/isolation/borrows.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
+import { type PlanAdvice, routineAdviceUnder } from "#compiler/core/advice.ts"
 import { catchRefusal, KeyLedger, unwrap } from "#compiler/core/canonical.ts"
 import type { InstalledWrite, LockOrder } from "#compiler/core/certificate.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
@@ -116,17 +117,19 @@ export interface InstallOptions extends InstallSettings {
 }
 
 /** The options of a fresh installation of `owned` under its declared name's identity, owned.installation, with the
- * vector extension in vector_ext and btree_gist in public (the local cluster's), no login, no extension beyond the
+ * vector extension in vector_ext and btree_gist in public (the local cluster's), on a database whose plan advice is
+ * `planAdvice`, no login, no extension beyond the
  * built-in ones, and the first codebook, each roster's handles numbered from 0 with no hole. A caller that targets
  * another schema, installs logins, adds extensions or compiles for an installation with a history of codes states them
  * over these. */
-export const installOptions = (owned: Owned): InstallOptions => {
+export const installOptions = (owned: Owned, planAdvice: PlanAdvice): InstallOptions => {
 	const fresh = freshPlanSettings(owned)
 	return {
 		levels: fresh.levels,
 		vectorSchema: fresh.vectorSchema,
 		extensionSchema: "public",
 		logins: fresh.logins,
+		planAdvice,
 		extensions: [],
 		codes: firstCodebook(rostersOf(owned))
 	}
@@ -384,7 +387,8 @@ export const admittedSettings = (
 		levels: options.levels,
 		vectorSchema: options.vectorSchema,
 		extensionSchema: options.extensionSchema,
-		logins: options.logins
+		logins: options.logins,
+		planAdvice: options.planAdvice
 	}
 	for (const [what, name] of [
 		["vector schema", settings.vectorSchema],
@@ -661,7 +665,10 @@ export const installationOfPlan = (
 				return [
 					fn,
 					{
-						fn: { ...bound.fn, advice: printAdvice(resolved) },
+						fn: {
+							...bound.fn,
+							advice: routineAdviceUnder[settings.planAdvice](printAdvice(resolved))
+						},
 						reading: asked.kind === "bound" ? "keyed" : "whole",
 						plan: resolved
 					}

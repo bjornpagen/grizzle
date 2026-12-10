@@ -141,6 +141,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 							installations: () => Promise.resolve({ schemas: [Box], logins: [app, ...psql] }),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
+							planAdvice: "pinned",
 							connection: Effect.succeed(offlineOwner)
 						}),
 						file

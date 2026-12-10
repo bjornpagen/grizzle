@@ -146,7 +146,7 @@ export const textInstallation = (s: ReturnType<typeof dictionarySchema>, schemaN
 	Effect.gen(function* () {
 		const owned = owning(s.value)
 		const real = compileInstallation(owned, {
-			...installOptions(owned),
+			...installOptions(owned, "pinned"),
 			levels: [identity.schema(parsedSchemaName(schemaName))]
 		})
 		if (!real.ok) {

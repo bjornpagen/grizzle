@@ -264,6 +264,7 @@ export const configOf = (
 		installations: () => Promise.resolve(installed),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
+		planAdvice: "pinned",
 		connection
 	}
 }

@@ -5,6 +5,7 @@
  * the runtime binds that text by the names the ledger numbers it by (plan/runtime.ts).
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { PlanAdvice } from "#compiler/core/advice.ts"
 
 /**
  * A statement's parameters by name, in their order $1 to $n: the number each takes in the statement's text (`number`),
@@ -34,15 +35,32 @@ export const parameters = <P extends string>(
 })
 
 /**
- * The parameters of a Db transaction's prologue entry (deploy/ledger/ledger.ts LedgerStatements `enter`): the Db's
- * snapshot fingerprint, the session's secret and the Db's claims, which the claims' entry enters under it, the role it
- * enters, and the plan advice of everything the transaction sends.
+ * The parameters of a Db transaction's prologue entry (deploy/ledger/ledger.ts enterQuery) under each PlanAdvice of its
+ * installation: the Db's snapshot fingerprint, the session's secret and the Db's claims, which the claims' entry enters
+ * under it, the role it enters, and, under `pinned` alone, the plan advice of everything the transaction sends, which
+ * an entry under `absent` sets nowhere.
  */
-export const enterParameters = parameters(["snapshot", "secret", "claims", "role", "advice"])
+export const enterParameters = {
+	pinned: parameters(["snapshot", "secret", "claims", "role", "advice"]),
+	absent: parameters(["snapshot", "secret", "claims", "role"])
+} as const
+
+/** The names of a prologue entry's parameters, every one a `pinned` entry takes (enterParameters). */
+export type EnterName = ParameterName<typeof enterParameters.pinned>
+
+/** Each PlanAdvice's binder of a prologue entry's values (enterParameters), from a record of every one by name. */
+const enterBinders: {
+	readonly [M in PlanAdvice]: <V>(values: { readonly [K in EnterName]: V }) => ReadonlyArray<V>
+} = {
+	pinned: (values) => enterParameters.pinned.bind(values),
+	absent: (values) => enterParameters.absent.bind(values)
+}
 
 /**
- * The values a Db transaction's prologue entry is sent, $1 to $5, from a record of them by name (enterParameters):
- * what the wire binds the served prologue's text by (adapter/wire/batch.ts enterOf).
+ * The values a Db transaction's prologue entry of an installation under `planAdvice` is sent, $1 to $n, from a record
+ * of them by name (enterParameters): what the wire binds the served prologue's text by (adapter/wire/batch.ts enterOf).
  */
-export const enterValues: StatementParameters<ParameterName<typeof enterParameters>>["bind"] =
-	enterParameters.bind
+export const enterValues = <V>(
+	planAdvice: PlanAdvice,
+	values: { readonly [K in EnterName]: V }
+): ReadonlyArray<V> => enterBinders[planAdvice](values)

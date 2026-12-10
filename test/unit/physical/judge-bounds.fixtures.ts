@@ -252,7 +252,7 @@ export type Feature =
  */
 export const judged = (shape: Shape, note: (f: Feature) => void): void => {
 	const owned = owning(shapes[shape]())
-	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	assert.ok(
 		Arr.every(installation.laws.rules, (r) => r.rule.kind !== "whole"),
 		"every rule over the learner's relations is probed"

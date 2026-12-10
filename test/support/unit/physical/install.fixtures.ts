@@ -53,7 +53,10 @@ export const loginOver = (desc: DecodedSchemaDesc): OwnedLogin =>
 export const installed = (desc: SchemaDesc): Installation => {
 	const owned = owning(desc)
 	return succeeded(
-		compileInstallation(owned, { ...installOptions(owned), logins: [loginOver(owned.desc)] })
+		compileInstallation(owned, {
+			...installOptions(owned, "pinned"),
+			logins: [loginOver(owned.desc)]
+		})
 	)
 }
 

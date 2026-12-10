@@ -204,7 +204,7 @@ const installedText = (value: Parameters<typeof ownedInput>[0]): string => {
 	const owned = succeeded(ownedInput(value))
 	return Arr.join(
 		Arr.map(
-			succeeded(compileInstallation(owned, installOptions(owned))).statements,
+			succeeded(compileInstallation(owned, installOptions(owned, "pinned"))).statements,
 			printStatement
 		),
 		"\n"
@@ -235,7 +235,7 @@ export const noKeyHoldsAnExactFieldWhoseRefusalNamesItsPrecisionAndOneBesideItsK
 							case "in a candidate key": {
 								const error = refused(
 									Result.flatMap(ownedInput(declaredSchema(carrier, placement)), (owned) =>
-										compileInstallation(owned, installOptions(owned))
+										compileInstallation(owned, installOptions(owned, "pinned"))
 									),
 									"UnrepresentableKey",
 									shown

@@ -134,7 +134,7 @@ export const computedLookup = (read: ComputedRead): AccessIndexRequest => {
 export const installPeople = (requests: ReadonlyArray<AccessIndexRequest>) => {
 	const owned = owning(People)
 	return compileInstallation(owned, {
-		...installOptions(owned),
+		...installOptions(owned, "pinned"),
 		extensions: [requesting(requests)]
 	})
 }

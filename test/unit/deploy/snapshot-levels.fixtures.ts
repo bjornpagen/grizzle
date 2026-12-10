@@ -171,7 +171,14 @@ export const installationOf = (s: AnySchema): Installation => {
 	return succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [], [], firstCodebook(rostersOf(owned)))
+			completeInstallOptions(
+				owned,
+				installationsOf(owned),
+				[],
+				[],
+				firstCodebook(rostersOf(owned)),
+				"pinned"
+			)
 		)
 	)
 }

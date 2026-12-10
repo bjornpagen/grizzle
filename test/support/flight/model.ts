@@ -39,6 +39,7 @@ import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import {
+	enterStatement,
 	fileNameDomainDdl,
 	headTable,
 	type LedgerStatements,
@@ -131,7 +132,7 @@ const frameOf = (name: FrameName, prologue: Prologue): Frame => {
  * EXECUTE on the guard.
  */
 export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgStatement> => {
-	const [guard, revoke] = snapshotGuardDdl(schema)
+	const [guard, revoke] = snapshotGuardDdl(schema, "pinned")
 	const text = (statement: SqlStatement): string => {
 		const e = emit(statement, emptyNameMap, costChosen)
 		if (!e.ok) {
@@ -187,21 +188,28 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
  * (pool/registry.ts).
  */
 export const ledgerPrologue = (
-	ledger: Pick<LedgerStatements, "seal" | "fence" | "enter">,
+	schema: string,
+	ledger: Pick<LedgerStatements, "seal" | "fence">,
 	role: string,
 	claims: string,
 	snapshot: SchemaFingerprint
-): Prologue =>
-	prologueOf(
+): Prologue => {
+	const enter = enterStatement(schema, "pinned")
+	if (!enter.ok) {
+		throw new Error(`the prologue entry of ${schema}: ${enter.error.message}`)
+	}
+	return prologueOf(
 		{
 			seal: ledger.seal.text,
 			fence: prepared(ledger.fence),
-			enter: prepared(ledger.enter)
+			enter: prepared(enter.value),
+			planAdvice: "pinned"
 		},
 		role,
 		claims,
 		snapshot
 	)
+}
 
 /** The prologue of a framed call over the fence `fenceSql` installs in `schema`. */
 export const prologueIn = (schema: string): Prologue => {
@@ -209,7 +217,7 @@ export const prologueIn = (schema: string): Prologue => {
 	if (!ledger.ok) {
 		throw new Error(`the ledger statements of ${schema}: ${ledger.error.message}`)
 	}
-	return ledgerPrologue(ledger.value, "none", "", flightSnapshot)
+	return ledgerPrologue(schema, ledger.value, "none", "", flightSnapshot)
 }
 
 /**

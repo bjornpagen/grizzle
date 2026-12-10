@@ -215,7 +215,7 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 	timed(`${f.label} laws`, () => ok(compileLaws(owned, { kind: "planned" }), "laws"))
 	/** A fresh installation's codes: every roster's handles in declared order. */
 	const codes = firstCodebook(rostersOf(owned))
-	const base = { ...completeInstallOptions(owned, [installedAt], [], [], codes), owner }
+	const base = { ...completeInstallOptions(owned, [installedAt], [], [], codes, "pinned"), owner }
 	const programsGiven = f.programs
 	const plan =
 		programsGiven === undefined

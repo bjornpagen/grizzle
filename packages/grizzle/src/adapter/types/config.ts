@@ -1,7 +1,7 @@
 import type { Effect, FileSystem, Path, Redacted } from "effect"
 import type { CredentialFailure } from "#adapter/errors/credential.ts"
 import type { DbConnection } from "#adapter/types/layer.ts"
-import type { AnyLogin, AnySchema } from "#compiler/plan/common.ts"
+import type { AnyLogin, AnySchema, PlanAdvice } from "#compiler/plan/common.ts"
 
 /**
  * How one login of an installation signs in to its cluster, which `grizzle migrate` sets on the login's role after every
@@ -68,15 +68,15 @@ export interface Installations {
  *
  * Every setting is required, and nothing else is configurable: grizzle chooses no directory and takes no setting from
  * the environment. A configuration names the module of its installations, its schemas and its logins (and through them
- * every role and workload), the migrations directory, the longest role prefix an installation is under and where
- * migrate, drift, roles and uninstall connect:
+ * every role and workload), the migrations directory, the longest role prefix an installation is under, whether its
+ * database has pg_plan_advice, and where migrate, drift, roles and uninstall connect:
  *
  *     import * as g from "@bjornpagen/grizzle"
  *     import { connection } from "./src/connection.ts"
  *
  *     export default g.defineConfig({
  *         installations: () => import("./src/installations.ts"),
- *         migrations: "migrations", rolePrefixBytes: 0, connection
+ *         migrations: "migrations", rolePrefixBytes: 0, planAdvice: "pinned", connection
  *     })
  *
  * The configuration module imports no schema: `grizzle migrate`, `grizzle drift`, `grizzle roles`, `grizzle uninstall`
@@ -105,6 +105,26 @@ export interface GrizzleConfig {
 	 * before anything is written, and every command that calls `connection` refuses one whose role space's prefix is longer.
 	 */
 	readonly rolePrefixBytes: number
+	/**
+	 * Whether the database every installation of this configuration is deployed to has pg_plan_advice, a fact of its
+	 * deployment (engine core/advice.ts PlanAdvice), stated, never defaulted:
+	 *
+	 * - `"pinned"`: it loads pg_plan_advice, by shared_preload_libraries or the database's session_preload_libraries,
+	 *   and every statement grizzle sends is planned under the advice its compiler proved: every routine `grizzle
+	 *   generate` drafts sets its own, every Db transaction and migration file its own, and `grizzle migrate` refuses a
+	 *   session or database that does not load it;
+	 * - `"absent"`: it has no pg_plan_advice (a host that offers no such library), so generate drafts no routine's SET
+	 *   clause of it and a snapshot guard that reads no loaded module, no transaction sets advice, migrate does not
+	 *   require it, ensureDatabase and copyDatabase do not preload it, and PostgreSQL plans every statement by its own
+	 *   costs. Advice is speed, never correctness: every check, law and refusal stands alike.
+	 *
+	 * generate records it in the committed snapshot, which migrate, drift and every Db act by; ensureDatabase and
+	 * copyDatabase, which read no snapshot, act by this setting.
+	 *
+	 * grizzle assumes pg_plan_advice; `"absent"` serves a host that lacks it until it offers it. Turning it back to
+	 * `"pinned"` is a change `grizzle generate` drafts as the migration that sets every routine's advice again.
+	 */
+	readonly planAdvice: PlanAdvice
 	/**
 	 * Where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle uninstall` connect, and under which role
 	 * space (its `roleSpace`): an Effect each of them runs once, under the command line's FileSystem, Path and

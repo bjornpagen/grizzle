@@ -65,7 +65,7 @@ const packsOf = (
 	marks: ReadonlyArray<number | undefined>
 ): Readonly<{ packs: Readonly<Record<GridArray, PackConstant>>; cells: ReadonlyArray<bigint> }> => {
 	const owned = owning(gridSchemaOf(marks))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	const grid = installation.names.closed("Grid")
 	const packOf = (name: string): PackConstant =>
 		defined(

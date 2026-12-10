@@ -53,7 +53,8 @@ export const anInstallationPrintsNoneOfItsRoutinesPlannedQueries = property.exha
 					installationsOf(owned),
 					[],
 					[],
-					firstCodebook(rostersOf(owned))
+					firstCodebook(rostersOf(owned)),
+					"pinned"
 				)
 				const [installation, counted] = yield* callCounts(
 					Effect.sync(() => compileInstallation(owned, options)),

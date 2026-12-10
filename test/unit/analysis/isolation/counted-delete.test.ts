@@ -91,6 +91,7 @@ export const aCountedMembersDeleteFromAnArrayIsServedBorrowingItsUnitsAtTheFacts
 							installations: () => Promise.resolve({ schemas: [Shop], logins: [app] }),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
+							planAdvice: "pinned",
 							connection: Effect.succeed(offlineOwner)
 						}),
 						file

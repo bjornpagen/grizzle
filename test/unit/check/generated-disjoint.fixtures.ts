@@ -75,7 +75,7 @@ export const installedCase = (c: DisjointCase): Result.Result<Installation, Comp
 			[]
 		)
 	)
-	return compileInstallation(owned, installOptions(owned))
+	return compileInstallation(owned, installOptions(owned, "pinned"))
 }
 
 /** The characters the drawn languages tell apart: a capital, a small letter, a digit and a letter of two bytes. */

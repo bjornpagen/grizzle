@@ -65,7 +65,7 @@ const schemaOf = (map: TextMap, name: string) => {
 const indexesUnder = (map: TextMap, name: string): ReadonlyArray<CreateIndex> => {
 	const owned = owning(schemaOf(map, name))
 	const installation = succeeded(
-		compileInstallation(owned, installOptions(owned)),
+		compileInstallation(owned, installOptions(owned, "pinned")),
 		`the box installed under ${name}`
 	)
 	return Arr.flatMap(installation.statements, (s) => (s.kind === "createIndex" ? [s] : []))

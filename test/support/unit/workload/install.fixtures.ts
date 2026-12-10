@@ -37,7 +37,7 @@ const installWith = (
 	physical: WorkloadPhysical
 ): Result.Result<Installation, CompileError> => {
 	const owned = owning(schema)
-	return compileInstallation(owned, withWorkload(installOptions(owned), physical))
+	return compileInstallation(owned, withWorkload(installOptions(owned, "pinned"), physical))
 }
 
 /** The installation of `schema` serving `programs` as generate drafts it (fixtures.ts servedOf), or its refusal. */

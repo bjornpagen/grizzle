@@ -421,7 +421,9 @@ export const checkShape = (s: Shape): void => {
 	const model = modelOf(desc)
 	assertWellFormed(model)
 	const owned = owning(desc)
-	assertReferencesServed(succeeded(compileInstallation(owned, installOptions(owned))).statements)
+	assertReferencesServed(
+		succeeded(compileInstallation(owned, installOptions(owned, "pinned"))).statements
+	)
 	assertThat(
 		foreignKeyShapes(model),
 		multisetOf(expectedForeignKeys(s)),
@@ -567,7 +569,7 @@ export const checkDisjoint = (d: Disjoint): void => {
 	assertWellFormed(model)
 	const owned = owning(desc)
 	assertColumnsBeforeConstraints(
-		succeeded(compileInstallation(owned, installOptions(owned))).statements
+		succeeded(compileInstallation(owned, installOptions(owned, "pinned"))).statements
 	)
 	const families = model.families
 	assert.equal(families.length, d.length, "one family per counted statement")

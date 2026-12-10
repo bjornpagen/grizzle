@@ -1,9 +1,11 @@
 /** What the property of advice.test.ts reads: its space of plans, PostgreSQL's reading of an advice string, and the
  * advice a plan states, each its own implementation. */
 
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
+import type { Advice, RoutineAdvice } from "#compiler/core/advice.ts"
 import type { IndexMethod } from "#compiler/core/identity.ts"
 import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
@@ -500,3 +502,12 @@ export const statedAtoms = (plan: ReadPlan<IndexRef>): ReadonlyArray<Atom> =>
 			)
 		]
 	})
+
+/**
+ * The advice a routine of an installation compiled under `pinned` states (core/advice.ts RoutineAdvice): its Advice,
+ * which every routine of such an installation holds; a routine under no advice is a defect of the case's compile.
+ */
+export const pinnedAdvice = (advice: RoutineAdvice): Advice =>
+	typeof advice === "string"
+		? advice
+		: defect("a routine of a pinned installation states its advice")

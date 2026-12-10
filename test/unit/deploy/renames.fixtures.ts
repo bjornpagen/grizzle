@@ -618,7 +618,14 @@ export const draft = (previous: PriorSnapshot, subject: Subject, declared: Decla
 	const installation = succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), subject.logins, [], codes.value)
+			completeInstallOptions(
+				owned,
+				installationsOf(owned),
+				subject.logins,
+				[],
+				codes.value,
+				"pinned"
+			)
 		)
 	)
 	const drafted = draftMigration({

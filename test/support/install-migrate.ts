@@ -1006,6 +1006,7 @@ export const generatedDrafting = (
 					installations: () => Promise.resolve(installations),
 					migrations: "migrations",
 					rolePrefixBytes: 0,
+					planAdvice: "pinned",
 					connection: Effect.succeed(offlineOwner)
 				}),
 				generatedConfig

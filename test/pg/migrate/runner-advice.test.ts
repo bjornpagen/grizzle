@@ -200,7 +200,7 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\t\t\t{ stage: adviceStage, statement: advise(file.standing.advice) },\n",
+				original: "\t\t\t...advise(file.standing.advice),\n",
 				replacement: "",
 				why: "A file's transaction no longer opens with its advice: its data steps are planned by PostgreSQL's costs alone, under no advice of the plans its record holds."
 			},

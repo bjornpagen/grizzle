@@ -252,7 +252,7 @@ export const checksIn = (shape: Shape, name: string): LawChecks => {
 		succeeded(
 			compileInstallation(
 				owned,
-				completeInstallOptions(owned, levels, [], [], firstCodebook(rostersOf(owned)))
+				completeInstallOptions(owned, levels, [], [], firstCodebook(rostersOf(owned)), "pinned")
 			)
 		)
 	)

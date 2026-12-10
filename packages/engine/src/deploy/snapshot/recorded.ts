@@ -73,7 +73,8 @@ export const declaredHeader = (fn: CreateDeclaredFunction): DeclaredHeader => ({
 	language: fn.language,
 	volatility: fn.volatility,
 	nullInput: fn.nullInput,
-	namedAlone: fn.namedAlone
+	namedAlone: fn.namedAlone,
+	advice: fn.advice
 })
 
 /**

@@ -127,7 +127,10 @@ const rolesOf = (compiled: SnapshotCompiled): ReadonlyArray<RoleCalls> => {
 		}
 		return {
 			name: role.schema.desc.name,
-			session: { seal: sealQuery(schema), prologue: enterQuery(schema) },
+			session: {
+				seal: sealQuery(schema),
+				prologue: enterQuery(schema, compiled.snapshot.planAdvice)
+			},
 			members: Arr.map(role.workload, (form) => [form.name, memberCall(form)] as const)
 		}
 	})

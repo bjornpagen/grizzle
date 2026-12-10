@@ -95,6 +95,7 @@ export default g.defineConfig({
 	installations: () => Promise.resolve({ schemas: [shop], logins: [server] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
+	planAdvice: "pinned",
 	connection: Effect.die(new Error("generate never connects"))
 })
 `

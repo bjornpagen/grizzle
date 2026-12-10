@@ -728,7 +728,7 @@ const drafting = (
 	const installation = succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value)
+			completeInstallOptions(owned, installationsOf(owned), [], [], codes.value, "pinned")
 		)
 	)
 	const draft = draftMigration({
@@ -748,7 +748,14 @@ const freshOfDeclaration = (d: Declaration): DeploySnapshot => {
 	const installation = succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [], [], firstCodebook(rostersOf(owned)))
+			completeInstallOptions(
+				owned,
+				installationsOf(owned),
+				[],
+				[],
+				firstCodebook(rostersOf(owned)),
+				"pinned"
+			)
 		)
 	)
 	const draft = draftMigration({

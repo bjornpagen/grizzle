@@ -164,7 +164,7 @@ const schemaOf = (s: LawShape) => {
 /** The shape's installation, as the fresh-install compiler compiles it. */
 export const installationOf = (s: LawShape): Installation => {
 	const owned = owning(schemaOf(s))
-	return succeeded(compileInstallation(owned, installOptions(owned)))
+	return succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 }
 
 /** A side of a relation's writes the judge holds a delta of: its news, the rows a write adds, or its olds. */

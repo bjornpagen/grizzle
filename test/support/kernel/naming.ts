@@ -928,7 +928,7 @@ export const installationWith = (
 		at.kind === "declared" ? installationsOf(owned) : allocatedLevels(at.installation, owned.levels)
 	const installation = compileInstallation(
 		owned,
-		completeInstallOptions(owned, under, logins, [], codes)
+		completeInstallOptions(owned, under, logins, [], codes, "pinned")
 	)
 	if (!installation.ok) {
 		throw refused(installation.error)

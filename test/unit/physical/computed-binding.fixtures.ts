@@ -137,7 +137,7 @@ const schemaOf = (c: Case) => {
  */
 export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	assert.ok(
 		Arr.every(installation.laws.rules, (r) => (r.rule.kind === "whole") === (c.judged === "whole")),
 		`the containment is judged ${c.judged === "whole" ? "whole" : "by its probes"}`

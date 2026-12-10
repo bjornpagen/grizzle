@@ -94,6 +94,7 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 							installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
+							planAdvice: "pinned",
 							connection: Effect.succeed(offlineOwner)
 						}),
 						file
@@ -208,6 +209,7 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 							Promise.resolve({ schemas: [Reports], logins: withBelow ? [below, above] : [above] }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
+						planAdvice: "pinned",
 						connection: Effect.succeed(offlineOwner)
 					})
 				const counted = (withBelow: boolean) =>
@@ -313,6 +315,7 @@ export const aLoginsChangeSetsFrontEndsAreCompiledOnceAcrossTheDraftsPlanAndItsS
 						installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
+						planAdvice: "pinned",
 						connection: Effect.succeed(offlineOwner)
 					})
 				)
@@ -394,6 +397,7 @@ export const theServedFilesDecodeTheirDraftsSnapshotOnceHoweverManyLoginsCompile
 						installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
+						planAdvice: "pinned",
 						connection: Effect.succeed(offlineOwner)
 					})
 				)

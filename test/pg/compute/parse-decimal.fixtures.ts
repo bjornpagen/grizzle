@@ -224,7 +224,7 @@ export const parseDecimalInstallation = (schemaName: string) =>
 	Effect.gen(function* () {
 		const owned = owning(parsed)
 		const real = compileInstallation(owned, {
-			...installOptions(owned),
+			...installOptions(owned, "pinned"),
 			levels: [identity.schema(parsedSchemaName(schemaName))]
 		})
 		return real.ok ? real.value : yield* Effect.die(new Error(`compile ${real.error.message}`))

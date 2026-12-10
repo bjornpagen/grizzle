@@ -39,7 +39,7 @@ export const aDerivedKeysProofRecordsTheKeyLawItRestsOn = property.exhaust(finit
 		Effect.sync(() => {
 			const owned = owning(schemaOf(lower))
 			const installation = succeeded(
-				compileInstallation(owned, installOptions(owned)),
+				compileInstallation(owned, installOptions(owned, "pinned")),
 				"the installation compiles"
 			)
 			const law = Option.getOrThrow(keyLawOf(installation, lower))

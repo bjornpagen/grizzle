@@ -129,6 +129,7 @@ export const runDrafted = (drawn: Drawn, c: Case<GroupReadFeature>) =>
 					installations: () => Promise.resolve({ schemas: [S], logins: [app] }),
 					migrations: "migrations",
 					rolePrefixBytes: 0,
+					planAdvice: "pinned",
 					connection: Effect.succeed(offlineOwner)
 				}),
 				file

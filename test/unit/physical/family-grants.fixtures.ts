@@ -322,7 +322,8 @@ export const compiled = (mutability: Mutability, writers: ReadonlyArray<Writer>)
 				return own.ok ? own.value : assert.fail(own.error.message)
 			}),
 			[],
-			firstCodebook(rostersOf(owned))
+			firstCodebook(rostersOf(owned)),
+			"pinned"
 		)
 	)
 }

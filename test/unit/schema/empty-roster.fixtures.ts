@@ -109,7 +109,7 @@ export const compiledCase = (drawn: RosterCase): CompiledCase => {
 	)
 	succeeded(
 		compileInstallation(owning(value), {
-			...installOptions(owning(value)),
+			...installOptions(owning(value), "pinned"),
 			levels: [identity.schema(parsedSchemaName("registry"))]
 		}),
 		"the registry's installation"

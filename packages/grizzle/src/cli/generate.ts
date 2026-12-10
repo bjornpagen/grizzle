@@ -740,7 +740,8 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 		installationsOf(owned),
 		Arr.map(logins, (l) => l.owned),
 		planned === undefined ? [] : [servedWorkloadExtension(planned.plan)],
-		codes
+		codes,
+		schema.planAdvice
 	)
 	const installation = yield* Effect.mapError(
 		fromEngine(

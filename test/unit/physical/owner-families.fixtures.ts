@@ -182,7 +182,8 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 			installationsOf(owned),
 			[own.ok ? own.value : assert.fail(own.error.message)],
 			[],
-			firstCodebook(rostersOf(owned))
+			firstCodebook(rostersOf(owned)),
+			"pinned"
 		)
 	)
 }

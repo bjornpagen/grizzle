@@ -81,7 +81,7 @@ export const installed = (relations: number, stored: number) =>
 	Effect.sync(() =>
 		succeeded(
 			Result.flatMap(own(decodedSchema(schemaOf(relations, stored))), (owned) =>
-				compileInstallation(owned, installOptions(owned))
+				compileInstallation(owned, installOptions(owned, "pinned"))
 			),
 			"the box's schema installs"
 		)

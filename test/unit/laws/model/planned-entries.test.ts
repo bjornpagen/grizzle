@@ -111,7 +111,8 @@ export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrow
 								installationsOf(owned.value),
 								[],
 								[],
-								firstCodebook(rostersOf(owned.value))
+								firstCodebook(rostersOf(owned.value)),
+								"pinned"
 							)
 						)
 					: owned

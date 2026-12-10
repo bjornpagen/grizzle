@@ -18,6 +18,7 @@ import { printStatement } from "#compiler/sql/print.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { owning } from "#test/support/policy.ts"
+import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
 /** The column a case's selection compares: W's `n`, the last of its key; `a`, of no key; or its generated `prior`, which
  * the reverse probe binds by equality. */
@@ -124,7 +125,7 @@ const nestedLoopItem = regex("NESTED_LOOP_(PLAIN|MATERIALIZE|MEMOIZE)\\((r\\d+)@
 /** Every read of W in a probe's routine `shape`'s installation creates. */
 export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
 	const owned = owning(schemaOf(shape))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	return Arr.flatMap(installation.statements, (s) => {
 		if (s.kind !== "createFunction" || !Str.startsWith("__probe_")(s.name.name)) {
 			return []
@@ -135,13 +136,16 @@ export const probeReadsOf = (shape: Shape): ReadonlyArray<ProbeRead> => {
 			column: defined(m[2], "a conjunct's column"),
 			op: defined(m[3], "a conjunct's operator")
 		}))
-		const advised = Arr.map(Arr.fromIterable(Str.matchAll(indexItem)(s.advice)), (m) => ({
-			alias: defined(m[1], "an advised alias"),
-			level: defined(m[2], "an advised alias's level"),
-			name: defined(m[3], "an advised index")
-		}))
+		const advised = Arr.map(
+			Arr.fromIterable(Str.matchAll(indexItem)(pinnedAdvice(s.advice))),
+			(m) => ({
+				alias: defined(m[1], "an advised alias"),
+				level: defined(m[2], "an advised alias's level"),
+				name: defined(m[3], "an advised index")
+			})
+		)
 		const joins = new Map(
-			Arr.flatMap(Arr.fromIterable(Str.matchAll(nestedLoopItem)(s.advice)), (m) =>
+			Arr.flatMap(Arr.fromIterable(Str.matchAll(nestedLoopItem)(pinnedAdvice(s.advice))), (m) =>
 				Arr.map(
 					Arr.filter(nestedLoops, (n) => n === m[1]),
 					(n): [string, NestedLoop] => [defined(m[2], "a joined alias"), n]

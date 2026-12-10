@@ -160,7 +160,8 @@ const installedOf = (build: () => unknown): Installed => {
 					[identity.schema(parsedSchemaName("generated"))],
 					[],
 					[],
-					codes
+					codes,
+					"pinned"
 				)
 			)
 			if (!installation.ok) {

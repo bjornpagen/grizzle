@@ -126,7 +126,9 @@ export const checkShape = (s: Shape): void => {
 	const model = modelOf(schemaOf(s))
 	assertWellFormed(model)
 	const owned = owning(schemaOf(s))
-	const statements = succeeded(compileInstallation(owned, installOptions(owned))).statements
+	const statements = succeeded(
+		compileInstallation(owned, installOptions(owned, "pinned"))
+	).statements
 	assertColumnsBeforeConstraints(statements)
 	assertReferencesServed(statements)
 	const natives = nativesOf(model)
@@ -237,7 +239,7 @@ export const checkCloser = (closer: Closer): void => {
 	const model = modelOf(cycleOf(closer))
 	assertWellFormed(model)
 	const owned = owning(cycleOf(closer))
-	succeeded(compileInstallation(owned, installOptions(owned)))
+	succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	const natives = nativesOf(model)
 	const [reference, ...more] = Arr.filter(
 		natives,

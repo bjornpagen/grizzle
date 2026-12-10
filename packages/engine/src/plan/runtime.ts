@@ -127,7 +127,7 @@ export {
 	type RefusalVerdict,
 	refusedBy
 } from "#compiler/runtime/law-entry.ts"
-export type { Advice } from "#compiler/core/advice.ts"
+export type { Advice, PlanAdvice } from "#compiler/core/advice.ts"
 export type { WriteText } from "#compiler/runtime/write/parted.ts"
 export { columnPosition, columnType } from "#compiler/runtime/lower/columns.ts"
 export { fusedTexts } from "#compiler/runtime/lower/fused.ts"

@@ -73,7 +73,7 @@ export const aGuardOfATextsBytesOnPostgreSQL19AdmitsACastIntoStrBytesExactlyWhen
 							const schemaName = yield* schema("bytes")
 							const compiled = Result.flatMap(ownedInput(value), (owned) =>
 								compileInstallation(owned, {
-									...installOptions(owned),
+									...installOptions(owned, "pinned"),
 									levels: [identity.schema(parsedSchemaName(schemaName))]
 								})
 							)

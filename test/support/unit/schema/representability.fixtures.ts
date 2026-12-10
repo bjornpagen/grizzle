@@ -1186,7 +1186,9 @@ const keyText = (
 
 /** The installation of a schema value: every index its law model plans, each entry proved or refused. */
 export const installed = (value: unknown) =>
-	Result.flatMap(ownValue(value), (owned) => compileInstallation(owned, installOptions(owned)))
+	Result.flatMap(ownValue(value), (owned) =>
+		compileInstallation(owned, installOptions(owned, "pinned"))
+	)
 
 /**
  * Doc's lines in order and the concat fold of their pieces into Doc.text, each text bounded at `bytes`: the axis's

@@ -30,6 +30,7 @@ export default g.defineConfig({
 	 * @formatConstant `gz_` (3, test/support/runner.ts) + `c_` (2) + 16 + `_` (1) + 16 = 38 bytes
 	 */
 	rolePrefixBytes: 38,
+	planAdvice: "pinned",
 	connection: Effect.gen(function* () {
 		const port = yield* Config.Port("EOCG_GRIZZLE_PORT")
 		const ca = yield* Config.String("EOCG_GRIZZLE_CA")

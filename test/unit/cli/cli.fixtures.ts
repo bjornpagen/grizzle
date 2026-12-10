@@ -1042,6 +1042,7 @@ export const valueOf = (
 			Promise.resolve({ schemas: [at(0).schema, ...Arr.drop(schemas, 1)], logins: logins }),
 		migrations: migrationsOf(s.migrations).given,
 		rolePrefixBytes: s.rolePrefixBytes,
+		planAdvice: "pinned",
 		connection
 	})
 	const listed = (of: number): ReadonlyArray<unknown> =>

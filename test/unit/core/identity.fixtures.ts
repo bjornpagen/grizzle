@@ -148,7 +148,8 @@ export const installed = (owned: Owned, login: AnyLogin, at: Identity<"schema">)
 				allocatedLevels(at, owned.levels),
 				logins,
 				[],
-				firstCodebook(rostersOf(owned))
+				firstCodebook(rostersOf(owned)),
+				"pinned"
 			)
 		)
 	)

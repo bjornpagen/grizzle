@@ -8,6 +8,7 @@ import {
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
+import type { RoutineAdvice } from "#compiler/core/advice.ts"
 import { maxStringLength, unwrap } from "#compiler/core/canonical.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { type ClockUnit, postgresEpochMicros } from "#compiler/core/clock.ts"
@@ -2685,14 +2686,15 @@ const parallelClause = (parallel: CreateFunction["parallel"]): string => {
 
 /**
  * A routine's advice as its SET clause, after its search_path's (sql/ast.ts CreateFunction `advice`, the text of a
- * routine's Advice, or the empty advice of a declared function): PostgreSQL sets it on every call and restores the
+ * routine's Advice, or the empty advice of a declared function), and none for a routine installed under no advice
+ * (core/advice.ts Unadvised, an installation whose PlanAdvice is `absent`): PostgreSQL sets it on every call and restores the
  * caller's on return, so each plan and replan of the routine's statements, PL/pgSQL's cached ones included, is made under
  * its own advice and never its caller's, the empty advice included. It reads the advice's text alone, so the printer,
  * which the authoring entry loads (test/unit/entry/dsl.test.ts), loads none of the planner's modules (sql/advice.ts and
  * the plan it prints, sql/plan.ts).
  */
-const adviceClause = (advice: string): string =>
-	` SET ${adviceSettingName} = ${quoteString(advice)}`
+const adviceClause = (advice: RoutineAdvice): string =>
+	typeof advice === "string" ? ` SET ${adviceSettingName} = ${quoteString(advice)}` : ""
 
 const createFunctionBlock = (out: Lines, fn: CreateFunction): void => {
 	out.line(
@@ -2739,21 +2741,13 @@ export const declaredSearchPath = (
  * then `AS`, its tag, the body exactly as declared and the tag again, so the value between the tags, which PostgreSQL
  * stores as its pg_proc.prosrc, is the body itself, byte for byte.
  */
-/**
- * A declared function's advice, as its SET clause after its search_path's: none, PostgreSQL's empty advice, set on every
- * call and the caller's given back on return. grizzle binds no statement of the application's body, so no advice is
- * its; and the advice a Db transaction or a routine is in force under names relations by aliases its own scope minted
- * (`r<n>`), which a body may spell too, so an inherited item that met a relation the body reads under the same alias
- * would constrain the body's plan by a scan grizzle proved of another statement.
- */
-const declaredAdviceClause = adviceClause("")
 
 const createDeclaredFunction = (out: Lines, fn: CreateDeclaredFunction): void => {
 	out.line(
 		`CREATE OR REPLACE FUNCTION ${printObjectName(fn.name)}(${fn.params.map((p) => `${quoteIdent(p.name)} ${printType(p.type)}`).join(", ")}) RETURNS ${"setOf" in fn.returns ? `SETOF ${printType(fn.returns.setOf)}` : printType(fn.returns)}`
 	)
 	out.line(
-		`LANGUAGE ${fn.language} ${fn.volatility}${fn.nullInput === "CALLED ON NULL INPUT" ? "" : ` ${fn.nullInput}`}${rowsClause(fn.returns)} SECURITY DEFINER SET search_path = ${declaredSearchPath(fn).map(quoteIdent).join(", ")}${declaredAdviceClause}`
+		`LANGUAGE ${fn.language} ${fn.volatility}${fn.nullInput === "CALLED ON NULL INPUT" ? "" : ` ${fn.nullInput}`}${rowsClause(fn.returns)} SECURITY DEFINER SET search_path = ${declaredSearchPath(fn).map(quoteIdent).join(", ")}${adviceClause(fn.advice)}`
 	)
 	const tag = declaredBodyTag(fn.body)
 	out.line(`AS ${tag}${fn.body}${tag}`)

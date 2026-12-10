@@ -65,7 +65,7 @@ export const boundlessLookup = (
 export const installNoted = (requests: ReadonlyArray<AccessIndexRequest>) => {
 	const owned = owning(Noted)
 	return compileInstallation(owned, {
-		...installOptions(owned),
+		...installOptions(owned, "pinned"),
 		extensions: [requesting(requests)]
 	})
 }

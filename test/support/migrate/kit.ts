@@ -94,7 +94,7 @@ export const compilation = (
 	const codes = over.codes.kind === "installed" ? over.codes.codes : firstCodebook(rostersOf(owned))
 	return compileInstallation(
 		owned,
-		completeInstallOptions(owned, installation, over.logins, over.extensions, codes)
+		completeInstallOptions(owned, installation, over.logins, over.extensions, codes, "pinned")
 	)
 }
 

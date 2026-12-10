@@ -176,6 +176,7 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 				installations: () => Promise.resolve({ schemas: [world.schema], logins: [world.login] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
+				planAdvice: "pinned",
 				connection: Effect.succeed(
 					connectionOf(substrate.cluster, ownerOn(substrate.cluster, substrate.database))
 				)

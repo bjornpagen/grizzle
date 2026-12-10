@@ -1,6 +1,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { parsePlanAdvice } from "#compiler/core/advice.ts"
 import type { Path } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedArtifact, within } from "#compiler/core/errors.ts"
 import { formattedValue } from "#compiler/core/formatted.ts"
@@ -48,7 +49,7 @@ interface LevelJson {
  * runtime facts, which a snapshot.json generate did not write may not hold whole (servedDerived). */
 type ServedJson = Pick<
 	{ readonly [K in keyof SnapshotJson]: unknown },
-	"fingerprint" | "constraintToLaw" | "derived" | "levels" | "rosters"
+	"fingerprint" | "constraintToLaw" | "derived" | "levels" | "rosters" | "planAdvice"
 > & {
 	readonly levels: ReadonlyArray<LevelJson>
 	readonly rosters: Readonly<Record<string, unknown>>
@@ -196,6 +197,16 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 	if (!constraintToLaw.ok) {
 		return constraintToLaw
 	}
+	const planAdvice = parsePlanAdvice(served.planAdvice)
+	if (planAdvice === undefined) {
+		return Result.err(
+			malformedArtifact(
+				"snapshot",
+				["planAdvice"],
+				'a snapshot.json whose planAdvice is "pinned" or "absent"'
+			)
+		)
+	}
 	const rosters: Array<readonly [HeldName, RosterCodes]> = []
 	for (const [name, recorded] of Object.entries(served.rosters)) {
 		const codes = revived(recorded, ["rosters", name])
@@ -209,7 +220,8 @@ export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, C
 		levels,
 		constraintToLaw: trusted<ConstraintLaws>(constraintToLaw.value),
 		codes: rosterCodebook(rosters),
-		derived: derived.value
+		derived: derived.value,
+		planAdvice
 	})
 }
 
@@ -273,7 +285,8 @@ export const servedAt = (
 		above,
 		constraintToLaw: decoded.constraintToLaw,
 		codes: decoded.codes,
-		derived: decoded.derived
+		derived: decoded.derived,
+		planAdvice: decoded.planAdvice
 	})
 }
 

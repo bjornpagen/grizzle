@@ -67,6 +67,7 @@ export const deployOne = (c: DeployCase) =>
 		const deployment: gDeploy.Deployment = {
 			migrations: `${ws}/migrations`,
 			rolePrefixBytes: config.rolePrefixBytes,
+			planAdvice: "pinned",
 			connection: config.connection
 		}
 		const first = defined(names[0], "the first installation")

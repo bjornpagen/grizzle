@@ -38,7 +38,7 @@ import {
 	SourceLoc,
 	unrepresentableKeys
 } from "#compiler/plan/common.ts"
-import { servedDirectory } from "#compiler/plan/migrate.ts"
+import { type PlanAdvice, servedDirectory } from "#compiler/plan/migrate.ts"
 
 /**
  * A configuration's installations: the module its `installations` imports, read by the commands that compile them,
@@ -80,6 +80,8 @@ export interface ConfiguredSchema extends Installation {
 	 * its path relative to the schema's served directory, `./` or `../` first, `/` between segments.
 	 */
 	readonly configModule: string
+	/** Whether the configuration's database has pg_plan_advice (cli/config.ts ResolvedConfig `planAdvice`). */
+	readonly planAdvice: PlanAdvice
 }
 
 /**
@@ -94,6 +96,11 @@ export interface CompiledSchema {
 	readonly schema: BaseInput
 	readonly owned: Owned
 	readonly logins: ReadonlyArray<ServedInput>
+	/**
+	 * Whether the database it is deployed to has pg_plan_advice (core/advice.ts PlanAdvice), which its installation is
+	 * compiled under (generate.ts installationUnder).
+	 */
+	readonly planAdvice: PlanAdvice
 }
 
 /** The root of a description's levels, the one schema(...) built. */
@@ -212,7 +219,8 @@ export const compileSchema = (schema: ConfiguredSchema): Result.Result<CompiledS
 					declared: schema.declared,
 					schema: schema.built,
 					owned,
-					logins
+					logins,
+					planAdvice: schema.planAdvice
 				})),
 				Result.mapError((refused) =>
 					Arr.isReadonlyArrayNonEmpty(owned.unrepresentable)
@@ -239,7 +247,7 @@ export const loadedWith = (
 	config: ResolvedConfig,
 	module: unknown
 ): Result.Result<LoadedConfig, CliError> => {
-	const { file, migrations, rolePrefixBytes } = config
+	const { file, migrations, rolePrefixBytes, planAdvice } = config
 	const schemaValues = Predicate.hasProperty(module, "schemas") ? module.schemas : undefined
 	const loginValues = Predicate.hasProperty(module, "logins") ? module.logins : undefined
 	if (!isList(schemaValues)) {
@@ -293,7 +301,8 @@ export const loadedWith = (
 			ident,
 			logins: [],
 			directory: path.join(migrations, ident),
-			configModule: moduleSpecifier(path, path.join(migrations, ident, servedDirectory), file)
+			configModule: moduleSpecifier(path, path.join(migrations, ident, servedDirectory), file),
+			planAdvice
 		})
 	}
 	if (!Arr.isArrayNonEmpty(schemas)) {

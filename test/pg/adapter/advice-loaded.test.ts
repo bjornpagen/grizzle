@@ -56,20 +56,20 @@ export const aSessionWithoutPlanAdviceRunsNothing = property.exhaust(finite(advi
 	kills: [
 		{
 			file: "packages/engine/src/physical/ddl/ledger.ts",
-			original: '\t\t\t\t\t\tnot(adviceLoaded("r2")),\n',
-			replacement: "\t\t\t\t\t\tnot(lit.bool(true)),\n",
+			original: '\t\t\tnot(adviceLoaded("r2")),\n',
+			replacement: "\t\t\tnot(lit.bool(true)),\n",
 			why: "The snapshot guard skips its loaded check, so a Db's read and write on a session without pg_plan_advice run, every statement planned by PostgreSQL's costs and the advice ignored; the property fails, the flight run."
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
-			original: "\tif (!adviceLoaded) {\n",
-			replacement: "\tif (adviceLoaded && !adviceLoaded) {\n",
+			original: "\t\treturn !adviceLoaded\n",
+			replacement: "\t\treturn adviceLoaded && !adviceLoaded\n",
 			why: "grizzle migrate installs into a database whose sessions do not load pg_plan_advice, every routine's advice accepted unparsed and every Db call then refused; the property fails, the migration applied."
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
-			original: "\tif (Arr.isReadonlyArrayNonEmpty(preloads)) {\n",
-			replacement: "\tif (Arr.isReadonlyArrayNonEmpty(preloads) && preloads.length < 0) {\n",
+			original: "\t\t\t: Arr.isReadonlyArrayNonEmpty(preloads)\n",
+			replacement: "\t\t\t: Arr.isReadonlyArrayNonEmpty(preloads) && preloads.length < 0\n",
 			why: "grizzle migrate takes its own session for the logins' though its role's own session_preload_libraries loads the library where no login's settings would; the property fails, the migration applied."
 		},
 		{

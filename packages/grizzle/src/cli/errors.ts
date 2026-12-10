@@ -20,6 +20,7 @@ import {
 	maxRolePrefixBytes,
 	metaFileName,
 	nominal,
+	planAdvices,
 	recordedFormatText,
 	refusalSite,
 	siteText,
@@ -509,6 +510,7 @@ export const configSettings = [
 	"installations",
 	"migrations",
 	"rolePrefixBytes",
+	"planAdvice",
 	"connection"
 ] as const
 
@@ -517,7 +519,13 @@ export const configSettings = [
  * an Effect migrate and drift run, so the configuration refuses only a connection that is no Effect (SettingFault
  * `unconnected`).
  */
-type ReadSetting = "installations" | "schemas" | "logins" | "migrations" | "rolePrefixBytes"
+type ReadSetting =
+	| "installations"
+	| "schemas"
+	| "logins"
+	| "migrations"
+	| "rolePrefixBytes"
+	| "planAdvice"
 
 const malformedSettingText: Readonly<Record<ReadSetting, string>> = {
 	installations:
@@ -528,7 +536,11 @@ const malformedSettingText: Readonly<Record<ReadSetting, string>> = {
 		"the installations module's logins must be a list of the login values whose roles the migrations install, and whose workloads plan its indexes",
 	migrations:
 		"migrations must be a nonempty path of the migrations directory, absolute or relative to the configuration file's directory",
-	rolePrefixBytes: `rolePrefixBytes must be an integer from 0 to ${maxRolePrefixBytes}: the bytes of the longest role prefix an installation of the configuration is under, 0 where none is under one`
+	rolePrefixBytes: `rolePrefixBytes must be an integer from 0 to ${maxRolePrefixBytes}: the bytes of the longest role prefix an installation of the configuration is under, 0 where none is under one`,
+	planAdvice: `planAdvice must be one of ${Arr.join(
+		Arr.map(planAdvices, (m) => `"${m}"`),
+		", "
+	)}: "pinned" where the database loads pg_plan_advice, "absent" where it has no such library`
 }
 
 /**

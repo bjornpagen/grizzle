@@ -67,7 +67,7 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 					const keyed = schemaOf(primary)
 					const owned = owning(keyed.s)
 					const installation = succeeded(
-						compileInstallation(owned, installOptions(owned)),
+						compileInstallation(owned, installOptions(owned, "pinned")),
 						"R's installation"
 					)
 					const table = defined(

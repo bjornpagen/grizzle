@@ -91,7 +91,7 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	})
 	const top = schema.extend([base], "Top", [derivedBuilder("Flagged", flagged, [])], [])
 	return Result.flatMap(ownedInput(top), (owned) =>
-		compileInstallation(owned, installOptions(owned))
+		compileInstallation(owned, installOptions(owned, "pinned"))
 	)
 }
 

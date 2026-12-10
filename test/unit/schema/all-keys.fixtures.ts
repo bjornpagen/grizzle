@@ -408,7 +408,8 @@ export const installCase = (c: KeysCase) => {
 				Arr.filter(c.units, (u) => u.kind === "set"),
 				rosterOf
 			)
-		)
+		),
+		"pinned"
 	)
 	return compileInstallation(
 		owned,

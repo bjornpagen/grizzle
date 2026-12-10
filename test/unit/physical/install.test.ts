@@ -286,7 +286,7 @@ export const theFreshInstallationNamesItsSchemaVectorSchemaAndExtensionSchemaByA
 					const vectorSchema = at("vector schema", n.vectorSchema)
 					const login = loginOver(owned.desc)
 					const result = compileInstallation(owned, {
-						...installOptions(owned),
+						...installOptions(owned, "pinned"),
 						vectorSchema,
 						extensionSchema,
 						logins: [login]

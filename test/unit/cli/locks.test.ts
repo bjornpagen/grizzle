@@ -58,6 +58,7 @@ const config = defineConfig({
 		Promise.resolve({ schemas: [shop("LocksShop", 1, "none").schema], logins: [] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
+	planAdvice: "pinned",
 	connection: Effect.succeed(offlineOwner)
 })
 

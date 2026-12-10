@@ -178,6 +178,22 @@ const languagesNfc = (record: CrossedRecord): Result.Result<CrossedRecord, Compi
 		: stepped
 }
 
+/** Each declared function's header, recorded before it stated its plan advice, states the empty advice, as its CREATE
+ * FUNCTION set it (sql/ast.ts CreateDeclaredFunction `advice`). */
+const declaredAdvised = everyNode((node) =>
+	node["kind"] === "createDeclaredFunction" && !Object.hasOwn(node, "advice")
+		? { ...node, advice: "" }
+		: node
+)
+
+/** A record drafted before the configuration's planAdvice, its database's advice `pinned`, as every installation was
+ * (deploy/snapshot/types.ts SnapshotMembers `planAdvice`), each declared function's header its empty advice. */
+const advicePinned = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> =>
+	Result.map(declaredAdvised(record), (stepped) => ({
+		...stepped,
+		snapshot: { ...stepped.snapshot, planAdvice: "pinned" }
+	}))
+
 /** Each rule capture's trigger, recorded before it named a twin, names none: it runs its own function alone
  * (sql/ast.ts TriggerTwin `alone`), as the installation holds it; the migration generate drafts from the crossed
  * record creates each holder's twin and its trigger again over it. */
@@ -1070,6 +1086,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-RULES (neon-r3 pub-laws#9) deleted a relation parameter typed by an ordinary relation, the SourceDesc arm paramOf, so a relation parameter is a heading alone, which moved the record's type and no record: no committed record holds a paramOf source, since no consumer's schema writes r.relation over a relation",
 		step: unchanged
+	},
+	{
+		pin: "3605fd8d938a332f2ac25cc89c277eaa47b3e37e",
+		from: "14:4b8fa90c846db227ae01e41261ac6e5152633639c4f01b2fc46f869ea2038c42",
+		to: "14:667779580b15721aee0f95c87c30f54f9616da7eb3baa5ed23fbbd4e0f10561b",
+		change:
+			"lane ADVICE-OFF recorded whether the database has pg_plan_advice (SnapshotMembers `planAdvice`), made a routine's plan advice its Advice or none (core/advice.ts RoutineAdvice) and gave a declared function's header its advice (sql/ast.ts CreateDeclaredFunction `advice`): each record states `pinned`, as every installation drafted before it was, each recorded declared function's header the empty advice it was created under, and every other recorded routine's advice is the text it was",
+		step: advicePinned
 	}
 ]
 

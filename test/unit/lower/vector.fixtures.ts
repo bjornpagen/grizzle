@@ -70,7 +70,7 @@ const ownedSearch = owning(Search)
 
 const installation = succeeded(
 	compileInstallation(ownedSearch, {
-		...installOptions(ownedSearch),
+		...installOptions(ownedSearch, "pinned"),
 		levels: [identity.schema(parsedSchemaName("search"))]
 	})
 )

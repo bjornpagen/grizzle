@@ -26,6 +26,7 @@ import {
 	C,
 	emitCatalog,
 	planAdviceModule,
+	type PlanAdvice,
 	terminationWaitMaxMillis,
 	textArrayParam
 } from "#compiler/plan/migrate.ts"
@@ -37,12 +38,14 @@ import {
  * `database`, named by a quoted identifier, never spliced; the migration identity needs CREATEDB.
  *
  * - ensureDatabase makes it from template0 under the one locale grizzle assumes, the builtin provider's C.UTF-8 in UTF-8,
- *   its sessions preloading pg_plan_advice (sql/catalog.ts DatabaseStatement `preloadAdvice`), where none of that name
+ *   its sessions preloading pg_plan_advice (sql/catalog.ts DatabaseStatement `preloadAdvice`) where its connection's
+ *   planAdvice is `pinned` (core/advice.ts PlanAdvice), where none of that name
  *   stands, and takes one that stands under that locale as it is; one under another locale is
  *   refused (DatabaseUnfit), since every installation's text orders and compares by it.
  * - copyDatabase makes it as a byte copy of `template`, another database of the cluster (a test's installed template),
  *   which PostgreSQL refuses while any other session is connected to the template; one of that name standing is refused.
- *   Its sessions preload pg_plan_advice too, a setting of the database's own that no copy carries, and it holds its
+ *   Its sessions preload pg_plan_advice too where its planAdvice is `pinned`, a setting of the database's own that no
+ *   copy carries, and it holds its
  *   template's grants on the database (sql/catalog.ts databaseAccessCopied), which CREATE DATABASE does not copy, so the
  *   copy's drift is its template's.
  * - dropDatabase closes it to new sessions (ALLOW_CONNECTIONS false), ends every client's and WAL sender's session in it,
@@ -147,17 +150,33 @@ const sentAlone = (
 const databaseStatement = (statement: DatabaseStatement): BatchStatement =>
 	oneShotStatement(emitCatalog(statement), [])
 
-/** The database's sessions made to preload pg_plan_advice (sql/catalog.ts DatabaseStatement `preloadAdvice`). */
+/**
+ * The database's sessions made to preload pg_plan_advice (sql/catalog.ts DatabaseStatement `preloadAdvice`), under the
+ * PlanAdvice of its deployment: under `pinned`, the preload; under `absent`, nothing, the database having no such
+ * library to load.
+ */
+const advicePreloadedUnder: {
+	readonly [M in PlanAdvice]: (
+		session: MigrationSession,
+		database: string
+	) => Effect.Effect<void, MigrateError<DatabaseRefused>>
+} = {
+	pinned: (session, database) =>
+		sentAlone(
+			session,
+			database,
+			"preload",
+			databaseStatement({ kind: "preloadAdvice", name: database, library: planAdviceModule })
+		),
+	absent: () => Effect.void
+}
+
 const advicePreloaded = (
 	session: MigrationSession,
-	database: string
+	database: string,
+	planAdvice: PlanAdvice
 ): Effect.Effect<void, MigrateError<DatabaseRefused>> =>
-	sentAlone(
-		session,
-		database,
-		"preload",
-		databaseStatement({ kind: "preloadAdvice", name: database, library: planAdviceModule })
-	)
+	advicePreloadedUnder[planAdvice](session, database)
 
 /** What ensureDatabase found: the database made, or standing under grizzle's locale already. */
 export interface EnsuredDatabase {
@@ -169,6 +188,7 @@ export interface EnsuredDatabase {
 export const databaseEnsured = Effect.fn("databaseEnsured")(function* (input: {
 	readonly connection: MigrationConnection
 	readonly maintenance: string
+	readonly planAdvice: PlanAdvice
 }): Effect.fn.Return<EnsuredDatabase, MigrateError<EnsureReason>, Scope.Scope> {
 	const database = input.connection.database
 	const session = yield* maintenanceSession(input.connection, input.maintenance)
@@ -180,7 +200,7 @@ export const databaseEnsured = Effect.fn("databaseEnsured")(function* (input: {
 			"create",
 			databaseStatement({ kind: "createDatabase", name: database, from: { kind: "empty" } })
 		)
-		yield* advicePreloaded(session, database)
+		yield* advicePreloaded(session, database, input.planAdvice)
 		return { database, outcome: "made" }
 	}
 	if (!fits(stood.value)) {
@@ -194,6 +214,7 @@ export const databaseCopied = Effect.fn("databaseCopied")(function* (input: {
 	readonly connection: MigrationConnection
 	readonly maintenance: string
 	readonly template: string
+	readonly planAdvice: PlanAdvice
 }): Effect.fn.Return<void, MigrateError<CopyReason>, Scope.Scope> {
 	const session = yield* maintenanceSession(input.connection, input.maintenance)
 	const database = input.connection.database
@@ -213,7 +234,7 @@ export const databaseCopied = Effect.fn("databaseCopied")(function* (input: {
 		"copy",
 		oneShotStatement(emitCatalog(C.databaseAccessCopied(input.template, database)), [])
 	)
-	yield* advicePreloaded(session, database)
+	yield* advicePreloaded(session, database, input.planAdvice)
 }, Effect.scoped)
 
 /** What dropDatabase dropped: the database, where it stood, and the installations' roles it left no dependent of. */

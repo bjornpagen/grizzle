@@ -1,6 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
-import type { Advice } from "#compiler/core/advice.ts"
+import type { Advice, PlanAdvice } from "#compiler/core/advice.ts"
 import type { DecoderForm } from "#compiler/core/decoder.ts"
 import type { ParamPlace, HeldName } from "#compiler/core/identity.ts"
 import type {
@@ -135,15 +135,18 @@ export interface ServedTable {
 export type ServedTables = Readonly<Record<string, Readonly<Record<string, ServedTable>>>>
 
 /**
- * The prologue texts of the installation's ledger (deploy/ledger/ledger.ts LedgerStatements seal, fence and enter): the
- * seal, which a pool sends once, at a session's first lease, unnamed, and returns the session's secret
- * (physical/ddl/session.ts); and the fence and the entry, each named (core/prepared.ts), which every Db transaction
- * sends, the entry with that secret.
+ * The prologue texts of the installation's ledger (deploy/ledger/ledger.ts LedgerStatements seal and fence, and
+ * enterStatement): the seal, which a pool sends once, at a session's first lease, unnamed, and returns the session's
+ * secret (physical/ddl/session.ts); and the fence and the entry, each named (core/prepared.ts), which every Db
+ * transaction sends, the entry with that secret; and the installation's PlanAdvice (deploy/snapshot/types.ts
+ * SnapshotDerived `planAdvice`), which the entry's parameters are numbered by (core/parameters.ts enterParameters),
+ * the transaction's advice among them under `pinned` alone.
  */
 export interface ServedPrologue {
 	readonly seal: EmittedText
 	readonly fence: Prepared<EmittedText>
 	readonly enter: Prepared<EmittedText>
+	readonly planAdvice: PlanAdvice
 }
 
 /**

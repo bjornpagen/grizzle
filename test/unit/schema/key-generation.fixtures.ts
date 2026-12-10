@@ -339,7 +339,7 @@ const compiled = (build: () => unknown): Result.Result<unknown, CompileError> =>
 		throw thrown
 	}
 	return Result.flatMap(Result.flatMap(parseSchemaInput(built.success), ownInput), (owned) =>
-		compileInstallation(owned, installOptions(owned))
+		compileInstallation(owned, installOptions(owned, "pinned"))
 	)
 }
 

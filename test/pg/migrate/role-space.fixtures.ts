@@ -318,6 +318,7 @@ export const walkCase = (walk: Walk, c: Case<WalkFeature>) =>
 							Promise.resolve({ schemas: [world.schema], logins: [...world.logins] }),
 						migrations: "migrations",
 						rolePrefixBytes: prefixBytesOf(w),
+						planAdvice: "pinned",
 						connection: Effect.succeed({
 							...connectionOf(substrate.cluster, ownerOn(substrate.cluster, w.database)),
 							...placedIn(w)

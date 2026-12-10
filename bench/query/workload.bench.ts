@@ -212,7 +212,7 @@ export default defineGate({
 					owned,
 					withWorkload(
 						{
-							...installOptions(owned),
+							...installOptions(owned, "pinned"),
 							levels: [identity.schema(parsedSchemaName(fx.installed.declared))]
 						},
 						planned.value

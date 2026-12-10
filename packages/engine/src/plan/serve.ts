@@ -11,6 +11,7 @@ export {
 	type LedgerFolderRow,
 	ledgerState,
 	type LedgerState,
+	enterStatement,
 	ledgerStatements,
 	type LedgerStatements,
 	type PartialFolder

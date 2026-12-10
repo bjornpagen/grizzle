@@ -221,7 +221,7 @@ const installationOf = (v: Version): Installation => {
 	return succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), logins, [], codes.value)
+			completeInstallOptions(owned, installationsOf(owned), logins, [], codes.value, "pinned")
 		)
 	)
 }

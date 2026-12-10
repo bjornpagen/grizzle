@@ -138,7 +138,7 @@ const schemaOf = (step: Step) => {
 /** `step`'s installation under the lock classes `history` (ir/codes.ts History `locks`), the step before it left. */
 const installedStep = (step: Step, history: LockClasses): Installation => {
 	const owned = owning(schemaOf(step))
-	const options = installOptions(owned)
+	const options = installOptions(owned, "pinned")
 	return succeeded(
 		compileInstallation(owned, { ...options, codes: { ...options.codes, locks: history } })
 	)

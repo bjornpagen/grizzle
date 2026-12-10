@@ -142,7 +142,7 @@ const wholeViewsOf = (relation: OwnedRelation): ReadonlyArray<Identity<"wholeVie
 export const installedIdentifiersOf = (schema: AnySchema): ReadonlyArray<InstalledIdentifier> => {
 	const installation = orThrow(
 		Result.flatMap(lawModel(schema, "installedIdentifiersOf"), (model) => {
-			const options = installOptions(model.owned)
+			const options = installOptions(model.owned, "pinned")
 			return Result.flatMap(basisOf(model, options.codes), (basis) =>
 				installationOver(basis, options, silentPhases)
 			)
@@ -217,11 +217,13 @@ const mapKey = (name: ObjectName): string => `${name.schema}\u0000${name.name}`
 
 /**
  * The advice a function's object plans its statements under: its PL/pgSQL function's, none for one PostgreSQL inlines
- * or an application declares, and for a constant.
+ * or an application declares, for one installed under no advice (core/advice.ts Unadvised), and for a constant.
  */
 const adviceOf = (ddl: ReadonlyArray<ManifestStatement>): MappedFunction["advice"] => {
 	const [advice] = ddl.flatMap((s) =>
-		s.kind === "createFunction" && s.language === "plpgsql" ? [s.advice] : []
+		s.kind === "createFunction" && s.language === "plpgsql" && typeof s.advice === "string"
+			? [s.advice]
+			: []
 	)
 	return advice === undefined ? { kind: "none" } : { kind: "advised", advice }
 }
@@ -241,7 +243,7 @@ const adviceOf = (ddl: ReadonlyArray<ManifestStatement>): MappedFunction["advice
 export const installationMapOf = (schema: AnySchema): InstallationMap => {
 	const installation = orThrow(
 		Result.flatMap(lawModel(schema, "installationMapOf"), (model) => {
-			const options = installOptions(model.owned)
+			const options = installOptions(model.owned, "pinned")
 			return Result.flatMap(basisOf(model, options.codes), (basis) =>
 				installationOver(basis, options, silentPhases)
 			)

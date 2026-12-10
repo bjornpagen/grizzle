@@ -63,7 +63,7 @@ export const derivedRelationViewColumnsKeepLiveTwoHeadNamesConvertingToOneColumn
 				const a = spell(p.left, p.spelled[0])
 				const b = spell(p.right, p.spelled[1])
 				const installed = Result.flatMap(own(decodedSchema(pairs(a, b))), (owned) =>
-					compileInstallation(owned, installOptions(owned))
+					compileInstallation(owned, installOptions(owned, "pinned"))
 				)
 				if (Arr.makeEquivalence(Str.Equivalence)(p.left, p.right)) {
 					c.note(
@@ -134,7 +134,7 @@ export const aDerivedRelationsClosedIdHeadIsHeldToItsDecodedColumnsBoundAsARelat
 				const name = `t${Str.repeat(bytes - 1)("x")}`
 				const installed = succeeded(
 					Result.flatMap(own(decodedSchema(tintedUnder(name))), (owned) =>
-						compileInstallation(owned, installOptions(owned))
+						compileInstallation(owned, installOptions(owned, "pinned"))
 					)
 				)
 				const holding = installed.checked.holding("Tints")

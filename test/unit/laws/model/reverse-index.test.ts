@@ -62,7 +62,8 @@ export const aContainmentsReverseIndexIsABTreeOverTheLongestLeadingBoundedRunTha
 							installationsOf(owned),
 							[],
 							[],
-							firstCodebook(rostersOf(owned))
+							firstCodebook(rostersOf(owned)),
+							"pinned"
 						)
 					),
 					"the containment compiles whatever its referencing columns"

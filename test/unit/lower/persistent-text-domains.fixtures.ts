@@ -157,5 +157,5 @@ const schemaOf = (c: PersistentTextCase) => {
 /** The installation of the case's schema, as grizzle generate compiles a fresh one. */
 export const installed = (c: PersistentTextCase): Result.Result<Installation, CompileError> => {
 	const owned = owning(schemaOf(c))
-	return compileInstallation(owned, installOptions(owned))
+	return compileInstallation(owned, installOptions(owned, "pinned"))
 }

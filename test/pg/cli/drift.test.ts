@@ -103,6 +103,7 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 						installations: () => Promise.resolve({ schemas: [w.schema], logins: [w.desk] }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
+						planAdvice: "pinned",
 						connection: Effect.succeed(
 							connectionOf(substrate.cluster, ownerOn(substrate.cluster, substrate.database))
 						)

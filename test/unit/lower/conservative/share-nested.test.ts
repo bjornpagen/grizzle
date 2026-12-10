@@ -133,7 +133,7 @@ export const nestedGuardedClosedReadsCompileWithSubstitutionsPolynomialInTheirDe
 				c.note(nested.depth === 1 ? "one guarded read" : "nested reads")
 				const owned = owning(schemaOf(nested))
 				const [, counts] = yield* callCounts(
-					Effect.sync(() => succeeded(compileInstallation(owned, installOptions(owned)))),
+					Effect.sync(() => succeeded(compileInstallation(owned, installOptions(owned, "pinned")))),
 					work
 				)
 				const bound = nested.depth * nested.depth * nested.values

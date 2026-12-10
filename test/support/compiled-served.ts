@@ -140,7 +140,8 @@ export const compiledInstallation = (
 						installationsOf(owned),
 						[ownedLogin],
 						[servedWorkloadExtension(plan)],
-						codes
+						codes,
+						"pinned"
 					),
 					silentPhases
 				)

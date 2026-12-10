@@ -55,7 +55,7 @@ const installationOf = (readers: number, grown: boolean): Installation => {
 	return succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [desk], [], codes.value)
+			completeInstallOptions(owned, installationsOf(owned), [desk], [], codes.value, "pinned")
 		)
 	)
 }

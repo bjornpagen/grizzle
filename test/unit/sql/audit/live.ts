@@ -252,7 +252,7 @@ const installationOf = (desc: FixtureSchema, codes: Codebook): Installation => {
 	}
 	const installed = compileInstallation(
 		owned,
-		completeInstallOptions(owned, installationsOf(owned), [login.value], [], codes)
+		completeInstallOptions(owned, installationsOf(owned), [login.value], [], codes, "pinned")
 	)
 	if (!installed.ok) {
 		throw failure("the installer", installed.error)

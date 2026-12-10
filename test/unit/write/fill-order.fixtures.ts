@@ -560,7 +560,7 @@ export const property = (
 		const installation = artifacts.ok
 			? refusalOf(
 					compileInstallation(owning(value), {
-						...installOptions(owning(value)),
+						...installOptions(owning(value), "pinned"),
 						levels: [identity.schema(parsedSchemaName("fill"))]
 					})
 				)

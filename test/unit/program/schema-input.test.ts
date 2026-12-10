@@ -143,7 +143,7 @@ export const theArtifactsOfASchemaAreOneValueWhicheverInputReachesTheSchemaUnder
 							owned.fingerprint,
 							`${s.label} through ${first}: artifacts of another Owned`
 						)
-						const declared = installOptions(owned)
+						const declared = installOptions(owned, "pinned")
 						assert.equal(a.names.schema, declared.levels[0].identifier)
 						assert.equal<string>(a.names.vectorSchema, declared.vectorSchema)
 					}),

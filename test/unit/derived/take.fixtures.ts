@@ -155,7 +155,8 @@ const installed = (s: Sketch): ReadonlyArray<SqlStatement> => {
 				installationsOf(owned),
 				[succeeded(ownLogin(app))],
 				[],
-				firstCodebook(rostersOf(owned))
+				firstCodebook(rostersOf(owned)),
+				"pinned"
 			)
 		)
 	).statements

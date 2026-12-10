@@ -136,7 +136,8 @@ export const theTextAnalysisRunsOnceForEachDistinctPatternASchemasFieldsDeclareW
 										installationsOf(owned.value),
 										[],
 										[],
-										firstCodebook(rostersOf(owned.value))
+										firstCodebook(rostersOf(owned.value)),
+										"pinned"
 									)
 								)
 							: owned

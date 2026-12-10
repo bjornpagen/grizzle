@@ -107,6 +107,7 @@ export const guardedSteps: ChildWork<{ readonly dir: string; readonly k: number 
 				installations: () => Promise.resolve({ schemas: [base], logins: [server] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
+				planAdvice: "pinned",
 				connection: Effect.succeed(offlineOwner)
 			})
 			const ws = yield* fs.makeTempDirectoryScoped({ directory: dir, prefix: "guarded-" })
@@ -184,7 +185,7 @@ export const orderedAt = (r: number) =>
 			)
 		)
 		const [, counts] = yield* callCounts(
-			Effect.sync(() => succeeded(compileInstallation(owned, installOptions(owned)))),
+			Effect.sync(() => succeeded(compileInstallation(owned, installOptions(owned, "pinned")))),
 			orderSites
 		)
 		return counts

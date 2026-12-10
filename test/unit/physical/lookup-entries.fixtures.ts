@@ -291,7 +291,7 @@ const lookupRequest = (s: LookupSketch): IndexRequest => ({
 export const installLookup = (s: LookupSketch) => {
 	const owned = succeeded(lookupSchema(s), "the case's schema owned")
 	return compileInstallation(owned, {
-		...installOptions(owned),
+		...installOptions(owned, "pinned"),
 		extensions: [requesting([lookupRequest(s), lookupRequest(s)])]
 	})
 }

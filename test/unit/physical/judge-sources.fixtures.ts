@@ -41,6 +41,7 @@ import {
 	judgeFunctionsOf
 } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
+import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
 /** A rule's law over D: a containment of S into it, a check over its facts, or a key over a projection of them. */
 type Law = "contained" | "check" | "key"
@@ -457,7 +458,7 @@ const referencesOf = (statement: OperandSelect): ReadonlySet<string> => {
 const advicesIn = (installation: Installation): ReadonlyMap<string, string> =>
 	new Map(
 		Arr.flatMap(installation.statements, (s): ReadonlyArray<readonly [string, string]> =>
-			s.kind === "createFunction" ? [[s.name.name, s.advice]] : []
+			s.kind === "createFunction" ? [[s.name.name, pinnedAdvice(s.advice)]] : []
 		)
 	)
 
@@ -471,7 +472,7 @@ const advicesIn = (installation: Installation): ReadonlyMap<string, string> =>
  */
 export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(shape))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	const read = readFields(shape)
 	const advices = advicesIn(installation)
 	for (const { routine, query: statement } of judgedStatementsOf(installation)) {
@@ -683,7 +684,7 @@ const deltasRead = (
  */
 export const guarded = (g: Guarded, note: (r: GuardReached) => void): void => {
 	const owned = owning(guardedSchemaOf(g))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	const advices = advicesIn(installation)
 	const routines = new Map(
 		Arr.map(judgeFunctionsOf(installation), (f) => [f.created.name.name, f] as const)

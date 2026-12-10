@@ -179,7 +179,14 @@ export const installedOf = (field: ClosedIdField<typeof Mark, Handle>) => {
 	const installation = succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, [identity.schema(parsedSchemaName("subsets"))], [], [], codes)
+			completeInstallOptions(
+				owned,
+				[identity.schema(parsedSchemaName("subsets"))],
+				[],
+				[],
+				codes,
+				"pinned"
+			)
 		)
 	)
 	const codec = defined(

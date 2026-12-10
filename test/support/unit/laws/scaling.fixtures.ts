@@ -411,7 +411,8 @@ export const installationOf = (scaledAt: Scaled): Effect.Effect<Installation> =>
 							installationsOf(owned),
 							[login],
 							[],
-							firstCodebook(rostersOf(owned))
+							firstCodebook(rostersOf(owned)),
+							"pinned"
 						)
 					)
 				)
@@ -429,7 +430,8 @@ export const installationOf = (scaledAt: Scaled): Effect.Effect<Installation> =>
 						installationsOf(owned),
 						logins,
 						[],
-						firstCodebook(rostersOf(owned))
+						firstCodebook(rostersOf(owned)),
+						"pinned"
 					)
 					return succeeded(compileInstallation(owned, options))
 				})

@@ -447,7 +447,7 @@ export const boundColumns = (r: IndexRequest): ReadonlyArray<string> =>
 export const install = (requests: ReadonlyArray<IndexRequest>) => {
 	const owned = owning(Indexed)
 	return compileInstallation(owned, {
-		...installOptions(owned),
+		...installOptions(owned, "pinned"),
 		extensions: [requesting(requests)]
 	})
 }
@@ -690,7 +690,7 @@ export const installShelf = (shelf: Shelf) => {
 		bases: []
 	})
 	return compileInstallation(owned, {
-		...installOptions(owned),
+		...installOptions(owned, "pinned"),
 		extensions: [requesting([shelfLookup])]
 	})
 }
@@ -770,7 +770,7 @@ export const installRack = (requests: ReadonlyArray<IndexRequest>) => {
 		bases: []
 	})
 	return compileInstallation(owned, {
-		...installOptions(owned),
+		...installOptions(owned, "pinned"),
 		extensions: [requesting(requests)]
 	})
 }

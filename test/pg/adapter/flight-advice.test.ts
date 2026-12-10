@@ -62,8 +62,8 @@ export const aStatementIsPlannedUnderItsTransactionsAdvice = property.exhaust(fi
 		{
 			file: "packages/engine/src/deploy/ledger/ledger.ts",
 			original:
-				'\t\t\ttargetAs(localSetting(adviceSettingName, enterParameters.number("advice")), "c4")\n',
-			replacement: '\t\t\ttargetAs(lit.bool(true), "c4")\n',
+				'\t\ttargetAs(localSetting(adviceSettingName, enterParameters.pinned.number("advice")), "c4")\n',
+			replacement: '\t\ttargetAs(lit.bool(true), "c4")\n',
 			why: "The prologue binds the advice but sets none, so every statement of the transaction is planned under the session's advice, none; the property fails."
 		}
 	]

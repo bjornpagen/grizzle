@@ -114,7 +114,7 @@ const schemaOf = (c: Case) => {
 /** One case: the schema compiles to its installation, its judge's statements among it. */
 export const judged = (c: Case, note: (f: Feature) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = compileInstallation(owned, installOptions(owned))
+	const installation = compileInstallation(owned, installOptions(owned, "pinned"))
 	assert.ok(
 		installation.ok,
 		`a check over a rule equating a Stage with a natural's base, ${c.equality}, beside a union of ${c.width} compiles: ${installation.ok ? "" : installation.error.message}`

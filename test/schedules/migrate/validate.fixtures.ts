@@ -174,7 +174,8 @@ const withWorld = (
 				[identity.schema(parsedSchemaName(schemaIdent))],
 				[server],
 				[],
-				codes
+				codes,
+				"pinned"
 			)
 		)
 	)

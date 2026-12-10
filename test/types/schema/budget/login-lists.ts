@@ -64,6 +64,7 @@ export const config = defineConfig({
 	installations: () => Promise.resolve({ schemas: [Top], logins: LOGINS }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
+	planAdvice: "pinned",
 	connection
 })
 export const names = Arr.map(LOGINS, (login: AnyLogin) => roleNameOf(login, { kind: "stems" }))

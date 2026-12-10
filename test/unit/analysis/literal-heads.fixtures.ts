@@ -285,7 +285,8 @@ const installedAs = (desk: {
 					installationsOf(owned),
 					[own],
 					[],
-					firstCodebook(rostersOf(owned))
+					firstCodebook(rostersOf(owned)),
+					"pinned"
 				)
 			)
 	)

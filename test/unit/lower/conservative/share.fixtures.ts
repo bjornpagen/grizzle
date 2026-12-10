@@ -459,7 +459,14 @@ const installationOf = (world: World, g: GeneratedOf, h: GeneratedOf): Installat
 	return succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, installationsOf(owned), [], [], firstCodebook(rostersOf(owned)))
+			completeInstallOptions(
+				owned,
+				installationsOf(owned),
+				[],
+				[],
+				firstCodebook(rostersOf(owned)),
+				"pinned"
+			)
 		),
 		"the case's schema installs"
 	)

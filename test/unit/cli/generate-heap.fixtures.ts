@@ -89,6 +89,7 @@ export const heapConfig = (c: HeapCase) => {
 		installations: () => Promise.resolve({ schemas: [base], logins: logins }),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
+		planAdvice: "pinned",
 		connection: Effect.succeed(offlineOwner)
 	})
 }

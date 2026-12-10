@@ -35,6 +35,7 @@ const configOf = (schemas: Installations["schemas"]) =>
 		installations: () => Promise.resolve({ schemas, logins: [] }),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
+		planAdvice: "pinned",
 		connection: Effect.succeed(offlineOwner)
 	})
 

@@ -200,7 +200,7 @@ const statementWide = (query: OperandSelect): ReadonlyArray<Cte> => {
  */
 export const judgedOverUnits = (c: Roots, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(c))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	const whole = new Set<string>(
 		Arr.flatMap(installation.laws.rules, (rule) =>
 			rule.rule.kind === "whole" ? [identifierOf(rule.named)] : []

@@ -107,6 +107,7 @@ export const runHistory = (history: ReadonlyArray<HeadsVersion>) =>
 				installations: () => Promise.resolve({ schemas: [s.schema], logins: [s.login] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
+				planAdvice: "pinned",
 				connection: Effect.succeed(
 					connectionOf(substrate.cluster, ownerOn(substrate.cluster, substrate.database))
 				)

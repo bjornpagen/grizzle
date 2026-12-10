@@ -56,6 +56,7 @@ import {
 	type IndexResolver
 } from "#compiler/plan/read.ts"
 import {
+	enterStatement,
 	ledgerStatements,
 	type ServedAbove,
 	type ServedChange,
@@ -533,6 +534,7 @@ export const servedFileOf = (
 		const schema = first.artifacts.names.schema
 		const [root] = snapshot.base
 		const ledger = yield* toResult(ledgerStatements(schema))
+		const entry = yield* toResult(enterStatement(schema, snapshot.planAdvice))
 		const fitted = yield* toResult(loginStem(login))
 		const role = identifierOf(fitted)
 		const roles = yield* Result.all([
@@ -551,7 +553,8 @@ export const servedFileOf = (
 			prologue: {
 				seal: ledger.seal.text,
 				fence: prepared(ledger.fence),
-				enter: prepared(ledger.enter)
+				enter: prepared(entry),
+				planAdvice: snapshot.planAdvice
 			},
 			session: servedSession,
 			live,

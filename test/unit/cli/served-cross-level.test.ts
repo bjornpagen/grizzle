@@ -310,6 +310,7 @@ export const everyLoginsWritesAreCertifiedAgainstEveryLawOverTheRelationsTheyWri
 							installations: () => Promise.resolve({ schemas: [Laws], logins: [app] }),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
+							planAdvice: "pinned",
 							connection: Effect.succeed(offlineOwner)
 						}),
 						file

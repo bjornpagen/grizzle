@@ -143,7 +143,8 @@ export const aLibraryFunctionIsInstalledExactlyWhereAPersistentExpressionCallsIt
 							installationsOf(owned),
 							[own.ok ? own.value : assert.fail(own.error.message)],
 							[],
-							firstCodebook(rostersOf(owned))
+							firstCodebook(rostersOf(owned)),
+							"pinned"
 						)
 					)
 					const i = compiled.ok ? compiled.value : assert.fail(compiled.error.message)

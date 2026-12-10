@@ -49,7 +49,7 @@ export const aLawColumnOverAGeneratedFieldReadsTheRowsWrittenFieldsAloneNeverAGe
 				}
 				const { R, value } = schemaOf(c)
 				const owned = owning(value)
-				const compiled = compileInstallation(owned, installOptions(owned))
+				const compiled = compileInstallation(owned, installOptions(owned, "pinned"))
 				const generatedReads = Arr.flatMap([...c.terms, c.selection], (ref) =>
 					ref.kind === "generated" ? [nameOf(ref)] : []
 				)

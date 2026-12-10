@@ -107,6 +107,6 @@ export const installationOf = (
 	const union = queryOver(base).rule(first).rule(second)
 	const top = schema.extend([base], "Top", [derivedBuilder("W", union, [])], [])
 	return Result.flatMap(ownedInput(top), (owned) =>
-		compileInstallation(owned, installOptions(owned))
+		compileInstallation(owned, installOptions(owned, "pinned"))
 	)
 }

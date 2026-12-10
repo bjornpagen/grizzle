@@ -786,7 +786,7 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
 | usage | run grizzle --help for the commands |
 | configFile | name the configuration file as the command's argument, absolute or relative to the directory grizzle runs in |
 | configLoad | fix what the configuration's import threw, at the call site the refusal names, then run the command again |
-| export | export the configuration as default, built by defineConfig from @bjornpagen/grizzle with settings that read as data: export default defineConfig({ installations: () => import("..."), migrations: "...", rolePrefixBytes: 0, connection }) |
+| export | export the configuration as default, built by defineConfig from @bjornpagen/grizzle with settings that read as data: export default defineConfig({ installations: () => import("..."), migrations: "...", rolePrefixBytes: 0, planAdvice: "pinned", connection }) |
 | configReads | import none of the files grizzle generate writes from any module the configuration reaches, and import a login's served file from the running application's entry alone |
 | setting | fix the setting it names in the configuration file, then run the command again |
 | installations | fix the entry of the installations module it names, then run the command again |

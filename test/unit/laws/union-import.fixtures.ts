@@ -39,7 +39,7 @@ const compiled: ReadonlyMap<string, Result.Result<SchemaArtifacts, CompileError>
 		Arr.map(unions, (union) => {
 			const shape = { union, level }
 			const artifacts = Result.flatMap(testArtifacts(unionSchemaOf(shape), testCompile), (a) =>
-				Result.map(compileInstallation(a.owned, installOptions(a.owned)), () => a)
+				Result.map(compileInstallation(a.owned, installOptions(a.owned, "pinned")), () => a)
 			)
 			return [keyOf(shape), artifacts] as const
 		})

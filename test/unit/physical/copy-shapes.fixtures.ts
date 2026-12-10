@@ -145,7 +145,7 @@ export const callsAt = (depth: number) =>
 		const [, counts] = yield* everyCallCount(
 			Effect.sync(() =>
 				succeeded(
-					compileInstallation(owned, installOptions(owned)),
+					compileInstallation(owned, installOptions(owned, "pinned")),
 					`the schema of depth ${depth} compiles`
 				)
 			),

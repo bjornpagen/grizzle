@@ -195,7 +195,13 @@ const describedSchema = (
 					? unrepresentableKeys(owned.unrepresentable)
 					: refused
 		)
-		return { declared: owned.desc.name, schema, owned, logins: compiledLogins }
+		return {
+			declared: owned.desc.name,
+			schema,
+			owned,
+			logins: compiledLogins,
+			planAdvice: "pinned"
+		}
 	})
 
 /**

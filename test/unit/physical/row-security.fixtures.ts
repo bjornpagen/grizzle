@@ -191,7 +191,8 @@ export const installationOf = (p: Point): Installation => {
 				installationsOf(owned),
 				logins,
 				[],
-				firstCodebook(rostersOf(owned))
+				firstCodebook(rostersOf(owned)),
+				"pinned"
 			)
 		)
 	)

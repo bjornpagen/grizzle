@@ -4,7 +4,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { Advice } from "#compiler/core/advice.ts"
+import type { RoutineAdvice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ConnectionLimit } from "#compiler/core/connections.ts"
@@ -2947,7 +2947,8 @@ export interface FunctionParam {
  * `SET pg_plan_advice.advice = '<advice>'` beside its search_path, so none is ever its caller's: the empty advice
  * (noAdvice) where its statements read no relation, and as a builder states it, since only the installation knows the
  * indexes its plan reads through, once it has planned them, and advises every routine it installs from its bound plan
- * (physical/install/compile.ts).
+ * (physical/install/compile.ts); under an installation whose advice is `absent` (core/advice.ts PlanAdvice), none
+ * (Unadvised), and no SET clause of it is printed.
  */
 export type CreateFunction =
 	| ({
@@ -2958,7 +2959,7 @@ export type CreateFunction =
 			readonly parallel: "SAFE" | "RESTRICTED" | "UNSAFE"
 			readonly security: "DEFINER"
 			readonly body: PlBlock
-			readonly advice: Advice
+			readonly advice: RoutineAdvice
 	  } & (
 			| { readonly returns: "trigger"; readonly params: readonly [] }
 			| { readonly returns: "boolean"; readonly params: ReadonlyArray<FunctionParam> }
@@ -2976,7 +2977,7 @@ export type CreateFunction =
 			readonly returns: "boolean"
 			readonly params: ReadonlyArray<FunctionParam>
 			readonly body: Expr
-			readonly advice: Advice
+			readonly advice: RoutineAdvice
 	  }
 
 /**
@@ -3159,7 +3160,7 @@ export const declaredBody = nominal<string, DeclaredBody>()
 /**
  * CREATE OR REPLACE FUNCTION <schema>.<name>(<params>) RETURNS <type> | SETOF <row type> LANGUAGE <language>
  * <volatility> [STRICT] SECURITY DEFINER SET search_path = pg_catalog, <path>, pg_temp SET pg_plan_advice.advice = ''
- * AS <tag><body><tag>, under no plan advice, its caller's included (sql/print.ts declaredAdviceClause): a function the
+ * AS <tag><body><tag>, under no plan advice, its caller's included (sql/print.ts adviceClause, none under an installation whose advice is `absent`): a function the
  * application declares (physical/ddl/functions.ts). Its owner is the installation's function owner, a role of no
  * privilege on any table, so a body that reads a table fails as it runs; its path names pg_catalog first, so no name
  * of the level's shadows a builtin, then its own schema, the one its name names, so the body names the declared
@@ -3184,6 +3185,8 @@ export interface CreateDeclaredFunction {
 	 */
 	readonly namedAlone: ReadonlyArray<TypeRef>
 	readonly body: DeclaredBody
+	/** Its plan advice: the empty advice (noAdvice), or none under an installation whose advice is `absent`. */
+	readonly advice: RoutineAdvice
 }
 
 /**

@@ -165,7 +165,8 @@ export const installedReads = (
 				[identity.schema(parsedSchemaName("keyonce"))],
 				[],
 				[],
-				firstCodebook(rostersOf(owned))
+				firstCodebook(rostersOf(owned)),
+				"pinned"
 			)
 		)
 	)

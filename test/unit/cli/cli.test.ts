@@ -11,6 +11,7 @@
  	installations: () => Promise.resolve({ schemas: schemas, logins: logins }),
  	migrations,
  	rolePrefixBytes,
+ 	planAdvice: "pinned",
  	connection
  }) over one
  *   to three schemas and any of their logins, and maybe a login whose PostgreSQL role fills 63 bytes under the declared

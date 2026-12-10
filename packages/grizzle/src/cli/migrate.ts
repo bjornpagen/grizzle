@@ -34,7 +34,7 @@ import {
 	namedIn,
 	unabandoned
 } from "#cli/committed.ts"
-import type { ResolvedConfig } from "#cli/config.ts"
+import { malformedSetting, type ResolvedConfig } from "#cli/config.ts"
 import { migrationConnection } from "#cli/connection.ts"
 import { type CliError, CommittedFilesRefused, cliError, SchemaChoiceRefused } from "#cli/errors.ts"
 import { checkFiles, targetOf } from "#cli/files-check.ts"
@@ -50,6 +50,7 @@ import {
 	refused,
 	UninstallStopped
 } from "#cli/report.ts"
+import { parsePlanAdvice, type PlanAdvice } from "#compiler/plan/migrate.ts"
 
 /**
  * A deployment of an application's committed migrations, the part of its configuration (GrizzleConfig) the commands
@@ -59,7 +60,10 @@ import {
  * `grizzle migrate`, `drift`, `roles` and `uninstall` run them over their configuration's (deployCommand), so a program
  * and the command line run one code path, refused alike.
  */
-export type Deployment = Pick<GrizzleConfig, "migrations" | "rolePrefixBytes" | "connection">
+export type Deployment = Pick<
+	GrizzleConfig,
+	"migrations" | "rolePrefixBytes" | "planAdvice" | "connection"
+>
 
 /**
  * Why a deployment's command stopped: before the apply runner (CliError), or in it for one of the reasons R the command
@@ -255,11 +259,24 @@ export const uninstall = Effect.fn("uninstall")(function* (
 })
 
 /**
+ * Whether the deployment's database has pg_plan_advice (its planAdvice, engine core/advice.ts PlanAdvice), which a
+ * database made or copied preloads under `pinned`: refused (SettingRefused) where it is no PlanAdvice. Every other
+ * command reads it off the committed snapshots it applies, which recorded it as generate drafted them.
+ */
+const deploymentAdvice = (deployment: Deployment): Effect.Effect<PlanAdvice, CliError> => {
+	const planAdvice = parsePlanAdvice(deployment.planAdvice)
+	return planAdvice === undefined
+		? Effect.fromResult(malformedSetting("planAdvice"))
+		: Effect.succeed(planAdvice)
+}
+
+/**
  * The deployment's database, its connection's `database`, made where it does not stand, from template0 under the
  * builtin provider's C.UTF-8 in UTF-8, which every installation assumes, and taken as it is where it stands under that
- * locale (DatabaseUnfit where under another), its sessions preloading pg_plan_advice, on a session of `maintenance`,
- * another database of the cluster (adapter/migrate/database.ts). The migration identity needs CREATEDB and SET on
- * session_preload_libraries. It reads no migrations directory.
+ * locale (DatabaseUnfit where under another), its sessions preloading pg_plan_advice where the deployment's planAdvice
+ * is `pinned`, on a session of `maintenance`, another database of the cluster (adapter/migrate/database.ts). The
+ * migration identity needs CREATEDB, and SET on session_preload_libraries under `pinned`. It reads no migrations
+ * directory.
  */
 export const ensureDatabase = Effect.fn("ensureDatabase")(function* (
 	deployment: Deployment,
@@ -269,23 +286,25 @@ export const ensureDatabase = Effect.fn("ensureDatabase")(function* (
 	DeploymentError<EnsureReason>,
 	FileSystem.FileSystem | Path.Path
 > {
+	const planAdvice = yield* deploymentAdvice(deployment)
 	const connection = yield* migrationConnection(deployment)
-	return yield* databaseEnsured({ connection, maintenance })
+	return yield* databaseEnsured({ connection, maintenance, planAdvice })
 })
 
 /**
  * The deployment's database made as a byte copy of `template`, another database of the cluster, whatever it holds (an
  * installed template a test copies per file), on a session of `maintenance`: refused where one of that name stands, or
- * while another session is connected to the template (adapter/migrate/database.ts); its sessions preload pg_plan_advice,
- * which no copy carries. The copy's installations share the
+ * while another session is connected to the template (adapter/migrate/database.ts); its sessions preload pg_plan_advice
+ * where the deployment's planAdvice is `pinned`, which no copy carries. The copy's installations share the
  * template's roles, which stand until the last database that depends on them is dropped (dropDatabase).
  */
 export const copyDatabase = Effect.fn("copyDatabase")(function* (
 	deployment: Deployment,
 	copy: { readonly maintenance: string; readonly template: string }
 ): Effect.fn.Return<void, DeploymentError<CopyReason>, FileSystem.FileSystem | Path.Path> {
+	const planAdvice = yield* deploymentAdvice(deployment)
 	const connection = yield* migrationConnection(deployment)
-	return yield* databaseCopied({ connection, ...copy })
+	return yield* databaseCopied({ connection, ...copy, planAdvice })
 })
 
 /**

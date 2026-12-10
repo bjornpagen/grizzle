@@ -55,7 +55,8 @@ export const compiledOf = (schema: FixtureSchema): Result.Result<SchemaArtifacts
 							installationsOf(owned),
 							[],
 							[],
-							firstCodebook(rostersOf(owned))
+							firstCodebook(rostersOf(owned)),
+							"pinned"
 						)
 					),
 					() => artifacts

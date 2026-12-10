@@ -782,7 +782,14 @@ const compiledAt = (desc: SchemaDesc, name: string, codes: Codebook): Installati
 	return succeeded(
 		compileInstallation(
 			owned,
-			completeInstallOptions(owned, [identity.schema(parsedSchemaName(name))], [], [], codes)
+			completeInstallOptions(
+				owned,
+				[identity.schema(parsedSchemaName(name))],
+				[],
+				[],
+				codes,
+				"pinned"
+			)
 		)
 	)
 }

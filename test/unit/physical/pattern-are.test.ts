@@ -109,7 +109,7 @@ export const aStrPatternFieldsMatchReadsEachPatternsAREByItsKeyFromItsAREDiction
 				c.note(patterns.length === 1 ? "one pattern" : "several patterns")
 				const s = schemaOf(patterns)
 				const owned = owning(s.value)
-				const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+				const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 				const ordered = Arr.map(
 					Arr.sort(
 						Arr.map(patterns, (source) => ({
@@ -306,7 +306,7 @@ export const aMatchWhosePatternsKeyASplitDecidesCompilesAndStatesEachPatternAsIt
 			Effect.sync(() => {
 				c.note(decided.grammar.length === 1 ? "one kind" : "several kinds")
 				const owned = owning(decidedSchemaOf(decided))
-				const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+				const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 				const ares = new Set(
 					Arr.map(decided.patterns, (source) => matchAre(succeeded(admitSpelling(source)).spelling))
 				)
@@ -394,13 +394,13 @@ export const onlyAClosedRelationsOwnStrPatternFieldHoldsPatternsAndEachOfItsValu
 					}
 					if (kind === "a text payload no pattern reads") {
 						succeeded(
-							compileInstallation(succeeded(owned), installOptions(succeeded(owned))),
+							compileInstallation(succeeded(owned), installOptions(succeeded(owned), "pinned")),
 							"a text payload no match reads is never admitted as a pattern"
 						)
 						return
 					}
 					const error = refused(
-						compileInstallation(succeeded(owned), installOptions(succeeded(owned))),
+						compileInstallation(succeeded(owned), installOptions(succeeded(owned), "pinned")),
 						"MalformedDescription",
 						kind
 					)

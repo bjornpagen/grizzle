@@ -140,7 +140,7 @@ const byKeyOfG = (shape: Shape): boolean => shape.keyedByG && shape.join !== "h"
  */
 export const judged = (shape: Shape, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(shape))
-	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned, "pinned")))
 	const joined = ["package", ...joinColumns(shape.join)]
 	const across = joinColumns(shape.join)
 	const reads: ReadonlyArray<{

@@ -18,6 +18,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import { queryOf, type Shape, shapes } from "#test/support/fixtures/per-row-reads.ts"
 import { owning } from "#test/support/policy.ts"
+import { pinnedAdvice } from "#test/support/unit/sql/advice.fixtures.ts"
 
 /** A case of the box. */
 export const shapeGen: Gen<Shape> = element(shapes)
@@ -85,7 +86,7 @@ const judgedSchema = () => {
 export const judgeOf = (written: Written): { readonly text: string; readonly advice: string } => {
 	const owned = owning(judgedSchema())
 	const installation = succeeded(
-		compileInstallation(owned, installOptions(owned)),
+		compileInstallation(owned, installOptions(owned, "pinned")),
 		"the judges' installation compiles"
 	)
 	const judges = Arr.flatMap(installation.statements, (s) => {
@@ -94,7 +95,7 @@ export const judgeOf = (written: Written): { readonly text: string; readonly adv
 		}
 		const text = printStatement(s)
 		return Str.includes(`TABLE = '${Str.toLowerCase(written)}'`)(text)
-			? [{ text, advice: s.advice }]
+			? [{ text, advice: pinnedAdvice(s.advice) }]
 			: []
 	})
 	assert.equal(judges.length, 1, `a write of ${written} has one judge of J's containment in V`)

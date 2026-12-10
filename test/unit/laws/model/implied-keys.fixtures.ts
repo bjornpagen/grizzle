@@ -142,7 +142,7 @@ export const placedOnEach = (
 	desc: ReturnType<typeof fixedTargetSchemaOf>
 ): ReadonlyMap<string, { readonly uniques: number; readonly generated: number }> => {
 	const owned = owning(desc)
-	const result = compileInstallation(owned, installOptions(owned))
+	const result = compileInstallation(owned, installOptions(owned, "pinned"))
 	if (!result.ok) {
 		throw result.error
 	}
@@ -180,7 +180,7 @@ export const placedOn = (
 ): { readonly uniques: number; readonly predColumns: number } => {
 	const { M, statements } = statementsOf(c)
 	const owned = owning(schema("Implied", [M], statements))
-	const result = compileInstallation(owned, installOptions(owned))
+	const result = compileInstallation(owned, installOptions(owned, "pinned"))
 	if (!result.ok) {
 		throw result.error
 	}
@@ -343,7 +343,7 @@ export type RangedPlaced =
 
 export const rangedPlacedOn = (c: RangedCase): RangedPlaced => {
 	const owned = owning(rangedSchemaOf(c))
-	const result = compileInstallation(owned, installOptions(owned))
+	const result = compileInstallation(owned, installOptions(owned, "pinned"))
 	if (!result.ok) {
 		if (result.error.reason._tag === "UnsupportedOperation") {
 			return { kind: "refused" }

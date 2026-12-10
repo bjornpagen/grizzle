@@ -253,6 +253,7 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 				installations: () => Promise.resolve({ schemas: [shop.schema], logins: [shop.server] }),
 				migrations: "migrations",
 				rolePrefixBytes: 0,
+				planAdvice: "pinned",
 				connection: Effect.succeed(offlineOwner)
 			})
 			const ran = yield* cliOver(dir, config, ["generate", configName])

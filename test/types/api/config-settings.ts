@@ -21,6 +21,7 @@ const valueOf: { readonly [S in Setting]: string } = {
 	installations: "() => Promise.resolve({ schemas: [Root] as const, logins: [] })",
 	migrations: '"migrations"',
 	rolePrefixBytes: "0",
+	planAdvice: '"pinned"',
 	connection: "connection"
 }
 

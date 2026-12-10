@@ -8,3 +8,56 @@ declare const adviceBrand: unique symbol
 
 /** A pg_plan_advice string (see the header). */
 export type Advice = string & { readonly [adviceBrand]: true }
+
+/**
+ * Whether the database an installation is deployed to has pg_plan_advice, as its configuration states it (the shell's
+ * adapter/types/config.ts GrizzleConfig `planAdvice`), the one switch of advice grizzle has:
+ *
+ * - `pinned`: the database loads pg_plan_advice, and every statement grizzle sends is planned under the advice its
+ *   compiler proved: each routine sets its own (sql/print.ts adviceClause), every Db transaction's prologue sets the
+ *   transaction's (deploy/ledger/ledger.ts enterQuery), every migration file's transaction its file's, the snapshot
+ *   guard refuses a session that did not load the library (physical/ddl/ledger.ts snapshotGuardDdl), and migrate
+ *   refuses a migration session that did not, or a database that does not preload it;
+ * - `absent`: the database has no pg_plan_advice (a host that offers no such library), so grizzle names it nowhere: no
+ *   routine sets its advice, which CREATE FUNCTION would refuse a role that is not a superuser on a setting no loaded
+ *   library defines (42501), no transaction sets advice, and nothing refuses a session that did not load it. PostgreSQL
+ *   then plans every statement by its own costs. Advice is speed, never correctness: every check, law and refusal stands
+ *   alike under both.
+ *
+ * grizzle assumes pg_plan_advice; `absent` is the switch a deployment turns while its host does not offer it, and turns
+ * back to `pinned` once it does, which `grizzle generate` drafts as the migration that sets every routine's advice again.
+ */
+export type PlanAdvice = (typeof planAdvices)[number]
+
+/** Every PlanAdvice (see PlanAdvice), the roster a configuration's `planAdvice` is read against. */
+export const planAdvices = ["pinned", "absent"] as const
+
+/** `value` read as a PlanAdvice: a configuration's `planAdvice` or a snapshot.json's, or undefined for any other value. */
+export const parsePlanAdvice = (value: unknown): PlanAdvice | undefined =>
+	planAdvices.find((m) => m === value)
+
+/** A routine installed under no plan advice, its installation's `absent` (PlanAdvice): it states no SET clause of it. */
+export interface Unadvised {
+	readonly kind: "unadvised"
+}
+
+/** The one Unadvised. */
+const unadvised: Unadvised = { kind: "unadvised" }
+
+/**
+ * A routine's plan advice, as its CREATE FUNCTION states it: the advice its statements are planned under (Advice), set
+ * by its SET clause, under an installation whose advice is `pinned`; or none (Unadvised), under one whose advice is
+ * `absent` (physical/install/compile.ts routineUnder).
+ */
+export type RoutineAdvice = Advice | Unadvised
+
+/**
+ * A routine's advice under each PlanAdvice of its installation (physical/ddl/context.ts InstallSettings `planAdvice`),
+ * the one place an installed routine's advice is decided, from the advice it is planned under: that advice under
+ * `pinned`; none (Unadvised) under `absent`, so its CREATE FUNCTION states no SET clause of a library the database lacks.
+ */
+export const routineAdviceUnder: { readonly [M in PlanAdvice]: (advice: Advice) => RoutineAdvice } =
+	{
+		pinned: (advice) => advice,
+		absent: () => unadvised
+	}

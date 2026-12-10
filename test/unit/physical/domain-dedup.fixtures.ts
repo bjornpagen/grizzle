@@ -111,7 +111,8 @@ export const installationOf = (p: Pair): Installation => {
 				installationsOf(owned),
 				[login],
 				[],
-				firstCodebook(rostersOf(owned))
+				firstCodebook(rostersOf(owned)),
+				"pinned"
 			)
 		)
 	)

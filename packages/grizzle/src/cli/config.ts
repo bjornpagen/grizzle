@@ -10,7 +10,13 @@ import {
 	cliError,
 	SettingRefused
 } from "#cli/errors.ts"
-import { parseRolePrefixBound, readCaller, type RolePrefixBound } from "#compiler/plan/migrate.ts"
+import {
+	parsePlanAdvice,
+	parseRolePrefixBound,
+	type PlanAdvice,
+	readCaller,
+	type RolePrefixBound
+} from "#compiler/plan/migrate.ts"
 
 /**
  * The configuration file: what the command line manages, a lean config.
@@ -25,7 +31,7 @@ import { parseRolePrefixBound, readCaller, type RolePrefixBound } from "#compile
  *
  *     export default g.defineConfig({
  *         installations: () => import("./src/installations.ts"), migrations: "migrations", rolePrefixBytes: 0,
- *         connection
+ *         planAdvice: "pinned", connection
  *     })
  *
  * - `installations`: the import of the module that exports the configuration's `schemas` and `logins`
@@ -36,6 +42,8 @@ import { parseRolePrefixBound, readCaller, type RolePrefixBound } from "#compile
  *   none is (core/identity.ts RolePrefixBound). A login or role whose PostgreSQL role would pass PostgreSQL's 63 bytes
  *   under a prefix of that length (core/identity.ts longestRoleBytes) is refused by name, its role, its bytes and the
  *   limit, before any command writes anything; and the connection's role prefix is held to it (connection.ts).
+ * - `planAdvice`: whether the database has pg_plan_advice, `"pinned"` or `"absent"` (core/advice.ts PlanAdvice), stated
+ *   and never defaulted: the installations generate drafts and the advice every command sets follow it.
  * - `connection`: the Effect that yields where `grizzle migrate`, `grizzle drift`, `grizzle roles` and `grizzle
  *   uninstall` connect (connection.ts). It is kept as given and run only by them: generate, check and names never run
  *   it, and the configuration refuses only its absence.
@@ -67,6 +75,8 @@ export interface ResolvedConfig {
 	readonly migrations: string
 	/** The longest role prefix an installation is under (core/identity.ts RolePrefixBound). */
 	readonly rolePrefixBytes: RolePrefixBound
+	/** Whether the configuration's database has pg_plan_advice (core/advice.ts PlanAdvice). */
+	readonly planAdvice: PlanAdvice
 	/**
 	 * The configuration's installations as given, a function only the commands that compile them call
 	 * (installations.ts), and check what its import yields.
@@ -93,7 +103,7 @@ const onlyKeys = (keys: ReadonlyArray<string>): Result.Result<void, CliError> =>
 
 /** Refuses the value of `setting`, which is not of its kind. */
 export const malformedSetting = (
-	setting: "installations" | "schemas" | "logins" | "migrations" | "rolePrefixBytes"
+	setting: "installations" | "schemas" | "logins" | "migrations" | "rolePrefixBytes" | "planAdvice"
 ): Result.Result<never, CliError> =>
 	new SettingRefused({ fault: { kind: "malformed", setting } }).pipe(cliError, Result.fail)
 
@@ -147,7 +157,11 @@ const resolveConfigWith = (
 	if (Result.isFailure(settings)) {
 		return Result.fail(settings.failure)
 	}
-	const { migrations: migrationsSetting, rolePrefixBytes: rolePrefixSetting } = read.success.plain
+	const {
+		migrations: migrationsSetting,
+		rolePrefixBytes: rolePrefixSetting,
+		planAdvice: planAdviceSetting
+	} = read.success.plain
 	const { installations, connection } = read.success
 	/** The same values as plain JavaScript passes them: a configuration written in JavaScript is checked all the same. */
 	const passedInstallations: unknown = installations
@@ -158,6 +172,10 @@ const resolveConfigWith = (
 	const rolePrefixBytes = parseRolePrefixBound(rolePrefixSetting)
 	if (rolePrefixBytes === undefined) {
 		return malformedSetting("rolePrefixBytes")
+	}
+	const planAdvice = parsePlanAdvice(planAdviceSetting)
+	if (planAdvice === undefined) {
+		return malformedSetting("planAdvice")
 	}
 	if (connection === undefined || !Effect.isEffect(passedConnection)) {
 		return new SettingRefused({ fault: { kind: "unconnected" } }).pipe(cliError, Result.fail)
@@ -171,6 +189,7 @@ const resolveConfigWith = (
 		directory,
 		migrations,
 		rolePrefixBytes,
+		planAdvice,
 		installations,
 		connection
 	})

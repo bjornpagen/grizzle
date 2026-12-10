@@ -577,6 +577,7 @@ export const runtimeSession = Effect.fn("runtimeSession")(function* <S>(
 		)
 	}
 	const prologue = ledgerPrologue(
+		fixture.installed.schema,
 		ledger.value,
 		world.role,
 		"",

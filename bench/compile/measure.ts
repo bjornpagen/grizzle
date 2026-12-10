@@ -223,6 +223,7 @@ const measure = Effect.fn("measure")(function* (scale: Scale) {
 		installations: () => Promise.resolve({ schemas: [made.base], logins: [made.web] }),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
+		planAdvice: "pinned",
 		connection: Effect.succeed(owner)
 	})
 	const load: ConfigLoader = (at) => Effect.succeed({ file: at, value: config, closure: () => [] })

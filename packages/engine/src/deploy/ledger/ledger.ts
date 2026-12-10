@@ -4,6 +4,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { PlanAdvice } from "#compiler/core/advice.ts"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
@@ -758,12 +759,6 @@ export interface LedgerStatements extends RunnerStatements<EmittedSql> {
 	 * which every Db transaction on it enters its claims with.
 	 */
 	readonly seal: EmittedSql
-	/**
-	 * A Db transaction's prologue statement, the first that takes its snapshot: the guard of the Db's snapshot
-	 * fingerprint, the entry of the claims document under the session's secret, then the role and the plan advice of
-	 * everything the transaction sends, each local to the transaction (core/parameters.ts enterParameters).
-	 */
-	readonly enter: BoundSql<ParameterName<typeof enterParameters>>
 }
 
 const ledgerLock = (
@@ -998,33 +993,58 @@ export const sealQuery = (schema: string): Select =>
 	provedSelect("oneRow", [targetAs(sessionCall(schema, sessionSealName, []), "c1")], [], [])
 
 /**
- * A Db transaction's prologue statement over the ledger of `schema` (LedgerStatements `enter`): the guard's call, the
- * claims' entry under the session's secret (physical/ddl/session.ts), both as the login, then the role and the plan
- * advice (sql/print.ts adviceSettingName), each local to the transaction, its parameters numbered by enterParameters.
+ * The plan advice a Db transaction's prologue sets, under each PlanAdvice of its installation: under `pinned`, the
+ * transaction's, local to it, its parameter numbered by enterParameters; under `absent`, none, the database having no
+ * pg_plan_advice whose setting it would be.
+ */
+const enteredAdvice: { readonly [M in PlanAdvice]: ReadonlyArray<Target> } = {
+	pinned: [
+		targetAs(localSetting(adviceSettingName, enterParameters.pinned.number("advice")), "c4")
+	],
+	absent: []
+}
+
+/**
+ * A Db transaction's prologue statement over the ledger of `schema` (enterStatement): the guard's call, the
+ * claims' entry under the session's secret (physical/ddl/session.ts), both as the login, then the role and, under an
+ * installation whose advice is `pinned` (enteredAdvice), the plan advice (sql/print.ts adviceSettingName), each local
+ * to the transaction, its parameters numbered by enterParameters of its PlanAdvice.
  * PostgreSQL evaluates a target list in its order, so the entry runs before the role is taken on, as the login, which
  * alone holds EXECUTE on it. The advice is the transaction's, every statement and unit it may send joined
  * (sql/advice.ts transactionAdvice), set by every transaction before its first statement, so each plan and replan of
  * each of them, a prepared statement's cached for the session included, is made under it in whichever transaction
  * PostgreSQL makes it.
  */
-export const enterQuery = (schema: string): Select =>
-	provedSelect(
+export const enterQuery = (schema: string, planAdvice: PlanAdvice): Select => {
+	const entered = enterParameters[planAdvice]
+	return provedSelect(
 		"oneRow",
 		[
-			targetAs(guardCall(schema, enterParameters.number("snapshot")), "c1"),
+			targetAs(guardCall(schema, entered.number("snapshot")), "c1"),
 			targetAs(
 				sessionCall(schema, claimsEntryName, [
-					param(enterParameters.number("secret"), types.uuid),
-					param(enterParameters.number("claims"), types.text)
+					param(entered.number("secret"), types.uuid),
+					param(entered.number("claims"), types.text)
 				]),
 				"c2"
 			),
-			targetAs(localSetting("role", enterParameters.number("role")), "c3"),
-			targetAs(localSetting(adviceSettingName, enterParameters.number("advice")), "c4")
+			targetAs(localSetting("role", entered.number("role")), "c3"),
+			...enteredAdvice[planAdvice]
 		],
 		[],
 		[]
 	)
+}
+
+/**
+ * The prologue statement of a Db transaction over the ledger of `schema` (enterQuery), emitted, under the PlanAdvice
+ * of its installation: what generate serves its logins (served/forms.ts ServedPrologue `enter`).
+ */
+export const enterStatement = (
+	schema: string,
+	planAdvice: PlanAdvice
+): Result.Result<EmittedSql, CompileError> =>
+	catchRefusal(() => emitted(enterQuery(schema, planAdvice)))
 
 /** The statements the apply runner, admission and every Db transaction run against a schema's ledger (LedgerStatements),
  * emitted like every other text. */
@@ -1043,8 +1063,7 @@ export const ledgerStatements = (schema: string): Result.Result<LedgerStatements
 			),
 			adviceParameters
 		),
-		seal: emitted(sealQuery(schema)),
-		enter: bound(enterQuery(schema), enterParameters)
+		seal: emitted(sealQuery(schema))
 	}))
 
 /** The statements the drift check reads and migrate writes the drift check's proofs by (proofsTable), emitted like every

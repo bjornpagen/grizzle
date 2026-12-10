@@ -5,6 +5,7 @@ export { quoteIdent } from "#compiler/core/text.ts"
  * signatures name.
  */
 export type { CheckedEntry } from "#compiler/analysis/schema.ts"
+export type { PlanAdvice } from "#compiler/core/advice.ts"
 export { nominal } from "#compiler/core/brand.ts"
 export {
 	canonicalEquals,

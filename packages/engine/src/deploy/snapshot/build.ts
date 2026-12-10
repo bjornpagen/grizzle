@@ -1134,7 +1134,8 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 			),
 			workload: served.access,
 			accessPaths: served.requests.map((r) => storedRequest(r)),
-			live: installation.live
+			live: installation.live,
+			planAdvice: installation.settings.planAdvice
 		}
 	})
 
@@ -1906,7 +1907,7 @@ const levelsForm = <S>(levels: ReadonlyArray<SnapshotLevel>, units: Units<S>): F
 	}))
 
 /** The members of a snapshot snapshot.json holds (runtimeForm); manifest.json holds every other (migrationForm). */
-type RuntimeMember = "kind" | "fingerprint" | "levels" | "constraintToLaw" | "live"
+type RuntimeMember = "kind" | "fingerprint" | "levels" | "constraintToLaw" | "live" | "planAdvice"
 
 /** The members manifest.json holds besides the manifest (RuntimeMember). */
 type Member = Exclude<keyof SnapshotContent, RuntimeMember | "manifest">
@@ -1943,7 +1944,8 @@ const contentForm = <S>(
 	manifest: manifestForm(c.manifest, units),
 	levels: levelsForm(c.levels, units),
 	constraintToLaw: c.constraintToLaw,
-	live: liveForm(c.live)
+	live: liveForm(c.live),
+	planAdvice: c.planAdvice
 })
 
 /** The JSON form of a committed snapshot whole, both its files' members joined, its fingerprint included and its
@@ -1956,6 +1958,7 @@ const recordForm = <S>(
 	levels: levelsForm(s.levels, units),
 	constraintToLaw: s.constraintToLaw,
 	live: liveForm(s.live),
+	planAdvice: s.planAdvice,
 	fingerprint: s.fingerprint
 })
 
@@ -1997,6 +2000,7 @@ const runtimeForm = <S>(
 	levels: levelsForm(s.levels, units),
 	constraintToLaw: s.constraintToLaw,
 	live: liveForm(s.live),
+	planAdvice: s.planAdvice,
 	rosters: rostersForm(s.theory),
 	derived: derivedForm(derived, units)
 })

@@ -977,6 +977,7 @@ const configOf = (m: Model) => {
 			}),
 		migrations: "migrations",
 		rolePrefixBytes: 0,
+		planAdvice: "pinned",
 		connection: Effect.succeed(offlineOwner)
 	})
 }
@@ -1178,7 +1179,8 @@ const oracleDraft = (
 				installationsOf(owned),
 				logins,
 				[workloadExtension(plan)],
-				codes
+				codes,
+				"pinned"
 			)
 		)
 	)

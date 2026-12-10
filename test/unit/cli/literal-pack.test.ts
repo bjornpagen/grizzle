@@ -69,6 +69,7 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 						installations: () => Promise.resolve({ schemas: [gridSchema], logins: [] }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
+						planAdvice: "pinned",
 						connection: Effect.succeed(offlineOwner)
 					})
 					const owned = owning(gridSchema)

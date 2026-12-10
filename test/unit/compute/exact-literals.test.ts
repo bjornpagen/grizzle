@@ -77,7 +77,9 @@ const outcomeOf = (build: () => Parameters<typeof ownedInput>[0]): Outcome => {
 		return { kind: "refused", tag: thrown.reason._tag, text: compileReasonText(thrown.reason) }
 	}
 	const owned = ownedInput(built.success)
-	const installed = owned.ok ? compileInstallation(owned.value, installOptions(owned.value)) : owned
+	const installed = owned.ok
+		? compileInstallation(owned.value, installOptions(owned.value, "pinned"))
+		: owned
 	return installed.ok
 		? {
 				kind: "installed",

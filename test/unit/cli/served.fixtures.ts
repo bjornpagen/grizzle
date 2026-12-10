@@ -167,6 +167,7 @@ export const config = defineConfig({
 		Promise.resolve({ schemas: [servedShop.schema], logins: [servedShop.server] }),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
+	planAdvice: "pinned",
 	connection: Effect.succeed(offlineOwner)
 })
 

@@ -7,6 +7,7 @@
  */
 export { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 export * as C from "#compiler/sql/catalog.ts"
+export { type PlanAdvice, parsePlanAdvice, planAdvices } from "#compiler/core/advice.ts"
 export { nominal } from "#compiler/core/brand.ts"
 export { decodeFormat, decodeFormatted } from "#compiler/ir/format-codec.ts"
 export { type Formatted, formattedValue } from "#compiler/core/formatted.ts"

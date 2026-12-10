@@ -3,7 +3,7 @@ import { boolean, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Predicate } from "effect"
 import type { Advice } from "#compiler/core/advice.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import { printAdvice } from "#compiler/sql/advice.ts"
+import { noAdvice, printAdvice } from "#compiler/sql/advice.ts"
 import { type CreateDeclaredFunction, declaredBody, type PlFunction } from "#compiler/sql/ast.ts"
 import { call, eq, lit, types } from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
@@ -124,7 +124,8 @@ const declaredOf: CreateDeclaredFunction = {
 	namedAlone: [],
 	body: declaredBody(
 		"SELECT pg_catalog.current_setting('pg_plan_advice.advice') FROM pg_catalog.pg_class AS r1 WHERE r1.oid = 'pg_catalog.pg_class'::pg_catalog.regclass"
-	)
+	),
+	advice: noAdvice
 }
 
 /**

@@ -234,7 +234,9 @@ export const schemaOf = (d: Declaration) => {
 
 /** A schema value's installation, its refusal on the way included. */
 export const compiled = (value: FixtureSchema) =>
-	Result.flatMap(ownedInput(value), (owned) => compileInstallation(owned, installOptions(owned)))
+	Result.flatMap(ownedInput(value), (owned) =>
+		compileInstallation(owned, installOptions(owned, "pinned"))
+	)
 
 /** A pack's elements, an index or a payload code each, read back from its literal over its layout. */
 const elementsOf = (p: PackConstant): ReadonlyArray<bigint> =>

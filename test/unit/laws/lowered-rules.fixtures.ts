@@ -525,7 +525,9 @@ export const compiled = (
 	desc: SchemaDesc,
 	compile: typeof compileInstallation
 ): Result.Result<Installation, CompileError> =>
-	Result.flatMap(own(decodedSchema(desc)), (owned) => compile(owned, installOptions(owned)))
+	Result.flatMap(own(decodedSchema(desc)), (owned) =>
+		compile(owned, installOptions(owned, "pinned"))
+	)
 
 /** The relations the case's rule reads: S, every relation its definition matches, and the one it negates. */
 const readBy = (c: LoweringCase): ReadonlyArray<string> => [

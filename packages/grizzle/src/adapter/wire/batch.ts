@@ -15,6 +15,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import {
 	type Advice,
+	type PlanAdvice,
 	defect,
 	enterValues,
 	type ExplainText,
@@ -190,8 +191,9 @@ export type Uncommitting =
  * What every transaction of a Db begins with, at the pipeline positions right after BEGIN, both run as the login (see
  * the header): `fence`, the ledger's ACCESS SHARE lock NOWAIT, and `enter`, the text of the first statement that takes
  * the transaction's snapshot, which calls the snapshot guard with `snapshot`, the fingerprint the Db was admitted at,
- * then takes on `role`, sets the Db's `claims` and sets the transaction's own advice (Frame `advice`), each for the
- * transaction. Built once per Db (prologueOf), at Db.open; its `enter` is bound once per transaction (asDb).
+ * then takes on `role`, sets the Db's `claims` and, under an installation whose `planAdvice` is `pinned`, sets the
+ * transaction's own advice (Frame `advice`), each for the transaction. Built once per Db (prologueOf), at Db.open; its
+ * `enter` is bound once per transaction (asDb), by its installation's PlanAdvice (enterOf).
  */
 export interface Prologue {
 	readonly role: string
@@ -199,6 +201,7 @@ export interface Prologue {
 	readonly snapshot: SchemaFingerprint
 	readonly fence: PreparedStatement
 	readonly enter: Prepared<EmittedText>
+	readonly planAdvice: PlanAdvice
 }
 
 /**
@@ -210,6 +213,8 @@ export interface PrologueStatements {
 	readonly seal: EmittedText
 	readonly fence: Prepared<EmittedText>
 	readonly enter: Prepared<EmittedText>
+	/** The installation's PlanAdvice, which `enter`'s parameters are numbered by (served/forms.ts ServedPrologue). */
+	readonly planAdvice: PlanAdvice
 }
 
 /** The prologue of a Db of `role` with `claims`, admitted at `snapshot`, from its pool's prologue statements. */
@@ -223,7 +228,8 @@ export const prologueOf = (
 	claims,
 	snapshot,
 	fence: preparedStatement(statements.fence, []),
-	enter: statements.enter
+	enter: statements.enter,
+	planAdvice: statements.planAdvice
 })
 
 /**
@@ -374,13 +380,14 @@ const asLogin: Principal<never, never> = {
 
 /**
  * The statement of `frame`'s prologue that takes its snapshot (Prologue `enter`), bound for its transaction on the
- * session sealed under `secret` by name (core/parameters.ts enterValues): the Db's snapshot, the secret and the Db's
- * claims, which the entry enters under it, the Db's role, and the transaction's advice.
+ * session sealed under `secret` by name under its installation's PlanAdvice (core/parameters.ts enterValues): the Db's
+ * snapshot, the secret and the Db's claims, which the entry enters under it, the Db's role, and, under `pinned` alone,
+ * the transaction's advice.
  */
 export const enterOf = (secret: SessionSecret, frame: Frame): PreparedStatement =>
 	preparedStatement(
 		frame.prologue.enter,
-		enterValues({
+		enterValues(frame.prologue.planAdvice, {
 			snapshot: textParam(frame.prologue.snapshot),
 			secret: textParam(secret),
 			claims: textParam(frame.prologue.claims),
