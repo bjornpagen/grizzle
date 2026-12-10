@@ -1100,7 +1100,7 @@ and no fix line follows it.
   ChangeSet sends and proves each site it reads, writes or checks; a ChangeSet with a site no borrow proves is refused,
   `BorrowRefused`, naming the login, role and member and, for each fault, `statement N, relation R: <what fails>:
   <fix>`. The faults and their fixes:
-  - `update`, `delete`: an update or delete of a relation outside every unit at no whole key of its primary key the call binds: bind its primary key to the call's parameters, input or context, or declare the relation mutable in a unit whose key the write binds
+  - `update`, `delete`: an update or delete of a relation outside every unit, whose rows no lock holds, so only an insert writes it: declare the unit the relation's primary key leads with, declare the relation mutable in it, and bind the unit's key to the call's parameters, input or context
   - `key`: a read or write of a unit's rows that binds no key of it: bind the unit's fields to the call's parameters, input or context, or, where it binds other fields, declare that those determine them: a key over them of an insert-only relation that holds the unit's fields
   - `borrow`: a read of rows another call can write, outside every unit: read it inside a unit the call borrows, or at a whole declared key of an insert-only relation
   - `direct`: a read of rows at a group, outside every unit, that the roles it names write by direct SQL, which borrows no lock: write the relation in those roles through a ChangeSet, whose writes borrow the group's lock

@@ -1204,7 +1204,7 @@ const borrowFaultText = (fault: BorrowFault): string => {
 	switch (fault.kind) {
 		case "update":
 		case "delete":
-			return `${at}: an ${fault.kind === "update" ? "update" : "delete"} of a relation outside every declared unit at no whole key of its primary key's scalar fields the call binds, so no lock of its rows holds the rows it changes against another call: bind its primary key to the call's parameters, input or context, or declare ${fault.relation} mutable in a unit whose key the write binds`
+			return `${at}: an ${fault.kind === "update" ? "update" : "delete"} of a relation outside every declared unit, which no unit's lock holds against another call, so only an insert writes it: declare the unit ${fault.relation}'s primary key leads with, declare ${fault.relation} mutable in it, and bind the unit's key to the call's parameters, input or context`
 		case "key": {
 			const missing = fault.missing.join(", ")
 			const binds = fault.binds.join(", ")
