@@ -65,6 +65,7 @@ import {
 	carrierColumnDef,
 	carrierRead,
 	carrierStash,
+	stashesOf,
 	type WriteCarrier
 } from "#compiler/write/carriers/carriers.ts"
 import {
@@ -215,10 +216,12 @@ const fillOf = (staged: StagedSlot): OwnPlaced => {
 		)
 	)
 	const stash = { kind: "internal", purpose: "staged slot fill" } as const
-	const ast = carrierStash(carrier, rows, {
-		alias: supply.relation(stash),
-		columns: carrier.heading.map(() => supply.column(stash))
-	})
+	const ast = stashesOf(supply, stash, [{ carrier }], () =>
+		carrierStash(carrier, rows, {
+			alias: supply.relation(stash),
+			columns: carrier.heading.map(() => supply.column(stash))
+		})
+	)
 	return {
 		kind: "own",
 		form: "whole",

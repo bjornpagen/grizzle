@@ -64,6 +64,7 @@ import {
 	type CarrierDeclaration,
 	carrierName,
 	type NameOrigin,
+	type NameSupply,
 	namedQuery
 } from "#compiler/sql/naming.ts"
 import {
@@ -532,36 +533,33 @@ const fillQuery = (w: WriteContext, carrier: WriteCarrier, source: CarrierSource
 }
 
 /**
- * The query filling the carrier of each of `fills`, `stash` its fill (`carrierStash`), read under names of `origin` its
- * statement draws (`w.cx.supply`): one carrier's stash itself, or several stashes each a derived table of the one row it aggregates into,
- * crossed, so the query's one row is every stash's and each is evaluated, whatever rows its source holds. Each stash is
- * built, then named, in the order of `fills`.
+ * The query filling the carrier of each of `fills`, `stash` its fill (`carrierStash`), read under names of `origin`
+ * `supply` draws: each stash a derived table of the one row it aggregates into, crossed, so the query's one row is every
+ * stash's and each is evaluated, whatever rows its source holds, and that row answers `true` alone. A stash's
+ * set_config returns the text it set, a carrier's whole array (PostgreSQL 19's set_config_by_name returns its new
+ * value), which no reader decodes: the crossing reads none of the stashes' columns, so none travels to the host, and
+ * PostgreSQL evaluates each all the same, an aggregate's derived table never being pulled up and a volatile output
+ * never removed (prepjointree.c is_simple_subquery, allpaths.c remove_unused_subquery_outputs). Each stash is built,
+ * then named, in the order of `fills`.
  */
 export const stashesOf = <F extends { readonly carrier: WriteCarrier }>(
-	w: WriteContext,
+	supply: NameSupply,
 	origin: NameOrigin,
 	fills: NonEmptyReadonlyArray<F>,
 	stash: (fill: F) => Select
-): Select => {
-	const [only, ...rest] = fills
-	if (!isNonEmpty(rest)) {
-		return stash(only)
-	}
-	const stashes = fills.map((f) => {
-		const query = stash(f)
-		const alias = w.cx.supply.relation(origin)
-		/** Its targets, one per carrier column, or the count of a carrier of no column (`carrierStash`). */
-		const width = Math.max(f.carrier.declaration.columns.length, 1)
-		const columns = Array.from({ length: width }, () => w.cx.supply.column(origin))
-		return { query, alias, columns }
-	})
-	return provedSelect(
+): Select =>
+	provedSelect(
 		"oneRow",
-		stashes.flatMap(({ alias, columns }) => columns.map((c) => target(col(alias, c)))),
-		stashes.map(({ query, alias, columns }) => derived(namedQuery(query, columns), alias, false)),
+		[target(lit.bool(true))],
+		fills.map((f) => {
+			const query = stash(f)
+			const alias = supply.relation(origin)
+			/** Its targets, one per carrier column, or the count of a carrier of no column (`carrierStash`). */
+			const columns = Array.from({ length: stashedWidth(f.carrier) }, () => supply.column(origin))
+			return derived(namedQuery(query, columns), alias, false)
+		}),
 		[]
 	)
-}
 
 /** A carrier and what fills it (buildFillCarriers). */
 export interface CarrierFilling {
@@ -592,7 +590,7 @@ export const buildFillCarriers = (
 			})
 		}
 		return {
-			ast: withLeading(stashesOf(w, origin, fills, stash), held),
+			ast: withLeading(stashesOf(w.cx.supply, origin, fills, stash), held),
 			role: "carrier",
 			result: { kind: "carrier", carriers: mapNonEmpty(fills, (f) => f.carrier.name) },
 			needs: always

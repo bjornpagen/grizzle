@@ -18,7 +18,9 @@
  * carried). Three axes: 8 cases.
  *
  * Oracle: the specification. The change compiles, every carrier a statement reads (its setting's current_setting) a
- * statement before it fills (set_config), and no site goes unproved: every read of a Learner relation binds the child.
+ * statement before it fills (set_config), every fill answers one `true` over its stashes and none of its carriers'
+ * text (write/carriers/carriers.ts stashesOf), and no site goes unproved: every read of a Learner relation binds the
+ * child.
  *
  * Features: each stop, each reader of `acting` and each binding of it.
  */
@@ -27,7 +29,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
+import { printStatement } from "#compiler/sql/print.ts"
 import { carrierFills, carrierReads } from "#test/support/carrier-reads.ts"
 import {
 	compiledOf,
@@ -67,6 +70,14 @@ export const noStatementReadsACarrierBeforeItsFillHoweverAShareKeysANodeTheWrite
 					for (const name of carrierFills(statement.ast)) {
 						filled.add(name)
 					}
+					if (statement.step.kind === "carrier") {
+						assert.ok(
+							Str.includes("SELECT true FROM (")(
+								Str.replaceAll("\n", " ")(printStatement(statement.ast))
+							),
+							`statement ${at}, a fill, answers one true over its stashes, none of its carriers' text: ${printStatement(statement.ast)}`
+						)
+					}
 				}
 				assert.deepEqual(faults, [], `no site goes unproved: ${named}`)
 			}),
@@ -76,6 +87,13 @@ export const noStatementReadsACarrierBeforeItsFillHoweverAShareKeysANodeTheWrite
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/write/carriers/carriers.ts",
+				original: "\t\t[target(lit.bool(true))],\n",
+				replacement:
+					'\t\t[target(call("current_setting", [lit.text("grizzle.__borrowed", types.text), lit.bool(true)]))],\n',
+				why: "A fill answers a setting's text, as every fill answered its carriers' arrays, which the host reads as strings and drops."
+			},
 			{
 				file: "packages/engine/src/lower/shapes/share/statements.ts",
 				original: "\t\ttopoOrder(index.dag).filter((node) => read.has(node)),\n",

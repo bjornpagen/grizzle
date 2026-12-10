@@ -519,7 +519,7 @@ export const buildEntryAdmission = (
 			})
 		}
 		return {
-			ast: stashesOf(w, origin, admitted, stash),
+			ast: stashesOf(w.cx.supply, origin, admitted, stash),
 			role: "carrier",
 			result: { kind: "carrier", carriers: mapNonEmpty(admitted, (a) => a.carrier.name) },
 			needs: always
