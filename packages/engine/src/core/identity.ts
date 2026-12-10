@@ -5,7 +5,7 @@ import { isWellFormedText, utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, malformedDescription } from "#compiler/core/errors.ts"
-import type { ConstantDigest, DomainDigest, RowTypeDigest } from "#compiler/core/fingerprint.ts"
+import type { ConstantDigest, DefinitionDigest } from "#compiler/core/fingerprint.ts"
 import type { Identifier, IdentityKind } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Comparator, compareStrings, type Direction } from "#compiler/core/order.ts"
@@ -1664,14 +1664,11 @@ export const identity = Object.freeze({
 	closedConstant: (digest: ConstantDigest<"closed-constant">): Identity<"closedConstant"> =>
 		mint("closedConstant", [digest], ["constant"], `closed constant ${digest}`, hashed),
 	/**
-	 * A function of grizzle's library (core/library.ts LibraryFn), by its name and the digest of its definition
-	 * (physical/ddl/library.ts): a library that changes a function's definition names a new function, which every
+	 * A function of grizzle's library (core/library.ts LibraryFn), by its name and the digest of its printed definition
+	 * (sql/definition.ts definitionDigest): a library that changes a function's definition names a new function, which every
 	 * statement calling it re-points at, as a changed constant is a new constant.
 	 */
-	libraryFunction: (
-		fn: string,
-		digest: ConstantDigest<"library-function">
-	): Identity<"libraryFunction"> =>
+	libraryFunction: (fn: string, digest: DefinitionDigest): Identity<"libraryFunction"> =>
 		mint(
 			"libraryFunction",
 			[fn, digest],
@@ -1681,12 +1678,12 @@ export const identity = Object.freeze({
 		),
 	/**
 	 * A table CHECK's or stored generation's expression over its row, installed as a function of the columns it reads
-	 * (physical/ddl/row-functions.ts), named by the digest of its definition alone, read in no schema
-	 * (sql/type-schemas.ts digestedHooks): an expression stated again, on any table of any installation, is the
+	 * (physical/ddl/row-functions.ts), named by the digest of its printed definition alone, read in no schema
+	 * (sql/definition.ts definitionDigest): an expression stated again, on any table of any installation, is the
 	 * function already installed, and a changed one is a new function, which the CHECK or the column re-points at, as a
 	 * changed constant is a new constant.
 	 */
-	rowFunction: (digest: ConstantDigest<"row-function">): Identity<"rowFunction"> =>
+	rowFunction: (digest: DefinitionDigest): Identity<"rowFunction"> =>
 		mint("rowFunction", [digest], ["row"], `row function ${digest}`, hashed),
 	/**
 	 * A canonical relation's stored table (analysis/derived/canonical.ts), named by the digest of its canonical form alone:
@@ -1770,14 +1767,14 @@ export const identity = Object.freeze({
 		}
 	},
 	/**
-	 * A declared domain, by the digest of its physical definition alone, read in no schema (sql/type-schemas.ts
-	 * digestedHooks): two domains of one definition are one domain in every installation, and the domain a column is
+	 * A declared domain, by the digest of its printed definition alone, read in no schema (sql/definition.ts
+	 * definitionDigest): two domains of one definition are one domain in every installation, and the domain a column is
 	 * of stays its type's brand.
 	 */
-	domain: (definition: DomainDigest): Identity<"domain"> =>
+	domain: (definition: DefinitionDigest): Identity<"domain"> =>
 		mint("domain", [definition], ["domain"], `domain of definition ${definition}`, hashed),
-	/** A structural text domain, by the digest of its physical definition alone: equal definitions share it. */
-	textDomain: (definition: DomainDigest): Identity<"textDomain"> =>
+	/** A structural text domain, by the digest of its printed definition alone: equal definitions share it. */
+	textDomain: (definition: DefinitionDigest): Identity<"textDomain"> =>
 		mint("textDomain", [definition], ["text"], `text domain of definition ${definition}`, hashed),
 	/**
 	 * The pattern domain of a declared parameter, by the parameter's place, its name and, for a relation parameter's
@@ -1785,7 +1782,7 @@ export const identity = Object.freeze({
 	 * domain, included (physical/ddl/domains.ts paramDomainIdentity): a placeholder of the parameter is cast to it, so a
 	 * refusal by it names exactly the parameter and its pattern, whatever stored field shares the pattern.
 	 */
-	paramDomain: (place: ParamPlace, definition: DomainDigest): Identity<"paramDomain"> =>
+	paramDomain: (place: ParamPlace, definition: DefinitionDigest): Identity<"paramDomain"> =>
 		mint(
 			"paramDomain",
 			place.kind === "scalar"
@@ -2468,11 +2465,11 @@ export const identity = Object.freeze({
 	declaredFunction: (name: DeclaredName): Identity<"declaredFunction"> =>
 		readableAs("declaredFunction", name, `function ${name}`),
 	/**
-	 * The row type of a heading a declared function takes rows of or returns, by the digest of its physical definition
-	 * alone (core/fingerprint.ts RowTypeDigest): equal headings share it, and a changed heading is another type, which
+	 * The row type of a heading a declared function takes rows of or returns, by the digest of its printed definition
+	 * alone (sql/definition.ts definitionDigest): equal headings share it, and a changed heading is another type, which
 	 * its functions take in its place.
 	 */
-	rowType: (definition: RowTypeDigest): Identity<"rowType"> =>
+	rowType: (definition: DefinitionDigest): Identity<"rowType"> =>
 		mint("rowType", [definition], ["rows"], `row type of definition ${definition}`, hashed),
 	/**
 	 * The function owner of the installation whose root level's PostgreSQL schema is `root`: the role that owns every

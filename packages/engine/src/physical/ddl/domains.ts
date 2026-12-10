@@ -3,9 +3,9 @@ import { type NonEmptyReadonlyArray, sortNonEmpty } from "@bjornpagen/grizzle-te
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import type { Theory } from "#compiler/analysis/theory/theory.ts"
-import { catchRefusal, everyProperty, Refusal, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
-import { type DomainDigest, domainDigest } from "#compiler/core/fingerprint.ts"
+import type { DefinitionDigest } from "#compiler/core/fingerprint.ts"
 import {
 	conversionOf,
 	type DeclaredName,
@@ -18,7 +18,7 @@ import {
 } from "#compiler/core/identity.ts"
 import type { ConstraintName, DomainName, Identifier } from "#compiler/core/ids.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
-import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
+import type { TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Comparator, compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
@@ -53,16 +53,16 @@ import { enforcement, lawReasons, type Node } from "#compiler/physical/obligatio
 import { fieldEntry } from "#compiler/schema/declared-entries.ts"
 import { declareRelation, type Owned, type OwnedRelation } from "#compiler/schema/own.ts"
 import {
-	type Collation,
 	type CreateDomain,
+	type DomainDefinition,
 	type Expr,
 	nameKey,
 	type NameKey,
 	type ObjectName
 } from "#compiler/sql/ast.ts"
 import { and } from "#compiler/sql/build.ts"
-import { Transform } from "#compiler/sql/transform.ts"
-import { digestedHooks, digestedTypes } from "#compiler/sql/type-schemas.ts"
+import { definitionDigest } from "#compiler/sql/definition.ts"
+import { digestedTypes } from "#compiler/sql/type-schemas.ts"
 import { domainValue, membershipTerms, textDomainDefinition } from "#compiler/text/membership.ts"
 import type { DeclaredEntry, StatedLaw } from "#compiler/types/changeset/changeset.ts"
 
@@ -329,27 +329,14 @@ const compareUses: Comparator<TextDomainUse> = thenBy(
 )
 
 /**
- * A domain's physical definition, its CREATE DOMAIN but for the names it is created and checked under: its base type,
- * its collation and its CHECK's predicate, where it has one. Its digest is what the domain is named by
- * (definitionDigest), so two domains or refinements of one definition share one domain, and a changed definition is
- * a new domain.
+ * The digest of a domain's printed definition, its base, its collation and its CHECK's predicate, in no schema of
+ * `installed` (sql/definition.ts definitionDigest): what it is named by, so two domains or refinements of one definition
+ * share one domain, and a changed definition is a new domain.
  */
-export interface DomainDefinition {
-	readonly base: TypeRef
-	readonly collation: Collation | undefined
-	readonly check: Expr | undefined
-}
-
-/** The digest of a domain's definition, which names it: its base, its collation and its CHECKs' predicates. */
-const definitionDigest = (definition: DomainDefinition): DomainDigest =>
-	domainDigest(
-		{
-			base: definition.base,
-			collation: definition.collation,
-			checks: definition.check === undefined ? [] : [definition.check]
-		},
-		everyProperty
-	)
+const definitionDigestOf = (
+	installed: ReadonlySet<string>,
+	definition: DomainDefinition
+): DefinitionDigest => definitionDigest(installed, { kind: "domain", domain: definition })
 
 /**
  * A domain's CREATE DOMAIN: its definition under its name, and its CHECK, where it has one, under the name `constraint`
@@ -373,7 +360,7 @@ export const createDomain = (
 /** The identity of the structural text domain of `regex`: the digest of its definition, text in pg_c_utf8 under the
  * pattern's membership, so every pattern that compiles to one membership shares one domain. */
 export const textDomainIdentity = (regex: RegexRef): Identity<"textDomain"> =>
-	identity.textDomain(definitionDigest(textDomainDefinition(regex.check)))
+	identity.textDomain(definitionDigestOf(new Set(), textDomainDefinition(regex.check)))
 
 /**
  * A parameter's pattern domain's definition in the schema `types`: over its pattern's structural text domain
@@ -399,7 +386,7 @@ const paramDomainDefinition = (
 export const paramDomainIdentity = (place: ParamPlace, regex: RegexRef): Identity<"paramDomain"> =>
 	identity.paramDomain(
 		place,
-		definitionDigest(paramDomainDefinition(textDomainIdentity(regex), digestedTypes))
+		definitionDigestOf(new Set(), paramDomainDefinition(textDomainIdentity(regex), digestedTypes))
 	)
 
 /** A pattern a served workload's parameter names, at its place: what the installation creates its domain for. */
@@ -617,7 +604,7 @@ export const dagObjects = (
  */
 export interface InstalledDomain {
 	readonly name: DeclaredName
-	readonly digest: DomainDigest
+	readonly digest: DefinitionDigest
 	readonly checked: boolean
 }
 
@@ -706,7 +693,7 @@ export const addParamDomains = (
  * identifier).
  */
 export interface TextDomain {
-	readonly digest: DomainDigest
+	readonly digest: DefinitionDigest
 	readonly named: Identity<"textDomain">
 	readonly check: Identity<"domainCheck">
 	readonly name: DomainName
@@ -832,7 +819,7 @@ export const planTextDomains = (
 		return {
 			key: regex.key,
 			domain: {
-				digest: definitionDigest(textDomainDefinition(regex.check)),
+				digest: definitionDigestOf(new Set(), textDomainDefinition(regex.check)),
 				named,
 				check,
 				name: identifierOf(named),
@@ -858,7 +845,7 @@ export const planTextDomains = (
  * with the digest of its domain's definition, which names it (textDomainIdentity): the one set every compile over the
  * installation names a refined text's domain from, which generate records in snapshot.json (deploy/snapshot/types.ts SnapshotDerived) and a Db reads there.
  */
-export type TextDomainNames = ReadonlyMap<string, DomainDigest>
+export type TextDomainNames = ReadonlyMap<string, DefinitionDigest>
 
 /** The names of planned text domains (planTextDomains), each by its pattern language's key. */
 export const textDomainNames = (plans: ReadonlyArray<TextDomainPlan>): TextDomainNames =>
@@ -1005,7 +992,7 @@ export interface OutsideDomains {
 }
 
 /**
- * The digest of a declared domain's definition over `names`, read in no schema (type-schemas.ts digestedHooks): what
+ * The digest of a declared domain's definition over `names`, read in no schema (definitionDigestOf): what
  * InstallNames names the domain by. A definition over another domain, a domain's or a roster's, or calling a function
  * of the installation's library names the installation's schema, so the one domain would name its domain apart in
  * two installations of two names.
@@ -1014,26 +1001,11 @@ export const declaredDomainDigest = (
 	names: PhysicalNames,
 	domain: DeclaredName,
 	source: DomainSource
-): DomainDigest =>
-	definitionDigest(
-		inNoSchema(
-			names.installed,
-			domainDefinition(names, { name: domain, base: source.base, check: source.check })
-		)
+): DefinitionDigest =>
+	definitionDigestOf(
+		names.installed,
+		domainDefinition(names, { name: domain, base: source.base, check: source.check })
 	)
-
-/** `definition` read in no schema of `installed`'s (type-schemas.ts digestedHooks): its base and its CHECK. */
-const inNoSchema = (
-	installed: ReadonlySet<string>,
-	definition: DomainDefinition
-): DomainDefinition => {
-	const t = new Transform(digestedHooks(installed))
-	return {
-		base: t.type(definition.base),
-		collation: definition.collation,
-		check: definition.check === undefined ? undefined : t.expr(definition.check)
-	}
-}
 
 /** The domains outside the base an installation gives a domain (OutsideDomains), each once with its CHECK, in
  * base-first order (a domain after the domains its base chain names): every domain the context fields of

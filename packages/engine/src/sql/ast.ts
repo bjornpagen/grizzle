@@ -2988,6 +2988,30 @@ export interface LibraryConstant extends PlainConstant {
 	readonly strict: boolean
 }
 
+/** A constant's CREATE FUNCTION but for its name: its language, parameters, result, body and NULL behaviour. */
+export type ConstantDefinition =
+	| Omit<PlainConstant, "kind" | "name">
+	| Omit<LibraryConstant, "kind" | "name">
+
+/**
+ * A domain's CREATE DOMAIN but for the names it is created and checked under: its base type, its collation and its
+ * CHECK's predicate, where it has one.
+ */
+export interface DomainDefinition {
+	readonly base: TypeRef
+	readonly collation: Collation | undefined
+	readonly check: Expr | undefined
+}
+
+/**
+ * The definition of an object grizzle names by it (sql/definition.ts definitionDigest): a constant's, a domain's or a
+ * row type's, each its CREATE but for every name the statement creates (sql/print.ts printDefinition).
+ */
+export type NamedDefinition =
+	| { readonly kind: "constant"; readonly constant: ConstantDefinition }
+	| { readonly kind: "domain"; readonly domain: DomainDefinition }
+	| { readonly kind: "rowType"; readonly attributes: NonEmptyReadonlyArray<ColumnDefinition> }
+
 /**
  * CREATE FUNCTION <name>(<params>) RETURNS <type> <language's clauses> RETURN NULL::<type>: a constant as the drift
  * check replays it from its record (deploy/snapshot/recorded.ts RecordedConstant), which holds its header alone, its

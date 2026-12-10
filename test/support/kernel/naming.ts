@@ -24,6 +24,8 @@ import {
 	ownRole,
 	rostersOf
 } from "#compiler/schema/own.ts"
+import { eq, lit, types } from "#compiler/sql/build.ts"
+import { definitionDigest } from "#compiler/sql/definition.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import type { NativeKind } from "#test/support/native/model.ts"
 
@@ -125,6 +127,23 @@ export const parsedName = (name: string): DeclaredName => {
 	}
 	return parsed.value
 }
+
+/**
+ * A structural text domain's identity of its own for `label`, a test's domain that no other label names: the naming
+ * door's over the digest of a definition no other label prints (sql/definition.ts definitionDigest), a text whose CHECK
+ * compares it with the label, which no statement creates.
+ */
+export const labelledTextDomain = (label: string): Identity<"textDomain"> =>
+	identity.textDomain(
+		definitionDigest(new Set(), {
+			kind: "domain",
+			domain: {
+				base: types.text,
+				collation: undefined,
+				check: eq({ kind: "domainValue" }, lit.text(label, types.text))
+			}
+		})
+	)
 
 /** A schema name a test declares or installs under, parsed by the naming door's rule for schemas (core/identity.ts
  * parseSchemaName): one the rule refuses is a defect of the test. */

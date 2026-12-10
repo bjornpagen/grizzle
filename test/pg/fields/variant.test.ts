@@ -257,8 +257,8 @@ export const aVariantRoundTrips = property.explore(space, {
 		},
 		{
 			file: "packages/engine/src/sql/print.ts",
-			original: `\t\`CONSTRAINT \${quoteIdent(constraint.name)} CHECK (VALUE IS NOT DISTINCT FROM NULL OR (\${exprText(domainPredicate(constraint))}) IS TRUE)\`\n`,
-			replacement: `\t\`CONSTRAINT \${quoteIdent(constraint.name)} CHECK (VALUE IS NULL OR (\${exprText(domainPredicate(constraint))}) IS TRUE)\`\n`,
+			original: `\t\`CHECK (VALUE IS NOT DISTINCT FROM NULL OR (\${exprText(predicate)}) IS TRUE)\`\n`,
+			replacement: `\t\`CHECK (VALUE IS NULL OR (\${exprText(predicate)}) IS TRUE)\`\n`,
 			why: "A domain's CHECK admits what VALUE IS NULL holds of, which over a variant's composite is a row test: a direct writer's record of every attribute NULL, a value of no arm, is stored, where the datum's own null test refuses it (23514)."
 		},
 		{

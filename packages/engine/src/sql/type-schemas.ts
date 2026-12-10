@@ -33,11 +33,11 @@ export const digestedTypes: TypeSchema = typeSchema("")
  * installation's schemas (ir/physical.ts PhysicalNames installed), in none (digestedTypes), and a name in any other
  * schema, pg_catalog's or an extension's, which is the environment's, as it stands. So one definition digests alike in
  * every installation, whatever its schemas are named, as a constant's content does: a fresh install of a migrated
- * history under another name names its objects as the history did. It is the one way a definition built over the
- * installation's names is read for its identity: a declared domain's (physical/ddl/domains.ts declaredDomainDigest) and a
- * row function's (physical/ddl/row-functions.ts identified). A parameter's pattern domain is defined in no schema
- * outright (physical/ddl/domains.ts paramDomainIdentity), since its identity is minted before any installation's
- * names.
+ * history under another name names its objects as the history did. It is the one way a definition is read for its
+ * identity, by the one door that names an object by its definition (sql/definition.ts definitionDigest): a declared
+ * domain's, a row function's and a row type's are built over the installation's names. A parameter's pattern domain is
+ * defined in no schema outright (physical/ddl/domains.ts paramDomainIdentity), since its identity is minted before any
+ * installation's names.
  */
 export const digestedHooks = (installed: ReadonlySet<string>): AstHooks => ({
 	...identityHooks,

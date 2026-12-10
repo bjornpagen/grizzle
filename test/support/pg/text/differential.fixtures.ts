@@ -19,9 +19,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { type Case, type Kill, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec, String as Str } from "effect"
-import { everyProperty } from "#compiler/core/canonical.ts"
 import type { RegexSpaceMeasure } from "#compiler/core/errors.ts"
-import { domainDigest } from "#compiler/core/fingerprint.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -34,6 +32,7 @@ import { textDomainDefinition } from "#compiler/text/membership.ts"
 import { analyzeText, type TextRefinement } from "#compiler/text/refinement.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { accepts } from "#test/support/fixtures/ir/scalar.ts"
+import { labelledTextDomain } from "#test/support/kernel/naming.ts"
 import { pickGen } from "#test/support/pick.ts"
 import { jsMatcher } from "#test/support/regex.ts"
 import type { CaseSession } from "#test/support/substrate/session.ts"
@@ -419,7 +418,7 @@ const agreeOn = (
 			}
 			const host = Arr.map(all, (v) => accepts(r, v))
 			const slug = `f${fi}_p${pi}`
-			const named = identity.textDomain(domainDigest({ slug }, everyProperty))
+			const named = labelledTextDomain(slug)
 			const name = named.identifier
 			let domainType = "text"
 			if (r.check.kind !== "tautology") {

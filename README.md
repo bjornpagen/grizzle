@@ -211,10 +211,10 @@ Here is the start of `02-structure.sql`:
 
 ```sql
 CREATE TABLE "blog"."post" (
-  "org" "blog"."__text_e7ayr247kk" NOT NULL,
-  "slug" "blog"."__text_t4rwovzmqj" NOT NULL,
-  "author" "blog"."__text_zzj77fcksi" NOT NULL,
-  "title" "blog"."__text_ucvpb5bhvu" NOT NULL,
+  "org" "blog"."__text_xbzcprbbmo" NOT NULL,
+  "slug" "blog"."__text_o4zkxhedpj" NOT NULL,
+  "author" "blog"."__text_adx22gbkiq" NOT NULL,
+  "title" "blog"."__text_dfzvzauahk" NOT NULL,
   "body" "pg_catalog"."text" COLLATE "pg_catalog"."pg_c_utf8" NOT NULL,
   "status" "blog"."status" NOT NULL,
   CONSTRAINT "__post_pk_dyy23qj6j2" PRIMARY KEY ("org", "slug")

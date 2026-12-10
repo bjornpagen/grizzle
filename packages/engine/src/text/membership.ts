@@ -58,7 +58,7 @@ export const membership = (check: RegexCheck, value: Expr): Expr =>
 	and(membershipTerms(check, value))
 
 /**
- * The definition of the compiler-owned structural domain of a nontrivial refinement (physical/ddl/domains.ts
+ * The definition of the compiler-owned structural domain of a nontrivial refinement (sql/ast.ts
  * DomainDefinition), created as `CREATE DOMAIN <schema>.__text_<slug> AS text COLLATE pg_catalog.pg_c_utf8 CONSTRAINT __text_<slug>__check
  * CHECK (VALUE IS NOT DISTINCT FROM NULL OR (...) IS TRUE)`, with no NOT NULL: text in pg_c_utf8 under the pattern's membership.
  */

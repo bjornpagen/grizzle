@@ -285,7 +285,8 @@ export const snapshotSealAt = (
 }
 
 /** SHA-256 of a canonical text framed by its domain (`digest`). */
-const framedDigest = (domain: DigestDomain, text: WellFormedText): string => {
+/** SHA-256 over `text` framed by `domain`'s line, written as it stands: no canonical text of it is built. */
+export const framedDigest = (domain: DigestDomain, text: WellFormedText): string => {
 	const message = framed(domain)
 	message.out.text(text)
 	return message.hex()
@@ -300,9 +301,8 @@ const framedDigest = (domain: DigestDomain, text: WellFormedText): string => {
 export type DigestDomain =
 	| "empty-snapshot"
 	| "regex-language"
-	| "domain-definition"
+	| "printed-definition"
 	| "drift-proof"
-	| "row-type-definition"
 	| "function-definition"
 	| "read-back-lowering"
 	| "schema"
@@ -333,16 +333,11 @@ export type DigestDomain =
 export type SealDomain = "snapshot-seal" | "meta-seal"
 
 /**
- * The domains of an installed constant's content: a closed relation's or side's string of cells, a roster's names in
- * code order, a roster's live codes (ir/codes.ts liveHex), a library function's definition (physical/ddl/library.ts)
- * and a row function's (physical/ddl/row-functions.ts).
+ * The domains of an installed constant's content, data of no SQL definition: a closed relation's or side's string of
+ * cells, a roster's names in code order and a roster's live codes (ir/codes.ts liveHex). A constant grizzle defines by
+ * an expression, a library function or a row function, is named by its printed definition (DefinitionDigest).
  */
-export type ConstantDomain =
-	| "closed-constant"
-	| "roster-names"
-	| "roster-live"
-	| "library-function"
-	| "row-function"
+export type ConstantDomain = "closed-constant" | "roster-names" | "roster-live"
 
 declare const constantDigestBrand: unique symbol
 
@@ -372,9 +367,8 @@ export const ownedDigest = (
 export const digestDomains: { readonly [D in DigestDomain]: WellFormedText } = {
 	"empty-snapshot": wellFormed("empty-snapshot"),
 	"regex-language": wellFormed("regex-language"),
-	"domain-definition": wellFormed("domain-definition"),
+	"printed-definition": wellFormed("printed-definition"),
 	"drift-proof": wellFormed("drift-proof"),
-	"row-type-definition": wellFormed("row-type-definition"),
 	"function-definition": wellFormed("function-definition"),
 	"read-back-lowering": wellFormed("read-back-lowering"),
 	schema: wellFormed("schema"),
@@ -397,8 +391,6 @@ export const digestDomains: { readonly [D in DigestDomain]: WellFormedText } = {
 	"closed-constant": wellFormed("closed-constant"),
 	"roster-names": wellFormed("roster-names"),
 	"roster-live": wellFormed("roster-live"),
-	"library-function": wellFormed("library-function"),
-	"row-function": wellFormed("row-function"),
 	"snapshot-seal": snapshotSealLine(formatOf.snapshot),
 	"meta-seal": wellFormed(`meta-${formatOf.meta}`)
 }
@@ -425,18 +417,14 @@ export const rosterDigest = (handles: ReadonlyArray<string>): RosterDigest => {
 	return nominal<string, RosterDigest>()(framedDigest("roster-handles", wellFormed(lengthFramed)))
 }
 
-declare const domainDigestBrand: unique symbol
+declare const definitionDigestBrand: unique symbol
 
 /**
- * The digest of a domain's physical definition, its base type and its checks, minted only by domainDigest: what the
- * naming door names a domain's or a text refinement's domain by (core/identity.ts), so two domains, or two
- * refinements, of one definition share one domain, and nominal distinctness stays the domain's type-level brand.
+ * The digest of an object's printed definition, minted only by sql/definition.ts definitionDigest: what the naming door
+ * names a library function, a row function, a domain and a row type by (core/identity.ts), so two objects of one
+ * definition share one name and a name moves exactly where the SQL PostgreSQL receives of it does.
  */
-export type DomainDigest = string & { readonly [domainDigestBrand]: true }
-
-/** The digest of a domain's physical definition: ownedDigest's under "domain-definition", branded. */
-export const domainDigest = (definition: unknown, options: EncodeOptions): DomainDigest =>
-	nominal<string, DomainDigest>()(ownedDigest("domain-definition", definition, options))
+export type DefinitionDigest = string & { readonly [definitionDigestBrand]: true }
 
 /** The digest of a constant's content under its domain: ownedDigest's, branded by the domain. */
 export const constantDigest = <D extends ConstantDomain>(
@@ -459,19 +447,6 @@ export const schemaFingerprint = (
 	level: unknown
 ): Result.Result<SchemaFingerprint, CompileError> =>
 	Result.map(identities.framed("schema", { content: level }), SchemaFingerprint)
-
-declare const rowTypeDigestBrand: unique symbol
-
-/**
- * The digest of a row type's physical definition, its attributes' names, types and collations in order, minted only by
- * rowTypeDigest: what the naming door names a declared function's row type by (core/identity.ts identity.rowType), so
- * two headings of one definition share one type and a changed heading is another.
- */
-export type RowTypeDigest = string & { readonly [rowTypeDigestBrand]: true }
-
-/** The digest of a row type's physical definition: ownedDigest's under "row-type-definition", branded. */
-export const rowTypeDigest = (definition: unknown, options: EncodeOptions): RowTypeDigest =>
-	nominal<string, RowTypeDigest>()(ownedDigest("row-type-definition", definition, options))
 
 declare const functionDigestBrand: unique symbol
 

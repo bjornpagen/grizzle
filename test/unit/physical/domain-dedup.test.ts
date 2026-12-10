@@ -86,9 +86,9 @@ export const domainDomainsByDefinitionW6Q10ShareOneDomainExactlyWhenTheirDefinit
 			{
 				file: "packages/engine/src/physical/ddl/domains.ts",
 				original:
-					"\tdefinitionDigest(\n\t\tinNoSchema(\n\t\t\tnames.installed,\n\t\t\tdomainDefinition(names, { name: domain, base: source.base, check: source.check })\n\t\t)\n\t)",
+					"\tdefinitionDigestOf(\n\t\tnames.installed,\n\t\tdomainDefinition(names, { name: domain, base: source.base, check: source.check })\n\t)",
 				replacement:
-					"\tdomainDigest(\n\t\t{\n\t\t\tdomain,\n\t\t\tdefinition: definitionDigest(\n\t\t\t\tinNoSchema(\n\t\t\t\t\tnames.installed,\n\t\t\t\t\tdomainDefinition(names, { name: domain, base: source.base, check: source.check })\n\t\t\t\t)\n\t\t\t)\n\t\t},\n\t\teveryProperty\n\t)",
+					"\tdefinitionDigestOf(\n\t\tnames.installed,\n\t\tdomainDefinition(names, { name: domain, base: source.base, check: source.check })\n\t) + domain",
 				why: "A declared domain is named by its domain as well as its definition, so two domains of one definition never share one."
 			}
 		]

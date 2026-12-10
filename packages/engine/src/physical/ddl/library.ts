@@ -1,8 +1,8 @@
 /**
  * grizzle's library (core/library.ts LibraryFn): the SQL functions of its own a scalar operation's SQL calls, each a
  * constant of parameters (sql/ast.ts LibraryConstant), `LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE RETURN <body>`,
- * STRICT exactly where the host term over it is (strictOf), its body this module's, named by its definition's digest,
- * its strictness among it (core/identity.ts libraryFunction), which an installation installs
+ * STRICT exactly where the host term over it is (strictOf), its body this module's, named by the digest of its printed
+ * definition, its STRICT among it (sql/definition.ts definitionDigest, core/identity.ts libraryFunction), which an installation installs
  * where a persistent expression of its schema calls it (`libraryCalls`), after its schema and before every object that
  * calls it, as every constant is (physical/ddl/context.ts addConstant), and revoked from PUBLIC, so a role is granted
  * EXECUTE on it as on every constant it may call (physical/ddl/roles.ts).
@@ -15,9 +15,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { xmlSchemaBlocks } from "@bjornpagen/grizzle-text/regex/xml"
 import { xsdCategoryNames } from "@bjornpagen/grizzle-text/regex/xsd"
-import { everyProperty } from "#compiler/core/canonical.ts"
 import { millisPerDay, wallCycle } from "#compiler/core/clock.ts"
-import { constantDigest } from "#compiler/core/fingerprint.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
 import { type LibraryFn, libraryFns } from "#compiler/core/library.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -78,6 +76,7 @@ import {
 	windowOf,
 	rowCount
 } from "#compiler/sql/build.ts"
+import { definitionDigest } from "#compiler/sql/definition.ts"
 import { freshNames, NameSupply } from "#compiler/sql/naming.ts"
 import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
 
@@ -1671,40 +1670,29 @@ const definitions: { readonly [F in LibraryFn]: LibraryDefinition } = {
 	wall: definedAs("wall", wallDefinition())
 }
 
-/** Each library function's identity, by its name and its definition's digest, minted once. */
-const identities: { readonly [F in LibraryFn]: Identity<"libraryFunction"> } = {
-	cutBefore: identity.libraryFunction(
-		"cutBefore",
-		constantDigest("library-function", definitions.cutBefore, everyProperty)
-	),
-	cutFrom: identity.libraryFunction(
-		"cutFrom",
-		constantDigest("library-function", definitions.cutFrom, everyProperty)
-	),
-	decodedPath: identity.libraryFunction(
-		"decodedPath",
-		constantDigest("library-function", definitions.decodedPath, everyProperty)
-	),
-	isXsdPattern: identity.libraryFunction(
-		"isXsdPattern",
-		constantDigest("library-function", definitions.isXsdPattern, everyProperty)
-	),
-	resolveReference: identity.libraryFunction(
-		"resolveReference",
-		constantDigest("library-function", definitions.resolveReference, everyProperty)
-	),
-	resolvedWithin: identity.libraryFunction(
-		"resolvedWithin",
-		constantDigest("library-function", definitions.resolvedWithin, everyProperty)
-	),
-	textDigest: identity.libraryFunction(
-		"textDigest",
-		constantDigest("library-function", definitions.textDigest, everyProperty)
-	),
-	wall: identity.libraryFunction(
-		"wall",
-		constantDigest("library-function", definitions.wall, everyProperty)
+/**
+ * A library function's name: its own, and the digest of its printed definition (sql/definition.ts definitionDigest),
+ * which names no installation's schema.
+ */
+const libraryNamed = (fn: LibraryFn): Identity<"libraryFunction"> =>
+	identity.libraryFunction(
+		fn,
+		definitionDigest(new Set(), {
+			kind: "constant",
+			constant: { language: "sql", ...definitions[fn] }
+		})
 	)
+
+/** Each library function's identity, minted once (libraryNamed). */
+const identities: { readonly [F in LibraryFn]: Identity<"libraryFunction"> } = {
+	cutBefore: libraryNamed("cutBefore"),
+	cutFrom: libraryNamed("cutFrom"),
+	decodedPath: libraryNamed("decodedPath"),
+	isXsdPattern: libraryNamed("isXsdPattern"),
+	resolveReference: libraryNamed("resolveReference"),
+	resolvedWithin: libraryNamed("resolvedWithin"),
+	textDigest: libraryNamed("textDigest"),
+	wall: libraryNamed("wall")
 }
 
 /**

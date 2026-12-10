@@ -1767,9 +1767,9 @@ export const Lexicon = g.schema("Lexicon", [folded, doubled, summary], [])
   own calls, rows arguments and reads of a call's rows take the same order.
 - **Names.** A function installs in its level's schema under its name's conversion, `folded`, `xsd_regex` for
   `xsdRegex`; functions are one namespace across a schema's levels, apart from its relations. Each heading installs
-  once per level as a row type named by its definition's digest, `__rows_<digest>`, its fields by name, so a changed
-  heading is another type and the functions over it take the new one, and a heading whose record only writes its keys
-  in another order is the same type.
+  once per level as a row type named by its printed definition's digest, `__rows_<digest>`, its fields by name, so a
+  changed heading is another type and the functions over it take the new one, and a heading whose record only writes
+  its keys in another order is the same type.
 - **A body names its row types** by placeholders: each `${heading}` of `` fn.body`...` `` is a heading `rows()` built,
   and the body installs with its row type's name in its place, `"__rows_<digest>"`, which the function's search_path
   resolves. A heading the body names is one its own arguments or result take rows of or return, or one a function it

@@ -7,8 +7,8 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 /**
  * A table's CHECK or stored generation whose expression reads what PostgreSQL would otherwise plan into every statement
  * that writes the table is installed as a row function: a PL/pgSQL constant of the columns it reads (sql/ast.ts
- * ConstantLanguage `plpgsql`), named by its definition's digest (core/identity.ts rowFunction), its body the expression
- * with each column its parameter, and the CHECK or the generation is the call of it on the row's columns.
+ * ConstantLanguage `plpgsql`), named by its printed definition's digest (core/identity.ts rowFunction), its body the
+ * expression with each column its parameter, and the CHECK or the generation is the call of it on the row's columns.
  *
  * PostgreSQL plans a table's CHECKs and stored generations again for every statement that writes the table (REL_19_0
  * execMain.c ExecRelCheck and nodeModifyTable.c ExecInitGenerated, each a stringToNode of the stored expression and an
@@ -30,11 +30,10 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
  * a PL/pgSQL call's cost on the same evaluation. PL/pgSQL resolves the body's operators under its SET clause's closed
  * path, so no writer's path changes what the CHECK or the generation computes.
  */
-import { everyProperty } from "#compiler/core/canonical.ts"
-import { constantDigest } from "#compiler/core/fingerprint.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import type {
+	ConstantDefinition,
 	CreateConstant,
 	Expr,
 	FunctionParam,
@@ -42,8 +41,8 @@ import type {
 	StoredGeneration
 } from "#compiler/sql/ast.ts"
 import { and, or, param, qualifiedCall, types } from "#compiler/sql/build.ts"
-import { identityHooks, ownColumns, Transform, transformExpr } from "#compiler/sql/transform.ts"
-import { digestedHooks } from "#compiler/sql/type-schemas.ts"
+import { definitionDigest } from "#compiler/sql/definition.ts"
+import { identityHooks, ownColumns, transformExpr } from "#compiler/sql/transform.ts"
 
 /**
  * The most bytes the literals of a table's CHECK or stored generation hold together and stay inline: one past it, the
@@ -87,7 +86,7 @@ export interface RowScope {
 	/** The schema every constant of the installation is created in, the row function's. */
 	readonly schema: string
 	/** The installation's schemas (ir/physical.ts PhysicalNames installed), which the row function's identity reads its
-	 * definition apart from (type-schemas.ts digestedHooks). */
+	 * definition apart from (sql/definition.ts definitionDigest). */
 	readonly installed: ReadonlySet<string>
 	/** Whether a call of `fn` reads an installed constant: a closed relation's, a roster's or a dictionary's. */
 	readonly readsConstant: (fn: QualifiedFunctionRef) => boolean
@@ -187,28 +186,24 @@ export interface RowDefinition {
 }
 
 /**
- * A row function's definition as its identity digests it: read in no schema (type-schemas.ts digestedHooks), so one
- * expression names one function in every installation, whatever its schemas are named, its constants' calls and its
- * domains' casts among it; and each pattern it matches, the ARE of the spelling the installation holds of the pattern's
- * language, as that language, so a pattern spelled otherwise in one language names the same function, as it is the same
- * law (ir/pattern.ts PatternValue); every other node as it is. The language, a key of 64 hex digits (ir/scalar.ts
- * languageKey), stands in a call of no schema, which no call of the body is: a function the installation installs is
- * named by an identifier of at most 63 bytes, so no text the body compares by `~` reads as it.
+ * A row function's definition as its identity digests it: each pattern it matches, the ARE of the spelling the
+ * installation holds of the pattern's language, as that language, so a pattern spelled otherwise in one language names
+ * the same function, as it is the same law (ir/pattern.ts PatternValue); every other node as it is, read in no schema by
+ * definitionDigest. The language, a key of 64 hex digits (ir/scalar.ts languageKey), stands in a call of no schema,
+ * which no call of the body is: a function the installation installs is named by an identifier of at most 63 bytes, so
+ * no text the body compares by `~` reads as it.
  */
 const identified = (
-	scope: Pick<RowScope, "installed" | "languageOf">,
+	languageOf: RowScope["languageOf"],
 	definition: RowDefinition
-): RowDefinition => {
-	const t = new Transform({
-		...digestedHooks(scope.installed),
-		expr: (e) => byLanguage(scope.languageOf, e)
+): ConstantDefinition => ({
+	language: "plpgsql",
+	...definition,
+	body: transformExpr(definition.body, {
+		...identityHooks,
+		expr: (e) => byLanguage(languageOf, e)
 	})
-	return {
-		params: definition.params.map((p) => t.functionParam(p)),
-		returns: t.type(definition.returns),
-		body: t.expr(definition.body)
-	}
-}
+})
 
 /**
  * `expr`, an expression of a table's row returning `returns`, as the CHECK or the generation states it: `expr` itself
@@ -289,20 +284,25 @@ const selects = (e: Expr): boolean =>
 	((e.kind === "and" || e.kind === "or") && e.args.every(selects))
 
 /**
- * A row function's identity: the digest of its definition read apart from the installation's schemas, each pattern it
- * matches by its language (`identified`). What a declared rename restates a row function by to find it in the previous
+ * A row function's identity: the digest of its printed definition read apart from the installation's schemas
+ * (sql/definition.ts definitionDigest), each pattern it matches by its language (`identified`). What a declared rename restates a row function by to find it in the previous
  * snapshot (deploy/diff/declared.ts pairedConstants).
  */
 export const rowFunctionIdentity = (
 	scope: Pick<RowScope, "installed" | "languageOf">,
 	definition: RowDefinition
 ): Identity<"rowFunction"> =>
-	identity.rowFunction(constantDigest("row-function", identified(scope, definition), everyProperty))
+	identity.rowFunction(
+		definitionDigest(scope.installed, {
+			kind: "constant",
+			constant: identified(scope.languageOf, definition)
+		})
+	)
 
 /**
  * The call of `expr`'s row function on the columns it reads, in the order it first reads them, each the function's
- * parameter by its position and named by it (`p1` … `pn`), which `install` installs, named by its definition's digest
- * (`identified`). The function is what its body computes over its parameters' types, whatever the columns it is called
+ * parameter by its position and named by it (`p1` … `pn`), which `install` installs, named by its printed definition's
+ * digest (rowFunctionIdentity). The function is what its body computes over its parameters' types, whatever the columns it is called
  * on are named: a declared rename of a column it reads renames the column in its call, the CHECK or the generation
  * standing as it is, and leaves the function and its name as they are.
  */

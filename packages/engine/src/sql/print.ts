@@ -41,9 +41,12 @@ import {
 	type CommentTarget,
 	type CompositeItem,
 	type ContextSource,
+	type ConstantDefinition,
 	type CreateConstant,
 	type CreateDeclaredFunction,
+	type CreateDomain,
 	type CreateFunction,
+	type NamedDefinition,
 	type Cte,
 	type CteBody,
 	cteColumns,
@@ -1120,7 +1123,17 @@ const printCheck = (predicate: Expr): string => `CHECK ((${exprText(predicate)})
  * PostgreSQL deparses this one as `VALUE IS NULL` there (verified on 19.0, 2026-12-09).
  */
 const printDomainCheck = (constraint: DomainConstraint): string =>
-	`CONSTRAINT ${quoteIdent(constraint.name)} CHECK (VALUE IS NOT DISTINCT FROM NULL OR (${exprText(domainPredicate(constraint))}) IS TRUE)`
+	`CONSTRAINT ${quoteIdent(constraint.name)} ${domainCheckText(domainPredicate(constraint))}`
+
+/** A domain's CHECK of `predicate` but for its name (printDomainCheck). */
+const domainCheckText = (predicate: Expr): string =>
+	`CHECK (VALUE IS NOT DISTINCT FROM NULL OR (${exprText(predicate)}) IS TRUE)`
+
+/** A domain's base type and its collation as its CREATE DOMAIN states them after its name. */
+const domainBaseText = (domain: Pick<CreateDomain, "base" | "collation">): string =>
+	domain.collation === undefined
+		? `AS ${printType(domain.base)}`
+		: `AS ${printType(domain.base)} COLLATE ${printObjectName(domain.collation)}`
 
 const printTarget = (target: Target): string =>
 	target.alias === undefined
@@ -2012,6 +2025,10 @@ const printStoredGeneration = (g: StoredGeneration): string => {
 	}
 }
 
+/** A row type's attributes as its CREATE TYPE states them after its name. */
+const rowTypeText = (attributes: NonEmptyReadonlyArray<ColumnDefinition>): string =>
+	`AS (${attributes.map(definitionText).join(", ")})`
+
 /** A column's definition, a row type's attribute: its name, its type and its collation, and no constraint. */
 const definitionText = (column: ColumnDefinition): string =>
 	[
@@ -2445,12 +2462,18 @@ const dollarQuoted = (out: Lines, opener: "AS" | "DO", block: PlBlock): void =>
 /** `<opener> <tag>`, `body`'s lines, and the tag, a dollar-quote tag no line holds (dollarQuoteTag): a function's `AS`
  * body, a stub constant's (sql/ast.ts StubConstant) among them, or a DO statement. */
 const quotedLines = (out: Lines, opener: "AS" | "DO", body: ReadonlyArray<string>): void => {
-	const tag = dollarQuoteTag(body)
-	out.line(`${opener} ${tag}`)
-	for (const line of body) {
+	for (const line of quoted(opener, body)) {
 		out.line(line)
 	}
-	out.line(tag)
+}
+
+/** The lines quotedLines writes: `<opener> <tag>`, `body`'s lines, and the tag. */
+const quoted = (
+	opener: "AS" | "DO",
+	body: ReadonlyArray<string>
+): NonEmptyReadonlyArray<string> => {
+	const tag = dollarQuoteTag(body)
+	return [`${opener} ${tag}`, ...body, tag]
 }
 
 /** What a stub constant returns (sql/ast.ts StubConstant): NULL of its result type. */
@@ -2466,17 +2489,57 @@ const writeConstant = (
 	statement: CreateConstant,
 	head: "CREATE FUNCTION" | "CREATE OR REPLACE FUNCTION"
 ): void => {
-	out.line(constantHead(head, statement.name, statement.params, statement.returns))
-	switch (statement.language) {
+	const [signature, ...rest] = constantLines(statement)
+	out.line(`${head} ${printObjectName(statement.name)}${signature}`)
+	for (const line of rest) {
+		out.line(line)
+	}
+}
+
+/**
+ * A constant's CREATE FUNCTION after its name, line by line: its signature, its language's clauses and its body, the
+ * lines writeConstant writes after `CREATE FUNCTION <name>` and the text printDefinition names the constant by.
+ */
+const constantLines = (definition: ConstantDefinition): NonEmptyReadonlyArray<string> => {
+	const signature = constantSignature(definition.params, definition.returns)
+	switch (definition.language) {
 		case "sql":
-			out.line(sqlConstantClauses("strict" in statement && statement.strict))
-			return out.line(`RETURN ${exprText(statement.body)}`)
+			return [
+				signature,
+				sqlConstantClauses("strict" in definition && definition.strict),
+				`RETURN ${exprText(definition.body)}`
+			]
 		case "plpgsql":
-			out.line(plannedConstantClauses)
-			return dollarQuoted(out, "AS", {
-				declare: [],
-				body: [{ kind: "return", value: statement.body }]
-			})
+			return [
+				signature,
+				plannedConstantClauses,
+				...quoted(
+					"AS",
+					blockLines({ declare: [], body: [{ kind: "return", value: definition.body }] })
+				)
+			]
+	}
+}
+
+/**
+ * The definition of an object grizzle names by it (sql/ast.ts NamedDefinition), as its CREATE prints it after every name the
+ * statement creates, the text PostgreSQL receives but for those names: a constant's lines after `CREATE FUNCTION <name>`
+ * (constantLines), a row type's after `CREATE TYPE <name>`, and a domain's base, collation and CHECK, each CHECK as its
+ * CREATE DOMAIN states it after `CONSTRAINT <name>`. Its lines are joined by line feeds, each placeholder spelled.
+ */
+export const printDefinition = (definition: NamedDefinition): string => {
+	switch (definition.kind) {
+		case "constant":
+			return constantLines(definition.constant).map(spelledText).join("\n")
+		case "domain": {
+			const { domain } = definition
+			const base = domainBaseText(domain)
+			return spelledText(
+				domain.check === undefined ? base : `${base} ${domainCheckText(domain.check)}`
+			)
+		}
+		case "rowType":
+			return spelledText(rowTypeText(definition.attributes))
 	}
 }
 
@@ -2606,8 +2669,11 @@ const constantHead = (
 	name: ObjectName,
 	params: ReadonlyArray<FunctionParam>,
 	returns: TypeRef
-): string =>
-	`${head} ${printObjectName(name)}(${params.map((p) => `${quoteIdent(p.name)} ${printType(p.type)}`).join(", ")}) RETURNS ${printType(returns)}`
+): string => `${head} ${printObjectName(name)}${constantSignature(params, returns)}`
+
+/** A function's parameters and result as its CREATE FUNCTION states them after its name. */
+const constantSignature = (params: ReadonlyArray<FunctionParam>, returns: TypeRef): string =>
+	`(${params.map((p) => `${quoteIdent(p.name)} ${printType(p.type)}`).join(", ")}) RETURNS ${printType(returns)}`
 
 /**
  * What every SQL constant is: a function PostgreSQL evaluates once and may run in parallel, STRICT where it is
@@ -2852,18 +2918,13 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			return out.line(
 				`ALTER TABLE ${printObjectName(statement.table)} RENAME CONSTRAINT ${quoteIdent(statement.from)} TO ${quoteIdent(statement.to)}`
 			)
-		case "createDomain": {
-			const parts = [
-				`CREATE DOMAIN ${printObjectName(statement.name)} AS ${printType(statement.base)}`
-			]
-			if (statement.collation !== undefined) {
-				parts.push(`COLLATE ${printObjectName(statement.collation)}`)
-			}
-			for (const c of statement.constraints) {
-				parts.push(printDomainCheck(c))
-			}
-			return out.line(parts.join(" "))
-		}
+		case "createDomain":
+			return out.line(
+				[
+					`CREATE DOMAIN ${printObjectName(statement.name)} ${domainBaseText(statement)}`,
+					...statement.constraints.map(printDomainCheck)
+				].join(" ")
+			)
 		case "alterDomain":
 			return out.line(
 				`ALTER DOMAIN ${printObjectName(statement.name)} ${printAlterDomainAction(statement.action)}`
@@ -2925,7 +2986,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			)
 		case "createRowType":
 			return out.line(
-				`CREATE TYPE ${printObjectName(statement.name)} AS (${statement.attributes.map(definitionText).join(", ")})`
+				`CREATE TYPE ${printObjectName(statement.name)} ${rowTypeText(statement.attributes)}`
 			)
 		case "alterRowType":
 			return out.line(

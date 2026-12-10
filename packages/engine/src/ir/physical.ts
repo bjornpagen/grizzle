@@ -1,9 +1,8 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { flatMapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { Refusal, withoutSourceLocs } from "#compiler/core/canonical.ts"
+import { Refusal } from "#compiler/core/canonical.ts"
 import { malformedDescription } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
-import { type RowTypeDigest, rowTypeDigest } from "#compiler/core/fingerprint.ts"
 import {
 	type DeclaredName,
 	type HeldName,
@@ -34,6 +33,7 @@ import {
 import type { Collation, ColumnDefinition, QualifiedFunctionRef } from "#compiler/sql/ast.ts"
 import { arrayOf, cUtf8Collation, namedType, numericType, types } from "#compiler/sql/build.ts"
 import type { ClosedConstant } from "#compiler/sql/constants.ts"
+import { definitionDigest } from "#compiler/sql/definition.ts"
 import type { StoredColumns } from "#compiler/sql/stored.ts"
 
 /**
@@ -215,12 +215,11 @@ export interface PhysicalNames {
 }
 
 /**
- * The row type of a heading in its schema (rowTypeOf): its attributes, the digest of its definition, which names it,
- * and its type.
+ * The row type of a heading in its schema (rowTypeOf): its attributes, its identity, named by the digest of its
+ * printed definition, and its type.
  */
 export interface RowType {
 	readonly attributes: NonEmptyReadonlyArray<ColumnDefinition>
-	readonly definition: RowTypeDigest
 	readonly named: Identity<"rowType">
 	readonly type: TypeRef
 }
@@ -234,9 +233,9 @@ export type RowAttribute =
  * The row type of a heading a declared function's signature names, in its function's schema `schema`: its attributes,
  * a value's its field's base type, text collated as every grizzle column is (lawColumnType), rows of another heading's
  * an array of that one's row type and one row's that row type itself, both of the same schema, which the installation
- * creates first; and its type, named by the digest of its definition (core/identity.ts identity.rowType), each value
- * attribute as it stands and each other by the definition of the row type it holds, so equal headings share it at any
- * level, and a heading of values alone has the name it had before a heading could hold another. The installation
+ * creates first; and its type, named by the digest of its printed definition in no schema (sql/definition.ts
+ * definitionDigest), each attribute as its CREATE TYPE states it, another row type by its name, which digests that
+ * type's definition in turn, so equal headings share it at any level. The installation
  * creates it (physical/ddl/functions.ts), and a call's rows argument casts each element to it.
  */
 export const rowTypeOf = (
@@ -264,16 +263,8 @@ export const rowTypeOf = (
 				return [{ name: f.name, type: f.type.rowType.type, collation: undefined }]
 		}
 	})
-	const definition = rowTypeDigest(
-		heading.map((f) =>
-			f.type.kind === "value"
-				? valueColumn(f.name, f.type.type)
-				: { name: f.name, [f.type.kind]: f.type.rowType.definition }
-		),
-		withoutSourceLocs
-	)
-	const named = identity.rowType(definition)
-	return { attributes, definition, named, type: namedType(schema, identifierOf(named), []) }
+	const named = identity.rowType(definitionDigest(names.installed, { kind: "rowType", attributes }))
+	return { attributes, named, type: namedType(schema, identifierOf(named), []) }
 }
 
 /** The attribute of a variant's composite its tag is (ir/scalar.ts VariantType), the first. */

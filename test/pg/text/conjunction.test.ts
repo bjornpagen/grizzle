@@ -18,8 +18,6 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import { everyProperty } from "#compiler/core/canonical.ts"
-import { domainDigest } from "#compiler/core/fingerprint.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -38,6 +36,7 @@ import {
 	truth
 } from "#test/pg/text/conjunction.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { labelledTextDomain } from "#test/support/kernel/naming.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { textInfo } from "#test/support/text.ts"
 
@@ -119,7 +118,7 @@ export const aConjunctionOfPatternsECMAScriptHostProductDFAAndPostgreSQLsCHECKAg
 					}
 					const regex = textInfo(r)
 					const host = new CompilePatterns()
-					const named = identity.textDomain(domainDigest({ label }, everyProperty))
+					const named = labelledTextDomain(label)
 					const domainType =
 						r.check.kind === "tautology"
 							? "text"

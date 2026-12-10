@@ -668,6 +668,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-SCALAR-VALUES (dup-literals#11) gave a type reference's arms their own fields alone (core/literal.ts TypeRef): a builtin of no typmod holds no precision or scale, bit(n) its length alone and numeric(p, s) a scale always, which moved the record's type and no record: a recorded type reference never held a member the JSON form writes as undefined, and every numeric typmod grizzle recorded holds its scale",
 		step: unchanged
+	},
+	{
+		pin: "1056694a592491435ec4f0f71cba77f8d61c2eba",
+		from: "14:1826cca042c32bcf1cbb070f0fe3973d73224efa3d67c633ffe9cb9c0d534d73",
+		to: "14:f2edf1aca64e31ed93569206500ef6352d7a428f7814f8b8ff731bb6413ef490",
+		change:
+			"lane OPT-SQL2 named every object grizzle names by its definition, a library function, a row function, a domain and a row type, by the digest of its printed definition (sql/definition.ts DefinitionDigest), where a domain's was the digest of its AST (DomainDigest), which moved the record's type and no record: a recorded parameter domain's digest is the text it was, the name of the domain the installation holds, and the next generate names each such object by its printed definition, renaming it once",
+		step: unchanged
 	}
 ]
 

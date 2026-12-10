@@ -113,11 +113,9 @@ export const releasesEveryRoleUnderItsPrefix = property.explore(
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original:
-					"\tfor (const line of body) {\n\t\tout.line(line)\n\t}\n\tout.line(tag)\n}\n\n/** What a stub constant returns (sql/ast.ts StubConstant): NULL of its result type. */",
-				replacement:
-					"\tfor (const line of body) {\n\t\tout.line(line)\n\t}\n\t{}\n}\n\n/** What a stub constant returns (sql/ast.ts StubConstant): NULL of its result type. */",
-				why: "Operator mutant (statement) in packages/engine/src/sql/print.ts quotedLines, which writeDo quotes a DO block by: `out.line(tag)` becomes `{}`; the property fails (lane CATCH, grizzle b0d74512, re-pointed where lane DRIFTREDS moved writeDo's quoting into quotedLines)."
+				original: `\treturn [\`\${opener} \${tag}\`, ...body, tag]\n`,
+				replacement: `\treturn [\`\${opener} \${tag}\`, ...body]\n`,
+				why: "A dollar-quoted body is left unclosed, its closing tag dropped from the lines quoted gives quotedLines, which writeDo quotes a DO block by, so the DO block fails to parse."
 			}
 		]
 	}

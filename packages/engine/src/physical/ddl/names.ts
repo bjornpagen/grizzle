@@ -3,7 +3,7 @@ import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { CanonicalRelation } from "#compiler/analysis/derived/canonical.ts"
 import { catchCompileError, Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, type UninstalledType } from "#compiler/core/errors.ts"
-import type { DomainDigest } from "#compiler/core/fingerprint.ts"
+import type { DefinitionDigest } from "#compiler/core/fingerprint.ts"
 import {
 	type DeclaredName,
 	type HeldName,
@@ -194,7 +194,7 @@ interface NamesInput {
 	/** Each domain outside the base a snapshot's installation installs for its served parameters, by its declared
 	 * name, with the digest of its domain's definition, as snapshot.json records it (physical/ddl/domains.ts
 	 * InstalledParams). */
-	readonly recordedDomains: ReadonlyMap<DeclaredName, DomainDigest>
+	readonly recordedDomains: ReadonlyMap<DeclaredName, DefinitionDigest>
 	/** The pattern domain of a parameter's place over a pattern (physical/ddl/domains.ts paramDomainIdentity), refused
 	 * as UninstalledDomain where the installation installs none (physical/install/plan.ts ParamSource). */
 	readonly paramNamed: (place: ParamPlace, regex: RegexRef) => Identity<"paramDomain">
@@ -203,7 +203,7 @@ interface NamesInput {
 		names: PhysicalNames,
 		domain: DeclaredName,
 		source: DomainSource
-	) => DomainDigest
+	) => DefinitionDigest
 	/** The installation's codes, every level's rosters', which the names hold of `owned`'s rosters alone (levelCodes). */
 	readonly codes: Codebook
 	/** How the installation spells each pattern a match reads (ir/pattern.ts installedSpellings). */

@@ -4,8 +4,6 @@ import * as RegexIr from "@bjornpagen/grizzle-text/regex/ir"
 import { defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, map, oneOf, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
-import { everyProperty } from "#compiler/core/canonical.ts"
-import { domainDigest } from "#compiler/core/fingerprint.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { RegexCheck } from "#compiler/ir/scalar.ts"
@@ -15,6 +13,7 @@ import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { textDomainDefinition } from "#compiler/text/membership.ts"
 import { analyzeText, type TextRefinement } from "#compiler/text/refinement.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { labelledTextDomain } from "#test/support/kernel/naming.ts"
 import { refinementBounds } from "#test/support/text.ts"
 import {
 	families,
@@ -244,7 +243,7 @@ export type Verdict = "admitted" | "refused at a budget" | "spelled otherwise th
 const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length
 
 /** The structural domain each form of a case's language is printed as, under one name. */
-const formDomain = identity.textDomain(domainDigest({ form: "finite" }, everyProperty))
+const formDomain = labelledTextDomain("finite")
 
 /** The UTF-8 bytes of the CREATE DOMAIN the compiler installs a check by, as it prints it. */
 export const domainBytes = (check: RegexCheck): number =>
