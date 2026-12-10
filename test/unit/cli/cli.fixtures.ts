@@ -25,7 +25,7 @@ import {
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { GrizzleConfig, MigrationConnectionConfig } from "#adapter/types/config.ts"
-import type { CommandLine, GenerateMode } from "#cli/args.ts"
+import type { CommandLine, GenerateMode, SchemaChoice } from "#cli/args.ts"
 import {
 	type ArgumentsRefused,
 	type CliError,
@@ -286,6 +286,13 @@ export const argvOf = (command: string, units: ReadonlyArray<Unit>): ReadonlyArr
 	...Arr.flatMap(units, (u) => u.tokens)
 ]
 
+/** The installations a line's drawn `--schema` chooses: every one where it gives none. */
+const choiceOf = (schema: Option.Option<string>): SchemaChoice =>
+	Option.match(schema, {
+		onNone: (): SchemaChoice => ({ kind: "every" }),
+		onSome: (name): SchemaChoice => ({ kind: "named", name })
+	})
+
 /** What the parser must read a line of the grammar as. */
 export const meaningOf = (line: GrammarLine): CommandLine => {
 	if (!isDraftingLine(line)) {
@@ -293,7 +300,7 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 			? {
 					kind: "deploy",
 					config: line.config,
-					command: { kind: line.command, schema: line.schema }
+					command: { kind: line.command, schema: choiceOf(line.schema) }
 				}
 			: { kind: "compile", config: line.config, command: { kind: "check" }, phases: false }
 	}
@@ -311,7 +318,7 @@ export const meaningOf = (line: GrammarLine): CommandLine => {
 	return {
 		kind: "compile",
 		config: line.config,
-		command: { kind: line.command, mode, schema: line.schema },
+		command: { kind: line.command, mode, schema: choiceOf(line.schema) },
 		phases: false
 	}
 }

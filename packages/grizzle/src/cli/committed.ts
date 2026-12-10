@@ -31,7 +31,7 @@ import {
 	metaTarget,
 	parseFolderName
 } from "#compiler/plan/migrate.ts"
-import type { FolderTimestamp, ReadMeta, TimestampParts } from "#compiler/plan/migration.ts"
+import type { ReadMeta, TimestampParts } from "#compiler/plan/migration.ts"
 import type {
 	CommittedSnapshot,
 	Crossing,
@@ -115,14 +115,14 @@ export const committedSnapshot = Effect.fn("committedSnapshot")(function* (
 	schema: Installation,
 	tree: SchemaTree
 ): Effect.fn.Return<Committed, CliError> {
-	if (Option.isNone(tree.snapshotFiles)) {
+	if (tree.snapshot.kind === "empty") {
 		const empty: Committed = {
 			kind: "empty",
 			snapshot: emptySnapshot({ schemaName: schema.root, schema: schema.ident })
 		}
 		return empty
 	}
-	const read = yield* committedFiles(schema.declared, tree.directory, tree.snapshotFiles.value)
+	const read = yield* committedFiles(schema.declared, tree.directory, tree.snapshot.files)
 	yield* ownSnapshot(schema, tree, read.snapshot)
 	return read
 })
@@ -167,14 +167,14 @@ export const draftedCommitted = Effect.fn("draftedCommitted")(function* (
 	schema: Installation,
 	tree: SchemaTree
 ): Effect.fn.Return<DraftedCommitted, CliError> {
-	if (Option.isNone(tree.snapshotFiles)) {
+	if (tree.snapshot.kind === "empty") {
 		const empty: DraftedCommitted = {
 			kind: "empty",
 			snapshot: emptySnapshot({ schemaName: schema.root, schema: schema.ident })
 		}
 		return empty
 	}
-	const read = yield* readDraftedFrom(tree.snapshotFiles.value).pipe(
+	const read = yield* readDraftedFrom(tree.snapshot.files).pipe(
 		Effect.fromResult,
 		Effect.mapError((error) => snapshotRefusal(schema.declared, tree.directory, error))
 	)
@@ -248,30 +248,23 @@ type FolderPlace =
 	| { readonly kind: "forked"; readonly previous: string }
 	| { readonly kind: "misnamed" }
 
-/** The last folder before a folder whose name names a second: its name, and its second's timestamp. */
-interface NamedSecond {
-	readonly name: string
-	readonly second: FolderTimestamp
-}
-
 /**
- * Where the folder named `name` is placed (FolderPlace) after `before`, the last folder before it in folder order whose
- * name names a second, and that last folder once it is read.
+ * Where the folder named `name` is placed (FolderPlace), `named` each second the folders before it in folder order name,
+ * by the last of them naming it, which it then names itself where its name names a second. Folder order is timestamp
+ * order, so the folders naming one second are consecutive among those naming any: a folder whose second is named
+ * already is forked from the last folder before it.
  */
-const placeAfter = (
-	before: Option.Option<NamedSecond>,
-	name: string
-): readonly [Option.Option<NamedSecond>, FolderPlace] => {
+const placeIn = (named: Map<string, string>, name: string): FolderPlace => {
 	const folder = parseFolderName(name)
 	if (folder === undefined) {
-		return [before, { kind: "misnamed" }]
+		return { kind: "misnamed" }
 	}
 	const second = folder.timestamp.text
-	const place: FolderPlace =
-		Option.isSome(before) && before.value.second === second
-			? { kind: "forked", previous: before.value.name }
-			: { kind: "placed", timestamp: folder.timestamp.parts }
-	return [Option.some({ name, second }), place]
+	const previous = named.get(second)
+	named.set(second, name)
+	return previous === undefined
+		? { kind: "placed", timestamp: folder.timestamp.parts }
+		: { kind: "forked", previous }
 }
 
 /** A committed folder, read once: where its name places it in chain order, and its meta.json, as the chain judges it. */
@@ -351,11 +344,13 @@ export const committedChain = <F extends FileText>(
 	schema: Installation,
 	folders: ReadonlyArray<MetaFolder<F>>
 ): CommittedChain<F> => {
-	const [, read] = Arr.mapAccum(folders, Option.none<NamedSecond>(), (before, f) => {
-		const [after, place] = placeAfter(before, f.name)
-		const folder: ReadFolderInput<F> = { name: f.name, place, meta: f.meta, files: f.files }
-		return [after, folder] as const
-	})
+	const named = new Map<string, string>()
+	const read = Arr.map(folders, (f): ReadFolderInput<F> => ({
+		name: f.name,
+		place: placeIn(named, f.name),
+		meta: f.meta,
+		files: f.files
+	}))
 	const owner = { schemaName: schema.root, schema: schema.ident }
 	const judged = Arr.map(read, (f) => ({ ...f, judged: ownMeta(f.meta, owner) }))
 	/** The placed folders are in folder order, which is their timestamps' order, the timestamp leading the name. */
@@ -560,7 +555,7 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 	for (const entry of yield* listMigrations(migrations)) {
 		const { name, path: directory } = entry
 		const tree = yield* readSchemaTree(name, entry)
-		if (Option.isNone(tree.snapshotFiles)) {
+		if (tree.snapshot.kind === "empty") {
 			if (tree.folders.length === 0) {
 				continue
 			}
@@ -568,7 +563,7 @@ export const committedInstallations = Effect.fn("committedInstallations")(functi
 				new TreeRefused({ declared: name, fault: { kind: "unsnapshotted", directory } })
 			)
 		}
-		const files = yield* committedFiles(name, directory, tree.snapshotFiles.value)
+		const files = yield* committedFiles(name, directory, tree.snapshot.files)
 		const snapshot = files.snapshot
 		const root = levelsRoot(snapshot.levels)
 		if (root.schema !== name) {

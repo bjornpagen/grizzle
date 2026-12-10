@@ -123,8 +123,8 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 			},
 			{
 				file: "packages/grizzle/src/cli/committed.ts",
-				original: "\t\tOption.isSome(before) && before.value.second === second\n",
-				replacement: "\t\tfalse\n",
+				original: "\treturn previous === undefined\n",
+				replacement: "\treturn true\n",
 				why: "Two folders of one second are no fork: a custom migration forked before a folder, sorting first, its source its target, links, and generate drafts on the forked chain; a copy of a folder sorting after it is refused only as a broken chain."
 			},
 			{

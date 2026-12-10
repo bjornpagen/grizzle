@@ -65,9 +65,17 @@ export type GenerateMode =
  */
 export interface DraftRequest {
 	readonly mode: GenerateMode
-	/** `--schema`: a declared schema name or PostgreSQL schema identifier, or none for every configured one. */
-	readonly schema: Option.Option<string>
+	/** `--schema`: the configured schema it names, or every one (SchemaChoice). */
+	readonly schema: SchemaChoice
 }
+
+/**
+ * Which installations `--schema` chooses: every one, where it is not given; or the one it names, by its declared name
+ * or its PostgreSQL schema identifier.
+ */
+export type SchemaChoice =
+	| { readonly kind: "every" }
+	| { readonly kind: "named"; readonly name: string }
 
 /**
  * A command that compiles the configuration's installations, its kind the command's own name (errors.ts CommandName):
@@ -84,8 +92,8 @@ export type CompileCommand =
  */
 export type DeployCommand = {
 	readonly kind: Exclude<CommandName, CompileCommand["kind"]>
-	/** `--schema`: a committed installation's declared name or PostgreSQL schema identifier, or none. */
-	readonly schema: Option.Option<string>
+	/** `--schema`: the committed installation it names, or every one (SchemaChoice). */
+	readonly schema: SchemaChoice
 }
 
 /**
@@ -110,17 +118,37 @@ const malformed = (fault: ArgumentsRefused["fault"]): Result.Result<never, CliEr
 /** The commands that draft, by generate's flags: generate, and draft-key, which digests its draft's inputs. */
 type DraftingCommand = Extract<CommandName, "generate" | "draft-key">
 
+/** A valued flag as a command line gives it, once: the flag and its value. */
+interface GivenValue {
+	readonly flag: ValuedFlag
+	readonly value: string
+}
+
 /**
  * A command's arguments as they read: its configuration file, and each of generate's flags as given: whether a switch
- * is, a valued flag's value if it is, and a repeated flag's values in the order given, none when it is not. A flag the
- * command does not take is refused where it stands (scan), so it reads as not given.
+ * is, the valued flags given, each once, with its value, and a repeated flag's values in the order given, none when it
+ * is not. A flag the command does not take is refused where it stands (scan), so it reads as not given.
  */
 interface Scanned {
 	readonly config: string
 	readonly switches: { readonly [F in SwitchFlag]: boolean }
-	readonly values: { readonly [F in ValuedFlag]: Option.Option<string> }
+	readonly valued: ReadonlyArray<GivenValue>
 	readonly repeated: { readonly [F in RepeatedFlag]: ReadonlyArray<string> }
 }
+
+/** The value a scan gives `flag`, where it gives one. */
+const givenValue = (scanned: Scanned, flag: ValuedFlag): Option.Option<string> =>
+	Option.map(
+		Arr.findFirst(scanned.valued, (given) => given.flag === flag),
+		(given) => given.value
+	)
+
+/** The installations a scan's `--schema` chooses (SchemaChoice). */
+const schemaChoice = (scanned: Scanned): SchemaChoice =>
+	Option.match(givenValue(scanned, "schema"), {
+		onNone: () => ({ kind: "every" }),
+		onSome: (name) => ({ kind: "named", name })
+	})
 
 /**
  * The arguments after `command`, which takes its flags (errors.ts commandFlags): exactly one configuration file, each
@@ -133,10 +161,7 @@ const scan = (
 	const flags = commandFlags[command]
 	let config = Option.none<string>()
 	const switches: { [F in SwitchFlag]: boolean } = { custom: false, phases: false }
-	const values: { [F in ValuedFlag]: Option.Option<string> } = {
-		name: Option.none(),
-		schema: Option.none()
-	}
+	const givenValues: Array<GivenValue> = []
 	const repeated: { [F in RepeatedFlag]: Array<string> } = { rename: [], drop: [], writes: [] }
 	for (let i = 0; i < rest.length; i++) {
 		const arg = rest[i]
@@ -182,18 +207,18 @@ const scan = (
 			return malformed({ kind: "unknownOption", command, option: arg })
 		}
 		const flag = valued.value
-		if (Option.isSome(values[flag])) {
+		if (Arr.some(givenValues, (given) => given.flag === flag)) {
 			return malformed({ kind: "repeatedFlag", flag })
 		}
 		const value = arg === `--${flag}` ? rest[++i] : Str.slice(`--${flag}=`.length)(arg)
 		if (value === undefined || value.length === 0 || Str.startsWith("-")(value)) {
 			return malformed({ kind: "flagWithoutValue", flag })
 		}
-		values[flag] = Option.some(value)
+		givenValues.push({ flag, value })
 	}
 	return Option.match(config, {
 		onNone: () => malformed({ kind: "noConfig", command }),
-		onSome: (file) => Result.succeed({ config: file, switches, values, repeated })
+		onSome: (file) => Result.succeed({ config: file, switches, valued: givenValues, repeated })
 	})
 }
 
@@ -241,7 +266,7 @@ const modeOf = (scanned: Scanned): Result.Result<GenerateMode, CliError> =>
 
 /** `--name`, read as a folder's name (folder.ts parseMigrationName), or none; refused where it is of no such shape. */
 const nameOf = (scanned: Scanned): Result.Result<Option.Option<MigrationName>, CliError> =>
-	Option.match(scanned.values.name, {
+	Option.match(givenValue(scanned, "name"), {
 		onNone: () => Result.succeed(Option.none()),
 		onSome: (name) => {
 			const parsed = parseMigrationName(name)
@@ -260,7 +285,7 @@ const parseDrafting = (
 		Result.map(modeOf(scanned), (mode): CommandLine => ({
 			kind: "compile",
 			config: scanned.config,
-			command: { kind: command, mode, schema: scanned.values.schema },
+			command: { kind: command, mode, schema: schemaChoice(scanned) },
 			phases: scanned.switches.phases
 		}))
 	)
@@ -282,7 +307,7 @@ const parseDeploy = (
 	Result.map(scan(command, rest), (scanned): CommandLine => ({
 		kind: "deploy",
 		config: scanned.config,
-		command: { kind: command, schema: scanned.values.schema }
+		command: { kind: command, schema: schemaChoice(scanned) }
 	}))
 
 /** How each command's arguments read, keyed by the command, so every command is read, and one way. */

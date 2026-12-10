@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, type FileSystem, Option, Path, Result } from "effect"
+import { Array as Arr, Effect, type FileSystem, Path, Result } from "effect"
 import { applyMigrations, checkDriftOf, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import {
 	type DroppedDatabase,
@@ -80,22 +80,23 @@ const chosenInstallations = Effect.fn("chosenInstallations")(function* (
 	FileSystem.FileSystem | Path.Path
 > {
 	const committed = yield* committedInstallations(migrations)
-	return yield* Option.match(command.schema, {
-		onSome: (named) =>
-			Effect.fromResult(namedAmong(committed, (c) => c.installation, named, "migrations")),
-		onNone: () =>
-			command.kind === "uninstall" && committed.length > 1
-				? cliError(
-						new SchemaChoiceRefused({
-							fault: {
-								kind: "unchosen",
-								by: "uninstall",
-								schemas: Arr.map(committed, (c) => c.installation)
-							}
-						})
-					)
-				: Effect.succeed(committed)
-	})
+	const choice = command.schema
+	if (choice.kind === "named") {
+		return yield* Effect.fromResult(
+			namedAmong(committed, (c) => c.installation, choice.name, "migrations")
+		)
+	}
+	return yield* command.kind === "uninstall" && committed.length > 1
+		? cliError(
+				new SchemaChoiceRefused({
+					fault: {
+						kind: "unchosen",
+						by: "uninstall",
+						schemas: Arr.map(committed, (c) => c.installation)
+					}
+				})
+			)
+		: Effect.succeed(committed)
 })
 
 /**

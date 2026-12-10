@@ -53,15 +53,14 @@ export const uninstallDropsTheOneInstallationItsCommandLineNames = property.exha
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/migrate.ts",
-				original: '\t\t\tcommand.kind === "uninstall" && committed.length > 1\n',
-				replacement: "\t\t\tfalse\n",
+				original: '\treturn yield* command.kind === "uninstall" && committed.length > 1\n',
+				replacement: "\treturn yield* false\n",
 				why: "grizzle uninstall without --schema drops every committed installation, both of the case's, every row of each."
 			},
 			{
 				file: "packages/grizzle/src/cli/migrate.ts",
-				original:
-					'\t\t\tEffect.fromResult(namedAmong(committed, (c) => c.installation, named, "migrations")),\n',
-				replacement: "\t\t\tEffect.succeed(committed),\n",
+				original: '\t\t\tnamedAmong(committed, (c) => c.installation, choice.name, "migrations")\n',
+				replacement: "\t\t\tResult.succeed(committed)\n",
 				why: "grizzle uninstall --schema drops every committed installation, not the one it names: the other's roles and schemas go with it."
 			}
 		]

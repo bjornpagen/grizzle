@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, type FileSystem, Option, Path } from "effect"
+import { Array as Arr, Effect, type FileSystem, Path } from "effect"
 import type { CompileCommand } from "#cli/args.ts"
 import { check } from "#cli/check.ts"
 import { type ConfigFile, readsNothingGenerated, type ResolvedConfig } from "#cli/config.ts"
@@ -172,6 +172,6 @@ const renderCheck = (checks: ReadonlyArray<SchemaCheck>): ReadonlyArray<string> 
 		c.findings.length > 0
 			? Arr.map(c.findings, findingText)
 			: [
-					`${c.schema}: ok (${c.folders} migration${c.folders === 1 ? "" : "s"}${Option.isNone(c.snapshot) ? "" : `, snapshot ${c.snapshot.value.fingerprint}`})`
+					`${c.schema}: ok (${c.folders} migration${c.folders === 1 ? "" : "s"}${c.snapshot.kind === "read" ? `, snapshot ${c.snapshot.snapshot.fingerprint}` : ""})`
 				]
 	)

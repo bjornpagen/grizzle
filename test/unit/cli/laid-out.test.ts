@@ -327,7 +327,11 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 						name: path.basename(directory),
 						path: directory
 					})
-					const snapshotFiles = Option.getOrThrow(tree.snapshotFiles)
+					assert.equal(tree.snapshot.kind, "files", "the snapshot's two files read back")
+					if (tree.snapshot.kind !== "files") {
+						return
+					}
+					const snapshotFiles = tree.snapshot.files
 					assert.equal(
 						joined(snapshotFiles.manifest),
 						second,

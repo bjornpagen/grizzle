@@ -243,26 +243,26 @@ const draftRefused =
 export const chosenSchemas = (
 	config: LoadedConfig,
 	request: DraftRequest
-): Result.Result<Arr.NonEmptyReadonlyArray<ConfiguredSchema>, CliError> =>
-	Option.match(request.schema, {
-		onSome: (named) => namedAmong(config.schemas, schemaNames, named, "configuration"),
-		onNone: () => {
-			const unchosen = (by: "custom" | "declarations") =>
-				new SchemaChoiceRefused({
-					fault: { kind: "unchosen", by, schemas: Arr.map(config.schemas, schemaNames) }
-				}).pipe(cliError, Result.fail)
-			const mode = request.mode
-			if (!Arr.isReadonlyArrayNonEmpty(Arr.tailNonEmpty(config.schemas))) {
-				return Result.succeed(config.schemas)
-			}
-			switch (mode.kind) {
-				case "custom":
-					return unchosen("custom")
-				case "draft":
-					return declares(mode.declared) ? unchosen("declarations") : Result.succeed(config.schemas)
-			}
-		}
-	})
+): Result.Result<Arr.NonEmptyReadonlyArray<ConfiguredSchema>, CliError> => {
+	const choice = request.schema
+	if (choice.kind === "named") {
+		return namedAmong(config.schemas, schemaNames, choice.name, "configuration")
+	}
+	const unchosen = (by: "custom" | "declarations") =>
+		new SchemaChoiceRefused({
+			fault: { kind: "unchosen", by, schemas: Arr.map(config.schemas, schemaNames) }
+		}).pipe(cliError, Result.fail)
+	const mode = request.mode
+	if (!Arr.isReadonlyArrayNonEmpty(Arr.tailNonEmpty(config.schemas))) {
+		return Result.succeed(config.schemas)
+	}
+	switch (mode.kind) {
+		case "custom":
+			return unchosen("custom")
+		case "draft":
+			return declares(mode.declared) ? unchosen("declarations") : Result.succeed(config.schemas)
+	}
+}
 
 /** A configured schema as a choice names it. */
 const schemaNames = (s: ConfiguredSchema): SchemaNames => ({ declared: s.declared, ident: s.ident })

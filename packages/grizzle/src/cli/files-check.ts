@@ -1,5 +1,5 @@
 import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
-import { Array as Arr, Effect, type FileSystem, Option, Path, Result, String as Str } from "effect"
+import { Array as Arr, Effect, type FileSystem, Path, Result, String as Str } from "effect"
 import { type MigrationTarget, transactionControl } from "#adapter/migrate/input.ts"
 import {
 	chainWhole,
@@ -127,10 +127,23 @@ export type CheckFinding = FindingOf & {
 export interface SchemaCheck {
 	readonly schema: string
 	readonly findings: ReadonlyArray<CheckFinding>
-	/** The committed snapshot, or none when it did not read; and the number of folders. */
-	readonly snapshot: Option.Option<PriorSnapshot>
+	/** The committed snapshot as the check read it (CheckedSnapshot); and the number of folders. */
+	readonly snapshot: CheckedSnapshot
 	readonly folders: number
 }
+
+/**
+ * A schema's committed snapshot as a check reads it: refused, where its files or its tree are, a finding saying why; or
+ * read.
+ */
+export type CheckedSnapshot =
+	| { readonly kind: "refused" }
+	| { readonly kind: "read"; readonly snapshot: PriorSnapshot }
+
+/** What a schema's directory commits as a check reads it: refused, a finding saying why; or read (Committed). */
+export type CheckedCommitted =
+	| { readonly kind: "refused" }
+	| { readonly kind: "read"; readonly committed: Committed }
 
 /** A statement of a committed file that states a literal pack, where it is: what check holds to its content. */
 export interface PackStatement {
@@ -145,7 +158,7 @@ export interface PackStatement {
  */
 export interface CommittedCheck {
 	readonly findings: ReadonlyArray<CheckFinding>
-	readonly committed: Option.Option<Committed>
+	readonly committed: CheckedCommitted
 	readonly folders: number
 	readonly packs: ReadonlyArray<PackStatement>
 	/** The committed served files' and OpenAPI documents' paths, by kind and login (files.ts SchemaTree). */
@@ -207,7 +220,7 @@ export const checkCommitted = Effect.fn("checkCommitted")(function* (
 					reason.message
 				)
 			],
-			committed: Option.none(),
+			committed: { kind: "refused" },
 			folders: 0,
 			packs: [],
 			logins: noLoginPaths
@@ -249,7 +262,9 @@ const checkTree = Effect.fn("checkTree")(function* (
 			at("unreadableSnapshot", path(snapshotFileName), refusalText.unreadableSnapshot.problem)
 		}
 	}
-	const recorded = Result.getSuccess(committed)
+	const recorded: CheckedCommitted = Result.isSuccess(committed)
+		? { kind: "read", committed: committed.success }
+		: { kind: "refused" }
 
 	/** The chain, folder by folder, from the empty snapshot (committed.ts, the walk generate continues). */
 	const chain = committedChain(schema, tree.folders)
@@ -347,9 +362,9 @@ const checkTree = Effect.fn("checkTree")(function* (
 		}
 	}
 	if (
-		Option.isSome(recorded) &&
+		recorded.kind === "read" &&
 		chainWhole(chain) &&
-		chain.reached !== recorded.value.snapshot.fingerprint
+		chain.reached !== recorded.committed.snapshot.fingerprint
 	) {
 		at("chainEnd", path(snapshotFileName), refusalText.chainEnd.problem)
 	}
@@ -468,7 +483,7 @@ export const checkFiles = (
 			(checked): SchemaCheck => ({
 				schema: installation.declared,
 				findings: [...checked.findings, ...packFindings(installation, checked.packs, undefined)],
-				snapshot: Option.some(committed.snapshot),
+				snapshot: { kind: "read", snapshot: committed.snapshot },
 				folders: checked.folders
 			})
 		)

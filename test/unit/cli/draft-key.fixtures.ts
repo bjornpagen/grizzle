@@ -283,7 +283,7 @@ const treeAt = (base: string) =>
 		const context: DraftContext = {
 			request: {
 				mode: { kind: "draft", naming: { kind: "derived" }, declared: noDeclarations },
-				schema: Option.none()
+				schema: { kind: "every" }
 			},
 			config: `${project}/grizzle.config.ts`,
 			closure: [`${project}/grizzle.config.ts`, `${project}/${schemaModule}`],

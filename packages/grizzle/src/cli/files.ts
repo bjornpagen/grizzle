@@ -68,13 +68,18 @@ import type { SnapshotFiles } from "#compiler/plan/serve.ts"
  * is not snapshot.json's fingerprint (generate.ts), or the files' fingerprint does not hold (boundary/snapshot.ts
  * readSnapshot).
  */
+/**
+ * What a schema's directory holds of its snapshot: nothing, before its first drafted migration, at its empty snapshot,
+ * which is no file; or the texts of its two files, snapshot.json and manifest.json.
+ */
+export type TreeSnapshot =
+	| { readonly kind: "empty" }
+	| { readonly kind: "files"; readonly files: SnapshotFiles }
+
 export interface SchemaTree {
 	readonly directory: string
-	/**
-	 * The texts of snapshot.json and manifest.json, or none before the schema's first drafted migration: the empty
-	 * snapshot is no file.
-	 */
-	readonly snapshotFiles: Option.Option<SnapshotFiles>
+	/** What the directory holds of its snapshot (TreeSnapshot). */
+	readonly snapshot: TreeSnapshot
 	/** Every migration folder, in name order, parsed as it is read (adapter/migrate/input.ts folderSource). */
 	readonly folders: ReadonlyArray<FolderSource>
 	/**
@@ -340,7 +345,7 @@ export const readSchemaTree = (
 			return Effect.succeed({
 				directory: at.path,
 				folders: [],
-				snapshotFiles: Option.none(),
+				snapshot: { kind: "empty" },
 				logins: noLoginPaths
 			})
 		case "other":
@@ -401,7 +406,7 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 			const unsnapshotted: SchemaTree = {
 				directory,
 				folders,
-				snapshotFiles: Option.none(),
+				snapshot: { kind: "empty" },
 				logins
 			}
 			return unsnapshotted
@@ -417,7 +422,7 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 		const tree: SchemaTree = {
 			directory,
 			folders,
-			snapshotFiles: Option.some({ snapshot, manifest }),
+			snapshot: { kind: "files", files: { snapshot, manifest } },
 			logins
 		}
 		return tree

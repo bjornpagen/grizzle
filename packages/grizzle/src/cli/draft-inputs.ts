@@ -157,7 +157,7 @@ const fileItem = (
  */
 const requestJson = (request: DraftRequest): Json => {
 	const mode = request.mode
-	const schema = Option.getOrNull(request.schema)
+	const schema = request.schema.kind === "named" ? request.schema.name : null
 	switch (mode.kind) {
 		case "custom":
 			return { mode: mode.kind, name: mode.name, schema, renames: [], drops: [], writes: [] }

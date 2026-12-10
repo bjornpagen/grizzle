@@ -189,10 +189,13 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 	phases: Phases
 ): Effect.fn.Return<SchemaCheck, CliError, FileSystem.FileSystem | Path.Path> {
 	const committed = yield* checkCommitted(schema, directory, cwd)
-	const snapshot = Option.map(committed.committed, (c) => c.snapshot)
-	const draft = Option.isSome(snapshot)
-		? yield* Effect.result(keptSchemaDraft(compiled, snapshot.value, [], noDeclarations, phases))
-		: undefined
+	const checked = committed.committed
+	const draft =
+		checked.kind === "read"
+			? yield* Effect.result(
+					keptSchemaDraft(compiled, checked.committed.snapshot, [], noDeclarations, phases)
+				)
+			: undefined
 	const installation =
 		draft !== undefined && Result.isSuccess(draft) ? draft.success.installation : undefined
 	const findings: Array<CheckFinding> = [
@@ -202,8 +205,9 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 	const at = (kind: PlainKind, where: string, problem: string) =>
 		findings.push(finding(schema, kind, where, problem))
 
-	if (Option.isSome(snapshot) && draft !== undefined) {
-		const committedWorkload = installedState(snapshot.value).workload
+	if (checked.kind === "read" && draft !== undefined) {
+		const recorded = checked.committed
+		const committedWorkload = installedState(recorded.snapshot).workload
 		if (Result.isFailure(draft)) {
 			const reason = draft.failure.reason
 			if (reason._tag === "RosterReordered") {
@@ -239,20 +243,17 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 			if (drifts.length === 0 && draft.success.change === "schema") {
 				at("ungenerated", schema.declared, refusalText.ungenerated.problem)
 			}
-			const recorded = committed.committed
 			if (
 				draft.success.change === "none" &&
-				Option.isSome(recorded) &&
-				recorded.value.kind === "files" &&
-				!derivedHolds(recorded.value, draft.success)
+				recorded.kind === "files" &&
+				!derivedHolds(recorded, draft.success)
 			) {
 				at("derivedFacts", schema.declared, refusalText.derivedFacts.problem)
 			}
 			if (
 				draft.success.change === "none" &&
-				Option.isSome(recorded) &&
-				recorded.value.kind === "files" &&
-				!recordHolds(recorded.value.snapshot, draft.success.snapshot)
+				recorded.kind === "files" &&
+				!recordHolds(recorded.snapshot, draft.success.snapshot)
 			) {
 				at("manifestRecord", schema.declared, refusalText.manifestRecord.problem)
 			}
@@ -305,7 +306,10 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 		schema: schema.declared,
 		findings,
 		folders: committed.folders,
-		snapshot
+		snapshot:
+			checked.kind === "read"
+				? { kind: "read", snapshot: checked.committed.snapshot }
+				: { kind: "refused" }
 	}
 })
 
@@ -345,7 +349,7 @@ const strayInstallations = (
 					)
 				],
 				folders: 0,
-				snapshot: Option.none()
+				snapshot: { kind: "refused" }
 			}
 		]
 	})
