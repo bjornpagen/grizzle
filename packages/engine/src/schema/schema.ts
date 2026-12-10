@@ -350,7 +350,7 @@ const heldToRosters = (
 			if (declared?.kind !== "closed" || carried === undefined) {
 				continue
 			}
-			const held = new Set(declared.handles)
+			const held = new Set<string>(declared.handles)
 			const stray = carried.find((handle) => !held.has(handle))
 			if (stray !== undefined) {
 				throw malformed(

@@ -19,7 +19,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, int, shuffled, weighted } from "@bjornpagen/testing/gen"
 import { matching } from "@bjornpagen/testing/pattern"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { bigint } from "@bjornpagen/testing/values"
 import { regex as arkregex } from "arkregex"
 import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
@@ -585,8 +585,24 @@ export const closedRelationsRefusesAHandleLongerThanANames63BytesTheMostARosters
 						}
 					}),
 			oracle: { kind: "specification", name: "NAMEDATALEN - 1, 63 bytes, restated" },
-			kept: [],
-			kills: []
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/schema/own.test.ts#closedRelationsRefusesAHandleLongerThanANames63BytesTheMostARostersNamesConstantHoldsBuiltOrDecoded:3f.2:0.5.1"
+					),
+					reason:
+						"a decoded roster of one handle of 66 ASCII bytes: own() admitted it, its handles read by no rule since cf990147 deleted own's #checkRoster, the full suite's red at joint pin 4 (41899e53, floor seed 0xcd997181)",
+					since: "2026-12-10"
+				}
+			],
+			kills: [
+				{
+					file: "packages/engine/src/ir/desc.ts",
+					original: '\t\t\t\thandles: S.nonEmptyUniqueArray(handleShape, (h) => h, "handles"),\n',
+					replacement: '\t\t\t\thandles: S.nonEmptyUniqueStrings("handles"),\n',
+					why: "A decoded roster's handles read as any distinct strings (ir/desc.ts handleShape dropped), so a handle past 63 bytes is owned; the decoded-above refusal fails."
+				}
+			]
 		}
 	)
 

@@ -89,9 +89,10 @@ export const rowChecksOverTheFieldRegistryAndComputeComposesComputeArithmeticCas
 			kills: [
 				{
 					file: "packages/engine/src/schema/own.ts",
-					original: '\ttypeof value === "string" && roster.handles.includes(value)',
+					original:
+						'\ttypeof value === "string" && roster.handles.some((handle) => handle === value)',
 					replacement: "\tfalse",
-					why: 'Operator mutant (boolean-return) at packages/engine/src/schema/own.ts:753 in isRosterHandle: `typeof value === "string" && roster.handles.includes(value)` becomes `false`; the property fails (lane CATCH, grizzle 0baff5d6).'
+					why: 'Operator mutant (boolean-return) at packages/engine/src/schema/own.ts:753 in isRosterHandle: `typeof value === "string" && roster.handles.some((handle) => handle === value)` becomes `false`; the property fails (lane CATCH, grizzle 0baff5d6).'
 				}
 			]
 		}

@@ -119,9 +119,9 @@ export const aRosterOfAnyNumberOfHandlesNoneAmongThemTypesItsClosedIdsItsSetsIts
 			},
 			{
 				file: "packages/engine/src/schema/relation.ts",
-				original: "\tconst handles: Array<string> = []\n\tfor (const item of value) {",
+				original: "\tconst handles: Array<Handle> = []\n\tfor (const item of value) {",
 				replacement:
-					'\tconst handles: Array<string> = []\n\tif (value.length === 0) {\n\t\tthrow malformed(label, "a roster of distinct handles: a nonempty list of names")\n\t}\n\tfor (const item of value) {',
+					'\tconst handles: Array<Handle> = []\n\tif (value.length === 0) {\n\t\tthrow malformed(label, "a roster of distinct handles: a nonempty list of names")\n\t}\n\tfor (const item of value) {',
 				why: "A roster of no handle is refused as a malformed declaration, as a nonempty list of names was required, so the empty registry edullm's composition states cannot be written."
 			},
 			{

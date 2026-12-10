@@ -42,6 +42,17 @@ export const namedatalen = 64
  */
 export const handleMaxBytes = namedatalen - 1
 
+declare const handleBrand: unique symbol
+
+/**
+ * A roster's handle, minted only by `parseHandle`: what a roster's Description holds (ir/desc.ts RelationDesc `closed`),
+ * so a handle no name holds whole, built (schema/relation.ts admitRoster) or decoded (ir/desc.ts handleShape), cannot be
+ * one of a roster's.
+ */
+export type Handle = string & { readonly [handleBrand]: true }
+
+const handleOf = nominal<string, Handle>()
+
 /**
  * What keeps a text from being a roster's handle: a handle is text its roster's names constant holds in a PostgreSQL
  * name, so it is not empty, which is a hole's name, holds no NUL, which ends a name, and no lone surrogate, which no
@@ -58,7 +69,7 @@ export type HandleFault =
  * handles by it (schema/relation.ts admitRoster), and the command line each handle a `--rename` or `--drop` names
  * (cli/renames.ts).
  */
-export const parseHandle = (text: string): Result.Result<string, HandleFault> => {
+export const parseHandle = (text: string): Result.Result<Handle, HandleFault> => {
 	if (text.length === 0) {
 		return Result.err({ kind: "empty" })
 	}
@@ -69,7 +80,7 @@ export const parseHandle = (text: string): Result.Result<string, HandleFault> =>
 		return Result.err({ kind: "loneSurrogate" })
 	}
 	const bytes = utf8Length(text)
-	return bytes > handleMaxBytes ? Result.err({ kind: "tooLong", bytes }) : Result.ok(text)
+	return bytes > handleMaxBytes ? Result.err({ kind: "tooLong", bytes }) : Result.ok(handleOf(text))
 }
 
 /** A handle fault as the rule states it, of the handle `handle`. */

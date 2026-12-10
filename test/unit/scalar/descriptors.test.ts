@@ -548,9 +548,9 @@ export const closedIdRefusesAnythingThatIsNotAClosedRelation = property.explore(
 		{
 			file: "packages/engine/src/core/identity.ts",
 			original:
-				'\treturn bytes > handleMaxBytes ? Result.err({ kind: "tooLong", bytes }) : Result.ok(text)',
+				'\treturn bytes > handleMaxBytes ? Result.err({ kind: "tooLong", bytes }) : Result.ok(handleOf(text))',
 			replacement:
-				'\treturn bytes <= handleMaxBytes ? Result.err({ kind: "tooLong", bytes }) : Result.ok(text)',
+				'\treturn bytes <= handleMaxBytes ? Result.err({ kind: "tooLong", bytes }) : Result.ok(handleOf(text))',
 			why: "The handle rule's bound inverted (core/identity.ts parseHandle, which a roster's admission reads each handle by): a handle that fits is refused and one past the bound admitted."
 		},
 		{

@@ -948,7 +948,10 @@ const dropsOf = (
 		}
 		if (r.kind === "closed" && now.kind === "closed") {
 			for (const slot of r.codes) {
-				if (slot.kind === "live" && !now.desc.handles.includes(slot.handle)) {
+				if (
+					slot.kind === "live" &&
+					!Arr.some(now.desc.handles, (handle) => handle === slot.handle)
+				) {
 					drops.push({ kind: "handle", roster: relation, handle: slot.handle })
 				}
 			}

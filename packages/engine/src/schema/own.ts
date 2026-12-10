@@ -960,7 +960,7 @@ const isHandle = (roster: StoredRelationDesc, value: LiteralDesc): boolean =>
 	roster.kind === "closed" && isRosterHandle(roster, value)
 
 const isRosterHandle = (roster: RosterDesc, value: LiteralDesc): boolean =>
-	typeof value === "string" && roster.handles.includes(value)
+	typeof value === "string" && roster.handles.some((handle) => handle === value)
 
 /** How a closed relation's fields are written: by its declaration, which is its one caller. */
 const callerWritten: Writing = Object.freeze({ kind: "caller" })

@@ -1,7 +1,8 @@
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Formatter, Record as Rec } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { type Handle, handleFaultText, parseHandle } from "#compiler/core/identity.ts"
 /**
  * Description-boundary vocabulary for the IR fixtures (packages/engine/src/ir/desc.ts).
  *
@@ -282,6 +283,18 @@ export const relation = (
 	}
 }
 
+/** A handle a test declares, parsed by the roster's rule (core/identity.ts parseHandle): one the rule refuses is a
+ * defect of the test. */
+export const parsedHandle = (handle: string): Handle => {
+	const parsed = parseHandle(handle)
+	if (!parsed.ok) {
+		throw new Error(
+			`the test declares ${Formatter.format(handle)}, a handle the roster refuses: ${handleFaultText(handle, parsed.error)}`
+		)
+	}
+	return parsed.value
+}
+
 /**
  * A roster: closed.ordered's, its handles in declared order, which is their codes' order; closed.unordered's, its
  * handles a set, held in their canonical order (ir/scalar.ts handlesInOrder), with its order stated.
@@ -294,7 +307,7 @@ export const closed = Object.freeze({
 		kind: "closed",
 		name,
 		naming: declaredNaming,
-		handles: nonEmptyList(handles, "a roster's handles"),
+		handles: nonEmptyList(Arr.map(handles, parsedHandle), "a roster's handles"),
 		order: "ordered"
 	}),
 	unordered: (
@@ -304,7 +317,10 @@ export const closed = Object.freeze({
 		kind: "closed",
 		name,
 		naming: declaredNaming,
-		handles: handlesInOrder("unordered", nonEmptyList(handles, "a roster's handles")),
+		handles: handlesInOrder(
+			"unordered",
+			nonEmptyList(Arr.map(handles, parsedHandle), "a roster's handles")
+		),
 		order: "unordered"
 	})
 })

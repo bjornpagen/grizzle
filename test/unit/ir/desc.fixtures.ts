@@ -56,6 +56,7 @@ import {
 	type SchemaDesc,
 	type AuthoredStatementDesc as StatementDesc,
 	f,
+	parsedHandle,
 	textDesc,
 	type WorkloadDesc
 } from "#test/support/fixtures/ir/desc.ts"
@@ -489,14 +490,14 @@ const relations: ReadonlyArray<RelationDesc> = [
 		kind: "closed",
 		name: "Kind",
 		naming: declaredNaming,
-		handles: ["Automatic", "Manual"],
+		handles: Arr.map(["Automatic", "Manual"], parsedHandle),
 		order: "ordered"
 	},
 	{
 		kind: "closed",
 		name: "Tier",
 		naming: declaredNaming,
-		handles: ["Free", "Pro"],
+		handles: Arr.map(["Free", "Pro"], parsedHandle),
 		order: "ordered"
 	},
 	plan,

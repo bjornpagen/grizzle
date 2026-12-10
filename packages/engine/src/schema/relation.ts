@@ -9,7 +9,12 @@ import { nominal } from "#compiler/core/brand.ts"
 import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import { bitsColumn, codeColumn } from "#compiler/core/decoder.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { handleFaultText, type HeldName, parseHandle } from "#compiler/core/identity.ts"
+import {
+	type Handle,
+	handleFaultText,
+	type HeldName,
+	parseHandle
+} from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark, fieldMark } from "#compiler/core/phantom.ts"
@@ -863,11 +868,11 @@ export const namedGeneratedRelation = <
  * A roster: distinct handles, each at most the bytes a name holds, as its names constant stores it, or none: an empty
  * roster, a closed id over which is the empty type, its domain admitting no value.
  */
-const handleList = (value: unknown, label: string): ReadonlyArray<string> => {
+const handleList = (value: unknown, label: string): ReadonlyArray<Handle> => {
 	if (!isList(value)) {
 		throw malformed(label, "a roster of distinct handles: a list of names")
 	}
-	const handles: Array<string> = []
+	const handles: Array<Handle> = []
 	for (const item of value) {
 		if (typeof item !== "string") {
 			throw malformed(label, "a roster of distinct handles: a list of names")

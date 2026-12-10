@@ -349,7 +349,7 @@ export const closedRecordsARostersHandlesInDeclaredOrderTypesEachHandleAsACodeOf
 					if (desc.kind !== "closed") {
 						return assert.fail("a roster's Description")
 					}
-					assert.deepEqual(desc.handles, handles)
+					assert.deepEqual<ReadonlyArray<string>>(desc.handles, handles)
 					/**
 					 * handle(h) is h's literal at the roster's closed id, the one typed constant of a member: a code, whose
 					 * column delivers exactly h. A member off the roster is refused, and so is Type.literal over the

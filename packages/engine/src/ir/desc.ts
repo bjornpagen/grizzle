@@ -36,6 +36,7 @@ import {
 	type FunctionVolatility,
 	functionVolatilities
 } from "#compiler/core/function.ts"
+import { type Handle, handleFaultText, parseHandle } from "#compiler/core/identity.ts"
 import { LoginName, RoleName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, type Direction, directions } from "#compiler/core/order.ts"
@@ -1878,7 +1879,8 @@ export type RelationDesc<L = Located> = L &
 				readonly kind: "closed"
 				readonly name: string
 				readonly naming: RosterNaming
-				readonly handles: ReadonlyArray<string>
+				/** Its handles, each one a name holds whole (core/identity.ts Handle). */
+				readonly handles: ReadonlyArray<Handle>
 				readonly order: RosterOrder
 		  }
 		| {
@@ -3362,6 +3364,19 @@ export const passedThrough = (
 
 /** A declared name: a nonempty string of storable text (core/text.ts), as every builder takes one. */
 const name = S.refine(S.nonEmptyString, isValidText, "a nonempty storable string")
+
+/**
+ * A roster's handle, read where it is decoded by the one reader of the rule (core/identity.ts parseHandle), as a
+ * builder's roster reads each of its own (schema/relation.ts admitRoster): a handle a name would clip is refused here.
+ */
+const handleShape: S.Shape<Handle> = S.plain({
+	expected: "a roster's handle",
+	parse: function* (value, path) {
+		const text = yield* S.string.parse(value, path)
+		const parsed = parseHandle(text)
+		return parsed.ok ? parsed.value : S.refuseAtPath(path, handleFaultText(text, parsed.error))
+	}
+})
 const loc = { loc: S.sourceLoc } as const
 
 /** A range literal's endpoint: an integer's or a bigint's, or a date's text. */
@@ -4540,7 +4555,7 @@ const relationDescShape: S.Shape<RelationDesc> = S.tagged<RelationDesc>()("kind"
 			{
 				name,
 				naming: rosterNamingShape,
-				handles: S.nonEmptyUniqueStrings("handles"),
+				handles: S.nonEmptyUniqueArray(handleShape, (h) => h, "handles"),
 				order: S.literalsShape(rosterOrders)
 			},
 			loc

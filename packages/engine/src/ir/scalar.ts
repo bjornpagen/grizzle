@@ -521,10 +521,10 @@ const rosterTags = {
  * code-unit order (core/order.ts compareStrings), so no declaration's order reaches its identity: the order its
  * Description (schema/relation.ts admitRoster) and its Roster hold them in.
  */
-export const handlesInOrder = (
+export const handlesInOrder = <H extends string>(
 	order: RosterOrder,
-	handles: ReadonlyArray<string>
-): ReadonlyArray<string> => membersInRosterOrder(order, handles, (handle) => handle)
+	handles: ReadonlyArray<H>
+): ReadonlyArray<H> => membersInRosterOrder(order, handles, (handle) => handle)
 
 /**
  * Members each of one handle of a roster, `handle` its, in the roster's order (handlesInOrder) of their handles: a
