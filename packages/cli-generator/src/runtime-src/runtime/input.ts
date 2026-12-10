@@ -796,7 +796,7 @@ const revive: JsonReviver = (_key, value, context) => {
 	}
 
 	if (Predicate.isNumber(value)) {
-		return context.source !== undefined && String(value) !== context.source
+		return context._tag === "Sourced" && String(value) !== context.source
 			? new JsonNumber(context.source)
 			: value
 	}
@@ -816,7 +816,7 @@ const reviveIntegers: JsonReviver = (key, value, context) => {
 	}
 
 	return Predicate.isNumber(value) &&
-		context.source !== undefined &&
+		context._tag === "Sourced" &&
 		!int64Digits.test(context.source)
 		? value
 		: revive(key, value, context)

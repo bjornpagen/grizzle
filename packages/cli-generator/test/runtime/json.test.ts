@@ -116,7 +116,7 @@ export const jsonReading = property.explore(jsonSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/json.ts",
-			original: "frame.records?.set(frame.key, record)",
+			original: "frame.records.records.set(frame.key, record)",
 			replacement: "undefined",
 			why: "No member's record is kept, so a reviver is called on an object's primitives without their texts; the property fails."
 		},

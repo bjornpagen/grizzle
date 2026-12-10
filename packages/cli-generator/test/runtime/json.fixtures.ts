@@ -387,7 +387,11 @@ export const revivedOf = (
 ): Result.Result<readonly [Held, ReadonlyArray<Visit>], InvalidJsonText> => {
 	const visits: Array<Visit> = []
 	const logged: JsonReviver = (key, value, context) => {
-		visits.push({ key, value: told(value), source: Option.fromUndefinedOr(context.source) })
+		visits.push({
+			key,
+			value: told(value),
+			source: context._tag === "Sourced" ? Option.some(context.source) : Option.none<string>()
+		})
 		return reviver(key, value)
 	}
 	return Result.map(parseRevivedJson(text, logged), (value) => [held(value), visits] as const)

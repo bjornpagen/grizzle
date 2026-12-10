@@ -39,14 +39,21 @@ type Json =
 export class InvalidJsonText extends Data.TaggedError("InvalidJsonText") {}
 
 /**
- * A JSON.parse reviver (ECMAScript's JSON.parse source text access): each value with its key,
- * innermost first, and for a primitive the source text it was read from.
+ * What a reviver is told of a value beside it (ECMAScript's JSON.parse source text access): the source text a primitive
+ * was read from (`Sourced`), or none, for an array, an object, or a value a reviver put in place of the one read.
  */
-export type JsonReviver = (
-	key: string,
-	value: unknown,
-	context: { readonly source?: string }
-) => unknown
+export type ReviverContext =
+	| { readonly _tag: "Sourced"; readonly source: string }
+	| { readonly _tag: "Unsourced" }
+
+/** The context of a value whose source text is none. */
+const unsourced: ReviverContext = { _tag: "Unsourced" }
+
+/**
+ * A JSON.parse reviver (ECMAScript's JSON.parse source text access): each value with its key,
+ * innermost first, and its context.
+ */
+export type JsonReviver = (key: string, value: unknown, context: ReviverContext) => unknown
 
 /** JSON's whitespace (RFC 8259 `ws`): space, horizontal tab, line feed and carriage return, a run of any length. */
 const whitespace = regex("[ \\t\\n\\r]*", "y")
@@ -76,9 +83,10 @@ const endOfRun = (run: RegExp, text: string, at: number): number => {
 /**
  * How a value was read from the text, kept beside it for a reviver (ECMAScript's JSON Parse Record): a primitive's
  * source text, an array's items' records by index, an object's members' records by key, a duplicated key's the last
- * one, whose value the object holds.
+ * one, whose value the object holds; or none, where the scan keeps no records or a reviver replaced the value read.
  */
 type ParseRecord =
+	| { readonly _tag: "Unkept" }
 	| { readonly _tag: "Primitive"; readonly value: unknown; readonly source: string }
 	| {
 			readonly _tag: "Items"
@@ -91,20 +99,26 @@ type ParseRecord =
 			readonly entries: ReadonlyMap<string, ParseRecord>
 	  }
 
+/** The record of a value the scan kept none of. */
+const unkept: ParseRecord = { _tag: "Unkept" }
+
 /** No members' records: an empty object's, and a value's a reviver put where the scan did not read it. */
 const noRecords: ReadonlyMap<string, ParseRecord> = new Map()
+
+/** The records a frame keeps of its items or members: each one's, where the scan keeps records, else none. */
+type Kept<A> = { readonly _tag: "Kept"; readonly records: A } | { readonly _tag: "Unkept" }
 
 /** An array or an object the scan is inside, its items or members so far, and their records when it keeps them. */
 type Open =
 	| {
 			readonly _tag: "Items"
 			readonly items: Array<unknown>
-			readonly records: Array<ParseRecord> | undefined
+			readonly records: Kept<Array<ParseRecord>>
 	  }
 	| {
 			readonly _tag: "Members"
 			readonly members: Record<string, unknown>
-			readonly records: Map<string, ParseRecord> | undefined
+			readonly records: Kept<Map<string, ParseRecord>>
 			/** The key of the member whose value is read next. */
 			key: string
 	  }
@@ -274,13 +288,17 @@ class Scan {
 	}
 
 	/** A primitive's record, read from `from` to the scan, when the scan keeps records. */
-	primitive(value: unknown, from: number): ParseRecord | undefined {
-		return this.#recording ? { _tag: "Primitive", value, source: this.source(from) } : undefined
+	primitive(value: unknown, from: number): ParseRecord {
+		return this.#recording ? { _tag: "Primitive", value, source: this.source(from) } : unkept
 	}
 
 	/** An array's frame, keeping its items' records when the scan keeps records. */
 	items(): Open {
-		return { _tag: "Items", items: [], records: this.#recording ? [] : undefined }
+		return {
+			_tag: "Items",
+			items: [],
+			records: this.#recording ? { _tag: "Kept", records: [] } : { _tag: "Unkept" }
+		}
 	}
 
 	/** An object's frame, reading its first member's value next, keeping its members' records when the scan keeps them. */
@@ -288,7 +306,9 @@ class Scan {
 		return {
 			_tag: "Members",
 			members: {},
-			records: this.#recording ? new Map<string, ParseRecord>() : undefined,
+			records: this.#recording
+				? { _tag: "Kept", records: new Map<string, ParseRecord>() }
+				: { _tag: "Unkept" },
 			key
 		}
 	}
@@ -297,7 +317,7 @@ class Scan {
 /** A text's value read whole, with its record when the scan kept them. */
 interface Parsed {
 	readonly value: unknown
-	readonly record: ParseRecord | undefined
+	readonly record: ParseRecord
 }
 
 /**
@@ -311,7 +331,7 @@ const read = (text: string, recording: boolean): Parsed | undefined => {
 	scan.skip()
 	for (;;) {
 		let value: unknown
-		let record: ParseRecord | undefined
+		let record: ParseRecord
 		const head = scan.next
 		if (head === "{") {
 			scan.take("{")
@@ -324,7 +344,7 @@ const read = (text: string, recording: boolean): Parsed | undefined => {
 				continue
 			}
 			value = {}
-			record = recording ? { _tag: "Members", value, entries: noRecords } : undefined
+			record = recording ? { _tag: "Members", value, entries: noRecords } : unkept
 		} else if (head === "[") {
 			scan.take("[")
 			if (!scan.take("]")) {
@@ -332,7 +352,7 @@ const read = (text: string, recording: boolean): Parsed | undefined => {
 				continue
 			}
 			value = []
-			record = recording ? { _tag: "Items", value, elements: [] } : undefined
+			record = recording ? { _tag: "Items", value, elements: [] } : unkept
 		} else {
 			const from = scan.at
 			value = scan.scalar()
@@ -349,8 +369,8 @@ const read = (text: string, recording: boolean): Parsed | undefined => {
 			}
 			if (frame._tag === "Items") {
 				frame.items.push(value)
-				if (record !== undefined) {
-					frame.records?.push(record)
+				if (frame.records._tag === "Kept") {
+					frame.records.records.push(record)
 				}
 				if (scan.take(",")) {
 					break
@@ -361,14 +381,14 @@ const read = (text: string, recording: boolean): Parsed | undefined => {
 				open.pop()
 				value = frame.items
 				record =
-					frame.records === undefined
-						? undefined
-						: { _tag: "Items", value, elements: frame.records }
+					frame.records._tag === "Kept"
+						? { _tag: "Items", value, elements: frame.records.records }
+						: unkept
 				continue
 			}
 			define(frame.members, frame.key, value)
-			if (record !== undefined) {
-				frame.records?.set(frame.key, record)
+			if (frame.records._tag === "Kept") {
+				frame.records.records.set(frame.key, record)
 			}
 			if (scan.take(",")) {
 				const key = scan.key()
@@ -384,7 +404,9 @@ const read = (text: string, recording: boolean): Parsed | undefined => {
 			open.pop()
 			value = frame.members
 			record =
-				frame.records === undefined ? undefined : { _tag: "Members", value, entries: frame.records }
+				frame.records._tag === "Kept"
+					? { _tag: "Members", value, entries: frame.records.records }
+					: unkept
 		}
 	}
 }
@@ -418,7 +440,7 @@ interface Visit {
 	readonly holder: object
 	readonly name: string
 	readonly value: unknown
-	readonly context: { readonly source?: string }
+	readonly context: ReviverContext
 	readonly children: Children
 	/** How many of its children were revived. */
 	next: number
@@ -429,10 +451,11 @@ interface Visit {
  * that value (SameValue), so a primitive's context is its source text and a container's children their records, and
  * none where a reviver replaced it.
  */
-const enter = (holder: object, name: string, record: ParseRecord | undefined): Visit => {
+const enter = (holder: object, name: string, record: ParseRecord): Visit => {
 	const value: unknown = Reflect.get(holder, name)
-	const kept = record !== undefined && Object.is(record.value, value) ? record : undefined
-	const context = kept?._tag === "Primitive" ? { source: kept.source } : {}
+	const kept = record._tag !== "Unkept" && Object.is(record.value, value) ? record : unkept
+	const context: ReviverContext =
+		kept._tag === "Primitive" ? { _tag: "Sourced", source: kept.source } : unsourced
 	const children: Children = !isObject(value)
 		? { _tag: "None" }
 		: Arr.isArray(value)
@@ -440,13 +463,13 @@ const enter = (holder: object, name: string, record: ParseRecord | undefined): V
 					_tag: "Items",
 					target: value,
 					length: value.length,
-					records: kept?._tag === "Items" ? kept.elements : []
+					records: kept._tag === "Items" ? kept.elements : []
 				}
 			: {
 					_tag: "Members",
 					target: value,
 					keys: Rec.keys(value),
-					records: kept?._tag === "Members" ? kept.entries : noRecords
+					records: kept._tag === "Members" ? kept.entries : noRecords
 				}
 	return { holder, name, value, context, children, next: 0 }
 }
@@ -482,14 +505,14 @@ const revive = (parsed: Parsed, reviver: JsonReviver): unknown => {
 			case "Items":
 				if (visit.next < children.length) {
 					const name = `${visit.next}`
-					visits.push(enter(children.target, name, children.records[visit.next]))
+					visits.push(enter(children.target, name, children.records[visit.next] ?? unkept))
 					continue
 				}
 				break
 			case "Members": {
 				const name = children.keys[visit.next]
 				if (name !== undefined) {
-					visits.push(enter(children.target, name, children.records.get(name)))
+					visits.push(enter(children.target, name, children.records.get(name) ?? unkept))
 					continue
 				}
 				break
