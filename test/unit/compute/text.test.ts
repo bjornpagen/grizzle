@@ -613,9 +613,9 @@ export const computesTextTermsHandsTheAREOfEveryValueItsPatternTakesNeverASource
 			{
 				file: "packages/engine/src/lower/conservative/expr/index.ts",
 				original:
-					"\t\t\treturn lit.text(matchAre(lowering.spelling(pattern.value.value.spelling)), types.text)",
+					'\t\t\t\tmatchAre(lowering.spelling(hostOf("text", hostOfLiteral("text", pattern.value)))),',
 				replacement:
-					"\t\t\treturn lit.text(lowering.spelling(pattern.value.value.spelling), types.text)",
+					'\t\t\t\tlowering.spelling(hostOf("text", hostOfLiteral("text", pattern.value))),',
 				why: "A literal pattern hands `~` its source rather than its ARE; the `~` property fails."
 			}
 		]

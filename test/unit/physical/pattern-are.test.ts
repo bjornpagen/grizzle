@@ -11,25 +11,28 @@
  *   call (physical/ddl/row-functions.ts), reads the ARE dictionary by the key the closed read reads, and its expression
  *   holds no CASE and no pattern, neither a source nor an ARE, so its size is the key's read whatever the patterns
  *   are.
+ * - **A pattern a split decides is stated as its ARE:** a match whose pattern's key is one read a guard shares, split on
+ *   (lower/conservative/expr/share.ts) and each arm's pattern read folded at its known key to that key's text, compiles,
+ *   and states each pattern as the ARE its language is, read as the evaluator reads a pattern, by its host value.
  * - **Only a closed relation's own field holds patterns:** a stored relation's str.pattern field is refused where the
  *   schema is owned, a match over a closed relation's plain text payload where it is lowered, and a str.pattern value
  *   no Text.matches admission admits at the closed relation's rows, once, before any match reads it.
  *
  * Oracle: specification, the dictionary's own values each translated, and the CHECK's expression read node by node.
  *
- * Features: one pattern and several; each refusal.
+ * Features: one pattern and several; one kind a split decides and several; each refusal.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { element, finite, type Gen, int, uniqueArray } from "@bjornpagen/testing/gen"
+import { element, finite, type Gen, int, subset, uniqueArray } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { literalKey } from "#compiler/laws/model/names.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { Text } from "#compiler/public/compute.ts"
+import { Logic, Text } from "#compiler/public/compute.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { check, closed, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -206,6 +209,126 @@ export const aStrPatternFieldsMatchReadsEachPatternsAREByItsKeyFromItsAREDiction
 				original: "\tconst values = space.values.map((value): TypedLiteral => {",
 				replacement: "\tconst values = space.values.toReversed().map((value): TypedLiteral => {",
 				why: "The ARE dictionary out of its dictionary's code order: a key reads another code's pattern, and no constant holds the patterns' ARE in code order."
+			}
+		]
+	})
+
+type DecidedFeature = "one kind" | "several kinds"
+
+/**
+ * A case of a match whose pattern's key a split decides: the domains' patterns, the domains a Grammar maps a kind to
+ * (kind `k<i>` to the i-th drawn domain) and the domains a Bound holds.
+ */
+const decidedGen: Gen<{
+	readonly patterns: Arr.NonEmptyReadonlyArray<string>
+	readonly grammar: Arr.NonEmptyReadonlyArray<number>
+	readonly bound: Arr.NonEmptyReadonlyArray<number>
+}> = (source) => {
+	const patterns = source.draw(patternsGen)
+	const domains = Arr.map(patterns, (_, i) => i)
+	const nonEmpty = (drawn: ReadonlyArray<number>): Arr.NonEmptyReadonlyArray<number> =>
+		Arr.isReadonlyArrayNonEmpty(drawn) ? drawn : [0]
+	return {
+		patterns,
+		grammar: nonEmpty(source.draw(subset(domains, { min: 1, max: domains.length }))),
+		bound: nonEmpty(source.draw(subset(domains, { min: 1, max: domains.length })))
+	}
+}
+
+/**
+ * The schema of a decided case: a stored text whose CHECK, where its kind's Grammar row and that row's domain's Bound
+ * row are held, matches the text against the domain's pattern, the domain one read the guard and the pattern's key
+ * share, `Pattern.at("pattern", Grammar.at("domain", v.kind))`, so the sharing rewrite splits on it (share.ts #split)
+ * and folds each arm's pattern read at its known key to that key's pattern.
+ */
+const decidedSchemaOf = (c: {
+	readonly patterns: Arr.NonEmptyReadonlyArray<string>
+	readonly grammar: Arr.NonEmptyReadonlyArray<number>
+	readonly bound: Arr.NonEmptyReadonlyArray<number>
+}) => {
+	const Domain = closed.ordered(
+		"Domain",
+		Arr.map(c.patterns, (_, i) => `D${i}`)
+	)
+	const Kind = closed.ordered(
+		"Kind",
+		Arr.map(c.grammar, (_, i) => `k${i}`)
+	)
+	const Pattern = closed.relation(
+		"Pattern",
+		{ domain: closedId(Domain), pattern: str.pattern },
+		["domain"],
+		Arr.map(c.patterns, (pattern, i) => ({ domain: `D${i}`, pattern }))
+	)
+	const Grammar = closed.relation(
+		"Grammar",
+		{ kind: closedId(Kind), domain: closedId(Domain) },
+		["kind"],
+		Arr.map(c.grammar, (d, i) => ({ kind: `k${i}`, domain: `D${d}` }))
+	)
+	const Bound = closed.relation(
+		"Bound",
+		{ domain: closedId(Domain), floor: int4 },
+		["domain"],
+		Arr.map(c.bound, (d) => ({ domain: `D${d}`, floor: 0 }))
+	)
+	const Value = relation(
+		"Value",
+		{ id: int4, kind: closedId(Kind), lexical: str.regex("^.*$", "su") },
+		["id"]
+	)
+	const lexical = check("Lexical", Value, (v) =>
+		Logic.whenHolds(
+			Grammar.has(v.kind),
+			() => {
+				const domain = Grammar.at("domain", v.kind)
+				return Logic.whenHolds(
+					Bound.has(domain),
+					() => Text.matches(v.lexical, Pattern.at("pattern", domain)),
+					true
+				)
+			},
+			true
+		)
+	)
+	return schema("Decided", [Domain, Kind, Pattern, Grammar, Bound, Value], [lexical])
+}
+
+/** A match whose pattern's key a split decides compiles, and every pattern its CHECK states is an ARE, never a source. */
+export const aMatchWhosePatternsKeyASplitDecidesCompilesAndStatesEachPatternAsItsARE =
+	property.explore(decidedGen, {
+		needs: {},
+		situations: ["one kind", "several kinds"] satisfies ReadonlyArray<DecidedFeature>,
+		check: (_, c: Case<DecidedFeature>) => (decided) =>
+			Effect.sync(() => {
+				c.note(decided.grammar.length === 1 ? "one kind" : "several kinds")
+				const owned = owning(decidedSchemaOf(decided))
+				const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+				const ares = new Set(Arr.map(decided.patterns, (source) => matchAre(source)))
+				const sources = Arr.filter(decided.patterns, (source) => !ares.has(source))
+				assert.deepEqual(
+					Arr.flatMap(nodes(installation.statements), (n) => {
+						const value = n["value"]
+						return typeof value === "string" && sources.includes(value) ? [value] : []
+					}),
+					[],
+					"no statement states a pattern's source where PostgreSQL reads an ARE"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "every pattern a match states is the ARE of its language (scalar/regex/admit.ts matchAre)"
+		},
+		budget: { floor: 15, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/conservative/expr/index.ts",
+				original:
+					'\t\t\t\tmatchAre(lowering.spelling(hostOf("text", hostOfLiteral("text", pattern.value)))),',
+				replacement:
+					'\t\t\t\tmatchAre(lowering.spelling(pattern.value.kind === "pattern" ? pattern.value.value.spelling : defect("a Text.matches pattern literal is a pattern value"))),',
+				why: "A split folds a pattern read at its known key to the text of its pattern, which the lowering refuses as an internal defect where it reads a pattern literal as a pattern value alone."
 			}
 		]
 	})

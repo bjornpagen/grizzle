@@ -37,9 +37,11 @@ import { lowerRangeOp } from "#compiler/lower/conservative/range/index.ts"
 import { lowerSearchOp } from "#compiler/lower/conservative/search/index.ts"
 import { lowerVectorOp } from "#compiler/lower/conservative/vector/index.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
+import { hostOfLiteral } from "#compiler/scalar/compute/literal.ts"
 import { isDateParse, nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
+import { hostOf } from "#compiler/scalar/values/identity.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import {
 	call,
@@ -468,7 +470,9 @@ export const matchOperands = (expr: ScalarExpr, lowering: PatternLowering): Read
 /**
  * A Text.matches pattern lowered as its ARE, the one PostgreSQL's `~` reads, never as its source, which only
  * grizzle's own automaton reads: a literal's ARE of the spelling the installation installs its language as
- * (scalar/regex/admit.ts matchAre, PatternLowering `spelling`), so one language is one ARE whatever spells it, as is a pattern the
+ * (scalar/regex/admit.ts matchAre, PatternLowering `spelling`), its spelling its host value as the evaluator reads a
+ * pattern (scalar/compute/literal.ts hostOfLiteral), a pattern value's as authored or a str.pattern payload's text a
+ * rewrite folded its read at a known key to (share.ts), so one language is one ARE whatever spells it, as is a pattern the
  * site folds to a literal (physical/ddl/expr.ts), so no expression compares two constants, which a generation expression refuses
  * (42P22); a str.pattern payload's ARE read by its key from the relation's ARE dictionary (sql/constants.ts
  * closedRead), translated where the constants were planned; and a Logic.cond of them, each arm its ARE. Typing admits
@@ -485,10 +489,10 @@ const patternAre = (pattern: ScalarExpr, lowering: PatternLowering): Expr => {
 	}
 	switch (pattern.kind) {
 		case "literal":
-			if (pattern.value.kind !== "pattern") {
-				defect("a Text.matches pattern literal is a pattern value")
-			}
-			return lit.text(matchAre(lowering.spelling(pattern.value.value.spelling)), types.text)
+			return lit.text(
+				matchAre(lowering.spelling(hostOf("text", hostOfLiteral("text", pattern.value)))),
+				types.text
+			)
 		case "closedAt":
 			return lowering.are(pattern)
 		case "cond": {
