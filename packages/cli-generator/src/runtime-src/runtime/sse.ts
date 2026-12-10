@@ -13,7 +13,8 @@ import {
 	String as Str
 } from "effect"
 import { Flag } from "effect/cli"
-import { ResponseStreamError } from "#domain/errors.ts"
+import type { EventJson } from "#domain/errors.ts"
+import { eventJson, notJson, ResponseStreamError } from "#domain/errors.ts"
 import { parseJson } from "#runtime/json.ts"
 import { lineReader } from "#runtime/lines.ts"
 import type { Reader } from "#runtime/read.ts"
@@ -23,19 +24,59 @@ import { utf8Text } from "#runtime/utf8.ts"
 
 /**
  * One event a `text/event-stream` body dispatched (WHATWG HTML, "Parsing an event stream"): its type, `message` when
- * the stream named none; its data, its `data` lines joined by LF; the last event ID the stream set, absent until it
- * sets one; the digits of the last `retry` field read since the previous event, the stream's reconnection time in
- * milliseconds, without leading zeros; and `end`, the offset just past the line that dispatched it, in the chunk that
- * held that line's end.
+ * the stream named none; its data, its `data` lines joined by LF; the last event ID the stream set, unset until it
+ * sets one; the reconnection time the last `retry` field read since the previous event set, unset where none was read;
+ * and `end`, the offset just past the line that dispatched it, in the chunk that held that line's end.
  */
 export interface SseEvent {
 	readonly _tag: "SseEvent"
 	readonly data: string
 	readonly end: number
-	readonly id: Option.Option<string>
-	readonly retry: Option.Option<string>
+	readonly id: LastEventId
+	readonly retry: ReconnectionTime
 	readonly type: string
 }
+
+/** The last event ID a stream set: none yet, or the ID of its last `id` field. */
+export type LastEventId = { readonly _tag: "Unset" } | { readonly _tag: "Set"; readonly id: string }
+
+/**
+ * A reconnection time a stream set: none, or the digits of a `retry` field, milliseconds without leading zeros.
+ */
+export type ReconnectionTime =
+	| { readonly _tag: "Unset" }
+	| { readonly _tag: "Set"; readonly digits: string }
+
+const unset: { readonly _tag: "Unset" } = { _tag: "Unset" }
+
+const noId: LastEventId = unset
+
+const noRetry: ReconnectionTime = unset
+
+/**
+ * What the parser holds between lines: the event being read (its data and their bytes, its type, whether a field line
+ * opened it and whether it has data), the stream's last event ID and the reconnection time read since the last event,
+ * whether the next line is the body's first, how many events it dispatched, and whether it failed.
+ */
+interface ParserState {
+	data: string
+	dataBytes: number
+	failed: boolean
+	first: boolean
+	hasData: boolean
+	id: LastEventId
+	index: number
+	open: boolean
+	retry: ReconnectionTime
+	type: string
+}
+
+/**
+ * The one event type a stream may send next: any its contract admits, or the one a `ready` with a `next` named.
+ */
+type Expectation = { readonly _tag: "AnyType" } | { readonly _tag: "Next"; readonly type: string }
+
+const anyType: Expectation = { _tag: "AnyType" }
 
 /**
  * What the parser reads from one chunk: each event the chunk dispatched, then the failure that ends the stream, after
@@ -138,16 +179,16 @@ const significant = (digits: Uint8Array): Uint8Array => {
  */
 export const sseParser = (maxRecordBytes: number): SseParser => {
 	const reader = lineReader()
-	const state = {
+	const state: ParserState = {
 		data: "",
 		dataBytes: 0,
 		failed: false,
 		first: true,
 		hasData: false,
-		id: Option.none<string>(),
+		id: noId,
 		index: 0,
 		open: false,
-		retry: Option.none<string>(),
+		retry: noRetry,
 		type: ""
 	}
 
@@ -183,7 +224,7 @@ export const sseParser = (maxRecordBytes: number): SseParser => {
 			return []
 		}
 
-		state.retry = Option.none()
+		state.retry = noRetry
 		state.index += 1
 
 		return [event]
@@ -224,13 +265,13 @@ export const sseParser = (maxRecordBytes: number): SseParser => {
 
 		if (isField(line, nameEnd, idField) && !value.includes(nul)) {
 			return withText(value, (text) => {
-				state.id = Option.some(text)
+				state.id = { _tag: "Set", id: text }
 			})
 		}
 
 		return isField(line, nameEnd, retryField) && isDigits(value)
 			? withText(significant(value), (digits) => {
-					state.retry = Option.some(digits)
+					state.retry = { _tag: "Set", digits }
 				})
 			: Option.none()
 	}
@@ -409,15 +450,15 @@ export interface EventReading {
 
 /**
  * A stream that ended at an `error` event: its type, data and index; `json`, its data as one compact JSON text when its
- * contract says the data is JSON (`compactJsonText`, which keeps its strings, numbers and key order as received);
- * whether its data says retrying is safe; and the reconnection time the stream last set, in milliseconds, as its digits.
+ * contract says the data is JSON and it is one (`compactJsonText`, which keeps its strings, numbers and key order as
+ * received); whether its data says retrying is safe; and the reconnection time the stream last set.
  */
 export class EventFailed extends Data.TaggedError("EventFailed")<{
 	readonly data: string
 	readonly event: string
 	readonly itemIndex: number
-	readonly json: Option.Option<string>
-	readonly reconnect: Option.Option<string>
+	readonly json: EventJson
+	readonly reconnect: ReconnectionTime
 	readonly retrySafe: boolean
 }> {}
 
@@ -496,11 +537,8 @@ const eventLine = Effect.fnUntraced(function* eventLine(
 				)
 			: Formatter.formatJson(event.data)
 	const type = event.type === "message" ? "" : `,"event":${Formatter.formatJson(event.type)}`
-	const id = Option.isSome(event.id) ? `,"id":${Formatter.formatJson(event.id.value)}` : ""
-	const retry = Option.match(event.retry, {
-		onNone: () => "",
-		onSome: (digits) => `,"retry":${digits}`
-	})
+	const id = event.id._tag === "Set" ? `,"id":${Formatter.formatJson(event.id.id)}` : ""
+	const retry = event.retry._tag === "Set" ? `,"retry":${event.retry.digits}` : ""
 
 	return `{"data":${text}${type}${id}${retry}}\n`
 })
@@ -528,9 +566,9 @@ type Step =
 interface Reading {
 	readonly parser: SseParser
 	ended: boolean
-	expected: Option.Option<string>
+	expected: Expectation
 	index: number
-	reconnect: Option.Option<string>
+	reconnect: ReconnectionTime
 }
 
 /**
@@ -542,7 +580,7 @@ const rowOf = (
 	event: SseEvent,
 	contract: EventContract
 ): Option.Option<EventRow> =>
-	Option.isSome(reading.expected) && reading.expected.value !== event.type
+	reading.expected._tag === "Next" && reading.expected.type !== event.type
 		? Option.none()
 		: Option.orElse(Rec.get(contract.events, event.type), () =>
 				contract.otherwise._tag === "Open"
@@ -588,8 +626,8 @@ const eventSteps = (
 	const last =
 		row.role === "end" || (row.role === "ready" && !("next" in row) && settings.stopAt === "ready")
 	reading.index += 1
-	reading.reconnect = Option.orElse(event.retry, () => reading.reconnect)
-	reading.expected = "next" in row ? Option.some(row.next) : Option.none()
+	reading.reconnect = event.retry._tag === "Set" ? event.retry : reading.reconnect
+	reading.expected = "next" in row ? { _tag: "Next", type: row.next } : anyType
 	reading.ended = last || row.role === "error"
 	const step: Step = { _tag: "Event", event, itemIndex, last, received, row }
 
@@ -602,7 +640,13 @@ const eventSteps = (
 						data: event.data,
 						event: event.type,
 						itemIndex,
-						json: row.data === "text" ? Option.none() : compactJsonText(event.data),
+						json:
+							row.data === "text"
+								? notJson
+								: Option.match(compactJsonText(event.data), {
+										onNone: () => notJson,
+										onSome: eventJson
+									}),
 						reconnect: reading.reconnect,
 						retrySafe: retrySafe(event, row)
 					})
@@ -711,10 +755,10 @@ export const eventStream =
 			Stream.mapAccum(
 				(): Reading => ({
 					ended: false,
-					expected: Option.none(),
+					expected: anyType,
 					index: 0,
 					parser: sseParser(settings.maxRecordBytes),
-					reconnect: Option.none()
+					reconnect: unset
 				}),
 				(reading, chunk: Uint8Array) => [reading, chunkSteps(reading, chunk, settings)] as const,
 				{ onHalt: (reading) => haltSteps(reading, settings) }

@@ -34,6 +34,8 @@ import type { HttpClientResponse } from "effect/http"
 import {
 	ApiResponseError,
 	CredentialMissing,
+	eventJson,
+	notJson,
 	OutputError,
 	RedirectRefused,
 	ResponseStreamError,
@@ -74,6 +76,8 @@ import {
 	redirectLoop,
 	requestHeaderValue,
 	RetryAfterCap,
+	byBackoff,
+	serverDelay,
 	retryBudget,
 	retryLabel,
 	retryTransform,
@@ -106,7 +110,8 @@ import {
 	isBodiless,
 	mapClientError,
 	matchResponse,
-	toApiResponseError
+	toApiResponseError,
+	uncapped as noRetryCap
 } from "#runtime/response.ts"
 import {
 	compactJsonText,
@@ -974,13 +979,15 @@ const renderErrorJson = (
 			? singleLine(error.operation, credentials)
 			: undefined
 
-	const data = error._tag === "StreamEventError" ? error.dataJson : Option.none()
+	const data = error._tag === "StreamEventError" ? error.dataJson : notJson
 
 	return jsonLine({
-		carried: Option.match(data, {
-			onNone: () => (body === "" ? undefined : { key: "body", text: body }),
-			onSome: (json) => ({ key: "data", json })
-		}),
+		carried:
+			data._tag === "Json"
+				? { key: "data", json: data.text }
+				: body === ""
+					? undefined
+					: { key: "body", text: body },
 		kind: error._tag,
 		matched: api?.matched,
 		message: withHint(singleLine(error[CliError.userMessage], credentials), error, methodRetried),
@@ -1647,7 +1654,13 @@ const streamEventError = (
 ): StreamEventError =>
 	new StreamEventError({
 		data: scrubbedAndSanitized(failed.data, scrubbed),
-		dataJson: Option.flatMap(failed.json, (text) => jsonData(text, scrubbed)),
+		dataJson:
+			failed.json._tag === "Json"
+				? Option.match(jsonData(failed.json.text, scrubbed), {
+						onNone: () => notJson,
+						onSome: eventJson
+					})
+				: notJson,
 		event: failed.event,
 		itemIndex: failed.itemIndex,
 		operation,
@@ -2418,7 +2431,7 @@ export const send =
 					new Set(Arr.map(headers, ({ scheme }) => placeholder(scheme)))
 				)
 			).pipe(retryTransform(scrub, budget, reads), withUserAgent(policy.binName, policy.version))
-			const cap = yield* Ref.make(Option.none<number>())
+			const cap = yield* Ref.make(noRetryCap)
 			const table = {
 				operation,
 				requestIdHeader: meta.requestIdHeader,
@@ -2503,7 +2516,9 @@ export const send =
 									built,
 									label,
 									`the ${failed.event} event`,
-									Option.map(failed.reconnect, (digits) => Duration.millis(Number(digits)))
+									failed.reconnect._tag === "Set"
+										? serverDelay(Duration.millis(Number(failed.reconnect.digits)))
+										: byBackoff
 								)
 							: Effect.succeed(stopRetrying)
 						).pipe(
@@ -2514,7 +2529,7 @@ export const send =
 						),
 					ResponseStreamError: (cut) =>
 						(reads && cut.reason === "truncated"
-							? decideRetry(budget, built, label, "the cut stream", Option.none())
+							? decideRetry(budget, built, label, "the cut stream", byBackoff)
 							: Effect.succeed(stopRetrying)
 						).pipe(
 							Effect.map((decision) => again(decision, cut)),

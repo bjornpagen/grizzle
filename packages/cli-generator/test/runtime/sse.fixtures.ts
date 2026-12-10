@@ -370,7 +370,15 @@ export const parsedReading = (chunks: ReadonlyArray<Uint8Array>, bound: number):
 	return {
 		events: Arr.flatMap(all, (item) =>
 			item._tag === "SseEvent"
-				? [{ type: item.type, data: item.data, id: item.id, retry: item.retry }]
+				? [
+						{
+							type: item.type,
+							data: item.data,
+							id: item.id._tag === "Set" ? Option.some(item.id.id) : Option.none<string>(),
+							retry:
+								item.retry._tag === "Set" ? Option.some(item.retry.digits) : Option.none<string>()
+						}
+					]
 				: []
 		),
 		failure: Arr.head(

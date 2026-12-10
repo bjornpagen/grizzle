@@ -46,6 +46,7 @@ import { Servers } from "#runtime/base-url.ts"
 import { asCliError, printStderr } from "#runtime/input.ts"
 import { queryWireForm, redactedPlaceholder } from "#runtime/redact.ts"
 import { mapClientError } from "#runtime/response.ts"
+import type { RetryCap } from "#runtime/response.ts"
 
 /**
  * The base of the jittered exponential wait before a retry when the server names none (runtime/client.ts backoff,
@@ -667,25 +668,42 @@ export const retryBudget: Effect.Effect<RetryBudget> = Effect.gen(function* make
  * the request. `retryTransform` reads it with `Effect.serviceOption`, so it has no requirement
  * and a caller that provides none simply records nothing.
  */
-export class RetryAfterCap extends Context.Service<RetryAfterCap, Ref.Ref<Option.Option<number>>>()(
+export class RetryAfterCap extends Context.Service<RetryAfterCap, Ref.Ref<RetryCap>>()(
 	"@bjornpagen/grizzle-cli-generator/runtime-src/runtime/client/RetryAfterCap"
 ) {}
 
 /**
+ * The wait the server named before a retry: none, so the run's backoff decides, or its delay, a `Retry-After` or a
+ * stream's reconnection time.
+ */
+export type ServerWait =
+	| Readonly<{ _tag: "Backoff" }>
+	| Readonly<{ _tag: "Delay"; delay: Duration.Duration }>
+
+/** The server named no wait. */
+export const byBackoff: ServerWait = { _tag: "Backoff" }
+
+/** The server's own delay. */
+export const serverDelay = (delay: Duration.Duration): ServerWait => ({ _tag: "Delay", delay })
+
+/**
  * The response's `Retry-After` as a delay from `nowMillis`: whole seconds, or an HTTP date (a past
- * date is no delay). `None` when it is absent or does not parse, which RFC 9110 10.2.3 treats as
- * absent, so the backoff applies.
+ * date is no delay). `byBackoff` when it is absent or does not parse, which RFC 9110 10.2.3 treats as
+ * absent.
  */
 const retryAfterDelay = (
 	response: HttpClientResponse.HttpClientResponse,
 	nowMillis: number
-): Option.Option<Duration.Duration> =>
-	Option.flatMap(Headers.get(response.headers, "retry-after"), (value) => {
-		const parsed = Headers.parseRetryAfter(value)
+): ServerWait =>
+	Option.match(Headers.get(response.headers, "retry-after"), {
+		onNone: () => byBackoff,
+		onSome: (value) => {
+			const parsed = Headers.parseRetryAfter(value)
 
-		return Result.isSuccess(parsed)
-			? Option.some(Headers.retryAfterDelay(parsed.success, nowMillis))
-			: Option.none()
+			return Result.isSuccess(parsed)
+				? serverDelay(Headers.retryAfterDelay(parsed.success, nowMillis))
+				: byBackoff
+		}
 	})
 
 /**
@@ -731,7 +749,7 @@ export const decideRetry = Effect.fnUntraced(function* decideRetry(
 	request: HttpClientRequest.HttpClientRequest,
 	label: string,
 	cause: string,
-	server: Option.Option<Duration.Duration>
+	server: ServerWait
 ): Effect.fn.Return<RetryDecision, UsageError, Stdio.Stdio> {
 	const left = yield* Ref.get(budget.left)
 	if (left === 0) {
@@ -748,12 +766,12 @@ export const decideRetry = Effect.fnUntraced(function* decideRetry(
 	}
 
 	const timeout = yield* requestTimeoutSeconds
-	if (Option.isSome(server) && exceedsCap(server.value, timeout)) {
-		return { _tag: "Capped", seconds: Math.ceil(Duration.toSeconds(server.value)) }
+	if (server._tag === "Delay" && exceedsCap(server.delay, timeout)) {
+		return { _tag: "Capped", seconds: Math.ceil(Duration.toSeconds(server.delay)) }
 	}
 
 	yield* Ref.set(budget.left, left - 1)
-	const delay = Option.isSome(server) ? server.value : yield* budget.backoff(cause)
+	const delay = server._tag === "Delay" ? server.delay : yield* budget.backoff(cause)
 	yield* printStderr(
 		`Notice: retrying ${label} after ${cause} ` +
 			`(attempt ${budget.total - left + 1} of ${budget.total}) in ${Math.round(Duration.toMillis(delay))} ms`
@@ -839,7 +857,7 @@ export const retryTransform =
 									request,
 									label,
 									cause.value,
-									Exit.isSuccess(exit) ? retryAfterDelay(exit.value, now) : Option.none()
+									Exit.isSuccess(exit) ? retryAfterDelay(exit.value, now) : byBackoff
 								)
 							: stopRetrying
 					if (decision._tag === "Again") {
@@ -851,7 +869,7 @@ export const retryTransform =
 					if (decision._tag === "Capped") {
 						const record = yield* Effect.serviceOption(RetryAfterCap)
 						if (Option.isSome(record)) {
-							yield* Ref.set(record.value, Option.some(decision.seconds))
+							yield* Ref.set(record.value, decision)
 						}
 					}
 

@@ -81,9 +81,9 @@ export const responseDispatch = property.explore(answers, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/response.ts",
 			original:
-				'isSuccess(response.status)\n\t\t\t? Effect.succeed(response)\n\t\t\t: Effect.fail(toApiResponseError(table, response, "", scrubbed, Option.none()))',
+				'isSuccess(response.status)\n\t\t\t? Effect.succeed(response)\n\t\t\t: Effect.fail(toApiResponseError(table, response, "", scrubbed, uncapped))',
 			replacement:
-				'isSuccess(response.status) ? Effect.fail(toApiResponseError(table, response, "", scrubbed, Option.none())) : Effect.succeed(response)',
+				'isSuccess(response.status) ? Effect.fail(toApiResponseError(table, response, "", scrubbed, uncapped)) : Effect.succeed(response)',
 			why: "A 2xx fails and every other status passes; the property fails (CATCH's evidence, mutant 65041189b6)."
 		},
 		{

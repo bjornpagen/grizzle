@@ -91,21 +91,32 @@ const locationNote = (response: HttpClientResponse.HttpClientResponse): string =
 }
 
 /**
+ * What the run recorded of a `Retry-After` cap (design D-AD7): retrying never stopped at it, or stopped at the
+ * server's delay, in whole seconds rounded up.
+ */
+export type RetryCap =
+	| Readonly<{ _tag: "Uncapped" }>
+	| Readonly<{ _tag: "Capped"; seconds: number }>
+
+/** No retry stopped at the cap. */
+export const uncapped: RetryCap = { _tag: "Uncapped" }
+
+/**
  * Build the error for a final non-2xx response. `Location` is redacted with the redacted-name list
  * of the running fiber (`UrlParams.CurrentRedactedNames`, which the runtime extends with every spec
  * `apiKey` name); outside a fiber only Effect's defaults apply. The body is read and scrubbed
  * elsewhere (RT-6), so the caller passes it in. A 3xx with no body carries its redacted
  * `Location` there instead. `scrubbed`, the run's full recorded list, is scrubbed from the request
  * id; it is required so a caller cannot silently skip the scrub.
- * `retryAfterSeconds` is the server's `Retry-After` delay when retrying stopped at the cap (design
- * D-AD7, 7.1; m3 P14), and sets `ApiResponseError.retryAfterSeconds`; `None` leaves it unset.
+ * `cap` is the server's `Retry-After` delay when retrying stopped at the cap (design D-AD7, 7.1; m3
+ * P14), which sets `ApiResponseError.retryAfterSeconds`; `uncapped` leaves it unset.
  */
 export const toApiResponseError = (
 	table: ResponseTable,
 	response: HttpClientResponse.HttpClientResponse,
 	body: string,
 	scrubbed: readonly ScrubEntry[],
-	retryAfterSeconds: Option.Option<number>
+	cap: RetryCap
 ): ApiResponseError => {
 	const key = matchResponse(table.responses, response.status)
 	const mediaType = mediaTypeOf(response)
@@ -122,10 +133,7 @@ export const toApiResponseError = (
 	const withRequestId = requestId === undefined ? withMediaType : { ...withMediaType, requestId }
 
 	return new ApiResponseError(
-		Option.match(retryAfterSeconds, {
-			onNone: () => withRequestId,
-			onSome: (seconds) => ({ ...withRequestId, retryAfterSeconds: seconds })
-		})
+		cap._tag === "Capped" ? { ...withRequestId, retryAfterSeconds: cap.seconds } : withRequestId
 	)
 }
 
@@ -142,7 +150,7 @@ export const classify = (
 	Effect.suspend(() =>
 		isSuccess(response.status)
 			? Effect.succeed(response)
-			: Effect.fail(toApiResponseError(table, response, "", scrubbed, Option.none()))
+			: Effect.fail(toApiResponseError(table, response, "", scrubbed, uncapped))
 	)
 
 /**

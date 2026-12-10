@@ -388,9 +388,9 @@ export const oneCharacterCredential = property.exhaust(oneCharacters, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/response.ts",
 			original:
-				'\t\tisSuccess(response.status)\n\t\t\t? Effect.succeed(response)\n\t\t\t: Effect.fail(toApiResponseError(table, response, "", scrubbed, Option.none()))',
+				'\t\tisSuccess(response.status)\n\t\t\t? Effect.succeed(response)\n\t\t\t: Effect.fail(toApiResponseError(table, response, "", scrubbed, uncapped))',
 			replacement:
-				'\t\tisSuccess(response.status)\n\t\t\t? Effect.fail(toApiResponseError(table, response, "", scrubbed, Option.none()))\n\t\t\t: Effect.succeed(response)',
+				'\t\tisSuccess(response.status)\n\t\t\t? Effect.fail(toApiResponseError(table, response, "", scrubbed, uncapped))\n\t\t\t: Effect.succeed(response)',
 			why: "A 2xx answer is classified as an API error and a 400 as a success, so the verbose send fails and the refused one succeeds; the property fails (TESTPOLICY2's census of this module, mutant 65041189b6)."
 		}
 	]

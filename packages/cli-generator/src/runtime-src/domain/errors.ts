@@ -1,4 +1,4 @@
-import { Array as Arr, Data, type Option, Runtime } from "effect"
+import { Array as Arr, Data, Runtime } from "effect"
 import { CliError } from "effect/cli"
 
 /**
@@ -55,14 +55,28 @@ export class ApiResponseError extends Data.TaggedError("ApiResponseError")<{
 }
 
 /**
+ * What a failure event's data is as JSON: text its contract reads as text, or that is no JSON text, or one compact
+ * JSON text, which `--error-format json` prints as a JSON value.
+ */
+export type EventJson =
+	| { readonly _tag: "NotJson" }
+	| { readonly _tag: "Json"; readonly text: string }
+
+/** Event data that is no JSON value to print. */
+export const notJson: EventJson = { _tag: "NotJson" }
+
+/** Event data as one compact JSON text. */
+export const eventJson = (text: string): EventJson => ({ _tag: "Json", text })
+
+/**
  * A 2xx event stream ended at an event its contract names a failure, after printing it: exit 1, the API-error exit.
  * `data` is the event's data, scrubbed and sanitized as an error body is; `dataJson` is the same data as one compact JSON
- * text, scrubbed, when the event's contract says its data is JSON, which `--error-format json` prints as a JSON value;
- * `retrySafe` is the event's own word that the request took no effect, so running the command again is safe.
+ * text, scrubbed, when the event's contract says its data is JSON and it still is one; `retrySafe` is the event's own
+ * word that the request took no effect, so running the command again is safe.
  */
 export class StreamEventError extends Data.TaggedError("StreamEventError")<{
 	readonly data: string
-	readonly dataJson: Option.Option<string>
+	readonly dataJson: EventJson
 	readonly event: string
 	readonly itemIndex: number
 	readonly operation: string

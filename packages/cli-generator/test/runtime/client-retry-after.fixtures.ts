@@ -18,6 +18,7 @@ import { Array as Arr, DateTime, Effect, Fiber, Layer, Option, Ref, Sink, Stdio 
 import { Headers, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 import * as Client from "#runtime-src/runtime/client.ts"
+import { uncapped } from "#runtime-src/runtime/response.ts"
 
 /** A `Retry-After` an answer carries: none, delay seconds, an HTTP date that many seconds after it, or text that is neither. */
 type RetryAfter =
@@ -166,13 +167,17 @@ export const actualOf = (schedule: Schedule) =>
 				const client = scripted(schedule, arrivals).pipe(
 					Client.retryTransform((text) => text, budget, false)
 				)
-				const record = yield* Ref.make(Option.none<number>())
+				const record = yield* Ref.make(uncapped)
 				const status = yield* Effect.scoped(
 					client
 						.execute(HttpClientRequest.get("http://127.0.0.1:1/r"))
 						.pipe(Effect.map((response) => response.status))
 				).pipe(Effect.provideService(Client.RetryAfterCap, record))
-				return { status, capped: yield* Ref.get(record) }
+				const cap = yield* Ref.get(record)
+				return {
+					status,
+					capped: cap._tag === "Capped" ? Option.some(cap.seconds) : Option.none<number>()
+				}
 			}).pipe(
 				Effect.provideService(Client.timeoutSetting, Option.some(schedule.timeout)),
 				Effect.provideService(Client.retriesSetting, Option.some(RETRIES))
