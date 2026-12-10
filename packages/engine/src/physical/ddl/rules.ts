@@ -96,7 +96,6 @@ import {
 	deltaRowTypeCreate,
 	type DeltaSelection,
 	DeltaSelections,
-	eventRow,
 	headed,
 	holdsRows,
 	type JudgedSide,
@@ -104,7 +103,6 @@ import {
 	nettable,
 	netted,
 	nettedRemoved,
-	noEventRow,
 	selectionsMade
 } from "#compiler/physical/ddl/deltas.ts"
 import { unaliased } from "#compiler/physical/derived/definition.ts"
@@ -191,7 +189,6 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { classOfId, lockId, lockKey } from "#compiler/write/borrow/lock.ts"
 import { borrowQuery, type LockTerms } from "#compiler/write/borrow/statement.ts"
-import { groupBy } from "#compiler/write/defined.ts"
 
 /**
  * A lowered judged query: its statement, its outputs unaliased, and the names of the columns it delivers in their order.
@@ -505,7 +502,7 @@ const ruleRequester = (rule: RuleTrigger): Requester => ({
 
 /**
  * A rule's trigger as the installation names its law (laws/model/restate.ts installedLaw), every relation and field it
- * reads by its conversion: what names its blocks (identity.ruleJudgeBlock, identity.rowProbeBlock), so an alike
+ * reads by its conversion: what names its blocks (identity.ruleJudgeBlock), so an alike
  * spelling of one of them names the same blocks, which a migration replaces in place. Its own trigger where its law
  * does not restate.
  */
@@ -1240,7 +1237,7 @@ export const addRules = (
 	 * installation asks its plan's requests as it asks them (`routineRequests`), once it has bound the function
 	 * (physical/install/compile.ts).
 	 */
-	readonly requesters: ReadonlyMap<NameKey, Requester>
+	readonly requesters: ReadonlyMap<NameKey, (read: string) => Requester>
 	readonly checks: ReadonlyMap<LawId, EveryRowCheck>
 	/** What the planned graph decides the judge's and its captures' tests by (physical/planned/graph.ts PlannedJudge):
 	 * each judged table's delta arrays, a side's each, and the variables a capture reads its slot and head into. */
@@ -1257,39 +1254,9 @@ export const addRules = (
 			side: s.side
 		}))
 	)
-	/**
-	 * Each side of each table the rules their own row triggers hold read there (`rowProbe`, RuleTable touches), once by
-	 * its delta, with the reasons of every rule that reads it, each once: the deltas a row trigger's event fills, its row
-	 * on the side it wrote and none on the other (deltas.ts eventRow). Each reading of one delta is of its one relation
-	 * and side, the delta's name their identity (identity.ruleDelta).
-	 */
-	const rowSides = groupBy(
-		b.model.rules.flatMap((rule) =>
-			rule.holder === "rows"
-				? rule.tables.flatMap((rt) =>
-						(["added", "removed"] as const).flatMap((side) =>
-							touchedOn(rt.touches, side) === undefined
-								? []
-								: [{ relation: rt.relation, side, delta: deltaOf(b, rt.relation, side), rule }]
-						)
-					)
-				: []
-		),
-		(reading) => reading.delta.name
-	).map(([, readings]) => {
-		const [{ relation, side, delta }] = readings
-		return {
-			relation,
-			side,
-			delta,
-			reasons: distinctReasons(readings.flatMap((reading) => lawReasonOf(reading.rule)))
-		}
-	})
-	/** The selections of the deltas the row probes read (`rowProbe`), each a variable of the trigger function that reads it. */
-	const rowSelections = new DeltaSelections(b, rowSides)
 	const sideDelta = (t: JudgedTable, side: ProbeSide): RuleDelta | undefined =>
 		t.sides.find((s) => s.side === side)?.delta
-	const requesters = new Map<NameKey, Requester>()
+	const requesters = new Map<NameKey, (read: string) => Requester>()
 	/** What the probes prove a sibling's cover by (analysis/theory/query.ts Proofs): the theory's containments and keys. */
 	const proofs = lawProofs(b.model.theory)
 	const tableOf = (relation: string): JudgedTable | undefined =>
@@ -2419,11 +2386,6 @@ export const addRules = (
 			t.sides.map((s) => [s.delta.name, rowTypeNode(s.delta, reasons)] as const)
 		)
 	)
-	for (const side of rowSides) {
-		if (!rowTypes.has(side.delta.name)) {
-			rowTypes.set(side.delta.name, rowTypeNode(side.delta, side.reasons))
-		}
-	}
 	/** The row types of `deltas`, each once. */
 	const typesOf = (deltas: ReadonlyArray<RuleDelta>): ReadonlyArray<Node<"setup">> =>
 		[...new Set(deltas.map((d) => d.name))].map((name) =>
@@ -2434,18 +2396,15 @@ export const addRules = (
 	 * INITIALLY DEFERRED constraint trigger FOR EACH ROW on the table (identity.rowProbeTrigger), AFTER INSERT where a
 	 * probe reads the side of news, AFTER DELETE where one reads the side of olds, and AFTER UPDATE of each column either
 	 * side's image holds (its primary key and every column a probe reads there), running the table's row probe
-	 * (identity.rowProbe) at COMMIT for that row alone, which fills each side's delta with the row its event wrote and
-	 * calls each rule's block of each side it reads (identity.rowProbeBlock) where a selection the block takes holds a
-	 * row:
+	 * (identity.rowProbe) at COMMIT for that row alone, each rule's probe of each side it reads inline, over the one row
+	 * the event wrote:
 	 *
 	 *   CREATE OR REPLACE FUNCTION <schema>.<row probe of T>() RETURNS trigger ... SECURITY DEFINER AS $$
-	 *   DECLARE <news> <news row type>[]; <olds> <olds row type>[]; <selections>...
 	 *   BEGIN
-	 *     IF TG_OP = 'INSERT' THEN <news> := ARRAY[NEW]; <olds> := '{}';
-	 *     ELSIF TG_OP = 'UPDATE' THEN <news> := ARRAY[NEW] where its image moved, else '{}'; <olds> likewise of OLD;
-	 *     ELSIF TG_OP = 'DELETE' THEN <news> := '{}'; <olds> := ARRAY[OLD]; END IF;
-	 *     <each selection a block reads, made from its delta> (deltas.ts selectionsMade)
-	 *     IF <a selection the block takes holds a row> THEN PERFORM <block>(<its selections>); END IF; ...
+	 *     IF TG_OP = 'INSERT' THEN <each probe of news>;
+	 *     ELSIF TG_OP = 'UPDATE' THEN IF <NEW's image moved> THEN <each probe of news>; END IF;
+	 *       IF <OLD's image moved> THEN <each probe of olds>; END IF;
+	 *     ELSIF TG_OP = 'DELETE' THEN <each probe of olds>; END IF;
 	 *     RETURN NEW;
 	 *   END $$
 	 *   CREATE CONSTRAINT TRIGGER "__row_probe" AFTER INSERT OR UPDATE OF <columns> OR DELETE ON T
@@ -2455,20 +2414,22 @@ export const addRules = (
 	 * it and fetches the row once when it fires, where a trigger of each rule fetched it once for each: a test referenced
 	 * by 20 children read its deleted row's heap page 20 times (test/pg/laws/judged-containment's budget).
 	 *
-	 * A block is the judge's own probe of its rule's side (analysis/theory/query.ts probe), compiled as the judge compiles
-	 * it (`compileProbe`), over the delta the row's event alone wrote, so its verdict at COMMIT is the judge's of a
-	 * transaction that wrote that row, read on the state the transaction leaves: a probe of olds reads the source and the
-	 * target as they stand, so a row lost and put back at its key leaves its sources met; a probe of news reads the row
-	 * from its event, never from its table, and refuses only where the row still stands at COMMIT with the image it was
-	 * written with (one seek of its primary key, after a probe that found it unmet), so a row written and then deleted or
-	 * rewritten in the same transaction refuses nothing at its old image, its later event judging its new one. A write
-	 * pays one fetch and one probe of each rule for each row its events wrote of a side the rule reads, the transaction
-	 * no entry, no capture and no log: every writer is held, a served write, direct SQL and a migration's data step
-	 * alike, at COMMIT, or at the end of each statement once SET CONSTRAINTS ALL IMMEDIATE holds. An UPDATE that names a
-	 * column of the image but keeps it wrote no row of the side, so its event probes nothing. Each block's bound plan
-	 * states what its probe reads by index, which the installation asks as law-maintenance requests of its rule
-	 * (`routineRequests`). It raises as the judge does (`raiseOf`), the rule's trigger name as its constraint and its
-	 * table, which the classifier reads as the rule's law (model.ts constraints `trigger`).
+	 * A probe is the judge's own probe of its rule's side (analysis/theory/query.ts probe), lowered as the judge lowers it
+	 * (`loweredJudged`), its read of the side's delta the event's one row, its record's fields as a VALUES row
+	 * (`eventRead`), so its verdict at COMMIT is the judge's of a transaction that wrote that row, read on the state the
+	 * transaction leaves: a probe of olds reads the source and the target as they stand, so a row lost and put back at
+	 * its key leaves its sources met; a probe of news reads the row from its event, never from its table, and refuses
+	 * only where the row still stands at COMMIT with the image it was written with (one seek of its primary key, after a
+	 * probe that found it unmet), so a row written and then deleted or rewritten in the same transaction refuses nothing
+	 * at its old image, its later event judging its new one. A write pays one fetch and one probe of each rule for each
+	 * row its events wrote of a side the rule reads, in one function call, the transaction no entry, no capture and no
+	 * log, and no row an array: every writer is held, a served write, direct SQL and a migration's data step alike, at
+	 * COMMIT, or at the end of each statement once SET CONSTRAINTS ALL IMMEDIATE holds. An UPDATE that names a column of
+	 * the image but keeps it wrote no row of the side, so its event probes nothing. The function's bound plan states what
+	 * each probe reads by index, which the installation asks as law-maintenance requests of the first rule over the table
+	 * whose probes read that relation (`routineRequests`). Each raises as the judge does (`raiseOf`), the rule's trigger
+	 * name as its constraint and its table, which the classifier reads as the rule's law (model.ts constraints
+	 * `trigger`).
 	 */
 	const addRowProbes = (
 		relation: TheoryTable,
@@ -2478,23 +2439,13 @@ export const addRules = (
 			readonly rt: RuleTable
 		}>
 	): void => {
-		/** Whether a rule's probes read `side` of the table (RuleTable touches). */
-		const reads = (side: ProbeSide): boolean =>
+		/** The delta of `side` a rule's probes read of the table, none where none reads it (RuleTable touches). */
+		const deltaAt = (side: ProbeSide): RuleDelta | undefined =>
 			held.some((h) => touchedOn(h.rt.touches, side) !== undefined)
-		/** The delta of `side` the probes read of the table, none where none reads it. */
-		const deltaAt = (side: DeltaSide): RuleDelta | undefined =>
-			side === "met" || !reads(side)
-				? undefined
-				: rowSides.find((s) => s.relation.name === relation.name && s.side === side)?.delta
-		/** The delta of `side` the probes read of the table, each of none or one. */
-		const deltasAt = (side: "added" | "removed"): ReadonlyArray<RuleDelta> => {
-			const delta = deltaAt(side)
-			return delta === undefined ? [] : [delta]
-		}
-		const news = deltasAt("added")
-		const olds = deltasAt("removed")
+				? deltaOf(b, relation, side)
+				: undefined
 		const deltas = (name: string, side: DeltaSide): DeltaRelation | undefined => {
-			const delta = name === relation.name ? deltaAt(side) : undefined
+			const delta = name === relation.name && side !== "met" ? deltaAt(side) : undefined
 			return delta === undefined ? undefined : deltaRelation(relation, delta)
 		}
 		const record = (name: "NEW" | "OLD"): PlRecord => ({ kind: "plSpecial", name })
@@ -2503,6 +2454,8 @@ export const addRules = (
 			record: record(name),
 			field: column
 		})
+		/** The record of the row an event wrote on `side`: NEW for news, OLD for olds. */
+		const recordOf = (side: ProbeSide): "NEW" | "OLD" => (side === "added" ? "NEW" : "OLD")
 		/** A row's image on `side`: its primary key's columns, then every other column a probe reads there. */
 		const imageOf = (side: ProbeSide): NonEmptyReadonlyArray<string> => {
 			const [first, ...rest] = mapNonEmpty(relation.primary.fields, (f): string => f.column)
@@ -2512,28 +2465,33 @@ export const addRules = (
 			return [first, ...rest, ...read.filter((c) => c !== first && !rest.includes(c))]
 		}
 		const installed = b.names.relation(relation.name)
-		/** That the row of news `selection` holds, the one its event wrote, stands at COMMIT with its image: one seek of
-		 * the table's primary key. */
-		const standing = (selection: DeltaSelection): Expr =>
-			exists(
-				simpleSelect(
-					[],
-					[
-						{ kind: "table", table: installed, alias: "r1" },
-						{
-							kind: "function",
-							call: call("unnest", [{ kind: "plVar", name: selection.variable }]),
-							alias: "r2",
-							columns: { kind: "named", names: [], ordinality: false },
-							lateral: false,
-							rows: "operand"
-						}
-					],
-					mapNonEmpty(imageOf("added"), (c) => eq(col("r1", c), col("r2", c)))
-				)
+		/** That the row NEW holds stands at COMMIT with its image: one seek of the table's primary key. */
+		const standing: Expr = exists(
+			simpleSelect(
+				[],
+				[{ kind: "table", table: installed, alias: "r1" }],
+				mapNonEmpty(imageOf("added"), (c) => eq(col("r1", c), field("NEW", c)))
 			)
-		/** Each rule's block of each side it reads (identity.rowProbeBlock): its function, and the selections it takes. */
-		const blocks = held.flatMap(({ rule, probed, rt }) =>
+		)
+		/** `statement` with each read of `side`'s delta the event's one row (`eventRead`). */
+		const eventRead = (statement: OperandSelect, side: ProbeSide): OperandSelect => {
+			const delta = defined(deltaAt(side), "the delta of a side a probe reads")
+			const rec = recordOf(side)
+			return new Transform({
+				...identityHooks,
+				fromSource: (source) =>
+					source.kind === "cte" && source.name === delta.name
+						? {
+								kind: "values",
+								rows: [delta.columns.map((c) => cast(field(rec, c.name), c.type))],
+								alias: source.alias ?? source.name,
+								columns: mapNonEmpty(delta.columns, (_, at) => `c${at + 1}`)
+							}
+						: source
+			}).select(statement)
+		}
+		/** Each rule's probe of each side it reads, read off the event's row, with the statements that refuse it. */
+		const probes = held.flatMap(({ rule, probed, rt }) =>
 			(["added", "removed"] as const).flatMap((side) => {
 				if (touchedOn(rt.touches, side) === undefined) {
 					return []
@@ -2542,114 +2500,56 @@ export const addRules = (
 				if (query === undefined) {
 					return []
 				}
-				const compiled = compileProbe(b, catalog, rule, relation, query, deltas, rowSelections)
-				if (compiled.kind === "none") {
+				const lowered = loweredJudged(
+					b,
+					catalog,
+					query,
+					b.columns,
+					`rule ${rule.law.named.display} on ${relation.name}`,
+					relation.loc,
+					deltas,
+					"units"
+				)
+				if (lowered.kind === "none") {
 					return []
 				}
 				const raise = raiseOf(b, rule, relation)
-				const [p0, ...ps] = rowSelections.readBy([whenFound(compiled.statement, [raise])])
-				if (p0 === undefined) {
-					return defect(
-						`a row probe of ${rule.law.named.display} reads a delta of ${relation.name}`
-					)
-				}
-				const params: NonEmptyReadonlyArray<DeltaSelection> = [p0, ...ps]
-				const ofNews = params.find((p) => p.side === "added")
-				const body: PlStatement = whenFound(
-					compiled.statement,
+				const statement = whenFound(
+					eventRead(lowered.statement, side),
 					side === "added"
-						? [
-								{
-									kind: "if",
-									branches: [
-										{
-											condition: standing(
-												defined(ofNews, "a block of news takes a selection of news")
-											),
-											body: [raise]
-										}
-									],
-									else: []
-								}
-							]
+						? [{ kind: "if", branches: [{ condition: standing, body: [raise] }], else: [] }]
 						: [raise]
 				)
-				const named = identity.rowProbeBlock(
-					installedTrigger(b.model, rule),
-					rule.law.named,
-					relation.name,
-					side,
-					params.map((p) => p.ident)
-				)
-				const fn = objectName(b.schema, b.name(named))
-				const args = params.map((p) => ({
-					name: p.variable,
-					type: deltaArrayType(b.schema, p.delta)
-				}))
-				requesters.set(nameKey(fn), ruleRequester(rule))
-				const node = b.add(
-					{
-						kind: "lawFunction",
-						ident: b.qualified("function", named),
-						ddl: [
-							{
-								kind: "createFunction",
-								advice: noAdvice,
-								language: "plpgsql",
-								name: fn,
-								params: args,
-								returns: "void",
-								volatility: "VOLATILE",
-								parallel: "UNSAFE",
-								security: "DEFINER",
-								body: { declare: [], body: [body] }
-							},
-							revokeExecute(
-								fn,
-								args.map((a) => a.type)
-							)
-						],
-						reasons: lawReasonOf(rule),
-						phase: "validate"
-					},
-					[...tablesOf([rule]), ...typesOf(params.map((p) => p.delta))]
-				)
-				return [{ side, params, fn, node }]
+				return [{ side, rule, statement }]
 			})
 		)
-		const [k0, ...ks] = blocks
+		const [k0, ...ks] = probes
 		if (k0 === undefined) {
 			return
 		}
-		const made = [
-			...new Map(blocks.flatMap((k) => k.params.map((p) => [p.variable, p] as const))).values()
-		].toSorted((x, y) => compareStrings(x.order, y.order))
-		const own = made.filter((selection) => isNonEmpty(selection.conditions))
-		const making = selectionsMade(b.schema, own)
-		/** The side's deltas its record `name` fills: its row in each, none where the side holds no delta of the probes'. */
-		const rowOf = (sided: ReadonlyArray<RuleDelta>, side: ProbeSide, name: "NEW" | "OLD") =>
-			sided.map((delta) => eventRow(b.schema, delta, side, record(name)))
-		const noRow = (sided: ReadonlyArray<RuleDelta>) =>
-			sided.map((delta) => noEventRow(b.schema, delta))
-		/** An UPDATE's row on `side`: its record where its image there moved, else none. */
-		const moved = (
-			sided: ReadonlyArray<RuleDelta>,
-			side: ProbeSide,
-			name: "NEW" | "OLD"
-		): ReadonlyArray<PlStatement> =>
-			sided.map((delta): PlStatement => ({
-				kind: "if",
-				branches: [
-					{
-						condition: compareRows(
-							"<>",
-							mapNonEmpty(imageOf(side), (c) => [field("OLD", c), field("NEW", c)] as const)
-						),
-						body: [eventRow(b.schema, delta, side, record(name))]
-					}
-				],
-				else: [noEventRow(b.schema, delta)]
-			}))
+		const of = (side: ProbeSide): ReadonlyArray<PlStatement> =>
+			[k0, ...ks].flatMap((k) => (k.side === side ? [k.statement] : []))
+		/** `body` where the event's image on `side` moved, an UPDATE's: none where nothing probes that side. */
+		const moved = (side: ProbeSide): ReadonlyArray<PlStatement> => {
+			const [s0, ...ss] = of(side)
+			return s0 === undefined
+				? []
+				: [
+						{
+							kind: "if",
+							branches: [
+								{
+									condition: compareRows(
+										"<>",
+										mapNonEmpty(imageOf(side), (c) => [field("OLD", c), field("NEW", c)] as const)
+									),
+									body: [s0, ...ss]
+								}
+							],
+							else: []
+						}
+					]
+		}
 		const event = (op: "INSERT" | "UPDATE" | "DELETE", body: ReadonlyArray<PlStatement>) => {
 			const [first, ...rest] = body
 			return first === undefined
@@ -2662,47 +2562,25 @@ export const addRules = (
 					]
 		}
 		const [f0, ...fs] = [
-			...event("INSERT", [...rowOf(news, "added", "NEW"), ...noRow(olds)]),
-			...event("UPDATE", [...moved(news, "added", "NEW"), ...moved(olds, "removed", "OLD")]),
-			...event("DELETE", [...noRow(news), ...rowOf(olds, "removed", "OLD")])
+			...event("INSERT", of("added")),
+			...event("UPDATE", [...moved("added"), ...moved("removed")]),
+			...event("DELETE", of("removed"))
 		]
 		if (f0 === undefined) {
-			defect("a row probe fills the delta of a side it probes")
+			defect("a row probe probes a side of the table")
 		}
 		const fn = objectName(b.schema, b.name(identity.rowProbe(relation.name)))
 		const ddl: readonly [PlFunction, Revoke] = definerTrigger(
 			fn,
-			[
-				...[...news, ...olds].map((delta) => ({
-					name: delta.name,
-					type: deltaArrayType(b.schema, delta)
-				})),
-				...own.map((selection) => ({
-					name: selection.variable,
-					type: deltaArrayType(b.schema, selection.delta)
-				})),
-				...making.declare
-			],
-			[
-				{ kind: "if", branches: [f0, ...fs], else: [] },
-				...making.body,
-				...mapNonEmpty([k0, ...ks], (k): PlStatement => ({
-					kind: "if",
-					branches: [
-						{
-							condition: anyHolds(mapNonEmpty(k.params, (p) => p.variable)),
-							body: [
-								performed(
-									k.fn,
-									k.params.map((p): Expr => ({ kind: "plVar", name: p.variable }))
-								)
-							]
-						}
-					],
-					else: []
-				}))
-			]
+			[],
+			[{ kind: "if", branches: [f0, ...fs], else: [] }]
 		)
+		/** The first rule over the table whose probes read `read`, its requester the reads' of that relation. */
+		const requesterOf = (read: string): Requester =>
+			ruleRequester(
+				([k0, ...ks].find((k) => k.rule.law.reads.has(read)) ?? k0).rule
+			)
+		requesters.set(nameKey(fn), requesterOf)
 		const why = distinctReasons(held.flatMap((h) => lawReasonOf(h.rule)))
 		const fnNode = b.add(
 			{
@@ -2712,19 +2590,19 @@ export const addRules = (
 				reasons: why,
 				phase: "validate"
 			},
-			[tableNode(b, relation), ...blocks.map((k) => k.node), ...typesOf([...news, ...olds])]
+			[tableNode(b, relation), ...tablesOf(held.map((h) => h.rule))]
 		)
 		const [u0, ...us] = [
-			...new Set(blocks.flatMap((k) => imageOf(k.side)).toSorted(compareStrings))
+			...new Set([k0, ...ks].flatMap((k) => imageOf(k.side)).toSorted(compareStrings))
 		]
 		const insert: TriggerEvent = { kind: "insert" }
 		const remove: TriggerEvent = { kind: "delete" }
 		const events: ReadonlyArray<TriggerEvent> = [
-			...(blocks.some((k) => k.side === "added") ? [insert] : []),
+			...(of("added").length > 0 ? [insert] : []),
 			...(u0 === undefined
 				? []
 				: [{ kind: "update", columns: [u0, ...us] } satisfies TriggerEvent]),
-			...(blocks.some((k) => k.side === "removed") ? [remove] : [])
+			...(of("removed").length > 0 ? [remove] : [])
 		]
 		const [e0, ...es] = events
 		if (e0 === undefined) {
@@ -2822,7 +2700,7 @@ export const addRules = (
 				params.map((p) => p.type)
 			)
 		]
-		requesters.set(nameKey(fn), judged.by)
+		requesters.set(nameKey(fn), () => judged.by)
 		const node = b.add(
 			{
 				kind: "lawFunction",

@@ -2617,7 +2617,7 @@ export const identity = Object.freeze({
 	 */
 	/**
 	 * The function a table's row probes run (physical/ddl/rules.ts addRowProbes), each rule its own row triggers hold
-	 * over `relation` probed in it at COMMIT for the one row its event wrote: its body names the table's columns and the
+	 * over `relation` probed in it at COMMIT for the one row its event wrote, inline: its body names the table's columns and the
 	 * rules' reads in PL/pgSQL text, so it is replaced in place whenever they change, and a rename of the relation names
 	 * another, an alike spelling of it none: it is named by the relation's conversion, its table's name.
 	 */
@@ -2627,26 +2627,6 @@ export const identity = Object.freeze({
 			[conversionOf(relation)],
 			["probe", ...nameSegments(relation)],
 			`row probe of ${relation}`,
-			hashed
-		),
-	/**
-	 * The function of one rule's probes of one side of `relation` its row probe calls (physical/ddl/rules.ts
-	 * addRowProbes), named by the selections it takes, `selections`, each an argument, as a judge's block is
-	 * (ruleJudgeBlock), so a block whose arguments change is another function, and by its rule's trigger as the
-	 * installation names its law, `rule`, and `relation`'s conversion, as a judge's block is.
-	 */
-	rowProbeBlock: (
-		rule: Identity<"lawTrigger">,
-		law: Identity<"law">,
-		relation: string,
-		side: "added" | "removed",
-		selections: ReadonlyArray<Identity<"ruleDeltaSelection" | "ruleDelta">>
-	): Identity<"rowProbeBlock"> =>
-		mint(
-			"rowProbeBlock",
-			[rule, conversionOf(relation), side, ...selections],
-			["probe", ...law.segments],
-			`the row probe of rule ${law.display} over the rows ${side === "added" ? "a write adds to" : "a write removes from"} ${relation}`,
 			hashed
 		),
 	/**

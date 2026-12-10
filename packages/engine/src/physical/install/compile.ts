@@ -589,7 +589,9 @@ export const installationOfPlan = (
 		const routineAsks = [...routines].flatMap(([fn, bound]) => {
 			const by = rules.requesters.get(nameKey(fn.name))
 			const asked = planRequests(bound.kind === "bound" ? bound.routine.plan : bound.plan)
-			return (by === undefined ? asked : routineRequests(b, by, asked)).map(
+			return (
+				by === undefined ? asked : asked.flatMap((r) => routineRequests(b, by(r.relation), [r]))
+			).map(
 				(request): AskedIndexRequest => ({
 					request,
 					askedBy: [{ kind: "routine", routine: fn.name.name }]
@@ -639,7 +641,7 @@ export const installationOfPlan = (
 				const by = rules.requesters.get(nameKey(fn.name))
 				/** The request a read of the routine asks index planning for: its own, or its requester's law's. */
 				const askedAs = (r: AccessIndexRequest): IndexRequest | undefined =>
-					by === undefined ? r : routineRequests(b, by, [r])[0]
+					by === undefined ? r : routineRequests(b, by(r.relation), [r])[0]
 				/** The request a read of the routine resolves by (`askedAs`), every one of a relation an index serves. */
 				const resolvedAs = (r: AccessIndexRequest): IndexRequest =>
 					defined(

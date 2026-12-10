@@ -133,7 +133,6 @@ export type IdentityKind =
 	| "heldCapture"
 	| "captureTrigger"
 	| "rowProbe"
-	| "rowProbeBlock"
 	| "rowProbeTrigger"
 	| "ruleJudge"
 	| "dataStepRecheck"
