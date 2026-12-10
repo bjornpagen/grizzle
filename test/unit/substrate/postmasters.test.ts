@@ -94,7 +94,7 @@ export const thePostmastersRunningATreesBuildAreEveryProcessRunningTheTreesBinPo
 				file: "packages/pg/src/postmasters.ts",
 				original:
 					'\t\tconst pids = yield* Effect.mapError(\n\t\t\tfs.readDirectory("/proc"),\n\t\t\t(cause) => new Unreadable({ path: "/proc", cause })',
-				replacement: `\t\tconst stateRoot = \`\${process.env["HOME"]}/.local/var/grizzle\`\n\t\tconst states = yield* Effect.orElseSucceed(fs.readDirectory(stateRoot), () => [])\n\t\tconst pids = yield* Effect.forEach(states, (state) =>\n\t\t\tEffect.orElseSucceed(\n\t\t\t\tEffect.map(\n\t\t\t\t\tfs.readFileString(\`\${stateRoot}/\${state}/data/postmaster.pid\`),\n\t\t\t\t\t(text) => text.split("\\n")[0] ?? ""\n\t\t\t\t),\n\t\t\t\t() => ""\n\t\t\t)`,
+				replacement: `\t\tconst { homedir } = yield* Effect.promise(() => import("node:os"))\n\t\tconst stateRoot = \`\${homedir()}/.local/var/grizzle\`\n\t\tconst states = yield* fs.readDirectory(stateRoot).pipe(Effect.orElseSucceed(() => []))\n\t\tconst pids = yield* Effect.forEach(states, (state) =>\n\t\t\tfs.readFileString(\`\${stateRoot}/\${state}/data/postmaster.pid\`).pipe(\n\t\t\t\tEffect.map((text) => Str.split(text, "\\n")[0]),\n\t\t\t\tEffect.orElseSucceed(() => "")\n\t\t\t)`,
 				why: "The postmasters are read from the lock files of the clusters' state directories under ~/.local/var/grizzle, not from the processes, so a postmaster whose data directory lies elsewhere is never found; the property fails at the first case that lists one."
 			},
 			{

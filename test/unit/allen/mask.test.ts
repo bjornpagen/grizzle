@@ -149,8 +149,11 @@ export const everyEntryPointAMaskReachesAcceptsExactlyTheMasksAsComplementAndCon
 					ALLEN.converse(mask),
 					allenMaskOf(Arr.map(relationsOf(mask), (relation) => allenConverseRelation[relation]))
 				)
-				assert.equal(ALLEN.converse(ALLEN.converse(mask)), mask)
-				assert.equal(ALLEN.converse(ALLEN.complement(mask)), ALLEN.complement(ALLEN.converse(mask)))
+				assert.equal<AllenMask>(ALLEN.converse(ALLEN.converse(mask)), mask)
+				assert.equal<AllenMask>(
+					ALLEN.converse(ALLEN.complement(mask)),
+					ALLEN.complement(ALLEN.converse(mask))
+				)
 				assert.equal(converseMask(mask), ALLEN.converse(mask))
 				assert.equal(complementMask(mask), ALLEN.complement(mask))
 				if (mask === 0) {

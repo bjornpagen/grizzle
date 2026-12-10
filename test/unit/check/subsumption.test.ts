@@ -254,8 +254,8 @@ export const anUpCastIsADefectWhereItIsBuilt = property.exhaust(
 			{
 				file: "packages/text/src/base/invariant.ts",
 				original: `export const defect: (what: string) => never = (what) => {\n\tthrow broken(what)\n}\n`,
-				replacement: `export const defect = (what: string): Error => broken(what)\n`,
-				why: "defect returns the Error it builds again, and every statement that calls it drops it, as SUBMITKEY's up-cast refusal did: builtExpr builds the up-cast it refuses; the property fails."
+				replacement: `export const defect: (what: string) => never = (what) => {\n\tvoid broken(what)\n\treturn undefined as never\n}\n`,
+				why: "defect builds its Error and returns, and every statement that calls it goes on past it, as SUBMITKEY's up-cast refusal did: builtExpr builds the up-cast it refuses; the property fails."
 			}
 		]
 	}

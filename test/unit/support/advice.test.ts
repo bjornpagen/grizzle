@@ -182,7 +182,7 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 			file: "test/support/advice.ts",
 			original: "targets.has(Option.match(r.plan, { onNone: () => r.alias, onSome: (p) =>",
 			replacement:
-				'targets.has(Option.match(r.plan, { onNone: () => r.alias, onSome: (p) => [...targets].find((t) => t.startsWith(r.alias + "@")) ??',
+				'targets.has(Option.match(r.plan, { onNone: () => r.alias, onSome: (p) => Option.getOrUndefined(Arr.findFirst([...targets], Str.startsWith(r.alias + "@"))) ??',
 			why: "An atom's relation counted grizzle's where its alias names an item at any level: beneath an empty level PostgreSQL names \"BOOL\"@r4, a whole view's alias grizzle reads at r1 alone, and Law 1 calls its NO_GATHER one grizzle does not carry (serving's c7-shobj)."
 		},
 		{
@@ -301,13 +301,14 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		{
 			file: "test/support/advice.ts",
 			original: "\t\t\t\tonly !== undefined && others.length === 0\n",
-			replacement: "\t\t\t\tfalse\n",
+			replacement: "\t\t\t\tonly !== undefined && others.length === 0 && others.length > 0\n",
 			why: "Each scan's target read off pg_overexplain's range table alone: past the arm PostgreSQL proved empty it prints v1n3 at setop_1, a subplan behind pg_plan_advice's v1n3@v1n2, and the reader of Emptied's one read is scanned 0 times (Law 2)."
 		},
 		{
 			file: "test/support/advice.ts",
 			original: '\t...repeated(scope.label, "items", scope.targets),',
-			replacement: '\t...repeated(scope.label, "items", scope.aliases),',
+			replacement:
+				'\t...repeated(scope.label, "items", Arr.map(scope.targets, (t) => Str.split(t, "@")[0])),',
 			why: "Two items sharing an alias counted as one target: a whole view read at two levels, v1@r4 and v1@r6, its body's one alias at each, fails Law 3."
 		},
 		{

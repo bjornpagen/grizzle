@@ -276,7 +276,7 @@ export const aNodesFigurePrintedAsItsAverageOverItsLoopsIsReadAsTheTotalsWhoseAv
 			{
 				file: "bench/harness/explain.ts",
 				original: "methods.get(name) ?? fail(`index ",
-				replacement: 'methods.get(name) ?? "btree" ?? fail(`index ',
+				replacement: '(methods.get(name) ?? "btree") || fail(`index ',
 				why: "An index of no method its database names read as a B-tree: a plan read with the methods of another database, or none, is read as one whose every scan rechecks none, where it is malformed."
 			},
 			{

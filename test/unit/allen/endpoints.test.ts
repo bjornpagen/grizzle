@@ -16,7 +16,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { endpointMask, pointInMask } from "#compiler/allen/endpoints.ts"
-import { allenPlaces } from "#compiler/allen/mask.ts"
+import { type AllenPlace, allenPlaces } from "#compiler/allen/mask.ts"
 import { allenRelations } from "#compiler/core/allen.ts"
 import { rangeTypes, rangeText } from "#test/support/oracle/allen.ts"
 import {
@@ -45,12 +45,12 @@ export const theRelationsPlacesAreWhereEveryPairsEndpointsLieAmongTheOthersOverE
 				Effect.sync(() => {
 					c.note(`${type} ${pair.relation}`)
 					const where = `${rangeText(pair.a)} ${pair.relation} ${rangeText(pair.b)}`
-					assert.equal(
+					assert.equal<AllenPlace>(
 						allenPlaces[pair.relation].lower,
 						pointPlaceOf(pair.a.lo, pair.b),
 						`${where}: a0's place`
 					)
-					assert.equal(
+					assert.equal<AllenPlace>(
 						allenPlaces[pair.relation].upper,
 						pointPlaceOf(pair.a.hi, pair.b),
 						`${where}: a1's place`

@@ -145,7 +145,7 @@ export const theReferenceRefusesEachCasePostgreSQLRaisesAnErrorOnNeverStatingRow
 			{
 				file: "test/support/oracle/reference/evaluate.ts",
 				original: "\t\tif (!Number.isFinite(d)) {",
-				replacement: "\t\tif (Number.isNaN(d)) {",
+				replacement: "\t\tif (!(Number.isFinite(d) || Math.abs(d) === Infinity)) {",
 				why: "A numeric beyond float8's range is the infinite double, so a percentile_cont over it delivers infinity where PostgreSQL raises 22003."
 			},
 			{

@@ -35,9 +35,9 @@ export const theRootLintHoldsTheTestTiersLayering = property.exhaust(layeringBox
 	kills: [
 		{
 			file: "oxlint.config.ts",
-			original: 'const TEST_TIERS = ["unit", "pg", "types", "schedules"] as const',
-			replacement: 'const TEST_TIERS = ["unit", "types", "schedules"] as const',
-			why: "test/pg is no tier of the layering: a unit module's value and type imports of test/pg are admitted; the property fails."
+			original: "\t\t\tArr.filter(TEST_TIERS, (tier) => tier !== own),\n",
+			replacement: '\t\t\tArr.filter(TEST_TIERS, (tier) => tier !== own && tier !== "pg"),\n',
+			why: "test/pg is no tier another tier is kept from: a unit module's value and type imports of test/pg are admitted; the property fails."
 		}
 	]
 })

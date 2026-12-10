@@ -52,7 +52,7 @@ const windowKill = Object.freeze({
 	original:
 		"\t\t\tconst exit = Effect.runSyncExitWith(context)(effect)\n\t\t\tconst coverage = calls.take()\n\t\t\treturn Effect.map(exit, (value) => [value, coverage] as const)\n",
 	replacement:
-		"\t\t\treturn Effect.andThen(\n\t\t\t\tEffect.promise(() => new Promise((resolve) => setImmediate(resolve))),\n\t\t\t\tEffect.map(effect, (value) => [value, calls.take()] as const)\n\t\t\t)\n"
+		"\t\t\treturn Effect.andThen(\n\t\t\t\tEffect.callback<void>((resume) => void setImmediate(() => resume(Effect.void))),\n\t\t\t\tEffect.map(effect, (value) => [value, calls.take()] as const)\n\t\t\t)\n"
 })
 
 /** A synchronous count holds its work's calls alone, whatever this process queued beside it. */

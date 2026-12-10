@@ -48,9 +48,9 @@ export const aCasesLiteralParsesToItselfAsTheValueItBindsAndAPatternIsRefusedNam
 		kills: [
 			{
 				file: "test/support/oracle/runner.ts",
-				original: 'literal.kind === "pattern"\n\t\t? Result.fail(',
-				replacement: 'literal.kind === "never"\n\t\t? Result.fail(',
-				why: "every literal parsed as a case's value, a pattern among them, as before this property."
+				original: "\t\t? Result.fail(new PatternInCase({ pattern: literal.value.spelling }))\n",
+				replacement: '\t\t? Result.succeed({ kind: "text", value: literal.value.spelling })\n',
+				why: "A pattern parsed as a case's value, the text of its spelling, as every literal was before this property."
 			}
 		]
 	})
