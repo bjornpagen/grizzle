@@ -263,6 +263,14 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 			},
 			{
 				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily@small-stack:-:2.0.b.1.0.2.4.0.7.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.2.1.2.8.5.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.2.1.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.5.0.0.0.5.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.1.0.0.0.1.0.3.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1"
+				),
+				reason:
+					"an ordered root over a union of an intersection's float a copied into x0 and x1 and of a union's rows projected to the literal 0 at both, ordered by x0: the checker completed the order under the analysis of the DAG as stated, where both arms hold x0 equal to x1, then the arms' merge restated each float through the canonical zero, canon(0) where the arm stated 0, which the analysis read as two computed outputs, so the union's key was its whole heading and the order handed to simplify covered none (check/complete.ts completeStated, check/merge.ts canonicalTerms; lane ORDERED-KEY, red from 51b1efb8 on)",
+				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
 					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily:-:1.0.0.1.1.2.0.1.1.1.0.0.0.0.1.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.5.0.0.0.5.0.0.0.5.0.0.0.5.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.0.0.2.3.3.3.3.3.3.0.0.2.3.3.3.3.3"
 				),
 				reason: "a roster occurrence joined to a relation on its handle",
@@ -299,6 +307,12 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/check/merge.ts",
+				original: '\t\tif (expr.kind === "literal") {\n',
+				replacement: '\t\tif (expr.kind === "literal" && expr.kind !== "literal") {\n',
+				why: "A union arm's literal settled through the canonical zero is canon(literal), a computed output: the kept case's arm of the literal 0 at x0 and x1 holds them equal in no form, so the compile's analysis of the checked DAG states the union's key as its whole heading, and the order by x0 covers none."
+			},
 			{
 				file: "packages/engine/src/logical/props.ts",
 				original:

@@ -8,6 +8,7 @@ import {
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import type { DagBuilder } from "#compiler/ir/builder.ts"
+import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { relNode } from "#compiler/ir/dag.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import {
@@ -302,20 +303,63 @@ export const mergeReads = (merge: StatedMerge): ReadonlyArray<RelNode> => {
 	}
 }
 
-/** The canonical form of a term of a non-identity equality type, of its type (scalar/compute/registry.ts canonicalSpec),
- * built by `b`. */
-const canonicalOf = (b: DagBuilder, expr: ScalarExpr): ScalarExpr => {
-	const spec = canonicalSpec(expr)
-	if (spec === undefined) {
-		defect(`a canonical form of ${typeLabel(expr.type)}`)
+/**
+ * The canonical form of each term of a non-identity equality type one projection's settled outputs read, of its type
+ * (scalar/compute/registry.ts canonicalSpec), built by `b`, each term so that the analysis reads of the projection
+ * settled every fact it reads of it stated (canonicalMerges' law):
+ *
+ * - a literal's is the literal of its value's canonical form, `x + 0` computed (scalar/compute/evaluate.ts canonical):
+ *   -0's is 0, and every other float literal is its own, so outputs a union's arm fixes to one literal stay fixed alike
+ *   (logical/props.ts armEquality);
+ * - outputs of one value, one column, one parameter in one role or one expression, share one canonical term, which the
+ *   analysis reads as outputs of one expression (logical/props.ts projectProps), so outputs it held equal stay equal;
+ *   a copy's term it reads as a copy of its column besides (ir/injective.ts comparedValue).
+ */
+const canonicalTerms = (b: DagBuilder): ((expr: ScalarExpr) => ScalarExpr) => {
+	const shared = new Map<string, ScalarExpr>()
+	return (expr) => {
+		if (expr.kind === "literal") {
+			return expr.value.kind === "floatSpecial" && expr.value.value === "-0"
+				? b.expr({
+						kind: "literal",
+						value: floatLiteral(0),
+						args: [],
+						type: expr.type,
+						nonNull: "literal"
+					})
+				: expr
+		}
+		const value =
+			expr.kind === "column"
+				? `column\u0000${expr.column.node}\u0000${expr.column.name}`
+				: expr.kind === "param"
+					? `param\u0000${expr.param}\u0000${expr.role}`
+					: `expr\u0000${expr.id}`
+		const known = shared.get(value)
+		if (known !== undefined) {
+			return known
+		}
+		const spec = canonicalSpec(expr)
+		if (spec === undefined) {
+			defect(`a canonical form of ${typeLabel(expr.type)}`)
+		}
+		const term = b.expr(spec)
+		shared.set(value, term)
+		return term
 	}
-	return b.expr(spec)
 }
 
 /**
  * Each stated merge of a projection `reachable` holds, restated under its own label with every output its rule settles
- * (canonicalOuts) the canonical zero of its term, built by `b`, under `analysis`, the checked DAG's: a projection none
- * of whose outputs it settles is kept as it is.
+ * (canonicalOuts) the canonical zero of its term (canonicalTerms), built by `b`, under `analysis`, the checked DAG's: a
+ * projection none of whose outputs it restates is kept as it is.
+ *
+ * Its law: the analysis proves of a projection settled every key it proves of it stated. A canonical zero changes no
+ * value under PostgreSQL's equality, and each term canonicalTerms builds is one the analysis reads as it read the term
+ * it settles: a literal as that literal, a copy as a copy of its column, and outputs of one value as one class. So the
+ * orders the checker completes under the analysis of the DAG as stated (check/complete.ts) cover a key every later
+ * analysis of the DAG as completed proves again (test/unit/check/canonical-keys.test.ts, and every generated read's
+ * annotation, test/support/unit/lower/rewrite/support.ts runCompiled).
  */
 export const canonicalMerges = (
 	analysis: LogicalAnalysis,
@@ -333,9 +377,13 @@ export const canonicalMerges = (
 			continue
 		}
 		const p = merge.projection
+		const canonicalOf = canonicalTerms(b)
 		const out = p.out.map((o) =>
-			canonical.has(o.name) ? { name: o.name, expr: canonicalOf(b, o.expr) } : o
+			canonical.has(o.name) ? { name: o.name, expr: canonicalOf(o.expr) } : o
 		)
+		if (out.every((o, at) => o.expr === p.out[at]?.expr)) {
+			continue
+		}
 		merged.set(
 			node,
 			relNode(p.id, {

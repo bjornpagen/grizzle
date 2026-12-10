@@ -140,10 +140,11 @@ const runFrom = (
 
 /**
  * Runs passes in order over one context as the compile runs its pipeline (lower/optimize/pipeline.ts rewritePasses):
- * the query annotated first (annotateQuery), and each pass through pipeline.ts claimed under one analysis of the run
- * (SharedAnalyses at the context's evidence), the DAG it hands on annotated where it built a node, then validated
- * (validatedAfter), so a reader's checked claim, an order's keys or a child's card, is the one the compile's analysis
- * states of what the pass built.
+ * the query annotated first (annotateQuery) and validated, so every order the checker completed covers a key the
+ * compile's analysis of the checked DAG proves (check/merge.ts canonicalMerges' law), and each pass through
+ * pipeline.ts claimed under one analysis of the run (SharedAnalyses at the context's evidence), the DAG it hands on
+ * annotated where it built a node, then validated (validatedAfter), so a reader's checked claim, an order's keys or a
+ * child's card, is the one the compile's analysis states of what the pass built.
  */
 export const runCompiled = (
 	query: LogicalQuery,
@@ -155,7 +156,10 @@ export const runCompiled = (
 		() => true
 	)
 	return runFrom(
-		annotateQuery(query, analyses),
+		Engine.map(annotateQuery(query, analyses), (annotated) => {
+			validatedAfter("annotateQuery", annotated.dag)
+			return annotated
+		}),
 		Arr.map(passes, (pass) => claimed(pass, analyses)),
 		ctx
 	)

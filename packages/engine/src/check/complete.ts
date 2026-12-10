@@ -26,9 +26,9 @@ import {
  * taken, and each union's telling columns as the analysis chose them (ir/rel.ts Telling), which the keys an order is
  * completed over rest on, so every later analysis reads that choice: other node bodies, such as an attachment's
  * delivered type, stay the checker's. The claims are the analysis's own and are checked again wherever they are read;
- * the conservative lowering reads no metadata. A float's canonical zero changes no key: it delivers its column's value
- * under PostgreSQL's equality (ir/injective.ts comparedValue), so the analysis of the DAG as stated holds of the DAG as
- * completed.
+ * the conservative lowering reads no metadata. A merge settled proves every key the projection stated proves
+ * (merge.ts canonicalMerges, its law), so the analysis of the DAG as stated holds of the DAG as completed, and every
+ * order rests on a key every later analysis of it proves again.
  *
  * `dag`, built by `b`, completed under `evidence` (the checker's, logical/annotate.ts checkerEvidence, or a compile's
  * analyses under it, which a completion reads the shared closed imports' annotations from), or the first stated order
