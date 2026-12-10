@@ -1,5 +1,6 @@
 /** What keys-over.test.ts reads: its box, and the key set a statement computes each case's share at. */
 
+import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
@@ -164,8 +165,8 @@ export const shareKeysOf = (box: Box): ShareKeys => {
 		inputs: inputsOf,
 		height: () => 0
 	})
-	const [keys] = plan.once
-	return keys === undefined
+	const keys = defined(plan.once[0], "the share's key set")
+	return keys.kind === "whole"
 		? undefined
 		: {
 				columns: keySetColumns(keys),

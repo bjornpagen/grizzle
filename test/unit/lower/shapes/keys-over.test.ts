@@ -21,7 +21,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	type Box,
@@ -69,7 +69,16 @@ export const aShareReadAtAKeySetReadingANodeOverAnyOfItsCopiesIsComputedAtTheRow
 			name: "the share computed at its id, reading the tasks alone, where they are one account's; whole where every account's"
 		},
 		box: "a copy of the share read at a region's key set, an anti-join's left rows or a filter's key set, each reading an anti-join of the tasks against that copy, its sibling or a copy of a sub-query over the share; the tasks one account's or every account's",
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/lower/shapes/keys-over.test.ts#aShareReadAtAKeySetReadingANodeOverAnyOfItsCopiesIsComputedAtTheRowsBelowThatNode:-:1"
+				),
+				reason:
+					"the share read over every account's tasks, its key plan the whole arm, read as computed whole",
+				since: "2026-12-10"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
