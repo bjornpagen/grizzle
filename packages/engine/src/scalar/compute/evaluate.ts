@@ -79,7 +79,7 @@ import {
 	netValueOf,
 	netWithin
 } from "#compiler/scalar/values/net.ts"
-import { hostVariantDigest } from "#compiler/scalar/variant-digest.ts"
+import { variantImage } from "#compiler/scalar/variant-digest.ts"
 
 /**
  * Why an evaluation has no value: the precondition an operation's operands fail, which no admitted expression meets
@@ -1243,7 +1243,7 @@ const danglingExpr =
  * A variant's operation evaluated over its operands (ir/expr.ts ScalarExpr `variant`), NULL where an operand is: its
  * tag, the handle its value holds; one field of an arm, the value its arm holds there, NULL where its value holds
  * another arm, as its composite's absent attribute reads; a value of an arm, its handle and its fields, each operand one
- * field of the arm in declared order; its identity image (scalar/variant-digest.ts hostVariantDigest).
+ * field of the arm in declared order; its identity image (scalar/variant-digest.ts variantImage).
  */
 const variantExpr = (
 	expr: TableExprOf<"variant">,
@@ -1261,9 +1261,10 @@ const variantExpr = (
 				if (base.carrier !== "variant") {
 					return refusedExpr("a digest of a variant's value")
 				}
+				const image = variantImage(base.variant)
 				return (leaves, patterns) =>
 					Result.map(subject(leaves, patterns), (v): SqlValue =>
-						v === sqlNull ? sqlNull : hostVariantDigest(base.variant, hostOf("variant", v))
+						v === sqlNull ? sqlNull : image(hostOf("variant", v))
 					)
 			})
 		case "tag":

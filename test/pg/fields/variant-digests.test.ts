@@ -103,8 +103,8 @@ export const aVariantsImageOfEveryArmTypeIsPostgreSQLsAndItsIdentity = property.
 	kills: [
 		{
 			file: "packages/engine/src/scalar/variant-digest.ts",
-			original: "\t\t\t\t\t\t.toSorted(compareCodePoints)\n",
-			replacement: "",
+			original: "Array.from(members).toSorted(compareCodePoints)",
+			replacement: "Array.from(members)",
 			why: "A set's image reads its members in the order its value lists them, so two equal sets image apart, and the host's image of one is not PostgreSQL's."
 		},
 		{

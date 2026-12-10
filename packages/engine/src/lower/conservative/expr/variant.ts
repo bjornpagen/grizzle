@@ -97,10 +97,6 @@ const elseBytes = (x: Expr): Expr =>
 const bytesLiteral = (digest: Sha256): Expr =>
 	digestOfHex(lit.text(Sha256.toHex(digest), types.text))
 
-/** A float type's carrier, a real's or a double's. */
-const floatOf = (type: ScalarType): "float4" | "float8" =>
-	baseOf(type).carrier === "float4" ? "float4" : "float8"
-
 /** The image of one present field `x` of image `part` (scalar/variant-digest.ts): its fixed-width bytes. */
 const fieldImage = (part: DigestPart, x: Expr, type: ScalarType, names: PhysicalNames): Expr => {
 	switch (part) {
@@ -112,12 +108,14 @@ const fieldImage = (part: DigestPart, x: Expr, type: ScalarType, names: Physical
 			return call("int4send", [x])
 		case "int8":
 			return call("int8send", [x])
-		case "float":
-			return call("int8send", [floatImage(x, floatOf(type))])
+		case "float4":
+		case "float8":
+			return call("int8send", [floatImage(x, part)])
 		case "text":
 			return qualifiedCall(names.library("textDigest"), [x])
 		case "integer":
-		case "network":
+		case "inet":
+		case "cidr":
 			return qualifiedCall(names.library("textDigest"), [cast(x, types.text)])
 		case "sha256":
 			return x

@@ -39,18 +39,17 @@
  *
  * PostgreSQL computes it as `sha256(CASE (x)."tag" WHEN <code> THEN '\x<the handle's digest>'::bytea || <each field's
  * image> … END)` (lower/conservative/expr/variant.ts), every function IMMUTABLE, so the image stands in a generated
- * column, a check and a query; the host computes the same bytes (hostVariantDigest), a generated field's fill and a
+ * column, a check and a query; the host computes the same bytes (variantImage), a generated field's fill and a
  * caller's digest of a value it holds (domain/digest.ts variantDigestOf, the domain entry's digestOf).
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
-import { isRecord } from "#compiler/core/record.ts"
-import { type CalendarDate, dayNumber, toCalendarDate } from "#compiler/ir/date.ts"
+import { type CalendarDate, dayNumber } from "#compiler/ir/date.ts"
 import { baseOf, type ScalarType, type VariantInfo } from "#compiler/ir/scalar.ts"
 import { floatBits } from "#compiler/scalar/compute/float.ts"
-import { Numeric } from "#compiler/scalar/values/decimal.ts"
-import type { VariantValue } from "#compiler/scalar/values/identity.ts"
+import { hostOf, type VariantValue } from "#compiler/scalar/values/identity.ts"
 import { netShow } from "#compiler/scalar/values/net.ts"
+import type { RangeValue } from "#compiler/scalar/values/range.ts"
 import { Sha256 } from "#compiler/scalar/values/sha256.ts"
 
 /** How a field of an arm is imaged (the module's table), by its base carrier. */
@@ -59,7 +58,8 @@ export type DigestPart =
 	| "int2"
 	| "int4"
 	| "int8"
-	| "float"
+	| "float4"
+	| "float8"
 	| "integer"
 	| "decimal"
 	| "text"
@@ -67,7 +67,8 @@ export type DigestPart =
 	| "code"
 	| "uuid"
 	| "date"
-	| "network"
+	| "inet"
+	| "cidr"
 	| "bits"
 	| "range4"
 	| "range8"
@@ -83,7 +84,8 @@ export const imageReadsTextDigest: { readonly [P in DigestPart]: boolean } = {
 	int2: false,
 	int4: false,
 	int8: false,
-	float: false,
+	float4: false,
+	float8: false,
 	integer: true,
 	decimal: true,
 	text: true,
@@ -91,7 +93,8 @@ export const imageReadsTextDigest: { readonly [P in DigestPart]: boolean } = {
 	code: false,
 	uuid: false,
 	date: false,
-	network: true,
+	inet: true,
+	cidr: true,
 	bits: false,
 	range4: false,
 	range8: false,
@@ -111,22 +114,20 @@ export const digestPartOf = (t: ScalarType): DigestPart => {
 		case "int2":
 		case "int4":
 		case "int8":
+		case "float4":
+		case "float8":
 		case "text":
 		case "sha256":
 		case "code":
 		case "uuid":
 		case "date":
+		case "inet":
+		case "cidr":
 		case "bits":
 		case "range4":
 		case "range8":
 		case "rangeDate":
 			return carrier
-		case "float4":
-		case "float8":
-			return "float"
-		case "inet":
-		case "cidr":
-			return "network"
 		case "bytes":
 		case "exactMoney":
 		case "money":
@@ -157,50 +158,50 @@ const bigEndian = (value: bigint, width: number): Uint8Array => {
 	return out
 }
 
-/** The image of one field's host value, of image `part`. */
-const fieldImage = (part: DigestPart, value: unknown): Uint8Array => {
+/**
+ * The image of a field of an arm of type `t` (the module's table), of its host value: the value narrowed once to its
+ * part's host type (scalar/values/identity.ts hostOf, a carrier's, an integer numeric's the exact integer's bigint), then
+ * imaged by the one function the part names, each total over its host values.
+ */
+const fieldImageOf = (t: ScalarType): ((value: unknown) => Uint8Array) => {
+	const part = digestPartOf(t)
 	switch (part) {
 		case "bool":
-			return Uint8Array.of(value === true ? 1 : 0)
+			return (value) => Uint8Array.of(hostOf("bool", value) ? 1 : 0)
 		case "int2":
-			return bigEndian(BigInt(Number(value)), 2)
+			return (value) => bigEndian(BigInt(hostOf("int2", value)), 2)
 		case "int4":
-			return bigEndian(BigInt(Number(value)), 4)
+			return (value) => bigEndian(BigInt(hostOf("int4", value)), 4)
 		case "int8":
-			return bigEndian(typeof value === "bigint" ? value : BigInt(Number(value)), 8)
-		case "float":
-			return bigEndian(floatBits(Number(value)), 8)
+			return (value) => bigEndian(hostOf("int8", value), 8)
+		case "float4":
+		case "float8":
+			return (value) => bigEndian(floatBits(hostOf(part, value)), 8)
 		case "integer":
-			return textImage(
-				typeof value === "bigint" ? value.toString() : defectOf("an exact integer's bigint")
-			)
-		case "text": {
-			const digest = Sha256.ofText(String(value))
-			if (!digest.ok) {
-				defect("an admitted text is well formed")
-			}
-			return digest.value
-		}
-		case "sha256":
-			return value instanceof Uint8Array ? value : defectOf("a digest's bytes")
-		case "code":
-			return handleDigest(String(value))
+			return (value) => textImage(hostOf("exactInteger", value).toString())
 		case "decimal":
-			return textImage(value instanceof Numeric ? value.toString() : defectOf("a Numeric"))
+			return (value) => textImage(hostOf("numeric", value).toString())
+		case "text":
+			return (value) => textImage(hostOf("text", value))
+		case "sha256":
+			return (value) => hostOf("sha256", value)
+		case "code":
+			return (value) => handleDigest(hostOf("code", value))
 		case "uuid":
-			return uuidBytes(String(value))
+			return (value) => uuidBytes(hostOf("uuid", value))
 		case "date":
-			return dateImage(String(value))
-		case "network":
-			return textImage(netShow(String(value)))
+			return (value) => dateImage(hostOf("date", value))
+		case "inet":
+		case "cidr":
+			return (value) => textImage(netShow(hostOf(part, value)))
 		case "bits":
-			return membersImage(value)
+			return (value) => membersImage(hostOf("bits", value))
 		case "range4":
-			return rangeImage(value, (x) => bigEndian(BigInt(Number(x)), 4))
+			return (value) => endpointsImage(hostOf("range4", value), (x) => bigEndian(BigInt(x), 4))
 		case "range8":
-			return rangeImage(value, (x) => bigEndian(typeof x === "bigint" ? x : BigInt(Number(x)), 8))
+			return (value) => endpointsImage(hostOf("range8", value), (x) => bigEndian(x, 8))
 		case "rangeDate":
-			return rangeImage(value, (x) => dateImage(String(x)))
+			return (value) => endpointsImage(hostOf("rangeDate", value), dateImage)
 	}
 }
 
@@ -212,36 +213,20 @@ const uuidBytes = (text: string): Uint8Array => {
 	)
 }
 
-/** An admitted date's text, a calendar date: its admission read it as one (ir/date.ts toCalendarDate). */
-const calendarDateOf = (text: string): CalendarDate => {
-	const date = toCalendarDate(text)
-	return date.ok ? date.value : defectOf("a calendar date")
-}
-
 /** PostgreSQL's epoch of dates, 2000-01-01, from which date_send counts its days. */
-const dateEpochDay = dayNumber(calendarDateOf("2000-01-01"))
+const dateEpochDay = dayNumber("2000-01-01")
 
 /** A date's 4 bytes, date_send's: its days from 2000-01-01, most significant first. */
-const dateImage = (date: string): Uint8Array =>
-	bigEndian(BigInt(dayNumber(calendarDateOf(date)) - dateEpochDay), 4)
+const dateImage = (date: CalendarDate): Uint8Array =>
+	bigEndian(BigInt(dayNumber(date) - dateEpochDay), 4)
 
 /** A set's image: the SHA-256 of its members' handles' digests, in code point order of the handles. */
-const membersImage = (value: unknown): Uint8Array =>
-	value instanceof Set
-		? Sha256.ofBytes(
-				concatBytes(
-					Array.from(value, String)
-						.toSorted(compareCodePoints)
-						.map((handle) => handleDigest(handle))
-				)
-			)
-		: defectOf("a set of handles")
+const membersImage = (members: ReadonlySet<string>): Uint8Array =>
+	Sha256.ofBytes(concatBytes(Array.from(members).toSorted(compareCodePoints).map(handleDigest)))
 
 /** A range's image: its start's then its end's, each by its endpoint's image. */
-const rangeImage = (value: unknown, endpoint: (x: unknown) => Uint8Array): Uint8Array =>
-	isRecord(value)
-		? concatBytes([endpoint(value["start"]), endpoint(value["end"])])
-		: defectOf("a range's endpoints")
+const endpointsImage = <E>(range: RangeValue<E>, endpoint: (x: E) => Uint8Array): Uint8Array =>
+	concatBytes([endpoint(range.start), endpoint(range.end)])
 
 /** The bytes of `parts`, one after another. */
 const concatBytes = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
@@ -263,20 +248,37 @@ const textImage = (text: string): Uint8Array => {
 	return digest.value
 }
 
-const defectOf = (what: string): never => {
-	defect(`a variant field's host value is ${what}`)
+/** One arm's image: its handle's digest, then each of its fields' images, by name, in declared order. */
+interface ArmImage {
+	readonly digest: Sha256
+	readonly fields: ReadonlyArray<{
+		readonly name: string
+		readonly image: (value: unknown) => Uint8Array
+	}>
 }
 
-/** The identity image of `value`, a value of `variant` (the module's definition), as PostgreSQL computes it. */
-export const hostVariantDigest = (variant: VariantInfo, value: VariantValue): Sha256 => {
-	const arm = variant.arms.find((a) => a.handle === value.tag)
-	if (arm === undefined) {
-		defect(`an admitted value's arm ${value.tag} is an arm of variant ${variant.name}`)
-	}
-	return Sha256.ofBytes(
-		concatBytes([
-			handleDigest(arm.handle),
-			...arm.fields.map((f) => fieldImage(digestPartOf(f.type), value[f.name]))
+/**
+ * The identity image of `variant`'s values (the module's definition), as PostgreSQL computes it: its plan built once,
+ * each arm's handle digest and each field's image by its type (fieldImageOf), then each value of the variant, an
+ * admitted one (hostOf "variant"), imaged by its arm's.
+ */
+export const variantImage = (variant: VariantInfo): ((value: VariantValue) => Sha256) => {
+	const arms = new Map<string, ArmImage>(
+		variant.arms.map((arm) => [
+			arm.handle,
+			{
+				digest: handleDigest(arm.handle),
+				fields: arm.fields.map((f) => ({ name: f.name, image: fieldImageOf(f.type) }))
+			}
 		])
 	)
+	return (value) => {
+		const arm = arms.get(value.tag)
+		if (arm === undefined) {
+			return defect(`an admitted value's arm ${value.tag} is an arm of variant ${variant.name}`)
+		}
+		return Sha256.ofBytes(
+			concatBytes([arm.digest, ...arm.fields.map((f) => f.image(value[f.name]))])
+		)
+	}
 }

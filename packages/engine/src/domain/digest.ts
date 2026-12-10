@@ -12,12 +12,12 @@ import { baseOf } from "#compiler/ir/scalar.ts"
 import { describeFieldOrThrow } from "#compiler/scalar/registry.ts"
 import { hostOf } from "#compiler/scalar/values/identity.ts"
 import type { Sha256 } from "#compiler/scalar/values/sha256.ts"
-import { hostVariantDigest } from "#compiler/scalar/variant-digest.ts"
+import { variantImage } from "#compiler/scalar/variant-digest.ts"
 
 /**
  * The identity image of `variant`'s values: a value read as the variant's column holds it, by the check a parse reads
  * it by (domain/parser.ts fieldCheckOf), its admission and its arms' checks and fields' domains, under the codes a
- * first installation of its rosters holds, then imaged as PostgreSQL images it (hostVariantDigest), which reads
+ * first installation of its rosters holds, then imaged as PostgreSQL images it (variantImage, its plan built once), which reads
  * handles, never codes; or its refusal for a value its column refuses, which no row holds, the codec's fault or its
  * domain's. It mints no value, so it takes no key. A descriptor that is no variant is refused as MalformedDescription.
  */
@@ -31,8 +31,6 @@ export const variantDigestOf = (
 		throw malformedDescription(loc, "a variant, variant(name, roster, arms)")
 	}
 	const { check } = fieldCheckOf(described, loc)
-	return (value) =>
-		Result.map(check(value), (admitted) =>
-			hostVariantDigest(base.variant, hostOf("variant", admitted))
-		)
+	const image = variantImage(base.variant)
+	return (value) => Result.map(check(value), (admitted) => image(hostOf("variant", admitted)))
 }

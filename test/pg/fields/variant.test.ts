@@ -643,21 +643,21 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 		},
 		{
 			file: "packages/engine/src/lower/conservative/expr/variant.ts",
-			original: '\t\t\treturn call("int8send", [floatImage(x, floatOf(type))])\n',
+			original: '\t\t\treturn call("int8send", [floatImage(x, part)])\n',
 			replacement: '\t\t\treturn call("float8send", [x])\n',
 			why: "A float's image is its raw bits, every NaN no longer one: a NaN and its negation, whose sign bit differs, take two images."
 		},
 		{
 			file: "packages/engine/src/lower/conservative/expr/variant.ts",
-			original: '\t\t\treturn call("int8send", [floatImage(x, floatOf(type))])\n',
+			original: '\t\t\treturn call("int8send", [floatImage(x, part)])\n',
 			replacement:
-				'\t\t\treturn call("int8send", [floatImage(binary("+", x, lit.float(0, types.double)), floatOf(type))])\n',
+				'\t\t\treturn call("int8send", [floatImage(binary("+", x, lit.float(0, types.double)), part)])\n',
 			why: "A float's image is taken of the float plus 0, which IEEE 754 makes 0 of -0: a zero and its negation take one image, -0 no longer apart from 0."
 		},
 		{
 			file: "packages/engine/src/scalar/variant-digest.ts",
-			original: "\t\t\treturn bigEndian(floatBits(Number(value)), 8)\n",
-			replacement: "\t\t\treturn bigEndian(floatBits(Number(value) + 0), 8)\n",
+			original: "\t\t\treturn (value) => bigEndian(floatBits(hostOf(part, value)), 8)\n",
+			replacement: "\t\t\treturn (value) => bigEndian(floatBits(hostOf(part, value) + 0), 8)\n",
 			why: "The host images a float by its plain IEEE value, which makes 0 of -0: a cell of -0 takes 0's image on the host, where PostgreSQL's digest holds it apart."
 		}
 	]
