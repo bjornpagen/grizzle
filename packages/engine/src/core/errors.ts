@@ -1966,6 +1966,7 @@ export const valueFaultWords = [
 	"textType",
 	"textNul",
 	"textSurrogate",
+	"textNotNfc",
 	"byteaType",
 	"byteaLength",
 	"byteaCollision",

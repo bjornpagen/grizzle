@@ -92,14 +92,14 @@ export const orderOf = <A>(
 
 /**
  * Text at the boundary every host text passes (core/text.ts validateText): live well-formed text of any
- * plane, NUL-free, or that text with a NUL or an unpaired surrogate planted at a drawn position, or a value of another
+ * plane in NFC, NUL-free, or that text with a NUL, an unpaired surrogate or a scalar in no NFC planted at a drawn position, or a value of another
  * kind (a wild value). PostgreSQL text holds neither NUL nor a lone surrogate, and a host that wrote one through
  * TextEncoder would store U+FFFD instead, a silently different value.
  */
 type PlantedString =
 	| { readonly kind: "live"; readonly value: string }
 	| {
-			readonly kind: "nul" | "lone high" | "lone low" | "reversed pair"
+			readonly kind: "nul" | "lone high" | "lone low" | "reversed pair" | "not nfc"
 			readonly value: string
 			readonly at: "first" | "middle" | "last"
 	  }
@@ -121,13 +121,17 @@ export const plantedFault = (t: PlantedText): ValueFault | undefined =>
 			? "textType"
 			: t.kind === "nul"
 				? "textNul"
-				: "textSurrogate"
+				: t.kind === "not nfc"
+					? "textNotNfc"
+					: "textSurrogate"
 
 const plants = {
 	nul: "\u0000",
 	"lone high": "\ud83d",
 	"lone low": "\ude00",
-	"reversed pair": "\ude00\ud83d"
+	"reversed pair": "\ude00\ud83d",
+	/** ANGSTROM SIGN, whose NFC is U+00C5: in no NFC wherever it stands (UAX #15 NFC_Quick_Check=No). */
+	"not nfc": "\u212b"
 } as const
 
 /**
@@ -143,13 +147,16 @@ const scalar: Gen<string> = oneOf([
 	codePoint(0x1_00_00, 0x10_ff_ff)
 ])
 
-const wellFormed: Gen<string> = string(scalar, { min: 0, max: 12 })
+/** Live text: drawn scalars in NFC, the one form a storable text is in (core/text.ts validateText). */
+const wellFormed: Gen<string> = map(string(scalar, { min: 0, max: 12 }), Str.normalize("NFC"))
 
 export const plantedStringGen: Gen<PlantedString> = oneOf([
 	map(wellFormed, (value): PlantedString => ({ kind: "live", value })),
 	(source): PlantedString => {
 		const text = source.draw(wellFormed)
-		const kind = source.draw(element(["nul", "lone high", "lone low", "reversed pair"] as const))
+		const kind = source.draw(
+			element(["nul", "lone high", "lone low", "reversed pair", "not nfc"] as const)
+		)
 		/** A position between two scalars, so a planted surrogate never completes a pair already there. */
 		const scalars = Array.from(text)
 		const i = source.draw(int(0, scalars.length))
@@ -188,7 +195,7 @@ export const plantedTextGen: Gen<PlantedText> = oneOf([
 export type PlantedFeature =
 	| "live"
 	| "not a string"
-	| `${"nul" | "lone high" | "lone low" | "reversed pair"} ${"first" | "middle" | "last"}`
+	| `${"nul" | "lone high" | "lone low" | "reversed pair" | "not nfc"} ${"first" | "middle" | "last"}`
 
 export const plantedFeature = (t: PlantedText): PlantedFeature =>
 	t.kind === "live" || t.kind === "not a string" ? t.kind : `${t.kind} ${t.at}`

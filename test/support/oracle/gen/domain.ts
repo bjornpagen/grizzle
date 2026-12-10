@@ -669,7 +669,8 @@ const rawClasses: Readonly<Record<Exclude<GenCarrier, "code">, Classes>> = {
  * for them, so shrinking a class index moves away from them: wide numerics and the smallest scale steps; float
  * subnormals, the smallest normal, ±MAX, and non-dyadic values whose IEEE sums depend on their order (0.1, 0.3, ±1e20
  * beside 1); money at and a few steps from its int8 bounds, whose sums leave money's range in some order but not in
- * total; combining-only, zero-width and right-to-left text.
+ * total; combining-only, zero-width and right-to-left text, and a letter with a mark of no precomposed form (q́), each
+ * in NFC as every stored text is (core/text.ts validateText).
  */
 const edgeClasses: Readonly<Partial<Record<Exclude<GenCarrier, "code">, Classes>>> = {
 	numeric: [
@@ -703,7 +704,7 @@ const edgeClasses: Readonly<Partial<Record<Exclude<GenCarrier, "code">, Classes>
 		cash(-(2n ** 62n) - 1n),
 		cash(-1n)
 	],
-	text: [text("\u0301"), text("\u200B"), text("\u05D0\u05D1"), text("\u200F"), text("a\u0301")]
+	text: [text("\u0301"), text("\u200B"), text("\u05D0\u05D1"), text("\u200F"), text("q\u0301")]
 }
 
 /** The values of the Code domain's refined text: one or two of a, b and c. */

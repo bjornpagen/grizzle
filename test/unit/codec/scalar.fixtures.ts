@@ -101,14 +101,17 @@ const writtenDateRange: Gen<Written> = (source) => {
 	return { value: { start, end }, text: `[${start},${end})` }
 }
 
-/** Text PostgreSQL stores: no NUL and no lone surrogate. */
-const storableText = string(
-	weighted([
-		[1, codePoint(0x20, 0x7e)],
-		[1, codePoint(0xa0, 0xd7_ff)],
-		[1, codePoint(0xe0_00, 0x10_ffff)]
-	]),
-	{ min: 0, max: 12 }
+/** Text grizzle stores: no NUL, no lone surrogate, in NFC. */
+const storableText = map(
+	string(
+		weighted([
+			[1, codePoint(0x20, 0x7e)],
+			[1, codePoint(0xa0, 0xd7_ff)],
+			[1, codePoint(0xe0_00, 0x10_ffff)]
+		]),
+		{ min: 0, max: 12 }
+	),
+	Str.normalize("NFC")
 )
 
 const intWritten = (min: number, max: number): Gen<Written> =>

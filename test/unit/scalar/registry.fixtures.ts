@@ -88,6 +88,7 @@ import {
 import { scalarOf as registryTypeOf, undeclared } from "#test/support/fixtures/ir/scalar.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { referencePatterns } from "#test/support/oracle/reference/evaluate.ts"
+import { isStorableText } from "#test/support/storable.ts"
 import type { DescriptorSketch } from "#test/support/unit/scalar/support.ts"
 import { numericTextGen, plantedStringGen } from "#test/support/unit/values/support.ts"
 
@@ -851,11 +852,9 @@ export const literalCases: Arr.NonEmptyReadonlyArray<LiteralCase> = [
 		carrier: "text",
 		type: scalarOf(str.regex("^.*$", "su")),
 		live: map(plantedStringGen, (t) => t.value),
-		/** Storable text: no NUL, no lone surrogate. */
+		/** Storable text: no NUL, no lone surrogate, in NFC. */
 		judge: (value) =>
-			typeof value === "string" && !Str.includes("\u0000")(value) && value.isWellFormed()
-				? literalOf(value)
-				: someFault
+			typeof value === "string" && isStorableText(value) ? literalOf(value) : someFault
 	},
 	{
 		carrier: "closed handle",

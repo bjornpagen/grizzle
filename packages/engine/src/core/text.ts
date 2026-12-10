@@ -11,13 +11,47 @@ import { compareStrings, inOrder, listOrder } from "#compiler/core/order.ts"
  * Storable text: what PostgreSQL text can hold, and the orders of texts that spell lists of them, under the fixed
  * C.UTF-8 collation whose code points and order are @bjornpagen/grizzle-text's (text.ts).
  *
- * At every input boundary NUL and unpaired UTF-16 surrogates are refused, never replaced: PostgreSQL text cannot hold
- * U+0000, and a lone surrogate is no Unicode scalar, so a UTF-8 encoder would silently substitute U+FFFD for it. A
- * declared name is storable text too (ir/desc.ts), so the rule lives below every layer that states one.
- *
- * A text value: a string with no NUL and no unpaired surrogate, so a well-formed one (grizzle-text WellFormedText).
+ * At every input boundary NUL, unpaired UTF-16 surrogates and text in no Unicode Normalization Form C are refused,
+ * never replaced or rewritten: PostgreSQL text cannot hold U+0000; a lone surrogate is no Unicode scalar, so a UTF-8
+ * encoder would silently substitute U+FFFD for it; and a text not in NFC spells, in another sequence of scalars, a text
+ * one in NFC spells, so two equal-looking texts would be two keys (CONTRIBUTING "Settled decisions (do not reopen)",
+ * its entry "Text is NFC: refused otherwise, never normalized"). A declared name is storable text too (ir/desc.ts), so
+ * the rule lives below every layer that states one.
  */
-export const validateText = (value: unknown): Result.Result<WellFormedText, ValueFault> => {
+
+declare const storableBrand: unique symbol
+
+/**
+ * A text PostgreSQL text holds as grizzle stores it: well-formed (grizzle-text WellFormedText), no NUL, and in NFC.
+ * Minted by `validateText` alone, the one check of it. Not closed under concatenation (NFC is not), so a text composed
+ * of storable texts is well-formed, never storable until checked.
+ */
+export type StorableText = WellFormedText & { readonly [storableBrand]: true }
+
+/**
+ * The first code point a text can hold that may leave it in no NFC (Unicode 16, UAX #15 NFC_Quick_Check): U+0300,
+ * COMBINING GRAVE ACCENT, the first combining mark. Every code point below it is NFC_Quick_Check=Yes with canonical
+ * combining class 0, so a text all of whose code units are below it is in NFC, read without normalizing it.
+ *
+ * @formatConstant UAX #15: no code point below U+0300 is NFC_Quick_Check=No or Maybe, or has a nonzero combining class
+ */
+const firstNfcSensitiveUnit = 0x300
+
+/**
+ * Whether a well-formed text is in NFC: at once where every code unit is below U+0300 (firstNfcSensitiveUnit), else by
+ * its NFC being itself (String.prototype.normalize, never written back).
+ */
+const isNfc = (text: string): boolean => {
+	for (let i = 0; i < text.length; i++) {
+		if (text.charCodeAt(i) >= firstNfcSensitiveUnit) {
+			return text.normalize("NFC") === text
+		}
+	}
+	return true
+}
+
+/** The storable text a value is (`StorableText`): refused where it is no string, holds NUL or a lone surrogate, or is in no NFC. */
+export const validateText = (value: unknown): Result.Result<StorableText, ValueFault> => {
 	if (typeof value !== "string") {
 		return Result.err("textType")
 	}
@@ -27,10 +61,16 @@ export const validateText = (value: unknown): Result.Result<WellFormedText, Valu
 	if (!isWellFormedText(value)) {
 		return Result.err("textSurrogate")
 	}
-	return Result.ok(value)
+	if (!isNfc(value)) {
+		return Result.err("textNotNfc")
+	}
+	return Result.ok(storable(value))
 }
 
-export const isValidText = (value: unknown): value is WellFormedText => validateText(value).ok
+/** The one mint of `StorableText`, `validateText`'s, past its checks. */
+const storable = nominal<WellFormedText, StorableText>()
+
+export const isValidText = (value: unknown): value is StorableText => validateText(value).ok
 
 /**
  * A text grizzle holds, proved well-formed (grizzle-text WellFormedText) by grizzle-text's one proof of a text's form

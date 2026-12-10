@@ -26,6 +26,7 @@ import { query, relation, schema, range, str, unit, v, bool, int4, int8 } from "
 import { Id } from "#test/support/ids.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
+import { isStorableText } from "#test/support/storable.ts"
 
 /** The label's pattern: the one field of Typed whose type refines its base, a text, by a pattern. */
 const labelPattern = "^[a-z]{0,8}$"
@@ -160,8 +161,7 @@ export const outsideLabelPattern = (c: EncodingCase, value: unknown): boolean =>
 	c.form === "parameter" &&
 	c.field === "label" &&
 	typeof value === "string" &&
-	!Str.includes("\u0000")(value) &&
-	value.isWellFormed() &&
+	isStorableText(value) &&
 	!regex(labelPattern, "u").test(value)
 
 /** The fault the codecs' vocabulary names for each field's invalid class (scalar/values/fault.ts): the oracle. */

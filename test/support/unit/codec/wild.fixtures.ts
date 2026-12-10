@@ -23,7 +23,7 @@ import {
 	type WildKind
 } from "@bjornpagen/testing/lsw"
 import { bigint, double, float, uuid } from "@bjornpagen/testing/values"
-import { Array as Arr, DateTime, Option, Record } from "effect"
+import { Array as Arr, DateTime, Option, Record, String as Str } from "effect"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
 import type { CodecFault, ValueFault } from "#compiler/core/errors.ts"
@@ -215,13 +215,16 @@ export const written: { readonly [C in WrittenCarrier]: Arr.NonEmptyReadonlyArra
 		{
 			label: "text",
 			type: { carrier: "text", text: "wildcard", caps: capabilitiesOf("text") },
-			live: string(
-				weighted([
-					[1, codePoint(0x20, 0x7e)],
-					[1, codePoint(0xa0, 0xd7_ff)],
-					[1, codePoint(0xe0_00, 0x10_ffff)]
-				]),
-				{ min: 0, max: 10 }
+			live: map(
+				string(
+					weighted([
+						[1, codePoint(0x20, 0x7e)],
+						[1, codePoint(0xa0, 0xd7_ff)],
+						[1, codePoint(0xe0_00, 0x10_ffff)]
+					]),
+					{ min: 0, max: 10 }
+				),
+				Str.normalize("NFC")
 			)
 		}
 	],

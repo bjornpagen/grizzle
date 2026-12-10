@@ -25,6 +25,7 @@ import type { FunctionVolatility } from "#compiler/core/function.ts"
 import type { IdentityValue } from "#compiler/core/identity.ts"
 import { ExprId, type NodeId, type ParamId } from "#compiler/core/ids.ts"
 import { type Comparator, compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
+import { isValidText } from "#compiler/core/text.ts"
 import {
 	belowPowerOfTen,
 	type CanonicalFloat,
@@ -1042,11 +1043,6 @@ const isUuidText = (text: string): boolean =>
 	Array.from(text).every((ch, i) => (uuidHyphens.has(i) ? ch === "-" : isLowerHex(ch)))
 
 /**
- * Host text grizzle can store: well-formed UTF-16 (no lone surrogate) and no NUL, which PostgreSQL text cannot hold.
- */
-const isStorableText = (text: string): boolean => text.isWellFormed() && !text.includes("\u0000")
-
-/**
  * A range literal's range text, `[start,end)`, as its type's range input reads it: its integers, or over dates the
  * dates its day numbers are.
  */
@@ -1257,7 +1253,9 @@ export const literalProblem = (literal: TypedLiteral, outer: ScalarType): string
 			if (carrier !== "text") {
 				return `a text literal is not a ${carrier} value`
 			}
-			return isStorableText(literal.value) ? undefined : "text is well-formed UTF-16 without NUL"
+			return isValidText(literal.value)
+				? undefined
+				: "text is storable: well-formed, without NUL, in NFC"
 		case "uuid":
 			if (carrier !== "uuid") {
 				return `a uuid literal is not a ${carrier} value`
@@ -1334,9 +1332,9 @@ export const literalProblem = (literal: TypedLiteral, outer: ScalarType): string
 			if (carrier !== "text") {
 				return `a pattern literal is not a ${carrier} value`
 			}
-			return isStorableText(literal.value.spelling)
+			return isValidText(literal.value.spelling)
 				? undefined
-				: "a pattern's spelling is well-formed UTF-16 without NUL"
+				: "a pattern's spelling is storable: well-formed, without NUL, in NFC"
 	}
 }
 

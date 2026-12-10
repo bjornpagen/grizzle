@@ -215,7 +215,9 @@ export const hostNFAMembershipEqualsECMAScriptAcceptsNoStringThatIsNotAdmittedTe
 							return
 						}
 						c.note(plantedFeature(planted))
-						const admitted = plantedFault(planted) === undefined
+						/** A text in no NFC is the boundary's refusal (core/text.ts validateText), never a matcher's: its scalars are a text's like any other. */
+						const fault = plantedFault(planted)
+						const admitted = fault === undefined || fault === "textNotNfc"
 						for (const tautology of tautologies) {
 							assert.equal(accepts(tautology, value), admitted, tautology.members[0].source)
 						}

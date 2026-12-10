@@ -180,7 +180,9 @@ export const carriers: Arr.NonEmptyReadonlyArray<Carrier> = [
 					? { fault: "textNul" }
 					: !value.isWellFormed()
 						? { fault: "textSurrogate" }
-						: { stored: value }
+						: Str.normalize("NFC")(value) !== value
+							? { fault: "textNotNfc" }
+							: { stored: value }
 	},
 	{
 		spec: { carrier: "uuid" },

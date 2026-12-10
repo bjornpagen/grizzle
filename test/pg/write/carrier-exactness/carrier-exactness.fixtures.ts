@@ -1,6 +1,6 @@
 /** What the property of carrier-exactness.test.ts reads: the carried types, a case's values, its statements. */
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { array, codePoint, element, type Gen, oneOf, string } from "@bjornpagen/testing/gen"
+import { array, codePoint, element, type Gen, map, oneOf, string } from "@bjornpagen/testing/gen"
 import { double, float } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
@@ -98,8 +98,8 @@ const realEdges = [
 
 /**
  * The texts an array's text form quotes or escapes: empty, the array's own punctuation, a backslash, a double quote,
- * whitespace at either end, NULL spelled as a text, control characters, a composed and a decomposed é, a code point
- * past the BMP, U+FFFD and U+10FFFF.
+ * whitespace at either end, NULL spelled as a text, control characters, é (composed: a text is NFC), a code point past
+ * the BMP, U+FFFD and U+10FFFF.
  */
 const textEdges = [
 	"",
@@ -118,22 +118,24 @@ const textEdges = [
 	"\u0001",
 	"(1,2)",
 	"é",
-	"é",
 	"𝔘",
 	"�",
 	"\u{10ffff}"
 ] as const
 
-/** Any text but NUL: every plane, or a spelling the array's text form quotes. */
+/** Any storable text: every plane but NUL, in NFC (core/text.ts validateText), or a spelling the array's text form quotes. */
 const anyText: Gen<string> = oneOf([
-	string(
-		oneOf([
-			codePoint(0x1, 0x7f),
-			codePoint(0x80, 0xd7ff),
-			codePoint(0xe000, 0xffff),
-			codePoint(0x1_00_00, 0x10_ff_ff)
-		]),
-		{ min: 0, max: 12 }
+	map(
+		string(
+			oneOf([
+				codePoint(0x1, 0x7f),
+				codePoint(0x80, 0xd7ff),
+				codePoint(0xe000, 0xffff),
+				codePoint(0x1_00_00, 0x10_ff_ff)
+			]),
+			{ min: 0, max: 12 }
+		),
+		Str.normalize("NFC")
 	),
 	element(textEdges)
 ])

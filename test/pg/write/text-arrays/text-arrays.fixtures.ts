@@ -93,30 +93,34 @@ const twoByteRange: Gen<string> = codePoint(0x04_00, 0x07_ff)
  * scalar ending in a scalar of U+0400 to U+07FF and a tail of up to three scalars, a run of ASCII with one scalar of
  * U+0400 to U+07FF anywhere in it, or a long run of one scalar. The underfill's lengths are not contiguous, so every
  * length of the band is drawn.
+ * Each in NFC, the one form a stored text is in (core/text.ts validateText).
  */
-const text: Gen<string> = weighted([
-	[1, constant("")],
-	[1, element(["NULL", "null", "Null"])],
-	[4, map(array(scalar, { min: 1, max: 8 }), Arr.join(""))],
-	[2, map(array(scalar, { min: 53, max: 1200 }), Arr.join(""))],
-	[
-		2,
-		(s) => {
-			const run = Str.repeat(s.draw(int(0, 1200)))(s.draw(scalar))
-			const tail = Arr.join(s.draw(array(scalar, { min: 0, max: 3 })), "")
-			return `${run}${s.draw(twoByteRange)}${tail}`
-		}
-	],
-	[
-		1,
-		(s) => {
-			const length = s.draw(int(53, 1200))
-			const at = s.draw(int(0, length - 1))
-			return `${Str.repeat(at)("a")}${s.draw(twoByteRange)}${Str.repeat(length - 1 - at)("a")}`
-		}
-	],
-	[1, map(scalar, (s) => Str.repeat(2 ** 12)(s))]
-])
+const text: Gen<string> = map(
+	weighted([
+		[1, constant("")],
+		[1, element(["NULL", "null", "Null"])],
+		[4, map(array(scalar, { min: 1, max: 8 }), Arr.join(""))],
+		[2, map(array(scalar, { min: 53, max: 1200 }), Arr.join(""))],
+		[
+			2,
+			(s) => {
+				const run = Str.repeat(s.draw(int(0, 1200)))(s.draw(scalar))
+				const tail = Arr.join(s.draw(array(scalar, { min: 0, max: 3 })), "")
+				return `${run}${s.draw(twoByteRange)}${tail}`
+			}
+		],
+		[
+			1,
+			(s) => {
+				const length = s.draw(int(53, 1200))
+				const at = s.draw(int(0, length - 1))
+				return `${Str.repeat(at)("a")}${s.draw(twoByteRange)}${Str.repeat(length - 1 - at)("a")}`
+			}
+		],
+		[1, map(scalar, (s) => Str.repeat(2 ** 12)(s))]
+	]),
+	Str.normalize("NFC")
+)
 
 /** A child's Cyrillic answer of 281 units ending in U+0400. */
 const cyrillicAnswer = `${Str.repeat(14)("Ученик выбрал ответ ")}Ѐ`
@@ -161,8 +165,12 @@ export const holdsTwoByteRange = (t: string): boolean =>
 		)
 	)
 
-/** A text's code points reversed, so a put changes every text but a palindrome's. */
-export const reversed = (t: string): string => Arr.join(Arr.reverse(Array.from(t)), "")
+/**
+ * A text's code points reversed, in NFC, the one form a stored text is in, so a put changes every text but a
+ * palindrome's and one whose reversal normalizes back to it (a pair of combining marks, which NFC orders).
+ */
+export const reversed = (t: string): string =>
+	Str.normalize("NFC")(Arr.join(Arr.reverse(Array.from(t)), ""))
 
 /** Texts in code unit order, so two reads compare as multisets. */
 export const sorted = (texts: ReadonlyArray<string>): ReadonlyArray<string> =>

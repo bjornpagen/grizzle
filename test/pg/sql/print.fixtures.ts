@@ -16,7 +16,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
 import { bigint, double, float } from "@bjornpagen/testing/values"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { AlterDefaultPrivileges, Expr, PlFunction, SqlStatement } from "#compiler/sql/ast.ts"
@@ -119,11 +119,11 @@ const grapheme: Gen<string> = oneOf([
 	])
 ])
 
-/** Texts PostgreSQL stores as they are, well-formed and without NUL: up to twelve graphemes, or code points. */
-const textGen: Gen<string> = oneOf([
-	string(grapheme, { min: 0, max: 12 }),
-	string(storedCodePoint, { min: 0, max: 12 })
-])
+/** Texts grizzle stores as they are, well-formed, without NUL and in NFC: up to twelve graphemes, or code points. */
+const textGen: Gen<string> = map(
+	oneOf([string(grapheme, { min: 0, max: 12 }), string(storedCodePoint, { min: 0, max: 12 })]),
+	Str.normalize("NFC")
+)
 
 /** A numeric's text: a sign, a whole part up to 10^30 and, or not, a fraction of 1 to 12 digits. */
 const decimalGen: Gen<string> = (source) => {

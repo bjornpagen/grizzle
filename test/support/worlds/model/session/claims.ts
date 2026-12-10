@@ -17,6 +17,7 @@ import type {
 
 import { regex } from "arkregex"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
+import { isStorableText } from "#test/support/storable.ts"
 /**
  * The claims rules of docs/access.md "Permissions" and "Security model", restated over a verified payload: a context reads its fields
  * from the payload's own top level or from the nested claim object its `claim` names; an absent claim object is no
@@ -55,9 +56,8 @@ const fitsBits = (value: bigint, bits: 16 | 32 | 64): boolean => {
 	return value >= -half && value < half
 }
 
-/** Whether a text is one PostgreSQL can hold: no NUL and no lone surrogate. */
-const isAdmittedText = (text: string): boolean =>
-	text.isWellFormed() && !Str.includes("\u0000")(text)
+/** Whether a text is one grizzle stores (test/support/storable.ts). */
+const isAdmittedText = isStorableText
 
 /**
  * One claim against its field's domain. An integer claim is read as JSON states integers: a safe-integer number, or

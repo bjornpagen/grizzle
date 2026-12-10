@@ -20,6 +20,7 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { ParamText } from "#compiler/plan/common.ts"
 import type { InputShape } from "#compiler/plan/runtime.ts"
 import { boolType, int4Type, int8Type, scalarOfSpec } from "#test/support/oracle/gen/domain.ts"
+import { isStorableText } from "#test/support/storable.ts"
 import { paramText } from "#test/support/wire.ts"
 
 /** The carriers a comparator is drawn from: each one's admission and canonical text restated below. */
@@ -69,9 +70,7 @@ const admittedText: { readonly [C in Comparator]: (value: unknown) => Option.Opt
 			? Option.some(Str.toLowerCase(value))
 			: Option.none(),
 	text: (value) =>
-		typeof value === "string" && !Str.includes("\u0000")(value) && value.isWellFormed()
-			? Option.some(value)
-			: Option.none()
+		typeof value === "string" && isStorableText(value) ? Option.some(value) : Option.none()
 }
 
 /** The values the codecs branch on: every comparator's edges, its neighbours past them, and other carriers' values. */

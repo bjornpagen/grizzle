@@ -53,6 +53,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { f } from "#test/support/fixtures/ir/desc.ts"
 import { plainType, scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { definedOpOf } from "#test/support/oracle/gen/ops.ts"
+import { isStorableText } from "#test/support/storable.ts"
 import { corruptionAims } from "#test/support/unit/ir/broken.ts"
 import { scalarTypes } from "#test/support/unit/ir/fixture.ts"
 
@@ -598,7 +599,7 @@ export const admits = (literal: TypedLiteral, outer: ScalarType): boolean => {
 		case "bool":
 			return c === "bool"
 		case "text":
-			return c === "text" && literal.value.isWellFormed() && !Str.includes("\u0000")(literal.value)
+			return c === "text" && isStorableText(literal.value)
 		case "sha256":
 			return c === "sha256"
 		case "uuid":
@@ -637,11 +638,7 @@ export const admits = (literal: TypedLiteral, outer: ScalarType): boolean => {
 			return xs.length === type.typmod.dims && norm >= cosineNormMin && norm <= cosineNormMax
 		}
 		case "pattern":
-			return (
-				c === "text" &&
-				literal.value.spelling.isWellFormed() &&
-				!Str.includes("\u0000")(literal.value.spelling)
-			)
+			return c === "text" && isStorableText(literal.value.spelling)
 	}
 }
 

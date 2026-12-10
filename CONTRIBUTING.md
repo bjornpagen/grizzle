@@ -589,6 +589,18 @@ holds this section to, member by member:
     does not matter: each states "maybe", which names no state of the domain. A variant names each state and what it
     carries; a relation of the fact holds it where it holds and nowhere else.
 
+- **Text is NFC: refused otherwise, never normalized (2026-11-28).** Every text grizzle stores is well-formed UTF-8 in
+  Unicode Normalization Form C, as it holds no NUL and no lone surrogate. A text in any other form is refused at every
+  input boundary (core/text.ts validateText, the fault `textNotNfc`; the storable-text brand `StorableText` is minted
+  there alone). grizzle never normalizes a text, at a boundary or anywhere else: a caller that holds text in another form
+  normalizes it itself, in plain sight, and bytes that must stay exactly as written are a bytea. Bjorn, verbatim,
+  2026-11-28: "all utf8 text strings should be normalized, the rule here is 'what would rob pike do'. if he thinks
+  different, then do that." Why:
+  - **One canonical form.** Two canonically equivalent texts in two forms would be two keys, two UNIQUE entries and two
+    answers to one equality; in one form, equality is canonical equivalence.
+  - **No hidden transformation.** Go keeps a string as its bytes and normalizes only by an explicit call; a boundary
+    that rewrote a caller's text would store a value other than the one written, unseen.
+
 ### Rejected rules
 
 The rules rejected on purpose live in `toolchain.config.ts`: `rejected.rules` for oxlint, and `rejected.diagnostics` for

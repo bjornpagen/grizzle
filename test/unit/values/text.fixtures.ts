@@ -130,7 +130,7 @@ export type TupleFeature =
 	| "an escaped unit where they differ"
 	| "a unit past the surrogates against an astral scalar where they differ"
 
-export const kinds = ["nul", "lone high", "lone low", "reversed pair"] as const
+export const kinds = ["nul", "lone high", "lone low", "reversed pair", "not nfc"] as const
 
 export const positions = ["first", "middle", "last"] as const
 

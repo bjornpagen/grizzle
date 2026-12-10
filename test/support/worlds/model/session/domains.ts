@@ -1,4 +1,4 @@
-import { Array as Arr, Number as Num, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Number as Num, Record as Rec } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import { isRange } from "#test/support/laws/model.ts"
 import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
@@ -13,6 +13,7 @@ import type {
 } from "#test/support/worlds/model/types.ts"
 
 import { regex } from "arkregex"
+import { isStorableText } from "#test/support/storable.ts"
 /**
  * A domain PostgreSQL installs as a DOMAIN whose CHECK is a law of its own: a domain keeps its integers in
  * [min, max], a refined text its pattern.
@@ -68,7 +69,7 @@ const domainFault = (
 			if (typeof value !== "string") {
 				return typeFault
 			}
-			if (!value.isWellFormed() || Str.includes("\u0000")(value)) {
+			if (!isStorableText(value)) {
 				return unholdableFault
 			}
 			return domain.matcher.test(value) ? undefined : { kind: "check", domain }

@@ -274,6 +274,8 @@ const valueFaults: { readonly [F in ValueFault]: string } = {
 	textType: "a string",
 	textNul: "text without NUL: PostgreSQL text cannot store U+0000",
 	textSurrogate: "well-formed text: an unpaired UTF-16 surrogate is not a Unicode scalar",
+	textNotNfc:
+		"text in Unicode Normalization Form C (NFC): grizzle refuses text in any other form and never normalizes it",
 	byteaType: "bytea: a Uint8Array",
 	byteaLength: `bytes one bytea holds: at most ${byteaMaxLength} bytes`,
 	byteaChanged:

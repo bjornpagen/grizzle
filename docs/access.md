@@ -393,8 +393,8 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
   the token's JSON text (so a key the token repeats is `verify`'s to refuse), through the contexts' fields, and reads
   its top-level `exp` as the `Db`'s expiry for every role, refusing any `exp` that is no finite number of seconds as
   `ExpiryRefused` at stage `token`. A present
-  claim object missing a field or holding a value its field's encoder refuses (a text holding NUL or a lone surrogate
-  among them) is refused at stage `token`, on the host. A claim's pattern or domain is PostgreSQL's to judge, by the
+  claim object missing a field or holding a value its field's encoder refuses (a text holding NUL or a lone surrogate,
+  or in no NFC, among them) is refused at stage `token`, on the host. A claim's pattern or domain is PostgreSQL's to judge, by the
   field's domain, where a statement reads the claim: a claim it refuses fails that call with the server's
   `ServerError`. The transaction's entered claims hold the decoded claims, one member per context that has a row,
   `{"<Context>":{"<field>":"<text>"}}`, each holding exactly its context's fields as JSON strings. They never hold the

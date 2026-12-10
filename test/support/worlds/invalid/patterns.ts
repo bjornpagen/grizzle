@@ -1,4 +1,5 @@
 import { Array as Arr, String as Str } from "effect"
+import { isStorableText } from "#test/support/storable.ts"
 import { knownNonEmpty } from "#test/support/worlds/generate/domain.ts"
 import type { TextDomain } from "#test/support/worlds/model/text.ts"
 
@@ -22,7 +23,6 @@ type EdgeKind =
 	| "shortened"
 	| "lengthened"
 	| "lookalike"
-	| "decomposed"
 	| "zero-width"
 	| "combining-mark"
 	| "carriage-return"
@@ -51,7 +51,11 @@ const lookalike = (s: string): string => {
 	return `${s}а`
 }
 
-/** The edge strings of one admitted string: each a small departure a pattern's anchors, classes or bounds decide. */
+/**
+ * The edge strings of one admitted string: each a small departure a pattern's anchors, classes or bounds decide, and
+ * each a storable text (test/support/storable.ts), so an edge a pattern refuses is refused by its pattern alone, never as
+ * a text grizzle cannot store (a combining mark that composes with the string's last letter leaves it in no NFC).
+ */
 const edgesOf = (s: string): ReadonlyArray<readonly [EdgeKind, string]> => [
 	["empty", ""],
 	["trailing-newline", `${s}\n`],
@@ -63,7 +67,6 @@ const edgesOf = (s: string): ReadonlyArray<readonly [EdgeKind, string]> => [
 	["shortened", Arr.join(Arr.fromIterable(s).slice(0, -1), "")],
 	["lengthened", `${s}${Arr.fromIterable(s).at(-1) ?? "a"}`],
 	["lookalike", lookalike(s)],
-	["decomposed", Str.normalize("NFD")(`${s}é`)],
 	["zero-width", `${s}​`],
 	["combining-mark", `${s}́`],
 	["carriage-return", `${s}\r\n`],
@@ -77,8 +80,9 @@ const edgesOf = (s: string): ReadonlyArray<readonly [EdgeKind, string]> => [
  */
 export const patternEdges = (text: TextDomain): Arr.NonEmptyReadonlyArray<PatternEdge> => {
 	const compiled = regex.as(text.pattern, text.flags)
-	const all: ReadonlyArray<readonly [EdgeKind, string]> = Arr.flatMap(text.pool, (s: string) =>
-		edgesOf(s)
+	const all: ReadonlyArray<readonly [EdgeKind, string]> = Arr.filter(
+		Arr.flatMap(text.pool, (s: string) => edgesOf(s)),
+		([, value]) => isStorableText(value)
 	)
 	const edges = Arr.dedupeWith(all, (a, b) => a[1] === b[1])
 	return knownNonEmpty(

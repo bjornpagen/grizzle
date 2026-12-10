@@ -587,15 +587,18 @@ export const everyType: ReadonlyArray<{
 	{
 		name: "text",
 		type: codecTypes.text,
-		/** Text PostgreSQL stores, no NUL and no lone surrogate, with array_in's syntax characters among it. */
-		value: string(
-			weighted([
-				[2, element(['"', "\\", ",", "{", "}", " ", "N", "U", "L"])],
-				[2, codePoint(0x20, 0x7e)],
-				[1, codePoint(0xa0, 0xd7_ff)],
-				[1, codePoint(0xe0_00, 0x10_ffff)]
-			]),
-			{ min: 0, max: 6 }
+		/** Text grizzle stores, no NUL, no lone surrogate and in NFC, with array_in's syntax characters among it. */
+		value: map(
+			string(
+				weighted([
+					[2, element(['"', "\\", ",", "{", "}", " ", "N", "U", "L"])],
+					[2, codePoint(0x20, 0x7e)],
+					[1, codePoint(0xa0, 0xd7_ff)],
+					[1, codePoint(0xe0_00, 0x10_ffff)]
+				]),
+				{ min: 0, max: 6 }
+			),
+			Str.normalize("NFC")
 		)
 	},
 	{

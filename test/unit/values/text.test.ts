@@ -1,8 +1,9 @@
 /**
  * Text at the host boundary and its orders (core/text.ts).
  *
- * - Validation: validateText admits exactly the well-formed, NUL-free strings, and refuses a planted NUL, a lone
- *   surrogate of either half or a reversed pair at any position, and every non-string, by its fault. Oracle: the
+ * - Validation: validateText admits exactly the well-formed, NUL-free strings in NFC, and refuses a planted NUL, a lone
+ *   surrogate of either half or a reversed pair, or a scalar in no NFC (U+212B), at any position, and every non-string,
+ *   by its fault; live text, drawn in NFC, is admitted. Oracle: the
  *   boundary's specification, each plant's fault named by the plant.
  * - Code point order: compareCodePoints orders as the UTF-8 bytes of the texts do, PostgreSQL's C collation. Oracle: a
  *   second implementation, TextEncoder's bytes compared one by one.
@@ -97,7 +98,7 @@ export const textValidationAdmitsExactlyTheWellFormedNULFreeStringsAndRefusesEve
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the boundary's rule: well-formed NUL-free strings, each plant refused by its fault"
+			name: "the boundary's rule: well-formed NUL-free strings in NFC, each plant refused by its fault"
 		},
 		kept: [],
 		kills: [
@@ -107,6 +108,18 @@ export const textValidationAdmitsExactlyTheWellFormedNULFreeStringsAndRefusesEve
 					'\tif (!isWellFormedText(value)) {\n\t\treturn Result.err("textSurrogate")\n\t}\n',
 				replacement: "",
 				why: "validateText admits a lone surrogate; the validation property fails."
+			},
+			{
+				file: "packages/engine/src/core/text.ts",
+				original: '\tif (!isNfc(value)) {\n\t\treturn Result.err("textNotNfc")\n\t}\n',
+				replacement: "",
+				why: "validateText admits a text in no NFC; the validation property fails on the planted ANGSTROM SIGN."
+			},
+			{
+				file: "packages/engine/src/core/text.ts",
+				original: "\t\tif (text.charCodeAt(i) >= firstNfcSensitiveUnit) {",
+				replacement: "\t\tif (text.charCodeAt(i) >= 0x2200) {",
+				why: "The quick scan reads every unit below U+2200 as NFC, so the ANGSTROM SIGN (U+212B) is admitted unnormalized."
 			}
 		]
 	})

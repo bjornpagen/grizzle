@@ -19,6 +19,7 @@ import { hexOfText, setText } from "#test/support/closed/bit-text.ts"
 import type { ColumnType } from "#test/support/oracle/install/model.ts"
 
 import { regex } from "arkregex"
+import { isStorableText } from "#test/support/storable.ts"
 const integerRanges = {
 	int2: [-32768n, 32767n],
 	int4: [-2147483648n, 2147483647n],
@@ -321,8 +322,8 @@ export const literalFor = (
 			return Result.succeed(literal({ kind: "text", value: read.value }, type))
 		}
 		case "text":
-			if (typeof value !== "string" || Str.includes("\u0000")(value) || !value.isWellFormed()) {
-				return refuse(location, "text (well-formed, without NUL)", value)
+			if (typeof value !== "string" || !isStorableText(value)) {
+				return refuse(location, "text (well-formed, without NUL, in NFC)", value)
 			}
 			return Result.succeed(literal({ kind: "text", value }, type))
 		case "bytes":
