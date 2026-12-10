@@ -118,8 +118,8 @@ export const entryPathItems = property.explore(itemsSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/check/path-items.ts",
-			original: "located.pointer === use || !isObject(value)",
-			replacement: "true",
+			original: '([name]) => name !== "$ref" && !Record.has(located.node, name)',
+			replacement: "() => false",
 			why: "A path item with a $ref reads its target's members alone, so an operation written beside the $ref is dropped with no diagnostic, neither checked nor generated; the property fails (neon-r2 cg-names-check#5)."
 		},
 		{
