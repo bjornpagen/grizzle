@@ -202,8 +202,8 @@ export const aChangeSetsReadBackRidesTheStatementMakingItsDeltaOrRunsAfterTheWri
 			},
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original: "\t\treturn netting.length === 0 ? maker.position : undefined",
-				replacement: "\t\treturn maker.position",
+				original: "\t\treturn isNonEmpty(netting)\n",
+				replacement: "\t\treturn isNonEmpty(netting) && netting.length < 0\n",
 				why: "A side's one maker taken whole whatever nets against it."
 			},
 			{

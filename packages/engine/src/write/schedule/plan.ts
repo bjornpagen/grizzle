@@ -8,7 +8,12 @@ import {
 import type { FilteredEntry } from "#compiler/analysis/schema.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
-import { CompileError, type NamedSide } from "#compiler/core/errors.ts"
+import {
+	CompileError,
+	type NamedSide,
+	type ReadBackCrossing,
+	type SideMaker
+} from "#compiler/core/errors.ts"
 import type { EntryName, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { copiedInto } from "#compiler/ir/copies.ts"
@@ -1350,6 +1355,21 @@ const stepSides = (step: PlanStep): ReadonlyArray<SideWrite> => {
  * the fact the put names at its key (write/delete/exact.ts buildDisplacingDelete), and a complete addition makes present
  * only a fact its stratum did not hold.
  */
+/** A statement that makes a delta side, as a crossing names it: its action's write, or a family statement of its
+ * stratum. */
+const sideMaker = (write: SideWrite): SideMaker => {
+	switch (write.kind) {
+		case "write":
+			return {
+				kind: "action",
+				stratum: write.write.action.stratum,
+				action: write.write.action.index
+			}
+		case "family":
+			return { kind: "family", stratum: write.stratum }
+	}
+}
+
 const cancels = (side: DeltaSide, maker: SideWrite, other: SideWrite): boolean =>
 	side === "met" ||
 	maker.kind === "family" ||
@@ -1425,19 +1445,44 @@ const placeReadBacks = (
 				write.relation === relation && write.side === side ? [{ position, write }] : []
 			)
 		)
-	/** The position of the one statement that makes the side `named` whole, none where no one statement does. */
-	const completion = (named: NamedSide): number | undefined => {
+	/** The position of the one statement that makes the side `named` whole, or why no one statement does: the
+	 * statements that each make some of it, or the one that makes it and those that may cancel its rows. */
+	const completion = (
+		named: NamedSide
+	):
+		| { readonly kind: "whole"; readonly position: number }
+		| { readonly kind: "crossing"; readonly crossing: ReadBackCrossing } => {
 		const [maker, ...others] = makers(named.relation, named.side)
 		if (maker === undefined) {
 			defect(`a statement making the ${named.side} side of ${named.relation}'s delta`)
 		}
-		if (others.length > 0) {
-			return undefined
+		const [second, ...rest] = others
+		if (second !== undefined) {
+			return {
+				kind: "crossing",
+				crossing: {
+					kind: "several",
+					makers: [
+						sideMaker(maker.write),
+						sideMaker(second.write),
+						...rest.map((m) => sideMaker(m.write))
+					]
+				}
+			}
 		}
 		const netting = makers(named.relation, nettedAgainst(named.side)).filter(
 			(other) => other.position !== maker.position && cancels(named.side, maker.write, other.write)
 		)
-		return netting.length === 0 ? maker.position : undefined
+		return isNonEmpty(netting)
+			? {
+					kind: "crossing",
+					crossing: {
+						kind: "netted",
+						maker: sideMaker(maker.write),
+						against: mapNonEmpty(netting, (n) => sideMaker(n.write))
+					}
+				}
+			: { kind: "whole", position: maker.position }
 	}
 	/** The statement at `position`, which makes a side whole: one that runs once and returns its writes' rows. */
 	const rideableAt = (position: number): Rideable => {
@@ -1474,18 +1519,22 @@ const placeReadBacks = (
 				readonly kind: "after"
 				readonly carried: ReadonlyArray<{ readonly named: NamedSide; readonly step: Rideable }>
 		  }
-		| { readonly kind: "crossing"; readonly delta: NamedSide } => {
+		| {
+				readonly kind: "crossing"
+				readonly delta: NamedSide
+				readonly crossing: ReadBackCrossing
+		  } => {
 		const named = read.deltas.flatMap((d) => {
 			const relation = targetOf(d.relation)
 			return made.get(relation)?.has(d.side) === true ? [{ relation, side: d.side }] : []
 		})
 		const whole: Array<{ readonly named: NamedSide; readonly position: number }> = []
 		for (const side of named) {
-			const position = completion(side)
-			if (position === undefined) {
-				return { kind: "crossing", delta: side }
+			const completed = completion(side)
+			if (completed.kind === "crossing") {
+				return { kind: "crossing", delta: side, crossing: completed.crossing }
 			}
-			whole.push({ named: side, position })
+			whole.push({ named: side, position: completed.position })
 		}
 		const [first, ...rest] = whole
 		if (
@@ -1540,7 +1589,8 @@ const placeReadBacks = (
 						_tag: "ReadBackCrossesStatements",
 						at: childLoc(changeSet, "reads", read.name),
 						read: read.name,
-						delta: placed.delta
+						delta: placed.delta,
+						crossing: placed.crossing
 					})
 				)
 			case "after":

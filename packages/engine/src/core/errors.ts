@@ -248,11 +248,6 @@ export type CompileBound =
 			readonly states: number
 			readonly work: number
 	  }
-	| {
-			readonly kind: "carrierRows"
-			readonly rows: string
-			readonly bound: "prefix" | "cross" | "none"
-	  }
 
 const boundText = (bound: CompileBound): string => {
 	switch (bound.kind) {
@@ -276,8 +271,6 @@ const boundText = (bound: CompileBound): string => {
 			return `the key space of ${bound.constant} in at most ${bound.limit} cells, what a bigint index counts (needed ${bound.needed}); key it by fewer closed ids, or split it into closed relations of their own`
 		case "payloadCodes":
 			return `the payload of ${bound.constant} in at most ${bound.limit} codes, what one bigint payload code holds (needed ${bound.needed}); split its payload fields into closed relations of their own`
-		case "carrierRows":
-			return `the rows of ${bound.rows} carried between a write's statements, bounded by no key or unit the call fixes (${bound.bound === "none" ? "no value bounds them" : bound.bound === "cross" ? "a stored relation read whole" : "a key prefix short of a unit"}): a carrier holds its rows whole in its transaction's settings, at most 1 GB a column (MaxAllocSize), so these grow with the store; read them at a key or a unit the call fixes`
 		case "regexInclusion":
 			return `a decision whether every value of ${bound.inner} is a member of ${bound.outer}, which comparing their automata cannot reach within grizzle's text analysis bounds of ${bound.states} DFA states and ${bound.work} NFA-state visits; write the operand's pattern with fewer counted repetitions, or guard the cast with Logic.when(Text.matches(x, <the target's pattern>), (x) => Type.cast(x, <target>), <your value>)`
 	}
@@ -642,9 +635,9 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
  *   statements keeps every key at every statement: an action's insert, put or delete, or a family statement's: an
  *   additions' insert of its member's rows, or its count of an owner's where it appends none, or a removals' delete.
  * - `ReadBackCrossesStatements`: the ChangeSet's read-back `read` reads `delta`, a side of a relation's delta no one
- *   statement of the write makes whole: two statements make it, or a statement of another stratum makes the side it
- *   nets against, so it is the rows of no statement, which a read-back reads inside that statement or carries to the
- *   end of the write (write/schedule/plan.ts placeReadBacks).
+ *   statement of the write makes whole, for `crossing` (ReadBackCrossing): two statements make it, or a statement of
+ *   another stratum makes the side it nets against, so it is the rows of no statement, which a read-back reads inside
+ *   that statement or carries to the end of the write (write/schedule/plan.ts placeReadBacks).
  * - `UndeclaredDrop`: a migration drops `dropped`, which the previous installation holds and the schema no longer
  *   declares, and no declaration of the draft (`--rename`, `--drop`) names it.
  * - `Misdeclared`: a declaration of the draft names what the previous snapshot and the target do not bear out, as
@@ -900,6 +893,7 @@ export type CompileReason =
 			readonly at: SourceLoc
 			readonly read: string
 			readonly delta: NamedSide
+			readonly crossing: ReadBackCrossing
 	  }
 	| {
 			readonly _tag: "BorrowRefused"
@@ -960,11 +954,59 @@ export interface NamedSide {
 const namedSideText = (named: NamedSide): string => `delta.${named.side}(${named.relation})`
 
 /**
- * A read-back reads a delta side inside the one statement that makes it whole, or carries it from there to the end of
- * the write: say that no one statement makes `delta` whole, and the rewrites that give it one.
+ * A statement of a write that makes a side of a relation's delta, as a crossing names it: the write of the ChangeSet's
+ * action `action` of its stratum `stratum` (`action`), or a family statement of stratum `stratum` (`family`), each a
+ * position from 0 among the ChangeSet's occupied strata and the stratum's actions.
  */
-const readBackCrossingText = (read: string, delta: NamedSide): string =>
-	`read-back ${read} reads ${namedSideText(delta)}, which more than one statement of the write makes, or which a statement of another stratum nets against, so it is the rows of no one statement, inside which the read-back would read it or out of which it would carry it: write ${delta.relation} in one action of one stratum, or read ${delta.relation} back by its key after the change`
+export type SideMaker =
+	| { readonly kind: "action"; readonly stratum: number; readonly action: number }
+	| { readonly kind: "family"; readonly stratum: number }
+
+/**
+ * Why no one statement makes a read-back's delta side whole (ReadBackCrossesStatements): `several` statements each make
+ * some of its rows (`makers`, in plan order); or one statement makes it, `maker`, and each of `against` makes the side it
+ * nets against and may cancel its rows, a statement of another stratum or a family statement.
+ */
+export type ReadBackCrossing =
+	| { readonly kind: "several"; readonly makers: readonly [SideMaker, SideMaker, ...SideMaker[]] }
+	| {
+			readonly kind: "netted"
+			readonly maker: SideMaker
+			readonly against: NonEmptyReadonlyArray<SideMaker>
+	  }
+
+/** A statement that makes a delta side, as a crossing names it. */
+const sideMakerText = (maker: SideMaker): string => {
+	switch (maker.kind) {
+		case "action":
+			return `the write of action ${maker.action} of stratum ${maker.stratum}`
+		case "family":
+			return `a family statement of stratum ${maker.stratum}`
+	}
+}
+
+/** Which statements keep a delta side from being one statement's rows. */
+const crossingText = (crossing: ReadBackCrossing): string => {
+	switch (crossing.kind) {
+		case "several":
+			return `${crossing.makers.map(sideMakerText).join(" and ")} each make rows of it`
+		case "netted":
+			return `${sideMakerText(crossing.maker)} makes it and ${crossing.against.map(sideMakerText).join(" and ")} ${crossing.against.length === 1 ? "makes" : "make"} the side it nets against`
+	}
+}
+
+/**
+ * A read-back reads a delta side inside the one statement that makes it whole, or carries it from there to the end of
+ * the write: say which statements keep `delta` from being one's, and the rewrites that give it one.
+ */
+const readBackCrossingText = (
+	read: string,
+	delta: NamedSide,
+	crossing: ReadBackCrossing
+): string => {
+	const side = namedSideText(delta)
+	return `read-back ${read} reads ${side}, and ${crossingText(crossing)}, so it is the rows of no one statement, inside which the read-back would read it or out of which it would carry it: write ${delta.relation} in one action of one stratum, or read ${delta.relation} back by its key after the change`
+}
 
 /**
  * The reasons a sentence states: those whose one fact is the sentence, and those whose sentence is one kind of their
@@ -1328,7 +1370,7 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "UnorderableStratum":
 			return `the stratum's ${reason.cycle.map((w) => `${w.op} of ${w.relation}`).join(", then ")} must each run before the next, and the last before the first, by the immediate keys and foreign keys between them, so no order of its statements keeps them all: write one of them in another stratum (ChangeSet.sequence)`
 		case "ReadBackCrossesStatements":
-			return readBackCrossingText(reason.read, reason.delta)
+			return readBackCrossingText(reason.read, reason.delta, reason.crossing)
 		case "BorrowRefused":
 			return reason.refused.map(refusedMemberText).join("\n")
 		case "LockOrderCycle":
