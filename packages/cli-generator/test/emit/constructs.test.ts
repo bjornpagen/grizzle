@@ -278,8 +278,8 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
 			original:
-				'[\n\t\t...operation.pipe(\n\t\t\tOption.map((tokens): Source => ({\n\t\t\t\tpointer: formatPointer([...tokens, "security"]),\n\t\t\t\trows: ["SEC-01", "SEC-04"]\n\t\t\t})),\n\t\t\tOption.toArray\n\t\t),\n\t\t{ pointer: formatPointer(["security"]), rows: ["SEC-01", "SEC-03"] }\n\t]',
-			replacement: '[{ pointer: formatPointer(["security"]), rows: ["SEC-01", "SEC-03"] }]',
+				'[\n\t\t\t\t{ pointer: formatPointer([...owner.tokens, "security"]), rows: ["SEC-01", "SEC-04"] },\n\t\t\t\trootList\n\t\t\t]',
+			replacement: "[rootList]",
 			why: "An operation's own security list is ignored for the document's, so an undeclared name in it is never reported; the property fails (CATCH's evidence, mutant 0d376bbffa)."
 		},
 		{

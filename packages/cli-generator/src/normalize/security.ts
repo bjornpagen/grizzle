@@ -12,7 +12,7 @@ import {
 import { listAt, operationsOf, pathItems } from "#check/path-items.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { isCookieName, isHeaderName, isWireName, stripUnsafeText } from "#model/brands.ts"
-import type { DocumentUri, SafeText } from "#model/brands.ts"
+import type { DocumentUri } from "#model/brands.ts"
 import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import type { SecurityPolicy, SecurityScheme } from "#model/entities.ts"
@@ -106,18 +106,48 @@ interface Built {
 }
 
 /**
- * The members of a Security Scheme Object that normalize reads.
+ * The text members of a Security Scheme Object that normalize reads.
+ */
+type SchemeText = "in" | "name" | "oauth2MetadataUrl" | "openIdConnectUrl" | "scheme"
+
+const schemeTexts: ReadonlyArray<SchemeText> = [
+	"in",
+	"name",
+	"oauth2MetadataUrl",
+	"openIdConnectUrl",
+	"scheme"
+]
+
+/**
+ * The members of a Security Scheme Object that normalize reads: its `type`; whether it is deprecated, false where it
+ * says nothing, as the specification defaults it; its `flows`, none where it states none; and the text members it
+ * states, each under its member name, a member it leaves out not among them.
  */
 interface SchemeFields {
-	readonly deprecated: Option.Option<boolean>
-	readonly flows: Option.Option<Read.Members>
-	readonly in: Option.Option<string>
-	readonly name: Option.Option<string>
-	readonly oauth2MetadataUrl: Option.Option<string>
-	readonly openIdConnectUrl: Option.Option<string>
-	readonly scheme: Option.Option<string>
+	readonly deprecated: boolean
+	readonly flows: Read.Members
+	readonly texts: ReadonlyMap<SchemeText, string>
 	readonly type: string
 }
+
+/**
+ * The text members `names` that `node` states, each under its member name; refused when one holds no string.
+ */
+const statedTexts = <K extends string>(
+	node: Read.Members,
+	names: ReadonlyArray<K>
+): Result.Result<ReadonlyMap<K, string>, Read.ReadIssues> =>
+	Result.map(
+		Result.all(
+			Arr.map(names, (name) =>
+				Result.map(
+					Read.optionalMember(node, name, Read.string),
+					Option.map((text) => [name, text] as const)
+				)
+			)
+		),
+		(stated) => new Map(Arr.getSomes(stated))
+	)
 
 /**
  * A Security Scheme Object's members: refused when the node is no object, has no string `type` or holds a member of
@@ -125,13 +155,15 @@ interface SchemeFields {
  */
 const schemeFields: Read.Reader<SchemeFields> = Read.object(
 	(node) => ({
-		deprecated: Read.optionalMember(node, "deprecated", Read.boolean),
-		flows: Read.optionalMember(node, "flows", Read.members),
-		in: Read.optionalMember(node, "in", Read.string),
-		name: Read.optionalMember(node, "name", Read.string),
-		oauth2MetadataUrl: Read.optionalMember(node, "oauth2MetadataUrl", Read.string),
-		openIdConnectUrl: Read.optionalMember(node, "openIdConnectUrl", Read.string),
-		scheme: Read.optionalMember(node, "scheme", Read.string),
+		deprecated: Result.map(
+			Read.optionalMember(node, "deprecated", Read.boolean),
+			Option.getOrElse(() => false)
+		),
+		flows: Result.map(
+			Read.optionalMember(node, "flows", Read.members),
+			Option.getOrElse((): Read.Members => ({}))
+		),
+		texts: statedTexts(node, schemeTexts),
 		type: Read.member(node, "type", Read.string)
 	}),
 	Read.anything
@@ -139,45 +171,41 @@ const schemeFields: Read.Reader<SchemeFields> = Read.object(
 
 /**
  * An author-supplied scheme, which the author config has read already, as the members normalize reads. The config
- * admits no discovery URL, so it has none.
+ * admits no discovery URL, so it states none.
  */
 const addedFields = (
 	added: NonNullable<NonNullable<AuthorConfig["security"]>["add"]>["schemes"][string]
 ): SchemeFields => ({
-	deprecated: Option.fromUndefinedOr(added.deprecated),
-	flows: Option.fromUndefinedOr(added.flows),
-	in: Option.fromUndefinedOr(added.in),
-	name: Option.fromUndefinedOr(added.name),
-	oauth2MetadataUrl: Option.none(),
-	openIdConnectUrl: Option.none(),
-	scheme: Option.fromUndefinedOr(added.scheme),
+	deprecated: added.deprecated ?? false,
+	flows: added.flows ?? {},
+	texts: new Map(
+		Arr.flatMap(
+			[
+				["in", added.in],
+				["name", added.name],
+				["scheme", added.scheme]
+			] as const,
+			([name, text]) => (text === undefined ? [] : [[name, text] as const])
+		)
+	),
 	type: added.type
 })
 
 /**
- * The members of an OAuth Flow Object that normalize reads.
+ * The URL members of an OAuth Flow Object that a help line reads.
  */
-interface FlowFields {
-	readonly authorizationUrl: Option.Option<string>
-	readonly deviceAuthorizationUrl: Option.Option<string>
-	readonly refreshUrl: Option.Option<string>
-	readonly scopes: Option.Option<Readonly<Record<string, string>>>
-	readonly tokenUrl: Option.Option<string>
-}
+type FlowUrl = "authorizationUrl" | "deviceAuthorizationUrl" | "refreshUrl" | "tokenUrl"
 
 /**
- * An OAuth Flow Object's members: refused when the node is no object or holds a member of another type than its own.
+ * The URL members a flow of `kind` reads: `deviceAuthorizationUrl` belongs to the 3.2 `deviceAuthorization` flow and
+ * is read only there.
  */
-const flowFields: Read.Reader<FlowFields> = Read.object(
-	(node) => ({
-		authorizationUrl: Read.optionalMember(node, "authorizationUrl", Read.string),
-		deviceAuthorizationUrl: Read.optionalMember(node, "deviceAuthorizationUrl", Read.string),
-		refreshUrl: Read.optionalMember(node, "refreshUrl", Read.string),
-		scopes: Read.optionalMember(node, "scopes", Read.record(Read.string, Read.string)),
-		tokenUrl: Read.optionalMember(node, "tokenUrl", Read.string)
-	}),
-	Read.anything
-)
+const flowUrls = (kind: FlowKind): ReadonlyArray<FlowUrl> => [
+	"authorizationUrl",
+	...(kind === "deviceAuthorization" ? (["deviceAuthorizationUrl"] as const) : []),
+	"refreshUrl",
+	"tokenUrl"
+]
 
 /**
  * A Security Requirement Object: each scheme name with its scopes.
@@ -265,21 +293,17 @@ const acquisitionFindings = (fields: SchemeFields, pointer: string): readonly Fi
 		return []
 	}
 
-	return Option.match(fields.flows, {
-		onNone: () => [],
-		onSome: (flows) =>
-			Arr.map(Arr.filter(Record.keys(flows), isFlowKind), (flow): Finding => {
-				const rule = flowRules[flow]
+	return Arr.map(Arr.filter(Record.keys(fields.flows), isFlowKind), (flow): Finding => {
+		const rule = flowRules[flow]
 
-				return {
-					anchor: rule.anchor,
-					code: `${rule.row}/token-acquisition`,
-					element: "OAuth Flow Object",
-					hint: acquisitionHint(rule.permanent),
-					message: "Token acquisition through this OAuth flow is refused.",
-					pointer: childPointer(childPointer(pointer, "flows"), flow)
-				}
-			})
+		return {
+			anchor: rule.anchor,
+			code: `${rule.row}/token-acquisition`,
+			element: "OAuth Flow Object",
+			hint: acquisitionHint(rule.permanent),
+			message: "Token acquisition through this OAuth flow is refused.",
+			pointer: childPointer(childPointer(pointer, "flows"), flow)
+		}
 	})
 }
 
@@ -290,41 +314,45 @@ type OAuthFlows = Extract<SchemeKind, { readonly type: "oauth2Token" }>["flows"]
 type OAuthFlow = NonNullable<OAuthFlows[FlowKind]>
 
 /**
- * A help-only URL of a flow under its member name, sanitized, when the spec gives it (design 9 I3); nothing when it
- * does not.
+ * One flow of `kind`'s help-only data, sanitized: the URLs it states that the flow reads (`flowUrls`), each under its
+ * member name, and its scopes, none where it states none; refused when the node is no object or holds a member of
+ * another type than its own.
  */
-const helpUrl = <
-	K extends "authorizationUrl" | "deviceAuthorizationUrl" | "refreshUrl" | "tokenUrl"
->(
-	key: K,
-	url: Option.Option<string>
-): { readonly [P in K]?: SafeText } =>
-	Option.match(url, {
-		onNone: () => ({}),
-		onSome: (text) => Record.singleton(key, stripUnsafeText(text))
-	})
+const flowHelp = (kind: FlowKind): Read.Reader<OAuthFlow> => {
+	const urls = flowUrls(kind)
 
-/**
- * One flow's help-only data, sanitized. `deviceAuthorizationUrl` belongs to the 3.2 `deviceAuthorization` flow and is
- * read only there.
- */
-const flowHelp = (kind: FlowKind, flow: FlowFields): OAuthFlow => ({
-	...helpUrl("authorizationUrl", flow.authorizationUrl),
-	...helpUrl(
-		"deviceAuthorizationUrl",
-		Option.filter(flow.deviceAuthorizationUrl, () => kind === "deviceAuthorization")
-	),
-	...helpUrl("refreshUrl", flow.refreshUrl),
-	scopes: Option.match(flow.scopes, {
-		onNone: () => [],
-		onSome: (scopes) =>
-			Arr.map(Record.toEntries(scopes), ([name, description]) => ({
-				description: stripUnsafeText(description),
-				name: stripUnsafeText(name)
-			}))
-	}),
-	...helpUrl("tokenUrl", flow.tokenUrl)
-})
+	return (value) =>
+		Result.map(
+			Read.object(
+				(node) => ({
+					scopes: Result.map(
+						Read.optionalMember(node, "scopes", Read.record(Read.string, Read.string)),
+						Option.getOrElse((): Readonly<Record<string, string>> => ({}))
+					),
+					urls: statedTexts(node, urls)
+				}),
+				Read.anything
+			)(value),
+			(read): OAuthFlow => {
+				const stated = (name: FlowUrl) => {
+					const url = read.urls.get(name)
+
+					return url === undefined ? {} : Record.singleton(name, stripUnsafeText(url))
+				}
+
+				return {
+					...stated("authorizationUrl"),
+					...stated("deviceAuthorizationUrl"),
+					...stated("refreshUrl"),
+					scopes: Arr.map(Record.toEntries(read.scopes), ([name, description]) => ({
+						description: stripUnsafeText(description),
+						name: stripUnsafeText(name)
+					})),
+					...stated("tokenUrl")
+				}
+			}
+		)
+}
 
 /**
  * The help-only flows of an `oauth2` node by flow kind, in the order of `flowRules`, or none when a known flow is
@@ -336,9 +364,9 @@ const flowsOf = (flows: Read.Members): Option.Option<OAuthFlows> =>
 			Arr.flatMap(Record.keys(flowRules), (kind) =>
 				Record.get(flows, kind).pipe(
 					Option.map((json) =>
-						flowFields(json).pipe(
+						flowHelp(kind)(json).pipe(
 							Result.getSuccess,
-							Option.map((flow) => [kind, flowHelp(kind, flow)] as const)
+							Option.map((flow) => [kind, flow] as const)
 						)
 					),
 					Option.toArray
@@ -422,7 +450,7 @@ const isHttpScheme = (scheme: string): scheme is HttpScheme =>
  * An `http` scheme: basic or bearer; any other is refused as unsupported.
  */
 const httpOf = (fields: SchemeFields, pointer: string): Modelling =>
-	fields.scheme.pipe(
+	Option.fromUndefinedOr(fields.texts.get("scheme")).pipe(
 		Option.map(Str.toLowerCase),
 		Option.filter(isHttpScheme),
 		Option.match({
@@ -449,7 +477,10 @@ const httpOf = (fields: SchemeFields, pointer: string): Modelling =>
 const kindOf = (fields: SchemeFields, line: SpecLine, pointer: string): Modelling => {
 	if (fields.type === "apiKey") {
 		return Option.match(
-			Option.all({ location: Option.filter(fields.in, isApiKeyLocation), name: fields.name }),
+			Option.all({
+				location: Option.filter(Option.fromUndefinedOr(fields.texts.get("in")), isApiKeyLocation),
+				name: Option.fromUndefinedOr(fields.texts.get("name"))
+			}),
 			{
 				onNone: () => malformed(pointer),
 				onSome: ({ location, name }) => apiKeyLocations[location](name, pointer)
@@ -466,7 +497,7 @@ const kindOf = (fields: SchemeFields, line: SpecLine, pointer: string): Modellin
 	}
 
 	if (fields.type === "oauth2") {
-		const metadata = fields.oauth2MetadataUrl.pipe(
+		const metadata = Option.fromUndefinedOr(fields.texts.get("oauth2MetadataUrl")).pipe(
 			Option.filter(() => line === "3.2"),
 			Option.match({
 				onNone: () => ({}),
@@ -474,9 +505,7 @@ const kindOf = (fields: SchemeFields, line: SpecLine, pointer: string): Modellin
 			})
 		)
 
-		return fields.flows.pipe(
-			Option.getOrElse(Record.empty),
-			flowsOf,
+		return flowsOf(fields.flows).pipe(
 			Option.match({
 				onNone: () => malformed(pointer),
 				onSome: (flows) =>
@@ -485,7 +514,7 @@ const kindOf = (fields: SchemeFields, line: SpecLine, pointer: string): Modellin
 		)
 	}
 
-	return fields.openIdConnectUrl.pipe(
+	return Option.fromUndefinedOr(fields.texts.get("openIdConnectUrl")).pipe(
 		Option.filter(() => fields.type === "openIdConnect"),
 		Option.match({
 			onNone: () => malformed(pointer),
@@ -525,7 +554,7 @@ const modelFields = (name: string, site: Site, node: SchemeFields): Built => {
 						findings: acquisitionFindings(node, pointer),
 						scheme: {
 							credentialSources: node.type === "mutualTLS" ? ["env"] : ["file", "env", "prompt"],
-							deprecated: Option.getOrElse(node.deprecated, () => false),
+							deprecated: node.deprecated,
 							kind: modelled.kind,
 							name,
 							origin: { document: site.document, pointer },
@@ -887,34 +916,63 @@ interface Source {
 }
 
 /**
- * Operation `security` replaces the root list; with neither the policy is undeclared (design 6.5). `operation` holds
- * the reference tokens of the operation object. Each listed alternative is its Security Requirement Object, or none
- * when it is malformed.
+ * Whose security policy is normalized: the document root's, or an operation's, by the reference tokens of the
+ * operation object.
+ */
+type PolicyOwner =
+	| { readonly kind: "root" }
+	| { readonly kind: "operation"; readonly tokens: ReadonlyArray<string> }
+
+const rootList: Source = { pointer: formatPointer(["security"]), rows: ["SEC-01", "SEC-03"] }
+
+/**
+ * The lists an owner's policy reads, nearest first: an operation's own `security`, then the root's; the root's alone.
+ */
+const listsOf = (owner: PolicyOwner): readonly Source[] => {
+	switch (owner.kind) {
+		case "root":
+			return [rootList]
+		case "operation":
+			return [
+				{ pointer: formatPointer([...owner.tokens, "security"]), rows: ["SEC-01", "SEC-04"] },
+				rootList
+			]
+	}
+}
+
+/**
+ * Where an owner's undeclared policy points: the document root, or the operation object.
+ */
+const ownerPointer = (owner: PolicyOwner): JsonPointer => {
+	switch (owner.kind) {
+		case "root":
+			return rootPointer
+		case "operation":
+			return formatPointer(owner.tokens)
+	}
+}
+
+/**
+ * Operation `security` replaces the root list; with neither the policy is undeclared (design 6.5). Each listed
+ * alternative is its Security Requirement Object as read, or the issues that refuse it as malformed.
  */
 const effectiveList = (
 	resolution: Resolution,
-	operation: Option.Option<ReadonlyArray<string>>
+	owner: PolicyOwner
 ):
-	| { readonly list: readonly Option.Option<Requirement>[]; readonly source: Source }
+	| {
+			readonly list: readonly Result.Result<Requirement, Read.ReadIssues>[]
+			readonly source: Source
+	  }
 	| undefined => {
-	const candidates: readonly Source[] = [
-		...operation.pipe(
-			Option.map((tokens): Source => ({
-				pointer: formatPointer([...tokens, "security"]),
-				rows: ["SEC-01", "SEC-04"]
-			})),
-			Option.toArray
-		),
-		{ pointer: formatPointer(["security"]), rows: ["SEC-01", "SEC-03"] }
-	]
-	for (const source of candidates) {
+	for (const source of listsOf(owner)) {
 		const list = nodeOption(resolution, {
 			document: resolution.document,
 			pointer: source.pointer
 		}).pipe(Option.filter(isArray))
 		if (Option.isSome(list)) {
 			return {
-				list: Arr.map(list.value, (json) => Result.getSuccess(requirementObject(json))),
+				list: Arr.map(list.value, requirementObject),
 				source
 			}
 		}
@@ -1062,8 +1120,7 @@ const judge = (
 }
 
 /**
- * Normalizes the effective security policy of an operation, or of the root when `operation` is
- * omitted (design 6.5). `operation` holds the reference tokens of the operation object. An alternative that
+ * Normalizes the effective security policy of its owner, an operation or the root (design 6.5). An alternative that
  * names an undeclared or refused scheme, or two schemes that each set the `Authorization` header
  * (`SEC-01/conflicting-authorization`), is removed whole with element-scope refusals and never
  * dropped silently. A `mutualTLS` scheme is usable like any other (design 6.5, D-SEC3). A spec name
@@ -1073,9 +1130,9 @@ const judge = (
 export const normalizeSecurityPolicy = Effect.fnUntraced(function* normalizeSecurityPolicy(
 	resolution: Resolution,
 	schemes: SchemeNormalization,
-	operation: Option.Option<ReadonlyArray<string>>
+	owner: PolicyOwner
 ): Effect.fn.Return<PolicyNormalization> {
-	const spec = effectiveList(resolution, operation)
+	const spec = effectiveList(resolution, owner)
 	const lookup = lookupOf(schemes)
 	/**
 	 * `security.add` applies as if declared, only where the spec declares no security (D-OQ10).
@@ -1084,7 +1141,11 @@ export const normalizeSecurityPolicy = Effect.fnUntraced(function* normalizeSecu
 		spec === undefined && schemes.supplied !== undefined
 			? {
 					document: schemes.supplied.document,
-					list: Arr.map(schemes.supplied.requirement, (requirement) => Option.some(requirement)),
+					list: Arr.map(
+						schemes.supplied.requirement,
+						(requirement): Result.Result<Requirement, Read.ReadIssues> =>
+							Result.succeed(requirement)
+					),
 					source: {
 						pointer: addRequirementPointer,
 						rows: ["CFG-1", "SEC-01", "SEC-08"]
@@ -1098,17 +1159,14 @@ export const normalizeSecurityPolicy = Effect.fnUntraced(function* normalizeSecu
 			UndefinedOr.map((declared) => ({ ...declared, document: resolution.document }))
 		)
 	const source: Source = effective?.source ?? {
-		pointer: Option.match(operation, {
-			onNone: () => rootPointer,
-			onSome: (tokens) => formatPointer(tokens)
-		}),
+		pointer: ownerPointer(owner),
 		rows: ["SEC-08"]
 	}
 	const judged = Arr.map(effective?.list ?? [], (requirement, index) => {
 		const pointer = childPointer(source.pointer, String(index))
 
-		return Option.match(requirement, {
-			onNone: (): Judged => ({
+		return Result.match(requirement, {
+			onFailure: (): Judged => ({
 				findings: [
 					{
 						anchor: "security-requirement-object",
@@ -1119,7 +1177,7 @@ export const normalizeSecurityPolicy = Effect.fnUntraced(function* normalizeSecu
 					}
 				]
 			}),
-			onSome: (read) =>
+			onSuccess: (read) =>
 				judge(resolution, schemes, lookup, Record.toEntries(read), pointer, supplied !== undefined)
 		})
 	})

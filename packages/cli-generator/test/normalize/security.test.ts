@@ -107,8 +107,9 @@ export const securityRules = property.explore(securitySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
-			original: "Option.getOrElse(node.deprecated, () => false)",
-			replacement: "Option.getOrUndefined(node.deprecated)",
+			original:
+				'Result.map(\n\t\t\tRead.optionalMember(node, "deprecated", Read.boolean),\n\t\t\tOption.getOrElse(() => false)\n\t\t)',
+			replacement: 'Read.member(node, "deprecated", Read.boolean)',
 			why: "A scheme that writes no `deprecated` is decoded with the mark absent, so it is refused as malformed and every alternative naming it is removed; the property fails (CATCH's evidence, mutant 887e3a2408)."
 		},
 		{
@@ -133,8 +134,8 @@ export const securityRules = property.explore(securitySpace, {
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",
 			original:
-				'[\n\t\t...operation.pipe(\n\t\t\tOption.map((tokens): Source => ({\n\t\t\t\tpointer: formatPointer([...tokens, "security"]),\n\t\t\t\trows: ["SEC-01", "SEC-04"]\n\t\t\t})),\n\t\t\tOption.toArray\n\t\t),\n\t\t{ pointer: formatPointer(["security"]), rows: ["SEC-01", "SEC-03"] }\n\t]',
-			replacement: '[{ pointer: formatPointer(["security"]), rows: ["SEC-01", "SEC-03"] }]',
+				'[\n\t\t\t\t{ pointer: formatPointer([...owner.tokens, "security"]), rows: ["SEC-01", "SEC-04"] },\n\t\t\t\trootList\n\t\t\t]',
+			replacement: "[rootList]",
 			why: "An operation's own `security` is never read, so the root's list (or none) applies where the operation overrides it; the property fails (CATCH's evidence, mutant 0d376bbffa)."
 		},
 		{

@@ -873,7 +873,10 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 		childPointer(raw.pointer, "responses"),
 		operationInfo(raw)
 	)
-	const policy = yield* normalizeSecurityPolicy(resolution, shared.schemes, Option.some(raw.tokens))
+	const policy = yield* normalizeSecurityPolicy(resolution, shared.schemes, {
+		kind: "operation",
+		tokens: raw.tokens
+	})
 	const servers = effectiveServersOf(shared, raw)
 	const site = { operation: operationInfo(raw), pointer: raw.site }
 	const naming = namingOf(raw)

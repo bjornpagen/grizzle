@@ -118,7 +118,7 @@ export const normalize = Effect.fn("normalize.normalize")(function* normalize(
 	)
 	const schemas = yield* normalizeSchemas(resolution)
 	const assembly = yield* assembleOperations(resolution, schemes, servers, context.checkFindings)
-	const policy = yield* normalizeSecurityPolicy(resolution, schemes, Option.none())
+	const policy = yield* normalizeSecurityPolicy(resolution, schemes, { kind: "root" })
 	const rootLevel = rootServers({ tokens: ["servers"], value: member("servers") }, servers)
 	const informational = yield* collectInformational(resolution)
 	const api: Api = {
