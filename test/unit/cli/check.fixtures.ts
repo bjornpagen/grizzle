@@ -40,6 +40,8 @@ interface Planted {
 	readonly fileName: boolean
 	readonly folderName: boolean
 	readonly placeholder: boolean
+	readonly variable: boolean
+	readonly modeChanged: boolean
 }
 
 const metaFaultGen: Gen<MetaFault> = weighted([
@@ -66,7 +68,9 @@ const plantedWith =
 		noTransaction: source.draw(over.noTransaction ?? boolean),
 		fileName: source.draw(over.fileName ?? boolean),
 		folderName: source.draw(over.folderName ?? boolean),
-		placeholder: source.draw(over.placeholder ?? boolean)
+		placeholder: source.draw(over.placeholder ?? boolean),
+		variable: source.draw(over.variable ?? boolean),
+		modeChanged: source.draw(over.modeChanged ?? boolean)
 	})
 
 const plantedBase: Gen<Planted> = plantedWith({})
@@ -101,7 +105,9 @@ export const plantedGen = aimed(plantedBase, {
 	misplacedNoTransaction: plantedWith({ stray: noStray, noTransaction: yes }),
 	placeholder: plantedWith({ stray: noStray, placeholder: yes }),
 	fileName: plantedWith({ stray: noStray, fileName: yes }),
-	folderName: plantedWith({ stray: noStray, folderName: yes })
+	folderName: plantedWith({ stray: noStray, folderName: yes }),
+	variable: plantedWith({ stray: noStray, variable: yes }),
+	modeChanged: plantedWith({ stray: noStray, init: constant("sound"), modeChanged: yes })
 } satisfies { readonly [S in CheckFeature]?: Space<Planted> })
 
 /** A finding as the model states it: its kind, and the entry it names, a line apart. */
@@ -178,6 +184,12 @@ export const findingsOf = (p: Planted, layout: Layout): ReadonlyArray<Finding> =
 		...(p.placeholder
 			? [{ kind: "placeholder", entry: `${schemaDir}/${init}/${layout.setup}` } as const]
 			: []),
+		...(p.variable
+			? [{ kind: "variable", entry: `${schemaDir}/${init}/${layout.setup}` } as const]
+			: []),
+		...(p.modeChanged && p.init !== "unreadable"
+			? [{ kind: "modeChanged", entry: `${schemaDir}/${init}/${layout.structure}` } as const]
+			: []),
 		...(p.fileName ? [{ kind: "fileName", entry: `${schemaDir}/${seed}` } as const] : []),
 		...(p.folderName
 			? ([
@@ -242,6 +254,14 @@ export const plant = (ws: string, p: Planted, layout: Layout) =>
 			yield* edit(`${dir}/${init}/${layout.setup}`, (text) =>
 				appended(text, `${placeholderMarker}: supply the value`)
 			)
+		}
+		if (p.variable) {
+			yield* edit(`${dir}/${init}/${layout.setup}`, (text) =>
+				appended(text, 'SELECT :"no_such_variable";')
+			)
+		}
+		if (p.modeChanged) {
+			yield* edit(`${dir}/${init}/${layout.structure}`, (text) => `${noTransactionMarker}\n${text}`)
 		}
 		if (p.fileName) {
 			yield* fs.writeFileString(`${dir}/${seed}/notes.sql`, "SELECT 1;\n")

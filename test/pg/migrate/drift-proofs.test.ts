@@ -72,7 +72,7 @@ import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { applyOnSession, checkDrift, checkTarget } from "#adapter/migrate/apply.ts"
-import type { MigrationTarget } from "#adapter/migrate/input.ts"
+import type { CommittedTarget } from "#adapter/migrate/input.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
@@ -102,7 +102,7 @@ import { specifiedProofs, specifiedReplay } from "#test/support/migrate/proofs.t
 import {
 	kept,
 	openMigrator,
-	parsedTarget,
+	committedOf,
 	refusal,
 	reviewedSource
 } from "#test/support/pg/migrate/support.ts"
@@ -143,8 +143,8 @@ export const driftProofs = property.explore(proofSpace, {
 								fromEmpty
 							)
 							const sources = Arr.map(folders, (g) => reviewedSource(g, kept))
-							const targetAt = (n: number): MigrationTarget =>
-								parsedTarget({
+							const targetAt = (n: number): CommittedTarget =>
+								committedOf({
 									snapshot: defined(folders[n - 1], "a drafted folder").snapshot,
 									folders: sources.slice(0, n)
 								})
@@ -267,7 +267,7 @@ export const driftReplaysTheDomainAnUnprovenTablesCastNames = property.exhaust(
 								)
 								const sources = Arr.map(folders, (g) => reviewedSource(g, kept))
 								const [first, second] = Arr.map([1, 2], (n) =>
-									parsedTarget({
+									committedOf({
 										snapshot: defined(folders[n - 1], "a drafted folder").snapshot,
 										folders: sources.slice(0, n)
 									})
@@ -357,7 +357,7 @@ export const aMigrateRecordsOneProofOfEachObjectThoughItsLawReadsARelationTwice 
 									)[0],
 									"the drafted folder"
 								)
-								const target = parsedTarget({
+								const target = committedOf({
 									snapshot: folder.snapshot,
 									folders: [reviewedSource(folder, kept)]
 								})
@@ -448,7 +448,7 @@ export const eachObjectReplaysAloneWithWhatItIsCreatedAfter = property.exhaust(
 									)[0],
 									"the drafted folder"
 								)
-								const target = parsedTarget({
+								const target = committedOf({
 									snapshot: folder.snapshot,
 									folders: [reviewedSource(folder, kept)]
 								})

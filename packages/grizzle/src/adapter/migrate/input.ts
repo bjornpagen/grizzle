@@ -1,9 +1,9 @@
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
-import { Array as Arr, Brand, Result } from "effect"
+import { Array as Arr, Brand, Record as Rec, Result, String as Str } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import {
-	type InputFault,
+	type FileFault,
 	InputRefused,
 	type MetaFault,
 	type MigrateError,
@@ -12,23 +12,31 @@ import {
 import type { MigrationText } from "#adapter/wire/batch.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
 import {
+	fillStatement,
+	findMarkers,
 	levelsRoot,
 	isNoTransaction,
 	leadingTokens,
+	lossDecisions,
+	lossText,
+	metaFileName,
+	noTransactionMarker,
 	orderFolderFiles,
 	parseFolderName,
 	readMeta,
 	recordedStanding,
-	resolveVariables,
 	sha256ChunksHex,
-	splitStatements
+	splitStatements,
+	textLines,
+	variablesOf
 } from "#compiler/plan/migrate.ts"
 import type {
 	FolderName,
 	InstallationNames,
 	ReadMeta,
 	RecordedStanding,
-	Token
+	Token,
+	VariableStatement
 } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
@@ -40,7 +48,8 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  * them over as text. The runner applies exactly those texts: it never reads a file, and what it records
  * is the SHA-256 of the text it ran.
  *
- * Each declared schema is applied with its own snapshot and folders. Before anything is sent:
+ * Each declared schema's snapshot and folders are parsed once, offline, before anything connects (committedTarget),
+ * every fault of every folder found at once, which `grizzle check` reports and `grizzle migrate` refuses alike:
  *
  * - each folder is named `<14 digits>_<words>` (render/folder.ts), names are distinct, and its meta.json reads as
  *   this schema's (readMeta); its files are `NN-<words>.sql`, one per ordinal, applied in ordinal
@@ -50,9 +59,15 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  *   ABORT, PREPARE TRANSACTION) is refused: a file runs as one transaction, or each of its statements alone, and its
  *   ledger row is inserted inside its own transaction, which a file that commits
  *   or opens a transaction itself would break;
- * - each statement's variables, its installation's roles by their stems and its database (compiler/deploy/render/variables.ts),
- *   are filled with what the installation names them, and a variable none fills is refused: what is sent is the filled
- *   statement, what the ledger records the digest of the file as written, the same in every installation.
+ * - each statement's variables are read (compiler/deploy/render/variables.ts variablesOf), and one whose name no
+ *   installation fills is refused;
+ * - each marker a reviewer has left to resolve is refused, and so is a no-transaction marker below a file's first line;
+ * - each file's standing against its folder's meta.json is read (recordedStanding), and a file that cannot run as
+ *   written is refused, as is each loss of stored data a drafted folder leaves undecided (lossDecisions).
+ *
+ * Binding the parsed target to a connection only fills each variable with what its installation names it
+ * (filledTarget), its one refusal a role its role space names past PostgreSQL's longest identifier: what is sent is the
+ * filled statement, what the ledger records the digest of the file as written, the same in every installation.
  *
  * A folder as the command line read it: its texts.
  */
@@ -107,15 +122,18 @@ export interface MigrationTarget {
 /** A statement of a reviewed migration file: the one door of MigrationText (wire/batch.ts). */
 const reviewed = Brand.nominal<MigrationText>()
 
-export interface ParsedFile {
+/**
+ * A file of a committed folder as its parse proved it, its statements held as `S`: read for their variables before any
+ * installation fills them (VariableStatement, CommittedTarget), or filled under one (MigrationText, ParsedFile).
+ */
+export interface FileOf<S> {
 	readonly name: string
 	readonly ordinal: number
 	readonly text: TextChunks
 	/** SHA-256 of the text, which the ledger records. */
 	readonly digest: string
-	/** The file's statements, each as reviewed with its variables filled: the one SQL grizzle sends that its printer did
-	 * not print. */
-	readonly statements: ReadonlyArray<MigrationText>
+	/** The file's statements, each as reviewed: the one SQL grizzle sends that its printer did not print. */
+	readonly statements: ReadonlyArray<S>
 	/** How it stands against its folder's meta.json (deploy/render/folder.ts RecordedStanding), read once of the
 	 * statements its folder's parse split and of its first line (recordedStanding): how it runs, in one transaction or
 	 * each statement alone, as its first line says and its draft's mode, where its record stands in it; who wrote each
@@ -126,14 +144,36 @@ export interface ParsedFile {
 	readonly standing: RecordedStanding
 }
 
-export interface ParsedFolder {
+/** A committed folder as its parse proved it, its files' statements held as `S` (FileOf). */
+export interface FolderOf<S> {
 	readonly name: FolderName
 	readonly meta: ReadMeta
 	readonly metaDigest: string
 	/** In ordinal order. */
-	readonly files: ReadonlyArray<ParsedFile>
+	readonly files: ReadonlyArray<FileOf<S>>
 }
 
+/** A committed file filled under an installation's names. */
+export type ParsedFile = FileOf<MigrationText>
+export type ParsedFolder = FolderOf<MigrationText>
+
+/**
+ * One schema's committed installation as its one offline parse proved it (committedTarget): its snapshot and every
+ * folder, in name order, which is creation order, each file's statements read for their variables, its digest, its
+ * ordinal and its standing, with no fault of any. `grizzle check` reports that parse's faults, and `grizzle migrate`
+ * and `grizzle drift` take only this, which binding to a connection fills (filledTarget): no command parses a committed
+ * file twice, and none reaches a connection with a file the check would refuse.
+ */
+export type CommittedTarget = {
+	readonly schema: string
+	readonly snapshot: DeploySnapshot
+	readonly folders: ReadonlyArray<FolderOf<VariableStatement>>
+} & Brand.Brand<"CommittedTarget">
+
+/** The one door of CommittedTarget: committedTarget's parse. */
+const committed = Brand.nominal<CommittedTarget>()
+
+/** A committed installation filled under the names of the installation it binds to (filledTarget). */
 export interface ParsedTarget {
 	readonly schema: string
 	readonly snapshot: DeploySnapshot
@@ -214,8 +254,8 @@ export interface MetaOwner {
 /**
  * A folder's meta.json as readMeta read it, judged for the schema `owner` it is read under: its meta, or the fault it is
  * (MetaFault), a refusal at its format kept apart from one that does not read. It is the one judge of a meta.json,
- * which `grizzle check` and generate's chain (cli/committed.ts committedChain) and migrate's input (parseTarget) apply
- * alike, so a meta.json is the same fault to each.
+ * which generate's chain (cli/committed.ts committedChain) and the offline parse of committed files that `grizzle
+ * check` reports and migrate applies (committedFolders) apply alike, so a meta.json is the same fault to each.
  */
 export const ownMeta = (
 	meta: Result.Result<ReadMeta, CompileError>,
@@ -245,96 +285,282 @@ export const ownMeta = (
 export const targetSchema = (target: MigrationTarget): string =>
 	levelsRoot(target.snapshot.levels).schema
 
-/** Checks one schema's snapshot and folders, without a connection, each statement filled under `installation`. */
-export const parseTarget = (
-	target: MigrationTarget,
+/** A piece of a committed folder's parse, or every fault it has. */
+type Parsed<A> = Result.Result<A, Arr.NonEmptyReadonlyArray<FileFault>>
+
+/** Every fault of `pieces`. */
+const faultsOf = (pieces: Iterable<Parsed<unknown>>): ReadonlyArray<FileFault> =>
+	Arr.flatten(Arr.getFailures(pieces))
+
+/** Every value of `pieces`, or every fault among them: a fault of any is refused with the faults of all. */
+const gathered = <A>(pieces: ReadonlyArray<Parsed<A>>): Parsed<ReadonlyArray<A>> =>
+	Arr.match(faultsOf(pieces), {
+		onEmpty: () => Result.succeed(Arr.getSuccesses(pieces)),
+		onNonEmpty: Result.fail
+	})
+
+/** The value of each of `pieces`, by its key, or every fault among them. */
+const allOf = <P extends Readonly<Record<string, Parsed<unknown>>>>(pieces: P) =>
+	Arr.match(faultsOf(Rec.values(pieces)), {
+		onEmpty: () => Result.all(pieces),
+		onNonEmpty: (faults) => Result.fail(faults)
+	})
+
+/** `fault` refused alone. */
+const refusedBy = (fault: FileFault): Parsed<never> => Result.fail(Arr.of(fault))
+
+/** A file's statement read for its variables (variablesOf), refused where it controls the transaction or names a
+ * variable no installation fills, with each of the two faults it has. */
+const statementOf = (
+	folder: string,
+	file: string,
+	statement: string,
+	at: number
+): Parsed<VariableStatement> => {
+	const control = transactionControl(statement)
+	const read = variablesOf(statement)
+	return Result.map(
+		allOf({
+			control:
+				control === undefined
+					? Result.void
+					: refusedBy({ kind: "transactionControl", folder, file, statement: at, control }),
+			read: read.ok
+				? Result.succeed(read.value)
+				: refusedBy({ kind: "variable", folder, file, statement: at, fault: read.error })
+		}),
+		(proved) => proved.read
+	)
+}
+
+/**
+ * A file's statements read for their variables, each refused at once (statementOf), and its lines: each marker a
+ * reviewer has left to resolve, and a no-transaction marker below its first line, where it means nothing.
+ */
+const statementsOf = (
+	folder: string,
+	file: SourceFile
+): Parsed<ReadonlyArray<VariableStatement>> => {
+	const view = new ChunkView(file.text)
+	const lines: Array<Parsed<void>> = Arr.map(findMarkers(view), (m) =>
+		refusedBy({ kind: "marker", folder, file: file.name, marker: m.kind, line: m.line })
+	)
+	let line = 0
+	for (const written of textLines(view)) {
+		line += 1
+		if (line > 1 && Str.trim(written) === noTransactionMarker) {
+			lines.push(refusedBy({ kind: "misplacedNoTransaction", folder, file: file.name, line }))
+		}
+	}
+	return Result.map(
+		allOf({
+			lines: gathered(lines),
+			statements: gathered(
+				Arr.map(file.statements, (statement, i) => statementOf(folder, file.name, statement, i + 1))
+			)
+		}),
+		(proved) => proved.statements
+	)
+}
+
+/** A file's standing against its folder's meta, `meta` (recordedStanding), of the statements its folder's read split
+ * and its first line, or the fault it is. */
+const standingOf = (folder: string, file: SourceFile, meta: ReadMeta): Parsed<RecordedStanding> => {
+	const standing = recordedStanding(
+		meta,
+		file.name,
+		file.statements,
+		isNoTransaction(new ChunkView(file.text)) ? "apart" : "transaction"
+	)
+	return standing.ok
+		? Result.succeed(standing.value)
+		: refusedBy({ ...standing.error, folder, file: file.name })
+}
+
+/** Each loss a drafted folder's record holds that its files leave undecided, refused (lossDecisions); a custom
+ * migration drafts nothing, so it records no decisions. */
+const lossesOf = (
+	folder: string,
+	meta: ReadMeta,
+	files: ReadonlyArray<SourceFile>
+): Parsed<ReadonlyArray<void>> =>
+	gathered(
+		meta.kind === "drafted"
+			? Arr.flatMap(lossDecisions(meta.record, files), (d): ReadonlyArray<Parsed<void>> =>
+					d.kind === "unresolved"
+						? [refusedBy({ kind: "loss", folder, file: d.file, loses: lossText(d.loss.loses) })]
+						: []
+				)
+			: []
+	)
+
+/**
+ * One folder of a schema `owner` parsed, offline, with every fault it has: its name (parseFolderName), given once
+ * (`repeated` says it was given before); its meta.json this schema's (ownMeta); its files named once, meta.json not
+ * among them, and in ordinal order (orderFolderFiles); each file's statements and lines (statementsOf); and, where its
+ * meta.json is this schema's, each file's standing against it (standingOf) and each loss it leaves undecided
+ * (lossesOf).
+ */
+const committedFolder = (
+	owner: MetaOwner,
+	source: FolderSource,
+	repeated: boolean
+): Parsed<FolderOf<VariableStatement>> => {
+	const folder = source.name
+	const parsedName = parseFolderName(folder)
+	const meta = Result.mapError(ownMeta(source.meta, owner), (fault) =>
+		Arr.of<FileFault>({ ...fault, folder, schemaName: owner.schemaName })
+	)
+	const fileNames = new Set(Arr.map(source.files, (f) => f.name))
+	/** The folder's SQL files: meta.json among them is a fault of its own, never read as SQL. */
+	const sqlFiles = Arr.filter(source.files, (f) => f.name !== metaFileName)
+	const reads = Arr.map(sqlFiles, (file) => ({
+		name: file.name,
+		file,
+		statements: statementsOf(folder, file),
+		standing: Result.flatMap(meta, (m) => standingOf(folder, file, m))
+	}))
+	const ordered = orderFolderFiles(reads)
+	return Result.flatMap(
+		allOf({
+			name:
+				parsedName === undefined
+					? refusedBy({ kind: "folderName", folder })
+					: Result.succeed(parsedName.name),
+			once: repeated ? refusedBy({ kind: "repeatedFolder", folder }) : Result.void,
+			fileOnce:
+				fileNames.size === source.files.length
+					? Result.void
+					: refusedBy({ kind: "repeatedFile", folder }),
+			noMeta: fileNames.has(metaFileName)
+				? refusedBy({ kind: "metaAmongFiles", folder })
+				: Result.void,
+			ordered: ordered.ok
+				? Result.succeed(ordered.value)
+				: refusedBy({ kind: "fileNames", folder, error: ordered.error }),
+			recorded: Result.flatMap(meta, (m) =>
+				Result.map(
+					allOf({
+						standings: gathered(Arr.map(reads, (r) => r.standing)),
+						losses: lossesOf(folder, m, sqlFiles)
+					}),
+					() => m
+				)
+			),
+			statements: gathered(Arr.map(reads, (r) => r.statements))
+		}),
+		(proved) =>
+			Result.map(
+				gathered(
+					Arr.map(proved.ordered, ({ file: read, ordinal }) =>
+						Result.map(
+							allOf({ statements: read.statements, standing: read.standing }),
+							({ statements, standing }): FileOf<VariableStatement> => ({
+								name: read.name,
+								ordinal,
+								text: read.file.text,
+								digest: sha256ChunksHex(read.file.text),
+								statements,
+								standing
+							})
+						)
+					)
+				),
+				(files): FolderOf<VariableStatement> => ({
+					name: proved.name,
+					meta: proved.recorded,
+					metaDigest: source.metaDigest,
+					files
+				})
+			)
+	)
+}
+
+/**
+ * A schema's committed folders, as the command line read them, parsed once, offline, under the schema `owner` their
+ * meta.json must be the meta of, in name order, which is creation order: each folder as committedFolder parses it, or
+ * every fault of every folder. It is the one parse of committed files, which `grizzle check` reports every fault of
+ * (cli/files-check.ts) and committedTarget proves a target by.
+ */
+export const committedFolders = (
+	owner: MetaOwner,
+	sources: ReadonlyArray<FolderSource>
+): Parsed<ReadonlyArray<FolderOf<VariableStatement>>> => {
+	const seen = new Set<string>()
+	const folders: Array<Parsed<FolderOf<VariableStatement>>> = []
+	for (const source of sources) {
+		folders.push(committedFolder(owner, source, seen.has(source.name)))
+		seen.add(source.name)
+	}
+	return Result.map(gathered(folders), (parsed) =>
+		[...parsed].sort((a, b) => compareCodePoints(a.name, b.name))
+	)
+}
+
+/**
+ * One schema's snapshot and folders parsed, offline (committedFolders, under the schema its snapshot's root declares):
+ * its CommittedTarget, the one door of one, or every fault of its folders, which `grizzle check` reports.
+ */
+export const committedTarget = (
+	target: MigrationTarget
+): Result.Result<CommittedTarget, Arr.NonEmptyReadonlyArray<FileFault>> => {
+	const schema = targetSchema(target)
+	const owner: MetaOwner = { schemaName: levelsRoot(target.snapshot.levels).name, schema }
+	return Result.map(committedFolders(owner, target.folders), (folders) =>
+		committed({ schema, snapshot: target.snapshot, folders })
+	)
+}
+
+/** A schema's committed target (committedTarget), or its faults refused as the input `grizzle migrate` is given:
+ * what a caller that hands migrate its own texts parses them by. */
+export const committedInput = (
+	target: MigrationTarget
+): Result.Result<CommittedTarget, MigrateError<InputRefused>> =>
+	Result.mapError(committedTarget(target), (faults) =>
+		stopped(new InputRefused({ schema: targetSchema(target), faults }))
+	)
+
+/**
+ * A committed target bound to the installation `installation` names: each statement's variables filled with what it
+ * names them (fillStatement), the one fault binding finds, a role its role space names past PostgreSQL's longest
+ * identifier, refused with every such statement.
+ */
+export const filledTarget = (
+	target: CommittedTarget,
 	installation: InstallationNames
 ): Result.Result<ParsedTarget, MigrateError<InputRefused>> => {
-	const snapshot = target.snapshot
-	const root = levelsRoot(snapshot.levels)
-	const schema = targetSchema(target)
-	const owner: MetaOwner = { schemaName: root.name, schema }
-	const refuse = (fault: InputFault) =>
-		new InputRefused({ schema, fault }).pipe(stopped, Result.fail)
-	const names = new Set<string>()
-	const folders: Array<ParsedFolder> = []
-	for (const source of target.folders) {
-		const parsedName = parseFolderName(source.name)
-		if (parsedName === undefined) {
-			return refuse({ kind: "folderName", folder: source.name })
-		}
-		const folder = parsedName.name
-		if (names.has(folder)) {
-			return refuse({ kind: "repeatedFolder", folder })
-		}
-		names.add(folder)
-		const meta = ownMeta(source.meta, owner)
-		if (Result.isFailure(meta)) {
-			return refuse({ ...meta.failure, folder, schemaName: owner.schemaName })
-		}
-		const fileNames = new Set(Arr.map(source.files, (f) => f.name))
-		if (fileNames.size !== source.files.length) {
-			return refuse({ kind: "repeatedFile", folder })
-		}
-		if (fileNames.has("meta.json")) {
-			return refuse({ kind: "metaAmongFiles", folder })
-		}
-		const ordered = orderFolderFiles(source.files)
-		if (!ordered.ok) {
-			return refuse({ kind: "fileNames", folder, error: ordered.error })
-		}
-		const files: Array<ParsedFile> = []
-		for (const { file, ordinal } of ordered.value) {
-			const { name, text, statements: split } = file
-			const statements: Array<MigrationText> = []
-			for (const [i, statement] of split.entries()) {
-				const control = transactionControl(statement)
-				if (control !== undefined) {
-					return refuse({
-						kind: "transactionControl",
-						folder,
-						file: name,
-						statement: i + 1,
-						control
-					})
-				}
-				const filled = resolveVariables(statement, installation)
-				if (!filled.ok) {
-					return refuse({
-						kind: "variable",
-						folder,
-						file: name,
-						statement: i + 1,
-						fault: filled.error
-					})
-				}
-				statements.push(reviewed(filled.value))
-			}
-			const standing = recordedStanding(
-				meta.success,
-				file.name,
-				file.statements,
-				isNoTransaction(new ChunkView(text)) ? "apart" : "transaction"
+	const folders = gathered(
+		Arr.map(target.folders, (folder) =>
+			Result.map(
+				gathered(
+					Arr.map(folder.files, (file) =>
+						Result.map(
+							gathered(
+								Arr.map(file.statements, (statement, i) => {
+									const filled = fillStatement(statement, installation)
+									return filled.ok
+										? Result.succeed(reviewed(filled.value))
+										: refusedBy({
+												kind: "variable",
+												folder: folder.name,
+												file: file.name,
+												statement: i + 1,
+												fault: filled.error
+											})
+								})
+							),
+							(statements): ParsedFile => ({ ...file, statements })
+						)
+					)
+				),
+				(files): ParsedFolder => ({ ...folder, files })
 			)
-			if (!standing.ok) {
-				return refuse({ ...standing.error, folder, file: name })
-			}
-			files.push({
-				name,
-				ordinal,
-				text,
-				digest: sha256ChunksHex(text),
-				statements,
-				standing: standing.value
-			})
-		}
-		folders.push({
-			name: folder,
-			meta: meta.success,
-			metaDigest: source.metaDigest,
-			files
-		})
-	}
-	folders.sort((a, b) => compareCodePoints(a.name, b.name))
-	return Result.succeed({ schema, snapshot, folders })
+		)
+	)
+	return Result.match(folders, {
+		onFailure: (faults) =>
+			new InputRefused({ schema: target.schema, faults }).pipe(stopped, Result.fail),
+		onSuccess: (filled) =>
+			Result.succeed({ schema: target.schema, snapshot: target.snapshot, folders: filled })
+	})
 }

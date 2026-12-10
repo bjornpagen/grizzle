@@ -71,11 +71,11 @@ import {
 } from "#adapter/migrate/errors.ts"
 
 import {
-	type MigrationTarget,
+	type CommittedTarget,
+	filledTarget,
 	type ParsedFile,
 	type ParsedFolder,
-	type ParsedTarget,
-	parseTarget
+	type ParsedTarget
 } from "#adapter/migrate/input.ts"
 
 import { ownSettingsQuery } from "#adapter/admission/roles.ts"
@@ -481,8 +481,8 @@ interface Planned {
 }
 
 /**
- * A schema's target, parsed before any session opens (checkTarget): its snapshot and its committed folders as parsed
- * (ParsedTarget), which the drift check names a function's defining statement from, its ledger's and its proofs'
+ * A schema's target, bound to its installation's names before any session opens (checkTarget): its snapshot and its
+ * committed folders as the offline parse proved them and the binding filled (ParsedTarget), which the drift check names a function's defining statement from, its ledger's and its proofs'
  * statements, its apply lock, and its live source's decoder login under the installation's role space, by the name its
  * snapshot gives it (live.ts decoderRole), none where it installs none. The one representation of a target every stage
  * reads: the survey, the plan, the drift check and the proofs it records.
@@ -496,10 +496,10 @@ export interface Checked extends ParsedTarget {
 }
 
 export const checkTarget = (
-	target: MigrationTarget,
+	target: CommittedTarget,
 	installation: InstallationNames
 ): Result.Result<Checked, MigrateError<TargetReason>> =>
-	Result.flatMap(parseTarget(target, installation), (parsed) =>
+	Result.flatMap(filledTarget(target, installation), (parsed) =>
 		Result.flatMap(statementsFor(parsed.schema), (statements) =>
 			toResult(proofStatements(parsed.schema)).pipe(
 				Result.mapError((error) => stopped(new LedgerUncompiled({ schema: parsed.schema, error }))),
@@ -522,20 +522,21 @@ export const checkTarget = (
 	)
 
 /**
- * Every target's input checked (checkTarget), in order, each parsed once: what migrate checks before it connects and
- * applies, and drift checks and judges by. A schema named twice is refused.
+ * Every committed target bound to `installation` (checkTarget), in order: what migrate binds before it connects and
+ * applies, and drift checks and judges by. Each was parsed once, offline (input.ts committedTarget), which no binding
+ * repeats. A schema named twice is refused.
  */
 const checkTargets = (
-	targets: ReadonlyArray<MigrationTarget>,
+	targets: ReadonlyArray<CommittedTarget>,
 	installation: InstallationNames
 ): Result.Result<ReadonlyArray<Checked>, MigrateError<TargetReason>> =>
 	Result.gen(function* () {
-		const schemas = Arr.map(targets, (t) => levelsRoot(t.snapshot.levels).schema)
+		const schemas = Arr.map(targets, (t) => t.schema)
 		const repeated = Arr.findFirst(schemas, (s, i) => schemas.indexOf(s) !== i)
 		if (Option.isSome(repeated)) {
 			return yield* new InputRefused({
 				schema: repeated.value,
-				fault: { kind: "repeatedSchema" }
+				faults: [{ kind: "repeatedSchema" }]
 			}).pipe(stopped, Result.fail)
 		}
 		const checked: Array<Checked> = []
@@ -1735,12 +1736,13 @@ const recordProofs = (
 }
 
 /**
- * Applies every target on a session: parses every target (checkTargets) under the session's installation before a
- * statement is sent, then applies them (applyChecked). A refusal of any schema's checks runs no statement of any folder.
+ * Applies every committed target on a session: binds every target (checkTargets) to the session's installation before
+ * a statement is sent, then applies them (applyChecked). A refusal of any schema's binding runs no statement of any
+ * folder.
  */
 export const applyOnSession = Effect.fn("applyOnSession")(function* (
 	session: MigrationSession,
-	targets: ReadonlyArray<MigrationTarget>
+	targets: ReadonlyArray<CommittedTarget>
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
 	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
 	return yield* applyChecked(session, checked)
@@ -1799,15 +1801,19 @@ const driftChecked = Effect.fn("driftChecked")(function* (
 	}
 })
 
-/** What `grizzle migrate` and `grizzle drift` are given: the migration identity's connection and every target. */
+/**
+ * What `grizzle migrate` and `grizzle drift` are given: the migration identity's connection and every target, each a
+ * CommittedTarget, which only the offline parse mints (input.ts committedTarget): neither command parses a committed
+ * file, and none is handed one the parse has not proved.
+ */
 export interface MigrationInput {
 	readonly connection: MigrationConnection
-	readonly targets: ReadonlyArray<MigrationTarget>
+	readonly targets: ReadonlyArray<CommittedTarget>
 }
 
 /**
- * Parses every target under the connection's installation (checkTargets), then connects as the migration identity and
- * runs `run` over the session and the parsed targets: a target refused is refused before any connection is opened.
+ * Binds every target to the connection's installation (checkTargets), then connects as the migration identity and
+ * runs `run` over the session and the bound targets: a target refused is refused before any connection is opened.
  */
 const withCheckedSession = <A, R extends MigrateReason>(
 	input: MigrationInput,
@@ -1825,7 +1831,7 @@ const withCheckedSession = <A, R extends MigrateReason>(
 	})
 
 /**
- * `grizzle drift`: parses every target, then connects as the migration identity and checks each one's catalog,
+ * `grizzle drift`: binds every target, then connects as the migration identity and checks each one's catalog,
  * applying nothing.
  */
 export const checkDriftOf = Effect.fn("checkDriftOf")(function* (
@@ -1834,7 +1840,7 @@ export const checkDriftOf = Effect.fn("checkDriftOf")(function* (
 	return yield* withCheckedSession(input, driftChecked)
 }, Effect.scoped)
 
-/** `grizzle migrate`: parses every target, then connects as the migration identity and applies every target. */
+/** `grizzle migrate`: binds every target, then connects as the migration identity and applies every target. */
 export const applyMigrations = Effect.fn("applyMigrations")(function* (
 	input: MigrationInput
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {

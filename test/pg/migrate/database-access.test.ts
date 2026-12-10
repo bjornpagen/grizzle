@@ -35,7 +35,7 @@ import {
 	apply,
 	noFurther,
 	openMigrator,
-	parsedTarget,
+	committedOf,
 	refusal
 } from "#test/support/pg/migrate/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -118,7 +118,7 @@ export const migrateClosesTheDatabaseToPublicAndLetsEachLoginInAndDriftJudgesBot
 					}
 					const session = yield* openMigrator(s, m.ambientOwner.credentials)
 					const target = { snapshot: m.snapshot, folders: m.folders }
-					const checked = succeeded(checkTarget(parsedTarget(target), session.installation))
+					const checked = succeeded(checkTarget(committedOf(target), session.installation))
 					const drifted: ReadonlyArray<DriftMismatch> = Option.isSome(change)
 						? yield* refusal(checkDrift(session, checked, { kind: "read" })).pipe(
 								Effect.map(driftedOf)

@@ -1,6 +1,11 @@
-import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, type FileSystem, Path, Result, String as Str } from "effect"
-import { type MigrationTarget, transactionControl } from "#adapter/migrate/input.ts"
+import { type FileFault, inputFaultText, variableFaultText } from "#adapter/migrate/errors.ts"
+import {
+	type CommittedTarget,
+	committedFolders,
+	committedTarget,
+	type MigrationTarget
+} from "#adapter/migrate/input.ts"
 import {
 	chainWhole,
 	type Committed,
@@ -21,16 +26,10 @@ import { refusalText, treeFinding } from "#cli/refusals.ts"
 import type { RecordedFormat } from "#compiler/plan/common.ts"
 import {
 	compileReasonText,
-	findMarkers,
 	literalPackFault,
 	looksLikeLiteralPack,
-	lossDecisions,
-	lossText,
-	noTransactionMarker,
-	orderFolderFiles,
 	recordedFormatText,
-	snapshotFileName,
-	textLines
+	snapshotFileName
 } from "#compiler/plan/migrate.ts"
 import type {
 	Installation as EngineInstallation,
@@ -213,25 +212,42 @@ export const checkCommitted = Effect.fn("checkCommitted")(function* (
 		}
 	}
 	const committed = yield* Effect.result(committedSnapshot(schema, read.success))
-	return yield* checkTree(schema, read.success, committed, cwd)
+	const parsed = committedFolders(
+		{ schemaName: schema.root, schema: schema.ident },
+		read.success.folders
+	)
+	return yield* checkTree(schema, read.success, committed, faultsOf(parsed), cwd)
 })
 
+/** The path of `parts` under `schema`'s directory, relative to `cwd`, as a finding names it. */
+const pathIn =
+	(paths: Path.Path, cwd: string, schema: Installation) =>
+	(...parts: ReadonlyArray<string>): string =>
+		paths.relative(cwd, Arr.join([schema.directory, ...parts], "/"))
+
+/** The faults the offline parse of a schema's folders found (adapter/migrate/input.ts committedFolders): none where it
+ * proved them. */
+const faultsOf = (
+	parsed: Result.Result<unknown, ReadonlyArray<FileFault>>
+): ReadonlyArray<FileFault> => (Result.isFailure(parsed) ? parsed.failure : [])
+
 /**
- * One schema's tree checked, its snapshot as `committed` read it, compiling nothing (checkCommitted): its snapshot's
- * refusal a finding, then the chain's and the files' findings.
+ * One schema's tree checked, its snapshot as `committed` read it and its folders as their one offline parse found them
+ * (`faults`, adapter/migrate/input.ts committedFolders), compiling nothing (checkCommitted): its snapshot's refusal a
+ * finding, then the chain's findings and each fault of the files.
  */
 const checkTree = Effect.fn("checkTree")(function* (
 	schema: Installation,
 	tree: SchemaTree,
 	committed: Result.Result<Committed, CliError>,
+	faults: ReadonlyArray<FileFault>,
 	cwd: string
 ): Effect.fn.Return<CommittedCheck, never, Path.Path> {
 	const findings: Array<CheckFinding> = []
 	const at = (kind: PlainKind, where: string, problem: string) =>
 		findings.push(finding(schema, kind, where, problem))
 	const paths = yield* Path.Path
-	const path = (...parts: ReadonlyArray<string>) =>
-		paths.relative(cwd, Arr.join([schema.directory, ...parts], "/"))
+	const path = pathIn(paths, cwd, schema)
 	if (Result.isFailure(committed)) {
 		const reason = committed.failure.reason
 		if (reason._tag === "SnapshotFormat") {
@@ -258,9 +274,6 @@ const checkTree = Effect.fn("checkTree")(function* (
 	for (const folder of chain.folders) {
 		const place = folder.place
 		switch (place.kind) {
-			case "misnamed":
-				at("folderName", path(folder.name), refusalText.folderName.problem)
-				break
 			case "forked":
 				at(
 					"forkedChain",
@@ -268,52 +281,17 @@ const checkTree = Effect.fn("checkTree")(function* (
 					`${refusalText.forkedChain.problem}, this one and ${place.previous}`
 				)
 				break
+			case "misnamed":
 			case "placed":
 				break
 		}
-		const m = folder.meta
-		switch (m.kind) {
-			case "fault": {
-				const fault = m.fault
-				switch (fault.kind) {
-					case "metaFormat":
-						findings.push({
-							schema: schema.declared,
-							kind: "metaFormat",
-							recorded: fault.recorded,
-							expected: fault.expected,
-							where: path(folder.name, "meta.json"),
-							problem: `${refusalText.metaFormat.problem}: ${recordedFormatText(fault.recorded, fault.expected)}`,
-							fix: refusalText.metaFormat.fix
-						})
-						break
-					case "unreadableMeta":
-					case "foreignMeta":
-						at("unreadableMeta", path(folder.name, "meta.json"), refusalText.unreadableMeta.problem)
-						break
-				}
-				break
-			}
+		switch (folder.meta.kind) {
 			case "unlinked":
 				at("brokenChain", path(folder.name, "meta.json"), refusalText.brokenChain.problem)
 				break
+			case "fault":
 			case "sound":
 				break
-		}
-		if (m.kind !== "fault" && m.meta.kind === "drafted") {
-			for (const d of lossDecisions(m.meta.record, folder.files)) {
-				if (d.kind === "unresolved") {
-					at(
-						"unresolvedLoss",
-						path(folder.name, d.file),
-						`${lossText(d.loss.loses)}: ${refusalText.unresolvedLoss.problem}`
-					)
-				}
-			}
-		}
-		const ordered = orderFolderFiles(folder.files)
-		if (!ordered.ok) {
-			at("fileName", path(folder.name), compileReasonText(ordered.error.reason))
 		}
 		for (const file of folder.files) {
 			const where = path(folder.name, file.name)
@@ -321,31 +299,11 @@ const checkTree = Effect.fn("checkTree")(function* (
 				if (looksLikeLiteralPack(statement)) {
 					packs.push({ where, statement, ordinal: i + 1 })
 				}
-				const control = transactionControl(statement)
-				if (control !== undefined) {
-					at(
-						"transactionControl",
-						where,
-						`statement ${i + 1} is ${control}: ${refusalText.transactionControl.problem}`
-					)
-				}
-			}
-			const text = new ChunkView(file.text)
-			let i = -1
-			for (const line of textLines(text)) {
-				i += 1
-				if (i > 0 && Str.trim(line) === noTransactionMarker) {
-					at(
-						"misplacedNoTransaction",
-						`${where}:${i + 1}`,
-						refusalText.misplacedNoTransaction.problem
-					)
-				}
-			}
-			for (const marker of findMarkers(text)) {
-				at(marker.kind, `${where}:${marker.line}`, refusalText[marker.kind].problem)
 			}
 		}
+	}
+	for (const fault of faults) {
+		findings.push(faultFinding(schema, fault, path))
 	}
 	if (
 		recorded.kind === "read" &&
@@ -372,6 +330,84 @@ export type PackAgainst =
 	| { readonly kind: "stated" }
 
 const statedPacks: PackAgainst = { kind: "stated" }
+
+/**
+ * The finding a fault of the offline parse of a schema's folders is (adapter/migrate/input.ts committedFolders), at
+ * its folder, its meta.json, its file, its line or its statement, `path` making each path, one finding for each fault:
+ * a misnamed folder and a meta.json no meta of this schema's are the chain walk's misplaced folders and faults too
+ * (committed.ts committedChain), judged by the same parseFolderName and ownMeta, and reported here alone; a folder
+ * given twice shares its timestamp with itself, a forked chain; and a file named twice, or meta.json among the SQL
+ * files, is a file of no name of its own.
+ */
+const faultFinding = (
+	schema: Installation,
+	fault: FileFault,
+	path: (...parts: ReadonlyArray<string>) => string
+): CheckFinding => {
+	const plain = (kind: PlainKind, where: string, problem: string) =>
+		finding(schema, kind, where, problem)
+	switch (fault.kind) {
+		case "folderName":
+			return plain("folderName", path(fault.folder), refusalText.folderName.problem)
+		case "metaFormat":
+			return {
+				schema: schema.declared,
+				kind: "metaFormat",
+				recorded: fault.recorded,
+				expected: fault.expected,
+				where: path(fault.folder, "meta.json"),
+				problem: `${refusalText.metaFormat.problem}: ${recordedFormatText(fault.recorded, fault.expected)}`,
+				fix: refusalText.metaFormat.fix
+			}
+		case "unreadableMeta":
+		case "foreignMeta":
+			return plain(
+				"unreadableMeta",
+				path(fault.folder, "meta.json"),
+				refusalText.unreadableMeta.problem
+			)
+		case "repeatedFolder":
+			return plain("forkedChain", path(fault.folder), refusalText.forkedChain.problem)
+		case "repeatedFile":
+		case "metaAmongFiles":
+			return plain("fileName", path(fault.folder), refusalText.fileName.problem)
+		case "fileNames":
+			return plain("fileName", path(fault.folder), compileReasonText(fault.error.reason))
+		case "transactionControl":
+			return plain(
+				"transactionControl",
+				path(fault.folder, fault.file),
+				`statement ${fault.statement} is ${fault.control}: ${refusalText.transactionControl.problem}`
+			)
+		case "variable":
+			return plain(
+				"variable",
+				path(fault.folder, fault.file),
+				`statement ${fault.statement} ${variableFaultText(fault.fault)}`
+			)
+		case "marker":
+			return plain(
+				fault.marker,
+				`${path(fault.folder, fault.file)}:${fault.line}`,
+				refusalText[fault.marker].problem
+			)
+		case "misplacedNoTransaction":
+			return plain(
+				"misplacedNoTransaction",
+				`${path(fault.folder, fault.file)}:${fault.line}`,
+				refusalText.misplacedNoTransaction.problem
+			)
+		case "loss":
+			return plain(
+				"unresolvedLoss",
+				path(fault.folder, fault.file),
+				`${fault.loses}: ${refusalText.unresolvedLoss.problem}`
+			)
+		case "slotRewritten":
+		case "modeChanged":
+			return plain(fault.kind, path(fault.folder, fault.file), inputFaultText(schema.ident, fault))
+	}
+}
 
 /**
  * Each literal pack held to its content (physical/ddl/literal.ts literalPackFault): against the installation the
@@ -505,25 +541,46 @@ const packFaultText = (fault: PackFault): string => {
 }
 
 /**
- * The committed installations' files as `grizzle migrate` and `grizzle drift` check them before they connect, in the
- * directory's order, compiling nothing (checkTree, each literal pack held to the digest and the rows it states): what
- * `grizzle check` finds of the files themselves, since they apply the committed files as they are, each tree read once
- * (committed.ts committedInstallations).
+ * The committed installations' files as `grizzle migrate` checks them before it connects, in the directory's order,
+ * compiling nothing (checkTree, each literal pack held to the digest and the rows it states): each installation's
+ * target as the one offline parse of its files proved it (adapter/migrate/input.ts committedTarget), which migrate
+ * applies, or every finding `grizzle check` finds of the files themselves, since migrate applies the committed files as
+ * they are, each tree read once (committed.ts committedInstallations) and parsed once: a fault of that parse is a
+ * finding of its own (faultFinding), so a target is refused exactly where its findings are.
  */
 export const checkFiles = (
 	installations: ReadonlyArray<CommittedInstallation>,
 	cwd: string
-): Effect.Effect<ReadonlyArray<SchemaCheck>, never, Path.Path> =>
-	Effect.forEach(installations, ({ installation, tree, committed }) =>
-		Effect.map(
-			checkTree(installation, tree, Result.succeed(committed), cwd),
-			(checked): SchemaCheck => ({
-				schema: installation.declared,
-				findings: [...checked.findings, ...packFindings(installation, checked.packs, statedPacks)],
-				snapshot: { kind: "read", snapshot: committed.snapshot },
-				folders: checked.folders
-			})
-		)
+): Effect.Effect<
+	ReadonlyArray<Result.Result<CommittedTarget, Arr.NonEmptyReadonlyArray<CheckFinding>>>,
+	never,
+	Path.Path
+> =>
+	Effect.forEach(
+		installations,
+		Effect.fnUntraced(function* (read) {
+			const { installation, tree, committed } = read
+			const paths = yield* Path.Path
+			const path = pathIn(paths, cwd, installation)
+			const target = committedTarget(targetOf(read))
+			const checked = yield* checkTree(
+				installation,
+				tree,
+				Result.succeed(committed),
+				faultsOf(target),
+				cwd
+			)
+			return Arr.match(
+				[...checked.findings, ...packFindings(installation, checked.packs, statedPacks)],
+				{
+					onNonEmpty: Result.fail,
+					onEmpty: () =>
+						Result.mapError(target, (faults) =>
+							Arr.map(faults, (fault) => faultFinding(installation, fault, path))
+						)
+				}
+			)
+		})
 	)
 
 /** The target a committed installation is migrated to: its snapshot, with every folder as its tree's read parsed it. */

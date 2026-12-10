@@ -76,8 +76,6 @@ const raisedBy: { readonly [T in MigrateReason["_tag"]]: ReadonlyArray<Command> 
 	AppliedEdited: applies,
 	FolderRefused: applies,
 	SnapshotUnreached: applies,
-	MarkersUnresolved: applies,
-	LossesUndecided: applies,
 	StatementFailed: applies,
 	GuardedTableUnbracketed: applies,
 	TransactionFailed: applies,

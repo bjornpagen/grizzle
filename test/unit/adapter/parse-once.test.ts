@@ -7,7 +7,7 @@
  * parse split (deploy/render/folder.ts recordedStanding).
  *
  * The box is exhausted: the shop's chain of three drafted folders, reviewed (its placeholders filled, its losses left
- * as comments), parsed once and handed to parseTarget one, two or three times.
+ * as comments), parsed once and handed to committedTarget one, two or three times.
  *
  * Oracle: the counted calls of the splitter (kernel/calls.ts callCounts), one split for each file of the folders
  * however many parses read them; and each parsed file's standing against its folder's meta (deploy/render/folder.ts
@@ -18,18 +18,13 @@ import { callCounting } from "@bjornpagen/testing/calls"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
-import { folderSource, parseTarget } from "#adapter/migrate/input.ts"
+import { committedTarget, folderSource } from "#adapter/migrate/input.ts"
 import { readMeta } from "#compiler/deploy/render/folder.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
-import {
-	reviewedText,
-	shopChain,
-	source,
-	stemsInstallation
-} from "#test/unit/adapter/migrate.fixtures.ts"
+import { reviewedText, shopChain, source } from "#test/unit/adapter/migrate.fixtures.ts"
 
 /** The splitter of a file's text into statements, a pass over the text. */
 const passes = Object.freeze({
@@ -48,16 +43,13 @@ const passesOf = (handed: ReturnType<typeof folders>, applies: number) =>
 		Effect.sync(() => {
 			const sources = Arr.map(handed, folderSource)
 			return Array.from({ length: applies }, () =>
-				parseTarget(
-					{
-						snapshot: defined(
-							Arr.last(shopChain).pipe(Option.getOrUndefined),
-							"the shop's last version"
-						).snapshot,
-						folders: sources
-					},
-					stemsInstallation
-				)
+				committedTarget({
+					snapshot: defined(
+						Arr.last(shopChain).pipe(Option.getOrUndefined),
+						"the shop's last version"
+					).snapshot,
+					folders: sources
+				})
 			)
 		}),
 		passes
@@ -112,9 +104,10 @@ export const aFoldersTextsAreSplitOnceHoweverManyTimesMigrateChecksAndAppliesThe
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/migrate/input.ts",
-				original: "\t\t\tconst { name, text, statements: split } = file\n",
+				original:
+					"\t\t\t\tArr.map(file.statements, (statement, i) => statementOf(folder, file.name, statement, i + 1))\n",
 				replacement:
-					"\t\t\tconst { name, text } = file\n\t\t\tconst split = splitStatements(new ChunkView(text))\n",
+					"\t\t\t\tArr.map(splitStatements(new ChunkView(file.text)), (statement, i) =>\n\t\t\t\t\tstatementOf(folder, file.name, statement, i + 1)\n\t\t\t\t)\n",
 				why: "Each parse splits each file's text again, past the read's split: migrate's check and its apply split every file twice, and every apply of a directory again."
 			}
 		]

@@ -69,8 +69,6 @@ const migrateOutcome: { readonly [S in StageOf<ApplyReason>]: MigrateOutcome } =
 	ledger: "nothingRan",
 	edited: "nothingRan",
 	order: "nothingRan",
-	marker: "nothingRan",
-	decision: "nothingRan",
 	locks: "nothingRan",
 	adopt: "nothingRan",
 	credentials: "nothingRan",

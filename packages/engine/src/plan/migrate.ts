@@ -99,7 +99,7 @@ export {
 	textLines
 } from "#compiler/deploy/render/markers.ts"
 export { isEntryOf, laidOut, laidOutFiles } from "#compiler/deploy/render/parts.ts"
-export { resolveVariables } from "#compiler/deploy/render/variables.ts"
+export { fillStatement, resolveVariables, variablesOf } from "#compiler/deploy/render/variables.ts"
 export {
 	crossSnapshot,
 	emptyFingerprint,

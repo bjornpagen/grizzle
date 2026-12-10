@@ -6,7 +6,7 @@ import { Array as Arr, Effect, Path, Record as Rec, Redacted, Result, type Scope
 import { fromEngine } from "#adapter/engine.ts"
 import { applyOnSession, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
-import { type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
+import { committedInput, type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
 import { migrationSession } from "#adapter/migrate/session.ts"
 import { served as servedLogin } from "#adapter/served/served.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
@@ -303,13 +303,16 @@ export const migrateFolders = (
 					)
 				)
 		)
+		const target = yield* Effect.fromResult(
+			committedInput({ snapshot, folders: Arr.map(folders, folderSource) })
+		)
 		return yield* applyOnSession(
 			migrationSession(
 				connection,
 				{ database, roles: { kind: "stems" } },
 				clusterSignIns(substrate.cluster, database, owner.credentials)
 			),
-			[{ snapshot, folders: Arr.map(folders, folderSource) }]
+			[target]
 		)
 	}).pipe(Effect.scoped)
 

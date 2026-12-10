@@ -241,7 +241,7 @@ const draftedOf: Readonly<
 
 /** The laws a refusal's constraint names: a rule's check names its law itself, a table's constraint through the map. */
 const refusedLaws = (installation: Installation, e: MigrateError): ReadonlyArray<string> => {
-	if (e.reason._tag === "InputRefused" && e.reason.fault.kind === "slotRewritten") {
+	if (e.reason._tag === "InputRefused" && e.reason.faults[0].kind === "slotRewritten") {
 		return [slotRewritten]
 	}
 	const server = serverOf(e)

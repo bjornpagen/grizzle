@@ -36,7 +36,7 @@ import {
 } from "#bench/compile/schema.ts"
 import { committedInstallations } from "#cli/committed.ts"
 import { resolveConfig } from "#cli/config.ts"
-import { checkFiles, targetOf } from "#cli/files-check.ts"
+import { checkFiles } from "#cli/files-check.ts"
 import { processMeter } from "#cli/main.ts"
 import { type ConfigLoader, runCli } from "#cli/run.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
@@ -232,11 +232,7 @@ const measure = Effect.fn("measure")(function* (scale: Scale) {
 			const resolved = yield* resolveConfig(config, file)
 			const installations = yield* committedInstallations(resolved.migrations)
 			const checks = yield* checkFiles(installations, dir)
-			return {
-				installations,
-				targets: Arr.map(installations, targetOf),
-				findings: Arr.flatMap(checks, (c) => c.findings)
-			}
+			return { installations, findings: Arr.flatten(Arr.getFailures(checks)) }
 		})
 	)
 	if (Arr.isReadonlyArrayNonEmpty(resolved.findings)) {

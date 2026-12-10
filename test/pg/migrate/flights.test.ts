@@ -29,7 +29,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import type { MigrationTarget } from "#adapter/migrate/input.ts"
+import type { CommittedTarget } from "#adapter/migrate/input.ts"
 import { migrationSession } from "#adapter/migrate/session.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import {
@@ -42,7 +42,7 @@ import {
 import { firstCodes } from "#test/support/compile.ts"
 import { atName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty } from "#test/support/migrate/kit.ts"
-import { kept, parsedTarget, reviewedSource } from "#test/support/pg/migrate/support.ts"
+import { committedOf, kept, reviewedSource } from "#test/support/pg/migrate/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { tappedSession } from "#test/support/wire-tap.ts"
 
@@ -91,8 +91,8 @@ export const flights = property.exhaust(finite(historyGen), {
 					)
 					const sources = Arr.map(folders, (g) => reviewedSource(g, kept))
 					const last = defined(folders.at(-1), "the history's last folder")
-					const whole: MigrationTarget = parsedTarget({ snapshot: last.snapshot, folders: sources })
-					const first: MigrationTarget = parsedTarget({
+					const whole: CommittedTarget = committedOf({ snapshot: last.snapshot, folders: sources })
+					const first: CommittedTarget = committedOf({
 						snapshot: defined(folders[history.split - 1], "the split folder").snapshot,
 						folders: sources.slice(0, history.split)
 					})

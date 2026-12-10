@@ -96,7 +96,7 @@ import {
 import { chunked, joined } from "#test/support/chunked.ts"
 import { statementLawId, lawNamesOf } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
-import { parsedTarget, statementRows, type TextTarget } from "#test/support/pg/migrate/support.ts"
+import { committedOf, statementRows, type TextTarget } from "#test/support/pg/migrate/support.ts"
 import { type GrizzleActor, openActors } from "#test/support/schedules/actors.ts"
 import {
 	allowed,
@@ -282,7 +282,7 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 					const refused: Array<string> = []
 					for (let round = 0; round <= fixes.length + 1; round++) {
 						const before = yield* x.contents
-						const result = yield* Effect.result(applyOnSession(x.migrator, [parsedTarget(target)]))
+						const result = yield* Effect.result(applyOnSession(x.migrator, [committedOf(target)]))
 						if (result._tag === "Success") {
 							break
 						}
@@ -317,7 +317,7 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 						setOf(Arr.map([...fixes, payload], refusalName)),
 						"every law refused once where the data violates it"
 					)
-					yield* applyOnSession(x.migrator, [parsedTarget(x.target)])
+					yield* applyOnSession(x.migrator, [committedOf(x.target)])
 					const violation = yield* Effect.result(
 						x.owner(
 							`INSERT INTO ${worker} (${workerColumns(names)}) VALUES (${later}, '${shared}')`
@@ -423,7 +423,7 @@ export const aMigrationsValidatePhaseAWriterRacingTheMigrationCannotSlipAViolati
 							steps: [
 								{
 									label: "migrate apply",
-									outcome: applyOnSession(x.migrator, [parsedTarget(x.target)]).pipe(
+									outcome: applyOnSession(x.migrator, [committedOf(x.target)]).pipe(
 										Effect.result,
 										Effect.map((r) => {
 											migrated.set("m", r)

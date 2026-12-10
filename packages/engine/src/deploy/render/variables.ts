@@ -65,30 +65,27 @@ export const variableOf = (name: string): Variable | undefined => {
 }
 
 /** How a statement spells a variable: `:"<name>"`, filled as a quoted identifier, or `:'<name>'`, as a quoted literal. */
-type Spelling = "identifier" | "literal"
+export type Spelling = "identifier" | "literal"
 
 const quotedAs: { readonly [S in Spelling]: (value: string) => string } = {
 	identifier: quoteIdent,
 	literal: quoteString
 }
 
-/** What the variable `name` spelled as `spelling` is filled with under `names`, quoted, or why nothing is. */
+/** What `variable` spelled as `spelling` is filled with under `names`, quoted, or why nothing is: a role its role space
+ * names past PostgreSQL's longest identifier. */
 const filled = (
-	name: string,
+	variable: Variable,
 	spelling: Spelling,
 	names: InstallationNames
-): Result.Result<string, VariableFault> => {
-	const variable = variableOf(name)
-	if (variable === undefined) {
-		return Result.err({ kind: "unknownVariable", name })
-	}
+): Result.Result<string, Extract<VariableFault, { readonly kind: "roleTooLong" }>> => {
 	const quote = quotedAs[spelling]
 	if (variable.kind === "database") {
 		return Result.ok(quote(names.database))
 	}
 	return Result.mapError(
 		Result.map(roleInSpace(names.roles, variable.name), quote),
-		(tooLong): VariableFault => ({ kind: "roleTooLong", name: variable.name, ...tooLong })
+		(tooLong) => ({ kind: "roleTooLong", name: variable.name, ...tooLong }) as const
 	)
 }
 
@@ -128,29 +125,76 @@ const variableAt = (
 }
 
 /**
- * `statement` with each variable filled under `names`, every other character as written, or the first variable none
- * fills. Under the stems role space each role variable is its stem quoted, the statement as the printer spelled it
- * before roles were variables.
+ * A statement read for its variables, once, before any installation fills them: its pieces in order, each a text as
+ * written or a variable, what it stands for (Variable) and how it is spelled.
  */
-export const resolveVariables = (
-	statement: string,
-	names: InstallationNames
-): Result.Result<string, VariableFault> => {
+export type VariableStatement = ReadonlyArray<
+	| { readonly kind: "text"; readonly text: string }
+	| { readonly kind: "variable"; readonly variable: Variable; readonly spelling: Spelling }
+>
+
+/**
+ * `statement` read for its variables (VariableStatement), or the first one no installation fills, by its name alone
+ * (`unknownVariable`): what `grizzle check` and `grizzle migrate` read of a committed statement before any connection,
+ * which only an installation's role space can refuse further (fillStatement).
+ */
+export const variablesOf = (
+	statement: string
+): Result.Result<
+	VariableStatement,
+	Extract<VariableFault, { readonly kind: "unknownVariable" }>
+> => {
 	const { lexemes } = lexemesOf(statement)
-	let out = ""
+	const pieces: Array<VariableStatement[number]> = []
 	let from = 0
 	for (let i = 0; i < lexemes.length; i++) {
 		const found = variableAt(lexemes, i)
 		if (found === undefined) {
 			continue
 		}
-		const value = filled(found.name, found.spelling, names)
-		if (!value.ok) {
-			return value
+		const variable = variableOf(found.name)
+		if (variable === undefined) {
+			return Result.err({ kind: "unknownVariable", name: found.name })
 		}
-		out += statement.slice(from, found.start) + value.value
+		pieces.push({ kind: "text", text: statement.slice(from, found.start) })
+		pieces.push({ kind: "variable", variable, spelling: found.spelling })
 		from = found.end
 		i += 1
 	}
-	return Result.ok(out + statement.slice(from))
+	pieces.push({ kind: "text", text: statement.slice(from) })
+	return Result.ok(pieces)
 }
+
+/**
+ * The statement `read` with each variable filled under `names`, every other character as written, or the first
+ * variable its role space names past PostgreSQL's longest identifier. Under the stems role space each role variable is
+ * its stem quoted, the statement as the printer spelled it before roles were variables.
+ */
+export const fillStatement = (
+	read: VariableStatement,
+	names: InstallationNames
+): Result.Result<string, Extract<VariableFault, { readonly kind: "roleTooLong" }>> => {
+	let out = ""
+	for (const piece of read) {
+		if (piece.kind === "text") {
+			out += piece.text
+			continue
+		}
+		const value = filled(piece.variable, piece.spelling, names)
+		if (!value.ok) {
+			return value
+		}
+		out += value.value
+	}
+	return Result.ok(out)
+}
+
+/**
+ * `statement` with each variable filled under `names`, every other character as written, or the first variable none
+ * fills: read for its variables (variablesOf), then filled (fillStatement).
+ */
+export const resolveVariables = (
+	statement: string,
+	names: InstallationNames
+): Result.Result<string, VariableFault> =>
+	Result.flatMap(variablesOf(statement), (read) => fillStatement(read, names))

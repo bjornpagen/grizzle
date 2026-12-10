@@ -1,27 +1,15 @@
-import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Option, Result } from "effect"
 import {
 	type AppliedEdit,
 	AppliedEdited,
 	FolderRefused,
-	LossesUndecided,
-	MarkersUnresolved,
 	type MigrateError,
 	SnapshotUnreached,
-	stopped,
-	type UnresolvedLoss,
-	type UnresolvedMarker
+	stopped
 } from "#adapter/migrate/errors.ts"
 import type { ParsedFile, ParsedFolder, ParsedTarget } from "#adapter/migrate/input.ts"
 import type { SchemaFingerprint } from "#compiler/plan/common.ts"
-import {
-	decideFolder,
-	findMarkers,
-	lossDecisions,
-	lossText,
-	metaSource,
-	metaTarget
-} from "#compiler/plan/migrate.ts"
+import { decideFolder, metaSource, metaTarget } from "#compiler/plan/migrate.ts"
 import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/plan/serve.ts"
 
 /**
@@ -149,20 +137,14 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
  *
  * The chain must end at the snapshot the application knows: after the last folder the latest target is that
  * snapshot's fingerprint, which is what admission then requires of the ledger. Folders that end
- * elsewhere, or a ledger at a target no folder leads from, are refused the same way. Finally every file that will run
- * is searched for unresolved placeholders, and one is refused, with every marker found, before any statement runs;
- * then every loss of stored data a folder that runs drafts must be decided (lossDecisions), its statement written in
- * or left out, and an unresolved one is refused the same way.
+ * elsewhere, or a ledger at a target no folder leads from, are refused the same way. A marker left to resolve or a loss
+ * left undecided is no target's: the offline parse refused it in any folder before any connection (input.ts
+ * committedTarget).
  */
 export const planApply = (
 	target: ParsedTarget,
 	state: LedgerState
-): Result.Result<
-	ApplyPlan,
-	MigrateError<
-		AppliedEdited | FolderRefused | SnapshotUnreached | MarkersUnresolved | LossesUndecided
-	>
-> => {
+): Result.Result<ApplyPlan, MigrateError<AppliedEdited | FolderRefused | SnapshotUnreached>> => {
 	const schema = target.schema
 	const edits = appliedEdits(target, state)
 	if (Arr.isReadonlyArrayNonEmpty(edits)) {
@@ -205,30 +187,6 @@ export const planApply = (
 			reached: at.latest,
 			by: runs.length === 0 ? "ledger" : "folders"
 		}).pipe(stopped, Result.fail)
-	}
-	const markers: Array<UnresolvedMarker> = []
-	for (const r of runs) {
-		for (const f of runFiles(r)) {
-			for (const m of findMarkers(new ChunkView(f.text))) {
-				markers.push({ folder: r.folder.name, file: f.name, kind: m.kind, line: m.line })
-			}
-		}
-	}
-	if (Arr.isReadonlyArrayNonEmpty(markers)) {
-		return new MarkersUnresolved({ schema, markers }).pipe(stopped, Result.fail)
-	}
-	const losses: Array<UnresolvedLoss> = []
-	for (const r of runs) {
-		if (r.folder.meta.kind === "drafted") {
-			for (const d of lossDecisions(r.folder.meta.record, r.folder.files)) {
-				if (d.kind === "unresolved") {
-					losses.push({ folder: r.folder.name, file: d.file, loses: lossText(d.loss.loses) })
-				}
-			}
-		}
-	}
-	if (Arr.isReadonlyArrayNonEmpty(losses)) {
-		return new LossesUndecided({ schema, losses }).pipe(stopped, Result.fail)
 	}
 	return Result.succeed({ schema, before: state, runs, after: at.latest })
 }

@@ -560,7 +560,8 @@ const inputCaseOf =
 	(
 		versions: Gen<number>,
 		outOfOrder: boolean,
-		fault: (versions: number) => Gen<InputFault>
+		fault: (versions: number) => Gen<InputFault>,
+		reviewed: Gen<boolean>
 	): Gen<InputCase> =>
 	(source) => {
 		const count = source.draw(versions)
@@ -569,7 +570,7 @@ const inputCaseOf =
 		return {
 			versions: count,
 			order: outOfOrder && identity ? Arr.reverse(order) : order,
-			reviewed: source.draw(array(boolean, { min: count, max: count })),
+			reviewed: source.draw(array(reviewed, { min: count, max: count })),
 			fault: source.draw(fault(count))
 		}
 	}
@@ -580,6 +581,7 @@ const noFault = (): Gen<InputFault> => constant({ kind: "none" })
 export const inputSituations: Arr.NonEmptyReadonlyArray<InputFeature> = [
 	"folders handed over out of order",
 	"a file outside a transaction",
+	"refused marker",
 	...Arr.map(inputFaultKinds, (kind) => `refused ${kind}` as const)
 ]
 
@@ -589,57 +591,78 @@ export const inputSituations: Arr.NonEmptyReadonlyArray<InputFeature> = [
  * or more with a fault of each kind.
  */
 export const inputSpace = steeredAt<InputCase, InputFeature>(inputCaseGen, {
-	"folders handed over out of order": inputCaseOf(int(2, shopChain.length), true, noFault),
-	"a file outside a transaction": inputCaseOf(constant(shopChain.length), false, noFault),
+	"folders handed over out of order": inputCaseOf(
+		int(2, shopChain.length),
+		true,
+		noFault,
+		constant(true)
+	),
+	"a file outside a transaction": inputCaseOf(
+		constant(shopChain.length),
+		false,
+		noFault,
+		constant(true)
+	),
+	"refused marker": inputCaseOf(int(2, shopChain.length), false, noFault, constant(false)),
 	"refused folderName": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).folderName)
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).folderName),
+		boolean
 	),
 	"refused repeatedFolder": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).repeatedFolder)
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).repeatedFolder),
+		boolean
 	),
 	"refused metaFormat": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).metaFormat)
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).metaFormat),
+		boolean
 	),
 	"refused unreadableMeta": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).unreadableMeta)
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).unreadableMeta),
+		boolean
 	),
 	"refused foreignMeta": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).foreignMeta)
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).foreignMeta),
+		boolean
 	),
 	"refused repeatedFile": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).repeatedFile)
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).repeatedFile),
+		boolean
 	),
 	"refused metaAmongFiles": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).metaAmongFiles)
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).metaAmongFiles),
+		boolean
 	),
 	"refused fileNames": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).fileNames)
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).fileNames),
+		boolean
 	),
 	"refused transactionControl": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).transactionControl)
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).transactionControl),
+		boolean
 	),
 	"refused modeChanged": inputCaseOf(
 		int(1, shopChain.length),
 		false,
-		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).modeChanged)
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).modeChanged),
+		boolean
 	)
 })
 
@@ -768,14 +791,15 @@ export const plantedFolders = (
 export type InputFeature =
 	| "folders handed over out of order"
 	| "a file outside a transaction"
+	| "refused marker"
 	| `refused ${InputFaultKind}`
 
 /**
  * The plan (migrate/plan.ts planApply): which folders an apply runs, decided before any statement.
  *
  * Over drawn targets and ledgers: the shop's chain of three folders, or a schema's first migration beside an abandoned
- * one; which of the chain's folders the target holds, each reviewed or not (markers left, or losses left undecided);
- * the version's snapshot it knows; a ledger whose first folders completed and whose next is
+ * one; which of the chain's folders the target holds, each reviewed, since a marker left or a loss undecided is the
+ * offline parse's refusal, before any plan (input.ts committedTarget); the version's snapshot it knows; a ledger whose first folders completed and whose next is
  * partial, at any of its files or, drawn apart, at one that runs outside a transaction; and a recorded file edited
  * after it ran, or a file added to a folder that completed. The partial folder's ledger rows record the draft that
  * started it or another one (a redraft since), of its source or of another, its target kept or another, its file count
@@ -786,9 +810,8 @@ export type InputFeature =
  * ledger rows name another target than its meta.json. A partial folder of another file count is refused; one the ledger
  * records under its own draft resumes; one redrafted since resumes under the redraft, the ledger to take the redraft's
  * meta.json digest and target, exactly when the redraft keeps its source and records every completed file as it ran
- * (none run with a statement no draft records, none holding a loss left commented) and the file it resumes at runs in a
- * transaction, and is refused otherwise. The latest target must then be the known snapshot's; then no file that runs
- * may hold a marker, and no folder that runs a loss left undecided.
+ * (none run with a statement no draft records) and the file it resumes at runs in a transaction, and is refused
+ * otherwise. The latest target must then be the known snapshot's.
  */
 type ChainName = "the shop" | "a first migration beside an abandoned schema"
 
@@ -811,7 +834,6 @@ type PartialDraft =
 interface PlanCase {
 	readonly chain: ChainName
 	readonly held: ReadonlyArray<boolean>
-	readonly reviewed: ReadonlyArray<boolean>
 	/** The known snapshot: a version's, by its index. */
 	readonly known: number
 	/** The folders the ledger records complete, the chain's first. */
@@ -883,12 +905,6 @@ const planCaseGen: Gen<PlanCase> = (source) => {
 	return {
 		chain,
 		held: source.draw(
-			weighted<ReadonlyArray<boolean>>([
-				[3, constant(upTo(length, () => true))],
-				[1, array(boolean, { min: length, max: length })]
-			])
-		),
-		reviewed: source.draw(
 			weighted<ReadonlyArray<boolean>>([
 				[3, constant(upTo(length, () => true))],
 				[1, array(boolean, { min: length, max: length })]
@@ -998,7 +1014,6 @@ const redraftAt =
 		return {
 			chain: "the shop",
 			held: upTo(length, () => true),
-			reviewed: upTo(length, () => true),
 			known: length - 1,
 			complete: stop.complete,
 			partial: {
@@ -1035,7 +1050,6 @@ const shopCase =
 		return {
 			chain: "the shop",
 			held: upTo(length, () => true),
-			reviewed: upTo(length, () => true),
 			known: source.draw(known),
 			complete: source.draw(complete),
 			partial: source.draw(partial),
@@ -1098,8 +1112,8 @@ const transactionStops = shopStops(
  * source resuming at a file in a transaction, its target kept or another, one past a completed file that holds a
  * database-wide statement, one with a completed file run with a statement no draft records; a redraft of another
  * source; a partial folder of one file more; a redraft resuming at a no-transaction file; every folder recorded; the
- * first folder partial, a file it completed edited, the one recorded file there is to edit; a recorded file edited; a recorded folder of another target; a known snapshot short of the last; every folder left
- * unreviewed, its markers in; and the abandoned schema's first migration unreviewed, its losses undecided.
+ * first folder partial, a file it completed edited, the one recorded file there is to edit; a recorded file edited; a
+ * recorded folder of another target; and a known snapshot short of the last.
  */
 export const planCases = steeredAt<PlanCase, PlanFeature>(planCaseGen, {
 	"every folder run from the empty snapshot": shopCase(constant(0), noPartial, noEdit, lastKnown),
@@ -1196,23 +1210,7 @@ export const planCases = steeredAt<PlanCase, PlanFeature>(planCaseGen, {
 		noPartial,
 		noEdit,
 		int(-1, shopChain.length - 2)
-	),
-	"refused MarkersUnresolved": map(
-		shopCase(constant(0), noPartial, noEdit, lastKnown),
-		(c): PlanCase => ({
-			...c,
-			reviewed: upTo(shopChain.length, () => false)
-		})
-	),
-	"refused LossesUndecided": constant<PlanCase>({
-		chain: "a first migration beside an abandoned schema",
-		held: [true],
-		reviewed: [false],
-		known: 0,
-		complete: 0,
-		partial: { kind: "none" },
-		edit: { kind: "none" }
-	})
+	)
 })
 
 /** The situations the plan property must reach, in the order its aims are stated. */
@@ -1232,23 +1230,11 @@ export const planSituations: Arr.NonEmptyReadonlyArray<PlanFeature> = [
 	"a partial folder's completed file edited",
 	"refused AppliedEdited",
 	"refused FolderRefused",
-	"refused SnapshotUnreached",
-	"refused MarkersUnresolved",
-	"refused LossesUndecided"
+	"refused SnapshotUnreached"
 ]
 
 /** A folder of the chain as the case's reviewer leaves it. */
-export const reviewedSource = (c: PlanCase, folder: MigrationFolder, i: number): FolderTexts =>
-	source(
-		folder,
-		c.chain === "the shop"
-			? c.reviewed[i] === true
-				? reviewedText
-				: unedited
-			: c.reviewed[i] === true
-				? reviewedText
-				: leavingLosses
-	)
+export const reviewedSource = (folder: MigrationFolder): FolderTexts => source(folder, reviewedText)
 
 /** What the ledger records of a folder, complete or partial alike: its folder's row's facts and its files' rows. */
 export type FolderRecord = Omit<CompleteFolder, "kind">
@@ -1324,14 +1310,6 @@ const strangerFingerprint = SchemaFingerprint(Str.repeat(64)("f"))
 /** The statement a completed file ran with that no draft records. */
 export const unrecordedStatement = "\nSELECT 1;\n"
 
-/** The files of a drafted folder holding a loss of stored data, as its meta.json records them. */
-export const lossFiles = (folder: MigrationFolder): ReadonlyArray<string> =>
-	folder.meta.kind === "drafted"
-		? Arr.flatMap(folder.meta.files, (f) =>
-				Arr.some(f.steps, (st) => st.kind === "loss") ? [f.name] : []
-			)
-		: []
-
 /** A run as the model states it: a redraft's with what its ledger rows take. */
 export interface RunVerdict {
 	readonly folder: string
@@ -1348,12 +1326,7 @@ export type PlanVerdict =
 	  }
 	| {
 			readonly kind: "refused"
-			readonly reason:
-				| "AppliedEdited"
-				| "FolderRefused"
-				| "SnapshotUnreached"
-				| "MarkersUnresolved"
-				| "LossesUndecided"
+			readonly reason: "AppliedEdited" | "FolderRefused" | "SnapshotUnreached"
 	  }
 
 export type PlanFeature =

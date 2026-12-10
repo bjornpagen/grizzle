@@ -3,7 +3,7 @@ import { mismatchFact } from "#adapter/admission/drift.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { applyOnSession } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
-import { type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
+import { committedInput, type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
 import {
 	type MigrationSession,
 	type InstallationSignIns,
@@ -86,11 +86,10 @@ import type {
  * perturbation of the catalog behind grizzle's back, made as the owner with the installation's own names.
  */
 const refusals: ReadonlySet<string> = new Set([
+	"input",
 	"edited",
 	"ledger",
 	"order",
-	"marker",
-	"decision",
 	"credentials",
 	"drift"
 ])
@@ -204,8 +203,6 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "AppliedEdited":
 		case "FolderRefused":
 		case "SnapshotUnreached":
-		case "MarkersUnresolved":
-		case "LossesUndecided":
 		case "Drifted":
 		case "DriftUnchecked":
 		case "ProofsUnrecorded":
@@ -336,7 +333,12 @@ export const runFolders = (
 						)
 					: killedAt(connection, end.at, substrate.database, signIns)
 			const ran = yield* Effect.result(
-				applyOnSession(session, [{ snapshot, folders: Arr.map(folders, folderSource) }])
+				Effect.gen(function* () {
+					const target = yield* Effect.fromResult(
+						committedInput({ snapshot, folders: Arr.map(folders, folderSource) })
+					)
+					return yield* applyOnSession(session, [target])
+				})
 			)
 			if (Result.isSuccess(ran)) {
 				return { kind: "applied" }

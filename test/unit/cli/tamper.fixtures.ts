@@ -860,7 +860,7 @@ export const metaEdited = (edit: MetaEdit, e: MetaEditCase, decided: string) =>
 			const filed = yield* checkFiles(committed, ws)
 			for (const [reader, findings] of [
 				["check", defined(checked, "the schema's check").findings],
-				["migrate", Arr.flatMap(filed, (f) => f.findings)]
+				["migrate", Arr.flatten(Arr.getFailures(filed))]
 			] as const) {
 				containsEqual(
 					Arr.map(findings, (f) => ({ kind: f.kind, where: entryOf(f.where) })),

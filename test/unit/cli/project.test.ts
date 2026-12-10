@@ -86,9 +86,10 @@ export const theLoopOverAGeneratedProjectEveryCommandsExitStatusRefusalAndFolder
 				why: "A folder's timestamp repeats the newest folder's."
 			},
 			{
-				file: "packages/grizzle/src/cli/files-check.ts",
-				original: `\t\t\tfor (const marker of findMarkers(text)) {\n\t\t\t\tat(marker.kind, \`\${where}:\${marker.line}\`, refusalText[marker.kind].problem)\n\t\t\t}\n`,
-				replacement: "",
+				file: "packages/grizzle/src/adapter/migrate/input.ts",
+				original:
+					'\t\trefusedBy({ kind: "marker", folder, file: file.name, marker: m.kind, line: m.line })\n',
+				replacement: "\t\tResult.void\n",
 				why: "check reports no marker left in a file."
 			}
 		]

@@ -44,22 +44,12 @@ const placeParts = (place: MigrationPlace): ReadonlyArray<string> => {
 }
 
 /**
- * The lines a refusal lists under its first, each a fact of its own: each unresolved marker and data loss, and each
- * fact the drift check found missing or unexpected.
+ * The lines a refusal lists under its first, each a fact of its own: each fact the drift check found missing or
+ * unexpected.
  */
 const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 	const reason = e.reason
 	switch (reason._tag) {
-		case "MarkersUnresolved":
-			return Arr.map(
-				reason.markers,
-				(m) => `  ${m.folder}/${m.file}:${m.line}: unresolved placeholder`
-			)
-		case "LossesUndecided":
-			return Arr.map(
-				reason.losses,
-				(l) => `  ${l.folder}/${l.file}: unresolved data loss: ${l.loses}`
-			)
 		case "Drifted":
 			return Arr.map(reason.mismatches, (m) => `  ${mismatchLine(m)}`)
 		case "ConnectRefused":

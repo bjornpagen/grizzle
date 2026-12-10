@@ -9,9 +9,8 @@ import {
 	checkTarget,
 	type SchemaApplyReport
 } from "#adapter/migrate/apply.ts"
-import { type MigrationTarget, parseTarget } from "#adapter/migrate/input.ts"
+import type { CommittedTarget } from "#adapter/migrate/input.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
-import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { shopV1, shopV2, shopV3, shopV3Declared } from "#test/support/unit/deploy/schemas.ts"
@@ -71,16 +70,15 @@ const driftSteps = driftPhases.length
  * does not hold the folder yet) or its row alone, the schema's drift check, the record of its proofs once a
  * folder applied changed what they prove, and the release of its apply lock. */
 const stepsOf = (
-	target: MigrationTarget,
+	target: CommittedTarget,
 	report: SchemaApplyReport,
 	before: LedgerAt,
 	c: { note: (f: FlightFeature) => void }
 ) => {
-	const parsed = succeeded(parseTarget(target, { database: "unparsed", roles: { kind: "stems" } }))
 	let steps = 1
 	for (const applied of report.applied) {
 		const folder = defined(
-			Option.getOrUndefined(Arr.findFirst(parsed.folders, (f) => f.name === applied.folder)),
+			Option.getOrUndefined(Arr.findFirst(target.folders, (f) => f.name === applied.folder)),
 			`the applied folder ${applied.folder}`
 		)
 		if (folder.files.length === 0) {
@@ -108,7 +106,7 @@ const stepsOf = (
 export const appliedIn = (
 	tapped: Tapped,
 	m: MigrationSession,
-	target: MigrationTarget,
+	target: CommittedTarget,
 	before: LedgerAt,
 	c: { note: (f: FlightFeature) => void }
 ) =>
@@ -120,19 +118,19 @@ export const appliedIn = (
 		assert.equal(
 			window.roundTrips,
 			stepsOf(target, ran, before, c),
-			`${levelsRoot(target.snapshot.levels).schema}: round trips of the apply`
+			`${target.schema}: round trips of the apply`
 		)
 		assert.equal(
 			backendCount(window, "E"),
 			0,
-			`${levelsRoot(target.snapshot.levels).schema}: no statement of the apply is refused`
+			`${target.schema}: no statement of the apply is refused`
 		)
 		return ran
 	})
 
 /** The drift check of `target`'s snapshot alone: its catalog reads, then its transaction's two round trips, framed by
  * its BEGIN and ROLLBACK, ending idle, the server refusing none of its statements. */
-export const admittedAlone = (tapped: Tapped, m: MigrationSession, target: MigrationTarget) =>
+export const admittedAlone = (tapped: Tapped, m: MigrationSession, target: CommittedTarget) =>
 	Effect.gen(function* () {
 		const checked = succeeded(checkTarget(target, m.installation))
 		const mark = tapped.mark()

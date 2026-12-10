@@ -62,7 +62,7 @@ import type {
  *   derived from), `advice` (the session does not load pg_plan_advice, or the migration role's own
  *   session_preload_libraries leaves what the logins' sessions load unknown), `wal` (the server's wal_level minimal,
  *   which no live source decodes at),
- *   `owner`, `input`, `busy`, `ledger`, `edited`, `order`, `marker`, `decision` and `locks` (the server's lock table
+ *   `owner`, `input`, `busy`, `ledger`, `edited`, `order` and `locks` (the server's lock table
  *   smaller than the apply's largest transaction as its folders state it). Nothing was written; the ledger and
  *   the catalog are as they were. `edited` is an applied
  *   file whose text is no longer the one its ledger row's digest records, or one deleted from or added to an applied
@@ -113,8 +113,6 @@ type MigrateStage =
 	| "ledger"
 	| "edited"
 	| "order"
-	| "marker"
-	| "decision"
 	| "locks"
 	| "statement"
 	| "record"
@@ -366,25 +364,6 @@ export type RecordPlace =
 
 const recordText = (at: RecordPlace): string =>
 	at.kind === "folder" ? at.folder : `${at.folder}/${at.file}`
-
-/** An unresolved placeholder marker in a file the apply would run; its line is 1-based. */
-export type UnresolvedMarker = {
-	readonly folder: string
-	readonly file: string
-	readonly kind: ReturnType<typeof findMarkers>[number]["kind"]
-	readonly line: number
-}
-
-/**
- * A loss of stored data in a folder the apply would run that the reviewer has not decided, a schema's first migration
- * beside a schema the configuration no longer lists: its statement still commented (lossDecisions).
- */
-export type UnresolvedLoss = {
-	readonly folder: string
-	readonly file: string
-	/** What it loses (deploy/render/folder.ts lossText). */
-	readonly loses: string
-}
 
 /**
  * An applied folder's file that no longer matches its ledger row: its text was edited after it ran, it was deleted,
@@ -679,8 +658,13 @@ export const metaFaultText = (
  * given twice, its meta.json no meta of this schema's (MetaFault), a file named twice or meta.json among its SQL files,
  * its files' names (`error`, render/folder.ts orderFolderFiles), a drafted file holding the place of a data step whose
  * drafted statements no longer all stand (render/folder.ts StandingFault `slotRewritten`), a drafted file whose first
- * line says it runs in another mode than its draft does (StandingFault `modeChanged`), or a statement that controls the
- * transaction itself.
+ * line says it runs in another mode than its draft does (StandingFault `modeChanged`), a statement that controls the
+ * transaction itself, a statement's variable no installation fills by its name, or, binding to a connection, whose role
+ * its role space names past PostgreSQL's longest identifier (`variable`), a marker a reviewer has left to resolve
+ * (`marker`, its line 1-based), a no-transaction marker below a file's first line, where it means nothing
+ * (`misplacedNoTransaction`), or a loss of stored data a drafted folder leaves undecided, a schema's first migration
+ * beside a schema the configuration no longer lists, its statement still commented (`loss`, what it loses as
+ * deploy/render/folder.ts lossText says it).
  */
 export type InputFault =
 	| { readonly kind: "repeatedSchema" }
@@ -711,9 +695,32 @@ export type InputFault =
 			readonly statement: number
 			readonly fault: VariableFault
 	  }
+	| {
+			readonly kind: "marker"
+			readonly folder: string
+			readonly file: string
+			readonly marker: ReturnType<typeof findMarkers>[number]["kind"]
+			readonly line: number
+	  }
+	| {
+			readonly kind: "misplacedNoTransaction"
+			readonly folder: string
+			readonly file: string
+			readonly line: number
+	  }
+	| {
+			readonly kind: "loss"
+			readonly folder: string
+			readonly file: string
+			readonly loses: string
+	  }
+
+/** A fault of a schema's committed files, as their offline parse finds it (input.ts committedFolders): every fault of
+ * its input but a schema given twice, which only a list of targets is. */
+export type FileFault = Exclude<InputFault, { readonly kind: "repeatedSchema" }>
 
 /** What a statement's variable that no installation fills is, as a refusal states it (deploy/render/variables.ts). */
-const variableFaultText = (fault: VariableFault): string => {
+export const variableFaultText = (fault: VariableFault): string => {
 	switch (fault.kind) {
 		case "unknownVariable":
 			return `names the variable :${quoteIdent(fault.name)}, which is neither :"DBNAME" nor a role's name: its stem <schema>__<name>, the name a rename sets it aside under, __aside_<digest>, or the installation's decoder login's, __live_<digest>, each as an earlier grizzle spelled it too, with segments before its digest; write a slice with a space after its colon`
@@ -722,71 +729,93 @@ const variableFaultText = (fault: VariableFault): string => {
 	}
 }
 
-/** `schema`'s snapshot and folders, as the command line read them, are refused for `fault`. */
+/** Where in a schema's migrations directory `fault` is: its folder, meta.json, file or statement, or the directory for
+ * the schema given twice. */
+const faultPlace = (fault: InputFault): MigrationPlace => {
+	switch (fault.kind) {
+		case "repeatedSchema":
+			return directory
+		case "folderName":
+		case "repeatedFolder":
+		case "repeatedFile":
+		case "metaAmongFiles":
+		case "fileNames":
+			return { kind: "folder", folder: fault.folder }
+		case "metaFormat":
+		case "unreadableMeta":
+		case "foreignMeta":
+			return { kind: "file", folder: fault.folder, file: "meta.json" }
+		case "slotRewritten":
+		case "modeChanged":
+		case "marker":
+		case "misplacedNoTransaction":
+		case "loss":
+			return { kind: "file", folder: fault.folder, file: fault.file }
+		case "transactionControl":
+		case "variable":
+			return {
+				kind: "statement",
+				folder: fault.folder,
+				file: fault.file,
+				statement: fault.statement
+			}
+	}
+}
+
+/** What `fault` of the schema `schema`'s input is, in words. */
+export const inputFaultText = (schema: string, fault: InputFault): string => {
+	switch (fault.kind) {
+		case "repeatedSchema":
+			return `schema ${schema} is given twice; each declared schema has one snapshot and one migrations directory`
+		case "folderName":
+			return `migration folder ${Formatter.format(fault.folder)} is not named <YYYYMMDDHHMMSS>_<name>`
+		case "repeatedFolder":
+			return `migration folder ${fault.folder} is given twice`
+		case "metaFormat":
+		case "unreadableMeta":
+		case "foreignMeta":
+			return `${fault.folder}/${metaFaultText(fault, { schemaName: fault.schemaName, schema })}`
+		case "repeatedFile":
+			return `migration ${fault.folder} names a file twice`
+		case "metaAmongFiles":
+			return `migration ${fault.folder} passes meta.json among its SQL files`
+		case "fileNames":
+			return `migration ${fault.folder}: ${compileReasonText(fault.error.reason)}`
+		case "slotRewritten":
+			return `${fault.folder}/${fault.file} holds the place of the migration's data steps, and a statement grizzle drafted there was deleted, rewritten or moved: write your own statements beside every drafted one, after its SET CONSTRAINTS ALL IMMEDIATE, so its reviewer re-check runs after them, or write a custom migration (grizzle generate --custom)`
+		case "modeChanged":
+			return fault.drafted === "apart"
+				? `${fault.folder}/${fault.file} was drafted to run each statement alone, and its first line no longer says -- grizzle: no-transaction: a concurrent index build runs in no transaction, so restore the line`
+				: `${fault.folder}/${fault.file} was drafted to run as one transaction, and its first line says -- grizzle: no-transaction: its drafted statements, the guards it lifts and the laws it defers among them, hold only together, so delete the line, or write statements that run alone in a custom migration (grizzle generate --custom)`
+		case "transactionControl":
+			return `${fault.folder}/${fault.file} statement ${fault.statement} is ${fault.control}: a migration file runs as one transaction, or each statement alone with -- grizzle: no-transaction, and its ledger row is recorded in its own transaction`
+		case "variable":
+			return `${fault.folder}/${fault.file} statement ${fault.statement} ${variableFaultText(fault.fault)}`
+		case "marker":
+			return `${fault.folder}/${fault.file}:${fault.line} holds an unresolved ${fault.marker} marker, which a reviewer resolves by supplying the value and deleting the marker line`
+		case "misplacedNoTransaction":
+			return `${fault.folder}/${fault.file}:${fault.line} says -- grizzle: no-transaction below its first line, where it means nothing: move it to the first line, or delete it`
+		case "loss":
+			return `${fault.folder}/${fault.file} leaves undecided the loss of ${fault.loses}, which a reviewer decides by writing in the statement that loses it or leaving it out`
+	}
+}
+
+/** `schema`'s snapshot and folders, as the command line read them, or as a connection binds them, are refused for
+ * every fault in `faults`, each found at once. */
 export class InputRefused extends Data.TaggedError("InputRefused")<{
 	readonly schema: string
-	readonly fault: InputFault
+	readonly faults: Arr.NonEmptyReadonlyArray<InputFault>
 }> {
-	/** The folder, meta.json or statement the fault is at; the directory for the schema given twice. */
+	/** The folder, meta.json, file or statement its first fault is at; the directory for the schema given twice. */
 	get place(): MigrationPlace {
-		const fault = this.fault
-		switch (fault.kind) {
-			case "repeatedSchema":
-				return directory
-			case "folderName":
-			case "repeatedFolder":
-			case "repeatedFile":
-			case "metaAmongFiles":
-			case "fileNames":
-				return { kind: "folder", folder: fault.folder }
-			case "metaFormat":
-			case "unreadableMeta":
-			case "foreignMeta":
-				return { kind: "file", folder: fault.folder, file: "meta.json" }
-			case "slotRewritten":
-			case "modeChanged":
-				return { kind: "file", folder: fault.folder, file: fault.file }
-			case "transactionControl":
-			case "variable":
-				return {
-					kind: "statement",
-					folder: fault.folder,
-					file: fault.file,
-					statement: fault.statement
-				}
-		}
+		return faultPlace(this.faults[0])
 	}
 
 	override get message(): string {
-		const fault = this.fault
-		switch (fault.kind) {
-			case "repeatedSchema":
-				return `schema ${this.schema} is given twice; each declared schema has one snapshot and one migrations directory`
-			case "folderName":
-				return `migration folder ${Formatter.format(fault.folder)} is not named <YYYYMMDDHHMMSS>_<name>`
-			case "repeatedFolder":
-				return `migration folder ${fault.folder} is given twice`
-			case "metaFormat":
-			case "unreadableMeta":
-			case "foreignMeta":
-				return `${fault.folder}/${metaFaultText(fault, { schemaName: fault.schemaName, schema: this.schema })}`
-			case "repeatedFile":
-				return `migration ${fault.folder} names a file twice`
-			case "metaAmongFiles":
-				return `migration ${fault.folder} passes meta.json among its SQL files`
-			case "fileNames":
-				return `migration ${fault.folder}: ${compileReasonText(fault.error.reason)}`
-			case "slotRewritten":
-				return `${fault.folder}/${fault.file} holds the place of the migration's data steps, and a statement grizzle drafted there was deleted, rewritten or moved: write your own statements beside every drafted one, after its SET CONSTRAINTS ALL IMMEDIATE, so its reviewer re-check runs after them, or write a custom migration (grizzle generate --custom)`
-			case "modeChanged":
-				return fault.drafted === "apart"
-					? `${fault.folder}/${fault.file} was drafted to run each statement alone, and its first line no longer says -- grizzle: no-transaction: a concurrent index build runs in no transaction, so restore the line`
-					: `${fault.folder}/${fault.file} was drafted to run as one transaction, and its first line says -- grizzle: no-transaction: its drafted statements, the guards it lifts and the laws it defers among them, hold only together, so delete the line, or write statements that run alone in a custom migration (grizzle generate --custom)`
-			case "transactionControl":
-				return `${fault.folder}/${fault.file} statement ${fault.statement} is ${fault.control}: a migration file runs as one transaction, or each statement alone with -- grizzle: no-transaction, and its ledger row is recorded in its own transaction`
-			case "variable":
-				return `${fault.folder}/${fault.file} statement ${fault.statement} ${variableFaultText(fault.fault)}`
-		}
+		return Arr.join(
+			Arr.map(this.faults, (fault) => inputFaultText(this.schema, fault)),
+			"; "
+		)
 	}
 }
 
@@ -1054,32 +1083,6 @@ export class SnapshotUnreached extends Data.TaggedError("SnapshotUnreached")<{
 		return this.by === "ledger"
 			? `the database's latest applied target is ${this.reached}, but the application knows snapshot ${this.known}, and no pending folder leads there`
 			: `the pending folders end at snapshot ${this.reached}, but the application knows snapshot ${this.known}; snapshot.json and the folders disagree`
-	}
-}
-
-/** Unresolved markers in files of `schema` the apply would run. */
-export class MarkersUnresolved extends Data.TaggedError("MarkersUnresolved")<{
-	readonly schema: string
-	readonly markers: Arr.NonEmptyReadonlyArray<UnresolvedMarker>
-}> {
-	override get message(): string {
-		return `unresolved markers, which a reviewer resolves by supplying the value and deleting the marker line: ${Arr.join(
-			Arr.map(this.markers, (m) => `${m.folder}/${m.file}:${m.line} ${m.kind}`),
-			", "
-		)}`
-	}
-}
-
-/** Unresolved losses of stored data in folders of `schema` the apply would run. */
-export class LossesUndecided extends Data.TaggedError("LossesUndecided")<{
-	readonly schema: string
-	readonly losses: Arr.NonEmptyReadonlyArray<UnresolvedLoss>
-}> {
-	override get message(): string {
-		return `unresolved losses of stored data, which a reviewer decides by writing in the statement that loses it or leaving it out: ${Arr.join(
-			Arr.map(this.losses, (l) => `${l.folder}/${l.file} ${l.loses}`),
-			", "
-		)}`
 	}
 }
 
@@ -1487,8 +1490,6 @@ export type ApplyReason =
 	| AppliedEdited
 	| FolderRefused
 	| SnapshotUnreached
-	| MarkersUnresolved
-	| LossesUndecided
 	| StatementFailed
 	| GuardedTableUnbracketed
 	| TransactionFailed
@@ -1556,8 +1557,6 @@ const stageOf = {
 	AppliedEdited: "edited",
 	FolderRefused: "order",
 	SnapshotUnreached: "order",
-	MarkersUnresolved: "marker",
-	LossesUndecided: "decision",
 	StatementFailed: "statement",
 	GuardedTableUnbracketed: "statement",
 	TransactionFailed: "statement",
@@ -1654,6 +1653,26 @@ const uninstallFix = (failure: StatementFailure): MigrateFix => {
 	}
 }
 
+/** The fix of an input's refusal, by its first fault: a marker resolved, a loss decided, any other fault's input fixed. */
+const inputFix: { readonly [K in InputFault["kind"]]: MigrateFix } = {
+	repeatedSchema: "input",
+	folderName: "input",
+	repeatedFolder: "input",
+	metaFormat: "input",
+	unreadableMeta: "input",
+	foreignMeta: "input",
+	repeatedFile: "input",
+	metaAmongFiles: "input",
+	fileNames: "input",
+	slotRewritten: "input",
+	modeChanged: "input",
+	transactionControl: "input",
+	variable: "input",
+	marker: "marker",
+	misplacedNoTransaction: "input",
+	loss: "decision"
+}
+
 /** The fix of each reason (MigrateFix), by what it found, never by the stage it stops at alone. */
 const fixOf = (reason: MigrateReason): MigrateFix => {
 	switch (reason._tag) {
@@ -1673,7 +1692,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "OwnedByAnother":
 			return "owner"
 		case "InputRefused":
-			return "input"
+			return inputFix[reason.faults[0].kind]
 		case "ApplyBusy":
 			return "busy"
 		case "LedgerDamaged":
@@ -1685,10 +1704,6 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "FolderRefused":
 		case "SnapshotUnreached":
 			return "order"
-		case "MarkersUnresolved":
-			return "marker"
-		case "LossesUndecided":
-			return "decision"
 		case "SurveyFailed":
 		case "LocksUnread":
 		case "RoleUnread":
@@ -1748,8 +1763,8 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 
 /**
  * A command over committed migrations or a deployment's database stopped for `reason`, one of the reasons R the command
- * can raise, at the stage that reason stops at. An edit, marker or decision refusal is located at its first edit,
- * marker or loss; a reason that holds a failure of the server's carries what the server said.
+ * can raise, at the stage that reason stops at. An input or edit refusal is located at its first fault or edit; a
+ * reason that holds a failure of the server's carries what the server said.
  */
 export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.TaggedError(
 	"MigrateError"
@@ -1811,8 +1826,6 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "AppliedEdited":
 			case "FolderRefused":
 			case "SnapshotUnreached":
-			case "MarkersUnresolved":
-			case "LossesUndecided":
 			case "StatementFailed":
 			case "GuardedTableUnbracketed":
 			case "TransactionFailed":
@@ -1839,10 +1852,6 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			}
 			case "AppliedEdited":
 				return fileOf(reason.edits[0])
-			case "MarkersUnresolved":
-				return fileOf(reason.markers[0])
-			case "LossesUndecided":
-				return fileOf(reason.losses[0])
 			case "FolderRefused":
 				return { kind: "folder", folder: reason.folder }
 			case "StatementFailed":
@@ -1960,8 +1969,6 @@ export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.
 			case "AppliedEdited":
 			case "FolderRefused":
 			case "SnapshotUnreached":
-			case "MarkersUnresolved":
-			case "LossesUndecided":
 			case "FileCommitLost":
 			case "Drifted":
 			case "SignInRefused":

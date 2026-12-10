@@ -156,6 +156,21 @@ export const refusalText = {
 			"a migration file runs as one transaction, or each statement alone with -- grizzle: no-transaction, and never controls the transaction itself",
 		fix: "fix the file: delete the transaction control; SAVEPOINT and ROLLBACK TO are allowed"
 	},
+	variable: {
+		problem:
+			'a migration statement names a psql variable no installation fills: each is :"DBNAME" or a role\'s name as grizzle generate writes it',
+		fix: "fix the file: restore the variable as grizzle generate wrote it, or write a slice with a space after its colon"
+	},
+	slotRewritten: {
+		problem:
+			"a statement grizzle drafted in the place of a migration's data steps was deleted, rewritten or moved",
+		fix: "restore the drafted statements from git and write your own beside them, after SET CONSTRAINTS ALL IMMEDIATE, or write a custom migration (grizzle generate --custom)"
+	},
+	modeChanged: {
+		problem:
+			"a drafted file's first line says it runs in another mode than its draft does: one transaction, or each statement alone with -- grizzle: no-transaction",
+		fix: "restore the file's first line as grizzle generate wrote it, or write statements that run in another mode in a custom migration (grizzle generate --custom)"
+	},
 	misplacedNoTransaction: {
 		problem: "-- grizzle: no-transaction counts only as a file's first line",
 		fix: "fix the file: move the marker to the first line, or delete it"

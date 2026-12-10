@@ -13,7 +13,6 @@ import {
 	took
 } from "@bjornpagen/testing/commands"
 import { constant, element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
-import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
 import {
@@ -27,12 +26,7 @@ import {
 } from "effect"
 import { applyLockKey } from "#adapter/migrate/apply-lock.ts"
 import type { SchemaApplyReport } from "#adapter/migrate/apply.ts"
-import type {
-	AppliedEdit,
-	MigrateError,
-	UnresolvedLoss,
-	UnresolvedMarker
-} from "#adapter/migrate/errors.ts"
+import type { AppliedEdit, MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -255,6 +249,19 @@ type Place = Readonly<{ folder: string; file: string }>
 
 /** The markers a drafted folder's files hold, and the losses of stored data its meta.json records, each drafted
  * commented, so unreviewed every one is unresolved. */
+/** A fault of an unreviewed folder as the property names it: a marker left, a loss undecided, or any other fault,
+ * which an unreviewed draft holds none of. */
+type Unreviewed =
+	| {
+			readonly kind: "marker"
+			readonly folder: string
+			readonly file: string
+			readonly marker: string
+			readonly line: number
+	  }
+	| { readonly kind: "loss"; readonly folder: string; readonly file: string }
+	| { readonly kind: "other"; readonly fault: string }
+
 const unreviewedOf = (g: GenerateResult) => ({
 	markers: Arr.flatMap(g.folder.files, (f) =>
 		Arr.map(findMarkers(new ChunkView(f.text)), (mk) => ({
@@ -641,30 +648,30 @@ const realOf = (
 					yield* expectLedger(r, after, observed.ledger)
 					return
 				}
-				if (markers.length === 0) {
-					c.note("apply unreviewed with a loss undecided")
-					const e = yield* refusedBeforeRunning(
-						r,
-						model,
-						"decision",
-						apply(r.m, unreviewed, noFurther)
-					)
-					const reason = e.reason
-					assert.ok(reason._tag === "LossesUndecided", e.message)
-					const named: ReadonlyArray<UnresolvedLoss> = reason.losses
-					assertThat(
-						Arr.map(named, (l): Place => ({ folder: l.folder, file: l.file })),
-						multisetOf(losses),
-						"the losses named, one per loss, in any order"
-					)
-					return
-				}
-				c.note("apply unreviewed")
-				const e = yield* refusedBeforeRunning(r, model, "marker", apply(r.m, unreviewed, noFurther))
+				c.note(markers.length === 0 ? "apply unreviewed with a loss undecided" : "apply unreviewed")
+				const e = yield* refusedBeforeRunning(r, model, "input", apply(r.m, unreviewed, noFurther))
 				const reason = e.reason
-				assert.ok(reason._tag === "MarkersUnresolved", e.message)
-				const named: ReadonlyArray<UnresolvedMarker> = reason.markers
-				unorderedEqual(named, markers, "the markers named")
+				assert.ok(reason._tag === "InputRefused", e.message)
+				unorderedEqual(
+					Arr.map(reason.faults, (f): Unreviewed =>
+						f.kind === "marker"
+							? { kind: "marker", folder: f.folder, file: f.file, marker: f.marker, line: f.line }
+							: f.kind === "loss"
+								? { kind: "loss", folder: f.folder, file: f.file }
+								: { kind: "other", fault: f.kind }
+					),
+					[
+						...Arr.map(markers, (m): Unreviewed => ({
+							kind: "marker",
+							folder: m.folder,
+							file: m.file,
+							marker: m.kind,
+							line: m.line
+						})),
+						...Arr.map(losses, (l): Unreviewed => ({ kind: "loss", ...l }))
+					],
+					"every marker and every loss undecided named, one fault each, and no other"
+				)
 			}),
 			took
 		),
@@ -762,16 +769,32 @@ const realOf = (
 					} satisfies Readonly<Record<EditKind, ReadonlyArray<AppliedEdit>>>
 				)[kind]
 				const k = model.kind === "settled" ? model.recorded : model.recorded + 1
-				const e = yield* refusedBeforeRunning(
-					r,
-					model,
-					"edited",
-					apply(
-						r.m,
-						directory(r, k, (f, j) => (j === folder ? edit(f) : f)),
-						noFurther
-					)
+				const attempt = apply(
+					r.m,
+					directory(r, k, (f, j) => (j === folder ? edit(f) : f)),
+					noFurther
 				)
+				/** A file holding a loss, gone from its folder: the loss its draft records is left undecided, which the
+				 * offline parse refuses before any connection, as check reports it. */
+				const lossGone =
+					(kind === "missing" || kind === "renamed") &&
+					Arr.some(unreviewedOf(defined(r.gs[folder])).losses, (l) => l.file === target.name)
+				if (lossGone) {
+					const refused = yield* refusedBeforeRunning(r, model, "input", attempt)
+					const input = refused.reason
+					assert.ok(input._tag === "InputRefused", refused.message)
+					unorderedEqual(
+						Arr.map(input.faults, (f): Unreviewed =>
+							f.kind === "loss"
+								? { kind: "loss", folder: f.folder, file: f.file }
+								: { kind: "other", fault: f.kind }
+						),
+						[{ kind: "loss", folder: name, file: target.name }],
+						"the loss the gone file decided, now undecided, and no other fault"
+					)
+					return
+				}
+				const e = yield* refusedBeforeRunning(r, model, "edited", attempt)
 				const reason = e.reason
 				assert.ok(reason._tag === "AppliedEdited", e.message)
 				const edits: ReadonlyArray<AppliedEdit> = reason.edits

@@ -20,7 +20,7 @@ import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit
 import {
 	kept,
 	openMigrator,
-	parsedTarget,
+	committedOf,
 	reviewedSource
 } from "#test/support/pg/migrate/support.ts"
 import { sealSession } from "#test/support/session-seal.ts"
@@ -145,7 +145,7 @@ export const runCase = (x: AdviceCase) =>
 				const m = yield* openMigrator(s, s.owner)
 				const applied = yield* Effect.result(
 					applyOnSession(m, [
-						parsedTarget({ snapshot: drafted.snapshot, folders: [reviewedSource(drafted, kept)] })
+						committedOf({ snapshot: drafted.snapshot, folders: [reviewedSource(drafted, kept)] })
 					])
 				)
 				const schemas = yield* s.admin.queryValues(

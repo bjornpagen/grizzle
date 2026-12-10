@@ -23,15 +23,16 @@
 
 import { inspect } from "node:util"
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import {
+	committedTarget,
+	filledTarget,
 	folderSource,
 	type ParsedTarget,
-	parseTarget,
 	transactionControl
 } from "#adapter/migrate/input.ts"
 import { planApply, runFiles } from "#adapter/migrate/plan.ts"
@@ -51,7 +52,6 @@ import {
 	inputSituations,
 	inputSpace,
 	type InputFeature,
-	lossFiles,
 	marked,
 	type PartialCase,
 	partialOf,
@@ -163,21 +163,40 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 					"a version's draft"
 				).snapshot
 				const planted = plantedFolders(handed, c.fault)
-				const parsed = parseTarget(
-					{ snapshot, folders: Arr.map(planted.folders, folderSource) },
-					stemsInstallation
+				const parsed = committedTarget({
+					snapshot,
+					folders: Arr.map(planted.folders, folderSource)
+				})
+				/** A fault as the property names it: its kind, at its folder. */
+				type Named = { readonly kind: string; readonly folder: string }
+				const sameFault = (a: Named, b: Named) => a.kind === b.kind && a.folder === b.folder
+				const expected = Arr.dedupeWith<Named>(
+					[
+						...(planted.refusal === undefined ? [] : [planted.refusal]),
+						...(planted.refusal?.kind === "repeatedFile"
+							? [{ kind: "fileNames", folder: planted.refusal.folder } as const]
+							: []),
+						...Arr.flatMap(planted.folders, (f) =>
+							Arr.some(f.files, (file) => file.name !== "meta.json" && marked(joined(file.text)))
+								? [{ kind: "marker", folder: f.name } as const]
+								: []
+						)
+					],
+					sameFault
 				)
-				if (planted.refusal !== undefined) {
-					const reason = failed(parsed).reason
-					assert.deepEqual(
-						{
-							stage: failed(parsed).stage,
-							fault: reason.fault.kind,
-							folder: reason.fault.kind !== "repeatedSchema" ? reason.fault.folder : undefined
-						},
-						{ stage: "input", fault: planted.refusal.kind, folder: planted.refusal.folder }
+				if (Arr.isArrayNonEmpty(expected)) {
+					const faults = failed(parsed)
+					unorderedEqual(
+						Arr.dedupeWith<Named>(
+							Arr.map(faults, (f) => ({ kind: f.kind, folder: f.folder })),
+							sameFault
+						),
+						expected,
+						"every fault planted, and each unreviewed folder's markers, at its folder, and no other"
 					)
-					k.note(`refused ${planted.refusal.kind}`)
+					k.note(
+						planted.refusal === undefined ? "refused marker" : `refused ${planted.refusal.kind}`
+					)
 					return
 				}
 				const target = succeeded(parsed)
@@ -257,7 +276,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				const partial = partialOf(c)
 				/** Every folder as the reviewer left it, the extra statement of the partial folder's file in it. */
 				const sources = Arr.map(chain, (g, i) => {
-					const reviewed = reviewedSource(c, g.folder, i)
+					const reviewed = reviewedSource(g.folder)
 					const extra = partial?.index === i ? partial.extra : Option.none()
 					return Option.match(extra, {
 						onNone: () => reviewed,
@@ -271,11 +290,13 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				})
 				/** Every folder as it ran, which the ledger's digests record. */
 				const ran = succeeded(
-					parseTarget(
-						{
-							snapshot: defined(Arr.last(chain).pipe(Option.getOrUndefined), "a draft").snapshot,
-							folders: Arr.map(sources, folderSource)
-						},
+					filledTarget(
+						succeeded(
+							committedTarget({
+								snapshot: defined(Arr.last(chain).pipe(Option.getOrUndefined), "a draft").snapshot,
+								folders: Arr.map(sources, folderSource)
+							})
+						),
 						stemsInstallation
 					)
 				).folders
@@ -373,17 +394,8 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				/** The model's notes of the partial folder's decision. */
 				const notes: Array<PlanFeature> = []
 				/** Whether a redraft fails to record a completed file of the partial folder as it ran: one ran with a
-				 * statement no draft records, or holds a loss its reviewer left commented. */
-				const unrecorded = (p: PartialCase): boolean => {
-					const drafted = defined(chain[p.index], "the partial folder").folder
-					const losses = lossFiles(drafted)
-					return (
-						Option.isSome(p.extra) ||
-						(c.chain === "a first migration beside an abandoned schema" &&
-							c.reviewed[p.index] !== true &&
-							Arr.some(Arr.take(drafted.files, p.recorded), (f) => Arr.contains(losses, f.name)))
-					)
-				}
+				 * statement no draft records. */
+				const unrecorded = (p: PartialCase): boolean => Option.isSome(p.extra)
 				const verdict = ((): PlanVerdict => {
 					const recordedIndices = [
 						...indices(c.complete),
@@ -458,19 +470,6 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 					if (latest !== c.known) {
 						return { kind: "refused", reason: "SnapshotUnreached" }
 					}
-					const runText = ({ index, run }: (typeof runs)[number]) =>
-						Arr.flatMap(defined(ran[index]).files, (f) =>
-							Arr.contains(run.ordinals, f.ordinal) ? [f.text] : []
-						)
-					if (Arr.some(runs, (run) => Arr.some(runText(run), (text) => marked(joined(text))))) {
-						return { kind: "refused", reason: "MarkersUnresolved" }
-					}
-					if (
-						c.chain === "a first migration beside an abandoned schema" &&
-						Arr.some(runs, (run) => c.reviewed[run.index] !== true)
-					) {
-						return { kind: "refused", reason: "LossesUndecided" }
-					}
 					return {
 						kind: "plan",
 						runs: Arr.map(runs, ({ run }) => run),
@@ -478,8 +477,8 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 					}
 				})()
 				const parsed = succeeded(
-					parseTarget(
-						{ snapshot: known, folders: Arr.map(target, folderSource) },
+					filledTarget(
+						succeeded(committedTarget({ snapshot: known, folders: Arr.map(target, folderSource) })),
 						stemsInstallation
 					)
 				)

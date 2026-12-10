@@ -183,7 +183,8 @@ export {
 	resolveVariables,
 	type Variable,
 	type VariableFault,
-	variableOf
+	variableOf,
+	type VariableStatement
 } from "#compiler/deploy/render/variables.ts"
 export { servedMembers } from "#compiler/write/program/served-members.ts"
 export { servedMatchers } from "#compiler/served/matchers.ts"

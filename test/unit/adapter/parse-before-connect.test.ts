@@ -1,6 +1,6 @@
 /**
- * `grizzle migrate` and `grizzle drift` parse every target before they connect (adapter/migrate/apply.ts
- * withCheckedSession): a target set the parse refuses is refused as the input it is, at stage input, with no
+ * `grizzle migrate` and `grizzle drift` bind every target before they connect (adapter/migrate/apply.ts
+ * withCheckedSession): a target set the binding refuses is refused as the input it is, at stage input, with no
  * connection opened, however the connection would fare.
  *
  * - **Property:** each entrypoint, applyMigrations and checkDriftOf, handed two targets of one schema (InputRefused
@@ -16,10 +16,11 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import pgDriver from "pg"
 import { applyMigrations, checkDriftOf } from "#adapter/migrate/apply.ts"
-import type { MigrationTarget } from "#adapter/migrate/input.ts"
+import { type CommittedTarget, committedTarget } from "#adapter/migrate/input.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { parsedConnection } from "#test/support/pg.ts"
 import { firstShop } from "#test/unit/adapter/migrate.fixtures.ts"
 
@@ -40,14 +41,14 @@ const nowhere = parsedConnection(
 	"migrator"
 )
 
-/** One schema's target twice: the parse refuses the second (InputRefused repeatedSchema). */
-const repeated: ReadonlyArray<MigrationTarget> = [
-	{ snapshot: firstShop, folders: [] },
-	{ snapshot: firstShop, folders: [] }
-]
+/** One schema's target twice: the binding refuses the second (InputRefused repeatedSchema). */
+const repeated = (): ReadonlyArray<CommittedTarget> => {
+	const target = succeeded(committedTarget({ snapshot: firstShop, folders: [] }))
+	return [target, target]
+}
 
 const run = (entry: Entry) => {
-	const input = { connection: nowhere, targets: repeated }
+	const input = { connection: nowhere, targets: repeated() }
 	return entry === "migrate" ? Effect.asVoid(applyMigrations(input)) : checkDriftOf(input)
 }
 
@@ -66,9 +67,15 @@ export const migrateAndDriftRefuseATargetTheParseRefusesBeforeTheyConnect = prop
 					{
 						stage: refused.stage,
 						reason: refused.reason._tag,
-						fault: refused.reason._tag === "InputRefused" ? refused.reason.fault.kind : undefined
+						faults:
+							refused.reason._tag === "InputRefused"
+								? Arr.join(
+										Arr.map(refused.reason.faults, (f) => f.kind),
+										", "
+									)
+								: ""
 					},
-					{ stage: "input", reason: "InputRefused", fault: "repeatedSchema" },
+					{ stage: "input", reason: "InputRefused", faults: "repeatedSchema" },
 					`${entry}: ${refused.message}`
 				)
 			}),

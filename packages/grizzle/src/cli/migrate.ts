@@ -18,7 +18,7 @@ import type {
 	RolesReason,
 	UninstallReason
 } from "#adapter/migrate/errors.ts"
-import type { MigrationTarget } from "#adapter/migrate/input.ts"
+import { type CommittedTarget, committedInput } from "#adapter/migrate/input.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
 import {
 	installationRoles,
@@ -50,7 +50,6 @@ import {
 	refused,
 	UninstallStopped
 } from "#cli/report.ts"
-import { levelsRoot } from "#compiler/plan/migrate.ts"
 
 /**
  * A deployment of an application's committed migrations, the part of its configuration (GrizzleConfig) the commands
@@ -143,17 +142,19 @@ const opened = Effect.fn("opened")(function* (
 	return { connection, installations }
 })
 
-/** An installation `grizzle migrate` applies, every check of its committed files passed (checkedMigration). */
+/** The installations `grizzle migrate` applies, every check of their committed files passed, each as its files'
+ * one offline parse proved it (checkedMigration). */
 interface CheckedMigration {
 	readonly connection: MigrationConnection
-	readonly installations: ReadonlyArray<CommittedInstallation>
+	readonly targets: ReadonlyArray<CommittedTarget>
 }
 
 /**
  * `deployment`'s installation `schema`, by its declared name or its PostgreSQL schema, as `grizzle migrate` applies it:
  * every check of the committed files `grizzle check` runs (files-check.ts checkFiles), compiling nothing, since migrate
  * applies the files as they are, a finding refusing it before anything connects (CommittedFilesRefused), its paths
- * relative to the migrations directory's parent.
+ * relative to the migrations directory's parent; else each installation's target as the one parse of its files proved
+ * it, which migrate applies and parses no more.
  */
 const checkedMigration = Effect.fn("checkedMigration")(function* (
 	deployment: Deployment,
@@ -162,11 +163,11 @@ const checkedMigration = Effect.fn("checkedMigration")(function* (
 	const path = yield* Path.Path
 	const opening = yield* opened(deployment, "migrate", schema)
 	const checks = yield* checkFiles(opening.installations, path.dirname(deployment.migrations))
-	const findings = Arr.flatMap(checks, (c) => c.findings)
+	const findings = Arr.flatten(Arr.getFailures(checks))
 	if (Arr.isReadonlyArrayNonEmpty(findings)) {
 		return yield* cliError(new CommittedFilesRefused({ findings }))
 	}
-	return opening
+	return { connection: opening.connection, targets: Arr.getSuccesses(checks) }
 })
 
 /**
@@ -179,10 +180,7 @@ const checkedMigration = Effect.fn("checkedMigration")(function* (
  * exactly the texts checkedMigration read.
  */
 const appliedMigration = (checked: CheckedMigration) =>
-	applyMigrations({
-		connection: checked.connection,
-		targets: Arr.map(checked.installations, targetOf)
-	})
+	applyMigrations({ connection: checked.connection, targets: checked.targets })
 
 /**
  * `grizzle migrate` over `deployment`'s installation `schema`: its committed files checked (checkedMigration), then
@@ -217,12 +215,11 @@ export const drift = Effect.fn("drift")(function* (
 	FileSystem.FileSystem | Path.Path
 > {
 	const { connection, installations } = yield* opened(deployment, "drift", schema)
-	const targets: ReadonlyArray<MigrationTarget> = Arr.map(installations, targetOf)
+	const targets = yield* Effect.fromResult(
+		Result.all(Arr.map(installations, (i) => committedInput(targetOf(i))))
+	)
 	yield* checkDriftOf({ connection, targets })
-	return Arr.map(targets, (t) => ({
-		schema: levelsRoot(t.snapshot.levels).schema,
-		fingerprint: t.snapshot.fingerprint
-	}))
+	return Arr.map(targets, (t) => ({ schema: t.schema, fingerprint: t.snapshot.fingerprint }))
 })
 
 /**

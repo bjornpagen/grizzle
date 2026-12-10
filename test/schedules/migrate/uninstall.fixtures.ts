@@ -21,6 +21,7 @@ import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import {
 	migrationConnection,
 	openMigrator,
+	committedOf,
 	parsedTarget
 } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -212,10 +213,9 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 				noPlaceholders
 			)
 		)
-		const target: MigrationTarget = parsedTarget({
-			snapshot: drafted.snapshot,
-			folders: [drafted.folder]
-		})
+		const texts = { snapshot: drafted.snapshot, folders: [drafted.folder] }
+		const target = committedOf(texts)
+		const installed: MigrationTarget = parsedTarget(texts)
 		const owner = yield* ambientOwner(ordinarySession, [root])
 		const sessions = {
 			migrate: yield* openMigrator(substrate, owner.credentials),
@@ -225,7 +225,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 			sessions,
 			{
 				migrate: (s) => applyOnSession(s, [target]),
-				uninstall: (s) => uninstallOnSession(s, [target])
+				uninstall: (s) => uninstallOnSession(s, [installed])
 			},
 			decisions
 		)
@@ -259,7 +259,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 		const described = (ran: Ran<unknown>): string =>
 			`${ran.exit.pipe(Exit.findErrorOption, Option.match({ onNone: () => "applied", onSome: (e) => e.reason._tag }))} in ${ran.steps} steps`
 		const connection = migrationConnection(substrate, owner.credentials)
-		const roles = yield* installationRoles({ connection, targets: [target] })
+		const roles = yield* installationRoles({ connection, targets: [installed] })
 		const [standing] = yield* substrate.admin.queryValues(
 			"SELECT count(*)::int4 FROM pg_catalog.pg_namespace WHERE nspname = ANY($1::text[])",
 			[[root, identifierOf(identity.wholeSchema(root))]]
@@ -338,10 +338,9 @@ export const uninstallFirstStepLost = (way: LostFeature) =>
 				noPlaceholders
 			)
 		)
-		const target: MigrationTarget = parsedTarget({
-			snapshot: drafted.snapshot,
-			folders: [drafted.folder]
-		})
+		const texts = { snapshot: drafted.snapshot, folders: [drafted.folder] }
+		const target = committedOf(texts)
+		const installed: MigrationTarget = parsedTarget(texts)
 		const owner = yield* ambientOwner(ordinarySession, [root])
 		const migrator = yield* openMigrator(substrate, owner.credentials)
 		yield* applyOnSession(migrator, [target]).pipe(Effect.scoped, Effect.orDie)
@@ -350,7 +349,7 @@ export const uninstallFirstStepLost = (way: LostFeature) =>
 			...session,
 			apart: () => Effect.fail(lossOf(way))
 		}
-		const refused = yield* uninstallOnSession(lost, [target]).pipe(Effect.scoped, Effect.flip)
+		const refused = yield* uninstallOnSession(lost, [installed]).pipe(Effect.scoped, Effect.flip)
 		assert.equal(
 			refused.reason._tag,
 			"LocksUnread",
