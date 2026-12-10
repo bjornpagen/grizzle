@@ -442,7 +442,12 @@ backfill's window functions and its recursive steps are migration SQL you review
   (42501) rather than reading only the rows a policy leaves it.
   A folder an apply stopped in is partially applied: the files that committed are recorded, and the next `migrate`
   resumes it at its first file without a row, before any other folder, under the draft that started it, the files
-  that committed unchanged (an edit of one is refused at stage `edited`). Its files that did not run yet you may edit,
+  that committed unchanged (an edit of one is refused at stage `edited`). A stop within a no-transaction file leaves
+  the statements before it committed, and the rerun runs the file again from its first statement, which only a
+  draft's own statements are safe for: a folder stopped within a no-transaction file that holds a statement you
+  wrote, a custom migration's or yours beside a draft's, is refused (`personStoppedWithin`, naming the file), so settle
+  it by hand or restore the database to before the folder. Write a statement that must not run twice in a
+  transactional file. Its files that did not run yet you may edit,
   as the reviewer of any draft does, or draft again: put back the snapshot the folder starts from, delete the folder
   and run `generate` with its `--name` and declarations, which writes it under its name again. The redraft resumes
   where the folder stopped when its source and its number of files are the started draft's (`moved`, `resized`),

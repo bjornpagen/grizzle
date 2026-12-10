@@ -3,6 +3,7 @@ import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/deploy/ledger/ledger.ts"
 import { compareOrdinals, type FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import {
+	draftedWhole,
 	metaSource,
 	metaTarget,
 	type ReadMeta,
@@ -33,7 +34,9 @@ export interface FolderToApply {
  * and the folder's file at its place, or none past its last); it was redrafted
  * after it started, and its meta.json does not record a file that completed as it ran (`redrafted`), or the folder
  * stopped within a no-transaction file, some of whose statements may have committed under the draft that ran them
- * (`redraftUnverifiable`, naming the file it would resume at); another folder is partially applied, and resumes first
+ * (`redraftUnverifiable`, naming the file it would resume at); it stopped within a no-transaction file that holds a
+ * statement a person wrote, which may have committed, and which a rerun of the file from its first statement would run
+ * again (`personStoppedWithin`, naming the file); another folder is partially applied, and resumes first
  * (`partialFirst`); its ordinal is not past the latest applied folder's (`sortsBefore`); or it starts from another snapshot than the database's latest applied target
  * (`source`).
  */
@@ -47,6 +50,7 @@ export type FolderRefusal =
 	| { readonly kind: "reordered"; readonly completed: string; readonly holds: string }
 	| { readonly kind: "redrafted"; readonly file: string }
 	| { readonly kind: "redraftUnverifiable"; readonly file: string }
+	| { readonly kind: "personStoppedWithin"; readonly file: string }
 	| { readonly kind: "partialFirst"; readonly partial: string }
 	| { readonly kind: "sortsBefore"; readonly applied: string }
 	| {
@@ -86,14 +90,19 @@ const moved = (recorded: CompleteFolder | PartialFolder): FolderDecision =>
  *   another order than it did. With the completed files its first `k`, the folder resumes at its file `k`, the rest
  *   run in their order, and the head's count of the files recorded (ledger.ts recordHead) and the ledger's count
  *   (ledgerState) read one fact;
- * - one whose meta.json is the one the ledger records resumes under the draft that started it;
+ * - one whose meta.json is the one the ledger records resumes under the draft that started it, except where it
+ *   stopped within a no-transaction file (PartialFolder `stopped`) that holds a statement a person wrote, a custom
+ *   migration's file or a reviewer's statement beside a draft's (render/folder.ts draftedWhole): the runner reruns the
+ *   file from its first statement, and the ledger cannot tell which of its statements committed, so a person's
+ *   statement, which states no fact that makes it safe to run twice, would run again. That folder is refused, naming
+ *   the file, for the operator to settle;
  * - one whose meta.json is another, a redraft, resumes under the redraft exactly when its meta.json records every
  *   completed file as it ran (RecordedStanding `asWritten`) and the folder stopped between two files, and the ledger
  *   then takes the redraft's meta.json digest and target in the first transaction of it that commits (ledger.ts
  *   enterFile). A file that records no such completed file is refused, naming the first one. So is a folder that
  *   stopped within a no-transaction file (PartialFolder `stopped`): the runner entered the file in a transaction of
  *   its own before its statements ran alone, each committing, so some of the statements the ledger's draft wrote of it
- *   may have run. Under that draft the file reruns from its first statement, which its drafted statements make safe;
+ *   may have run. Under that draft the file reruns from its first statement, which only its drafted statements make safe;
  *   under a redraft the statements that ran are another draft's, so the operator decides: finish the folder under the
  *   draft the ledger names, or settle the catalog by hand. What the redraft's own file runs in, a transaction or none,
  *   decides nothing: what ran is the ledger's fact.
@@ -121,8 +130,20 @@ const resumed = (partial: PartialFolder, folder: FolderToApply): FolderDecision 
 	}
 	const rest = folder.files.slice(partial.completed.length)
 	const run = rest.map((f) => f.ordinal)
+	/** The file the folder resumes at, the one it stopped within where it stopped within one. */
+	const next = defined(rest[0], "the file a partial folder resumes at")
 	if (partial.meta === folder.metaDigest) {
-		return partial.target === metaTarget(folder.meta) ? { kind: "resume", run } : moved(partial)
+		if (partial.target !== metaTarget(folder.meta)) {
+			return moved(partial)
+		}
+		switch (partial.stopped) {
+			case "betweenFiles":
+				return { kind: "resume", run }
+			case "withinFile":
+				return draftedWhole(next.standing)
+					? { kind: "resume", run }
+					: refused({ kind: "personStoppedWithin", file: next.name })
+		}
 	}
 	const unrecorded = done.find((f) => f.standing.kind !== "asWritten")
 	if (unrecorded !== undefined) {
@@ -132,10 +153,7 @@ const resumed = (partial: PartialFolder, folder: FolderToApply): FolderDecision 
 		case "betweenFiles":
 			return { kind: "redraft", run }
 		case "withinFile":
-			return refused({
-				kind: "redraftUnverifiable",
-				file: defined(rest[0], "the file a folder stopped within").name
-			})
+			return refused({ kind: "redraftUnverifiable", file: next.name })
 	}
 }
 

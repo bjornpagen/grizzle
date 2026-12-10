@@ -318,7 +318,7 @@ export const fileNameDomainDdl = (schema: string): CreateDomain => ({
  * alone for a folder with no file, such as an untouched custom migration, and a file's row in its files (filesTable)
  * inside that file's own transaction, after its statements, so a file is recorded exactly when its effects committed.
  * A no-transaction file runs each statement alone and its row is inserted in a transaction of its own once the last
- * statement succeeded, so a failure reruns the whole file, which its drafted statements make safe. A folder is applied
+ * statement succeeded, so a failure reruns the whole file, which only drafted statements make safe (decide.ts resumed). A folder is applied
  * once every one of its files has a row; the latest applied folder's target is the database's snapshot, and a folder
  * whose source is not that fingerprint fails before any statement runs.
  *

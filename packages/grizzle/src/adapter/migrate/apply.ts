@@ -152,6 +152,7 @@ import {
 	C,
 	dataStepBracket,
 	dataStepRecheckName,
+	draftedWhole,
 	emitCatalog,
 	immutableTriggerName,
 	immutableTruncateTriggerName,
@@ -163,6 +164,7 @@ import {
 	replayLocks,
 	sqlstateClass,
 	sqlstates,
+	statementOrigin,
 	textArrayParam,
 	textParam
 } from "#compiler/plan/migrate.ts"
@@ -170,8 +172,7 @@ import type {
 	FolderLaws,
 	InstallationNames,
 	ProofStatements,
-	RecordedStanding,
-	StatementOrigin
+	RecordedStanding
 } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/plan/serve.ts"
 
@@ -219,7 +220,8 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  *   no plan advice. Each statement is a step because
  *   whether it runs depends on the answer of the one before it: a failure stops at the failing statement, so a failed
  *   CREATE INDEX CONCURRENTLY never lets a later statement run, and a rerun runs the file again from its first
- *   statement, which its drafted statements make safe;
+ *   statement, which only a file whose every statement is drafted makes safe, so a folder stopped within any other is
+ *   refused (deploy/ledger/decide.ts resumed, render/folder.ts draftedWhole);
  * - a folder with no file (an untouched custom migration) records its folder row alone, under the lock.
  *
  * The fence (physical/ddl/ledger.ts snapshotGuardDdl). Every transaction that writes the ledger takes its ACCESS
@@ -898,21 +900,6 @@ const brokenLaws = (laws: FolderLaws): ((failure: StatementFailure) => ReadonlyA
 }
 
 /**
- * Who wrote the statement at `index` of a file as it stands (render/folder.ts StatementOrigin): every statement of a
- * file its record holds as written is the draft's, and every statement of one no record stands in a person's.
- */
-const originOf = (standing: RecordedStanding, index: number): StatementOrigin => {
-	switch (standing.kind) {
-		case "asWritten":
-			return "drafted"
-		case "advised":
-			return defined(standing.origins[index], "the origin of a statement of the file")
-		case "unrecorded":
-			return "reviewer"
-	}
-}
-
-/**
  * A step of a file's transaction past its opening, as the runner stages it (docs/operations.md "Plan advice" and "Data
  * steps", render/folder.ts RecordedStanding): the advice set (`advise`); the file's statement at `index`; or a side of
  * the data-step bracket the runner puts around each run of a person's statements the draft brackets nowhere (`bracket`,
@@ -946,7 +933,7 @@ export const fileSteps = (standing: RecordedStanding, count: number): ReadonlyAr
 		if (skipped.has(index)) {
 			continue
 		}
-		const origin = originOf(standing, index)
+		const origin = statementOrigin(standing, index)
 		const bracketed = origin === "reviewer"
 		if (open && !bracketed) {
 			steps.push({ kind: "bracket", side: "close" })
@@ -1190,12 +1177,9 @@ const runApart = (
 	}
 ): Effect.Effect<void, MigrateError<ApplyReason>> =>
 	Effect.gen(function* () {
-		const guarded = Arr.some(
-			file.statements,
-			(_, index) => originOf(file.standing, index) !== "drafted"
-		)
-			? yield* guardedOf(session, of.levels, of.at, schema)
-			: noGuards
+		const guarded = draftedWhole(file.standing)
+			? noGuards
+			: yield* guardedOf(session, of.levels, of.at, schema)
 		yield* recordAlone(
 			session,
 			schema,

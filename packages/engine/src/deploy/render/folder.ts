@@ -1,4 +1,4 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
@@ -572,6 +572,39 @@ export type RecordedStanding =
 			readonly origins: ReadonlyArray<StatementOrigin>
 	  }
 	| { readonly kind: "unrecorded"; readonly mode: FileMode; readonly advice: "" }
+
+/**
+ * Who wrote the statement at `index` of a file as it stands (StatementOrigin): every statement of a file its record
+ * holds as written is the draft's, and every statement of one no record stands in a person's.
+ */
+export const statementOrigin = (standing: RecordedStanding, index: number): StatementOrigin => {
+	switch (standing.kind) {
+		case "asWritten":
+			return "drafted"
+		case "advised":
+			return defined(standing.origins[index], "the origin of a statement of the file")
+		case "unrecorded":
+			return "reviewer"
+	}
+}
+
+/**
+ * Whether every statement of a file is its draft's (StatementOrigin `drafted`), so a rerun of it from its first
+ * statement, after a stop within it that left some of its statements committed, is safe: a draft runs outside a
+ * transaction only its concurrent index builds (draftedMode; deploy/diff/diff.ts buildConcurrently), each after the
+ * DROP INDEX IF EXISTS of its index. A person's statement states no such fact, so a file holding one, a custom
+ * migration's every file among them, is never rerun from its first statement (deploy/ledger/decide.ts resumed).
+ */
+export const draftedWhole = (standing: RecordedStanding): boolean => {
+	switch (standing.kind) {
+		case "asWritten":
+			return true
+		case "advised":
+			return standing.origins.every((o) => o === "drafted")
+		case "unrecorded":
+			return false
+	}
+}
 
 /**
  * Why a drafted file cannot run as it is written, refused before its folder runs (adapter/migrate/errors.ts InputFault):

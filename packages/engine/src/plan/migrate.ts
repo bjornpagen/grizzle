@@ -77,6 +77,7 @@ export {
 } from "#compiler/deploy/ledger/ledger.ts"
 export { replayLocks } from "#compiler/deploy/locks/demand.ts"
 export {
+	draftedWhole,
 	lossDecisions,
 	lossText,
 	metaFileName,
@@ -86,7 +87,8 @@ export {
 	parseMigrationName,
 	readMeta,
 	recordedStanding,
-	parseFolderName
+	parseFolderName,
+	statementOrigin
 } from "#compiler/deploy/render/folder.ts"
 export { compareOrdinals, ordinalAfter } from "#compiler/deploy/ledger/ordinal.ts"
 export {

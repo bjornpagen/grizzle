@@ -70,8 +70,8 @@ import type {
  * - In a file: `statement` (one of its statements failed), `record` (its ledger row could not be written) or
  *   `commit` (its COMMIT was refused, or the connection was lost while it ran). A transactional file rolled back
  *   whole, and its ledger row with it; a no-transaction file stopped at its failing statement, and the statements
- *   before it stay applied, which its drafted statements make safe to run again. A rerun resumes at the
- *   failed file. Only a lost connection during COMMIT leaves the outcome unknown, and the ledger answers it: the file's
+ *   before it stay applied. A rerun resumes at the failed file where its drafted statements, every one of it, make it
+ *   safe to run again, and is refused at stage `order` (`personStoppedWithin`) where a person wrote any of it. Only a lost connection during COMMIT leaves the outcome unknown, and the ledger answers it: the file's
  *   row is inserted inside its own transaction, so the file committed exactly when its row exists.
  * - `grizzle roles` and `grizzle uninstall`: `uninstall`, the installation's roles or schemas could not be read, or
  *   uninstall's transaction that drops them was refused and rolled back whole, as PostgreSQL refuses DROP ROLE while
@@ -1057,6 +1057,8 @@ export class FolderRefused extends Data.TaggedError("FolderRefused")<{
 				return `folder ${this.folder} completed ${refusal.completed}, which is no longer its file at that place (${refusal.holds}): a partial folder resumes only with its completed files first, in the order they ran, so restore the files' names`
 			case "redraftUnverifiable":
 				return `folder ${this.folder} was redrafted after it started, and it would resume at ${refusal.file}, which runs outside a transaction: the ledger cannot tell whether the draft that started the folder ran part of it, so finish the folder under that draft, or settle the catalog by hand`
+			case "personStoppedWithin":
+				return `folder ${this.folder} stopped within ${refusal.file}, which runs outside a transaction and holds a statement a person wrote: the ledger cannot tell which of its statements committed, and a rerun would run each again from its first, so settle the file by hand, or restore the database to before the folder ran; write a statement that must not run twice in a transactional file`
 			case "redrafted":
 				return `folder ${this.folder} was redrafted after it started, and its meta.json does not record ${refusal.file} as it ran: a redraft resumes only when it records every completed file as that file's text holds it`
 			case "partialFirst":

@@ -13,10 +13,11 @@
  *
  * Oracle: a specification, the runner's order. The box, exhausted: every case.
  *
- * A redraft resumes exactly where the folder stopped between two files (PartialFolder `stopped`), whatever the
- * redraft's own file there runs in, and is refused where the started draft stopped within a no-transaction file,
- * entered by the runner before its statements ran alone (ledger.ts enterFile): the decision read the redraft's file,
- * refusing a redraft over a clean catalog and resuming one over another draft's committed statements.
+ * A partial folder resumes where nothing its rerun runs twice is unsafe to: a redraft exactly where the folder stopped
+ * between two files (PartialFolder `stopped`), whatever the redraft's own file there runs in, and refused where the
+ * started draft stopped within a no-transaction file, entered by the runner before its statements ran alone (ledger.ts
+ * enterFile); under its own draft, between two files or within a file whose every statement is drafted, and refused
+ * within one that holds a person's statement, which a rerun from the file's first statement would run again.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -27,7 +28,12 @@ import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { decideFolder, type FolderToApply } from "#compiler/deploy/ledger/decide.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
-import type { ReadMeta } from "#compiler/deploy/render/folder.ts"
+import type {
+	FileMode,
+	ReadMeta,
+	RecordedStanding,
+	StatementOrigin
+} from "#compiler/deploy/render/folder.ts"
 import { parsedOrdinal } from "#test/support/migrate/kit.ts"
 
 /** A folder's file as the runner holds it: its ordinal and its name. */
@@ -188,36 +194,100 @@ export const aPartialFolderResumesInItsOrderAndIsRefusedWhereAFileRenamedBeforeA
 		]
 	})
 
-/** Where a started draft stopped, and whether the redraft's file it would resume at runs outside a transaction. */
-interface RedraftCase {
+/**
+ * Who wrote the statements of the file a partial folder resumes at, as its standing says (RecordedStanding): a draft's
+ * file as written, every statement its own; one a reviewer left a confirmed group out of, beside which they wrote each
+ * of `origins`; or one no record stands in, a custom migration's.
+ */
+type NextStanding =
+	| { readonly kind: "asWritten" }
+	| { readonly kind: "advised"; readonly origins: ReadonlyArray<StatementOrigin> }
+	| { readonly kind: "unrecorded" }
+
+/** Under which draft a partial folder resumes, where its started draft stopped, and its file there as it stands now. */
+interface StopCase {
+	readonly draft: "started" | "redraft"
 	readonly stopped: "betweenFiles" | "withinFile"
-	readonly nextAlone: boolean
+	readonly mode: FileMode
+	readonly next: NextStanding
 }
 
-/** Where the started draft stopped, between files or within the second, and whether the redraft's second runs alone:
- * every value the decision branches on and the one it must not. */
-const redraftGen: Gen<RedraftCase> = (source) => ({
+const origin: Gen<StatementOrigin> = (source) =>
+	(["drafted", "slot", "reviewer"] as const)[source.draw(int(0, 2))] ?? "drafted"
+
+const nextGen: Gen<NextStanding> = (source) => {
+	switch (source.draw(int(0, 2))) {
+		case 0:
+			return { kind: "asWritten" }
+		case 1:
+			return { kind: "advised", origins: [source.draw(origin), source.draw(origin)] }
+		default:
+			return { kind: "unrecorded" }
+	}
+}
+
+/** Every value the decision branches on and the one it must not: the draft, where it stopped, who wrote the file it
+ * resumes at, and what that file runs in now. */
+const stopGen: Gen<StopCase> = (source) => ({
+	draft: source.draw(boolean) ? "redraft" : "started",
 	stopped: source.draw(boolean) ? "withinFile" : "betweenFiles",
-	nextAlone: source.draw(boolean)
+	mode: source.draw(boolean) ? "apart" : "transaction",
+	next: source.draw(nextGen)
 })
 
-type RedraftFeature = "a redraft resumed" | "a redraft of a folder stopped within a file refused"
+/** Whether the case's file names a statement a person wrote: a reviewer's anywhere, a custom migration's every one. */
+const personWrote = (next: NextStanding): boolean => {
+	switch (next.kind) {
+		case "asWritten":
+			return false
+		case "advised":
+			return Arr.some(next.origins, (o) => o !== "drafted")
+		case "unrecorded":
+			return true
+	}
+}
+
+/** The case's file as `grizzle migrate` reads its standing. */
+const standingOf = (c: StopCase): RecordedStanding => {
+	switch (c.next.kind) {
+		case "asWritten":
+			return { kind: "asWritten", mode: c.mode, advice: "", locks: 1, rechecks: [] }
+		case "advised":
+			return { kind: "advised", mode: c.mode, advice: "", origins: c.next.origins }
+		case "unrecorded":
+			return { kind: "unrecorded", mode: c.mode, advice: "" }
+	}
+}
+
+type StopFeature =
+	| "resumed under its draft"
+	| "resumed under its draft within a drafted file"
+	| "a person's file stopped within refused"
+	| "a redraft resumed"
+	| "a redraft of a folder stopped within a file refused"
 
 /**
- * A redraft resumes exactly where its folder stopped between two files, whatever its own file there runs in, and is
- * refused where the started draft stopped within a no-transaction file (PartialFolder `stopped`), some of whose
- * statements may have committed: the hazard is what ran, the ledger's fact, never the redraft's file. Each case's
- * redraft file states whether it runs alone beside its standing, which the decision must not read.
+ * A partial folder resumes where its stop leaves nothing a rerun runs twice that is unsafe to: a folder stopped between
+ * two files resumes, under its draft or a redraft; one stopped within a no-transaction file (PartialFolder `stopped`),
+ * some of whose statements may have committed, reruns that file from its first statement, so it resumes under its own
+ * draft exactly when the file holds no statement a person wrote, every statement a draft's (rerun-safe: a concurrent
+ * build after its DROP INDEX IF EXISTS), and is refused `personStoppedWithin` otherwise; under a redraft it is refused
+ * `redraftUnverifiable`, the statements that ran another draft's. What the file runs in now decides nothing: the
+ * stop is the ledger's fact. At main, a custom migration's no-transaction file stopped within resumed, and its
+ * committed statements, an INSERT among them, ran a second time.
  */
-export const aRedraftResumesExactlyWhereItsFolderStoppedBetweenTwoFiles = property.exhaust(
-	finite(redraftGen),
+export const aPartialFolderResumesExactlyWhereARerunRunsNothingAPersonWroteTwice = property.exhaust(
+	finite(stopGen),
 	{
 		needs: {},
 		situations: [
+			"resumed under its draft",
+			"resumed under its draft within a drafted file",
+			"a person's file stopped within refused",
 			"a redraft resumed",
 			"a redraft of a folder stopped within a file refused"
-		] satisfies ReadonlyArray<Reached<RedraftFeature>>,
-		check: (_, k: Case<RedraftFeature>) => (c) =>
+		] satisfies ReadonlyArray<Reached<StopFeature>>,
+		check: (_, k: Case<StopFeature>) => (c) =>
 			Effect.sync(() => {
 				const ran = [file(1, "a"), file(2, "b")]
 				const state = stateOf({ ran, completed: 1, now: ran })
@@ -225,55 +295,83 @@ export const aRedraftResumesExactlyWhereItsFolderStoppedBetweenTwoFiles = proper
 					return assert.fail("a partial ledger")
 				}
 				const stopped: LedgerState = { ...state, partial: { ...state.partial, stopped: c.stopped } }
-				const files = Arr.map(ran, (f, i) => ({
-					...f,
-					standing: {
-						kind: "asWritten",
-						mode: i === 1 && c.nextAlone ? "apart" : "transaction",
-						advice: "",
-						locks: 1,
-						rechecks: []
-					} as const
-				}))
-				const redraft: FolderToApply = {
+				const folder: FolderToApply = {
 					name: "1_shop",
 					ordinal: parsedOrdinal("1"),
 					meta,
-					metaDigest: Str.repeat(64)("3"),
-					files
+					metaDigest: c.draft === "started" ? metaDigest : Str.repeat(64)("3"),
+					files: Arr.map(ran, (f, i) => ({
+						...f,
+						standing:
+							i === 1
+								? standingOf(c)
+								: ({
+										kind: "asWritten",
+										mode: "transaction",
+										advice: "",
+										locks: 1,
+										rechecks: []
+									} as const)
+					}))
 				}
-				const decision = decideFolder(stopped, redraft)
-				switch (c.stopped) {
-					case "betweenFiles":
-						assert.deepEqual(
-							decision,
-							{ kind: "redraft", run: [2] },
-							"a folder stopped between two files resumes under the redraft"
-						)
-						k.note("a redraft resumed")
-						return
-					case "withinFile":
-						assert.deepEqual(
-							decision,
-							{ kind: "refused", refusal: { kind: "redraftUnverifiable", file: "02-b.sql" } },
-							"a folder stopped within a no-transaction file refuses the redraft, naming the file it would resume at"
-						)
-						k.note("a redraft of a folder stopped within a file refused")
+				const decision = decideFolder(stopped, folder)
+				if (c.draft === "started" && c.stopped === "betweenFiles") {
+					assert.deepEqual(decision, { kind: "resume", run: [2] }, "resumed between two files")
+					k.note("resumed under its draft")
+				} else if (c.draft === "started" && !personWrote(c.next)) {
+					assert.deepEqual(
+						decision,
+						{ kind: "resume", run: [2] },
+						"a drafted file stopped within reruns safely"
+					)
+					k.note("resumed under its draft within a drafted file")
+				} else if (c.draft === "started") {
+					assert.deepEqual(
+						decision,
+						{ kind: "refused", refusal: { kind: "personStoppedWithin", file: "02-b.sql" } },
+						"a file holding a person's statement stopped within is refused, naming it"
+					)
+					k.note("a person's file stopped within refused")
+				} else if (c.stopped === "betweenFiles") {
+					assert.deepEqual(
+						decision,
+						{ kind: "redraft", run: [2] },
+						"a folder stopped between two files resumes under the redraft"
+					)
+					k.note("a redraft resumed")
+				} else {
+					assert.deepEqual(
+						decision,
+						{ kind: "refused", refusal: { kind: "redraftUnverifiable", file: "02-b.sql" } },
+						"a folder stopped within a no-transaction file refuses the redraft, naming the file it would resume at"
+					)
+					k.note("a redraft of a folder stopped within a file refused")
 				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the ledger's fact: a redraft resumes over nothing another draft ran in part"
+			name: "the ledger's fact: a resume reruns nothing another draft ran in part, nor a person's statement that may have committed"
 		},
-		box: "a folder of two files stopped after its first, between files or within the second, under a redraft whose second runs in a transaction or alone",
+		box: "a folder of two files stopped after its first, between files or within the second, under its draft or a redraft, its second as written, advised beside two statements of any origin, or a custom migration's, in a transaction or alone",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/deploy/ledger/decide.ts",
-				original: '\t\tcase "withinFile":\n\t\t\treturn refused({',
-				replacement:
-					'\t\tcase "withinFile":\n\t\t\treturn { kind: "redraft", run }\n\t\t\treturn refused({',
+				original: '\t\t\treturn refused({ kind: "redraftUnverifiable", file: next.name })',
+				replacement: '\t\t\treturn { kind: "redraft", run }',
 				why: "A redraft resumes over a no-transaction file the folder stopped within, some of whose statements another draft committed."
+			},
+			{
+				file: "packages/engine/src/deploy/ledger/decide.ts",
+				original: "\t\t\t\treturn draftedWhole(next.standing)",
+				replacement: "\t\t\t\treturn true || draftedWhole(next.standing)",
+				why: "A custom migration's no-transaction file stopped within reruns from its first statement, and its committed INSERT runs twice."
+			},
+			{
+				file: "packages/engine/src/deploy/render/folder.ts",
+				original: '\t\t\treturn standing.origins.every((o) => o === "drafted")',
+				replacement: "\t\t\treturn true",
+				why: "A reviewer's statement beside a drafted concurrent build reruns after a stop within its file."
 			}
 		]
 	}
