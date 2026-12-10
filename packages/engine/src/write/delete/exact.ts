@@ -145,6 +145,41 @@ const deletion = (
 	}
 }
 
+/** The fields a deletion matches a stored fact at, which its input and every addition it excepts are read at: the ones a
+ * fact carries (insert/statement.ts isCarried), one heading per relation (rule 0), and each instant of the primary key,
+ * which the deletion's target is reached by and every deletion's and put's facts state (write/frontend/instants.ts
+ * `unstated`). A generated field is a function of them, and an owner's drawn count and accumulated ends are grizzle's,
+ * so neither decides a match. */
+const deletedFields = (relation: RelationInfo): NonEmptyReadonlyArray<LawField> => {
+	const pk = relation.primary.fields
+	const [first, ...rest] = keyFirst(relation)
+	const matched = [
+		first,
+		...rest.filter((f) => isCarried(f) || (f.writing.kind === "instant" && pk.includes(f)))
+	].filter((f) => f.writing.kind !== "keyGenerated")
+	if (!isNonEmpty(matched)) {
+		defect(`a deletion of ${relation.name} that matches no field`)
+	}
+	return matched
+}
+
+/**
+ * Whether the stored row `stored` reads is the deleted fact `fact` reads: equal at every field a deletion matches
+ * (`deletedFields`), exact fact identity, so a fact at a stored row's key that differs from it elsewhere deletes nothing.
+ * The one match of every deletion of a fact: a relation's (`buildExactDelete`) and a family member's, whose stored rows
+ * a stratum's removals statement reaches from its deleted facts (write/family/removals.ts readEdit).
+ */
+export const isDeletedFact = (
+	w: WriteContext,
+	relation: RelationInfo,
+	stored: (f: LawField) => Expr,
+	fact: (f: LawField) => Expr
+): Expr =>
+	factEq(
+		{ fields: deletedFields(relation), typeOf: (f) => f.type, left: stored, right: fact },
+		w.names
+	)
+
 const buildDelete = <T extends StatementText>(
 	w: StatementWriting<T>,
 	spec: DeleteSpec,
@@ -153,21 +188,7 @@ const buildDelete = <T extends StatementText>(
 	const { relation, input } = spec
 	const at = `${mode.kind === "exact" ? "delete" : "put deletion"} ${relation.name}`
 	const all = keyFirst(relation)
-	const pk = relation.primary.fields
-	/** The fields a deletion matches facts at, which its input and every addition it excepts are read at: the ones a fact
-	 * carries (insert/statement.ts isCarried), one heading per relation (rule 0), and each instant of the primary key,
-	 * which the deletion's target is reached by and every deletion's and put's facts state (write/frontend/instants.ts
-	 * `unstated`). A generated field is a function of them, and an owner's drawn count and accumulated ends are
-	 * grizzle's, so neither decides a match. */
-	const [first, ...rest] = all
-	const matched = [
-		first,
-		...rest.filter((f) => isCarried(f) || (f.writing.kind === "instant" && pk.includes(f)))
-	].filter((f) => f.writing.kind !== "keyGenerated")
-	if (!isNonEmpty(matched)) {
-		defect(`a deletion of ${relation.name} that matches no field`)
-	}
-	const compared: NonEmptyReadonlyArray<LawField> = matched
+	const compared = deletedFields(relation)
 	/** Its primary key's fields a fact states, which the target is reached at (`keys`). */
 	const reached = statedKey(relation)
 	/** The key generations of its primary key, which no fact carries, a function of the fields it does: each computed
@@ -229,10 +250,7 @@ const buildDelete = <T extends StatementText>(
 		const where =
 			mode.kind === "exact"
 				? and([
-						factEq(
-							{ fields: compared, typeOf: (f) => f.type, left: stored, right: inCol },
-							w.names
-						),
+						isDeletedFact(w, relation, stored, inCol),
 						...keyedAmong(w, relation.name, r3, r1, keys)
 					])
 				: and(

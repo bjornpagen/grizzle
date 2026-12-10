@@ -6,11 +6,13 @@
  *
  * For each member relation the stratum edits by puts and deletes, its stored rows at their facts' keys are:
  *
- * - removed: a delete's, and a put's that names another group in some family of the relation, which the additions
- *   insert again in its new groups: it leaves every family it is a member of, and keeps every counted family it owns,
- *   whose members still name it and whose counts and ends the additions read from them (write/family/additions.ts
- *   appendedOf), and whose members' copies of its columns, the ones its new groups draw and its counts, the additions'
- *   riders refill as they insert it again, whichever statement of the stratum recounted it while it was absent;
+ * - removed: a delete's, where it is the deleted fact, equal to it at every field a deletion matches (exact fact
+ *   identity, write/delete/exact.ts isDeletedFact), and a put's that names another group in some family of the
+ *   relation, which the additions insert again in its new groups: it leaves every family it is a member of, and keeps
+ *   every counted family it owns, whose members still name it and whose counts and ends the additions read from them
+ *   (write/family/additions.ts appendedOf), and whose members' copies of its columns, the ones its new groups draw and
+ *   its counts, the additions' riders refill as they insert it again, whichever statement of the stratum recounted it
+ *   while it was absent;
  * - updated in place: any other put's, its caller fields the put's; its families' values are drawn again from its slot
  *   where the put changes a field one of their values reads.
  *
@@ -112,6 +114,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedQuery } from "#compiler/sql/naming.ts"
+import { isDeletedFact } from "#compiler/write/delete/exact.ts"
 import {
 	type CopyInto,
 	type CopyNode,
@@ -339,7 +342,8 @@ const shapedHeld = (relation: RelationInfo, shaped: Shaped): NonEmptyReadonlyArr
 		column: columnAt(shaped, fieldColumnKey(field))
 	}))
 
-/** The arm of the rows of `shaped`, a CTE keyed by `relation`'s primary key, at that key: it reads no stored table. */
+/** The arm of the rows of `shaped`, a CTE of stored rows of `relation` keyed by its primary key, at that key: it reads
+ * no stored table. A deleted fact is no stored row, and reaches its own by its identity instead (readEdit `deleted`). */
 const shapedArm = (w: WriteContext, relation: RelationInfo, shaped: Shaped): KeyArm => {
 	const r = w.cx.supply.relation(internal("keyed source"))
 	return {
@@ -1175,8 +1179,22 @@ const readEdit = (
 			}
 		]
 	}
+	/** The arm of the deleted facts: each fact's stored row at its key, where it is that fact (write/delete/exact.ts
+	 * isDeletedFact), so a fact at a stored row's key that differs from it elsewhere removes nothing, as a deletion of a
+	 * relation in no family does. */
+	const deleted = (facts: Shaped): KeyArm => {
+		const d = w.cx.supply.relation(internal("deleted fact"))
+		const ds = w.cx.supply.relation(internal("deleted stored row"))
+		const fact = (f: LawField): Expr => col(d, columnAt(facts, fieldColumnKey(f)))
+		return {
+			held: { cte: facts.name, alias: d },
+			hops: [{ kind: "key", relation, alias: ds, at: fact }],
+			where: [isDeletedFact(w, relation, (f) => col(ds, w.names.column(name, f.name)), fact)],
+			key: shapedKey(relation, facts, d)
+		}
+	}
 	const removing: ReadonlyArray<KeyArm> = [
-		...(deletes === undefined ? [] : [shapedArm(w, relation, deletes)]),
+		...(deletes === undefined ? [] : [deleted(deletes)]),
 		...moved()
 	]
 	/** The stored rows the edit removes, at the keys `arms` reach, every column as stored. */
