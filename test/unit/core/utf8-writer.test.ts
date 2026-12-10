@@ -87,8 +87,8 @@ export const theUTF8WriterWritesJSONStringifysTextOfEveryStringAndNumberAndEvery
 			},
 			{
 				file: "packages/text/src/utf8.ts",
-				original: "\t\t\tif (width === 3 && unit >= 0xd800 && unit <= 0xdfff) {",
-				replacement: "\t\t\tif (width === 3 && unit >= 0xd800 && unit <= 0xdbff) {",
+				original: "\t\t\tif (width === 3 && (isHighSurrogate(unit) || isLowSurrogate(unit))) {",
+				replacement: "\t\t\tif (width === 3 && isHighSurrogate(unit)) {",
 				why: "A lone low surrogate is written as its three-byte sequence, where JSON.stringify escapes it: the bytes differ."
 			},
 			{

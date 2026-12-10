@@ -9,6 +9,7 @@
  */
 
 import { isWellFormedText, proved, type WellFormedText } from "#text/decode.ts"
+import { isHighSurrogate, isLowSurrogate } from "#text/text.ts"
 
 /**
  * A well-formed text written piece by piece, each piece well-formed, so the whole is, since no piece ends with a high
@@ -58,12 +59,6 @@ export const jsonText = (value: Json): WellFormedText => {
 	proved(text)
 	return text
 }
-
-/** Whether a code unit is a high surrogate, the first of a pair. */
-const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff
-
-/** Whether a code unit is a low surrogate, the second of a pair; NaN, past a text's end, is none. */
-const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff
 
 /** How many bytes UTF-8 writes one code point in: a code unit's sequence, or a surrogate pair's. */
 type Width = 1 | 2 | 3 | 4
@@ -493,7 +488,7 @@ export class Utf8Writer {
 				continue
 			}
 			const width = widthAt(text, i)
-			if (width === 3 && unit >= 0xd800 && unit <= 0xdfff) {
+			if (width === 3 && (isHighSurrogate(unit) || isLowSurrogate(unit))) {
 				const escape = unicodeEscape(unit)
 				to = writeAscii(out, to, escape)
 				escaped += escape.length - 1

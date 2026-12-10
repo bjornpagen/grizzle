@@ -1,4 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { isHighSurrogate, isLowSurrogate } from "@bjornpagen/grizzle-text/text"
 import { quoteString } from "#compiler/core/text.ts"
 import { lexemesOf } from "#compiler/sql/lexer.ts"
 
@@ -139,9 +140,6 @@ export const lineFeedsEscaped = (text: string): string => {
  * @formatConstant a drift report's window: 60 code units before and after the first difference
  */
 const differenceContext = 60
-
-const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff
-const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff
 
 /** The characters (code points) of a well-formed text's first `units` code units: every unit but a low surrogate. */
 const charactersIn = (text: string, units: number): number => {

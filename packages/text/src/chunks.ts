@@ -15,6 +15,7 @@
 import { defect, defined } from "#text/base/invariant.ts"
 import * as Result from "#text/base/result.ts"
 import { isWellFormedText, type WellFormedText } from "#text/decode.ts"
+import { isHighSurrogate } from "#text/text.ts"
 import { unitsWithin, utf8, utf8Length } from "#text/utf8.ts"
 
 declare const chunksBrand: unique symbol
@@ -40,9 +41,6 @@ const minted: (chunks: ReadonlyArray<WellFormedText>) => asserts chunks is TextC
  * @verified 2026-11-22
  */
 export const chunkUnits = 65_536
-
-/** Whether a code unit is a high surrogate, the first of a pair. */
-const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff
 
 /**
  * Where a cut of `text` at most at `at` leaves no surrogate pair parted: `at`, or one before it where the unit before
