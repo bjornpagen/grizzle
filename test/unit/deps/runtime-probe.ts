@@ -204,7 +204,9 @@ const loads: ReadonlyArray<
 })
 
 /**
- * The text pipeline, over every family pattern of the regex differential tests and a set of refused sources.
+ * The text pipeline, over every family pattern of the regex differential tests and a set of refused sources: str.regex
+ * builds a field of each pattern the analysis admits, as a schema's call does, a pattern it refuses (an empty language,
+ * `/a^/u`) refused where str.regex is called.
  * Each driven module is imported by a literal specifier, so it has its own module type; the probe lives at
  * test/unit/deps under the root it is given, so each resolves to the same URL as the root-relative path.
  */
@@ -228,11 +230,11 @@ const admittedChecks: ReadonlyArray<ReadonlyArray<boolean>> = Arr.flatMap(
 	generators.families,
 	(family: Family, fi) =>
 		Arr.flatMap(family.patterns, ([source, flags], pi) => {
-			field.regexField(source, [flags])
 			const result = refinement.analyzeText([{ source, flags }], loc.SourceLoc("probe", [fi, pi]))
 			if (!result.ok) {
 				return []
 			}
+			field.regexField(source, [flags])
 			const regex = texts.textInfo(result.value)
 			const check = result.value.check
 			if (check.kind !== "tautology") {
