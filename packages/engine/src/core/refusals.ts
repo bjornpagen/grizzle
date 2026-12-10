@@ -30,6 +30,7 @@ export const refusals = [
 	"a counted family's count is a drawn natural, as its hidden index is",
 	"a counted family's side is its owner's key",
 	"a search document is PostgreSQL's parse of texts, which searchDocument's generation makes or its caller writes as a read delivered it: no accumulated field is of its type",
+	"a value type, which no field of a writing of its own is",
 	"no domain is over a search document: it is PostgreSQL's parse of its row's texts, which no predicate reads",
 	"an argument the function declares",
 	"an argument a query passes: a value, or rows of values to a function that returns rows; any other only another function's body passes",

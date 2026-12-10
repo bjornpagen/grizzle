@@ -506,9 +506,10 @@ export interface TypeApi {
 	 * A variant's descriptor is refused too: its one value spelling is V.make(tag, { …fields }). A domain refuses a value the types see lacking a fact it declares (Refutes), and judges any other when compilation
 	 * reads it.
 	 */
-	literal<H, S extends SqlTag, D, F extends Facts, const V>(
-		type: Field<H, S, D, F> &
-			([S] extends ["code"] ? NotRoster : unknown) &
+	literal<T extends Field<H, S, D, F>, H, S extends SqlTag, D, F extends Facts, const V>(
+		type: T &
+			Field<H, S, D, F> &
+			NotRoster<T> &
 			([S] extends ["variant"]
 				? Refusal<"a variant's value made of its arm's fields, V.make(tag, { …fields }), its one spelling, never a literal">
 				: unknown) &

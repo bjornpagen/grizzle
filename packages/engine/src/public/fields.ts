@@ -104,7 +104,8 @@ import type {
 	RangeField,
 	RangeWidthOf,
 	ArmChecks,
-	VariantArms,
+	ArmFields,
+	ArmsWithFields,
 	VariantField
 } from "#compiler/types/fields/field.ts"
 import type {
@@ -186,6 +187,7 @@ export type {
 	StoredInstantField,
 	SubsetHandles,
 	TextField,
+	ArmFields,
 	VariantArms,
 	VariantField,
 	VariantValueOf,
@@ -331,7 +333,7 @@ export const domain: DomainConstructor = <
 	key: K,
 	name: Name,
 	base: B &
-		NoWriting &
+		NoWriting<B> &
 		NotInstantBase<B> &
 		UniqueKey<NoInfer<K>> &
 		KeyApart<NoInfer<K>, B> &
@@ -352,7 +354,7 @@ export const mintOf: MintOfConstructor = hostMintOf
  */
 export const range: RangeConstructor = Object.assign(
 	<E extends RangeEndpointLike>(
-		endpoint: E & Columned<Infer<E>> & NoWriting,
+		endpoint: E & Columned<Infer<E>> & NoWriting<E>,
 		...extra: readonly []
 	): RangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]> =>
 		rangeField<Infer<E>, RangeSqlOver[E["sql"]]>(
@@ -362,7 +364,7 @@ export const range: RangeConstructor = Object.assign(
 		),
 	{
 		fixed: <E extends RangeEndpointLike>(
-			endpoint: E & Columned<Infer<E>> & NoWriting,
+			endpoint: E & Columned<Infer<E>> & NoWriting<E>,
 			width: RangeWidthOf<Infer<E>>,
 			...extra: readonly []
 		): FixedRangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]> =>
@@ -403,12 +405,13 @@ export const closedId: ClosedIdConstructor = <
 export const variant: VariantConstructor = <
 	const Name extends string,
 	C extends AnyRoster,
-	const Arms extends VariantArms<C>
+	const Arms extends Readonly<Record<string, ArmFields>>,
+	const Checked extends ArmsWithFields<Arms> = never
 >(
 	name: Name,
 	roster: C,
 	arms: Arms & ArmsAdmitted<C, Arms>,
-	...checks: readonly [] | readonly [checks: ArmChecks<Name, Arms>]
+	...checks: readonly [] | readonly [checks: ArmChecks<Name, Arms, Checked>]
 ): VariantField<Name, C, Arms> => variantField<Name, C, Arms>(name, roster, arms, checks, armRows)
 
 /**
@@ -454,7 +457,7 @@ export const Bit: BitNamespace = Object.freeze<BitNamespace>({
  * record relation.generated's callback returns (schema/relation.ts generatedField).
  */
 export const generated: GeneratedConstructor = <F extends FieldBase, T>(
-	type: F & NoWriting,
+	type: F & NoWriting<F>,
 	term: T,
 	...extra: readonly []
 ): GeneratedField<F, OriginOfTerm<T>> => generatedField<F, OriginOfTerm<T>>(type, term, extra)

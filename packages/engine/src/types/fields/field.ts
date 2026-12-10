@@ -498,32 +498,31 @@ export type LawfulField = TextField<string> | AnyDomain | NaturalField | StoredI
 export type DatabaseWrittenField = PlaceField | InstantField
 
 /**
- * Not a field of a writing of its own. A caller's descriptor carries no `writing` member, so an absent optional `never`
- * admits it and refuses a drawn field's, an accumulated field's and a generated field's. A
- * domain's base is one (types/fields DomainConstructor), so no domain's chain holds a field of a writing of its
- * own.
+ * F is no field of a writing of its own: a caller's descriptor, which carries no `writing` member, passes; a drawn
+ * field's, an accumulated field's, a generated field's and a place's, each of which states its writing (WritingTag),
+ * are refused. A domain's base is one (types/fields DomainConstructor), so no domain's chain holds a field of a writing
+ * of its own.
  */
-export interface NoWriting {
-	readonly writing?: never
-}
+export type NoWriting<F> = F extends { readonly writing: WritingTag }
+	? Refusal<"a value type, which no field of a writing of its own is">
+	: unknown
 
 /**
- * Not a roster's descriptor: closedId(X) carries its roster under `roster`, which an absent optional `never` refuses,
- * so a member of a roster is X.handle(member). A domain over a closedId carries its base, never a roster, and passes.
+ * F is no closed id's descriptor: closedId(X), a "code" field, carries its roster under `roster`, which no roster
+ * meets here (`never`), so a member of a roster is X.handle(member), the refusal the engine names with the roster
+ * (scalar/compute/builders.ts, MalformedDescription rosterMember). A domain over a closedId carries its base, never a
+ * roster, and passes, as does a set over a roster (bit(X)), whose descriptor is a "bit" field.
  */
-export interface NotRoster {
-	readonly roster?: never
-}
-
-/** A plain integer descriptor: an integer field of no writing of its own. */
-type PlainIntegerField<Host, Sql extends SqlTag> = Field<Host, Sql> & NoWriting
+export type NotRoster<F> = F extends { readonly sql: "code"; readonly roster: unknown }
+	? { readonly roster: never }
+	: unknown
 
 /**
  * RangeValue endpoints: int4, int8 and domains over them. A domain over
  * int8 is a Field<bigint & Brand, "int8">, and Field is covariant in its host type, so the two plain arms admit
  * every domain over an admitted base. int2 is no endpoint.
  */
-export type IntegerLike = PlainIntegerField<number, "int4"> | PlainIntegerField<bigint, "int8">
+export type IntegerLike = Field<number, "int4"> | Field<bigint, "int8">
 
 /**
  * RangeValue endpoints: the integer ones (IntegerLike), date and a domain over date, whose host is a CalendarDate, branded
@@ -574,13 +573,17 @@ export type SubsetHandles<C, Subset> = Subset extends {
 		? Exclude<HandleOf<C>, H>
 		: HandleOf<C>
 
+/** A variant arm's fields: a record of caller's descriptors (types/fields/constructors.ts ArmsAdmitted). */
+export type ArmFields = Readonly<Record<string, FieldBase>>
+
 /**
- * A variant's arms as its constructor takes them (types/fields/constructors.ts VariantConstructor): one per handle of
- * the subset of its roster's handles the variant holds, every handle or some, each a record of its fields, each a
- * caller's descriptor. A handle no arm names is no value of the variant (ArmHandles).
+ * A variant's arms over the handles H of the roster C, every handle where it names none: one per handle of H, each a
+ * record of its fields. A variant holds the subset of its roster's handles its arms name (ArmHandles), which its
+ * constructor takes as the keys of its arms record (types/fields/constructors.ts VariantConstructor, ArmsAdmitted), so a
+ * handle no arm names is no value of the variant.
  */
-export type VariantArms<C> = {
-	readonly [H in HandleOf<C> & string]?: Readonly<Record<string, FieldBase & NoWriting>>
+export type VariantArms<C, H extends HandleOf<C> = HandleOf<C>> = {
+	readonly [K in H & string]: ArmFields
 }
 
 /**
@@ -717,13 +720,16 @@ export interface VariantField<Name extends string, C, Arms> extends Field<
 }
 
 /**
- * A variant's checks (variant's fourth argument): at most one predicate per arm with a field, each given that arm's
- * fields as terms beside the row helpers a row check compares them with (RowScalars), reading nothing else.
+ * A variant's checks (variant's fourth argument): one predicate per arm of Checked, the arms with a field it checks,
+ * every one where it names none, each given that arm's fields as terms beside the row helpers a row check compares them
+ * with (RowScalars), reading nothing else. The constructor reads Checked off the keys of its checks record.
  */
-export type ArmChecks<Name extends string, Arms> = {
-	readonly [H in ArmsWithFields<Arms>]?: (
-		arm: RowScalars<Shows<`${Name}.${H}`, Arms[H]>>
-	) => PredicateLike
+export type ArmChecks<
+	Name extends string,
+	Arms,
+	Checked extends ArmsWithFields<Arms> = ArmsWithFields<Arms>
+> = {
+	readonly [H in Checked]: (arm: RowScalars<Shows<`${Name}.${H}`, Arms[H]>>) => PredicateLike
 }
 
 /** The handles of the arms of `Arms` that hold a field: those V.arm reads a source of. */

@@ -37,8 +37,8 @@ import {
  * centsKey)`; a field of no consumer's domain takes none. A domain whose predicate does not
  * type is refused, thrown, as its schema's compile refuses it.
  */
-export const schemaOf = <F extends FieldBase & NoWriting>(
-	field: F,
+export const schemaOf = <F extends FieldBase>(
+	field: F & NoWriting<F>,
 	...keys: MintKey<F>
 ): Schema.Codec<Infer<F>, Unmarked<Infer<F>>> => {
 	const parser = fieldParserOf<Infer<F>>(field, keys)

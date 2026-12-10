@@ -183,6 +183,7 @@ import type {
 	AnyContext,
 	Context,
 	ContextField,
+	ContextFieldsOf,
 	DeclaredContexts,
 	EntriesCheck,
 	EntryValue,
@@ -1078,7 +1079,7 @@ const contextClaims = <
 	const Fields extends Readonly<Record<string, ContextField>>
 >(
 	name: Name,
-	fields: Fields,
+	fields: Fields & ContextFieldsOf<Fields>,
 	...extra: readonly []
 ): Context<Name, Fields> => contextClaimsBuilder<Name, Fields>(name, fields, ...extra)
 
@@ -1092,7 +1093,7 @@ const contextClaim = <
 >(
 	name: Name,
 	claim: string,
-	fields: Fields,
+	fields: Fields & ContextFieldsOf<Fields>,
 	...extra: readonly []
 ): Context<Name, Fields> => contextClaimBuilder<Name, Fields>(name, claim, fields, ...extra)
 
@@ -1107,7 +1108,7 @@ const contextAttested = <
 	const Fields extends Readonly<Record<string, ContextField>>
 >(
 	name: Name,
-	fields: Fields,
+	fields: Fields & ContextFieldsOf<Fields>,
 	...extra: readonly []
 ): Context<Name, Fields, "attested"> => attestedBuilder<Name, Fields>(name, fields, ...extra)
 

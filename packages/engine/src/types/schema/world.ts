@@ -46,13 +46,15 @@ import type { Mutable, Statement } from "#compiler/types/schema/statements.ts"
 
 /**
  * A context field: text, uuid, boolean, an integer type, inet, cidr, a domain over one of them, or a closed handle;
- * never a field of a writing of its own.
+ * never a field of a writing of its own, which its builder refuses (ContextFieldsOf).
  */
 export type ContextField = Field<
 	unknown,
 	"text" | "uuid" | "bool" | "int2" | "int4" | "int8" | "inet" | "cidr" | "code"
-> &
-	NoWriting
+>
+
+/** A context's fields as its builder takes them: each a context field (ContextField) of no writing of its own. */
+export type ContextFieldsOf<Fields> = { readonly [K in keyof Fields]: NoWriting<Fields[K]> }
 
 /**
  * Any context: the members every one has. `source` is where its one fact comes from (ir/desc.ts ContextFactSource): a

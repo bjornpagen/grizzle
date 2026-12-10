@@ -59,8 +59,8 @@ import { armSource, casesTerm } from "#compiler/schema/record.ts"
 import { closedRosterOf } from "#compiler/schema/relation.ts"
 import { rowHelpers } from "#compiler/schema/terms.ts"
 import type {
+	ArmFields,
 	ArmHandles,
-	VariantArms,
 	VariantField,
 	VariantValueOf
 } from "#compiler/types/fields/field.ts"
@@ -453,7 +453,7 @@ type ArmRows = (variant: FieldDesc, arm: VariantArmParts, value: unknown, label:
 export const variantField = <
 	const Name extends string,
 	C extends AnyRoster,
-	const Arms extends VariantArms<C>
+	const Arms extends Readonly<Record<string, ArmFields>>
 >(
 	name: Name,
 	roster: C,

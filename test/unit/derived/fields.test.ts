@@ -282,10 +282,14 @@ export const aVariantColumnADerivedHeadingHoldsIsTheSchemasDeclarationOfTheVaria
 					least: (a) => a.le(a.low, a.high),
 					most: (a) => a.le(a.from, a.to)
 				} satisfies ArmChecks<"Mark", typeof arms>
-				const Mark = variant("Mark", Side, arms, {
-					...(leastChecked ? { least: orders.least } : {}),
-					...(mostChecked ? { most: orders.most } : {})
-				})
+				/** The variant, its checks the arms the case checks, each arm's record of checks its own. */
+				const Mark = leastChecked
+					? mostChecked
+						? variant("Mark", Side, arms, orders)
+						: variant("Mark", Side, arms, { least: orders.least })
+					: mostChecked
+						? variant("Mark", Side, arms, { most: orders.most })
+						: variant("Mark", Side, arms)
 				const Unit = relation("Unit", { id: Id, mark: Mark }, ["id"])
 				const L = schema("L", [Side, Mark, Unit], [])
 				/** Each unit with its mark. */

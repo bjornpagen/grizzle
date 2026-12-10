@@ -28,11 +28,13 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
 import { onlyOf } from "#compiler/ir/scalar.ts"
-import { variant } from "#compiler/public/fields.ts"
+import { type VariantArms, variant } from "#compiler/public/fields.ts"
 import { termCarrier, typedTermOf } from "#compiler/scalar/compute/term.ts"
 import { describeField, scalarTypeOf } from "#compiler/scalar/registry.ts"
+import type { ArmChecks } from "#compiler/types/fields/field.ts"
 import { placeOf, refusalLoc, refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import {
 	type CasesShape,
@@ -233,12 +235,17 @@ export const aVariantsTermsReadTheArmsItsAdmissionReadAndNoOther = property.exha
 				const first = defined(named[0], "an arm")
 				const { arms, reads } = shiftingArms(listed)
 				const checked: Array<string | undefined> = []
-				const V = variant("Marked", Mark, arms, {
-					[first]: (row: CheckedRow) => {
-						checked.push(sqlOf(row.value))
-						return row.eq(row.value, 1)
-					}
-				})
+				const V = variant(
+					"Marked",
+					Mark,
+					arms,
+					trusted<ArmChecks<"Marked", VariantArms<typeof Mark>, Handle>>(
+						Rec.singleton(first, (row: CheckedRow) => {
+							checked.push(sqlOf(row.value))
+							return row.eq(row.value, 1)
+						})
+					)
+				)
 				assert.equal(reads(), named.length, "the admission reads each arm of the record once")
 				assert.deepEqual(
 					checked,

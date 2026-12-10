@@ -42,7 +42,8 @@ import type {
 	RangeWidthOf,
 	SubsetHandles,
 	ArmChecks,
-	VariantArms,
+	ArmFields,
+	ArmsWithFields,
 	VariantField,
 	WritingTag
 } from "#compiler/types/fields/field.ts"
@@ -91,7 +92,7 @@ export type DomainConstructor = <
 	key: K,
 	name: Name,
 	base: B &
-		NoWriting &
+		NoWriting<B> &
 		PositionAdmits<B["sql"], "domainBase"> &
 		NotInstantBase<B> &
 		UniqueKey<NoInfer<K>> &
@@ -189,10 +190,10 @@ export type NotInstantBase<B> = NotInstant<DomainOf<B>>
  */
 export interface RangeConstructor {
 	<E extends RangeEndpointLike>(
-		endpoint: E & Columned<Infer<E>> & NoWriting & NotInstantBase<E>
+		endpoint: E & Columned<Infer<E>> & NoWriting<E> & NotInstantBase<E>
 	): RangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]>
 	readonly fixed: <E extends RangeEndpointLike>(
-		endpoint: E & Columned<Infer<E>> & NoWriting & NotInstantBase<E>,
+		endpoint: E & Columned<Infer<E>> & NoWriting<E> & NotInstantBase<E>,
 		width: RangeWidthOf<Infer<E>>
 	) => FixedRangeField<Infer<E>, DomainOf<E>, RangeSqlOver[E["sql"]]>
 }
@@ -232,12 +233,13 @@ type SubsetsStated<C, Stated> = Stated extends readonly [infer Subset]
 export type VariantConstructor = <
 	const Name extends string,
 	C extends AnyRoster,
-	const Arms extends VariantArms<C>
+	const Arms extends Readonly<Record<string, ArmFields>>,
+	const Checked extends ArmsWithFields<Arms> = never
 >(
 	name: Name,
 	roster: C,
 	arms: Arms & ArmsAdmitted<C, Arms>,
-	...checks: readonly [] | readonly [checks: ArmChecks<Name, Arms>]
+	...checks: readonly [] | readonly [checks: ArmChecks<Name, Arms, Checked>]
 ) => VariantField<Name, C, Arms>
 
 /**
@@ -253,9 +255,10 @@ export type ArmsAdmitted<C, Arms> = [keyof Arms] extends [never]
 				readonly [H in keyof Arms]: {
 					readonly [F in keyof Arms[H]]: F extends "tag"
 						? Refusal<"a variant arm's field is named apart from tag, which names its arm">
-						: Arms[H][F] extends { readonly sql: infer Sql }
-							? PositionAdmits<Sql, "armField"> & NamedId<Arms[H][F]>
-							: NamedId<Arms[H][F]>
+						: NoWriting<Arms[H][F]> &
+								(Arms[H][F] extends { readonly sql: infer Sql }
+									? PositionAdmits<Sql, "armField"> & NamedId<Arms[H][F]>
+									: NamedId<Arms[H][F]>)
 				}
 			}
 		: Refusal<"a variant holds at least one arm, each named by a handle of its roster">
@@ -340,6 +343,6 @@ export type GeneratedTermOf<F extends FieldBase> = InputTerm<DomainOf<F>, never,
  * fields it reads (GeneratedField O), which determine it wherever the relation is matched.
  */
 export type GeneratedConstructor = <F extends FieldBase, T extends GeneratedTermOf<F>>(
-	type: F & NoWriting & NotStoredOnly<F["sql"]> & NamedId<F>,
+	type: F & NoWriting<F> & NotStoredOnly<F["sql"]> & NamedId<F>,
 	term: T & Parameterless<T> & Hosted<T>
 ) => GeneratedField<F, OriginOfTerm<T>>
