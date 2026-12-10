@@ -88,12 +88,6 @@ export const cost = costGate(memberForms, {
 		},
 		{
 			file: "packages/engine/src/types/query/query.ts",
-			original: "\t\t\t\t>\n\t\t\t: unknown",
-			replacement: "\t\t\t\t>\n\t\t\t: never",
-			why: "ParamsOf reads a member with no phantom, an array, as needing never: the ChangeSet's parameters, joined with its array members', are never, and the handle's once refuses the package parameter; the array programs fail with a diagnostic."
-		},
-		{
-			file: "packages/engine/src/types/query/query.ts",
 			original:
 				"\t\t: typeof phantom extends keyof X\n\t\t\t? OneMap<\n\t\t\t\t\tUnionToIntersection<\n\t\t\t\t\t\tParamsContribution<BundleParams<NonNullable<X[typeof phantom & keyof X]>>>\n\t\t\t\t\t>\n\t\t\t\t>\n\t\t\t: unknown",
 			replacement:

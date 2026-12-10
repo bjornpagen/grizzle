@@ -38,10 +38,12 @@ export const instants = boxAgreement(finite(word(instantsBox)), {
 			why: "insertAll's record of rows, which factsDecoder decodes, types a row as an addition, its instant optional, a second spelling of a host row where every insert of host rows leaves it out (HostRowsOf), so the decoded rows of a relation with a clock are refused by its own insert, insertAll and served facts, and the program fails."
 		},
 		{
-			file: "packages/engine/src/scalar/instant.ts",
-			original: 'export type Instant = bigint & Brand.Brand<"instant">',
-			replacement: "export type Instant = bigint",
-			why: "An instant's host value is a bare bigint, so a host row stating a stored instant of a bigint, a host's own, typechecks and its directive is unused; the program fails."
+			file: "packages/engine/src/types/fields/field.ts",
+			original:
+				'export type StoredInstantField = Field<\n\tInstant,\n\t"int8",\n\tInstantDomain,\n\t{ readonly nonnegative: true }\n>',
+			replacement:
+				'export type StoredInstantField = Field<\n\tbigint,\n\t"int8",\n\tInstantDomain,\n\t{ readonly nonnegative: true }\n>',
+			why: "A stored instant's host value is a bare bigint (types/fields/field.ts StoredInstantField), so a host row stating a stored instant of a bigint, a host's own, typechecks and its directive is unused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/schema/evaluation.ts",

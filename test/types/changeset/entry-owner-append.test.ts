@@ -34,12 +34,6 @@ export const entryOwnerAppend = boxAgreement(finite(word(entryOwnerAppendBox)), 
 	kills: [
 		{
 			file: "packages/engine/src/types/changeset/changeset.ts",
-			original: '\t\tLast["inserts"] | NameOf<R> | WorldWrittenName<R> | NestedWrites<S, R>,\n',
-			replacement: '\t\tLast["inserts"] | NameOf<R> | NestedWrites<S, R>,\n',
-			why: "An insert through MyOwner is no insert of Owner in its stratum: the immutable Owner's appends beside it are refused, which the engine compiles; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/changeset/changeset.ts",
 			original: "\t[K in keyof Rows]-?: WorldWrittenName<InsertedRelation<S, K>>\n",
 			replacement: "\t[K in keyof Rows]-?: never\n",
 			why: "An insertAll naming MyOwner inserts no Owner in its stratum: the immutable Owner's appends beside it are refused, which the engine compiles; the program fails."

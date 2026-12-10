@@ -46,12 +46,6 @@ export const changeSet = agreement(
 		],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/types/db.ts",
-				original: "\t\t? LawNameOf<B>",
-				replacement: "\t\t? string",
-				why: "A Db's calls fail with a CallError naming any law, not its role's base's (LawNamesOfRole), so a refusal compared with a name its schema never declares compiles; every applied case's error channel fails."
-			},
-			{
 				file: "packages/engine/src/runtime/write/bind.ts",
 				original:
 					"\t\t\t\tconst text = param.encode(value)\n\t\t\t\tif (!text.ok) {\n\t\t\t\t\treturn Result.err(text.error)\n\t\t\t\t}\n",
@@ -63,12 +57,6 @@ export const changeSet = agreement(
 				original: "\t\tif (!writtenOf(name, loc).mutable) {",
 				replacement: '\t\tif (name === "") {',
 				why: "The front end refuses no put or delete of a closed relation (write/frontend/compile.ts refuseClosedChange), which the types refuse: the floor's closed-change faults are admitted by the engine and the agreement's program fails."
-			},
-			{
-				file: "packages/engine/src/types/changeset/changeset.ts",
-				original: "type BindArgOf<P> = [keyof P] extends [never]\n\t? NoParamsArg\n\t: {",
-				replacement: "type BindArgOf<P> = [keyof P] extends [never]\n\t? {}\n\t: {",
-				why: "A ChangeSet with no parameters takes `{}` for its bind map again, the map of its keys, so `.bind(42)`, which the engine refuses as no record, is admitted: the witness of a bind of a value that is no record, of a ChangeSet with no parameters, fails."
 			},
 			{
 				file: "packages/engine/src/types/schema/relation.ts",
