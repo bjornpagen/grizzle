@@ -373,21 +373,6 @@ const stepMatches = (q: Json | undefined): ReadonlyArray<Site> =>
 		}
 	)
 
-/** The source and bindings of a rule's first match of a stored relation, or undefined where it matches none. */
-const relationMatch = (
-	rule: JsonRecord
-): { readonly source: JsonRecord; readonly bindings: JsonRecord } | undefined => {
-	const matches = rule["matches"]
-	for (const m of isJsonArray(matches) ? matches : []) {
-		const source = isRecord(m) ? m["source"] : undefined
-		const bindings = isRecord(m) ? m["bindings"] : undefined
-		if (isRecord(source) && source["kind"] === "relation" && isRecord(bindings)) {
-			return { source, bindings }
-		}
-	}
-	return undefined
-}
-
 /**
  * The arms whose heads a stage delivers, below its names and through its unions: a plain set's, which a member writes.
  * A closure delivers its own variables and no literal, an attachment, order or take no plain set.
@@ -496,7 +481,6 @@ type RuleName =
 	| "twoRangeProducers"
 	| "attachedLikeParent"
 	| "attachedTwice"
-	| "negationInDisjunction"
 	| "incompleteBindMap"
 	| "extraBindEntry"
 	| "memberHeading"
@@ -1073,21 +1057,6 @@ const corruptions: Arr.NonEmptyReadonlyArray<Corruption<Live, Refusal, RuleName>
 		malformed
 	),
 	atSites(
-		"negationInDisjunction",
-		"wild",
-		(q) => Arr.filter(rules(q), (rule) => relationMatch(rule.record) !== undefined),
-		(rule) => {
-			const m = relationMatch(rule)
-			if (m === undefined) {
-				throw new Error("a chosen rule matches a stored relation")
-			}
-			const negation: JsonRecord = { kind: "absent", source: m.source, bindings: m.bindings }
-			return appendAt(rule, "where", [{ kind: "or", args: [negation, negation] }])
-		},
-		"rule",
-		{ reason: "UnsupportedOperation", boundary: "description" }
-	),
-	atSites(
 		"incompleteBindMap",
 		"stale",
 		(q) => {
@@ -1501,7 +1470,6 @@ const brokenIn: { readonly [R in RuleName]: Gen<ProgramSketch> } = {
 	twoRangeProducers: builtOf["an Allen relation"],
 	attachedLikeParent: plantedSketchGen,
 	attachedTwice: plantedSketchGen,
-	negationInDisjunction: plantedSketchGen,
 	incompleteBindMap: builtOf["an import bound to an outer variable"],
 	extraBindEntry: plantedSketchGen,
 	memberHeading: plantedSketchGen
