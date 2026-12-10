@@ -100,7 +100,7 @@ export const scrubbedRuns = property.explore(aimedScenes, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
 			original: "\tscrubAround(text, credentials, sanitize)",
-			replacement: "\tscrub(sanitize(text), credentials)",
+			replacement: "\tscrubValues(sanitize(text), credentials)",
 			why: "A print strips its text before it scrubs it once, so a value holding a stripped character is never found as sent; the property fails."
 		},
 		{
@@ -144,7 +144,7 @@ export const errorBodyWhole = property.explore(aimedBodies, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
 			original: "return scrubbedAndSanitized(error.body, credentials)",
-			replacement: "return scrubbedAndSanitized(error.body.slice(0, 65_536), credentials)",
+			replacement: "return scrubbedAndSanitized(Str.slice(0, 65_536)(error.body), credentials)",
 			why: "A rendered body is cut at 64 KiB, as a long body once was; the property fails."
 		}
 	]
