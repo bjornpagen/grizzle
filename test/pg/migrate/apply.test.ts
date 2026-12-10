@@ -45,7 +45,7 @@
 
 import type { Pending, Reached } from "@bjornpagen/testing/features"
 import { followed, steered } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, type Option } from "effect"
 import {
 	aimedSituations,
@@ -80,7 +80,16 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 				kind: "specification",
 				name: "the apply's documented domain restated: an interruption ends as itself with nothing left running and the lock free, a refusal at its statement, the ledger as the files before the point left it, and the resumed end a fresh install's catalog and the carry walk's rows"
 			},
-			kept: [],
+			kept: [
+				{
+					token: ReplayToken(
+						"test/pg/migrate/apply.test.ts#aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEndAnUnstoppedOneReaches:-:7.0.2.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.2.0.0.0.3.0.3.0.0.1.0.0.0.0.1.2.0.2.1.2.2.0.2.f.t.0.0.1.2.3.3.q.0.2.7.h.1.1.1.1.8.0.1.1.4.8.0.1.6.1.0.0.1.7df.8o1.prf.0.0.0.1.1598.1.7.3.3.0.6.1.c.2.2.1.3.3.4.1.7.0.1.2.f.0.0.1.f.1.d.3.5.1.b.2.6.2.3.0.1.f.0.4.3.9.0.0.2.6.3.9.3.b.3.7.2.2.1.d.2.5.1.0.0.c.3.b.3.8.0.b.0.1.3.2.3.0.z91.al9.1eez.p.0.1.0.ga8.1e8m.11q8.f.1.k.1.2.gty.z8s.ar2.v.0.0.2.uvq.15v5.st1.l.0.1.3wa.4f1.1517.4.1.e.0.2.1.6mh.utr.1ekf.b.1.p.0.0.19bg.10sv.1ebf.h.1.s.1.0.1.2.0.2.6.3.c.3.2.0.9.0.7.1.e.3.f.3.f.3.7.e.0.e.2.d.1.6.3.4.2.1.1.6.2.9.2.6.0.2.2.52p.jw2.mvx.q.0.0.2.16nl.125l.wvf.h.1.0.0.2.vi9.10dl.2zj.7.2.p.u.1.igi.qbj.1adb.0.2.1.0.0.0.1.1.4.f.0.b.1.9.2.f.2.8.3.5.0.7.3.8.3.4.3.2.6.1.9.3.7.3.5.0.1.1.0.1.9.1.1.3.2.1.0.0.0.3.3.2.3.d.0.4.1.d.0.7.d.1.7.1.9.2.6.1.a.0.d.3.2.1.c.1.4.0.4.1.1.2.3.8.1.d.0.d.1.c.3.9.3.1.1.5.2.0.b.0.c.3.1.2.3.1.c.3.5.2.6.3.7.8.2.0.2.5.1.0.2.5.2.2.3.c.1.3.3.7.3.1.6.1.b.1.4.3.c.1.b.3.8.0.3.3.2.3.2.to0.3yl.y94.s.1.q.1.0.1egg.fma.17ea.d.0.0.0.6le.102l.1e8i.h.2.l.p.1.0.2.0.12zw.ovc.9jr.m.1.6.0.2.5t9.10ty.byf.6.0.1.1.1.1.0.3.2.1r.52.4.1.p.0.1.1.0"
+					),
+					reason:
+						"Step 3 renames R0's b to c by a declared rename and adds a field b_, another spelling of b: the draft gives b_ the new field's value, as the declared rename took b away, but the carry walk (columnWas) paired b_ with A's b by spelling, so it expected b's values in both c and b_",
+					since: "2026-12-10"
+				}
+			],
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/migrate/plan.ts",

@@ -1957,6 +1957,19 @@ const fieldRenamedFrom =
 	(c) =>
 		Option.fromUndefinedOr(declared.columns.get(`${relation}.${c.name}`))
 
+/** The index of the object of `from`, A's objects of one kind, that B's object `name` of `into` is in a draft: the one
+ * whose counterpart it is, none where B's is new. The inverse of counterpart, so the carry and the draft hold one
+ * identity of every object. */
+const counterpartIn = <A extends { readonly name: string }>(
+	name: string,
+	from: ReadonlyArray<A>,
+	into: ReadonlyArray<A>,
+	renamed: RenamedFrom<A>
+): Option.Option<number> =>
+	Arr.findFirstIndex(from, (x) =>
+		Option.exists(counterpart(x.name, into, renamed), (y) => y.name === name)
+	)
+
 /** Whether `x`, the counterpart of A's object `name`, is it under another spelling, which no declared rename gives. */
 const respelt = <A extends { readonly name: string }>(
 	name: string,
@@ -2678,19 +2691,15 @@ interface Carry {
 	readonly broken: ReadonlyArray<BrokenLaw>
 }
 
-/** The column of A's relation `a` that B's field `bc` of `b` is: the field a chosen rename names, else the field of its
- * identifier, the column it is by name in the table A's relation became (a field spelt otherwise is the same column). */
+/** The column of A's relation `a` that B's field `bc` of `b` is: the one whose counterpart it is (counterpartIn), so a
+ * field a rename takes away is never the column another spelling of its name names. */
 const columnWas = (
 	a: GenRelation,
 	b: GenRelation,
 	bc: GenColumn,
 	renames: Renames
-): Option.Option<number> => {
-	const was = renames.columns.get(`${b.name}.${bc.name}`)
-	return Arr.findFirstIndex(a.columns, (ac) =>
-		was === undefined ? conversionOf(ac.name) === conversionOf(bc.name) : ac.name === was
-	)
-}
+): Option.Option<number> =>
+	counterpartIn(bc.name, a.columns, b.columns, fieldRenamedFrom(renames, b.name))
 
 /** A row of A as B holds it after the migration: its image; its image whose field `field` still holds a handle B's
  * roster removed, a hole B's domain refuses once it validates, which no reviewed data step keeps, every statement
@@ -2925,21 +2934,11 @@ export const carry = (
 	for (const r of a.relations) {
 		loaded[r.name] = [...(facts[r.name] ?? [])]
 	}
-	/** The relations of A a rename takes to another name of B: each leaves its name, which holds a relation afresh
-	 * unless a rename fills it. */
-	const renamedAway = new Set(
-		Arr.flatMap([...renames.relations], ([to, was]) => (to === was ? [] : [was]))
-	)
-	/** The relation of A whose rows B's relation `name` carries: the one a chosen rename names, else A's of its name,
-	 * unless a rename takes that one away. */
-	const sourceOf = (name: string): Option.Option<GenRelation> => {
-		const from = renames.relations.get(name)
-		return from !== undefined
-			? relationOf(a, from)
-			: renamedAway.has(name)
-				? Option.none()
-				: relationOf(a, name)
-	}
+	/** The relation of A whose rows B's relation `name` carries: the one whose counterpart it is (counterpartIn). */
+	const sourceOf = (name: string): Option.Option<GenRelation> =>
+		Option.map(counterpartIn(name, a.relations, b.relations, relationRenamedFrom(renames)), (i) =>
+			defined(a.relations[i], `relation ${i} of A`)
+		)
 	/** The laws of B the first pass's images break (brokenOver), every one of them a cause: the migration's statements
 	 * meet them in an order of their own, so the model names each. */
 	let broken: ReadonlyArray<BrokenLaw> = []
