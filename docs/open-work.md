@@ -329,6 +329,17 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Lawful writes refused
 
+- **CALL-KEYED-NESTING.** A nested insert (an owner whose rows nest members) whose owner's primary key is wholly the
+  call's one value, every key field computed by `insertAllComputed` or a key generation over computed fields alone, dies
+  at `write/family/nesting.ts` keyedOf, which keys the call's owner rows by the key beyond its stamped fields and holds
+  that nonempty (NestingData `primary`), a defect where one owner a call is lawful and two are two facts of one key.
+  Fix: an empty rest is a key every row of the call shares, the owner rows at most one fact. Reached by no consumer;
+  test/unit/write/computed-key-generation's box leaves the case out, naming this item.
+- **KEYGEN-OVER-COMPUTED-AND-STATED.** A key generation reading a field `insertAllComputed` computes beside a field the
+  rows state is refused as `UnsupportedOperation` where the write compiles (`write/frontend/compile.ts`
+  strataComputed): it is neither the host's, which fills a key generation from a row's fields before any key is
+  compared, nor the call's one value. Fix on a consumer's ask: the statement fills it after the call's record stamps its
+  computed reads (`write/insert/stamp.ts` stampedInput), the host comparing the key at its stated reads.
 - **CORRELATED-MARK.** An existence read as a value, `r.exists` or `r.not` inside a filter's `r.or`, under its `Logic.not`
   or in a head term, is a mark join (`ir/rel.ts` MarkJoin), whose right side reads nothing of the rule's region but the
   columns its bindings correlate (SemiJoinRight), so one whose source reads the region beyond them is refused there:

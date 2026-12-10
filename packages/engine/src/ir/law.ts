@@ -1,4 +1,5 @@
 import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
 	isNonEmpty,
@@ -30,7 +31,16 @@ import {
 	type PlaceOrderDesc,
 	type TermDesc
 } from "#compiler/ir/desc.ts"
-import type { ExprTable, ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
+import {
+	builtExpr,
+	type ExprTable,
+	type LiveArgs,
+	mapArgs,
+	sameArgs,
+	type ScalarExpr,
+	type TypedLiteral
+} from "#compiler/ir/expr.ts"
+import { Fold } from "#compiler/ir/fold.ts"
 import type { ContainedDependency, GeneratedRead, ViewRead } from "#compiler/ir/keys.ts"
 import {
 	type DeclaredKey,
@@ -133,6 +143,30 @@ export const generationOf = (field: Pick<LawField, "writing">): ScalarExpr | und
 			return undefined
 	}
 }
+
+/**
+ * A generation's value over `terms`, a term for each field it reads where every one has one: its expression with each
+ * read of a field replaced by that field's term, so it reads what the terms read and no field of its row; undefined
+ * where it reads a field `terms` gives none, whose value only its row holds. An insert's computed record closes over
+ * its relation's key generations by it (write/frontend/compile.ts strataComputed): a key generation over computed
+ * fields alone is one more term over the call (ir/instant.ts Computed).
+ */
+export const generationOver = (
+	writing: GenerationWriting,
+	terms: ReadonlyMap<FieldName, ScalarExpr>
+): ScalarExpr | undefined =>
+	writing.reads.every((r) => terms.has(r.name))
+		? new Fold<ScalarExpr, ScalarExpr>(function* (e) {
+				if (e.kind === "column") {
+					return defined(
+						terms.get(e.column.name),
+						`the term of the field ${e.column.name} a generation reads`
+					)
+				}
+				const spec = yield* mapArgs<LiveArgs, LiveArgs>(e)
+				return sameArgs(e, spec) ? e : builtExpr(spec, e.id)
+			}).of(writing.expr)
+		: undefined
 
 /**
  * A relation's declared text digests, each text field by its name with the field that is its SHA-256 (docs/limits.md "Keys and

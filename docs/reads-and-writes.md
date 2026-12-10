@@ -762,7 +762,10 @@ without a value.
   parameter. The call evaluates the record once for each relation, one value of each field for every row of it the
   stratum's host rows insert, in the statement that writes them: a plain insert's own, or a nested insert's family statement, where every member field
   filled from a computed field of its owner, by its group or by its copy along the owner axis, holds its owner's one
-  value, at any depth, never a value of its own; a generated field over one is PostgreSQL's, and a fold or a copy that
+  value, at any depth, never a value of its own; a generated field over one is PostgreSQL's, a key generation over
+  computed fields alone is the call's one value too, its generation over their terms, which the record computes beside
+  them, and one over a computed field and a field the rows state is refused as `UnsupportedOperation` (the host fills
+  a key generation from a row's fields before any key is compared, and only the statement holds the call's value), and a fold or a copy that
   reads one on the host is refused as `UnfillableField` (`stamped`). A computed field is part of the fact the call states, so a stored row at its key that differs there is refused
   on the key. Every row of a call holds the call's one value of a computed key field, so two of its rows that share the
   key's other fields and differ elsewhere are two facts of one key, refused before any SQL is sent, and a put of the

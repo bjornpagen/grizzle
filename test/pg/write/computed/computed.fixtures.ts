@@ -2,9 +2,9 @@
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { Logic, Num, Type } from "#compiler/public/compute.ts"
+import { Crypto, Logic, Num, Type } from "#compiler/public/compute.ts"
 import {
 	accumulated,
 	domain,
@@ -13,10 +13,12 @@ import {
 	mintOf,
 	natural,
 	int4,
-	int8
+	int8,
+	sha256
 } from "#compiler/public/fields.ts"
 import { param, query } from "#compiler/public/query.ts"
 import { check, contained, fin, on, ordered, relation, schema } from "#compiler/public/schema.ts"
+import { str } from "#compiler/public/text.ts"
 import { clocked } from "#compiler/public/workload.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
@@ -82,9 +84,24 @@ const DeepPart = relation(
  */
 const Slot = relation("Slot", { env: int4, at: Range, v: int4 }, ["env", "at"])
 
+/** A text of any length, which no key may hold: what a key generation digests. */
+const Path = str.regex("^.*$", "su")
+
+/**
+ * A plain relation keyed over a key generation of a field its insert computes: Digested(env, path, v, h) keyed (env, h),
+ * h the SHA-256 of `path`, which the call computes, so h is the call's one value too, its generation over the call's
+ * term (write/frontend/compile.ts strataComputed).
+ */
+const Digested = relation.generated(
+	"Digested",
+	{ env: int4, path: Path, v: int4 },
+	["env", "h"],
+	(row) => ({ h: generated(sha256, Crypto.sha256(row.path)) })
+)
+
 export const Computed = schema(
 	"Computed",
-	[Ranges, Lease, Flat, FlatItem, Deep, DeepItem, DeepPart, Slot],
+	[Ranges, Lease, Flat, FlatItem, Deep, DeepItem, DeepPart, Slot, Digested],
 	[
 		ordered(on(FlatItem, "q", "due", "at"), fin(Flat, "items")),
 		contained(on(FlatItem, "q", "due", "cu"), on(Flat, "q", "due", "until")),
@@ -136,8 +153,21 @@ const programs = Object.freeze({
 		{
 			at: Type.cast(Type.base(param("t", Range)), Range, rangeKey)
 		}
+	),
+	/** Digested's rows, `path` computed as the call's parameter `path`, h its digest, the call's one value. */
+	digested: ChangeSet.empty(Computed).insertAllComputed(
+		{ Digested: [] },
+		{ path: param("path", Path) }
 	)
 })
+
+const pathPrefix = "t/"
+
+/** The path a call of `digested` computes at `t`: one path for each `t`, so its digest keys Digested as `t` keys Slot. */
+export const pathAt = (t: bigint): string => `${pathPrefix}${t}`
+
+/** The `t` a stored path was computed at (`pathAt`). */
+export const tOfPath = (path: string): bigint => BigInt(Str.slice(pathPrefix.length)(path))
 
 export const computedInstall = Object.freeze({ label: "computed", programs })
 
@@ -250,12 +280,16 @@ interface SlotCall {
 	readonly rows: ReadonlyArray<{ readonly env: number; readonly v: number }>
 }
 
-/** Calls of `slot` one after another, each on the state the ones before it left. */
+/** Calls of one relation's insert one after another, each on the state the ones before it left: `slot`'s, Slot keyed by
+ * its computed `at`, or `digested`'s, Digested keyed by the digest of its computed `path`, `t`'s path. */
 interface Slotting {
+	readonly keyed: "at" | "digest"
 	readonly calls: ReadonlyArray<SlotCall>
 }
 
 export type SlotFeature =
+	| "keyed by the computed field"
+	| "keyed by a key generation over the computed field"
 	| "one row"
 	| "two rows of one environment and two values in one call"
 	| "two rows of one fact in one call"
@@ -273,6 +307,7 @@ const slotCallGen: Gen<SlotCall> = (source) => ({
 })
 
 export const slottingGen: Gen<Slotting> = (source) => ({
+	keyed: source.draw(element(["at", "digest"] as const)),
 	calls: source.draw(array(slotCallGen, { min: 1, max: 2 }))
 })
 
@@ -288,7 +323,8 @@ export interface SlotRow {
 	readonly v: number
 }
 
-/** The model: `call` on `stored`, every row holding the call's `t` at `at`. Its rows are one fact each per distinct row;
+/** The model: `call` on `stored`, every row holding the call's `t` at `at` (Digested's its path, `pathAt(t)`, whose
+ * digest keys it, one for each `t`). Its rows are one fact each per distinct row;
  * two of them at one environment and two values share the key (env, t) and refuse the call; a row at a stored key is
  * its repeat when its value is the stored one, else it refuses the call; every other row is added. */
 export const slotAnswer = (stored: ReadonlyArray<SlotRow>, call: SlotCall): SlotAnswer => {
@@ -312,7 +348,11 @@ export const slotAnswer = (stored: ReadonlyArray<SlotRow>, call: SlotCall): Slot
 
 /** The features a case reaches, read off its calls and the model's states. */
 export const slotFeatures = (c: Slotting): ReadonlyArray<SlotFeature> => {
-	const features: Array<SlotFeature> = []
+	const features: Array<SlotFeature> = [
+		c.keyed === "at"
+			? "keyed by the computed field"
+			: "keyed by a key generation over the computed field"
+	]
 	const stored: Array<SlotRow> = []
 	for (const call of c.calls) {
 		const facts = Arr.dedupeWith(call.rows, (a, b) => a.env === b.env && a.v === b.v)
@@ -353,6 +393,8 @@ export const slotFeatures = (c: Slotting): ReadonlyArray<SlotFeature> => {
 }
 
 export const slotSituations = [
+	"keyed by the computed field",
+	"keyed by a key generation over the computed field",
 	"one row",
 	"two rows of one environment and two values in one call",
 	"two rows of one fact in one call",

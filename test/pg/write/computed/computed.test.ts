@@ -47,7 +47,12 @@
  * table holds it (`slotAnswer`). Kills: the group's host checks the relation's own, which read `at` off host rows
  * that hold none, a defect at the call; and the inserted facts compared at no key of the computed field, so two rows of
  * one call at one environment reach the statement, which trusts the host's normalization and meets them at its own
- * index.
+ * index. The same property over Digested(env, path, v, h) keyed (env, h), h the SHA-256 of `path`, its insert computing
+ * `path` as the call's parameter (`pathAt(t)`, one path for each `t`): h is the call's one value too, its generation
+ * over the call's term, which the record computes beside `path` (write/frontend/compile.ts strataComputed), so the host
+ * compares a call's rows at their environment alone, as Slot's, and the statement writes h, which the key's CHECK
+ * proves; the model is Slot's at `t`. Its kill: h left to the host, whose rows hold no path, so every call of it is
+ * refused as its member's encoding before any SQL.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -65,6 +70,7 @@ import {
 	computedTemplate,
 	type Computing,
 	computingGen,
+	pathAt,
 	situations,
 	slotAnswer,
 	type SlotFeature,
@@ -73,6 +79,7 @@ import {
 	slotSituations,
 	slottingGen,
 	toRange,
+	tOfPath,
 	unqueuedOf
 } from "#test/pg/write/computed/computed.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
@@ -302,19 +309,24 @@ export const anInsertComputingAKeyFieldIsJudgedAtTheKeyAsTheTableHoldsTheRowsItW
 							const s = yield* Substrate
 							const o = yield* openedIn(Computed, {}, computedInstall, taken)
 							const names = o.installed.installation.names
-							const column = (f: string) => quoteIdent(names.column("Slot", f))
+							/** The relation the case writes, the field its call computes and how a stored value of it reads as `t`. */
+							const target =
+								c.keyed === "at"
+									? { relation: "Slot", computed: "at", t: (x: string) => BigInt(x) }
+									: { relation: "Digested", computed: "path", t: tOfPath }
+							const column = (f: string) => quoteIdent(names.column(target.relation, f))
 							const slotRows = Effect.map(
 								s.admin.queryValues(
-									`SELECT ${column("env")}::text, ${column("at")}::text, ${column("v")}::text FROM ${printObjectName(
-										names.relation("Slot")
-									)} ORDER BY 1, 2, 3`,
+									`SELECT ${column("env")}::text, ${column(target.computed)}::text, ${column("v")}::text FROM ${printObjectName(
+										names.relation(target.relation)
+									)}`,
 									[]
 								),
 								(rows) =>
 									Arr.sort(
 										Arr.map(rows, (row): SlotRow => ({
 											env: Number(String(row[0])),
-											at: BigInt(String(row[1])),
+											at: target.t(String(row[1])),
 											v: Number(String(row[2]))
 										})),
 										bySlotKey
@@ -326,17 +338,22 @@ export const anInsertComputingAKeyFieldIsJudgedAtTheKeyAsTheTableHoldsTheRowsItW
 								for (const [i, call] of c.calls.entries()) {
 									const expected = slotAnswer(stored, call)
 									const answer = yield* writeAnswerOf(
-										db.workload.slot.once({
-											params: { t: toRange(call.t) },
-											facts: { insert: { Slot: call.rows } }
-										})
+										c.keyed === "at"
+											? db.workload.slot.once({
+													params: { t: toRange(call.t) },
+													facts: { insert: { Slot: call.rows } }
+												})
+											: db.workload.digested.once({
+													params: { path: pathAt(call.t) },
+													facts: { insert: { Digested: call.rows } }
+												})
 									)
 									const what = `call ${i} at t ${call.t} of ${Formatter.format(call.rows)} on ${Formatter.format(stored)}`
 									if (expected.kind === "refused") {
 										assert.ok(
 											answer._tag === "refused" &&
 												Arr.every(refusedLaws(answer.refused), (l) => l.kind === "primaryKey"),
-											`${what}: refused at Slot's primary key, not ${Formatter.format(answer)}`
+											`${what}: refused at ${target.relation}'s primary key, not ${Formatter.format(answer)}`
 										)
 									} else {
 										assert.equal(answer._tag, expected.kind, `${what}: ${Formatter.format(answer)}`)
@@ -346,7 +363,7 @@ export const anInsertComputingAKeyFieldIsJudgedAtTheKeyAsTheTableHoldsTheRowsItW
 									assert.deepEqual<ReadonlyArray<SlotRow>>(
 										held,
 										stored,
-										`${what}: Slot holds the model's rows`
+										`${what}: ${target.relation} holds the model's rows`
 									)
 								}
 							}).pipe(Effect.scoped, withLayer(o.served.layer))
@@ -357,7 +374,7 @@ export const anInsertComputingAKeyFieldIsJudgedAtTheKeyAsTheTableHoldsTheRowsItW
 				),
 		oracle: {
 			kind: "second-implementation",
-			name: "slotAnswer, a model of Slot's rows: every row of a call holds the call's `t` at `at`, the key compared as the table holds it"
+			name: "slotAnswer, a model of Slot's rows, and Digested's: every row of a call holds the call's `t` at `at` (Digested's path at `t`, its digest h), the key compared as the table holds it"
 		},
 		kept: [],
 		kills: [
@@ -374,6 +391,12 @@ export const anInsertComputingAKeyFieldIsJudgedAtTheKeyAsTheTableHoldsTheRowsItW
 					'\t\t\t\tObject.freeze({ ...k, compares: "put" as const }),\n\t\t\t\tObject.freeze({ ...k, fields: held(k.fields), compares: "insert" as const })\n',
 				replacement: '\t\t\t\tObject.freeze({ ...k, compares: "put" as const })\n',
 				why: "The inserted facts are compared at no key over a computed field: two rows of one call at one environment and two values reach the statement, which trusts the host's normalization of its input and meets the second at its own index, never as Slot's primary key refused."
+			},
+			{
+				file: "packages/engine/src/write/frontend/compile.ts",
+				original: "\t\t\t\t\tfields: [first, ...rest, ...generated]\n",
+				replacement: "\t\t\t\t\tfields: [first, ...rest]\n",
+				why: "Digested's h, a key generation over its computed path, is left to the host, whose rows hold no path: every call of `digested` is refused as its member's encoding, factShape, before any SQL."
 			}
 		]
 	})

@@ -79,6 +79,7 @@ import {
 	familyKey,
 	generatedExprs,
 	generationOf,
+	generationOver,
 	headingColumns,
 	keyHeads,
 	type LawField,
@@ -1852,7 +1853,9 @@ const compile = (
 	 * each the record of its computed rows (ir/desc.ts ComputedSourceDesc): each record's query, one rule matching
 	 * nothing, checked as an insert member of its relation whose head is the computed fields alone (check/member.ts
 	 * checkMemberHeading), so each field's value is a term of its type over the call's parameters, its clock reading
-	 * among them, and literals, and its parameters join the ChangeSet's. A stratum's inserts of one relation from arrays
+	 * among them, and literals, and its parameters join the ChangeSet's; and each key generation over computed fields alone,
+	 * its generation over their terms, the call's one value too, a key generation over one beside a field the rows state
+	 * refused. A stratum's inserts of one relation from arrays
 	 * are one statement, which fills each computed field for every row it writes, so a relation's computed rows take one
 	 * record a stratum and stand beside no whole rows of it; one written through a query entry takes none, its rows
 	 * filling the entry's fill.
@@ -1954,7 +1957,37 @@ const compile = (
 						`the computed fields of an insert into ${relation.name}: at least one field`
 					)
 				}
-				records.set(relation.name, { key: `${s}\u0000${relation.name}`, fields: [first, ...rest] })
+				const terms = new Map([first, ...rest].map((f) => [f.field.name, f.expr] as const))
+				/** Each key generation reading a computed field, the call's one value too: its generation over the record's
+				 * terms (ir/law.ts generationOver), a term over the call the record holds beside them, so the host, which
+				 * fills a key generation from a fact's fields before any key is compared, never meets one its rows hold no
+				 * read of. One that also reads a field the rows state is neither the host's nor the call's one value. */
+				const generated = relation.fields.flatMap((f) => {
+					const w = f.writing
+					if (w.kind !== "keyGenerated" || !w.reads.some((r) => terms.has(r.name))) {
+						return []
+					}
+					const expr = generationOver(w, terms)
+					return expr === undefined
+						? refuse(
+								"UnsupportedOperation",
+								loc,
+								`an insert into ${relation.name} computing ${w.reads
+									.filter((r) => terms.has(r.name))
+									.map((r) => r.name)
+									.join(", ")}, read by its key generation ${f.name} beside ${w.reads
+									.filter((r) => !terms.has(r.name))
+									.map((r) => r.name)
+									.join(
+										", "
+									)}, which its rows state: the host fills a key generation from its fact's fields before any key is compared, and a computed field is the call's one value, which only its statement holds, so compute every field ${f.name} reads, or state every one in the rows`
+							)
+						: [{ field: f, expr }]
+				})
+				records.set(relation.name, {
+					key: `${s}\u0000${relation.name}`,
+					fields: [first, ...rest, ...generated]
+				})
 			}
 			return records
 		}

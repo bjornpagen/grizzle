@@ -387,9 +387,13 @@ export const buildInsert = <T extends StatementText>(
 	/** The instant fields the rows leave out, which the insert stamps and so reads beside the carried ones from the
 	 * stamped input (write/insert/stamp.ts). */
 	const stamped = (f: LawField): boolean => stamps.some((s) => s.field.name === f.name)
-	/** The key generations the input leaves out, which its read computes over the fields it carries (input.ts
-	 * keyGeneratedRead), so the insert reads each fact's whole key. */
-	const generations = uncarriedKeyGenerations(relation, written.filter(carries))
+	/** The key generations the input leaves out and no stamp fills, which its read computes over the fields it carries
+	 * (input.ts keyGeneratedRead), so the insert reads each fact's whole key: a key generation over computed fields is
+	 * the call's value, its record's (ir/instant.ts Computed), stamped as they are. */
+	const generations = uncarriedKeyGenerations(
+		relation,
+		written.filter((f) => carries(f) || stamped(f))
+	)
 	const fields = written.filter((f) => carries(f) || stamped(f) || generations.includes(f))
 	/** The written fields the input holds no value of, each written at its start, the value a requested fact holds there
 	 * (statement.ts requestedValue). */

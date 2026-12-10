@@ -190,9 +190,10 @@ export type InstantRole =
 	| { readonly kind: "unstamped"; readonly laws: NonEmptyReadonlyArray<LawId> }
 
 /**
- * An insert's computed fields (ChangeSet.insert's third argument, write/frontend/compile.ts): each field its host rows
- * leave out, with its value, an expression over the call's scalar parameters and its clock reading alone, checked as a
- * query member's head writing that field (check/member.ts), so one value for every row of the call. The statement that
+ * An insert's computed fields (ChangeSet.insertAllComputed, write/frontend/compile.ts strataComputed): each field its host
+ * rows leave out, with its value, an expression over the call's scalar parameters and its clock reading alone, checked
+ * as a query member's head writing that field (check/member.ts), so one value for every row of the call; then each key
+ * generation over those fields, its generation over their values (ir/law.ts generationOver), the call's one value too. The statement that
  * writes the rows evaluates the record once, one MATERIALIZED CTE of a row (write/insert/stamp.ts callValuesCte), which
  * every row that carries one of its fields joins. A record is one object, and its CTE is keyed by it.
  */
