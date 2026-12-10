@@ -102,7 +102,8 @@ export const forcedParallel: Perturbation = {
 export const forcesParallel = (p: Perturbation): boolean =>
 	Arr.every(forcedParallel.settings, (s) => p.settings.includes(s))
 
-const maxMultiplier = 3
+/** The most copies of a case's stored facts a perturbation loads. */
+export const maxMultiplier = 3
 
 /** A perturbation per case: each setting in or out, and one to three copies of the facts. It shrinks to none. */
 export const perturbationGen: Gen<Perturbation> = (source) => ({

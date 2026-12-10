@@ -112,6 +112,7 @@ import { oraclePlan } from "#test/support/oracle/install/drafted.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import {
 	CurrentPerturbation,
+	maxMultiplier,
 	multiplyFacts,
 	plannerStatements
 } from "#test/support/oracle/perturb.ts"
@@ -134,14 +135,10 @@ import { withinOneParentCase } from "#test/support/unit/lower/dedup/cases.ts"
 import { outputRows } from "#test/support/wire.ts"
 
 /**
- * Why a case pages nothing: a column without an admitted order, a baseline lowering that refuses the query, or an
- * answer or a walk over the request bound.
+ * Why a case pages nothing: a column without an admitted order, a baseline lowering that refuses the query, or
+ * statements that may read more rows than the read bound (`caseReads`).
  */
-type PageSkip =
-	| "unordered column"
-	| "baseline refuses"
-	| "answer over the request bound"
-	| "walk over the request bound"
+type PageSkip = "unordered column" | "baseline refuses" | "reads over the read bound"
 
 /**
  * The window sizes a case draws from, one per direction: up to seven, so a D of more than seven rows ranges several
@@ -218,15 +215,51 @@ const situations: ReadonlyArray<Reached<PageFeature>> = [
 	...Arr.map(pageSizes, (n) => `window size ${n}` as const)
 ]
 
-/**
- * What a case may cost, a search budget: the rows its answer may hold by structure (`answerBound`), which D and every
- * window read, judged before anything runs, and the windows its walks read, judged once D is read. A drawn case over it
- * in either is skipped.
- */
-const requestBound = 10_000
-
 /** A walk this long in one direction: the required feature "a walk of at least 200 windows in one direction". */
 const longWalk = 200
+
+/** The most facts a long walk's case holds (longOrderedCaseGen), its walk 40 windows past `longWalk` at most. */
+const longWalkFacts = longWalk + 40
+
+/**
+ * The statements a case sends once D holds `rows` rows, at its drawn sizes: D's own; one window per size of D's rows in
+ * each walk and in the pages by position, and the empty window that ends each; and the window at the case's position
+ * with the one after it.
+ */
+const caseStatements = (
+	rows: number,
+	sizes: { readonly forward: PageSize; readonly backward: PageSize }
+): number =>
+	1 + 2 * (Math.ceil(rows / sizes.forward) + 1) + (Math.ceil(rows / sizes.backward) + 1) + 2
+
+/**
+ * The rows a case's statements may read: each, D's and every window's, at most the `answer` its query may hold by
+ * structure (`answerBound`), so `statements` of them at most their product. A keyset window over an order no index
+ * serves reads its whole answer to deliver its size, and a window at a position reads every row before it
+ * (docs/reads-and-writes.md, Windows), so a case's cost is this product, never its answer or its window count alone:
+ * the kept 5-way cross product, 7,776 rows walked 4 and 7 rows at a time, holds both under 10,000 and would read 39
+ * million rows.
+ */
+const caseReads = (answer: number, statements: number): number => answer * statements
+
+/**
+ * What a case may cost, a search budget, in rows its statements read (`caseReads`): judged before anything runs at the
+ * fewest statements it sends, those of an empty D, and once D is read at every statement its walks send
+ * (`caseStatements`). A drawn case over it at either is skipped.
+ *
+ * @limitKind derived
+ * @owner test/pg/page/generated.ts's property, its search
+ * @unit rows the case's statements read
+ * @scope one case of the property: D's statement and every window its walks and pages by position read
+ * @derivation the reads of the longest long walk at the most copies of its facts a perturbation loads, walked one row
+ *   at a time, so every long walk the steered phase draws for its required feature is admitted, and no admitted case
+ *   reads more than that walk, which the suite already runs
+ * @from {@link longWalkFacts}, {@link maxMultiplier}
+ */
+const readBound = caseReads(
+	longWalkFacts * maxMultiplier,
+	caseStatements(longWalkFacts * maxMultiplier, { forward: 1, backward: 1 })
+)
 
 /**
  * The product of two row bounds: no rows where either holds none, an unbounded side otherwise unbounding it, never the
@@ -496,7 +529,7 @@ const longCase = (facts: number): QueryCase => {
 
 /** A long walk: a long case of 200 to 240 facts in key order, walked forward one fact at a time. */
 const longOrderedCaseGen: Gen<OrderedCase> = map(
-	int(longWalk, longWalk + 40),
+	int(longWalk, longWalkFacts),
 	(facts): OrderedCase => ({
 		c: longCase(facts),
 		rotate: 0,
@@ -1380,7 +1413,7 @@ const negativeZeroRelation = (o: OrderedCase): boolean =>
  * (lower/conservative/keys.ts). Its escaped counterexample is recorded (recordedPageCases) and replays by its token
  * before its streams.
  *
- * A case whose walks at its drawn sizes would read more windows than the request bound is skipped, noted as its skip.
+ * A case whose statements at its drawn sizes may read more rows than the read bound is skipped, noted as its skip.
  */
 
 /**
@@ -1442,8 +1475,8 @@ export const generatedProperty = (
 				facts: multiplyFacts(o.c.schema, o.c.facts, perturbation.multiplier)
 			}
 			const answer = answerBound(query.dag, stored.facts, o.c.query.params)
-			if (!(answer <= requestBound)) {
-				c.note("skipped: answer over the request bound")
+			if (caseReads(answer, caseStatements(0, o.size)) > readBound) {
+				c.note("skipped: reads over the read bound")
 				return
 			}
 			const facts = factStatements(plan, factSet(stored))
@@ -1541,17 +1574,8 @@ export const generatedProperty = (
 							`D holds ${read} rows, over the answer's structural bound ${answer}\n${printCase(o)}`
 						)
 						const sizes = o.size
-						/**
-						 * One window per size of D's rows in each walk and in the pages by position, the empty window that ends
-						 * each, and the window at the case's position with the one after it.
-						 */
-						const cost =
-							2 * (Math.ceil(full.rows.length / sizes.forward) + 1) +
-							Math.ceil(full.rows.length / sizes.backward) +
-							1 +
-							2
-						if (cost > requestBound) {
-							c.note("skipped: walk over the request bound")
+						if (caseReads(answer, caseStatements(full.rows.length, sizes)) > readBound) {
+							c.note("skipped: reads over the read bound")
 							return
 						}
 						yield* checkRuntime(

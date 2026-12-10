@@ -90,6 +90,14 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 				reason:
 					"page/generated-optimized: a heterogeneous union of two heading groups windowed by position, a numeric(5,2) relation of one fact, its rows ordered by x0 descending: a positioned window's group rows came in no stated order (rows.ts positionedGroupRows), PostgreSQL answered them ascending, and the runtime, which merges each group's rows as a list already in the fetch order, refused the window as out of its fetch order",
 				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/page/generated-optimized.test.ts#thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptimizedArtifact:-:0.2.c.0.1.3.d.1.2.b.3.2.3.6.0.d.2.1.4.3.2.0.1.0.1.0.1.1.1.4.b.3.5.3.2.2.5.1.3.2.a.1.3.1.3.3.5.5.0.0.0.d.0.b.2.a.0.5.0.c.2.6.2.3.f.1.b.1.5.1.9.0.c.3.c.2.a.0.6.0.4.f.3.9.3.8.2.f.1.b.3.2.1.a.2.3.2.1.6.2.0.3.0.3.0.f.2.3.1.5.1.b.0.3.2.1.4.1.1.3.8.2.7.2.e.1.2.2.9.1.3.0.2.4.1.2.2.a.1.0.2.d.3.5.0.e.2.d.0.4.c.1.0.2.5.1.e.2.6.0.4.2.a.1.1.2.3.4.3.d.0.5.2.1.2.7.2.3.0.d.2.8.3.2.e.1.4.2.9.2.0.1.8.3.0.1.3.1.f.3.1.6.b.0.1.0.d.1.a.2.f.0.c.3.2.0.e.0.5.8.3.0.2.1.2.5.2.2.0.5.2.7.3.c.3.3.0.2.8.1.1.3.5.3.1.2.6.2.9.2.e.1.6.5.1.b.3.8.1.a.3.e.0.5.3.d.2.c.0.0.d.1.1.2.e.1.c.3.9.0.a.2.6.0.4.0.7.0.1.4.1.c.3.6.2.7.3.1.3.2.2.f.1.4.3.a.3.6.2.0.2.d.1.1.3.a.0.0.1.c.2.0.2.3.a.0.7.3.6.2.0.0.4.3.a.2.7.3.5.4.0.8.1.a.3.f.3.f.3.e.3.8.3.a.0.7.0.a.0.2.3.1.3.1.1.4.6.a.1.5.2.b.2.7.7.e.0.0.3.a.3.0.4.3.1.6.2.4.1.0.3.0.2.f.1.9.7.f.2.7.3.1.2.4.7.f.1.9.2.a.2.3.5.d.3.1.1.6.3.b.1.6.1.3.1.7.0.d.2.4.5.a.1.7.2.d.3.0.2.c.1.1.7.5.2.0.3.1.0.0.7.2.5.5.c.3.4.2.0.1.6.3.8.0.2.4.0.2.1.1.0.2.7.7.0.1.3.2.2.0.0.8.5.a.0.4.6.2.0.9.2.4.3.1.2.9.2.8.1.8.1.4.3.7.1.1.3.2.5.f.0.6.4.3.0.3.0.0.2.7.7.f.3.5.4.9.0.8.1.b.1.0.0.1.0.0.c.1.3.4.7.1.4.7.c.3.1.6.7.2.4.3.6.1.1.7.1.0.0.3.e.0.1.0.0.4.1.1.7.2.0.0.snb.4e1.k21.ojg.s7m.m.3ac.17dt.b.1.0.0.0.0.0.3.0.0.1.0.0.0.0.3.2.0.2.0.2.0.0.6.1.0.0.1.3.0.0.1.1.1.1.1.1.1.0.5.1.0.1.1.1.1.0.0.7.0.3.6.2.0.0.1.1.0.0.1.1.1.x.k0"
+				),
+				reason:
+					"page/generated-optimized, rotating seed 0xa9936268 case 364: a 5-way cross product of one relation's facts loaded twice, 7,776 rows walked 4 and 7 rows at a time and paged by position under forced parallel plans, held its answer and its window count each under the old request bound of 10,000 while its statements would read 39 million rows, so it spent its 60 s of CPU; a case is bounded by the rows its statements read (generated.ts caseReads) and is skipped",
+				since: "2026-12-10"
 			}
 		],
 		[
@@ -131,6 +139,13 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 					'\t\t\t\t\tconst order = read === "delivered" ? fetchedOrder(source) : unordered\n',
 				replacement: "\t\t\t\t\tconst order = unordered\n",
 				why: "A positioned window's heading groups deliver their rows of the window in no stated order, which the runtime merges as lists already in the fetch order; a group answered out of that order fails the kept case."
+			},
+			{
+				file: "test/pg/page/generated.ts",
+				original:
+					"\t\t\t\t\t\tif (caseReads(answer, caseStatements(full.rows.length, sizes)) > readBound) {",
+				replacement: "\t\t\t\t\t\tif (caseStatements(full.rows.length, sizes) > readBound) {",
+				why: "A case is bounded by its window count alone, never the rows each window reads, so the kept cross product's 5,000 windows over 7,776 rows each run and exhaust the property's CPU; the kept case hangs."
 			}
 		],
 		budget
