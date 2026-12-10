@@ -31,7 +31,7 @@
  * delivers another (analysis/theory/query.ts Meeting), since a literal bound where the arm delivers another is a filter
  * no fact of the arm meets, which the checker refuses. A selection over Read compares Read's amount, Amount's
  * numeric(4, 2), with the bare literal, which takes that type as written: an infinity, or one past its precision or
- * scale, is refused for it (scalar/compute/literal.ts oppositeLiteralProblem), never rounded or compared at another.
+ * scale, is refused for it (scalar/compute/literal.ts comparedRounding), never rounded or compared at another.
  * A Numeric read by a variable Amount's match binds is refused at the semijoin's definition, the variable bound to
  * Amount's numeric(4, 2) and the literal's computed numeric, neither guaranteeing the other (31664c74c6).
  *
@@ -210,7 +210,7 @@ export const aRuleOverAQueryCompilesWheneverTheBuildersAdmitItCorrelatingTextsOf
 
 /**
  * The Decimals no numeric(4, 2) holds as written, which Read's selection, comparing Amount's numeric(4, 2) amount with
- * the bare literal, is refused for (scalar/compute/literal.ts oppositeLiteralProblem): the infinities, and one past
+ * the bare literal, is refused for (scalar/compute/literal.ts comparedRounding): the infinities, and one past
  * numeric(p, s)'s greatest precision or scale. NaN is a value of numeric(4, 2), and 1.5 is 1.50.
  */
 const outsideAmount: ReadonlyMap<string, LiteralOutsideFault> = new Map([

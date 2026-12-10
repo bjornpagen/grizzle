@@ -12,9 +12,10 @@ import { type TypedLiteral, literalProblem } from "#compiler/ir/expr.ts"
 import {
 	baseOf,
 	type Carrier,
+	isRangeCarrier,
+	type NumericTypmod,
 	type ScalarType,
-	typeLabel,
-	isRangeCarrier
+	typeLabel
 } from "#compiler/ir/scalar.ts"
 import {
 	Numeric,
@@ -130,130 +131,144 @@ const taggedMoney = (value: unknown): Money | undefined => {
  * value PostgreSQL's coercion stores: rounded to scale s, refused only when it then overflows.
  */
 export const irLiteral = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLiteral, string> =>
-	Result.flatMap(literalOf(value, t), (literal) => {
-		const problem = literalProblem(literal, t)
-		return problem === undefined ? Result.ok(literal) : Result.err(problem)
-	})
+	Result.mapError(literalAt.stored(value, t), (miss) => miss.what)
 
 /** A numeric literal's exact decimal: a Numeric, a bigint or a decimal string, as the Description carries it. */
 const decimalOfLiteral = (value: LiteralDesc): Result.Result<Numeric, unknown> =>
 	isDecimalLike(value) ? Numeric.fromString(decimalPayload(value)) : Numeric.parse(value)
 
 /**
- * Why a bare literal opposite a term of type `t` is no value of t as written, or none: the one rule of a literal that
- * meets a term with no type of its own, in a match's binding, a negated match's, a side's selector and a predicate's
- * operand alike. It takes its term's type and is refused where it has more digits than that type holds (README,
- * Arithmetic), never rounded into it, since the comparison reads it exactly: PostgreSQL resolves `x = '1.25'` at numeric
- * of no typmod and compares it exactly, coercing to a typmod only on assignment, so 1.25 rounded to a numeric(5, 1) x's
- * 1.3 would select rows the comparison never does, and a binding of x to it states a value x cannot hold. The types
- * that round a value into themselves are numeric(p, s), to its scale (scalar/values/decimal.ts parseNumeric, not
- * normalizeNumeric), whose infinities, and NaN at scale 0, are no values of it either, and real, to binary32
- * (scalar/values/float.ts parseReal, not toReal); every other literal is judged a value of its type where it is typed
- * (irLiteral). A stored value, an insert's field or a default, meets its
- * column's type as an assignment does (irLiteral).
- */
-export const oppositeLiteralProblem = (
-	value: LiteralDesc,
-	t: ScalarType
-): LiteralOutside | undefined => {
-	const base = baseOf(t)
-	const outside = (literal: string, fault: LiteralOutsideFault): LiteralOutside => ({
-		literal,
-		type: typeLabel(t),
-		fault
-	})
-	if (base.carrier === "float4") {
-		if (typeof value !== "number") {
-			return undefined
-		}
-		const real = parseReal(value)
-		return !real.ok && real.error === "float4Inexact" ? outside(String(value), "digits") : undefined
-	}
-	if (base.carrier !== "numeric" || base.typmod === undefined || typeof value === "number") {
-		return undefined
-	}
-	const parsed = decimalOfLiteral(value)
-	if (!parsed.ok) {
-		return undefined
-	}
-	const exact = parseNumeric(parsed.value, base.typmod)
-	if (exact.ok) {
-		return undefined
-	}
-	const shown = parsed.value.toString()
-	return outside(
-		shown,
-		exact.error === "numericScale" || exact.error === "numericOverflow" ? "digits" : "outside"
-	)
-}
-
-/**
- * Why a literal is no value of the type it meets (LiteralMeeting): its host kind or range is none of the type's, as
- * irLiteral states it (`host`); or, compared, the type does not hold it as written (`outside`, oppositeLiteralProblem).
+ * Why a literal is no value of the type it meets (LiteralMeeting): its host kind or range is none of the type's (`host`);
+ * or, compared, the type does not hold it as written (`outside`, comparedRounding).
  */
 export type LiteralMiss =
 	| { readonly kind: "host"; readonly what: string }
 	| { readonly kind: "outside"; readonly outside: LiteralOutside }
 
-/** The typed IR literal of a literal at `t` as a value it states (irLiteral), or why its host kind is none of t's. */
-const hostLiteral = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLiteral, LiteralMiss> =>
-	Result.mapError(irLiteral(value, t), (what) => ({ kind: "host", what }))
+/** A literal's host kind or range none of its type's (LiteralMiss `host`). */
+type HostMiss = Extract<LiteralMiss, { readonly kind: "host" }>
 
-/** `literal`, the host literal of `value` at `t`, where t holds `value` as written (oppositeLiteralProblem). */
-const asWritten = (
-	value: LiteralDesc,
-	t: ScalarType,
-	literal: TypedLiteral
-): Result.Result<TypedLiteral, LiteralMiss> => {
-	const outside = oppositeLiteralProblem(value, t)
-	return outside === undefined ? Result.ok(literal) : Result.err({ kind: "outside", outside })
+const host = (what: string): HostMiss => ({ kind: "host", what })
+
+/**
+ * How a meeting reads a literal at the two types that round a value into themselves: numeric(p, s), to its scale, and
+ * real, to binary32. Every other literal is read alike whatever it meets.
+ */
+interface Rounding<E extends LiteralMiss> {
+	readonly numeric: (d: Numeric, typmod: NumericTypmod, t: ScalarType) => Result.Result<Numeric, E>
+	readonly real: (x: number, t: ScalarType) => Result.Result<number, E>
 }
 
 /**
- * How a literal meets the type it is typed at: `compared`, a bare literal opposite a term in a comparison, a match's
- * binding, a negated match's, a side's selector or a predicate's operand, a value of the term's type as written
- * (oppositeLiteralProblem); `stored`, every other, a value it states at the type, an insert's field, a default, a bound
- * constant, a head's literal or an arithmetic operand, which an assignment coerces to its typmod (irLiteral). Each
- * reader states which it reads.
+ * A stored literal's rounding, an insert's field, a default, a bound constant, a head's literal or an arithmetic
+ * operand: the value an assignment coerces it to. numeric(p, s) rounds half away from zero to scale s, as the domain cast
+ * does, and refuses only a rounded value that overflows the precision, an infinity, or NaN at scale 0, whose values are
+ * integers (ir/carriers.ts isIntegerTypmod); real is the binary32 value PostgreSQL's float8-to-float4 cast stores.
+ */
+const storedRounding: Rounding<HostMiss> = {
+	numeric: (d, typmod) => {
+		const { precision, scale } = typmod
+		return Result.mapError(normalizeNumeric(d, typmod), (fault) =>
+			host(
+				fault === "numericInfinity"
+					? `a finite value: numeric(${precision},${scale}) cannot hold an infinite value`
+					: fault === "numericNaN"
+						? `an integer: numeric(${precision},${scale}) holds integers alone, never NaN`
+						: `a value that fits numeric(${precision},${scale}) once rounded to its scale`
+			)
+		)
+	},
+	real: (x) => Result.mapError(toReal(x), () => host("a number within real's binary32 range"))
+}
+
+/**
+ * A compared literal's reading, a bare literal opposite a term in a comparison, a match's binding, a negated match's, a
+ * side's selector or a predicate's operand: the term's type as written. It is refused where it has more digits than that
+ * type holds (README, Arithmetic), never rounded into it, since the comparison reads it exactly: PostgreSQL resolves
+ * `x = '1.25'` at numeric of no typmod and compares it exactly, coercing to a typmod only on assignment, so 1.25 rounded
+ * to a numeric(5, 1) x's 1.3 would select rows the comparison never does, and a binding of x to it states a value x
+ * cannot hold. numeric(p, s) reads it unrounded (scalar/values/decimal.ts parseNumeric), refusing a value of more
+ * fraction digits than s or of 10^(p - s) or more as `digits`, and an infinity, or NaN at scale 0, as `outside`; real
+ * reads it as the binary32 value it is (scalar/values/float.ts parseReal), refusing one past binary32's range as
+ * `outside` and any other it does not hold as `digits`.
+ */
+const comparedRounding: Rounding<LiteralMiss> = {
+	numeric: (d, typmod, t) =>
+		Result.mapError(parseNumeric(d, typmod), (fault) =>
+			outside(
+				d.toString(),
+				t,
+				fault === "numericScale" || fault === "numericOverflow" ? "digits" : "outside"
+			)
+		),
+	real: (x, t) =>
+		Result.mapError(parseReal(x), () => outside(String(x), t, toReal(x).ok ? "digits" : "outside"))
+}
+
+/** A compared literal `literal` that `t` does not hold as written (LiteralOutside). */
+const outside = (literal: string, t: ScalarType, fault: LiteralOutsideFault): LiteralMiss => ({
+	kind: "outside",
+	outside: { literal, type: typeLabel(t), fault }
+})
+
+/**
+ * How a literal meets the type it is typed at: `compared`, a bare literal opposite a term, read as written
+ * (comparedRounding); `stored`, every other, a value it states at the type, which an assignment coerces to its typmod
+ * (storedRounding). Each reader states which it reads.
  */
 export type LiteralMeeting = "stored" | "compared"
 
-/** The typed IR literal of a literal at a type, as it meets the type (LiteralMeeting), or why it is no value of it. */
+/**
+ * The typed IR literal of a literal at a type, as it meets the type (LiteralMeeting), held to the type's base
+ * (literalProblem), or why it is no value of it.
+ */
 export const literalAt: {
-	readonly [M in LiteralMeeting]: (
-		value: LiteralDesc,
-		t: ScalarType
-	) => Result.Result<TypedLiteral, LiteralMiss>
+	readonly stored: (value: LiteralDesc, t: ScalarType) => Result.Result<TypedLiteral, HostMiss>
+	readonly compared: (value: LiteralDesc, t: ScalarType) => Result.Result<TypedLiteral, LiteralMiss>
 } = {
-	stored: (value, t) => hostLiteral(value, t),
-	compared: (value, t) =>
-		Result.flatMap(hostLiteral(value, t), (literal) => asWritten(value, t, literal))
+	stored: (value, t) => heldToBase(literalOf(value, t, storedRounding), t),
+	compared: (value, t) => heldToBase(literalOf(value, t, comparedRounding), t)
 }
+
+/** A literal held to `t`'s base (ir/expr.ts literalProblem), its problem a host miss. */
+const heldToBase = <E extends LiteralMiss>(
+	read: Result.Result<TypedLiteral, E | HostMiss>,
+	t: ScalarType
+): Result.Result<TypedLiteral, E | HostMiss> =>
+	Result.flatMap(read, (literal) => {
+		const problem = literalProblem(literal, t)
+		return problem === undefined ? Result.ok(literal) : Result.err(host(problem))
+	})
 
 /**
  * The typed IR literal of an admitted closed relation's cell at its field's type (ir/desc.ts AdmittedClosedRelation):
- * its admission proved it a value of the type's base, of the host kind the type reads, so it is converted and never
- * checked again. A cell no admission proved is no AdmittedClosedRelation's, so a refusal here is a defect.
+ * its admission proved it a value of the type's base, of the host kind the type reads, so it is converted, as a stored
+ * value, and never checked again. A cell no admission proved is no AdmittedClosedRelation's, so a refusal here is a
+ * defect.
  */
 export const admittedLiteral = (value: LiteralDesc, t: ScalarType): TypedLiteral => {
-	const literal = literalOf(value, t)
+	const literal = literalOf(value, t, storedRounding)
 	if (!literal.ok) {
-		defect(`an admitted cell is a value of its field's type: ${literal.error}`)
+		defect(`an admitted cell is a value of its field's type: ${literal.error.what}`)
 	}
 	return literal.value
 }
 
 /**
- * The typed IR literal of `value` at `t`, as `value`'s host kind gives it, or why its host kind is none `t` reads:
- * irLiteral's conversion, before it is held to `t`'s base (literalProblem).
+ * The typed IR literal of `value` at `t`, as `value`'s host kind gives it and its meeting reads a type that rounds it
+ * (Rounding), or why its host kind is none `t` reads: the conversion, before it is held to `t`'s base (literalProblem).
  */
-const literalOf = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLiteral, string> => {
+const literalOf = <E extends LiteralMiss>(
+	value: LiteralDesc,
+	t: ScalarType,
+	rounding: Rounding<E>
+): Result.Result<TypedLiteral, E | HostMiss> => {
 	const base = baseOf(t)
 	switch (base.carrier) {
 		case "int2":
 		case "int4": {
 			if (!isSafeInteger(value)) {
-				return Result.err(`a JavaScript integer for ${base.carrier}`)
+				return Result.err(host(`a JavaScript integer for ${base.carrier}`))
 			}
 			return Result.ok({ kind: "int", value: BigInt(value) })
 		}
@@ -261,46 +276,39 @@ const literalOf = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLitera
 		case "exactInteger":
 			if (typeof value !== "bigint") {
 				return Result.err(
-					`a bigint for ${base.carrier === "int8" ? "bigint" : "an exact integer"}; a JavaScript number is not a bigint`
+					host(
+						`a bigint for ${base.carrier === "int8" ? "bigint" : "an exact integer"}; a JavaScript number is not a bigint`
+					)
 				)
 			}
 			return Result.ok({ kind: "int", value })
 		case "numeric": {
 			if (typeof value === "number") {
 				return Result.err(
-					"an exact decimal: a Numeric, a bigint or a decimal string, never a JavaScript number"
+					host(
+						"an exact decimal: a Numeric, a bigint or a decimal string, never a JavaScript number"
+					)
 				)
 			}
 			const parsed = decimalOfLiteral(value)
 			if (!parsed.ok) {
-				return Result.err("an exact decimal literal")
+				return Result.err(host("an exact decimal literal"))
 			}
-			/**
-			 * Native coercion happens before the value is a value of the type: a literal at
-			 * numeric(p, s), a domain over one included, rounds half away from zero to scale s as the domain cast does,
-			 * and only a rounded value that overflows the precision, an infinity, or NaN at scale 0, whose values are
-			 * integers (ir/carriers.ts isIntegerTypmod), is refused.
-			 */
+			/** A literal at numeric(p, s), a domain over one included, is read as its meeting reads it (Rounding). */
 			const { typmod } = base
 			if (typmod === undefined) {
 				return withinBound(parsed.value, base.bound).ok
 					? Result.ok({ kind: "numeric", value: parsed.value })
 					: Result.err(
-							`a value within its computed bound: NaN, an infinity, or a value below 10^${base.bound.digits} in magnitude of at most ${base.bound.scale} fraction digits`
+							host(
+								`a value within its computed bound: NaN, an infinity, or a value below 10^${base.bound.digits} in magnitude of at most ${base.bound.scale} fraction digits`
+							)
 						)
 			}
-			const { precision, scale } = typmod
-			const coerced = normalizeNumeric(parsed.value, typmod)
-			if (!coerced.ok) {
-				return Result.err(
-					coerced.error === "numericInfinity"
-						? `a finite value: numeric(${precision},${scale}) cannot hold an infinite value`
-						: coerced.error === "numericNaN"
-							? `an integer: numeric(${precision},${scale}) holds integers alone, never NaN`
-							: `a value that fits numeric(${precision},${scale}) once rounded to its scale`
-				)
-			}
-			return Result.ok({ kind: "numeric", value: coerced.value })
+			return Result.map(rounding.numeric(parsed.value, typmod, t), (rounded): TypedLiteral => ({
+				kind: "numeric",
+				value: rounded
+			}))
 		}
 		case "float4":
 		case "float8": {
@@ -312,16 +320,12 @@ const literalOf = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLitera
 				return Result.ok({ kind: "floatSpecial", value: special })
 			}
 			if (typeof value !== "number" || !Number.isFinite(value)) {
-				return Result.err(`a number for ${base.carrier}`)
+				return Result.err(host(`a number for ${base.carrier}`))
 			}
 			if (base.carrier === "float8") {
 				return Result.ok(floatLiteral(value))
 			}
-			const real = toReal(value)
-			if (!real.ok) {
-				return Result.err("a number within real's binary32 range")
-			}
-			return Result.ok(floatLiteral(real.value))
+			return Result.map(rounding.real(value, t), floatLiteral)
 		}
 		case "money":
 		case "exactMoney": {
@@ -330,41 +334,43 @@ const literalOf = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLitera
 			}
 			const revived = taggedMoney(value)
 			return revived === undefined
-				? Result.err("a Money")
+				? Result.err(host("a Money"))
 				: Result.ok({ kind: "money", value: revived })
 		}
 		case "bool":
 			return typeof value === "boolean"
 				? Result.ok({ kind: "bool", value })
-				: Result.err("a boolean")
+				: Result.err(host("a boolean"))
 		case "uuid": {
 			const uuid = toUuid(value)
 			return uuid.ok
 				? Result.ok({ kind: "uuid", value: uuid.value })
-				: Result.err("a uuid in the hyphenated 8-4-4-4-12 form")
+				: Result.err(host("a uuid in the hyphenated 8-4-4-4-12 form"))
 		}
 		case "date": {
 			const date = toCalendarDate(value)
 			return date.ok
 				? Result.ok({ kind: "date", value: date.value })
-				: Result.err("a calendar date written YYYY-MM-DD, from 0001-01-01 to 9999-12-31")
+				: Result.err(host("a calendar date written YYYY-MM-DD, from 0001-01-01 to 9999-12-31"))
 		}
 		case "inet": {
 			const inet = admitInet(value)
 			return inet.ok
 				? Result.ok({ kind: "inet", value: inet.value })
-				: Result.err("an inet: a text inet_in reads")
+				: Result.err(host("an inet: a text inet_in reads"))
 		}
 		case "cidr": {
 			const cidr = admitCidr(value)
 			return cidr.ok
 				? Result.ok({ kind: "cidr", value: cidr.value })
-				: Result.err("a cidr: a text cidr_in reads, no bit set right of its mask")
+				: Result.err(host("a cidr: a text cidr_in reads, no bit set right of its mask"))
 		}
 		case "text":
-			return typeof value === "string" ? Result.ok({ kind: "text", value }) : Result.err("a string")
+			return typeof value === "string"
+				? Result.ok({ kind: "text", value })
+				: Result.err(host("a string"))
 		case "bytes":
-			return Result.err("no literal: a bytea value is written and read back whole")
+			return Result.err(host("no literal: a bytea value is written and read back whole"))
 		case "sha256": {
 			const text =
 				isRecord(value) && Object.hasOwn(value, "sha256") && "sha256" in value
@@ -372,36 +378,38 @@ const literalOf = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLitera
 					: undefined
 			return typeof text === "string" && isSha256Text(text)
 				? Result.ok({ kind: "sha256", value: text })
-				: Result.err(`a SHA-256 digest: a Uint8Array of exactly ${sha256Octets} bytes`)
+				: Result.err(host(`a SHA-256 digest: a Uint8Array of exactly ${sha256Octets} bytes`))
 		}
 		case "tsvector":
-			return Result.err("no literal: a search document is PostgreSQL's parse of its row's texts")
+			return Result.err(
+				host("no literal: a search document is PostgreSQL's parse of its row's texts")
+			)
 		case "code":
 			return typeof value === "string"
 				? Result.ok({ kind: "handle", handle: value })
-				: Result.err("a handle")
+				: Result.err(host("a handle"))
 		case "bits": {
 			const handles = setHandles(value)
 			return handles === undefined
-				? Result.err("a set's handles")
+				? Result.err(host("a set's handles"))
 				: Result.ok({ kind: "handles", handles: Object.freeze([...handles]) })
 		}
 		case "range4":
 		case "range8":
 		case "rangeDate": {
 			if (!isRecord(value) || !Object.hasOwn(value, "range") || !("range" in value)) {
-				return Result.err("a range { start, end }")
+				return Result.err(host("a range { start, end }"))
 			}
 			const range: unknown = value.range
 			if (!isRecord(range)) {
-				return Result.err("a range's endpoints")
+				return Result.err(host("a range's endpoints"))
 			}
 			const position = base.carrier === "rangeDate" ? dayPosition : asBigint
 			const start = position(range["start"])
 			const end = position(range["end"])
 			if (start === undefined || end === undefined) {
 				return Result.err(
-					base.carrier === "rangeDate" ? "date range endpoints" : "integer range endpoints"
+					host(base.carrier === "rangeDate" ? "date range endpoints" : "integer range endpoints")
 				)
 			}
 			return Result.ok({ kind: "range", start, end })
@@ -409,12 +417,14 @@ const literalOf = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLitera
 		case "vector": {
 			const vector = taggedVector(value)
 			return vector === undefined
-				? Result.err("a Vector of the field's dimensions")
+				? Result.err(host("a Vector of the field's dimensions"))
 				: Result.ok({ kind: "vector", value: vector })
 		}
 		case "variant":
 			return Result.err(
-				"a variant's value made of its arm's fields, V.make(tag, { …fields }), its one spelling, never a literal"
+				host(
+					"a variant's value made of its arm's fields, V.make(tag, { …fields }), its one spelling, never a literal"
+				)
 			)
 	}
 }

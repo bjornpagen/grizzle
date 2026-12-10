@@ -132,7 +132,7 @@ import type { RelNode } from "#compiler/ir/rel.ts"
 import { conservativeMeta, type HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type DomainInfo, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import { countOverload, unaryOverload } from "#compiler/scalar/aggregate.ts"
-import { irLiteral, oppositeLiteralProblem } from "#compiler/scalar/compute/literal.ts"
+import { irLiteral, literalAt } from "#compiler/scalar/compute/literal.ts"
 import {
 	type LowerEnv,
 	type Lowered,
@@ -865,7 +865,7 @@ export class LawSides {
 	 * The selector `field = literal` states over `r` (`ResolvedSelector`): the literal at the field's type, where it is a
 	 * value of it exactly. A literal with no type of its own takes the field's type as written, and is refused where it
 	 * is no value of it, a decimal of more digits than the field's numeric(p, s) holds among them
-	 * (scalar/compute/literal.ts oppositeLiteralProblem), as a predicate's operand and a match's binding are: never
+	 * (scalar/compute/literal.ts comparedRounding), as a predicate's operand and a match's binding are: never
 	 * rounded, since the selection compares the field with it exactly. A literal typed at a type of its own compares at
 	 * that type, so it fixes the field only where the field's type holds its value exactly: 1.30 at numeric(10, 2) over
 	 * a numeric(5, 1) field is its 1.3, while 1.25 there, or a text the field's refinement does not admit, equals no
@@ -878,31 +878,32 @@ export class LawSides {
 		loc: SourceLoc
 	): ResolvedSelector | undefined {
 		const col = relationField(r, field, loc)
-		const typed = irLiteral(literal.value, col.type)
-		const outside = typed.ok ? oppositeLiteralProblem(literal.value, col.type) : undefined
+		const typed = literalAt.compared(literal.value, col.type)
 		if (literal.type === undefined) {
-			if (!typed.ok) {
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`a selection on ${r.name}.${field}: ${typed.error}`
-				)
+			if (typed.ok) {
+				return { column: col.name, value: typed.value, col }
 			}
-			if (outside !== undefined) {
-				return refuseWith({
-					_tag: "MalformedDescription",
-					at: loc,
-					what: {
-						kind: "literalOutside",
-						place: { kind: "selection", relation: r.name, field },
-						outside
-					}
-				})
+			switch (typed.error.kind) {
+				case "host":
+					return refuse(
+						"MalformedDescription",
+						loc,
+						`a selection on ${r.name}.${field}: ${typed.error.what}`
+					)
+				case "outside":
+					return refuseWith({
+						_tag: "MalformedDescription",
+						at: loc,
+						what: {
+							kind: "literalOutside",
+							place: { kind: "selection", relation: r.name, field },
+							outside: typed.error.outside
+						}
+					})
 			}
-			return { column: col.name, value: typed.value, col }
 		}
 		const own = irLiteral(literal.value, this.type(literal.type, loc))
-		return typed.ok && outside === undefined && own.ok && canonicalEquals(own.value, typed.value)
+		return typed.ok && own.ok && canonicalEquals(own.value, typed.value)
 			? { column: col.name, value: typed.value, col }
 			: undefined
 	}

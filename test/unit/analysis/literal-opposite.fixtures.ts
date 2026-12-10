@@ -1,6 +1,7 @@
 /** What the property of literal-opposite.test.ts reads: each place a bare literal meets a column, and its compile. */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
@@ -41,17 +42,60 @@ export const places = [
 export type Place = (typeof places)[number]
 
 /**
- * The literals: one its column's type holds as written, and one of more digits than it holds, which PostgreSQL's
- * coercion would round into the type and a comparison reads exactly.
+ * The literals: one its column's type holds as written; one of more fraction digits than it holds, which PostgreSQL's
+ * coercion would round into the type and a comparison reads exactly; one past its precision, of more digits in all;
+ * and one past its range, which no value of the type is.
  */
-export const literals = ["as written", "more digits"] as const
+export const literals = [
+	"as written",
+	"more digits",
+	"past its precision",
+	"past its range"
+] as const
 export type LiteralForm = (typeof literals)[number]
 
-/** Each literal opposite numeric(5, 1): 1.3, and 1.25, which its coercion rounds to 1.3. */
-const decimals = { "as written": "1.3", "more digits": "1.25" } as const
+/**
+ * Each literal opposite numeric(5, 1): 1.3; 1.25, which its coercion rounds to 1.3; 99999.9, five integer digits where
+ * it holds four; and Infinity, which no numeric(p, s) holds.
+ */
+const decimals = {
+	"as written": "1.3",
+	"more digits": "1.25",
+	"past its precision": "99999.9",
+	"past its range": "Infinity"
+} as const
 
-/** Each literal opposite real: 0.5, a binary32 value, and 0.1, which its coercion rounds to binary32's nearest. */
-const reals = { "as written": 0.5, "more digits": 0.1 } as const
+/**
+ * Each literal opposite real: 0.5, a binary32 value; 0.1 and 16777217, which its coercion rounds to binary32's nearest;
+ * and 1e40, past binary32's range.
+ */
+const reals = {
+	"as written": 0.5,
+	"more digits": 0.1,
+	"past its precision": 16777217,
+	"past its range": 1e40
+} as const
+
+/**
+ * Whether a place is a real's predicate operand, which its builder holds to binary32's range as it builds the term
+ * (scalar/compute/builders.ts literal); a real's match binding is judged as written.
+ */
+const atReal = (place: Place): boolean => place === "a real's eq"
+
+/**
+ * How each literal is refused where it is: none as written; past its type's range, numeric(5, 1)'s infinity as outside
+ * it, and real's 1e40 as outside it at a match binding, and as no value of real at all at a predicate, whose builder
+ * refuses it as it reads the operand (scalar/compute/
+ * builders.ts literal); else for its digits.
+ */
+export const expectedOf = (c: Placed): Verdict["kind"] =>
+	c.literal === "as written"
+		? "compiled"
+		: c.literal === "past its range"
+			? atReal(c.place)
+				? "refused as no value"
+				: "refused as outside"
+			: "refused for its digits"
 
 /** What the refusal of a case's literal names: the literal as written and the type it is compared at. */
 const refusedFor = (c: Placed): readonly [literal: string, type: string] =>
@@ -197,18 +241,34 @@ const compiled = (c: Placed): Result.Result<unknown, CompileError> => {
 type Verdict =
 	| { readonly kind: "compiled" }
 	| { readonly kind: "refused for its digits" }
+	| { readonly kind: "refused as outside" }
+	| { readonly kind: "refused as no value" }
 	| { readonly kind: "refused otherwise"; readonly message: string }
 
 const verdictOfError = (c: Placed, error: CompileError): Verdict => {
 	const { reason } = error
 	const [literal, type] = refusedFor(c)
-	return reason._tag === "MalformedDescription" &&
-		reason.what.kind === "literalOutside" &&
-		reason.what.outside.literal === literal &&
-		reason.what.outside.type === type &&
-		reason.what.outside.fault === "digits"
-		? { kind: "refused for its digits" }
-		: { kind: "refused otherwise", message: error.message }
+	if (
+		reason._tag === "MalformedDescription" &&
+		reason.what.kind !== "literalOutside" &&
+		Str.includes("a number within real's binary32 range")(error.message)
+	) {
+		return { kind: "refused as no value" }
+	}
+	if (
+		reason._tag !== "MalformedDescription" ||
+		reason.what.kind !== "literalOutside" ||
+		reason.what.outside.literal !== literal ||
+		reason.what.outside.type !== type
+	) {
+		return { kind: "refused otherwise", message: error.message }
+	}
+	switch (reason.what.outside.fault) {
+		case "digits":
+			return { kind: "refused for its digits" }
+		case "outside":
+			return { kind: "refused as outside" }
+	}
 }
 
 export const verdictOf = (c: Placed): Verdict => {

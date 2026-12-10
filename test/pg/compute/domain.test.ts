@@ -122,17 +122,15 @@ export const domainPredicatesRoundALiteralToTheDomainsScaleBeforeItsPredicateAsP
 		kills: [
 			{
 				file: "packages/engine/src/scalar/compute/literal.ts",
-				original:
-					"\tif (exact.ok) {\n\t\treturn undefined\n\t}\n\tconst shown = parsed.value.toString()\n",
+				original: "\t\tResult.mapError(parseNumeric(d, typmod), (fault) =>\n",
 				replacement:
-					'\tif (exact.ok || exact.error === "numericScale") {\n\t\treturn undefined\n\t}\n\tconst shown = parsed.value.toString()\n',
+					'\t\tResult.mapError((parseNumeric(d, typmod).ok || parseNumeric(d, typmod).error !== "numericScale" ? parseNumeric : normalizeNumeric)(d, typmod), (fault) =>\n',
 				why: "A literal compared with a column of the domain is admitted past its scale, as a stored one is rounded: 0.0000005 compared with Rate compiles, where PostgreSQL's comparison at numeric reads it as written and its cast would round it, so the host must refuse it."
 			},
 			{
 				file: "packages/engine/src/scalar/compute/literal.ts",
-				original: "\tstored: (value, t) => hostLiteral(value, t),",
-				replacement:
-					"\tstored: (value, t) => Result.flatMap(hostLiteral(value, t), (literal) => asWritten(value, t, literal)),",
+				original: "\t\treturn Result.mapError(normalizeNumeric(d, typmod), (fault) =>\n",
+				replacement: "\t\treturn Result.mapError(parseNumeric(d, typmod), (fault) =>\n",
 				why: "A literal stated as a value of the domain is held to its type as written: 0.0000005 is refused, where PostgreSQL's domain cast rounds it to 0.000001 and admits it."
 			}
 		]

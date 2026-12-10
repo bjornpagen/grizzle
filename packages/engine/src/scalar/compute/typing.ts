@@ -149,7 +149,7 @@ import {
 } from "#compiler/scalar/compute/bounds.ts"
 import { binary64MinExponent, floatNumericDigits } from "#compiler/scalar/compute/cast.ts"
 import { admitLiteral, literalRefusalReason } from "#compiler/scalar/compute/evaluate.ts"
-import { bareLiteralKind, oppositeLiteralProblem } from "#compiler/scalar/compute/literal.ts"
+import { bareLiteralKind, literalAt } from "#compiler/scalar/compute/literal.ts"
 import { type FloatCarrier, resultBounds } from "#compiler/scalar/compute/native.ts"
 import { numericMaxDisplayScale } from "#compiler/scalar/compute/numeric.ts"
 import {
@@ -1981,14 +1981,17 @@ class Typing<R extends Refs> {
 		return adoptedType(t, role)
 	}
 
-	/** A bare literal compared with a term of type `t`: refused where t does not hold it as written (oppositeLiteralProblem). */
+	/**
+	 * A bare literal compared with a term of type `t`: refused where t does not hold it as written (literal.ts
+	 * literalAt `compared`), before it is typed at the type it adopts; a host kind none of t's is refused there.
+	 */
 	asWritten(value: LiteralDesc, t: ScalarType, at: SourceLoc): void {
-		const outside = oppositeLiteralProblem(value, t)
-		if (outside !== undefined) {
+		const read = literalAt.compared(value, t)
+		if (!read.ok && read.error.kind === "outside") {
 			refuseWith({
 				_tag: "MalformedDescription",
 				at,
-				what: { kind: "literalOutside", place: { kind: "comparison" }, outside }
+				what: { kind: "literalOutside", place: { kind: "comparison" }, outside: read.error.outside }
 			})
 		}
 	}
@@ -2389,7 +2392,7 @@ class Typing<R extends Refs> {
 	 * them, is a term that meets it (types.ts meets). Opposite an exact value a bare literal is any value of its family
 	 * (adoptedType), which the operation reads exactly. A bare literal compared with a term is a
 	 * value of the term's type as written, refused where it has more digits than a numeric(p, s) term holds (literal.ts
-	 * oppositeLiteralProblem), as a match's binding and a side's selector are: the comparison reads it exactly, never
+	 * literalAt `compared`), as a match's binding and a side's selector are: the comparison reads it exactly, never
 	 * rounded. A bare literal beside a domain's term in arithmetic is a value opposite that term, so it is a value of
 	 * its type, as README reads a value opposite a term: the domain judges it where the term is compiled
 	 * (DomainLiteral, the tape's admission), and the operation reads it at the base it computes over.

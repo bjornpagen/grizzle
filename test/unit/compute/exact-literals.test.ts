@@ -230,14 +230,14 @@ export const aBareLiteralTakesItsPositionsExactTypeWithinItsDigitsAndIsRefusedPa
 					original:
 						'\t\tcase "int8":\n\t\tcase "exactInteger":\n\t\t\tif (typeof value !== "bigint") {\n',
 					replacement:
-						'\t\tcase "exactInteger":\n\t\t\treturn Result.err("a literal of an exact value\'s family")\n\t\tcase "int8":\n\t\t\tif (typeof value !== "bigint") {\n',
+						'\t\tcase "exactInteger":\n\t\t\treturn Result.err(host("a literal of an exact value\'s family"))\n\t\tcase "int8":\n\t\t\tif (typeof value !== "bigint") {\n',
 					why: "A literal at an exact integer is refused again, whatever its value: the consumer's made value, 1n at QtiValue's integer field, is refused; the property fails."
 				},
 				{
 					file: "packages/engine/src/scalar/compute/literal.ts",
 					original: '\t\tcase "money":\n\t\tcase "exactMoney": {\n',
 					replacement:
-						'\t\tcase "exactMoney":\n\t\t\treturn Result.err("a literal of an exact value\'s family")\n\t\tcase "money": {\n',
+						'\t\tcase "exactMoney":\n\t\t\treturn Result.err(host("a literal of an exact value\'s family"))\n\t\tcase "money": {\n',
 					why: "A Money at exact money is refused again: 1.25 compared with exact money is refused; the property fails."
 				},
 				{

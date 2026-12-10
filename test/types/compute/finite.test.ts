@@ -32,7 +32,7 @@ export const finiteGuards = boxAgreement(finite(word(finiteBox)), {
 			file: "packages/engine/src/scalar/compute/typing.ts",
 			original: '\t\t: [["ne", specials.nan]]',
 			replacement: '\t\t: [\n\t\t\t\t["gt", specials.low],\n\t\t\t\t["lt", specials.high]\n\t\t\t]',
-			why: "A guard over numeric(p, s) compares its subject with both infinities again, which no numeric(p, s) holds, so compilation refuses Num.isFinite over numeric(10, 2) as a literal its type cannot hold (scalar/compute/literal.ts oppositeLiteralProblem), where the table admits it; the program fails."
+			why: "A guard over numeric(p, s) compares its subject with both infinities again, which no numeric(p, s) holds, so compilation refuses Num.isFinite over numeric(10, 2) as a literal its type cannot hold (scalar/compute/literal.ts comparedRounding), where the table admits it; the program fails."
 		},
 		{
 			file: "packages/engine/src/scalar/compute/typing.ts",

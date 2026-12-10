@@ -1558,8 +1558,9 @@ export type LiteralPlace =
 	| { readonly kind: "slot" }
 
 /**
- * Why a bare literal is no value of the type it meets as written (scalar/compute/literal.ts oppositeLiteralProblem):
- * it has more digits than the type holds (`digits`), or lies outside it otherwise, an infinity or NaN (`outside`).
+ * Why a bare literal is no value of the type it meets as written (scalar/compute/literal.ts comparedRounding):
+ * it has more digits than the type holds (`digits`), or lies outside it otherwise, an infinity or NaN, or a real past
+ * binary32's range (`outside`).
  */
 export type LiteralOutsideFault = "digits" | "outside"
 

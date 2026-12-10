@@ -2959,7 +2959,7 @@ type ContestedNote = typeof contestedNote
 /**
  * Which of the engine's decisions no type states a refusal is, where it is one: a precondition compilation alone
  * proves, a literal's value against its domain or pattern, a bare literal compared with a term that does not hold it
- * as written (scalar/compute/literal.ts oppositeLiteralProblem: its digits where it has more than the term's type
+ * as written (scalar/compute/literal.ts comparedRounding: its digits where it has more than the term's type
  * holds, its value otherwise), and, by the engine's words, a decimal's digits, a pattern
  * term's values, a translate's map, a text function's place and a match guard's patterns that no text of its subject
  * passes, whose branch would read the subject as text of an empty language. A JavaScript number's integrality is the
