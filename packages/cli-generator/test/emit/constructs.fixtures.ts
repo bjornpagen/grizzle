@@ -702,7 +702,7 @@ const bytePlant =
 				? [holds(`new Input.FileField({ encoding: "base64", flag: "${name}"`)]
 				: [
 						holds(`Flag.String("${name}")`),
-						holds(`"/${name}": flags.${name}`),
+						holds(`"/${name}": Option.match(flags.${name}, {`),
 						lacks(`flag: "${name}"`)
 					]
 		}

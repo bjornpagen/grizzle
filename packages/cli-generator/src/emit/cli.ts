@@ -848,20 +848,31 @@ const mergedBody = (
 			}
 
 			const value = flagValue(flag.identifier)
+			/** A single flag's field: kept where the operator gave none, else overridden by its value as `given` reads it. */
+			const given = (overriding: Expr): Expr =>
+				fn(
+					"Option.match",
+					value,
+					obj([
+						["onNone", arrow([], path("Input.keptField"))],
+						["onSome", overriding]
+					])
+				)
 			if (source.kind === "secret-file") {
 				fields.push([
 					source.wireName,
-					fn(
-						"Option.map",
-						value,
+					given(
 						arrow(
 							[{ name: fixedIdentifier("path") }],
-							newExpr(path("Input.SecretField"), [
-								obj([
-									["flag", str(flag.name)],
-									["path", path("path")]
+							fn(
+								"Input.overriddenField",
+								newExpr(path("Input.SecretField"), [
+									obj([
+										["flag", str(flag.name)],
+										["path", path("path")]
+									])
 								])
-							])
+							)
 						)
 					)
 				])
@@ -870,24 +881,28 @@ const mergedBody = (
 
 			const { encoding: text } = reading.value
 			if (text.kind === "verbatim") {
-				fields.push([source.wireName, value])
+				fields.push([
+					source.wireName,
+					repeats(flag) ? fn("Input.repeatedField", value) : given(path("Input.overriddenField"))
+				])
 				continue
 			}
 
 			fields.push([
 				source.wireName,
-				fn(
-					"Option.map",
-					value,
+				given(
 					arrow(
 						[{ name: fixedIdentifier("path") }],
-						newExpr(path("Input.FileField"), [
-							obj([
-								["encoding", str(text.encoding)],
-								["flag", str(flag.name)],
-								["path", path("path")]
+						fn(
+							"Input.overriddenField",
+							newExpr(path("Input.FileField"), [
+								obj([
+									["encoding", str(text.encoding)],
+									["flag", str(flag.name)],
+									["path", path("path")]
+								])
 							])
-						])
+						)
 					)
 				)
 			])
@@ -1372,21 +1387,16 @@ const selectPlan = (
 				alternative.mediaType,
 				fn(wrapper, str(alternative.mediaType), piped(built.head, built.steps))
 			])
-			const misplaced = foreignFlags(command, alternative)
-			if (misplaced.length > 0) {
-				foreign.push([alternative.mediaType, obj(misplaced)])
-			}
+			foreign.push([alternative.mediaType, obj(foreignFlags(command, alternative))])
 		}
 
 		const selected = path("selected")
-		const options: Entry[] = [
+		const options: readonly Entry[] = [
 			["alternatives", obj(table)],
 			["chosen", runtimeFlag("contentType")],
-			["media", member(meta, fixedMemberName("media"))]
+			["media", member(meta, fixedMemberName("media"))],
+			["foreign", obj(foreign)]
 		]
-		if (foreign.length > 0) {
-			options.push(["foreign", obj(foreign)])
-		}
 
 		return {
 			args: encodesByKey(alternatives)

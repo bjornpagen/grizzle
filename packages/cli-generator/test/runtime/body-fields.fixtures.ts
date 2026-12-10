@@ -955,21 +955,19 @@ const pathFor = (dir: ScratchDir, name: string, origin: From): string => {
 const fieldsIn = (dir: ScratchDir, drawn: Merge) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		const entries: Array<
-			readonly [string, Option.Option<Json | Input.FileField | Input.SecretField>]
-		> = []
+		const entries: Array<readonly [string, Input.FieldValue]> = []
 		for (const field of drawn.fields) {
 			const sketch = field.sketch
 			const name = flagOf(field)
 			switch (sketch.kind) {
 				case "absent":
-					entries.push([pointerOf(field), Option.none()])
+					entries.push([pointerOf(field), Input.keptField])
 					break
 				case "value":
-					entries.push([pointerOf(field), Option.some(fieldValueOf(sketch.value))])
+					entries.push([pointerOf(field), Input.overriddenField(fieldValueOf(sketch.value))])
 					break
 				case "jsonNumber":
-					entries.push([pointerOf(field), Option.some(new Input.JsonNumber(sketch.text))])
+					entries.push([pointerOf(field), Input.overriddenField(new Input.JsonNumber(sketch.text))])
 					break
 				case "file":
 				case "secret": {
@@ -979,7 +977,7 @@ const fieldsIn = (dir: ScratchDir, drawn: Merge) =>
 					}
 					entries.push([
 						pointerOf(field),
-						Option.some(
+						Input.overriddenField(
 							sketch.kind === "file"
 								? new Input.FileField({ encoding: sketch.encoding, flag: name, path })
 								: new Input.SecretField({ flag: name, path })

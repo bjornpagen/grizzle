@@ -221,7 +221,12 @@ const runNumeric = (
 				constants: {},
 				body: Input.unstated,
 				bodyFile: Input.unstated,
-				fields: { [`/${name}`]: flags.field },
+				fields: {
+					[`/${name}`]: Option.match(flags.field, {
+						onNone: () => Input.keptField,
+						onSome: Input.overriddenField
+					})
+				},
 				required: true,
 				schema: Read.object(
 					(object) => ({ [name]: Read.optionalMember(object, name, Read.number) }),

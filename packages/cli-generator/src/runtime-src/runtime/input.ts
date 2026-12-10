@@ -599,9 +599,29 @@ export const secretFileFlag = (name: string, help: string) =>
 export const secretPartFlag = (name: string, help: string) =>
 	Flag.String(name).pipe(Flag.withMetavar("path|-"), Flag.withDescription(help))
 
-export type Fields = Readonly<
-	Record<string, Option.Option<Json | FileField | SecretField> | readonly Json[]>
->
+/**
+ * What a body field's flag gives: nothing, so the member stands as the body states it (`Kept`), or a value, a repeated
+ * flag's every value among them, which overrides it (`Overridden`).
+ */
+export type FieldValue =
+	| { readonly _tag: "Kept" }
+	| { readonly _tag: "Overridden"; readonly value: Json | FileField | SecretField }
+
+/** A field whose flag the operator did not give. */
+export const keptField: FieldValue = { _tag: "Kept" }
+
+/** A field whose flag gives `value`. */
+export const overriddenField = (value: Json | FileField | SecretField): FieldValue => ({
+	_tag: "Overridden",
+	value
+})
+
+/** A repeated field flag's values: the member kept where none is given, else the list overriding it. */
+export const repeatedField = (values: readonly Json[]): FieldValue =>
+	Arr.isReadonlyArrayNonEmpty(values) ? overriddenField(values) : keptField
+
+/** Each body field's value by its RFC 6901 pointer from the body root. */
+export type Fields = Readonly<Record<string, FieldValue>>
 
 /**
  * A JSON object a merge writes members into: one it made itself (bare), or a revived one, which a parse copies with no
@@ -905,14 +925,6 @@ const setAt = (root: MergedObject, pointer: string, value: Json): Effect.Effect<
 		}
 	})
 
-const supplied = (value: Fields[string]): Option.Option<Json | FileField | SecretField> => {
-	if (Option.isOption(value)) {
-		return value
-	}
-
-	return Arr.isReadonlyArrayNonEmpty(value) ? Option.some(value) : Option.none()
-}
-
 /**
  * Whether every `JsonNumber` of a field value is a JSON number, walked with an explicit stack, so a deep value cannot
  * overflow it. A `JsonNumber` is checked against the JSON number grammar only: whether it is an integer is the flag's
@@ -1193,10 +1205,7 @@ const mergeSources = (
 		const source = yield* sourceOf(options)
 		const flag = Option.match(source, { onNone: () => "body", onSome: (found) => found.flag })
 		const overrides = Arr.flatMap(Rec.toEntries(options.fields), ([pointer, field]) =>
-			supplied(field).pipe(
-				Option.map((value) => [pointer, value] as const),
-				Option.toArray
-			)
+			field._tag === "Overridden" ? [[pointer, field.value] as const] : []
 		)
 		const guarded =
 			<A>(decode: (text: string) => Effect.Effect<A, InvalidJsonText>) =>
@@ -1380,8 +1389,8 @@ export const rangeBody =
  * The request body for the media key `--content-type` selects (design 6.6). `alternatives` maps
  * each declared request media key to its `exactBody` or `rangeBody`, each over its unevaluated body
  * effect, whose value type is that key's own; only the chosen one is run, so the others' flag
- * refusals never fire and stdin is read at most once. `foreign` lists, per key, the body flags that
- * do not apply to it: one the operator supplied is a `UsageError` (exit 2) before any alternative
+ * refusals never fire and stdin is read at most once. `foreign` lists, for every key, the body flags
+ * that do not apply to it, none for a key every body flag applies to: one the operator supplied is a `UsageError` (exit 2) before any alternative
  * runs, so no input is dropped silently. Returns the chosen key, the `Content-Type` to send, and
  * the body: one member of `Chosen`. A key the media declaration lists without an alternative is a
  * defect of the generated code, not of the operator.
@@ -1389,7 +1398,7 @@ export const rangeBody =
 export const selectBody = <A extends Choosers<A>>(options: {
 	readonly alternatives: A
 	readonly chosen: Negotiate.MediaChoice
-	readonly foreign?: NoInfer<{ readonly [P in keyof A & string]?: ForeignFlags }>
+	readonly foreign: NoInfer<{ readonly [P in keyof A & string]: ForeignFlags }>
 	readonly media: MediaDeclaration
 }): Effect.Effect<
 	Effect.Success<Returned<A[keyof A & string]>>,
@@ -1408,15 +1417,9 @@ export const selectBody = <A extends Choosers<A>>(options: {
 			)
 		}
 
-		const foreign: { readonly [key: string]: ForeignFlags | undefined } = options.foreign ?? {}
-		const misplaced = Rec.get(foreign, key).pipe(
-			Option.flatMap(Option.fromUndefinedOr),
-			Option.flatMap((flags) =>
-				Option.map(
-					Arr.findFirst(Rec.toEntries(flags), ([, given]) => given),
-					([flag]) => flag
-				)
-			)
+		const misplaced = Option.map(
+			Arr.findFirst(Rec.toEntries(options.foreign[key]), ([, given]) => given),
+			([flag]) => flag
 		)
 
 		if (Option.isSome(misplaced)) {
