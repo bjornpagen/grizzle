@@ -30,7 +30,7 @@ export const cost = costGate(matchedSources, {
 			original:
 				"\t\t\t\t\t\t: SourceShownOf<\n\t\t\t\t\t\t\t\tShownKeysOf<HeadingOf<R>, EvidenceKeys<R>>,\n\t\t\t\t\t\t\t\tHeadingFolds<HeadingOf<R>>,\n\t\t\t\t\t\t\t\tReadsOf<R>\n\t\t\t\t\t\t\t>",
 			replacement:
-				'\t\t\t\t\t\t: Shown<"source", never, ShownKeysOf<HeadingOf<R>, EvidenceKeys<R>>, HeadingFolds<HeadingOf<R>>, ReadsOf<R>>',
+				'\t\t\t\t\t\t: Shown<"source", never, ShownKeysOf<HeadingOf<R>, EvidenceKeys<R>>, HeadingFolds<HeadingOf<R>>, ReadsOf<R>, never>',
 			why: "A query's shown source is written as a reference whose arguments read aliases over the query (ShownOf): the checker defers it, holding the query in its mapper, and each later instantiation of the rule's types instantiates the query again, its schema with it; the query matches' cost grows with the schema."
 		}
 	]

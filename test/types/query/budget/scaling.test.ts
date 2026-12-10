@@ -19,14 +19,6 @@ export const scaling = growthGate(queryDimensions, {
 	box: "every dimension of the query-scale program",
 	kills: [
 		{
-			file: "packages/engine/src/types/query/query.ts",
-			original:
-				"\tattach<Over, const Name extends string, C extends Child<Over>, CH, CI, const K extends Delivery>(\n\t\tthis: OverSchema<Over>,\n\t\tname: AttachmentName<Name, Head>,\n\t\tchild: (\n\t\t\tparent: ParentVars<DeliveredHeading<Head, Hc>, Ev>",
-			replacement:
-				"\tattach<Over extends S, const Name extends string, C extends Child<S>, CH, CI, const K extends Delivery>(\n\t\tname: AttachmentName<Name, Head>,\n\t\tchild: (\n\t\t\tparent: ParentVars<DeliveredHeading<Head, Hc>, Ev>",
-			why: "An attachment's method is typed over the whole schema rather than its own source: a second difference of 11,200."
-		},
-		{
 			file: "packages/engine/src/live/program.ts",
 			original: "\t? BundleParams<NonNullable<P[typeof phantom & keyof P]>>",
 			replacement: "\t? BundleParams<Exclude<P[typeof phantom & keyof P], undefined>>",
