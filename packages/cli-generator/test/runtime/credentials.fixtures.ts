@@ -1880,9 +1880,9 @@ export const actualCalled = (drawn: Call) =>
 			Effect.provideService(Output.Force, false),
 			Effect.provideService(
 				BaseUrl.baseUrlSetting,
-				drawn.base === "server" ? Option.none() : Option.some(baseOf(drawn))
+				drawn.base === "server" ? BaseUrl.derivedBase : BaseUrl.givenBase(baseOf(drawn))
 			),
-			Effect.provideService(BaseUrl.serverSetting, Option.none()),
+			Effect.provideService(BaseUrl.serverSetting, BaseUrl.defaultServer),
 			Effect.provideService(BaseUrl.serverVariableSetting, []),
 			Effect.provideService(Auth.allowCredentialsForBaseUrl, drawn.allow),
 			Effect.exit

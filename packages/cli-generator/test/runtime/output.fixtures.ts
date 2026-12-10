@@ -1068,8 +1068,8 @@ export const targetedIn = (dir: ScratchDir, targeting: Targeting) =>
 					Layer.succeed(OutputPath, Option.some(target)),
 					Layer.succeed(Force, targeting.force),
 					Layer.succeed(dryRunSetting, targeting.dryRun),
-					Layer.succeed(BaseUrl.baseUrlSetting, Option.none()),
-					Layer.succeed(BaseUrl.serverSetting, Option.none()),
+					Layer.succeed(BaseUrl.baseUrlSetting, BaseUrl.derivedBase),
+					Layer.succeed(BaseUrl.serverSetting, BaseUrl.defaultServer),
 					Layer.succeed(BaseUrl.serverVariableSetting, []),
 					Layer.succeed(Auth.allowCredentialsForBaseUrl, false)
 				)

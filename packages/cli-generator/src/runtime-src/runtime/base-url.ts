@@ -75,9 +75,36 @@ export interface ServerVariableAssignment {
 	readonly value: string
 }
 
+/**
+ * The base the operator gave on the command line: none, so `<PREFIX>_BASE_URL` or the servers derive it, or the one
+ * `--base-url` gives.
+ */
+export type BaseChoice =
+	| { readonly _tag: "Derived" }
+	| { readonly _tag: "Given"; readonly baseUrl: string }
+
+/** No `--base-url`: the environment or the servers derive the base. */
+export const derivedBase: BaseChoice = { _tag: "Derived" }
+
+/** The base `--base-url` gives. */
+export const givenBase = (baseUrl: string): BaseChoice => ({ _tag: "Given", baseUrl })
+
+/**
+ * The server the operator named: none, so the table's accepted default stands, or the name or index `--server` gives.
+ */
+export type ServerChoice =
+	| { readonly _tag: "Default" }
+	| { readonly _tag: "Named"; readonly name: string }
+
+/** No `--server`: the accepted default stands. */
+export const defaultServer: ServerChoice = { _tag: "Default" }
+
+/** The server `--server` names, by name or index. */
+export const namedServer = (name: string): ServerChoice => ({ _tag: "Named", name })
+
 export interface SelectionInput {
-	readonly baseUrl: Option.Option<string>
-	readonly server: Option.Option<string>
+	readonly baseUrl: BaseChoice
+	readonly server: ServerChoice
 	readonly serverVariables: readonly ServerVariableAssignment[]
 }
 
@@ -209,8 +236,8 @@ export const select = (
 ): Effect.Effect<Selection, UsageError, Servers> =>
 	Effect.gen(function* choose() {
 		const { envPrefix } = yield* Servers
-		if (Option.isSome(input.baseUrl)) {
-			const baseUrl = yield* validateBaseUrl("--base-url", input.baseUrl.value)
+		if (input.baseUrl._tag === "Given") {
+			const baseUrl = yield* validateBaseUrl("--base-url", input.baseUrl.baseUrl)
 
 			return { baseUrl, provenance: "operator" } as const
 		}
@@ -225,9 +252,10 @@ export const select = (
 			return { baseUrl, provenance: "operator" } as const
 		}
 
-		const server = Option.isSome(input.server)
-			? yield* Effect.asSome(lookupServer(table, input.server.value))
-			: acceptedDefault(table)
+		const server =
+			input.server._tag === "Named"
+				? yield* Effect.asSome(lookupServer(table, input.server.name))
+				: acceptedDefault(table)
 		if (Option.isNone(server)) {
 			return yield* usage("--base-url", "no server is accepted as a default; give a base URL")
 		}
@@ -242,7 +270,8 @@ export const baseUrlSetting = GlobalFlag.Setting("base-url")({
 		Flag.withMetavar("url"),
 		Flag.withDescription("Base URL of the API; overrides the spec's servers"),
 		Flag.mapEffect((raw) => validateBaseUrl("--base-url", raw).pipe(Effect.mapError(asCliError))),
-		Flag.optional
+		Flag.optional,
+		Flag.map(Option.match({ onNone: () => derivedBase, onSome: givenBase }))
 	)
 })
 
@@ -250,7 +279,8 @@ export const serverSetting = GlobalFlag.Setting("server")({
 	flag: Flag.String("server").pipe(
 		Flag.withMetavar("name|index"),
 		Flag.withDescription("Server from the spec to use"),
-		Flag.optional
+		Flag.optional,
+		Flag.map(Option.match({ onNone: () => defaultServer, onSome: namedServer }))
 	)
 })
 

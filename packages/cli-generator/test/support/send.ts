@@ -179,8 +179,13 @@ export const sendIn = (world: SendWorld) =>
 						Option.exists((target) => target.force),
 						Layer.succeed(Output.Force)
 					),
-					Layer.succeed(BaseUrl.baseUrlSetting, Option.none()),
-					Layer.succeed(BaseUrl.serverSetting, world.server),
+					Layer.succeed(BaseUrl.baseUrlSetting, BaseUrl.derivedBase),
+					Layer.succeed(
+						BaseUrl.serverSetting,
+						world.server.pipe(
+							Option.match({ onNone: () => BaseUrl.defaultServer, onSome: BaseUrl.namedServer })
+						)
+					),
 					Layer.succeed(BaseUrl.serverVariableSetting, []),
 					Layer.succeed(Auth.allowCredentialsForBaseUrl, false),
 					Layer.succeed(Client.verboseSetting, world.verbose),
