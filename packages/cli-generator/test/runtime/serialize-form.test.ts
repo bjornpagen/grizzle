@@ -65,7 +65,10 @@ export const formBody = property.explore(formSpace, {
 	check: (_, c: Case<FormFeature>) => (form) =>
 		Effect.gen(function* () {
 			c.noteAll(formFeatures(form))
-			const value = Option.getOrUndefined(form.value)
+			const value = Option.match(form.value, {
+				onNone: () => Serialize.absent,
+				onSome: Serialize.given
+			})
 			const expected = formModel(form)
 			if (form.through === "querystring") {
 				const actual = yield* expanded(

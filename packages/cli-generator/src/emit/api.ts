@@ -165,9 +165,12 @@ const fn = (name: string, args: readonly Expr[]) =>
 
 const strings = (values: readonly string[]) => arr(Arr.map(values, str))
 
-/** The `input` argument's member that holds an `Input` key. */
-const inputMember = (key: string): Effect.Effect<Expr, ApiEmitError> =>
-	Effect.map(memberName(key), (name) => member(ident(fixedIdentifier("input")), name))
+/**
+ * The value the `input` argument supplies under an `Input` key, given or absent (`Serialize.supplied`); the key is a
+ * member name, as its field's is.
+ */
+const inputValue = (key: string): Effect.Effect<Expr, ApiEmitError> =>
+	Effect.as(memberName(key), fn("supplied", [ident(fixedIdentifier("input")), str(key)]))
 
 const optionalOf = (type: TypeExpr) => typeUnion([type, typeKeyword("undefined")])
 
@@ -615,7 +618,7 @@ const querystringParts = (
 			options.push(["properties", properties])
 		}
 
-		const value = yield* inputMember(key)
+		const value = yield* inputValue(key)
 
 		return {
 			call: fn("querystring", [str(parameter.wireName), str(mediaType), value, obj(options)]),
@@ -637,7 +640,7 @@ const contentParts = (planned: PlannedParameter): Effect.Effect<ParameterParts, 
 			return yield* refuse(new UnsupportedParameter(), `${location}:${parameter.wireName}`)
 		}
 
-		const value = yield* inputMember(key)
+		const value = yield* inputValue(key)
 
 		return {
 			call: fn(constructor.writer, [
@@ -670,7 +673,7 @@ const givenInput = (
 	parameter: Parameter,
 	input: ParameterInput
 ): Effect.Effect<StyledInput, ApiEmitError> =>
-	Effect.map(inputMember(key), (value) => ({
+	Effect.map(inputValue(key), (value) => ({
 		input: { field: parameterField(key, parameter, inputType(input)), kind: "given" },
 		value
 	}))
@@ -679,7 +682,10 @@ const givenInput = (
 const styledInput = (planned: PlannedParameter): Effect.Effect<StyledInput, ApiEmitError> => {
 	switch (planned._tag) {
 		case "Constant": {
-			return Effect.succeed({ input: { kind: "constant" }, value: constantExpr(planned.value) })
+			return Effect.succeed({
+				input: { kind: "constant" },
+				value: fn("given", [constantExpr(planned.value)])
+			})
 		}
 		case "Positional": {
 			return givenInput(planned.key, planned.parameter, planned.positional.input)
@@ -1542,7 +1548,7 @@ const nestedForm = (nested: NestedParts): Expr =>
 	])
 
 /**
- * One alternative's encoder (design 4.5, 6.3). A form body is its JSON value, or `undefined` for
+ * One alternative's encoder (design 4.5, 6.3). A form body is its JSON value given, or absent for
  * no body input, encoded by `Serialize.urlEncoded` over the schema's properties in document order;
  * a form alternative with refused fields passes its operation's `media` declaration's `refused`
  * list, the one list `--describe` also reads (design 8.5 rule 6). A positional multipart body is
@@ -1572,7 +1578,7 @@ const encoderOf = (
 			return Option.some<Encoder>({
 				declarations: [],
 				encode: (value, contentType) => fn("urlEncoded", [contentType, value, options]),
-				type: optionalOf(jsonType),
+				type: typeApply(fixedIdentifier("Serialize"), [fixedMemberName("Supplied")], [jsonType]),
 				typed: true
 			})
 		}

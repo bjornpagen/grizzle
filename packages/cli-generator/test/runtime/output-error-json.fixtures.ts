@@ -144,7 +144,12 @@ const actionOf = (step: Step) =>
 				body: Serialize.noBody,
 				cookies: [],
 				headers: step.sent.idempotencyKey
-					? [Serialize.header("Idempotency-Key", "k-1", { explode: false, required: false })]
+					? [
+							Serialize.header("Idempotency-Key", Serialize.given("k-1"), {
+								explode: false,
+								required: false
+							})
+						]
 					: [],
 				path: Serialize.path("/users", []),
 				query: []

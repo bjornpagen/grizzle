@@ -184,11 +184,11 @@ const leafValue: Gen<LeafValue> = weighted<LeafValue>([
 /** A header a chosen part carries: a token name, plain or absent or unsafe values. */
 const partHeader: Gen<HeaderCase> = (source) => ({
 	name: element(["X-Checksum", "X-Trace", "X-Tags"])(source),
-	value: weighted<Nested>([
-		[3, constant("9f86d0")],
-		[1, constant(undefined)],
-		[1, constant(["a", "b"])],
-		[1, constant("a\r\nb")]
+	value: weighted<Serialize.Supplied<Nested>>([
+		[3, constant(Serialize.given("9f86d0"))],
+		[1, constant(Serialize.absent)],
+		[1, constant(Serialize.given(["a", "b"]))],
+		[1, constant(Serialize.given("a\r\nb"))]
 	])(source),
 	explode: false,
 	required: false
@@ -728,7 +728,8 @@ export const formDataFeatures = (form: FormDataCase): ReadonlyArray<FormDataFeat
 				Arr.some(
 					sentRules,
 					([, rule]) =>
-						rule.kind === "chosen" && Arr.some(rule.headers, (header) => header.value !== undefined)
+						rule.kind === "chosen" &&
+						Arr.some(rule.headers, (header) => header.value._tag === "Given")
 				)
 		],
 		[
@@ -850,7 +851,7 @@ export const formDataSpace = steeredAt(formDataDrawn, {
 					headers: [
 						{
 							name: "X-Trace",
-							value: element(["trace-1", "a b", "0"])(source),
+							value: Serialize.given(element(["trace-1", "a b", "0"])(source)),
 							explode: false,
 							required: false
 						}
@@ -872,7 +873,7 @@ export const formDataSpace = steeredAt(formDataDrawn, {
 					headers: [
 						{
 							name: "X-Trace",
-							value: element(["a\r\nb", "a\nb", "\u0000"])(source),
+							value: Serialize.given(element(["a\r\nb", "a\nb", "\u0000"])(source)),
 							explode: false,
 							required: false
 						}

@@ -1070,8 +1070,10 @@ export const observed = (dir: ScratchDir, drawn: Merge, entry: "merge" | "struct
 							? Effect.map(Effect.fromNullishOr(utf8Text(body.body)), Option.some<string>)
 							: Effect.succeed(Option.none<string>())
 					)
-				: Effect.map(Input.structuredBody(options), (value) =>
-						Option.map(Option.fromNullishOr(value), Input.jsonText)
+				: Effect.map(Input.structuredBody(options), (supply) =>
+						supply._tag === "Absent"
+							? Option.none<string>()
+							: Option.some(Input.jsonText(supply.value))
 					)
 		const exit = yield* read.pipe(
 			Effect.provideService(

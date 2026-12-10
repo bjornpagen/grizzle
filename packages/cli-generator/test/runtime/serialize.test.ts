@@ -280,8 +280,8 @@ export const queryExpansion = property.explore(querySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: "\t\t\t: Arr.filter(Rec.toEntries(value), ([, member]) => member !== undefined)",
-			replacement: "\t\t\t: Arr.filter(Rec.toEntries(value), ([, member]) => false)",
+			original: "\t\t\t: Rec.toEntries(value)\n\t\tconst leaves",
+			replacement: "\t\t\t: []\n\t\tconst leaves",
 			why: "The bracket convention drops every object member, so a bracketed object sends nothing; the property fails (CATCH's evidence, mutant ffa07913bd)."
 		}
 	]
@@ -435,7 +435,10 @@ export const contentParameters = property.explore(contentSpace, {
 	check: (_, c: Case<ContentFeature>) => (parameter) =>
 		Effect.gen(function* () {
 			c.noteAll(contentFeatures(parameter))
-			const value = Option.getOrUndefined(parameter.value)
+			const value = Option.match(parameter.value, {
+				onNone: () => Serialize.absent,
+				onSome: Serialize.given
+			})
 			const options = { required: parameter.required }
 			const built = {
 				query: () =>
@@ -467,18 +470,18 @@ export const contentParameters = property.explore(contentSpace, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
-				'\texpand: Effect.gen(function* headerContentExpansion() {\n\t\tif (!headerToken.test(name)) {\n\t\t\treturn yield* refuse("a header parameter has a name that is not an RFC 9110 token")\n\t\t}\n\n\t\tif (value === undefined) {',
+				'\texpand: Effect.gen(function* headerContentExpansion() {\n\t\tif (!headerToken.test(name)) {\n\t\t\treturn yield* refuse("a header parameter has a name that is not an RFC 9110 token")\n\t\t}\n\n\t\tif (supply._tag === "Absent") {',
 			replacement:
-				"\texpand: Effect.gen(function* headerContentExpansion() {\n\t\t{}\n\n\t\tif (value === undefined) {",
+				'\texpand: Effect.gen(function* headerContentExpansion() {\n\t\t{}\n\n\t\tif (supply._tag === "Absent") {',
 			why: "A header content parameter whose name is no token is sent; the property fails (CATCH's evidence, mutant 43628eae5e)."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
-				'\t\t\treturn yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")\n\t\t}\n\n\t\tif (value === undefined) {\n\t\t\treturn yield* absentValue(name, options)\n\t\t}\n',
+				'\t\t\treturn yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")\n\t\t}\n\n\t\tif (supply._tag === "Absent") {\n\t\t\treturn yield* absentValue(name, options)\n\t\t}\n\n\t\tconst text = yield* contentText(name, mediaType, supply.value)',
 			replacement:
-				'\t\t\treturn yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")\n\t\t}\n\n\t\tif (value !== undefined) {\n\t\t\treturn yield* absentValue(name, options)\n\t\t}\n',
-			why: "A present cookie content value is read as absent and an absent one runs on into the codec; the property fails (CATCH's evidence, mutant b1506d168f)."
+				'\t\t\treturn yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")\n\t\t}\n\n\t\tif (supply._tag === "Given") {\n\t\t\treturn yield* absentValue(name, options)\n\t\t}\n\n\t\tconst text = yield* contentText(name, mediaType, new JsonNull())',
+			why: "A given cookie content value is read as absent and an absent one runs on into the codec as null; the property fails (CATCH's evidence, mutant b1506d168f)."
 		}
 	]
 })
@@ -664,7 +667,7 @@ export const requestBody = property.explore(bodySpace, {
 /** The body each key of a chosen-codec case's table takes. */
 type TableBodies = {
 	"application/json": Serialize.Body
-	"application/x-www-form-urlencoded": Serialize.Json | undefined
+	"application/x-www-form-urlencoded": Serialize.Supplied<Serialize.Json>
 	"image/*": Serialize.Body
 	"multipart/form-data": Serialize.FormFields
 }
@@ -725,7 +728,7 @@ const chosenOf = (
 				alone: table[chosen.key](chosen.body, chosen.contentType)
 			}
 		case "application/x-www-form-urlencoded": {
-			const body = { name: chosen.body.name, tags: chosen.body.tags }
+			const body = Serialize.given({ name: chosen.body.name, tags: chosen.body.tags })
 			return {
 				choice: { key: chosen.key, contentType: chosen.contentType, body },
 				alone: table[chosen.key](body, chosen.contentType)

@@ -95,7 +95,7 @@ const spec = jsonText({
 						"application/json": { schema: { $ref: "#/components/schemas/Message" } },
 						"application/x-www-form-urlencoded": {
 							schema: { $ref: "#/components/schemas/Message" },
-							encoding: { tags: { explode: false } }
+							encoding: { tags: { explode: false }, ids: { style: "form" } }
 						},
 						"multipart/form-data": {
 							schema: { $ref: "#/components/schemas/MessageParts" },
@@ -415,7 +415,10 @@ const messageJson = (given: MessageFields): Json =>
 		])
 	)
 
-/** The pairs a message's fields make under its form's Encoding: tags joined with commas, each id its own pair. */
+/**
+ * The pairs a message's fields make under its form's Encoding: tags joined with commas, each id its own pair, as style
+ * form explodes where its Encoding states no explode.
+ */
 const messagePairs = (given: MessageFields): ReadonlyArray<readonly [string, string]> =>
 	Arr.flatten<ReadonlyArray<ReadonlyArray<readonly [string, string]>>>([
 		Option.match(given.content, { onNone: () => [], onSome: (value) => [["content", value]] }),

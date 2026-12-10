@@ -5,8 +5,8 @@
  *
  * - Bodies: a message posted as JSON, by default or named, as a form or as multipart; an upload whose multipart
  *   alternative is listed before JSON, posted by default; and events sent as NDJSON from stdin. Fields of URL-safe text:
- *   the message's text, its tags (a form field the Encoding Object joins with commas) and its ids (repeated pairs), the
- *   multipart file's bytes. Oracles: the media type's own reading of the body: JSON parsed to the fields given, form
+ *   the message's text, its tags (a form field the Encoding Object joins with commas) and its ids (repeated pairs, as
+ *   style form with no stated explode sends them), the multipart file's bytes. Oracles: the media type's own reading of the body: JSON parsed to the fields given, form
  *   pairs in schema order under the Encoding rules, multipart parts by name with each part's content type and the
  *   file's name and bytes, NDJSON byte for byte and chunked.
  * - Faults, planted one per run: a part flag under the JSON default, the flag of a part's list header under the JSON
@@ -107,6 +107,12 @@ export const bodyAlternatives = property.explore(cases, {
 			replacement:
 				'\t\tentries.push([\n\t\t\tflag.name,\n\t\t\tsource._tag === "Body" ? gaveFlag(flag) : fn("Option.isSome", flagValue(flag.identifier))\n\t\t])',
 			why: "A part option flag's presence is read as an Option whatever its cardinality, as before cligen.1 #2, so the messages CLI, whose file part's list header flag repeats, fails tsc; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/api.ts",
+			original: '\t\t\t\t["explode", bool(serialization.explode ?? style === "form")],',
+			replacement: '\t\t\t\t["explode", bool(serialization.explode ?? false)],',
+			why: "A form property whose Encoding states style form and no explode is joined with commas where form explodes by default, so the ids of a message as a form leave as one pair; the property fails at ids repeated."
 		}
 	]
 })

@@ -17,10 +17,12 @@ import {
 	JsonNull,
 	JsonNumber,
 	isJsonNumberText,
+	absent,
+	given,
 	isJsonObject,
 	jsonText as writeJson
 } from "#runtime/input.ts"
-import type { Chosen, SentType } from "#runtime/input.ts"
+import type { Chosen, SentType, Supplied } from "#runtime/input.ts"
 import * as Multipart from "#runtime/multipart.ts"
 import type { MediaDeclaration } from "#runtime/negotiate.ts"
 import type { ReadIssue, Reader } from "#runtime/read.ts"
@@ -30,10 +32,24 @@ import { isJsonFamily, mediaEssence } from "#runtime/sequential.ts"
 /**
  * A value with a text form, or none. Integers outside the safe range arrive as digit strings and
  * are sent as given; a `JsonNumber` is a number sent as its digit text, never through a JS number.
- * `undefined` is an absent value and `JsonNull` a JSON `null`: both are RFC 6570 undefined, but an
- * absent member is omitted where a `null` one is refused.
+ * `JsonNull` is a JSON `null`, RFC 6570 undefined: a `null` value sends nothing and a `null` member
+ * or item is refused. A value the caller left out is `Supplied`'s `Absent`, never a scalar.
  */
-export type Scalar = string | number | boolean | JsonNull | undefined | JsonNumber
+export type Scalar = string | number | boolean | JsonNull | JsonNumber
+
+export type { Supplied } from "#runtime/input.ts"
+
+export { absent, given } from "#runtime/input.ts"
+
+/**
+ * The value an `Input` record holds under `key`: given, or absent when the record leaves the key out, as a generated
+ * builder's optional parameter may.
+ */
+export const supplied = <I, K extends keyof I>(input: I, key: K): Supplied<NonNullable<I[K]>> => {
+	const value = input[key]
+
+	return Predicate.isNotNullish(value) ? given(value) : absent
+}
 
 /**
  * A parameter value: a scalar, an array of scalars, or an object with scalar members. Deeper
@@ -113,7 +129,7 @@ const scalarText = (name: string, value: Scalar): Effect.Effect<string | undefin
 		return Effect.succeed(String(value))
 	}
 
-	if (value === undefined || value instanceof JsonNull) {
+	if (value instanceof JsonNull) {
 		return Effect.undefined
 	}
 
@@ -121,7 +137,7 @@ const scalarText = (name: string, value: Scalar): Effect.Effect<string | undefin
 }
 
 /**
- * An array item or an object member that is itself undefined has no place in a list.
+ * An array item or an object member that is itself `null` has no place in a list.
  */
 const itemText = (name: string, value: Scalar): Effect.Effect<string, UsageError> =>
 	Effect.filterOrElse(scalarText(name, value), Predicate.isNotUndefined, () =>
@@ -129,9 +145,8 @@ const itemText = (name: string, value: Scalar): Effect.Effect<string, UsageError
 	)
 
 const memberTexts = (name: string, value: { readonly [member: string]: Scalar }) =>
-	Effect.forEach(
-		Arr.filter(Rec.toEntries(value), ([, member]) => member !== undefined),
-		([key, member]) => Effect.zip(itemText(name, key), itemText(name, member))
+	Effect.forEach(Rec.toEntries(value), ([key, member]) =>
+		Effect.zip(itemText(name, key), itemText(name, member))
 	)
 
 const isList = (value: Value): value is readonly Scalar[] => Arr.isArray<Value>(value)
@@ -178,9 +193,8 @@ const describe = (name: string, value: Value): Effect.Effect<Text | undefined, U
 
 /**
  * Type to text (design 6.1): numbers as shortest JSON text, booleans as `true` and `false`.
- * `null`, undefined, an empty array and an empty object are RFC 6570 undefined, which a required
- * parameter refuses. A member that is undefined is omitted, a `null` member and a `null` or
- * undefined item are refused. A lone surrogate is refused everywhere, so no later encoding path
+ * `null`, an empty array and an empty object are RFC 6570 undefined, which a required parameter
+ * refuses. A `null` member and a `null` item are refused. A lone surrogate is refused everywhere, so no later encoding path
  * sees one.
  */
 export const toText = (
@@ -401,13 +415,17 @@ const compose = (
  */
 const styled =
 	(style: PathStyle) =>
-	(name: string, value: Nested, options: PathOptions): PathParameter => ({
+	(name: string, value: Supplied<Nested>, options: PathOptions): PathParameter => ({
 		expand: Effect.gen(function* styleExpansion() {
 			if (style === "matrix" && loneSurrogate.test(name)) {
 				return yield* refuse("a matrix parameter has a name with no UTF-8 form")
 			}
 
-			const flatValue = yield* flatOf(name, value)
+			if (value._tag === "Absent") {
+				return yield* refuse(`parameter ${name} is required and has no value`)
+			}
+
+			const flatValue = yield* flatOf(name, value.value)
 			const text = yield* toText(name, flatValue, true)
 
 			if (text === undefined) {
@@ -680,9 +698,8 @@ const composePairs = (
 type Leaf = readonly [keys: readonly string[], text: string]
 
 /**
- * Every leaf below `value` with its path of member names and indexes, in document order. An
- * undefined member is omitted, as in the one-level form; a `null` member, an undefined or `null`
- * item and a lone surrogate are refused. The walk is an Effect, whose fiber keeps its own stack, so a value as deep as
+ * Every leaf below `value` with its path of member names and indexes, in document order. A `null`
+ * member, a `null` item and a lone surrogate are refused. The walk is an Effect, whose fiber keeps its own stack, so a value as deep as
  * the operator gives it is walked.
  */
 const bracketLeaves = (
@@ -699,7 +716,7 @@ const bracketLeaves = (
 
 		const children: readonly (readonly [string, Nested])[] = isNestedList(value)
 			? Arr.map(value, (item, index) => [String(index), item] as const)
-			: Arr.filter(Rec.toEntries(value), ([, member]) => member !== undefined)
+			: Rec.toEntries(value)
 		const leaves: Leaf[] = []
 
 		for (const [key, child] of children) {
@@ -730,7 +747,7 @@ const bracketPairs = (
 ): Effect.Effect<readonly string[] | undefined, UsageError> =>
 	Effect.gen(function* bracketExpansion() {
 		if (isScalar(value)) {
-			return value === undefined || value instanceof JsonNull
+			return value instanceof JsonNull
 				? undefined
 				: yield* refuse(`parameter ${name} is not an object or array, which brackets require`)
 		}
@@ -782,12 +799,17 @@ const absentValue = (
 
 const queryStyled =
 	(style: QueryStyle) =>
-	(name: string, value: Nested, options: QueryOptions): QueryParameter => ({
+	(name: string, supply: Supplied<Nested>, options: QueryOptions): QueryParameter => ({
 		expand: Effect.gen(function* queryExpansion() {
 			if (loneSurrogate.test(name)) {
 				return yield* refuse(`parameter ${name} has a name with no UTF-8 form`)
 			}
 
+			if (supply._tag === "Absent") {
+				return yield* absentValue(name, options)
+			}
+
+			const { value } = supply
 			if (bracketed(style, value, options.brackets, options.scalars)) {
 				const pairs = yield* bracketPairs(name, value, queryCodec(options.allowReserved))
 
@@ -823,7 +845,11 @@ const queryStyled =
 		style
 	})
 
-type QueryExpansion = (name: string, value: Nested, options: QueryOptions) => QueryParameter
+type QueryExpansion = (
+	name: string,
+	value: Supplied<Nested>,
+	options: QueryOptions
+) => QueryParameter
 
 /**
  * Query `form`: RFC 6570 `{?name}` and `{?name*}`.
@@ -911,13 +937,21 @@ const headerAmbiguity = (text: Text, explode: boolean): readonly string[] => {
 /**
  * Header `simple` (RFC 6570 `{name}`, `{name*}`) with no percent-encoding in any line.
  */
-export const header = (name: string, value: Nested, options: HeaderOptions): HeaderParameter => ({
+export const header = (
+	name: string,
+	value: Supplied<Nested>,
+	options: HeaderOptions
+): HeaderParameter => ({
 	expand: Effect.gen(function* headerExpansion() {
 		if (!headerToken.test(name)) {
 			return yield* refuse("a header parameter has a name that is not an RFC 9110 token")
 		}
 
-		const flatValue = yield* flatOf(name, value)
+		if (value._tag === "Absent") {
+			return yield* absentValue(name, options)
+		}
+
+		const flatValue = yield* flatOf(name, value.value)
 		const text = yield* toText(name, flatValue, options.required)
 
 		if (text === undefined) {
@@ -999,7 +1033,11 @@ const composeCookie = (name: string, text: Text, explode: boolean): string => {
  * incorrect"). 3.2 `cookie` sends the text as given and refuses a value outside `cookie-octet`. 3.2
  * refuses `explode: false`, and `cookie` exists only on 3.2.
  */
-export const cookie = (name: string, value: Nested, options: CookieOptions): CookieParameter => ({
+export const cookie = (
+	name: string,
+	value: Supplied<Nested>,
+	options: CookieOptions
+): CookieParameter => ({
 	expand: Effect.gen(function* cookieExpansion() {
 		if (!headerToken.test(name)) {
 			return yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")
@@ -1013,7 +1051,11 @@ export const cookie = (name: string, value: Nested, options: CookieOptions): Coo
 			return yield* refuse(`parameter ${name} sets explode false, which 3.2 forbids for a cookie`)
 		}
 
-		const flatValue = yield* flatOf(name, value)
+		if (value._tag === "Absent") {
+			return yield* absentValue(name, options)
+		}
+
+		const flatValue = yield* flatOf(name, value.value)
 		const text = yield* toText(name, flatValue, options.required)
 
 		if (text === undefined) {
@@ -2213,35 +2255,35 @@ const guardedText = (value: JsonObject, mediaType: string, options: UrlEncodedBo
 		return text
 	})
 
-const urlEncodedOf = (mediaType: string, value: Json | undefined, options: UrlEncodedBodyOptions) =>
+const urlEncodedOf = (mediaType: string, supply: Supplied<Json>, options: UrlEncodedBodyOptions) =>
 	Effect.gen(function* urlEncodedEvaluation() {
 		if (mediaType === "" || unsafeHeaderText(mediaType)) {
 			return yield* refuse("the request media type is not a valid header value")
 		}
 
-		if (value === undefined) {
+		if (supply._tag === "Absent") {
 			return options.required ? HttpBody.text("", mediaType) : HttpBody.empty
 		}
 
-		if (!isJsonObject(value)) {
+		if (!isJsonObject(supply.value)) {
 			return yield* refuse("a form-urlencoded body must be an object")
 		}
 
-		const text = yield* guardedText(value, mediaType, options)
+		const text = yield* guardedText(supply.value, mediaType, options)
 
 		return HttpBody.text(text, mediaType)
 	})
 
 /**
  * A form-urlencoded body for `mediaType`, encoded by `urlEncode` (design 4.5 body presence).
- * `value` is `undefined` when the caller has no body input at all: then a required body is empty
- * text under `mediaType` and an optional one is no body. Present input is always sent under
- * `mediaType`, even when it yields no pair (`--body '{}'` sends empty text, as the JSON path sends
- * `{}`). An emitter (m2-em7) passes `undefined` for absent input, never `{}`.
+ * `value` is absent when the caller has no body input at all: then a required body is empty text
+ * under `mediaType` and an optional one is no body. Given input is always sent under `mediaType`,
+ * even when it yields no pair (`--body '{}'` sends empty text, as the JSON path sends `{}`). An
+ * emitter (m2-em7) passes absent input as `absent`, never `{}`.
  */
 export const urlEncoded = (
 	mediaType: string,
-	value: Json | undefined,
+	value: Supplied<Json>,
 	options: UrlEncodedBodyOptions
 ): RequestBody => ({
 	_tag: "Declared",
@@ -2288,19 +2330,21 @@ const contentText = (name: string, mediaType: string, value: Json) =>
  * A `querystring` parameter (3.2): its value is the whole query string after `?`, so `request`
  * appends it as the only query part. `application/x-www-form-urlencoded` content goes through
  * `urlEncode` and is not encoded again; any other media type is serialized by its codec and then
- * percent-encoded once. `value` is `undefined` when the caller gave none: an optional parameter
+ * percent-encoded once. `supply` is absent when the caller gave none: an optional parameter
  * then sends nothing and a required one is refused. Present input that yields no text adds no `?`.
  */
 export const querystring = (
 	name: string,
 	mediaType: string,
-	value: Json | undefined,
+	supply: Supplied<Json>,
 	options: QuerystringOptions
 ): QueryParameter => ({
 	expand: Effect.gen(function* querystringExpansion() {
-		if (value === undefined) {
+		if (supply._tag === "Absent") {
 			return yield* absentValue(name, options)
 		}
+
+		const { value } = supply
 
 		if (isFormMedia(mediaType)) {
 			if (!isJsonObject(value)) {
@@ -2322,12 +2366,12 @@ export const querystring = (
 
 /**
  * Query `content` (PRM-23): `name=` and the codec's text, both percent-encoded outside unreserved.
- * `value` is `undefined` when the caller gave none, as for `querystring`.
+ * `supply` is absent when the caller gave none, as for `querystring`.
  */
 export const queryContent = (
 	name: string,
 	mediaType: string,
-	value: Json | undefined,
+	supply: Supplied<Json>,
 	options: ContentOptions
 ): QueryParameter => ({
 	expand: Effect.gen(function* queryContentExpansion() {
@@ -2335,11 +2379,11 @@ export const queryContent = (
 			return yield* refuse(`parameter ${name} has a name with no UTF-8 form`)
 		}
 
-		if (value === undefined) {
+		if (supply._tag === "Absent") {
 			return yield* absentValue(name, options)
 		}
 
-		const text = yield* contentText(name, mediaType, value)
+		const text = yield* contentText(name, mediaType, supply.value)
 
 		return sentText(`${encodeUnreserved(name)}=${encodeUnreserved(text)}`)
 	}),
@@ -2349,12 +2393,12 @@ export const queryContent = (
 
 /**
  * Header `content` (PRM-24): the codec's text sent as is, one opaque value, so it has no delimiter
- * to check; text no header line can carry unchanged is refused. `value` is as for `queryContent`.
+ * to check; text no header line can carry unchanged is refused. `supply` is as for `queryContent`.
  */
 export const headerContent = (
 	name: string,
 	mediaType: string,
-	value: Json | undefined,
+	supply: Supplied<Json>,
 	options: ContentOptions
 ): HeaderParameter => ({
 	expand: Effect.gen(function* headerContentExpansion() {
@@ -2362,11 +2406,11 @@ export const headerContent = (
 			return yield* refuse("a header parameter has a name that is not an RFC 9110 token")
 		}
 
-		if (value === undefined) {
+		if (supply._tag === "Absent") {
 			return yield* absentValue(name, options)
 		}
 
-		const text = yield* contentText(name, mediaType, value)
+		const text = yield* contentText(name, mediaType, supply.value)
 
 		return unsafeHeaderText(text)
 			? yield* refuse(`header ${name} holds a value no header line can carry unchanged`)
@@ -2379,12 +2423,12 @@ export const headerContent = (
 /**
  * Cookie `content` (PRM-24): `name=` and the codec's text sent as is. Text outside RFC 6265
  * `cookie-octet` is refused, so JSON content, with its quotes and commas, is refused: quoting and
- * escaping are the caller's (OAS Appendix D). `value` is as for `queryContent`.
+ * escaping are the caller's (OAS Appendix D). `supply` is as for `queryContent`.
  */
 export const cookieContent = (
 	name: string,
 	mediaType: string,
-	value: Json | undefined,
+	supply: Supplied<Json>,
 	options: ContentOptions
 ): CookieParameter => ({
 	expand: Effect.gen(function* cookieContentExpansion() {
@@ -2392,11 +2436,11 @@ export const cookieContent = (
 			return yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")
 		}
 
-		if (value === undefined) {
+		if (supply._tag === "Absent") {
 			return yield* absentValue(name, options)
 		}
 
-		const text = yield* contentText(name, mediaType, value)
+		const text = yield* contentText(name, mediaType, supply.value)
 
 		return cookieOctets.test(text)
 			? sentText(cookieAssignment(name, text))

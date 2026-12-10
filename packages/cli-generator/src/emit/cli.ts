@@ -1111,9 +1111,23 @@ const gaveFlag = (flag: PlannedFlag): Expr => {
 }
 
 /**
+ * A single flag's value as a serializer takes it: given, or absent where the operator gave none.
+ */
+const suppliedFlag = (raw: Expr): Expr =>
+	fn(
+		"Option.match",
+		raw,
+		obj([
+			["onNone", arrow([], path("Serialize.absent"))],
+			["onSome", path("Serialize.given")]
+		])
+	)
+
+/**
  * One part header's value as a header parameter (ENC-03, HDR-01), serialized by its style or
  * content as a header parameter is, and never required on its own: `Input.partOptions` settles
- * whether the sent part needs it. An array header's flag repeats, and its list is the value.
+ * whether the sent part needs it. An array header's flag repeats, and its list, empty when absent,
+ * is the value given.
  */
 const headerValue = (entry: PartHeader): Expr => {
 	const { flag, header } = entry
@@ -1124,7 +1138,7 @@ const headerValue = (entry: PartHeader): Expr => {
 			"Serialize.headerContent",
 			str(header.name),
 			str(serialization.mediaType),
-			fn("Option.getOrUndefined", raw),
+			suppliedFlag(raw),
 			obj([["required", bool(false)]])
 		)
 	}
@@ -1137,7 +1151,7 @@ const headerValue = (entry: PartHeader): Expr => {
 	return fn(
 		"Serialize.header",
 		str(header.name),
-		repeats(flag) ? raw : fn("Option.getOrUndefined", raw),
+		repeats(flag) ? fn("Serialize.given", raw) : suppliedFlag(raw),
 		options
 	)
 }

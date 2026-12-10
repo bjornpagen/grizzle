@@ -34,8 +34,8 @@ import {
 } from "effect"
 import type { HttpBody } from "effect/http"
 import type { UsageError } from "#runtime-src/domain/errors.ts"
-import { JsonNull, JsonNumber, jsonNull } from "#runtime-src/runtime/input.ts"
-import type { Expansion, Json, Nested, Scalar } from "#runtime-src/runtime/serialize.ts"
+import { JsonNull, JsonNumber, absent, given, jsonNull } from "#runtime-src/runtime/input.ts"
+import type { Expansion, Json, Nested, Scalar, Supplied } from "#runtime-src/runtime/serialize.ts"
 
 /** A model's reading: the value, or a refusal (a value the serializer cannot send and must refuse with a `UsageError`). */
 export type Read<A> = Result.Result<A, "refused">
@@ -191,13 +191,12 @@ export const number: Gen<number> = oneOf([int(-1000, 1000), element(NUMBERS)])
 /** A number kept as its digit text. */
 const jsonNumber: Gen<JsonNumber> = map(element(DIGITS), (digits) => new JsonNumber(digits))
 
-/** A scalar of a parameter's value: text above all, then numbers, booleans, both absences and digit texts. */
+/** A scalar of a parameter's value: text above all, then numbers, booleans, `null` and digit texts. */
 const scalar: Gen<Scalar> = weighted<Scalar>([
 	[8, text],
 	[2, number],
 	[1, boolean],
 	[1, constant(jsonNull)],
-	[1, constant(undefined)],
 	[2, jsonNumber]
 ])
 
@@ -234,11 +233,19 @@ const nestedValue: Gen<Nested> = (source) => {
 	return level(3)(source)
 }
 
-/** A parameter's value: one level deep most often, nested deeper now and then. */
-const parameterValue: Gen<Nested> = weighted([
-	[4, flatValue],
-	[1, nestedValue]
+/** A parameter's value: given one level deep most often, nested deeper now and then, and absent now and then. */
+const parameterValue: Gen<Supplied<Nested>> = weighted<Supplied<Nested>>([
+	[8, map(flatValue, given)],
+	[2, map(nestedValue, given)],
+	[1, constant(absent)]
 ])
+
+/**
+ * The value a parameter's model reads: an absent value sends what a `null` one does, nothing for an optional parameter
+ * and a refusal for a required one.
+ */
+const valueOf = (supply: Supplied<Nested>): Nested =>
+	supply._tag === "Absent" ? jsonNull : supply.value
 
 /** A JSON scalar of a body or content value, a digit text among them. */
 export const jsonScalar: Gen<Json> = weighted<Json>([
@@ -286,12 +293,12 @@ const jsonNumberGrammar = regex("^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[
 /** Whether a digit text is a JSON number (RFC 8259 section 6). */
 const isNumberText = (digits: string): boolean => jsonNumberGrammar.test(digits)
 
-/** A scalar's text by the type-to-text rule (design 6.1), none for an absence, or its refusal. */
+/** A scalar's text by the type-to-text rule (design 6.1), none for `null`, or its refusal. */
 const scalarText = (value: Scalar): Read<Option.Option<string>> => {
 	if (value instanceof JsonNumber) {
 		return isNumberText(value.text) ? Result.succeed(Option.some(value.text)) : refused
 	}
-	if (value === undefined || value instanceof JsonNull) {
+	if (value instanceof JsonNull) {
 		return Result.succeed(Option.none())
 	}
 	if (Predicate.isString(value)) {
@@ -303,7 +310,7 @@ const scalarText = (value: Scalar): Read<Option.Option<string>> => {
 	return Result.succeed(Option.some(String(value)))
 }
 
-/** A list item's or member's text: an absence there is refused, as is anything a scalar refuses. */
+/** A list item's or member's text: `null` there is refused, as is anything a scalar refuses. */
 export const itemText = (value: Scalar): Read<string> =>
 	Result.flatMap(scalarText(value), (read) =>
 		Option.match(read, { onNone: (): Read<string> => refused, onSome: Result.succeed })
@@ -311,10 +318,7 @@ export const itemText = (value: Scalar): Read<string> =>
 
 /** Whether a value is a scalar, not a list or an object. */
 export const isScalar = (value: Nested): value is Scalar =>
-	value === undefined ||
-	value instanceof JsonNumber ||
-	value instanceof JsonNull ||
-	!Predicate.isObjectOrArray(value)
+	value instanceof JsonNumber || value instanceof JsonNull || !Predicate.isObjectOrArray(value)
 
 /** Whether a value is a list. */
 const isList = (value: Nested): value is ReadonlyArray<Nested> => Arr.isArray<Nested>(value)
@@ -395,13 +399,8 @@ const textsOf = (value: Nested): Read<Option.Option<Texts>> =>
 					)
 				: Result.map(
 						Result.all(
-							Arr.map(
-								Arr.filter(membersOf(value), ([, member]) => member !== undefined),
-								([key, member]) =>
-									Result.all([
-										itemText(key),
-										isScalar(member) ? itemText(member) : refused
-									] as const)
+							Arr.map(membersOf(value), ([key, member]) =>
+								Result.all([itemText(key), isScalar(member) ? itemText(member) : refused] as const)
 							)
 						),
 						(pairs): Option.Option<Texts> =>
@@ -517,7 +516,7 @@ type PathStyle = "simple" | "label" | "matrix"
 type PathParameterCase = Readonly<{
 	style: PathStyle
 	name: string
-	value: Nested
+	value: Supplied<Nested>
 	explode: boolean
 	allowReserved: boolean
 }>
@@ -552,10 +551,13 @@ const clashes = (texts: Texts, delimiters: ReadonlyArray<string>): boolean =>
  * strictly.
  */
 export const pathParameterModel = (parameter: PathParameterCase): Read<string> => {
-	if ((parameter.style === "matrix" && holdsLone(parameter.name)) || !isFlat(parameter.value)) {
+	if (
+		(parameter.style === "matrix" && holdsLone(parameter.name)) ||
+		!isFlat(valueOf(parameter.value))
+	) {
 		return refused
 	}
-	return Result.flatMap(textsOf(parameter.value), (read) =>
+	return Result.flatMap(textsOf(valueOf(parameter.value)), (read) =>
 		Option.match(read, {
 			onNone: (): Read<string> => refused,
 			onSome: (texts): Read<string> =>
@@ -658,7 +660,7 @@ export type QueryStyle = "form" | "spaceDelimited" | "pipeDelimited" | "deepObje
 type QueryCase = Readonly<{
 	style: QueryStyle
 	name: string
-	value: Nested
+	value: Supplied<Nested>
 	explode: boolean
 	allowReserved: boolean
 	required: boolean
@@ -721,7 +723,7 @@ const leavesOf = (value: Nested, keys: ReadonlyArray<string>): Read<ReadonlyArra
 			Arr.map(items, (item, index) => [Result.succeed(String(index)), item] as const),
 		onNone: () =>
 			Arr.map(
-				Arr.filter(membersOf(value), ([, member]) => member !== undefined),
+				membersOf(value),
 				([key, member]) => [bracketCharacter.test(key) ? refused : itemText(key), member] as const
 			)
 	})
@@ -749,9 +751,7 @@ const bracketModel = (
 	codec: PairCodec
 ): Read<Option.Option<Styled>> => {
 	if (isScalar(value)) {
-		return value === undefined || value instanceof JsonNull
-			? Result.succeed(Option.none())
-			: refused
+		return value instanceof JsonNull ? Result.succeed(Option.none()) : refused
 	}
 	return Result.flatMap(leavesOf(value, []), (leaves) => {
 		const pairs = Arr.map(leaves, ([keys, leaf]): SentPair => [
@@ -885,7 +885,12 @@ export const queryModel = (parameter: QueryCase): Read<Option.Option<string>> =>
 		return refused
 	}
 	return Result.flatMap(
-		styledModel(parameter, parameter.name, parameter.value, queryCodec(parameter.allowReserved)),
+		styledModel(
+			parameter,
+			parameter.name,
+			valueOf(parameter.value),
+			queryCodec(parameter.allowReserved)
+		),
 		(styled) =>
 			Option.match(styled, {
 				onSome: (sent) => Result.succeed(Option.some(pairsText(sent.pairs))),
@@ -915,7 +920,7 @@ export const breaksHeader = (piece: string): boolean =>
 /** A header parameter as drawn. */
 export type HeaderCase = Readonly<{
 	name: string
-	value: Nested
+	value: Supplied<Nested>
 	explode: boolean
 	required: boolean
 }>
@@ -926,10 +931,10 @@ export type HeaderCase = Readonly<{
  * equals sign inside an exploded object's key (header text is never percent-encoded, so each is ambiguous).
  */
 export const headerModel = (parameter: HeaderCase): Read<Option.Option<string>> => {
-	if (!isToken(parameter.name) || !isFlat(parameter.value)) {
+	if (!isToken(parameter.name) || !isFlat(valueOf(parameter.value))) {
 		return refused
 	}
-	return Result.flatMap(textsOf(parameter.value), (read) =>
+	return Result.flatMap(textsOf(valueOf(parameter.value)), (read) =>
 		Option.match(read, {
 			onNone: (): Read<Option.Option<string>> =>
 				parameter.required ? refused : Result.succeed(Option.none()),
@@ -950,7 +955,7 @@ export const headerModel = (parameter: HeaderCase): Read<Option.Option<string>> 
 /** A cookie parameter as drawn: its OpenAPI line and style beside the usual switches. */
 type CookieCase = Readonly<{
 	name: string
-	value: Nested
+	value: Supplied<Nested>
 	line: "3.0" | "3.1" | "3.2"
 	style: "form" | "cookie"
 	explode: boolean
@@ -977,11 +982,11 @@ export const cookieModel = (parameter: CookieCase): Read<Option.Option<string>> 
 		!isToken(parameter.name) ||
 		(parameter.style === "cookie" && parameter.line !== "3.2") ||
 		(parameter.line === "3.2" && !parameter.explode) ||
-		!isFlat(parameter.value)
+		!isFlat(valueOf(parameter.value))
 	) {
 		return refused
 	}
-	return Result.flatMap(textsOf(parameter.value), (read) =>
+	return Result.flatMap(textsOf(valueOf(parameter.value)), (read) =>
 		Option.match(read, {
 			onNone: (): Read<Option.Option<string>> =>
 				parameter.required ? refused : Result.succeed(Option.none()),
@@ -1167,15 +1172,22 @@ const pathDrawn: Gen<PathCase> = (source) => {
 	}
 }
 
-/** A path, aimed at a matrix parameter's exploded list of several items, which a plain draw reaches rarely. */
+/**
+ * A path, aimed at a matrix parameter's exploded list of several items and at two parameters of one name, which a
+ * plain draw reaches rarely.
+ */
 export const pathSpace = steeredAt(pathDrawn, {
+	"two parameters with one name": (source) => ({
+		segments: [[{ kind: "placeholder", name: "id" }]],
+		parameters: [pathParameter(constant("id"))(source), pathParameter(constant("id"))(source)]
+	}),
 	"matrix list of several items exploded": (source) => ({
 		segments: [[{ kind: "placeholder", name: "id" }]],
 		parameters: [
 			{
 				style: "matrix",
 				name: "id",
-				value: array(element(["a", "b", "x y", "1"]), { min: 2, max: 3 })(source),
+				value: given(array(element(["a", "b", "x y", "1"]), { min: 2, max: 3 })(source)),
 				explode: true,
 				allowReserved: false
 			}
@@ -1236,9 +1248,9 @@ const isNonAscii = (piece: string): boolean =>
 const parameterFeatures = (parameter: PathParameterCase): ReadonlyArray<PathFeature> => {
 	const read = pathParameterModel(parameter)
 	const sent = Result.isSuccess(read)
-	const kind = valueKind(parameter.value)
-	const strings = stringsOf(parameter.value)
-	const texts = Result.getOrElse(textsOf(parameter.value), () => Option.none<Texts>())
+	const kind = valueKind(valueOf(parameter.value))
+	const strings = stringsOf(valueOf(parameter.value))
+	const texts = Result.getOrElse(textsOf(valueOf(parameter.value)), () => Option.none<Texts>())
 	return holding<PathFeature>([
 		[parameter.style, sent],
 		["list exploded", sent && kind === "list" && parameter.explode],
@@ -1269,8 +1281,8 @@ const parameterFeatures = (parameter: PathParameterCase): ReadonlyArray<PathFeat
 		[
 			"delimiter refused",
 			!sent &&
-				isFlat(parameter.value) &&
-				Result.isSuccess(textsOf(parameter.value)) &&
+				isFlat(valueOf(parameter.value)) &&
+				Result.isSuccess(textsOf(valueOf(parameter.value))) &&
 				Option.isSome(texts) &&
 				!(parameter.style === "matrix" && holdsLone(parameter.name))
 		],
@@ -1278,21 +1290,23 @@ const parameterFeatures = (parameter: PathParameterCase): ReadonlyArray<PathFeat
 			"lone surrogate refused",
 			!sent && (Arr.some(strings, holdsLone) || holdsLone(parameter.name))
 		],
-		["nested value refused", !isFlat(parameter.value)],
+		["nested value refused", !isFlat(valueOf(parameter.value))],
 		[
 			"absent value refused",
-			isFlat(parameter.value) && Result.isSuccess(textsOf(parameter.value)) && Option.isNone(texts)
+			isFlat(valueOf(parameter.value)) &&
+				Result.isSuccess(textsOf(valueOf(parameter.value))) &&
+				Option.isNone(texts)
 		],
 		[
 			"non-finite number refused",
 			Arr.some(
-				scalarsOf(parameter.value),
+				scalarsOf(valueOf(parameter.value)),
 				(piece) => Predicate.isNumber(piece) && !Number.isFinite(piece)
 			)
 		],
 		[
 			"digit text kept",
-			sent && Arr.some(scalarsOf(parameter.value), (piece) => piece instanceof JsonNumber)
+			sent && Arr.some(scalarsOf(valueOf(parameter.value)), (piece) => piece instanceof JsonNumber)
 		]
 	])
 }
@@ -1379,16 +1393,18 @@ export const querySpace = steeredAt(queryDrawn, {
 		allowReserved: true,
 		brackets: false,
 		scalars: false,
-		value: array(delimited, { min: 1, max: 2 })(source)
+		value: given(array(delimited, { min: 1, max: 2 })(source))
 	}),
 	"bracket in a member name refused": (source) => ({
 		...queryDrawn(source),
 		style: "deepObject",
 		brackets: boolean(source),
-		value: weighted<Nested>([
-			[1, (inner) => ({ [bracketed(inner)]: text(inner) })],
-			[1, (inner) => ({ x: { [bracketed(inner)]: text(inner) } })]
-		])(source)
+		value: given(
+			weighted<Nested>([
+				[1, (inner) => ({ [bracketed(inner)]: text(inner) })],
+				[1, (inner) => ({ x: { [bracketed(inner)]: text(inner) } })]
+			])(source)
+		)
 	})
 } satisfies { readonly [S in QueryFeature]?: Space<QueryCase> })
 
@@ -1418,9 +1434,9 @@ export type QueryFeature =
 export const queryFeatures = (parameter: QueryCase): ReadonlyArray<QueryFeature> => {
 	const read = queryModel(parameter)
 	const sent = Result.isSuccess(read) && Option.isSome(read.success)
-	const kind = valueKind(parameter.value)
-	const strings = stringsOf(parameter.value)
-	const flatSent = sent && !isBracketed(parameter, parameter.value)
+	const kind = valueKind(valueOf(parameter.value))
+	const strings = stringsOf(valueOf(parameter.value))
+	const flatSent = sent && !isBracketed(parameter, valueOf(parameter.value))
 	return holding<QueryFeature>([
 		[parameter.style, sent],
 		["list exploded", flatSent && kind === "list" && parameter.explode],
@@ -1435,7 +1451,7 @@ export const queryFeatures = (parameter: QueryCase): ReadonlyArray<QueryFeature>
 		],
 		[
 			"bracket convention",
-			sent && isBracketed(parameter, parameter.value) && !isFlat(parameter.value)
+			sent && isBracketed(parameter, valueOf(parameter.value)) && !isFlat(valueOf(parameter.value))
 		],
 		["scalar under deepObject", sent && parameter.style === "deepObject" && kind === "scalar"],
 		[
@@ -1464,10 +1480,10 @@ export const queryFeatures = (parameter: QueryCase): ReadonlyArray<QueryFeature>
 		[
 			"delimiter refused",
 			Result.isFailure(read) &&
-				isFlat(parameter.value) &&
+				isFlat(valueOf(parameter.value)) &&
 				!holdsLone(parameter.name) &&
-				!isBracketed(parameter, parameter.value) &&
-				textsOf(parameter.value).pipe(
+				!isBracketed(parameter, valueOf(parameter.value)) &&
+				textsOf(valueOf(parameter.value)).pipe(
 					Result.getOrElse(() => Option.none<Texts>()),
 					Option.exists(
 						(texts) =>
@@ -1480,11 +1496,13 @@ export const queryFeatures = (parameter: QueryCase): ReadonlyArray<QueryFeature>
 			"bracket in a member name refused",
 			Result.isFailure(read) &&
 				parameter.style === "deepObject" &&
-				Arr.some(membersOf(parameter.value), ([key]) => bracketCharacter.test(key))
+				Arr.some(membersOf(valueOf(parameter.value)), ([key]) => bracketCharacter.test(key))
 		],
 		[
 			"nested value refused",
-			Result.isFailure(read) && !isFlat(parameter.value) && !isBracketed(parameter, parameter.value)
+			Result.isFailure(read) &&
+				!isFlat(valueOf(parameter.value)) &&
+				!isBracketed(parameter, valueOf(parameter.value))
 		],
 		[
 			"lone surrogate refused",
@@ -1533,9 +1551,9 @@ export type HeaderFeature =
 export const headerFeatures = (parameter: HeaderCase): ReadonlyArray<HeaderFeature> => {
 	const read = headerModel(parameter)
 	const sent = Result.isSuccess(read) && Option.isSome(read.success)
-	const kind = valueKind(parameter.value)
-	const strings = stringsOf(parameter.value)
-	const texts = Result.getOrElse(textsOf(parameter.value), () => Option.none<Texts>())
+	const kind = valueKind(valueOf(parameter.value))
+	const strings = stringsOf(valueOf(parameter.value))
+	const texts = Result.getOrElse(textsOf(valueOf(parameter.value)), () => Option.none<Texts>())
 	return holding<HeaderFeature>([
 		[
 			"scalar sent unencoded",
@@ -1559,8 +1577,8 @@ export const headerFeatures = (parameter: HeaderCase): ReadonlyArray<HeaderFeatu
 			Result.isFailure(read) &&
 				parameter.required &&
 				isToken(parameter.name) &&
-				isFlat(parameter.value) &&
-				Result.isSuccess(textsOf(parameter.value)) &&
+				isFlat(valueOf(parameter.value)) &&
+				Result.isSuccess(textsOf(valueOf(parameter.value))) &&
 				Option.isNone(texts)
 		],
 		[
@@ -1574,7 +1592,7 @@ export const headerFeatures = (parameter: HeaderCase): ReadonlyArray<HeaderFeatu
 			Result.isFailure(read) && Option.exists(texts, (held) => clashes(held, [","]))
 		],
 		["name not a token refused", !isToken(parameter.name)],
-		["nested value refused", !isFlat(parameter.value)]
+		["nested value refused", !isFlat(valueOf(parameter.value))]
 	])
 }
 
@@ -1586,17 +1604,17 @@ export const headerSpace = steeredAt(headerDrawn, {
 	"latin-1 text sent": (source) => ({
 		...headerDrawn(source),
 		name: "X-Test",
-		value: `${element(["caf", "na", ""])(source)}${element(["\u00E9", "\u0080"])(source)}x`
+		value: given(`${element(["caf", "na", ""])(source)}${element(["\u00E9", "\u0080"])(source)}x`)
 	}),
 	"unsafe text refused": (source) => ({
 		...headerDrawn(source),
 		name: "X-Test",
-		value: `x${element(["\r\n", "\n", "\u0000", "\u20AC"])(source)}y`
+		value: given(`x${element(["\r\n", "\n", "\u0000", "\u20AC"])(source)}y`)
 	}),
 	"comma refused": (source) => ({
 		...headerDrawn(source),
 		name: "X-Test",
-		value: element<Nested>([["a,b", "c"], { k: "a,b" }])(source)
+		value: given(element<Nested>([["a,b", "c"], { k: "a,b" }])(source))
 	})
 } satisfies { readonly [S in HeaderFeature]?: Space<HeaderCase> })
 
@@ -1642,7 +1660,7 @@ export const cookieSpace = steeredAt(cookieDrawn, {
 		style: "form",
 		line: element<CookieCase["line"]>(["3.0", "3.1"])(source),
 		allowReserved: true,
-		value: reservedText(source)
+		value: given(reservedText(source))
 	}),
 	"form reserved character passed on 3.2": (source) => ({
 		...cookieDrawn(source),
@@ -1651,14 +1669,14 @@ export const cookieSpace = steeredAt(cookieDrawn, {
 		line: "3.2",
 		explode: true,
 		allowReserved: true,
-		value: reservedText(source)
+		value: given(reservedText(source))
 	}),
 	"explode false refused on 3.2": (source) => ({
 		...cookieDrawn(source),
 		name: "c",
 		line: "3.2",
 		explode: false,
-		value: octets(source)
+		value: given(octets(source))
 	}),
 	"cookie style text refused": (source) => ({
 		...cookieDrawn(source),
@@ -1666,21 +1684,25 @@ export const cookieSpace = steeredAt(cookieDrawn, {
 		style: "cookie",
 		line: "3.2",
 		explode: true,
-		value: `${octets(source)}${characterOf([" ", ";", ",", '"', "\\"])(source)}${octets(source)}`
+		value: given(
+			`${octets(source)}${characterOf([" ", ";", ",", '"', "\\"])(source)}${octets(source)}`
+		)
 	}),
 	"cookie style list exploded": (source) => ({
 		...cookieDrawn(source),
 		style: "cookie",
 		line: "3.2",
 		explode: true,
-		value: array(octets, { min: 1, max: 3 })(source)
+		value: given(array(octets, { min: 1, max: 3 })(source))
 	}),
 	"cookie style object exploded": (source) => ({
 		...cookieDrawn(source),
 		style: "cookie",
 		line: "3.2",
 		explode: true,
-		value: objectWith(string(characterOf(["a", "b", "0"]), { min: 1, max: 2 }), octets)(source)
+		value: given(
+			objectWith(string(characterOf(["a", "b", "0"]), { min: 1, max: 2 }), octets)(source)
+		)
 	})
 } satisfies { readonly [S in CookieFeature]?: Space<CookieCase> })
 
@@ -1704,8 +1726,8 @@ export type CookieFeature =
 export const cookieFeatures = (parameter: CookieCase): ReadonlyArray<CookieFeature> => {
 	const read = cookieModel(parameter)
 	const sent = Result.isSuccess(read) && Option.isSome(read.success)
-	const kind = valueKind(parameter.value)
-	const strings = stringsOf(parameter.value)
+	const kind = valueKind(valueOf(parameter.value))
+	const strings = stringsOf(valueOf(parameter.value))
 	const reservedIn = Arr.some(strings, (piece) =>
 		Arr.some(Arr.fromIterable(COOKIE_RESERVED), (raw) => Str.includes(raw)(piece))
 	)
@@ -1752,8 +1774,8 @@ export const cookieFeatures = (parameter: CookieCase): ReadonlyArray<CookieFeatu
 				shaped &&
 				parameter.style === "form" &&
 				kind !== "scalar" &&
-				isFlat(parameter.value) &&
-				textsOf(parameter.value).pipe(
+				isFlat(valueOf(parameter.value)) &&
+				textsOf(valueOf(parameter.value)).pipe(
 					Result.getOrElse(() => Option.none<Texts>()),
 					Option.isSome
 				)
@@ -2003,7 +2025,9 @@ const plainPath: Gen<PathCase> = oneOf<PathCase>([
 	constant({ segments: [], parameters: [] }),
 	map(plainText, (id) => ({
 		segments: [[{ kind: "literal", text: "users" }], [{ kind: "placeholder", name: "id" }]],
-		parameters: [{ style: "simple", name: "id", value: id, explode: false, allowReserved: false }]
+		parameters: [
+			{ style: "simple", name: "id", value: given(id), explode: false, allowReserved: false }
+		]
 	}))
 ])
 
@@ -2011,7 +2035,7 @@ const plainPath: Gen<PathCase> = oneOf<PathCase>([
  * A request as drawn, mostly well formed (plain parts, so its assembly is reached), now and then with parts drawn as
  * their own properties draw them; header names repeat in other cases, and Cookie among them.
  */
-export const requestSpace: Gen<RequestCase> = (source) => ({
+const requestDrawn: Gen<RequestCase> = (source) => ({
 	method: element(["GET", "POST", "PATCH", "PURGE"])(source),
 	path: weighted([
 		[4, plainPath],
@@ -2024,9 +2048,9 @@ export const requestSpace: Gen<RequestCase> = (source) => ({
 				(inner) => ({
 					...queryDrawn(inner),
 					style: "form",
-					value: weighted<Nested>([
-						[3, plainValue],
-						[1, constant(undefined)]
+					value: weighted<Supplied<Nested>>([
+						[3, map(plainValue, given)],
+						[1, constant(absent)]
 					])(inner),
 					required: false
 				})
@@ -2041,9 +2065,9 @@ export const requestSpace: Gen<RequestCase> = (source) => ({
 				4,
 				(inner) => ({
 					name: element(REQUEST_HEADERS)(inner),
-					value: weighted<Nested>([
-						[3, plainValue],
-						[1, constant(undefined)]
+					value: weighted<Supplied<Nested>>([
+						[3, map(plainValue, given)],
+						[1, constant(absent)]
 					])(inner),
 					explode: false,
 					required: false
@@ -2059,9 +2083,9 @@ export const requestSpace: Gen<RequestCase> = (source) => ({
 				4,
 				(inner) => ({
 					name: element(["theme", "lang", "sid"])(inner),
-					value: weighted<Nested>([
-						[3, plainText],
-						[1, constant(undefined)]
+					value: weighted<Supplied<Nested>>([
+						[3, map(plainText, given)],
+						[1, constant(absent)]
 					])(inner),
 					line: "3.1",
 					style: "form",
@@ -2075,6 +2099,19 @@ export const requestSpace: Gen<RequestCase> = (source) => ({
 		{ min: 0, max: 3 }
 	)(source)
 })
+
+/** A request, aimed at two header parameters whose names differ only in case, which a plain draw reaches rarely. */
+export const requestSpace = steeredAt(requestDrawn, {
+	"header names alike refused": (source) => ({
+		...requestDrawn(source),
+		headers: Arr.map(["X-Id", "x-id"], (name) => ({
+			name,
+			value: given("1"),
+			explode: false,
+			required: false
+		}))
+	})
+} satisfies { readonly [S in RequestFeature]?: Space<RequestCase> })
 
 /** What a request sends: its URL and its headers by lower-case name. */
 type Sent = Readonly<{ url: string; headers: Readonly<Record<string, string>> }>

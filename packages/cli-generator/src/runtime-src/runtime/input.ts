@@ -119,6 +119,20 @@ export const unbounded: ByteLimit = { _tag: "Unbounded" }
 export const atMost = (bytes: number): ByteLimit => ({ _tag: "AtMost", bytes })
 
 /**
+ * A parameter's or a structured body's value as the caller supplies it: given, or absent, which an optional one sends
+ * as nothing and a required one refuses.
+ */
+export type Supplied<V> =
+	| { readonly _tag: "Absent" }
+	| { readonly _tag: "Given"; readonly value: V }
+
+/** A value the caller left out. */
+export const absent: Supplied<never> = { _tag: "Absent" }
+
+/** A value the caller gave. */
+export const given = <V>(value: V): Supplied<V> => ({ _tag: "Given", value })
+
+/**
  * The invocation's single stdin claim (design 4.5, C1). `claim` succeeds once per layer and then
  * refuses every later claimant with a `UsageError` that names flags only.
  */
@@ -752,10 +766,10 @@ export const numericArgument = (name: string, kind: NumericKind) =>
 const noticeDeprecated =
 	(label: string) =>
 	<A>(value: A): Effect.Effect<A, never, Stdio.Stdio> => {
-		const absent =
+		const omitted =
 			(Option.isOption(value) && Option.isNone(value)) || (Arr.isArray(value) && value.length === 0)
 
-		return absent
+		return omitted
 			? Effect.succeed(value)
 			: printStderr(`Notice: the parameter ${label} is deprecated`).pipe(Effect.as(value))
 	}
@@ -1248,15 +1262,15 @@ const mergeSources = (
 			yield* setAt(base, pointer, constant)
 		}
 
-		for (const [pointer, given] of overrides) {
-			if (given instanceof SecretField) {
-				const secret = yield* readSecret(given)
+		for (const [pointer, override] of overrides) {
+			if (override instanceof SecretField) {
+				const secret = yield* readSecret(override)
 
 				yield* setAt(base, pointer, Redacted.value(secret))
 				continue
 			}
 
-			const value = given instanceof FileField ? yield* readEncoded(given) : given
+			const value = override instanceof FileField ? yield* readEncoded(override) : override
 			if (!hasValidNumbers(value)) {
 				return yield* usage(flag, "a number field is not a JSON number")
 			}
@@ -1300,18 +1314,21 @@ export const mergeBody = (
  * A structured request body (`application/x-www-form-urlencoded`) as the JSON value its encoder
  * takes, merged from the same sources by the same rules and failures as `mergeBody`. Numbers whose
  * text `JSON.parse` would change stay a `JsonNumber`, and objects have no prototype. With no input
- * an optional body is `undefined` and a required one is its constants alone (`{}` when it has none).
+ * an optional body is absent and a required one is its constants alone (`{}` when it has none).
  */
 export const structuredBody = (
 	options: BodyOptions
-): Effect.Effect<Json | undefined, UsageError, FileSystem.FileSystem | Stdio.Stdio | StdinClaim> =>
+): Effect.Effect<Supplied<Json>, UsageError, FileSystem.FileSystem | Stdio.Stdio | StdinClaim> =>
 	mergeSources(options).pipe(
 		Effect.flatMap(({ merged, parse }) => {
 			if (merged._tag === "Empty") {
-				return Effect.undefined
+				return Effect.succeed(absent)
 			}
 
-			return merged._tag === "Merged" ? Effect.succeed(merged.value) : parse(merged.text)
+			return Effect.map(
+				merged._tag === "Merged" ? Effect.succeed(merged.value) : parse(merged.text),
+				given
+			)
 		})
 	)
 
@@ -1418,7 +1435,7 @@ export const selectBody = <A extends Choosers<A>>(options: {
 		}
 
 		const misplaced = Option.map(
-			Arr.findFirst(Rec.toEntries(options.foreign[key]), ([, given]) => given),
+			Arr.findFirst(Rec.toEntries(options.foreign[key]), ([, gave]) => gave),
 			([flag]) => flag
 		)
 
@@ -1449,12 +1466,12 @@ export const partOptions = (
 	sent: boolean,
 	options: readonly PartOption[]
 ): Effect.Effect<void, UsageError> => {
-	for (const [flag, given, required] of options) {
-		if (given && !sent) {
+	for (const [flag, gave, required] of options) {
+		if (gave && !sent) {
 			return Effect.fail(usage(flag, `applies only with --${part}`))
 		}
 
-		if (required && sent && !given) {
+		if (required && sent && !gave) {
 			return Effect.fail(usage(flag, `this request needs it when --${part} is given`))
 		}
 	}
