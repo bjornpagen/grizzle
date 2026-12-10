@@ -68,9 +68,9 @@ export const aPutOfARowPlacedInOneUnitAtItsKeyAndItsRunsBorrowsTheUnitAtBoth = p
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\t\t\t: reads.flatMap((p) => writtenLookup(p, heldBy(grouped)) ?? [])\n",
+				original: "\t\t\t\t\t: reads.flatMap((p) => writtenLookup(p, heldBy(grouped)))\n",
 				replacement:
-					"\t\t\t\t\t: reads.flatMap((p) => writtenLookup(p, heldBy(grouped)) ?? []).filter((site) => !heldWithin(site).some((h) => sameLock(h.under, grouped.lock)))\n",
+					"\t\t\t\t\t: reads.flatMap((p) => writtenLookup(p, heldBy(grouped))).filter((site) => !heldWithin(site).some((h) => sameLock(h.under, grouped.lock)))\n",
 				why: "A key found under the very unit it keys is no site, the rule before the one-statement borrow: the old run the stored Pay row holds is no key of id_integer, and the put faults or moves that run's group unborrowed."
 			},
 			{

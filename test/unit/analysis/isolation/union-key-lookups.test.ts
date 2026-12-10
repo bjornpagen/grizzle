@@ -263,8 +263,8 @@ export const aLookupAtAUnionKeyIsASiteAtEveryArm = property.exhaust(cases, {
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
 			original:
-				"\t\tvalues: each.every((e) => e.values !== undefined) && isNonEmpty(values) ? values : undefined,\n",
-			replacement: "\t\tvalues: isNonEmpty(values) ? values : undefined,\n",
+				"\t\tvalues: each.every((e) => isNonEmpty(e.values)) ? each.flatMap((e) => e.values) : [],\n",
+			replacement: "\t\tvalues: each.flatMap((e) => e.values),\n",
 			why: "A UNION key's value is taken where any arm has one, not every: Note's person reaches no site, yet the delete borrows Package at the lookup at :child alone, leaving the Note person's Session rows' packages unlocked; the property fails."
 		}
 	]

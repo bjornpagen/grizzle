@@ -229,9 +229,9 @@ export const aWriteAfterAFactJoinedWithAHeldRowAloneIsRefused = property.exhaust
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
 			original:
-				"\t\t...(statement > firstFact && ![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)\n",
+				"\t\t...(statement > firstFact && ![...fed.carriers].some((c) => gated.get(c) === true)\n",
 			replacement:
-				"\t\t...(statement > firstFact &&\n\t\t![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true) &&\n\t\tfed?.joined.size === 0\n",
+				"\t\t...(statement > firstFact &&\n\t\t![...fed.carriers].some((c) => gated.get(c) === true) &&\n\t\tfed.joined.size === 0\n",
 			why: "Any row a write is joined with taken as one its call wrote: a write after a fact joined with a unit's row at a key it borrows, or a series' row, which may have been committed before the call, lands where an earlier statement missed the fact and a later one sees it."
 		}
 	]

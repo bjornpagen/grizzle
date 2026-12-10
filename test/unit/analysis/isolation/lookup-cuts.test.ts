@@ -177,9 +177,8 @@ export const aLookupFoundOnOnePathIsFoundOnEvery = property.exhaust(finite(boole
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
 			original:
-				"\t\t\t\tif (!decided.has(read) && (cut.size === 0 || cut.has(read))) {\n\t\t\t\t\tdecided.set(read, { site: cut.get(read) })\n",
-			replacement:
-				"\t\t\t\tif (!decided.has(read)) {\n\t\t\t\t\tdecided.set(read, { site: undefined })\n",
+				"\t\t\t\tif (!decided.has(read) && (cut.size === 0 || cut.has(read))) {\n\t\t\t\t\tdecided.set(read, { site: cut.get(read) ?? [] })\n",
+			replacement: "\t\t\t\tif (!decided.has(read)) {\n\t\t\t\t\tdecided.set(read, { site: [] })\n",
 			why: "A cycle of lookups under way decided at none, as a search cut short at its own path was kept as no site before GREEN7: Valid and Session each meet the other under way and find a site with it cut, both are decided none, and Member is refused at Package; the property fails."
 		}
 	]

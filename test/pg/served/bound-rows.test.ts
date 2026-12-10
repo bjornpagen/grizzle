@@ -334,9 +334,8 @@ export const aGradeOfEveryScoredItemOfTheChildAfterTheGuardsReadIsRefused = prop
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\t...(statement > firstFact && ![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)",
-				replacement:
-					"\t\t...(false && ![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)",
+					"\t\t...(statement > firstFact && ![...fed.carriers].some((c) => gated.get(c) === true)",
+				replacement: "\t\t...(false && ![...fed.carriers].some((c) => gated.get(c) === true)",
 				why: "A write after a statement that read an immutable fact is never unowned: the grade of every scored item of the child, which a call that missed the operator's admission lands, is admitted."
 			},
 			{

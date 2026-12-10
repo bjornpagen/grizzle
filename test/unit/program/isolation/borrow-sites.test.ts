@@ -88,9 +88,9 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\treturn sites === undefined ? [] : [sites]\n",
+				original: "\t\t\treturn isNonEmpty(sites) ? [sites] : []\n",
 				replacement:
-					"\t\t\treturn sites === undefined || sites.some((site) => heldWithin(site).some((h) => sameLock(h.under, place.lock))) ? [] : [sites]\n",
+					"\t\t\treturn isNonEmpty(sites) && !sites.some((site) => heldWithin(site).some((h) => sameLock(h.under, place.lock))) ? [sites] : []\n",
 				why: "A key is learned at no lookup held under the unit it keys, the cycle of one the plan refused before one statement took every flight lock and a guard read the lookup again: the buddy's score is read at no key, a `key` fault at Score's child, and every call reading a row of its own unit at a key another row of it holds is refused again."
 			},
 			{

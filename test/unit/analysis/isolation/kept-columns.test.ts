@@ -265,9 +265,9 @@ export const anUpdateOfTheColumnsAFamilyKeepsBorrowsItsOwnersUnitAtTheGroupAndNo
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\treturn sites === undefined ? [] : [sites]\n",
+				original: "\t\t\treturn isNonEmpty(sites) ? [sites] : []\n",
 				replacement:
-					"\t\t\treturn sites === undefined || sites.some((site) => heldWithin(site).some((h) => sameLock(h.under, place.lock))) ? [] : [sites]\n",
+					"\t\t\treturn isNonEmpty(sites) && !sites.some((site) => heldWithin(site).some((h) => sameLock(h.under, place.lock))) ? [sites] : []\n",
 				why: "A key is learned at no lookup held under the unit it keys, as the borrow plan's refusal of that order had it: setting __next and shelf under one unit, Book's id is learned at none, a `key` fault at Entity, and every append setting a member's field beside its successor under a unit its owner shares is refused again."
 			},
 			{

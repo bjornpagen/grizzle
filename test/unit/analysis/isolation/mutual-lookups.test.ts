@@ -265,7 +265,7 @@ export const aLookupAnotherUnderWayCannotChangeIsDecidedBeforeIt = property.exha
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\tfields.filter((f) => f.keyed.values !== undefined || waiting.has(f.field)).map((f) => f.field)\n",
+					"\t\tfields.filter((f) => isNonEmpty(f.keyed.values) || waiting.has(f.field)).map((f) => f.field)\n",
 				replacement: "\t\tbound.map((b) => b.field)\n",
 				why: "A lookup final by the fields it binds now alone: Session, its stage under way, takes its child alone, a key that field settles, and is decided there before Current's row can bind its stage; Package is borrowed at every session of the learner in every case; the property fails."
 			},

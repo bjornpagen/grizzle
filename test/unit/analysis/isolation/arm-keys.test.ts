@@ -516,7 +516,7 @@ export const aSiteAtSiblingUnionsNestedInAnArmKeysWithinTheProductOfOneMoreThanE
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "(level === undefined || level.has(u.rows)) && u.arms",
+				original: '(level === "every" || level.has(u.rows)) && u.arms',
 				replacement: "true && u.arms",
 				why: "An arm of a UNION split for its arms that bind none splits every UNION, not only those it reaches: each arm of B splits C before the lookup that keys it, 10 choices at two arms where 7 bound them, 66 at four against 29; the fill order's put of R1 keys 1006499 choices over 1038 keyings in 210 s, where it keys 17178 in 3 s (census FOUND.md FILL-ORDER-UNIT-HANG)."
 			}

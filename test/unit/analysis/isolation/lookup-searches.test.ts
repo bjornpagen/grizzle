@@ -245,14 +245,14 @@ export const eachLookupIsSearchedOnceARound = property.exhaust(finite(chains), {
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
 			original: "\t\tkept.set(read, known)\n",
-			replacement: "\t\tif (known.site !== undefined) {\n\t\t\tkept.set(read, known)\n\t\t}\n",
+			replacement: "\t\tif (isNonEmpty(known.site)) {\n\t\t\tkept.set(read, known)\n\t\t}\n",
 			why: "A none kept by no search, as the cut counter kept no none a cut search found: every later lookup of a read whose search found none searches it, and every read it reaches, again; the count fails where the chain ends at Head."
 		},
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
 			original: "\t\t\tif (site.final) {\n\t\t\t\tdecided.set(read, { site: site.sites })\n",
 			replacement:
-				"\t\t\tif (site.final || site.sites === undefined) {\n\t\t\t\tdecided.set(read, { site: site.sites })\n",
+				"\t\t\tif (site.final || !isNonEmpty(site.sites)) {\n\t\t\t\tdecided.set(read, { site: site.sites })\n",
 			why: "A lookup whose sites one under way could change decided at the none it found then: Head and each level read above the last find none in the first round, the last level not yet decided, and are decided none, so W is refused where the chain ends at a parameter; the property fails."
 		}
 	]

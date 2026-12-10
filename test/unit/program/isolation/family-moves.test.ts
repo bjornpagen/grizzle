@@ -153,9 +153,9 @@ export const aPutMovingAFamilysMemberBorrowsItsOldOwnerAtTheOwnerItsStoredRowHol
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\treturn sites === undefined ? [] : [sites]\n",
+				original: "\t\t\treturn isNonEmpty(sites) ? [sites] : []\n",
 				replacement:
-					"\t\t\treturn sites === undefined || sites.some((site) => heldWithin(site).some((h) => sameLock(h.under, place.lock))) ? [] : [sites]\n",
+					"\t\t\treturn isNonEmpty(sites) && !sites.some((site) => heldWithin(site).some((h) => sameLock(h.under, place.lock))) ? [sites] : []\n",
 				why: "A key is learned at no lookup held under the unit it keys, the order the plan refused before one statement took every flight lock and a guard read the lookups again: under one unit the old owner's and the shifted members' keys are learned under Holder itself, the put's reads and writes of them faults, and the move, the one way to append to a sequence, is refused (FOUND.md's FAMILY-MOVE)."
 			},
 			{

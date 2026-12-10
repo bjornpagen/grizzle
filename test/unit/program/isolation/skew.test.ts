@@ -117,7 +117,7 @@ export const generateRefusesEachReadCommittedAnomalyAtExactlyTheSitesNoBorrowPro
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\t...(facts.some((p) => p.statement === statement && !(fed?.joined.has(groupAt(p)) ?? false))\n",
+					"\t\t...(facts.some((p) => p.statement === statement && !fed.joined.has(groupAt(p)))\n",
 				replacement: "\t\t...(false\n",
 				why: "The gate admits a write its statement's read of a fact is not joined with: the arrival is served, two callers each awaiting the other both come and neither meets the other."
 			},
