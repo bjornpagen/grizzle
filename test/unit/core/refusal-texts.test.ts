@@ -1,5 +1,5 @@
 /**
- * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap,
+ * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap,
  * and the Malformation arms that hold their facts themselves),
  * built from its facts, renders through its one renderer the sentence the refusal site wrote in words before the cause
  * held its facts, byte for byte, so a refusal that moved from prose to facts says what it said. The arms are complete by
@@ -25,7 +25,7 @@ const rendered = (reason: RefusalCause): string =>
 export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = property.exhaust(
 	refusalArmWords,
 	{
-		box: "every arm of TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap and Malformation's own",
+		box: "every arm of TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap and Malformation's own",
 		needs: {},
 		situations: [],
 		check: () => (arm) =>
@@ -83,6 +83,12 @@ export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = p
 				original: `return \`approximateNearest: a vector field \${g.relation}.\${g.field}\``,
 				replacement: `return \`approximateNearest: a vector field \${g.field}.\${g.relation}\``,
 				why: "An approximate search's refusal names its vector field backwards: relation and field swap."
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: `? \`relation parameter \${f.param} as one kind: its ChangeSet binds it to a query\``,
+				replacement: `? \`parameter \${f.param} as one kind: its ChangeSet binds it to a query\``,
+				why: 'A parameter bound by its ChangeSet loses "relation": the refusal names a scalar kind where a relation parameter stands.'
 			}
 		]
 	}

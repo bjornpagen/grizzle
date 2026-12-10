@@ -7,6 +7,8 @@ import type {
 	TermFault,
 	TermGap,
 	ApproximateGap,
+	CheckFault,
+	CheckGap,
 	Malformation,
 	UnsupportedCapability
 } from "#compiler/core/causes.ts"
@@ -29,6 +31,8 @@ type RefusalArm =
 	| { readonly family: "builder"; readonly kind: BuilderFault["kind"] }
 	| { readonly family: "declaration"; readonly kind: DeclarationFault["kind"] }
 	| { readonly family: "approximate"; readonly kind: ApproximateGap["kind"] }
+	| { readonly family: "check"; readonly kind: CheckFault["kind"] }
+	| { readonly family: "checkGap"; readonly kind: CheckGap["kind"] }
 	| {
 			readonly family: "malformation"
 			readonly kind: Extract<Malformation["kind"], "approximateBy">
@@ -232,6 +236,31 @@ const malformationKinds: { readonly [K in Extract<Malformation["kind"], "approxi
 	approximateBy: "approximateBy"
 }
 
+/** Every arm of CheckFault (MalformedDescription check), complete by its type. */
+const checkKinds: { readonly [K in CheckFault["kind"]]: K } = {
+	notInterior: "notInterior",
+	undeclaredInterior: "undeclaredInterior",
+	selfSource: "selfSource",
+	deltaSource: "deltaSource",
+	rowSource: "rowSource",
+	undeclaredVariable: "undeclaredVariable",
+	unboundVariable: "unboundVariable",
+	parentOutside: "parentOutside",
+	rowReference: "rowReference",
+	rowReferenceHere: "rowReferenceHere",
+	paramKinds: "paramKinds",
+	incompatibleUses: "incompatibleUses",
+	relationHeadings: "relationHeadings",
+	uncheckedParam: "uncheckedParam"
+}
+
+/** Every arm of CheckGap (UnsupportedOperation check), complete by its type. */
+const checkGapKinds: { readonly [K in CheckGap["kind"]]: K } = {
+	storedParam: "storedParam",
+	searchParam: "searchParam",
+	storedRelationField: "storedRelationField"
+}
+
 /** Every arm of the closed causes whose sites wrote a sentence, each of its family. */
 export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(termFaultKinds), (kind): RefusalArm => ({ family: "term", kind })),
@@ -248,12 +277,17 @@ export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(malformationKinds), (kind): RefusalArm => ({
 		family: "malformation",
 		kind
-	}))
+	})),
+	...Arr.map(Rec.values(checkKinds), (kind): RefusalArm => ({ family: "check", kind })),
+	...Arr.map(Rec.values(checkGapKinds), (kind): RefusalArm => ({ family: "checkGap", kind }))
 ]
 
 /** The arm a cause is, by its family and its kind: the key refusalTexts' entries are found by. */
 export const armKey = (reason: RefusalCause): string => {
 	if (reason.kind === "capability") {
+		if (reason.capability.kind === "check") {
+			return `checkGap:${reason.capability.gap.kind}`
+		}
 		if (reason.capability.kind === "approximate") {
 			return `approximate:${reason.capability.gap.kind}`
 		}
@@ -262,6 +296,9 @@ export const armKey = (reason: RefusalCause): string => {
 			: `capability:${reason.capability.kind}`
 	}
 	const what = reason.what
+	if (what.kind === "check") {
+		return `check:${what.fault.kind}`
+	}
 	if (what.kind === "term") {
 		return `term:${what.fault.kind}`
 	}
@@ -2644,5 +2681,150 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 	{
 		reason: { kind: "malformation", what: { kind: "approximateBy", by: "dist" } },
 		sentence: 'approximateNearest: by naming a column of the source\'s heading; "dist" is none'
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "notInterior", stage: "st" } }
+		},
+		sentence: 'an interior stage of this rule; "st" is not one'
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "undeclaredInterior", stage: "st" } }
+		},
+		sentence: 'an interior stage the rule declares, not "st"'
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "check", fault: { kind: "selfSource" } } },
+		sentence: "a self source inside a recursive step only"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "deltaSource", side: "after", relation: "R" } }
+		},
+		sentence: "a delta source inside a ChangeSet read-back only; delta.after(R) reads a change"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "check", fault: { kind: "rowSource" } } },
+		sentence: "a row source inside a write filter's membership only; a query reads no row"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "undeclaredVariable", variable: "x", owner: "scope" } }
+		},
+		sentence: "a variable this rule declares; \"x\" is another scope's or no one's"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "undeclaredVariable", variable: "x", owner: "rule" } }
+		},
+		sentence: "a variable this rule declares; \"x\" is another rule's or no one's"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "unboundVariable", variable: "x" } }
+		},
+		sentence:
+			"variable x bound by a match: creating a variable with v does not bind it, using it in a match does"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "parentOutside", column: "c" } }
+		},
+		sentence: "a parent variable inside an attachment's own rules; c is read outside one"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "rowReference", reference: "field" } }
+		},
+		sentence:
+			"a rule variable, parameter or literal; a field reference belongs to a row check or a domain predicate"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "rowReferenceHere", reference: "value" } }
+		},
+		sentence:
+			"a rule variable, parameter or literal here; a value reference belongs to a domain predicate or a row check"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "paramKinds", param: "p", also: "relation" } }
+		},
+		sentence: "parameter p as one kind: it is also a relation parameter"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "paramKinds", param: "p", also: "scalar" } }
+		},
+		sentence: "parameter p as one kind: it is also a scalar parameter"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "paramKinds", param: "p", also: "bound" } }
+		},
+		sentence: "relation parameter p as one kind: its ChangeSet binds it to a query"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "incompatibleUses", param: "p", first: "int4", second: "text" }
+			}
+		},
+		sentence: "compatible uses of parameter p: it is used as int4 and as text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "relationHeadings", param: "p" } }
+		},
+		sentence: "one heading for relation parameter p: every use declares the same heading"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "uncheckedParam", param: "p" } }
+		},
+		sentence: "a use of parameter p: the query names it where none of its uses is checked"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "check", gap: { kind: "storedParam", param: "p", type: "bytea" } }
+		},
+		sentence: "storage: parameter p of bytea, which is stored only and never a parameter"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "check", gap: { kind: "searchParam", param: "p", type: "tsvector" } }
+		},
+		sentence:
+			"textSearch: parameter p of tsvector, a search document, which PostgreSQL alone makes, a field holds and no parameter carries"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "check",
+				gap: { kind: "storedRelationField", param: "p", field: "b", type: "bytea" }
+			}
+		},
+		sentence:
+			"storage: relation parameter p's field b of bytea, which is stored only and never a parameter"
 	}
 ]

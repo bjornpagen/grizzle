@@ -1,8 +1,9 @@
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { QueryRead } from "#compiler/check/checker.ts"
+import { refuseCheck } from "#compiler/check/fail.ts"
 import { entries } from "#compiler/check/scan.ts"
 import type { CheckSession, QueryEntry } from "#compiler/check/session.ts"
-import { catchRefusal, refuse } from "#compiler/core/canonical.ts"
+import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { childLoc, locBelow, type SourceLoc } from "#compiler/core/loc.ts"
 import {
@@ -163,34 +164,22 @@ class Structure {
 				return
 			case "interior":
 				if (!interiors.has(s.id)) {
-					refuse(
-						"MalformedDescription",
-						loc,
-						`an interior stage of this rule; ${JSON.stringify(s.id)} is not one`
-					)
+					refuseCheck(loc, { kind: "notInterior", stage: s.id })
 				}
 				return
 			case "self":
 				if (!cx.recursiveStep) {
-					refuse("MalformedDescription", loc, "a self source inside a recursive step only")
+					refuseCheck(loc, { kind: "selfSource" })
 				}
 				return
 			case "delta":
 				if (this.options.read !== "readBack" && this.options.read !== "region") {
-					refuse(
-						"MalformedDescription",
-						loc,
-						`a delta source inside a ChangeSet read-back only; delta.${s.side}(${s.relation}) reads a change`
-					)
+					refuseCheck(loc, { kind: "deltaSource", side: s.side, relation: s.relation })
 				}
 				return
 			case "row":
 				if (this.options.read !== "membership") {
-					refuse(
-						"MalformedDescription",
-						loc,
-						"a row source inside a write filter's membership only; a query reads no row"
-					)
+					refuseCheck(loc, { kind: "rowSource" })
 				}
 				return
 			case "call":
@@ -255,30 +244,18 @@ class Structure {
 	): void {
 		if (e.kind === "var") {
 			if (!vars.has(e.var)) {
-				refuse(
-					"MalformedDescription",
-					loc,
-					`a variable this rule declares; ${JSON.stringify(e.var)} is another scope's or no one's`
-				)
+				refuseCheck(loc, { kind: "undeclaredVariable", variable: e.var, owner: "scope" })
 			}
 			return
 		}
 		if (e.kind === "parent") {
 			if (!cx.attachment && this.options.read !== "page") {
-				refuse(
-					"MalformedDescription",
-					loc,
-					`a parent variable inside an attachment's own rules; ${e.column} is read outside one`
-				)
+				refuseCheck(loc, { kind: "parentOutside", column: e.column })
 			}
 			return
 		}
 		if (e.kind === "field" || e.kind === "value") {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`a rule variable, parameter or literal; a ${e.kind} reference belongs to a row check or a domain predicate`
-			)
+			return refuseCheck(loc, { kind: "rowReference", reference: e.kind })
 		}
 		if (e.kind === "absent" || e.kind === "exists") {
 			this.source(e.source, vars, interiors, cx, loc)

@@ -1,5 +1,10 @@
 import { Refusal, refuseWith } from "#compiler/core/canonical.ts"
-import type { ApproximateGap, RecursionRefusal } from "#compiler/core/causes.ts"
+import type {
+	ApproximateGap,
+	CheckFault,
+	CheckGap,
+	RecursionRefusal
+} from "#compiler/core/causes.ts"
 import { recursionRefused } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 
@@ -18,4 +23,14 @@ export function refuseApproximate(loc: SourceLoc, gap: ApproximateGap): never {
 		at: loc,
 		capability: { kind: "approximate", gap }
 	})
+}
+
+/** A query's description malformed as the checker reads it, refused at `loc` (CheckFault). */
+export function refuseCheck(loc: SourceLoc, fault: CheckFault): never {
+	return refuseWith({ _tag: "MalformedDescription", at: loc, what: { kind: "check", fault } })
+}
+
+/** What the checker does not admit, refused at `loc` (CheckGap). */
+export function refuseCheckGap(loc: SourceLoc, gap: CheckGap): never {
+	return refuseWith({ _tag: "UnsupportedOperation", at: loc, capability: { kind: "check", gap } })
 }

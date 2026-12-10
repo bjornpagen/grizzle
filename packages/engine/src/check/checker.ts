@@ -6,6 +6,7 @@ import { completeStated } from "#compiler/check/complete.ts"
 import type { CheckedNodeSpec, ScopedServices, StageScope } from "#compiler/check/context.ts"
 import { type Declared, DeclarationTable } from "#compiler/check/declarations.ts"
 import { only } from "#compiler/check/defined.ts"
+import { refuseCheck } from "#compiler/check/fail.ts"
 import {
 	declaredKeys,
 	deliversNonIdentity,
@@ -2473,11 +2474,7 @@ export class Checker {
 			case "interior": {
 				const interior = interiors.find((i) => i.id === src.id)
 				if (interior === undefined) {
-					return refuse(
-						"MalformedDescription",
-						loc,
-						`an interior stage the rule declares, not ${JSON.stringify(src.id)}`
-					)
+					return refuseCheck(loc, { kind: "undeclaredInterior", stage: src.id })
 				}
 				const inner: Scope = {
 					kind: "scope",
@@ -2489,17 +2486,13 @@ export class Checker {
 			}
 			case "self": {
 				if (scope.recursion.kind === "outside") {
-					return refuse("MalformedDescription", loc, "a self source inside a recursive step only")
+					return refuseCheck(loc, { kind: "selfSource" })
 				}
 				return scope.recursion.self
 			}
 			case "delta": {
 				if (this.#reading !== "readBack" && this.#reading !== "region") {
-					return refuse(
-						"MalformedDescription",
-						loc,
-						`a delta source inside a ChangeSet read-back only; delta.${src.side}(${src.relation}) reads a change`
-					)
+					return refuseCheck(loc, { kind: "deltaSource", side: src.side, relation: src.relation })
 				}
 				/**
 				 * delta.added(R) and delta.removed(R) are R's final state minus its initial state and the reverse, for
@@ -4463,11 +4456,7 @@ class RuleCheck {
 				if (pageRoot) {
 					refuseWith({ _tag: "AttachedPage", at: this.loc, variable: p })
 				}
-				refuse(
-					"MalformedDescription",
-					this.loc,
-					`a parent variable inside an attachment's own rules; ${p} is read outside one`
-				)
+				refuseCheck(this.loc, { kind: "parentOutside", column: p })
 			}
 		}
 		const params = this.scope.params
@@ -4524,17 +4513,9 @@ class RuleCheck {
 
 	#unboundVariable(id: string, loc: SourceLoc): never {
 		if (!this.decls.has(id)) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`a variable this rule declares; ${JSON.stringify(id)} is another rule's or no one's`
-			)
+			return refuseCheck(loc, { kind: "undeclaredVariable", variable: id, owner: "rule" })
 		}
-		return refuse(
-			"MalformedDescription",
-			loc,
-			`variable ${id} bound by a match: creating a variable with v does not bind it, using it in a match does`
-		)
+		return refuseCheck(loc, { kind: "unboundVariable", variable: id })
 	}
 
 	/**
@@ -5157,11 +5138,7 @@ class RuleCheck {
 			}
 			case "field":
 			case "value":
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`a rule variable, parameter or literal here; a ${desc.kind} reference belongs to a domain predicate or a row check`
-				)
+				return refuseCheck(loc, { kind: "rowReferenceHere", reference: desc.kind })
 		}
 	}
 
@@ -5516,18 +5493,10 @@ class RuleCheck {
 		this.#headFold = this.#foldOver()
 		for (const v of [...leaves.vars].toSorted(compareStrings)) {
 			if (!this.decls.has(v)) {
-				refuse(
-					"MalformedDescription",
-					this.loc,
-					`a variable this rule declares; ${JSON.stringify(v)} is another rule's or no one's`
-				)
+				refuseCheck(this.loc, { kind: "undeclaredVariable", variable: v, owner: "rule" })
 			}
 			if (this.#unbound(v)) {
-				refuse(
-					"MalformedDescription",
-					this.loc,
-					`variable ${v} bound by a match: creating a variable with v does not bind it, using it in a match does`
-				)
+				refuseCheck(this.loc, { kind: "unboundVariable", variable: v })
 			}
 		}
 		const slots: Array<Slot> = [

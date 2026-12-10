@@ -1704,7 +1704,8 @@ export const headingMismatchText = (m: HeadingMismatch): string => {
  * - `term`: a term's description malformed as its typing reads it (TermFault);
  * - `builder`: a public scalar builder's call malformed (BuilderFault);
  * - `declaration`: a scalar declaration malformed (DeclarationFault);
- * - `approximateBy`: an approximate search whose `by` names no column of its source's heading.
+ * - `approximateBy`: an approximate search whose `by` names no column of its source's heading;
+ * - `check`: a query's description malformed as the checker reads it (CheckFault).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1748,6 +1749,7 @@ export type Malformation =
 	| { readonly kind: "builder"; readonly fault: BuilderFault }
 	| { readonly kind: "declaration"; readonly fault: DeclarationFault }
 	| { readonly kind: "approximateBy"; readonly by: string }
+	| { readonly kind: "check"; readonly fault: CheckFault }
 
 /**
  * A comparison of a term with itself (Malformation selfComparison), each by what decides what its type gives of it
@@ -1826,6 +1828,8 @@ export const malformationText = (m: Malformation): string => {
 			return declarationFaultText(m.fault)
 		case "approximateBy":
 			return `approximateNearest: by naming a column of the source's heading; ${JSON.stringify(m.by)} is none`
+		case "check":
+			return checkFaultText(m.fault)
 	}
 }
 
@@ -1846,7 +1850,8 @@ export type ConcatBound =
  * - `migration`: a change a migration's draft does not make (DraftRefusal);
  * - `lowering`: what a lowering does not emit (LoweringGap);
  * - `term`: what a term's typing does not support (TermGap);
- * - `approximate`: an approximate search grizzle does not run (ApproximateGap).
+ * - `approximate`: an approximate search grizzle does not run (ApproximateGap);
+ * - `check`: what the checker does not admit (CheckGap).
  */
 export type UnsupportedCapability =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1855,6 +1860,7 @@ export type UnsupportedCapability =
 	| { readonly kind: "lowering"; readonly gap: LoweringGap }
 	| { readonly kind: "term"; readonly gap: TermGap }
 	| { readonly kind: "approximate"; readonly gap: ApproximateGap }
+	| { readonly kind: "check"; readonly gap: CheckGap }
 
 /**
  * What a lowering does not emit (UnsupportedCapability `lowering`), by what it meets:
@@ -3370,6 +3376,114 @@ const approximateGapText = (g: ApproximateGap): string => {
 	}
 }
 
+/** A parameter's other kind, where one of its uses reads it as another (CheckFault `paramKinds`). */
+export type ParamKind = "relation" | "scalar" | "bound"
+
+/**
+ * A query's description malformed as the checker reads it (Malformation `check`, check/), each with the facts its
+ * sentence names:
+ * - `notInterior`, `undeclaredInterior`: an interior stage `stage` of none of the rule's (the description's and the
+ *   checker's wording);
+ * - `selfSource`, `deltaSource`, `rowSource`: a self source outside a recursive step, the delta `side` of `relation`
+ *   outside a ChangeSet's read-back, a row source outside a write filter's membership;
+ * - `undeclaredVariable`: the variable `variable` declared by another `owner` (rule or scope) or none;
+ * - `unboundVariable`: the variable `variable` that no match binds;
+ * - `parentOutside`: the parent variable `column` read outside an attachment's own rules;
+ * - `rowReference`, `rowReferenceHere`: a `reference` (field or value) where a rule variable, parameter or literal
+ *   stands (the description's and the checker's wording);
+ * - `paramKinds`: the parameter `param` used as one kind and as `also`;
+ * - `incompatibleUses`: the parameter `param` used as `first` and as `second`, of no common type;
+ * - `relationHeadings`: the relation parameter `param` declared at two headings;
+ * - `uncheckedParam`: the parameter `param` named where none of its uses is checked.
+ */
+export type CheckFault =
+	| { readonly kind: "notInterior"; readonly stage: string }
+	| { readonly kind: "undeclaredInterior"; readonly stage: string }
+	| { readonly kind: "selfSource" }
+	| { readonly kind: "deltaSource"; readonly side: string; readonly relation: string }
+	| { readonly kind: "rowSource" }
+	| {
+			readonly kind: "undeclaredVariable"
+			readonly variable: string
+			readonly owner: "rule" | "scope"
+	  }
+	| { readonly kind: "unboundVariable"; readonly variable: string }
+	| { readonly kind: "parentOutside"; readonly column: string }
+	| { readonly kind: "rowReference"; readonly reference: string }
+	| { readonly kind: "rowReferenceHere"; readonly reference: string }
+	| { readonly kind: "paramKinds"; readonly param: string; readonly also: ParamKind }
+	| {
+			readonly kind: "incompatibleUses"
+			readonly param: string
+			readonly first: string
+			readonly second: string
+	  }
+	| { readonly kind: "relationHeadings"; readonly param: string }
+	| { readonly kind: "uncheckedParam"; readonly param: string }
+
+/** A query's malformed description, as the checker's refusal names it. */
+const checkFaultText = (f: CheckFault): string => {
+	switch (f.kind) {
+		case "notInterior":
+			return `an interior stage of this rule; ${JSON.stringify(f.stage)} is not one`
+		case "undeclaredInterior":
+			return `an interior stage the rule declares, not ${JSON.stringify(f.stage)}`
+		case "selfSource":
+			return "a self source inside a recursive step only"
+		case "deltaSource":
+			return `a delta source inside a ChangeSet read-back only; delta.${f.side}(${f.relation}) reads a change`
+		case "rowSource":
+			return "a row source inside a write filter's membership only; a query reads no row"
+		case "undeclaredVariable":
+			return `a variable this rule declares; ${JSON.stringify(f.variable)} is another ${f.owner}'s or no one's`
+		case "unboundVariable":
+			return `variable ${f.variable} bound by a match: creating a variable with v does not bind it, using it in a match does`
+		case "parentOutside":
+			return `a parent variable inside an attachment's own rules; ${f.column} is read outside one`
+		case "rowReference":
+			return `a rule variable, parameter or literal; a ${f.reference} reference belongs to a row check or a domain predicate`
+		case "rowReferenceHere":
+			return `a rule variable, parameter or literal here; a ${f.reference} reference belongs to a domain predicate or a row check`
+		case "paramKinds":
+			return f.also === "bound"
+				? `relation parameter ${f.param} as one kind: its ChangeSet binds it to a query`
+				: `parameter ${f.param} as one kind: it is also a ${f.also} parameter`
+		case "incompatibleUses":
+			return `compatible uses of parameter ${f.param}: it is used as ${f.first} and as ${f.second}`
+		case "relationHeadings":
+			return `one heading for relation parameter ${f.param}: every use declares the same heading`
+		case "uncheckedParam":
+			return `a use of parameter ${f.param}: the query names it where none of its uses is checked`
+	}
+}
+
+/**
+ * What the checker does not admit (UnsupportedCapability `check`), each with the facts its sentence names:
+ * - `storedParam`, `searchParam`: the parameter `param` of `type`, stored only or a search document;
+ * - `storedRelationField`: the relation parameter `param`'s field `field` of `type`, stored only.
+ */
+export type CheckGap =
+	| { readonly kind: "storedParam"; readonly param: string; readonly type: string }
+	| { readonly kind: "searchParam"; readonly param: string; readonly type: string }
+	| {
+			readonly kind: "storedRelationField"
+			readonly param: string
+			readonly field: string
+			readonly type: string
+	  }
+
+/** What the checker does not admit, as its refusal names it. */
+const checkGapText = (g: CheckGap): string => {
+	switch (g.kind) {
+		case "storedParam":
+			return `storage: parameter ${g.param} of ${g.type}, which is stored only and never a parameter`
+		case "searchParam":
+			return `textSearch: parameter ${g.param} of ${g.type}, a search document, which PostgreSQL alone makes, a field holds and no parameter carries`
+		case "storedRelationField":
+			return `storage: relation parameter ${g.param}'s field ${g.field} of ${g.type}, which is stored only and never a parameter`
+	}
+}
+
 /** What a compile does not support, as its sentence. */
 export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
 	switch (c.kind) {
@@ -3383,6 +3497,8 @@ export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
 			return termGapText(c.gap)
 		case "approximate":
 			return approximateGapText(c.gap)
+		case "check":
+			return checkGapText(c.gap)
 		case "unboundedResolve":
 			return `resolveReference in a query over texts whose patterns bound the target within ${c.limit} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${c.bound.kind === "unbounded" ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${c.bound.bytes} bytes`}, so bound them, or resolve in a domain predicate, row check or generated field`
 	}

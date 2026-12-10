@@ -1,5 +1,6 @@
+import { refuseCheck, refuseCheckGap } from "#compiler/check/fail.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
-import { canonicalTag, refuse, type TaggedValue } from "#compiler/core/canonical.ts"
+import { canonicalTag, type TaggedValue } from "#compiler/core/canonical.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
@@ -90,38 +91,27 @@ export class ParamCell {
 	 */
 	use(type: ScalarType, loc: SourceLoc): ParamId {
 		if (storedOnly(type)) {
-			return refuse(
-				"UnsupportedOperation",
-				loc,
-				`storage: parameter ${this.name} of ${typeLabel(type)}, which is stored only and never a parameter`
-			)
+			return refuseCheckGap(loc, { kind: "storedParam", param: this.name, type: typeLabel(type) })
 		}
 		if (searchedOnly(type)) {
-			return refuse(
-				"UnsupportedOperation",
-				loc,
-				`textSearch: parameter ${this.name} of ${typeLabel(type)}, a search document, which PostgreSQL alone makes, a field holds and no parameter carries`
-			)
+			return refuseCheckGap(loc, { kind: "searchParam", param: this.name, type: typeLabel(type) })
 		}
 		const prior = this.#entry
 		switch (prior.kind) {
 			case "relation":
 			case "bound":
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`parameter ${this.name} as one kind: it is also a relation parameter`
-				)
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "relation" })
 			case "untyped":
 				this.#entry = { kind: "scalar", type }
 				return this.id
 			case "scalar":
 				if (!compatible(prior.type, type)) {
-					refuse(
-						"MalformedDescription",
-						loc,
-						`compatible uses of parameter ${this.name}: it is used as ${typeLabel(prior.type)} and as ${typeLabel(type)}`
-					)
+					refuseCheck(loc, {
+						kind: "incompatibleUses",
+						param: this.name,
+						first: typeLabel(prior.type),
+						second: typeLabel(type)
+					})
 				}
 				this.#entry = { kind: "scalar", type: commonType(prior.type, type) }
 				return this.id
@@ -135,36 +125,25 @@ export class ParamCell {
 	relationUse(heading: Heading, loc: SourceLoc): ParamId {
 		const stored = heading.find((c) => storedOnly(c.type) || searchedOnly(c.type))
 		if (stored !== undefined) {
-			return refuse(
-				"UnsupportedOperation",
-				loc,
-				`storage: relation parameter ${this.name}'s field ${stored.name} of ${typeLabel(stored.type)}, which is stored only and never a parameter`
-			)
+			return refuseCheckGap(loc, {
+				kind: "storedRelationField",
+				param: this.name,
+				field: stored.name,
+				type: typeLabel(stored.type)
+			})
 		}
 		const prior = this.#entry
 		switch (prior.kind) {
 			case "scalar":
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`parameter ${this.name} as one kind: it is also a scalar parameter`
-				)
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "scalar" })
 			case "bound":
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`relation parameter ${this.name} as one kind: its ChangeSet binds it to a query`
-				)
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "bound" })
 			case "untyped":
 				this.#entry = { kind: "relation", heading }
 				return this.id
 			case "relation":
 				if (!sameHeading(prior.heading, heading)) {
-					refuse(
-						"MalformedDescription",
-						loc,
-						`one heading for relation parameter ${this.name}: every use declares the same heading`
-					)
+					refuseCheck(loc, { kind: "relationHeadings", param: this.name })
 				}
 				return this.id
 		}
@@ -179,17 +158,9 @@ export class ParamCell {
 		const prior = this.#entry
 		switch (prior.kind) {
 			case "scalar":
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`parameter ${this.name} as one kind: it is also a scalar parameter`
-				)
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "scalar" })
 			case "relation":
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`relation parameter ${this.name} as one kind: its ChangeSet binds it to a query`
-				)
+				return refuseCheck(loc, { kind: "paramKinds", param: this.name, also: "bound" })
 			case "untyped":
 			case "bound":
 				this.#entry = { kind: "bound" }
@@ -208,11 +179,7 @@ export class ParamCell {
 			case "bound":
 				return []
 			case "untyped":
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`a use of parameter ${this.name}: the query names it where none of its uses is checked`
-				)
+				return refuseCheck(loc, { kind: "uncheckedParam", param: this.name })
 		}
 	}
 }
