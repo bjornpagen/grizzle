@@ -445,6 +445,8 @@ interface Extras {
 	readonly unread: ReadonlyArray<number>
 	/** The coded pair, when the path draws it. */
 	readonly coded: Coded
+	/** The judged pair, when a stated path states it (judgedOf); no drawn path draws it. */
+	readonly judged: Coded
 }
 
 /** The coded pair: CodeTarget keyed by a field of the domain Code over refined text, and CodeSource whose field of
@@ -454,7 +456,8 @@ type Coded = { readonly kind: "absent" } | { readonly kind: "present" }
 export const noExtras: Extras = {
 	checks: [],
 	unread: [],
-	coded: { kind: "absent" }
+	coded: { kind: "absent" },
+	judged: { kind: "absent" }
 }
 
 /** The domain over refined text the coded pair is keyed by. */
@@ -717,10 +720,16 @@ export const holdsCatalogName = (v: GenVersion): boolean =>
 const withExtras = (schema: GenSchema, extras: Extras): AuthoredSchemaDesc => {
 	const desc = schemaDesc(schema)
 	const coded = codedOf(extras.coded)
+	const judged = judgedOf(extras.judged)
 	return {
 		...desc,
-		relations: [...desc.relations, ...coded.relations],
-		statements: [...desc.statements, ...checksOf(schema, extras), ...coded.statements]
+		relations: [...desc.relations, ...coded.relations, ...judged.relations],
+		statements: [
+			...desc.statements,
+			...checksOf(schema, extras),
+			...coded.statements,
+			...judged.statements
+		]
 	}
 }
 
@@ -744,7 +753,8 @@ const worldsOf = (
 	)
 	const stored = [
 		...Arr.map(schema.relations, (r) => r.name),
-		...Arr.map(codedOf(extras.coded).relations, (r) => r.name)
+		...Arr.map(codedOf(extras.coded).relations, (r) => r.name),
+		...Arr.map(judgedOf(extras.judged).relations, (r) => r.name)
 	]
 	const read = [
 		...Arr.map(schema.closed, (c) => c.name),
@@ -829,6 +839,64 @@ const codedOf = (
 	}
 }
 
+/** The judged pair's relations: JudgedSource, keyed by id, contained by id and b in JudgedTarget, keyed by id and c. */
+const judgedRelations = { target: "JudgedTarget", source: "JudgedSource" } as const
+
+/**
+ * The judged pair's relations and statements at a version: none when the path does not state it. JudgedTarget and
+ * JudgedSource sit in the unit Judged of their id, each closed, and JudgedSource's id and b are contained in
+ * JudgedTarget's, which hold no key of it (its key is id and c): a containment no foreign key holds, which the rule judge
+ * holds at the COMMIT, unit-local over immutable relations, and whose rule reads a closed relation, so the
+ * installation's re-check of a data step checks it (physical/ddl/recheck.ts).
+ */
+const judgedOf = (
+	judged: Coded
+): {
+	readonly relations: AuthoredSchemaDesc["relations"]
+	readonly statements: ReadonlyArray<StatementDesc>
+} => {
+	if (judged.kind === "absent") {
+		return { relations: [], statements: [] }
+	}
+	const int = callerWritten(fieldDescOf(int4Type))
+	const { target, source } = judgedRelations
+	const side = (relation: string): SideDesc => ({
+		relation,
+		terms: [
+			{ kind: "field", field: "id" },
+			{ kind: "field", field: "b" }
+		],
+		selection: everyFact
+	})
+	return {
+		relations: [
+			{
+				kind: "relation",
+				name: target,
+				naming: declaredNaming,
+				fields: { id: int, b: int, c: int },
+				primaryKey: ["id", "c"]
+			},
+			{
+				kind: "relation",
+				name: source,
+				naming: declaredNaming,
+				fields: { id: int, b: int },
+				primaryKey: ["id"]
+			}
+		],
+		statements: [
+			{
+				kind: "unit",
+				name: "Judged",
+				heading: [{ field: "id", type: fieldDescOf(int4Type) }],
+				sealed: false
+			},
+			{ kind: "contained", left: side(source), right: side(target) }
+		]
+	}
+}
+
 export const versionOf = (schema: GenSchema, extras: Extras): GenVersion => ({
 	schema,
 	extras,
@@ -850,7 +918,8 @@ const initialExtras = (drawn: Swarm<PathKind>, sketch: ExtrasSketch): Extras => 
 	unread: kindOn(drawn, "toggleRead")
 		? Arr.map(sketch.unread, (p) => pickIndex(p, pathLimits.maxRelations))
 		: [],
-	coded: kindOn(drawn, "addCoded") ? { kind: "present" } : { kind: "absent" }
+	coded: kindOn(drawn, "addCoded") ? { kind: "present" } : { kind: "absent" },
+	judged: { kind: "absent" }
 })
 
 /** A version's schema, resolved under the full data swarm: the path's own swarm already decides which edits, extras and
@@ -3974,6 +4043,103 @@ export const movedKeyDrawGen: Gen<RenamedDraw> = constant({
 	kind: "stated",
 	path: movedKeyUnderDataStep
 })
+
+/** The origins of each field of `fields`, by relation, each its own. */
+const ownFields = (fields: Readonly<Record<string, ReadonlyArray<string>>>): Origins =>
+	statedOrigins(
+		Arr.map(Rec.keys(fields), (r) => [r, r] as const),
+		Arr.flatMap(Rec.toEntries(fields), ([r, fs]) =>
+			Arr.map(fs, (f) => [`${r}.${f}`, `${r}.${f}`] as const)
+		)
+	)
+
+/** The extras of a version holding the judged pair alone. */
+const judgedExtras: Extras = { ...noExtras, judged: { kind: "present" } }
+
+/**
+ * A walk whose every version holds the judged pair (judgedOf), empty, beside R0, keyed by a and holding the row 1, and
+ * whose migrations add a relation, R1, alone, which drafts no marker and no loss: the walk a data step breaking a
+ * deferred law is applied at (judgedContainmentBreak), and an unreviewed folder whose texts are its reviewed ones.
+ */
+export const judgedContainmentDraw: RenamedDraw = {
+	kind: "stated",
+	path: plantedRenameWith(
+		{
+			a: statedSchema([ints("R0", ["a"], ["a"])], []),
+			b: statedSchema([ints("R0", ["a"], ["a"]), ints("R1", ["a"], ["a"])], []),
+			c: statedSchema([ints("R0", ["a"], ["a"]), ints("R1", ["a"], ["a"])], [])
+		},
+		{ a: judgedExtras, b: judgedExtras, c: judgedExtras },
+		{ R0: [one(1n)] },
+		{
+			a: ownFields({ R0: ["a"] }),
+			b: ownFields({ R0: ["a"], R1: ["a"] }),
+			c: ownFields({ R0: ["a"], R1: ["a"] })
+		},
+		false,
+		{ toB: [], toC: [] }
+	)
+}
+
+/** The row of the judged pair's JudgedSource that breaks its containment, by its fields: JudgedTarget holds none. */
+export const judgedContainmentBreak = {
+	relation: judgedRelations.source,
+	values: { id: "1", b: "1" }
+} as const
+
+/**
+ * A walk whose migration adds R0 a field b, R0 keyed by a and holding the row 1: a field every stored row needs a value
+ * of, which the draft leaves to the reviewer under a placeholder marker.
+ */
+export const fieldAddedDraw: RenamedDraw = {
+	kind: "stated",
+	path: plantedRename(
+		{
+			a: statedSchema([ints("R0", ["a"], ["a"])], []),
+			b: statedSchema([ints("R0", ["a", "b"], ["a"])], []),
+			c: statedSchema([ints("R0", ["a", "b"], ["a"])], [])
+		},
+		{ R0: [one(1n)] },
+		{
+			a: ownFields({ R0: ["a"] }),
+			b: ownFields({ R0: ["a", "b"] }),
+			c: ownFields({ R0: ["a", "b"] })
+		},
+		false,
+		{ toB: [], toC: [] }
+	)
+}
+
+/** R0 over a and b, keyed by a, closed, with the candidate keys `keys`. */
+const keyedR0 = (keys: ReadonlyArray<ReadonlyArray<string>>): GenSchema =>
+	statedSchema(
+		[
+			{
+				...ints("R0", ["a", "b"], ["a"]),
+				keys: Arr.map(keys, (key) => Arr.map(key, (f) => statedFieldName(f)))
+			}
+		],
+		[]
+	)
+
+/**
+ * A walk whose migration makes R0's b, over the rows (1, 1) and (2, 2), a candidate key: an index its draft builds
+ * concurrently, in a file running outside a transaction.
+ */
+export const keyAddedDraw: RenamedDraw = {
+	kind: "stated",
+	path: plantedRename(
+		{ a: keyedR0([]), b: keyedR0([["b"]]), c: keyedR0([["b"]]) },
+		{ R0: [two(1n, 1n), two(2n, 2n)] },
+		{
+			a: ownFields({ R0: ["a", "b"] }),
+			b: ownFields({ R0: ["a", "b"] }),
+			c: ownFields({ R0: ["a", "b"] })
+		},
+		false,
+		{ toB: [], toC: [] }
+	)
+}
 
 /** Each successor of a path beside its predecessor. */
 const transitionsOf = (

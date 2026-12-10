@@ -102,7 +102,6 @@ import { ownerSession, Substrate, type SubstrateShape } from "#test/support/subs
 
 import { regex } from "arkregex"
 import { levelsRoot } from "#compiler/deploy/snapshot/types.ts"
-import type { Uuid } from "#compiler/public/fields.ts"
 import { fieldText } from "#test/support/server-fields.ts"
 import { paramText } from "#test/support/wire.ts"
 /** The migration identity's connection to the substrate's database.
@@ -323,9 +322,6 @@ export const refusedIn = (failure: MigrateError): Option.Option<string> => {
 		? Option.some(reason.folder)
 		: Option.none()
 }
-
-export const id = (n: number): Uuid =>
-	`00000000-0000-4000-8000-${pipe(n.toString(16), Str.padStart(12, "0"))}`
 
 /** The definitions readCatalog does not record, with the schema name replaced by `S`: every function's
  * pg_get_functiondef, every non-internal trigger's pg_get_triggerdef (its events and UPDATE OF columns) and every

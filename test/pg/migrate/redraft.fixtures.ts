@@ -75,8 +75,8 @@ import {
 } from "#test/support/unit/deploy/schemas.ts"
 
 /**
- * The schema the chain's first draft abandons, as the ledger suite's chain does (test/pg/migrate/ledger.test.ts): every
- * drop is declared, so starting the schema beside it is the one loss a draft leaves to the reviewer.
+ * The schema the chain's first draft abandons: every drop is declared, so starting the schema beside it is the one loss
+ * a draft leaves to the reviewer.
  */
 const abandoned: AbandonedSchema = { schema: "store", directory: "migrations/store" }
 

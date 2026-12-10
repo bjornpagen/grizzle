@@ -8,12 +8,14 @@
  * of the apply while its statement there waits on a lock another session holds, or a statement there the server refuses
  * (22012); a walk none of whose migrations drafts a folder of a file has no point to stop at, and is migrated unstopped.
  * Crashed backends and killed servers are outside: grizzle answers for the cancellation a caller asks for and
- * the refusals a server gives. Before its first install the case applies a custom folder sorted before the first; and at
- * the stopped migration, before the stop, it makes one drawn apply that runs nothing (apply.fixtures.ts Refusal): the
- * directory as of an earlier step, the stopped migration's folder left out of its own directory or a later one's, that
- * folder sorted early, an applied folder edited by hand (a file's text, a file deleted, renamed or added, its meta.json
- * edited, the folder gone), the apply lock held, another role, a file ending its own transaction, or another schema's
- * snapshot.
+ * the refusals a server gives. Before its first install the case applies a custom folder sorted before the first, and
+ * the first install drafted again beside an abandoned schema, as drafted, unreviewed; and at the stopped migration,
+ * before the stop, it makes one drawn apply that runs nothing (apply.fixtures.ts Refusal): the directory as of an
+ * earlier step, the stopped migration's folder left out of its own directory or a later one's, that folder sorted early,
+ * an applied folder edited by hand (a file's text, a file deleted, renamed or added, its meta.json edited, the folder
+ * gone), the apply lock held, another role, a file ending its own transaction, another schema's snapshot, the stopped
+ * migration's folder as drafted, unreviewed, or a custom data step breaking a law the installation holds at the COMMIT
+ * (aimed with a walk holding one, migrate-gen/support.ts judgedContainmentDraw).
  *
  * Oracle: the documented domain restated. An interrupted apply ends as its interruption alone, nothing of it still runs
  * once the interruption has ended, every backend it opened ends, and its apply lock is free; a refused one is
@@ -25,22 +27,33 @@
  * naming it. The same migration, unstopped, runs the folder from its first unrecorded file, and ends as an unstopped
  * migration does: the ledger records the target complete, the guard admits a Db there alone, and the installation
  * holds a fresh install's catalog of the step's version and the carry walk's rows (walk.ts heldAtStep), and so does
- * every later migration and the first install. The early custom folder is refused at `record`, the schema its first
+ * every later migration and the first install. Before it resumes a partial folder, a case edits a file the ledger
+ * recorded of it, refused at `edited` naming it; and it may resume the folder redrafted, its meta.json edited, which is
+ * refused at `order`, naming the file, where the stop began a no-transaction file some of whose statements may have
+ * committed, and otherwise resumes, the ledger recording the redraft's meta.json and every later directory holding it.
+ * The early custom folder is refused at `record`, the schema its first
  * file created rolled back. Each drawn apply leaves the ledger, read strictly, and the catalog as they stood, and is
  * refused where the domain says, naming what it says: an earlier directory at `edited`, each applied folder it lacks
  * named missing, or, lacking none, up to date, running no folder; a pending folder left out at `order`, short of the
  * snapshot or a gap; a folder sorted before an applied one at `order`; a hand edit at `edited`, naming exactly its
  * edits, as a set; the lock held at `busy`; another role at `owner`; a file ending its transaction at `input`, at a
- * statement of that file; another schema's snapshot at `input`. Once its walk ends, a case applies a custom folder over
- * the last snapshot whose files take drawn ordinals, a reviewer's numbering, which may skip some, whole or stopped at its
- * last file: the head's rule restated, a folder is complete exactly when every file of it is recorded, so the ledger
- * reads it complete and the guard admits a Db at the target then, and while it is unfinished the ledger holds it
- * partial with its files before the last recorded and the guard refuses every Db.
+ * statement of that file; another schema's snapshot at `input`; a folder unreviewed at `marker`, naming exactly the
+ * markers its files hold, as a set, or, with none, at `decision`, naming exactly the losses its meta.json records, a
+ * multiset of places, and, with neither, is its reviewed texts, so the apply that follows is its own; the data step at
+ * `commit`, by a foreign-key violation (23503) naming laws the snapshot holds at the COMMIT, natively or by the judge.
+ * Once its walk ends, a case applies a custom folder over the last snapshot whose files take drawn ordinals, a
+ * reviewer's numbering, which may skip some, whole or stopped at its last file, maybe hand edited: the head's rule
+ * restated, a folder is complete exactly when every file of it is recorded, so the ledger reads it complete and the
+ * guard admits a Db at the target then, and while it is unfinished the ledger holds it partial with its files before
+ * the last recorded and the guard refuses every Db; a hand edit reaching the snapshot's state by another route (a
+ * comment, a statement with no effect, a scratch index built and dropped) is admitted, and an index the snapshot does
+ * not hold is refused at `drift` after its files committed, for an object the catalog holds beyond the snapshot.
  *
  * Features: each stop, each kind of point, a resume of a partial folder, one past a recorded file, and of a folder no
  * file of which committed, a later migration after the resumed one, the partial folder's absence refused, and each
- * drawn apply's outcome, and a custom folder whose ordinals run from 1 without a gap, recorded whole, one whose
- * ordinals skip some, recorded whole, and one stopped at its last file.
+ * drawn apply's outcome, each unreviewed folder's (markers, a loss, neither), the data step refused at its COMMIT, a
+ * custom folder whose ordinals run from 1 without a gap, recorded whole, one whose ordinals skip some, recorded whole,
+ * and one stopped at its last file, and each hand edit of it, admitted or refused.
  */
 
 import type { Pending, Reached } from "@bjornpagen/testing/features"
@@ -83,14 +96,28 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 			kept: [
 				{
 					token: ReplayToken(
-						"test/pg/migrate/apply.test.ts#aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEndAnUnstoppedOneReaches:-:7.0.2.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.2.0.0.0.3.0.3.0.0.1.0.0.0.0.1.2.0.2.1.2.2.0.2.f.t.0.0.1.2.3.3.q.0.2.7.h.1.1.1.1.8.0.1.1.4.8.0.1.6.1.0.0.1.7df.8o1.prf.0.0.0.1.1598.1.7.3.3.0.6.1.c.2.2.1.3.3.4.1.7.0.1.2.f.0.0.1.f.1.d.3.5.1.b.2.6.2.3.0.1.f.0.4.3.9.0.0.2.6.3.9.3.b.3.7.2.2.1.d.2.5.1.0.0.c.3.b.3.8.0.b.0.1.3.2.3.0.z91.al9.1eez.p.0.1.0.ga8.1e8m.11q8.f.1.k.1.2.gty.z8s.ar2.v.0.0.2.uvq.15v5.st1.l.0.1.3wa.4f1.1517.4.1.e.0.2.1.6mh.utr.1ekf.b.1.p.0.0.19bg.10sv.1ebf.h.1.s.1.0.1.2.0.2.6.3.c.3.2.0.9.0.7.1.e.3.f.3.f.3.7.e.0.e.2.d.1.6.3.4.2.1.1.6.2.9.2.6.0.2.2.52p.jw2.mvx.q.0.0.2.16nl.125l.wvf.h.1.0.0.2.vi9.10dl.2zj.7.2.p.u.1.igi.qbj.1adb.0.2.1.0.0.0.1.1.4.f.0.b.1.9.2.f.2.8.3.5.0.7.3.8.3.4.3.2.6.1.9.3.7.3.5.0.1.1.0.1.9.1.1.3.2.1.0.0.0.3.3.2.3.d.0.4.1.d.0.7.d.1.7.1.9.2.6.1.a.0.d.3.2.1.c.1.4.0.4.1.1.2.3.8.1.d.0.d.1.c.3.9.3.1.1.5.2.0.b.0.c.3.1.2.3.1.c.3.5.2.6.3.7.8.2.0.2.5.1.0.2.5.2.2.3.c.1.3.3.7.3.1.6.1.b.1.4.3.c.1.b.3.8.0.3.3.2.3.2.to0.3yl.y94.s.1.q.1.0.1egg.fma.17ea.d.0.0.0.6le.102l.1e8i.h.2.l.p.1.0.2.0.12zw.ovc.9jr.m.1.6.0.2.5t9.10ty.byf.6.0.1.1.1.1.0.3.2.1r.52.4.1.p.0.1.1.0"
+						"test/pg/migrate/apply.test.ts#aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEndAnUnstoppedOneReaches:-:7.0.2.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.2.0.0.0.3.0.3.0.0.1.0.0.0.0.1.2.0.2.1.2.2.0.2.f.t.0.0.1.2.3.3.q.0.2.7.h.1.1.1.1.8.0.1.1.4.8.0.1.6.1.0.0.1.7df.8o1.prf.0.0.0.1.1598.1.7.3.3.0.6.1.c.2.2.1.3.3.4.1.7.0.1.2.f.0.0.1.f.1.d.3.5.1.b.2.6.2.3.0.1.f.0.4.3.9.0.0.2.6.3.9.3.b.3.7.2.2.1.d.2.5.1.0.0.c.3.b.3.8.0.b.0.1.3.2.3.0.z91.al9.1eez.p.0.1.0.ga8.1e8m.11q8.f.1.k.1.2.gty.z8s.ar2.v.0.0.2.uvq.15v5.st1.l.0.1.3wa.4f1.1517.4.1.e.0.2.1.6mh.utr.1ekf.b.1.p.0.0.19bg.10sv.1ebf.h.1.s.1.0.1.2.0.2.6.3.c.3.2.0.9.0.7.1.e.3.f.3.f.3.7.e.0.e.2.d.1.6.3.4.2.1.1.6.2.9.2.6.0.2.2.52p.jw2.mvx.q.0.0.2.16nl.125l.wvf.h.1.0.0.2.vi9.10dl.2zj.7.2.p.u.1.igi.qbj.1adb.0.2.1.0.0.0.1.1.4.f.0.b.1.9.2.f.2.8.3.5.0.7.3.8.3.4.3.2.6.1.9.3.7.3.5.0.1.1.0.1.9.1.1.3.2.1.0.0.0.3.3.2.3.d.0.4.1.d.0.7.d.1.7.1.9.2.6.1.a.0.d.3.2.1.c.1.4.0.4.1.1.2.3.8.1.d.0.d.1.c.3.9.3.1.1.5.2.0.b.0.c.3.1.2.3.1.c.3.5.2.6.3.7.8.2.0.2.5.1.0.2.5.2.2.3.c.1.3.3.7.3.1.6.1.b.1.4.3.c.1.b.3.8.0.3.3.2.3.2.to0.3yl.y94.s.1.q.1.0.1egg.fma.17ea.d.0.0.0.6le.102l.1e8i.h.2.l.p.1.0.2.0.12zw.ovc.9jr.m.1.6.0.2.5t9.10ty.byf.6.0.1.1.1.1.0.3.2.1r.52.4.1.p.6v.1.1.3.2.1.2.0.1.3.6o.56.27"
 					),
 					reason:
-						"Step 3 renames R0's b to c by a declared rename and adds a field b_, another spelling of b: the draft gives b_ the new field's value, as the declared rename took b away, but the carry walk (columnWas) paired b_ with A's b by spelling, so it expected b's values in both c and b_",
+						"A walk whose declared renames (choose) take a field away while a later step names a field anew under another spelling of it (alias): the draft gives the new spelling the new field's value, as the declared rename took the field away, but the carry walk (columnWas) paired it with A's field by spelling, so it expected that field's values in both; restated under this property's tape from MIGRATE-CARRY's token at b5e361e1",
 					since: "2026-12-10"
 				}
 			],
 			kills: [
+				{
+					file: "packages/grizzle/src/adapter/migrate/plan.ts",
+					original: '\t\t...(state.kind === "partial" ? editsOf(state.partial, () => []) : [])',
+					replacement:
+						'\t\t...(state.kind === "partial" ? editsOf({ ...state.partial, completed: [] }, () => []) : [])',
+					why: "The partial folder's recorded files are not compared with the directory's texts, so a recorded file edited by hand resumes where it must be refused at `edited`, naming it."
+				},
+				{
+					file: "packages/engine/src/deploy/ledger/decide.ts",
+					original: '\t\tcase "withinFile":\n\t\t\treturn refused({',
+					replacement:
+						'\t\tcase "withinFile":\n\t\t\treturn { kind: "redraft", run }\n\t\t\treturn refused({',
+					why: "A redraft resumes over a no-transaction file the stop began, some of whose statements may have committed, where it must be refused at `order`, naming that file."
+				},
 				{
 					file: "packages/grizzle/src/adapter/migrate/plan.ts",
 					original: '\t\t\t\truns.push({ kind: "resume", folder, files: filesOf(decision.run) })',
@@ -150,6 +177,19 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 						'\tcomplete: eq(\n\t\tparam(headParam("recorded"), types.integer),\n\t\tparam(headParam("files"), types.integer)\n\t)\n',
 					replacement: "\tcomplete: lit.bool(true)\n",
 					why: "The head's folder complete at every file's transaction: a folder stopped past its first file reads complete in the head, so the guard admits a Db mid-migration, the ledger holding it partial."
+				},
+				{
+					file: "packages/grizzle/src/adapter/migrate/apply.ts",
+					original: ": [...sent(bracket.checks, lawsChecked), ",
+					replacement: ': [...sent(bracket.checks, { kind: "record", row: "file" }), ',
+					why: "The bracket's statements after a custom data step's, its deferred laws made immediate, staged as the ledger's rows: the data step that breaks a law the judge holds is refused as a record the ledger could not write, at stage record, where its laws refused it as its COMMIT would."
+				},
+				{
+					file: "packages/grizzle/src/adapter/admission/drift.ts",
+					original:
+						'\tfor (const [key, have] of installed) {\n\t\tif (!expected.has(key)) {\n\t\t\tout.push({ kind: "unexpected", fact: fact(have) })\n\t\t}\n\t}\n',
+					replacement: "",
+					why: "The drift check reports what the snapshot requires and the catalog lacks, never what the catalog holds beyond it, so the custom folder's extra index is admitted."
 				},
 				{
 					file: "packages/engine/src/physical/ddl/ledger.ts",
