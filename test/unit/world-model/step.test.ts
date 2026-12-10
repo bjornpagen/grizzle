@@ -431,9 +431,24 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 				reason:
 					"alpha writes View0, a query entry joining the immutable Org at v_id to Share at doc v_id and user w_user, beside a second Share at doc v_id and a Session claim (a8281c04, rotating seed 0xe92ff972, case 245): View0's exact delete of Share reads Share under its row policy, a filter function of the row's doc (write/entry/render.ts renderFilter) that holds Org to its argument by an existence test of a VALUES row of it and reads the second Share at Org's id; the facts read no existence test, so the function's read of Org bound no key and its read of Share, bound to Org's id alone, bound none, and grizzle refused the delete, BorrowRefused (its fields doc unbound), where the model holds each read at the deleted row's doc and drafts the installation; an existence test now holds a column outside it that it equates with a column of its rows what the row it finds holds there (program/isolation/extract.ts foundStated), so Org's read is bound to the argument, the deleted row's doc (lane G-LAWS, STEP-BORROW-SHARE)",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/step.test.ts#theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows:-:0.3.0.4.1.3.3.0.0.0.3.1.3.0.3.1.3.0.3.3.0.3.2.0.0.0.0.3.0.2.0.2.18r1.0.bp1.13gh.3.0.1.61.0.a.1.0.2.1.3.5.4.1x.1.c.0.2.4.0.0.0.1.2.1.4.1.3.3n.0.2.0.8.1.5.1.1.12aq.14m0.2.0.8.3f.0.b.0.8.0.1.0.1.2.6.f.a.0.1.0.2.5.1.a.146d.6"
+				),
+				reason:
+					"gamma writes Label through View1, a query entry over Adjoins at next and room, Label at next, and Label at room (rotating seed 0xff26c8dc, latent over 80 commits, lane W-MODEL): every write of Adjoins borrows Room's unit at its next, Adjoins's group, so grizzle's borrow statement looks Adjoins up at the next the insert gives, held, the set of rows there, to key the read of Label at their room, a lookup of every row gamma, holding Adjoins only through query entries, cannot make, and refuses it, OutsideRole (analysis/isolation/borrows.ts keyShape over writtenPlaces, core/certificate.ts KeySite held), where the model looked a read's rows up at its unit's key alone, held the read of Label at room nowhere and expected BorrowRefused; the model's lookups now seek every key a relation's writes lock, its unit's and each group some write's read of its rows is held at alone, judged at no group first as grizzle compiles its members (model/session/writes.ts lockedKeys, writeBorrows)",
+				since: "2026-12-09"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/worlds/model/session/writes.ts",
+				original:
+					"\t...Arr.fromNullishOr(unitKeyOf(base, relation)),\n\t...(writers.grouped.get(relation.name) ?? [])\n",
+				replacement: "\t...Arr.fromNullishOr(unitKeyOf(base, relation))\n",
+				why: "A lookup of another read's rows held at its unit's key alone, never at a group some write's read of them is held at, whose lock every write of its rows borrows: the model holds gamma's read of Label at room nowhere and expects BorrowRefused, where grizzle looks Adjoins up at its group next and refuses it, OutsideRole (kept); this property fails."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
@@ -570,14 +585,14 @@ export const theWorldsModelsBorrowRulesJudgeEverySealShapeAsGrizzlesGenerateDoes
 			{
 				file: "test/support/worlds/model/session/writes.ts",
 				original:
-					"\t\tcontainedAt(base, supply, target, o, relation, row.held) &&\n\t\t!pointAt(base, supply, changed, row.at, o, relation)\n",
+					"\t\tcontainedAt(base, supply, target, o, relation, row.held) &&\n\t\t!pointAt(base, supply, writers, row.at, o, relation)\n",
 				replacement: "\t\tcontainedAt(base, supply, target, o, relation, row.held)\n",
 				why: "A read a containment fixes is sealed though it is a point, an immutable fact grizzle asks of it first: the model seals the Room an Adjoins at a literal next carries, under a key over next, and the Room at a literal seats under a key over seats, where grizzle holds each at a key by a lookup outside the lookout's role and refuses it, OutsideRole; this property fails."
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
 				original:
-					"\t...Arr.map(rowKeys(base, relation, changed), (k) => ({\n\t\tfields: k.fields,\n\t\tthrough: new Set([relation.name])\n\t})),\n",
+					'\t...Arr.map(learnedKeys(base, writers, relation), (fields): HoldWay => ({\n\t\tkind: "key",\n\t\tfields,\n\t\tthrough: new Set([relation.name])\n\t})),\n',
 				replacement: "",
 				why: "A read is held only at its own key or a group, never by a lookup of its own relation at a key that finds its one row: the model holds no read of Talk at a Session claim's by, matched or negated, under a key over by, and refuses it, BorrowRefused, where grizzle looks Talk up there outside the lookout's role, OutsideRole; this property fails."
 			},

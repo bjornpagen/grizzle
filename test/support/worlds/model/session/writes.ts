@@ -393,10 +393,48 @@ const declaredKeys = (
 ]
 
 /**
- * A key at which a read finds one row at most, whose every field the call holds once it holds the key's values
- * (analysis/isolation/borrows.ts LookupSite): `held` at its declared unit's key, under the unit's lock every write of
- * its rows takes exclusively; `learned` at a declared key of a relation no role updates or deletes, an immutable fact,
- * the row found there never changing.
+ * How an installation's writes write its relations (core/certificate.ts WrittenBy `served`): `changed`, those a role
+ * updates or deletes; `grouped`, by relation, each group (groupKeys) at which some write's read of its rows is held by
+ * the group's lock and nothing else (writeBorrows; analysis/isolation/borrows.ts MemberBorrows `groups`), whose lock
+ * every write of its rows then borrows exclusively at the group they hold (WrittenBy `grouped`).
+ */
+interface Writers {
+	readonly changed: ReadonlySet<string>
+	readonly grouped: ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>>
+}
+
+/**
+ * The keys at which every write of a relation's rows borrows a lock exclusively, so the rows of it there change only
+ * under that lock (borrows.ts writtenPlaces): its declared unit's key (unitKeyOf), then each group some write reads its
+ * rows at (Writers `grouped`), the referenced row's place.
+ */
+const lockedKeys = (
+	base: BaseSpec,
+	writers: Writers,
+	relation: RelationSpec
+): ReadonlyArray<ReadonlyArray<string>> => [
+	...Arr.fromNullishOr(unitKeyOf(base, relation)),
+	...(writers.grouped.get(relation.name) ?? [])
+]
+
+/**
+ * The keys at which a lookup of a relation learns the one row it finds, an immutable fact (borrows.ts keyShape
+ * `learned`, determinedSite): each of its declared keys (declaredKeys) where no role updates or deletes its rows
+ * (Writers `changed`), none of a relation a role changes.
+ */
+const learnedKeys = (
+	base: BaseSpec,
+	writers: Writers,
+	relation: RelationSpec
+): ReadonlyArray<ReadonlyArray<string>> =>
+	writers.changed.has(relation.name) ? [] : declaredKeys(base, relation)
+
+/**
+ * A key at which a lookup finds a read's rows, whose every field the call holds once it holds the key's values
+ * (analysis/isolation/borrows.ts LookupSite): `held` at a key every write of its rows locks exclusively (lockedKeys),
+ * the one row at its unit's key or the set of rows at a group, under the lock the call holds there; `learned` at a
+ * declared key of a relation no role updates or deletes (learnedKeys), an immutable fact, the row found there never
+ * changing.
  */
 interface RowKey {
 	readonly fields: ReadonlyArray<string>
@@ -404,22 +442,18 @@ interface RowKey {
 }
 
 /**
- * The keys at which a read of `relation` finds one row (RowKey), in the order a lookup seeks them (borrows.ts
- * siteOfLookup, determinedSite): its declared unit's key (unitKeyOf), held; then, where no role updates or deletes its
- * rows (`changed`), each of its declared keys (declaredKeys), learned. One list for every lookup the model makes: of
- * another read, whose row's fields the call then holds (heldBy), and of the read itself, whose row's lock key it then
- * holds (holdWays).
+ * The keys at which a lookup of `relation` finds its rows (RowKey), in the order a lookup seeks them (borrows.ts
+ * keyShape over writtenPlaces): each key its writes lock (lockedKeys), held; then each it learns at (learnedKeys). The
+ * one list of every lookup the model makes of another read, whose rows' fields the call then holds (heldBy, learnedAt);
+ * a read's own ways (holdWays) look it up only where it learns.
  */
 const rowKeys = (
 	base: BaseSpec,
-	relation: RelationSpec,
-	changed: ReadonlySet<string>
+	writers: Writers,
+	relation: RelationSpec
 ): ReadonlyArray<RowKey> => [
-	...Arr.map(Arr.fromNullishOr(unitKeyOf(base, relation)), (fields): RowKey => ({
-		fields,
-		site: "held"
-	})),
-	...Arr.map(changed.has(relation.name) ? [] : declaredKeys(base, relation), (fields): RowKey => ({
+	...Arr.map(lockedKeys(base, writers, relation), (fields): RowKey => ({ fields, site: "held" })),
+	...Arr.map(learnedKeys(base, writers, relation), (fields): RowKey => ({
 		fields,
 		site: "learned"
 	}))
@@ -506,17 +540,17 @@ type Supply = { readonly rule: Rule; readonly supplier: number }
  * supplying occurrence binds `at` to values the call holds (rowsRead), each with the relations the call looks up to
  * hold it (Holding): those `at` gives it; each a context's match binds, a claim; each a comparison equates to a value it
  * holds; and each of another positive match of an ordinary relation that binds one of the relation's lookup keys
- * (rowKeys) to values it holds, the row found there fixed, so its every field is one the call holds, by a lookup of
- * that relation beside those the key's values take: the least set closed under all four. A value is held as it is
- * given before any lookup is made for it, and through the fewest lookups after (borrows.ts keyAt, a source before a
- * lookup). A variable bound by a held read is held, and any other is unheld. Those held with matches set apart
- * (`apart`) are the values the call holds without their rows, as a lookup's key is searched apart from its own read
- * (borrows.ts siteOfLookup `within`).
+ * (rowKeys) to values it holds, the rows found there fixed (a group's set of rows among them), so each field is one
+ * the call holds, by a lookup of that relation beside those the key's values take: the least set closed under all
+ * four. A value is held as it is given before any lookup is made for it, and through the fewest lookups after
+ * (borrows.ts keyAt, a source before a lookup). A variable bound by a held read is held, and any other is unheld.
+ * Those held with matches set apart (`apart`) are the values the call holds without their rows, as a lookup's key is
+ * searched apart from its own read (borrows.ts siteOfLookup `within`).
  */
 const heldBy = (
 	base: BaseSpec,
 	supply: Supply,
-	changed: ReadonlySet<string>,
+	writers: Writers,
 	at: Holding,
 	apart: ReadonlyArray<Occurrence>
 ): Holding => {
@@ -537,7 +571,7 @@ const heldBy = (
 					{
 						o,
 						relation: relation.name,
-						keys: rowKeys(base, relation, changed)
+						keys: rowKeys(base, writers, relation)
 					}
 				]
 	})
@@ -601,6 +635,11 @@ interface WriteBorrow {
 	readonly entry: string
 	readonly sites: ReadonlyArray<BorrowSite>
 	readonly outside: ReadonlyArray<string>
+	/** The groups its reads are held at by a group's lock alone (HoldWay `group`), by relation. */
+	readonly groups: ReadonlyArray<{
+		readonly relation: string
+		readonly fields: ReadonlyArray<string>
+	}>
 }
 
 /**
@@ -782,14 +821,14 @@ const bindingAt = (
 const learnedAt = (
 	base: BaseSpec,
 	supply: Supply,
-	changed: ReadonlySet<string>,
+	writers: Writers,
 	at: Holding,
 	o: Occurrence,
 	relation: RelationSpec
 ): boolean => {
-	const held = heldBy(base, supply, changed, at, [o])
+	const held = heldBy(base, supply, writers, at, [o])
 	return Option.exists(
-		Arr.findFirst(rowKeys(base, relation, changed), (k) => bindsHeld(o, k.fields, held)),
+		Arr.findFirst(rowKeys(base, writers, relation), (k) => bindsHeld(o, k.fields, held)),
 		(k) => k.site === "learned"
 	)
 }
@@ -797,16 +836,16 @@ const learnedAt = (
 /**
  * Whether a write's read is a point at a row it reads its rule over (analysis/isolation/borrows.ts factSeal), an
  * immutable fact held at its key, which grizzle asks of a read before any containment is asked to seal it: of a
- * relation no role updates or deletes (`changed`), the fields it binds to no stored row's field hold a whole declared
- * key (declaredKeys; seals.ts sealOf `point`), or it binds every field to one value for the call, the call's own, a
- * claim, a constant, or a stored row's field another positive match of its class, or the read itself, finds at a
- * learned site (learnedAt; borrows.ts onceAt), and those fields hold one. factSeal refuses as a point a read that
+ * relation no role updates or deletes (Writers `changed`), the fields it binds to no stored row's field hold a whole
+ * declared key (declaredKeys; seals.ts sealOf `point`), or it binds every field to one value for the call, the call's
+ * own, a claim, a constant, or a stored row's field another positive match of its class, or the read itself, finds at
+ * a learned site (learnedAt; borrows.ts onceAt), and those fields hold one. factSeal refuses as a point a read that
  * binds a field to a value the call gives, which no world tells apart here (docs/open-work.md SEAL-LADDER-TWICE).
  */
 const pointAt = (
 	base: BaseSpec,
 	supply: Supply,
-	changed: ReadonlySet<string>,
+	writers: Writers,
 	at: Holding,
 	o: Occurrence,
 	relation: RelationSpec
@@ -825,11 +864,11 @@ const pointAt = (
 				i !== supply.supplier &&
 				read !== undefined &&
 				Arr.some(Rec.values(m.fields), (t) => t.kind === "var" && members.has(t.name)) &&
-				learnedAt(base, supply, changed, at, m, read)
+				learnedAt(base, supply, writers, at, m, read)
 			)
 		})
 	return (
-		!changed.has(relation.name) &&
+		!writers.changed.has(relation.name) &&
 		(holdsKey(Arr.flatMap(bound, (b) => (b.by === "stored" ? [] : [b.field]))) ||
 			(holdsKey(Arr.map(bound, (b) => b.field)) &&
 				Arr.every(bound, (b) => b.by !== "stored" || once(b.members))))
@@ -837,10 +876,13 @@ const pointAt = (
 }
 
 /**
- * A way a write's read is held at a lock key (analysis/isolation/borrows.ts keyOf): the fields of it the read binds
- * to values the call holds, and the relations the call looks up to hold it there beside those the values take.
+ * A way a write's read is held at a lock key (analysis/isolation/borrows.ts keyOf, groupOf): `key`, at its unit's key
+ * or its rows' own, or `group`, by the lock of the row a group references, which a read held there alone gathers
+ * (Writers `grouped`); each with the fields of it the read binds to values the call holds, and the relations the call
+ * looks up to hold it there beside those the values take.
  */
 interface HoldWay {
+	readonly kind: "key" | "group"
 	readonly fields: ReadonlyArray<string>
 	readonly through: ReadonlySet<string>
 }
@@ -848,29 +890,35 @@ interface HoldWay {
 /**
  * The ways a read of `relation` is held at a lock key, in the order grizzle's borrow tries them (borrows.ts keyFrom
  * `itself`): at its own key (ownKey), each field a value the call holds; at a key a lookup of the relation itself
- * finds its one row at (rowKeys; determinedSite), whose lock key the call then holds through that lookup; at each of
- * its groups (groupKeys).
+ * learns its one row at (learnedKeys; determinedSite), whose lock key the call then holds through that lookup; at each
+ * of its groups (groupKeys), held by the group's lock with no lookup.
  */
 const holdWays = (
 	base: BaseSpec,
-	changed: ReadonlySet<string>,
+	writers: Writers,
 	relation: RelationSpec
 ): ReadonlyArray<HoldWay> => [
-	{ fields: ownKey(base, relation), through: noLookups },
-	...Arr.map(rowKeys(base, relation, changed), (k) => ({
-		fields: k.fields,
+	{ kind: "key", fields: ownKey(base, relation), through: noLookups },
+	...Arr.map(learnedKeys(base, writers, relation), (fields): HoldWay => ({
+		kind: "key",
+		fields,
 		through: new Set([relation.name])
 	})),
-	...Arr.map(groupKeys(base, relation), (fields) => ({ fields, through: noLookups }))
+	...Arr.map(groupKeys(base, relation), (fields): HoldWay => ({
+		kind: "group",
+		fields,
+		through: noLookups
+	}))
 ]
 
 /**
  * How a write's read is held at one row it reads its rule over (writeBorrows): sealed, at no key and through no
- * lookup; at a lock key, through the relations the call looks up to hold it there; or unheld, neither.
+ * lookup; at a lock key, by the way it is held there (HoldWay) and through the relations the call looks up to hold it
+ * there; or unheld, neither.
  */
 type ReadHold =
 	| { readonly kind: "sealed" }
-	| { readonly kind: "key"; readonly lookups: ReadonlySet<string> }
+	| { readonly kind: "key"; readonly way: HoldWay; readonly lookups: ReadonlySet<string> }
 	| { readonly kind: "unheld" }
 
 const sealedRead: ReadHold = { kind: "sealed" }
@@ -888,7 +936,7 @@ const unheldRead: ReadHold = { kind: "unheld" }
 const readHold = (
 	base: BaseSpec,
 	supply: Supply,
-	changed: ReadonlySet<string>,
+	writers: Writers,
 	target: RelationSpec,
 	o: Occurrence,
 	relation: RelationSpec,
@@ -897,14 +945,18 @@ const readHold = (
 ): ReadHold => {
 	if (
 		containedAt(base, supply, target, o, relation, row.held) &&
-		!pointAt(base, supply, changed, row.at, o, relation)
+		!pointAt(base, supply, writers, row.at, o, relation)
 	) {
 		return sealedRead
 	}
 	const way = Option.getOrUndefined(Arr.findFirst(ways, (w) => bindsHeld(o, w.fields, row.held)))
 	return way === undefined
 		? unheldRead
-		: { kind: "key", lookups: new Set([...way.through, ...lookupsAt(o, way.fields, row.held)]) }
+		: {
+				kind: "key",
+				way,
+				lookups: new Set([...way.through, ...lookupsAt(o, way.fields, row.held)])
+			}
 }
 
 /** Whether a role holds a relation whole: through a whole entry of it, named by the relation (write/program/compile.ts). */
@@ -924,6 +976,11 @@ const holdsWhole = (role: WritingRole, relation: string): boolean => {
  * target (rowsRead). A read of a relation no role writes is no site: nothing changes its rows under the call, so it
  * takes no borrow and looks nothing up (analysis/isolation/borrows.ts proven, seals.ts sealOf `unwritten`). A whole
  * entry reads nothing but its target, which the role holds whole.
+ *
+ * Judged twice, as grizzle compiles an installation's members (program/isolation/borrows.ts regroupedChanges): first
+ * at no group, then with each group a first judgement's read is held at alone (WriteBorrow `groups`), every write of
+ * whose rows borrows its lock (Writers `grouped`), so a lookup finds a read's rows there too (lockedKeys). A read's
+ * groups are its rule's alone, whatever the writers', so the second judgement is the fixpoint.
  */
 const writeBorrows = (
 	base: BaseSpec,
@@ -934,7 +991,25 @@ const writeBorrows = (
 	const changed = new Set(
 		Arr.filter([...written], (r) => relationSpecOf(base, r)?.mutability === "mutable")
 	)
-	return Arr.flatMap(writes, ({ role, written: ws }) =>
+	const first = judgeWrites(base, writes, written, { changed, grouped: new Map() })
+	const grouped = new Map<string, Array<ReadonlyArray<string>>>()
+	for (const g of Arr.flatMap(first, (w) => w.groups)) {
+		const at = grouped.getOrInsert(g.relation, [])
+		if (!Arr.some(at, (fields) => sameFields(fields, g.fields))) {
+			at.push(g.fields)
+		}
+	}
+	return judgeWrites(base, writes, written, { changed, grouped })
+}
+
+/** The borrows of roles' writes (writeBorrows) as the installation's writers write their relations (Writers). */
+const judgeWrites = (
+	base: BaseSpec,
+	writes: ReadonlyArray<{ readonly role: WritingRole; readonly written: ReadonlyArray<Written> }>,
+	written: ReadonlySet<string>,
+	writers: Writers
+): ReadonlyArray<WriteBorrow> =>
+	Arr.flatMap(writes, ({ role, written: ws }) =>
 		Arr.flatMap(ws, (w): ReadonlyArray<WriteBorrow> => {
 			const supply = w.kind === "query" ? writableSupplier(base, w.rules) : undefined
 			const target = relationSpecOf(base, w.target)
@@ -944,7 +1019,7 @@ const writeBorrows = (
 			}
 			const rows = Arr.map(rowsRead(base, target, supplier), (at) => ({
 				at,
-				held: heldBy(base, supply, changed, at, [])
+				held: heldBy(base, supply, writers, at, [])
 			}))
 			const reads = [
 				...Arr.filter(supply.rule.matches, (_, i) => i !== supply.supplier),
@@ -955,10 +1030,10 @@ const writeBorrows = (
 				if (relation === undefined || !written.has(relation.name)) {
 					return []
 				}
-				const ways = holdWays(base, changed, relation)
+				const ways = holdWays(base, writers, relation)
 				const at = Arr.map(rows, (row) => ({
 					held: row.held,
-					hold: readHold(base, supply, changed, target, o, relation, ways, row)
+					hold: readHold(base, supply, writers, target, o, relation, ways, row)
 				}))
 				const unheld = Arr.filter(at, (row) => row.hold.kind === "unheld")
 				const unit = unitKeyOf(base, relation) ?? []
@@ -969,10 +1044,14 @@ const writeBorrows = (
 					held: unheld.length === 0,
 					missing: Arr.filter(unit, (f) => Arr.some(unheld, (row) => !bindsHeld(o, [f], row.held)))
 				}
+				const keyed = Arr.flatMap(at, ({ hold }) => (hold.kind === "key" ? [hold] : []))
 				return [
 					{
 						site,
-						lookups: Arr.flatMap(at, ({ hold }) => (hold.kind === "key" ? [...hold.lookups] : []))
+						lookups: Arr.flatMap(keyed, (hold) => [...hold.lookups]),
+						groups: Arr.flatMap(keyed, ({ way }) =>
+							way.kind === "group" ? [{ relation: relation.name, fields: way.fields }] : []
+						)
 					}
 				]
 			})
@@ -982,12 +1061,12 @@ const writeBorrows = (
 					role: role.name,
 					entry: w.entry,
 					sites: Arr.map(judged, (j) => j.site),
-					outside: Arr.filter([...lookups], (relation) => !holdsWhole(role, relation))
+					outside: Arr.filter([...lookups], (relation) => !holdsWhole(role, relation)),
+					groups: Arr.flatMap(judged, (j) => j.groups)
 				}
 			]
 		})
 	)
-}
 
 /** The borrow sites of roles' writes over a base (BorrowSite, writeBorrows). */
 export const borrowSites = (
