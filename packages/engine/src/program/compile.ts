@@ -48,7 +48,6 @@ import { levelSchema, type QueryInput, type SchemaInput } from "#compiler/progra
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 import { type Emitting, readAdmitted } from "#compiler/sql/emit.ts"
-import { AdviceScope } from "#compiler/sql/naming.ts"
 
 export interface QueryTemplate extends ProgramArtifacts {
 	readonly kind: "query" | "ordered"
@@ -230,10 +229,9 @@ const loweringOf = (
 }
 
 /**
- * What a read's statements are bound under (sql/emit.ts Emitting): a scope of its own, its transaction's, and the
+ * What a read's statements are bound under (sql/emit.ts Emitting): each under a scope of its own identity, over the
  * catalog of the installation its artifacts name, a role's world views among it (program/schema.ts SchemaArtifacts
- * `catalog`); a
- * role's served under its grants (physical/ddl/roles.ts roleGrants), every statement held to them (sql/grants.ts).
+ * `catalog`); a role's served under its grants (physical/ddl/roles.ts roleGrants), every statement held to them (sql/grants.ts).
  */
 export const readBinding = (
 	artifacts: Pick<SchemaArtifacts, "laws" | "world" | "catalog">
@@ -241,12 +239,11 @@ export const readBinding = (
 	artifacts.world.kind === "role"
 		? {
 				kind: "served",
-				scope: new AdviceScope(),
 				catalog: artifacts.catalog,
 				grants: roleGrants(artifacts.laws, artifacts.world.checked.world),
 				admits: readAdmitted
 			}
-		: { kind: "advised", scope: new AdviceScope(), catalog: artifacts.catalog }
+		: { kind: "advised", catalog: artifacts.catalog }
 
 /**
  * A query's check as a role's served read makes it (compileQuery), made ahead of that read's compile by generate's

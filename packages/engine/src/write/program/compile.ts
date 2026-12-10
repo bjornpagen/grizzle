@@ -97,7 +97,6 @@ import { keyedUnion } from "#compiler/lower/shapes/union/index.ts"
 import { sentHeading, sentSpec, specifiedProgram } from "#compiler/lower/template.ts"
 import type { Cte, Select, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
 import {
-	AdviceScope,
 	freshNames as startNames,
 	NameCursor,
 	type NameSupply,
@@ -2166,8 +2165,8 @@ const preparedOver = (
 }
 
 /**
- * What every statement a write's transaction may send is bound under (sql/emit.ts Emitting): one advice scope for all
- * of them, its statements', its read-backs' and its stand-ups', and the catalog of the installation it writes; a
+ * What every statement a write's transaction may send is bound under (sql/emit.ts Emitting): each statement under a
+ * scope of its own identity, its read-backs' and its stand-ups' too, and the catalog of the installation it writes; a
  * role's served under its grants, every statement admitted by its role first (insert-only.ts), then held to them
  * (sql/grants.ts).
  */
@@ -2175,11 +2174,10 @@ const bindingOf = (schema: CheckedSchema, options: CompileWriteOptions): Emittin
 	const { world } = options
 	switch (world.kind) {
 		case "reality":
-			return { kind: "advised", scope: new AdviceScope(), catalog: options.catalog }
+			return { kind: "advised", catalog: options.catalog }
 		case "role":
 			return {
 				kind: "served",
-				scope: new AdviceScope(),
 				catalog: options.catalog,
 				grants: world.grants,
 				admits: insertOnly(schema, world, options.names, options.laws)

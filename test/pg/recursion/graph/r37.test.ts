@@ -8,7 +8,6 @@ import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
 import type { PartedStatement } from "#compiler/lower/shapes/index.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
-import { AdviceScope } from "#compiler/sql/naming.ts"
 import { plannedPlan } from "#compiler/sql/plan.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import {
@@ -104,7 +103,6 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 									const optimized = lowerAligned(genLogicalQuery(c.query), "query", {
 										binding: {
 											kind: "advised",
-											scope: new AdviceScope(),
 											catalog: installation.catalog
 										},
 										names: installation.names,

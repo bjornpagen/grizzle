@@ -55,7 +55,41 @@ holds on each role its migrations create, and on `rds_iam` for an IAM login (RDS
 
 ## Plan advice
 
-grizzle carries each statement's proven plan to PostgreSQL as plan advice, which PostgreSQL 19's contrib module `pg_plan_advice` enforces; without the library loaded, PostgreSQL ignores the advice silently and plans by its own costs. A superuser loads it once, for the database (`ALTER DATABASE <db> SET session_preload_libraries = 'pg_plan_advice'`, read by each new session) or for the server (`shared_preload_libraries = 'pg_plan_advice'`, a restart); never on a role, whose own settings are drift. It has no extension to create. `grizzle migrate` refuses a session that has not loaded it before anything runs (stage `advice`), and refuses a migration role that sets its own `session_preload_libraries` (`MigratorPreloads`), whose session would load the library where the logins' sessions may not: reset it on the role and load the library for the database or the server. Every transaction of a Db checks first and fails with `AdviceUnloaded` before any statement. Leave `pg_plan_advice.feedback_warnings` off, its default.
+grizzle holds each served statement to the plan its compiler proved by plan advice, which PostgreSQL 19's contrib
+module `pg_plan_advice` enforces, and installs that advice on the server, where `pg_stash_advice` applies it as each
+statement is planned: no transaction sends advice. The server needs, each once, from a superuser:
+
+- **`shared_preload_libraries` holding `pg_stash_advice`**, a restart: it loads `pg_plan_advice` itself, and only a
+  library preloaded so runs the worker that keeps the installed advice across a restart (`pg_stash_advice.persist`,
+  on by default; leave `pg_stash_advice.persist_interval` at its 30 seconds or lower).
+- **`CREATE EXTENSION pg_stash_advice`** in the installation's database: it is no trusted extension.
+- **EXECUTE for the migration role** on the functions the extension revokes from PUBLIC that install advice:
+  `GRANT EXECUTE ON FUNCTION pg_create_advice_stash(text), pg_set_stashed_advice(text, bigint, text),
+  pg_drop_advice_stash(text), pg_get_advice_stashes() TO <migration role>`.
+- **`compute_query_id` `auto`, its default, or `on`**: the module keys each statement's advice by its query
+  identifier, which `off` never computes, so nothing would apply.
+
+How it applies. The module keeps, in the server's dynamic shared memory, named stashes, each a map from a statement's
+query identifier to its advice; a session names the one it reads by `pg_stash_advice.stash_name`, and a statement
+whose identifier its stash holds is planned under that advice, wherever it is planned (contrib/pg_stash_advice
+pgsa_advisor, through pg_plan_advice's advisor hook, which wins over `pg_plan_advice.advice`). PostgreSQL's query
+identifier hashes a relation by its alias and a constant by its type alone, so every alias of a served statement
+carries the statement's own identity (a tag of its text's SHA-256), and no two statements grizzle serves share an
+identifier. `grizzle migrate` records every served statement of each login with its advice in the installation and
+fills the installation's stash from them, deriving each identifier on the server (`EXPLAIN (VERBOSE, GENERIC_PLAN)`),
+and refuses two statements of one identifier and two advices, a 64-bit collision. Each login's session names the
+stash in its startup options, and its seal fills the stash again from the installation's record where the server
+holds none of it: after a restart without the persisted file, on a standby promoted by a failover, after a restore.
+The record is the installation's, WAL-logged and replicated; the stash is a cache of it on each server.
+
+What it costs. Advice applies only when PostgreSQL plans a statement: a served statement is a named prepared
+statement planned once per session as a generic plan, so a session pays one hash lookup and the parse of that
+statement's own advice at that one plan, and again at a replan after an invalidation (DDL, an ANALYZE of a table it
+reads), and nothing per call. The stash holds the installation's advice once per server, the sum of its statements'
+advice texts, with no setting bounding it. The persisted file is `$PGDATA/pg_stash_advice.tsv`; while a starting
+server loads it, the module applies nothing and refuses every change, so a seal waits for it.
+
+Leave `pg_plan_advice.feedback_warnings` off, its default.
 
 ## Migrations
 

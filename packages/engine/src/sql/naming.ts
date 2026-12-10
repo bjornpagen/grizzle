@@ -4,6 +4,8 @@ import { nominal } from "#compiler/core/brand.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import type { FieldId, NodeId, OccurrenceId, ParamId, VarId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { sha256Base32 } from "#compiler/core/sha256.ts"
+import type { WellFormedText } from "@bjornpagen/grizzle-text/decode"
 import {
 	bodyPositionNames,
 	type ColumnDef,
@@ -291,21 +293,72 @@ export class ViewScope implements Scope {
 /**
  * One advice scope (sql/advice.ts): every alias of every statement bound in it, a relation's, a sub-query's, a probe's
  * and a CTE's, comes from it, and a whole view's body's alias stands at one top level of it at most (Scope `topViews`),
- * so no two relations of the scope share one and every advice item names one relation of one statement (Law 3). A scope is one transaction's, all it may send under the advice its first flight sets: a served
- * write's statements, every unit of each parted one, its read-backs, its refused-COMMIT witness and the EXPLAIN of any
- * of them; a served read's statements; an installed routine's, every statement of its body; or a statement deploy sends
- * by itself. Its numbering is its own, from r1: local mutable state owned by the one binding of the scope
- * (sql/bind.ts).
+ * so no two relations of the scope share one and every advice item names one relation of one statement (Law 3). A
+ * scope is one routine's, every statement of its body, planned under the one advice its SET clause sets
+ * (sql/print.ts adviceClause); one statement's, a served one's under the advice the installation stashes for it alone
+ * (StatementScope), or one deploy sends by itself. Its numbering is its own, from r1: local mutable state owned by the
+ * one binding of the scope (sql/bind.ts).
  */
 export class AdviceScope implements Scope {
 	#next = 1
 	readonly topViews = new Set<Alias>()
 
-	/** A fresh alias of the scope, `r<n>`, n from 1 in minting order. */
+	/** A fresh alias of the scope, its `spelling` of n, n from 1 in minting order. */
 	alias(_origin: NameOrigin): Alias {
-		const name = mintAlias(`r${this.#next}`)
+		const name = mintAlias(this.spelling(this.#next))
 		this.#next += 1
 		return name
+	}
+
+	/** The n-th alias's spelling: `r<n>`. */
+	protected spelling(n: number): string {
+		return `r${n}`
+	}
+}
+
+declare const statementTagBrand: unique symbol
+
+/**
+ * A served statement's identity, which every alias of its scope carries (StatementScope): the first `statementTagChars`
+ * characters of the SHA-256, in lowercase base32 (core/sha256.ts sha256Base32), of its text printed under a plain
+ * scope's aliases (AdviceScope). PostgreSQL keys the advice it stashes for a statement by the statement's query
+ * identifier, which hashes each relation of the statement by its alias and each constant by its type alone
+ * (src/backend/nodes/queryjumblefuncs.c _jumbleRangeTblEntry_eref; RangeTblEntry `relid` and Const `constvalue` are
+ * query_jumble_ignore), so two texts of one shape over two tables, or at two constants, share one identifier under
+ * plain aliases. Under its tag no two texts that differ share their aliases, so none shares an identifier but where
+ * the 64-bit identifier itself collides, which the installer refuses (physical/ddl/advice.ts).
+ */
+export type StatementTag = string & { readonly [statementTagBrand]: true }
+
+/**
+ * The characters of a statement's tag: 13 base32 characters, 65 bits, the fewest that hold every bit of PostgreSQL's
+ * query identifier, which no wider tag makes more distinct.
+ *
+ * @formatConstant PostgreSQL's query identifier is an int64 (src/include/nodes/parsenodes.h Query `queryId`)
+ */
+const statementTagChars = 13
+
+const mintTag = nominal<string, StatementTag>()
+
+/** The tag of the statement whose text under a plain scope's aliases is `bare` (StatementTag). */
+export const statementTag = (bare: WellFormedText): StatementTag =>
+	mintTag(sha256Base32(bare).slice(0, statementTagChars))
+
+/**
+ * The advice scope of one served statement (AdviceScope), each alias `r<n>_<tag>`, its statement's identity
+ * (StatementTag), a lowercase identifier the advice prints bare: so the statement's query identifier, which the
+ * installation stashes its advice under, is its own.
+ */
+export class StatementScope extends AdviceScope {
+	readonly #tag: StatementTag
+
+	constructor(tag: StatementTag) {
+		super()
+		this.#tag = tag
+	}
+
+	protected override spelling(n: number): string {
+		return `r${n}_${this.#tag}`
 	}
 }
 

@@ -9,6 +9,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { RoleGrants } from "#compiler/core/privilege.ts"
+import { wellFormed } from "#compiler/core/text.ts"
 import type {
 	EmittedSql,
 	EmittedText,
@@ -29,16 +30,15 @@ import {
 } from "#compiler/sql/bind.ts"
 import type { CatalogStatement } from "#compiler/sql/catalog.ts"
 import { ungrantedColumns } from "#compiler/sql/grants.ts"
-import type { AdviceScope, NameMap } from "#compiler/sql/naming.ts"
+import { AdviceScope, type NameMap, StatementScope, statementTag } from "#compiler/sql/naming.ts"
 import { printCatalogStatement, printCommands, printStatement } from "#compiler/sql/print.ts"
 import { disjointUpdates } from "#compiler/sql/regions.ts"
 
 const emitted = nominal<string, EmittedText>()
 
 /**
- * What a statement is emitted under: `advised`, bound (sql/bind.ts) under the advice scope of the transaction that
- * sends it, which mints every alias of every statement the transaction may send, over the catalog of the installation
- * it reads, run by the tables' owner; `served`, bound so too and run under a role, each statement admitted first by
+ * What a statement is emitted under: `advised`, bound (sql/bind.ts) under an advice scope of its own, its aliases
+ * carrying its identity (`tagged`), over the catalog of the installation it reads, run by the tables' owner; `served`, bound so too and run under a role, each statement admitted first by
  * `admits`, which refuses one whose operation its role holds on no column of the table it modifies, a program beyond
  * its role (write/program/insert-only.ts), and then held to its grants, each table privilege the role holds
  * (core/privilege.ts RoleGrants), every column the bound statement reads or writes held by them, a statement outside
@@ -50,10 +50,9 @@ const emitted = nominal<string, EmittedText>()
  * cost-chosen.
  */
 export type Emitting =
-	| { readonly kind: "advised"; readonly scope: AdviceScope; readonly catalog: ReadCatalog }
+	| { readonly kind: "advised"; readonly catalog: ReadCatalog }
 	| {
 			readonly kind: "served"
-			readonly scope: AdviceScope
 			readonly catalog: ReadCatalog
 			readonly grants: RoleGrants
 			readonly admits: (statement: SqlStatement) => Result.Result<undefined, CompileError>
@@ -92,11 +91,29 @@ export const emitText = (
 	return printedOf(
 		binding.kind === "costChosen"
 			? costChosenStatement(statement)
-			: granted(binding, bindStatement(statement, binding.scope, binding.catalog, keyedReads)),
+			: granted(
+					binding,
+					tagged(
+						(scope) => bindStatement(statement, scope, binding.catalog, keyedReads),
+						printStatement
+					)
+				),
 		nameMap,
 		statement
 	)
 }
+
+/**
+ * A statement bound by `bind` under the scope of its own identity (sql/naming.ts StatementScope): bound first under a
+ * plain scope and printed, its tag that print's (statementTag), then bound again under its tag's scope, which mints the
+ * same aliases in the same order, each carrying the tag. So two statements share their aliases only where their texts
+ * are one, and PostgreSQL's query identifier, which hashes a relation by its alias and a constant by its type alone, is
+ * each statement's own: the key its advice is stashed under (physical/ddl/advice.ts).
+ */
+const tagged = <S extends SqlStatement, B extends { readonly statement: S }>(
+	bind: (scope: AdviceScope) => B,
+	print: (statement: S) => string
+): B => bind(new StatementScope(statementTag(wellFormed(print(bind(new AdviceScope()).statement)))))
 
 /**
  * `bound`, a statement bound under `binding`, where it is served admitted by its role first (Emitting `served`
@@ -150,7 +167,10 @@ export const emitSelect = (
 	printedOf(
 		binding.kind === "costChosen"
 			? costChosenSelect(query)
-			: granted(binding, bindSelect(query, binding.scope, binding.catalog)),
+			: granted(
+					binding,
+					tagged((scope) => bindSelect(query, scope, binding.catalog), printStatement)
+				),
 		nameMap,
 		query
 	)
