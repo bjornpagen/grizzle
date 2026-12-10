@@ -384,8 +384,9 @@ export const buildInsert = <T extends StatementText>(
 	 * owner's counts and ends, which a nesting's input and an owner's plain insert carry and no other input does. */
 	const carried = [...inputStated(input), ...inputFamily(input)]
 	const carries = (f: LawField): boolean => carried.some((c) => c.name === f.name)
-	/** The instant fields the rows leave out, which the insert stamps and so reads beside the carried ones from the
-	 * stamped input (write/insert/stamp.ts). */
+	/** The fields the rows leave out that a stamp fills (ir/instant.ts Stamp): an instant, a place, and a field of the
+	 * call's computed record, a key generation over computed fields among them, which the insert reads beside the
+	 * carried ones from the stamped input (write/insert/stamp.ts). */
 	const stamped = (f: LawField): boolean => stamps.some((s) => s.field.name === f.name)
 	/** The key generations the input leaves out and no stamp fills, which its read computes over the fields it carries
 	 * (input.ts keyGeneratedRead), so the insert reads each fact's whole key: a key generation over computed fields is
