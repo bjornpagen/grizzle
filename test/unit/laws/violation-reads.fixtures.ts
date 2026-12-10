@@ -330,14 +330,25 @@ export const uniquelyIndexedBy = (step: Step): ReadonlyArray<string> => {
 		: []
 }
 
+/** Whether a FROM source is a lookup by what the sources before it bound: a LATERAL derived table or function. */
+const boundByRowsBefore = (source: FromSource): boolean =>
+	(source.kind === "derived" || source.kind === "function") && source.lateral !== false
+
 /**
- * Whether a FROM source reads only relations the statement computes itself, its CTEs: a CTE's name, or a derived table
- * every core of which reads CTEs alone.
+ * Whether a FROM source's rows start from relations the statement computes itself, its CTEs: a CTE's name, or a derived
+ * table every core of which starts from such rows and reads each later source by them or from such rows too, as a key
+ * set does (lower/shapes/region atKeySet: the DISTINCT of a CTE's key, each step LATERAL at a key).
  */
 const readsComputed = (source: FromSource): boolean =>
 	source.kind === "cte" ||
 	(source.kind === "derived" &&
-		Arr.every(bodyCores(source.query.body), (core) => Arr.every(sourcesOf(core), readsComputed)))
+		Arr.every(bodyCores(source.query.body), (core) => {
+			const [first, ...later] = sourcesOf(core)
+			return (
+				(first === undefined || readsComputed(first)) &&
+				Arr.every(later, (s) => boundByRowsBefore(s) || readsComputed(s))
+			)
+		}))
 
 /**
  * The cores of a query, wherever they stand, that join a source to the ones before it uncorrelated: a FROM source after
@@ -345,7 +356,8 @@ const readsComputed = (source: FromSource): boolean =>
  * others' by its estimates of both. A chain of steps (analysis/theory/navigate.ts) joins none: every step after the
  * first reads LATERAL, a lookup by what the steps before it bound. A read of a relation the statement computes once
  * per unit, a CTE (lower/optimize/cte-policy rule 3b), is no lookup by key, which no index of it serves: PostgreSQL
- * joins its rows to the others' by a hash or a loop alike, the unit's rows alone.
+ * joins its rows to the others' by a hash or a loop alike, the unit's rows alone; so is a key set's, the steps read at
+ * each distinct key of such rows, joined back to them by key.
  */
 export const looseJoins = (query: OperandSelect): number =>
 	Arr.filter(
@@ -353,11 +365,7 @@ export const looseJoins = (query: OperandSelect): number =>
 		(core) =>
 			Arr.some(
 				sourcesOf(core).slice(1),
-				(source) =>
-					!(
-						(source.kind === "derived" || source.kind === "function") &&
-						source.lateral !== false
-					) && !readsComputed(source)
+				(source) => !boundByRowsBefore(source) && !readsComputed(source)
 			)
 	).length
 

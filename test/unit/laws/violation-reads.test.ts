@@ -170,6 +170,14 @@ export const aRulesCheckOverEveryRowReadsEachStoredTableNeverAViewInOneChainOfLo
 					'\t\t\t\tnavigateQuery(\n\t\t\t\t\tquery,\n\t\t\t\t\tloc,\n\t\t\t\t\tcolumns,\n\t\t\t\t\t{ kind: "perStatement", extent },\n\t\t\t\t\tnew Navigation(b.model.theory.regionFacts)\n\t\t\t\t),\n',
 				replacement: "\t\t\t\tquery,\n",
 				why: "The judge reads its queries as written, a join of every relation a probe reads, which PostgreSQL may plan as a product it filters; it fails the first box by its loose joins."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/region/index.ts",
+				original:
+					"\t\t\t\t\t\t: readAt(env, source, equalities, (node, at) => cx.sourceAs(node, at, true))\n",
+				replacement:
+					"\t\t\t\t\t\t: readAt(env, source, equalities, (node, at) => cx.sourceAs(node, at, false))\n",
+				why: "A key set reads its step uncorrelated beside the distinct keys of the rows before it (lower/shapes/region keySetOf), a stored table joined to them by PostgreSQL's estimates, never a lookup at each key; the nested case's key set fails the first box by its loose joins."
 			}
 		]
 	})

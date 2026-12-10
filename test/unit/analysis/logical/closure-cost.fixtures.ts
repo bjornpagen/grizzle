@@ -10,6 +10,7 @@ import { type Dependency, implication, projectionCloses } from "#compiler/ir/key
 import {
 	conservativeMeta,
 	type DeclaredKey,
+	type DeltaRows,
 	type RelNode,
 	type ValidDag
 } from "#compiler/ir/rel.ts"
@@ -748,13 +749,13 @@ export type ReadingFeature = "one query of a reading" | "several queries of a re
 
 /**
  * The work model's tasks as every query of one schema reads them: the model, the primary key each Base of Task is read
- * by and the keys each Delta of it holds, one array each, as a schema's are its relation's (check/checker.ts
- * deltaKeys), each this reading's own, so no other case's reading shares them.
+ * by and the rows each Delta of it reads, its netted side keyed by its keys, one frozen object each, as a schema's are
+ * its relation's (analysis/schema.ts deltaReadings), each this reading's own, so no other case's reading shares them.
  */
 interface TaskReading {
 	readonly model: SchemaModel
 	readonly primaryKey: DeclaredKey
-	readonly deltaKeys: ReadonlyArray<DeclaredKey>
+	readonly netted: DeltaRows
 }
 
 /** A fresh schema's reading of its tasks (TaskReading). */
@@ -766,7 +767,11 @@ export const taskReading = (): TaskReading => {
 	}
 	const [first, ...rest] = task.primaryKey
 	const primaryKey: DeclaredKey = [first, ...rest]
-	return { model, primaryKey, deltaKeys: [primaryKey, ...task.keys] }
+	return {
+		model,
+		primaryKey,
+		netted: Object.freeze({ kind: "netted", keys: [primaryKey, ...task.keys] })
+	}
 }
 
 /**
@@ -783,7 +788,7 @@ export const readingQuery = (reading: TaskReading): ValidDag => {
 		kind: "Delta",
 		relation: task.name,
 		side: "added",
-		rows: { kind: "netted", keys: reading.deltaKeys },
+		rows: reading.netted,
 		heading: task.heading,
 		loc: undefined,
 		meta: conservativeMeta

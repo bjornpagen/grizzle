@@ -1162,6 +1162,14 @@ export const aRelationsReadingIsAnalyzedOnceHoweverManyQueriesReadIt = property.
 				original: "\t\t\tconst known = byText.get(reading.text)\n",
 				replacement: "\t\t\tconst known: PhysicalProps | undefined = undefined\n",
 				why: "Every Base and every Delta builds its reading's physical properties again (analysis/physical/rules.ts leafProps); the reading property fails."
+			},
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original:
+					"\t\t\treturn leafProps(subject, reading.rows, deltaText(reading), noneRead, () => {\n",
+				replacement:
+					"\t\t\treturn leafProps(subject, { ...reading.rows }, deltaText(reading), noneRead, () => {\n",
+				why: "A Delta's reading is anchored at a copy of its rows, never the one its relation's readings hold (analysis/schema.ts deltaReadings), so every query's Delta builds its properties again; the reading property fails."
 			}
 		]
 	}
