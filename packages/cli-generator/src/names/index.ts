@@ -439,15 +439,24 @@ interface Chains {
 
 const groupKeys = { "x-fern": "x-fern-sdk-group-name", "x-forge": "x-forge-group-name" } as const
 
-/** The group the first group key of `keys` names, Forge's before Fern's, if they hold one. */
-const extensionGroup = (keys: ReadonlyArray<NamingKey>, chains: Chains): GroupChoice | undefined =>
+/**
+ * The group the first group key of `keys` names, Forge's before Fern's, and the choice `otherwise` makes where they
+ * hold none.
+ */
+const extensionGroup = (
+	keys: ReadonlyArray<NamingKey>,
+	chains: Chains,
+	otherwise: () => GroupChoice
+): GroupChoice =>
 	firstGroup(keys).pipe(
-		Option.map((key) => ({
-			chain: chains.extension(key.group),
-			pointer: `${key.pointer}/${groupKeys[key.source]}`,
-			source: key.source
-		})),
-		Option.getOrUndefined
+		Option.match({
+			onNone: otherwise,
+			onSome: (key): GroupChoice => ({
+				chain: chains.extension(key.group),
+				pointer: `${key.pointer}/${groupKeys[key.source]}`,
+				source: key.source
+			})
+		})
 	)
 
 /**
@@ -460,17 +469,14 @@ const primaryGroup = (operation: Operation, site: OverrideSite, chains: Chains):
 		return { chain: chains.tag(configured), pointer: operation.origin.pointer, source: "config" }
 	}
 
-	const extension = extensionGroup(operation.naming.keys, chains)
-	if (extension !== undefined) {
-		return extension
-	}
+	return extensionGroup(operation.naming.keys, chains, () => {
+		const [tag] = operation.tags
+		const pointer = `${operation.origin.pointer}/tags/0`
 
-	const [tag] = operation.tags
-	const pointer = `${operation.origin.pointer}/tags/0`
-
-	return tag === undefined
-		? { chain: Result.succeed([]), pointer, source: "none" }
-		: { chain: chains.tag(tag), pointer, source: "tag" }
+		return tag === undefined
+			? { chain: Result.succeed([]), pointer, source: "none" }
+			: { chain: chains.tag(tag), pointer, source: "tag" }
+	})
 }
 
 interface AliasEntry {
@@ -526,7 +532,7 @@ const aliasesOf = (
 
 		return {
 			alias: { index: alias.index, kind: "alias" },
-			choice: extensionGroup(alias.keys, chains) ?? rootChoice(namePointer),
+			choice: extensionGroup(alias.keys, chains, () => rootChoice(namePointer)),
 			commandAdvice: plainAdvice,
 			groupAdvice: plainAdvice,
 			namePointer,
