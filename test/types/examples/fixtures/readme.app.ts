@@ -1,6 +1,5 @@
 import net from "node:net"
 import { Signer } from "@aws-sdk/rds-signer"
-import * as g from "@bjornpagen/grizzle"
 import * as gClient from "@bjornpagen/grizzle/client"
 import * as gHttp from "@bjornpagen/grizzle/http"
 import * as gRuntime from "@bjornpagen/grizzle/runtime"
@@ -27,6 +26,8 @@ declare const UsageMoved: gRuntime.ServedLogin<typeof UsageApi, "moved">
 /** The CA bundle and Clerk's public key ./certs.ts exports (README "3. Configuration"). */
 declare const caPem: string
 declare const clerkJwtKey: string
+/** The signed-in session's current bearer token ./auth.ts exports, read on every call of the browser's client. */
+declare const sessionToken: () => Promise<string>
 /** The database password a Worker's secret binding holds, which the Worker reads (README "Logins, connecting and RDS IAM"). */
 
 type Equals<A, B> =
@@ -64,7 +65,7 @@ const web = ManagedRuntime.make(
 				kind: "password",
 				password: () =>
 					Config.Redacted("WEB_DB_PASSWORD").pipe(
-						Effect.mapError((cause) => new g.CredentialRefused({ cause }))
+						Effect.mapError((cause) => new gRuntime.CredentialRefused({ cause }))
 					)
 			}
 		},
@@ -98,14 +99,16 @@ export const GET = (request: Request) =>
 /** Serve every program of `Web` at `POST /web/<role>/<program>` as `text/event-stream`. */
 export const handler = gHttp.httpHandler({ logins: [WebServed], heartbeatMs: 15_000 })
 
-/** Browser-safe typed client built from `Web`'s type and OpenAPI document alone. */
-export const client = (token: string) =>
-	Result.getOrThrow(
-		gClient.clientOf<typeof Web>(webOpenApi, "web", {
-			url: new URL("https://api.example.com"),
-			token: Redacted.make(token)
-		})
-	)
+/**
+ * Browser-safe typed client built once from `Web`'s type and OpenAPI document alone; each call reads the session's
+ * current token.
+ */
+export const client = Result.getOrThrow(
+	gClient.clientOf<typeof Web>(webOpenApi, "web", {
+		url: new URL("https://api.example.com"),
+		token: Effect.promise(sessionToken).pipe(Effect.map(Redacted.make))
+	})
+)
 
 /** The caller's token names their organization; every read and write is held to it. */
 export const projectTasks = (token: string, project: string) =>
@@ -152,7 +155,10 @@ export const calls = (workspace: string) =>
 /** A post as the client sends it, decoded with Effect Schema. */
 const NewPost = Schema.Struct({ slug: Schema.String, title: Schema.String, body: Schema.String })
 
-/** POST /posts: 201 written, 200 already there, 409 refused by a rule, 422 not a post. */
+/**
+ * POST /posts: 201 written, 200 already there, 409 refused by a rule, 422 not a post or a slug or title outside its
+ * pattern, which PostgreSQL refuses as it binds the post (`paramRejected`).
+ */
 export const POST = (request: Request) =>
 	web.runPromise(
 		Effect.gen(function* () {
@@ -173,6 +179,7 @@ export const POST = (request: Request) =>
 		}).pipe(
 			Effect.catchTags({
 				refused: () => Effect.succeed(409),
+				paramRejected: () => Effect.succeed(422),
 				SchemaError: () => Effect.succeed(422)
 			}),
 			Effect.map((status) => new Response(null, { status }))
@@ -195,7 +202,7 @@ export const IndexerLayer = gRuntime.DbLayer.make({
 							region: "us-east-1",
 							username: role
 						}).getAuthToken(),
-					catch: (cause) => new g.CredentialUnavailable({ cause })
+					catch: (cause) => new gRuntime.CredentialUnavailable({ cause })
 				}).pipe(Effect.map(Redacted.make))
 		}
 	},

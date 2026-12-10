@@ -232,7 +232,6 @@ In your server (`app/posts/route.ts`), import the generated `served/web.ts` modu
 
 ```ts
 import net from "node:net"
-import * as g from "@bjornpagen/grizzle"
 import * as gRuntime from "@bjornpagen/grizzle/runtime"
 import { verifyToken } from "@clerk/backend"
 import { Config, Effect, ManagedRuntime } from "effect"
@@ -262,7 +261,7 @@ const web = ManagedRuntime.make(
 				kind: "password",
 				password: () =>
 					Config.Redacted("WEB_DB_PASSWORD").pipe(
-						Effect.mapError((cause) => new g.CredentialRefused({ cause }))
+						Effect.mapError((cause) => new gRuntime.CredentialRefused({ cause }))
 					)
 			}
 		},
@@ -300,7 +299,8 @@ with full type safety:
 ```ts
 import * as gClient from "@bjornpagen/grizzle/client"
 import * as gHttp from "@bjornpagen/grizzle/http"
-import { Redacted, Result } from "effect"
+import { Effect, Redacted, Result } from "effect"
+import { sessionToken } from "./auth.ts"
 import type { Web } from "./src/schema.ts"
 import webOpenApi from "./migrations/blog/openapi/web.json" with { type: "json" }
 import WebServed from "./migrations/blog/served/web.ts"
@@ -308,14 +308,16 @@ import WebServed from "./migrations/blog/served/web.ts"
 /** Serve every program of `Web` at `POST /web/<role>/<program>` as `text/event-stream`. */
 export const handler = gHttp.httpHandler({ logins: [WebServed], heartbeatMs: 15_000 })
 
-/** Browser-safe typed client built from `Web`'s type and OpenAPI document alone. */
-export const client = (token: string) =>
-	Result.getOrThrow(
-		gClient.clientOf<typeof Web>(webOpenApi, "web", {
-			url: new URL("https://api.example.com"),
-			token: Redacted.make(token)
-		})
-	)
+/**
+ * Browser-safe typed client built once from `Web`'s type and OpenAPI document alone; each call reads the session's
+ * current token.
+ */
+export const client = Result.getOrThrow(
+	gClient.clientOf<typeof Web>(webOpenApi, "web", {
+		url: new URL("https://api.example.com"),
+		token: Effect.promise(sessionToken).pipe(Effect.map(Redacted.make))
+	})
+)
 ```
 
 ## What grizzle compiles and enforces
@@ -931,7 +933,10 @@ grizzle never retries silently:
 /** A post as the client sends it, decoded with Effect Schema. */
 const NewPost = Schema.Struct({ slug: Schema.String, title: Schema.String, body: Schema.String })
 
-/** POST /posts: 201 written, 200 already there, 409 refused by a rule, 422 not a post. */
+/**
+ * POST /posts: 201 written, 200 already there, 409 refused by a rule, 422 not a post or a slug or title outside its
+ * pattern, which PostgreSQL refuses as it binds the post (`paramRejected`).
+ */
 export const POST = (request: Request) =>
 	web.runPromise(
 		Effect.gen(function* () {
@@ -952,6 +957,7 @@ export const POST = (request: Request) =>
 		}).pipe(
 			Effect.catchTags({
 				refused: () => Effect.succeed(409),
+				paramRejected: () => Effect.succeed(422),
 				SchemaError: () => Effect.succeed(422)
 			}),
 			Effect.map((status) => new Response(null, { status }))
@@ -1060,7 +1066,7 @@ Import each entry as a namespace (`import * as g from "@bjornpagen/grizzle"`, `g
 | Import | As | What it holds |
 | --- | --- | --- |
 | `@bjornpagen/grizzle` | `g` | Schema, rule, query, ChangeSet, role, login, and workload builders, `defineConfig`, `CredentialRefused` and `CredentialUnavailable`. Loads no compiler. |
-| `@bjornpagen/grizzle/runtime` | `gRuntime` | Production runtime: `DbLayer`, `Db`, `LiveSource`, `roleNameOf`, `servedLogin`, and all runtime errors. Loads no compiler or schema. |
+| `@bjornpagen/grizzle/runtime` | `gRuntime` | Production runtime: `DbLayer`, `Db`, `LiveSource`, `roleNameOf`, `servedLogin`, and all runtime errors, `CredentialRefused` and `CredentialUnavailable` among them. Loads no compiler or schema. |
 | `@bjornpagen/grizzle/domain` | `gDomain` | `schemaOf` (Effect Schema boundary decoders derived from fields) and `digestOf` (host variant digests). |
 | `@bjornpagen/grizzle/http` | `gHttp` | Serve logins over HTTP/SSE: `httpHandler`, `nodeListener`, `httpRoutes`. |
 | `@bjornpagen/grizzle/client` | `gClient` | Browser-safe typed HTTP client over a login's OpenAPI document: `clientOf`, `clientCalls`, `handlerClient`. |
@@ -1157,7 +1163,7 @@ export const IndexerLayer = gRuntime.DbLayer.make({
 							region: "us-east-1",
 							username: role
 						}).getAuthToken(),
-					catch: (cause) => new g.CredentialUnavailable({ cause })
+					catch: (cause) => new gRuntime.CredentialUnavailable({ cause })
 				}).pipe(Effect.map(Redacted.make))
 		}
 	},
