@@ -178,6 +178,14 @@ export const everyExpressionInEveryPositionIsJudgedAsPostgreSQLJudgesItInEveryRu
 					reason:
 						'a generated startsWith(cond(between(Pick.at(n, k1), 1, n), t, ""), "") installs and stores true: PostgreSQL reads the BETWEEN as 0 >= 1 AND 0 <= n, whose first side is false, so its planner folds the CASE to "" and evaluates starts_with of two constants before assigning collations, refused 42P22 at the generation expression (R3-DB\'s census at a1cb0b56, the rotating stream, seed 0x3e7637a8, case 82), kept by value since its drawn token moves with the space',
 					since: "2026-12-10"
+				},
+				{
+					token: ReplayToken(
+						"test/pg/null/positions.test.ts#everyExpressionInEveryPositionIsJudgedAsPostgreSQLJudgesItInEveryRuleAndQueryByTheHostEvaluatorAndTheWriterAlike:-:b"
+					),
+					reason:
+						"a containment the world proves: Allowed holds every pair of Kind and Flag, so the law model plans no check of Contained (a check provable at compile time compiles to no judge), where the harness demanded one, the law model installs contained (the rotating stream at 9b2b0240, seed 0x7d3fe88d, case 8, over a world of one kind and one flag), kept by value since its drawn token moves with the space",
+					since: "2026-12-10"
 				}
 			],
 			kills: [
@@ -199,6 +207,13 @@ export const everyExpressionInEveryPositionIsJudgedAsPostgreSQLJudgesItInEveryRu
 					original: "\tconst sides = composedSides(e)\n",
 					replacement: "\tconst sides: ReturnType<typeof composedSides> = undefined\n",
 					why: "A BETWEEN is no connective of the planned form again: one whose operand and a bound fold to a false side decides nothing on the host, so the CASE it conditions is printed, PostgreSQL's planner folds it to its ELSE arm and evaluates starts_with('', '') before assigning collations, and the generated field's installation is refused 42P22."
+				},
+				{
+					file: "test/pg/null/positions.fixtures.ts",
+					original:
+						"\tw.allowed.length === w.kinds && Arr.every(w.allowed, (flags) => new Set(flags).size === w.flags)",
+					replacement: "\tfalse",
+					why: "The harness demands a check of a containment the world proves again: the law model plans none, as a check provable at compile time compiles to no judge, and the kept world whose Allowed holds every pair fails the law model installs contained."
 				}
 			]
 		}

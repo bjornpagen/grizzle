@@ -480,6 +480,15 @@ const lawExprs = (model: LawModel): ReadonlyMap<string, ReadonlyArray<ScalarExpr
 	return out
 }
 
+/**
+ * Whether the world proves Contained's containment of (kind, flag) into Allowed whatever its selection: Allowed holds
+ * every pair of the two rosters' handles and no payload, so the source's key fields' domains prove it and the law model
+ * plans no check of it (laws/model/plan.ts, a containment into a closed relation `proved`), as a check provable at
+ * compile time compiles to no judge.
+ */
+const containmentProved = (w: World): boolean =>
+	w.allowed.length === w.kinds && Arr.every(w.allowed, (flags) => new Set(flags).size === w.flags)
+
 /** The generated field's expression of a generated relation, as the checked schema holds it. */
 const generatedExpr = (model: LawModel, relation: string): ScalarExpr => {
 	const field = Arr.findFirst(
@@ -666,7 +675,15 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 		yield* hostAgrees("Checked.Holds0", judgedBy("Checked.Holds0"), 0, itemRows)
 		yield* hostAgrees("Checked.Holds1", judgedBy("Checked.Holds1"), 1, itemRows)
 		yield* hostAgrees("Checked.Holds2", judgedBy("Checked.Holds2"), 2, itemRows)
-		yield* hostAgrees("Contained's guard", judgedBy("contained"), 3, itemRows)
+		if (containmentProved(w)) {
+			assert.equal(
+				exprs.get("contained"),
+				undefined,
+				`a containment the world proves installs no check of it: ${Formatter.format(w)}`
+			)
+		} else {
+			yield* hostAgrees("Contained's guard", judgedBy("contained"), 3, itemRows)
+		}
 		yield* hostAgrees("Keyed's selection", judgedBy("keyed"), 4, keyedIds)
 		for (const g of [0, 1, 2] as const) {
 			yield* hostAgrees(`G${g}.GenHolds${g}`, judgedBy(`G${g}.GenHolds${g}`), 8 + g, itemRows)
@@ -1074,8 +1091,8 @@ const keptCase = (over: Partial<NullCase>): NullCase => ({
 /**
  * The downstream cases the positions once judged unlike PostgreSQL, restated over a world that holds every key, kept
  * by value since the space reaches none of them within toolchain-test keep's 5400 s each, or, a head neg(0.0::float8),
- * a filter of flags equal to the empty set and a generated startsWith over a CASE a constant BETWEEN decides, since a
- * token the space draws moves with it (language.ts apartGen):
+ * a filter of flags equal to the empty set, a generated startsWith over a CASE a constant BETWEEN decides and a world
+ * whose Allowed proves the containment, since a token the space draws moves with it (language.ts apartGen):
  * each a case of the kept world (keptCase), recorded beside the steered space (gen.ts recorded).
  */
 export const recordedNullCases: Arr.NonEmptyReadonlyArray<NullCase> = [
@@ -1182,5 +1199,14 @@ export const recordedNullCases: Arr.NonEmptyReadonlyArray<NullCase> = [
 				check: holds
 			}
 		]
+	}),
+	keptCase({
+		world: {
+			...keptWorld,
+			allowed: [
+				[0, 1],
+				[1, 0]
+			]
+		}
 	})
 ]
