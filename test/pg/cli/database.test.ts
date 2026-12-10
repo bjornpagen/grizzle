@@ -76,9 +76,15 @@ export const aDeploymentsDatabaseIsMadeCopiedAndDroppedItsRolesWithTheLastDataba
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/database.ts",
-				original: "\t\t})\n\t)\n\tyield* advicePreloaded(session, database)\n",
-				replacement: "\t\t})\n\t)\n",
+				original: ", [])\n\t)\n\tyield* advicePreloaded(session, database)\n",
+				replacement: ", [])\n\t)\n",
 				why: "A copy's sessions load no pg_plan_advice where the server preloads none: CREATE DATABASE copies no per-database setting."
+			},
+			{
+				file: "packages/engine/src/sql/catalog.ts",
+				original: '\t\t\texecuteVariable("granting")\n',
+				replacement: '\t\t\tformatted("SELECT 1", [])\n',
+				why: "A copy keeps PostgreSQL's default grants on the database: PUBLIC holds CONNECT and TEMPORARY and no login its own CONNECT, which its drift reports."
 			}
 		]
 	})

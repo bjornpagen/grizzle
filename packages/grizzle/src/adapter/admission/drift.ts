@@ -20,6 +20,7 @@ import {
 	privilegesParams,
 	privilegesAdvice,
 	privilegesQuery,
+	publicDatabaseQuery,
 	type RoleAttribute,
 	roleDifferences,
 	type SettingDifference,
@@ -2343,6 +2344,7 @@ export const driftCheck = (
 			expectation,
 			slot: flight.query(defaultPrivilegesQuery(), defaultPrivilegesParams(expectation))
 		}))
+		const publicDatabase = flight.query(publicDatabaseQuery, [])
 		const roleReads = Arr.map(roles, (r) => ({
 			expectation: r,
 			attributes: flight.query(attributesQuery, [textParam(r.role)]),
@@ -2387,6 +2389,9 @@ export const driftCheck = (
 					for (const d of defaultPrivilegeDifferences(owned, expectation)) {
 						out.push({ kind: d.kind, fact: { kind: "defaultPrivilege", grant: d.grant } })
 					}
+				}
+				for (const d of yield* publicDatabase.rows(first)) {
+					out.push(privilegeFact(d, "PUBLIC"))
 				}
 				for (const read of roleReads) {
 					const r = read.expectation

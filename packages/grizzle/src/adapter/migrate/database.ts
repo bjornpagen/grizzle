@@ -40,7 +40,9 @@ import {
  *   refused (DatabaseUnfit), since every installation's text orders and compares by it.
  * - copyDatabase makes it as a byte copy of `template`, another database of the cluster (a test's installed template),
  *   which PostgreSQL refuses while any other session is connected to the template; one of that name standing is refused.
- *   Its sessions preload pg_plan_advice too, a setting of the database's own that no copy carries.
+ *   Its sessions preload pg_plan_advice too, a setting of the database's own that no copy carries, and it holds its
+ *   template's grants on the database (sql/catalog.ts databaseAccessCopied), which CREATE DATABASE does not copy, so the
+ *   copy's drift is its template's.
  * - dropDatabase closes it to new sessions (ALLOW_CONNECTIONS false), ends every client's and WAL sender's session in it,
  *   each awaited (sessionsEnded), drops the replication slots made in it, which PostgreSQL refuses to drop it beside, and
  *   drops it without FORCE, so PostgreSQL ends its autovacuum workers itself, which FORCE refuses an identity without
@@ -238,6 +240,12 @@ export const databaseCopied = Effect.fn("databaseCopied")(function* (input: {
 			name: database,
 			from: { kind: "copy", template: input.template }
 		})
+	)
+	yield* sentAlone(
+		session,
+		database,
+		"copy",
+		oneShotStatement(emitCatalog(C.databaseAccessCopied(input.template, database)), [])
 	)
 	yield* advicePreloaded(session, database)
 }, Effect.scoped)

@@ -128,6 +128,7 @@ const DICTIONARY_MINTS = [
 	"test/pg/migrate/data-step-recheck.dictionary.ts",
 	"test/pg/migrate/decoder-again.dictionary.ts",
 	"test/pg/migrate/sign-in.dictionary.ts",
+	"test/pg/migrate/database-access.dictionary.ts",
 	"test/unit/physical/membership.dictionary.ts",
 	"test/unit/program/describe.dictionary.ts",
 	"test/unit/scalar/descriptors.dictionary.ts",

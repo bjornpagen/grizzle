@@ -899,6 +899,20 @@ export class SignInUnalterable extends Data.TaggedError("SignInUnalterable")<{
 	}
 }
 
+/**
+ * The revoke of the CONNECT of `roles`, the installation's logins, before any file runs, so a folder's DROP ROLE of any
+ * of them finds no dependency on the database (sign-in.ts revokeConnects), was refused
+ * and rolled back; nothing of any folder ran.
+ */
+export class ConnectsUnrevoked extends Data.TaggedError("ConnectsUnrevoked")<{
+	readonly roles: ReadonlyArray<string>
+	readonly failure: StatementFailure
+}> {
+	override get message(): string {
+		return `the CONNECT of the installation's logins (${Arr.join(this.roles, ", ")}) could not be revoked before any file ran: ${failureText(this.failure)}`
+	}
+}
+
 /** The login `role`'s sign-in could not be given (SignInFault); nothing ran. */
 export class SignInRefused extends Data.TaggedError("SignInRefused")<{
 	readonly role: string
@@ -1464,6 +1478,7 @@ export type MigrateReason =
 	| WalLevelMinimal
 	| SignInRefused
 	| SignInUnalterable
+	| ConnectsUnrevoked
 	| SignInTracked
 	| SignInUnplanned
 	| SignInUnread
@@ -1516,6 +1531,7 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 	WalLevelMinimal: "wal",
 	SignInRefused: "credentials",
 	SignInUnalterable: "credentials",
+	ConnectsUnrevoked: "credentials",
 	SignInTracked: "credentials",
 	SignInUnplanned: "input",
 	SignInUnread: "credentials",
@@ -1619,6 +1635,7 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 		case "NamespaceUnread":
 		case "SignInUnread":
 		case "DatabaseUnread":
+		case "ConnectsUnrevoked":
 			return failureFix(reason.failure, "read")
 		case "StatementFailed":
 		case "GuardedTableUnbracketed":
@@ -1705,6 +1722,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "DatabaseUnfit":
 			case "SignInRefused":
 			case "SignInUnalterable":
+			case "ConnectsUnrevoked":
 			case "SignInTracked":
 			case "SignInUnread":
 			case "SignInUnconnected":
@@ -1809,6 +1827,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "DatabaseUnfit":
 			case "SignInRefused":
 			case "SignInUnalterable":
+			case "ConnectsUnrevoked":
 			case "SignInTracked":
 			case "SignInUnplanned":
 			case "SignInUnread":
@@ -1877,6 +1896,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "Drifted":
 			case "SignInRefused":
 			case "SignInUnalterable":
+			case "ConnectsUnrevoked":
 			case "SignInTracked":
 			case "SignInUnplanned":
 			case "DatabaseUnfit":

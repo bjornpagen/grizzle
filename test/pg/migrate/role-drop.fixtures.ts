@@ -119,8 +119,9 @@ interface Live {
 
 /**
  * Opens `opened` as `desk` and runs one transaction for each role it holds a temporary object of: SET LOCAL ROLE, then a
- * temporary table of its session kept by every COMMIT, made under PUBLIC's TEMPORARY on the database, and a row in it;
- * then it rests, idle, as a pooled session does between transactions.
+ * temporary table of its session kept by every COMMIT, made under PUBLIC's TEMPORARY on the database, which every migrate
+ * revokes and the case grants again by hand, as a session that began before a migrate holds one, and a row in it; then
+ * it rests, idle, as a pooled session does between transactions.
  */
 const openOne = (
 	substrate: SubstrateShape,
@@ -129,6 +130,9 @@ const openOne = (
 	opened: Opened
 ): Effect.Effect<Live, SqlError | TransactionRolledBack, Scope.Scope> =>
 	Effect.gen(function* () {
+		yield* substrate.superuser(
+			`GRANT TEMPORARY ON DATABASE ${quoteIdent(substrate.database)} TO PUBLIC`
+		)
 		const session = yield* substrate.session({ as: desk, role: Option.none(), label: opened.label })
 		const carriers: Array<Live["carriers"][number]> = []
 		for (const acting of opened.holds) {

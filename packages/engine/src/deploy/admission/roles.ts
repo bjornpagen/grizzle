@@ -26,10 +26,11 @@ export const privilegeFamilyNames = [
 export type PrivilegeFamily = (typeof privilegeFamilyNames)[number]
 
 /**
- * Each family's privilege types, as PostgreSQL defines them on it, but a database's: TEMPORARY alone, a privilege on the
- * database no installation grants any role (physical/ddl/roles.ts addWorlds: a write's carriers travel in its
- * transaction's settings), so the check holds each role to none. CONNECT and CREATE, and PUBLIC's TEMPORARY, are the
- * database owner's, which no check judges.
+ * Each family's privilege types, as PostgreSQL defines them on it, but a database's: CONNECT, which each login holds by
+ * a grant of its own and no theory role holds, and TEMPORARY, which no installation grants any role
+ * (physical/ddl/roles.ts addWorlds: a write's carriers travel in its transaction's settings), both granted or revoked
+ * by `grizzle migrate`'s sign-in (sql/catalog.ts signInBlock), which revokes both from PUBLIC; CREATE is the database
+ * owner's, which no check judges.
  */
 export const privilegeFamilies: Readonly<Record<PrivilegeFamily, ReadonlyArray<string>>> = {
 	schema: ["USAGE", "CREATE"],
@@ -38,7 +39,7 @@ export const privilegeFamilies: Readonly<Record<PrivilegeFamily, ReadonlyArray<s
 	sequence: ["USAGE", "SELECT", "UPDATE"],
 	type: ["USAGE"],
 	function: ["EXECUTE"],
-	database: ["TEMPORARY"]
+	database: ["CONNECT", "TEMPORARY"]
 }
 
 /** A privilege the role must hold: its family, its object as SQL text PostgreSQL resolves, where the catalog holds the
@@ -84,8 +85,8 @@ export interface ExpectedPolicy {
  *   (GRANT ... (<columns>)) judged on each column beyond what the role holds on the whole table. An expected privilege
  *   names its object in the SQL the GRANT names it with, which PostgreSQL resolves to the object's OID (to_regclass and
  *   its kin), so the comparison is by catalog identity, never by a spelling of a name. On the current database, the
- *   role's own TEMPORARY grant exactly: the manifest grants it to no login or role, and PUBLIC's, which PostgreSQL gives
- *   every database, is the database owner's, which no check judges.
+ *   role's own CONNECT and TEMPORARY grants exactly: a login's CONNECT, which migrate's sign-in grants it, and no
+ *   TEMPORARY; PUBLIC's, which the drift check judges once for the database, none.
  * - Attributes: a login logs in and inherits nothing; a theory role does not log in; neither is a superuser, creates
  *   databases or roles, replicates or bypasses row security.
  * - Memberships, judged over every grant of a pair (one per grantor): the roles a login is granted, each WITH INHERIT
@@ -254,6 +255,16 @@ const privilegesOf = (
 	return [...privileges.values()]
 }
 
+/** The CONNECT on the current database every login holds by a grant of its own (privilegeFamilies). */
+const connects: ExpectedPrivilege = {
+	family: "database",
+	object: "",
+	schema: "",
+	name: "",
+	column: "",
+	privilege: "CONNECT"
+}
+
 /** Whether a policy's filter admits every row (`true`), as a whole entry's does: row security is a query entry's to
  * need. */
 const admitsEveryRow = (p: CreatePolicy): boolean =>
@@ -303,10 +314,11 @@ export const roleExpectation = (
 	const logins = statements.flatMap((s) =>
 		s.kind === "createRole" && s.name === role ? [s.login] : []
 	)
+	/** A role the manifest does not create logs in nowhere. */
+	const logsIn = logins.at(-1) === true
 	return {
 		role,
-		/** A role the manifest does not create logs in nowhere. */
-		login: logins.at(-1) === true,
+		login: logsIn,
 		replication: logins.length > 0 && role === decoder,
 		settings: new Map(
 			statements.flatMap((s) =>
@@ -315,7 +327,9 @@ export const roleExpectation = (
 					: []
 			)
 		),
-		privileges: privilegesOf(statements, role),
+		privileges: logsIn
+			? [...privilegesOf(statements, role), connects]
+			: privilegesOf(statements, role),
 		schemas,
 		otherSchemas: [...otherSchemas].toSorted(compareStrings),
 		memberships: [...memberships].toSorted(compareStrings),

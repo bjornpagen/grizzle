@@ -22,7 +22,8 @@ It owns the schema and the database, and has CREATEROLE to create the PostgreSQL
 
 `grizzle migrate` sets every login's sign-in after the apply's files commit and before its drift check, in one
 transaction on a session of its own: a temporary table, `pg_temp.__sign_in`, ON COMMIT DROP; COPY FROM STDIN of each
-password login's role and verifier; one DO block that sets each login's sign-in; COMMIT. The password never leaves the
+password login's role and verifier; one DO block that revokes `CONNECT` and `TEMPORARY` on the database from `PUBLIC`,
+then sets each login's sign-in and grants it `CONNECT` on the database; COMMIT. The password never leaves the
 process, and the verifier is in no statement's text and no bound parameter, so neither reaches a server log line or a
 statement statistic:
 
@@ -564,10 +565,13 @@ checks (below). `grizzle migrate`, which runs the drift check after every apply,
   JIT among them: on a server built with LLVM, `jit_above_cost` can make a large statement compile its plan to machine
   code first.
 - **Privileges:** the login's and the role's privileges exactly as the snapshot installs them, and the policies naming
-  the role the snapshot's, by table and name. No role or login is granted `TEMPORARY`: a write's carriers travel in
-  its transaction's settings. The drift check judges each role's and login's own `TEMPORARY` grant exactly, none;
-  `PUBLIC`'s, which PostgreSQL gives every database, is the database owner's, which grizzle neither relies on nor
-  revokes. The login is LOGIN NOINHERIT and the
+  the role the snapshot's, by table and name. Each login holds `CONNECT` on the database by a grant of its own, and no role or login holds
+  `TEMPORARY`: a write's carriers travel in its transaction's settings. `PUBLIC` holds neither: PostgreSQL gives it both
+  on every database it makes, and every `grizzle migrate` revokes both from it and grants each login its `CONNECT`, in
+  its sign-in's transaction ([Login sign-in](#login-sign-in)), so a login reaches only the databases it is a login of.
+  The drift check judges each role's and login's own `CONNECT` and `TEMPORARY` grants exactly, and `PUBLIC`'s, none. A
+  copy of an installed database (`copyDatabase`) is given its template's grants on the database, which PostgreSQL's
+  `CREATE DATABASE` does not copy. The login is LOGIN NOINHERIT and the
   role NOLOGIN, neither with
   SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS. A role's members are its login and the migration role; any
   other membership of the login that confers something is drift. Row-level security is enabled, not forced, on every
@@ -587,8 +591,8 @@ fails at once with a `stale` `CallError` (`StaleSnapshot`, reason `Migrating`) b
 and keeps failing: deploy the code that carries the new served files and open new `Db`s with them. A migration that
 drops a role, a login, the decoder login or the function owner ends, right before its DROP ROLE, every session that
 holds a temporary object of it, and waits for each to exit: grizzle's own transactions make none, since a write's
-carriers travel in its transaction's settings, but `PUBLIC`'s `TEMPORARY` on the database, which grizzle leaves as
-PostgreSQL gives it, lets any session of the role make one, which stands until its session ends, and PostgreSQL
+carriers travel in its transaction's settings, and no role or login holds `TEMPORARY` on the database, but a session
+that began before a migrate revoked `PUBLIC`'s may hold one, which stands until its session ends, and PostgreSQL
 refuses to drop a role while one does (2BP01). Such a
 session belongs to the installation that is ending; its pool opens a new connection at the next lease, and every other
 session, of the same login among them, runs on. A migration whose

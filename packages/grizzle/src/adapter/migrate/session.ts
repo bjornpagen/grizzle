@@ -134,6 +134,7 @@ export type MigrationStage =
 	| FileStage
 	| { readonly kind: "proofs" }
 	| { readonly kind: "uninstall" }
+	| { readonly kind: "connects" }
 
 /**
  * Where a statement of a file's transaction stands (apply.ts runFile): every stage of MigrationStage but the drift

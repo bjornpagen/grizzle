@@ -30,8 +30,8 @@ import {
  * column's privilege beside its table's as has_column_privilege where the table's has_table_privilege does not already
  * hold, and the two sets meet by OID. An expected object that does not resolve is a privilege the role does not hold.
  * On the current database it reads the role's own grants alone, from the database's ACL (aclexplode), each of the types
- * a database's family judges: PUBLIC's TEMPORARY, which PostgreSQL gives every database, is the database owner's, so
- * has_database_privilege would find it held by every role.
+ * a database's family judges, since has_database_privilege would read PUBLIC's too, which publicDatabaseQuery judges
+ * once for the database.
  *
  * Where a role's stored setting applies: the role's own, or the role's in this database alone.
  */
@@ -635,6 +635,42 @@ export const privilegesQuery: CatalogQuery<PrivilegeDifference> = {
 			: { kind, family: family.value, object, schema, name, privilege }
 	}
 }
+
+/**
+ * What PUBLIC holds on the current database, each of a database's family (privilegeFamilies) a difference, since no
+ * installation leaves PUBLIC either: migrate's sign-in revokes CONNECT and TEMPORARY from it (sql/catalog.ts
+ * signInBlock). A database whose ACL was never changed holds PostgreSQL's default one, which gives PUBLIC both
+ * (acldefault), as a new database's NULL datacl stands for.
+ */
+export const publicDatabaseQuery: CatalogQuery<PrivilegeDifference> = (() => {
+	const d = C.from("pg_database", "d")
+	const x = C.fromFunction(
+		C.catalogCall("aclexplode", [
+			C.coalesce([d.col("datacl"), C.catalogCall("acldefault", [C.letter("d"), d.col("datdba")])])
+		]),
+		"x",
+		["grantor", "grantee", "privilege_type", "is_grantable"],
+		true
+	)
+	return {
+		sql: emitCatalog(
+			C.query(
+				[C.asText(x.col("privilege_type")), databaseName],
+				[C.crossJoin(d.item, x.item)],
+				C.and([
+					C.eq(d.col("datname"), C.catalogCall("current_database", [])),
+					C.eq(x.col("grantee"), noOid),
+					C.any(C.asText(x.col("privilege_type")), typesArray("database"))
+				])
+			)
+		),
+		what: "a privilege type and a database name",
+		row: ([privilege, object]) =>
+			privilege === undefined || object === undefined
+				? undefined
+				: { kind: "unexpected", family: "database", object, schema: "", name: "", privilege }
+	}
+})()
 
 /** The privileges statement's parameters for `expectation`'s role. */
 export const privilegesParams = (expectation: RoleExpectation): ReadonlyArray<ParamText> => [

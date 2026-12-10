@@ -297,7 +297,10 @@ export interface SubstrateShape {
 		label: string,
 		bytes: number
 	) => Effect.Effect<string, SqlError, Scope.Scope>
-	/** Creates the login role `<schema>__<name>` with a random SCRAM password; the finalizer drops it. */
+	/**
+	 * Creates the login role `<schema>__<name>` with a random SCRAM password and CONNECT on the database, which a
+	 * migrate's sign-in revokes from PUBLIC; the finalizer drops it.
+	 */
 	readonly role: (schema: string, name: string) => Effect.Effect<Credentials, SqlError, Scope.Scope>
 	/**
 	 * Gives an existing owner-created role (one a migration created) a random password, so a session or psql writer
@@ -477,8 +480,8 @@ const asSuperuser = (
 
 /**
  * Drops the owner login `role` (SubstrateShape.ownerLogin) as the bootstrap superuser, from `database`: its backends
- * terminated first, the server waiting up to testExitWait for each to exit, then the role, with its defaults and its membership
- * in the owner. It owns nothing, as every statement of its sessions acted as the owner. A no-op once it is gone.
+ * terminated first, the server waiting up to testExitWait for each to exit, then its CONNECT on the database revoked, then
+ * the role, with its defaults and its membership in the owner. It owns nothing, as every statement of its sessions acted as the owner. A no-op once it is gone.
  */
 const dropOwnerLogin = (
 	cluster: BudgetedCluster,
@@ -487,6 +490,7 @@ const dropOwnerLogin = (
 ): Effect.Effect<void> =>
 	asSuperuser(cluster, database, [
 		`SELECT pg_catalog.pg_terminate_backend(a.pid, ${testExitWait}) FROM pg_catalog.pg_stat_activity AS a WHERE a.usename = ${quoteString(role)}::name`,
+		`DO $$ BEGIN IF EXISTS (SELECT FROM pg_catalog.pg_roles AS r WHERE r.rolname = ${quoteString(role)}) THEN REVOKE CONNECT ON DATABASE ${quoteIdent(database)} FROM ${quoteIdent(role)}; END IF; END $$`,
 		`DROP ROLE IF EXISTS ${quoteIdent(role)}`
 	])
 
@@ -779,6 +783,10 @@ const build = Effect.fnUntraced(function* (
 			const name = roleName(schemaName, roleOf)
 			yield* registerRoleCleanup(name)
 			yield* admin.query(`CREATE ROLE ${quoteIdent(name)} LOGIN`, [])
+			yield* admin.query(
+				`GRANT CONNECT ON DATABASE ${quoteIdent(database)} TO ${quoteIdent(name)}`,
+				[]
+			)
 			return yield* enableLogin(name)
 		})
 
@@ -808,6 +816,7 @@ const build = Effect.fnUntraced(function* (
 			yield* asSuperuser(cluster, database, [
 				`CREATE ROLE ${quoted} LOGIN PASSWORD ${quoteString(password)}`,
 				`GRANT ${quoteIdent(owner.role)} TO ${quoted} WITH INHERIT FALSE, SET TRUE`,
+				`GRANT CONNECT ON DATABASE ${quoteIdent(database)} TO ${quoted}`,
 				`ALTER ROLE ${quoted} SET role = ${quoteString(owner.role)}`,
 				...Arr.map(
 					defaults,

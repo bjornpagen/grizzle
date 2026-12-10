@@ -576,9 +576,12 @@ const verifierRead = (role: string): DoStatement => {
 	}
 }
 
+/** The database the sign-in's session is in, as its block formats it into a statement (`%I`). */
+const thisDatabase: Expr = valueCall("current_database", [])
+
 /**
  * The sign-in of one login (SignInStep), concealed (DoStatement `concealing`): a password's verifier read from the
- * carrier and set, or an IAM or peer login's password cleared; then, where the cluster has rds_iam (`rdsIam`), its
+ * carrier and set, or an IAM or peer login's password cleared; its CONNECT on the database granted; then, where the cluster has rds_iam (`rdsIam`), its
  * membership in it as it signs in (rdsIamStatements).
  */
 const signInOf = (step: SignInStep, rdsIam: boolean): DoStatement => {
@@ -588,25 +591,46 @@ const signInOf = (step: SignInStep, rdsIam: boolean): DoStatement => {
 		signInStatements[step.by],
 		step.by === "password" ? [role, { kind: "plVar", name: verifierVariable }] : [role]
 	)
+	const connect = formatted("GRANT CONNECT ON DATABASE %I TO %I", [thisDatabase, role])
 	const body: NonEmptyReadonlyArray<DoStatement> =
-		step.by === "password" ? [verifierRead(step.role), set, ...membership] : [set, ...membership]
+		step.by === "password"
+			? [verifierRead(step.role), set, connect, ...membership]
+			: [set, connect, ...membership]
 	return { kind: "concealing", doing: `signing in ${step.role}`, body }
 }
 
 /**
- * The DO block that signs every login of `steps` in (signInOf), each in turn, in the transaction of the carrier its
- * passwords' verifiers were copied into; `rdsIam` whether the cluster has Amazon RDS's rds_iam.
+ * The DO block that closes the database to PUBLIC, then signs every login of `steps` in (signInOf), each in turn, in
+ * the transaction of the carrier its passwords' verifiers were copied into; `rdsIam` whether the cluster has Amazon
+ * RDS's rds_iam. PUBLIC holds neither CONNECT nor TEMPORARY on the database, which PostgreSQL gives it on every
+ * database it makes, so a login reaches only the databases whose installations it is a login of, each by the CONNECT its
+ * sign-in grants it there, and no role or login creates a temporary object (deploy/admission/roles.ts
+ * privilegeFamilies).
  */
-export const signInBlock = (
-	steps: NonEmptyReadonlyArray<SignInStep>,
-	rdsIam: boolean
-): DoBlock => ({
+export const signInBlock = (steps: ReadonlyArray<SignInStep>, rdsIam: boolean): DoBlock => ({
 	kind: "do",
 	declare: [
 		{ name: verifierVariable, type: types.text },
 		{ name: memberVariable, type: types.boolean }
 	],
-	body: mapNonEmpty(steps, (step) => signInOf(step, rdsIam))
+	body: [
+		formatted("REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC", [thisDatabase]),
+		...steps.map((step) => signInOf(step, rdsIam))
+	]
+})
+
+/**
+ * The DO block that revokes, from each of `roles`, its CONNECT on the database the session is in: the installation's
+ * logins that hold one and that the snapshot a migrate applies no longer creates, before any file runs, so the folder's
+ * DROP ROLE of each finds no dependency on the database (2BP01), as the sign-in granted each its CONNECT
+ * (signInBlock).
+ */
+export const connectsRevokedBlock = (roles: NonEmptyReadonlyArray<string>): DoBlock => ({
+	kind: "do",
+	declare: [],
+	body: mapNonEmpty(roles, (role) =>
+		formatted("REVOKE CONNECT ON DATABASE %I FROM %I", [thisDatabase, lit.text(role, types.text)])
+	)
 })
 
 /** Every statement of the catalog language: what sql/emit.ts emitCatalog emits. */
@@ -1294,6 +1318,61 @@ const executeVariable = (name: string): DoStatement => ({
  */
 const joinedOr = (value: CatalogExpr, separator: string, none: string): CatalogExpr =>
 	coalesce([joinedSet(value, text(separator)), text(none)])
+
+/**
+ * The DO block that gives the database `copy`, a copy of `template` (DatabaseSource `copy`), its template's grants on
+ * the database, which CREATE DATABASE leaves at PostgreSQL's default: every privilege on `copy` revoked from PUBLIC,
+ * then each grant on `template` but its owner's, PUBLIC's among them, PostgreSQL's default for a template whose ACL was
+ * never changed (acldefault), granted on `copy` by one EXECUTE of the GRANTs it formats, each name an identifier
+ * (`%I`), `SELECT` where it holds none. So a copy of an installed database holds the CONNECT each of its logins holds
+ * and PUBLIC none, as migrate's sign-in left its template (signInBlock).
+ */
+export const databaseAccessCopied = (template: string, copy: string): DoBlock => {
+	const d = from("pg_database", "d")
+	const x = fromFunction(
+		catalogCall("aclexplode", [
+			coalesce([d.col("datacl"), catalogCall("acldefault", [letter("d"), d.col("datdba")])])
+		]),
+		"x",
+		["grantor", "grantee", "privilege_type", "is_grantable"],
+		true
+	)
+	const grantee = caseWhen(
+		[{ when: eq(x.col("grantee"), literal(0n, "oid")), result: text("PUBLIC") }],
+		catalogCall("quote_ident", [asText(catalogCall("pg_get_userbyid", [x.col("grantee")]))])
+	)
+	return {
+		kind: "do",
+		declare: [textVariable("granting")],
+		body: [
+			formatted("REVOKE ALL ON DATABASE %I FROM PUBLIC", [lit.text(copy, types.text)]),
+			{
+				kind: "selectInto",
+				query: catalogCore(
+					[
+						joinedOr(
+							catalogCall("format", [
+								text("GRANT %s ON DATABASE %I TO %s"),
+								x.col("privilege_type"),
+								text(copy),
+								grantee
+							]),
+							"; ",
+							"SELECT"
+						)
+					],
+					[crossJoin(d.item, x.item)],
+					and([
+						eq(d.col("datname"), literal(template, "name")),
+						not(eq(x.col("grantee"), d.col("datdba")))
+					])
+				),
+				into: ["granting"]
+			},
+			executeVariable("granting")
+		]
+	}
+}
 
 /**
  * The DO block of one side of a guard bracket (sql/ast.ts GuardBracket), over the catalog alone. `unguard` reads every

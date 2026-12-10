@@ -192,6 +192,7 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "DecoderUnreplicated":
 		case "SignInRefused":
 		case "SignInUnalterable":
+		case "ConnectsUnrevoked":
 		case "SignInTracked":
 		case "SignInUnplanned":
 		case "SignInUnread":

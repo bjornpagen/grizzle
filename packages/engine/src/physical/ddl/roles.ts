@@ -2135,8 +2135,8 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   its arrays, and was refused only a temporary table and a function naming it, 42501), and a role creates no object
  *   of one: a carrier travels in its transaction's settings (write/carriers), no object. TRUNCATE is granted to no
  *   one, and no role holds a privilege on a base table it does not write or own a member of. No login or role is granted
- *   TEMPORARY, and PUBLIC's, which PostgreSQL gives every database, is the database owner's: grizzle neither relies on it
- *   nor revokes it. EXECUTE on the stamp
+ *   TEMPORARY, and PUBLIC's, which PostgreSQL gives every database, migrate's sign-in revokes (sql/catalog.ts
+ *   signInBlock). EXECUTE on the stamp
  *   function of each head of a relation it holds INSERT on (physical/ddl/stamps.ts addStamps), which each of its inserts
  *   that stamps the head calls; SELECT and DELETE on the head table of each place of a relation it holds DELETE on, which
  *   each of its deletes, removing whole groups, deletes the groups' heads of (write/insert/stamp.ts placeReleases); no
