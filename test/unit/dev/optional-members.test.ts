@@ -24,8 +24,7 @@ import { optionalMembersOf } from "#test/unit/dev/optional-members.fixtures.ts"
  */
 const remaining: ReadonlyMap<string, number> = new Map([
 	["cli-generator", 79],
-	["engine", 514],
-	["grizzle", 1]
+	["engine", 514]
 ])
 
 export const noPackageSourceHoldsAnOptionTypedMember = property.exhaust(sourcePackages, {

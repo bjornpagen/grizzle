@@ -133,18 +133,19 @@ const readFrame: Transaction = { access: "readOnly", end: "ROLLBACK" }
 const changeFrame: Transaction = { access: "readWrite", snapshot: "statement", end: "ROLLBACK" }
 
 /**
- * The plan of `planned`, the statement at `index` of its flight, by `mode` from its answer `outcome`: one `mode`
- * refuses is UnreadableAnswer at its index, saying what `mode` could not read.
+ * The plan of `planned`, the statement at `index` of its flight, by `mode` from its answer among the flight's
+ * `outcomes`, the rows it answered: one `mode` refuses is UnreadableAnswer at its index, saying what `mode` could not
+ * read.
  */
 const decodedAt = <P>(
 	mode: Mode<P>,
 	installed: ServedTables,
 	planned: Planned,
 	index: number,
-	outcome: BatchOutcome | undefined
+	outcomes: ReadonlyArray<BatchOutcome>
 ): Result.Result<P, ReadFailure> =>
 	Result.mapError(
-		mode.decode(planned.name, outcome?.rows ?? [], installed),
+		mode.decode(planned.name, outcomes[index]?.rows ?? [], installed),
 		(what) => new ReadFailure({ reason: new UnreadableAnswer({ index, what, fate: "rolledBack" }) })
 	)
 
@@ -195,7 +196,7 @@ const explainReadBy =
 					readFrame,
 					call.advice,
 					() => Result.succeed(flight),
-					(_, outcomes) => decodedAt(mode, installed, flight[1], 1, outcomes[1])
+					(_, outcomes) => decodedAt(mode, installed, flight[1], 1, outcomes)
 				)
 			})
 		)
@@ -251,7 +252,7 @@ export const explainChange = (
 		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statements, outcomes) =>
 			Result.all(
 				Arr.flatMap(statements, (e, index) =>
-					e.kind === "planned" ? [decodedAt(estimate, installed, e, index, outcomes[index])] : []
+					e.kind === "planned" ? [decodedAt(estimate, installed, e, index, outcomes)] : []
 				)
 			)
 		)
