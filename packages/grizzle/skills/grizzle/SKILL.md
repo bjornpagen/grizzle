@@ -734,6 +734,7 @@ by what it found: a read the server refused and a lost connection stop at one st
 | database | nothing was made or dropped: fix what the server's refusal names (a database of that name standing, a template another session is connected to, a leader streaming from a slot of the database, or the migration identity without CREATEDB), then run it again |
 | unfit | the database stands under another locale than the builtin provider's C.UTF-8 in UTF-8, which every installation assumes: drop it, or deploy to another database, which ensureDatabase makes under that locale |
 | orphans | the database is dropped and its installations' roles stand: fix what the server's refusal names, then drop the database again, which drops the roles nothing depends on |
+| adopt | nothing ran: the installation's roles stand with nothing depending on them, left by a database dropped beneath it; fix what the server's refusal names (a role the migration identity holds no ADMIN OPTION on, or one only a superuser may drop), then run grizzle migrate again |
 
 Before `statement`, nothing ran. At `statement`, `record` or `commit`, the files before the failed one stay applied
 and a rerun resumes at it. At `drift`, every folder applied but the catalog differs from the snapshot. At `unchecked`,
