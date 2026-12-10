@@ -83,6 +83,7 @@ import type {
 import {
 	arrayOf,
 	arrays,
+	asc,
 	call,
 	cast,
 	col,
@@ -252,10 +253,7 @@ const takenLocks = (
 	)
 	const ordered = (column: string): Expr => ({
 		...call("array_agg", [col(locks, column)]),
-		orderBy: [
-			{ expr: col(locks, rank), direction: "ASC" },
-			{ expr: col(locks, id), direction: "ASC" }
-		]
+		orderBy: [asc(col(locks, rank)), asc(col(locks, id))]
 	})
 	return {
 		locks,
@@ -417,11 +415,11 @@ const borrowedRows = (name: string, alias: string, id: string, exclusive: string
 						kind: "setting",
 						columns: [
 							{
-								definition: { name: id, type: types.bigint, collation: undefined },
+								definition: { name: id, type: types.bigint, collation: "default" },
 								array: borrowedText(borrowedSettings.ids)
 							},
 							{
-								definition: { name: exclusive, type: types.boolean, collation: undefined },
+								definition: { name: exclusive, type: types.boolean, collation: "default" },
 								array: borrowedText(borrowedSettings.exclusive)
 							}
 						]

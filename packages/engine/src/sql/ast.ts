@@ -392,13 +392,12 @@ export type FunctionRef =
  * (ir/compare.ts factOrderItems), so it orders only rows every one of them ties: an index on the values still serves the
  * scan, an incremental sort ordering each tie group. `expr` is the float itself, so a statement that reads its columns
  * through another relation maps the key as it maps a value key (lower/template.ts executableQueryFrom), and the printer
- * writes the term (sql/print.ts printOrderItem). A key by value states no `zeroSign`, so its canonical text, which a
- * statement's name and a library function's digest read, is its expression and direction alone.
+ * writes the term (sql/print.ts printOrderItem). A key by value states the zero sign `none`.
  */
 export interface OrderItem {
 	readonly expr: Expr
 	readonly direction: "ASC" | "DESC"
-	readonly zeroSign?: "float4" | "float8"
+	readonly zeroSign: "none" | "float4" | "float8"
 }
 
 export type FrameBound =
@@ -759,7 +758,7 @@ export interface Target {
 export interface ColumnDefinition {
 	readonly name: string
 	readonly type: TypeRef
-	readonly collation: Collation | undefined
+	readonly collation: Collation | "default"
 }
 
 /**
@@ -1836,18 +1835,21 @@ export type StoredGeneration =
 	| { readonly kind: "stored"; readonly expr: Expr }
 	| { readonly kind: "partial"; readonly when: Expr; readonly expr: Expr }
 
+/** A column's generation: none, a plain column's (`plain`), or a stored generated column's expression. */
+export type ColumnGeneration = { readonly kind: "plain" } | StoredGeneration
+
 /**
  * A column. Every column is NOT NULL but a partial projection's, which is NULL outside its selection, so a key over it is
- * a key of the selected rows alone (UNIQUE NULLS DISTINCT) and a reference out of it binds only those (MATCH SIMPLE). An
- * undefined collation or generation is none, and a column has no default: a drafted ADD COLUMN's placeholder is its own
- * action (AlterTableAction addColumnPlaceholder).
+ * a key of the selected rows alone (UNIQUE NULLS DISTINCT) and a reference out of it binds only those (MATCH SIMPLE). A
+ * collation `default` is its type's, printed as none, and a column has no default: a drafted ADD COLUMN's placeholder is
+ * its own action (AlterTableAction addColumnPlaceholder).
  */
 export interface ColumnDef {
 	readonly name: string
 	readonly type: TypeRef
-	/** Required when the type is builtin text or text[]. */
-	readonly collation: Collation | undefined
-	readonly generated: StoredGeneration | undefined
+	/** Stated when the type is builtin text or text[]. */
+	readonly collation: Collation | "default"
+	readonly generated: ColumnGeneration
 }
 
 export interface KeyColumn {
@@ -1982,8 +1984,8 @@ export type AlterTableAction =
 			readonly kind: "alterColumnType"
 			readonly column: string
 			readonly type: TypeRef
-			/** Required when the type is builtin text or text[]. */
-			readonly collation: Collation | undefined
+			/** Stated when the type is builtin text or text[]; `default` is the type's, printed as none. */
+			readonly collation: Collation | "default"
 			readonly using: Using
 	  }
 	| {
@@ -2154,8 +2156,8 @@ export interface CreateDomain {
 	readonly kind: "createDomain"
 	readonly name: ObjectName
 	readonly base: TypeRef
-	/** Required when the base is builtin text or text[]. */
-	readonly collation: Collation | undefined
+	/** Stated when the base is builtin text or text[]; `default` is the base's, printed as none. */
+	readonly collation: Collation | "default"
 	readonly constraints: ReadonlyArray<DomainConstraint>
 }
 
@@ -2198,14 +2200,14 @@ export interface AlterDomain {
 	readonly action: AlterDomainAction
 }
 
-/** An undefined collation or operator class is the column's or type's default; ASC, the default order, prints bare. */
+/** A collation or operator class `default` is the column's or type's, printed as none; ASC, the default order, prints bare. */
 export interface IndexKey {
 	/** A column, or an expression that prints parenthesized. */
 	readonly key:
 		| { readonly kind: "column"; readonly column: string }
 		| { readonly kind: "expr"; readonly expr: Expr }
-	readonly collation: Collation | undefined
-	readonly opclass: ObjectName | undefined
+	readonly collation: Collation | "default"
+	readonly opclass: ObjectName | "default"
 	readonly direction: "ASC" | "DESC"
 }
 
@@ -3040,7 +3042,7 @@ export type ConstantDefinition =
  */
 export interface DomainDefinition {
 	readonly base: TypeRef
-	readonly collation: Collation | undefined
+	readonly collation: Collation | "default"
 	readonly check: Expr | undefined
 }
 

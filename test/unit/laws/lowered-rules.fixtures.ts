@@ -605,7 +605,7 @@ const referencingOf = (
 		Arr.findFirst(columns, (col) => col.column.name === name),
 		`the column ${name} of S`
 	).column.generated
-	if (generation === undefined) {
+	if (generation.kind === "plain") {
 		return { kind: "field", column: name }
 	}
 	const text = generation.kind === "stored" ? printExpr(generation.expr) : generation.kind

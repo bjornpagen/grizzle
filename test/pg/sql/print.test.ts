@@ -247,7 +247,7 @@ export const printedSQLOnPostgreSQL19ResetsPUBLICsDefaultsOnFunctionsAndTypesOnl
 														kind: "createDomain",
 														name: objectName(schema, created),
 														base: types.smallint,
-														collation: undefined,
+														collation: "default",
 														constraints: []
 													}
 										),

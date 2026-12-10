@@ -153,13 +153,13 @@ export const placedOnEach = (
 			at(s.table.name).uniques += Arr.filter(s.secondary, (k) => k.kind === "unique").length
 			at(s.table.name).generated += Arr.filter(
 				s.columns,
-				(col) => col.generated !== undefined
+				(col) => col.generated.kind !== "plain"
 			).length
 		} else if (s.kind === "alterTable") {
 			for (const a of s.actions) {
 				if (a.kind === "addConstraint" && a.constraint.kind === "unique") {
 					at(s.table.name).uniques += 1
-				} else if (a.kind === "addColumn" && a.column.generated !== undefined) {
+				} else if (a.kind === "addColumn" && a.column.generated.kind !== "plain") {
 					at(s.table.name).generated += 1
 				}
 			}

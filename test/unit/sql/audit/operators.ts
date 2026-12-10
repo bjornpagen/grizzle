@@ -1754,7 +1754,7 @@ const requiredBreakTable = breakTable([
 		holes: {
 			...noHoles,
 			statement: columnDefs((c) =>
-				c.type.kind === "named" && c.collation === undefined
+				c.type.kind === "named" && c.collation === "default"
 					? [{ ...c, collation: cUtf8Collation }]
 					: []
 			)
@@ -1766,10 +1766,10 @@ const requiredBreakTable = breakTable([
 		holes: {
 			...noHoles,
 			statement: columnDefs((c) => {
-				if (c.type.kind !== "builtin" || c.type.name !== "text" || c.collation === undefined) {
+				if (c.type.kind !== "builtin" || c.type.name !== "text" || c.collation === "default") {
 					return []
 				}
-				return [{ ...c, collation: undefined }]
+				return [{ ...c, collation: "default" }]
 			})
 		}
 	},
@@ -1787,12 +1787,12 @@ const requiredBreakTable = breakTable([
 					return []
 				}
 				return Arr.flatMap(source.columns, (c, i) => {
-					if (c.definition.collation === undefined) {
+					if (c.definition.collation === "default") {
 						return []
 					}
 					const columns = Arr.map(source.columns, (other, j) =>
 						j === i
-							? { ...other, definition: { ...other.definition, collation: undefined } }
+							? { ...other, definition: { ...other.definition, collation: "default" as const } }
 							: other
 					)
 					return [{ ...item, source: { ...source, columns } }]
@@ -1923,10 +1923,10 @@ const unrequiredBreakTable = breakTable([
 			statement: (s) =>
 				s.kind === "alterTable"
 					? Arr.flatMap(s.actions, (a, i) => {
-							if (a.kind !== "alterColumnType" || a.collation === undefined) {
+							if (a.kind !== "alterColumnType" || a.collation === "default") {
 								return []
 							}
-							const action: AlterTableAction = { ...a, collation: undefined }
+							const action: AlterTableAction = { ...a, collation: "default" }
 							return [{ ...s, actions: Arr.map(s.actions, (x, j) => (j === i ? action : x)) }]
 						})
 					: []
@@ -1938,10 +1938,10 @@ const unrequiredBreakTable = breakTable([
 		holes: {
 			...noHoles,
 			statement: (s) => {
-				if (s.kind !== "createDomain" || s.collation === undefined) {
+				if (s.kind !== "createDomain" || s.collation === "default") {
 					return []
 				}
-				return [{ ...s, collation: undefined }]
+				return [{ ...s, collation: "default" }]
 			}
 		}
 	}

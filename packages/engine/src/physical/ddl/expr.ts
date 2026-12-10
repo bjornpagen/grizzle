@@ -34,7 +34,7 @@ import {
 import { literalOfHost } from "#compiler/scalar/compute/literal.ts"
 import { nativeOp, overloadOf } from "#compiler/scalar/compute/registry.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import type { Expr, StoredGeneration } from "#compiler/sql/ast.ts"
+import type { Expr, ColumnGeneration } from "#compiler/sql/ast.ts"
 import { and, lit, tableCol } from "#compiler/sql/build.ts"
 
 /**
@@ -494,7 +494,7 @@ const composedBetween = (
 
 /**
  * A field's column's generation: a generated field's `GENERATED ALWAYS AS (e) STORED`, its
- * expression lowered over the row's own columns, or none for a field the caller writes and for one grizzle writes, a
+ * expression lowered over the row's own columns, or a plain column for a field the caller writes and for one grizzle writes, a
  * family's drawn field, a fold's accumulated one, or a key generation, which its key's CHECK proves (laws/model/plan.ts
  * keyGenerationCheck).
  */
@@ -502,7 +502,7 @@ export const fieldGeneration = (
 	b: Pick<InstallBuilder, "names" | "lawColumnsOf">,
 	relation: TheoryTable,
 	field: LawField
-): StoredGeneration | undefined => {
+): ColumnGeneration => {
 	switch (field.writing.kind) {
 		case "generated":
 			return {
@@ -520,6 +520,6 @@ export const fieldGeneration = (
 		case "instant":
 		case "place":
 		case "keyGenerated":
-			return undefined
+			return { kind: "plain" }
 	}
 }

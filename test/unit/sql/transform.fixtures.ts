@@ -161,7 +161,7 @@ export const namedStatements: readonly [NamedStatement, ...Array<NamedStatement>
 							kind: "columns",
 							columns: [
 								{
-									definition: { name: "c", type: types.text, collation: undefined },
+									definition: { name: "c", type: types.text, collation: "default" },
 									array: positionalValue(1),
 									check: { kind: "domain", domain: namedType(schemaTypes, "old_d", []) }
 								}

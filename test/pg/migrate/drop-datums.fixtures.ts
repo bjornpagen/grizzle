@@ -64,7 +64,7 @@ const textColumn = (name: string): ColumnDef => ({
 	name,
 	type: types.text,
 	collation: cUtf8Collation,
-	generated: undefined
+	generated: { kind: "plain" }
 })
 
 /** A test of `of` against the long text: an expression whose stored form holds the text whole. */
@@ -118,7 +118,7 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 						{
 							name: "g",
 							type: types.boolean,
-							collation: undefined,
+							collation: "default",
 							generated: { kind: "stored", expr: apart(tableCol("c")) }
 						}
 					]
@@ -192,7 +192,7 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 				{
 					kind: "createRowType",
 					name: n.rowType,
-					attributes: [{ name: "x", type: types.bigint, collation: undefined }]
+					attributes: [{ name: "x", type: types.bigint, collation: "default" }]
 				}
 			]
 		case "policy":
@@ -213,8 +213,8 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 const defaultedColumn: ColumnDef = {
 	name: "d",
 	type: types.boolean,
-	collation: undefined,
-	generated: undefined
+	collation: "default",
+	generated: { kind: "plain" }
 }
 
 /**

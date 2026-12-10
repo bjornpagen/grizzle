@@ -844,7 +844,7 @@ const asideSubcommand = (
 ): { readonly alteration: AlterTableAction; readonly checked: ReadonlyArray<string> } => {
 	if (
 		a.kind !== "addColumn" ||
-		a.column.generated === undefined ||
+		a.column.generated.kind === "plain" ||
 		!generationColumns(a.column.generated).some((c) => aside.has(c))
 	) {
 		return { alteration: a, checked: [] }
@@ -924,7 +924,11 @@ const inPassOrder = (
 ): NonEmptyReadonlyArray<AlterTableAction> => {
 	const read = mapNonEmpty(subcommands, (alteration) => {
 		const column = addedColumn(alteration)
-		return { alteration, adds: column?.name, reads: new Set(generationColumns(column?.generated)) }
+		return {
+			alteration,
+			adds: column?.name,
+			reads: new Set(column === undefined ? [] : generationColumns(column.generated))
+		}
 	})
 	return sortNonEmpty(
 		mapNonEmpty(
@@ -1441,7 +1445,7 @@ class Differ {
 						shared.some(
 							({ was, column }) =>
 								changeOf(own, column.name).kind === "converted" &&
-								this.conversion(was, { ...column, generated: undefined }).kind !==
+								this.conversion(was, { ...column, generated: { kind: "plain" } }).kind !==
 									"placeholderRetype"
 						)
 					)
@@ -1614,7 +1618,7 @@ class Differ {
 					name: field.aside,
 					type: field.column.type,
 					collation: field.column.collation,
-					generated: undefined
+					generated: { kind: "plain" }
 				}
 			}
 		])
@@ -3015,7 +3019,7 @@ class Differ {
 		if (stamped !== undefined) {
 			return stamped
 		}
-		return c.generated === undefined
+		return c.generated.kind === "plain"
 			? { kind: "addColumnPlaceholder", column: c }
 			: { kind: "addColumn", column: c }
 	}
@@ -3091,7 +3095,7 @@ class Differ {
 	 */
 	carryOf(t: ObjectName, c: ColumnDef): Carry | undefined {
 		const kept = this.keptPlans.get(tableIdent(t))
-		if (c.generated !== undefined || kept === undefined || !this.mayHoldRows(t)) {
+		if (c.generated.kind !== "plain" || kept === undefined || !this.mayHoldRows(t)) {
 			return undefined
 		}
 		const key = nameKey(t)
@@ -3114,14 +3118,14 @@ class Differ {
 				plan !== undefined &&
 				columns.every(
 					(name) =>
-						plan.table.old.columns.some((o) => o.name === name && o.generated === undefined) &&
+						plan.table.old.columns.some((o) => o.name === name && o.generated.kind === "plain") &&
 						!plan.drops.first.some((d) => d.name === name) &&
 						!plan.fields.some(
 							(f) =>
 								f.kind === "held" &&
 								f.column.name === name &&
 								plan.table.changes.get(name)?.kind === "converted" &&
-								this.conversion(f.was, { ...f.column, generated: undefined }).kind ===
+								this.conversion(f.was, { ...f.column, generated: { kind: "plain" } }).kind ===
 									"placeholderRetype"
 						)
 				)
@@ -3185,7 +3189,7 @@ class Differ {
 	drawnColumn(t: ObjectName, c: ColumnDef): AlterTableAction | undefined {
 		const key = nameKey(t)
 		const drawn = this.drawn.get(key)?.get(c.name)
-		if (drawn === undefined || c.generated !== undefined || !this.mayHoldRows(t)) {
+		if (drawn === undefined || c.generated.kind !== "plain" || !this.mayHoldRows(t)) {
 			return undefined
 		}
 		this.backfilled.set(key, {
@@ -4578,7 +4582,11 @@ const representationOf = (
 	if (domain === undefined) {
 		return canonicalTextOf({ t: type, c: collation })
 	}
-	const base = representationOf(domain.create.base, collation ?? domain.create.collation, domains)
+	const base = representationOf(
+		domain.create.base,
+		collation === "default" ? domain.create.collation : collation,
+		domains
+	)
 	switch (domain.kind) {
 		case "law":
 			return base
@@ -4668,17 +4676,20 @@ const reexpressedLawColumn = (
 	}
 	const old = was.definition.generated
 	const next = now.generated
-	return (old?.kind === "stored" || old?.kind === "partial") &&
-		(next?.kind === "stored" || next?.kind === "partial") &&
+	return (old.kind === "stored" || old.kind === "partial") &&
+		(next.kind === "stored" || next.kind === "partial") &&
 		old.kind === next.kind &&
-		canonicalEquals({ ...was.definition, generated: undefined }, { ...now, generated: undefined })
+		canonicalEquals(
+			{ ...was.definition, generated: { kind: "plain" } },
+			{ ...now, generated: { kind: "plain" } }
+		)
 		? next
 		: undefined
 }
 
 /** A generated field's generation expression: its column's stored generation, none for a field its caller writes. */
 const generationOf = (c: ColumnDef): Expr | undefined =>
-	c.generated?.kind === "stored" ? c.generated.expr : undefined
+	c.generated.kind === "stored" ? c.generated.expr : undefined
 
 /** Whether a column's type changes between a previous column and a target one (Differ.retyped). */
 type Retyped = (b: ColumnDef, c: ColumnDef) => boolean
@@ -4970,7 +4981,7 @@ const inPlace = (
 		case "kept":
 			return steps([])
 		case "converted": {
-			const conversion = convert({ ...c, generated: undefined })
+			const conversion = convert({ ...c, generated: { kind: "plain" } })
 			if (conversion.kind === "placeholderRetype") {
 				return { kind: "setAside", reason: conversion.reason }
 			}

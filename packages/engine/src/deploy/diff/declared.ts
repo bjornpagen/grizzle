@@ -1357,13 +1357,13 @@ const lawColumnRenames = (
 				if (definition === undefined) {
 					defect(`the installation adds the law column ${column} it plans`)
 				}
-				if (definition.generated === undefined) {
+				if (definition.generated.kind === "plain") {
 					const was = restatedLawColumn(plan, laws, names, installation.laws)
 					return was !== undefined && holds.has(was) && !into.has(was) ? was : undefined
 				}
 				const generates = (c: string, d: ColumnDef): boolean =>
 					!into.has(c) &&
-					d.generated !== undefined &&
+					d.generated.kind !== "plain" &&
 					canonicalEquals({ ...readThrough(d), name: "" }, { ...definition, name: "" })
 				const own = holds.get(column)
 				return own !== undefined && generates(column, own)
@@ -1371,7 +1371,7 @@ const lawColumnRenames = (
 					: [...holds].find(([c, d]) => generates(c, d))?.[0]
 			}
 			const generates = (n: PlannedLawColumn): boolean =>
-				definitions.get(n.column)?.generated !== undefined
+				definitions.get(n.column)?.generated.kind !== "plain"
 			const was = new Map<string, string | undefined>()
 			for (const native of [
 				...natives.filter((n) => !generates(n)),

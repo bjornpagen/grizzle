@@ -517,7 +517,7 @@ export const generatedSql = (installation: Installation, field: "g" | "h"): stri
 		Option.getOrUndefined(Arr.findFirst(create.columns, (col) => col.name === column)),
 		`the column of ${field}`
 	).generated
-	if (generation?.kind !== "stored") {
+	if (generation.kind !== "stored") {
 		return assert.fail(`${field}'s column is a stored generation`)
 	}
 	const expr = generation.expr

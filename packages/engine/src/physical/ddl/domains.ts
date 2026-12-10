@@ -377,7 +377,7 @@ const paramDomainDefinition = (
 	types: TypeSchema
 ): DomainDefinition => ({
 	base: qualifiedType({ schema: types, name: identifierOf(structural) }),
-	collation: undefined,
+	collation: "default",
 	check: undefined
 })
 

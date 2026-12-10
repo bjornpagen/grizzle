@@ -307,7 +307,7 @@ export const intentPaths = property.explore(steered(intentsCaseSteered), {
 		{
 			file: "packages/engine/src/deploy/diff/diff.ts",
 			original:
-				'\t\t\t\t\t\t\t\tthis.conversion(f.was, { ...f.column, generated: undefined }).kind ===\n\t\t\t\t\t\t\t\t\t"placeholderRetype"\n',
+				'\t\t\t\t\t\t\t\tthis.conversion(f.was, { ...f.column, generated: { kind: "plain" } }).kind ===\n\t\t\t\t\t\t\t\t\t"placeholderRetype"\n',
 			replacement: "\t\t\t\t\t\t\t\tfalse\n",
 			why: "A carry meets a key the reviewer's values replace: C's q0 is carried from R0's retyped key at r after the set-aside key is settled into its name, no row meets, and its NOT NULL is refused 23502."
 		},

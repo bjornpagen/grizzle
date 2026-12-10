@@ -202,9 +202,9 @@ const foundingTable = (
 	const columns: NonEmptyReadonlyArray<ColumnDef> = [
 		...mapNonEmpty(keys, (f): ColumnDef => {
 			const { type, collation } = lawColumnType(b.names, f.type)
-			return { name: f.column, type, collation, generated: undefined }
+			return { name: f.column, type, collation, generated: { kind: "plain" } }
 		}),
-		{ name: founderColumn, type: types.xid8, collation: undefined, generated: undefined }
+		{ name: founderColumn, type: types.xid8, collation: "default", generated: { kind: "plain" } }
 	]
 	return {
 		kind: "createTable",

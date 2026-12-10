@@ -38,7 +38,7 @@ import type {
 	Expr,
 	FunctionParam,
 	QualifiedFunctionRef,
-	StoredGeneration
+	ColumnGeneration
 } from "#compiler/sql/ast.ts"
 import { and, or, param, qualifiedCall, types } from "#compiler/sql/build.ts"
 import { definitionDigest } from "#compiler/sql/definition.ts"
@@ -346,11 +346,13 @@ const called = (
  * expression, of the column's type, and a partial one's selection, a boolean, and expression apart. */
 export const rowGeneration = (
 	scope: RowScope,
-	generated: StoredGeneration,
+	generated: ColumnGeneration,
 	type: TypeRef,
 	install: (fn: RowFunction) => void
-): StoredGeneration => {
+): ColumnGeneration => {
 	switch (generated.kind) {
+		case "plain":
+			return generated
 		case "stored":
 			return { kind: "stored", expr: rowExpression(scope, generated.expr, type, install) }
 		case "partial":

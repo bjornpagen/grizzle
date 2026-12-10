@@ -133,7 +133,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 				kind: "createDomain",
 				name: n.domain,
 				base: types.text,
-				collation: undefined,
+				collation: "default",
 				constraints: []
 			},
 			rows: []
@@ -146,8 +146,8 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 					{
 						name: "c",
 						type: namedType(installedTypes(schema), "d", []),
-						collation: undefined,
-						generated: undefined
+						collation: "default",
+						generated: { kind: "plain" }
 					}
 				],
 				primaryKey: {
@@ -185,7 +185,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 				kind: "createDomain",
 				name: n.subdomain,
 				base: namedType(installedTypes(schema), "d", []),
-				collation: undefined,
+				collation: "default",
 				constraints: []
 			},
 			rows: [
@@ -208,8 +208,8 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 					{
 						name: "c",
 						type: namedType(installedTypes(schema), "e", []),
-						collation: undefined,
-						generated: undefined
+						collation: "default",
+						generated: { kind: "plain" }
 					}
 				],
 				primaryKey: {
@@ -238,7 +238,9 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 			made: {
 				kind: "createTable",
 				table: n.written,
-				columns: [{ name: "c", type: types.integer, collation: undefined, generated: undefined }],
+				columns: [
+					{ name: "c", type: types.integer, collation: "default", generated: { kind: "plain" } }
+				],
 				primaryKey: {
 					kind: "primaryKey",
 					name: "w_pk",

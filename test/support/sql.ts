@@ -212,8 +212,8 @@ interface Statement {
 const plainColumn = (name: string, type: TypeRef): ColumnDef => ({
 	name,
 	type,
-	collation: undefined,
-	generated: undefined
+	collation: "default",
+	generated: { kind: "plain" }
 })
 
 /** The array of a builtin scalar type, the type of an unnest parameter; a members table holds no other. */
@@ -426,7 +426,7 @@ export const generatedColumn = (
 ): string =>
 	alterTable(table, {
 		kind: "addColumn",
-		column: { name, type, collation: undefined, generated: { kind: "stored", expr } }
+		column: { name, type, collation: "default", generated: { kind: "stored", expr } }
 	})
 
 /** A NOT NULL column of `type` added to a table, the engine's ALTER TABLE: a value the host writes. */
@@ -514,7 +514,7 @@ export const rosterDomainSql = (
 		kind: "createDomain",
 		name: domain,
 		base: types.smallint,
-		collation: undefined,
+		collation: "default",
 		constraints: [
 			{
 				kind: "check",

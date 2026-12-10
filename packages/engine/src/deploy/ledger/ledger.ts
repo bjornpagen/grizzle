@@ -161,7 +161,7 @@ const columnKinds: { readonly [K in ColumnKind]: KindOfColumn } = {
 			name,
 			type: types.text,
 			collation: cUtf8Collation,
-			generated: undefined
+			generated: { kind: "plain" }
 		}),
 		read: (value) => value,
 		fromText: (text) => text,
@@ -171,8 +171,8 @@ const columnKinds: { readonly [K in ColumnKind]: KindOfColumn } = {
 		column: (schema, name) => ({
 			name,
 			type: fileNameType(schema),
-			collation: undefined,
-			generated: undefined
+			collation: "default",
+			generated: { kind: "plain" }
 		}),
 		read: (value) => value,
 		fromText: (text) => text,
@@ -182,8 +182,8 @@ const columnKinds: { readonly [K in ColumnKind]: KindOfColumn } = {
 		column: (_, name) => ({
 			name,
 			type: types.integer,
-			collation: undefined,
-			generated: undefined
+			collation: "default",
+			generated: { kind: "plain" }
 		}),
 		read: (value) => cast(value, types.text),
 		fromText: (text) => cast(text, types.integer),
@@ -193,8 +193,8 @@ const columnKinds: { readonly [K in ColumnKind]: KindOfColumn } = {
 		column: (schema, name) => ({
 			name,
 			type: digestType(schema),
-			collation: undefined,
-			generated: undefined
+			collation: "default",
+			generated: { kind: "plain" }
 		}),
 		read: hexOfDigest,
 		fromText: digestOfHex,
@@ -510,8 +510,8 @@ export const proofsIdent = (schema: string): string => objectIdent("table", proo
 const headColumn = (schema: string, c: LedgerHeadColumn): ColumnDef => ({
 	name: c,
 	type: ledgerHeadType(schema, c).own,
-	collation: undefined,
-	generated: undefined
+	collation: "default",
+	generated: { kind: "plain" }
 })
 
 /**

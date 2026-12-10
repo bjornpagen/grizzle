@@ -790,7 +790,7 @@ const catalogFor = (installation: Installation): Catalog => {
 	for (const s of installedStatements(installation)) {
 		if (s.kind === "createTable") {
 			for (const c of s.columns) {
-				if (c.generated?.kind === "stored" || c.generated?.kind === "partial") {
+				if (c.generated.kind === "stored" || c.generated.kind === "partial") {
 					const exprs =
 						c.generated.kind === "stored"
 							? [c.generated.expr]

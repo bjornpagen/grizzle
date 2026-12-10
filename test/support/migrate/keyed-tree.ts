@@ -168,7 +168,7 @@ const filledLawColumns = (snapshot: DeploySnapshot): ReadonlyArray<string> =>
 			? Arr.flatMap(o.ddl, (statement) =>
 					statement.kind === "alterTable"
 						? Arr.flatMap(statement.actions, (a) =>
-								a.kind === "addColumn" && a.column.generated === undefined ? [a.column.name] : []
+								a.kind === "addColumn" && a.column.generated.kind === "plain" ? [a.column.name] : []
 							)
 						: []
 				)

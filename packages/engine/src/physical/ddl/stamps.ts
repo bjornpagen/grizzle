@@ -216,14 +216,24 @@ export const headTables = (
 const headTable = (b: InstallBuilder, head: KeyedTable, key: string): CreateTable => {
 	const column = (columnName: string, type: ScalarType): ColumnDef => {
 		const typed = fieldColumnType(b.names, type)
-		return { name: columnName, type: typed.type, collation: typed.collation, generated: undefined }
+		return {
+			name: columnName,
+			type: typed.type,
+			collation: typed.collation,
+			generated: { kind: "plain" }
+		}
 	}
 	return {
 		kind: "createTable",
 		table: head.table,
 		columns: [
 			...mapNonEmpty(head.fields, ([c, f]) => column(c, f.type)),
-			{ name: headStamper, type: headStamperType, collation: undefined, generated: undefined }
+			{
+				name: headStamper,
+				type: headStamperType,
+				collation: "default",
+				generated: { kind: "plain" }
+			}
 		],
 		primaryKey: {
 			kind: "primaryKey",

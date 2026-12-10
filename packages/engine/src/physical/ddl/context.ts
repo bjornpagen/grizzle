@@ -657,8 +657,7 @@ export class InstallBuilder {
 		}
 		const column = (c: ColumnDef): ColumnDef => ({
 			...c,
-			generated:
-				c.generated === undefined ? undefined : rowGeneration(scope, c.generated, c.type, install)
+			generated: rowGeneration(scope, c.generated, c.type, install)
 		})
 		const check = <C extends TableConstraint>(c: C): C | (C & { readonly kind: "check" }) =>
 			c.kind === "check" ? { ...c, predicate: rowCheck(scope, c.predicate, install) } : c

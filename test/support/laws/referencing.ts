@@ -148,13 +148,13 @@ const columnKey = (table: string, column: string): string => `${table}.${column}
  * probe, so no index needs it (physical/indexes/engine.ts reverseRequests leaves it out).
  */
 const constantColumn = (c: ColumnDef): boolean =>
-	c.generated?.kind === "stored" &&
+	c.generated.kind === "stored" &&
 	(c.generated.expr.kind === "literal" ||
 		(c.generated.expr.kind === "cast" && c.generated.expr.expr.kind === "literal"))
 
 /** The column a column is generated as under a guard, `CASE WHEN φ THEN c END`: `c`; none for any other column. */
 const guardedSource = (c: ColumnDef): string | undefined =>
-	c.generated?.kind === "partial" && c.generated.expr.kind === "column"
+	c.generated.kind === "partial" && c.generated.expr.kind === "column"
 		? c.generated.expr.column
 		: undefined
 

@@ -73,7 +73,7 @@ export const digestDomainDdl = (schema: string): CreateDomain => {
 		kind: "createDomain",
 		name: { schema, name: identifierOf(named) },
 		base: types.bytea,
-		collation: undefined,
+		collation: "default",
 		constraints: [
 			{
 				kind: "octets",

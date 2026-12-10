@@ -78,6 +78,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	and,
+	asc,
 	binary,
 	call,
 	cast,
@@ -586,7 +587,7 @@ const columnOf = (
 		const scanned = layout.scanned.get(key)
 		return scanned === undefined ? undefined : col(at, scanned)
 	}
-	const order = [{ expr: col(at, layout.slot), direction: "ASC" as const }]
+	const order = [asc(col(at, layout.slot))]
 	const partition = layout.group.map((g) => col(at, g))
 	/** The member before the row's `e`: lag(e, 1, e), whose default, the row's own `e` at its group's first appended row,
 	 * no rule reads, since a predecessor copy takes its seed's or its base there (`firstBefore`), and which names no NULL. */

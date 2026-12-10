@@ -113,7 +113,7 @@ const closingOf = (
 
 const closed = (expr: Expr, closing: Closing): Expr => {
 	const typed: Expr = closing.cast === "kept" ? expr : cast(expr, closing.cast)
-	return closing.collation === undefined
+	return closing.collation === "default"
 		? typed
 		: { kind: "collate", expr: typed, collation: closing.collation }
 }
@@ -138,7 +138,7 @@ const withColumnTypes = (
 	)
 	/** The closing of the `i`-th output column, one of each heading column's. */
 	const closingAt = (i: number): Closing => defined(closings[i], "a closing of each heading column")
-	if (closings.every((c) => c.cast === "kept" && c.collation === undefined)) {
+	if (closings.every((c) => c.cast === "kept" && c.collation === "default")) {
 		return Result.ok({ query: ast, nameMap })
 	}
 	const at = SourceLoc(`derived ${relation}`, [])

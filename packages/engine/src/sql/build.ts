@@ -274,7 +274,7 @@ export const baseCheck: ArrayCheck = Object.freeze({ kind: "base" })
 export const columnDefinition = (name: string, type: TypeRef): ColumnDefinition => ({
 	name,
 	type,
-	collation: type.kind === "builtin" && type.name === "text" ? cUtf8Collation : undefined
+	collation: type.kind === "builtin" && type.name === "text" ? cUtf8Collation : "default"
 })
 
 export const col = (table: string, column: string): Expr => ({ kind: "column", table, column })
@@ -550,8 +550,8 @@ export const windowOf = (
 	frame: undefined
 })
 
-export const asc = (expr: Expr): OrderItem => ({ expr, direction: "ASC" })
-export const desc = (expr: Expr): OrderItem => ({ expr, direction: "DESC" })
+export const asc = (expr: Expr): OrderItem => ({ expr, direction: "ASC", zeroSign: "none" })
+export const desc = (expr: Expr): OrderItem => ({ expr, direction: "DESC", zeroSign: "none" })
 
 /** `item` in the other direction: a backward read's key, whatever the key orders by. */
 export const reversedItem = (item: OrderItem): OrderItem => ({
@@ -764,16 +764,16 @@ export const exactNumericOfDouble = (x: Expr): Expr => {
 /** An index key of a column, ascending, under its column's collation and its type's default operator class. */
 export const columnKey = (column: string): IndexKey => ({
 	key: { kind: "column", column },
-	collation: undefined,
-	opclass: undefined,
+	collation: "default",
+	opclass: "default",
 	direction: "ASC"
 })
 
 /** An index key over an expression, which prints parenthesized: its type's default class and collation, ascending. */
 export const exprKey = (expr: Expr): IndexKey => ({
 	key: { kind: "expr", expr },
-	collation: undefined,
-	opclass: undefined,
+	collation: "default",
+	opclass: "default",
 	direction: "ASC"
 })
 

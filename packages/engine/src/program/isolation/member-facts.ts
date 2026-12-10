@@ -326,9 +326,8 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 			relation.name,
 			relation.fields.flatMap((field): ReadonlyArray<Generation> => {
 				const generation = fieldGeneration(generatedReads, relation, field)
-				return generation === undefined
-					? []
-					: [
+				return generation.kind === "stored"
+					? [
 							{
 								relation: relation.name,
 								field: field.name,
@@ -337,6 +336,7 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 								fields
 							}
 						]
+					: []
 			})
 		)
 	}

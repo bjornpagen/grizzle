@@ -516,7 +516,7 @@ export class Reading {
 
 	/** The columns a law adds to `relation`: every generated column. */
 	lawColumns(relation: string): ReadonlyArray<ColumnDef> {
-		return Arr.filter(this.table(relation).columns, (c) => c.generated !== undefined)
+		return Arr.filter(this.table(relation).columns, (c) => c.generated.kind !== "plain")
 	}
 
 	/**
@@ -534,7 +534,7 @@ export class Reading {
 			this.column(relation, f)
 		)
 		const found = Arr.filter(this.lawColumns(relation), (c) => {
-			if (c.generated?.kind !== "partial") {
+			if (c.generated.kind !== "partial") {
 				return false
 			}
 			const [w, t] = [readsOf(c.generated.when), readsOf(c.generated.expr)]
@@ -558,7 +558,7 @@ export class Reading {
 	constants(relation: string): ReadonlyArray<ColumnDef> {
 		return Arr.filter(
 			this.lawColumns(relation),
-			(c) => c.generated?.kind === "stored" && readsOf(c.generated.expr).columns.size === 0
+			(c) => c.generated.kind === "stored" && readsOf(c.generated.expr).columns.size === 0
 		)
 	}
 

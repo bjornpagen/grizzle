@@ -43,7 +43,7 @@ const placeholdersOf = (
 const rowCell = (value: Expr, column: RelationColumn): Expr => {
 	const definition = column.definition
 	const typed = cast(value, definition.type)
-	return definition.collation === undefined
+	return definition.collation === "default"
 		? typed
 		: { kind: "collate", expr: typed, collation: definition.collation }
 }

@@ -194,13 +194,13 @@ export const addVariants = (b: InstallBuilder): ReadonlyArray<ObjectName> =>
 			const rowNamed = identity.variantRow(v.name)
 			const row: ObjectName = { schema: b.names.variantRow(v.name).schema, name: b.name(rowNamed) }
 			const attributes: NonEmptyReadonlyArray<ColumnDefinition> = [
-				{ name: variantTagAttribute, type: types.smallint, collation: undefined },
+				{ name: variantTagAttribute, type: types.smallint, collation: "default" },
 				...variantAttributes(variant, b.names.codes).flatMap((arm) =>
 					arm.fields.flatMap((f): ReadonlyArray<ColumnDefinition> => {
 						const held = variantAttributeType(b.names, f.field.type)
 						const value = { name: f.attribute, type: held.type, collation: held.collation }
 						return f.kind === "float"
-							? [value, { name: f.zero, type: types.boolean, collation: undefined }]
+							? [value, { name: f.zero, type: types.boolean, collation: "default" }]
 							: [value]
 					})
 				)
@@ -232,7 +232,7 @@ export const addVariants = (b: InstallBuilder): ReadonlyArray<ObjectName> =>
 							kind: "createDomain",
 							name: domain,
 							base: qualifiedType(b.names.variantRow(v.name)),
-							collation: undefined,
+							collation: "default",
 							constraints: [
 								{
 									kind: "check",

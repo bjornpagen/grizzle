@@ -1424,14 +1424,14 @@ export const plannedGraph = (
 		}
 		for (const column of shape.columns) {
 			row.type(column.type)
-			switch (column.generated?.kind) {
+			switch (column.generated.kind) {
 				case "stored":
 					row.expr(column.generated.expr)
 					break
 				case "partial":
 					row.expr(column.generated.when).expr(column.generated.expr)
 					break
-				case undefined:
+				case "plain":
 					break
 			}
 		}

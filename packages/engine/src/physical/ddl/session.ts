@@ -169,9 +169,19 @@ export const sessionsDdl = (schema: string): readonly [CreateTable, Revoke] => {
 			kind: "createTable",
 			table: name,
 			columns: [
-				{ name: pidColumn, type: types.integer, collation: undefined, generated: undefined },
-				{ name: startedColumn, type: types.bigint, collation: undefined, generated: undefined },
-				{ name: secretColumn, type: types.uuid, collation: undefined, generated: undefined }
+				{
+					name: pidColumn,
+					type: types.integer,
+					collation: "default",
+					generated: { kind: "plain" }
+				},
+				{
+					name: startedColumn,
+					type: types.bigint,
+					collation: "default",
+					generated: { kind: "plain" }
+				},
+				{ name: secretColumn, type: types.uuid, collation: "default", generated: { kind: "plain" } }
 			],
 			primaryKey: {
 				kind: "primaryKey",

@@ -191,8 +191,8 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
-				original: "\t\t\t\tlocks.column(c.type)\n\t\t\t\tif (c.generated === undefined) {\n",
-				replacement: "\t\t\t\tlocks.type(c.type)\n\t\t\t\tif (c.generated === undefined) {\n",
+				original: '\t\t\t\tlocks.column(c.type)\n\t\t\t\tif (c.generated.kind === "plain") {\n',
+				replacement: '\t\t\t\tlocks.type(c.type)\n\t\t\t\tif (c.generated.kind === "plain") {\n',
 				why: "A table's create checks none of its columns' types: H's column of D[] opens R1, which the model counts nowhere."
 			},
 			{
@@ -217,17 +217,17 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
 				original:
-					"\t\t\tlocks.column(a.column.type)\n\t\t\tif (a.column.generated === undefined) {\n",
+					'\t\t\tlocks.column(a.column.type)\n\t\t\tif (a.column.generated.kind === "plain") {\n',
 				replacement:
-					"\t\t\tlocks.type(a.column.type)\n\t\t\tif (a.column.generated === undefined) {\n",
+					'\t\t\tlocks.type(a.column.type)\n\t\t\tif (a.column.generated.kind === "plain") {\n',
 				why: "A column an ALTER TABLE adds is not checked: T's added column of R2 opens R2 and R1, which the model counts nowhere."
 			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
 				original:
-					"\t\t\tlocks.column(a.column.type)\n\t\t\tif (a.column.generated === undefined) {\n",
+					'\t\t\tlocks.column(a.column.type)\n\t\t\tif (a.column.generated.kind === "plain") {\n',
 				replacement:
-					'\t\t\tlocks.column(a.column.type)\n\t\t\tlocks.add([typeOf(table), target("arrayType", key)])\n\t\t\tif (a.column.generated === undefined) {\n',
+					'\t\t\tlocks.column(a.column.type)\n\t\t\tlocks.add([typeOf(table), target("arrayType", key)])\n\t\t\tif (a.column.generated.kind === "plain") {\n',
 				why: "A column added locks its table's row type and array type: T's added column holds neither, two fewer objects than the model counts."
 			},
 			{

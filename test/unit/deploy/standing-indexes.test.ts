@@ -34,7 +34,7 @@ const u: ObjectName = { schema, name: "u" }
 const keyed = (table: ObjectName, key: string): WholeStatement => ({
 	kind: "createTable",
 	table,
-	columns: [{ name: "c", type: types.integer, collation: undefined, generated: undefined }],
+	columns: [{ name: "c", type: types.integer, collation: "default", generated: { kind: "plain" } }],
 	primaryKey: { kind: "primaryKey", name: key, columns: [{ column: "c", withoutOverlaps: false }] },
 	secondary: []
 })

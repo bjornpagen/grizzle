@@ -103,8 +103,8 @@ const isText = (type: TypeRef): boolean =>
 const column = (name: string, type: TypeRef): ColumnDef => ({
 	name,
 	type,
-	collation: isText(type) ? cUtf8Collation : undefined,
-	generated: undefined
+	collation: isText(type) ? cUtf8Collation : "default",
+	generated: { kind: "plain" }
 })
 
 /** A domain over smallint with no constraint: what a roster's closed ids are typed by, its CHECK aside. */
@@ -112,7 +112,7 @@ const rosterDomain = (schema: string, name: string): SqlStatement => ({
 	kind: "createDomain",
 	name: { schema, name },
 	base: types.smallint,
-	collation: undefined,
+	collation: "default",
 	constraints: []
 })
 
@@ -124,7 +124,7 @@ export const setup = (schema: string): ReadonlyArray<SqlStatement> => [
 		kind: "createDomain",
 		name: { schema, name: bigDomain },
 		base: types.bigint,
-		collation: undefined,
+		collation: "default",
 		constraints: []
 	}
 ]
@@ -190,7 +190,7 @@ export const statementsOf = (
 					kind: "alterColumnType",
 					column: name,
 					type,
-					collation: isText(type) ? cUtf8Collation : undefined,
+					collation: isText(type) ? cUtf8Collation : "default",
 					using: { kind: "expr", expr: lit.text(into.sample, type) }
 				}
 			]

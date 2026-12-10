@@ -48,7 +48,7 @@ import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 const CARRIER = carrierName(0)
 
 const COLUMNS = [
-	{ name: "c1", type: types.bigint, collation: undefined, generated: undefined }
+	{ name: "c1", type: types.bigint, collation: "default", generated: { kind: "plain" } }
 ] as const
 
 /** Statement 0: the carrier filled with app.r's c_a at c_id = $1. */

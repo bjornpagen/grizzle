@@ -1236,10 +1236,9 @@ class ScopeWalk {
 
 	#columnDef(column: ColumnDef, columns: Columns): void {
 		const generated = column.generated
-		if (generated === undefined) {
-			return
-		}
 		switch (generated.kind) {
+			case "plain":
+				return
 			case "stored":
 				this.#ddl(generated.expr, columns, "generated")
 				return

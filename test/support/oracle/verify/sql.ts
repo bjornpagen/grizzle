@@ -47,7 +47,7 @@ import {
 	type SelectCore,
 	type SqlFunction,
 	type SqlStatement,
-	type StoredGeneration,
+	type ColumnGeneration,
 	type StubConstant,
 	type TableConstraint,
 	tableConstraints,
@@ -518,17 +518,17 @@ class StatementAuditor {
 	 * builtin type, and not a named one, whose collation is its own (a text domain carries the fixed one, and a roster's
 	 * domain or an extension type takes none).
 	 */
-	collatable(type: TypeRef, collation: Collation | undefined, what: string): void {
-		if (collation !== undefined) {
+	collatable(type: TypeRef, collation: Collation | "default", what: string): void {
+		if (collation !== "default") {
 			this.collation(collation, "collation")
 		}
-		if (isBuiltinText(type) && collation === undefined) {
+		if (isBuiltinText(type) && collation === "default") {
 			this.report(
 				"collation",
 				`a ${what} of type ${printType(type)} without COLLATE pg_catalog.pg_c_utf8`
 			)
 		}
-		if (!isBuiltinText(type) && collation !== undefined) {
+		if (!isBuiltinText(type) && collation !== "default") {
 			this.report(
 				"collation",
 				`a ${what} of type ${printType(type)}, which takes no collation, with one`
@@ -1789,7 +1789,7 @@ class StatementAuditor {
 		})
 		this.collatable(column.type, column.collation, "column")
 		const generated = column.generated
-		if (generated === undefined) {
+		if (generated.kind === "plain") {
 			return
 		}
 		switch (generated.kind) {
@@ -2480,10 +2480,10 @@ class StatementAuditor {
 							} else {
 								this.ddlExpr(key.key.expr, "key")
 							}
-							if (key.collation !== undefined) {
+							if (key.collation !== "default") {
 								this.collation(key.collation, "collation")
 							}
-							if (key.opclass !== undefined) {
+							if (key.opclass !== "default") {
 								this.objectName(key.opclass, "operator class", "opclass")
 							}
 						})
@@ -4002,7 +4002,7 @@ export const auditTextViolations = (text: string, guarded: number): ReadonlyArra
  * admits, and only as many times; every other statement declares no column's generation.
  */
 export const guardedTermsOf = (statement: SqlStatement): number => {
-	const partial = (g: StoredGeneration | undefined): number => (g?.kind === "partial" ? 1 : 0)
+	const partial = (g: ColumnGeneration): number => (g.kind === "partial" ? 1 : 0)
 	switch (statement.kind) {
 		case "createTable":
 			return Arr.reduce(statement.columns, 0, (n, c) => n + partial(c.generated))

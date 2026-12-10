@@ -36,7 +36,7 @@ import {
 	recordedManifest,
 	type WholeStatement
 } from "#compiler/deploy/snapshot/recorded.ts"
-import type { ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
+import type { ColumnDef, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { col, eq, lit, types } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 
@@ -45,11 +45,11 @@ const p: ObjectName = { schema, name: "p" }
 const c: ObjectName = { schema, name: "c" }
 
 /** An integer column `name`. */
-const integer = (name: string) => ({
+const integer = (name: string): ColumnDef => ({
 	name,
 	type: types.integer,
-	collation: undefined,
-	generated: undefined
+	collation: "default",
+	generated: { kind: "plain" }
 })
 
 /** A table of integer columns `columns`, its primary key `key`'s, named `<table>_pk`. */

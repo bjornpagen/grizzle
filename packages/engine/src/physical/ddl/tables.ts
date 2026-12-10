@@ -739,7 +739,7 @@ const lawColumnDdl = (b: InstallBuilder, o: NativeOf<"LawColumn">): ManifestAlte
 					collation,
 					generated:
 						o.value.kind === "drawn"
-							? undefined
+							? { kind: "plain" }
 							: lawColumnGeneration(b, o, o.value, `column ${o.column} of ${o.relation.name}`)
 				}
 			}

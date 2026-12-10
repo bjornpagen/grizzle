@@ -232,7 +232,7 @@ export const unreadInput = (base: TypeRef, domain: TypeRef): string =>
 							kind: "columns",
 							columns: [
 								{
-									definition: { name: "c", type: base, collation: undefined },
+									definition: { name: "c", type: base, collation: "default" },
 									array: positionalValue(1),
 									check: { kind: "domain", domain }
 								}

@@ -86,7 +86,7 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 						Option.getOrUndefined(Arr.findFirst(table.columns, (d) => d.name === column)),
 						"h's column"
 					)
-					assert.equal(h.generated, undefined, "h is a column grizzle writes, no GENERATED one")
+					assert.equal(h.generated.kind, "plain", "h is a column grizzle writes, no GENERATED one")
 					assert.equal(
 						checksComparing(installation.statements, column),
 						1,

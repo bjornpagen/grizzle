@@ -517,7 +517,7 @@ const queryCalls = (query: Select, schema: string): ReadonlyArray<string> => {
 }
 
 const generationOf = (c: ColumnDef, schema: string): Generation => {
-	if (c.generated === undefined) {
+	if (c.generated.kind === "plain") {
 		return { kind: "none" }
 	}
 	switch (c.generated.kind) {
@@ -3162,7 +3162,7 @@ class Model {
 					)
 				case "addColumnDefault": {
 					this.#typeExists(a.column.type)
-					if (a.column.generated !== undefined) {
+					if (a.column.generated.kind !== "plain") {
 						refuse(
 							"42601",
 							`both default and generation expression specified for column "${a.column.name}" of table "${s.table.name}"`
@@ -3182,7 +3182,7 @@ class Model {
 						this.#callable(column.generation.calls, `the generated column ${a.column.name}`)
 					}
 					this.#addColumn(s.table, column, () =>
-						generated === undefined ? undefined : { kind: "generated" }
+						generated.kind === "plain" ? undefined : { kind: "generated" }
 					)
 					break
 				}
@@ -3736,7 +3736,12 @@ class Model {
 					this.#tables.set(s.table.name, {
 						columns: [
 							columnOf(
-								{ name: "secret", type: types.bytea, collation: undefined, generated: undefined },
+								{
+									name: "secret",
+									type: types.bytea,
+									collation: "default",
+									generated: { kind: "plain" }
+								},
 								this.#schema
 							)
 						],

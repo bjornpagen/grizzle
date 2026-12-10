@@ -1366,7 +1366,7 @@ export const addRosters = (b: InstallBuilder): ReadonlyArray<ObjectName> => {
 				kind: "createDomain",
 				name: domainName,
 				base: types.smallint,
-				collation: undefined,
+				collation: "default",
 				constraints: [
 					{
 						kind: "check",
@@ -1450,7 +1450,7 @@ const addBits = (
 					kind: "createDomain",
 					name: domain,
 					base: types.bit(codec.width),
-					collation: undefined,
+					collation: "default",
 					constraints: [
 						{
 							kind: "check",

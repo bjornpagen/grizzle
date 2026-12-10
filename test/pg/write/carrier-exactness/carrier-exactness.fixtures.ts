@@ -289,13 +289,13 @@ export const createComposite = (db: CaseSession, names: PhysicalNames, type: Sca
 		return Effect.void
 	}
 	const attributes: Arr.NonEmptyReadonlyArray<ColumnDefinition> = [
-		{ name: variantTagAttribute, type: types.smallint, collation: undefined },
+		{ name: variantTagAttribute, type: types.smallint, collation: "default" },
 		...Arr.flatMap(variantAttributes(type.variant, names.codes), (arm) =>
 			Arr.flatMap(arm.fields, (f): ReadonlyArray<ColumnDefinition> => {
 				const held = variantAttributeType(names, f.field.type)
 				const value = { name: f.attribute, type: held.type, collation: held.collation }
 				return f.kind === "float"
-					? [value, { name: f.zero, type: types.boolean, collation: undefined }]
+					? [value, { name: f.zero, type: types.boolean, collation: "default" }]
 					: [value]
 			})
 		)

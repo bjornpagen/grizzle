@@ -105,7 +105,7 @@ const SOURCES = [
 const CARRIER = carrierName(0)
 
 const CARRIED = [
-	{ name: "c1", type: types.bigint, collation: undefined, generated: undefined }
+	{ name: "c1", type: types.bigint, collation: "default", generated: { kind: "plain" } }
 ] as const
 
 /** Statement 0 where the insert comes through a carrier: the carrier filled with app.r's c_a at c_id = $1. */

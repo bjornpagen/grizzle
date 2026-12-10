@@ -339,7 +339,7 @@ export const property = (r: Resolved, k: Case<FamilyFeature>) =>
 				added?.kind === "addColumn" && added.column.name === o.column,
 				`${o.column}'s object is its ALTER TABLE ... ADD COLUMN`
 			)
-			assert.equal(added.column.generated, undefined, `${o.column} is no generated column`)
+			assert.equal(added.column.generated.kind, "plain", `${o.column} is no generated column`)
 			const grants = Arr.filter(columnGrants, (g) => g.table.name === table.table.name)
 			if (grants.length > 0) {
 				k.note("a drawn law column a query entry writes")
@@ -362,7 +362,7 @@ export const property = (r: Resolved, k: Case<FamilyFeature>) =>
 				`${relationName}.g`
 			)
 			assert.equal(
-				g.generated?.kind,
+				g.generated.kind,
 				"stored",
 				"a generated field is GENERATED ALWAYS AS (e) STORED"
 			)

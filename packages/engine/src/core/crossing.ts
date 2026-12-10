@@ -571,6 +571,81 @@ const nullLiteralsAbsent = everyNode((node) =>
 		: node
 )
 
+/** A recorded record stating `member`, as `value` where it states none: what an absent member stood for. */
+const recordStating = (
+	node: Readonly<Record<string, unknown>>,
+	member: string,
+	value: unknown
+): Readonly<Record<string, unknown>> => (Object.hasOwn(node, member) ? node : { ...node, [member]: value })
+
+/** `node` stating `member` (`recordStating`), where it is a record. */
+const stating = (node: unknown, member: string, value: unknown): unknown =>
+	isPlainRecord(node) ? recordStating(node, member, value) : node
+
+/** `nodes` each stating `member` (`stating`), where it is a list. */
+const eachStating = (nodes: unknown, member: string, value: unknown): unknown =>
+	isList(nodes) ? nodes.map((n) => stating(n, member, value)) : nodes
+
+/** A recorded column definition (sql/ast.ts ColumnDefinition) stating its collation, `default` where it stated none. */
+const definitionCollated = (definition: unknown): unknown =>
+	stating(definition, "collation", "default")
+
+/** A recorded column (sql/ast.ts ColumnDef) stating its collation and its generation, `default` and `plain` where it
+ * stated none. */
+const columnStated = (column: unknown): unknown =>
+	stating(definitionCollated(column), "generated", { kind: "plain" })
+
+/** The kinds of ALTER TABLE action that add a column (sql/ast.ts AlterTableAction), each holding it as `column`. */
+const addsColumn: ReadonlySet<unknown> = new Set([
+	"addColumn",
+	"addColumnPlaceholder",
+	"addColumnDefault",
+	"addColumnUnchecked"
+])
+
+/**
+ * Each column facet a recorded statement left unstated names its state (sql/ast.ts): a column's, a column definition's,
+ * an ALTER COLUMN TYPE's, a domain's and an index key's collation `default`, its type's, an index key's operator class
+ * `default`, a column's generation `plain`, and an ORDER BY key's zero sign `none`, a key by value: each what an absent
+ * member stood for and printed as.
+ */
+const columnFacetsNamed = everyNode((node) => {
+	switch (node["kind"]) {
+		case "createTable":
+			return isList(node["columns"]) ? { ...node, columns: node["columns"].map(columnStated) } : node
+		case "alterColumnType":
+		case "createDomain":
+			return recordStating(node, "collation", "default")
+		case "createIndex":
+			return {
+				...node,
+				keys: eachStating(eachStating(node["keys"], "collation", "default"), "opclass", "default")
+			}
+		case "createRowType":
+			return { ...node, attributes: eachStating(node["attributes"], "collation", "default") }
+		case "alterRowType":
+			return { ...node, add: definitionCollated(node["add"]) }
+		case "defined":
+			return { ...node, definitions: eachStating(node["definitions"], "collation", "default") }
+		case "domain":
+			return isPlainRecord(node["domain"]) && Object.hasOwn(node["domain"], "base")
+				? { ...node, domain: definitionCollated(node["domain"]) }
+				: node
+	}
+	if (addsColumn.has(node["kind"])) {
+		return { ...node, column: columnStated(node["column"]) }
+	}
+	if (Object.hasOwn(node, "definition") && Object.hasOwn(node, "array")) {
+		return { ...node, definition: definitionCollated(node["definition"]) }
+	}
+	if (Object.hasOwn(node, "field") && Object.hasOwn(node, "judged")) {
+		return { ...node, column: definitionCollated(node["column"]) }
+	}
+	return !Object.hasOwn(node, "kind") && Object.hasOwn(node, "expr") && Object.hasOwn(node, "direction")
+		? recordStating(node, "zeroSign", "none")
+		: node
+})
+
 /**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
  * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
@@ -844,6 +919,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane CONN-LIMIT gave every login a declared connection limit (sql/ast.ts CreateRole `attributes`, RoleAttributes and ConnectionLimit), where a CREATE ROLE held whether it made a login: each recorded login is one of unbounded limit, as PostgreSQL made it, each theory role NOLOGIN",
 		step: rolesAttributed
+	},
+	{
+		pin: "06bc763ca57161b27e65db4295a9277bb7a322a1",
+		from: "14:06285ee56272112fa223c5b1f66c6a22b41a244181b3c88d3709af0766cd6e39",
+		to: "14:9fd2ec49ae3f010d9aaac0304ef8bc3cc19a68afd78f8afac92b7acf6d56a43c",
+		change:
+			"lane OPT-SQL-NAMES named each state of a column facet a statement may leave unstated (sql/ast.ts): a collation `default`, its type's, an index key's operator class `default`, a column's generation `plain` (ColumnGeneration) and an ORDER BY key's zero sign `none`, where an absent member stood for that state: each such recorded facet states it",
+		step: columnFacetsNamed
 	}
 ]
 

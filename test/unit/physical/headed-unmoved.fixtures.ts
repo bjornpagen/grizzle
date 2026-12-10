@@ -56,12 +56,12 @@ const selections = (): DeltaSelections =>
 				name: deltaName,
 				order: "T\u0000news",
 				columns: [
-					{ name: "k", type: types.integer, collation: undefined },
-					{ name: "v", type: types.integer, collation: undefined }
+					{ name: "k", type: types.integer, collation: "default" },
+					{ name: "v", type: types.integer, collation: "default" }
 				],
 				row: [
-					{ name: "k", type: types.integer, collation: undefined },
-					{ name: "v", type: types.integer, collation: undefined }
+					{ name: "k", type: types.integer, collation: "default" },
+					{ name: "v", type: types.integer, collation: "default" }
 				]
 			}
 		}

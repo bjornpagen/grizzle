@@ -101,7 +101,7 @@ const reading = select(
 			[
 				carrierReading(
 					CARRIER,
-					[{ name: "c", type: types.bigint, collation: undefined, generated: undefined }],
+					[{ name: "c", type: types.bigint, collation: "default", generated: { kind: "plain" } }],
 					"k"
 				),
 				table("app", "w", "w")

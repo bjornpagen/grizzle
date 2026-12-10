@@ -3154,7 +3154,7 @@ export const addRules = (
 							attributes: mapNonEmpty(deltas, (d) => ({
 								name: d.name,
 								type: deltaArrayType(b.schema, d),
-								collation: undefined
+								collation: "default"
 							}))
 						}
 						const rowType = b.add(
@@ -3847,11 +3847,11 @@ export const addRules = (
 								kind: "carried",
 								columns: [
 									{
-										definition: { name: "c1", type: types.tid, collation: undefined },
+										definition: { name: "c1", type: types.tid, collation: "default" },
 										array: binary("||", variable(judgeNames.tids), variable(judgeNames.nettedTids))
 									},
 									{
-										definition: { name: "c2", type: types[log.tag], collation: undefined },
+										definition: { name: "c2", type: types[log.tag], collation: "default" },
 										array: binary("||", variable(judgeNames.tags), variable(judgeNames.nettedTags))
 									}
 								]

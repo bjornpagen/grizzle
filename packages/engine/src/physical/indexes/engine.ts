@@ -1435,7 +1435,7 @@ const createIndex = (
 			node,
 			key: {
 				...exprKey(composite(columns, namedType(installationTypes(level), typeName.name, []))),
-				opclass: undefined,
+				opclass: "default",
 				direction: "ASC"
 			}
 		}
@@ -1457,7 +1457,7 @@ const createIndex = (
 								: columnKey(o.column(k.column))),
 						opclass:
 							k.opclass.kind === "default"
-								? undefined
+								? ("default" as const)
 								: { schema: k.opclass.schema, name: vectorCosineOpclass },
 						direction: k.dir === "desc" ? "DESC" : "ASC"
 					}))

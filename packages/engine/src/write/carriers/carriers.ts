@@ -421,8 +421,8 @@ export const carrierRows = (carrier: WriteCarrier): BoundCarrier => ({
 /** A carrier column `column` of `type`: a builtin text one names pg_catalog.pg_c_utf8, like every stored column. */
 export const carrierColumnDef = (column: string, type: TypeRef): ColumnDef =>
 	type.kind === "builtin" && type.name === "text"
-		? { name: column, type, collation: cUtf8Collation, generated: undefined }
-		: { name: column, type, collation: undefined, generated: undefined }
+		? { name: column, type, collation: cUtf8Collation, generated: { kind: "plain" } }
+		: { name: column, type, collation: "default", generated: { kind: "plain" } }
 
 /**
  * What fills a carrier: a node's rows, lowered through its statement's dispatch, a described member's, a bound input's

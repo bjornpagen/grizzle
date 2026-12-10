@@ -102,7 +102,7 @@ const sameColumn = (a: RelationColumn, b: RelationColumn): boolean =>
 	a.name === b.name &&
 	sameScalarType(a.type, b.type) &&
 	sameTypeRef(a.definition.type, b.definition.type) &&
-	(a.definition.collation === undefined) === (b.definition.collation === undefined) &&
+	(a.definition.collation === "default") === (b.definition.collation === "default") &&
 	sameCheck(a.check, b.check)
 
 /** Whether two placeholders of one slot declare its heading alike, field by field in any order. */

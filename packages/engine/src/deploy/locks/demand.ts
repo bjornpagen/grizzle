@@ -983,7 +983,7 @@ const addNotNull = (
 	columns: ReadonlyArray<ColumnDef>
 ): void => {
 	for (const c of columns) {
-		if (c.generated?.kind !== "partial") {
+		if (c.generated.kind !== "partial") {
 			member(catalogOf.notNull, relationKey(catalogOf, table)).add(c.name)
 		}
 	}
@@ -1053,7 +1053,7 @@ const addAlterationAction = (
 			return []
 		case "alterColumnType":
 			return addColumns(catalogOf, table, [
-				{ name: a.column, type: a.type, collation: a.collation, generated: undefined }
+				{ name: a.column, type: a.type, collation: a.collation, generated: { kind: "plain" } }
 			])
 		case "addConstraint":
 			addConstraint(catalogOf, table, a.constraint)
@@ -1126,7 +1126,7 @@ const learn = (
 				addConstraint(catalogOf, s.table, c)
 			}
 			for (const c of s.columns) {
-				if (c.generated !== undefined) {
+				if (c.generated.kind !== "plain") {
 					member(catalogOf.defaults, relationKey(catalogOf, s.table)).add(c.name)
 				}
 			}
@@ -2365,7 +2365,7 @@ const alterationLocks = (locks: Locks, table: ObjectName, a: AlterTableAction): 
 		case "addColumn":
 		case "addColumnUnchecked":
 			locks.column(a.column.type)
-			if (a.column.generated === undefined) {
+			if (a.column.generated.kind === "plain") {
 				return locks.domainChecked(a.column.type) ? "rewrites" : "keeps"
 			}
 			locks.typmodCast(a.column.type)
@@ -2485,7 +2485,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.created(s.table)
 			for (const c of s.columns) {
 				locks.column(c.type)
-				if (c.generated === undefined) {
+				if (c.generated.kind === "plain") {
 					continue
 				}
 				locks.typmodCast(c.type)
@@ -2606,7 +2606,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.keyClasses(
 				s.table,
 				s.keys.flatMap((k) =>
-					k.key.kind === "column" && k.opclass === undefined ? [k.key.column] : []
+					k.key.kind === "column" && k.opclass === "default" ? [k.key.column] : []
 				),
 				s.method
 			)
@@ -2614,7 +2614,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 				if (k.key.kind === "expr") {
 					locks.names(exprNames([k.key.expr]), "stored")
 				}
-				if (k.opclass !== undefined) {
+				if (k.opclass !== "default") {
 					locks.add([target("operatorClass", named(k.opclass))])
 				}
 			}

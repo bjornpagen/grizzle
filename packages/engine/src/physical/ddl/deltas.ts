@@ -144,12 +144,12 @@ export const deltaOf = (b: InstallBuilder, relation: TheoryTable, side: ProbeSid
 		return {
 			name: f.column,
 			type,
-			collation: type.kind === "builtin" && type.name === "text" ? cUtf8Collation : undefined
+			collation: type.kind === "builtin" && type.name === "text" ? cUtf8Collation : "default"
 		}
 	})
 	const stored =
 		side === "added"
-			? [...columns, { name: countColumn, type: types.smallint, collation: undefined }]
+			? [...columns, { name: countColumn, type: types.smallint, collation: "default" as const }]
 			: columns
 	const [first, ...rest] = stored
 	const attributes: NonEmptyReadonlyArray<ColumnDefinition> = [
@@ -418,11 +418,11 @@ export const loggedRows = (
 					kind: "carried",
 					columns: [
 						{
-							definition: { name: "c1", type: walked.tidType, collation: undefined },
+							definition: { name: "c1", type: walked.tidType, collation: "default" },
 							array: walked.tids
 						},
 						{
-							definition: { name: "c2", type: walked.tagType, collation: undefined },
+							definition: { name: "c2", type: walked.tagType, collation: "default" },
 							array: walked.tags
 						}
 					]

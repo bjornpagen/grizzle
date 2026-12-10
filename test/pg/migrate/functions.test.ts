@@ -294,7 +294,7 @@ export const declaredFunctions = property.explore(functionCaseSpace, {
 		{
 			file: "packages/engine/src/ir/physical.ts",
 			original:
-				"\t\t\t\treturn [{ name: f.name, type: f.type.rowType.type, collation: undefined }]\n",
+				'\t\t\t\treturn [{ name: f.name, type: f.type.rowType.type, collation: "default" }]\n',
 			replacement: "\t\t\t\treturn f.type.rowType.attributes\n",
 			why: "A heading's field of one row flattened into it: the held heading's attributes stand in the holding row type in its place, so the row a body builds for it is refused where it is cast, and the row type PostgreSQL holds is not the heading's."
 		},

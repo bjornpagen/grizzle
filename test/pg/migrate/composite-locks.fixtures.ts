@@ -96,42 +96,47 @@ export const installedOf = (schema: string): ReadonlyArray<WholeStatement> => {
 		{
 			kind: "createRowType",
 			name: n.r1,
-			attributes: [{ name: "a", type: types.integer, collation: undefined }]
+			attributes: [{ name: "a", type: types.integer, collation: "default" }]
 		},
 		{
 			kind: "createDomain",
 			name: n.d,
 			base: typeIn(schema, "r1", false),
-			collation: undefined,
+			collation: "default",
 			constraints: []
 		},
 		{
 			kind: "createRowType",
 			name: n.r2,
 			attributes: [
-				{ name: "b", type: types.integer, collation: undefined },
-				{ name: "c", type: typeIn(schema, "r1", false), collation: undefined }
+				{ name: "b", type: types.integer, collation: "default" },
+				{ name: "c", type: typeIn(schema, "r1", false), collation: "default" }
 			]
 		},
 		{
 			kind: "createDomain",
 			name: n.e,
 			base: types.text,
-			collation: undefined,
+			collation: "default",
 			constraints: []
 		},
 		{
 			kind: "createTable",
 			table: n.t,
 			columns: [
-				{ name: "n", type: types.integer, collation: undefined, generated: undefined },
+				{ name: "n", type: types.integer, collation: "default", generated: { kind: "plain" } },
 				{
 					name: "v",
 					type: typeIn(schema, "r2", false),
-					collation: undefined,
-					generated: undefined
+					collation: "default",
+					generated: { kind: "plain" }
 				},
-				{ name: "e", type: typeIn(schema, "e", false), collation: undefined, generated: undefined }
+				{
+					name: "e",
+					type: typeIn(schema, "e", false),
+					collation: "default",
+					generated: { kind: "plain" }
+				}
 			],
 			primaryKey: {
 				kind: "primaryKey",
@@ -143,7 +148,9 @@ export const installedOf = (schema: string): ReadonlyArray<WholeStatement> => {
 		{
 			kind: "createTable",
 			table: n.p,
-			columns: [{ name: "k", type: types.integer, collation: undefined, generated: undefined }],
+			columns: [
+				{ name: "k", type: types.integer, collation: "default", generated: { kind: "plain" } }
+			],
 			primaryKey: {
 				kind: "primaryKey",
 				name: "p_pk",
@@ -163,8 +170,13 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 				kind: "createTable",
 				table: n.h,
 				columns: [
-					{ name: "k", type: types.integer, collation: undefined, generated: undefined },
-					{ name: "a", type: typeIn(schema, "d", true), collation: undefined, generated: undefined }
+					{ name: "k", type: types.integer, collation: "default", generated: { kind: "plain" } },
+					{
+						name: "a",
+						type: typeIn(schema, "d", true),
+						collation: "default",
+						generated: { kind: "plain" }
+					}
 				],
 				primaryKey: {
 					kind: "primaryKey",
@@ -178,15 +190,15 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 				kind: "createRowType",
 				name: n.r3,
 				attributes: [
-					{ name: "x", type: typeIn(schema, "r2", true), collation: undefined },
-					{ name: "y", type: typeIn(schema, "t", false), collation: undefined }
+					{ name: "x", type: typeIn(schema, "r2", true), collation: "default" },
+					{ name: "y", type: typeIn(schema, "t", false), collation: "default" }
 				]
 			}
 		case "grow":
 			return {
 				kind: "alterRowType",
 				name: n.r2,
-				add: { name: "d", type: typeIn(schema, "d", false), collation: undefined }
+				add: { name: "d", type: typeIn(schema, "d", false), collation: "default" }
 			}
 		case "add":
 		case "toast":
@@ -199,8 +211,8 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 						column: {
 							name: "z",
 							type: typeIn(schema, "r2", false),
-							collation: undefined,
-							generated: undefined
+							collation: "default",
+							generated: { kind: "plain" }
 						}
 					}
 				]
@@ -214,7 +226,7 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 						kind: "alterColumnType",
 						column: "n",
 						type: types.bigint,
-						collation: undefined,
+						collation: "default",
 						using: { kind: "expr", expr: tableCol("n") }
 					}
 				]

@@ -26,7 +26,7 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { LiteralValue } from "#compiler/core/literal.ts"
 import { inlineLiteralMaxBytes } from "#compiler/physical/ddl/row-functions.ts"
-import type { StoredGeneration, Expr, SqlStatement, TableConstraint } from "#compiler/sql/ast.ts"
+import type { ColumnGeneration, Expr, SqlStatement, TableConstraint } from "#compiler/sql/ast.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import {
 	installationOf,
@@ -118,8 +118,8 @@ interface Planned {
 }
 
 /** A generation's expressions, a partial one's selection and expression apart. */
-const generationOf = (g: StoredGeneration | undefined): ReadonlyArray<Planned> => {
-	switch (g?.kind) {
+const generationOf = (g: ColumnGeneration): ReadonlyArray<Planned> => {
+	switch (g.kind) {
 		case "stored":
 			return [{ expr: g.expr, kind: "generation" }]
 		case "partial":
@@ -127,7 +127,7 @@ const generationOf = (g: StoredGeneration | undefined): ReadonlyArray<Planned> =
 				{ expr: g.when, kind: "generation" },
 				{ expr: g.expr, kind: "generation" }
 			]
-		case undefined:
+		case "plain":
 			return []
 	}
 }

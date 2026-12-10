@@ -73,6 +73,7 @@ import type {
 	SetOperand,
 	SetOperation,
 	SqlStatement,
+	ColumnGeneration,
 	StoredGeneration,
 	TableConstraint,
 	Target,
@@ -1113,7 +1114,8 @@ export class Transform {
 
 	columnDef(c: ColumnDef): ColumnDef {
 		const type = this.type(c.type)
-		const generated = c.generated === undefined ? undefined : this.storedGeneration(c.generated)
+		const generated =
+			c.generated.kind === "plain" ? c.generated : this.storedGeneration(c.generated)
 		if (type === c.type && generated === c.generated) {
 			return c
 		}
@@ -1266,7 +1268,7 @@ export class Transform {
 						const expr = this.expr(key.expr)
 						return expr === key.expr ? key : { ...key, expr }
 					})()
-		const opclass = k.opclass === undefined ? undefined : this.name(k.opclass, "operatorClass")
+		const opclass = k.opclass === "default" ? k.opclass : this.name(k.opclass, "operatorClass")
 		if (rewritten === k.key && opclass === k.opclass) {
 			return k
 		}
@@ -1842,13 +1844,13 @@ export const ownColumns = (e: Expr): ReadonlyArray<string> => {
 
 /** The columns of its own row a column's generation reads: a stored one's expression's, a partial one's selection's
  * and expression's; none of a column its caller writes or its default draws. */
-export const generationColumns = (g: StoredGeneration | undefined): ReadonlyArray<string> => {
-	switch (g?.kind) {
+export const generationColumns = (g: ColumnGeneration): ReadonlyArray<string> => {
+	switch (g.kind) {
 		case "stored":
 			return ownColumns(g.expr)
 		case "partial":
 			return [...new Set([...ownColumns(g.when), ...ownColumns(g.expr)])]
-		case undefined:
+		case "plain":
 			return []
 	}
 }

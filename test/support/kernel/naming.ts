@@ -139,7 +139,7 @@ export const labelledTextDomain = (label: string): Identity<"textDomain"> =>
 			kind: "domain",
 			domain: {
 				base: types.text,
-				collation: undefined,
+				collation: "default",
 				check: eq({ kind: "domainValue" }, lit.text(label, types.text))
 			}
 		})

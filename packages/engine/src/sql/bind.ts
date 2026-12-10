@@ -144,6 +144,7 @@ import {
 	amongOne,
 	amongRows,
 	and,
+	asc,
 	binary,
 	builtinType,
 	call,
@@ -2963,8 +2964,7 @@ const orderedOf = (
 		case "ordered": {
 			const columns: Array<OrderedColumn> = []
 			for (const item of order.orderBy) {
-				const ref =
-					item.zeroSign === undefined ? relabeled(item.expr, written, table)?.ref : undefined
+				const ref = item.zeroSign === "none" ? relabeled(item.expr, written, table)?.ref : undefined
 				if (ref === undefined || btreeColumn(table, ref.column) === undefined) {
 					break
 				}
@@ -4270,7 +4270,7 @@ const foldOf = (
 		const read = column === undefined ? undefined : columns.get(column)
 		return (
 			column !== undefined &&
-			(o.zeroSign === undefined || (read !== undefined && noNegativeZero(read)))
+			(o.zeroSign === "none" || (read !== undefined && noNegativeZero(read)))
 		)
 	}
 	const delivered = new Set(taken.targets.map((t) => own(t.expr)))
@@ -6940,10 +6940,7 @@ class Binder {
 		const first = bound[0]?.source
 		const leading =
 			first?.kind === "read" && first.access.kind === "ordered"
-				? first.access.leading.map((column): OrderItem => ({
-						expr: col(first.alias, column),
-						direction: "ASC"
-					}))
+				? first.access.leading.map((column): OrderItem => asc(col(first.alias, column)))
 				: []
 		if (c.distinct === false) {
 			return {

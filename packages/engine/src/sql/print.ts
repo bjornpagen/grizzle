@@ -704,7 +704,7 @@ const printContextSource = (source: ContextSource): string => {
 	const row = quoteIdent(source.inner)
 	const reads = source.columns.map((c) => {
 		const read = claimRead(`${row}."j"`, source, c.field, c.column.type)
-		return c.column.collation === undefined
+		return c.column.collation === "default"
 			? read
 			: `${read} COLLATE ${printObjectName(c.column.collation)}`
 	})
@@ -897,7 +897,7 @@ const directed = (text: string, direction: OrderItem["direction"]): string =>
 
 /** What an ORDER BY key orders by: its expression's value, or a float's zero-sign term (sql/ast.ts OrderItem). */
 const orderedExpr = (item: OrderItem): Expr =>
-	item.zeroSign === undefined ? item.expr : zeroSignTerm(item.expr, item.zeroSign)
+	item.zeroSign === "none" ? item.expr : zeroSignTerm(item.expr, item.zeroSign)
 
 const printOrderItem = (item: OrderItem): string =>
 	directed(exprText(orderedExpr(item)), item.direction)
@@ -1190,7 +1190,7 @@ const domainCheckText = (predicate: Expr): string =>
 
 /** A domain's base type and its collation as its CREATE DOMAIN states them after its name. */
 const domainBaseText = (domain: Pick<CreateDomain, "base" | "collation">): string =>
-	domain.collation === undefined
+	domain.collation === "default"
 		? `AS ${printType(domain.base)}`
 		: `AS ${printType(domain.base)} COLLATE ${printObjectName(domain.collation)}`
 
@@ -1264,7 +1264,7 @@ const printCarriedColumn = ({ definition, array }: CarriedColumn): string =>
 /** One column of rows as arrays: the elements of `elements`, collated and typed as `definition` states. */
 const printUnnested = (elements: string, definition: ColumnDefinition): string => {
 	const collated =
-		definition.collation === undefined
+		definition.collation === "default"
 			? elements
 			: `${elements} COLLATE ${printObjectName(definition.collation)}`
 	const unnest = `${inCatalog("unnest")}(${collated})`
@@ -1338,7 +1338,7 @@ const printSettingRows = (columns: NonEmptyReadonlyArray<CarriedColumn>, alias: 
 	const scan = quoteIdent("u")
 	const calls = columns.map(({ definition, array }) => {
 		const elements =
-			definition.collation === undefined
+			definition.collation === "default"
 				? exprText(array)
 				: `${exprText(array)} COLLATE ${printObjectName(definition.collation)}`
 		return `${inCatalog("unnest")}(${elements})`
@@ -1741,16 +1741,16 @@ const queryOrder = (tail: Tail): ReadonlyArray<string> => {
 	const named = new Set(distinctOnOf(tail.body).map((e) => clauseItem(e).text))
 	const from = orderedFrom(tail.body)
 	return tail.orderBy.flatMap((item) => {
-		if (item.zeroSign !== undefined && noNegativeZeroOver(item.expr, from)) {
+		if (item.zeroSign !== "none" && noNegativeZeroOver(item.expr, from)) {
 			return []
 		}
-		if (item.zeroSign !== undefined && !ordersZeroSigns(tail.body)) {
+		if (item.zeroSign !== "none" && !ordersZeroSigns(tail.body)) {
 			defect("a zero-sign order key over rows no SELECT DISTINCT or set operation made")
 		}
 		if (!isConstant(item.expr)) {
 			return [printOrderItem(item)]
 		}
-		if (item.zeroSign !== undefined) {
+		if (item.zeroSign !== "none") {
 			return []
 		}
 		const text = clauseItem(item.expr).text
@@ -2095,15 +2095,15 @@ const definitionText = (column: ColumnDefinition): string =>
 	[
 		quoteIdent(column.name),
 		printType(column.type),
-		...(column.collation === undefined ? [] : [`COLLATE ${printObjectName(column.collation)}`])
+		...(column.collation === "default" ? [] : [`COLLATE ${printObjectName(column.collation)}`])
 	].join(" ")
 
 const columnHead = (column: ColumnDef): string => {
 	const parts = [quoteIdent(column.name), printType(column.type)]
-	if (column.collation !== undefined) {
+	if (column.collation !== "default") {
 		parts.push(`COLLATE ${printObjectName(column.collation)}`)
 	}
-	if (column.generated !== undefined) {
+	if (column.generated.kind !== "plain") {
 		parts.push(printGeneration(column.generated))
 	}
 	return parts.join(" ")
@@ -2117,7 +2117,7 @@ export const placeholderToken = "__GRIZZLE_PLACEHOLDER__"
 
 /** A column with its nullity: NOT NULL, but a partial projection, which is NULL outside its selection. */
 const printColumnDef = (column: ColumnDef): string =>
-	column.generated?.kind === "partial" ? columnHead(column) : `${columnHead(column)} NOT NULL`
+	column.generated.kind === "partial" ? columnHead(column) : `${columnHead(column)} NOT NULL`
 
 /** An ALTER COLUMN ... TYPE's USING: its conversion, or the placeholder a reviewer replaces. */
 const printUsing = (using: Using): string => {
@@ -2176,7 +2176,7 @@ const printAlterTableAction = (action: AlterTableAction): string => {
 		case "dropDefault":
 			return `ALTER COLUMN ${quoteIdent(action.column)} DROP DEFAULT`
 		case "alterColumnType":
-			return `ALTER COLUMN ${quoteIdent(action.column)} TYPE ${printType(action.type)}${action.collation === undefined ? "" : ` COLLATE ${printObjectName(action.collation)}`} USING ${printUsing(action.using)}`
+			return `ALTER COLUMN ${quoteIdent(action.column)} TYPE ${printType(action.type)}${action.collation === "default" ? "" : ` COLLATE ${printObjectName(action.collation)}`} USING ${printUsing(action.using)}`
 		case "addConstraint":
 			return `ADD ${printConstraint(action.constraint)}${action.notValid ? " NOT VALID" : ""}`
 		case "addConstraintUsingIndex":
@@ -2220,10 +2220,10 @@ const printIndexKey = (key: IndexKey): string => {
 	const parts = [
 		key.key.kind === "column" ? quoteIdent(key.key.column) : `(${exprText(key.key.expr)})`
 	]
-	if (key.collation !== undefined) {
+	if (key.collation !== "default") {
 		parts.push(`COLLATE ${printObjectName(key.collation)}`)
 	}
-	if (key.opclass !== undefined) {
+	if (key.opclass !== "default") {
 		parts.push(printObjectName(key.opclass))
 	}
 	if (key.direction === "DESC") {

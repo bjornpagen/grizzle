@@ -139,7 +139,7 @@ const columnsRead = (e: Expr): ReadonlyArray<string> => {
 /** The columns a column's generation reads: none for a column with none. */
 export const generationReads = (c: ColumnDef): ReadonlyArray<string> => {
 	const g = c.generated
-	if (g === undefined) {
+	if (g.kind === "plain") {
 		return []
 	}
 	return g.kind === "stored"

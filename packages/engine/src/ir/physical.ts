@@ -256,11 +256,11 @@ export const rowTypeOf = (
 					{
 						name: f.name,
 						type: defined(arrayOf(f.type.rowType.type), "the array of a row type"),
-						collation: undefined
+						collation: "default"
 					}
 				]
 			case "row":
-				return [{ name: f.name, type: f.type.rowType.type, collation: undefined }]
+				return [{ name: f.name, type: f.type.rowType.type, collation: "default" }]
 		}
 	})
 	const named = identity.rowType(definitionDigest(names.installed, { kind: "rowType", attributes }))
@@ -428,7 +428,7 @@ export const sessionTypeRef = (names: PhysicalNames, t: ScalarType): TypeRef => 
 export interface ColumnType {
 	readonly type: TypeRef
 	/** The fixed collation of builtin text; undefined for every other type. */
-	readonly collation: Collation | undefined
+	readonly collation: Collation | "default"
 }
 
 /**
@@ -440,11 +440,11 @@ export interface ColumnType {
 export const fieldColumnType = (names: PhysicalNames, t: ScalarType): ColumnType => {
 	const { domain } = t
 	if (domain !== undefined) {
-		return { type: qualifiedType(names.domain(domain.name)), collation: undefined }
+		return { type: qualifiedType(names.domain(domain.name)), collation: "default" }
 	}
 	const regex = t.carrier === "text" ? regexOf(t.text) : undefined
 	if (regex !== undefined) {
-		return { type: qualifiedType(names.textDomain(regex)), collation: undefined }
+		return { type: qualifiedType(names.textDomain(regex)), collation: "default" }
 	}
 	return collated(refinedBase(names, t))
 }
@@ -492,7 +492,7 @@ const refinedBase = (names: PhysicalNames, t: ScalarType): TypeRef => {
 /** A column type of `type`, with the fixed collation when it is builtin text. */
 const collated = (type: TypeRef): ColumnType => ({
 	type,
-	collation: type.kind === "builtin" && type.name === "text" ? cUtf8Collation : undefined
+	collation: type.kind === "builtin" && type.name === "text" ? cUtf8Collation : "default"
 })
 
 /**
@@ -517,7 +517,7 @@ export const lawColumnType = (names: PhysicalNames, t: ScalarType): ColumnType =
 export const domainBase = (names: PhysicalNames, base: ScalarType): ColumnType => {
 	const { domain } = base
 	if (domain !== undefined) {
-		return { type: qualifiedType(names.domain(domain.name)), collation: undefined }
+		return { type: qualifiedType(names.domain(domain.name)), collation: "default" }
 	}
 	return collated(refinedBase(names, base))
 }
