@@ -9,6 +9,24 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower plans and larger SQL
 
+- **SELECTIVE-ELEMENT-NO-FACT.** test/pg/lower-shapes/read-once.test.ts's kept case of nine items
+  (`7f.0:0.0.0.0.0.0.0.0.0`) is red at main. Its terms region (seven elements of Node) is read per term at three
+  element values (purpose, source, id), each Node.value, on no declared key (Node's is (pkg, path, at); the derived
+  terms declare only their whole heading), so lower/optimize/cte-policy keyedRegionChain starts it nowhere and the
+  read is joined from its root, a Seq Scan of every document per term: 52 runs of 600 rows. A chain started at a seek of
+  a value of no key's column (a draft, rank prefix at half a column, its index the seek's own access) removed that scan
+  but kept the case red: no declared fact says which value is selective, so it started at purpose, which every package
+  shares, 52 runs of 150 rows, where the law asks fewer than the 150 packages stored; seeded at id it reads about 10 a
+  run (two terms every package states, 150 each; the rest about the share). The draft also broke
+  test/unit/lower/shapes/region.test.ts (paths of no key, seed 0x3ff23c30 case 6: a whole chain past its start whose
+  later steps are bound by literal key columns alone, a cross product) and
+  test/unit/lower/conservative/existence-at-keys.test.ts ("through a fold over a region that reads it twice at a
+  parameter", the left sides' CTEs no longer hold the outer row), so it was not landed. In real QTI one taxon id can
+  stand under two purposes, so no narrower key is true. Candidates for the lowering's owner: the intersection of the
+  value seeks as the chain's first step, which needs counts showing it beats 150 rows a run under a generic plan; or the
+  read-once law stating its bound over declared facts only. A chain step bound by literal key columns alone, joined to
+  no step before it, is a second gap the draft exposed.
+
 - **KEYSET-REST-DISTINCT.** The key sets `lower/conservative/keys.ts` `keySetCore` decides read as they are where
   their proof holds (a part's parent keys, a driven semi-join's keys, a key set a node is computed at), but four
   builders over keys still deduplicate whatever proves their rows a set: `lower/shapes/region/index.ts`'s chain key
