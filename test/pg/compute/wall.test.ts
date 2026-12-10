@@ -169,6 +169,9 @@ export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTh
 		]
 	})
 
+/** Whether `u` is a MigrateError, of any of the reasons a MigrateError holds. */
+const isMigrateError = (u: unknown): u is MigrateError => u instanceof MigrateError
+
 /**
  * The SQLSTATE a test install's refused migration statement met: the test install reports a refused apply as a defect
  * whose cause is the MigrateError (test/support/install-migrate.ts applied), its reason StatementFailed with the server's
@@ -176,7 +179,7 @@ export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTh
  */
 const refusedSqlstate = (defect: unknown): string | undefined => {
 	const cause = Predicate.hasProperty(defect, "cause") ? defect.cause : undefined
-	return cause instanceof MigrateError &&
+	return isMigrateError(cause) &&
 		cause.reason._tag === "StatementFailed" &&
 		cause.reason.failure._tag === "ServerError"
 		? cause.reason.failure.sqlstate

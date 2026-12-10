@@ -32,9 +32,11 @@ import {
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { stackDepthRequired } from "#adapter/admission/expectation.ts"
-import { ConnectionLost, ServerError, unsaid } from "#adapter/errors/failures.ts"
+import { ConnectionLost, ServerError, SocketFailed, unsaid } from "#adapter/errors/failures.ts"
 import {
+	type ApplyReason,
 	BlockSizeMismatched,
+	ConnectRefused,
 	DecoderUnreplicated,
 	DriftUnchecked,
 	FileCommitRefused,
@@ -43,7 +45,6 @@ import {
 	LocksUnread,
 	LockUnread,
 	MigrateError,
-	type MigrateOutcome,
 	LockTableShort,
 	NamespaceUnread,
 	OwnerUnread,
@@ -58,6 +59,14 @@ import {
 } from "#adapter/migrate/errors.ts"
 import { CliError, DraftInputUnread, FileTooLarge } from "#cli/errors.ts"
 import { migrateFix } from "#cli/refusals.ts"
+import {
+	type CommandStop,
+	DriftStopped,
+	type MigrateOutcome,
+	MigrateStopped,
+	RolesStopped,
+	UninstallStopped
+} from "#cli/report.ts"
 import { malformedArtifact } from "#compiler/core/errors.ts"
 import { blockSize } from "#compiler/core/page.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
@@ -75,7 +84,7 @@ type ServerReason =
  * fix must name, the server's setting or the role's right it found wanting, and what the database holds when it stops.
  */
 interface Refused {
-	readonly error: MigrateError
+	readonly error: MigrateError<ApplyReason>
 	readonly found: ServerReason
 	readonly names: string
 	readonly outcome: MigrateOutcome
@@ -190,7 +199,7 @@ export const aRefusedMigratesFixNamesTheServerSettingOrRightItsReasonFoundWantin
 					c.note(found)
 					const fix = migrateFix[error.fix]
 					assert.ok(Str.includes(names)(fix), `${found}'s fix names no ${names}: ${fix}`)
-					assert.equal(error.outcome, outcome, `${found}'s outcome`)
+					assert.equal(new MigrateStopped({ error }).outcome, outcome, `${found}'s outcome`)
 				}),
 		oracle: {
 			kind: "specification",
@@ -219,7 +228,7 @@ export const aRefusedMigratesFixNamesTheServerSettingOrRightItsReasonFoundWantin
 		]
 	})
 
-/** A reason that shares its stage with reasons of other fixes, by what it found. */
+/** A reason that shares its stage with reasons of other fixes, by what it found, or with another command's outcomes. */
 type Shared =
 	| "ProofsUnrecorded"
 	| "LedgerUnread refused"
@@ -229,6 +238,7 @@ type Shared =
 	| "OwnerUnread"
 	| "LockUnread"
 	| "NamespaceUnread"
+	| "NamespaceUnread roles"
 	| "FileCommitRefused"
 	| "TransactionFailed"
 	| "UninstallRefused"
@@ -236,15 +246,22 @@ type Shared =
 	| "StatementFailed session held"
 	| "DriftUnchecked damaged ledger"
 	| "RecordFailed no ledger"
+	| "ConnectRefused drift"
+	| "ConnectRefused roles"
+	| "DriftUnchecked drift"
 	| "DraftInputUnread"
 	| "FileTooLarge"
 
 /**
- * A refused command of a shared stage, beside the words its fix must hold: a migrate's with what the database holds, or
- * the command line's own, which holds no outcome.
+ * A refused command of a shared stage, beside the words its fix must hold: a connecting command's, by the command that
+ * stopped, with what the database holds, or the command line's own, which holds no outcome.
  */
 type SharedRefusal = { readonly found: Shared; readonly names: string } & (
-	| { readonly kind: "migrate"; readonly error: MigrateError; readonly outcome: MigrateOutcome }
+	| {
+			readonly kind: "stop"
+			readonly stop: CommandStop
+			readonly outcome: CommandStop["outcome"]
+	  }
 	| { readonly kind: "cli"; readonly error: CliError }
 )
 
@@ -278,137 +295,195 @@ const serverError = (sqlstate: Sqlstate, detail: string | undefined) =>
 /** A connection the transport lost under a query. */
 const lost = new ConnectionLost({ ended: { by: "transport" } })
 
+/** The migration identity's connection refused, its socket failing. */
+const connectRefused = new ConnectRefused({
+	role: "owner",
+	target: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 },
+	refusal: new SocketFailed({ code: "ECONNREFUSED" })
+})
+
 const readRefused = "the server refused a read"
 const connectionLost = "the connection was lost"
 
-const stopped = (
+const stoppedBy = (
 	found: Shared,
-	reason: MigrateError["reason"],
+	stop: CommandStop,
 	names: string,
-	outcome: MigrateOutcome
-): SharedRefusal => ({
-	kind: "migrate",
-	found,
-	error: new MigrateError({ reason }),
-	names,
-	outcome
-})
+	outcome: CommandStop["outcome"]
+): SharedRefusal => ({ kind: "stop", found, stop, names, outcome })
 
-/** Each reason of a shared stage, once. */
+/** `grizzle migrate` stopped for `reason`. */
+const migrateStop = (reason: ApplyReason): CommandStop =>
+	new MigrateStopped({ error: new MigrateError({ reason }) })
+
+/** Each reason of a shared stage, once, by a command that raises it. */
 const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
-	stopped(
+	stoppedBy(
 		"ProofsUnrecorded",
-		new ProofsUnrecorded({ schema: "s", failure: refused }),
+		migrateStop(new ProofsUnrecorded({ schema: "s", failure: refused })),
 		"records its proofs",
 		"applied"
 	),
-	stopped(
+	stoppedBy(
 		"LedgerUnread refused",
-		new LedgerUnread({ schema: "s", failure: refused }),
+		migrateStop(new LedgerUnread({ schema: "s", failure: refused })),
 		readRefused,
 		"nothingRan"
 	),
-	stopped(
+	stoppedBy(
 		"LedgerUnread lost",
-		new LedgerUnread({ schema: "s", failure: lost }),
+		migrateStop(new LedgerUnread({ schema: "s", failure: lost })),
 		connectionLost,
 		"nothingRan"
 	),
-	stopped("SurveyFailed", new SurveyFailed({ failure: lost }), connectionLost, "nothingRan"),
-	stopped(
+	stoppedBy(
+		"SurveyFailed",
+		migrateStop(new SurveyFailed({ failure: lost })),
+		connectionLost,
+		"nothingRan"
+	),
+	stoppedBy(
 		"LocksUnread",
-		new LocksUnread({ schemas: ["s"], failure: lost }),
+		migrateStop(new LocksUnread({ schemas: ["s"], failure: lost })),
 		connectionLost,
 		"nothingRan"
 	),
-	stopped(
+	stoppedBy(
 		"OwnerUnread",
-		new OwnerUnread({ schema: "s", failure: refused }),
+		migrateStop(new OwnerUnread({ schema: "s", failure: refused })),
 		readRefused,
 		"nothingRan"
 	),
-	stopped(
+	stoppedBy(
 		"LockUnread",
-		new LockUnread({ schema: "s", failure: refused }),
+		migrateStop(new LockUnread({ schema: "s", failure: refused })),
 		readRefused,
 		"nothingRan"
 	),
-	stopped(
+	stoppedBy(
 		"NamespaceUnread",
-		new NamespaceUnread({ what: "roles", failure: refused }),
-		readRefused,
-		"nothingRan"
-	),
-	stopped(
-		"FileCommitRefused",
-		new FileCommitRefused({
-			schema: "s",
-			folder: "20260101000000_f",
-			file: "01-setup.sql",
-			failure: refused,
-			laws: []
+		new UninstallStopped({
+			error: new MigrateError({ reason: new NamespaceUnread({ what: "roles", failure: refused }) })
 		}),
+		readRefused,
+		"nothingDropped"
+	),
+	stoppedBy(
+		"NamespaceUnread roles",
+		new RolesStopped({
+			error: new MigrateError({ reason: new NamespaceUnread({ what: "roles", failure: refused }) })
+		}),
+		readRefused,
+		"unchanged"
+	),
+	stoppedBy(
+		"FileCommitRefused",
+		migrateStop(
+			new FileCommitRefused({
+				schema: "s",
+				folder: "20260101000000_f",
+				file: "01-setup.sql",
+				failure: refused,
+				laws: []
+			})
+		),
 		"fix the failing file",
 		"resumes"
 	),
-	stopped(
+	stoppedBy(
 		"TransactionFailed",
-		new TransactionFailed({
-			schema: "s",
-			folder: "20260101000000_f",
-			file: "01-setup.sql",
-			failure: lost
-		}),
+		migrateStop(
+			new TransactionFailed({
+				schema: "s",
+				folder: "20260101000000_f",
+				file: "01-setup.sql",
+				failure: lost
+			})
+		),
 		connectionLost,
 		"resumes"
 	),
-	stopped(
+	stoppedBy(
 		"UninstallRefused",
-		new UninstallRefused({ failure: lost }),
-		connectionLost,
-		"nothingRan"
-	),
-	stopped(
-		"UninstallRefused in use",
-		new UninstallRefused({ failure: serverError(sqlstates.objectInUse, undefined) }),
-		"stop the leaders",
-		"nothingRan"
-	),
-	stopped(
-		"StatementFailed session held",
-		new StatementFailed({
-			schema: "s",
-			folder: "20260101000000_f",
-			file: "01-setup.sql",
-			statement: 1,
-			failure: serverError(
-				sqlstates.dependentObjectsStillExist,
-				"function pg_temp_7.f(integer) depends on type s.t"
-			),
-			laws: []
+		new UninstallStopped({
+			error: new MigrateError({ reason: new UninstallRefused({ failure: lost }) })
 		}),
+		connectionLost,
+		"nothingDropped"
+	),
+	stoppedBy(
+		"ConnectRefused drift",
+		new DriftStopped({ error: new MigrateError({ reason: connectRefused }) }),
+		"the configuration's connection",
+		"nothingChecked"
+	),
+	stoppedBy(
+		"ConnectRefused roles",
+		new RolesStopped({ error: new MigrateError({ reason: connectRefused }) }),
+		"the configuration's connection",
+		"unchanged"
+	),
+	stoppedBy(
+		"DriftUnchecked drift",
+		new DriftStopped({
+			error: new MigrateError({ reason: new DriftUnchecked({ schema: "s", failure: lost }) })
+		}),
+		connectionLost,
+		"noVerdict"
+	),
+	stoppedBy(
+		"UninstallRefused in use",
+		new UninstallStopped({
+			error: new MigrateError({
+				reason: new UninstallRefused({ failure: serverError(sqlstates.objectInUse, undefined) })
+			})
+		}),
+		"stop the leaders",
+		"nothingDropped"
+	),
+	stoppedBy(
+		"StatementFailed session held",
+		migrateStop(
+			new StatementFailed({
+				schema: "s",
+				folder: "20260101000000_f",
+				file: "01-setup.sql",
+				statement: 1,
+				failure: serverError(
+					sqlstates.dependentObjectsStillExist,
+					"function pg_temp_7.f(integer) depends on type s.t"
+				),
+				laws: []
+			})
+		),
 		"end the session",
 		"resumes"
 	),
-	stopped(
+	stoppedBy(
 		"DriftUnchecked damaged ledger",
-		new DriftUnchecked({
-			schema: "s",
-			failure: new LedgerDamaged({
-				schema: "s",
-				error: malformedArtifact("ledger", ["row"], "a ledger row the apply runner writes")
+		new DriftStopped({
+			error: new MigrateError({
+				reason: new DriftUnchecked({
+					schema: "s",
+					failure: new LedgerDamaged({
+						schema: "s",
+						error: malformedArtifact("ledger", ["row"], "a ledger row the apply runner writes")
+					})
+				})
 			})
 		}),
 		"the ledger was changed by hand",
 		"noVerdict"
 	),
-	stopped(
+	stoppedBy(
 		"RecordFailed no ledger",
-		new RecordFailed({
-			schema: "s",
-			at: { kind: "folder", folder: "20260101000000_f" },
-			failure: serverError(sqlstates.undefinedTable, undefined)
-		}),
+		migrateStop(
+			new RecordFailed({
+				schema: "s",
+				at: { kind: "folder", folder: "20260101000000_f" },
+				failure: serverError(sqlstates.undefinedTable, undefined)
+			})
+		),
 		"creates its ledger",
 		"resumes"
 	),
@@ -444,19 +519,22 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 /** The fix a refusal prints beneath it, by its reason. */
 const fixText = (refusal: SharedRefusal): string => {
 	switch (refusal.kind) {
-		case "migrate":
-			return migrateFix[refusal.error.fix]
+		case "stop":
+			return migrateFix[refusal.stop.error.fix]
 		case "cli":
 			return refusal.error.fix
 	}
 }
 
-/** A reason whose stage holds reasons of other fixes is told its own fix, and the outcome its stage leaves. */
+/**
+ * A reason whose stage holds reasons of other fixes is told its own fix, and the outcome the stage it stops at leaves
+ * under the command that stopped.
+ */
 export const aRefusalIsToldTheFixOfWhatItFoundNotTheFixOfAnotherReasonOfItsStage = property.exhaust(
 	finite((source) => source.draw(element(sharedRefusals))),
 	{
 		needs: {},
-		box: "each reason that shares its stage with reasons of other fixes, once",
+		box: "each reason that shares its stage with reasons of other fixes, once, and the reasons two commands raise under each, each outcome its own command's",
 		situations: [
 			"ProofsUnrecorded",
 			"LedgerUnread refused",
@@ -466,6 +544,7 @@ export const aRefusalIsToldTheFixOfWhatItFoundNotTheFixOfAnotherReasonOfItsStage
 			"OwnerUnread",
 			"LockUnread",
 			"NamespaceUnread",
+			"NamespaceUnread roles",
 			"FileCommitRefused",
 			"TransactionFailed",
 			"UninstallRefused",
@@ -473,6 +552,9 @@ export const aRefusalIsToldTheFixOfWhatItFoundNotTheFixOfAnotherReasonOfItsStage
 			"StatementFailed session held",
 			"DriftUnchecked damaged ledger",
 			"RecordFailed no ledger",
+			"ConnectRefused drift",
+			"ConnectRefused roles",
+			"DriftUnchecked drift",
 			"DraftInputUnread",
 			"FileTooLarge"
 		] satisfies ReadonlyArray<Reached<Shared>>,
@@ -482,8 +564,8 @@ export const aRefusalIsToldTheFixOfWhatItFoundNotTheFixOfAnotherReasonOfItsStage
 				c.note(found)
 				const fix = fixText(refusal)
 				assert.ok(Str.includes(names)(fix), `${found}'s fix names no ${names}: ${fix}`)
-				if (refusal.kind === "migrate") {
-					assert.equal(refusal.error.outcome, refusal.outcome, `${found}'s outcome`)
+				if (refusal.kind === "stop") {
+					assert.equal(refusal.stop.outcome, refusal.outcome, `${found}'s outcome`)
 				}
 			}),
 		oracle: {
@@ -517,6 +599,12 @@ export const aRefusalIsToldTheFixOfWhatItFoundNotTheFixOfAnotherReasonOfItsStage
 				replacement:
 					'\t\t\treturn failureFix(reason.failure, "statement")\n\t\tcase "FileCommitRefused":\n\t\t\treturn "commit"',
 				why: "A COMMIT its deferred laws refused, which rolled the file back, is told the ledger tells whether it committed."
+			},
+			{
+				file: "packages/grizzle/src/cli/report.ts",
+				original: '\tconnect: "nothingChecked",',
+				replacement: '\tconnect: "drifted",',
+				why: "A grizzle drift whose connection was refused is reported as a catalog that differs from the snapshot, where no drift check ran."
 			},
 			{
 				file: "packages/grizzle/src/cli/errors.ts",

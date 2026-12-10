@@ -88,7 +88,7 @@ export const lockedStep = Effect.fn("lockedStep")(function* (
 	session: MigrationSession,
 	schemas: ReadonlyArray<string>,
 	reads: Arr.NonEmptyReadonlyArray<BatchStatement>
-): Effect.fn.Return<LockedStep, MigrateError, Scope.Scope> {
+): Effect.fn.Return<LockedStep, MigrateError<LocksUnread>, Scope.Scope> {
 	const locks = Arr.map(schemas, (schema) => ({ schema, lock: applyLock(schema) }))
 	const sent = yield* Effect.mapError(
 		Effect.uninterruptibleMask((restore) =>
@@ -127,7 +127,9 @@ export const lockedStep = Effect.fn("lockedStep")(function* (
  * That the step holds the lock `tried`: refused where its take did not answer (LockUnread), or where another session
  * holds it (ApplyBusy), before anything of the command changes.
  */
-export const lockHeld = (tried: TriedLock): Result.Result<void, MigrateError> =>
+export const lockHeld = (
+	tried: TriedLock
+): Result.Result<void, MigrateError<LockUnread | ApplyBusy>> =>
 	apartRow(tried.take, tried.answer).pipe(
 		Result.mapError((failure) => stopped(new LockUnread({ schema: tried.schema, failure }))),
 		Result.flatMap((held) =>

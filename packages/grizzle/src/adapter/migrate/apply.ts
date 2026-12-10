@@ -45,6 +45,12 @@ import {
 	type LockedTransaction,
 	LockTableShort,
 	type MigrateError,
+	type MigrateReason,
+	type TargetReason,
+	type ApplyReason,
+	type ConnectRefused,
+	type DriftCheckReason,
+	type DriftReason,
 	MigratorPreloads,
 	OrphansUnadopted,
 	OwnedByAnother,
@@ -492,7 +498,7 @@ export interface Checked extends ParsedTarget {
 export const checkTarget = (
 	target: MigrationTarget,
 	installation: InstallationNames
-): Result.Result<Checked, MigrateError> =>
+): Result.Result<Checked, MigrateError<TargetReason>> =>
 	Result.flatMap(parseTarget(target, installation), (parsed) =>
 		Result.flatMap(statementsFor(parsed.schema), (statements) =>
 			toResult(proofStatements(parsed.schema)).pipe(
@@ -522,7 +528,7 @@ export const checkTarget = (
 const checkTargets = (
 	targets: ReadonlyArray<MigrationTarget>,
 	installation: InstallationNames
-): Result.Result<ReadonlyArray<Checked>, MigrateError> =>
+): Result.Result<ReadonlyArray<Checked>, MigrateError<TargetReason>> =>
 	Result.gen(function* () {
 		const schemas = Arr.map(targets, (t) => levelsRoot(t.snapshot.levels).schema)
 		const repeated = Arr.findFirst(schemas, (s, i) => schemas.indexOf(s) !== i)
@@ -622,7 +628,7 @@ const surveySchema = (
 	answers: ReadonlyArray<ApartAnswer>,
 	at: number,
 	user: string
-): Result.Result<Standing, MigrateError> =>
+): Result.Result<Standing, MigrateError<ApplyReason>> =>
 	Result.gen(function* () {
 		const { schema } = checked
 		const [owner] = yield* Result.mapError(
@@ -675,7 +681,7 @@ const planSchema = (
 	read: LedgerRead,
 	proofs: ReadonlyMap<string, ProofRow>,
 	replay: number
-): Result.Result<Planned, MigrateError> =>
+): Result.Result<Planned, MigrateError<ApplyReason>> =>
 	Result.map(planApply(checked, ledgerStateOf(checked.schema, read)), (plan) => ({
 		checked,
 		plan,
@@ -700,7 +706,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		readonly signIn: SignInFacts
 		readonly orphans: ReadonlyArray<string>
 	},
-	MigrateError,
+	MigrateError<ApplyReason>,
 	Scope.Scope
 > {
 	const schemas = placed(checked)
@@ -850,7 +856,7 @@ const lockedTransactions = (p: Planned): ReadonlyArray<Locked> => [
 const lockTableHolds = (
 	planned: ReadonlyArray<Planned>,
 	lockTable: LockTableSettings
-): Effect.Effect<void, MigrateError> => {
+): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const transactions = Arr.flatMap(planned, lockedTransactions)
 	if (!Arr.isReadonlyArrayNonEmpty(transactions)) {
 		return Effect.void
@@ -1005,7 +1011,7 @@ const runFile = (
 	file: ParsedFile,
 	ledger: FolderLedger,
 	broken: (failure: StatementFailure) => ReadonlyArray<LawId>
-): Effect.Effect<void, MigrateError> => {
+): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const at: FilePlace = { kind: "file", folder: folder.name, file: file.name }
 	/**
 	 * The level schemas of the snapshot the folder installs, root first (FolderLaws `schemas`): a custom folder's, the
@@ -1048,7 +1054,7 @@ const runFile = (
 		recordOf("head", headRecord(statements, folder, filesBefore(folder, file) + 1))
 	]
 	/** What a refusal of a statement of the file's transaction at `stage` is (FileStage). */
-	const refusedAt = (stage: FileStage, refusal: StatementFailure): MigrateError => {
+	const refusedAt = (stage: FileStage, refusal: StatementFailure): MigrateError<ApplyReason> => {
 		switch (stage.kind) {
 			case "advice":
 				return stopped(new AdviceRefused({ schema, at, failure: refusal }))
@@ -1175,11 +1181,13 @@ const runApart = (
 	of: {
 		readonly at: FilePlace
 		readonly levels: ReadonlyArray<string>
-		readonly statementFailed: (index: number) => (failure: StatementFailure) => MigrateError
+		readonly statementFailed: (
+			index: number
+		) => (failure: StatementFailure) => MigrateError<ApplyReason>
 		readonly entered: ReadonlyArray<FileStatement>
 		readonly recorded: ReadonlyArray<FileStatement>
 	}
-): Effect.Effect<void, MigrateError> =>
+): Effect.Effect<void, MigrateError<ApplyReason>> =>
 	Effect.gen(function* () {
 		const guarded = Arr.some(
 			file.statements,
@@ -1219,8 +1227,12 @@ const aloneFailed = (
 	index: number,
 	guarded: ReadonlySet<string>,
 	failure: StatementFailure,
-	of: { readonly statementFailed: (index: number) => (failure: StatementFailure) => MigrateError }
-): MigrateError => {
+	of: {
+		readonly statementFailed: (
+			index: number
+		) => (failure: StatementFailure) => MigrateError<ApplyReason>
+	}
+): MigrateError<ApplyReason> => {
 	const table =
 		failure._tag === "ServerError" &&
 		failure.sqlstate === sqlstates.insufficientPrivilege &&
@@ -1251,7 +1263,7 @@ const guardedOf = (
 	levels: ReadonlyArray<string>,
 	at: FilePlace,
 	schema: string
-): Effect.Effect<ReadonlySet<string>, MigrateError> =>
+): Effect.Effect<ReadonlySet<string>, MigrateError<ApplyReason>> =>
 	session
 		.apart([
 			oneShotStatement(guardedTables.sql, [
@@ -1279,7 +1291,7 @@ const rechecksRead = (
 	levels: ReadonlyArray<string>,
 	at: FilePlace,
 	schema: string
-): Effect.Effect<ReadonlyArray<ObjectName>, MigrateError> =>
+): Effect.Effect<ReadonlyArray<ObjectName>, MigrateError<ApplyReason>> =>
 	session
 		.apart([
 			oneShotStatement(installedRechecks.sql, [
@@ -1316,7 +1328,7 @@ const guardBracket = (
 	levels: ReadonlyArray<string>,
 	at: FilePlace,
 	schema: string
-): Effect.Effect<DataStepBracket, MigrateError> =>
+): Effect.Effect<DataStepBracket, MigrateError<ApplyReason>> =>
 	Effect.map(rechecksRead(session, levels, at, schema), (rechecks) =>
 		dataStepBracket(levels, rechecks)
 	)
@@ -1352,8 +1364,11 @@ const fenceOf = (
 }
 
 /** The ledger's lock refused or failed. */
-const lockFailed = (schema: string, at: RecordPlace, failure: StatementFailure): MigrateError =>
-	stopped(new LedgerUnlocked({ schema, at, failure }))
+const lockFailed = (
+	schema: string,
+	at: RecordPlace,
+	failure: StatementFailure
+): MigrateError<ApplyReason> => stopped(new LedgerUnlocked({ schema, at, failure }))
 
 /** A file's place in the ledger (RecordPlace `file`). */
 type FilePlace = Extract<RecordPlace, { readonly kind: "file" }>
@@ -1362,7 +1377,11 @@ type FilePlace = Extract<RecordPlace, { readonly kind: "file" }>
  * A custom migration's file's guard bracket refused or failed: its read of the guards and re-checks its levels hold, or
  * its lifting of the guards.
  */
-const bracketFailed = (schema: string, at: FilePlace, failure: StatementFailure): MigrateError =>
+const bracketFailed = (
+	schema: string,
+	at: FilePlace,
+	failure: StatementFailure
+): MigrateError<ApplyReason> =>
 	stopped(new BracketFailed({ schema, folder: at.folder, file: at.file, failure }))
 
 /**
@@ -1378,7 +1397,7 @@ const recordAlone = (
 	at: RecordPlace,
 	rows: ReadonlyArray<FileStatement>,
 	ledger: LedgerTable
-): Effect.Effect<void, MigrateError> => {
+): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const fence = fenceOf(statements, ledger)
 	const failed = (failure: StatementFailure) => stopped(new RecordFailed({ schema, at, failure }))
 	return Effect.mapError(
@@ -1410,7 +1429,7 @@ const recordAlone = (
 const runPlan = Effect.fn("runPlan")(function* (
 	session: MigrationSession,
 	planned: Planned
-): Effect.fn.Return<SchemaApplyReport, MigrateError> {
+): Effect.fn.Return<SchemaApplyReport, MigrateError<ApplyReason>> {
 	const { plan } = planned
 	const { statements, snapshot } = planned.checked
 	/** The ledger exists once any transaction of the apply committed: the schema's first file creates it. */
@@ -1502,7 +1521,7 @@ export const checkDrift = Effect.fn("checkDrift")(function* (
 	session: MigrationSession,
 	target: Checked,
 	proofs: DriftProofs
-): Effect.fn.Return<DriftVerdict, MigrateError> {
+): Effect.fn.Return<DriftVerdict, MigrateError<DriftCheckReason>> {
 	const { schema, snapshot } = target
 	const { verdict, ledger } = yield* readDrift(session, target, proofs)
 	/** Each mismatch is a fact of its own, which the report lists one per line. */
@@ -1532,7 +1551,7 @@ const readDrift = Effect.fn("readDrift")(function* (
 	given: DriftProofs
 ): Effect.fn.Return<
 	{ readonly verdict: DriftVerdict; readonly ledger: LedgerState },
-	MigrateError
+	MigrateError<DriftUnchecked>
 > {
 	const { schema, snapshot, statements, proofs, folders } = target
 	const unchecked = uncheckedOf(schema)
@@ -1594,7 +1613,7 @@ const readDrift = Effect.fn("readDrift")(function* (
 /** A drift check's failure to reach a verdict on `schema`'s catalog. */
 const uncheckedOf =
 	(schema: string) =>
-	(failure: DriftUnchecked["failure"]): MigrateError =>
+	(failure: DriftUnchecked["failure"]): MigrateError<DriftUnchecked> =>
 		stopped(new DriftUnchecked({ schema, failure }))
 
 /**
@@ -1611,7 +1630,7 @@ const driftAlongside = Effect.fn("driftAlongside")(function* (
 	) => Result.Result<ReadonlyMap<string, ProofRow>, ServerError | CatalogRowRefused>
 ): Effect.fn.Return<
 	{ readonly verdict: DriftVerdict; readonly alone: ReadonlyArray<ApartAnswer> },
-	MigrateError
+	MigrateError<DriftUnchecked>
 > {
 	const unchecked = uncheckedOf(levelsRoot(snapshot.levels).schema)
 	const drift = yield* driftCheck(snapshot, session.installation, folders).pipe(
@@ -1652,7 +1671,7 @@ export const readLedger = Effect.fn("readLedger")(function* (
 	session: MigrationSession,
 	schema: string,
 	statements: LedgerStatements
-): Effect.fn.Return<LedgerState, MigrateError> {
+): Effect.fn.Return<LedgerState, MigrateError<ApplyReason>> {
 	const apart = (read: readonly [BatchStatement, ...Array<BatchStatement>]) =>
 		Effect.mapError(session.apart(read), (failure) =>
 			stopped(new LedgerUnread({ schema, failure }))
@@ -1683,7 +1702,7 @@ const recordProofs = (
 	session: MigrationSession,
 	target: Checked,
 	verdict: DriftVerdict
-): Effect.Effect<void, MigrateError> => {
+): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const held = verdict.proofs
 	const { schema, snapshot, proofs } = target
 	if (
@@ -1722,7 +1741,7 @@ const recordProofs = (
 export const applyOnSession = Effect.fn("applyOnSession")(function* (
 	session: MigrationSession,
 	targets: ReadonlyArray<MigrationTarget>
-): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError, Scope.Scope> {
+): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
 	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
 	return yield* applyChecked(session, checked)
 }, Effect.scoped)
@@ -1736,7 +1755,7 @@ export const applyOnSession = Effect.fn("applyOnSession")(function* (
 const applyChecked = Effect.fn("applyChecked")(function* (
 	session: MigrationSession,
 	checked: ReadonlyArray<Checked>
-): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError, Scope.Scope> {
+): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
 	const { planned, given, signIn, orphans } = yield* surveyAll(session, checked)
 	const signIns = yield* resolveSignIns(
 		session,
@@ -1774,7 +1793,7 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 const driftChecked = Effect.fn("driftChecked")(function* (
 	session: MigrationSession,
 	checked: ReadonlyArray<Checked>
-): Effect.fn.Return<void, MigrateError> {
+): Effect.fn.Return<void, MigrateError<DriftCheckReason>> {
 	for (const target of checked) {
 		yield* checkDrift(session, target, { kind: "read" })
 	}
@@ -1790,13 +1809,13 @@ export interface MigrationInput {
  * Parses every target under the connection's installation (checkTargets), then connects as the migration identity and
  * runs `run` over the session and the parsed targets: a target refused is refused before any connection is opened.
  */
-const withCheckedSession = <A>(
+const withCheckedSession = <A, R extends MigrateReason>(
 	input: MigrationInput,
 	run: (
 		session: MigrationSession,
 		checked: ReadonlyArray<Checked>
-	) => Effect.Effect<A, MigrateError, Scope.Scope>
-): Effect.Effect<A, MigrateError, Scope.Scope> =>
+	) => Effect.Effect<A, MigrateError<R>, Scope.Scope>
+): Effect.Effect<A, MigrateError<R | TargetReason | ConnectRefused>, Scope.Scope> =>
 	Effect.gen(function* () {
 		const checked = yield* Effect.fromResult(
 			checkTargets(input.targets, connectionInstallation(input.connection))
@@ -1811,13 +1830,13 @@ const withCheckedSession = <A>(
  */
 export const checkDriftOf = Effect.fn("checkDriftOf")(function* (
 	input: MigrationInput
-): Effect.fn.Return<void, MigrateError, Scope.Scope> {
+): Effect.fn.Return<void, MigrateError<DriftReason>, Scope.Scope> {
 	return yield* withCheckedSession(input, driftChecked)
 }, Effect.scoped)
 
 /** `grizzle migrate`: parses every target, then connects as the migration identity and applies every target. */
 export const applyMigrations = Effect.fn("applyMigrations")(function* (
 	input: MigrationInput
-): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError, Scope.Scope> {
+): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
 	return yield* withCheckedSession(input, applyChecked)
 }, Effect.scoped)

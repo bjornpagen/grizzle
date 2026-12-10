@@ -1,9 +1,12 @@
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import {
+	type CopyReason,
 	type DatabaseLocale,
 	DatabaseRefused,
 	DatabaseUnfit,
 	DatabaseUnread,
+	type DropReason,
+	type EnsureReason,
 	type MigrateError,
 	OrphansRefused,
 	stopped
@@ -116,7 +119,7 @@ const maintenanceSession = (connection: MigrationConnection, maintenance: string
 const standing = (
 	session: MigrationSession,
 	name: string
-): Effect.Effect<Option.Option<DatabaseLocale>, MigrateError> =>
+): Effect.Effect<Option.Option<DatabaseLocale>, MigrateError<DatabaseUnread>> =>
 	session.apart([oneShotStatement(databasesNamed.sql, [textArrayParam([name])])]).pipe(
 		Effect.flatMap((answers) =>
 			Effect.fromResult(apartRows(databasesNamed, sentAnswer(answers, 0)))
@@ -133,7 +136,7 @@ const sentAlone = (
 	database: string,
 	step: DatabaseRefused["step"],
 	statement: BatchStatement
-): Effect.Effect<void, MigrateError> =>
+): Effect.Effect<void, MigrateError<DatabaseRefused>> =>
 	session.apart([statement]).pipe(
 		Effect.flatMap((answers) => Effect.fromResult(sentAnswer(answers, 0))),
 		Effect.asVoid,
@@ -148,7 +151,7 @@ const databaseStatement = (statement: DatabaseStatement): BatchStatement =>
 const advicePreloaded = (
 	session: MigrationSession,
 	database: string
-): Effect.Effect<void, MigrateError> =>
+): Effect.Effect<void, MigrateError<DatabaseRefused>> =>
 	sentAlone(
 		session,
 		database,
@@ -166,7 +169,7 @@ export interface EnsuredDatabase {
 export const databaseEnsured = Effect.fn("databaseEnsured")(function* (input: {
 	readonly connection: MigrationConnection
 	readonly maintenance: string
-}): Effect.fn.Return<EnsuredDatabase, MigrateError, Scope.Scope> {
+}): Effect.fn.Return<EnsuredDatabase, MigrateError<EnsureReason>, Scope.Scope> {
 	const database = input.connection.database
 	const session = yield* maintenanceSession(input.connection, input.maintenance)
 	const stood = yield* standing(session, database)
@@ -191,7 +194,7 @@ export const databaseCopied = Effect.fn("databaseCopied")(function* (input: {
 	readonly connection: MigrationConnection
 	readonly maintenance: string
 	readonly template: string
-}): Effect.fn.Return<void, MigrateError, Scope.Scope> {
+}): Effect.fn.Return<void, MigrateError<CopyReason>, Scope.Scope> {
 	const session = yield* maintenanceSession(input.connection, input.maintenance)
 	const database = input.connection.database
 	yield* sentAlone(
@@ -225,7 +228,7 @@ export const databaseDropped = Effect.fn("databaseDropped")(function* (input: {
 	readonly connection: MigrationConnection
 	readonly maintenance: string
 	readonly targets: ReadonlyArray<MigrationTarget>
-}): Effect.fn.Return<DroppedDatabase, MigrateError, Scope.Scope> {
+}): Effect.fn.Return<DroppedDatabase, MigrateError<DropReason>, Scope.Scope> {
 	const database = input.connection.database
 	const session = yield* maintenanceSession(input.connection, input.maintenance)
 	const stood = yield* standing(session, database)

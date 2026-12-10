@@ -37,6 +37,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Option, Redacted, String as Str } from "effect"
 import { migrationSession } from "#adapter/migrate/session.ts"
 import type { LoginSignIn, SignIn } from "#adapter/types/config.ts"
+import { MigrateStopped } from "#cli/report.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import type { AnyLogin } from "#compiler/plan/common.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -299,7 +300,11 @@ export const migrateSignsEveryLoginInAndNoCredentialReachesAnyTextMessageOrStati
 								refused.message
 							)
 							assert.equal(refused.stage, "credentials", refused.message)
-							assert.equal(refused.outcome, "nothingRan", refused.message)
+							assert.equal(
+								new MigrateStopped({ error: refused }).outcome,
+								"nothingRan",
+								refused.message
+							)
 							assert.deepEqual(
 								copied(tapped.sessions()),
 								[],

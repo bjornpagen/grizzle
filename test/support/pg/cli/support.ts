@@ -20,6 +20,7 @@ import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import pgDriver from "pg"
 import { mismatchFact } from "#adapter/admission/drift.ts"
 import { defineConfig } from "#adapter/config/define.ts"
+import type { MigrateReason } from "#adapter/migrate/errors.ts"
 import { served } from "#adapter/served/served.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import type {
@@ -506,7 +507,8 @@ export const driftMismatches = (ran: CliRun): ReadonlyArray<string> => {
 	if (report.outcome !== "refused" || report.refusal._tag !== "CommandRefused") {
 		return []
 	}
-	const reason = report.refusal.error.reason
+	const stop = report.refusal.reason
+	const reason: MigrateReason = stop.error.reason
 	return reason._tag === "Drifted"
 		? Arr.map(reason.mismatches, (m) => `${m.kind} ${mismatchFact(m)}`)
 		: []

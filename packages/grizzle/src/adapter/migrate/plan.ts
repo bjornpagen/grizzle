@@ -157,7 +157,12 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
 export const planApply = (
 	target: ParsedTarget,
 	state: LedgerState
-): Result.Result<ApplyPlan, MigrateError> => {
+): Result.Result<
+	ApplyPlan,
+	MigrateError<
+		AppliedEdited | FolderRefused | SnapshotUnreached | MarkersUnresolved | LossesUndecided
+	>
+> => {
 	const schema = target.schema
 	const edits = appliedEdits(target, state)
 	if (Arr.isReadonlyArrayNonEmpty(edits)) {

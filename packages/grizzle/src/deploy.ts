@@ -5,7 +5,8 @@
  * committed installation it acts on, named by its declared name or its PostgreSQL schema. `grizzle migrate`, `drift`, `roles` and `uninstall` run these over their
  * configuration's deployment and render what they return, so a program and the command line run one code path and are
  * refused alike: CliError before the apply runner (its `reason` a tagged class, CommittedFilesRefused holding the
- * committed files' findings), MigrateError in it (its `stage` saying what the database holds). It loads what those
+ * committed files' findings), MigrateError in it, typed by the reasons its command can raise (its `stage` saying where
+ * it stopped, and so what the database holds). It loads what those
  * commands load and no more: no schema, no compiler.
  */
 export {

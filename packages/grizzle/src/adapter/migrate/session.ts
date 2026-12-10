@@ -253,7 +253,7 @@ const targetOf = (transport: ParsedTransport): ConnectTarget => {
  */
 export const openMigrationSession = (
 	spec: MigrationConnection
-): Effect.Effect<MigrationSession, MigrateError, Scope.Scope> =>
+): Effect.Effect<MigrationSession, MigrateError<ConnectRefused>, Scope.Scope> =>
 	Effect.mapBoth(connectSession({ ...spec, controls: servedSession }), {
 		onFailure: (refusal) =>
 			stopped(

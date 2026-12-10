@@ -247,9 +247,10 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 				assert.ok(
 					report.outcome === "refused" &&
 						report.refusal._tag === "CommandRefused" &&
-						report.refusal.error.reason._tag === "UninstallRefused" &&
-						report.refusal.error.server.by === "server" &&
-						report.refusal.error.server.error.sqlstate === "2BP01",
+						report.refusal.reason._tag === "UninstallStopped" &&
+						report.refusal.reason.error.reason._tag === "UninstallRefused" &&
+						report.refusal.reason.error.server.by === "server" &&
+						report.refusal.reason.error.server.error.sqlstate === "2BP01",
 					`grizzle uninstall is refused with 2BP01 while ${readerRole} holds USAGE on ${held} elsewhere: ${refused.stderr}`
 				)
 				const kept = yield* run(first, "roles")

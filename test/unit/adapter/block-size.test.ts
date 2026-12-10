@@ -18,6 +18,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option } from "effect"
 import { blockSizeRefusal } from "#adapter/admission/expectation.ts"
 import { MigrateError } from "#adapter/migrate/errors.ts"
+import { MigrateStopped } from "#cli/report.ts"
 import {
 	type BlockSizeFeature,
 	blockSizeTextGen,
@@ -47,7 +48,11 @@ export const aServerOfAnotherBlockSizeIsRefusedBeforeAnythingRunsAndOneOfTheDefa
 						)
 						const stopped = new MigrateError({ reason: Option.getOrThrow(refusal) })
 						assert.equal(stopped.stage, "blocks", "it stops at stage blocks")
-						assert.equal(stopped.outcome, "nothingRan", "before anything ran")
+						assert.equal(
+							new MigrateStopped({ error: stopped }).outcome,
+							"nothingRan",
+							"before anything ran"
+						)
 						break
 					}
 				}

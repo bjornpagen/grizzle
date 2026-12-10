@@ -19,8 +19,10 @@ import {
 } from "effect"
 import { applyOnSession, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import {
+	type ApplyReason,
 	DriftUnchecked,
 	type MigrateError,
+	type MigrateReason,
 	type StatementFailure,
 	stopped
 } from "#adapter/migrate/errors.ts"
@@ -217,7 +219,7 @@ export const apply = (
 	session: MigrationSession,
 	t: TextTarget,
 	further: Option.Option<FurtherAdmission>
-): Effect.Effect<SchemaApplyReport, MigrateError> =>
+): Effect.Effect<SchemaApplyReport, MigrateError<ApplyReason>> =>
 	Effect.gen(function* () {
 		const [report] = yield* applyOnSession(session, [parsedTarget(t)])
 		assert.ok(report !== undefined, "the apply reports its one schema")
@@ -266,7 +268,9 @@ export const checkedAdmission = (
 	)
 
 /** The MigrateError an apply fails with; a success or a defect fails the test. */
-export const refusal = <A>(effect: Effect.Effect<A, MigrateError>): Effect.Effect<MigrateError> =>
+export const refusal = <A, R extends MigrateReason>(
+	effect: Effect.Effect<A, MigrateError<R>>
+): Effect.Effect<MigrateError<R>> =>
 	effect.pipe(
 		Effect.exit,
 		Effect.map((exit) => {

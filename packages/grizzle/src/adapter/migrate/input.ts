@@ -249,7 +249,7 @@ export const targetSchema = (target: MigrationTarget): string =>
 export const parseTarget = (
 	target: MigrationTarget,
 	installation: InstallationNames
-): Result.Result<ParsedTarget, MigrateError> => {
+): Result.Result<ParsedTarget, MigrateError<InputRefused>> => {
 	const snapshot = target.snapshot
 	const root = levelsRoot(snapshot.levels)
 	const schema = targetSchema(target)

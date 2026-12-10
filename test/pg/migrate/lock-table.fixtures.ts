@@ -5,7 +5,7 @@ import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/t
 import { Array as Arr, Effect, Option, Result } from "effect"
 import type { DriftReplay, ReplayRange } from "#adapter/admission/drift.ts"
 import { BatchRefused, ServerError, unsaid } from "#adapter/errors/failures.ts"
-import { LockTableExhausted, type MigrateError } from "#adapter/migrate/errors.ts"
+import { type ApplyReason, LockTableExhausted, type MigrateError } from "#adapter/migrate/errors.ts"
 import {
 	type LockTableSettings,
 	lockTableColumns,
@@ -242,7 +242,7 @@ export const exhaustedOf = (error: MigrateError): LockTableExhausted | undefined
 }
 
 /** The reason each place's refusal is. */
-export const reasonAt: { readonly [P in LockPlace]: MigrateError["reason"]["_tag"] } = {
+export const reasonAt: { readonly [P in LockPlace]: ApplyReason["_tag"] } = {
 	"the file's advice": "AdviceRefused",
 	"the ledger's lock": "LedgerUnlocked",
 	"a file's statement": "StatementFailed",

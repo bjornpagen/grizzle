@@ -2,10 +2,13 @@ import { Array as Arr, Effect, Order, Result, type Scope } from "effect"
 import { lockedStep, lockHeld } from "#adapter/migrate/apply-lock.ts"
 import { refusalOf } from "#adapter/migrate/apply.ts"
 import {
+	type ConnectRefused,
 	type MigrateError,
 	NamespaceUnread,
+	type RolesReason,
 	stopped,
-	UninstallRefused
+	UninstallRefused,
+	type UninstallReason
 } from "#adapter/migrate/errors.ts"
 import { type MigrationTarget, targetSchema } from "#adapter/migrate/input.ts"
 import { type HeldRole, installationRolesAmong } from "#adapter/migrate/orphans.ts"
@@ -145,7 +148,7 @@ const readAlone = <Row>(
 	query: CatalogQuery<Row>,
 	params: Parameters<typeof oneShotStatement>[1],
 	what: NamespaceUnread["what"]
-): Effect.Effect<ReadonlyArray<Row>, MigrateError> =>
+): Effect.Effect<ReadonlyArray<Row>, MigrateError<NamespaceUnread>> =>
 	session.apart([oneShotStatement(query.sql, params)]).pipe(
 		Effect.flatMap((answers) => Effect.fromResult(apartRows(query, sentAnswer(answers, 0)))),
 		Effect.mapError((failure) => stopped(new NamespaceUnread({ what, failure })))
@@ -239,7 +242,7 @@ const namespaceOf = (
 export const installationRoles = Effect.fn("installationRoles")(function* (input: {
 	readonly connection: MigrationConnection
 	readonly targets: ReadonlyArray<MigrationTarget>
-}): Effect.fn.Return<ReadonlyArray<string>, MigrateError, Scope.Scope> {
+}): Effect.fn.Return<ReadonlyArray<string>, MigrateError<RolesReason>, Scope.Scope> {
 	const session = yield* openMigrationSession(input.connection)
 	const names = yield* readAlone(session, roleNames, [], "roles")
 	return Arr.map(rolesHeld(namespaceOf(session, input.targets), names), (r) => r.role)
@@ -253,7 +256,7 @@ export const installationRoles = Effect.fn("installationRoles")(function* (input
 export const uninstallTargets = Effect.fn("uninstallTargets")(function* (input: {
 	readonly connection: MigrationConnection
 	readonly targets: ReadonlyArray<MigrationTarget>
-}): Effect.fn.Return<UninstallReport, MigrateError, Scope.Scope> {
+}): Effect.fn.Return<UninstallReport, MigrateError<UninstallReason>, Scope.Scope> {
 	const session = yield* openMigrationSession(input.connection)
 	return yield* uninstallOnSession(session, input.targets)
 }, Effect.scoped)
@@ -269,7 +272,11 @@ export const uninstallTargets = Effect.fn("uninstallTargets")(function* (input: 
 export const uninstallOnSession = Effect.fn("uninstallOnSession")(function* (
 	session: MigrationSession,
 	targets: ReadonlyArray<MigrationTarget>
-): Effect.fn.Return<UninstallReport, MigrateError, Scope.Scope> {
+): Effect.fn.Return<
+	UninstallReport,
+	MigrateError<Exclude<UninstallReason, ConnectRefused>>,
+	Scope.Scope
+> {
 	const namespace = namespaceOf(session, targets)
 	/** The reads under the locks, in this order, each answer at its place here. */
 	const reads: Arr.NonEmptyReadonlyArray<BatchStatement> = [

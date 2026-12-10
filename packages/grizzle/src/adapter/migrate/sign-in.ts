@@ -354,7 +354,10 @@ export interface ResolvedSignIns {
  * The sign-in `signIn` gives `role`, parsed (parseSignIn): its Effect run once, a failure or a defect its refusal, its
  * cause Redacted, an interruption kept.
  */
-const signInOf = (signIn: LoginSignIn, role: string): Effect.Effect<ParsedSignIn, MigrateError> =>
+const signInOf = (
+	signIn: LoginSignIn,
+	role: string
+): Effect.Effect<ParsedSignIn, MigrateError<SignInRefused>> =>
 	Effect.suspend(() => signIn(role)).pipe(
 		Effect.catchCause((cause) =>
 			Cause.hasInterruptsOnly(cause)
@@ -374,7 +377,7 @@ const signInOf = (signIn: LoginSignIn, role: string): Effect.Effect<ParsedSignIn
 export const signInFactsOf = (
 	facts: ApartAnswer,
 	unalterable: ApartAnswer
-): Result.Result<SignInFacts, MigrateError> =>
+): Result.Result<SignInFacts, MigrateError<SignInUnread>> =>
 	Result.gen(function* () {
 		const server = yield* apartRow(signInFactsRead, facts)
 		const logins = yield* apartRows(unalterableRead, unalterable)
@@ -391,7 +394,10 @@ export const resolveSignIns = Effect.fn("resolveSignIns")(function* (
 	session: MigrationSession,
 	logins: ReadonlyArray<string>,
 	facts: SignInFacts
-): Effect.fn.Return<ResolvedSignIns, MigrateError> {
+): Effect.fn.Return<
+	ResolvedSignIns,
+	MigrateError<SignInTracked | SignInUnalterable | SignInRefused>
+> {
 	if (facts.tracksNested) {
 		return yield* stopped(new SignInTracked())
 	}
@@ -402,7 +408,7 @@ export const resolveSignIns = Effect.fn("resolveSignIns")(function* (
 	const resolved = yield* Effect.forEach(Arr.dedupe(logins), (role) =>
 		Effect.flatMap(
 			signInOf(session.signIns.signIn, role),
-			(parsed): Effect.Effect<Resolved, MigrateError> => {
+			(parsed): Effect.Effect<Resolved, MigrateError<SignInRefused>> => {
 				switch (parsed.by) {
 					case "password":
 						return Effect.map(scramVerifier(parsed.password, facts.iterations), (verifier) => ({
@@ -458,7 +464,7 @@ const carrierData = (logins: ReadonlyArray<Resolved>): Uint8Array =>
 export const applySignIns = Effect.fn("applySignIns")(function* (
 	session: MigrationSession,
 	resolved: ResolvedSignIns
-): Effect.fn.Return<void, MigrateError> {
+): Effect.fn.Return<void, MigrateError<SignInUnconnected | SignInFailed>> {
 	const steps = Arr.map(resolved.logins, (login): C.SignInStep => ({
 		role: login.role,
 		by: login.by

@@ -216,9 +216,9 @@ export const aMetaJsonEditedByHandUnderItsSealIsRefusedByEveryReaderOfMetaJsonEa
 			{
 				file: "packages/grizzle/src/cli/migrate.ts",
 				original:
-					'\t\t\tconst checked = yield* Effect.forEach(schemas, (schema) => checkedMigration(config, schema))\n\t\t\tconst applied = yield* Effect.forEach(checked, (c) =>\n\t\t\t\tEffect.mapError(appliedMigration(c), refusedBy("migrate"))\n',
+					'\t\t\tconst checked = yield* Effect.forEach(schemas, (schema) => checkedMigration(config, schema))\n\t\t\tconst applied = yield* Effect.forEach(checked, (c) =>\n\t\t\t\tEffect.catchTag(appliedMigration(c), "MigrateError", (error) =>\n',
 				replacement:
-					'\t\t\tconst applied = yield* Effect.forEach(schemas, (schema) =>\n\t\t\t\tEffect.mapError(migrate(config, schema), refusedBy("migrate"))\n',
+					'\t\t\tconst applied = yield* Effect.forEach(schemas, (schema) =>\n\t\t\t\tEffect.catchTag(migrate(config, schema), "MigrateError", (error) =>\n',
 				why: "Each installation's files checked only as its turn comes: an installation before the tampered one connects first, and migrate is refused at connect, never naming the tampered folder."
 			},
 			{

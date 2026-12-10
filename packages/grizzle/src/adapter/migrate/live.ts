@@ -132,7 +132,7 @@ export const grantReplicationRight = Effect.fn("grantReplicationRight")(function
 	schema: string,
 	live: LiveDecoder,
 	given: C.ReplicationGiven
-): Effect.fn.Return<void, MigrateError> {
+): Effect.fn.Return<void, MigrateError<DecoderUnreplicated>> {
 	if (live.kind === "none") {
 		return
 	}

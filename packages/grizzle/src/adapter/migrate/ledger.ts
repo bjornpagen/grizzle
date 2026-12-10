@@ -80,7 +80,9 @@ export const tableExists: CatalogQuery<boolean> = {
  * exists) and its server logs none: an absent ledger is the catalog's answer (LedgerRead `absent`), never a refusal read
  * as one.
  */
-export const statementsFor = (schema: string): Result.Result<LedgerStatements, MigrateError> =>
+export const statementsFor = (
+	schema: string
+): Result.Result<LedgerStatements, MigrateError<LedgerUncompiled>> =>
 	Result.mapError(toResult(ledgerStatements(schema)), (error) =>
 		stopped(new LedgerUncompiled({ schema, error }))
 	)

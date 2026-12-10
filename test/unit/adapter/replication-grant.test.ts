@@ -56,7 +56,7 @@ export const aFailedGrantOfTheDecodersReplicationRightCarriesItsFailure = proper
 				)
 				const reason = error.reason
 				assert.ok(
-					reason._tag === "DecoderUnreplicated" && reason.failure === failure.error,
+					reason.failure === failure.error,
 					"a failed grant is DecoderUnreplicated carrying the failure the session answered"
 				)
 				const report = reportOf(failure.error)

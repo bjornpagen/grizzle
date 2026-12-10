@@ -1,6 +1,6 @@
 import { Array as Arr, Cause, Effect, Exit, FileSystem, Path, Result } from "effect"
 import { mismatchLine } from "#adapter/admission/drift.ts"
-import type { MigrateError, MigrateOutcome, MigrationPlace } from "#adapter/migrate/errors.ts"
+import type { MigrateError, MigrationPlace } from "#adapter/migrate/errors.ts"
 import { type ConnectingCommand, parseArgs } from "#cli/args.ts"
 import {
 	type ConfigFile,
@@ -14,12 +14,16 @@ import { migrateFix } from "#cli/refusals.ts"
 import {
 	type CliReport,
 	type CommandRefused,
+	type DriftStopped,
 	type DiedReport,
 	exitCodes,
+	type MigrateStopped,
 	type Ran,
 	type RanReport,
 	type RefusedReport,
-	ran
+	type RolesStopped,
+	ran,
+	type UninstallStopped
 } from "#cli/report.ts"
 import { helpText } from "#cli/usage.ts"
 import type { Phases } from "#compiler/plan/common.ts"
@@ -109,40 +113,76 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 	}
 }
 
-/** What the database holds after a refused connecting command, as its report's outcome line says it. */
-const outcomeLine = (command: ConnectingCommand, outcome: MigrateOutcome): string => {
-	switch (outcome) {
-		case "nothingRan":
-			return command === "roles" || command === "uninstall"
-				? "Nothing was dropped; the database and the cluster's roles are unchanged."
-				: "No statement of any folder ran; the ledger and the catalog are unchanged."
-		case "resumes":
-			return "The files before it stay applied and recorded; a rerun resumes at the failed file."
-		case "drifted":
-			return command === "migrate"
-				? "Every folder applied, but the catalog differs from the snapshot."
-				: "Nothing was applied; the catalog differs from the snapshot."
-		case "noVerdict":
-			return command === "migrate"
-				? "Every folder applied; the drift check reached no verdict."
-				: "Nothing was applied; the drift check reached no verdict."
-		case "applied":
-			return command === "migrate"
-				? "Every folder applied and the catalog is the snapshot's; its proofs were not recorded."
-				: "Nothing was applied; the catalog is the snapshot's, and its proofs were not recorded."
-		case "databaseDropped":
-			return "The database is dropped; its installations' roles stand until the database is dropped again."
+/** The outcome line of each outcome a refused `grizzle migrate` can leave. */
+const migrateLines: { readonly [O in MigrateStopped["outcome"]]: string } = {
+	nothingRan: "No statement of any folder ran; the ledger and the catalog are unchanged.",
+	resumes: "The files before it stay applied and recorded; a rerun resumes at the failed file.",
+	drifted: "Every folder applied, but the catalog differs from the snapshot.",
+	noVerdict: "Every folder applied; the drift check reached no verdict.",
+	applied: "Every folder applied and the catalog is the snapshot's; its proofs were not recorded."
+}
+
+/** The outcome line of each outcome a refused `grizzle drift` can leave. */
+const driftLines: { readonly [O in DriftStopped["outcome"]]: string } = {
+	nothingChecked:
+		"The drift check did not run; nothing was applied, and the ledger and the catalog are unchanged.",
+	drifted: "Nothing was applied; the catalog differs from the snapshot.",
+	noVerdict: "Nothing was applied; the drift check reached no verdict."
+}
+
+/** The outcome line of each outcome a refused `grizzle roles` can leave. */
+const rolesLines: { readonly [O in RolesStopped["outcome"]]: string } = {
+	unchanged: "Nothing was changed; roles reads the cluster's roles and writes nothing."
+}
+
+/** The outcome line of each outcome a refused `grizzle uninstall` can leave. */
+const uninstallLines: { readonly [O in UninstallStopped["outcome"]]: string } = {
+	nothingDropped: "Nothing was dropped; the database and the cluster's roles are unchanged."
+}
+
+/** A refused connecting command's report, by the command that stopped: its error's lines, then its outcome's. */
+const renderRefused = (e: CommandRefused): ReadonlyArray<string> => {
+	const stop = e.reason
+	switch (stop._tag) {
+		case "MigrateStopped":
+			return renderMigrate(stop)
+		case "DriftStopped":
+			return renderDrift(stop)
+		case "RolesStopped":
+			return renderRoles(stop)
+		case "UninstallStopped":
+			return renderUninstall(stop)
 	}
 }
 
+/** A refused `grizzle migrate`'s report. */
+const renderMigrate = (stop: MigrateStopped): ReadonlyArray<string> =>
+	renderMigrateError("migrate", stop.error, migrateLines[stop.outcome])
+
+/** A refused `grizzle drift`'s report. */
+const renderDrift = (stop: DriftStopped): ReadonlyArray<string> =>
+	renderMigrateError("drift", stop.error, driftLines[stop.outcome])
+
+/** A refused `grizzle roles`'s report. */
+const renderRoles = (stop: RolesStopped): ReadonlyArray<string> =>
+	renderMigrateError("roles", stop.error, rolesLines[stop.outcome])
+
+/** A refused `grizzle uninstall`'s report. */
+const renderUninstall = (stop: UninstallStopped): ReadonlyArray<string> =>
+	renderMigrateError("uninstall", stop.error, uninstallLines[stop.outcome])
+
 /**
- * The report of a refused migrate or drift: one line naming the stage, where it stopped (the schema, folder, file and statement,
- * and the server's SQLSTATE and constraint) and the reason's message, which carries the server's message; then each
- * unresolved marker and data loss, each fact the drift check found missing or unexpected, and the server's DETAIL and
- * HINT, each a line of its own, the last two as psql prints them; then what the database holds, by the stage, and the
- * fix, by the reason.
+ * The report of a refused connecting command: one line naming the command and the stage, where it stopped (the schema,
+ * folder, file and statement, and the server's SQLSTATE and constraint) and the reason's message, which carries the
+ * server's message; then each unresolved marker and data loss, each fact the drift check found missing or unexpected,
+ * and the server's DETAIL and HINT, each a line of its own, the last two as psql prints them; then `outcome`, what the
+ * database holds, its command's line for the stage (renderRefused), and the fix, by the reason.
  */
-const renderMigrateError = (command: ConnectingCommand, e: MigrateError): ReadonlyArray<string> => {
+const renderMigrateError = (
+	command: ConnectingCommand,
+	e: MigrateError,
+	outcome: string
+): ReadonlyArray<string> => {
 	const server = e.server.by === "server" ? [e.server.error] : []
 	const schema = e.schema
 	const where = [
@@ -161,7 +201,7 @@ const renderMigrateError = (command: ConnectingCommand, e: MigrateError): Readon
 		`grizzle ${command}: refused at stage ${e.stage}${where.length === 0 ? "" : ` (${Arr.join(where, ", ")})`}: ${e.reason.message}`,
 		...reasonLines(e),
 		...said,
-		outcomeLine(command, e.outcome),
+		outcome,
 		`fix: ${migrateFix[e.fix]}`
 	]
 }
@@ -274,7 +314,7 @@ const configAt = Effect.fn("configAt")(function* (
 	)
 })
 
-/** The report of a command line the runtime refused: a usage error, any other CLI refusal, or a migrate or drift. */
+/** The report of a command line the runtime refused: a usage error, any other CLI refusal, or a connecting command's. */
 const refusedReport = ({ refusal: e, root }: Refused): RefusedReport => {
 	if (e._tag === "CliError") {
 		return {
@@ -289,7 +329,7 @@ const refusedReport = ({ refusal: e, root }: Refused): RefusedReport => {
 		outcome: "refused",
 		code: exitCodes.failed,
 		stdout: [],
-		stderr: renderMigrateError(e.command, e.error),
+		stderr: renderRefused(e),
 		refusal: e
 	}
 }

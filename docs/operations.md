@@ -173,7 +173,8 @@ them once for each installation it takes. The commands run exactly these and ren
 return, so a program is refused as the command line is: a `CliError` before the apply runner, whose `reason` is a
 tagged class (`CommittedFilesRefused` holds the findings of the committed files migrate refused to apply, each with its
 fix, their paths relative to the migrations directory's parent; `SchemaChoiceRefused`, `ConnectionRefused` and the
-rest), or a `MigrateError` in it, whose `stage` says what the database holds.
+rest), or a `MigrateError` in it, typed by the reasons its command can raise (`MigrateError<ApplyReason>` for
+`migrate`, `DriftReason`, `RolesReason` and `UninstallReason` for the others), whose `stage` says where it stopped.
 
 ```ts
 import * as gDeploy from "@bjornpagen/grizzle/deploy"

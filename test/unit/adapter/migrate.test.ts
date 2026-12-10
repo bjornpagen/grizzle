@@ -172,11 +172,8 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 					assert.deepEqual(
 						{
 							stage: failed(parsed).stage,
-							fault: reason._tag === "InputRefused" ? reason.fault.kind : reason._tag,
-							folder:
-								reason._tag === "InputRefused" && reason.fault.kind !== "repeatedSchema"
-									? reason.fault.folder
-									: undefined
+							fault: reason.fault.kind,
+							folder: reason.fault.kind !== "repeatedSchema" ? reason.fault.folder : undefined
 						},
 						{ stage: "input", fault: planted.refusal.kind, folder: planted.refusal.folder }
 					)

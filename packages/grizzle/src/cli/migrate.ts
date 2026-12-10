@@ -7,7 +7,17 @@ import {
 	databaseEnsured,
 	type EnsuredDatabase
 } from "#adapter/migrate/database.ts"
-import type { MigrateError } from "#adapter/migrate/errors.ts"
+import type {
+	ApplyReason,
+	CopyReason,
+	DriftReason,
+	DropReason,
+	EnsureReason,
+	MigrateError,
+	MigrateReason,
+	RolesReason,
+	UninstallReason
+} from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
 import {
@@ -29,7 +39,17 @@ import { migrationConnection } from "#cli/connection.ts"
 import { type CliError, CommittedFilesRefused, cliError, SchemaChoiceRefused } from "#cli/errors.ts"
 import { checkFiles, targetOf } from "#cli/files-check.ts"
 import { names } from "#cli/names.ts"
-import { type CommandRefused, exitCodes, type Ran, ran, refusedBy } from "#cli/report.ts"
+import {
+	type CommandRefused,
+	DriftStopped,
+	exitCodes,
+	MigrateStopped,
+	type Ran,
+	RolesStopped,
+	ran,
+	refused,
+	UninstallStopped
+} from "#cli/report.ts"
 import { levelsRoot } from "#compiler/plan/migrate.ts"
 
 /**
@@ -42,8 +62,11 @@ import { levelsRoot } from "#compiler/plan/migrate.ts"
  */
 export type Deployment = Pick<GrizzleConfig, "migrations" | "rolePrefixBytes" | "connection">
 
-/** Why a deployment's command stopped: before the apply runner (CliError), or in it (MigrateError). */
-export type DeploymentError = CliError | MigrateError
+/**
+ * Why a deployment's command stopped: before the apply runner (CliError), or in it for one of the reasons R the command
+ * can raise (MigrateError).
+ */
+export type DeploymentError<R extends MigrateReason> = CliError | MigrateError<R>
 
 /**
  * The installations each command that connects takes of those chosen: migrate and drift, which apply or check the
@@ -170,7 +193,7 @@ export const migrate = (
 	schema: string
 ): Effect.Effect<
 	ReadonlyArray<SchemaApplyReport>,
-	DeploymentError,
+	DeploymentError<ApplyReason>,
 	FileSystem.FileSystem | Path.Path
 > => Effect.flatMap(checkedMigration(deployment, schema), appliedMigration)
 
@@ -190,7 +213,7 @@ export const drift = Effect.fn("drift")(function* (
 	schema: string
 ): Effect.fn.Return<
 	ReadonlyArray<DriftReport>,
-	DeploymentError,
+	DeploymentError<DriftReason>,
 	FileSystem.FileSystem | Path.Path
 > {
 	const { connection, installations } = yield* opened(deployment, "drift", schema)
@@ -208,7 +231,11 @@ export const drift = Effect.fn("drift")(function* (
 export const roles = Effect.fn("roles")(function* (
 	deployment: Deployment,
 	schema: string
-): Effect.fn.Return<ReadonlyArray<string>, DeploymentError, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+	ReadonlyArray<string>,
+	DeploymentError<RolesReason>,
+	FileSystem.FileSystem | Path.Path
+> {
 	const { connection, installations } = yield* opened(deployment, "roles", schema)
 	return yield* installationRoles({ connection, targets: Arr.map(installations, targetOf) })
 })
@@ -221,7 +248,11 @@ export const roles = Effect.fn("roles")(function* (
 export const uninstall = Effect.fn("uninstall")(function* (
 	deployment: Deployment,
 	schema: string
-): Effect.fn.Return<UninstallReport, DeploymentError, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+	UninstallReport,
+	DeploymentError<UninstallReason>,
+	FileSystem.FileSystem | Path.Path
+> {
 	const { connection, installations } = yield* opened(deployment, "uninstall", schema)
 	return yield* uninstallTargets({ connection, targets: Arr.map(installations, targetOf) })
 })
@@ -236,7 +267,11 @@ export const uninstall = Effect.fn("uninstall")(function* (
 export const ensureDatabase = Effect.fn("ensureDatabase")(function* (
 	deployment: Deployment,
 	maintenance: string
-): Effect.fn.Return<EnsuredDatabase, DeploymentError, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+	EnsuredDatabase,
+	DeploymentError<EnsureReason>,
+	FileSystem.FileSystem | Path.Path
+> {
 	const connection = yield* migrationConnection(deployment)
 	return yield* databaseEnsured({ connection, maintenance })
 })
@@ -251,7 +286,7 @@ export const ensureDatabase = Effect.fn("ensureDatabase")(function* (
 export const copyDatabase = Effect.fn("copyDatabase")(function* (
 	deployment: Deployment,
 	copy: { readonly maintenance: string; readonly template: string }
-): Effect.fn.Return<void, DeploymentError, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<void, DeploymentError<CopyReason>, FileSystem.FileSystem | Path.Path> {
 	const connection = yield* migrationConnection(deployment)
 	return yield* databaseCopied({ connection, ...copy })
 })
@@ -267,7 +302,11 @@ export const copyDatabase = Effect.fn("copyDatabase")(function* (
 export const dropDatabase = Effect.fn("dropDatabase")(function* (
 	deployment: Deployment,
 	maintenance: string
-): Effect.fn.Return<DroppedDatabase, DeploymentError, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+	DroppedDatabase,
+	DeploymentError<DropReason>,
+	FileSystem.FileSystem | Path.Path
+> {
 	const connection = yield* migrationConnection(deployment)
 	const installations = yield* committedInstallations(deployment.migrations)
 	return yield* databaseDropped({
@@ -297,19 +336,25 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 		case "migrate": {
 			const checked = yield* Effect.forEach(schemas, (schema) => checkedMigration(config, schema))
 			const applied = yield* Effect.forEach(checked, (c) =>
-				Effect.mapError(appliedMigration(c), refusedBy("migrate"))
+				Effect.catchTag(appliedMigration(c), "MigrateError", (error) =>
+					refused(new MigrateStopped({ error }))
+				)
 			)
 			return ran(exitCodes.ok, renderApply(Arr.flatten(applied)), [])
 		}
 		case "roles": {
 			const listed = yield* Effect.forEach(schemas, (schema) =>
-				Effect.mapError(roles(config, schema), refusedBy("roles"))
+				Effect.catchTag(roles(config, schema), "MigrateError", (error) =>
+					refused(new RolesStopped({ error }))
+				)
 			)
 			return ran(exitCodes.ok, Arr.flatten(listed), [])
 		}
 		case "uninstall": {
 			const dropped = yield* Effect.forEach(schemas, (schema) =>
-				Effect.mapError(uninstall(config, schema), refusedBy("uninstall"))
+				Effect.catchTag(uninstall(config, schema), "MigrateError", (error) =>
+					refused(new UninstallStopped({ error }))
+				)
 			)
 			return ran(
 				exitCodes.ok,
@@ -322,7 +367,9 @@ export const deployCommand = Effect.fn("deployCommand")(function* (
 		}
 		case "drift": {
 			const matched = yield* Effect.forEach(schemas, (schema) =>
-				Effect.mapError(drift(config, schema), refusedBy("drift"))
+				Effect.catchTag(drift(config, schema), "MigrateError", (error) =>
+					refused(new DriftStopped({ error }))
+				)
 			)
 			return ran(
 				exitCodes.ok,

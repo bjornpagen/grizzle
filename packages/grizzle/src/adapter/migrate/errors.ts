@@ -74,8 +74,9 @@ import type {
  *   failed file. Only a lost connection during COMMIT leaves the outcome unknown, and the ledger answers it: the file's
  *   row is inserted inside its own transaction, so the file committed exactly when its row exists.
  * - `grizzle roles` and `grizzle uninstall`: `uninstall`, the installation's roles or schemas could not be read, or
- *   the transaction that drops them was refused and rolled back whole, as PostgreSQL refuses DROP ROLE while anything of
- *   another database depends on a role (2BP01, its DETAIL naming the database). Nothing was dropped.
+ *   uninstall's transaction that drops them was refused and rolled back whole, as PostgreSQL refuses DROP ROLE while
+ *   anything of another database depends on a role (2BP01, its DETAIL naming the database). Nothing was dropped; roles
+ *   writes nothing at all.
  * - A deployment's database (adapter/migrate/database.ts): `database`, the cluster's databases or roles unread, a
  *   database standing under another locale than grizzle assumes, or a CREATE DATABASE, a slot's drop or a DROP DATABASE
  *   refused, which made or dropped nothing; `orphans`, the database dropped and the drop of its installations' roles
@@ -95,11 +96,12 @@ import type {
  *   replay that builds the snapshot beside the schema was refused, and the check changed nothing: it rolled back; or
  *   `proofs`, a drift check that found no drift whose proofs could not be recorded, the catalog the snapshot's.
  *
- * The stage says where the command stopped, and so what the database holds (MigrateOutcome); what the operator does
+ * The stage says where the command stopped, and so, by the command that stopped there, what the database holds (the
+ * outcome of cli/report.ts CommandRefused, by the stages of the reasons each command can raise); what the operator does
  * next follows from the reason itself (MigrateFix), since one stage stops for reasons whose fixes differ: a lost
  * connection and a damaged ledger both stop at `ledger`.
  */
-export type MigrateStage =
+type MigrateStage =
 	| "connect"
 	| "stack"
 	| "blocks"
@@ -127,50 +129,6 @@ export type MigrateStage =
 	| "database"
 	| "orphans"
 	| "adopt"
-
-/**
- * What ran before a stage stopped the command, as the report's outcome line says it: nothing at all, the files before
- * the failed one (a rerun resumes), every folder with a catalog that differs, every folder with no verdict, or every
- * folder with the catalog the snapshot's (`applied`, its proofs unrecorded).
- */
-export type MigrateOutcome =
-	| "nothingRan"
-	| "resumes"
-	| "drifted"
-	| "noVerdict"
-	| "applied"
-	| "databaseDropped"
-
-/** The outcome of each stage. */
-const stageOutcome: { readonly [S in MigrateStage]: MigrateOutcome } = {
-	connect: "nothingRan",
-	stack: "nothingRan",
-	blocks: "nothingRan",
-	advice: "nothingRan",
-	wal: "nothingRan",
-	owner: "nothingRan",
-	input: "nothingRan",
-	busy: "nothingRan",
-	ledger: "nothingRan",
-	edited: "nothingRan",
-	order: "nothingRan",
-	marker: "nothingRan",
-	decision: "nothingRan",
-	locks: "nothingRan",
-	statement: "resumes",
-	record: "resumes",
-	commit: "resumes",
-	credentials: "nothingRan",
-	signIn: "noVerdict",
-	replication: "noVerdict",
-	drift: "drifted",
-	unchecked: "noVerdict",
-	proofs: "applied",
-	uninstall: "nothingRan",
-	database: "nothingRan",
-	orphans: "databaseDropped",
-	adopt: "nothingRan"
-}
 
 /**
  * What the operator does about a reason, as the report's fix line says it (cli/refusals.ts migrateFix): a reason
@@ -1488,9 +1446,25 @@ export class DriftUnchecked extends Data.TaggedError("DriftUnchecked")<{
 	}
 }
 
-/** Why `grizzle migrate` or `grizzle drift` stopped. */
-export type MigrateReason =
-	| ConnectRefused
+/**
+ * Why a target of `grizzle migrate` or `grizzle drift` was refused before any session opened (apply.ts checkTargets):
+ * its snapshot or folders refused, its ledger's or proofs' statements or its logins' roles not compiled.
+ */
+export type TargetReason = InputRefused | LedgerUncompiled | SignInUnplanned
+
+/** Why a drift check refused a schema's catalog: drift found, or no verdict reached (apply.ts checkDrift). */
+export type DriftCheckReason = Drifted | DriftUnchecked
+
+/** Why an apply lock was not taken: the locks' or one lock's answer unread, or the lock another session's. */
+export type LockReason = LocksUnread | LockUnread | ApplyBusy
+
+/** Why `grizzle drift` stopped (apply.ts checkDriftOf). */
+export type DriftReason = ConnectRefused | TargetReason | DriftCheckReason
+
+/** Why `grizzle migrate` stopped (apply.ts applyMigrations). */
+export type ApplyReason =
+	| DriftReason
+	| LockReason
 	| SurveyFailed
 	| StackTooShallow
 	| BlockSizeMismatched
@@ -1500,20 +1474,14 @@ export type MigrateReason =
 	| RoleUnread
 	| OwnerUnread
 	| OwnedByAnother
-	| InputRefused
-	| LockUnread
-	| LocksUnread
-	| ApplyBusy
 	| WalLevelMinimal
 	| SignInRefused
 	| SignInUnalterable
 	| SignInTracked
-	| SignInUnplanned
 	| SignInUnread
 	| SignInUnconnected
 	| SignInFailed
 	| DecoderUnreplicated
-	| LedgerUncompiled
 	| LedgerUnread
 	| LedgerDamaged
 	| AppliedEdited
@@ -1530,19 +1498,35 @@ export type MigrateReason =
 	| RecordFailed
 	| FileCommitRefused
 	| FileCommitLost
-	| Drifted
-	| DriftUnchecked
 	| ProofsUnrecorded
-	| NamespaceUnread
-	| UninstallRefused
-	| DatabaseUnread
-	| DatabaseUnfit
-	| DatabaseRefused
-	| OrphansRefused
 	| OrphansUnadopted
 
+/** Why `grizzle roles` stopped (uninstall.ts installationRoles). */
+export type RolesReason = ConnectRefused | NamespaceUnread
+
+/** Why `grizzle uninstall` stopped (uninstall.ts uninstallTargets). */
+export type UninstallReason = ConnectRefused | LockReason | NamespaceUnread | UninstallRefused
+
+/** Why a deployment's database was not made (database.ts databaseEnsured). */
+export type EnsureReason = ConnectRefused | DatabaseUnread | DatabaseRefused | DatabaseUnfit
+
+/** Why a deployment's database was not copied (database.ts databaseCopied). */
+export type CopyReason = ConnectRefused | DatabaseRefused
+
+/** Why a deployment's database or its installations' roles were not dropped (database.ts databaseDropped). */
+export type DropReason = ConnectRefused | DatabaseUnread | DatabaseRefused | OrphansRefused
+
+/** Why a command over committed migrations or a deployment's database stopped: every reason of each. */
+export type MigrateReason =
+	| ApplyReason
+	| RolesReason
+	| UninstallReason
+	| EnsureReason
+	| CopyReason
+	| DropReason
+
 /** The stage each reason stops at. */
-const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
+const stageOf = {
 	ConnectRefused: "connect",
 	SurveyFailed: "owner",
 	StackTooShallow: "stack",
@@ -1593,7 +1577,10 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 	DatabaseRefused: "database",
 	OrphansRefused: "orphans",
 	OrphansUnadopted: "adopt"
-}
+} as const satisfies { readonly [Tag in MigrateReason["_tag"]]: MigrateStage }
+
+/** The stage a reason of R stops at. */
+export type StageOf<R extends MigrateReason> = (typeof stageOf)[R["_tag"]]
 
 /**
  * The fix of a reason holding `failure`: `refused`, the reason's own, where the server refused the statement; the
@@ -1760,20 +1747,22 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 }
 
 /**
- * `grizzle migrate` or `grizzle drift` stopped for `reason`, at the stage that reason stops at. An edit, marker or
- * decision refusal is located at its first edit, marker or loss; a reason that holds a failure of the server's carries
- * what the server said.
+ * A command over committed migrations or a deployment's database stopped for `reason`, one of the reasons R the command
+ * can raise, at the stage that reason stops at. An edit, marker or decision refusal is located at its first edit,
+ * marker or loss; a reason that holds a failure of the server's carries what the server said.
  */
-export class MigrateError extends Data.TaggedError("MigrateError")<{
-	readonly reason: MigrateReason
+export class MigrateError<R extends MigrateReason = MigrateReason> extends Data.TaggedError(
+	"MigrateError"
+)<{
+	readonly reason: R
 }> {
-	get stage(): MigrateStage {
-		return stageOf[this.reason._tag]
-	}
+	/** Why the command stopped, one of the reasons R it can raise. */
+	declare readonly reason: R
 
-	/** What the database holds now, by the stage the command stopped at. */
-	get outcome(): MigrateOutcome {
-		return stageOutcome[this.stage]
+	get stage(): StageOf<R> {
+		const reason: R = this.reason
+		const tag: R["_tag"] = reason._tag
+		return stageOf[tag]
 	}
 
 	/** What the operator does next, by the reason (MigrateFix). */
@@ -1783,7 +1772,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 
 	/** The PostgreSQL schema the failure concerns: none for a connection or the session's role. */
 	get schema(): string | undefined {
-		const reason = this.reason
+		const reason: MigrateReason = this.reason
 		switch (reason._tag) {
 			case "ConnectRefused":
 			case "SurveyFailed":
@@ -1842,7 +1831,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 
 	/** Where in the schema's migrations directory the failure is. */
 	get place(): MigrationPlace {
-		const reason = this.reason
+		const reason: MigrateReason = this.reason
 		switch (reason._tag) {
 			case "InputRefused": {
 				const refused: InputRefused = reason
@@ -1922,7 +1911,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 	 * reason that holds no failure of the server's.
 	 */
 	get server(): ServerReport {
-		const reason = this.reason
+		const reason: MigrateReason = this.reason
 		switch (reason._tag) {
 			case "SurveyFailed":
 			case "LocksUnread":
@@ -1989,5 +1978,6 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 	}
 }
 
-/** The MigrateError of `reason`. */
-export const stopped = (reason: MigrateReason): MigrateError => new MigrateError({ reason })
+/** The MigrateError of `reason`, typed by it. */
+export const stopped = <R extends MigrateReason>(reason: R): MigrateError<R> =>
+	new MigrateError({ reason })
