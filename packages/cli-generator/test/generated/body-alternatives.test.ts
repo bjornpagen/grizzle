@@ -97,8 +97,8 @@ export const bodyAlternatives = property.explore(cases, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
-			original: "\t\tif (Option.isSome(misplaced)) {",
-			replacement: "\t\tif (false) {",
+			original: "Arr.findFirst(Rec.toEntries(options.foreign[key]), ([, gave]) => gave)",
+			replacement: "Arr.findFirst(Rec.toEntries(options.foreign[key]), () => false)",
 			why: "A body flag of another alternative is dropped silently, so a part flag under the JSON default is sent where it is refused before any connection; the property fails."
 		},
 		{
