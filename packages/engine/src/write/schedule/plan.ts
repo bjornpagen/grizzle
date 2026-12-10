@@ -57,7 +57,6 @@ import {
 	inputGuarantees,
 	keyUniqueByEvidence,
 	outsideInput,
-	type RelationInput,
 	type RereadInput,
 	unproved,
 	type WriteInput
@@ -74,7 +73,6 @@ import {
 	type ChosenAction,
 	type ChosenTargets,
 	chosenIn,
-	differingOf,
 	type InPlace,
 	type KeyArbiter
 } from "#compiler/write/put/choose.ts"
@@ -119,19 +117,14 @@ export type ActionCheck = Exclude<PlannedCheck, { readonly kind: "outside" }>
  * or a put's insert half, an exact deletion with the stratum's additions it excepts (D EXCEPT A), a deletion whose
  * member is anchored on an occurrence of its relation with the anchor, a put's displacing deletion over the relation's
  * payload and its insert half with what it finds stored at a requested key (insert/statement.ts PutPayload), and the
- * in-place puts with what their choice proved (an upsert reads its slot's relation input). */
+ * in-place puts with what their choice proved. */
 type WriteOpStep =
 	| { readonly op: "insert"; readonly stamps: ReadonlyArray<Stamped> }
 	| { readonly op: "exactDelete"; readonly except: ReadonlyArray<WriteInput> }
 	| { readonly op: "anchoredDelete"; readonly anchor: DeleteAnchor }
 	| { readonly op: "displace"; readonly differing: NonEmptyReadonlyArray<LawField> }
 	| { readonly op: "putInsert"; readonly half: PutHalf }
-	| {
-			readonly op: "upsert"
-			readonly input: RelationInput
-			readonly inPlace: InPlace
-			readonly arbiter: KeyArbiter
-	  }
+	| { readonly op: "upsert"; readonly inPlace: InPlace; readonly arbiter: KeyArbiter }
 	| { readonly op: "updateFrom"; readonly inPlace: InPlace }
 	| {
 			readonly op: "replace"
@@ -493,8 +486,7 @@ const placedSteps = (
 }
 
 /** A placed action a stratum's admission admits (`sequentialSteps`): one every statement of which reads its input, a
- * relation parameter or a carrier, its prechecks before its every write; none whose upsert reads its slot's relation
- * input itself: its statements are placed as if the stratum admitted nothing. */
+ * relation parameter or a carrier, its prechecks before its every write. */
 type AdmittedAction = Extract<PlacedAction, { readonly kind: "reread" }>
 
 const admittedAction = (placed: PlacedAction): placed is AdmittedAction => {
@@ -503,11 +495,7 @@ const admittedAction = (placed: PlacedAction): placed is AdmittedAction => {
 	}
 	const { steps } = placed.draft
 	const first = steps.findIndex(isWriteStep)
-	return (
-		first >= 0 &&
-		steps.slice(first).every(isWriteStep) &&
-		!steps.some((step) => step.op === "upsert")
-	)
+	return first >= 0 && steps.slice(first).every(isWriteStep)
 }
 
 /** The statements of one action, in order; a put's by the target its choice chose for it (see `planWrite`). */
@@ -563,17 +551,18 @@ const claimedPrecheckOf = (action: ChosenAction): ReadonlyArray<DraftStep> => {
  * `unstored`): each other is a row the UPDATE wrote, which a proposal would only meet again at the arbiter. The pair's
  * proposes as its relation's insertion does (proposalOf).
  *
- * A form that writes in several statements, the DELETE-then-insert pair that displaces, a split, an owner's put that
- * updates in place, is admitted where its facts are checked (`checksOf`): its prechecks first, then its admission, one
+ * A form that writes in several statements, the displacing deletion and insert half of a range key or a move, a split, an
+ * owner's put that updates in place, is admitted where its facts are checked (`checksOf`): its prechecks first, then its admission, one
  * statement that fills the facts inside every check into a carrier, joined with every row a check reads to judge them,
  * which every write of the put then reads in its input's place (PlanStep `admit`, entry/precheck.ts
  * buildEntryAdmission). A write's row policy reads what the checks read, at the facts the admission read first, and
  * each write is joined through the carrier the admission filled, as the gate asks of every write after a statement
- * that first reads a fact (analysis/isolation/borrows.ts gateFaults). Unadmitted, the pair's DELETE was the first
- * statement to read the entry's filter's fact, through the policy it deletes under, and its insert read the input from
- * a carrier filled before the DELETE, joined with no row the call holds: the gate refused the insert (`unowned`),
- * wherever its precheck stood, since a precheck decides no row a statement makes. A form of one write keeps its
- * prechecks before it, as does a form whose writes re-read no membership (`rereadsMembership`).
+ * that first reads a fact (analysis/isolation/borrows.ts gateFaults). Unadmitted, its first write was the first
+ * statement to read the entry's filter's fact, through the policy it writes under, and its later writes read the input
+ * from a carrier filled before it, joined with no row the call holds: the gate refused them (`unowned`), wherever its
+ * precheck stood, since a precheck decides no row a statement makes. A form of one write, an upsert, an UPDATE ... FROM
+ * or an insert half alone, keeps its prechecks before it, as does a form whose writes re-read no membership
+ * (`rereadsMembership`).
  */
 /**
  * Whether a put of several writes is admitted (`putOps`): exactly where its writes re-read a membership, every check of
@@ -587,7 +576,6 @@ const rereadsMembership = (put: Extract<ChosenAction, { readonly op: "put" }>): 
 
 const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArray<DraftStep> => {
 	const { choice } = put
-	const relation = put.info.relation
 	/** The statements of a form of several writes, `writes`: its prechecks, its admission, then its writes, where it is
 	 * admitted; otherwise `checked`, its writes with its prechecks among them. */
 	const admitted = (
@@ -597,29 +585,19 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 		rereadsMembership(put) ? [...precheckOf(put), { op: "admit" }, ...writes] : checked
 	switch (choice.target) {
 		case "deleteThenInsert": {
-			const differing = differingOf(relation)
-			const insert = {
-				op: "putInsert",
-				half: "pair"
-			} as const
-			if (differing === undefined) {
-				return [...precheckOf(put), insert]
-			}
-			const displace = { op: "displace", differing } as const
+			const displace = { op: "displace", differing: choice.differing } as const
+			const insert = { op: "putInsert", half: "pair" } as const
 			return admitted([displace, insert], [displace, ...precheckOf(put), insert])
 		}
+		case "insertHalf":
+			return [...precheckOf(put), { op: "putInsert", half: "pair" }]
 		case "onConflictDoUpdate":
 			return [
-				...claimedPrecheckOf(put),
-				{
-					op: "upsert",
-					input: choice.slot.input,
-					inPlace: choice.inPlace,
-					arbiter: choice.arbiter
-				}
+				...precheckOf(put),
+				{ op: "upsert", inPlace: choice.inPlace, arbiter: choice.arbiter }
 			]
 		case "updateFrom":
-			return [...claimedPrecheckOf(put), { op: "updateFrom", inPlace: choice.inPlace }]
+			return [...precheckOf(put), { op: "updateFrom", inPlace: choice.inPlace }]
 		case "uniqueSplit": {
 			const displace = { op: "displace", differing: choice.moved } as const
 			const update = { op: "updateFrom", inPlace: choice.inPlace } as const

@@ -209,19 +209,18 @@ export const expectedOf = (uniques: Uniques, form: Form): Choice => {
 		return { target: "uniqueSplit", reason: "candidateKey" }
 	}
 	switch (form) {
-		case "replace":
-		case "replace beside an insert":
-		case "own facts beside a deletion":
-			return { target: "deleteThenInsert", reason: "unproved" }
 		case "own facts":
 		case "own facts as they stand":
 		case "own fact at a parameter key, a step":
 		case "own fact filtered to a parameter key, a step":
 		case "own fact after S's step":
 			return { target: "updateFrom", reason: "existingKeys" }
+		case "replace":
+		case "replace beside an insert":
+		case "own facts beside a deletion":
 		case "enumerated":
 		case "enumerated after an insert in an earlier stratum":
-			return { target: "onConflictDoUpdate", reason: "enumerated" }
+			return { target: "onConflictDoUpdate", reason: "scalarKey" }
 	}
 }
 

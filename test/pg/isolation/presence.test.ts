@@ -103,9 +103,9 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 		kills: [
 			{
 				file: "packages/engine/src/write/put/choose.ts",
-				original: '...(key.kind === "range" ? [key.range] : []),',
-				replacement: "",
-				why: "A range key's put compares its payload alone, so a pure set's put displaces nothing: a beacon's extended window meets the window it grows from at the key and is refused."
+				original: "\t\t\t\t\t\t\tdiffering: [arbiter.range, ...fields]\n",
+				replacement: "\t\t\t\t\t\t\tdiffering: fields\n",
+				why: "A range key's put compares its payload alone, never its range, so a pure set's put displaces nothing: a beacon's extended window meets the window it grows from at the key and is refused, or compares no field at all."
 			},
 			{
 				file: "packages/engine/src/write/delete/exact.ts",

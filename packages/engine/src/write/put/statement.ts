@@ -2,6 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	concatNonEmpty,
+	extendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -64,7 +65,6 @@ import {
 	keyGeneratedRead,
 	keyUniqueBy,
 	noSharedKey,
-	type RelationInput,
 	readInput,
 	sameKeyCte,
 	uncarriedKeyGenerations,
@@ -87,7 +87,7 @@ import {
 	writtenFields,
 	factHeading
 } from "#compiler/write/insert/statement.ts"
-import { buildProbe, ownRefusal, unseenAt } from "#compiler/write/insert/unique.ts"
+import { buildProbe, ownRefusal, unnormalized, unseenAt } from "#compiler/write/insert/unique.ts"
 import { installed, joinedAtKey } from "#compiler/write/probe.ts"
 import type { InPlace, KeyArbiter } from "#compiler/write/put/choose.ts"
 import { type RefusalArm, refusalGuard, refusalRank } from "#compiler/write/refusal.ts"
@@ -131,15 +131,17 @@ export type UpdateResult = {
  *
  * The put statements that update in place, on a mutable relation.
  *
- * The DELETE-then-insert pair is the displacing deletion (delete/) followed by the insert protocol as the put's insert
- * half (insert/); this module builds the two targets that replace the pair on a mutable relation. Each is one
+ * A put of a range key, or of the rows that move a unique value, is the displacing deletion (delete/) followed by the
+ * insert protocol as the put's insert half (insert/); this module builds the statements that update in place, every
+ * other put of an existing key (put/choose.ts). Each is one
  * statement in the write chain's form, the input CTE then the data-modifying CTE then an outer SELECT that casts every
  * column to its result text, and each returns complete facts, so the outcome's
  * deltas and counts are read and netted by fact identity:
  *
- * - ON CONFLICT DO UPDATE, an enumerated put. The input is the host-normalized relation parameter, a set
- *   unique on the key, so one INSERT never proposes two rows at one key (which PostgreSQL refuses with
- *   21000 for DO UPDATE):
+ * - ON CONFLICT DO UPDATE, a put of a scalar key from any input. Its INSERT never proposes two rows at one key (which
+ *   PostgreSQL refuses with 21000 for DO UPDATE): a relation parameter is host-normalized, a set unique on the key, a
+ *   member proved unique on it is, and any other is gated by the same-key check of the insert protocol, as the UPDATE
+ *   below is:
  *
  *     WITH "r1"(...) AS (SELECT ... FROM (SELECT pg_catalog.unnest($1::...[]) ...) AS "r0"),
  *     "r2" AS (INSERT INTO "s"."t" AS "r3" (k..., p...) SELECT ... FROM "r1" ORDER BY k...
@@ -166,8 +168,8 @@ export type UpdateResult = {
  *
  * No UPDATE assigns a key: the key is the arbiter and the match.
  *
- * The UPDATE reports a same-key pair within its input as the insert protocol does: the statement changes nothing, and
- * the outer SELECT's second arm returns the input's facts at that key with the marker c9 true, the key law, never an
+ * Each reports a same-key pair within its input as the insert protocol does: the statement changes nothing, and
+ * the outer SELECT's verdict arm returns the input's facts at that key with the marker c9 true, the key law, never an
  * abort. */
 export type PutStatement<T extends StatementText = UnprintedSql> =
 	| UpsertStatement<T>
@@ -207,10 +209,9 @@ interface PutSpec {
 	readonly inPlace: InPlace
 }
 
-/** An upsert's spec: its enumerated slot's relation input and the primary key compared for equality that is its ON
- * CONFLICT arbiter. Its insert arm probes the relation's unique objects besides the arbiter. */
+/** An upsert's spec: the primary key compared for equality that is its ON CONFLICT arbiter. Its insert arm probes the
+ * relation's unique objects besides the arbiter. */
 interface UpsertSpec extends PutSpec {
-	readonly input: RelationInput
 	readonly arbiter: KeyArbiter
 }
 
@@ -285,8 +286,7 @@ const putHead = (w: WriteContext, spec: PutSpec, at: string) => {
 
 /** The same-key check of an UPDATE ... FROM's input: the CTE `r4` of the least primary key two of its facts share, each
  * key field in its column of `keys`, so the witness never depends on the plan; none where the input is proved unique on
- * the key. An upsert's input is a relation parameter, normalized by the host (input.ts inputGuarantees), so it has none,
- * and only the update states one. */
+ * the key or normalized on it by the host, as a relation parameter is (input.ts inputGuarantees). */
 interface SameKeyCheck {
 	readonly r4: string
 	readonly keys: FieldColumns<string>
@@ -307,20 +307,23 @@ const sameKeyCheck = (
 }
 
 /** The second arm of a statement's verdict rows with a same-key check `check`: the input's facts at the key it holds, in
- * each of the verdict heading's groups of fact columns, then the marker true. Every column is an input value, so none is
+ * each of the verdict heading's groups of fact columns, between the verdict heading's columns before them, `before`, and
+ * after them, `after`, its own marker true among the latter. Every fact column is an input value, so none is
  * manufactured. */
 const sameKeyArm = (
 	w: WriteContext,
 	head: ReturnType<typeof putHead>,
 	check: SameKeyCheck,
-	groups: ReadonlyArray<FieldColumns<string>>
+	before: ReadonlyArray<Expr>,
+	groups: ReadonlyArray<FieldColumns<string>>,
+	after: ReadonlyArray<Expr>
 ): SetCore => {
 	const { r4 } = check
 	const r4Col = (f: LawField) => col(r4, check.keys.of(f))
-	const facts = groups.flatMap((group) => group.pairs.map((p) => target(head.requested(p.field))))
+	const facts = groups.flatMap((group) => group.pairs.map((p) => head.requested(p.field)))
 	return provedCore(
 		"keyed",
-		[...facts, target(lit.bool(true))],
+		[...before, ...facts, ...after].map((e) => target(e)),
 		[
 			join(
 				cteRef(head.r1),
@@ -454,8 +457,11 @@ export const buildUpsert = <T extends StatementText>(
 				w.names
 			)
 		}
-		/** The unique probe over the insert arm, after every other name: the input is enumerated, so
-		 * the host refused a pair within it at every object whose pairs are the host's. */
+		/** The input's same-key check: none where its input is proved or normalized unique on the key, as a relation
+		 * parameter's is. */
+		const check = sameKeyCheck(w, input, head)
+		/** The unique probe over the insert arm, after every other name: a relation parameter's host refused a pair within
+		 * it at every object whose pairs are the host's, and the probe finds every other pair within any other input. */
 		const probe = buildProbe(w, {
 			relation,
 			requested: {
@@ -463,7 +469,10 @@ export const buildUpsert = <T extends StatementText>(
 				arbiter: spec.relation.uniques.arbiter,
 				pairs: { kind: "none" }
 			},
-			checks: spec.relation.uniques.checks,
+			checks:
+				input.kind === "relation"
+					? spec.relation.uniques.checks
+					: unnormalized(spec.relation.uniques.checks),
 			input: r1,
 			inputs: head.inputs,
 			rows: "set",
@@ -472,7 +481,16 @@ export const buildUpsert = <T extends StatementText>(
 		if (probe !== undefined) {
 			appendAll(ctes, probe.ctes)
 		}
-		const cU = probe === undefined ? undefined : w.cx.supply.column(internal("unique marker"))
+		/** Each check stated beside the insert with the marker of its verdict rows: the probe's object, 0 where it
+		 * refuses nothing, and the same-key pair's. */
+		const unique =
+			probe === undefined
+				? undefined
+				: { probe, marker: w.cx.supply.column(internal("unique marker")) }
+		const paired =
+			check === undefined
+				? undefined
+				: { check, marker: w.cx.supply.column(internal("same-key marker")) }
 		const insert: Insert = {
 			kind: "insert",
 			with: { kind: "none" },
@@ -485,7 +503,10 @@ export const buildUpsert = <T extends StatementText>(
 					"keyed",
 					written.map((f) => target(inCol(f))),
 					[cteRef(r1)],
-					probe === undefined ? [] : [probe.gate()]
+					[
+						...(probe === undefined ? [] : [probe.gate()]),
+						...(check === undefined ? [] : [noSharedKey(check.r4)])
+					]
 				),
 				mapNonEmpty(pk, (f) => asc(inCol(f)))
 			),
@@ -558,20 +579,40 @@ export const buildUpsert = <T extends StatementText>(
 				heldColumn(col(alias, cH), col(alias, p.column), p.field.type, p.column)
 			)
 		]
-		if (probe === undefined || cU === undefined) {
-			return {
-				ast: {
-					...returnedRows("keyed", text(r2), [cteRef(r2)], []),
-					with: { kind: "ctes", recursive: false, ctes }
-				},
-				result,
-				role: "member",
-				needs: inputNeeds(input),
-				returning
-			}
+		const plain = {
+			ast: {
+				...returnedRows("keyed", text(r2), [cteRef(r2)], []),
+				with: { kind: "ctes", recursive: false, ctes }
+			},
+			result,
+			role: "member",
+			needs: inputNeeds(input),
+			returning
+		} as const
+		/** The refusal arms of each check stated, which read the verdict rows `rv`. */
+		const [first, ...rest]: ReadonlyArray<(rv: string) => NonEmptyReadonlyArray<RefusalArm>> = [
+			...(unique === undefined
+				? []
+				: [
+						(rv: string) =>
+							unique.probe.arms(col(rv, unique.marker), (f) => col(rv, returned.of(f)))
+					]),
+			...(paired === undefined
+				? []
+				: [(rv: string) => [sameKeyRefusal(spec, rv, paired.marker, returned.of)] as const])
+		]
+		if (first === undefined) {
+			return plain
 		}
+		const zero = lit.int(0, types.integer)
+		/** A verdict row's markers after its facts, each where its check is stated: the probe's object `object`, and
+		 * whether the row is the same-key pair. */
+		const markers = (object: Expr, pair: boolean): ReadonlyArray<Expr> => [
+			...(unique === undefined ? [] : [object]),
+			...(paired === undefined ? [] : [lit.bool(pair)])
+		]
 		/** The verdict rows: every fact the upsert made present, then the probe's refusal, the requested fact and its
-		 * branch. */
+		 * branch, then the same-key pair. */
 		const body: Select["body"] = unionAll("disjoint", [
 			provedCore(
 				"keyed",
@@ -579,31 +620,52 @@ export const buildUpsert = <T extends StatementText>(
 					targetAs(col(r2, cH), cH),
 					...returned.columns.map((c) => targetAs(col(r2, c), c)),
 					...old.columns.map((c) => targetAs(col(r2, c), c)),
-					targetAs(lit.int(0, types.integer), cU)
+					...(unique === undefined ? [] : [targetAs(zero, unique.marker)]),
+					...(paired === undefined ? [] : [targetAs(lit.bool(false), paired.marker)])
 				],
 				[cteRef(r2)],
 				[]
 			),
-			provedCore(
-				"keyed",
-				[
-					target(lit.bool(false)),
-					...all.map((f) => target(probe.refusalValue(f))),
-					...all.map((f) => target(probe.refusalValue(f))),
-					target(probe.object)
-				],
-				[cteRef(probe.refusal)],
-				[]
-			)
+			...(unique === undefined
+				? []
+				: [
+						provedCore(
+							"keyed",
+							[
+								lit.bool(false),
+								...all.map((f) => unique.probe.refusalValue(f)),
+								...all.map((f) => unique.probe.refusalValue(f)),
+								...markers(unique.probe.object, false)
+							].map((e) => target(e)),
+							[cteRef(unique.probe.refusal)],
+							[]
+						)
+					]),
+			...(paired === undefined
+				? []
+				: [
+						sameKeyArm(
+							w,
+							head,
+							paired.check,
+							[lit.bool(false)],
+							[returned, old],
+							markers(zero, true)
+						)
+					])
 		])
 		const ast = guardedPut(
 			w,
 			ctes,
 			body,
-			(rv) => probe.arms(col(rv, cU), (f) => col(rv, returned.of(f))),
+			(rv) =>
+				extendNonEmpty(
+					first(rv),
+					rest.flatMap((arms) => arms(rv))
+				),
 			text
 		)
-		return { ast, result, role: "member", needs: inputNeeds(input), returning }
+		return { ...plain, ast }
 	})
 }
 
@@ -688,7 +750,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 				[cteRef(r2)],
 				[]
 			),
-			sameKeyArm(w, head, check, [fresh, old])
+			sameKeyArm(w, head, check, [], [fresh, old], [lit.bool(true)])
 		])
 		const ast = guardedPut(w, ctes, body, (rv) => [sameKeyRefusal(spec, rv, c9, fresh.of)], text)
 		return { ast, result, ...shared }
@@ -959,7 +1021,7 @@ export const buildReplace = <T extends StatementText>(
 				[cteRef(both)],
 				[]
 			),
-			sameKeyArm(w, head, check, [fresh, old])
+			sameKeyArm(w, head, check, [], [fresh, old], [lit.bool(true)])
 		])
 		const ast = guardedPut(w, ctes, body, (rv) => [sameKeyRefusal(spec, rv, c9, fresh.of)], text)
 		return { ast, result, ...shared }

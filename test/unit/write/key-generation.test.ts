@@ -56,8 +56,7 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 		needs: {},
 		situations: [
 			"updateFrom (existingKeys)",
-			"deleteThenInsert (unproved)",
-			"onConflictDoUpdate (enumerated)",
+			"onConflictDoUpdate (scalarKey)",
 			"computed insert"
 		] satisfies ReadonlyArray<Reached<KeyFeature>>,
 		check:

@@ -1,7 +1,11 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	extendNonEmpty,
+	isNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
-import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
+import type { LawField } from "#compiler/ir/law.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { Action, PutAction } from "#compiler/ir/write.ts"
@@ -11,7 +15,6 @@ import {
 	type ActionInfo,
 	type Counterpart,
 	type MemberCheck,
-	type MemberSlot,
 	type OutsideWrite,
 	stratumIn,
 	type WriteFrontend
@@ -20,8 +23,11 @@ import { type FamilyAt, foldedPut } from "#compiler/write/frontend/schedule.ts"
 import { inPlaceOf, movingFields, payloadOf } from "#compiler/write/frontend/targets.ts"
 import { existingKeysProofOver } from "#compiler/write/put/proof.ts"
 
-/** Why a put is the DELETE-then-insert pair (see `choosePutTargets`). */
-type PairReason = "entry" | "immutable" | "pureSet" | "candidateKey" | "rangeKey" | "unproved"
+/** Why a put displaces occupants by deletion before its insert half (see `choosePutTargets`): a key holding a range,
+ * whose put removes every occupant of its scalars whose range overlaps its own, which no ON CONFLICT arbitrates, or a
+ * scalar key whose rows may move a unique value where a read-back reads the relation's delta, which a split would make
+ * in several statements. */
+type PairReason = "rangeKey" | "candidateKey"
 
 /** What an update in place may assume of its relation, proved where its choice is made: the payload its UPDATE sets,
  * every field outside the primary key, at least one (the relation is no pure set). */
@@ -33,21 +39,27 @@ export interface InPlace {
  * constraint it takes not (see `choosePutTargets`). */
 export type KeyArbiter = Extract<PrimaryKeyObject, { readonly kind: "key" }>
 
-/** The statement chosen for one put, with what it was proved over: an ON CONFLICT DO UPDATE of the enumerated slot it
- * reads or an UPDATE ... FROM, each in place; the split of a put whose rows may move a unique value (uniqueSplit); or the
- * DELETE-then-insert pair, for a reason. */
+/** The statement chosen for one put, with what it was proved over: the ON CONFLICT DO UPDATE of a scalar key, which
+ * updates in place every occupant its fact differs from and inserts every fact no row holds, or an UPDATE ... FROM, each
+ * in place; the insert half alone, for a put that sets no field over a stored row; the split of a put whose rows may
+ * move a unique value (uniqueSplit); or the displacing deletion and the insert half, for a reason, its deletion
+ * comparing each occupant at `differing` (write/delete/exact.ts). */
 export type PutChoice = {
 	readonly stratum: StratumAt
 	readonly action: number
 	readonly relation: StoredRelationName
 } & (
-	| { readonly target: "deleteThenInsert"; readonly reason: PairReason }
+	| {
+			readonly target: "deleteThenInsert"
+			readonly reason: PairReason
+			readonly differing: NonEmptyReadonlyArray<LawField>
+	  }
+	| { readonly target: "insertHalf"; readonly reason: "nothingSet" }
 	| {
 			readonly target: "onConflictDoUpdate"
-			readonly reason: "enumerated"
+			readonly reason: "scalarKey"
 			readonly inPlace: InPlace
 			readonly arbiter: KeyArbiter
-			readonly slot: MemberSlot
 	  }
 	| { readonly target: "updateFrom"; readonly reason: "existingKeys"; readonly inPlace: InPlace }
 	| {
@@ -95,24 +107,6 @@ export type OwnerPayload =
 	  }
 	| { readonly kind: "recount" }
 
-/**
- * The fields a stored occupant a put's fact collides with at the primary key may differ from it in, which the put's
- * displacing deletion compares (write/delete/exact.ts): a key's range, at which the fact collides with every occupant of
- * its scalars whose range overlaps its own, then the payload (`payloadOf`); none for a pure set keyed by scalars alone,
- * whose one colliding occupant is the fact itself, so its put displaces nothing.
- */
-export const differingOf = (
-	relation: RelationInfo
-): NonEmptyReadonlyArray<LawField> | undefined => {
-	const key = relation.primary
-	const payload = payloadOf(relation)
-	const fields = [
-		...(key.kind === "range" ? [key.range] : []),
-		...(payload.kind === "keyed" ? payload.fields : [])
-	]
-	return isNonEmpty(fields) ? fields : undefined
-}
-
 /** Whether a relation owns a family, whose count and ends grizzle draws on the owner's row. */
 const ownsFamily = (frontend: WriteFrontend, relation: string): boolean =>
 	frontend.laws.families.some((f) => f.owner.name === relation)
@@ -150,73 +144,66 @@ export interface ChosenTargets {
  * A put of a mutable relation that owns a family is ownerPut: an UPDATE ... FROM of the fields its
  * facts carry (`payloadOf`), none for an owner whose facts carry nothing outside its key, then the insert protocol's
  * put half for every fact no row holds, its counts at 0 and its ends at their starts (insert/statement.ts startOf).
- * Its families are left as they are, so it is never the pair, whose deletion of a stored owner would trip every
+ * Its families are left as they are, so it never deletes a stored owner, which would trip every
  * member's owner axis, whatever its key's kind, a WITHOUT OVERLAPS key included, through a role's query entry too: its
  * UPDATE sets only the entry's free head fields (frontend/targets.ts inPlaceOf), and its precheck runs before it, so a
- * fact outside the entry or at the key of a fact outside it is refused as the pair's is, before the UPDATE meets the
- * policy. Where its stratum's family additions write that payload with the counts and ends they recount
+ * fact outside the entry or at the key of a fact outside it is refused before the UPDATE meets the policy. Where its stratum's family additions write that payload with the counts and ends they recount
  * (frontend/schedule.ts FoldedPut), it has no UPDATE (`OwnerPayload` `recount`): its precheck and put half alone, the
  * put half comparing a stored row as the stratum found it. The front end refuses a put of an immutable owner.
  *
- * The pair's deletion displaces every occupant the put's fact collides with at the primary key and differs from
- * (`differingOf`, write/delete/exact.ts): at a scalar key the occupant at its key, at a key holding a range each occupant
- * of its scalars whose range overlaps its own, which the key's WITHOUT OVERLAPS refuses beside it, so a put of a range key
- * holds its fact over every point of its range, as a put of a scalar key holds its fact at its key.
+ * Every other put (the front end refuses a put of an immutable relation) never deletes the occupant at its fact's key to
+ * replace it: a put of an existing key is an UPDATE of the fields that differ, so a row whose indexed columns stay is
+ * updated in place, heap-only where its page has room, with no new index entry, no dead tuple of its key and no deferred
+ * reference to it checked again, and a put of a new key inserts. By its relation's primary key:
  *
- * Any other put lowers to the DELETE-then-insert pair (deleteThenInsert) when:
+ * - A scalar key: the one ON CONFLICT DO UPDATE (onConflictDoUpdate) whatever its input, an array, a relation parameter,
+ *   a described member or a carrier, and whatever it writes, its relation whole or a role's query entry. It updates in
+ *   place, at its arbiter, every occupant its fact differs from at a field it sets, inserts every fact no row holds, and
+ *   returns the occupant each row displaced (RETURNING old), so its rows are its Z-set change, both sides of the
+ *   relation's delta made by one statement. Through a query entry it sets only the entry's free head fields
+ *   (frontend/targets.ts inPlaceOf), those the role holds column UPDATE on, its precheck before it: a fact outside the
+ *   entry or at the key of an occupant outside it is refused before any write, and an occupant committed outside it after
+ *   the precheck meets the arbiter's row-security conflict check, as it would a DO SELECT's (PostgreSQL 19
+ *   nodeModifyTable.c ExecOnConflictUpdate, ExecOnConflictSelect). A put that sets no field, of a pure set or through an
+ *   entry fixing every field it carries, has no occupant to change: an occupant at its key equals its fact, so its insert
+ *   half alone (insertHalf) meets it as an exact repeat. Where existingKeysProof proves every row of a described put
+ *   carries a stored fact's key, in a stratum that deletes nothing of the relation, the put is an UPDATE ... FROM alone
+ *   (updateFrom), which tries no insert: an earlier deletion of a key in the same stratum would leave the UPDATE no row
+ *   to update, where the put's definition inserts its member (S' = (S \ D) ∪ A).
+ * - A key holding a range: its displacing deletion and its insert half (deleteThenInsert, rangeKey). Its key is an
+ *   exclusion constraint, which no ON CONFLICT DO UPDATE accepts as its arbiter (42P10 for the inferred form, and only DO
+ *   NOTHING by name), and its fact collides with each occupant of its scalars whose range overlaps its own, which the
+ *   key's WITHOUT OVERLAPS refuses beside it: the deletion removes every one that differs from it, at its range or a
+ *   field it carries (write/delete/exact.ts), so a put of a range key holds its fact over every point of its range.
  *
- * - it writes a role's query entry: its relation is under row security for the role, the
- *   displacing deletion removes only the occupants inside the entry, and an occupant outside it, which the role cannot
- *   see, is refused on the key's law at the submitted keys by the entry's precheck before the insert half, whose
- *   arbiter meets one committed after the precheck (insert/protocol.ts buildInsert). An
- *   UPDATE ... FROM would skip such a key, an ON CONFLICT DO UPDATE would raise 42501 where no insert half's witness
- *   explains it. The pair is
- *   lawful in passing: a plain foreign key into a relation with a field outside the referenced columns is DEFERRABLE
- *   INITIALLY DEFERRED, so deleting a referenced occupant before inserting its replacement breaks
- *   no reference before COMMIT, and a pure set's put displaces nothing. The pair updates nothing in place, so it never
- *   sets a head field the role holds no UPDATE on: a key field or a claim-fixed one (schema/entry.ts HeadStanding);
- * - its relation is immutable, the pinned default: no role holds UPDATE there;
- * - its relation is a mutable pure set, which has no payload for an update to set;
- * - its relation carries a non-deferrable UNIQUE constraint or index with a field outside the primary key, and the put
- *   would be updated in place: a declared candidate key, a key over a selected side, or a WITHOUT OVERLAPS or temporal
- *   uniqueness. Such an object is checked at
- *   each row of an UPDATE, so one statement that moves a unique value from one fact to another, such as two puts
- *   swapping two codes or two workers, raises 23505 although the final state is lawful, where the pair deletes every
- *   displaced occupant before inserting any replacement. The law model, not the declared keys alone, says which objects
- *   are installed. An object whose columns all lie in the primary key never conflicts on a swap of its values: two
- *   facts it could collide on share their primary key. A key over a selected side whose selection reads a field outside
- *   the primary key still reaches outside it, even when every field it compares lies in the key: at most one active
- *   Duty per worker, key(on(select(Duty, active), worker)) over the primary key (worker, task), meets the update that
- *   makes (w, 1) active while (w, 2), made inactive by the same statement, is still active. Only a row whose value
- *   differs at a payload field that decides such an object's value outside the key, one it reads or one a generated
- *   field it reads is computed from (`movingFields`), can move one, so the pair is
- *   that row's alone: where the key is scalars, the put is split by it (uniqueSplit), its displacing deletion removing
- *   each occupant whose such field differs from its fact's, then UPDATE ... FROM updating in place every occupant that
- *   stays, and the insert half inserting each fact no row holds, the moved rows' and the new keys'. A row that keeps its
- *   unique values takes no part in a swap, and a swap or a true collision lies among the moved rows, which the pair
- *   handles as it does any. Where existingKeysProof proves every row carries a stored fact's key and, from that same
- *   fact, every such field, a described put in a stratum that deletes nothing of the relation, no value moves and the
- *   put is the UPDATE ... FROM alone, a put of a test by its own name; a range key keeps the pair (candidateKey), and so
- *   does a put of a relation a read-back reads a delta of: the split's delta is its statements', the update's and the
- *   insert half's added rows, the displacing deletion's and the update's removed, and a read-back reads the rows of
- *   one statement (write/schedule/plan.ts ReadBackCrossesStatements), as the pair's added rows are its insert's;
- * - it is described and nothing below proves a better target;
- * - its relation's primary key contains a range field and the put would be an ON CONFLICT DO UPDATE: the key is an
- *   exclusion constraint, which no ON CONFLICT DO UPDATE accepts as its arbiter (42P10 for the inferred form, and only
- *   DO NOTHING by name). UPDATE ... FROM inserts nothing and stays admissible.
+ * A move: a relation carrying a non-deferrable UNIQUE constraint or index with a field outside the primary key, a
+ * declared candidate key, a key over a selected side, or a WITHOUT OVERLAPS or temporal uniqueness, checks it at each
+ * row of an UPDATE, so one statement that moves a unique value from one fact to another, such as two puts swapping two
+ * codes or two workers, raises 23505 although the final state is lawful. The law model, not the declared keys alone,
+ * says which objects are installed. An object whose columns all lie in the primary key never conflicts on a swap of its
+ * values: two facts it could collide on share their primary key. A key over a selected side whose selection reads a
+ * field outside the primary key still reaches outside it, even when every field it compares lies in the key: at most
+ * one active Duty per worker, key(on(select(Duty, active), worker)) over the primary key (worker, task), meets the
+ * update that makes (w, 1) active while (w, 2), made inactive by the same statement, is still active. Only a row whose
+ * value differs at a payload field that decides such an object's value outside the key, one it reads or one a generated
+ * field it reads is computed from (`movingFields`), can move one, and through a query entry such a field is a keyed
+ * head field the role holds no UPDATE on (schema/entry.ts HeadStanding). So a put whose rows may move one is split
+ * (uniqueSplit): its displacing deletion removes each occupant whose such field differs from its fact's, the move's own
+ * rows, deleted before any is inserted again, then UPDATE ... FROM updates in place every occupant that stays, and the
+ * insert half inserts each fact no row holds, the moved rows' and the new keys'. A row that keeps its unique values
+ * takes no part in a swap, and a swap or a true collision lies among the moved rows. Where existingKeysProof proves
+ * every row carries a stored fact's key and, from that same fact, every such field, a described put in a stratum that
+ * deletes nothing of the relation, no value moves. The split is the displacing deletion and the insert half alone
+ * (deleteThenInsert, candidateKey) where it sets no field, every field that may differ a moved one, and where a
+ * read-back reads the relation's delta: the split's delta is its statements', the update's and the insert half's added
+ * rows, and a read-back reads the rows of one statement (write/schedule/plan.ts ReadBackCrossesStatements), as the
+ * pair's added rows are its insert's.
  *
  * A put beside a deletion of its relation's facts in a scope whose keys its input lacks, a scoped replace, is no target
  * of its own: the deletion is its own statement, a keyed read of the scope (write/delete/exact.ts), and the put is the
- * statement the rules here choose, a pair or an upsert, so the replace reads the scope's rows and the input's keys,
+ * statement the rules here choose, so the replace reads the scope's rows and the input's keys,
  * O((|input| + |scope|) log n), never every row of the relation, which one MERGE whose WHEN NOT MATCHED BY SOURCE
- * absorbed the deletion read whole, PostgreSQL planning it as a FULL join.
- *
- * Otherwise, on a mutable relation:
- *
- * - ON CONFLICT DO UPDATE, for an enumerated put, an array;
- * - UPDATE ... FROM, for a described put that existingKeysProof proves reads only existing keys, when the
- *   stratum deletes nothing of the relation: an earlier deletion of a key in the same stratum would leave the UPDATE
- *   no row to update, where the put's definition inserts its member (S' = (S \ D) ∪ A). */
+ * absorbed the deletion read whole, PostgreSQL planning it as a FULL join. */
 export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 	const { ir } = frontend
 	const existingKeysProof = existingKeysProofOver(frontend)
@@ -238,8 +225,6 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 					const relation = info.relation
 					const place = { stratum: s, action: a, relation: action.relation }
 					const chosen = (choice: PutChoice): ChosenAction => Object.freeze({ ...action, choice })
-					const pair = (reason: PairReason): ChosenAction =>
-						chosen({ ...place, target: "deleteThenInsert", reason })
 					const payload = payloadOf(relation)
 					const others = stratum.actions.flatMap((b, j) =>
 						j !== a && b.relation === action.relation ? [{ index: j, action: b }] : []
@@ -262,7 +247,7 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 							? moved
 							: []
 					}
-					if (relation.mutable && ownsFamily(frontend, relation.name)) {
+					if (ownsFamily(frontend, relation.name)) {
 						const set = inPlaceOf(info.entry, payload)
 						const moved = movedOf(set)
 						return chosen({
@@ -291,46 +276,56 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 											: { kind: "inPlace", inPlace: Object.freeze({ payload: set }) }
 						})
 					}
-					if (info.entry.kind === "entry") {
-						return pair("entry")
+					const arbiter = relation.uniques.arbiter
+					const fields = payload.kind === "keyed" ? payload.fields : []
+					if (arbiter.kind === "range") {
+						return chosen({
+							...place,
+							target: "deleteThenInsert",
+							reason: "rangeKey",
+							differing: [arbiter.range, ...fields]
+						})
 					}
-					if (!relation.mutable) {
-						return pair("immutable")
-					}
-					if (payload.kind === "pureSet") {
-						return pair("pureSet")
-					}
-					const inPlace: InPlace = Object.freeze({ payload: payload.fields })
-					const primary = relation.uniques.arbiter
-					const moved = movedOf(inPlace.payload)
+					const set = inPlaceOf(info.entry, payload)
+					const moved = movedOf(fields)
 					if (isNonEmpty(moved)) {
-						return primary.kind === "key" && !deltaRead.has(action.relation)
-							? chosen({ ...place, target: "uniqueSplit", reason: "candidateKey", inPlace, moved })
-							: pair("candidateKey")
-					}
-					if (reads.kind === "slot") {
-						return primary.kind === "key"
+						return isNonEmpty(set) && !deltaRead.has(action.relation)
 							? chosen({
 									...place,
-									target: "onConflictDoUpdate",
-									reason: "enumerated",
-									inPlace,
-									arbiter: primary,
-									slot: reads.slot
+									target: "uniqueSplit",
+									reason: "candidateKey",
+									inPlace: Object.freeze({ payload: set }),
+									moved
 								})
-							: pair("rangeKey")
+							: chosen({
+									...place,
+									target: "deleteThenInsert",
+									reason: "candidateKey",
+									differing: extendNonEmpty(
+										moved,
+										set.filter((f) => !moved.includes(f))
+									)
+								})
 					}
-					if (
+					if (!isNonEmpty(set)) {
+						return chosen({ ...place, target: "insertHalf", reason: "nothingSet" })
+					}
+					const inPlace: InPlace = Object.freeze({ payload: set })
+					return reads.kind === "described" &&
 						deletions.length === 0 &&
 						existingKeysProof(
 							reads.node,
 							relation,
-							movingFields(relation, inPlace.payload).map((f) => f.name)
+							movingFields(relation, set).map((f) => f.name)
 						)
-					) {
-						return chosen({ ...place, target: "updateFrom", reason: "existingKeys", inPlace })
-					}
-					return pair("unproved")
+						? chosen({ ...place, target: "updateFrom", reason: "existingKeys", inPlace })
+						: chosen({
+								...place,
+								target: "onConflictDoUpdate",
+								reason: "scalarKey",
+								inPlace,
+								arbiter
+							})
 				})
 			)
 		})

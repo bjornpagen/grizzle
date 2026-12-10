@@ -16,7 +16,8 @@
  * since another call may change the row between the precheck that found it and the insert.
  *
  * The box: Visit(no, seq), insert-only and in no unit, which another role inserts, and Flag(flag, on), open in unit
- * Board, which another role updates and deletes; Note (a payload), Tag (a pure set) and Shelf (the owner of a counted
+ * Board, which another role updates and deletes; Note (a payload under a key holding a range, whose put is the pair:
+ * write/put/choose.ts), Tag (a pure set) and Shelf (the owner of a counted
  * family of Items), each open in unit Doc and written through an entry of its own over its facts at visit 0, or while
  * some flag is on, Flag read at no key of Board. A case puts one of the three through its entry, an array of facts or a
  * query of its own, its filter reading the visit or the flags: 12 cases.
@@ -25,7 +26,8 @@
  * of several writes, Note's pair and Shelf's owner's put, is then admitted once, before every write of it, and every
  * write of it reads the carrier its admission fills. Tag's put, one insert, is admitted nowhere, its precheck before it
  * as before. Over the visit, no borrow fault of any, the gate's among them, and no lock of Visit but its rows lock,
- * shared, for Shelf's insert, which reads the visit's absence beneath its NOT EXISTS of the shelf its policy holds: the
+ * shared, for Shelf's insert and Note's, which read the visit's absence beneath their NOT EXISTS of the row their policy
+ * holds, each proposing only the facts no stored row holds (write/insert/statement.ts proposalOf): the
  * precheck's membership is its refusal arm's condition, so each read of the visit reaches it positive, an immutable
  * fact at its whole key. Over the flags, every put is refused its read of Flag at its precheck, `key`, no statement
  * before it refused, and a put of several writes at its admission too.
@@ -149,8 +151,8 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 					assert.deepEqual(faults, [], `${at}: the put's borrow faults`)
 					assert.deepEqual(
 						Arr.filter(borrows, (b) => Str.startsWith("rows Visit|")(b)),
-						c.form === "owner" ? ["rows Visit|shared"] : [],
-						`${at}: the put's locks of Visit, its rows lock for the owner's insert alone, which reads the visit's absence beneath its NOT EXISTS of the shelf its policy holds; each other read of it, its precheck's among them, an immutable fact at its whole key`
+						admitted(c.form) ? ["rows Visit|shared"] : [],
+						`${at}: the put's locks of Visit, its rows lock for the insert of a put of several writes alone, the owner's and the range key's, which proposes only the facts no stored row holds and so reads the visit's absence beneath its NOT EXISTS of the stored row its policy holds; each other read of it, its precheck's among them, an immutable fact at its whole key`
 					)
 				} else {
 					const precheck = kinds.indexOf("check")
@@ -200,13 +202,6 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 				replacement:
 					"\tconst placed = read.placed.filter((p) => { const s = member.statements[p.statement]; return s !== undefined && makesRows(s) })\n",
 				why: "A precheck's reads judged by no borrow rule, as an observation's: the precheck's membership over the flags, at no key the call borrows Board at, passes unrefused, a row another call may update or delete between the precheck that found it and the insert, which then writes a fact the precheck passed under a flag no longer on."
-			},
-			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					"const makesRows = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes\n",
-				replacement: "const makesRows = (s: StatementFacts): boolean => s.writes.length > 0\n",
-				why: "A statement that only fills a carrier makes no rows, so the gate judges no fact the admission reads: the pair's DELETE is again the first statement that makes rows to read the entry's filter's fact, and the insert after it reads a carrier filled before it, joined with no row the call holds."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
@@ -394,14 +389,6 @@ export const aWholeKeyCountInAnEntrysFilterIsReadAsTheVisitsAbsenceIsServedWhere
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					'\tp.mode === "positive" && (p.seal.kind === "point" || p.seal.kind === "counted")\n',
-				replacement:
-					'\tp.seal.kind === "point"\n\t\t? p.mode === "positive" || p.mode === "counted"\n\t\t: p.mode === "positive" && p.seal.kind === "counted"\n',
-				why: "A whole-key count read as an immutable fact, as before the counted-drop: the gate judges it, so Note's pair, whose filter reads the visit only counted, joined with no write by it, is refused at its DELETE (`unjoined`, `unowned`) and its insert (`unowned`) after its admission, under no lock of the visit."
-			},
-			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: "\t\tconst owner = family ?? grouped()\n",
 				replacement: "\t\tconst owner = family\n",
 				why: "A read outside every unit that the gate does not judge takes no rows lock: the visit's count and its absence are refused `absence` at each statement that reads them, the admission first, Shelf's insert's negated read among them."
@@ -495,15 +482,7 @@ export const aChangeOfAnEntrysPutAndAnotherEntrysInsertIsAdmittedOnceEachWriteRe
 			name: "in either order the change admitted once after every precheck, admitting Note's put and Tag's insert; each of Note's writes after it reading Note's carrier, Tag's insert reading Tag's; no borrow fault"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original: '\t\t\t\treturn r?.read.mode === "positive" && feeds(r.feeds)\n',
-				replacement:
-					'\t\t\t\treturn r?.read.mode === "positive" && r.read.probes.length === 0 && feeds(r.feeds)\n',
-				why: "A read under two negations joins nothing: each carrier the admission fills is joined with its own action's visit alone, not the other's its universal reads, and the gate refuses the writes after it `unowned`, so the change is refused though every carrier is filled where every action's facts are inside."
-			}
-		]
+		kills: []
 	})
 
 /**

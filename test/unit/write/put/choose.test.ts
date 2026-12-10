@@ -8,16 +8,19 @@
  *   lawful final state, and so the rows whose d differs take the pair while the rest update in place; a put of R's own
  *   facts as they stand, its d read from the fact at its key, moves none and is an UPDATE ... FROM (existingKeys).
  * - A put of a relation parameter beside the deletion `R where d = $scope and (b, c) not in the parameter`, a scoped
- *   replace, is the pair (unproved), beside its deletion's own statement, alone or beside an insert into R: no target
- *   absorbs the deletion, which reads the scope by its key where one MERGE read R whole.
+ *   replace, is the ON CONFLICT DO UPDATE (scalarKey), beside its deletion's own statement, alone or beside an insert
+ *   into R: no target absorbs the deletion, which reads the scope by its key where one MERGE read R whole.
  * - A put of R's own facts, each key a stored fact's, is an UPDATE ... FROM (existingKeys) when the stratum deletes
- *   nothing of R, and the pair (unproved) beside a deletion, whose key the UPDATE would leave no row to update. So is a
+ *   nothing of R, and the ON CONFLICT DO UPDATE (scalarKey) beside a deletion, whose key the UPDATE would leave no row
+ *   to update. So is a
  *   put of R's fact at a parameter key joined with S's, which the navigation reads a step a relation (ir/rel.ts Step):
  *   R's step reading R at the key its region fixes to the parameters, under a filter fixing R's key to them with each
  *   row found at the parameters, or at the columns S's step bound before it, the key each row carries being a stored
  *   fact of R's (write/put/proof.ts existingKeysProofOver).
- * - An enumerated put is an ON CONFLICT DO UPDATE (enumerated), alone or after an insert into R in an earlier stratum:
- *   it returns every occupant it displaces (RETURNING old), which the netting of the strata reads.
+ * - Any other put of a scalar key is an ON CONFLICT DO UPDATE (scalarKey), an enumerated one alone or after an insert
+ *   into R in an earlier stratum: it updates in place every occupant its fact differs from and returns it (RETURNING
+ *   old), which the netting of the strata reads, and inserts every fact no row holds; never a DELETE of an occupant at
+ *   its key.
  *
  * And what its statement reads its input as: an enumerated put's facts are distinct and unique at R's key by the codec's
  * normalization, and a put of R's own facts is unique at R's key by the key its member proves, so neither statement
@@ -54,9 +57,8 @@ export const aPutsStatementIsTheOneItsRelationsUniqueObjectsAndItsStratumsOtherA
 		needs: {},
 		situations: [
 			"uniqueSplit (candidateKey)",
-			"deleteThenInsert (unproved)",
 			"updateFrom (existingKeys)",
-			"onConflictDoUpdate (enumerated)"
+			"onConflictDoUpdate (scalarKey)"
 		] satisfies ReadonlyArray<Reached<ChoiceFeature>>,
 		check:
 			(_, c: Case<ChoiceFeature>) =>
@@ -110,9 +112,8 @@ export const aPutsStatementIsTheOneItsRelationsUniqueObjectsAndItsStratumsOtherA
 		kills: [
 			{
 				file: "packages/engine/src/write/put/choose.ts",
-				original:
-					'\t\t\t\t\t\treturn primary.kind === "key" && !deltaRead.has(action.relation)\n\t\t\t\t\t\t\t? chosen({ ...place, target: "uniqueSplit", reason: "candidateKey", inPlace, moved })\n\t\t\t\t\t\t\t: pair("candidateKey")\n',
-				replacement: '\t\t\t\t\t\treturn pair("candidateKey")\n',
+				original: "\t\t\t\t\t\treturn isNonEmpty(set) && !deltaRead.has(action.relation)\n",
+				replacement: "\t\t\t\t\t\treturn false\n",
 				why: "Every row of a put that may move a value of a unique object outside the key routed through the pair (candidateKey), where only the rows whose value differs need it: every unchanged row deleted and inserted again, a dead tuple and a new entry in every index, and every deferred reference to it checked again."
 			},
 			{
@@ -127,19 +128,19 @@ export const aPutsStatementIsTheOneItsRelationsUniqueObjectsAndItsStratumsOtherA
 				file: "packages/engine/src/write/put/proof.ts",
 				original: '\t\t\tcase "Step":\n\t\t\t\treturn yield question(node.input, keyed)\n',
 				replacement: '\t\t\tcase "Step":\n\t\t\t\treturn false\n',
-				why: "A navigation's step is opaque to the existing-keys proof: a put of R's fact at a parameter key joined with S's is the pair (unproved)."
+				why: "A navigation's step is opaque to the existing-keys proof: a put of R's fact at a parameter key joined with S's is the upsert, which tries an insert of each fact its UPDATE ... FROM never would."
 			},
 			{
 				file: "packages/engine/src/write/put/proof.ts",
 				original: "\t\tconst keyed = asFixedColumns(node, q.values, fixed)\n",
 				replacement: "\t\tconst keyed = q.values\n",
-				why: "A column the physical analysis fixes to a parameter stands for nothing in the proof: a put of R's fact under a filter fixing its key to the parameters is the pair (unproved)."
+				why: "A column the physical analysis fixes to a parameter stands for nothing in the proof: a put of R's fact under a filter fixing its key to the parameters is the upsert, not the UPDATE ... FROM."
 			},
 			{
 				file: "packages/engine/src/write/put/proof.ts",
 				original: '\t\t\t\t\t\touter: { kind: "outer", node: node.id, column: v.name }\n',
 				replacement: '\t\t\t\t\t\touter: { kind: "outer", node: node.id, column: "" }\n',
-				why: "A step that reads R at the columns S's step bound names no column of the region the proof asks of: a put of R's fact after S's step is the pair (unproved)."
+				why: "A step that reads R at the columns S's step bound names no column of the region the proof asks of: a put of R's fact after S's step is the upsert, not the UPDATE ... FROM."
 			}
 		]
 	})

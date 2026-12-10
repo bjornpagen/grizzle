@@ -139,8 +139,10 @@ export type PutPayload = "settled" | "recount"
 /**
  * A put's insert half, by its put's target (write/schedule/plan.ts putOps), each with what it proposes (`Proposal`) and
  * what it finds stored at a requested key (`PutPayload`):
- * - `pair`: the DELETE-then-insert pair's, proposing as its relation's insertion does (`proposalOf`), its deletion having
- *   left at each key only an occupant equal to its fact (`settled`);
+ * - `pair`: the half after a displacing deletion, of a range key or a move, or alone, of a put that sets no field,
+ *   proposing as its relation's insertion does (`proposalOf`), its deletion having left at each key only an occupant
+ *   equal to its fact, or every occupant at its key equal to it, its every field the key's or one its entry fixes
+ *   (`settled`);
  * - `unstored`: the half of a put whose UPDATE ... FROM wrote every stored occupant it keeps, a split's and an owner's,
  *   proposing only the facts no stored row holds, each other a row its UPDATE wrote (`settled`);
  * - `recount`: an owner's whose stratum's family additions write its payload after it, proposing only the facts no

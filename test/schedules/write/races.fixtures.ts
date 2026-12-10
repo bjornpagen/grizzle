@@ -984,9 +984,8 @@ export const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	"put target onConflictDoUpdate",
 	"put target updateFrom",
 	"put target uniqueSplit",
+	"put target insertHalf",
 	"pair reason rangeKey",
-	"pair reason pureSet",
-	"pair reason unproved",
 	"grizzle accepted",
 	"grizzle unchanged",
 	"grizzle refused",
@@ -1160,8 +1159,8 @@ export const runRace = (
 								(choice): ReadonlyArray<RaceFeature> =>
 									choice.target === "deleteThenInsert"
 										? [`pair reason ${choice.reason}`]
-										: choice.target === "uniqueSplit"
-											? ["put target uniqueSplit"]
+										: choice.target === "uniqueSplit" || choice.target === "insertHalf"
+											? [`put target ${choice.target}`]
 											: []
 							),
 							...putTargetsOf(change)

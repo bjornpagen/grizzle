@@ -4,7 +4,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { drawn, int4, natural } from "#compiler/public/fields.ts"
+import { drawn, int4, natural, range } from "#compiler/public/fields.ts"
 import { query } from "#compiler/public/query.ts"
 import {
 	type AnySchema,
@@ -40,9 +40,14 @@ const Visit = relation("Visit", { no: int4, seq: int4 }, ["no"])
  * refused (core/certificate.ts BorrowFault `key`). */
 const Flag = relation("Flag", { flag: int4, on: int4 }, ["flag"])
 
-/** A note, open in unit Doc, its author its payload: its put displaces the occupant of its key whose author differs,
- * then inserts (write/put/choose.ts, a put through a query entry is the pair). */
-const Note = relation("Note", { doc: int4, no: int4, author: Name }, ["doc", "no"])
+/** A note, open in unit Doc, over the range of lines it holds, its author its payload, keyed by its doc, its no and its
+ * lines, no two ranges of a note overlapping: its put displaces each occupant of its scalars whose lines overlap its
+ * own and differs from it, then inserts (write/put/choose.ts, a put of a key holding a range is the pair). */
+const Note = relation("Note", { doc: int4, no: int4, lines: range(int4), author: Name }, [
+	"doc",
+	"no",
+	"lines"
+])
 
 /** A tag, open in unit Doc, a pure set: its put displaces nothing and inserts alone. */
 const Tag = relation("Tag", { doc: int4, no: int4 }, ["doc", "no"])
@@ -57,7 +62,7 @@ const Item = relation("Item", { doc: int4, item: int4 }, ["doc", "item"])
 /** Who calls: the doc a claimed writer's claims bind where its visit is recorded (claimedOf). */
 const Session = context.claims("Session", { doc: int4 })
 
-/** The form a case puts: a payload's pair, which displaces then inserts; a pure set's, which inserts alone; an owner's,
+/** The form a case puts: a range key's pair, which displaces then inserts; a pure set's, which inserts alone; an owner's,
  * which updates in place then inserts. */
 type Form = "displacing" | "pure set" | "owner"
 
@@ -187,9 +192,12 @@ const entryValueOf = (base: AnySchema, form: Form, reads: Reads): EntryValue => 
 		case "displacing":
 			return queryOver(base).rule((r: RuleValue) => {
 				const n = varsOver(Note, "note")
-				return filtered(r.match(Note, { doc: n["doc"], no: n["no"], author: n["author"] })).find({
+				return filtered(
+					r.match(Note, { doc: n["doc"], no: n["no"], lines: n["lines"], author: n["author"] })
+				).find({
 					doc: n["doc"],
 					no: n["no"],
+					lines: n["lines"],
 					author: n["author"]
 				})
 			})
@@ -323,6 +331,7 @@ export const compiledOf = (c: Drawn): Compiled => {
 						r.find({
 							doc: r.param("doc", int4),
 							no: r.param("no", int4),
+							lines: r.param("lines", range(int4)),
 							author: r.param("author", Name)
 						})
 					)
@@ -402,9 +411,9 @@ export const ownOf = (field: OwnField): Compiled => {
 	const notes = queryOver(base).rule((r: RuleValue) => {
 		const n = varsOver(Note, "note")
 		return r
-			.match(Note, { doc: n["doc"], no: n["no"], author: n["author"] })
+			.match(Note, { doc: n["doc"], no: n["no"], lines: n["lines"], author: n["author"] })
 			.match(Visit, { no: n[field] })
-			.find({ doc: n["doc"], no: n["no"], author: n["author"] })
+			.find({ doc: n["doc"], no: n["no"], lines: n["lines"], author: n["author"] })
 	})
 	const writer = writerOf(base, { Notes: notes })
 	const target = defined(writer.relations["Notes"], "the writer's Notes")

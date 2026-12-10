@@ -163,8 +163,9 @@ export const anInsertOrAPutInPlaceRacingADirectWriterAtACandidateKeyInsideItsPri
 			},
 			{
 				file: "packages/engine/src/write/put/statement.ts",
-				original: "\t\t\tchecks: spec.relation.uniques.checks,\n",
-				replacement: "\t\t\tchecks: [],\n",
+				original:
+					"\t\t\t\t\t? spec.relation.uniques.checks\n\t\t\t\t\t: unnormalized(spec.relation.uniques.checks),\n",
+				replacement: "\t\t\t\t\t? []\n\t\t\t\t\t: [],\n",
 				why: "A put in place probes no unique object besides its arbiter while its result still names col unseen: a put after an initial seat at its col in another row meets PostgreSQL's 23505 there with no other session, an UnseenOccupant no concurrent commit explains."
 			}
 		]

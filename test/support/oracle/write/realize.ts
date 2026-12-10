@@ -78,7 +78,6 @@ import {
 	type WriteStatement,
 	type StatementWriting
 } from "#compiler/write/insert/statement.ts"
-import { differingOf } from "#compiler/write/put/choose.ts"
 import { buildReplace, buildUpdateFrom, type PutStatement } from "#compiler/write/put/statement.ts"
 import { breachGuard } from "#compiler/write/refusal.ts"
 
@@ -370,8 +369,15 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 							statement(buildUpdateFrom(w, { relation, input, inPlace: { payload: set } }))
 						}
 					} else {
-						const differing = differingOf(relation)
-						if (differing !== undefined) {
+						/** The conservative put is the displacing deletion and the insert half: every occupant at the fact's key
+						 * that differs from it, at its key's range or its payload, deleted first; none for a pure set keyed by
+						 * scalars alone, whose one occupant at a fact's key is the fact. */
+						const key = relation.primary
+						const differing = [
+							...(key.kind === "range" ? [key.range] : []),
+							...(payload.kind === "keyed" ? payload.fields : [])
+						]
+						if (isNonEmpty(differing)) {
 							statement(buildDisplacingDelete(w, { relation, input, differing }))
 						}
 						precheck()

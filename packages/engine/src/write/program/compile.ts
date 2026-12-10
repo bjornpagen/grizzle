@@ -1969,12 +1969,7 @@ const buildWriteOp = <T extends StatementText>(
 		case "putInsert":
 			return buildInsert(w, { relation, input, of: "put", half: step.half })
 		case "upsert":
-			return buildUpsert(w, {
-				relation,
-				input: step.input,
-				inPlace: step.inPlace,
-				arbiter: step.arbiter
-			})
+			return buildUpsert(w, { relation, input, inPlace: step.inPlace, arbiter: step.arbiter })
 		case "updateFrom":
 			return buildUpdateFrom(w, { relation, input, inPlace: step.inPlace })
 		case "replace":

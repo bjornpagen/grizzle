@@ -151,7 +151,7 @@ export const writeSituations = [
 	"read added",
 	"read removed",
 	"read state",
-	"put target deleteThenInsert",
+	"put target insertHalf",
 	"put target onConflictDoUpdate",
 	"put target updateFrom",
 	"outcome accepted",

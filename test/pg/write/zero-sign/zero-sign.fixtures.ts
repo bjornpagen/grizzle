@@ -195,7 +195,6 @@ export const features: Arr.NonEmptyReadonlyArray<Feature> = [
 	]),
 	"put target onConflictDoUpdate",
 	"put target updateFrom",
-	"put target deleteThenInsert",
 	"two zero keys refused as one key"
 ]
 

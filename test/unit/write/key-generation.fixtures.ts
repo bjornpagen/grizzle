@@ -120,16 +120,15 @@ export type KeyFeature = `${PutChoice["target"]} (${PutChoice["reason"]})` | "co
  * The statement a put of a form lowers to under a key generation, restated from write/put/choose.ts's rules as they
  * read a key of written fields (test/unit/write/put/choose.fixtures.ts expectedOf): R's own facts are an UPDATE ... FROM,
  * their key proved a stored fact's through the fields its generation reads, unless a deletion beside them leaves the
- * UPDATE no row; an enumerated put is ON CONFLICT DO UPDATE.
+ * UPDATE no row, which, like an enumerated put, is ON CONFLICT DO UPDATE.
  */
 export const expectedOf = (form: Exclude<Form, "computed insert">): Choice => {
 	switch (form) {
 		case "own facts":
 			return { target: "updateFrom", reason: "existingKeys" }
 		case "own facts beside a deletion":
-			return { target: "deleteThenInsert", reason: "unproved" }
 		case "enumerated":
-			return { target: "onConflictDoUpdate", reason: "enumerated" }
+			return { target: "onConflictDoUpdate", reason: "scalarKey" }
 	}
 }
 
