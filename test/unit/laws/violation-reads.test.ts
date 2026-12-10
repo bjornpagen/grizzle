@@ -165,13 +165,6 @@ export const aRulesCheckOverEveryRowReadsEachStoredTableNeverAViewInOneChainOfLo
 				why: "A rule's check is its violation query lowered by the oracle baseline again, each definition a query of its own joined to the level that reads it by PostgreSQL's estimates, as follow-up 4's binding-fit checks were; it fails the first box by its loose joins."
 			},
 			{
-				file: "packages/engine/src/physical/ddl/rules.ts",
-				original:
-					'\t\t\t\tnavigateQuery(\n\t\t\t\t\tquery,\n\t\t\t\t\tloc,\n\t\t\t\t\tcolumns,\n\t\t\t\t\t{ kind: "perStatement", extent },\n\t\t\t\t\tnew Navigation(b.model.theory.regionFacts)\n\t\t\t\t),\n',
-				replacement: "\t\t\t\tquery,\n",
-				why: "The judge reads its queries as written, a join of every relation a probe reads, which PostgreSQL may plan as a product it filters; it fails the first box by its loose joins."
-			},
-			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",
 				original:
 					"\t\t\t\t\t\t: readAt(env, source, equalities, (node, at) => cx.sourceAs(node, at, true))\n",
@@ -362,6 +355,13 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 		box: "a key of Known(doc, kind, base), a check of its base, or a selection of it or Either, one rule over a query of two over Op and Item, contained in Two's at kind 1, of two rules over ops = Op ⋈ Item ⋈ Item, the first fixing kind at 1, or a selection of Known contained in One's at kind 1, ops read once at kind 1, Known = Op ⋈ Item ⋈ Item, Op and Item immutable and keyed by their document first, so the rule is unit-local",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original:
+					'\t\t\t\tnavigateQuery(\n\t\t\t\t\tquery,\n\t\t\t\t\tloc,\n\t\t\t\t\tcolumns,\n\t\t\t\t\t{ kind: "perStatement", extent },\n\t\t\t\t\tnew Navigation(b.model.theory.regionFacts)\n\t\t\t\t),\n',
+				replacement: "\t\t\t\tquery,\n",
+				why: "The judge reads its queries as written (physical/ddl/rules.ts lowerJudged), a join of every relation a probe reads, which PostgreSQL may plan as a product it filters; it fails the containments' cases by their judged statements' loose joins."
+			},
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original: "\t\tconst query = navigateQuery(inside.query, loc, columns, sharing, interned)",
