@@ -36,8 +36,8 @@ export const generatedKeys = boxAgreement(finite(word(generatedKeysBox)), {
 		{
 			file: "packages/engine/src/types/evidence/evidence.ts",
 			original: "\t: true extends ReadsFloat<Reads, H>\n",
-			replacement: "\t: false extends ReadsFloat<Reads, H>\n",
-			why: "The types take a generation reading a float as determined by it (types/evidence/evidence.ts GenerationOver), so the float pinned is at most one row to the types and many to the engine; the program fails."
+			replacement: "\t: true extends never\n",
+			why: "The types take a generation reading a float as determined by it (types/evidence/evidence.ts GenerationOver asks nothing of its reads' floats), so the float pinned is at most one row to the types and many to the engine; the program fails."
 		}
 	]
 })

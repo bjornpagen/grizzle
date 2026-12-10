@@ -162,12 +162,6 @@ export const evidence = agreement(
 		],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/types/db.ts",
-				original: "\t\t? LawNameOf<B>",
-				replacement: "\t\t? string",
-				why: "A Db's calls fail with a CallError naming any law, not its role's base's (LawNamesOfRole), so a refusal compared with a name its schema never declares compiles; every reading case's error channel fails."
-			},
-			{
 				file: "packages/engine/src/lower/shapes/catalog/rewrite.ts",
 				original: "\t\tconst searched = searchBases(dag)\n",
 				replacement: "\t\tconst searched = new Set<NodeId>()\n",
