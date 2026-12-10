@@ -117,7 +117,9 @@ export const guardedSteps: ChildWork<{ readonly dir: string; readonly k: number 
 			)
 			const directory = defined(resolved.schemas[0], "the configured schema").directory
 			const text = yield* fs.readFileString(`${directory}/${servedPath("server")}`)
-			const file = Result.getOrThrow(served<typeof server>(trustedJson<unknown>(text), "server"))
+			const file = Result.getOrThrow(
+				served<typeof server, "transaction">(trustedJson<unknown>(text), "server", "transaction")
+			)
 			const [, built] = yield* counts.sites(
 				servedSourcedLayer(offlineDecoders, {
 					...offlineConnection,

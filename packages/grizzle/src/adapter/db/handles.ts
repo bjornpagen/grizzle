@@ -153,7 +153,7 @@ const statedAt = (
 	params: ParamValues
 ): Effect.Effect<ParamValues> => {
 	switch (clock.kind) {
-		case "database":
+		case "transaction":
 			return Effect.succeed(params)
 		case "moved":
 			return Arr.some(declared, (param) => param.name === clockInstantName)

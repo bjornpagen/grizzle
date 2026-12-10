@@ -258,7 +258,12 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 					Arr.map(
 						entries,
 						(e) =>
-							[e.login, Result.getOrThrow(servedLogin<AnyLogin>(jsonOf(e.text), e.login))] as const
+							[
+								e.login,
+								Result.getOrThrow(
+									servedLogin<AnyLogin, "transaction">(jsonOf(e.text), e.login, "transaction")
+								)
+							] as const
 					)
 				)
 				const snapshot = jsonOf(runtime)

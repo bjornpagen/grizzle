@@ -17,7 +17,7 @@ import {
 	realizedLogin
 } from "#adapter/served/planned.ts"
 import { served } from "#adapter/served/served.ts"
-import type { ServedLogin } from "#adapter/types/layer.ts"
+import type { ServedClock, ServedLogin } from "#adapter/types/layer.ts"
 import {
 	type AnyLogin,
 	type AnyWorkload,
@@ -103,11 +103,11 @@ export interface ServedCompiler {
 	readonly compileServed: <L extends AnyLogin>(
 		login: L,
 		workloads: ReadonlyArray<AnyWorkload>
-	) => Effect.Effect<ServedLogin<L>, ServedRefusal>
+	) => Effect.Effect<ServedLogin<L, "transaction">, ServedRefusal>
 	readonly compileServedMoved: <L extends AnyLogin>(
 		login: L,
 		workloads: ReadonlyArray<AnyWorkload>
-	) => Effect.Effect<ServedLogin<L>, ServedRefusal>
+	) => Effect.Effect<ServedLogin<L, "moved">, ServedRefusal>
 	readonly plannedQueriesOf: (
 		workloads: ReadonlyArray<AnyWorkload>
 	) => Effect.Effect<PlannedLogin, ServedRefusal>
@@ -131,6 +131,12 @@ export type StatementsLogin = ReadonlyMap<
 	string,
 	ReadonlyMap<string, ReadonlyArray<CallStatements>>
 >
+
+/** The compile's clock of a served login's clock (ServedClock): what each reading of the database's clock counts from. */
+const clockSources: { readonly [C in ServedClock]: ClockSource } = {
+	transaction: transactionClock,
+	moved: movedClock
+}
 
 /**
  * The compiles of `login` under `snapshot` (ServedCompiler): `login` owned over its base once, where its first compile
@@ -167,23 +173,23 @@ export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompil
 				Effect.flatMap((c) => c.compiled(parsed.value, clock))
 			)
 		})
-	const servedLogin = <L extends AnyLogin>(
+	const servedLogin = <L extends AnyLogin, C extends ServedClock>(
 		caller: string,
 		own: L,
 		workloads: ReadonlyArray<AnyWorkload>,
-		clock: ClockSource
-	): Effect.Effect<ServedLogin<L>, ServedRefusal> => {
+		clock: C
+	): Effect.Effect<ServedLogin<L, C>, ServedRefusal> => {
 		if (own !== login) {
 			defect(`${caller} of a compiler's own login, ${login.name}, not ${own.name}`)
 		}
-		return compiled(caller, workloads, clock).pipe(
+		return compiled(caller, workloads, clockSources[clock]).pipe(
 			Effect.flatMap(servedEntryOf),
 			Effect.map((entry) => {
 				const read = readJson(entry.text)
 				if (!read.ok) {
 					defect(`the compile's own served file reads as JSON: ${read.error.expected}`)
 				}
-				const servedOwn = served<L>(read.value, own.name)
+				const servedOwn = served<L, C>(read.value, own.name, clock)
 				if (Result.isFailure(servedOwn)) {
 					defect(`the compile's own served file is a served file: ${servedOwn.failure.message}`)
 				}
@@ -192,10 +198,9 @@ export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompil
 		)
 	}
 	return {
-		compileServed: (own, workloads) =>
-			servedLogin("compileServed", own, workloads, transactionClock),
+		compileServed: (own, workloads) => servedLogin("compileServed", own, workloads, "transaction"),
 		compileServedMoved: (own, workloads) =>
-			servedLogin("compileServedMoved", own, workloads, movedClock),
+			servedLogin("compileServedMoved", own, workloads, "moved"),
 		plannedQueriesOf: (workloads) =>
 			Effect.map(compiled("plannedQueriesOf", workloads, transactionClock), plannedLogin),
 		realizedQueriesOf: (workloads) =>
@@ -229,22 +234,23 @@ export const compileServed = <L extends AnyLogin>(
 	login: L,
 	snapshot: unknown,
 	workloads: ReadonlyArray<AnyWorkload>
-): Effect.Effect<ServedLogin<L>, ServedRefusal> =>
+): Effect.Effect<ServedLogin<L, "transaction">, ServedRefusal> =>
 	servedCompiler(login, snapshot).compileServed(login, workloads)
 
 /**
  * compileServedMoved(login, snapshot, workloads): compileServed's login `login` with `workloads`, compiled for a moved
  * clock (engine ir/clock.ts movedClock): every clocked read and every ChangeSet of it declares the clock's stated
  * instant and reads each instant of the database's clock, its clocked parameters' and its stamps' alike, as it, which a
- * Db over a moved clock states at each call (Db.openMoved). A test's login alone: served by its DbLayer as any served
- * login is, its roles opened by Db.openMoved, so a test reads a time-dependent law, and stamps its rows, at exactly the
- * instant it states. Every other program compiles as compileServed compiles it.
+ * Db over a moved clock states at each call (Db.openMoved). A test's login alone, of the moved clock (ServedClock
+ * `moved`): served by its DbLayer as any served login is, its layer serving moved Dbs alone and its roles opened by
+ * Db.openMoved alone, so a test reads a time-dependent law, and stamps its rows, at exactly the instant it states, and
+ * neither its file nor a production one is the other's Db's. Every other program compiles as compileServed compiles it.
  */
 export const compileServedMoved = <L extends AnyLogin>(
 	login: L,
 	snapshot: unknown,
 	workloads: ReadonlyArray<AnyWorkload>
-): Effect.Effect<ServedLogin<L>, ServedRefusal> =>
+): Effect.Effect<ServedLogin<L, "moved">, ServedRefusal> =>
 	servedCompiler(login, snapshot).compileServedMoved(login, workloads)
 
 /**

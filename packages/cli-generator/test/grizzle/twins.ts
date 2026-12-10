@@ -298,7 +298,7 @@ const twinOf = (
 					)
 				)
 		const rolePrefix = database.name
-		const login: gRuntime.ServedLogin<typeof Server> = yield* gRuntime
+		const login: gRuntime.ServedLogin<typeof Server, "transaction"> = yield* gRuntime
 			.servedLogin<typeof config, typeof loginName>(draft.file, loginName)
 			.pipe(Effect.fromResult, Effect.mapError(setupFailed("reading the login's served file")))
 		const env = {

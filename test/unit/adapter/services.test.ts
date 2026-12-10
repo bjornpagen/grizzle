@@ -259,8 +259,10 @@ export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersTraceOve
 			kills: [
 				{
 					file: "packages/grizzle/src/http/handler.ts",
-					original: "\t\tconst context = yield* ownServices<DbLayerOf<Ls[number]>>()",
-					replacement: "\t\tconst context = yield* Effect.context<DbLayerOf<Ls[number]>>()",
+					original:
+						'\t\tconst context = yield* ownServices<DbLayerOf<Ls[number], "transaction">>()',
+					replacement:
+						'\t\tconst context = yield* Effect.context<DbLayerOf<Ls[number], "transaction">>()',
 					why: "The handler runs every request under the context it was built in, its trace included, as httpAnswers did: each request's call, its connection attempt among its work, is traced under the handler's build, which ended with it."
 				}
 			]

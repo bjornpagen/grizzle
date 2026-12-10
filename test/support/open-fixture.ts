@@ -53,7 +53,9 @@ interface Fixture {
 	 * A login of the rebuilt worlds served as an application serves it, from its own served file over the installation
 	 * (test/support/served-db.ts servedFixture): its served login, whose roles a Db opens, and its layer.
 	 */
-	readonly served: <L extends AnyLogin>(login: L) => Effect.Effect<ServedFixture<L>, ServedRefusal>
+	readonly served: <L extends AnyLogin>(
+		login: L
+	) => Effect.Effect<ServedFixture<L, "transaction">, ServedRefusal>
 	/** Owner statements in one transaction; `$S` is the quoted schema. */
 	readonly owner: (
 		sql: ReadonlyArray<string>

@@ -104,7 +104,11 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 						const installed = generated.installed
 						const built = notebook(installed.declared)
 						const file = Result.getOrThrow(
-							served(defined(generated.served.get("app"), "app's served file"), "app")
+							served(
+								defined(generated.served.get("app"), "app's served file"),
+								"app",
+								"transaction"
+							)
 						)
 						const layerOf = sourcedDbLayer(
 							installed,
@@ -136,7 +140,7 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 									: tokenOf({ sub: p.sub })
 							const surfaces = yield* liveSurfaces(file, "writer", token)
 							/** The served layer's context the in-process watch opens its Db in, as the surfaces do. */
-							const dbContext = yield* Effect.context<DbLayerOf<AnyLogin>>()
+							const dbContext = yield* Effect.context<DbLayerOf<AnyLogin, "transaction">>()
 							/** The notes member's wire digest, which a call to it names to be read at all. */
 							const wire = wireOf(file, "writer", "notes")
 							const note = (author: number) => ({ id: p.id, author, body: p.body + 1 })

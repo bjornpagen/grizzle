@@ -35,7 +35,7 @@ import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Formatter, Option } from "effect"
-import { databaseClock, type ServedDbContext } from "#adapter/db/context.ts"
+import { transactionDbClock, type ServedDbContext } from "#adapter/db/context.ts"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { LayerReleased } from "#adapter/errors/failures.ts"
 import { makeSubscriptions, type Subscriptions } from "#adapter/live/subscriptions.ts"
@@ -150,7 +150,7 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 						prologue,
 						claims: new Set(),
 						expiry: { kind: "never" },
-						dbClock: databaseClock,
+						dbClock: transactionDbClock,
 						subscriptions,
 						domain: loadedApp.domain,
 						pool: scriptedPool({

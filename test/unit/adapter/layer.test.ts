@@ -296,19 +296,23 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 					const open = memoryEndpoint(closingMaterial, (secure) => {
 						secure.destroy()
 					})
-					const config: DbConfigShape<typeof Claiming> = {
-						...d.config,
-						login: ClaimingServed,
-						verify,
-						transport: memoryTransport(closingMaterial, () => {
-							opened++
-							return open()
-						})
-					}
+					const config: DbConfigShape<typeof Claiming> & { readonly login: typeof ClaimingServed } =
+						{
+							...d.config,
+							login: ClaimingServed,
+							verify,
+							transport: memoryTransport(closingMaterial, () => {
+								opened++
+								return open()
+							})
+						}
 					/** The options as a JavaScript caller hands them, whatever the role takes. */
 					const options = c.opening.handed === "token" ? { token: c.token } : {}
-					const opening: Effect.Effect<unknown, OpenError, DbLayerOf<typeof Claiming>> = c.opening
-						.role === "owner"
+					const opening: Effect.Effect<
+						unknown,
+						OpenError,
+						DbLayerOf<typeof Claiming, "transaction">
+					> = c.opening.role === "owner"
 						? Db.open(ClaimingServed.roles.owner, trusted(options))
 						: Db.open(ClaimingServed.roles.browser, trusted(options))
 					const exit = yield* Effect.exit(

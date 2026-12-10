@@ -50,7 +50,7 @@ interface Opened<S extends Reality, P extends Readonly<Record<string, unknown>>>
 	 * `served.login.roles.app` on `served.layer`, in the substrate's database, and runs the programs as
 	 * `db.workload.<name>`.
 	 */
-	readonly served: ServedFixture<WorldOver<S, P>["server"]>
+	readonly served: ServedFixture<WorldOver<S, P>["server"], "transaction">
 }
 
 /**

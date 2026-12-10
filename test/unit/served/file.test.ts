@@ -117,9 +117,10 @@ export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMem
 			},
 			{
 				file: "packages/grizzle/src/adapter/served/served.ts",
-				original: "\tResult.map(toResult(servedFile(file)), (read) => servedOf<L>(read, name))",
+				original:
+					"\tResult.map(toResult(servedFile(file)), (read) => servedOf<L, C>(read, name, clock))",
 				replacement:
-					"\tResult.succeed(servedOf<L>(Result.getOrThrow(toResult(servedFile(file))), name))",
+					"\tResult.succeed(servedOf<L, C>(Result.getOrThrow(toResult(servedFile(file))), name, clock))",
 				why: "served throws the reader's refusal, as servedLogin threw before it answered a Result: an application reading a served file at run time catches a throw where its type says it gets the CompileError."
 			},
 			{

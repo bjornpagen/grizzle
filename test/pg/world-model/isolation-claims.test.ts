@@ -40,8 +40,8 @@ export const isolationClaims = programProperty({
 		{
 			file: "packages/grizzle/src/adapter/pool/served.ts",
 			original:
-				"\tconst read = readCaller(value, tokenKeys)\n\tif (!read.ok) {\n\t\treturn Result.fail(noToken())\n\t}\n\tconst { kind, base, login, role } = read.value.data\n",
-			replacement: "\tconst { kind, base, login, role } = Object(value)\n",
+				"\tconst read = readCaller(value, tokenKeys)\n\tif (!read.ok) {\n\t\treturn Result.fail(noToken(clock))\n\t}\n\tconst data = read.value.data\n",
+			replacement: "\tconst data = Object(value)\n",
 			why: "Db.open reads the role a caller hands it straight off the caller's value, where it reads it once at the boundary (readCaller), so a hostile proxy's trap runs and its throw escapes openServed as a defect where Db.open owes OpenError at `schema`: the defect this suite met at the 26e3c15f pin (WildTouched, \"a Db's contexts hold exactly the facts its verified claims decode to\"), which b542bbd66 and 61885272b fixed."
 		},
 		{

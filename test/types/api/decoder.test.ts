@@ -1,6 +1,6 @@
 /**
  * A served login's decoder type (test/types/api/decoder.ts): over a box of logins, one for each kind of member the
- * decision of a login's live reads reads, ServedLogin<typeof L>["decoder"] is exactly the arm L's real served file
+ * decision of a login's live reads reads, ServedLogin<typeof L, "transaction">["decoder"] is exactly the arm L's real served file
  * holds, NoDecoder for a login that serves no live read and DecoderLogin for one that does, which roleNameOf takes with
  * no narrowing, DbLayer.make of L requires a live source (LiveOf) exactly where it does, a login of answered reads and
  * writes none, and AnyLogin's decoder is every arm. Each login is a cell of the box, and so is AnyLogin; a batch's cells are one

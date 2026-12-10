@@ -192,7 +192,12 @@ export type Feature =
  * A watch of the read member `name` of the writer in process, its Db opened with `token` as a request handler opens one
  * (adapter/db/handles.ts memberCalls): the events it answers up to its first `ready` or `error`.
  */
-export const watched = (file: ServedLogin<AnyLogin>, token: string, name: string, input: unknown) =>
+export const watched = (
+	file: ServedLogin<AnyLogin, "transaction">,
+	token: string,
+	name: string,
+	input: unknown
+) =>
 	Effect.gen(function* () {
 		const opened = yield* Effect.orDie(
 			openServed(

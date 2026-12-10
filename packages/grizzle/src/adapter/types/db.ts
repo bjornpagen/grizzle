@@ -76,24 +76,27 @@ export type OpenOptions<R> =
  * yields takes the fence and the snapshot guard in its own round trip, and Db.open refuses only what the host alone can
  * judge. Usage: Db.open(Web.roles.member, { token }), where `Web` is the web login's served module's served login and the layer is
  * DbLayer.make({ login: Web, ... }): the role is reached through its served login, whose workloads give the Db its
- * programs (`db.workload`). The requirement DbLayer<R> is provided only by the layer of the login that holds R.
+ * programs (`db.workload`). The requirement DbLayer<R, "transaction"> is provided only by the layer of the login that
+ * holds R, served from a file of the transaction's clock (ServedClock): a role of a moved file is Db.openMoved's, and
+ * passing one here is a type error.
  */
 export interface DbConstructor {
 	open<R extends AnyRole, P>(
-		role: ServedRole<R, P>,
+		role: ServedRole<R, P, "transaction">,
 		options: OpenOptions<R>
-	): Effect.Effect<DbOf<R, P>, OpenError, DbLayerService<R>>
+	): Effect.Effect<DbOf<R, P>, OpenError, DbLayerService<R, "transaction">>
 	/**
 	 * Db.openMoved(role, options, instant): a test's Db of `role` over a moved clock (adapter/db/moved.ts), opened as
-	 * Db.open opens it, its role a role of a served file compiled for a moved clock (compileServedMoved): each call of a
-	 * clocked read or a change reads `instant` once, a bigint count of microseconds since the Unix epoch, and every
-	 * reading of the database's clock in it, each clocked parameter's and each stamp's, is exactly that instant.
+	 * Db.open opens it, its role a role of a served file compiled for a moved clock (compileServedMoved, ServedClock
+	 * `moved`; a production file's role is Db.open's, and passing one here is a type error): each call of a clocked read or
+	 * a change reads `instant` once, a bigint count of microseconds since the Unix epoch, and every reading of the
+	 * database's clock in it, each clocked parameter's and each stamp's, is exactly that instant.
 	 */
 	openMoved<R extends AnyRole, P>(
-		role: ServedRole<R, P>,
+		role: ServedRole<R, P, "moved">,
 		options: OpenOptions<R>,
 		instant: Effect.Effect<bigint>
-	): Effect.Effect<DbOf<R, P>, OpenError, DbLayerService<R>>
+	): Effect.Effect<DbOf<R, P>, OpenError, DbLayerService<R, "moved">>
 }
 
 /**

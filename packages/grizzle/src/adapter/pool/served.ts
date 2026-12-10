@@ -34,6 +34,7 @@ import type {
 	DbLayerService,
 	LiveOf,
 	PoolBounds,
+	ServedClock,
 	ServedLogin,
 	Verify
 } from "#adapter/types/layer.ts"
@@ -61,11 +62,12 @@ import {
  * login. So one pool serves every role of the login. The pool lives as long as the layer, in its scope, never on
  * globalThis. A file of another login than the one its served module names fails the layer at stage config.
  *
- * One key per login. The requirement DbLayer<R> names the role only as a type; Db.open(Web.roles.member) resolves it
- * through the token's login, whose layer is stored under that login's key, so a program may provide the layers of
- * several logins and each Db.open finds its own. A login whose layer is not provided is OpenError{stage: "role"}
- * (RoleOutsideLayers). Two layers of one login share a key, and the later one wins, as Effect's context does for any
- * service.
+ * One key per login and clock. The requirement DbLayer<R, C> names the role and its file's clock only as types;
+ * Db.open(Web.roles.member) resolves it through the token's login and clock, whose layer is stored under that login's
+ * key and its file's clock, so a program may provide the layers of several logins and each Db.open finds its own. A
+ * login whose layer is not provided is OpenError{stage: "role"} (RoleOutsideLayers). Two layers of one login and one
+ * clock share a key, and the later one wins, as Effect's context does for any service; a moved file's layer and a
+ * production file's of one login are two.
  *
  * The config's verify is given exactly when a role of the login declares a token's context, which the type states and
  * the layer checks for a JavaScript caller (DbConfigRefused): left out beside such a role, or given where no role reads
@@ -93,7 +95,7 @@ export interface SessionRole {
 	readonly token: RoleToken
 }
 
-/** The layer's service, provided as DbLayer<R> for each role R of its login: what every Db of the login shares. */
+/** The layer's service, provided as DbLayer<R, C> for each role R of its login, C its file's clock: what every Db of the login shares. */
 export interface ServedSessions {
 	/** The served login, loaded. */
 	readonly login: LoadedLogin
@@ -108,23 +110,27 @@ export interface ServedSessions {
 const keyPrefix = "@bjornpagen/grizzle/ServedLayer/"
 
 /**
- * The service key of the layer of a login, by its base's declared name and its own, under the identifier the reader of
- * the key names: the layer's ServedSessions.
+ * The service key of the layer of a login, by its base's declared name, its own and its file's clock (ServedClock), under
+ * the identifier the reader of the key names: the layer's ServedSessions. A moved file's layer and a production file's
+ * of one login are two keys, so a Db opened for one clock finds no layer of the other.
  */
-const sessionsKey = <I>(base: string, login: string): Context.Service<I, ServedSessions> =>
-	Context.Service<I, ServedSessions>(`${keyPrefix}${base}/${login}`)
+const sessionsKey = <I>(
+	base: string,
+	login: string,
+	clock: ServedClock
+): Context.Service<I, ServedSessions> =>
+	Context.Service<I, ServedSessions>(`${keyPrefix}${clock}/${base}/${login}`)
 
 declare const roleAddressBrand: unique symbol
 
 /**
- * The role a Db.open names, read once off its token (readServedRole): its login's base and the login by their declared
- * names, and its own name in the login, plain strings, the key its layer is found by. Only readServedRole mints one, so
- * a lookup is never handed the caller's token, which it would read again; R, the role, is a phantom.
+ * The role a Db.open or Db.openMoved names, read once off its token (readServedRole): its login's base and the login by
+ * their declared names, its own name in the login, plain strings, and its file's clock, the key its layer is found by.
+ * Only readServedRole mints one, so a lookup is never handed the caller's token, which it would read again; R, the
+ * role, is a phantom.
  */
-export interface RoleAddress<R> {
-	readonly base: string
-	readonly login: string
-	readonly role: string
+export interface RoleAddress<R, C extends ServedClock> extends RoleNames {
+	readonly clock: C
 	readonly [roleAddressBrand]: Invariant<R>
 }
 
@@ -133,6 +139,7 @@ export interface RoleNames {
 	readonly base: string
 	readonly login: string
 	readonly role: string
+	readonly clock: ServedClock
 }
 
 /** A role as its login's layer serves it (SessionRole), beside the layer: what a Db of the role opens on. */
@@ -140,43 +147,67 @@ export interface HeldRole extends SessionRole {
 	readonly sessions: ServedSessions
 }
 
-/** The refusal of a value handed Db.open that is no served role's token, at stage schema. */
-const noToken = (): OpenError =>
+/**
+ * What opens a role of a file of each clock, and the token it takes (readServedRole): Db.open a production file's role,
+ * Db.openMoved a moved file's.
+ */
+const openers: {
+	readonly [C in ServedClock]: { readonly opener: string; readonly token: string }
+} = {
+	transaction: {
+		opener: "Db.open",
+		token:
+			"a role reached through its served login, of a file of the transaction's clock (a served module's, or compileServed's): Db.open(Web.roles.member, ...)"
+	},
+	moved: {
+		opener: "Db.openMoved",
+		token:
+			"a role reached through a served login compileServedMoved compiled for a moved clock: Db.openMoved(Moved.roles.member, ...)"
+	}
+}
+
+/** The refusal of a value handed the opener of a file of `clock` that is no token of such a file's role, at stage schema. */
+const noToken = (clock: ServedClock): OpenError =>
 	new OpenError({
-		reason: malformedDescription(
-			SourceLoc("Db.open", []),
-			"a role reached through its served login: Db.open(Web.roles.member, ...)"
-		)
+		reason: malformedDescription(SourceLoc(openers[clock].opener, []), openers[clock].token)
 	})
 
 /** No key of a role's token is left unread: every own property is copied. */
 const tokenKeys: ReadonlySet<string> = new Set()
 
 /**
- * The address of the role a JavaScript caller hands Db.open, read once at the boundary (core/host.ts readCaller): an
- * object that is no list, its every own property data, whose kind is a served role's and whose base, login and role are
- * strings, which a served login's tokens alone hold. A value that is none, or whose reading throws (a proxy's trap, a
- * getter), is no token, refused at stage schema with no verify call, never escaping as a defect; every later read is of
- * the copy.
+ * The address of the role a JavaScript caller hands the opener of a file of `clock` (Db.open, Db.openMoved), read once
+ * at the boundary (core/host.ts readCaller): an object that is no list, its every own property data, whose kind is a
+ * served role's, whose base, login and role are strings, and whose clock is `clock`, which a served login's tokens of a
+ * file of that clock alone hold. A value that is none, a production file's role handed Db.openMoved and a moved file's
+ * handed Db.open among them, or whose reading throws (a proxy's trap, a getter), is no token, refused at stage schema
+ * with no verify call, never escaping as a defect; every later read is of the copy.
  */
-export const readServedRole = <R>(value: unknown): Result.Result<RoleAddress<R>, OpenError> => {
+export const readServedRole = <R, C extends ServedClock>(
+	value: unknown,
+	clock: C
+): Result.Result<RoleAddress<R, C>, OpenError> => {
 	if (typeof value !== "object" || value === null || Arr.isArray(value)) {
-		return Result.fail(noToken())
+		return Result.fail(noToken(clock))
 	}
 	const read = readCaller(value, tokenKeys)
 	if (!read.ok) {
-		return Result.fail(noToken())
+		return Result.fail(noToken(clock))
 	}
-	const { kind, base, login, role } = read.value.data
+	const data = read.value.data
+	const { kind, base, login, role } = data
 	if (
 		kind !== "servedRole" ||
 		typeof base !== "string" ||
 		typeof login !== "string" ||
-		typeof role !== "string"
+		typeof role !== "string" ||
+		data["clock"] !== clock
 	) {
-		return Result.fail(noToken())
+		return Result.fail(noToken(clock))
 	}
-	return Result.succeed(nominal<RoleNames, RoleAddress<R>>()({ base, login, role }))
+	return Result.succeed(
+		nominal<RoleNames & { readonly clock: C }, RoleAddress<R, C>>()({ base, login, role, clock })
+	)
 }
 
 /**
@@ -188,7 +219,7 @@ export const heldRole = <S>(
 	names: RoleNames
 ): Result.Result<HeldRole, RoleOutsideLayers> =>
 	context.pipe(
-		Context.getOption(sessionsKey<S>(names.base, names.login)),
+		Context.getOption(sessionsKey<S>(names.base, names.login, names.clock)),
 		Option.flatMap((sessions) =>
 			Option.map(
 				Arr.findFirst(sessions.roles, (r) => r.role.name === names.role),
@@ -202,10 +233,10 @@ export const heldRole = <S>(
  * The role at `address`, among the layers the context holds, as its login's layer loaded it (heldRole): one outside
  * them is an OpenError at stage `role`.
  */
-export const servedSessions = <R>(
-	address: RoleAddress<R>
-): Effect.Effect<HeldRole, OpenError, DbLayerService<R>> =>
-	Effect.flatMap(Effect.context<DbLayerService<R>>(), (context) =>
+export const servedSessions = <R, C extends ServedClock>(
+	address: RoleAddress<R, C>
+): Effect.Effect<HeldRole, OpenError, DbLayerService<R, C>> =>
+	Effect.flatMap(Effect.context<DbLayerService<R, C>>(), (context) =>
 		heldRole(context, address).pipe(
 			Result.mapError((reason) => new OpenError({ reason })),
 			Effect.fromResult
@@ -274,11 +305,11 @@ const loginRefused: SettingFault = faultAt(dbConfig, "login", { kind: "servedLog
 
 /**
  * A served login a block names, read once at the boundary: the login served built (served/served.ts servedLoginRead), its
- * name, its base's and its file as served read them; any other value, a copy of one or a forgery whose file is any
+ * name, its base's, its file's clock and its file as served read them; any other value, a copy of one or a forgery whose file is any
  * value among them, is `refused`.
  */
 export const readServedLogin = <L>(
-	login: ServedLogin<L>,
+	login: ServedLogin<L, ServedClock>,
 	refused: SettingFault
 ): Result.Result<ServedLoginRead, SettingFault> => {
 	const built = servedLoginRead(login)
@@ -418,15 +449,15 @@ const loginEnvironment: Effect.Effect<void, OpenError> = Effect.flatMap(
  * The DbLayer of a DbConfig: the config parsed once, where DbLayer.make is given it, so a layer built again never reads
  * the caller's config again; then, each time the layer is built, its refusal, the process environment its sessions
  * would start in (loginEnvironment), then the service built in the layer's scope, stored under its login's key. Either
- * refusal is OpenError{stage: "config"}. The key is the file's base and the login's name, which loading holds to the
- * file's.
+ * refusal is OpenError{stage: "config"}. The key is the file's base, the login's name, which loading holds to the
+ * file's, and the clock its served login was built for (served/served.ts ServedLoginRead).
  */
-export const servedLayer = <const L extends AnyLogin>(
-	config: DbConfigShape<L>
-): Layer.Layer<DbLayerOf<L>, OpenError, LiveOf<L>> =>
+export const servedLayer = <const L extends AnyLogin, const C extends ServedClock>(
+	config: DbConfigShape<L> & { readonly login: ServedLogin<L, C> }
+): Layer.Layer<DbLayerOf<L, C>, OpenError, LiveOf<L>> =>
 	configLayer(parseServedConfig(config), (parsed) =>
 		Layer.effect(
-			sessionsKey<DbLayerOf<L>>(parsed.login.base, parsed.login.name),
+			sessionsKey<DbLayerOf<L, C>>(parsed.login.base, parsed.login.name, parsed.login.clock),
 			makeServedSessions<L>(parsed)
 		)
 	)

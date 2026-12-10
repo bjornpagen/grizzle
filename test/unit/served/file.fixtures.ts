@@ -255,7 +255,7 @@ const readsBack = (json: unknown): ServedFile | undefined => {
  */
 const servedRefusalOf = (json: unknown, what: string, printed: () => string) => {
 	const read = servedFile(json)
-	const login = served(json, "refused")
+	const login = served(json, "refused", "transaction")
 	if (read.ok || Answered.isSuccess(login)) {
 		return assert.fail(`${what} is refused by the reader and by served alike\n${printed()}`)
 	}
@@ -341,7 +341,9 @@ const hostReads = (dir: ScratchDir, file: ServedFile, text: TextChunks, printed:
 		const path = `${dir}/${file.login}.json`
 		yield* fs.writeFileString(path, joined(text))
 		const bytes = yield* fs.readFileString(path)
-		const login = Answered.getOrThrow(served(trustedJson<unknown>(bytes), file.login))
+		const login = Answered.getOrThrow(
+			served(trustedJson<unknown>(bytes), file.login, "transaction")
+		)
 		yield* agree(
 			[
 				["the file's roles", Arr.map(file.roles, (role) => role.name)],

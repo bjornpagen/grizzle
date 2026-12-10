@@ -24,14 +24,25 @@
  * instant is stamped at the database's own instant, not its call's reading.
  *
  * Features: each taking instant; judged at the taking, at its last instant within, at its bound, past it.
+ *
+ * A second property: a moved file and a production file never cross. The login's two served logins over one
+ * installation, one compiled for a moved clock and one for the transaction's: a moved file's role handed Db.open, and
+ * a production file's handed Db.openMoved, are refused at open, at stage schema, as no token of their opener's clock
+ * (pool/served.ts readServedRole), as a JavaScript caller hands them (each is a type error, which
+ * test/types/examples/fixtures/readme.app.ts states); and a login's two layers, its moved file's and its
+ * production file's, provided together, are two (pool/served.ts sessionsKey, by the clock): a Db of each opens on its
+ * own file's layer, the production Db reading its clocked read and the moved Db's take reading back the instant it
+ * states. Before the clock was a login's, a production file
+ * under Db.openMoved opened and ran its clocked reads on the database's own clock.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { finite } from "@bjornpagen/testing/gen"
+import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Ref } from "effect"
+import { Array as Arr, Effect, Ref, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import {
 	judgedAt,
@@ -48,7 +59,7 @@ import {
 } from "#test/pg/served/moved-clock.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
-import { movedServedFixture } from "#test/support/served-db.ts"
+import { movedServedFixture, servedFixture } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
@@ -143,6 +154,117 @@ export const aDbOverAMovedClockReadsEveryReadingAndStampOfACallAsExactlyTheInsta
 				replacement:
 					'{ kind: "clock", of: { kind: "stamp" }, instant: { kind: "transaction" }, unit: "micros", type: types.bigint }',
 				why: "An insert's stamp reads the transaction's instant: a mark taken at a stated instant is stamped at the database's own instant, not at the instant its call states, which its lease's until and read-back read."
+			}
+		]
+	})
+
+/** How a role may cross from a file of one clock to the opener of the other's, and the two files' layers side by side. */
+const crossings = [
+	"a moved file's role handed Db.open",
+	"a production file's role handed Db.openMoved",
+	"both files' layers of one login, a Db of each"
+] as const
+
+type Crossing = (typeof crossings)[number]
+
+const crossingGen: Gen<Crossing> = (source) => source.draw(element(crossings))
+
+/** A moved file and a production file never cross: each's role is refused by the other's opener, at open. */
+export const aMovedFileAndAProductionFileNeverCrossEachsRoleIsRefusedByTheOthersOpenerAtOpen =
+	property.exhaust(finite(crossingGen), {
+		box: "each crossing of a role from a file of one clock to the other's opener",
+		needs: { fixture: Substrate.fresh(movedTemplate) },
+		situations: crossings,
+		check:
+			({ fixture }, k: Case<Crossing>) =>
+			(crossing) =>
+				Effect.flatMap(fixture, (taken) =>
+					Effect.provideService(
+						Effect.gen(function* () {
+							k.note(crossing)
+							const o = yield* openedIn(Moved, {}, movedInstall, taken)
+							const moved = yield* movedServedFixture(o.installed, o.server)
+							const production = yield* servedFixture(o.installed, o.server)
+							const productionRole = production.login.roles.app
+							const instant = Effect.succeed(0n)
+							switch (crossing) {
+								case "a moved file's role handed Db.open": {
+									const opened = yield* Effect.result(
+										Db.open(trusted<typeof productionRole>(moved.login.roles.app), {})
+									).pipe(Effect.scoped, withLayer(moved.layer), withLayer(production.layer))
+									assert.ok(
+										Result.isFailure(opened) && opened.failure.stage === "schema",
+										`a moved file's role is no token Db.open reads: ${String(Result.isFailure(opened) && opened.failure.message)}`
+									)
+									return
+								}
+								case "a production file's role handed Db.openMoved": {
+									const opened = yield* Effect.result(
+										Db.openMoved(trusted<typeof moved.login.roles.app>(productionRole), {}, instant)
+									).pipe(Effect.scoped, withLayer(moved.layer), withLayer(production.layer))
+									assert.ok(
+										Result.isFailure(opened) && opened.failure.stage === "schema",
+										`a production file's role is no token Db.openMoved reads: ${String(Result.isFailure(opened) && opened.failure.message)}`
+									)
+									return
+								}
+								case "both files' layers of one login, a Db of each": {
+									const at = 2_717_366_400_000_001n
+									const answered = yield* Effect.gen(function* () {
+										const productionDb = yield* Db.open(productionRole, {})
+										const movedDb = yield* Db.openMoved(
+											moved.login.roles.app,
+											{},
+											Effect.succeed(at)
+										)
+										yield* productionDb.workload.live.once()
+										return yield* movedDb.workload.take
+											.once({
+												params: { budget: toRange(1n) },
+												facts: { insert: { Lease: [{ id: 1 }], Mark: [{ id: 1 }] } }
+											})
+											.pipe(writeAnswerOf)
+									}).pipe(
+										Effect.result,
+										Effect.scoped,
+										withLayer(production.layer),
+										withLayer(moved.layer)
+									)
+									if (Result.isFailure(answered) || answered.success._tag !== "accepted") {
+										return assert.fail(
+											`each Db opens on its own file's layer and runs: ${Result.isFailure(answered) ? answered.failure.message : answered.success._tag}`
+										)
+									}
+									assert.deepEqual(
+										Arr.map(answered.success.reads.reading, (row) => row.now),
+										[at],
+										"the moved Db runs its moved file, reading the stated instant, beside the production file's layer"
+									)
+									return
+								}
+							}
+						}).pipe(Effect.scoped),
+						Substrate,
+						taken.substrate
+					)
+				),
+		oracle: {
+			kind: "specification",
+			name: "a role, its login and its layer are of one clock, and each opener opens its own clock's alone"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/pool/served.ts",
+				original: '\t\ttypeof role !== "string" ||\n\t\tdata["clock"] !== clock\n',
+				replacement: '\t\ttypeof role !== "string"\n',
+				why: "A token of either clock is read as the opener's: a production file's role opens under Db.openMoved on the moved file's layer, and its once runs where the test believes its file runs."
+			},
+			{
+				file: "packages/grizzle/src/adapter/pool/served.ts",
+				original: `\tContext.Service<I, ServedSessions>(\`\${keyPrefix}\${clock}/\${base}/\${login}\`)`,
+				replacement: `\tContext.Service<I, ServedSessions>(\`\${keyPrefix}\${base}/\${login}\`)`,
+				why: "A login's moved and production layers share one key, one shadowing the other: the moved Db opens on the production file's layer and its take reads the database's own clock, not the instant it stated."
 			}
 		]
 	})

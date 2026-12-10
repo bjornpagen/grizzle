@@ -13,7 +13,7 @@ import {
 	type TypedContext,
 	tokenFacts
 } from "#adapter/db/claims.ts"
-import { databaseClock, type DbClock, type ServedDbContext } from "#adapter/db/context.ts"
+import { type DbClock, type ServedDbContext, transactionDbClock } from "#adapter/db/context.ts"
 import { servedHandles } from "#adapter/db/handles.ts"
 import { anonymous, type Credential, parseToken, type Token } from "#adapter/db/token.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
@@ -33,7 +33,7 @@ import {
 	servedSessions
 } from "#adapter/pool/served.ts"
 import type { DbConstructor, DbOf, OpenOptions, WorkloadHandles } from "#adapter/types/db.ts"
-import type { DbLayerService, ServedRole, Verify } from "#adapter/types/layer.ts"
+import type { DbLayerService, ServedClock, ServedRole, Verify } from "#adapter/types/layer.ts"
 import { prologueOf } from "#adapter/wire/batch.ts"
 import type { AnyRole } from "#compiler/plan/common.ts"
 import { SourceLoc, defect, malformedDescription, readCaller } from "#compiler/plan/runtime.ts"
@@ -275,11 +275,12 @@ export const servedContext = (
  * database another snapshot leads or a migration holds. It never installs or changes a schema. In order:
  *
  * 1. The role and the options, each read once at the boundary into a copy every later step reads (pool/served.ts
- *    readServedRole, openOptions). A value that is no role token of a served login (Web.roles.member) is
+ *    readServedRole, openOptions). A value that is no role token of a served login (Web.roles.member) of the opener's
+ *    clock, a moved file's role handed Db.open or a production file's handed Db.openMoved among them, is
  *    OpenError{stage: "schema"} whose reason is the CompileError, and so are options a JavaScript caller passes that are
  *    no object read as data, or whose token is no string; a token that is no token68 is OpenError{stage: "token"}
  *    whose reason is TokenMalformed (db/token.ts parseToken, the one reading of a token, an HTTP call's too).
- * 2. The layer. The requirement DbLayer<R> names the role only as a type, so the layer of the token's login is resolved
+ * 2. The layer. The requirement DbLayer<R, C> names the role and its file's clock only as types, so the layer of the token's login is resolved
  *    among the layers the context holds, at the address read off the token (pool/served.ts servedSessions): a login
  *    whose layer is not provided, or whose served file holds no role of the token's name, is OpenError{stage: "role"}.
  * 3. The token. The options are matched to the role first (roleOpening): a role that declares a token's context is
@@ -297,25 +298,26 @@ export const servedContext = (
  * tables.
  */
 export const openServed = Effect.fn("openServed")(function* <R extends AnyRole, P>(
-	role: ServedRole<R, P>,
+	role: ServedRole<R, P, "transaction">,
 	options: OpenOptions<R>
-): Effect.fn.Return<OpenedServed<R, P>, OpenError, DbLayerService<R>> {
-	return yield* openedWith<R, P>(role, options, databaseClock)
+): Effect.fn.Return<OpenedServed<R, P>, OpenError, DbLayerService<R, "transaction">> {
+	return yield* openedWith<R, P, "transaction">(role, options, transactionDbClock)
 })
 
 /**
  * A Db of `role` opened with `options` as openServed opens one (steps 1 to 3), its calls reading `clock`: the
- * database's own, a served Db's, or a moved clock's (db/moved.ts). Its workload handles are the record servedHandles
+ * transaction's own, a served Db's, or a moved clock's (db/moved.ts), its role a token of a file of that clock, read so
+ * (pool/served.ts readServedRole), and its layer one of that clock. Its workload handles are the record servedHandles
  * builds over its context and its held role.
  */
-export const openedWith = <R extends AnyRole, P>(
-	role: ServedRole<R, P>,
+export const openedWith = <R extends AnyRole, P, C extends ServedClock>(
+	role: ServedRole<R, P, C>,
 	options: OpenOptions<R>,
-	clock: DbClock
-): Effect.Effect<OpenedServed<R, P>, OpenError, DbLayerService<R>> =>
+	clock: Extract<DbClock, { readonly kind: C }>
+): Effect.Effect<OpenedServed<R, P>, OpenError, DbLayerService<R, C>> =>
 	Effect.gen(function* () {
 		const reached: unknown = role
-		const address = yield* Effect.fromResult(readServedRole<R>(reached))
+		const address = yield* Effect.fromResult(readServedRole<R, C>(reached, clock.kind))
 		const opening = yield* Effect.fromResult(openOptions(options))
 		const held = yield* servedSessions(address)
 		const matched = yield* Effect.fromResult(roleOpening(held, opening))

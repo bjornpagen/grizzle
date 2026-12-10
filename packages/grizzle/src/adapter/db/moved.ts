@@ -11,9 +11,11 @@ import type { AnyRole } from "#compiler/plan/common.ts"
  * and a row is stamped at the instant the test chooses, through the statements a served file runs, and no test sleeps
  * or reads a stamp it did not state. Its login's served file is compiled for a moved clock (adapter/public/compile.ts
  * compileServedMoved): every clocked read and every ChangeSet of it declares the clock's stated instant (engine
- * check/clock.ts clockInstant) and reads each instant as it, its clocked parameters' and its stamps' alike, so a
- * production file, whose programs declare no instant and read the transaction's, is never a moved Db's, and a moved file
- * is no production Db's: a call that states no instant is refused as its parameters.
+ * check/clock.ts clockInstant) and reads each instant as it, its clocked parameters' and its stamps' alike. Its served
+ * login, its roles and its layer are of the moved clock (types/layer.ts ServedClock), so a production file, whose
+ * programs declare no instant and read the transaction's, is never a moved Db's, and a moved file is no production Db's:
+ * Db.openMoved takes a moved file's role alone and Db.open a production file's, in their types and at open, where a
+ * token of the other clock's is no token (pool/served.ts readServedRole) and a layer of the other clock's is none.
  *
  * Each call of a clocked read or a change member reads `instant` once, once its input is read at its boundary, and
  * states it as the clock's instant among the call's parameters, the one value every statement of the call binds; its
@@ -30,11 +32,14 @@ import type { AnyRole } from "#compiler/plan/common.ts"
  * millisecond is 1000n); an instant timestamptz cannot hold is PostgreSQL's refusal of the call, and a stamp before the
  * epoch instant's own law's (never below zero). A test that wants an instant relative to the database's own reads it
  * and states it moved (`now + 3_600_000_000n`).
- * Its role is a role of a served file compiled for a moved clock (compileServedMoved), served by its login's DbLayer.
+ * Its role is a role of a served file compiled for a moved clock (compileServedMoved), served by that login's DbLayer.
  */
 export const openMoved = <R extends AnyRole, P>(
-	role: ServedRole<R, P>,
+	role: ServedRole<R, P, "moved">,
 	options: OpenOptions<R>,
 	instant: Effect.Effect<bigint>
-): Effect.Effect<DbOf<R, P>, OpenError, DbLayerService<R>> =>
-	Effect.map(openedWith<R, P>(role, options, { kind: "moved", instant }), (opened) => opened.db)
+): Effect.Effect<DbOf<R, P>, OpenError, DbLayerService<R, "moved">> =>
+	Effect.map(
+		openedWith<R, P, "moved">(role, options, { kind: "moved", instant }),
+		(opened) => opened.db
+	)

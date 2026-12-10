@@ -11,7 +11,7 @@ import { type LoadedMember, loadServed } from "#adapter/served/load.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import { served } from "#adapter/served/served.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
-import type { ServedLogin, ServedRole } from "#adapter/types/layer.ts"
+import type { ServedClock, ServedLogin, ServedRole } from "#adapter/types/layer.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { projectWrite } from "#compiler/plan/change.ts"
@@ -70,7 +70,7 @@ const servedOver = <L extends AnyLogin>(
 	installed: Installed,
 	login: L,
 	workloads: ReadonlyArray<AnyWorkload>
-): Effect.Effect<ServedLogin<L>, ServedRefusal> =>
+): Effect.Effect<ServedLogin<L, "transaction">, ServedRefusal> =>
 	Effect.suspend(() =>
 		compileServed(login, snapshotValue(installed.snapshot, installed.installation), workloads)
 	)
@@ -86,7 +86,10 @@ export const conservativeServed = <L extends AnyLogin>(
 	installed: Installed,
 	login: L,
 	workloads: ReadonlyArray<AnyWorkload>
-): Effect.Effect<ServedLogin<L>, ServedRefusal | CompileError | UnservedMember | RoleSetupError> =>
+): Effect.Effect<
+	ServedLogin<L, "transaction">,
+	ServedRefusal | CompileError | UnservedMember | RoleSetupError
+> =>
 	Effect.gen(function* () {
 		const file = (yield* servedOver(installed, login, workloads)).file
 		const conservativeRole = (form: ServedRoleForm) =>
@@ -135,7 +138,9 @@ export const conservativeServed = <L extends AnyLogin>(
 			roles.push(next)
 		}
 		const text = yield* fromEngine(servedText({ ...file, roles }))
-		return yield* Effect.fromResult(served<L>(jsonOf(text), login.name))
+		return yield* Effect.fromResult(
+			served<L, "transaction">(jsonOf(text), login.name, "transaction")
+		)
 	})
 
 /**
@@ -182,10 +187,13 @@ const conservativeVariants = (
 	}
 }
 
-/** A login served as an application serves it: its served login, typed by L, and its DbLayer over the installation. */
-export interface ServedFixture<L> {
-	readonly login: ServedLogin<L>
-	readonly layer: SourcedLayer<L>
+/**
+ * A login served as an application serves it: its served login, typed by L, of a file of the clock C, and its DbLayer
+ * over the installation.
+ */
+export interface ServedFixture<L, C extends ServedClock> {
+	readonly login: ServedLogin<L, C>
+	readonly layer: SourcedLayer<L, C>
 }
 
 /**
@@ -193,11 +201,11 @@ export interface ServedFixture<L> {
  * login's password, the test pool and its verify (servedConfigOf), in the database the installation was migrated in, given the
  * installation's live source (test/support/live-layer.ts).
  */
-export const servedFixtureOf = <L extends AnyLogin>(
+export const servedFixtureOf = <L extends AnyLogin, C extends ServedClock>(
 	installed: Installed,
 	login: L,
-	file: ServedLogin<L>
-): ServedFixture<L> => ({
+	file: ServedLogin<L, C>
+): ServedFixture<L, C> => ({
 	login: file,
 	layer: sourcedDbLayer(
 		installed,
@@ -218,14 +226,15 @@ export const servedFixtureOf = <L extends AnyLogin>(
 export const servedGenerated = <L extends AnyLogin>(
 	generated: Generated,
 	login: L
-): ServedFixture<L> =>
+): ServedFixture<L, "transaction"> =>
 	servedFixtureOf(
 		generated.installed,
 		login,
 		Result.getOrThrow(
-			served<L>(
+			served<L, "transaction">(
 				defined(generated.served.get(login.name), `the served file of login ${login.name}`),
-				login.name
+				login.name,
+				"transaction"
 			)
 		)
 	)
@@ -234,7 +243,7 @@ export const servedGenerated = <L extends AnyLogin>(
 export const servedFixture = <L extends AnyLogin>(
 	installed: Installed,
 	login: L
-): Effect.Effect<ServedFixture<L>, ServedRefusal> =>
+): Effect.Effect<ServedFixture<L, "transaction">, ServedRefusal> =>
 	servedFixtureServing(installed, login, login.workload)
 
 /**
@@ -245,7 +254,7 @@ export const servedFixtureServing = <L extends AnyLogin>(
 	installed: Installed,
 	login: L,
 	workloads: ReadonlyArray<AnyWorkload>
-): Effect.Effect<ServedFixture<L>, ServedRefusal> =>
+): Effect.Effect<ServedFixture<L, "transaction">, ServedRefusal> =>
 	Effect.map(servedOver(installed, login, workloads), (file) =>
 		servedFixtureOf(installed, login, file)
 	)
@@ -258,7 +267,7 @@ export const servedFixtureServing = <L extends AnyLogin>(
 export const movedServedFixture = <L extends AnyLogin>(
 	installed: Installed,
 	login: L
-): Effect.Effect<ServedFixture<L>, ServedRefusal> =>
+): Effect.Effect<ServedFixture<L, "moved">, ServedRefusal> =>
 	Effect.map(
 		Effect.suspend(() =>
 			compileServedMoved(
@@ -274,7 +283,7 @@ export const movedServedFixture = <L extends AnyLogin>(
 interface ServedCase<L> {
 	readonly substrate: SubstrateShape
 	readonly installed: Installed
-	readonly fixture: ServedFixture<L>
+	readonly fixture: ServedFixture<L, "transaction">
 }
 
 /**
@@ -344,9 +353,9 @@ const roleMembers = (
 
 /** The token of `role`, reached through its login, of the login's served file. */
 const servedRoleOf = (
-	file: ServedLogin<AnyLogin>,
+	file: ServedLogin<AnyLogin, "transaction">,
 	role: AnyLoginRole
-): ServedRole<AnyRole, unknown> =>
+): ServedRole<AnyRole, unknown, "transaction"> =>
 	defined(file.roles[role.role.name], `role ${role.role.name} of login ${file.name}'s served file`)
 
 /**
@@ -369,7 +378,7 @@ export const openServedDb = (
  * that opens the same login over the same installation again reads the fixture it compiled once.
  */
 export const openServedDbOf = (
-	fixture: ServedFixture<AnyLogin>,
+	fixture: ServedFixture<AnyLogin, "transaction">,
 	installed: Installed,
 	role: AnyLoginRole,
 	payload: Json

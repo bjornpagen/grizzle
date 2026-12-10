@@ -100,7 +100,7 @@ import {
  * - a role outside the login, its Task entry at a drawn place and its declared contexts a drawn subset of Org and
  *   Session, which may leave out a context its entry reads, typechecks exactly when role(...) builds it, refused
  *   exactly where the entry matches a context it does not declare (RoleRefused entryContext);
- * - Db.open of a role of the login's served workload (served<typeof L>(file, name).roles), of the role reached through
+ * - Db.open of a role of the login's served workload (served<typeof L, "transaction">(file, name, "transaction").roles), of the role reached through
  *   the login value itself, of the role value itself, or of the schema typechecks exactly when Db.open's boundary reads
  *   its argument as a served login's role (pool/served.ts readServedRole);
  * - Db.open given no options, null, a token, or a token of another type than text typechecks exactly when Db.open's
@@ -924,7 +924,7 @@ const verdictOf = (spec: AccessSpec): AccessVerdict => {
 		kept,
 		program: program.ok,
 		closed: closed.ok,
-		opener: EffectResult.isSuccess(readServedRole(opened)),
+		opener: EffectResult.isSuccess(readServedRole(opened, "transaction")),
 		options:
 			EffectResult.isSuccess(openOptions(optionValues[spec.options].value)) &&
 			(spec.options !== "a token" || Arr.headNonEmpty(reads)),
@@ -1236,7 +1236,7 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 	const { spec, verdict } = c
 	const roleIds = Arr.map(spec.roles, (r) => `R${i}_${r.name}`)
 	const services = Arr.join(
-		Arr.map(roleIds, (id) => `DbLayer<typeof ${id}>`),
+		Arr.map(roleIds, (id) => `DbLayer<typeof ${id}, "transaction">`),
 		" | "
 	)
 	const opens = Arr.flatMap(Arr.zip(spec.roles, verdict.reads), ([r, reads]) => [
@@ -1252,7 +1252,7 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 					`// @ts-expect-error -- refused: role ${r.name} declares no token's context, so Db.open takes no token`
 				]),
 		`export const t${i}_${r.name} = Db.open(S${i}.roles.${r.name}, { token: "token" })`,
-		`export type s${i}_${r.name} = [Expect<Equals<Effect.Services<typeof ${reads ? "t" : "o"}${i}_${r.name}>, DbLayer<typeof R${i}_${r.name}>>>, Expect<Equals<Effect.Error<typeof ${reads ? "t" : "o"}${i}_${r.name}>, OpenError>>, Expect<Equals<Effect.Success<typeof ${reads ? "t" : "o"}${i}_${r.name}>, DbOf<typeof R${i}_${r.name}, unknown>>>]`
+		`export type s${i}_${r.name} = [Expect<Equals<Effect.Services<typeof ${reads ? "t" : "o"}${i}_${r.name}>, DbLayer<typeof R${i}_${r.name}, "transaction">>>, Expect<Equals<Effect.Error<typeof ${reads ? "t" : "o"}${i}_${r.name}>, OpenError>>, Expect<Equals<Effect.Success<typeof ${reads ? "t" : "o"}${i}_${r.name}>, DbOf<typeof R${i}_${r.name}, unknown>>>]`
 	])
 	const programRole = defined(roleIds[spec.program.role], "the program's role")
 	const served = (() => {
@@ -1271,7 +1271,7 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 				`export type k${i}_${r.name} = Expect<Equals<(typeof R${i}_${r.name})["statements"][number], ${keptUnion(spec.level, kept)}>>`
 		),
 		`export const L${i} = login(${spec.level}, "l${i}", [${Arr.join(roleIds, ", ")}])`,
-		`export const S${i} = Result.getOrThrow(served<typeof L${i}>(file, "l${i}"))`,
+		`export const S${i} = Result.getOrThrow(served<typeof L${i}, "transaction">(file, "l${i}", "transaction"))`,
 		...opens,
 		...(Arr.some(verdict.reads, (x) => x)
 			? [

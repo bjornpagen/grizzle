@@ -10,6 +10,7 @@ import type {
 	LiveOf,
 	LiveSourceService,
 	LoginBase,
+	ServedClock,
 	ServedDecoder,
 	ServedLogin
 } from "#adapter/types/layer.ts"
@@ -25,9 +26,12 @@ import type { SubstrateShape } from "#test/support/substrate/substrate.ts"
  * site whose layer reads through a tap (test/support/wire-tap.ts) so reads its source's sessions too.
  */
 
-/** A login's DbLayer with its installation's live source given: what it still requires, none for a known login. */
-export type SourcedLayer<L> = Layer.Layer<
-	DbLayerOf<L>,
+/**
+ * A login's DbLayer, of a file of the clock C, with its installation's live source given: what it still requires, none
+ * for a known login.
+ */
+export type SourcedLayer<L, C extends ServedClock> = Layer.Layer<
+	DbLayerOf<L, C>,
 	OpenError,
 	Exclude<LiveOf<L>, LiveSourceService<LoginBase<L>>>
 >
@@ -43,10 +47,10 @@ const noDecoder =
  * whose credential over the network `decoder` gives, read only when the source first connects, at its process's first
  * watch; over a Unix socket or a WebSocket the decoder signs in as the account at the socket's end, with no password.
  */
-const sourced = <const L extends AnyLogin>(
-	config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L> },
+const sourced = <const L extends AnyLogin, const C extends ServedClock>(
+	config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L, C> },
 	decoder: ConnectionPassword
-): SourcedLayer<L> => {
+): SourcedLayer<L, C> => {
 	const target = {
 		driver: config.driver,
 		database: config.database,
@@ -75,10 +79,10 @@ const sourced = <const L extends AnyLogin>(
  * served file names no decoder (ServedLogin decoder) never asks for it: what a test serves a login of an installed
  * schema with.
  */
-export const sourcedDbLayer = <const L extends AnyLogin>(
+export const sourcedDbLayer = <const L extends AnyLogin, const C extends ServedClock>(
 	installed: Installed,
-	config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L> }
-): SourcedLayer<L> => {
+	config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L, C> }
+): SourcedLayer<L, C> => {
 	const decoder: ServedDecoder = config.login.decoder
 	return sourced(
 		config,
@@ -120,10 +124,10 @@ export const decodersIn = (
  * the source first connects; a login that serves no read names no
  * decoder, and its source never asks.
  */
-export const servedSourcedLayer = <const L extends AnyLogin>(
+export const servedSourcedLayer = <const L extends AnyLogin, const C extends ServedClock>(
 	decoderOf: ConnectionPassword,
-	config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L> }
-): SourcedLayer<L> => {
+	config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L, C> }
+): SourcedLayer<L, C> => {
 	const decoder: ServedDecoder = config.login.decoder
 	return sourced(config, decoder.kind === "none" ? noDecoder(config.login.name) : decoderOf)
 }

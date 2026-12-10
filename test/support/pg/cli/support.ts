@@ -567,8 +567,8 @@ export const binWith = (
 
 /** A login served from the file generate wrote, as an application serves it: its served login, typed by L, and its layer. */
 interface ServedFromFile<L> {
-	readonly login: ServedLogin<L>
-	readonly layer: SourcedLayer<L>
+	readonly login: ServedLogin<L, "transaction">
+	readonly layer: SourcedLayer<L, "transaction">
 }
 
 /**
@@ -578,11 +578,17 @@ interface ServedFromFile<L> {
 export const servedAt = <L extends AnyLogin>(
 	directory: string,
 	login: L
-): Effect.Effect<ServedLogin<L>, PlatformError.PlatformError, FileSystem.FileSystem> =>
+): Effect.Effect<
+	ServedLogin<L, "transaction">,
+	PlatformError.PlatformError,
+	FileSystem.FileSystem
+> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const text = yield* fs.readFileString(`${directory}/${servedPath(login.name)}`)
-		return Result.getOrThrow(served<L>(trustedJson<unknown>(text), login.name))
+		return Result.getOrThrow(
+			served<L, "transaction">(trustedJson<unknown>(text), login.name, "transaction")
+		)
 	})
 
 /**

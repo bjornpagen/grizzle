@@ -11,7 +11,9 @@ import type {
 	LiveOf,
 	LiveSourceConfigShape,
 	LiveSourceConstructor,
-	LiveSourceService
+	LiveSourceService,
+	ServedClock,
+	ServedLogin
 } from "#adapter/types/layer.ts"
 import type { AnyLogin } from "#compiler/plan/common.ts"
 
@@ -37,10 +39,11 @@ import type { AnyLogin } from "#compiler/plan/common.ts"
  * bundle in one process builds it on the runtime the first bundle made. Closing the layer's scope destroys every
  * connection of its pool at once, awaiting nothing from the network.
  *
- * The Effect service Db.open requires, a layer serving exactly that role (adapter/types/layer.ts). An alias, not an
- * interface of its own: an instantiation compares with Db.open's requirement through the one interface's variance.
+ * The Effect service Db.open (C `transaction`) and Db.openMoved (C `moved`) require, a layer serving exactly that role
+ * from a file of that clock (adapter/types/layer.ts ServedClock). An alias, not an interface of its own: an
+ * instantiation compares with the opener's requirement through the one interface's variance.
  */
-export type DbLayer<R> = DbLayerService<R>
+export type DbLayer<R, C extends ServedClock> = DbLayerService<R, C>
 
 /** The connection configuration DbLayer.make takes for the login L. */
 export type DbConfig<L> = DbConfigShape<L>
@@ -65,6 +68,7 @@ export type {
 	BearerConnection,
 	DirectTlsTransport,
 	PasswordConnection,
+	ServedClock,
 	ServedDecoder,
 	ServedLogin,
 	ServedRole,
@@ -94,9 +98,9 @@ export type {
 } from "#compiler/plan/serve.ts"
 
 export const DbLayer: DbLayerConstructor = {
-	make: <const L extends AnyLogin>(
-		config: DbConfig<L>
-	): Layer.Layer<DbLayerOf<L>, OpenError, LiveOf<L>> => servedLayer(config)
+	make: <const L extends AnyLogin, const C extends ServedClock>(
+		config: DbConfig<L> & { readonly login: ServedLogin<L, C> }
+	): Layer.Layer<DbLayerOf<L, C>, OpenError, LiveOf<L>> => servedLayer(config)
 }
 
 /**

@@ -15,16 +15,21 @@ import type { WriteImmediate } from "#compiler/plan/change.ts"
 import type { Advice } from "#compiler/plan/runtime.ts"
 
 /**
- * Whose clock a Db's calls read: `database`, the transaction's own, every Db's that Db.open opens; or `moved`, the
- * instant `instant` reads at each call, a Db's over a moved clock (Db.openMoved), whose served file declares the
- * clock's stated instant in every program that reads the clock (db/handles.ts statedAt).
+ * Whose clock a Db's calls read, by the clock its served file is compiled for (types/layer.ts ServedClock):
+ * `transaction`, the transaction's own, every Db's that Db.open opens; or `moved`, the instant `instant` reads at each
+ * call, a Db's over a moved clock (Db.openMoved), whose served file declares the clock's stated instant in every program
+ * that reads the clock (db/handles.ts statedAt).
  */
 export type DbClock =
-	| { readonly kind: "database" }
+	| { readonly kind: "transaction" }
 	| { readonly kind: "moved"; readonly instant: Effect.Effect<bigint> }
 
 /** The clock of a Db that Db.open opens: the transaction's own. */
-export const databaseClock: DbClock = Object.freeze({ kind: "database" })
+export const transactionDbClock: Extract<DbClock, { readonly kind: "transaction" }> = Object.freeze(
+	{
+		kind: "transaction"
+	}
+)
 
 /**
  * What every operation of one opened database shares: what each of its transactions begins with, the contexts its

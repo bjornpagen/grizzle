@@ -330,7 +330,9 @@ const applyFolders = (
 const decoderRoles = (files: ReadonlyMap<string, unknown>): ReadonlyArray<string> => [
 	...new Set(
 		Arr.flatMap([...files], ([name, json]) => {
-			const { decoder } = Result.getOrThrow(servedLogin<AnyLogin>(json, name))
+			const { decoder } = Result.getOrThrow(
+				servedLogin<AnyLogin, "transaction">(json, name, "transaction")
+			)
 			return decoder.kind === "none" ? [] : [roleNameOf(decoder, { kind: "stems" })]
 		})
 	)

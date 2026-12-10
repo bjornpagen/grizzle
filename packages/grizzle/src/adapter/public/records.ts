@@ -1,7 +1,7 @@
 import type { Result } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import { RecordsUnserved } from "#adapter/errors/failures.ts"
-import type { ServedLogin } from "#adapter/types/layer.ts"
+import type { ServedClock, ServedLogin } from "#adapter/types/layer.ts"
 import type {
 	AnyRecords,
 	CodecFault,
@@ -43,7 +43,7 @@ export interface Recorded<L, R extends AnyRecords> {
  * stem is RecordsUnserved, thrown here.
  */
 export const recordedOf = <L, R extends AnyRecords>(
-	served: Pick<ServedLogin<never>, "name" | "file">,
+	served: Pick<ServedLogin<never, ServedClock>, "name" | "file">,
 	stem: R["name"]
 ): Recorded<L, R> => {
 	const entry = served.file.records.get(stem)

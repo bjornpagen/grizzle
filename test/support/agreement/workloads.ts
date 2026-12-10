@@ -59,7 +59,7 @@ import { upTo } from "#test/support/up-to.ts"
  * line.
  *
  * An admitted workload over Work or a role of it, owned by a login over Work holding every role of Work, is also opened
- * through the login served as its type, `served<typeof L>(file, name)`: Db.open of a served role is exactly the Db the
+ * through the login served as its type, `served<typeof L, "transaction">(file, name, "transaction")`: Db.open of a served role is exactly the Db the
  * login's own role types, its workload's handles among it, and a role the login does not hold is no member of the served
  * login's roles.
  *
@@ -435,7 +435,7 @@ const workloadType = (spec: WorkloadSpec): string =>
  */
 const servedLines = (role: string, i: number): ReadonlyArray<string> => [
 	`export const l${i} = login(Work, "l${i}", [Writer, Reader, Clerk], { workload: [w${i}] })`,
-	`export const s${i} = Result.getOrThrow(served<typeof l${i}>(file, "l${i}"))`,
+	`export const s${i} = Result.getOrThrow(served<typeof l${i}, "transaction">(file, "l${i}", "transaction"))`,
 	`export const o${i} = Db.open(s${i}.roles.${role}, {})`,
 	`export type d${i} = Expect<Equals<Effect.Success<typeof o${i}>, OpenedAs<(typeof l${i})["roles"]["${role}"]>>>`,
 	"// @ts-expect-error -- refused: a served login holds its login's roles alone",

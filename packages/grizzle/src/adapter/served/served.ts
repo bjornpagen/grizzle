@@ -8,6 +8,7 @@ import type {
 	ServedDecoder,
 	ServedLogin,
 	ServedLoginConstructor,
+	ServedClock,
 	ServedRole,
 	ServedRoles
 } from "#adapter/types/layer.ts"
@@ -53,9 +54,14 @@ import type { ServedFile, ServedLive } from "#compiler/plan/serve.ts"
  * the installation's decoder login; DbLayer.make loads the rest from it, once, when the layer is built.
  */
 
-/** The token of the role `role` of the served login `login` over the base `base`. */
-const servedRole = <R, P>(base: string, login: string, role: string): ServedRole<R, P> =>
-	Object.freeze({ ...builtMark, kind: "servedRole", base, login, role })
+/** The token of the role `role` of the served login `login` over the base `base`, of a file of the clock `clock`. */
+const servedRole = <R, P, C extends ServedClock>(
+	base: string,
+	login: string,
+	role: string,
+	clock: C
+): ServedRole<R, P, C> =>
+	Object.freeze({ ...builtMark, kind: "servedRole", base, login, role, clock })
 
 /** The decoder of a served login that serves no read. */
 const noDecoder: ServedDecoder = Object.freeze({ kind: "none" })
@@ -76,9 +82,9 @@ const decoderOf = <L>(login: string, live: ServedLive): DecoderOf<L> =>
  * (ServedLoginRefused), `grizzle check` holds it to L's compile, and its reader refuses one whose roles repeat a name
  * (served/json.ts servedFile), so each of its roles is one token.
  */
-const rolesOf = <L>(
-	tokens: Readonly<Record<string, ServedRole<unknown, unknown>>>
-): ServedRoles<L> => trusted<ServedRoles<L>>(tokens)
+const rolesOf = <L, C extends ServedClock>(
+	tokens: Readonly<Record<string, ServedRole<unknown, unknown, C>>>
+): ServedRoles<L, C> => trusted<ServedRoles<L, C>>(tokens)
 
 /** The decoder login a served file's live source names: none where it holds none. */
 const servedDecoder = (login: string, live: ServedLive): ServedDecoder => {
@@ -91,12 +97,13 @@ const servedDecoder = (login: string, live: ServedLive): ServedDecoder => {
 }
 
 /**
- * What a layer reads of a served login served built (servedLoginRead): its name, its base's and its file, as served read
- * them.
+ * What a layer reads of a served login served built (servedLoginRead): its name, its base's, the clock its file is
+ * compiled for and its file, as served read them.
  */
 export interface ServedLoginRead {
 	readonly name: string
 	readonly base: string
+	readonly clock: ServedClock
 	readonly file: ServedFile
 }
 
@@ -114,33 +121,43 @@ export const servedLoginRead = (value: unknown): ServedLoginRead | undefined =>
 	typeof value === "object" && value !== null ? servedLoginReads.get(value) : undefined
 
 /**
- * The served login L of the file `file`, under L's name `name`, or the CompileError the file's one reader (served/json.ts
- * servedFile) refuses it with (MalformedArtifact, ArtifactFormat): the one builder of a ServedLogin, whose L its caller
- * states, which a served module (servedLogin) looks up by name in its configuration's type and compileServed reads off
- * the login it compiled, registered by its handle (servedLoginRead). No barrel exports it.
+ * The served login L of the file `file`, under L's name `name`, compiled for the clock `clock`, or the CompileError the
+ * file's one reader (served/json.ts servedFile) refuses it with (MalformedArtifact, ArtifactFormat): the one builder of
+ * a ServedLogin, whose L its caller states, which a served module (servedLogin) looks up by name in its
+ * configuration's type, of the transaction's clock, and compileServed and compileServedMoved read off the login they
+ * compiled, each of the clock it compiled for, registered by its handle (servedLoginRead). No barrel exports it.
  */
-export const served = <L extends AnyLogin>(
+export const served = <L extends AnyLogin, C extends ServedClock>(
 	file: unknown,
-	name: string
-): Result.Result<ServedLogin<L>, CompileError> =>
-	Result.map(toResult(servedFile(file)), (read) => servedOf<L>(read, name))
+	name: string,
+	clock: C
+): Result.Result<ServedLogin<L, C>, CompileError> =>
+	Result.map(toResult(servedFile(file)), (read) => servedOf<L, C>(read, name, clock))
 
-/** The served login L of the served file `read`, under L's name `name`, registered by its handle (servedLoginRead). */
-const servedOf = <L extends AnyLogin>(read: ServedFile, name: string): ServedLogin<L> => {
-	const tokens: Record<string, ServedRole<unknown, unknown>> = {}
+/**
+ * The served login L of the served file `read`, under L's name `name`, of the clock `clock`, registered by its handle
+ * (servedLoginRead).
+ */
+const servedOf = <L extends AnyLogin, C extends ServedClock>(
+	read: ServedFile,
+	name: string,
+	clock: C
+): ServedLogin<L, C> => {
+	const tokens: Record<string, ServedRole<unknown, unknown, C>> = {}
 	for (const role of read.roles) {
-		tokens[role.name] = servedRole(read.base, name, role.name)
+		tokens[role.name] = servedRole(read.base, name, role.name, clock)
 	}
-	const login: ServedLogin<L> = Object.freeze({
+	const login: ServedLogin<L, C> = Object.freeze({
 		...builtMark,
 		kind: "servedLogin",
 		name,
 		base: read.base,
-		roles: rolesOf<L>(Object.freeze(tokens)),
+		clock,
+		roles: rolesOf<L, C>(Object.freeze(tokens)),
 		decoder: decoderOf<L>(name, read.live),
 		file: read
 	})
-	servedLoginReads.set(login, { name, base: read.base, file: read })
+	servedLoginReads.set(login, { name, base: read.base, clock, file: read })
 	return login
 }
 
@@ -156,8 +173,8 @@ const servedOf = <L extends AnyLogin>(read: ServedFile, name: string): ServedLog
 export const servedLogin: ServedLoginConstructor = <C, const N extends string>(
 	file: unknown,
 	name: N
-): Result.Result<ServedLogin<LoginNamed<C, N>>, CompileError> =>
-	served<LoginNamed<C, N>>(file, name)
+): Result.Result<ServedLogin<LoginNamed<C, N>, "transaction">, CompileError> =>
+	served<LoginNamed<C, N>, "transaction">(file, name, "transaction")
 
 /** A value's stem, where its refusal is reported, and whether it is a login's or a role's (roleNameOf). */
 interface Stemmed {
@@ -168,7 +185,9 @@ interface Stemmed {
 
 /** The stem `named` carries: a served login's, its file's; a decoder login's, the file's live source's; a login's or a
  * role's, as login(...) or role(...) computed and recorded it (core/stems.ts), whose refusal it throws. */
-const stemmed = <L>(named: AnyLogin | AnyRole | ServedLogin<L> | DecoderLogin): Stemmed => {
+const stemmed = <L>(
+	named: AnyLogin | AnyRole | ServedLogin<L, ServedClock> | DecoderLogin
+): Stemmed => {
 	if (named.kind === "servedLogin") {
 		return { stem: named.file.role, at: SourceLoc(`login ${named.name}`, []), of: "login" }
 	}
@@ -240,7 +259,7 @@ export const roleSpace = (rolePrefix: string | undefined): RoleSpace => {
  * PostgreSQL's 63 bytes (IdentifierTooLong).
  */
 export const roleNameOf = <L>(
-	named: AnyLogin | AnyRole | ServedLogin<L> | DecoderLogin,
+	named: AnyLogin | AnyRole | ServedLogin<L, ServedClock> | DecoderLogin,
 	space: RoleSpace
 ): string => {
 	const { stem, at, of } = stemmed(named)

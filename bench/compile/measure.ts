@@ -251,7 +251,13 @@ const measure = Effect.fn("measure")(function* (scale: Scale) {
 	const text = yield* fs.readFileString(`${directory}/${servedPath(made.web.name)}`)
 	const [, layer] = yield* servedSourcedLayer(offlineDecoders, {
 		...offline,
-		login: Result.getOrThrow(served<typeof made.web>(trustedJson<unknown>(text), made.web.name)),
+		login: Result.getOrThrow(
+			served<typeof made.web, "transaction">(
+				trustedJson<unknown>(text),
+				made.web.name,
+				"transaction"
+			)
+		),
 		pool
 	}).pipe(Layer.build, Effect.scoped, timedEffect)
 	const times: Readonly<Record<Phase, Spent>> = {

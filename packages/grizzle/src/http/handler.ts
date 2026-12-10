@@ -10,7 +10,7 @@ import {
 	Stream
 } from "effect"
 import { faultAt, timerDelay, timerRule } from "#adapter/connection/config.ts"
-import { databaseClock } from "#adapter/db/context.ts"
+import { transactionDbClock } from "#adapter/db/context.ts"
 import { memberCalls, type ServedCalls } from "#adapter/db/handles.ts"
 import { roleToken, servedContext } from "#adapter/db/served.ts"
 import { readHost, toResult } from "#adapter/engine.ts"
@@ -77,7 +77,7 @@ export interface UnattestedConfig {
  * attested context, or none (UnattestedConfig), exactly when none does: where the logins' types do not say, either.
  */
 export type HttpConfig<Ls extends ReadonlyArray<AnyLogin>> = {
-	readonly logins: { readonly [K in keyof Ls]: ServedLogin<Ls[K]> }
+	readonly logins: { readonly [K in keyof Ls]: ServedLogin<Ls[K], "transaction"> }
 	readonly heartbeatMs: number
 } & (unknown extends ReadsAttested<RolesOf<Ls[number]>>
 	? AttestingConfig<Ls> | UnattestedConfig
@@ -188,7 +188,7 @@ const readConfig = <Ls extends ReadonlyArray<AnyLogin>>(
 						kind: "attests",
 						attest: (request: Request): unknown => Reflect.apply(attest, undefined, [request])
 					}
-		const typed: ReadonlyArray<ServedLogin<Ls[number]>> = config.logins
+		const typed: ReadonlyArray<ServedLogin<Ls[number], "transaction">> = config.logins
 		const given: unknown = typed
 		const loginRefused = faultAt(httpConfig, "logins", { kind: "servedLogin" })
 		if (!Arr.isArray(given)) {
@@ -259,7 +259,12 @@ const servedRoles = <S>(
 		Result.all(
 			Arr.map(login.file.roles, (role) =>
 				Result.map(
-					heldRole(context, { base: login.base, login: login.name, role: role.name }),
+					heldRole(context, {
+						base: login.base,
+						login: login.name,
+						role: role.name,
+						clock: login.clock
+					}),
 					(held): LoadedServedRole => ({
 						name: held.role.name,
 						members: Arr.map(held.role.members, (loaded) => ({
@@ -374,7 +379,7 @@ const routeCall = (
 		)
 		const body = yield* bodyJson(request)
 		const ctx = yield* Effect.mapError(
-			servedContext(route.role.held, { token, attested }, databaseClock),
+			servedContext(route.role.held, { token, attested }, transactionDbClock),
 			openCallError
 		)
 		const member = route.member
@@ -588,10 +593,14 @@ const openingOf = (
  */
 export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLogin>]>(
 	config: HttpConfig<Ls>
-): Effect.Effect<(request: Request) => HttpAnswer, HttpConfigRefused, DbLayerOf<Ls[number]>> =>
+): Effect.Effect<
+	(request: Request) => HttpAnswer,
+	HttpConfigRefused,
+	DbLayerOf<Ls[number], "transaction">
+> =>
 	Effect.gen(function* () {
 		const read = yield* readConfig(config).pipe(Result.mapError(refusedSetting), Effect.fromResult)
-		const context = yield* ownServices<DbLayerOf<Ls[number]>>()
+		const context = yield* ownServices<DbLayerOf<Ls[number], "transaction">>()
 		const loaded = yield* Effect.fromResult(
 			Result.all(
 				Arr.map(read.logins, (login) =>
@@ -650,7 +659,7 @@ export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLog
  */
 export const httpHandler = <const Ls extends readonly [AnyLogin, ...Array<AnyLogin>]>(
 	config: HttpConfig<Ls>
-): Effect.Effect<HttpHandler, HttpConfigRefused, DbLayerOf<Ls[number]>> =>
+): Effect.Effect<HttpHandler, HttpConfigRefused, DbLayerOf<Ls[number], "transaction">> =>
 	Effect.map(
 		httpAnswers(config),
 		(answer) =>

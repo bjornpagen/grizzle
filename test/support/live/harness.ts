@@ -37,12 +37,12 @@ export interface LiveInstallation {
 	readonly world: ReturnType<typeof liveWorld>["world"]
 	/** The login's served file, as an application imports it. */
 	readonly json: unknown
-	readonly file: ServedLogin<AnyLogin>
+	readonly file: ServedLogin<AnyLogin, "transaction">
 	/** The direct SQL writer: a session of the login that has taken on `app`. */
 	readonly writer: RawSession
 	readonly tap: Tap
 	/** The login's DbLayer, every session through `tap`. */
-	readonly layer: Layer.Layer<DbLayerOf<AnyLogin>, OpenError>
+	readonly layer: Layer.Layer<DbLayerOf<AnyLogin, "transaction">, OpenError>
 }
 
 /** The login every live world serves (test/support/worlds.ts fullWorld). */
@@ -89,7 +89,7 @@ export const installLive = (
 			yield* commitDirectly(writer, commitStatements(installed.plan, commit))
 		}
 		const tap = makeTap(installed.cluster)
-		const file = Result.getOrThrow(served(json, liveLogin))
+		const file = Result.getOrThrow(served(json, liveLogin, "transaction"))
 		const layer = sourcedDbLayer(
 			installed,
 			servedConfigOf(

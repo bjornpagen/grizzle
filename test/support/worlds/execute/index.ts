@@ -243,7 +243,7 @@ interface VersionPlan {
 	readonly installation: Installation
 	readonly snapshot: DeploySnapshot
 	readonly snapshotJson: Fingerprinted
-	readonly served: Readonly<Record<string, ServedLogin<BuiltLogin>>>
+	readonly served: Readonly<Record<string, ServedLogin<BuiltLogin, "transaction">>>
 }
 
 /** One installed version (VersionPlan), each login's credentials and its layer over its served file. */
@@ -257,9 +257,9 @@ interface Version extends VersionPlan {
  * JSON value) and served under its name (served(file, name)), and the context of DbLayer.make over it.
  */
 interface LoginLayer {
-	readonly served: ServedLogin<BuiltLogin>
+	readonly served: ServedLogin<BuiltLogin, "transaction">
 	readonly snapshot: unknown
-	readonly context: Context.Context<DbLayerOf<BuiltLogin>>
+	readonly context: Context.Context<DbLayerOf<BuiltLogin, "transaction">>
 }
 
 /** A version a migration drafted: its spec, the plan it installs and the snapshot it reaches. */
@@ -326,16 +326,16 @@ interface OpenTarget {
 
 /** An open's served role, the snapshot its file was compiled under, and the layers it is opened under. */
 interface Opening {
-	readonly role: ServedRole<BuiltRole, unknown>
+	readonly role: ServedRole<BuiltRole, unknown, "transaction">
 	readonly snapshot: unknown
-	readonly context: Context.Context<DbLayerOf<BuiltLogin>>
+	readonly context: Context.Context<DbLayerOf<BuiltLogin, "transaction">>
 }
 
 /** The role of a login's served file, by its name: a role its login holds, which its file serves. */
 const servedRoleOf = (
-	login: ServedLogin<BuiltLogin>,
+	login: ServedLogin<BuiltLogin, "transaction">,
 	role: string
-): ServedRole<BuiltRole, unknown> =>
+): ServedRole<BuiltRole, unknown, "transaction"> =>
 	defined(login.roles[role], `role ${role} of the served login ${login.name}`)
 
 const heldOf = (spec: InstallSpec, role: string, login: string): Option.Option<Held> =>
@@ -374,7 +374,7 @@ export const loginsBesides = (
 const servedOver = (
 	login: BuiltLogin,
 	snapshot: unknown
-): Effect.Effect<ServedLogin<BuiltLogin>, ServedRefusal> =>
+): Effect.Effect<ServedLogin<BuiltLogin, "transaction">, ServedRefusal> =>
 	Effect.suspend(() => servedCompilerOf(login, snapshot).compileServed(login, login.workload))
 
 /**
@@ -384,15 +384,18 @@ const servedOver = (
  */
 const unheldFiles = new WeakMap<
 	WorldPlan,
-	Map<string, Result.Result<ServedLogin<BuiltLogin>, CompileError>>
+	Map<string, Result.Result<ServedLogin<BuiltLogin, "transaction">, CompileError>>
 >()
 
 /** The unheld served files of `plan` (unheldFiles), made empty when it is first read. */
 const unheldFilesOf = (
 	plan: WorldPlan
-): Map<string, Result.Result<ServedLogin<BuiltLogin>, CompileError>> =>
+): Map<string, Result.Result<ServedLogin<BuiltLogin, "transaction">, CompileError>> =>
 	Option.getOrElse(Option.fromUndefinedOr(unheldFiles.get(plan)), () => {
-		const files = new Map<string, Result.Result<ServedLogin<BuiltLogin>, CompileError>>()
+		const files = new Map<
+			string,
+			Result.Result<ServedLogin<BuiltLogin, "transaction">, CompileError>
+		>()
 		unheldFiles.set(plan, files)
 		return files
 	})
@@ -408,7 +411,7 @@ const unheldServed = (
 	base: Built["base"],
 	declared: string,
 	login: BuiltLogin
-): Effect.Effect<ServedLogin<BuiltLogin>, CompileError> =>
+): Effect.Effect<ServedLogin<BuiltLogin, "transaction">, CompileError> =>
 	Effect.flatMap(
 		generatedDrafting(
 			{ schema: base, logins: [login], declarations: noDeclarations },
@@ -421,7 +424,8 @@ const unheldServed = (
 		(drafted) =>
 			Option.match(Option.fromUndefinedOr(drafted.served.get(login.name)), {
 				onNone: () => missing(`served file of the unheld login ${login.name}`),
-				onSome: (json) => Effect.fromResult(served<BuiltLogin>(json, login.name))
+				onSome: (json) =>
+					Effect.fromResult(served<BuiltLogin, "transaction">(json, login.name, "transaction"))
 			})
 	)
 
@@ -733,8 +737,8 @@ const worldOver = (
 			spec: InstallSpec,
 			login: string,
 			credentials: Credentials,
-			file: ServedLogin<BuiltLogin>
-		): SourcedLayer<BuiltLogin> =>
+			file: ServedLogin<BuiltLogin, "transaction">
+		): SourcedLayer<BuiltLogin, "transaction"> =>
 			servedSourcedLayer(decoderOf, {
 				...clusterConnection(substrate.cluster, substrate.database, credentials.password),
 				pool,
@@ -751,8 +755,8 @@ const worldOver = (
 			snapshot: unknown
 		): Effect.Effect<
 			{
-				readonly served: ServedLogin<BuiltLogin>
-				readonly layer: SourcedLayer<BuiltLogin>
+				readonly served: ServedLogin<BuiltLogin, "transaction">
+				readonly layer: SourcedLayer<BuiltLogin, "transaction">
 			},
 			ServedRefusal
 		> =>
@@ -844,7 +848,7 @@ const worldOver = (
 		 */
 		const allLayers = (
 			except: Option.Option<string>
-		): Effect.Effect<Context.Context<DbLayerOf<BuiltLogin>>> =>
+		): Effect.Effect<Context.Context<DbLayerOf<BuiltLogin, "transaction">>> =>
 			Effect.map(
 				Effect.forEach(loginsBesides(state.current.spec.logins, except), (l) =>
 					Effect.map(get(state.current.layers, l.name, "layer of"), (layer) => layer.context)
@@ -1439,7 +1443,7 @@ const worldOver = (
 		const openWild = (
 			role: unknown,
 			token: Option.Option<unknown>,
-			context: Context.Context<DbLayerOf<BuiltLogin>>,
+			context: Context.Context<DbLayerOf<BuiltLogin, "transaction">>,
 			onOpened: (
 				opened: { readonly ctx: ServedDbContext },
 				verifyCalls: 0 | 1
@@ -1963,7 +1967,7 @@ const isOpening = (
 ): value is Effect.Effect<
 	{ readonly ctx: ServedDbContext },
 	OpenError,
-	DbLayerService<BuiltRole>
+	DbLayerService<BuiltRole, "transaction">
 > => Effect.isEffect(value)
 
 /** Realizes an installation under the ambient session `ambient` (test/support/ambient.ts): see RealWorld. */

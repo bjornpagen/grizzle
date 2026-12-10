@@ -257,17 +257,20 @@ export const open: Effect.Effect<
 
 /** The rig's served writer `open`: the role `app`'s Db over the writer's DbLayer of the served login. */
 export const openApp =
-	(rig: Rig<SchedWorlds>) => (context: Context.Context<DbLayerOf<SchedWorlds["server"]>>) =>
+	(rig: Rig<SchedWorlds>) =>
+	(context: Context.Context<DbLayerOf<SchedWorlds["server"], "transaction">>) =>
 		openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context))
 
 /** The rig's served writer `open`: the role `inserter`'s Db over the writer's DbLayer of the served login. */
 export const openInserter =
-	(rig: Rig<SchedWorlds>) => (context: Context.Context<DbLayerOf<SchedWorlds["server"]>>) =>
+	(rig: Rig<SchedWorlds>) =>
+	(context: Context.Context<DbLayerOf<SchedWorlds["server"], "transaction">>) =>
 		openServed(rig.served.roles.inserter, {}).pipe(Effect.provideContext(context))
 
 /** The rig's served writer `open`: the role `claimer`'s Db over the writer's DbLayer of the served login. */
 export const openClaimer =
-	(rig: Rig<SchedWorlds>) => (context: Context.Context<DbLayerOf<SchedWorlds["server"]>>) =>
+	(rig: Rig<SchedWorlds>) =>
+	(context: Context.Context<DbLayerOf<SchedWorlds["server"], "transaction">>) =>
 		openServed(rig.served.roles.claimer, {}).pipe(Effect.provideContext(context))
 
 /** A role of the login `server` that runs ChangeSets. */

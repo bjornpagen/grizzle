@@ -106,7 +106,9 @@ const asking = memoryEndpoint(material, (secure) => {
  * The login's connection, whose every attempt reaches a server that asks for its password: the password records what
  * it sees into `into` and refuses, so no call runs past its lease.
  */
-export const shelvingConfig = (into: Array<Seen>): DbConfigShape<typeof Shelving> => ({
+export const shelvingConfig = (
+	into: Array<Seen>
+): DbConfigShape<typeof Shelving> & { readonly login: typeof ShelvingServed } => ({
 	driver: pgDriver,
 	transport: memoryTransport(material, asking),
 	database: "services",

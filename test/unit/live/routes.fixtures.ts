@@ -72,7 +72,7 @@ export const routesOf = (
 		if (Answered.isFailure(compiled)) {
 			return
 		}
-		const file = Answered.getOrThrow(served(compiled.success.json, loginName))
+		const file = Answered.getOrThrow(served(compiled.success.json, loginName, "transaction"))
 		const table = httpRoutes([file])
 		if (Answered.isFailure(table)) {
 			return assert.fail(

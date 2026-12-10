@@ -60,7 +60,7 @@ export interface Rig<W extends RigWorlds> {
 	 */
 	readonly worlds: W
 	/** The login `server` as an application serves it: the roles a served writer opens are reached through it. */
-	readonly served: ServedLogin<W["server"]>
+	readonly served: ServedLogin<W["server"], "transaction">
 	readonly env: ExploreEnv
 	/** Owner statements in one transaction. */
 	readonly owner: (
@@ -84,7 +84,7 @@ export interface Rig<W extends RigWorlds> {
 	readonly servedWriter: <R, P, E>(
 		name: string,
 		open: (
-			context: Context.Context<DbLayerOf<W["server"]>>
+			context: Context.Context<DbLayerOf<W["server"], "transaction">>
 		) => Effect.Effect<{ readonly db: Db<R, P>; readonly ctx: ServedDbContext }, OpenError>,
 		first: (db: Db<R, P>) => Effect.Effect<unknown, E>
 	) => Effect.Effect<ServedWriter<R, P>, OpenError, Substrate | Scope.Scope>

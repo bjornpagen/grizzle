@@ -685,7 +685,7 @@ export const endsCompiles = {
 	budget: fixtureNeedBudget,
 	runNeeds: [],
 	open: Effect.sync(() => {
-		const fixtures = new Map<string, ServedFixture<AnyLogin>>()
+		const fixtures = new Map<string, ServedFixture<AnyLogin, "transaction">>()
 		const writes = new Map<string, LoadedMember>()
 		const compiles: EndsCompiles = {
 			db: (done, role) =>

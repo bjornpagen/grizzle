@@ -15,7 +15,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
 import { served } from "#adapter/served/served.ts"
 import { roleNameOf, roleSpace } from "#adapter/served/served.ts"
-import type { DecoderLogin, ServedLogin } from "#adapter/types/layer.ts"
+import type { DecoderLogin, ServedClock, ServedLogin } from "#adapter/types/layer.ts"
 import {
 	maxIdentifierBytes,
 	conversionOf,
@@ -180,7 +180,7 @@ const installationOf = (space: Drawn): Installation => Option.getOrUndefined(spa
 
 /** The role `named` installs as in `installation`, its role space parsed from its prefix (roleSpace). */
 const roleIn = <L>(
-	named: AnyLogin | AnyRole | ServedLogin<L> | DecoderLogin,
+	named: AnyLogin | AnyRole | ServedLogin<L, ServedClock> | DecoderLogin,
 	installation: Installation
 ): string => roleNameOf(named, roleSpace(installation))
 
@@ -193,7 +193,7 @@ const specified = (space: Drawn, stem: string): string =>
  * roleNameOf.
  */
 const connectionOf = <L>(
-	named: AnyLogin | ServedLogin<L> | DecoderLogin,
+	named: AnyLogin | ServedLogin<L, ServedClock> | DecoderLogin,
 	installation: Installation
 ): { readonly user: string } => ({ user: roleIn(named, installation) })
 
@@ -266,7 +266,9 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 		if (Result.isFailure(compiled)) {
 			return assert.fail(`the login compiles: ${Formatter.format(compiled.failure)}`)
 		}
-		const servedDesk = Result.getOrThrow(served<typeof desk>(compiled.success.json, desk.name))
+		const servedDesk = Result.getOrThrow(
+			served<typeof desk, "transaction">(compiled.success.json, desk.name, "transaction")
+		)
 		const decoder = servedDesk.decoder
 		assert.equal(
 			decoder.kind === "decoderLogin",

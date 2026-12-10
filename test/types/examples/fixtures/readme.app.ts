@@ -19,9 +19,11 @@ import type { Indexer, TrackerApp, UsageApi, Web } from "#test/types/examples/fi
  */
 declare const webFile: unknown
 declare const webOpenApi: unknown
-declare const TrackerServed: gRuntime.ServedLogin<typeof TrackerApp>
-declare const UsageServed: gRuntime.ServedLogin<typeof UsageApi>
-declare const IndexerServed: gRuntime.ServedLogin<typeof Indexer>
+declare const TrackerServed: gRuntime.ServedLogin<typeof TrackerApp, "transaction">
+declare const UsageServed: gRuntime.ServedLogin<typeof UsageApi, "transaction">
+declare const IndexerServed: gRuntime.ServedLogin<typeof Indexer, "transaction">
+/** The usage login's served login compiled for a moved clock (gCompile.compileServedMoved), whose roles Db.openMoved opens. */
+declare const UsageMoved: gRuntime.ServedLogin<typeof UsageApi, "moved">
 /** The CA bundle and Clerk's public key ./certs.ts exports (README "3. Configuration"). */
 declare const caPem: string
 declare const clerkJwtKey: string
@@ -32,7 +34,10 @@ type Equals<A, B> =
 type Expect<T extends true> = T
 
 /** The web login's served module, as the module `grizzle generate` wrote states it: the app runs no schema code. */
-declare const WebServed: gRuntime.ServedLogin<gRuntime.LoginNamed<typeof config, "web">>
+declare const WebServed: gRuntime.ServedLogin<
+	gRuntime.LoginNamed<typeof config, "web">,
+	"transaction"
+>
 
 // @ts-expect-error -- refusal: a served module serves a login its configuration lists, by its declared name
 gRuntime.servedLogin<typeof config, "tracker">(webFile, "tracker")
@@ -107,6 +112,16 @@ export const projectTasks = (token: string, project: string) =>
 export const tokenless =
 	// @ts-expect-error -- refused: Db.open of a role that reads the token takes the token
 	gRuntime.Db.open(TrackerServed.roles.teammate, {})
+
+export const movedUnderOpen =
+	// @ts-expect-error -- refused: a moved file's role is Db.openMoved's, never Db.open's
+	gRuntime.Db.open(UsageMoved.roles.analyst, {})
+
+export const productionUnderMoved =
+	// @ts-expect-error -- refused: a production file's role is Db.open's, never Db.openMoved's
+	gRuntime.Db.openMoved(UsageServed.roles.analyst, {}, Effect.succeed(0n))
+
+export const movedOpened = gRuntime.Db.openMoved(UsageMoved.roles.analyst, {}, Effect.succeed(0n))
 
 /** The first 50 calls, then the 50 after the last one shown. */
 export const calls = (workspace: string) =>

@@ -106,7 +106,11 @@ export const aStoredTextsLiveReadersHearTheCommitThatWritesItByteForByteALeading
 						const installed = generated.installed
 						const book = notebook(installed.declared)
 						const file = Result.getOrThrow(
-							served(defined(generated.served.get(login), `the served file of ${login}`), login)
+							served(
+								defined(generated.served.get(login), `the served file of ${login}`),
+								login,
+								"transaction"
+							)
 						)
 						const writer = yield* substrate.session(
 							worldSession(installed.world(book.world.app), claimsOfNoFact)

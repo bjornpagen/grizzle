@@ -211,7 +211,7 @@ const atLogin = (error: CompileError): ServedRefusal => ({ place: { kind: "login
  * (adapter/public/compile.ts compileServed), typed as `login`. What a test serves when it needs a login's real file and
  * no installation; its `file` is the file read.
  */
-export const compiledServed = <L extends AnyLogin>(login: L): ServedLogin<L> => {
+export const compiledServed = <L extends AnyLogin>(login: L): ServedLogin<L, "transaction"> => {
 	const built = defined(builtLogin(login), "a login built by login(...)")
 	const owned = succeeded(built.base.content.owned(), "the login's base")
 	return compiledSnapshot(built, owned, firstCodebook(rostersOf(owned))).pipe(

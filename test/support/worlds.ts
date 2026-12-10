@@ -11,7 +11,13 @@ import {
 } from "effect"
 import { TokenRefused } from "#adapter/errors/failures.ts"
 import type { OpenOptions } from "#adapter/types/db.ts"
-import type { DbConfigShape, DbConnection, PoolBounds, ServedLogin } from "#adapter/types/layer.ts"
+import type {
+	DbConfigShape,
+	DbConnection,
+	PoolBounds,
+	ServedClock,
+	ServedLogin
+} from "#adapter/types/layer.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { unclocked, type WriteMode } from "#compiler/ir/desc.ts"
@@ -278,7 +284,7 @@ export const testVerify = (token: string): Effect.Effect<unknown, TokenRefused> 
 }
 
 /** The served role `role` of `login`'s file: a role the file holds no form of is a defect of the test. */
-const roleForm = (login: ServedLogin<AnyLogin>, role: string): ServedRoleForm =>
+const roleForm = (login: ServedLogin<AnyLogin, "transaction">, role: string): ServedRoleForm =>
 	defined(
 		Arr.findFirst(login.file.roles, (r) => r.name === role).pipe(Option.getOrUndefined),
 		`the served role ${role} of login ${login.name}`
@@ -292,7 +298,7 @@ const roleForm = (login: ServedLogin<AnyLogin>, role: string): ServedRoleForm =>
  * test of it states itself, so it is no role of this helper's.
  */
 export const openingFor = <R>(
-	login: ServedLogin<AnyLogin>,
+	login: ServedLogin<AnyLogin, "transaction">,
 	role: string,
 	token: string
 ): OpenOptions<R> => {
@@ -311,11 +317,11 @@ export const openingFor = <R>(
  * holds the config to (types/layer.ts DbConfigShape). The login's own type decides the verify in an application; a
  * test over any login reads it off the served file.
  */
-export const servedConfigOf = <L>(
+export const servedConfigOf = <L, C extends ServedClock>(
 	connection: DbConnection & { readonly pool: PoolBounds },
-	login: ServedLogin<L>
-): DbConfigShape<L> =>
-	trusted<DbConfigShape<L>>({
+	login: ServedLogin<L, C>
+): DbConfigShape<L> & { readonly login: ServedLogin<L, C> } =>
+	trusted<DbConfigShape<L> & { readonly login: ServedLogin<L, C> }>({
 		...connection,
 		login,
 		...(Arr.some(login.file.roles, (role) => tokenReadingOf(role.contexts).kind === "token")

@@ -27,19 +27,23 @@ import type { ServedFile } from "#compiler/plan/serve.ts"
  * secret manager's lookup) are the caller's, through `password`: grizzle names no platform's SDK.
  *
  * A layer is built for one login: one credential and one pool, which serves every role of the login, and the login's
- * workloads, compiled once. Db.open(Web.roles.member) requires DbLayer<role>, and the layer of a login provides
- * DbLayer<R> for each of its roles R (DbLayerOf), so a role of another login does not open on it.
+ * workloads, compiled once. Db.open(Web.roles.member) requires DbLayer<role, "transaction">, and the layer of a login
+ * provides DbLayer<R, C> for each of its roles R, C its file's clock (DbLayerOf), so a role of another login, or of a
+ * file of the other clock, does not open on it.
  *
- * The Effect service Db.open requires: a layer that serves the role R, invariantly, so DbLayer<R> provides the
- * requirement DbLayer<R> and no other role's. No runtime value holds the phantom (core/phantom.ts).
+ * The Effect service Db.open and Db.openMoved require: a layer that serves the role R over the clock C (ServedClock),
+ * invariantly in each, so DbLayer<R, C> provides the requirement DbLayer<R, C> and no other role's, and a layer of a
+ * file compiled for one clock serves no Db opened for the other. No runtime value holds the phantom (core/phantom.ts).
  */
-export interface DbLayerService<in out R> {
-	readonly [phantom]?: { readonly role: R; readonly serves: (serves: R) => void } | undefined
+export interface DbLayerService<in out R, in out C extends ServedClock> {
+	readonly [phantom]?:
+		| { readonly role: R; readonly clock: C; readonly serves: (serves: R, clock: C) => void }
+		| undefined
 }
 
-/** What the layer of login L provides: DbLayer<R> for every role R of the login. */
-export type DbLayerOf<L> =
-	RolesOf<L> extends infer R ? (R extends unknown ? DbLayerService<R> : never) : never
+/** What the layer of login L's file of clock C provides: DbLayer<R, C> for every role R of the login. */
+export type DbLayerOf<L, C extends ServedClock> =
+	RolesOf<L> extends infer R ? (R extends unknown ? DbLayerService<R, C> : never) : never
 
 /**
  * How a connection reaches the server: over the network, verify-full TLS under grizzle's one TLS policy
@@ -264,13 +268,23 @@ interface Verifying {
 }
 
 /**
- * A role of a served login, reached through it by name, `Ledger.roles.member`: what Db.open takes. It names its login's
- * base and the login by their declared names, and itself by its name in the login, the key its layer is provided under
- * and the role the layer serves; R, the role, and P, the programs of the login's workloads a Db of it runs, are a
- * phantom no runtime value holds, so its Db is typed exactly as the login's type states and nothing of the schema is
- * evaluated. Only a served module (servedLogin) and compileServed build one.
+ * Whose clock a served login's file is compiled to read: `transaction`, the instant each call's transaction began,
+ * every file `grizzle generate` writes and compileServed serves; or `moved`, the instant a moved Db states at each call
+ * (adapter/db/moved.ts), every file compileServedMoved serves. A login, its roles and its layer are of one clock: Db.open
+ * opens a `transaction` role and Db.openMoved a `moved` one, on a layer of that clock, so neither file is the other's
+ * Db's (engine ir/clock.ts ClockSource, the compile's).
  */
-export interface ServedRole<R, P> extends Phantom<{
+export type ServedClock = "transaction" | "moved"
+
+/**
+ * A role of a served login, reached through it by name, `Ledger.roles.member`: what Db.open takes, or Db.openMoved for a
+ * role of a file of a moved clock (C, ServedClock). It names its login's base and the login by their declared names,
+ * itself by its name in the login, and its file's clock, the key its layer is provided under and the role the layer
+ * serves; R, the role, and P, the programs of the login's workloads a Db of it runs, are a phantom no runtime value
+ * holds, so its Db is typed exactly as the login's type states and nothing of the schema is evaluated. Only a served
+ * module (servedLogin), compileServed and compileServedMoved build one.
+ */
+export interface ServedRole<R, P, C extends ServedClock> extends Phantom<{
 	readonly role: Invariant<R>
 	readonly workload: Invariant<P>
 }> {
@@ -278,6 +292,7 @@ export interface ServedRole<R, P> extends Phantom<{
 	readonly base: string
 	readonly login: string
 	readonly role: string
+	readonly clock: C
 }
 
 /**
@@ -307,12 +322,12 @@ export type ServedDecoder = NoDecoder | DecoderLogin
 
 /**
  * The roles of a served login of L by name, each reached through it with the programs its Dbs run, those of its login's
- * workloads over it or a level of it (LoginRole, ProgramsOf).
+ * workloads over it or a level of it (LoginRole, ProgramsOf), and its file's clock C.
  */
-export type ServedRoles<L> = L extends { readonly roles: infer Rs }
+export type ServedRoles<L, C extends ServedClock> = L extends { readonly roles: infer Rs }
 	? {
 			readonly [K in keyof Rs]: Rs[K] extends LoginRole<infer R extends AnyRole, infer Ws>
-				? ServedRole<R, ProgramsOf<R, Ws>>
+				? ServedRole<R, ProgramsOf<R, Ws>, C>
 				: never
 		}
 	: never
@@ -321,15 +336,21 @@ export type ServedRoles<L> = L extends { readonly roles: infer Rs }
  * A login's served workload, the file `grizzle generate` committed as `migrations/<schema>/served/<login>.json`, read
  * once by the login's generated served module, `served/<login>.ts`, typed as the login type L it serves: its name, L's, its base's, its roles, the tokens
  * Db.open takes, and the installation's decoder login its file
- * names. Nothing of it is loaded until DbLayer.make builds the layer over it, and no schema module is evaluated: L is a
- * type alone. Only a served module (servedLogin) and compileServed build one.
+ * names, compiled for the clock C (ServedClock): a committed file's and compileServed's `transaction`, compileServedMoved's
+ * `moved`, whose roles Db.openMoved alone opens. Nothing of it is loaded until DbLayer.make builds the layer over it, and
+ * no schema module is evaluated: L is a type alone. Only a served module (servedLogin), compileServed and
+ * compileServedMoved build one.
  */
-export interface ServedLogin<L> extends Phantom<{ readonly login: Invariant<L> }> {
+export interface ServedLogin<L, C extends ServedClock> extends Phantom<{
+	readonly login: Invariant<L>
+}> {
 	readonly kind: "servedLogin"
 	readonly name: string
 	/** The declared name of the level the login is over, as its file names it: its layer's key, with the name. */
 	readonly base: string
-	readonly roles: ServedRoles<L>
+	/** The clock its file is compiled to read: its layer's key, with the base and the name. */
+	readonly clock: C
+	readonly roles: ServedRoles<L, C>
 	/**
 	 * The installation's decoder login as the file names it, none where the login serves no read, typed by what L's type
 	 * proves (DecoderOf): `roleNameOf(WebServed.decoder, roleSpace(connection.rolePrefix))` for a login that reads, no narrowing.
@@ -341,7 +362,7 @@ export interface ServedLogin<L> extends Phantom<{ readonly login: Invariant<L> }
 
 /** What every DbConfig of the login L states beside its connection: the login's served workload and its pool. */
 interface ServedConfig<L> {
-	readonly login: ServedLogin<L>
+	readonly login: ServedLogin<L, ServedClock>
 	/** The login's one session pool, which serves every role of the login. */
 	readonly pool: PoolBounds
 }
@@ -455,7 +476,9 @@ interface DecoderByReads extends Readonly<Record<Reads, ServedDecoder>> {
  * whose file carries the installation's live source (texts, names and tables) where the login serves a read. The
  * decoder login is the served login's `decoder`, its PostgreSQL role `roleNameOf(login.decoder, roleSpace(connection.rolePrefix))`.
  */
-export type LiveSourceConfigShape<L> = DbConnection & { readonly login: ServedLogin<L> }
+export type LiveSourceConfigShape<L> = DbConnection & {
+	readonly login: ServedLogin<L, ServedClock>
+}
 
 /**
  * LiveSource.layer; packages/grizzle/src/adapter/pool/live.ts implements it. Its config is parsed where it is given,
@@ -466,7 +489,7 @@ export type LiveSourceConfigShape<L> = DbConnection & { readonly login: ServedLo
  */
 export interface LiveSourceConstructor {
 	layer<const L extends AnyLogin>(
-		config: LiveSourceConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L> }
+		config: LiveSourceConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L, ServedClock> }
 	): Layer.Layer<LiveSourceService<LoginBase<L>>, OpenError>
 }
 
@@ -479,12 +502,13 @@ export interface LiveSourceConstructor {
  * Building the layer reads the served file once and rebuilds what runs each of its programs (codecs, readers,
  * decoders, the refusal classifier and the prologue); it compiles nothing and evaluates no schema. L is read off the
  * served login alone, and the rest of the config is checked against it (NoInfer), so a setting left out or mistyped is
- * named where it is, never as a login of another type.
+ * named where it is, never as a login of another type; C, its file's clock, too, which the layer's service carries
+ * (DbLayerOf), so a moved file's layer serves only Db.openMoved.
  */
 export interface DbLayerConstructor {
-	make<const L extends AnyLogin>(
-		config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L> }
-	): Layer.Layer<DbLayerOf<L>, OpenError, LiveOf<L>>
+	make<const L extends AnyLogin, const C extends ServedClock>(
+		config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L, C> }
+	): Layer.Layer<DbLayerOf<L, C>, OpenError, LiveOf<L>>
 }
 
 /**
@@ -504,14 +528,15 @@ export type LoginNamed<C, N extends string> = Extract<ConfiguredLoginOf<C>, { re
 
 /**
  * servedLogin<C, N>(file, name), building the ServedLogin of the login C lists under the name N from its committed
- * file, or the CompileError the file is refused with: the call each login's generated served module makes
+ * file, of the transaction's clock, as every file `grizzle generate` writes is, or the CompileError the file is refused
+ * with: the call each login's generated served module makes
  * (`migrations/<schema>/served/<login>.ts`), the login it gives looked up by its name in the configuration's type
  * (LoginNamed), never asserted.
  */
 export type ServedLoginConstructor = <C, const N extends string>(
 	file: unknown,
 	name: N & ListedLogin<C, N>
-) => Result.Result<ServedLogin<LoginNamed<C, N>>, CompileError>
+) => Result.Result<ServedLogin<LoginNamed<C, N>, "transaction">, CompileError>
 
 /** A name the configuration C lists a login under, or its refusal, at the name (servedLogin). */
 type ListedLogin<C, N extends string> = [LoginNamed<C, N>] extends [never]

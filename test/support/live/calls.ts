@@ -143,11 +143,11 @@ const misnamed = (member: string, what: string) =>
  * (adapter/live/call-error.ts openCallError).
  */
 const inProcessCalls = (
-	file: ServedLogin<AnyLogin>,
+	file: ServedLogin<AnyLogin, "transaction">,
 	role: string,
 	token: string
-): Effect.Effect<LiveCalls, never, DbLayerOf<AnyLogin>> =>
-	Effect.map(Effect.context<DbLayerOf<AnyLogin>>(), (context) => {
+): Effect.Effect<LiveCalls, never, DbLayerOf<AnyLogin, "transaction">> =>
+	Effect.map(Effect.context<DbLayerOf<AnyLogin, "transaction">>(), (context) => {
 		const served = defined(file.roles[role], `the served role ${role}`)
 		const callsOf = (name: string): Effect.Effect<ServedCalls, CallError> =>
 			openServed(served, openingFor(file, role, token)).pipe(
@@ -207,7 +207,11 @@ const isNoInput = (input: CallInput): boolean =>
 	Reflect.ownKeys(input.facts).length === 0
 
 /** The wire digest a member's call names in its `grizzle-wire` header: the served file's, as a client holds it. */
-export const wireOf = (file: ServedLogin<AnyLogin>, role: string, member: string): string =>
+export const wireOf = (
+	file: ServedLogin<AnyLogin, "transaction">,
+	role: string,
+	member: string
+): string =>
 	defined(
 		Option.getOrUndefined(
 			Arr.findFirst(
@@ -263,7 +267,7 @@ const handlerUrl = (): URL => new URL("http://live.test/")
  */
 const httpCalls = (
 	handler: HttpHandler,
-	file: ServedLogin<AnyLogin>,
+	file: ServedLogin<AnyLogin, "transaction">,
 	role: string,
 	token: string
 ): LiveCalls => {
@@ -330,10 +334,10 @@ const httpCalls = (
  * suite writes itself. The handler's heartbeat is a test's whole timeout, so no answer carries one.
  */
 export const liveSurfaces = (
-	file: ServedLogin<AnyLogin>,
+	file: ServedLogin<AnyLogin, "transaction">,
 	role: string,
 	token: string
-): Effect.Effect<LiveSurfaces, HttpConfigRefused, DbLayerOf<AnyLogin>> =>
+): Effect.Effect<LiveSurfaces, HttpConfigRefused, DbLayerOf<AnyLogin, "transaction">> =>
 	Effect.gen(function* () {
 		const inProcess = yield* inProcessCalls(file, role, token)
 		const handler = yield* httpHandler({ logins: [file], heartbeatMs: hangLimit })
@@ -343,7 +347,7 @@ export const liveSurfaces = (
 /** A live world's surfaces: its login's one role `app`, which reads no context, with the token of no claim. */
 export const worldSurfaces = (
 	live: LiveInstallation
-): Effect.Effect<LiveSurfaces, HttpConfigRefused, DbLayerOf<AnyLogin>> =>
+): Effect.Effect<LiveSurfaces, HttpConfigRefused, DbLayerOf<AnyLogin, "transaction">> =>
 	liveSurfaces(live.file, "app", tokenOf({}))
 
 /**
@@ -395,12 +399,12 @@ const registeredFrom = <Row extends object>(live: {
  * its member's name: what a suite holds to read a subscription's state while it decides when to pull its changes.
  */
 export const liveRegistrations = (
-	file: ServedLogin<AnyLogin>,
+	file: ServedLogin<AnyLogin, "transaction">,
 	role: string,
 	token: string
-): Effect.Effect<Register, never, DbLayerOf<AnyLogin>> =>
+): Effect.Effect<Register, never, DbLayerOf<AnyLogin, "transaction">> =>
 	Effect.map(
-		Effect.context<DbLayerOf<AnyLogin>>(),
+		Effect.context<DbLayerOf<AnyLogin, "transaction">>(),
 		(context) => (name, input) =>
 			Effect.gen(function* () {
 				const served = defined(file.roles[role], `the served role ${role}`)
