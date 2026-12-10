@@ -53,6 +53,7 @@ import {
 	type Planted,
 	plantedOf,
 	relationIn,
+	termFields,
 	type WContainment,
 	type WGroup,
 	type WRelation,
@@ -343,7 +344,8 @@ interface ReadSketch {
  * - "take per one parent": the same insert at the first parent's owner alone;
  * - "unorderable stratum": one stratum inserting a marked fact, putting a marker and deleting another marked fact. The
  *   marked facts meet at their projected key, so the deletion runs before the insertion; the marker's put adds after
- *   the marked relation's additions and removes before its removals, by the immediate containment, so no order keeps
+ *   the marked relation's additions and removes before its removals, by the immediate containment its pred term keeps
+ *   a foreign key, so no order keeps
  *   every key at every statement and the ChangeSet is refused as it compiles (expect.ts unorderableStrata,
  *   write/frontend/schedule.ts);
  * - "deletion meeting nowhere": the stored member naming a stored pure fact put to name a fresh pure fact, which the
@@ -494,6 +496,7 @@ const literalKind = (kind: TypeKind): boolean => {
 	switch (kind) {
 		case "int4":
 		case "int8":
+		case "natural":
 		case "text":
 		case "text6":
 		case "memo":
@@ -958,9 +961,9 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 		case "unorderable stratum":
 			return changeSet(
 				[
-					enumerated("insert", p.marked, [{ a: armKey, b: armKey, c: false }]),
-					enumerated("put", p.marker, [{ a: otherKey, b: armKey, c: false }]),
-					enumerated("delete", p.marked, [{ a: otherKey, b: armKey, c: false }])
+					enumerated("insert", p.marked, [{ a: armKey, b: 1n, c: false }]),
+					enumerated("put", p.marker, [{ a: otherKey, b: 2n, c: false }]),
+					enumerated("delete", p.marked, [{ a: otherKey, b: 1n, c: false }])
 				],
 				[],
 				{}
@@ -1340,10 +1343,14 @@ export const resolveChangeSet =
 		})
 		const reads: Array<WRead> = []
 		/**
-		 * The deferred containments, whose target a read of their source may attach: an immediate one targets a pure set,
-		 * whose attached child would find no field.
+		 * The deferred containments, whose target a read of their source may attach, binding it at the source's fields: an
+		 * immediate one targets a pure set, whose attached child would find no field, and a pred term binds no field
+		 * (the planted marker's, immediate too).
 		 */
-		const deferred = Arr.filter(group.containments, (x) => holdIn(group, x) !== "immediate")
+		const deferred = Arr.filter(
+			group.containments,
+			(x) => holdIn(group, x) !== "immediate" && Arr.every(x.from.terms, (t) => t.kind === "field")
+		)
 		const addRead = (r: ReadSketch): void => {
 			/**
 			 * A read attaching a parent reads the source of a deferred containment, the facts it removed where it clears.
@@ -1719,7 +1726,7 @@ const attachedReadBack = (
 						if (i >= 0) {
 							bindings[c.name] = termOf(
 								row,
-								elementAt(containment.from.fields, i, "the contained fields")
+								elementAt(containment.from.terms, i, "the contained terms").field
 							)
 						} else {
 							bindings[c.name] = termOf(vars, c.name)
@@ -1971,7 +1978,7 @@ export const printChangeSet = (c: WChangeSet): string =>
 			...Arr.map(
 				c.reads,
 				(r) =>
-					`read ${r.name}: ${r.source} ${r.relation}${r.filter === undefined ? "" : ` where ${r.filter.column} = $${r.filter.param}`}${r.parent.kind === "attached" ? ` attaching ${r.parent.containment.to.relation} by ${Arr.join(r.parent.containment.from.fields, ", ")}` : ""}`
+					`read ${r.name}: ${r.source} ${r.relation}${r.filter === undefined ? "" : ` where ${r.filter.column} = $${r.filter.param}`}${r.parent.kind === "attached" ? ` attaching ${r.parent.containment.to.relation} by ${Arr.join(termFields(r.parent.containment), ", ")}` : ""}`
 			),
 			`params: { ${Arr.join(
 				Arr.map(

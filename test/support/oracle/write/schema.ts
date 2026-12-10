@@ -1,4 +1,5 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { array, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { exact, set } from "@bjornpagen/testing/oracle"
@@ -16,6 +17,7 @@ import {
 	key as keyStatement,
 	login,
 	on,
+	pred,
 	type Relation,
 	role,
 	type RowScalars,
@@ -28,7 +30,7 @@ import {
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { describedField } from "#compiler/schema/protocol.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
-import { mutableBuilder, unitBuilder } from "#compiler/schema/statements.ts"
+import { mutableBuilder, statementDescOf, unitBuilder } from "#compiler/schema/statements.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
 import type { Predicate } from "#compiler/types/core/phantom.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
@@ -36,7 +38,7 @@ import { foreignKeyColumns, installationNamesOf } from "#test/support/kernel/nam
 import { containmentHold, type DischargeRelation, type Hold } from "#test/support/laws/model.ts"
 import { nonEmptyArgumentsOf } from "#test/support/list.ts"
 import { leadingHeadings } from "#test/support/open.ts"
-import type { OracleRelation, OracleSchema } from "#test/support/oracle/addwins.ts"
+import type { Fact, OracleRelation, OracleSchema } from "#test/support/oracle/addwins.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { elementAt } from "#test/support/oracle/pick.ts"
 import {
@@ -66,20 +68,76 @@ export interface WRelation {
 }
 
 /**
- * A containment of `from.fields` into the primary key or a candidate key `to.fields` of an earlier relation of the same
- * group.
+ * A term of a containment's source side: a field as itself, or `pred` of a natural field, its value less one, which
+ * the side reads only where the field is above zero (public pred).
+ */
+interface WTerm {
+	readonly kind: "field" | "pred"
+	readonly field: string
+}
+
+/**
+ * A containment of the terms `from.terms` into the primary key or a candidate key `to.fields` of an earlier relation of
+ * the same group, term by field.
  */
 export interface WContainment {
-	readonly from: { readonly relation: string; readonly fields: ReadonlyArray<string> }
+	readonly from: { readonly relation: string; readonly terms: NonEmptyReadonlyArray<WTerm> }
 	readonly to: { readonly relation: string; readonly fields: ReadonlyArray<string> }
 	/**
 	 * Whether its source is selected by a computed condition every row meets (`computedOf`), `a <= a + 0` over its key
-	 * field: the same law as the plain containment, which grizzle holds by its foreign key over the selection's guarded
-	 * column even into a mutable target (laws/model/plan.ts containmentDischarge: a selection that computes is native),
-	 * so a stratum's writes still order by it; a plain containment into a mutable target is judged at COMMIT
-	 * (`holdIn`).
+	 * field: the same law as the plain containment, which grizzle holds into a mutable target by its row probes at
+	 * COMMIT as it holds the plain one (laws/model/plan.ts targetDischarge), and into a closed one by its foreign key
+	 * over the selection's guarded column (`holdIn`).
 	 */
 	readonly computed: boolean
+}
+
+/** The fields a containment's source terms read, pred's among them, in term order. */
+export const termFields = (c: WContainment): ReadonlyArray<string> =>
+	Arr.map(c.from.terms, (t) => t.field)
+
+/**
+ * The fields a containment's source side states as themselves: what names its law among a relation's containments
+ * (CheckedLaws `containment`), as the theory's law names its field terms.
+ */
+export const fieldTerms = (c: WContainment): ReadonlyArray<string> =>
+	Arr.flatMap(c.from.terms, (t) => (t.kind === "field" ? [t.field] : []))
+
+/**
+ * The target tuple a source fact names, by the target's fields, each term's value at its field (`pred`'s less one); none
+ * where a pred term's field is not above zero, a fact outside the side.
+ */
+export const containedOf = (c: WContainment, fact: Fact): Fact | undefined => {
+	const named: Record<string, unknown> = {}
+	for (const [i, t] of c.from.terms.entries()) {
+		const value = fact[t.field]
+		const to = elementAt(c.to.fields, i, "a containment's target fields")
+		if (t.kind === "field") {
+			named[to] = value
+		} else if (typeof value === "bigint" && value > 0n) {
+			named[to] = value - 1n
+		} else {
+			return undefined
+		}
+	}
+	return named
+}
+
+/** The source values of a fact contained in the target fact `target`, by the source's fields: containedOf's inverse. */
+export const sourceOf = (c: WContainment, target: Fact): Fact =>
+	Rec.fromEntries(
+		Arr.map(c.from.terms, (t, i) => {
+			const value = target[elementAt(c.to.fields, i, "a containment's target fields")]
+			return [t.field, t.kind === "field" ? value : bigintOf(value) + 1n] as const
+		})
+	)
+
+/** A natural value of a fact, a bigint; any other is a defect of the oracle's facts. */
+const bigintOf = (value: unknown): bigint => {
+	if (typeof value !== "bigint") {
+		throw new TypeError(`a natural value that is no bigint: ${String(value)}`)
+	}
+	return value
 }
 
 /**
@@ -188,8 +246,12 @@ export const holdIn = (group: WGroup, c: WContainment): Hold =>
 	containmentHold(
 		{
 			relation: dischargeRelation(group, c.from.relation),
-			fields: c.from.fields,
-			selection: c.computed ? "computes" : "every"
+			fields: termFields(c),
+			selection: Arr.some(c.from.terms, (t) => t.kind === "pred")
+				? "pred"
+				: c.computed
+					? "computes"
+					: "every"
 		},
 		{ relation: dischargeRelation(group, c.to.relation), fields: c.to.fields, selection: "every" },
 		false
@@ -420,7 +482,13 @@ const resolveGroup =
 				const fields = referencing(r, target, referenced, new Set())
 				if (fields !== undefined) {
 					containments.push({
-						from: { relation: r.name, fields },
+						from: {
+							relation: r.name,
+							terms: nonEmpty(
+								Arr.map(fields, (field): WTerm => ({ kind: "field", field })),
+								`a containment from ${r.name}`
+							)
+						},
 						to: { relation: target.name, fields: [...referenced] },
 						computed: false
 					})
@@ -470,10 +538,11 @@ const resolveGroup =
  *   immediate containment;
  * - `precise(a int4, b numeric(12, 4))` and `rounded(a int4, b numeric(5, 2))`, a described member reading one typmod
  *   into the other;
- * - the pure set `marked(a int4, b int4, c bool)`, of which at most one fact whose c is true per value of a, a projected
- *   key its primary key does not imply (its b lies outside the key's fields and selector), so its facts meet at a
- *   unique object besides its key, which `marker(a int4, b int4, c bool)` keyed by a and b references by its a, b and
- *   c, an immediate containment;
+ * - the pure set `marked(a int4, b natural, c bool)`, of which at most one fact whose c is true per value of a, a
+ *   projected key its primary key does not imply (its b lies outside the key's fields and selector), so its facts meet
+ *   at a unique object besides its key, which `marker(a int4, b natural, c bool)` keyed by a and b references by its a,
+ *   pred(b) and c: a pred term, which grizzle holds by its foreign key into a mutable target (laws/model/plan.ts
+ *   targetDischarge, Unjudged `pred`), immediate, as it references the pure set whole;
  * - `selected(a int4, b int4, c bool, d int4)` keyed by a, b and c, of which at most one fact whose c is true per value
  *   of a, a projected key reading key fields alone, so no put's payload moves its value (write/put/choose.ts
  *   movingFields) and an enumerated put is an ON CONFLICT DO UPDATE, while two facts of one a and two b's meet there.
@@ -525,14 +594,20 @@ const b = (kind: TypeKind): WColumn => ({ name: "b", kind })
 const int4s = (names: ReadonlyArray<string>): ReadonlyArray<WColumn> =>
 	Arr.map(names, (name) => ({ name, kind: "int4" }))
 
+/** A planted containment of `from`'s terms, each a field by its name or a term, into `to`'s fields. */
 const contained = (
 	from: WRelation,
-	fromFields: ReadonlyArray<string>,
+	fromTerms: NonEmptyReadonlyArray<string | WTerm>,
 	to: WRelation,
 	toFields: ReadonlyArray<string>,
 	computed: boolean
 ): WContainment => ({
-	from: { relation: from.name, fields: fromFields },
+	from: {
+		relation: from.name,
+		terms: mapNonEmpty(fromTerms, (term): WTerm =>
+			typeof term === "string" ? { kind: "field", field: term } : term
+		)
+	},
 	to: { relation: to.name, fields: toFields },
 	computed
 })
@@ -563,14 +638,14 @@ const plantedGroup = (index: number): WGroup => {
 	const member = relationOf("member", int4s(["b", "c"]), ["a", "b"], [], true)
 	const marked = relationOf(
 		"marked",
-		[b("int4"), { name: "c", kind: "bool" }],
+		[b("natural"), { name: "c", kind: "bool" }],
 		["a", "b", "c"],
 		[],
 		true
 	)
 	const marker = relationOf(
 		"marker",
-		[b("int4"), { name: "c", kind: "bool" }],
+		[b("natural"), { name: "c", kind: "bool" }],
 		["a", "b"],
 		[],
 		true
@@ -606,7 +681,7 @@ const plantedGroup = (index: number): WGroup => {
 			contained(child, ["a"], parent, ["a"], false),
 			contained(referrer, ["a", "b"], keyed, ["a", "c"], false),
 			contained(member, ["a", "c"], pure, ["a", "b"], true),
-			contained(marker, ["a", "b", "c"], marked, ["a", "b", "c"], true)
+			contained(marker, ["a", { kind: "pred", field: "b" }, "c"], marked, ["a", "b", "c"], false)
 		],
 		projectedKeys: [
 			{ relation: flagged.name, fields: ["b"], selector: "c" },
@@ -665,6 +740,33 @@ export type WRelationValue = Relation<
 	Record<string, FieldBase>,
 	readonly [string, ...Array<string>]
 >
+
+/** A value a statement builder made, as the library recognizes one. */
+const isStatement = (value: unknown): value is Statement => statementDescOf(value) !== undefined
+
+/**
+ * The containment of `source` at `terms` into `target` at `fields`, stated as a JavaScript caller states it: a generated
+ * relation's fields are known only at run time, so TypeScript reads none as natural, and `on` checks a pred term's field
+ * when it runs.
+ */
+const containmentOf = (
+	source: unknown,
+	terms: ReadonlyArray<unknown>,
+	target: unknown,
+	fields: ReadonlyArray<string>
+): Statement => {
+	const from: unknown = Reflect.apply(
+		on,
+		undefined,
+		nonEmptyArgumentsOf(Arr.prepend(terms, source))
+	)
+	const to: unknown = Reflect.apply(on, undefined, nonEmptyArgumentsOf(Arr.prepend(fields, target)))
+	const value: unknown = Reflect.apply(containment, undefined, [from, to])
+	if (!isStatement(value)) {
+		throw new Error("a generated containment is no statement")
+	}
+	return value
+}
 
 /**
  * A condition every row of a relation meets over its integer key field `field`, `field <= field + 0`, which computes
@@ -768,15 +870,11 @@ export const buildWSchema = (w: WSchema, name: string): WBuiltSchema => {
 			const source = relationValue(c.from.relation)
 			const key = nonEmpty(relationIn(g, c.from.relation).primaryKey, `${c.from.relation}'s key`)[0]
 			statements.push(
-				containment(
-					on(
-						c.computed ? select(source, (row) => computedOf(row, key)) : source,
-						...nonEmptyArgumentsOf(nonEmpty(c.from.fields, `a containment from ${c.from.relation}`))
-					),
-					on(
-						relationValue(c.to.relation),
-						...nonEmptyArgumentsOf(nonEmpty(c.to.fields, `a containment into ${c.to.relation}`))
-					)
+				containmentOf(
+					c.computed ? select(source, (row) => computedOf(row, key)) : source,
+					Arr.map(c.from.terms, (t) => (t.kind === "field" ? t.field : pred(t.field))),
+					relationValue(c.to.relation),
+					c.to.fields
 				)
 			)
 		}
@@ -1026,7 +1124,10 @@ export const printGroup = (group: WGroup): string =>
 			...Arr.map(
 				group.containments,
 				(c) =>
-					`  contained(${c.from.relation}(${Arr.join(c.from.fields, ", ")})${c.computed ? " computed" : ""}, ${c.to.relation}(${Arr.join(c.to.fields, ", ")}))${holdIn(group, c) === "immediate" ? " immediate" : ""}`
+					`  contained(${c.from.relation}(${Arr.join(
+						Arr.map(c.from.terms, (t) => (t.kind === "field" ? t.field : `pred(${t.field})`)),
+						", "
+					)})${c.computed ? " computed" : ""}, ${c.to.relation}(${Arr.join(c.to.fields, ", ")}))${holdIn(group, c) === "immediate" ? " immediate" : ""}`
 			),
 			...Arr.map(
 				group.projectedKeys,

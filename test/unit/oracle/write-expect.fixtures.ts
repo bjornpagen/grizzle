@@ -31,6 +31,7 @@ import type { OutcomeWitness, WriteOutcome } from "#test/support/oracle/write/ru
 import {
 	buildWSchema,
 	columnOf,
+	fieldTerms,
 	lawNames,
 	relationIn,
 	resolveSchema,
@@ -68,7 +69,7 @@ export const groupLaws = (group: WGroup, laws: WriteLawNames): ReadonlyArray<Law
 		laws.primaryKey(r.name),
 		...Arr.map(r.keys, (k) => laws.key(r.name, k))
 	]),
-	...Arr.map(group.containments, (c) => laws.containment(c.from.relation, c.from.fields)),
+	...Arr.map(group.containments, (c) => laws.containment(c.from.relation, fieldTerms(c))),
 	...Arr.map(group.projectedKeys, (k) => laws.projectedKey(k.relation, k.fields).law)
 ]
 

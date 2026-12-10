@@ -20,6 +20,8 @@ import { fitsField, narrowText, typeInfo } from "#test/support/oracle/write/doma
 import { keyOf, type WFacts } from "#test/support/oracle/write/facts.ts"
 import {
 	columnOf,
+	containedOf,
+	fieldTerms,
 	holdIn,
 	oracleSchemaOf,
 	relationIn,
@@ -379,12 +381,15 @@ const brokenContainments = (
 		)
 		const violators = Arr.filter(
 			[...entryOf(state.relations, source.name, "the state's relations").values()],
-			(f) => !present.has(keyOf(source, c.from.fields, f))
+			(f) => {
+				const named = containedOf(c, f)
+				return named !== undefined && !present.has(keyOf(target, c.to.fields, named))
+			}
 		)
 		return Arr.isReadonlyArrayNonEmpty(violators)
 			? [
 					[
-						ctx.laws.containment(source.name, c.from.fields),
+						ctx.laws.containment(source.name, fieldTerms(c)),
 						{
 							relation: source.name,
 							fields: source.primaryKey,
@@ -685,7 +690,7 @@ const expectUnder = (ctx: ExpectContext, facts: WFacts, c: WChangeSet): Expected
 		const judged = new Set(
 			Arr.flatMap(ctx.group.containments, (x) =>
 				holdIn(ctx.group, x) === "judged"
-					? [ctx.laws.containment(x.from.relation, x.from.fields)]
+					? [ctx.laws.containment(x.from.relation, fieldTerms(x))]
 					: []
 			)
 		)

@@ -103,10 +103,12 @@ import {
 } from "#test/support/oracle/write/run.ts"
 
 import {
-	intoCandidateKey,
-	holdIn,
-	printGroup,
 	columnOf,
+	containedOf,
+	fieldTerms,
+	holdIn,
+	intoCandidateKey,
+	printGroup,
 	relationIn,
 	type WBuiltSchema,
 	type WContainment,
@@ -468,9 +470,12 @@ const parentOf = (
 	row: Fact,
 	facts: Iterable<Fact>
 ): Fact | undefined => {
-	const source = relationIn(group, containment.from.relation)
 	const target = relationIn(group, containment.to.relation)
-	const at = keyOf(source, containment.from.fields, row)
+	const named = containedOf(containment, row)
+	if (named === undefined) {
+		return undefined
+	}
+	const at = keyOf(target, containment.to.fields, named)
 	for (const f of facts) {
 		if (keyOf(target, containment.to.fields, f) === at) {
 			return f
@@ -863,7 +868,7 @@ const refusalKind = (t: WriteTarget, group: WGroup, law: LawId): Option.Option<R
 		() =>
 			Option.orElse(
 				Arr.findFirst(group.containments, (c): Option.Option<RefusalFeature> =>
-					t.laws.containment(c.from.relation, c.from.fields) === law
+					t.laws.containment(c.from.relation, fieldTerms(c)) === law
 						? Option.some(holdFeature[holdIn(group, c)])
 						: Option.none()
 				),
@@ -1431,7 +1436,7 @@ export const runCase = (
 		if (expected.kind === "rejected" || expected.kind === "outsideDomain") {
 			if (
 				Arr.some(attached, ({ containment: x }) =>
-					expected.refusals.has(t.laws.containment(x.from.relation, x.from.fields))
+					expected.refusals.has(t.laws.containment(x.from.relation, fieldTerms(x)))
 				)
 			) {
 				note("an attached read-back over a deferred containment that the write violates")

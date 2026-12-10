@@ -4,7 +4,16 @@ import { nameFaultText, parseDeclaredName } from "#compiler/core/identity.ts"
 import { floatLiteral, isIntegerTypmod } from "#compiler/ir/carriers.ts"
 import { type RosterCodec, rosterCodec } from "#compiler/ir/codes.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
-import { closedId, Numeric, bool, float8, int4, int8, numeric } from "#compiler/public/fields.ts"
+import {
+	closedId,
+	Numeric,
+	bool,
+	float8,
+	int4,
+	int8,
+	natural,
+	numeric
+} from "#compiler/public/fields.ts"
 import type { AnyRoster } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import {
@@ -53,6 +62,7 @@ export type NumericKind = "numeric(5, 2)" | "numeric(12, 4)" | "numeric(3, 0)"
 export type TypeKind =
 	| "int4"
 	| "int8"
+	| "natural"
 	| "text"
 	| "text6"
 	| "uuid"
@@ -253,6 +263,16 @@ export const typeInfo: Readonly<Record<TypeKind, TypeInfo>> = {
 		parse: bigintParse,
 		order: orderOf(held("int8", isBigint), Order.BigInt)
 	},
+	/** natural, the builtin domain over int8 that refuses a negative, the one type a pred term reads (scalar/natural.ts):
+	 * the planted group's pred-term containment alone holds it, so no drawn column takes it (`typeKinds`). */
+	natural: {
+		kind: "natural",
+		spec: { carrier: "int8" },
+		values: [0n, 1n, 2n, 3n],
+		keyable: true,
+		parse: bigintParse,
+		order: orderOf(held("natural", isBigint), Order.BigInt)
+	},
 	text: {
 		kind: "text",
 		spec: { carrier: "text" },
@@ -358,6 +378,8 @@ export const fieldOf = (kind: TypeKind, roster: AnyRoster): FieldBase => {
 			return int4
 		case "int8":
 			return int8
+		case "natural":
+			return natural
 		case "text":
 			return str.regex("^.{0,3}$", "su")
 		case "text6":
@@ -393,6 +415,7 @@ export const valueIdentity = (kind: TypeKind, value: unknown): string => {
 	switch (kind) {
 		case "int4":
 		case "int8":
+		case "natural":
 		case "bool":
 			return String(value)
 		case "float8":
@@ -444,6 +467,7 @@ export const literalOfKind = (kind: TypeKind, value: unknown): TypedLiteral => {
 				? { kind: "int", value: BigInt(value) }
 				: wrong()
 		case "int8":
+		case "natural":
 			return typeof value === "bigint" ? { kind: "int", value } : wrong()
 		case "text":
 		case "text6":

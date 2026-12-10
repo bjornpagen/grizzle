@@ -13,6 +13,8 @@ import { cyclicAt, elementAt, recordEntryOf } from "#test/support/oracle/pick.ts
 import { literalOfKind, typeInfo, valueIdentity } from "#test/support/oracle/write/domain.ts"
 import {
 	columnOf,
+	sourceOf,
+	termFields,
 	type WContainment,
 	type WGroup,
 	type WRelation
@@ -140,16 +142,7 @@ export const resolveFacts = (group: WGroup, sketch: FactsSketch): WFacts => {
 				pickIndex(pick, targets.length),
 				`the facts of ${to.to.relation}`
 			)
-			return Option.some({
-				...fact,
-				...Rec.fromEntries(
-					Arr.map(
-						to.from.fields,
-						(f, i) =>
-							[f, source[elementAt(to.to.fields, i, "a containment's target fields")]] as const
-					)
-				)
-			})
+			return Option.some({ ...fact, ...sourceOf(to, source) })
 		}
 		const kept: Array<Fact> = []
 		for (const row of rows) {
@@ -186,7 +179,7 @@ const relabeledColumns = (
 		return undefined
 	}
 	const fromRelation = Arr.filter(group.containments, (c) => c.from.relation === relation.name)
-	const contained = new Set(Arr.flatMap(fromRelation, (c) => c.from.fields))
+	const contained = new Set(Arr.flatMap(fromRelation, termFields))
 	const keys = allKeys(relation)
 	const keyed = new Set(keys.flat())
 	const columns = Arr.map(relation.columns, (c) =>

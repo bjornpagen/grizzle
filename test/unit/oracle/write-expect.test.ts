@@ -257,9 +257,9 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 			{
 				file: "test/support/oracle/write/schema.ts",
 				original:
-					'\t\t"marked",\n\t\t[b("int4"), { name: "c", kind: "bool" }],\n\t\t["a", "b", "c"],\n',
+					'\t\t"marked",\n\t\t[b("natural"), { name: "c", kind: "bool" }],\n\t\t["a", "b", "c"],\n',
 				replacement:
-					'\t\t"marked",\n\t\t[b("int4"), { name: "c", kind: "bool" }],\n\t\t["a", "c"],\n',
+					'\t\t"marked",\n\t\t[b("natural"), { name: "c", kind: "bool" }],\n\t\t["a", "c"],\n',
 				why: "The planted marked relation keyed by a and c again, so its primary key implies its projected key a where c and the law model installs no UNIQUE for it: the oracle finds no installed projected key of it and the case dies a defect."
 			},
 			{
