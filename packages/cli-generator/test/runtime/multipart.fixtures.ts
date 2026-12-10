@@ -52,8 +52,10 @@ import {
 	string
 } from "#runtime-src/runtime/read.ts"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
-import type { Json, Nested } from "#runtime-src/runtime/serialize.ts"
+import type { Json } from "#runtime-src/runtime/serialize.ts"
 import {
+	type Drawn,
+	descriptorOf,
 	type HeaderCase,
 	headerModel,
 	holding,
@@ -61,9 +63,11 @@ import {
 	jsonModel,
 	jsonValue,
 	latin1,
+	leftOut,
 	number,
 	type Read,
 	refused,
+	stated,
 	text
 } from "#test/runtime/serialize.fixtures.ts"
 
@@ -184,11 +188,11 @@ const leafValue: Gen<LeafValue> = weighted<LeafValue>([
 /** A header a chosen part carries: a token name, plain or absent or unsafe values. */
 const partHeader: Gen<HeaderCase> = (source) => ({
 	name: element(["X-Checksum", "X-Trace", "X-Tags"])(source),
-	value: weighted<Serialize.Supplied<Nested>>([
-		[3, constant(Serialize.given("9f86d0"))],
-		[1, constant(Serialize.absent)],
-		[1, constant(Serialize.given(["a", "b"]))],
-		[1, constant(Serialize.given("a\r\nb"))]
+	value: weighted<Drawn>([
+		[3, constant(stated("9f86d0"))],
+		[1, constant(leftOut)],
+		[1, constant(stated(["a", "b"]))],
+		[1, constant(stated("a\r\nb"))]
 	])(source),
 	explode: false,
 	required: false
@@ -588,7 +592,11 @@ export const formDataInput = (
 								contentType:
 									form.fault === "chosen part with no type" ? Option.none() : rule.contentType,
 								headers: Arr.map(rule.headers, (header) =>
-									Serialize.header(header.name, header.value, header)
+									descriptorOf(
+										header,
+										(value) => Serialize.header(header.name, value, header),
+										Serialize.headerLeftOut(header.name, "simple")
+									)
 								),
 								values: Arr.map(rule.values, formValueOf)
 							}
@@ -729,7 +737,7 @@ export const formDataFeatures = (form: FormDataCase): ReadonlyArray<FormDataFeat
 					sentRules,
 					([, rule]) =>
 						rule.kind === "chosen" &&
-						Arr.some(rule.headers, (header) => header.value._tag === "Given")
+						Arr.some(rule.headers, (header) => header.value._tag === "Stated")
 				)
 		],
 		[
@@ -851,7 +859,7 @@ export const formDataSpace = steeredAt(formDataDrawn, {
 					headers: [
 						{
 							name: "X-Trace",
-							value: Serialize.given(element(["trace-1", "a b", "0"])(source)),
+							value: stated(element(["trace-1", "a b", "0"])(source)),
 							explode: false,
 							required: false
 						}
@@ -873,7 +881,7 @@ export const formDataSpace = steeredAt(formDataDrawn, {
 					headers: [
 						{
 							name: "X-Trace",
-							value: Serialize.given(element(["a\r\nb", "a\nb", "\u0000"])(source)),
+							value: stated(element(["a\r\nb", "a\nb", "\u0000"])(source)),
 							explode: false,
 							required: false
 						}

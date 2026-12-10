@@ -119,18 +119,18 @@ export const unbounded: ByteLimit = { _tag: "Unbounded" }
 export const atMost = (bytes: number): ByteLimit => ({ _tag: "AtMost", bytes })
 
 /**
- * A parameter's or a structured body's value as the caller supplies it: given, or absent, which an optional one sends
- * as nothing and a required one refuses.
+ * A structured (form-urlencoded) body's input: `NoInput` when the operator gave no body source and no field flag, which
+ * only an optional body settles on and sends as no body, or the `Merged` JSON value its encoder writes.
  */
-export type Supplied<V> =
-	| { readonly _tag: "Absent" }
-	| { readonly _tag: "Given"; readonly value: V }
+export type FormInput =
+	| { readonly _tag: "NoInput" }
+	| { readonly _tag: "Merged"; readonly value: Json }
 
-/** A value the caller left out. */
-export const absent: Supplied<never> = { _tag: "Absent" }
+/** A structured body with no input. */
+export const noInput: FormInput = { _tag: "NoInput" }
 
-/** A value the caller gave. */
-export const given = <V>(value: V): Supplied<V> => ({ _tag: "Given", value })
+/** A structured body's merged value. */
+export const mergedInput = (value: Json): FormInput => ({ _tag: "Merged", value })
 
 /**
  * The invocation's single stdin claim (design 4.5, C1). `claim` succeeds once per layer and then
@@ -1314,20 +1314,20 @@ export const mergeBody = (
  * A structured request body (`application/x-www-form-urlencoded`) as the JSON value its encoder
  * takes, merged from the same sources by the same rules and failures as `mergeBody`. Numbers whose
  * text `JSON.parse` would change stay a `JsonNumber`, and objects have no prototype. With no input
- * an optional body is absent and a required one is its constants alone (`{}` when it has none).
+ * an optional body is `NoInput` and a required one is its constants alone (`{}` when it has none).
  */
 export const structuredBody = (
 	options: BodyOptions
-): Effect.Effect<Supplied<Json>, UsageError, FileSystem.FileSystem | Stdio.Stdio | StdinClaim> =>
+): Effect.Effect<FormInput, UsageError, FileSystem.FileSystem | Stdio.Stdio | StdinClaim> =>
 	mergeSources(options).pipe(
 		Effect.flatMap(({ merged, parse }) => {
 			if (merged._tag === "Empty") {
-				return Effect.succeed(absent)
+				return Effect.succeed(noInput)
 			}
 
 			return Effect.map(
 				merged._tag === "Merged" ? Effect.succeed(merged.value) : parse(merged.text),
-				given
+				mergedInput
 			)
 		})
 	)

@@ -146,7 +146,7 @@ const actionOf = (step: Step) =>
 				cookies: [],
 				headers: step.sent.idempotencyKey
 					? [
-							Serialize.header("Idempotency-Key", Serialize.given("k-1"), {
+							Serialize.header("Idempotency-Key", "k-1", {
 								explode: false,
 								required: false
 							})

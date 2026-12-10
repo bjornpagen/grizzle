@@ -1907,7 +1907,7 @@ export const actualCalled = (drawn: Call) =>
 			cookies: [],
 			headers: [],
 			path: Serialize.path("/users/{id}", [
-				Serialize.simple("id", Serialize.given(pathOf(drawn)), {
+				Serialize.simple("id", pathOf(drawn), {
 					allowReserved: false,
 					explode: false
 				})

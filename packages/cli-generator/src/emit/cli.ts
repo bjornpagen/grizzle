@@ -1118,15 +1118,21 @@ const gaveFlag = (flag: PlannedFlag): Expr => {
 }
 
 /**
- * A single flag's value as a serializer takes it: given, or absent where the operator gave none.
+ * A single part header flag's header parameter: `sent` over the value the operator gave, or, where they gave none, the
+ * header the part does not send (`Serialize.headerLeftOut`, its name checked as `sent`'s is).
  */
-const suppliedFlag = (raw: Expr): Expr =>
+const flagHeader = (
+	raw: Expr,
+	name: string,
+	style: "content" | "simple",
+	sent: (value: Expr) => Expr
+): Expr =>
 	fn(
 		"Option.match",
 		raw,
 		obj([
-			["onNone", arrow([], path("Serialize.absent"))],
-			["onSome", path("Serialize.given")]
+			["onNone", arrow([], fn("Serialize.headerLeftOut", str(name), str(style)))],
+			["onSome", arrow([param(fixedIdentifier("value"))], sent(path("value")))]
 		])
 	)
 
@@ -1141,12 +1147,8 @@ const headerValue = (entry: PartHeader): Expr => {
 	const raw = flagValue(flag.identifier)
 	const { serialization } = header
 	if (serialization.kind === "content") {
-		return fn(
-			"Serialize.headerContent",
-			str(header.name),
-			str(serialization.mediaType),
-			suppliedFlag(raw),
-			obj([["required", bool(false)]])
+		return flagHeader(raw, header.name, "content", (value) =>
+			fn("Serialize.headerContent", str(header.name), str(serialization.mediaType), value)
 		)
 	}
 
@@ -1154,13 +1156,9 @@ const headerValue = (entry: PartHeader): Expr => {
 		["explode", bool(serialization.explode)],
 		["required", bool(false)]
 	])
+	const sent = (value: Expr) => fn("Serialize.header", str(header.name), value, options)
 
-	return fn(
-		"Serialize.header",
-		str(header.name),
-		repeats(flag) ? fn("Serialize.given", raw) : suppliedFlag(raw),
-		options
-	)
+	return repeats(flag) ? sent(raw) : flagHeader(raw, header.name, "simple", sent)
 }
 
 interface KeyedPart {

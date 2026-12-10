@@ -34,8 +34,8 @@ import {
 } from "effect"
 import type { HttpBody } from "effect/http"
 import type { UsageError } from "#runtime-src/domain/errors.ts"
-import { JsonNull, JsonNumber, absent, given, jsonNull } from "#runtime-src/runtime/input.ts"
-import type { Expansion, Json, Nested, Scalar, Supplied } from "#runtime-src/runtime/serialize.ts"
+import { JsonNull, JsonNumber, jsonNull } from "#runtime-src/runtime/input.ts"
+import type { Expansion, Json, Nested, Scalar } from "#runtime-src/runtime/serialize.ts"
 
 /** A model's reading: the value, or a refusal (a value the serializer cannot send and must refuse with a `UsageError`). */
 export type Read<A> = Result.Result<A, "refused">
@@ -233,19 +233,44 @@ const nestedValue: Gen<Nested> = (source) => {
 	return level(3)(source)
 }
 
-/** A parameter's value: given one level deep most often, nested deeper now and then, and absent now and then. */
-const parameterValue: Gen<Supplied<Nested>> = weighted<Supplied<Nested>>([
-	[8, map(flatValue, given)],
-	[2, map(nestedValue, given)],
-	[1, constant(absent)]
+/**
+ * A parameter's value as a case draws it: stated, or left out, as an optional parameter's `Input` key may be. A
+ * required parameter's key is always held, so a case drawing one left out builds it over `null` (`descriptorOf`).
+ */
+export type Drawn = Readonly<{ _tag: "Stated"; value: Nested }> | Readonly<{ _tag: "LeftOut" }>
+
+/** A value the case states. */
+export const stated = (value: Nested): Drawn => ({ _tag: "Stated", value })
+
+/** A parameter the case leaves out. */
+export const leftOut: Drawn = { _tag: "LeftOut" }
+
+/** A parameter's value: stated one level deep most often, nested deeper now and then, and left out now and then. */
+const parameterValue: Gen<Drawn> = weighted<Drawn>([
+	[8, map(flatValue, stated)],
+	[2, map(nestedValue, stated)],
+	[1, constant(leftOut)]
 ])
 
 /**
- * The value a parameter's model reads: an absent value sends what a `null` one does, nothing for an optional parameter
- * and a refusal for a required one.
+ * The value a parameter's model reads: a left-out value sends what a `null` one does, nothing for an optional
+ * parameter and a refusal for a required one.
  */
-const valueOf = (supply: Supplied<Nested>): Nested =>
-	supply._tag === "Absent" ? jsonNull : supply.value
+export const valueOf = (drawn: Drawn): Nested => (drawn._tag === "LeftOut" ? jsonNull : drawn.value)
+
+/**
+ * A drawn parameter's descriptor as a generated builder builds it (`Serialize.stated`): `sent` over its stated value,
+ * or `leftOut` where an optional one is left out; a required one is never left out, so one drawn so is `sent` over
+ * `null`, which its model reads alike.
+ */
+export const descriptorOf = <P>(
+	parameter: Readonly<{ value: Drawn; required: boolean }>,
+	sent: (value: Nested) => P,
+	leftOutDescriptor: P
+): P =>
+	parameter.value._tag === "LeftOut" && !parameter.required
+		? leftOutDescriptor
+		: sent(valueOf(parameter.value))
 
 /** A JSON scalar of a body or content value, a digit text among them. */
 export const jsonScalar: Gen<Json> = weighted<Json>([
@@ -513,10 +538,10 @@ const expandBy = (operator: Operator, name: string, texts: Texts, explode: boole
 type PathStyle = "simple" | "label" | "matrix"
 
 /** A path parameter as drawn: its style, name, value and the two RFC 6570 switches. */
-type PathParameterCase = Readonly<{
+export type PathParameterCase = Readonly<{
 	style: PathStyle
 	name: string
-	value: Supplied<Nested>
+	value: Drawn
 	explode: boolean
 	allowReserved: boolean
 }>
@@ -657,10 +682,10 @@ export const pathModel = (
 export type QueryStyle = "form" | "spaceDelimited" | "pipeDelimited" | "deepObject"
 
 /** A query parameter as drawn: style, name, value and its options. */
-type QueryCase = Readonly<{
+export type QueryCase = Readonly<{
 	style: QueryStyle
 	name: string
-	value: Supplied<Nested>
+	value: Drawn
 	explode: boolean
 	allowReserved: boolean
 	required: boolean
@@ -920,7 +945,7 @@ export const breaksHeader = (piece: string): boolean =>
 /** A header parameter as drawn. */
 export type HeaderCase = Readonly<{
 	name: string
-	value: Supplied<Nested>
+	value: Drawn
 	explode: boolean
 	required: boolean
 }>
@@ -953,9 +978,9 @@ export const headerModel = (parameter: HeaderCase): Read<Option.Option<string>> 
 }
 
 /** A cookie parameter as drawn: its OpenAPI line and style beside the usual switches. */
-type CookieCase = Readonly<{
+export type CookieCase = Readonly<{
 	name: string
-	value: Supplied<Nested>
+	value: Drawn
 	line: "3.0" | "3.1" | "3.2"
 	style: "form" | "cookie"
 	explode: boolean
@@ -1187,7 +1212,7 @@ export const pathSpace = steeredAt(pathDrawn, {
 			{
 				style: "matrix",
 				name: "id",
-				value: given(array(element(["a", "b", "x y", "1"]), { min: 2, max: 3 })(source)),
+				value: stated(array(element(["a", "b", "x y", "1"]), { min: 2, max: 3 })(source)),
 				explode: true,
 				allowReserved: false
 			}
@@ -1393,13 +1418,13 @@ export const querySpace = steeredAt(queryDrawn, {
 		allowReserved: true,
 		brackets: false,
 		scalars: false,
-		value: given(array(delimited, { min: 1, max: 2 })(source))
+		value: stated(array(delimited, { min: 1, max: 2 })(source))
 	}),
 	"bracket in a member name refused": (source) => ({
 		...queryDrawn(source),
 		style: "deepObject",
 		brackets: boolean(source),
-		value: given(
+		value: stated(
 			weighted<Nested>([
 				[1, (inner) => ({ [bracketed(inner)]: text(inner) })],
 				[1, (inner) => ({ x: { [bracketed(inner)]: text(inner) } })]
@@ -1604,17 +1629,17 @@ export const headerSpace = steeredAt(headerDrawn, {
 	"latin-1 text sent": (source) => ({
 		...headerDrawn(source),
 		name: "X-Test",
-		value: given(`${element(["caf", "na", ""])(source)}${element(["\u00E9", "\u0080"])(source)}x`)
+		value: stated(`${element(["caf", "na", ""])(source)}${element(["\u00E9", "\u0080"])(source)}x`)
 	}),
 	"unsafe text refused": (source) => ({
 		...headerDrawn(source),
 		name: "X-Test",
-		value: given(`x${element(["\r\n", "\n", "\u0000", "\u20AC"])(source)}y`)
+		value: stated(`x${element(["\r\n", "\n", "\u0000", "\u20AC"])(source)}y`)
 	}),
 	"comma refused": (source) => ({
 		...headerDrawn(source),
 		name: "X-Test",
-		value: given(element<Nested>([["a,b", "c"], { k: "a,b" }])(source))
+		value: stated(element<Nested>([["a,b", "c"], { k: "a,b" }])(source))
 	})
 } satisfies { readonly [S in HeaderFeature]?: Space<HeaderCase> })
 
@@ -1660,7 +1685,7 @@ export const cookieSpace = steeredAt(cookieDrawn, {
 		style: "form",
 		line: element<CookieCase["line"]>(["3.0", "3.1"])(source),
 		allowReserved: true,
-		value: given(reservedText(source))
+		value: stated(reservedText(source))
 	}),
 	"form reserved character passed on 3.2": (source) => ({
 		...cookieDrawn(source),
@@ -1669,14 +1694,14 @@ export const cookieSpace = steeredAt(cookieDrawn, {
 		line: "3.2",
 		explode: true,
 		allowReserved: true,
-		value: given(reservedText(source))
+		value: stated(reservedText(source))
 	}),
 	"explode false refused on 3.2": (source) => ({
 		...cookieDrawn(source),
 		name: "c",
 		line: "3.2",
 		explode: false,
-		value: given(octets(source))
+		value: stated(octets(source))
 	}),
 	"cookie style text refused": (source) => ({
 		...cookieDrawn(source),
@@ -1684,7 +1709,7 @@ export const cookieSpace = steeredAt(cookieDrawn, {
 		style: "cookie",
 		line: "3.2",
 		explode: true,
-		value: given(
+		value: stated(
 			`${octets(source)}${characterOf([" ", ";", ",", '"', "\\"])(source)}${octets(source)}`
 		)
 	}),
@@ -1693,14 +1718,14 @@ export const cookieSpace = steeredAt(cookieDrawn, {
 		style: "cookie",
 		line: "3.2",
 		explode: true,
-		value: given(array(octets, { min: 1, max: 3 })(source))
+		value: stated(array(octets, { min: 1, max: 3 })(source))
 	}),
 	"cookie style object exploded": (source) => ({
 		...cookieDrawn(source),
 		style: "cookie",
 		line: "3.2",
 		explode: true,
-		value: given(
+		value: stated(
 			objectWith(string(characterOf(["a", "b", "0"]), { min: 1, max: 2 }), octets)(source)
 		)
 	})
@@ -1807,13 +1832,15 @@ export const cookieFeatures = (parameter: CookieCase): ReadonlyArray<CookieFeatu
 /** Where a content-based parameter travels: the query, a header, a cookie, or the whole query string. */
 type ContentLocation = "query" | "header" | "cookie" | "querystring"
 
-/** A content-based parameter as drawn: its location, name, media type, value (none when absent) and presence rule. */
+/**
+ * A content-based parameter as drawn: its location, name, media type and value, none when an optional one is left out
+ * (a required one's `Input` key is always held).
+ */
 type ContentCase = Readonly<{
 	location: ContentLocation
 	name: string
 	mediaType: string
 	value: Option.Option<Json>
-	required: boolean
 }>
 
 /** Names a content-based parameter is drawn under, per location: plain, and each location's refused names. */
@@ -1824,7 +1851,7 @@ const CONTENT_NAMES: Readonly<Record<ContentLocation, Arr.NonEmptyReadonlyArray<
 	querystring: ["q"]
 }
 
-/** A content value: a JSON value or text, absent now and then. */
+/** A content value: a JSON value or text, left out now and then. */
 const contentValue: Gen<Option.Option<Json>> = weighted([
 	[1, constant(Option.none())],
 	[3, map(jsonValue, Option.some)],
@@ -1845,8 +1872,7 @@ const contentDrawn: Gen<ContentCase> = (source) => {
 			"text/plain",
 			"application/vnd.api+json; charset=utf-8"
 		])(source),
-		value: contentValue(source),
-		required: boolean(source)
+		value: contentValue(source)
 	}
 }
 
@@ -1856,6 +1882,14 @@ const unheaded: Gen<string> = (source) =>
 
 /** A content-based parameter, aimed at a header whose text no header line carries. */
 export const contentSpace = steeredAt(contentDrawn, {
+	"left out, name refused": (source) => {
+		const [location, name] = element<readonly [ContentLocation, string]>([
+			["query", "q\uDC00"],
+			["header", "X Note"],
+			["cookie", "a;b"]
+		])(source)
+		return { ...contentDrawn(source), location, name, value: Option.none() }
+	},
 	"header line break refused": (source) => ({
 		...contentDrawn(source),
 		location: "header",
@@ -1867,8 +1901,8 @@ export const contentSpace = steeredAt(contentDrawn, {
 
 /**
  * A content-based parameter's expansion (PRM-23, PRM-24, STY-42, STY-43), none, or its refusal: its location's name
- * rule first (a query name with a UTF-8 form, a header or cookie name a token), an absent value refused only when
- * required, the codec's text, then the location's writing: a query pair encoded strictly on both sides, a header as is
+ * rule first (a query name with a UTF-8 form, a header or cookie name a token), nothing for a left-out one, the codec's
+ * text, then the location's writing: a query pair encoded strictly on both sides, a header as is
  * where a header line carries it, a cookie as `name=text` when all `cookie-octet`, the query string encoded strictly.
  */
 export const contentModel = (parameter: ContentCase): Read<Option.Option<string>> => {
@@ -1880,8 +1914,7 @@ export const contentModel = (parameter: ContentCase): Read<Option.Option<string>
 		return refused
 	}
 	return Option.match(parameter.value, {
-		onNone: (): Read<Option.Option<string>> =>
-			parameter.required ? refused : Result.succeed(Option.none()),
+		onNone: (): Read<Option.Option<string>> => Result.succeed(Option.none()),
 		onSome: (value) =>
 			Result.flatMap(
 				contentTextModel(parameter.mediaType, value),
@@ -1912,8 +1945,8 @@ export type ContentFeature =
 	| "JSON content"
 	| "text content"
 	| "digit text kept"
-	| "absent and optional"
-	| "absent and required refused"
+	| "left out"
+	| "left out, name refused"
 	| "non-text under text media refused"
 	| "number with no JSON text refused"
 	| "header line break refused"
@@ -1951,14 +1984,8 @@ export const contentFeatures = (parameter: ContentCase): ReadonlyArray<ContentFe
 		["JSON content", sent && json],
 		["text content", sent && !json],
 		["digit text kept", sent && json && Option.exists(parameter.value, holdsDigits)],
-		[
-			"absent and optional",
-			Option.isNone(parameter.value) && !parameter.required && Result.isSuccess(read)
-		],
-		[
-			"absent and required refused",
-			Option.isNone(parameter.value) && parameter.required && Result.isFailure(read)
-		],
+		["left out", Option.isNone(parameter.value) && Result.isSuccess(read)],
+		["left out, name refused", Option.isNone(parameter.value) && Result.isFailure(read)],
 		[
 			"non-text under text media refused",
 			!json &&
@@ -2026,7 +2053,7 @@ const plainPath: Gen<PathCase> = oneOf<PathCase>([
 	map(plainText, (id) => ({
 		segments: [[{ kind: "literal", text: "users" }], [{ kind: "placeholder", name: "id" }]],
 		parameters: [
-			{ style: "simple", name: "id", value: given(id), explode: false, allowReserved: false }
+			{ style: "simple", name: "id", value: stated(id), explode: false, allowReserved: false }
 		]
 	}))
 ])
@@ -2048,9 +2075,9 @@ const requestDrawn: Gen<RequestCase> = (source) => ({
 				(inner) => ({
 					...queryDrawn(inner),
 					style: "form",
-					value: weighted<Supplied<Nested>>([
-						[3, map(plainValue, given)],
-						[1, constant(absent)]
+					value: weighted<Drawn>([
+						[3, map(plainValue, stated)],
+						[1, constant(leftOut)]
 					])(inner),
 					required: false
 				})
@@ -2065,9 +2092,9 @@ const requestDrawn: Gen<RequestCase> = (source) => ({
 				4,
 				(inner) => ({
 					name: element(REQUEST_HEADERS)(inner),
-					value: weighted<Supplied<Nested>>([
-						[3, map(plainValue, given)],
-						[1, constant(absent)]
+					value: weighted<Drawn>([
+						[3, map(plainValue, stated)],
+						[1, constant(leftOut)]
 					])(inner),
 					explode: false,
 					required: false
@@ -2083,9 +2110,9 @@ const requestDrawn: Gen<RequestCase> = (source) => ({
 				4,
 				(inner) => ({
 					name: element(["theme", "lang", "sid"])(inner),
-					value: weighted<Supplied<Nested>>([
-						[3, map(plainText, given)],
-						[1, constant(absent)]
+					value: weighted<Drawn>([
+						[3, map(plainText, stated)],
+						[1, constant(leftOut)]
 					])(inner),
 					line: "3.1",
 					style: "form",
@@ -2106,7 +2133,7 @@ export const requestSpace = steeredAt(requestDrawn, {
 		...requestDrawn(source),
 		headers: Arr.map(["X-Id", "x-id"], (name) => ({
 			name,
-			value: given("1"),
+			value: stated("1"),
 			explode: false,
 			required: false
 		}))

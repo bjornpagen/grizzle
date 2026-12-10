@@ -20,6 +20,7 @@ import {
 	declared,
 	importedOnly,
 	inferred,
+	param,
 	typedParam,
 	arr,
 	arrow,
@@ -180,12 +181,43 @@ const fn = (name: string, args: readonly Expr[]) =>
 
 const strings = (values: readonly string[]) => arr(Arr.map(values, str))
 
+const inputArgument = ident(fixedIdentifier("input"))
+
+const valueParameter = fixedIdentifier("value")
+
 /**
- * The value the `input` argument supplies under an `Input` key, given or absent (`Serialize.supplied`); the key is a
- * member name, as its field's is.
+ * A parameter's serializer calls: `sent`, its descriptor over the value it sends, and `leftOut`, its descriptor when an
+ * optional one's `Input` key is left out.
  */
-const inputValue = (key: string): Effect.Effect<Expr, ApiEmitError> =>
-	Effect.as(memberName(key), fn("supplied", [ident(fixedIdentifier("input")), str(key)]))
+interface ParameterCalls {
+	readonly leftOut: Expr
+	readonly sent: (value: Expr) => Expr
+}
+
+/** The descriptor a builder passes for an `Input` key always held: `sent` over its value; the key is a member name. */
+const heldCall = (key: string, sent: (value: Expr) => Expr): Effect.Effect<Expr, ApiEmitError> =>
+	Effect.map(memberName(key), (slot) => sent(member(inputArgument, slot)))
+
+/**
+ * The descriptor a given parameter's builder passes: a required one's key is held (`heldCall`); an optional one's is
+ * `Serialize.stated`, `sent` over the value the key holds or its left-out descriptor where the key is left out.
+ */
+const givenCall = (
+	key: string,
+	parameter: Parameter,
+	calls: ParameterCalls
+): Effect.Effect<Expr, ApiEmitError> =>
+	parameter.required
+		? heldCall(key, calls.sent)
+		: Effect.as(
+				memberName(key),
+				fn("stated", [
+					inputArgument,
+					str(key),
+					arrow([param(valueParameter)], calls.sent(ident(valueParameter))),
+					calls.leftOut
+				])
+			)
 
 const optionalOf = (type: TypeExpr) => typeUnion([type, typeKeyword("undefined")])
 
@@ -560,11 +592,32 @@ const locationStyles: Readonly<
  * the list its call joins.
  */
 const contentConstructors: Readonly<
-	Partial<Record<Parameter["location"], { readonly list: ParameterList; readonly writer: string }>>
+	Partial<
+		Record<
+			Parameter["location"],
+			{
+				readonly leftOut: (wire: Expr) => Expr
+				readonly list: ParameterList
+				readonly writer: string
+			}
+		>
+	>
 > = {
-	cookie: { list: "cookies", writer: "cookieContent" },
-	header: { list: "headers", writer: "headerContent" },
-	query: { list: "query", writer: "queryContent" }
+	cookie: {
+		leftOut: (wire) => fn("cookieContentLeftOut", [wire]),
+		list: "cookies",
+		writer: "cookieContent"
+	},
+	header: {
+		leftOut: (wire) => fn("headerLeftOut", [wire, str("content")]),
+		list: "headers",
+		writer: "headerContent"
+	},
+	query: {
+		leftOut: (wire) => fn("queryLeftOut", [wire, str("content")]),
+		list: "query",
+		writer: "queryContent"
+	}
 }
 
 /**
@@ -638,16 +691,19 @@ const querystringParts = (
 		}
 
 		const { mediaType } = serialization
-		const options: (readonly [string, Expr])[] = [["required", bool(parameter.required)]]
-		if (mediaEssence(mediaType) === formMedia) {
-			const properties = formProperties(serialization, allOfNodes(defs, serialization.schema.key))
-			options.push(["properties", properties])
-		}
-
-		const value = yield* inputValue(key)
+		const properties =
+			mediaEssence(mediaType) === formMedia
+				? formProperties(serialization, allOfNodes(defs, serialization.schema.key))
+				: arr([])
+		const wire = str(parameter.wireName)
+		const descriptor = yield* givenCall(key, parameter, {
+			leftOut: fn("querystringLeftOut", [wire]),
+			sent: (value) =>
+				fn("querystring", [wire, str(mediaType), value, obj([["properties", properties]])])
+		})
 
 		return {
-			call: fn("querystring", [str(parameter.wireName), str(mediaType), value, obj(options)]),
+			call: descriptor,
 			input: { field: parameterField(key, parameter, jsonType), kind: "given" },
 			list: "query"
 		}
@@ -666,15 +722,14 @@ const contentParts = (planned: PlannedParameter): Effect.Effect<ParameterParts, 
 			return yield* refuse(new UnsupportedParameter(), `${location}:${parameter.wireName}`)
 		}
 
-		const value = yield* inputValue(key)
+		const wire = str(parameter.wireName)
+		const descriptor = yield* givenCall(key, parameter, {
+			leftOut: constructor.leftOut(wire),
+			sent: (value) => fn(constructor.writer, [wire, str(serialization.mediaType), value])
+		})
 
 		return {
-			call: fn(constructor.writer, [
-				str(parameter.wireName),
-				str(serialization.mediaType),
-				value,
-				obj([["required", bool(parameter.required)]])
-			]),
+			call: descriptor,
 			input: { field: parameterField(key, parameter, jsonType), kind: "given" },
 			list: constructor.list
 		}
@@ -687,37 +742,54 @@ const contentParts = (planned: PlannedParameter): Effect.Effect<ParameterParts, 
 const constantExpr = (value: ConstantValue): Expr =>
 	typeof value === "boolean" ? bool(value) : str(typeof value === "number" ? String(value) : value)
 
-/** A styled parameter's field in its operation's `Input` type, if it has one, and the value its builder passes. */
+/** A styled parameter's field in its operation's `Input` type, if it has one, and the descriptor its builder passes. */
 interface StyledInput {
+	readonly call: Expr
 	readonly input: InputField
-	readonly value: Expr
 }
 
-/** A parameter the operator gives: its field, typed by its input, and its `input` member. */
+/** How a styled parameter's builder reads its `Input` key: held (`heldCall`) or given (`givenCall`). */
+type InputCall = (key: string, parameter: Parameter) => Effect.Effect<Expr, ApiEmitError>
+
+/** A styled parameter in a location that may leave it out: its key read by `givenCall` over its calls. */
+const givenBy =
+	(calls: ParameterCalls): InputCall =>
+	(key, parameter) =>
+		givenCall(key, parameter, calls)
+
+/** A parameter the operator gives: its field, typed by its input, and its descriptor as `readKey` reads its key. */
 const givenInput = (
 	key: string,
 	parameter: Parameter,
-	input: ParameterInput
+	input: ParameterInput,
+	readKey: InputCall
 ): Effect.Effect<StyledInput, ApiEmitError> =>
-	Effect.map(inputValue(key), (value) => ({
-		input: { field: parameterField(key, parameter, inputType(input)), kind: "given" },
-		value
+	Effect.map(readKey(key, parameter), (built) => ({
+		call: built,
+		input: { field: parameterField(key, parameter, inputType(input)), kind: "given" }
 	}))
 
-/** A styled parameter's input: a constant has no field and passes its value, a positional's or flag's is given. */
-const styledInput = (planned: PlannedParameter): Effect.Effect<StyledInput, ApiEmitError> => {
+/**
+ * A styled parameter's input: a constant has no field and its descriptor is `sent` over its value, a positional's or
+ * flag's is given, its key read by `readKey`.
+ */
+const styledInput = (
+	planned: PlannedParameter,
+	sent: (value: Expr) => Expr,
+	readKey: InputCall
+): Effect.Effect<StyledInput, ApiEmitError> => {
 	switch (planned._tag) {
 		case "Constant": {
 			return Effect.succeed({
-				input: { kind: "constant" },
-				value: fn("given", [constantExpr(planned.value)])
+				call: sent(constantExpr(planned.value)),
+				input: { kind: "constant" }
 			})
 		}
 		case "Positional": {
-			return givenInput(planned.key, planned.parameter, planned.positional.input)
+			return givenInput(planned.key, planned.parameter, planned.positional.input, readKey)
 		}
 		case "Flag": {
-			return givenInput(planned.key, planned.parameter, planned.input)
+			return givenInput(planned.key, planned.parameter, planned.input, readKey)
 		}
 	}
 }
@@ -745,7 +817,6 @@ const parameterParts = (
 			return yield* contentParts(planned)
 		}
 
-		const { input, value } = yield* styledInput(planned)
 		const { allowReserved, explode, style } = serialization
 		const wire = str(parameter.wireName)
 		const required = bool(parameter.required)
@@ -754,8 +825,12 @@ const parameterParts = (
 				["allowReserved", bool(allowReserved)],
 				["explode", bool(explode)]
 			])
+			const sent = (value: Expr) => fn(style, [wire, value, options])
+			const { call: descriptor, input } = yield* styledInput(planned, sent, (key) =>
+				heldCall(key, sent)
+			)
 
-			return { call: fn(style, [wire, value, options]), input, list: "path" }
+			return { call: descriptor, input, list: "path" }
 		}
 
 		if (parameter.location === "query") {
@@ -766,8 +841,14 @@ const parameterParts = (
 				["required", required],
 				scalars(serialization.nonStandard)
 			])
+			const sent = (value: Expr) => fn(style, [wire, value, options])
+			const { call: descriptor, input } = yield* styledInput(
+				planned,
+				sent,
+				givenBy({ leftOut: fn("queryLeftOut", [wire, str(style)]), sent })
+			)
 
-			return { call: fn(style, [wire, value, options]), input, list: "query" }
+			return { call: descriptor, input, list: "query" }
 		}
 
 		if (parameter.location === "header") {
@@ -775,8 +856,14 @@ const parameterParts = (
 				["explode", bool(explode)],
 				["required", required]
 			])
+			const sent = (value: Expr) => fn("header", [wire, value, options])
+			const { call: descriptor, input } = yield* styledInput(
+				planned,
+				sent,
+				givenBy({ leftOut: fn("headerLeftOut", [wire, str("simple")]), sent })
+			)
 
-			return { call: fn("header", [wire, value, options]), input, list: "headers" }
+			return { call: descriptor, input, list: "headers" }
 		}
 
 		const options = obj([
@@ -786,8 +873,14 @@ const parameterParts = (
 			["required", required],
 			["style", str(style)]
 		])
+		const sent = (value: Expr) => fn("cookie", [wire, value, options])
+		const { call: descriptor, input } = yield* styledInput(
+			planned,
+			sent,
+			givenBy({ leftOut: fn("cookieLeftOut", [wire, options]), sent })
+		)
 
-		return { call: fn("cookie", [wire, value, options]), input, list: "cookies" }
+		return { call: descriptor, input, list: "cookies" }
 	})
 
 /**
@@ -1605,7 +1698,7 @@ const nestedForm = (nested: NestedParts): Expr =>
 	])
 
 /**
- * One alternative's encoder (design 4.5, 6.3). A form body is its JSON value given, or absent for
+ * One alternative's encoder (design 4.5, 6.3). A form body is its merged JSON value, or `NoInput` for
  * no body input, encoded by `Serialize.urlEncoded` over the schema's properties in document order;
  * a form alternative with refused fields passes its operation's `media` declaration's `refused`
  * list, the one list `--describe` also reads (design 8.5 rule 6). A positional multipart body is
@@ -1635,7 +1728,7 @@ const encoderOf = (
 			return Option.some<Encoder>({
 				declarations: [],
 				encode: (value, contentType) => fn("urlEncoded", [contentType, value, options]),
-				type: typeApply(fixedIdentifier("Serialize"), [fixedMemberName("Supplied")], [jsonType]),
+				type: typeRef(fixedIdentifier("Serialize"), [fixedMemberName("FormInput")]),
 				typed: true
 			})
 		}

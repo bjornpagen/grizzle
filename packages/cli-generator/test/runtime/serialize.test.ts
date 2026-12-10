@@ -13,6 +13,12 @@ import { Headers, HttpBody, type HttpClientRequest } from "effect/http"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
 import {
 	type AlternativeCase,
+	type CookieCase,
+	descriptorOf,
+	type HeaderCase,
+	type PathParameterCase,
+	type QueryCase,
+	valueOf,
 	type AlternativeFeature,
 	alternativeFeatures,
 	alternativeSpace,
@@ -134,9 +140,7 @@ export const pathExpansion = property.explore(pathSpace, {
 		Effect.gen(function* () {
 			const template = templateOf(path)
 			c.noteAll(pathFeatures(path, template))
-			const parameters = Arr.map(path.parameters, (parameter) =>
-				pathStyles[parameter.style](parameter.name, parameter.value, parameter)
-			)
+			const parameters = Arr.map(path.parameters, (parameter) => pathOf(parameter))
 			for (const [parameter, built] of Arr.zip(path.parameters, parameters)) {
 				const alone = yield* built.expand.pipe(Effect.map(Serialize.sentText), expanded)
 				assert.deepEqual(
@@ -216,6 +220,34 @@ const queryStyles = {
 	deepObject: Serialize.deepObject
 } as const
 
+/** A drawn path parameter's descriptor: never left out, so its value is what the case states, `null` for none. */
+const pathOf = (parameter: PathParameterCase): Serialize.PathParameter =>
+	pathStyles[parameter.style](parameter.name, valueOf(parameter.value), parameter)
+
+/** A drawn query parameter's descriptor, as a generated builder builds it (`descriptorOf`). */
+const queryOf = (parameter: QueryCase): Serialize.QueryParameter =>
+	descriptorOf(
+		parameter,
+		(value) => queryStyles[parameter.style](parameter.name, value, parameter),
+		Serialize.queryLeftOut(parameter.name, parameter.style)
+	)
+
+/** A drawn header parameter's descriptor, as a generated builder builds it (`descriptorOf`). */
+const headerOf = (parameter: HeaderCase): Serialize.HeaderParameter =>
+	descriptorOf(
+		parameter,
+		(value) => Serialize.header(parameter.name, value, parameter),
+		Serialize.headerLeftOut(parameter.name, "simple")
+	)
+
+/** A drawn cookie parameter's descriptor, as a generated builder builds it (`descriptorOf`). */
+const cookieOf = (parameter: CookieCase): Serialize.CookieParameter =>
+	descriptorOf(
+		parameter,
+		(value) => Serialize.cookie(parameter.name, value, parameter),
+		Serialize.cookieLeftOut(parameter.name, parameter)
+	)
+
 /**
  * A query parameter expands to its reference's pairs, sends nothing, or is refused as the reference says. It replaces
  * seventy example cases (form, allowReserved, the delimited styles, deepObject with brackets and scalars, its bracketed
@@ -247,9 +279,7 @@ export const queryExpansion = property.explore(querySpace, {
 	check: (_, c: Case<QueryFeature>) => (parameter) =>
 		Effect.gen(function* () {
 			c.noteAll(queryFeatures(parameter))
-			const actual = yield* expanded(
-				queryStyles[parameter.style](parameter.name, parameter.value, parameter).expand
-			)
+			const actual = yield* expanded(queryOf(parameter).expand)
 			assert.deepEqual(actual.outcome, outcomeOf(queryModel(parameter)))
 			keepsSecret(actual)
 		}),
@@ -265,6 +295,12 @@ export const queryExpansion = property.explore(querySpace, {
 			original: 'style === "deepObject" && !deepObjectTakes(text, options.scalars)',
 			replacement: "!deepObjectTakes(text, options.scalars)",
 			why: "Every style, not only deepObject, refuses a value that is not an object; the property fails (CATCH's evidence, mutant a1dfc19cc0)."
+		},
+		{
+			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
+			original: "): Effect.Effect<Expansion, UsageError> =>\n\toptions.required\n",
+			replacement: "): Effect.Effect<Expansion, UsageError> =>\n\t!options.required\n",
+			why: "A query value with no text (null, an empty list or object) is refused when optional and sends nothing when required; the property fails (restates CATCH's mutant 2840e0a0e8, whose content arm a left-out descriptor holds now)."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -310,9 +346,7 @@ export const headerExpansion = property.explore(headerSpace, {
 	check: (_, c: Case<HeaderFeature>) => (parameter) =>
 		Effect.gen(function* () {
 			c.noteAll(headerFeatures(parameter))
-			const actual = yield* expanded(
-				Serialize.header(parameter.name, parameter.value, parameter).expand
-			)
+			const actual = yield* expanded(headerOf(parameter).expand)
 			assert.deepEqual(actual.outcome, outcomeOf(headerModel(parameter)))
 			keepsSecret(actual)
 		}),
@@ -340,9 +374,9 @@ export const headerExpansion = property.explore(headerSpace, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
-				'\texpand: Effect.gen(function* headerExpansion() {\n\t\tif (!headerToken.test(name)) {\n\t\t\treturn yield* refuse("a header parameter has a name that is not an RFC 9110 token")',
+				"const headerName = (name: string): Effect.Effect<void, UsageError> =>\n\theaderToken.test(name)\n",
 			replacement:
-				'\texpand: Effect.gen(function* headerExpansion() {\n\t\tif (headerToken.test(name)) {\n\t\t\treturn yield* refuse("a header parameter has a name that is not an RFC 9110 token")',
+				"const headerName = (name: string): Effect.Effect<void, UsageError> =>\n\t!headerToken.test(name)\n",
 			why: "A header name that is a token is refused and one that is none is sent; the property fails (CATCH's evidence, mutant 475cf51163)."
 		}
 	]
@@ -373,9 +407,7 @@ export const cookieExpansion = property.explore(cookieSpace, {
 	check: (_, c: Case<CookieFeature>) => (parameter) =>
 		Effect.gen(function* () {
 			c.noteAll(cookieFeatures(parameter))
-			const actual = yield* expanded(
-				Serialize.cookie(parameter.name, parameter.value, parameter).expand
-			)
+			const actual = yield* expanded(cookieOf(parameter).expand)
 			assert.deepEqual(actual.outcome, outcomeOf(cookieModel(parameter)))
 			keepsSecret(actual)
 		}),
@@ -424,8 +456,8 @@ export const contentParameters = property.explore(contentSpace, {
 		"JSON content",
 		"text content",
 		"digit text kept",
-		"absent and optional",
-		"absent and required refused",
+		"left out",
+		"left out, name refused",
 		"non-text under text media refused",
 		"number with no JSON text refused",
 		"header line break refused",
@@ -435,21 +467,30 @@ export const contentParameters = property.explore(contentSpace, {
 	check: (_, c: Case<ContentFeature>) => (parameter) =>
 		Effect.gen(function* () {
 			c.noteAll(contentFeatures(parameter))
-			const value = Option.match(parameter.value, {
-				onNone: () => Serialize.absent,
-				onSome: Serialize.given
+			const { mediaType, name } = parameter
+			const located = {
+				query: {
+					leftOut: () => Serialize.queryLeftOut(name, "content").expand,
+					sent: (value: Serialize.Json) => Serialize.queryContent(name, mediaType, value).expand
+				},
+				header: {
+					leftOut: () => Serialize.headerLeftOut(name, "content").expand,
+					sent: (value: Serialize.Json) => Serialize.headerContent(name, mediaType, value).expand
+				},
+				cookie: {
+					leftOut: () => Serialize.cookieContentLeftOut(name).expand,
+					sent: (value: Serialize.Json) => Serialize.cookieContent(name, mediaType, value).expand
+				},
+				querystring: {
+					leftOut: () => Serialize.querystringLeftOut(name).expand,
+					sent: (value: Serialize.Json) =>
+						Serialize.querystring(name, mediaType, value, { properties: [] }).expand
+				}
+			}[parameter.location]
+			const built = Option.match(parameter.value, {
+				onNone: located.leftOut,
+				onSome: located.sent
 			})
-			const options = { required: parameter.required }
-			const built = {
-				query: () =>
-					Serialize.queryContent(parameter.name, parameter.mediaType, value, options).expand,
-				header: () =>
-					Serialize.headerContent(parameter.name, parameter.mediaType, value, options).expand,
-				cookie: () =>
-					Serialize.cookieContent(parameter.name, parameter.mediaType, value, options).expand,
-				querystring: () =>
-					Serialize.querystring(parameter.name, parameter.mediaType, value, options).expand
-			}[parameter.location]()
 			const actual = yield* expanded(built)
 			assert.deepEqual(actual.outcome, outcomeOf(contentModel(parameter)))
 			keepsSecret(actual)
@@ -463,25 +504,18 @@ export const contentParameters = property.explore(contentSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: "): Effect.Effect<Expansion, UsageError> =>\n\toptions.required\n",
-			replacement: "): Effect.Effect<Expansion, UsageError> =>\n\t!options.required\n",
-			why: "An absent content value is refused when optional and sends nothing when required; the property fails (CATCH's evidence, mutant 2840e0a0e8)."
-		},
-		{
-			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
-				'\texpand: Effect.gen(function* headerContentExpansion() {\n\t\tif (!headerToken.test(name)) {\n\t\t\treturn yield* refuse("a header parameter has a name that is not an RFC 9110 token")\n\t\t}\n\n\t\tif (supply._tag === "Absent") {',
-			replacement:
-				'\texpand: Effect.gen(function* headerContentExpansion() {\n\t\t{}\n\n\t\tif (supply._tag === "Absent") {',
+				"\texpand: Effect.gen(function* headerContentExpansion() {\n\t\tyield* headerName(name)\n",
+			replacement: "\texpand: Effect.gen(function* headerContentExpansion() {\n",
 			why: "A header content parameter whose name is no token is sent; the property fails (CATCH's evidence, mutant 43628eae5e)."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
-				'\t\t\treturn yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")\n\t\t}\n\n\t\tif (supply._tag === "Absent") {\n\t\t\treturn yield* absentValue(name, options)\n\t\t}\n\n\t\tconst text = yield* contentText(name, mediaType, supply.value)',
+				"export const cookieContentLeftOut = (name: string): CookieParameter => ({\n\texpand: Effect.as(cookieName(name), unsent),",
 			replacement:
-				'\t\t\treturn yield* refuse("a cookie parameter has a name that is not an RFC 6265 token")\n\t\t}\n\n\t\tif (supply._tag === "Given") {\n\t\t\treturn yield* absentValue(name, options)\n\t\t}\n\n\t\tconst text = yield* contentText(name, mediaType, new JsonNull())',
-			why: "A given cookie content value is read as absent and an absent one runs on into the codec as null; the property fails (CATCH's evidence, mutant b1506d168f)."
+				"export const cookieContentLeftOut = (name: string): CookieParameter => ({\n\texpand: Effect.succeed(unsent),",
+			why: "A left-out cookie content parameter whose name is no token sends nothing where its name is refused; the property fails (restates CATCH's mutant b1506d168f, a cookie content value's absence read wrongly, on the left-out descriptor that holds absence now)."
 		}
 	]
 })
@@ -513,19 +547,11 @@ export const requestAssembly = property.explore(requestSpace, {
 				body: Serialize.noBody,
 				path: Serialize.path(
 					templateOf(request.path),
-					Arr.map(request.path.parameters, (parameter) =>
-						pathStyles[parameter.style](parameter.name, parameter.value, parameter)
-					)
+					Arr.map(request.path.parameters, (parameter) => pathOf(parameter))
 				),
-				query: Arr.map(request.query, (parameter) =>
-					queryStyles[parameter.style](parameter.name, parameter.value, parameter)
-				),
-				headers: Arr.map(request.headers, (header) =>
-					Serialize.header(header.name, header.value, header)
-				),
-				cookies: Arr.map(request.cookies, (cookie) =>
-					Serialize.cookie(cookie.name, cookie.value, cookie)
-				)
+				query: Arr.map(request.query, (parameter) => queryOf(parameter)),
+				headers: Arr.map(request.headers, (header) => headerOf(header)),
+				cookies: Arr.map(request.cookies, (cookie) => cookieOf(cookie))
 			})
 			const actual = yield* Effect.match(built, {
 				onFailure: () => Option.none(),
@@ -667,7 +693,7 @@ export const requestBody = property.explore(bodySpace, {
 /** The body each key of a chosen-codec case's table takes. */
 type TableBodies = {
 	"application/json": Serialize.Body
-	"application/x-www-form-urlencoded": Serialize.Supplied<Serialize.Json>
+	"application/x-www-form-urlencoded": Serialize.FormInput
 	"image/*": Serialize.Body
 	"multipart/form-data": Serialize.FormFields
 }
@@ -728,7 +754,10 @@ const chosenOf = (
 				alone: table[chosen.key](chosen.body, chosen.contentType)
 			}
 		case "application/x-www-form-urlencoded": {
-			const body = Serialize.given({ name: chosen.body.name, tags: chosen.body.tags })
+			const body: Serialize.FormInput = {
+				_tag: "Merged",
+				value: { name: chosen.body.name, tags: chosen.body.tags }
+			}
 			return {
 				choice: { key: chosen.key, contentType: chosen.contentType, body },
 				alone: table[chosen.key](body, chosen.contentType)

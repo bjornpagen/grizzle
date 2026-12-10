@@ -10,6 +10,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { Headers } from "effect/http"
+import { jsonNull, mergedInput, noInput } from "#runtime-src/runtime/input.ts"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
 import {
 	type FormFeature,
@@ -19,6 +20,13 @@ import {
 	runtimeEncoding
 } from "#test/runtime/serialize-form.fixtures.ts"
 import { bodyBytes, expanded, outcomeOf, SECRET } from "#test/runtime/serialize.fixtures.ts"
+
+/**
+ * A required querystring drawn with no value: never left out, since its `Input` key is always held, so it is built
+ * over `null`, which its model refuses alike.
+ */
+const requiredLeftOut = (sent: (value: Serialize.Json) => Serialize.QueryParameter) =>
+	sent(jsonNull)
 
 /**
  * A form is sent as its reference writes it, nothing is sent where the reference sends nothing, and it is refused as
@@ -65,15 +73,10 @@ export const formBody = property.explore(formSpace, {
 	check: (_, c: Case<FormFeature>) => (form) =>
 		Effect.gen(function* () {
 			c.noteAll(formFeatures(form))
-			const value = Option.match(form.value, {
-				onNone: () => Serialize.absent,
-				onSome: Serialize.given
-			})
 			const expected = formModel(form)
 			if (form.through === "querystring") {
-				const actual = yield* expanded(
+				const sent = (value: Serialize.Json) =>
 					Serialize.querystring("q", form.mediaType, value, {
-						required: form.required,
 						properties: Arr.map(
 							form.properties,
 							([name, encoding]): readonly [string, Serialize.FormEncoding] => [
@@ -81,8 +84,12 @@ export const formBody = property.explore(formSpace, {
 								runtimeEncoding(encoding)
 							]
 						)
-					}).expand
-				)
+					})
+				const built = Option.match(form.value, {
+					onNone: () => (form.required ? requiredLeftOut(sent) : Serialize.querystringLeftOut("q")),
+					onSome: sent
+				})
+				const actual = yield* expanded(built.expand)
 				assert.deepEqual(actual.outcome, outcomeOf(expected))
 				assert.equal(
 					Option.exists(actual.message, Str.includes(SECRET)),
@@ -105,7 +112,11 @@ export const formBody = property.explore(formSpace, {
 			const built = yield* Effect.result(
 				Serialize.request("POST", {
 					cookies: [],
-					body: Serialize.urlEncoded(form.mediaType, value, options),
+					body: Serialize.urlEncoded(
+						form.mediaType,
+						Option.match(form.value, { onNone: () => noInput, onSome: mergedInput }),
+						options
+					),
 					headers: [],
 					path: Serialize.path("/", []),
 					query: []

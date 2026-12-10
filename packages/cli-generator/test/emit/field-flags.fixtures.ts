@@ -377,7 +377,7 @@ export const deepObjectSent = (name: string, text: string) =>
 		const sent: Array<string> = []
 		const command = Command.make("x", { value: Input.jsonFlag(name) }, ({ value }) =>
 			Effect.map(
-				Serialize.deepObject(name, Serialize.given(value), {
+				Serialize.deepObject(name, value, {
 					allowReserved: false,
 					brackets: false,
 					explode: true,
