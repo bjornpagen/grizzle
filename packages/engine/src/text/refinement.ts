@@ -24,7 +24,8 @@ import type { PatternSource, Patterns } from "@bjornpagen/grizzle-text/regex/par
 import { toAre } from "@bjornpagen/grizzle-text/regex/print"
 import { codePoints } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
-import { type CompileError, unsupported } from "#compiler/core/errors.ts"
+import type { EmptyTextCut } from "#compiler/core/causes.ts"
+import { CompileError } from "#compiler/core/errors.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
@@ -45,8 +46,7 @@ import {
 	patternsText,
 	regexCheck,
 	type TextBytes,
-	type TextLanguage,
-	unboundedBytes
+	type TextLanguage
 } from "#compiler/ir/scalar.ts"
 import { refusalAt } from "#compiler/scalar/regex/admit.ts"
 import { CompilePatterns, type PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
@@ -314,7 +314,7 @@ const refinementOf = (
 ): Result.Result<TextRefinement, CompileError> => {
 	const known = conjunctionKnown(members)
 	if (known.kind === "automaton" && known.dfa.states.length === 0) {
-		return Result.err(emptyText(patterns, unboundedBytes, loc))
+		return Result.err(emptyText(patterns, { kind: "language" }, loc))
 	}
 	const testing = testingOf(members, known)
 	const key = keyOf(testing, known)
@@ -358,12 +358,20 @@ export const textLanguage = (refinement: TextRefinement): PatternLanguage => {
 		: Object.freeze({ kind: "refined", key: refinement.digest, check })
 }
 
-/** The refusal at `loc` of a text no admitted value is: patterns of no common member, or none within a byte bound. */
-const emptyText = (patterns: Patterns, bytes: TextBytes, loc: SourceLoc): CompileError =>
-	unsupported(
-		childLoc(loc, "pattern"),
-		`${patternsText(patterns)}${bytes.kind === "within" ? ` within ${bytes.octets} bytes` : ""} ${patterns.length === 1 ? "matches" : "match"} no admitted text value${patterns.length === 1 ? "" : " together"}, so no value is ever of its type`
-	)
+/**
+ * The refusal at `loc` of a text no admitted value is: patterns of no common member (`language`), or none within a
+ * byte bound (`within`).
+ */
+const emptyText = (patterns: Patterns, cut: EmptyTextCut, loc: SourceLoc): CompileError =>
+	CompileError.make({
+		_tag: "UnsupportedOperation",
+		at: childLoc(loc, "pattern"),
+		capability: {
+			kind: "emptyText",
+			patterns: mapNonEmpty(patterns, (p) => patternsText([p])),
+			cut
+		}
+	})
 
 /**
  * The language of a text of `refinement`'s patterns within `bytes`, its byte bound, as str.bytes and a guard of a text's
@@ -410,7 +418,7 @@ export const withinBytes = (
 	}
 	const fewest = fewestBytes(known.dfa)
 	if (fewest === undefined || fewest > octets) {
-		return Result.err(emptyText(patterns, bytes, loc))
+		return Result.err(emptyText(patterns, { kind: "within", octets }, loc))
 	}
 	const cut =
 		octets < regexDfaMaxStates

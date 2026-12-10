@@ -325,13 +325,14 @@ export const compute = agreement(
 
 /**
  * Over the kept cases, the types admit exactly what the engine compiles, name its refusal, and infer its types: a
- * digest and a byte guard in each of their situations, a translate over a map typed string, a match whose overlap the
- * engine decides, a branch reading its subject outside its parameter, a fractional otherwise beside an int4 branch, a
- * constant pattern beside a branch's own fault, refused for the pattern first, a literal first beside a quotient
- * TypeScript refuses in no Refusal's words, refused for the quotient, a literal first and a boolean listed in a branch
- * beside a pattern the engine refuses first, refused for the literal, a read of Time.wall, the facts a cast and
- * Type.base carry of a constant and those a cast into a numeric or a domain keeps of a divisor, and the
- * closed reads, the translate, the arithmetic and the pattern the types and the engine once disagreed on.
+ * digest and a byte guard in each of their situations, a byte guard no text of its subject is within, which the engine
+ * decides, a translate over a map typed string, a match whose overlap the engine decides, a branch reading its subject
+ * outside its parameter, a fractional otherwise beside an int4 branch, a constant pattern beside a branch's own fault,
+ * refused for the pattern first, a literal first beside a quotient TypeScript refuses in no Refusal's words, refused
+ * for the quotient, a literal first and a boolean listed in a branch beside a pattern the engine refuses first, refused
+ * for the literal, a read of Time.wall, the facts a cast and Type.base carry of a constant and those a cast into a
+ * numeric or a domain keeps of a divisor, and the closed reads, the translate, the arithmetic and the pattern the types
+ * and the engine once disagreed on.
  */
 export const computeKeptCases = boxAgreement(computeKept, {
 	box: "every kept scalar case",
@@ -344,6 +345,20 @@ export const computeKeptCases = boxAgreement(computeKept, {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/text/refinement.ts",
+			original:
+				'\t\t\tkind: "emptyText",\n\t\t\tpatterns: mapNonEmpty(patterns, (p) => patternsText([p])),\n\t\t\tcut\n',
+			replacement:
+				'\t\t\tkind: "prose",\n\t\t\tsentence: [patternsText(patterns), cut.kind].join(" ")\n',
+			why: "A text of no admitted value is refused in words alone, no fact of its patterns' empty language: the agreement reads no decision off the engine's refusal of the kept Logic.when(Text.matches(cell.word, Text.pattern(\"^[0-9]+$\")), ...) or of the kept word cast under a guard of no bytes, which the types admit, and fails."
+		},
+		{
+			file: "test/support/agreement/compute.ts",
+			original: "\tif (empty !== undefined) {\n",
+			replacement: "\tif (false) {\n",
+			why: 'The agreement reads no text of no admitted value among the engine\'s decisions, so the kept Logic.when(Text.matches(cell.word, Text.pattern("^[0-9]+$")), ...) and the kept word cast under a guard of no bytes, which the engine refuses as a text of no admitted value and the types admit, are held disagreements and fail.'
+		},
 		{
 			file: "packages/engine/src/types/compute/compute.ts",
 			original:

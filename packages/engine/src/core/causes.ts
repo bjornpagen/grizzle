@@ -1856,6 +1856,9 @@ export type ConcatBound =
 /**
  * What a compile does not support (UnsupportedOperation), each with the facts its sentence names:
  * - `prose`: an operation in its own words, `sentence`, whose facts no field holds yet;
+ * - `emptyText`: a text no admitted value is, its patterns `patterns`, each as diagnostics spell it (ir/scalar.ts
+ *   patternsText), matching no admitted text together, or none within a byte bound (EmptyTextCut), so no value is
+ *   ever of its type;
  * - `unboundedResolve`: resolveReference in a query over texts whose patterns bound its target, a concatenation, at
  *   `bound`, past `limit`, the bytes PostgreSQL builds a value of (scalar/compute/typing.ts resolveReference): a read
  *   never fails on a value, so it is resolved in a domain predicate, row check or generated field;
@@ -1868,6 +1871,11 @@ export type ConcatBound =
  */
 export type UnsupportedCapability =
 	| { readonly kind: "prose"; readonly sentence: string }
+	| {
+			readonly kind: "emptyText"
+			readonly patterns: NonEmptyReadonlyArray<string>
+			readonly cut: EmptyTextCut
+	  }
 	| { readonly kind: "unboundedResolve"; readonly limit: number; readonly bound: ConcatBound }
 	| { readonly kind: "migration"; readonly migration: DraftRefusal }
 	| { readonly kind: "lowering"; readonly gap: LoweringGap }
@@ -1875,6 +1883,14 @@ export type UnsupportedCapability =
 	| { readonly kind: "approximate"; readonly gap: ApproximateGap }
 	| { readonly kind: "check"; readonly gap: CheckGap }
 	| { readonly kind: "analysis"; readonly gap: AnalysisGap }
+
+/**
+ * Why a text's patterns leave it no admitted value (UnsupportedCapability `emptyText`): their language is empty
+ * (`language`), or no member of it is within `octets` UTF-8 bytes, the text's byte bound (`within`).
+ */
+export type EmptyTextCut =
+	| { readonly kind: "language" }
+	| { readonly kind: "within"; readonly octets: number }
 
 /**
  * What a lowering does not emit (UnsupportedCapability `lowering`), by what it meets:
@@ -4093,6 +4109,10 @@ export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
 	switch (c.kind) {
 		case "prose":
 			return c.sentence
+		case "emptyText": {
+			const one = c.patterns.length === 1
+			return `${c.patterns.join(" & ")}${c.cut.kind === "within" ? ` within ${c.cut.octets} bytes` : ""} ${one ? "matches" : "match"} no admitted text value${one ? "" : " together"}, so no value is ever of its type`
+		}
 		case "migration":
 			return draftRefusalText(c.migration)
 		case "lowering":

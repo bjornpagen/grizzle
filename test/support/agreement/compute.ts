@@ -2652,6 +2652,24 @@ const queryPlacement = (reason: CompileReason): boolean =>
 	termGap(reason, "textDocumentQuery") ||
 	(reason._tag === "UnsupportedOperation" && reason.capability.kind === "unboundedResolve")
 
+/**
+ * The engine's decision that a text is of no admitted value (UnsupportedCapability `emptyText`), which no type reads, a
+ * pattern being a string to the types: a match guard whose patterns no text of its subject passes, the subject's and
+ * the guard's a conjunction of an empty language (`overlap`), or a byte guard no text of its subject's language is
+ * within (`cut`); undefined for any other refusal.
+ */
+const emptyTextDecided = (reason: CompileReason): DecidedNote | undefined => {
+	if (reason._tag !== "UnsupportedOperation" || reason.capability.kind !== "emptyText") {
+		return undefined
+	}
+	const { cut, patterns } = reason.capability
+	return cut.kind === "within"
+		? engineDecides.cut
+		: patterns.length > 1
+			? engineDecides.overlap
+			: undefined
+}
+
 /** The Refusal of an exact value beside a plain value of its family, which share no type (familyNotes). */
 const familyRefusal: ComputeRefusal =
 	"operands of one type: an exact value beside a plain value of its family; Type.cast the exact one into the plain one's type"
@@ -2964,7 +2982,8 @@ const engineDecides = {
 	pattern: "decided: a pattern's values",
 	literal: "decided: a literal's value",
 	integral: "decided: a number's integrality",
-	overlap: "decided: a match's overlap"
+	overlap: "decided: a match's overlap",
+	cut: "decided: a byte bound's cut"
 } as const
 type DecidedNote = (typeof engineDecides)[keyof typeof engineDecides]
 const computeDecided = [
@@ -2992,10 +3011,10 @@ type ContestedNote = typeof contestedNote
  * Which of the engine's decisions no type states a refusal is, where it is one: a precondition compilation alone
  * proves, a literal's value against its domain or pattern, a bare literal compared with a term that does not hold it
  * as written (scalar/compute/literal.ts comparedRounding: its digits where it has more than the term's type
- * holds, its value otherwise), and, by the engine's words, a decimal's digits, a pattern
- * term's values, a translate's map, a text function's place and a match guard's patterns that no text of its subject
- * passes, whose branch would read the subject as text of an empty language. A JavaScript number's integrality is the
- * whole case's (verdictOf).
+ * holds, its value otherwise), a text of no admitted value (emptyTextDecided): a match guard's patterns that no text
+ * of its subject passes, whose branch would read the subject as text of an empty language, or a byte guard no text of
+ * it is within; and, by the engine's words, a decimal's digits, a pattern term's values, a translate's map and a text
+ * function's place. A JavaScript number's integrality is the whole case's (verdictOf).
  */
 const decidedBy = (thrown: unknown): DecidedNote | undefined => {
 	if (!(thrown instanceof CompileError)) {
@@ -3025,6 +3044,10 @@ const decidedBy = (thrown: unknown): DecidedNote | undefined => {
 	) {
 		return reason.what.outside.fault === "digits" ? engineDecides.digits : engineDecides.literal
 	}
+	const empty = emptyTextDecided(reason)
+	if (empty !== undefined) {
+		return empty
+	}
 	const text =
 		reason._tag === "MalformedDescription" || reason._tag === "UnsupportedOperation"
 			? compileReasonText(reason)
@@ -3042,11 +3065,7 @@ const decidedBy = (thrown: unknown): DecidedNote | undefined => {
 					? engineDecides.literal
 					: queryPlacement(reason)
 						? engineDecides.placement
-						: Str.endsWith(
-									" match no admitted text value together, so no value is ever of their type"
-							  )(text)
-							? engineDecides.overlap
-							: undefined
+						: undefined
 }
 
 /**
@@ -5283,14 +5302,16 @@ const digestKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "
 /**
  * One byte guard case per byte note, so the floor reaches each by construction, whatever its draws: a word, at most
  * eight bytes, cast into eight bytes within its guard, which both admit; cast into one byte under a guard reaching
- * nine, and a body cast into one byte unguarded, each a language the engine decides while the types admit it; and a
- * word stored uncast, which both admit.
+ * nine, and a body cast into one byte unguarded, each a language the engine decides while the types admit it; a
+ * word stored uncast, which both admit; and a word under a guard of no bytes, which no word is within, a text of no
+ * admitted value the engine decides (a byte bound's cut) while the types admit it.
  */
 const bytesKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "bytes" }>> = [
 	{ kind: "bytes", text: "word", target: 8, guard: { kind: "within", low: 1, high: 8 } },
 	{ kind: "bytes", text: "word", target: 1, guard: { kind: "within", low: 1, high: 9 } },
 	{ kind: "bytes", text: "body", target: 1, guard: { kind: "none" } },
-	{ kind: "bytes", text: "word", target: 1, guard: { kind: "uncast" } }
+	{ kind: "bytes", text: "word", target: 1, guard: { kind: "uncast" } },
+	{ kind: "bytes", text: "word", target: 0, guard: { kind: "within", low: 0, high: 0 } }
 ]
 
 /**
@@ -5715,9 +5736,10 @@ const memberKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "
 /**
  * The situations only the kept cases reach, each by construction: every byte guard situation (byteNotes) and digest
  * situation (digestNotes), a translate over a map TypeScript types as string, admitted (mapNotes), a branch reading its
- * subject outside its parameter, refused by both (capturedNotes), a match whose overlap the engine decides, a constant
- * as a match's pattern, refused by both, a fractional otherwise beside an int4 branch, whose integrality the engine
- * decides, and a CASE and a LEAST or GREATEST of an exact value beside a plain one of its family, refused by both.
+ * subject outside its parameter, refused by both (capturedNotes), a match whose overlap the engine decides, a byte
+ * guard no text of its subject is within, which the engine decides, a constant as a match's pattern, refused by both, a
+ * fractional otherwise beside an int4 branch, whose integrality the engine decides, and a CASE and a LEAST or GREATEST
+ * of an exact value beside a plain one of its family, refused by both.
  */
 export const computeKeptRequired: Arr.NonEmptyReadonlyArray<Reached<ComputeNote>> = [
 	...byteNotes,
@@ -5725,6 +5747,7 @@ export const computeKeptRequired: Arr.NonEmptyReadonlyArray<Reached<ComputeNote>
 	...mapNotes,
 	...capturedNotes,
 	"decided: a match's overlap",
+	"decided: a byte bound's cut",
 	"refused: a literal pattern",
 	engineDecides.integral,
 	...Arr.map(familyNotes, (n) => [n, "refused"] as const)
