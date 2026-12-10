@@ -63,9 +63,10 @@ export type ClockScope =
 /**
  * A scope's head (ClockScope): the last instant ever stamped in the scope at each value of its key, the key's row of the
  * head's table, which only the scope's stamp function advances (physical/ddl/stamps.ts). `key` is its key's fields as
- * the first of its clocks by relation name holds them, the unit's heading or the clock's child, which every clock of the
- * scope holds first in its child, by name and type; `type` and `desc` are its instants' type and descriptor, instant's,
- * every clock's, which its table's instant column holds (physical/ddl/stamps.ts headTableOf).
+ * the first of its clocks by relation name holds them, in the order of the unit's heading or the clock's child, which
+ * every clock of the scope holds first in its child, by name and type in any order (Clock `scope`); `type` and `desc`
+ * are its instants' type and descriptor, instant's, every clock's, which its table's instant column holds
+ * (physical/ddl/stamps.ts headTableOf).
  */
 export interface ClockHead {
 	readonly kind: "clock"
@@ -77,7 +78,10 @@ export interface ClockHead {
 
 /**
  * A clock: an instant no containment carries, by its relation, its field, its child, its primary key's fields before
- * it, in key order, and the head of the scope it is ordered in, whose key the first of its child hold.
+ * it, in key order, the head of the scope it is ordered in, whose key the first of its child hold in any order, and
+ * `scope`, where each field of the head's key stands in its child, in the key's order: the child's field of the key
+ * field's name, resolved once as the classifier builds the clock (analysis/theory/instants.ts), so a row's fields that
+ * hold the scope's key are read through it alone (scopeKeyAt), never by position in the child.
  */
 export interface Clock {
 	readonly kind: "clock"
@@ -85,7 +89,21 @@ export interface Clock {
 	readonly field: LawField
 	readonly child: NonEmptyReadonlyArray<LawField>
 	readonly head: ClockHead
+	readonly scope: NonEmptyReadonlyArray<number>
 }
+
+/**
+ * The fields of `row` that hold `clock`'s scope's key, in the key's order: `row` is a row's fields position for
+ * position with the clock's child, the clock's own child or a stamped row's (ClockStamp), and each key field is the one
+ * at its place in the child (Clock `scope`).
+ */
+export const scopeKeyAt = (
+	clock: Clock,
+	row: NonEmptyReadonlyArray<LawField>
+): NonEmptyReadonlyArray<LawField> =>
+	mapNonEmpty(clock.scope, (at) =>
+		defined(row[at], "a row's field at each place of its clock's child")
+	)
 
 /** A clock's spelling, in a refusal: its relation and field. */
 const clockText = (clock: Clock): string => `${clock.relation}.${clock.field.name}`
@@ -220,24 +238,17 @@ export type Stamp =
 /** A head's stamp (Stamp `clock` or `place`). */
 export type HeadStamp = Exclude<Stamp, { readonly kind: "call" }>
 
-/** The fields of a clock stamp's row that hold its scope's key: the first of the row's child, position for position
- * with the scope's key, which the first of the clock's child hold. */
-const scopeKeyOf = (stamp: ClockStamp): NonEmptyReadonlyArray<LawField> =>
-	mapNonEmpty(stamp.clock.head.key, (_, i) =>
-		defined(stamp.child[i], "a stamped row's field at each field of its scope's key")
-	)
-
 /**
  * Where a head's stamp reads its head: the head, and the stamped row's fields that hold its key, position for position
- * with the head's key (headKey): a clock's, its scope's head at the first of the row's child fields, which the scope's
- * key is the first of in the clock's child; a place's, itself at the row's group.
+ * with the head's key (headKey): a clock's, its scope's head at the row's child fields that hold the scope's key
+ * (scopeKeyAt); a place's, itself at the row's group.
  */
 export const stampAt = (
 	stamp: HeadStamp
 ): { readonly head: Head; readonly key: NonEmptyReadonlyArray<LawField> } => {
 	switch (stamp.kind) {
 		case "clock":
-			return { head: stamp.clock.head, key: scopeKeyOf(stamp) }
+			return { head: stamp.clock.head, key: scopeKeyAt(stamp.clock, stamp.child) }
 		case "place":
 			return { head: stamp.place, key: stamp.child }
 	}
@@ -329,7 +340,7 @@ export const sameClockStamp = (a: ClockStamp, b: ClockStamp): boolean =>
  * the clock its containments reach, a stored instant (`instant.stored`) whatever its writer read.
  *
  * The scope of the clock field `relation`.`field`, its head and the fields of its relation that hold the head's key,
- * the first of its child; none for a field that is no clock.
+ * in the key's order, the first of its child (scopeKeyAt); none for a field that is no clock.
  */
 export const scopeOrder = (
 	instants: Instants,
@@ -338,6 +349,6 @@ export const scopeOrder = (
 ): { readonly head: ClockHead; readonly key: NonEmptyReadonlyArray<LawField> } | undefined => {
 	const role = instants.roles.get(relation)?.get(field)
 	return role?.kind === "clock"
-		? { head: role.stamp.clock.head, key: scopeKeyOf(role.stamp) }
+		? { head: role.stamp.clock.head, key: scopeKeyAt(role.stamp.clock, role.stamp.child) }
 		: undefined
 }

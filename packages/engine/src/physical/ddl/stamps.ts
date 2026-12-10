@@ -80,7 +80,8 @@ import {
 	headNameOf,
 	headsOf,
 	headText,
-	type Instants
+	type Instants,
+	scopeKeyAt
 } from "#compiler/ir/instant.ts"
 import type { LawField } from "#compiler/ir/law.ts"
 import { fieldColumnType } from "#compiler/ir/physical.ts"
@@ -225,8 +226,8 @@ const headColumns = (head: Head): NonEmptyReadonlyArray<string> => [
 
 /**
  * What a head's fill reads of one relation: the relation, its fields that hold the head's key, position for position
- * (ir/instant.ts headKey), and the field whose values the head counts on from: a clock of the head's scope, at the first
- * of its child, or the head's place, at its group.
+ * (ir/instant.ts headKey), and the field whose values the head counts on from: a clock of the head's scope, at its
+ * child's fields that hold the scope's key (ir/instant.ts scopeKeyAt), or the head's place, at its group.
  */
 export interface HeadSource {
 	readonly relation: string
@@ -237,9 +238,7 @@ export interface HeadSource {
 /** A clock as its scope's head's fill reads it (HeadSource). */
 const clockSource = (clock: Clock): HeadSource => ({
 	relation: clock.relation,
-	key: mapNonEmpty(clock.head.key, (_, i) =>
-		defined(clock.child[i], "a clock's child field at each field of its scope's key")
-	),
+	key: scopeKeyAt(clock, clock.child),
 	value: clock.field
 })
 

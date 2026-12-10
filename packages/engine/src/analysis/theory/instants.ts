@@ -11,8 +11,10 @@
  *   or `childless`, first in its key, which would order its whole relation as one child that every writer meets.
  * - A clock's scope (ir/instant.ts ClockScope) is the unit its relation sits under (schema/own.ts UnitMember), whose
  *   heading leads its primary key and so its child, since a unit's field is a caller's and no instant; or, where no unit
- *   holds its relation, its own child. Every clock of one unit shares the unit's one head, keyed by the unit's heading
- *   as the first of those clocks by relation name holds it.
+ *   holds its relation, its own child. Every clock of one unit shares the unit's one head, keyed by the unit's heading,
+ *   in its order, as the first of those clocks by relation name holds it; each clock's child holds the heading's fields
+ *   by name, in whatever order its primary key states them, resolved once to their places in the child (ir/instant.ts
+ *   Clock `scope`).
  *
  * A reference's stamp is the one clock its containments reach, each carrying it into an instant field that is that clock
  * or a reference stamped by it, at the child each carries its row to: every child field of the target's stamp paired,
@@ -44,6 +46,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import {
 	type Clock,
 	type ClockHead,
+	type ClockScope,
 	type ClockStamp,
 	type InstantRole,
 	type Instants,
@@ -140,37 +143,56 @@ export const instantRoles = (
 		.toSorted((a, b) => compareStrings(a.name, b.name))
 	/** Each unit's head, by the unit's name, as the first of its clocks by relation name keys it. */
 	const unitHeads = new Map<string, ClockHead>()
-	/** The head of the clock `field` of `r` at the child `child`: its unit's, where a unit holds `r`, else its child's. */
-	const headOf = (
+	/**
+	 * The clock `field` of `r` at the child `child`: its scope's key, by name, the heading of the unit that holds `r`,
+	 * else its child's own fields, each resolved once to its place in `child` (Clock `scope`), and its scope's head, keyed
+	 * by those fields of `child` in the key's order, the unit's as the first of its clocks by relation name keys it.
+	 */
+	const clockOf = (
 		r: RelationInfo,
 		field: LawField,
 		child: NonEmptyReadonlyArray<LawField>
-	): ClockHead => {
-		const member = units.get(r.name)
-		if (member === undefined) {
-			return {
-				kind: "clock",
-				scope: { kind: "child", relation: r.name, field: field.name },
-				key: child,
-				type: field.type,
-				desc: field.desc
-			}
-		}
-		return unitHeads.getOrInsertComputed(member.unit, () => ({
+	): Clock => {
+		const headOver = (scope: ClockScope, key: NonEmptyReadonlyArray<LawField>): ClockHead => ({
 			kind: "clock",
-			scope: { kind: "unit", unit: member.unit },
-			key: mapNonEmpty(member.fields, (name, at) => {
-				const held = child[at]
-				if (held?.name !== name) {
-					defect(
-						`the unit ${member.unit}'s field ${name} leads the child of ${r.name}.${field.name}`
-					)
-				}
-				return held
-			}),
+			scope,
+			key,
 			type: field.type,
 			desc: field.desc
-		}))
+		})
+		const member = units.get(r.name)
+		const scoped: {
+			readonly names: NonEmptyReadonlyArray<string>
+			readonly head: (key: NonEmptyReadonlyArray<LawField>) => ClockHead
+		} =
+			member === undefined
+				? {
+						names: mapNonEmpty(child, (f) => f.name),
+						head: (key) => headOver({ kind: "child", relation: r.name, field: field.name }, key)
+					}
+				: {
+						names: member.fields,
+						head: (key) =>
+							unitHeads.getOrInsertComputed(member.unit, () =>
+								headOver({ kind: "unit", unit: member.unit }, key)
+							)
+					}
+		const placed = mapNonEmpty(scoped.names, (name) => {
+			const at = child.findIndex((f) => f.name === name)
+			const held = child[at]
+			if (held === undefined) {
+				defect(`the scope's key field ${name} stands in the child of ${r.name}.${field.name}`)
+			}
+			return { at, held }
+		})
+		return {
+			kind: "clock",
+			relation: r.name,
+			field,
+			child,
+			scope: mapNonEmpty(placed, (p) => p.at),
+			head: scoped.head(mapNonEmpty(placed, (p) => p.held))
+		}
 	}
 	/** Each clock, by its field (instantKey), with its child and its scope's head. */
 	const clocks = new Map<string, Clock>()
@@ -192,13 +214,7 @@ export const instantRoles = (
 					})
 				)
 			}
-			clocks.set(instantKey(r.name, field.name), {
-				kind: "clock",
-				relation: r.name,
-				field,
-				child,
-				head: headOf(r, field, child)
-			})
+			clocks.set(instantKey(r.name, field.name), clockOf(r, field, child))
 		}
 	}
 	/** Each reference's stamp once resolved, none where it has none. */
