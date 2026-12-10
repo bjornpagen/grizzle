@@ -959,7 +959,7 @@ const provedOf = (
 
 /** Why a derived relation is live, as manifest.json's report records it (types.ts LiveDerived): the condition of unit-locality
  * its definition lacks, the unit its upkeep would re-derive whole with why its delta form is no checked one, the refusal
- * of its table as its reason's text alone, or the relation it copies. */
+ * of its table as its reason's text alone, the relation it copies, or that laws alone read it. */
 const liveDerivedOfReason = (why: LiveReason): LiveDerived => {
 	switch (why.kind) {
 		case "notUnitLocal":
@@ -981,6 +981,8 @@ const liveDerivedOfReason = (why: LiveReason): LiveDerived => {
 			return { kind: "unrepresentable", detail: compileReasonText(why.refusal) }
 		case "copy":
 			return { kind: "copy", relation: why.relation }
+		case "lawsAlone":
+			return { kind: "lawsAlone" }
 	}
 }
 

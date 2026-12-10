@@ -9,7 +9,7 @@
  * role result_runner reported "facts 54", every line a view of `__delivery`, `__qti_queries`, `__ledger`, `__qti_views`
  * or `__registry`, "the installation states no fact of it".
  *
- * The box: T and U, and Rows, a stored derived relation joining them within a package under a check, declared in the
+ * The box: T and U, and Rows, a stored derived relation joining them within a package, declared in the
  * level the login is over or in the level beneath it; and one role holding T and U whole, whose change member reads
  * Rows at a package, compiled as generate compiles it.
  *

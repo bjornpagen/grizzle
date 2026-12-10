@@ -1054,6 +1054,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-UTF8-3 (neon-r3 pub-text-fields#10, the database half) stated on each refined language whether the text analysis proves every member in NFC (core/text.ts NfcProof), which a stored column of a language proved in none is checked for (physical/text/storage.ts nfcText): each recorded refined language states it, from its patterns and its check as the analysis proves it",
 		step: languagesNfc
+	},
+	{
+		pin: "89e9daef6124a55dddd354c15c651e642a8d4237",
+		from: "14:d5681b8716915f480ea6257d3711756ba56b03913de0756891bb281a473a52f7",
+		to: "14:98056cdb6e21b36a7d1562967d24d27d05d4e48289081a38775f415636d411d4",
+		change:
+			"lane F-UPKEEP held a derived relation its schema's laws alone read live (analysis/derived/storage.ts DerivedReaders), recorded among manifest.json's live derived relations as `lawsAlone` (deploy/snapshot/types.ts LiveDerived), which moved the record's type and no record: the report is the compile's, which generate writes again and no crossing restates",
+		step: unchanged
 	}
 ]
 

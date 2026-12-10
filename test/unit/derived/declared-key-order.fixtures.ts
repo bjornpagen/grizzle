@@ -1,8 +1,9 @@
 /**
  * The box of test/unit/derived/declared-key-order.test.ts: a document's places under a unit of the document, a stored
- * derived relation of each place's value, keyed by (doc, at) on its definition's proof, and a key law over it stating
- * (doc, v), which its definition proves no key of, in a drawn order; and the unique indexes the installation creates on
- * its table, by their columns.
+ * derived relation of each place's value, keyed by (doc, at) on its definition's proof and read by a derived relation of
+ * its own besides its laws, so a table serves it (analysis/derived/storage.ts DerivedReaders), and a key law over it
+ * stating (doc, v), which its definition proves no key of, in a drawn order; and the unique indexes the installation
+ * creates on its table, by their columns.
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
@@ -30,7 +31,7 @@ export const orderCase: Gen<Order> = (s) => s.draw(element(orders))
 export const fieldsOf = (order: Order): ReadonlyArray<"doc" | "v"> =>
 	order === "doc, v" ? ["doc", "v"] : ["v", "doc"]
 
-/** The schema whose key law over Placed states (doc, v) in `order`. */
+/** The schema whose key law over Placed states (doc, v) in `order`, Reader reading Placed beside it. */
 export const schemaOf = (order: Order) => {
 	const Doc = relation("Doc", { doc: int4, at: int4, v: int4 }, ["doc", "at"])
 	const base = schema("DeclaredKeyOrder", [Doc], [unit("Document", { doc: int4 })])
@@ -41,11 +42,19 @@ export const schemaOf = (order: Order) => {
 			return r.match(Doc, { doc, at, v: x }).where(r.ge(x, 0)).find({ doc, at, v: x })
 		})
 	)
+	const placed = schema.extend([base], "DeclaredKeyOrderPlaced", [Placed], [])
+	const Reader = derived(
+		"Reader",
+		query(placed).rule((r) => {
+			const { doc, at, v: x } = v(Placed, "p")
+			return r.match(Placed, { doc, at, v: x }).where(r.ge(x, 1)).find({ doc, at, v: x })
+		})
+	)
 	const [first, second] = fieldsOf(order)
 	return schema.extend(
-		[base],
+		[placed],
 		"DeclaredKeyOrderTop",
-		[Placed],
+		[Reader],
 		[key(on(Placed, first ?? "doc", second ?? "v"))]
 	)
 }
@@ -58,7 +67,7 @@ export type ValueText = "unbounded" | "bounded"
 
 export const valueTexts = ["unbounded", "bounded"] as const satisfies ReadonlyArray<ValueText>
 
-/** The schema whose key law over Placed states (doc, v), v a text `text`. */
+/** The schema whose key law over Placed states (doc, v), v a text `text`, Reader reading Placed beside it. */
 export const textSchemaOf = (text: ValueText) => {
 	const free = str.regex("^.*$", "su")
 	const Doc = relation(
@@ -74,7 +83,15 @@ export const textSchemaOf = (text: ValueText) => {
 			return r.match(Doc, { doc, at, v: x }).where(r.ne(x, "")).find({ doc, at, v: x })
 		})
 	)
-	return schema.extend([base], "DeclaredKeyTextTop", [Placed], [key(on(Placed, "doc", "v"))])
+	const placed = schema.extend([base], "DeclaredKeyTextPlaced", [Placed], [])
+	const Reader = derived(
+		"Reader",
+		query(placed).rule((r) => {
+			const { doc, at, v: x } = v(Placed, "p")
+			return r.match(Placed, { doc, at, v: x }).where(r.ne(x, "a")).find({ doc, at, v: x })
+		})
+	)
+	return schema.extend([placed], "DeclaredKeyTextTop", [Reader], [key(on(Placed, "doc", "v"))])
 }
 
 /**

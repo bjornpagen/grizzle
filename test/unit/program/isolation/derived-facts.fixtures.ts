@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { check, derived, login, relation, role, schema, unit } from "#compiler/public/schema.ts"
+import { derived, login, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeLogin } from "#test/support/change-login.ts"
 
@@ -46,13 +46,9 @@ const Rows = derived(
 	})
 )
 
-/** The level that declares Rows and its check. */
-const declaring = schema.extend(
-	[base],
-	"DerivedFacts_1",
-	[Rows],
-	[check("Bounded", Rows, (b) => b.le(b.xValue, 9))]
-)
+/** The level that declares Rows, under no law: a relation its schema's laws alone read is live
+ * (analysis/derived/storage.ts DerivedReaders), and the role's read of Rows is a read of a stored one. */
+const declaring = schema.extend([base], "DerivedFacts_1", [Rows], [])
 
 /** A level over the one that declares Rows, declaring nothing of its own. */
 const above = schema.extend([declaring], "DerivedFacts_2", [], [])
@@ -105,7 +101,7 @@ const aboveLogin = () => {
 
 /**
  * The login of a case as its change members compile (test/support/change-login.ts changeLogin): T and U, and Rows, a
- * stored derived relation joining them, declared under a check that reads it in the level `level` names; and one role
+ * stored derived relation joining them, declared in the level `level` names; and one role
  * holding T and U whole, whose change member reads Rows at a package. It holds no entry of Rows, a derived relation, but sees every row
  * of what its definition reads, so it reads Rows in full through Rows's whole view (schema/own.ts OwnedRole
  * `wholeDerived`), a view of grizzle's naming no declared entry of the role names.

@@ -160,12 +160,22 @@ const marksUpkeepAt = (name: string) => {
 			),
 			on(Plain, "child")
 		)
-	return schema.extend(
+	const flagged = schema.extend(
 		[content],
 		`${name}_1`,
 		[Stretch, Marked, FormReference, ChildStretch],
 		[plainOf(Stretch, 2), plainOf(ChildStretch, 3)]
 	)
+	/** Stretch's rows as they are, a reader of Stretch besides its law, so a table serves it
+	 * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of them. */
+	const Seen = derived(
+		"Seen",
+		query(flagged).rule((r) => {
+			const { child, number, extended } = v(Stretch, "s")
+			return r.match(Stretch, { child, number, extended }).find({ child, number, extended })
+		})
+	)
+	return schema.extend([flagged], `${name}_2`, [Seen], [])
 }
 
 /** The flags, each stored, by name. */

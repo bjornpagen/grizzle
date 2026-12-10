@@ -641,7 +641,11 @@ export const unitLocalityText = (l: UnitLocality): string => {
  *   `refusal`, a refusal its definition's reading never meets;
  * - `copy`: its rows are one relation's own (`relation`), projected onto a key of it, no condition stated, so a table of
  *   them would be a second copy of that relation's, which no reader reads more cheaply than the relation's key index,
- *   and its upkeep would cost every write of the relation for no reader's gain.
+ *   and its upkeep would cost every write of the relation for no reader's gain;
+ * - `lawsAlone`: no reader but its schema's laws reads it (analysis/derived/storage.ts DerivedReaders), and its upkeep
+ *   would run at served writes, so a table of it would serve no read: each law over it is judged on its definition at
+ *   the keys a write touched, the keys an upkeep would re-derive it at, with no table written, no lost fact checked and
+ *   no capture of the table.
  */
 export type LiveReason =
 	| { readonly kind: "notUnitLocal"; readonly lacks: UnitLocality }
@@ -658,6 +662,7 @@ export type LiveReason =
 	  }
 	| { readonly kind: "unrepresentable"; readonly refusal: CompileReason }
 	| { readonly kind: "copy"; readonly relation: string }
+	| { readonly kind: "lawsAlone" }
 
 /**
  * A declaration a column's type names by its name that the schema holds none of: a domain or a variant, which a field

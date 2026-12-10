@@ -8,7 +8,8 @@
  * most its parent's pv, X delivering (doc, pv, cv0[, cv1]), a document's own heading, which the installation reads live
  * and holds the check over by its rule judge, or that and (p, c0), the first child's key, which it may store X by,
  * holding the check by its stored table's natives, its upkeep re-deriving the rows a write touched
- * (analysis/derived/storage.ts).
+ * (analysis/derived/storage.ts); X is read besides its check by Seen, a copy of its rows above it, so a table may serve
+ * it (DerivedReaders).
  */
 
 import { defined } from "@bjornpagen/testing/assert"
@@ -119,7 +120,7 @@ const schemaOf = (s: LawShape) => {
 		}),
 		[]
 	)
-	return schemaBuilder.extend(
+	const judged = schemaBuilder.extend(
 		[base],
 		"Judged_1",
 		[X],
@@ -134,6 +135,26 @@ const schemaOf = (s: LawShape) => {
 		],
 		[]
 	)
+	/** X's fields, as its head delivers them. */
+	const fields = [
+		"doc",
+		"pv",
+		...(s.wide ? ["p"] : []),
+		...Arr.map(s.children, (_, at) => `cv${at}`),
+		...(s.wide ? ["c0"] : [])
+	]
+	/** X's rows as they are, a reader of X besides its check, so a table may serve X (analysis/derived/storage.ts
+	 * DerivedReaders), live itself as a copy of them. */
+	const Seen = derivedBuilder(
+		"Seen",
+		queryOver(judged).rule((r: RuleValue) => {
+			const x = varsOver(X, "x")
+			const bound = Rec.fromEntries(Arr.map(fields, (f) => [f, x[f]] as const))
+			return r.match(X, bound).find(bound)
+		}),
+		[]
+	)
+	return schemaBuilder.extend([judged], "Judged_2", [Seen], [], [])
 }
 
 /** The shape's installation, as the fresh-install compiler compiles it. */

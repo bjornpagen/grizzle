@@ -691,8 +691,9 @@ export type ProvedCover =
  * unit its upkeep would re-derive whole, the fields of its unit's key, and why its delta form bounds no upkeep, the
  * condition it lacks and where (core/causes.ts UncheckedDelta); `recursion`, a recursion over a unit no
  * founding write writes whole, which no delta rule keeps, with that unit and its key's fields; `unrepresentable`,
- * why its table could not hold its rows, as the refusal of its table states it; or `copy`, the relation whose rows,
- * projected onto a key of it, are its own.
+ * why its table could not hold its rows, as the refusal of its table states it; `copy`, the relation whose rows,
+ * projected onto a key of it, are its own; or `lawsAlone`, no reader but its schema's laws, each judged on its
+ * definition.
  */
 export type LiveDerived =
 	| {
@@ -713,3 +714,4 @@ export type LiveDerived =
 	  }
 	| { readonly kind: "unrepresentable"; readonly detail: string }
 	| { readonly kind: "copy"; readonly relation: string }
+	| { readonly kind: "lawsAlone" }

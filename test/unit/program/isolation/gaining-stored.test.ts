@@ -16,7 +16,8 @@
  * Note(child, number, text), closed, keyed (child, number); S, stored, delivering each Form row's child and number and
  * its stage, the number cast into Stage under its key, as metis's SittingTest does: every Form row (a join, monotone),
  * each Form row Withdrawn holds no row at (a negation), or each Form row with its count of Notes (a fold); Session(child,
- * stage), contained in S at (child, stage); all under Learner at child. One member reads Session at `stage = :stage`
+ * stage), contained in S at (child, stage); Seen, a copy of S's rows a level up, a reader besides the containment, so a
+ * table serves S (analysis/derived/storage.ts DerivedReaders); all under Learner at child. One member reads Session at `stage = :stage`
  * alone, and its statement stashes, so it decides. Two axes: 3 × 2 = 6 cases.
  *
  * Oracle: the specification. S only gains rows exactly where its definition is the join and Form is closed: there no
@@ -88,12 +89,22 @@ const schemaOf = (c: Case) => {
 					})
 				})
 			)
-			return schema.extend(
+			const level = schema.extend(
 				[base],
 				"gaining_stored_1",
 				[S],
 				[contained(on(Session, "child", "stage"), on(S, "child", "stage"))]
 			)
+			/** S's rows as they are, a reader of S besides the containment, so a table serves S
+			 * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of them. */
+			const Seen = derived(
+				"Seen",
+				query(level).rule((r) => {
+					const { child, number, stage } = v(S, "s")
+					return r.match(S, { child, number, stage }).find({ child, number, stage })
+				})
+			)
+			return schema.extend([level], "gaining_stored_2", [Seen], [])
 		}
 		case "a negation": {
 			const S = derived(
@@ -110,12 +121,22 @@ const schemaOf = (c: Case) => {
 						})
 				})
 			)
-			return schema.extend(
+			const level = schema.extend(
 				[base],
 				"gaining_stored_1",
 				[S],
 				[contained(on(Session, "child", "stage"), on(S, "child", "stage"))]
 			)
+			/** S's rows as they are, a reader of S besides the containment, so a table serves S
+			 * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of them. */
+			const Seen = derived(
+				"Seen",
+				query(level).rule((r) => {
+					const { child, number, stage } = v(S, "s")
+					return r.match(S, { child, number, stage }).find({ child, number, stage })
+				})
+			)
+			return schema.extend([level], "gaining_stored_2", [Seen], [])
 		}
 		case "a fold": {
 			const S = derived(
@@ -134,12 +155,22 @@ const schemaOf = (c: Case) => {
 						})
 				})
 			)
-			return schema.extend(
+			const level = schema.extend(
 				[base],
 				"gaining_stored_1",
 				[S],
 				[contained(on(Session, "child", "stage"), on(S, "child", "stage"))]
 			)
+			/** S's rows as they are, a reader of S besides the containment, so a table serves S
+			 * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of them. */
+			const Seen = derived(
+				"Seen",
+				query(level).rule((r) => {
+					const { child, number, stage, notes } = v(S, "s")
+					return r.match(S, { child, number, stage, notes }).find({ child, number, stage, notes })
+				})
+			)
+			return schema.extend([level], "gaining_stored_2", [Seen], [])
 		}
 	}
 }

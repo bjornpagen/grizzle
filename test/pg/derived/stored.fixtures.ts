@@ -876,7 +876,8 @@ export const watchRun = (
  * laws over them, each judged over
  * the stored rows as the transaction leaves them: every link at a place (a containment into Placed, a rule reading its
  * table in phase B), no two places of a document of one value (a key over Placed that is no key it proves, its UNIQUE,
- * refusing at phase A), and at most two places a document (a check over Counted, its CHECK).
+ * refusing at phase A), and at most two places a document (a check over Counted, its CHECK); and above them Seen, a copy
+ * of Placed's rows, a reader besides its laws, so a table serves Placed (Counted, a count, is stored for its form).
  */
 const lawfulOf = (openness: Openness, name: string) => {
 	const base = baseOf(openness, name)
@@ -896,7 +897,7 @@ const lawfulOf = (openness: Openness, name: string) => {
 			return r.match(Doc, { shelf, doc, at }).find({ shelf, doc, places: r.count() })
 		})
 	)
-	return schema.extend(
+	const lawful = schema.extend(
 		[base],
 		`${name}_1`,
 		[Placed, Counted],
@@ -906,6 +907,16 @@ const lawfulOf = (openness: Openness, name: string) => {
 			check("few", Counted, (row) => Logic.le(row.places, 2n))
 		]
 	)
+	/** Placed's rows as they are, a reader of Placed besides its laws, so a table serves it (analysis/derived/storage.ts
+	 * DerivedReaders), live itself as a copy of them. */
+	const Seen = derived(
+		"Seen",
+		query(lawful).rule((r) => {
+			const { shelf, doc, at, v: x } = v(Placed, "p")
+			return r.match(Placed, { shelf, doc, at, v: x }).find({ shelf, doc, at, v: x })
+		})
+	)
+	return schema.extend([lawful], `${name}_2`, [Seen], [])
 }
 
 /** The host's model of the base relations: each place's value by its document and place, and each link. */

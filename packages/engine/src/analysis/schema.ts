@@ -25,7 +25,9 @@ import {
 } from "#compiler/analysis/derived/drawn.ts"
 import {
 	type DerivedHolding,
+	type DerivedReaders,
 	derivedHolding,
+	derivedReaders,
 	holdersOf
 } from "#compiler/analysis/derived/storage.ts"
 import { analyzeWorld, type WorldAnalysis } from "#compiler/analysis/derived/world.ts"
@@ -1397,6 +1399,20 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				])
 			/** The derived relations by what their forms share (`peersOf`), each group in level and name order. */
 			const peers = Map.groupBy(namedDerived, (r) => peersOf(r.reads, r.desc.query))
+			/** Who reads each derived relation (storage.ts DerivedReaders), decided once over the owned schema, so every
+			 * reading of it holds each relation alike. */
+			const readersOf = derivedReaders(owned)
+			/** Who reads the canonical relation of form `digest` named by `subject`: laws alone where every derived relation
+			 * whose definition is the form is read by laws alone, since one table holds them all; any reader beside them
+			 * where some one is not, or where it is a served program's import no derived relation is. */
+			const readersOfForm = (digest: DagDigest, subject: DerivedSubject): DerivedReaders => {
+				const named = (peers.get(peersOf(subject.reads, subject.query)) ?? []).filter(
+					(r) => formOfNamed(r).form.digest === digest
+				)
+				return isNonEmpty(named) && named.every((r) => readersOf(r.name) === "laws")
+					? "laws"
+					: "readers"
+			}
 			/** How many of each group's relations are formed (`nameOf`), a prefix of it. */
 			const formedPeers = new Map<string, number>()
 			/** The first relation of the formed prefix of its group whose definition each canonical form is. */
@@ -1454,6 +1470,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				const holding = derivedHolding({
 					owned,
 					subject,
+					readers: readersOfForm(digest, subject),
 					definition: reading,
 					known,
 					units,

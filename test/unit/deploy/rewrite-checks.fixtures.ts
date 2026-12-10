@@ -117,7 +117,7 @@ const Signed = str.and(str.bytes(4), str.regex("^[-+]?[0-9]$", "u"))
  * members M, `total`, the sum of their `x`, and `kept`, generated, its total where at least 0; T1 and T2 in the unit
  * Document, keyed by the document; and over them, at level 1, Gs, Xs, Hs, Totals and Kepts, each the column of its rule,
  * Capped, Plain, Unsigned, Bounded and Kept, each live, and XsView, stored, each document's amount of at least 0 and its
- * `g`, whose `g` Viewed holds contained in G. The second version holds the case's change: Cap's high cap 30 where it was
+ * `g`, whose `g` Viewed holds contained in G, read at level 2 by XsRead, a copy of its rows, so a table serves it. The second version holds the case's change: Cap's high cap 30 where it was
  * 20, `h` testing for a plus, the fold summing `y`, or XsView selecting each amount of at least -5.
  */
 const schemaOf = (change: Change, version: "first" | "second") => {
@@ -203,7 +203,7 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 			return r.match(O, { id, kept }).find({ id, kept })
 		})
 	)
-	return schema.extend(
+	const Level1 = schema.extend(
 		[Base],
 		"rewrite_checks_1",
 		[Gs, Xs, Hs, Totals, Kepts, XsView],
@@ -216,6 +216,16 @@ const schemaOf = (change: Change, version: "first" | "second") => {
 			contained(on(XsView, "g"), on(G, "g"))
 		]
 	)
+	/** XsView's rows as they are, a reader of XsView besides Viewed, so a table serves XsView
+	 * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of XsView's rows. */
+	const XsRead = derived(
+		"XsRead",
+		query(Level1).rule((r) => {
+			const { doc, x, g } = v(XsView, "v")
+			return r.match(XsView, { doc, x, g }).find({ doc, x, g })
+		})
+	)
+	return schema.extend([Level1], "rewrite_checks_2", [XsRead], [])
 }
 
 /** The stem of each law's identifier: a check's its own name's, the containment's its two sides'. */

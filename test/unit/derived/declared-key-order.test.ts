@@ -6,7 +6,8 @@
  * held by the table's own index.
  *
  * The box is declared-key-order.fixtures.ts: a document's places in the unit of the document, Placed, each place's value,
- * stored at (doc, at), and a key law over Placed stating (doc, v) or (v, doc). The oracle is the rule restated: the
+ * stored at (doc, at), read by Reader besides its laws so a table serves it, and a key law over Placed stating (doc, v)
+ * or (v, doc). The oracle is the rule restated: the
  * table's keys, read off the installation's statements, are its primary key (doc, at) and the law's key in the order
  * the law states it.
  *

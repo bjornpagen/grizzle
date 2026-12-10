@@ -10,7 +10,8 @@
  * and Laws above that stating one law over a derived relation of the ledger: no item shown twice to a child across the
  * sittings of served tests (`key(on(Exposed, "child", "item"))`, Exposed the ledger's presentations joined to their
  * sittings' served tests), or every GATE outcome's step is a STOP's and every STOP's a GATE's (`mirrors` of GateRun and
- * StopRun, two selections of Outcome). One login, over the ledger or over Laws, whose one role inserts the law's
+ * StopRun, two selections of Outcome, a level below Laws, which reads each besides the mirrors through a copy of its
+ * rows, so a table serves each where a unit holds it). One login, over the ledger or over Laws, whose one role inserts the law's
  * relation (Shown or Outcome) by one ChangeSet: listed in the workload generate compiles, compiled from the snapshot
  * alone over an installation generate drafted with the role a direct writer, or compiled from the snapshot alone over
  * an installation generate drafted with the role serving another ChangeSet, one inserting a Note alone, so the
@@ -167,13 +168,30 @@ const towerOf = (c: CrossCase) => {
 		})
 	const GateRun = derived("GateRun", runsOf(gate))
 	const StopRun = derived("StopRun", runsOf(stop))
+	const Runs = schema.extend([Serving], "runs", [GateRun, StopRun], [])
+	/** GateRun's and StopRun's rows as they are, a reader of each besides the mirrors, so a table serves each
+	 * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of them. */
+	const GateSeen = derived(
+		"GateSeen",
+		query(Runs).rule((r) => {
+			const { child, stage, at } = v(GateRun, "run")
+			return r.match(GateRun, { child, stage, at }).find({ child, stage, at })
+		})
+	)
+	const StopSeen = derived(
+		"StopSeen",
+		query(Runs).rule((r) => {
+			const { child, stage, at } = v(StopRun, "run")
+			return r.match(StopRun, { child, stage, at }).find({ child, stage, at })
+		})
+	)
 	const Laws =
 		c.law === "key"
 			? schema.extend([Serving], "laws", [Exposed], [key(on(Exposed, "child", "item"))])
 			: schema.extend(
-					[Serving],
+					[Runs],
 					"laws",
-					[GateRun, StopRun],
+					[GateSeen, StopSeen],
 					[mirrors(on(GateRun, "child", "stage", "at"), on(StopRun, "child", "stage", "at"))]
 				)
 	return { Ledger, Laws }

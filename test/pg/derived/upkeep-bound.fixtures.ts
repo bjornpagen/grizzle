@@ -92,7 +92,7 @@ const Total = derived(
  * which its upkeep's INSERT fills inside the judge; and every learner who answered is enrolled, read over Answered's
  * side of news, which its upkeep's INSERT fills where the answer is the learner's first.
  */
-const UpkeepBound = schema.extend(
+const Bounded = schema.extend(
 	[Base],
 	"UpkeepBound_1",
 	[SessionLast, Answered, Tally, Total],
@@ -114,6 +114,24 @@ const UpkeepBound = schema.extend(
 		)
 	]
 )
+
+/** SessionLast's and Answered's rows as they are, a reader of each besides its rule, so a table serves each
+ * (analysis/derived/storage.ts DerivedReaders), live itself as a copy of them. */
+const SessionLastSeen = derived(
+	"SessionLastSeen",
+	query(Bounded).rule((r) => {
+		const { child, s, last } = v(SessionLast, "l")
+		return r.match(SessionLast, { child, s, last }).find({ child, s, last })
+	})
+)
+const AnsweredSeen = derived(
+	"AnsweredSeen",
+	query(Bounded).rule((r) => {
+		const { child } = v(Answered, "a")
+		return r.match(Answered, { child }).find({ child })
+	})
+)
+const UpkeepBound = schema.extend([Bounded], "UpkeepBound_2", [SessionLastSeen, AnsweredSeen], [])
 
 /** UpkeepBound installed through its first migration, with no login. */
 export const upkeepBoundTemplate = migratedTemplate({

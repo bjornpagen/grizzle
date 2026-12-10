@@ -16,7 +16,7 @@
  * summed into O's `total`, and `kept`, generated, its total where at least 0. At level 1: Capped over `g`, Plain over
  * `x`, Unsigned over `h`, Bounded over `total` and Kept over `kept`, each a rule over a query of its own derived
  * relation, and XsView over T1's `x` and `g`, stored, with Viewed, its `g` contained in G, T1 and T2 in a unit of the
- * document.
+ * document; at level 2, XsRead, a copy of XsView's rows, a reader besides Viewed, so a table serves XsView.
  *
  * Property: the first version's draft, from no installation, checks no rule whose every row starts at a table it
  * creates empty (diff.ts ruleChecks), Viewed alone, over the stored XsView, and creates every stored table; the

@@ -1501,8 +1501,14 @@ definition is unit-local, as a rule judged whole is ([Rules over queries](#rules
 - its head delivers them;
 - every declared function it calls, and every function that function's body calls, is `immutable`;
 - it reads no field grizzle rewrites in place, a fold's running value;
-- and its table can hold its rows: every key it provably has fits a B-tree entry, and its fields convert to columns
-  apart.
+- its table can hold its rows: every key it provably has fits a B-tree entry, and its fields convert to columns
+  apart;
+- and a reader besides its laws reads it: a query, a role, a family, a tree, a fold, or a derived relation so read in
+  turn. A table serves reads. A derived relation that only its schema's checks, keys and containments read is live,
+  each of them judged on its definition at the keys a write touched, the keys an upkeep would re-derive it at, with no
+  table written, no fact it lost checked and no row captured. It stays stored where its upkeep runs at fewer writes than
+  its laws would be judged at: over a sealed unit, whose upkeep runs at the founding write alone, and where it reads a
+  sealed unit by reference, whose founding runs no upkeep of it.
 
 Whether the relations it reads are closed or open decides nothing. A definition over closed relations alone that joins
 two units' rows could lose a fact two writers inserted into the two at once, so it is live; one over a relation open
@@ -1558,8 +1564,8 @@ stored checked, an import read by its name where its canonical relation is store
 Every other derived relation is live: it stores nothing, and every query that matches it and every rule over it reads
 its definition. `grizzle generate` records each live one in manifest.json, under `report.liveDerived`, with why:
 `notUnitLocal`, naming the condition it lacks (`unitKey`, `split`, `negation`, `aggregate`, `recursion`,
-`shape`, `hidden`, `noUnit`, `call`, `borrow` or `reference`) and where, or `unrepresentable`, naming why no table could
-hold its rows.
+`shape`, `hidden`, `noUnit`, `call`, `borrow` or `reference`) and where, `unrepresentable`, naming why no table could
+hold its rows, or `lawsAlone`, no reader but its laws.
 
 A stored relation's table serves a read exactly where its rows are its definition's there:
 - **A query** that matches it reads the table, a range of its key, never its definition.

@@ -35,8 +35,20 @@
  *   touched; either whatever the width of its unit, as ledger's TestSnapshot, each response snapshot of a sitting's
  *   item session, stands at the learner, its sittings and item sessions keyed apart;
  * - its table can hold its rows: derived analysis admits its heading and its keys (analysis/derived/analyze.ts);
- * - and its rows are no relation's own, projected onto a key of it (`copiedRelation`): such a table would copy the
- *   relation, which every reader reads as cheaply by its key index, its upkeep costing every write for no gain.
+ * - its rows are no relation's own, projected onto a key of it (`copiedRelation`): such a table would copy the
+ *   relation, which every reader reads as cheaply by its key index, its upkeep costing every write for no gain;
+ * - and a reader other than its schema's laws reads it, or its upkeep runs at no served write (`DerivedReaders`): a
+ *   table serves reads, and a law over a derived relation is judged on its definition at the keys a write touched
+ *   (analysis/theory/query.ts), the keys an upkeep would re-derive it at, so a table read by laws alone would cost every
+ *   write its upkeep, its lost facts checked, its rows written and captured, for a check the judge makes from the
+ *   definition with none of them (qti-pie's clock relations, FirstWindow, UnclockedOpen and ten more at every beacon,
+ *   each kept at 1.4 to 3.6 ms of upkeep against 0.3 to 0.4 ms for a check judged on its definition). A table read by
+ *   laws alone still serves where its upkeep runs at fewer writes than a law judged on its definition would: over a
+ *   founded or frozen unit, content, whose upkeep runs at the founding write alone, where a law would derive content
+ *   again at every served write; and over a relation it reads by reference (ir/unit.ts StoredUnit `references`), whose
+ *   writes, a sealed unit's founding, run no upkeep of it, where a law judged on its definition would be judged there too,
+ *   joining the reference's rows to rows of units no borrow of that write holds (qti-pie's StageAtPartEnd, each content
+ *   node's stage beside a learner's part end).
  *
  * A head that hides its unit, which every rule of the definition binds, is no obstacle where the head determines it:
  * each rule matches one relation, the same in every rule, binding the unit at a field of it and one of its keys at
@@ -85,7 +97,7 @@ import {
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
 import type { FrozenUnit, StoredHolding } from "#compiler/ir/unit.ts"
-import type { Owned } from "#compiler/schema/own.ts"
+import type { Owned, OwnedStatement } from "#compiler/schema/own.ts"
 
 /**
  * Where a derived relation's rows live (see the header): `stored`, in its table, with its analysis, the heading and keys
@@ -105,10 +117,90 @@ export type DerivedHolding =
 	  }
 	| { readonly kind: "live"; readonly why: LiveReason }
 
+/**
+ * Who reads a derived relation (see the header): `laws`, its schema's laws alone, its checks, keys and containments, no
+ * served program, no family, tree or fold, and no derived relation's definition but one read by laws alone in turn; or
+ * `readers`, some reader beside them, a served program's import among them, whose reads a table serves.
+ */
+export type DerivedReaders = "laws" | "readers"
+
+/**
+ * Each relation the laws of `owned` read as sides (DerivedReaders `laws`), and each a family, a tree or a fold reads,
+ * which reads its rows as a table: a check's relation, a key's and a containment's sides', a family's and a tree's
+ * member's, a fold's step's and end's; a unit, a series, a mutable or a race statement declares a relation and reads
+ * none.
+ */
+const statementSides = (
+	s: OwnedStatement
+): { readonly laws: ReadonlyArray<string>; readonly tables: ReadonlyArray<string> } => {
+	switch (s.kind) {
+		case "check":
+			return { laws: [s.relation], tables: [] }
+		case "key":
+			return { laws: [s.side.relation], tables: [] }
+		case "contained":
+			return { laws: [s.left.relation, s.right.relation], tables: [] }
+		case "family":
+		case "tree":
+			return { laws: [], tables: [s.member.relation] }
+		case "fold":
+			return { laws: [], tables: [s.step.relation, s.end.relation] }
+		case "unit":
+		case "series":
+		case "mutable":
+		case "race":
+			return { laws: [], tables: [] }
+	}
+}
+
+/**
+ * Who reads each derived relation of `owned` (DerivedReaders), by name: `laws` where something reads it, a law as a side
+ * or a derived relation, and every derived relation that reads it is read by laws alone in turn, whose definition the
+ * judge reads live, so a helper only such relations read is no table either; `readers` otherwise, a relation no law and
+ * no derived relation reads (a served program's alone) and a name no derived relation of the schema holds (a served
+ * program's canonical import) among them. A recursion's read of itself is no reader of it.
+ */
+export const derivedReaders = (owned: Owned): ((name: string) => DerivedReaders) => {
+	const lawRead = new Set<string>()
+	const tableRead = new Set<string>()
+	for (const { statement } of owned.statements) {
+		const sides = statementSides(statement)
+		for (const r of sides.laws) {
+			lawRead.add(r)
+		}
+		for (const r of sides.tables) {
+			tableRead.add(r)
+		}
+	}
+	const readBy = new Map<string, Array<string>>()
+	for (const r of Object.values(owned.relations)) {
+		if (r.kind === "derived") {
+			for (const read of r.reads) {
+				readBy.getOrInsertComputed(read, () => []).push(r.name)
+			}
+		}
+	}
+	const decided = new Map<string, DerivedReaders>()
+	const readersOf = (name: string): DerivedReaders =>
+		decided.getOrInsertComputed(name, () => {
+			const readers = (readBy.get(name) ?? []).filter((reader) => reader !== name)
+			return owned.relations[name]?.kind === "derived" &&
+				!tableRead.has(name) &&
+				(lawRead.has(name) || readers.length > 0) &&
+				readers.every((reader) => readersOf(reader) === "laws")
+				? "laws"
+				: "readers"
+		})
+	return readersOf
+}
+
 /** What a canonical relation's holding is decided over (`derivedHolding`). */
 export interface HoldingInput {
 	readonly owned: Owned
 	readonly subject: DerivedSubject
+	/** Who reads it (DerivedReaders): a relation read by laws alone is stored only where its upkeep runs at no served
+	 * write. */
+	readonly readers: DerivedReaders
 	/** Its definition read live: every live derived relation it names read through its definition, every stored one by
 	 * its table (analysis/theory/query.ts liveReading). */
 	readonly definition: InferredQuery
@@ -256,11 +348,8 @@ const keptHolding = (
 ): DerivedHolding => {
 	const { owned, subject } = input
 	const unit: StoredHolding = held.kind === "admitted" ? held.stored : held
-	if (
-		held.kind === "admitted" &&
-		recursive(held.definition) &&
-		!foundedAt(owned, held.stored.declared.unit)
-	) {
+	const served = held.kind === "admitted" && !foundedAt(owned, held.stored.declared.unit)
+	if (served && recursive(held.definition)) {
 		return live({
 			kind: "recursion",
 			unit: held.stored.declared.unit,
@@ -270,6 +359,14 @@ const keptHolding = (
 	const bound = boundOf(input, held, keys)
 	if (bound.kind === "unbounded") {
 		return live(bound.why)
+	}
+	if (
+		served &&
+		input.readers === "laws" &&
+		held.stored.references.length === 0 &&
+		bound.kind !== "counted"
+	) {
+		return live({ kind: "lawsAlone" })
 	}
 	const analyzed = analyze(unit.kind === "unit" ? unit.fields : [])
 	if (!analyzed.ok) {

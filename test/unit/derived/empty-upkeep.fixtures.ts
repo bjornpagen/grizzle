@@ -47,7 +47,8 @@ export const shapeGen: FiniteSpace<Shape> = finite((source) => ({
  * and a number, the child a unit the schema declares, sealed at founding where the case seals it, so W is unit-local
  * there and the installation stores it (analysis/derived/storage.ts), none where W is a view; Use a closed relation of
  * each use the roster holds at its lexical, the roster of one use or of none, as qti-pie's RubricUseText of its
- * roster's rubric uses; and the case's law over W (Shape `law`).
+ * roster's rubric uses; the case's law over W (Shape `law`); and above them Seen, a copy of W's rows, a reader besides
+ * the law, so a table serves W.
  */
 export const installationOf = (shape: Shape): Result.Result<Installation, CompileError> => {
 	const Item = relation("Item", { child: int8, number: int8, lexical: int8 }, ["child", "number"])
@@ -82,7 +83,17 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 		check: [check("Small", W, (t) => t.lt(t.number, 10n))]
 	}[shape.law]
 	const top = schema.extend([base], "Top", [W], laws)
-	return Result.flatMap(ownedInput(top), (owned) =>
+	/** W's rows as they are, a reader of W besides its law, so a table serves W (analysis/derived/storage.ts
+	 * DerivedReaders), live itself as a copy of them. */
+	const Seen = derived(
+		"Seen",
+		query(top).rule((r) => {
+			const { child, number, use } = v(W, "w")
+			return r.match(W, { child, number, use }).find({ child, number, use })
+		})
+	)
+	const read = schema.extend([top], "Read", [Seen], [])
+	return Result.flatMap(ownedInput(read), (owned) =>
 		compileInstallation(owned, installOptions(owned))
 	)
 }
