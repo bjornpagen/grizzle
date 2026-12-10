@@ -1,12 +1,16 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { defined } from "@bjornpagen/testing/assert"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { hostInputs, type InputFailure, valuesFailure } from "#adapter/apply/run.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import type { CallInputRefused } from "#adapter/errors/failures.ts"
 import { type LoadedChange, type LoadedLogin, loadServed } from "#adapter/served/load.ts"
+import type { WrittenCounts } from "#compiler/core/counts.ts"
 import { identity } from "#compiler/core/identity.ts"
-import type { Param } from "#compiler/core/wire.ts"
+import type { OutputText, Param } from "#compiler/core/wire.ts"
 import type { AnyLogin, AnyRole, AnySchema } from "#compiler/public/schema.ts"
+import { interpretRows } from "#compiler/runtime/write/outcome.ts"
 import { servedFile } from "#compiler/served/json.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -21,9 +25,9 @@ import {
 } from "#test/support/install-migrate.ts"
 import { type Names, namesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
-import type { DirectBegin } from "#test/support/schedules/types.ts"
+import type { DirectBegin, ScheduleOutcome } from "#test/support/schedules/types.ts"
 import { installTemplate, type SubstrateTemplate } from "#test/support/substrate/substrate.ts"
-import { paramInputText } from "#test/support/wire.ts"
+import { outputText, paramInputText } from "#test/support/wire.ts"
 
 /**
  * A shape as the oracle installs it (shapes.ts, drawn.ts): its schema, its roles by name, and the login over them, whose
@@ -165,32 +169,51 @@ export const shapeTemplate = (
 /** A SQL text literal of `text`: in quotes, its quotes doubled. */
 const quoted = (text: string): string => `'${Str.replaceAll("'", "''")(text)}'`
 
+/** A placeholder, captured, which splitting a statement's text by it keeps between the texts around it. */
+const placeholder = regex("(\\$[0-9]+)")
+
 /**
- * `sql` with each placeholder replaced by its value's literal, the highest number first so $12 is never read as $1: a
- * text as itself, quoted, and a binary array as its array literal's text (test/support/wire.ts paramInputText), quoted,
- * which the placeholder's own cast reads as the array its Bind would receive.
+ * `sql` with each placeholder replaced by its value's literal, in one pass over `sql`, so no value's literal is read
+ * again as a placeholder and $12 is never read as $1: a text as itself, quoted, and a binary array as its array
+ * literal's text (test/support/wire.ts paramInputText), quoted, which the placeholder's own cast reads as the array its
+ * Bind would receive.
  */
-const inlined = (sql: string, params: ReadonlyArray<Param>): Effect.Effect<string> =>
-	Effect.succeed(
-		Arr.reduce(
-			Arr.reverse(Arr.map(params, (p, i) => [i + 1, quoted(paramInputText(p))] as const)),
-			sql,
-			(text, [n, literal]) => Str.replaceAll(`$${n}`, literal)(text)
-		)
+const inlined = (sql: string, params: ReadonlyArray<Param>): string =>
+	Arr.join(
+		Arr.map(Str.split(placeholder)(sql), (part, i) =>
+			i % 2 === 0
+				? part
+				: quoted(
+						paramInputText(defined(params[Number(Str.slice(1)(part)) - 1], `the value of ${part}`))
+					)
+		),
+		""
 	)
 
 /**
- * The statements of `call` a race interleaves, in the order its served write's one flight sends them: each statement
- * its binding does not skip, each execution its own, every placeholder inlined, the admission's among them
- * (write/program/admission.ts), an entry no query reads, whose parameters are the race's own. A call the host refuses
- * before any SQL, or one that binds no statement, sends nothing a race could interleave, so no schedule of it tests the
- * write path: drawing one is a defect of the race's space, reported as itself, never raced as a stand-in statement whose
- * serial run agrees with any interleaving.
+ * A call a race sends (`raceCall`): its statements, in the order its served write's one flight sends them, and the
+ * counts of each relation the call wrote, read from their answers as the runtime reads them (runtime/write/outcome.ts
+ * interpretRows), so an insert that answers its count (write/program/counted.ts) is read as that count, never as its
+ * answer's rows.
  */
-export const callStatements = (
+interface RaceCall {
+	readonly statements: Arr.NonEmptyReadonlyArray<string>
+	/** The counts its statements' answers state, given every statement's answer in order, each rows: a call that
+	 * succeeded. Any other answers are a defect of the caller. */
+	readonly counts: (answers: ReadonlyArray<ScheduleOutcome>) => WrittenCounts<string>
+}
+
+/**
+ * `call` as a race sends it (`RaceCall`): each statement its binding does not skip, its one execution, every
+ * placeholder inlined, the admission's among them (write/program/admission.ts), an entry no query reads, whose
+ * parameters are the race's own. A call the host refuses before any SQL, or one that binds no statement, sends nothing
+ * a race could interleave, so no schedule of it tests the write path: drawing one is a defect of the race's space,
+ * reported as itself, never raced as a stand-in statement whose serial run agrees with any interleaving.
+ */
+export const raceCall = (
 	s: InstalledShape,
 	call: ChangeCall
-): Effect.Effect<Arr.NonEmptyReadonlyArray<string>, InputFailure | CallInputRefused> =>
+): Effect.Effect<RaceCall, InputFailure | CallInputRefused> =>
 	Effect.gen(function* () {
 		const change = defined(
 			s.changes.get(call.role)?.get(call.member),
@@ -214,24 +237,63 @@ export const callStatements = (
 				)
 			)
 		}
-		const statements: Array<string> = []
-		for (const { execution } of inputs.bound.sent) {
+		/** Each statement sent, its one execution's text, with its index in the flight. */
+		const sent: Array<{ readonly sql: string; readonly index: number }> = []
+		for (const { statement, execution } of inputs.bound.sent) {
 			const executed = execution()
 			if (!executed.ok) {
 				return yield* Effect.fail(valuesFailure(executed.error))
 			}
-			const sent = yield* inlined(executed.value.text.sql, executed.value.params)
-			statements.push(sent)
+			sent.push({
+				sql: inlined(executed.value.text.sql, executed.value.params),
+				index: statement.index
+			})
 		}
-		const [first, ...rest] = statements
-		return first === undefined
-			? yield* Effect.die(
-					new Error(
-						`${call.role}'s ${call.member} binds no statement: a race of it sends nothing to interleave`
-					)
+		const [first, ...rest] = sent
+		if (first === undefined) {
+			return yield* Effect.die(
+				new Error(
+					`${call.role}'s ${call.member} binds no statement: a race of it sends nothing to interleave`
 				)
-			: [first, ...rest]
+			)
+		}
+		const flight = change.entry.program
+		return {
+			statements: [first.sql, ...Arr.map(rest, (one) => one.sql)],
+			counts: (answers) => {
+				if (answers.length !== sent.length) {
+					return defect(
+						`${call.member}'s counts read from ${answers.length} answers of its ${sent.length} statements`
+					)
+				}
+				const rows = new Map<number, Array<ReadonlyArray<OutputText>>>()
+				for (const [one, answer] of Arr.zip(sent, answers)) {
+					if (answer._tag !== "Ok") {
+						return defect(
+							`${call.member}'s counts read from a statement that answered ${answer._tag}`
+						)
+					}
+					const at = rows.get(one.index) ?? []
+					for (const row of answer.rows) {
+						at.push(
+							Arr.map(row, (cell) =>
+								outputText(defined(cell ?? undefined, "a write's answered cell, every one a text"))
+							)
+						)
+					}
+					rows.set(one.index, at)
+				}
+				return interpretRows(flight.outcome, flight.statements, (i) => rows.get(i) ?? []).counts
+			}
+		}
 	})
+
+/** The statements of `call` a race interleaves (`raceCall`). */
+export const callStatements = (
+	s: InstalledShape,
+	call: ChangeCall
+): Effect.Effect<Arr.NonEmptyReadonlyArray<string>, InputFailure | CallInputRefused> =>
+	Effect.map(raceCall(s, call), (c) => c.statements)
 
 /**
  * The BEGIN of a served write's call in `s`, READ COMMITTED, as the served file states it (schedules/types.ts

@@ -98,9 +98,24 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 				reason:
 					"two beacons at child 0 between its recent and ahead windows, the second begun putting first, beside one at child 1 with no window: the beacon's clock carrier is one statement of a set_config per carried column, all named set_config, which the raw session read by column name refused, so each put's fiber died, and the race read a dead fiber as a call that sent nothing and rolled back, no reading ever committing",
 				since: "2026-11-27"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/isolation/presence.test.ts#eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedReadingsWhateverOrderItsBeaconsCommitInAndCallsAtDifferentChildrenNeverWaitOnEachOther:ff.0:3.0.0.0.0"
+				),
+				reason:
+					"two marks of one window at child 1, then a beacon at child 0, all committing: the second mark waits for the first at the borrow and is an exact repeat, its INSERT inserting no row; a mark's relation every statement of its write only inserts, its INSERT answers one row, its count (write/program/counted.ts), so the race read that row's presence as one row inserted where 0 was due, until it read each call's counts as the runtime does (race.ts raceCall, runtime/write/outcome.ts interpretRows)",
+				since: "2026-12-10"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/runtime/write/outcome.ts",
+				original:
+					'\tcount: (rows) => rows.reduce((sum, row) => sum + BigInt(defined(row[0], "an insert\'s count")), 0n)\n',
+				replacement: "\tcount: (rows) => BigInt(rows.length)\n",
+				why: "A counted insert's answer is read as one fact per row, as an insert answering its facts is: a mark that is an exact repeat, its INSERT answering the one row of its count 0, reads as one row inserted where none was due."
+			},
 			{
 				file: "packages/engine/src/write/put/choose.ts",
 				original: "\t\t\t\t\t\t\tdiffering: [arbiter.range, ...fields]\n",

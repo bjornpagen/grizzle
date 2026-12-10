@@ -21,6 +21,7 @@ import { clocked, workload } from "#compiler/public/workload.ts"
 import {
 	callStatements,
 	type InstalledShape,
+	raceCall,
 	shapeTemplate,
 	writeBegin
 } from "#test/pg/isolation/support/race.ts"
@@ -401,7 +402,7 @@ export const runRace = (s: InstalledShape, race: PresenceRace) =>
 			const actorOf = (i: number): DirectActor => defined(actors[`s${i}`], `session s${i}`)
 			const mark = windowAt(0, at, marked)
 			const sent = yield* Effect.forEach(race.calls, (c, i) =>
-				callStatements(s, {
+				raceCall(s, {
 					session: `s${i}`,
 					role: "learner",
 					member: c.member,
@@ -428,7 +429,7 @@ export const runRace = (s: InstalledShape, race: PresenceRace) =>
 			const put = (i: number) =>
 				Effect.gen(function* () {
 					const outcomes: Array<ScheduleOutcome> = []
-					for (const sql of defined(sent[i], `session s${i}'s statements`)) {
+					for (const sql of defined(sent[i], `session s${i}'s statements`).statements) {
 						if (failureOf(outcomes) !== undefined) {
 							break
 						}
@@ -509,15 +510,15 @@ export const runRace = (s: InstalledShape, race: PresenceRace) =>
 				readings,
 				outcomes: ran,
 				inserted: Arr.map(race.calls, (c, i) => {
-					const statement = Arr.findFirstIndex(
-						defined(sent[i], `s${i}'s statements`),
-						Str.includes("INSERT INTO")
-					)
-					const answered = Option.flatMap(statement, (k) =>
-						Option.fromNullishOr(defined(ran[i], `s${i}'s outcomes`)[k])
-					)
-					return c.member === "mark" && Option.isSome(answered) && answered.value._tag === "Ok"
-						? answered.value.rowCount
+					const answers = defined(ran[i], `s${i}'s outcomes`)
+					return c.member === "mark" && failureOf(answers) === undefined
+						? Number(
+								Arr.reduce(
+									Rec.values(defined(sent[i], `s${i}'s statements`).counts(answers)),
+									0n,
+									(sum, r) => sum + r.added
+								)
+							)
 						: undefined
 				}),
 				commits,
