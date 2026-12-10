@@ -25,7 +25,8 @@
  * and Tag from an array or a query over a relation parameter, inserts of Use, inserts of new mappings with their
  * entries nested, and appends of entries to the stored mapping, near its entries: one of them, another spelling of one,
  * or a fresh text. The stratum is the one member of a served workload of its own, its array writes of one op and one
- * relation one array member whose call's facts are their rows. Texts are drawn from three values, both signs and two
+ * relation one array member whose call's facts are their rows, served under the snapshot of an installation whose
+ * workload lists every write a stratum makes, so the installation records each. Texts are drawn from three values, both signs and two
  * paddings, so writes meet stored rows and each other at every key.
  *
  * The oracle is the law model (test/support/laws/model.ts): the add-wins transition of the stratum over the stored
@@ -109,6 +110,14 @@ export const aWriteMeetsAKeyOverGeneratedFieldsAtTheValuesPostgreSQLStoresInside
 				reason:
 					"a put of one Tag, whose key on its positive values reads its generated value outside the primary key: the put's split handed its displacing deletion the generated field to compare, which no fact carries, an internal compiler error at the served compile (lane REDS7's census of main 29a4d30c)",
 				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/generated-key/generated-key.test.ts#aWriteMeetsAKeyOverGeneratedFieldsAtTheValuesPostgreSQLStoresInsideItAndAgainstEveryStoredRow:3fff.0:0.0.0.0.0.0.2.1.0.0.0.0"
+				),
+				reason:
+					"a delete of one MapKey, served under the snapshot of an installation whose workload deleted no MapKey, was refused as UnrecordedWrite, rightly: Use's containment into MapKey was proved with no MapKey delete beside it (lane GEN-KEY-UNRECORDED; red since 86ace909, where a ChangeSet served under the snapshot must write only what the installation records)",
+				since: "2026-12-10"
 			}
 		],
 		kills: [

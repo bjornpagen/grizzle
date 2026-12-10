@@ -148,10 +148,13 @@ const paramRows = (name: string) =>
 	})
 
 /**
- * The full world's workload: the stored state's insert, MapKey, Use, Tag and new mappings from each call's facts; each
- * relation's rows as grizzle reads them, generated and drawn fields included; and a Tag insert from the rows of each
- * relation parameter a case's stratum may bind, rows0 to rows2, one per write, so the installation installs the pattern
- * domain of each one's text, the only types a stratum served under its snapshot may cast a parameter to.
+ * The full world's workload: the stored state's insert, MapKey, Use, Tag and new mappings from each call's facts; every
+ * other write a case's stratum makes (`edits`), puts and deletes of MapKey and Tag and puts of Entry, so the
+ * installation records each, as it must every write a ChangeSet served under its snapshot makes (adapter/served/compile.ts
+ * snapshotCompiler, UnrecordedWrite); each relation's rows as grizzle reads them, generated and drawn fields included;
+ * and a Tag insert from the rows of each relation parameter a case's stratum may bind, rows0 to rows2, one per write, so
+ * the installation installs the pattern domain of each one's text, the only types a stratum served under its snapshot
+ * may cast a parameter to.
  */
 const programs = Object.freeze({
 	rows0: ChangeSet.empty(Keys).insert(Tag, paramRows("rows0")),
@@ -162,6 +165,12 @@ const programs = Object.freeze({
 		.insert(Use, [])
 		.insert(Tag, [])
 		.insert(Mapping, []),
+	edits: ChangeSet.empty(Keys)
+		.put(MapKey, [])
+		.delete(MapKey, [])
+		.put(Tag, [])
+		.delete(Tag, [])
+		.put(Entry, []),
 	mapKeys: query(Keys).rule((r) => {
 		const { mapping, text, value, negative } = v(MapKey, "k")
 		return r
