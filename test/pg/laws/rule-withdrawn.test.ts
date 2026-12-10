@@ -1,3 +1,4 @@
+import type { Reached } from "@bjornpagen/testing/features"
 /**
  * A row a containment's source loses opens no fact through a target that reads the source at its key
  * (analysis/theory/unit.ts withdrawnAlone): a whole rule's region reads no row a write removes at a negative occurrence
@@ -21,9 +22,13 @@ import { Effect } from "effect"
 import {
 	coverage,
 	runSchedule,
+	runUnion,
+	type WithdrawnUnionFeature,
 	withdrawnFeatures,
 	withdrawnSpace,
-	withdrawnTemplate
+	withdrawnTemplate,
+	withdrawnUnionSpace,
+	withdrawnUnionTemplate
 } from "#test/pg/laws/rule-withdrawn.fixtures.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -56,3 +61,38 @@ export const aRowAContainmentsSourceLosesIsReadByNoJudgeWhereItsTargetReadsTheSo
 			}
 		]
 	})
+
+/** A root that matches a relation only along one rule of a union it reads reads the rows that relation loses. */
+export const aRowARootMatchesAlongOneRuleOfAUnionIsReadWhereItsRelationLosesIt = property.exhaust(
+	withdrawnUnionSpace,
+	{
+		needs: { withdrawn: Substrate.fresh(withdrawnUnionTemplate) },
+		situations: [
+			"refused by a rule",
+			"committed",
+			"an assignment deleted beside its extra, refused"
+		] satisfies ReadonlyArray<Reached<WithdrawnUnionFeature>>,
+		check:
+			({ withdrawn }, c) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const { substrate, value } = yield* withdrawn
+					const session = yield* substrate.session({ ...ownerSession(), label: "withdrawn union" })
+					yield* runUnion(value, session, drawn, c)
+				}).pipe(Effect.scoped),
+		oracle: {
+			kind: "postgresql",
+			name: "each rule's whole check, its violation query lowered by the oracle baseline, read on the state: the judge refuses exactly the states one finds broken, naming a law it finds broken"
+		},
+		box: "every pair of subsets of sitting (1, 1)'s assignment, extra and start: the rows a first transaction writes, then the rows a second leaves",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/unit.ts",
+				original: '\t\t: { kind: "along", taken: [...required.taken, { choice, alternative }] }\n',
+				replacement: "\t\t: required\n",
+				why: "A root's occurrence along one rule of a union is required by every derivation, as before: Unassigned's match of Assignment through Claim proves its negation of Assignment withdrawn alone, so the judge never reads the assignment a write deletes beside its extra, and accepts a claim with no assignment and no start."
+			}
+		]
+	}
+)

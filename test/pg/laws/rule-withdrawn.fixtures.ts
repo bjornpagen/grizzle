@@ -1,7 +1,16 @@
 /** What the property of rule-withdrawn.test.ts reads: the schema and its template, the space, and each case's run. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, weighted, steeredAt } from "@bjornpagen/testing/gen"
+import {
+	array,
+	element,
+	finite,
+	type FiniteSpace,
+	type Gen,
+	subset,
+	weighted,
+	steeredAt
+} from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -249,7 +258,12 @@ class Disagreed extends Data.TaggedError("Disagreed")<{ readonly message: string
  * runs the judge (SET CONSTRAINTS ALL IMMEDIATE): it must refuse exactly when a rule is broken, naming one that is.
  * Answers whether it refused.
  */
-const judged = (installed: Installed, session: RawSession, where: string) =>
+const judged = (
+	installed: Installed,
+	session: RawSession,
+	where: string,
+	tables: ReadonlyArray<typeof Assignment | typeof Event | typeof Log | typeof Extra>
+) =>
 	Effect.gen(function* () {
 		const installation = installed.installation
 		const broken = new Set<LawId>()
@@ -270,10 +284,7 @@ const judged = (installed: Installed, session: RawSession, where: string) =>
 		}
 		const { table, constraint } = refused.value
 		const owner = Option.flatMap(table, (name) =>
-			Arr.findFirst(
-				[Assignment, Event, Log],
-				(r) => installation.names.relation(r.name).name === name
-			)
+			Arr.findFirst(tables, (r) => installation.names.relation(r.name).name === name)
 		)
 		const laws =
 			Option.isNone(owner) || constraint === undefined
@@ -431,12 +442,175 @@ export const runSchedule = (
 				yield* session.query(statementOf(installed, op), [])
 			}
 			c.noteAll(reachedBy(ops, before))
-			if (yield* judged(installed, session, where)) {
+			if (yield* judged(installed, session, where, [Assignment, Event, Log])) {
 				c.note("refused by a rule")
 				yield* session.rollback
 			} else {
 				yield* session.commit
 				c.note("committed")
+			}
+		}
+	})
+
+/**
+ * The schema of the union case: Withdrawn's relations and Extra, a sitting's other claim, mutable in the unit of the
+ * sitting; Claim, each sitting's assignment, extra or note, a union of three rules read live (it reads NotedOf, an
+ * aggregate, as Noted is read); Unassigned, each claim of a sitting with no assignment, a match of Claim beside a
+ * negation of Assignment at its key; and Unassigned ⊆ Event, the one rule. Its root matches Assignment only along
+ * Claim's first rule, so a fact it derives through Extra needs no row of Assignment: a row Assignment loses opens one,
+ * and the judge reads it (analysis/theory/unit.ts withdrawnAlone, Required `along`).
+ */
+const Extra = relation("Extra", { child: int4, number: int4 }, ["child", "number"])
+
+const UnionBase = schema(
+	"WithdrawnUnion",
+	[Assignment, Event, Log, Extra],
+	[
+		mutable(Assignment),
+		mutable(Event),
+		mutable(Log),
+		mutable(Extra),
+		unit("Sitting", { child: int4, number: int4 })
+	]
+)
+
+/** Each sitting's latest note, as Noted, over UnionBase. */
+const NotedOf = derived(
+	"NotedOf",
+	query(UnionBase).rule((r) => {
+		const { child, number, at } = v(Log, "log")
+		return r.match(Log, { child, number, at }).find({ child, number, last: r.max(at) })
+	})
+)
+
+const UnionNotes = schema.extend([UnionBase], "WithdrawnUnion_notes", [NotedOf], [])
+
+const Claim = derived(
+	"Claim",
+	query(UnionNotes)
+		.rule((r) => {
+			const { child, number } = v(Assignment, "assignment")
+			return r.match(Assignment, { child, number }).find({ child, number })
+		})
+		.rule((r) => {
+			const { child, number } = v(Extra, "extra")
+			return r.match(Extra, { child, number }).find({ child, number })
+		})
+		.rule((r) => {
+			const { child, number, last } = v(NotedOf, "noted")
+			return r.match(NotedOf, { child, number, last }).find({ child, number })
+		})
+)
+
+const UnionClaims = schema.extend([UnionNotes], "WithdrawnUnion_claims", [Claim], [])
+
+const Unassigned = derived(
+	"Unassigned",
+	query(UnionClaims).rule((r) => {
+		const { child, number } = v(Claim, "claim")
+		return r
+			.match(Claim, { child, number })
+			.where(r.not(Assignment, { child, number }))
+			.find({ child, number })
+	})
+)
+
+const UnionClaimed = schema.extend([UnionClaims], "WithdrawnUnion_unassigned", [Unassigned], [])
+
+const WithdrawnUnion = schema.extend(
+	[UnionClaimed],
+	"WithdrawnUnion_top",
+	[],
+	[contained(on(Unassigned, "child", "number"), on(Event, "child", "number"))]
+)
+
+/** WithdrawnUnion installed through its first migration, with no login. */
+export const withdrawnUnionTemplate = migratedTemplate({
+	declaredIn: import.meta,
+	name: "withdrawn union",
+	content: { schema: "WithdrawnUnion", logins: [] },
+	versions: [{ schema: WithdrawnUnion, declarations: noDeclarations }],
+	options: {
+		label: "withdrawn_union",
+		extensions: [],
+		compile: compileInstallation,
+		ambient: ordinarySession,
+		review: noPlaceholders
+	}
+})
+
+/** A row of sitting (1, 1): its assignment, its extra, or its start. */
+const unionRows = ["assignment", "extra", "start"] as const
+type UnionRow = (typeof unionRows)[number]
+
+/** A case: the rows of sitting (1, 1) a first transaction writes, then the rows a second leaves of them, or adds. */
+interface UnionCase {
+	readonly first: ReadonlyArray<UnionRow>
+	readonly second: ReadonlyArray<UnionRow>
+}
+
+export const withdrawnUnionSpace: FiniteSpace<UnionCase> = finite((s) => ({
+	first: s.draw(subset(unionRows, { min: 0, max: unionRows.length })),
+	second: s.draw(subset(unionRows, { min: 0, max: unionRows.length }))
+}))
+
+export type WithdrawnUnionFeature =
+	| "refused by a rule"
+	| "committed"
+	| "an assignment deleted beside its extra, refused"
+
+/** The table of `row`'s relation and the statement putting it at sitting (1, 1), or removing it. */
+const unionStatement = (installed: Installed, row: UnionRow, put: boolean): string => {
+	const names = namesOf(installed)
+	const table = names.table(row === "assignment" ? Assignment : row === "extra" ? Extra : Event)
+	if (!put) {
+		return `DELETE FROM ${table} WHERE child = 1 AND number = 1`
+	}
+	return row === "start"
+		? `INSERT INTO ${table} (child, number, kind) VALUES (1, 1, 1)`
+		: `INSERT INTO ${table} (child, number) VALUES (1, 1)`
+}
+
+/**
+ * One case on its own clone: the first transaction writes its rows, judged as `judged` judges it, committed where
+ * accepted; the second moves the rows that stand to its own, removing each that stands outside them and writing each
+ * that does not stand among them, judged alike.
+ */
+export const runUnion = (
+	installed: Installed,
+	session: RawSession,
+	drawn: UnionCase,
+	c: Case<WithdrawnUnionFeature>
+) =>
+	Effect.gen(function* () {
+		for (const name of [Claim.name, Unassigned.name]) {
+			assert.equal(
+				installed.installation.checked.holding(name)?.kind,
+				"live",
+				`${name} is read live: it reads NotedOf, an aggregate over Log at fields its unit binds no key of`
+			)
+		}
+		const tables = [Assignment, Event, Log, Extra]
+		let standing: ReadonlySet<UnionRow> = new Set()
+		for (const [place, rows] of [drawn.first, drawn.second].entries()) {
+			const where = `transaction ${place} of ${Formatter.format(drawn)}`
+			const after = new Set(rows)
+			yield* session.begin
+			for (const row of unionRows) {
+				if (standing.has(row) !== after.has(row)) {
+					yield* session.query(unionStatement(installed, row, after.has(row)), [])
+				}
+			}
+			if (yield* judged(installed, session, where, tables)) {
+				c.note("refused by a rule")
+				if (standing.has("assignment") && standing.has("extra") && !after.has("assignment")) {
+					c.note("an assignment deleted beside its extra, refused")
+				}
+				yield* session.rollback
+			} else {
+				c.note("committed")
+				yield* session.commit
+				standing = after
 			}
 		}
 	})

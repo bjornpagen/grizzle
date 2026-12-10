@@ -29,11 +29,16 @@ import {
 	touchedOn,
 	type WholeRule
 } from "#compiler/analysis/theory/query.ts"
-import type {
-	FoundedForm,
-	FoundingNeeds,
-	StoredUpkeep,
-	UnitForm
+import {
+	allOf,
+	noNeed,
+	type FoundedForm,
+	type FoundingNeeds,
+	type Need,
+	type Needed,
+	needOver,
+	type StoredUpkeep,
+	type UnitForm
 } from "#compiler/analysis/theory/unit.ts"
 import type { CheckedLoss, CountedForm, DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
 import { checkQuery } from "#compiler/check/index.ts"
@@ -670,25 +675,11 @@ interface JudgedCall extends Asked {
 
 /**
  * What a call's statements need of the transaction's deltas to find a row, beyond a row of a selection it takes
- * (`partBody`): nothing more (`region`), or, a founded form's (analysis/theory/unit.ts FoundingNeeds), a row of every
- * selection of some one of `arms`, each a selection the call takes. Over selections that meet neither its statements
- * find no row.
+ * (`partBody`), each leaf a selection the call takes holding a row: nothing more (`always`), or, a founded form's
+ * (analysis/theory/unit.ts FoundingNeeds), its need over those selections. Over selections that meet neither its
+ * statements find no row.
  */
-type CallNeeds =
-	| { readonly kind: "region" }
-	| {
-			readonly kind: "arms"
-			readonly arms: NonEmptyReadonlyArray<NonEmptyReadonlyArray<DeltaSelection>>
-	  }
-
-/** The needs of a call no founded form makes: a row of a selection it takes (CallNeeds `region`). */
-const byRegion: CallNeeds = Object.freeze({ kind: "region" })
-
-/** The needs of each of `arms` met (CallNeeds `arms`), a region's where one of them needs nothing. */
-const armsNeeded = (arms: ReadonlyArray<ReadonlyArray<DeltaSelection>>): CallNeeds => {
-	const kept = arms.flatMap((arm) => (isNonEmpty(arm) ? [arm] : []))
-	return isNonEmpty(kept) && kept.length === arms.length ? { kind: "arms", arms: kept } : byRegion
-}
+type CallNeeds = Need<DeltaSelection>
 
 /**
  * The block of a function of the judge, its variables and its statements, and who asks the indexes its reads go
@@ -935,25 +926,27 @@ interface JudgeBorrow extends Borrow {
 const anyHolds = (variables: NonEmptyReadonlyArray<string>): Expr =>
 	or(mapNonEmpty(variables, (name) => holdsRows({ kind: "plVar", name })))
 
-/** That every one of `variables`, arrays of the judge, holds a row (deltas.ts holdsRows). */
-const allHold = (variables: NonEmptyReadonlyArray<string>): Expr =>
-	and(mapNonEmpty(variables, (name) => holdsRows({ kind: "plVar", name })))
-
-/**
- * Where a part runs a call (`partBody`), one expression, so a session plans one condition a call: where its needs are a
- * region's, a selection it takes holds a row; where they are a founded form's arms, every selection of one of them
- * does, each a selection the call takes (`takenNeeds`), so a selection it takes holds a row there too.
- */
-const callRuns = (judged: JudgedCall): Expr => {
-	switch (judged.needs.kind) {
-		case "region":
-			return anyHolds(mapNonEmpty(judged.params, (p) => p.variable))
-		case "arms":
-			return or(
-				mapNonEmpty(judged.needs.arms, (arm) => allHold(mapNonEmpty(arm, (s) => s.variable)))
-			)
+/** That `need` holds of the judge's arrays (CallNeeds): each leaf its selection holding a row (deltas.ts holdsRows). */
+const needHolds = (need: Needed<DeltaSelection>): Expr => {
+	switch (need.kind) {
+		case "holds":
+			return holdsRows({ kind: "plVar", name: need.of.variable })
+		case "all":
+			return and(mapNonEmpty(need.needs, needHolds))
+		case "any":
+			return or(mapNonEmpty(need.needs, needHolds))
 	}
 }
+
+/**
+ * Where a part runs a call (`partBody`), one expression, so a session plans one condition a call: where it needs nothing
+ * more, a selection it takes holds a row; else its need holds, each leaf a selection the call takes (`takenNeeds`), so a
+ * selection it takes holds a row there too.
+ */
+const callRuns = (judged: JudgedCall): Expr =>
+	judged.needs.kind === "always"
+		? anyHolds(mapNonEmpty(judged.params, (p) => p.variable))
+		: needHolds(judged.needs)
 
 /**
  * A part of the judge (`partsOf`): its pass, `upkeep`, the stored relations' upkeep blocks of one stratum (phase A), or
@@ -1350,20 +1343,12 @@ export const addRules = (
 		): Identity<"ruleJudgeBlock"> =>
 			identity.ruleJudgeBlock(installedTrigger(b.model, rule), rule.law.named, region, taken)
 	/**
-	 * `needs` over the selections a call takes, `params`: each arm's selections the call takes, the arm needing nothing of
-	 * one it does not take, a weaker need, and the call's needs a region's where an arm keeps none.
+	 * `needs` over the selections a call takes, `params`: a leaf of one it does not take needs nothing, a weaker need.
 	 */
-	const takenNeeds = (
-		needs: CallNeeds,
-		params: NonEmptyReadonlyArray<DeltaSelection>
-	): CallNeeds => {
-		if (needs.kind === "region") {
-			return needs
-		}
-		return armsNeeded(
-			needs.arms.map((arm) => arm.filter((s) => params.some((p) => p.variable === s.variable)))
+	const takenNeeds = (needs: CallNeeds, params: NonEmptyReadonlyArray<DeltaSelection>): CallNeeds =>
+		needOver(needs, (s): CallNeeds =>
+			params.some((p) => p.variable === s.variable) ? { kind: "holds", of: s } : noNeed
 		)
-	}
 	const keysOf = primaryKeysOf(b.model)
 	const fieldsOf = modelFieldsOf(b.model)
 	/**
@@ -1425,7 +1410,7 @@ export const addRules = (
 								}
 							},
 							`the block of rule ${rule.law.named.display} on ${relation.name}`,
-							byRegion
+							noNeed
 						)
 					]
 				}
@@ -1502,7 +1487,7 @@ export const addRules = (
 							}
 						},
 						`the block of rule ${rule.law.named.display} over its units`,
-						byRegion
+						noNeed
 					)
 				]
 			}
@@ -1684,29 +1669,23 @@ export const addRules = (
 		 * required occurrence's region rule read as the region reads it, the one selection of its holder's added side it
 		 * reads; one lowered to no row needing nothing, a weaker need.
 		 */
-		const foundedNeeds = (needs: FoundingNeeds): CallNeeds => {
-			if (needs.kind === "always") {
-				return byRegion
-			}
-			return armsNeeded(
-				needs.arms.map((arm) =>
-					arm.flatMap((occurrence): ReadonlyArray<DeltaSelection> => {
-						const read = judgedStatement(
-							b,
-							catalog,
-							occurrence,
-							b.columns,
-							label,
-							u.loc,
-							deltas,
-							selections,
-							"units"
-						)
-						return read.kind === "none" ? [] : selections.readIn(read.statement)
-					})
+		const foundedNeeds = (needs: FoundingNeeds): CallNeeds =>
+			needOver(needs, (occurrence): CallNeeds => {
+				const read = judgedStatement(
+					b,
+					catalog,
+					occurrence,
+					b.columns,
+					label,
+					u.loc,
+					deltas,
+					selections,
+					"units"
 				)
-			)
-		}
+				return read.kind === "none"
+					? noNeed
+					: allOf(selections.readIn(read.statement).map((of) => ({ kind: "holds", of })))
+			})
 		const foundedBody = (form: FoundedForm): PartStatements => ({
 			by: unitRequester,
 			removals: [],
@@ -1872,7 +1851,7 @@ export const addRules = (
 		}
 		/** The call of the upkeep's `part` over `statements`, run where a selection it takes holds a row (`neededCall`). */
 		const partCall = (part: UpkeepPart, statements: PartStatements): ReadonlyArray<JudgedCall> =>
-			neededCall(part, statements, byRegion)
+			neededCall(part, statements, noNeed)
 		/**
 		 * A delta form's calls, the gain's alone where its loss is closed (ClosedLoss): the facts a write withdraws, read from the sides it removed (and a negated holder's it
 		 * added), then the facts it gains, read from the sides it added (and a negated holder's it removed), each run where

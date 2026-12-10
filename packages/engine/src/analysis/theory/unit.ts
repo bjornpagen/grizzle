@@ -164,6 +164,8 @@ interface Walk {
 	readonly bodies: Array<RuleRegion>
 	/** The rules of the walked query's top it has met, in the order it met them, each at its place (Rooted `root`). */
 	readonly roots: Array<InferredRule>
+	/** Each choice it has met past a root (Taken `choice`), in the order it met them, by its count of alternatives. */
+	readonly choices: Array<number>
 }
 
 /**
@@ -256,14 +258,66 @@ interface At {
  * root's place among the top's rules (`root`); the variable of the root each name holds (`of`), a variable of the rule
  * being walked, or, walking a query that rule reads, a head field of that query, so that in every derivation of a fact
  * of the root the occurrence's field holds the root's value of that variable, the bindings and heads between them each
- * a variable; and whether every step from the root to it is a match or an existence (`required`), no negation and no
- * aggregate, so every derivation of a fact holds a row the occurrence matches.
+ * a variable; and which derivations of a fact of the root hold a row the occurrence matches (Required).
  */
 interface Rooted {
 	readonly root: number
 	readonly of: (name: string) => string | undefined
-	readonly required: boolean
+	readonly required: Required
 }
+
+/**
+ * One alternative of a choice a walk met on its way from a root (Required `along`): the choice's place among the walk's
+ * (Walk `choices`), and the alternative's among its alternatives. A choice is a query of several rules a match or an
+ * existence reads, each rule an alternative: a fact holds through one of them.
+ */
+interface Taken {
+	readonly choice: number
+	readonly alternative: number
+}
+
+/**
+ * Which derivations of a fact of its root hold a row an occurrence matches: `along`, every one that takes each
+ * alternative of `taken`, the choices met from the root to it outermost first, every other step a match or an existence
+ * (one stands only as a rule's filter or a conjunct of one, check/checker.ts); `none`, not every such one, where it stands
+ * under a negation, an aggregate or a head's mark.
+ */
+type Required =
+	| { readonly kind: "along"; readonly taken: ReadonlyArray<Taken> }
+	| { readonly kind: "none" }
+
+/** Required under no choice: every derivation of a fact of the root holds a row the occurrence matches. */
+const everywhere: Required = Object.freeze({ kind: "along", taken: [] })
+
+/** Required nowhere (Required `none`). */
+const nowhere: Required = Object.freeze({ kind: "none" })
+
+/** `required` past alternative `alternative` of the choice `choice` (Taken). */
+const takenAt = (required: Required, choice: number, alternative: number): Required =>
+	required.kind === "none"
+		? required
+		: { kind: "along", taken: [...required.taken, { choice, alternative }] }
+
+/** `at` past a new choice of `count` alternatives (Walk `choices`), at each alternative; `at` itself at each where it
+ * reads no root's facts (Rooted) or there is one alternative. */
+const alternativesAt = (at: At, count: number, w: Walk): ((alternative: number) => At) => {
+	const rooted = at.rooted
+	if (rooted === undefined || rooted === "root" || count < 2) {
+		return () => at
+	}
+	const choice = w.choices.length
+	w.choices.push(count)
+	return (alternative) => ({
+		...at,
+		rooted: { ...rooted, required: takenAt(rooted.required, choice, alternative) }
+	})
+}
+
+/** `at` where no derivation needs what it reads (Required `none`). */
+const unrequired = (at: At): At =>
+	at.rooted === undefined || at.rooted === "root"
+		? at
+		: { ...at, rooted: { ...at.rooted, required: nowhere } }
 
 /** The polarity a query's breaking facts are read at: positive, at its top, each rule there a root (Rooted). */
 const top: At = { polarity: "positive", rooted: "root" }
@@ -282,11 +336,11 @@ const ruleRooted = (
 	if (rooted === "root") {
 		const root = w.roots.length
 		w.roots.push(r)
-		return { root, of: (v) => v, required: !aggregates }
+		return { root, of: (v) => v, required: aggregates ? nowhere : everywhere }
 	}
 	return {
 		root: rooted.root,
-		required: rooted.required && !aggregates,
+		required: aggregates ? nowhere : rooted.required,
 		of: (v) =>
 			headFieldsOf(r, [v])
 				.map((field) => rooted.of(field))
@@ -297,14 +351,13 @@ const ruleRooted = (
 /** What a query read at `bindings` holds of the reading rule's root (Rooted), by its head fields. */
 const queryRooted = (
 	rooted: At["rooted"],
-	bindings: Readonly<Record<string, InferredExpr>>,
-	required: boolean
+	bindings: Readonly<Record<string, InferredExpr>>
 ): Rooted | undefined =>
 	rooted === undefined || rooted === "root"
 		? undefined
 		: {
 				root: rooted.root,
-				required: rooted.required && required,
+				required: rooted.required,
 				of: (field) => {
 					const v = varAt(bindings, field)
 					return v === undefined ? undefined : rooted.of(v)
@@ -499,7 +552,7 @@ export interface RegionRead {
 	readonly rooted:
 		| {
 				readonly root: number
-				readonly required: boolean
+				readonly required: Required
 				readonly fields: Readonly<Record<string, string>>
 		  }
 		| undefined
@@ -786,7 +839,7 @@ const sourceUnit = (
 			}
 			const inner = walked(
 				source.query,
-				{ polarity: at.polarity, rooted: queryRooted(at.rooted, bindings, true) },
+				{ polarity: at.polarity, rooted: queryRooted(at.rooted, bindings) },
 				w
 			)
 			if (inner instanceof NotLocal) {
@@ -867,17 +920,12 @@ const walkedExpr = (
 ): NotLocal | undefined => {
 	if (e.kind === "absent" || e.kind === "exists") {
 		const polarity = e.kind === "absent" ? flippedYields(at.polarity) : at.polarity
+		const { rooted } = e.kind === "absent" ? unrequired(at) : at
 		const read = sourceUnit(
 			e.source,
 			e.bindings,
 			[],
-			{
-				polarity,
-				rooted:
-					at.rooted === undefined || at.rooted === "root"
-						? undefined
-						: { ...at.rooted, required: at.rooted.required && e.kind === "exists" }
-			},
+			{ polarity, rooted: rooted === "root" ? undefined : rooted },
 			"filter",
 			w
 		)
@@ -1031,11 +1079,7 @@ const scalarHeads = (r: InferredRule): ReadonlyArray<InferredExpr> =>
  * row of its source gained turns a fact's mark true and one lost turns it false, each a fact withdrawn and one derived
  * at once, read at both polarities; and no fact needs it to hold, its derivations holding no row of it.
  */
-const marking = (at: At): At => ({
-	polarity: "both",
-	rooted:
-		at.rooted === undefined || at.rooted === "root" ? at.rooted : { ...at.rooted, required: false }
-})
+const marking = (at: At): At => ({ ...unrequired(at), polarity: "both" })
 
 /**
  * A rule walked (`ruleBody`). An aggregating rule's matches are read at both polarities and its head delivers its unit,
@@ -1207,15 +1251,16 @@ const joinedDelivery = (a: Delivered, b: Delivered): Delivered | NotLocal => {
 	return places.length === a.places.length ? { kind: "at", places } : hiddenUnit
 }
 
-/** Rules of one stage walked, and how the union of their facts delivers its units (`joinedDelivery`). */
+/** Rules of one stage walked, the `i`th at `at(i)`, and how the union of their facts delivers its units
+ * (`joinedDelivery`). */
 const walkedRules = (
 	rules: NonEmptyReadonlyArray<InferredRule>,
-	at: At,
+	at: (i: number) => At,
 	w: Walk
 ): WalkedStage | NotLocal => {
 	const out: Array<WalkedRule> = []
-	for (const r of rules) {
-		const read = walkedRule(r, at, w)
+	for (const [i, r] of rules.entries()) {
+		const read = walkedRule(r, at(i), w)
 		if (read instanceof NotLocal) {
 			return read
 		}
@@ -1344,20 +1389,25 @@ interface WalkedQueryStage {
 /**
  * A query walked (`Walked`): each rule of its rules and union stages, through a name, walked (`walkedRule`), a union's
  * input and arms joined (`joinedDelivery`); a recursion walked where it carries its unit through every step
- * (`unitLocalRecursion`); an order, a take, an approximation or an attachment is no unit-local query.
+ * (`unitLocalRecursion`); an order, a take, an approximation or an attachment is no unit-local query. Read past a root,
+ * its rules are one choice's alternatives (Required), each rule at its own; where it derives rows outside its rules (a
+ * recursion's, TopRules `unrooted`), no derivation needs what any of them reads.
  */
 const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
-	const stage = (st: InferredStage): WalkedQueryStage | NotLocal => {
+	const derives = topRules(query.stage)
+	const alternative =
+		derives.kind === "rules" ? alternativesAt(at, derives.count, w) : () => unrequired(at)
+	const stage = (st: InferredStage, first: number): WalkedQueryStage | NotLocal => {
 		switch (st.kind) {
 			case "rules": {
-				const read = walkedRules(st.arms, at, w)
+				const read = walkedRules(st.arms, (i) => alternative(first + i), w)
 				return read instanceof NotLocal
 					? read
 					: { stage: { kind: "rules", stage: st, arms: read.rules }, delivered: read.delivered }
 			}
 			case "union": {
-				const input = stage(st.input)
-				const read = walkedRules(st.arms, at, w)
+				const input = stage(st.input, first)
+				const read = walkedRules(st.arms, (i) => alternative(first + rulesBefore(st.input) + i), w)
 				if (input instanceof NotLocal) {
 					return input
 				}
@@ -1373,7 +1423,7 @@ const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
 						}
 			}
 			case "named": {
-				const input = stage(st.input)
+				const input = stage(st.input, first)
 				return input instanceof NotLocal
 					? input
 					: {
@@ -1382,7 +1432,7 @@ const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
 						}
 			}
 			case "recursive":
-				return unitLocalRecursion(st, at, w)
+				return unitLocalRecursion(st, alternative(first), w)
 			case "attach":
 			case "order":
 			case "take":
@@ -1390,7 +1440,7 @@ const walked = (query: InferredQuery, at: At, w: Walk): Walked | NotLocal => {
 				return lacking("shape", `it reads a query of an ${st.kind} stage`)
 		}
 	}
-	const read = stage(query.stage)
+	const read = stage(query.stage, 0)
 	return read instanceof NotLocal
 		? read
 		: { decided: { query, stage: read.stage }, delivered: read.delivered }
@@ -2246,7 +2296,8 @@ const withdrawnAlone = (
 						(p) =>
 							p.relation === o.relation &&
 							p.polarity === "positive" &&
-							p.rooted?.required === true &&
+							p.rooted?.required.kind === "along" &&
+							p.rooted.required.taken.length === 0 &&
 							p.rooted.root === rooted.root &&
 							key.every((k) => p.rooted?.fields[k] === rooted.fields[k])
 					)
@@ -2465,6 +2516,8 @@ interface UnitFound {
 	readonly bodies: ReadonlyArray<RuleRegion>
 	/** The rules of its top, each at its place (Walk `roots`), the root a region's `rooted` names. */
 	readonly roots: ReadonlyArray<InferredRule>
+	/** Each choice past a root, by its count of alternatives (Walk `choices`). */
+	readonly choices: ReadonlyArray<number>
 	/** The query as the walk decided it, which the restricting pass reads (`restricted`). */
 	readonly decided: Decided
 }
@@ -2532,6 +2585,7 @@ const unitAt = (
 	const ruleUnits = new Map<InferredRule, NonEmptyReadonlyArray<string>>()
 	const bodies: Array<RuleRegion> = []
 	const roots: Array<InferredRule> = []
+	const choices: Array<number> = []
 	const read = walked(query, top, {
 		holders: holdersOf(unit),
 		relations,
@@ -2541,7 +2595,8 @@ const unitAt = (
 		calls,
 		ruleUnits,
 		bodies,
-		roots
+		roots,
+		choices
 	})
 	if (read instanceof NotLocal) {
 		return read
@@ -2557,6 +2612,7 @@ const unitAt = (
 				ruleUnits,
 				bodies,
 				roots,
+				choices,
 				decided: read.decided
 			}
 }
@@ -4106,50 +4162,171 @@ export interface FoundedForm {
 }
 
 /**
- * What a founded form's rows at a unit need of the rows the founding write wrote there (`foundingNeeds`): `arms`, for
- * each rule of its definition's top, the occurrences of holders every derivation of a fact of it holds a row of (each a
- * match or an existence of the rule or of a query it reads, under no negation and no aggregate: RegionRead `rooted`
- * `required`), each as the region's rule over the holder's added side that reads it (`regionOf`), its rows those its
- * occurrence's conditions on its row admit; or `always`, where a rule of its top requires no holder's row, or its top
- * derives rows outside its rules (a recursion's).
+ * What rows a set of written rows must hold for a statement over them to find one: nothing (`always`), or some
+ * (Needed).
+ */
+export type Need<L> = { readonly kind: "always" } | Needed<L>
+
+/**
+ * A need of some rows, each leaf (`holds`) a row of what `of` names: `all`, every one of `needs`; `any`, one of them.
+ * Built by `allOf` and `anyOf` alone, so an `all` or an `any` holds two needs or more, none of its own kind and no two
+ * leaves of one `of` (`distinctNeeds`).
+ */
+export type Needed<L> =
+	| { readonly kind: "holds"; readonly of: L }
+	| { readonly kind: "all"; readonly needs: NonEmptyReadonlyArray<Needed<L>> }
+	| { readonly kind: "any"; readonly needs: NonEmptyReadonlyArray<Needed<L>> }
+
+/** The need of nothing (Need `always`). */
+export const noNeed: Need<never> = Object.freeze({ kind: "always" })
+
+/** `needs` with every leaf after the first of its `of` dropped: a need held once is held. */
+const distinctNeeds = <L>(needs: ReadonlyArray<Needed<L>>): ReadonlyArray<Needed<L>> => {
+	const held = new Set<L>()
+	return needs.filter((n) => {
+		if (n.kind !== "holds") {
+			return true
+		}
+		const first = !held.has(n.of)
+		held.add(n.of)
+		return first
+	})
+}
+
+/** That `needs` all hold (Need `all`), each `always` dropped, each `all` flattened, each leaf once. */
+export const allOf = <L>(needs: ReadonlyArray<Need<L>>): Need<L> => {
+	const flat = needs.flatMap((n): ReadonlyArray<Needed<L>> =>
+		n.kind === "always" ? [] : n.kind === "all" ? n.needs : [n]
+	)
+	const [first, ...rest] = distinctNeeds(flat)
+	return first === undefined
+		? noNeed
+		: isNonEmpty(rest)
+			? { kind: "all", needs: [first, ...rest] }
+			: first
+}
+
+/** That one of `needs` holds (Need `any`), `always` where one of them is, each `any` flattened, each leaf once. */
+const anyOf = <L>(needs: NonEmptyReadonlyArray<Need<L>>): Need<L> => {
+	if (needs.some((n) => n.kind === "always")) {
+		return noNeed
+	}
+	const kept = needs.flatMap((n): ReadonlyArray<Needed<L>> =>
+		n.kind === "always" ? [] : n.kind === "any" ? n.needs : [n]
+	)
+	const [first, ...rest] = distinctNeeds(kept)
+	if (first === undefined) {
+		defect("an alternative of a nonempty choice")
+	}
+	return isNonEmpty(rest) ? { kind: "any", needs: [first, ...rest] } : first
+}
+
+/** `need` with each leaf's `of` read as the need `leaf` gives it. */
+export const needOver = <L, M>(need: Need<L>, leaf: (of: L) => Need<M>): Need<M> => {
+	switch (need.kind) {
+		case "always":
+			return noNeed
+		case "holds":
+			return leaf(need.of)
+		case "all":
+			return allOf(need.needs.map((n) => needOver(n, leaf)))
+		case "any":
+			return anyOf(mapNonEmpty(need.needs, (n) => needOver(n, leaf)))
+	}
+}
+
+/**
+ * What a founded form's rows at a unit need of the rows the founding write wrote there (`foundingNeeds`), each leaf an
+ * occurrence of a holder every derivation along its choices holds a row of (Required `along`: a match or an existence of
+ * the rule or of a query it reads, under no negation and no aggregate), as the region's rule over the holder's added
+ * side that reads it (`regionOf`), its rows those its occurrence's conditions on its row admit: for some rule of its
+ * definition's top, every occurrence it requires under no choice, and at each choice it meets, some alternative's
+ * (`alongNeed`). `always` where its top derives rows outside its rules (a recursion's).
  *
  * Why the rows the transaction wrote decide it: a founded unit's holders hold, at a key, only the rows the one
  * transaction that founds it wrote there (analysis/theory/frozen.ts foundedAt, physical/ddl/seal.ts), and every unit the
- * form's region reads is one such, so at each of them a holder's rows are the rows its added side holds there. A rule
- * one of whose required occurrences' region rules finds no row of its holder's added side derives nothing at any of
- * them; the form derives a row only where, for some rule of its top, each of those finds one.
+ * form's region reads is one such, so at each of them a holder's rows are the rows its added side holds there. A fact
+ * holds through some rule of the top and, at each choice its derivation meets, one alternative, a rule of the query it
+ * reads, and every occurrence along them holds a row there; where none of those finds a row of its holder's
+ * added side, the form derives nothing at any of them.
  */
-export type FoundingNeeds =
-	| { readonly kind: "always" }
-	| {
-			readonly kind: "arms"
-			readonly arms: NonEmptyReadonlyArray<NonEmptyReadonlyArray<InferredQuery>>
-	  }
+export type FoundingNeeds = Need<InferredQuery>
+
+/** An occurrence's need (Need `holds`) and the choices it stands along (Required `along`), past those already met. */
+interface Along {
+	readonly taken: ReadonlyArray<Taken>
+	readonly need: FoundingNeeds
+}
+
+/**
+ * The need of the occurrences `along`, each past the choices it shares with the rest (Along): each one under no further
+ * choice, and at each choice the first of the rest's takes, one of its `choices[choice]` alternatives, the need of the
+ * occurrences along that one, `always` for one none stands along.
+ */
+const alongNeed = (along: ReadonlyArray<Along>, choices: ReadonlyArray<number>): FoundingNeeds => {
+	const met = [...new Set(along.flatMap((o) => o.taken.slice(0, 1).map((t) => t.choice)))]
+	return allOf([
+		...along.flatMap((o) => (o.taken.length === 0 ? [o.need] : [])),
+		...met.map((choice) => {
+			const count = defined(choices[choice], "a choice the walk met")
+			const [first, ...rest] = Array.from({ length: count }, (_, alternative) =>
+				alongNeed(
+					along.flatMap((o) => {
+						const [t, ...past] = o.taken
+						return t?.choice === choice && t.alternative === alternative
+							? [{ taken: past, need: o.need }]
+							: []
+					}),
+					choices
+				)
+			)
+			if (first === undefined) {
+				defect("a choice of at least one alternative")
+			}
+			return anyOf([first, ...rest])
+		})
+	])
+}
 
 /**
  * The founding needs of a definition its walk found unit-local at `unit` as `found` (FoundingNeeds), over its
- * definition's top derives its rows as `derives`: one clause for each root, its required positive occurrences' region rules.
+ * definition's top derives its rows as `derives`: one of its roots' needs, each its required positive occurrences'.
  */
 const foundingNeeds = (found: UnitFound, derives: TopRules, loc: SourceLoc): FoundingNeeds => {
-	if (derives.kind === "unrooted") {
-		return { kind: "always" }
+	const [first, ...rest] = found.roots
+	if (derives.kind === "unrooted" || first === undefined || found.roots.length !== derives.count) {
+		return noNeed
 	}
 	const holders = holdersOf(found.unit)
-	const clauses = found.roots.map((_, root) =>
-		found.regions.flatMap((r): ReadonlyArray<InferredQuery> => {
-			const key = holders.get(r.relation)
-			return key === undefined ||
-				r.polarity !== "positive" ||
-				r.rooted?.root !== root ||
-				!r.rooted.required
-				? []
-				: [queryOf([occurrenceRule(key, r, "added", loc)], loc)]
-		})
+	const required = found.regions.flatMap((r) => {
+		const key = holders.get(r.relation)
+		const rooted = r.rooted
+		return key === undefined ||
+			r.polarity !== "positive" ||
+			rooted === undefined ||
+			rooted.required.kind === "none"
+			? []
+			: [
+					{
+						root: rooted.root,
+						along: {
+							taken: rooted.required.taken,
+							need: {
+								kind: "holds",
+								of: queryOf([occurrenceRule(key, r, "added", loc)], loc)
+							} satisfies FoundingNeeds
+						}
+					}
+				]
+	})
+	return anyOf(
+		mapNonEmpty([first, ...rest], (_, root) =>
+			alongNeed(
+				required.flatMap((o) => (o.root === root ? [o.along] : [])),
+				found.choices
+			)
+		)
 	)
-	const kept = clauses.flatMap((c) => (isNonEmpty(c) ? [c] : []))
-	return isNonEmpty(kept) && kept.length === derives.count && clauses.length === derives.count
-		? { kind: "arms", arms: kept }
-		: { kind: "always" }
 }
 
 /**
@@ -4157,6 +4334,12 @@ const foundingNeeds = (found: UnitFound, derives: TopRules, loc: SourceLoc): Fou
  * or beside a recursion's, whose rules no walk roots (`unitLocalRecursion`), or by a stage no unit-local walk reads.
  */
 type TopRules = { readonly kind: "rules"; readonly count: number } | { readonly kind: "unrooted" }
+
+/** How many rules `stage` derives its rows by, none where it derives them outside its rules (TopRules). */
+const rulesBefore = (stage: InferredStage): number => {
+	const derives = topRules(stage)
+	return derives.kind === "rules" ? derives.count : 0
+}
 
 /** How `stage`, a definition's top, derives its rows (TopRules). */
 const topRules = (stage: InferredStage): TopRules => {

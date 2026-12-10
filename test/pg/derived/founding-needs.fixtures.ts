@@ -10,6 +10,7 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, sealed, unit } from "#compiler/public/schema.ts"
+import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { judgeStatementsOf } from "#test/support/judge.ts"
@@ -28,8 +29,12 @@ const Part = relation("Part", { package: int4, item: int4, part: int4 }, [
 	"part"
 ])
 
-/** A package's tags, each of a kind. */
-const Tag = relation("Tag", { package: int4, tag: int4, kind: int4 }, ["package", "tag"])
+/** A package's tags, each of a kind, and its label, a text of no byte bound. */
+const Tag = relation(
+	"Tag",
+	{ package: int4, tag: int4, kind: int4, label: str.regex("^.*$", "su") },
+	["package", "tag"]
+)
 
 /** The three, each in the unit of its package, sealed: every row of a package written by the one write that founds it. */
 const Content = schema(
@@ -90,10 +95,52 @@ const Marked = derived(
 	})
 )
 
+/**
+ * Each item's place and each tag's, with the tag's label: two rules, each needing a row of its own holder, read live,
+ * since its one key, its whole heading, holds a text of no byte bound, which no table's index entry holds (as qti-pie's
+ * TableKeyText, a union of the map keys and the lookup values, is).
+ */
+const Places = derived(
+	"Places",
+	query(Content)
+		.rule((r) => {
+			const { package: p, item } = v(Item, "item")
+			return r.match(Item, { package: p, item }).find({ package: p, place: item, label: "" })
+		})
+		.rule((r) => {
+			const { package: p, tag, label } = v(Tag, "tag")
+			return r.match(Tag, { package: p, tag, label }).find({ package: p, place: tag, label })
+		})
+)
+
+/** Content with Places, which Through and PlacedPart read. */
+const WithPlaces = schema.extend([Content], "FoundingNeeds_0", [Places], [])
+
+/** Each package with a place, a match of Places: one need, met by a row of either of its rules' holders. */
+const Through = derived(
+	"Through",
+	query(WithPlaces).rule((r) => {
+		const { package: p, place } = v(Places, "place")
+		return r.match(Places, { package: p, place }).find({ package: p })
+	})
+)
+
+/** Each part at a place: a join of Part and Places, needing a row of Part and one of Item or of Tag. */
+const PlacedPart = derived(
+	"PlacedPart",
+	query(WithPlaces).rule((r) => {
+		const { package: p, item, part } = v(Part, "part")
+		return r
+			.match(Part, { package: p, item, part })
+			.match(Places, { package: p, place: item })
+			.find({ package: p, item, part })
+	})
+)
+
 const FoundingNeeds = schema.extend(
-	[Content],
+	[WithPlaces],
 	"FoundingNeeds_1",
-	[ItemPart, Placed, Bare, Marked],
+	[ItemPart, Placed, Bare, Marked, Through, PlacedPart],
 	[]
 )
 
@@ -135,6 +182,7 @@ export type FoundingNeedsFeature =
 	| "an upkeep not called, its holder's rows none its rule admits"
 	| "an upkeep called whose join finds no row"
 	| "a rule of two met by its own holder alone"
+	| "a union a rule matches met by one rule's holder alone"
 
 /** The INSERT of `w`'s row. */
 const statementOf = (installed: Installed, w: Write): string => {
@@ -147,9 +195,9 @@ const statementOf = (installed: Installed, w: Write): string => {
 		case "part of no item":
 			return `INSERT INTO ${names.table(Part)} (package, item, part) VALUES (1, 2, 1)`
 		case "tag of kind 1":
-			return `INSERT INTO ${names.table(Tag)} (package, tag, kind) VALUES (1, 11, 1)`
+			return `INSERT INTO ${names.table(Tag)} (package, tag, kind, label) VALUES (1, 11, 1, 'a')`
 		case "tag of kind 0":
-			return `INSERT INTO ${names.table(Tag)} (package, tag, kind) VALUES (1, 10, 0)`
+			return `INSERT INTO ${names.table(Tag)} (package, tag, kind, label) VALUES (1, 10, 0, 'b')`
 	}
 }
 
@@ -161,28 +209,31 @@ const statementOf = (installed: Installed, w: Write): string => {
 const specified = (
 	w: ReadonlySet<Write>
 ): ReadonlyArray<{
-	readonly relation: typeof ItemPart | typeof Placed | typeof Bare | typeof Marked
+	readonly relation:
+		| typeof ItemPart
+		| typeof Placed
+		| typeof Bare
+		| typeof Marked
+		| typeof Through
+		| typeof PlacedPart
 	readonly rows: ReadonlyArray<string>
 	readonly needed: boolean
 }> => {
 	const item = w.has("item")
 	const parts = w.has("part of the item") || w.has("part of no item")
 	const tags = w.has("tag of kind 1") || w.has("tag of kind 0")
+	const places = [
+		...(item ? ["(1,1)"] : []),
+		...(w.has("tag of kind 0") ? ["(1,10)"] : []),
+		...(w.has("tag of kind 1") ? ["(1,11)"] : [])
+	]
 	return [
 		{
 			relation: ItemPart,
 			rows: item && w.has("part of the item") ? ["(1,1,1)"] : [],
 			needed: item && parts
 		},
-		{
-			relation: Placed,
-			rows: [
-				...(item ? ["(1,1)"] : []),
-				...(w.has("tag of kind 0") ? ["(1,10)"] : []),
-				...(w.has("tag of kind 1") ? ["(1,11)"] : [])
-			],
-			needed: item || tags
-		},
+		{ relation: Placed, rows: places, needed: item || tags },
 		{
 			relation: Bare,
 			rows: item && !w.has("part of the item") ? ["(1,1)"] : [],
@@ -192,6 +243,12 @@ const specified = (
 			relation: Marked,
 			rows: item && w.has("tag of kind 1") ? ["(1,1,11)"] : [],
 			needed: item && w.has("tag of kind 1")
+		},
+		{ relation: Through, rows: item || tags ? ["(1)"] : [], needed: item || tags },
+		{
+			relation: PlacedPart,
+			rows: item && w.has("part of the item") ? ["(1,1,1)"] : [],
+			needed: parts && (item || tags)
 		}
 	]
 }
@@ -238,6 +295,11 @@ export const runFounding = (
 				s.kind === "upkeep" ? [s.relation] : []
 			)
 		)
+		assert.equal(
+			installed.installation.checked.holding(Places.name)?.kind,
+			"live",
+			"Places is read live: its key holds a text of no byte bound"
+		)
 		const expected = specified(new Set(drawn))
 		for (const e of expected) {
 			assert.ok(upkept.has(e.relation.name), `${e.relation.name} is stored, upkept by the judge`)
@@ -274,5 +336,8 @@ export const runFounding = (
 		}
 		if (!w.has("item") && (w.has("tag of kind 0") || w.has("tag of kind 1"))) {
 			c.note("a rule of two met by its own holder alone")
+		}
+		if (w.has("item") !== (w.has("tag of kind 0") || w.has("tag of kind 1"))) {
+			c.note("a union a rule matches met by one rule's holder alone")
 		}
 	})
