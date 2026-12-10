@@ -89,6 +89,12 @@ export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = p
 				original: `? \`relation parameter \${f.param} as one kind: its ChangeSet binds it to a query\``,
 				replacement: `? \`parameter \${f.param} as one kind: its ChangeSet binds it to a query\``,
 				why: 'A parameter bound by its ChangeSet loses "relation": the refusal names a scalar kind where a relation parameter stands.'
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: `return \`a bind map reading variables some match binds; \${o.unbound.join(", ")} \${one ? "is" : "are"} bound by no match before a bind map reads \${one ? "it" : "them"}\``,
+				replacement: `return \`a bind map reading variables some match binds; \${o.unbound.join(", ")} \${one ? "are" : "is"} bound by no match before a bind map reads \${one ? "it" : "them"}\``,
+				why: 'A bind map\'s unbound variables lose their number: one variable reads "are bound", several "is bound".'
 			}
 		]
 	}

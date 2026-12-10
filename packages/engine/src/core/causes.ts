@@ -3376,6 +3376,120 @@ const approximateGapText = (g: ApproximateGap): string => {
 	}
 }
 
+/**
+ * Two operands the checker meets of no one type (CheckFault `operands`): the variable bound to `param` of `bound`
+ * where `declared` (`boundParam`); `against` that never meets `type` (`never`); `column` of `type` and a binding of
+ * `binding` (`binding`); `column` of `type` and `param` declared `declared` (`param`); the variable bound to `param` of
+ * `bound` and `column` of `type` (`boundColumn`); the region's `region` of `regionType` and `column` of `type`
+ * (`columns`); `column` of `type` alone (`column`).
+ */
+export type OperandMismatch =
+	| {
+			readonly kind: "boundParam"
+			readonly param: string
+			readonly bound: string
+			readonly declared: string
+	  }
+	| { readonly kind: "never"; readonly against: string; readonly type: string }
+	| {
+			readonly kind: "binding"
+			readonly column: string
+			readonly type: string
+			readonly binding: string
+	  }
+	| {
+			readonly kind: "param"
+			readonly column: string
+			readonly type: string
+			readonly param: string
+			readonly declared: string
+	  }
+	| {
+			readonly kind: "boundColumn"
+			readonly param: string
+			readonly bound: string
+			readonly column: string
+			readonly type: string
+	  }
+	| {
+			readonly kind: "columns"
+			readonly region: string
+			readonly regionType: string
+			readonly column: string
+			readonly type: string
+	  }
+	| { readonly kind: "column"; readonly column: string; readonly type: string }
+
+/** Two operands of no one type, as the checker's refusal names them. */
+const operandMismatchText = (m: OperandMismatch): string => {
+	switch (m.kind) {
+		case "boundParam":
+			return `the variable bound to parameter ${m.param} is ${m.bound}, declared ${m.declared}`
+		case "never":
+			return `${m.against} never meets ${m.type}`
+		case "binding":
+			return `${m.column} is ${m.type}, the binding ${m.binding}`
+		case "param":
+			return `${m.column} is ${m.type}, parameter ${m.param} ${m.declared}`
+		case "boundColumn":
+			return `the variable bound to parameter ${m.param} is ${m.bound}, ${m.column} is ${m.type}`
+		case "columns":
+			return `${m.region} is ${m.regionType}, ${m.column} is ${m.type}`
+		case "column":
+			return `${m.column} is ${m.type}`
+	}
+}
+
+/** What a declared function's row field or a query's column delivers, where the checker reads one: none, or a type. */
+export type Delivered =
+	| { readonly kind: "missing" }
+	| { readonly kind: "delivers"; readonly type: string }
+
+/** Why a bind map's matches have no order (CheckFault `bindMap`): variables no match binds, or matches that wait on it. */
+export type BindMapOrder =
+	| { readonly kind: "unbound"; readonly unbound: NonEmptyReadonlyArray<string> }
+	| { readonly kind: "waiting"; readonly waiting: ReadonlyArray<string> }
+
+/** A bind map's matches without an order, as the checker's refusal names it. */
+const bindMapOrderText = (o: BindMapOrder): string => {
+	switch (o.kind) {
+		case "unbound": {
+			const one = o.unbound.length === 1
+			return `a bind map reading variables some match binds; ${o.unbound.join(", ")} ${one ? "is" : "are"} bound by no match before a bind map reads ${one ? "it" : "them"}`
+		}
+		case "waiting":
+			return `an order of the rule's matches in which a bind map reads each variable once a match binding it is resolved, and every other binding it that does not wait on the bind map in turn; ${o.waiting.join(", ")} ${o.waiting.length === 1 ? "waits" : "wait"} on matches that wait on it in turn`
+	}
+}
+
+/** What a split's arguments miss (CheckFault `splitArguments`): names that are none of them, or one missing. */
+export type SplitProblem =
+	| { readonly kind: "stray"; readonly stray: ReadonlyArray<string> }
+	| { readonly kind: "missing"; readonly argument: string }
+
+/** What a column a source does not deliver is checked against: the union's discriminant, or the source's heading. */
+export type SourceColumns =
+	| { readonly kind: "union"; readonly discriminant: ReadonlyArray<string> }
+	| { readonly kind: "heading"; readonly heading: ReadonlyArray<string> }
+
+/** What compares a column with no equality (CheckGap `noEquality`): a correlation, a join on `variable`, a constant. */
+export type ComparedBy =
+	| { readonly kind: "correlation" }
+	| { readonly kind: "join"; readonly variable: string }
+	| { readonly kind: "constant" }
+
+/** What compares a column, as the refusal of its equality names it. */
+const comparedByText = (c: ComparedBy): string => {
+	switch (c.kind) {
+		case "correlation":
+			return "no parent's column correlates with it"
+		case "join":
+			return `variable ${c.variable} binds it and no other column`
+		case "constant":
+			return "no constant, parameter or term fixes it"
+	}
+}
+
 /** A parameter's other kind, where one of its uses reads it as another (CheckFault `paramKinds`). */
 export type ParamKind = "relation" | "scalar" | "bound"
 
@@ -3394,7 +3508,25 @@ export type ParamKind = "relation" | "scalar" | "bound"
  * - `paramKinds`: the parameter `param` used as one kind and as `also`;
  * - `incompatibleUses`: the parameter `param` used as `first` and as `second`, of no common type;
  * - `relationHeadings`: the relation parameter `param` declared at two headings;
- * - `uncheckedParam`: the parameter `param` named where none of its uses is checked.
+ * - `uncheckedParam`: the parameter `param` named where none of its uses is checked;
+ * - `boundConstant`, `operands`, `armTypes`, `sharedColumnTypes`, `variableTypes`, `bindMapGuarantee`: terms of no one
+ *   type (a bound constant, two operands by OperandMismatch, a column across a heading's or a query's arms, a variable
+ *   across its columns or ahead of its match);
+ * - `rangeEndpoints`, `rangeLiteral`, `rangeTerm`, `rangeArgument`, `rangeTypes`, `allenMask`, `emptyAllenMask`,
+ *   `pointInLiteral`, `headLiteral`, `seriesEnd`: a range's, an Allen mask's, a literal's or a series end's term
+ *   malformed;
+ * - `takeBound`, `orderedPage`, `orderedTake`, `orderColumn`: a take's bound past `most`, a page or take over an
+ *   Ordered query, an order column no arm shares;
+ * - `attachmentName`, `attachedTwice`, `parentColumn`, `parentPerKey`, `notParent`, `correlationKey`: an attachment's
+ *   name, parent variable or head key malformed;
+ * - `channelParam`, `importParam`, `scalarParamRows`, `paramRead`, `bindTerm`, `relationParamTerm`,
+ *   `relationParamHeading`: a parameter bound or read where its kind refuses it;
+ * - `unwrittenDelta`, `variantArm`, `fieldlessArm`, `sourceColumn` (by SourceColumns), `armConstants`, `negatedColumn`,
+ *   `bindMap` (by BindMapOrder): a source's or a match's reading malformed;
+ * - `undeclaredFunction`, `functionArguments`, `argumentType`, `argumentValue`, `rowsFunction`, `nestedRows`,
+ *   `rowFunction`, `volatileRow`, `rowField`, `valueArgument`, `rowsArgument`, `nestedArgument`, `argumentColumn` (by
+ *   Delivered): a declared function's call or rows malformed;
+ * - `splitArguments` (by SplitProblem), `splitText`, `splitArgument`, `separator`: a text split's call malformed.
  */
 export type CheckFault =
 	| { readonly kind: "notInterior"; readonly stage: string }
@@ -3420,6 +3552,121 @@ export type CheckFault =
 	  }
 	| { readonly kind: "relationHeadings"; readonly param: string }
 	| { readonly kind: "uncheckedParam"; readonly param: string }
+	| { readonly kind: "boundConstant"; readonly type: string; readonly stated: string }
+	| { readonly kind: "armTypes"; readonly column: string; readonly types: ReadonlyArray<string> }
+	| { readonly kind: "rangeEndpoints" }
+	| { readonly kind: "takeBound"; readonly most: number }
+	| { readonly kind: "channelParam"; readonly param: string }
+	| { readonly kind: "orderedPage" }
+	| { readonly kind: "orderedTake" }
+	| { readonly kind: "orderColumn"; readonly column: string }
+	| {
+			readonly kind: "sharedColumnTypes"
+			readonly column: string
+			readonly first: string
+			readonly second: string
+	  }
+	| { readonly kind: "attachmentName"; readonly name: string }
+	| { readonly kind: "attachedTwice"; readonly name: string }
+	| { readonly kind: "parentColumn"; readonly column: string }
+	| { readonly kind: "parentPerKey"; readonly name: string }
+	| { readonly kind: "importParam"; readonly param: string }
+	| { readonly kind: "scalarParamRows"; readonly param: string }
+	| { readonly kind: "unwrittenDelta"; readonly relation: string; readonly relationKind: string }
+	| { readonly kind: "variantArm"; readonly handle: string }
+	| { readonly kind: "fieldlessArm"; readonly handle: string }
+	| { readonly kind: "seriesEnd"; readonly end: string; readonly type: string }
+	| { readonly kind: "rowsFunction"; readonly fn: string; readonly returns: string }
+	| { readonly kind: "nestedRows"; readonly fn: string }
+	| { readonly kind: "rowFunction"; readonly fn: string; readonly returns: string }
+	| { readonly kind: "volatileRow"; readonly fn: string }
+	| {
+			readonly kind: "rowField"
+			readonly fn: string
+			readonly field: string
+			readonly holds: Delivered
+	  }
+	| { readonly kind: "valueArgument"; readonly argument: string }
+	| { readonly kind: "rowsArgument"; readonly argument: string }
+	| {
+			readonly kind: "nestedArgument"
+			readonly fn: string
+			readonly type: string
+			readonly argument: string
+	  }
+	| {
+			readonly kind: "argumentColumn"
+			readonly column: string
+			readonly type: string
+			readonly argument: string
+			readonly delivered: Delivered
+	  }
+	| {
+			readonly kind: "splitArguments"
+			readonly builder: string
+			readonly names: ReadonlyArray<string>
+			readonly problem: SplitProblem
+	  }
+	| {
+			readonly kind: "splitText"
+			readonly builder: string
+			readonly argument: string
+			readonly type: string
+	  }
+	| { readonly kind: "splitArgument"; readonly argument: string; readonly builder: string }
+	| { readonly kind: "separator"; readonly builder: string; readonly separator: string }
+	| { readonly kind: "undeclaredFunction"; readonly name: string }
+	| {
+			readonly kind: "functionArguments"
+			readonly fn: string
+			readonly declared: ReadonlyArray<string>
+			readonly missing: ReadonlyArray<string>
+			readonly stray: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "argumentType"
+			readonly type: string
+			readonly argument: string
+			readonly bound: string
+	  }
+	| { readonly kind: "argumentValue"; readonly type: string; readonly argument: string }
+	| { readonly kind: "relationParamTerm"; readonly param: string }
+	| {
+			readonly kind: "relationParamHeading"
+			readonly relation: string
+			readonly relationKind: string
+	  }
+	| { readonly kind: "operands"; readonly mismatch: OperandMismatch }
+	| { readonly kind: "rangeLiteral" }
+	| { readonly kind: "rangeTerm"; readonly type: string }
+	| { readonly kind: "allenMask"; readonly most: number }
+	| { readonly kind: "emptyAllenMask" }
+	| { readonly kind: "pointInLiteral" }
+	| { readonly kind: "headLiteral" }
+	| { readonly kind: "notParent"; readonly column: string }
+	| { readonly kind: "paramRead"; readonly param: string }
+	| {
+			readonly kind: "bindMapGuarantee"
+			readonly variable: string
+			readonly type: string
+			readonly column: string
+			readonly columnType: string
+	  }
+	| {
+			readonly kind: "variableTypes"
+			readonly variable: string
+			readonly type: string
+			readonly column: string
+			readonly columnType: string
+	  }
+	| { readonly kind: "bindMap"; readonly order: BindMapOrder }
+	| { readonly kind: "sourceColumn"; readonly column: string; readonly columns: SourceColumns }
+	| { readonly kind: "armConstants"; readonly constants: ReadonlyArray<string> }
+	| { readonly kind: "bindTerm"; readonly param: string; readonly term: string }
+	| { readonly kind: "negatedColumn"; readonly column: string }
+	| { readonly kind: "correlationKey"; readonly column: string }
+	| { readonly kind: "rangeArgument"; readonly fn: string; readonly type: string }
+	| { readonly kind: "rangeTypes"; readonly fn: string }
 
 /** A query's malformed description, as the checker's refusal names it. */
 const checkFaultText = (f: CheckFault): string => {
@@ -3454,13 +3701,137 @@ const checkFaultText = (f: CheckFault): string => {
 			return `one heading for relation parameter ${f.param}: every use declares the same heading`
 		case "uncheckedParam":
 			return `a use of parameter ${f.param}: the query names it where none of its uses is checked`
+		case "boundConstant":
+			return `a bound constant of ${f.type}, not ${f.stated}`
+		case "armTypes":
+			return `arms of one heading with one type per column; ${f.column} is ${f.types.join(" and ")}`
+		case "rangeEndpoints":
+			return "endpoints of one type for range"
+		case "takeBound":
+			return `a positive integer bound for take, at most ${f.most}`
+		case "channelParam":
+			return `parameter ${f.param} bound to a column: a channel is read as the column its import binds it to`
+		case "orderedPage":
+			return "an Ordered query for a page: page reads the completed order of an orderBy"
+		case "orderedTake":
+			return "take over an Ordered query"
+		case "orderColumn":
+			return `an order column of the query's heading, over a union one common to every arm; ${f.column} is not one`
+		case "sharedColumnTypes":
+			return `arms of one query with one type per column they share; ${f.column} is ${f.first} and ${f.second}`
+		case "attachmentName":
+			return `an attachment name distinct from the parent's columns; ${f.name} is a column`
+		case "attachedTwice":
+			return `one attachment per name; ${f.name} is attached twice`
+		case "parentColumn":
+			return `a parent variable of the parent's heading; ${f.column} is not a column of it`
+		case "parentPerKey":
+			return `one parent variable per head key; ${f.name} delivers two`
+		case "importParam":
+			return `a bind map that binds parameter ${f.param}: an imported query's parameters are bound completely with bind`
+		case "scalarParamRows":
+			return `a term for parameter ${f.param}, which is used as a scalar; the import binds it to the rows of a query`
+		case "unwrittenDelta":
+			return `a delta of an ordinary, stored derived or world relation; ${f.relation} is ${f.relationKind}, which nothing writes`
+		case "variantArm":
+			return `an arm ${f.handle} of a variant for V.arm`
+		case "fieldlessArm":
+			return `an arm with a field for V.arm; arm ${f.handle} holds none: compare its tag instead, V.tag`
+		case "seriesEnd":
+			return `an integer for r.series' ${f.end} end, an int2, int4, int8 or exact integer term; it is ${f.type}`
+		case "rowsFunction":
+			return `a declared function that returns rows as a source; ${f.fn} returns ${f.returns}`
+		case "nestedRows":
+			return `a declared function whose rows a query reads, of values alone; a field of ${f.fn}'s rows holds rows or a row, which another function's body reads`
+		case "rowFunction":
+			return `a declared function that returns one row, whose fields a query reads; ${f.fn} returns ${f.returns}`
+		case "volatileRow":
+			return `an immutable or stable function, whose one evaluation at its arguments every read of its row's fields shares; ${f.fn} is volatile`
+		case "rowField":
+			return `a field of ${f.fn}'s row that holds rows of values alone; ${f.holds.kind === "missing" ? `its row has no field ${f.field}` : `${f.field} holds ${f.holds.type}, which another function's body reads`}`
+		case "valueArgument":
+			return `a value for argument ${f.argument}, not rows`
+		case "rowsArgument":
+			return `rows for argument ${f.argument}, not a value`
+		case "nestedArgument":
+			return `an argument a query passes, a value or rows of values alone; ${f.fn} takes ${f.type} at ${f.argument}, of a heading a query builds no rows of, which another function's body passes`
+		case "argumentColumn":
+			return `a query delivering ${f.column} of ${f.type} for argument ${f.argument}; it ${f.delivered.kind === "missing" ? "delivers no such column" : `delivers ${f.delivered.type}`}`
+		case "splitArguments":
+			return `the arguments of ${f.builder}, ${f.names.join(", ")}; ${f.problem.kind === "missing" ? `${f.problem.argument} is missing` : `${f.problem.stray.join(", ")} ${f.problem.stray.length === 1 ? "is" : "are"} none of them`}`
+		case "splitText":
+			return `a text for ${f.builder}'s ${f.argument}; the term given it is ${f.type}`
+		case "splitArgument":
+			return `the argument ${f.argument} of ${f.builder}`
+		case "separator":
+			return `a separator of ${f.builder}, one Unicode scalar value but U+0000; ${JSON.stringify(f.separator)} is not one`
+		case "undeclaredFunction":
+			return `a declared function of the schema; ${f.name} is none`
+		case "functionArguments":
+			return `the arguments of function ${f.fn}, ${f.declared.length === 0 ? "none" : f.declared.join(", ")}; ${[...f.missing.map((a) => `${a} is missing`), ...f.stray.map((a) => `${a} is none of them`)].join(", ")}`
+		case "argumentType":
+			return `a value of ${f.type} for argument ${f.argument}; the variable bound to it is ${f.bound}`
+		case "argumentValue":
+			return `a value of ${f.type} for argument ${f.argument}, not the rows of a query`
+		case "relationParamTerm":
+			return `relation parameter ${f.param} bound to a relation-valued term: the importer's relation parameter, or the rows of a query`
+		case "relationParamHeading":
+			return `a relation parameter typed by an ordinary relation's heading; ${f.relation} is ${f.relationKind}`
+		case "operands":
+			return `operands of one type: ${operandMismatchText(f.mismatch)}`
+		case "rangeLiteral":
+			return "a range term here; a literal takes the type of the term it meets"
+		case "rangeTerm":
+			return `a range term, not ${f.type}`
+		case "allenMask":
+			return `an Allen mask in 1..${f.most}`
+		case "emptyAllenMask":
+			return "a nonempty Allen mask"
+		case "pointInLiteral":
+			return "a term on one side of pointIn; a literal takes the type of the term it meets"
+		case "headLiteral":
+			return "a head literal whose type something fixes: an integer, a bigint, a Numeric, a Money, a boolean or a string, or a typed Type.literal"
+		case "notParent":
+			return `a parent variable inside an attachment; ${f.column} is not one`
+		case "paramRead":
+			return `parameter ${f.param} read in this rule`
+		case "bindMapGuarantee":
+			return `variable ${f.variable} of ${f.type}, read by a bind map before this match binds it to ${f.column} of ${f.columnType}, which ${f.type} does not guarantee: bind it at ${f.columnType} in a match the bind map does not read`
+		case "variableTypes":
+			return `a variable bound to columns of one type: ${f.variable} is ${f.type}, ${f.column} is ${f.columnType}`
+		case "bindMap":
+			return bindMapOrderText(f.order)
+		case "sourceColumn":
+			return f.columns.kind === "union"
+				? `a column every arm of the union delivers, or the discriminant (${f.columns.discriminant.join(", ")}) bound to select arms that deliver ${f.column}`
+				: `a column of the source's heading (${f.columns.heading.join(", ")}), not ${f.column}`
+		case "armConstants":
+			return `constants some arm of the source delivers; no arm of the source delivers the bound constants (${f.constants.join(", ")})`
+		case "bindTerm":
+			return `a bind term that is a parameter, an in-scope variable or a typed constant for parameter ${f.param}, not a ${f.term} expression`
+		case "negatedColumn":
+			return `a column of the negated source, not ${f.column}`
+		case "correlationKey":
+			return `a head key distinct from the attachment's correlation column ${f.column}`
+		case "rangeArgument":
+			return `a range argument for ${f.fn}, not ${f.type}`
+		case "rangeTypes":
+			return `ranges of one type for ${f.fn}`
 	}
 }
 
 /**
  * What the checker does not admit (UnsupportedCapability `check`), each with the facts its sentence names:
  * - `storedParam`, `searchParam`: the parameter `param` of `type`, stored only or a search document;
- * - `storedRelationField`: the relation parameter `param`'s field `field` of `type`, stored only.
+ * - `storedRelationField`: the relation parameter `param`'s field `field` of `type`, stored only;
+ * - `noEquality`: `column` of `type`, which has no equality, compared (ComparedBy);
+ * - `aggregateBesideProducer`, `producers`, `widening`, `overCarriers`, `sha256Text`: a head or operation the checker
+ *   has no node for;
+ * - `attachedUnion`, `unionArm`, `sharedArmAttachment`, `attachmentColumnType`, `outerTakeBound`: a union's arm,
+ *   attachment or take the delivery does not carry;
+ * - `seriesFilter`, `existenceHere`, `existenceRegion`, `headNegation`: a series, existence or negation where it is
+ *   not read;
+ * - `resolvedWithin`: r.resolvedWithin whose target's operands bound it at `bound`, past `limit`.
  */
 export type CheckGap =
 	| { readonly kind: "storedParam"; readonly param: string; readonly type: string }
@@ -3471,6 +3842,27 @@ export type CheckGap =
 			readonly field: string
 			readonly type: string
 	  }
+	| {
+			readonly kind: "noEquality"
+			readonly column: string
+			readonly type: string
+			readonly comparedBy: ComparedBy
+	  }
+	| { readonly kind: "aggregateBesideProducer" }
+	| { readonly kind: "producers" }
+	| { readonly kind: "widening"; readonly from: string; readonly to: string }
+	| { readonly kind: "attachedUnion" }
+	| { readonly kind: "outerTakeBound" }
+	| { readonly kind: "unionArm" }
+	| { readonly kind: "sharedArmAttachment" }
+	| { readonly kind: "attachmentColumnType"; readonly column: string }
+	| { readonly kind: "seriesFilter" }
+	| { readonly kind: "resolvedWithin"; readonly limit: number; readonly bound: ConcatBound }
+	| { readonly kind: "sha256Text" }
+	| { readonly kind: "overCarriers"; readonly fn: string; readonly carriers: ReadonlyArray<string> }
+	| { readonly kind: "existenceHere" }
+	| { readonly kind: "existenceRegion" }
+	| { readonly kind: "headNegation" }
 
 /** What the checker does not admit, as its refusal names it. */
 const checkGapText = (g: CheckGap): string => {
@@ -3481,6 +3873,38 @@ const checkGapText = (g: CheckGap): string => {
 			return `textSearch: parameter ${g.param} of ${g.type}, a search document, which PostgreSQL alone makes, a field holds and no parameter carries`
 		case "storedRelationField":
 			return `storage: relation parameter ${g.param}'s field ${g.field} of ${g.type}, which is stored only and never a parameter`
+		case "noEquality":
+			return `equality: column ${g.column} is ${g.type}, which has no equality: ${comparedByText(g.comparedBy)}`
+		case "aggregateBesideProducer":
+			return "aggregate and range producer in one head: a producer yields facts per binding, an aggregate folds them"
+		case "producers":
+			return "one range producer per head"
+		case "widening":
+			return `a widening of ${g.from} into ${g.to}`
+		case "attachedUnion":
+			return "an attached union of several headings: one attachment delivers one heading"
+		case "outerTakeBound":
+			return "take bound: a bound per outer variable; take's bound is a positive literal or a parameter"
+		case "unionArm":
+			return "an arm over a union of several headings: only a query's result delivers each heading group, and an arm would deliver the columns they share alone"
+		case "sharedArmAttachment":
+			return "attachment on an arm of a union whose heading several arms share: a fact can come from several arms, so which arm's attachment it carries is undetermined"
+		case "attachmentColumnType":
+			return `union arm with an attachment whose column ${g.column} differs in refinement or typmod from the other arms'; cast it to one type with Type.cast`
+		case "seriesFilter":
+			return "r.series as a relational filter's source: a series is a match of its rule, its element between its ends; compare a value with the ends instead"
+		case "resolvedWithin":
+			return `r.resolvedWithin over a base and a reference whose patterns bound the target within ${g.limit} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${g.bound.kind === "unbounded" ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${g.bound.bytes} bytes`}, so bound them`
+		case "sha256Text":
+			return "sha256 over text"
+		case "overCarriers":
+			return `${g.fn} over ${g.carriers.join(", ")}`
+		case "existenceHere":
+			return "an existence or a negation here: each is read in a rule's filter, at any depth of it, or in a head term's value"
+		case "existenceRegion":
+			return "an existence whose source reads the rule's region beyond the columns it binds"
+		case "headNegation":
+			return "r.not as a head term: relational negation is a rule-level filter"
 	}
 }
 

@@ -6,7 +6,7 @@ import { completeStated } from "#compiler/check/complete.ts"
 import type { CheckedNodeSpec, ScopedServices, StageScope } from "#compiler/check/context.ts"
 import { type Declared, DeclarationTable } from "#compiler/check/declarations.ts"
 import { only } from "#compiler/check/defined.ts"
-import { refuseCheck } from "#compiler/check/fail.ts"
+import { refuseCheck, refuseCheckGap } from "#compiler/check/fail.ts"
 import {
 	declaredKeys,
 	deliversNonIdentity,
@@ -69,10 +69,10 @@ import {
 	canonicalEquals,
 	canonicalTextOf,
 	catchRefusal,
-	refuse,
 	refuseWith,
 	unwrap
 } from "#compiler/core/canonical.ts"
+import type { ComparedBy, SplitProblem } from "#compiler/core/causes.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type FieldName, grizzleFieldName, statedFieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, ParamId, VarId } from "#compiler/core/ids.ts"
@@ -509,11 +509,11 @@ const boundConstant = (
 	patterns: PatternAutomata
 ): ExprSpec => {
 	if (constant.stated.kind === "typed" && !compatible(constant.stated.type, type)) {
-		refuse(
-			"MalformedDescription",
-			constant.loc,
-			`a bound constant of ${typeLabel(type)}, not ${typeLabel(constant.stated.type)}`
-		)
+		refuseCheck(constant.loc, {
+			kind: "boundConstant",
+			type: typeLabel(type),
+			stated: typeLabel(constant.stated.type)
+		})
 	}
 	return literalSpec(schema.literal(constant.value, type, constant.loc, patterns, "stored"), type)
 }
@@ -892,13 +892,14 @@ const compareType = (t: ScalarType): ScalarType => {
  * The refusal of a column with no equality capability where a binding would compare it, saying `why`: a join, a
  * correlation and a constant each compare the column, which a stored-only type, as bytes is, never is.
  */
-const comparable = (column: HeadingColumn, why: string, loc: SourceLoc): void => {
+const comparable = (column: HeadingColumn, why: ComparedBy, loc: SourceLoc): void => {
 	if (!hasCapability(column.type, "equality")) {
-		refuse(
-			"UnsupportedOperation",
-			loc,
-			`equality: column ${column.name} is ${typeLabel(column.type)}, which has no equality: ${why}`
-		)
+		refuseCheckGap(loc, {
+			kind: "noEquality",
+			column: column.name,
+			type: typeLabel(column.type),
+			comparedBy: why
+		})
 	}
 }
 
@@ -984,11 +985,7 @@ const foldedOf = (
 	const [producer, ...more] = producers
 	if (isNonEmpty(aggregates)) {
 		if (producer !== undefined) {
-			refuse(
-				"UnsupportedOperation",
-				at,
-				"aggregate and range producer in one head: a producer yields facts per binding, an aggregate folds them"
-			)
+			refuseCheckGap(at, { kind: "aggregateBesideProducer" })
 		}
 		return { kind: "aggregates", aggregates }
 	}
@@ -996,7 +993,7 @@ const foldedOf = (
 		return undefined
 	}
 	if (more.length > 0) {
-		refuse("UnsupportedOperation", at, "one range producer per head")
+		refuseCheckGap(at, { kind: "producers" })
 	}
 	return { kind: "producer", producer }
 }
@@ -1053,7 +1050,7 @@ const byName: Comparator<{ readonly name: string }> = mapInput(
 /** The one widening (types.ts widening) of a value of `from` into `to`, refused where `to` widens none of it. */
 const widened = (from: ScalarType, to: ScalarType, loc: SourceLoc): DefinedOp =>
 	widening(from, to) ??
-	refuse("UnsupportedOperation", loc, `a widening of ${typeLabel(from)} into ${typeLabel(to)}`)
+	refuseCheckGap(loc, { kind: "widening", from: typeLabel(from), to: typeLabel(to) })
 
 const sameTypes = (types: NonEmptyReadonlyArray<ScalarType>): boolean =>
 	types.every((t) => sameScalarType(t, types[0]))
@@ -1072,11 +1069,7 @@ const groupColumnType = (
 	patterns: PatternDfas
 ): ScalarType =>
 	agreedType(types, patterns) ??
-	refuse(
-		"MalformedDescription",
-		loc,
-		`arms of one heading with one type per column; ${column.name} is ${types.map(typeLabel).join(" and ")}`
-	)
+	refuseCheck(loc, { kind: "armTypes", column: column.name, types: types.map(typeLabel) })
 
 /** The type arms agree on: the one they share, or the guarantees common to them; none when they are incompatible. */
 const agreedType = (
@@ -1137,15 +1130,13 @@ const rangeFromEnds = (
 	const last = unwrap(lowerTerm(args[1], env))
 	const ranged = unwrap(rangeType(first.nominal, undefined, childLoc(at, 0)))
 	if (!compatible(last.nominal, first.nominal)) {
-		return refuse("MalformedDescription", childLoc(at, 1), "endpoints of one type for range")
+		return refuseCheck(childLoc(at, 1), { kind: "rangeEndpoints" })
 	}
 	return {
 		call: { producer: producerKinds.range, args: [first.expr, last.expr] },
 		type: ranged
 	}
 }
-
-const int4TakeCapability = `a positive integer bound for take, at most ${int4Max}`
 
 /**
  * A take bound has one domain, int4's positive range, however it is spelled: a literal, or a parameter an import
@@ -1156,7 +1147,7 @@ const int4TakeCapability = `a positive integer bound for take, at most ${int4Max
  */
 const int4TakeBound = (k: bigint, loc: SourceLoc): TakeBound => {
 	if (k < 1n || k > BigInt(int4Max)) {
-		refuse("MalformedDescription", loc, int4TakeCapability)
+		refuseCheck(loc, { kind: "takeBound", most: int4Max })
 	}
 	return { kind: "literal", k }
 }
@@ -1549,11 +1540,7 @@ export class Checker {
 	 */
 	paramType(param: ParamExpr, loc: SourceLoc): ScalarType {
 		if (param.type.kind === "channel") {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`parameter ${param.cell.name} bound to a column: a channel is read as the column its import binds it to`
-			)
+			return refuseCheck(loc, { kind: "channelParam", param: param.cell.name })
 		}
 		return this.fieldType(param.type, loc)
 	}
@@ -1594,11 +1581,7 @@ export class Checker {
 	root(desc: ResolvedQuery, loc: SourceLoc): LogicalQuery["dag"] {
 		const role = this.options.role
 		if (role.kind === "page" && desc.stage.kind !== "order") {
-			refuse(
-				"MalformedDescription",
-				loc,
-				"an Ordered query for a page: page reads the completed order of an orderBy"
-			)
+			refuseCheck(loc, { kind: "orderedPage" })
 		}
 		const out = this.stage(desc.stage, this.ownScope(role))
 		const order = rootOrder(out.order, role, loc)
@@ -1643,11 +1626,7 @@ export class Checker {
 	#arrayOrder(orders: GroupOrders, loc: SourceLoc): CompletedOrder {
 		const [sole, ...more] = orders
 		if (more.length > 0) {
-			refuse(
-				"UnsupportedOperation",
-				loc,
-				"an attached union of several headings: one attachment delivers one heading"
-			)
+			refuseCheckGap(loc, { kind: "attachedUnion" })
 		}
 		return sole
 	}
@@ -1696,7 +1675,7 @@ export class Checker {
 			case "take": {
 				const input = this.stage(s.input, scope)
 				if (input.order.kind !== "ordered") {
-					return refuse("MalformedDescription", here, "take over an Ordered query")
+					return refuseCheck(here, { kind: "orderedTake" })
 				}
 				const stated = input.order.stated
 				return {
@@ -1745,11 +1724,7 @@ export class Checker {
 		const stated = statedKeys(order)
 		for (const [i, o] of stated.entries()) {
 			if (!hasColumn(heading, o.column)) {
-				refuse(
-					"MalformedDescription",
-					childLoc(order.at, i),
-					`an order column of the query's heading, over a union one common to every arm; ${o.column} is not one`
-				)
+				refuseCheck(childLoc(order.at, i), { kind: "orderColumn", column: o.column })
 			}
 		}
 		const named = new Set(stated.map((o) => o.column))
@@ -1830,14 +1805,10 @@ export class Checker {
 				if (typeof v === "number" && Number.isSafeInteger(v)) {
 					return int4TakeBound(BigInt(v), resolved.loc)
 				}
-				return refuse("MalformedDescription", resolved.loc, int4TakeCapability)
+				return refuseCheck(resolved.loc, { kind: "takeBound", most: int4Max })
 			}
 			case "column":
-				return refuse(
-					"UnsupportedOperation",
-					loc,
-					`take bound: a bound per outer variable; take's bound is a positive literal or a parameter`
-				)
+				return refuseCheckGap(loc, { kind: "outerTakeBound" })
 		}
 	}
 
@@ -1892,11 +1863,7 @@ export class Checker {
 	): RelNode {
 		for (const arm of arms) {
 			if (heterogeneousUnion(deliverySpine(arm)) !== undefined) {
-				refuse(
-					"UnsupportedOperation",
-					loc,
-					"an arm over a union of several headings: only a query's result delivers each heading group, and an arm would deliver the columns they share alone"
-				)
+				refuseCheckGap(loc, { kind: "unionArm" })
 			}
 		}
 		const [first, ...more] = arms
@@ -1913,11 +1880,7 @@ export class Checker {
 		}
 		for (const g of groups) {
 			if (g.arms.length > 1 && g.arms.some((a) => carried(a).size > 0)) {
-				refuse(
-					"UnsupportedOperation",
-					loc,
-					"attachment on an arm of a union whose heading several arms share: a fact can come from several arms, so which arm's attachment it carries is undetermined"
-				)
+				refuseCheckGap(loc, { kind: "sharedArmAttachment" })
 			}
 		}
 		const positions = this.#positions(arms)
@@ -1930,11 +1893,12 @@ export class Checker {
 				for (const [name, type] of g.target) {
 					const known = earlier.target.get(name)
 					if (known !== undefined && !compatible(known, type)) {
-						refuse(
-							"MalformedDescription",
-							loc,
-							`arms of one query with one type per column they share; ${name} is ${typeLabel(known)} and ${typeLabel(type)}`
-						)
+						refuseCheck(loc, {
+							kind: "sharedColumnTypes",
+							column: name,
+							first: typeLabel(known),
+							second: typeLabel(type)
+						})
 					}
 				}
 			}
@@ -2157,11 +2121,7 @@ export class Checker {
 			return arm
 		}
 		if (carried.size > 0) {
-			refuse(
-				"UnsupportedOperation",
-				loc,
-				`union arm with an attachment whose column ${changed.name} differs in refinement or typmod from the other arms'; cast it to one type with Type.cast`
-			)
+			refuseCheckGap(loc, { kind: "attachmentColumnType", column: changed.name })
 		}
 		const literals = this.#literals.get(arm) ?? new Map<FieldName, HeadLiteral>()
 		const kept = new Map<FieldName, HeadLiteral>()
@@ -2236,23 +2196,15 @@ export class Checker {
 		}
 		const heading = parent.heading
 		if (hasColumn(heading, attachment)) {
-			refuse(
-				"MalformedDescription",
-				loc,
-				`an attachment name distinct from the parent's columns; ${desc.name} is a column`
-			)
+			refuseCheck(loc, { kind: "attachmentName", name: desc.name })
 		}
 		if (carried.has(attachment)) {
-			refuse("MalformedDescription", loc, `one attachment per name; ${desc.name} is attached twice`)
+			refuseCheck(loc, { kind: "attachedTwice", name: desc.name })
 		}
 		const use = parentUse(desc.child)
 		for (const p of use.columns) {
 			if (!hasColumn(heading, p)) {
-				refuse(
-					"MalformedDescription",
-					loc,
-					`a parent variable of the parent's heading; ${p} is not a column of it`
-				)
+				refuseCheck(loc, { kind: "parentColumn", column: p })
 			}
 		}
 		/**
@@ -2284,11 +2236,7 @@ export class Checker {
 			const alias = use.headAlias.get(c.name)
 			const name = alias ?? freshColumnName(use, use.firstBound.get(c.name) ?? c.name, taken)
 			if (alias !== undefined && taken.has(name)) {
-				refuse(
-					"MalformedDescription",
-					loc,
-					`one parent variable per head key; ${name} delivers two`
-				)
+				refuseCheck(loc, { kind: "parentPerKey", name })
 			}
 			taken.add(name)
 			columns.push({ parent: c.name, name, type: c.type })
@@ -2388,11 +2336,7 @@ export class Checker {
 		}
 		const bound = params.values.get(cell.name)
 		if (bound === undefined) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`a bind map that binds parameter ${cell.name}: an imported query's parameters are bound completely with bind`
-			)
+			return refuseCheck(loc, { kind: "importParam", param: cell.name })
 		}
 		params.used.add(cell.name)
 		return bound
@@ -2402,11 +2346,7 @@ export class Checker {
 	#resolveParam(cell: ParamCell, scope: Scope, loc: SourceLoc): ScalarBinding {
 		const bound = this.#bound(cell, scope, loc)
 		return bound.kind === "rows"
-			? refuse(
-					"MalformedDescription",
-					loc,
-					`a term for parameter ${cell.name}, which is used as a scalar; the import binds it to the rows of a query`
-				)
+			? refuseCheck(loc, { kind: "scalarParamRows", param: cell.name })
 			: bound
 	}
 
@@ -2517,11 +2457,11 @@ export class Checker {
 					)
 				}
 				if (info.kind !== "relation") {
-					return refuse(
-						"MalformedDescription",
-						loc,
-						`a delta of an ordinary, stored derived or world relation; ${info.name} is ${info.kind}, which nothing writes`
-					)
+					return refuseCheck(loc, {
+						kind: "unwrittenDelta",
+						relation: info.name,
+						relationKind: info.kind
+					})
 				}
 				return this.node(
 					{
@@ -2543,11 +2483,7 @@ export class Checker {
 			case "split":
 				return this.#splitSource(src, loc, bind, lower)
 			case "series":
-				return refuse(
-					"UnsupportedOperation",
-					loc,
-					"r.series as a relational filter's source: a series is a match of its rule, its element between its ends; compare a value with the ends instead"
-				)
+				return refuseCheckGap(loc, { kind: "seriesFilter" })
 			case "arm":
 				return this.#armSource(src, loc, bind)
 		}
@@ -2568,15 +2504,11 @@ export class Checker {
 		const base = baseOf(type)
 		const arm = base.carrier === "variant" ? armAt(base.variant, src.handle) : undefined
 		if (arm === undefined) {
-			return refuse("MalformedDescription", loc, `an arm ${src.handle} of a variant for V.arm`)
+			return refuseCheck(loc, { kind: "variantArm", handle: src.handle })
 		}
 		const [first, ...rest] = arm.fields
 		if (first === undefined) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`an arm with a field for V.arm; arm ${src.handle} holds none: compare its tag instead, V.tag`
-			)
+			return refuseCheck(loc, { kind: "fieldlessArm", handle: src.handle })
 		}
 		const at = childLoc(loc, armArgument)
 		const value = bind(src.value, armArgument, at)
@@ -2616,11 +2548,7 @@ export class Checker {
 			const at = childLoc(loc, name)
 			const term = lower(e, at)
 			if (!seriesCarriers.has(baseOf(term.nominal).carrier)) {
-				return refuse(
-					"MalformedDescription",
-					at,
-					`an integer for r.series' ${name} end, an int2, int4, int8 or exact integer term; it is ${typeLabel(term.nominal)}`
-				)
+				return refuseCheck(at, { kind: "seriesEnd", end: name, type: typeLabel(term.nominal) })
 			}
 			return term
 		}
@@ -2668,19 +2596,15 @@ export class Checker {
 		const fn = this.#declaredFunction(src.function, loc)
 		const returns = fn.desc.returns
 		if (returns.kind !== "rows") {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`a declared function that returns rows as a source; ${fn.name} returns ${functionTypeLabel(returns)}`
-			)
+			return refuseCheck(loc, {
+				kind: "rowsFunction",
+				fn: fn.name,
+				returns: functionTypeLabel(returns)
+			})
 		}
 		const returned = valueHeading(returns.heading)
 		if (returned === undefined) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`a declared function whose rows a query reads, of values alone; a field of ${fn.name}'s rows holds rows or a row, which another function's body reads`
-			)
+			return refuseCheck(loc, { kind: "nestedRows", fn: fn.name })
 		}
 		const called = this.#callArgs(fn, src.args, loc, bind)
 		const build = (args: ReadonlyArray<CallArg<LiveRefs>>): RelNode =>
@@ -2717,27 +2641,27 @@ export class Checker {
 		const fn = this.#declaredFunction(src.function, loc)
 		const returns = fn.desc.returns
 		if (returns.kind !== "row") {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`a declared function that returns one row, whose fields a query reads; ${fn.name} returns ${functionTypeLabel(returns)}`
-			)
+			return refuseCheck(loc, {
+				kind: "rowFunction",
+				fn: fn.name,
+				returns: functionTypeLabel(returns)
+			})
 		}
 		if (fn.desc.volatility === "volatile") {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`an immutable or stable function, whose one evaluation at its arguments every read of its row's fields shares; ${fn.name} is volatile`
-			)
+			return refuseCheck(loc, { kind: "volatileRow", fn: fn.name })
 		}
 		const field = returns.heading.find((f) => f.name === src.field)
 		const read = field?.type.kind === "rows" ? valueHeading(field.type.heading) : undefined
 		if (read === undefined) {
-			return refuse(
-				"MalformedDescription",
-				childLoc(loc, "field"),
-				`a field of ${fn.name}'s row that holds rows of values alone; ${field === undefined ? `its row has no field ${src.field}` : `${src.field} holds ${functionTypeLabel(field.type)}, which another function's body reads`}`
-			)
+			return refuseCheck(childLoc(loc, "field"), {
+				kind: "rowField",
+				fn: fn.name,
+				field: src.field,
+				holds:
+					field === undefined
+						? { kind: "missing" }
+						: { kind: "delivers", type: functionTypeLabel(field.type) }
+			})
 		}
 		return this.#closedCall(
 			["callField", fn.name, src.field],
@@ -2791,11 +2715,7 @@ export class Checker {
 			const arg = defined(given[declared.name], "an argument #callArguments found")
 			if (declared.type.kind === "value") {
 				if (arg.kind === "rows") {
-					return refuse(
-						"MalformedDescription",
-						at,
-						`a value for argument ${declared.name}, not rows`
-					)
+					return refuseCheck(at, { kind: "valueArgument", argument: declared.name })
 				}
 				const type = this.fieldType(declared.type.type, at)
 				const value = bind(arg, declared.name, at)
@@ -2808,16 +2728,17 @@ export class Checker {
 				}
 			}
 			if (arg.kind !== "rows") {
-				return refuse("MalformedDescription", at, `rows for argument ${declared.name}, not a value`)
+				return refuseCheck(at, { kind: "rowsArgument", argument: declared.name })
 			}
 			const heading =
 				declared.type.kind === "rows" ? valueHeading(declared.type.heading) : undefined
 			if (heading === undefined) {
-				return refuse(
-					"MalformedDescription",
-					at,
-					`an argument a query passes, a value or rows of values alone; ${fn.name} takes ${functionTypeLabel(declared.type)} at ${declared.name}, of a heading a query builds no rows of, which another function's body passes`
-				)
+				return refuseCheck(at, {
+					kind: "nestedArgument",
+					fn: fn.name,
+					type: functionTypeLabel(declared.type),
+					argument: declared.name
+				})
 			}
 			const values = this.boundValues(arg, at, bind)
 			const term = importedTerm(this.options.session, arg.query, values)
@@ -2827,11 +2748,16 @@ export class Checker {
 				const type = this.fieldType(f.type, childLoc(at, f.name))
 				const delivered = columnOf(rows.heading, statedFieldName(f.name))
 				if (delivered === undefined || !compatible(delivered.type, type)) {
-					refuse(
-						"MalformedDescription",
-						childLoc(at, f.name),
-						`a query delivering ${f.name} of ${typeLabel(type)} for argument ${declared.name}; it ${delivered === undefined ? "delivers no such column" : `delivers ${typeLabel(delivered.type)}`}`
-					)
+					refuseCheck(childLoc(at, f.name), {
+						kind: "argumentColumn",
+						column: f.name,
+						type: typeLabel(type),
+						argument: declared.name,
+						delivered:
+							delivered === undefined
+								? { kind: "missing" }
+								: { kind: "delivers", type: typeLabel(delivered.type) }
+					})
 				}
 				return { name: statedFieldName(f.name), type }
 			})
@@ -2869,20 +2795,16 @@ export class Checker {
 	): RelNode {
 		const builder = splitBuilders[src.split.kind]
 		const names: NonEmptyReadonlyArray<string> = splitArguments[src.split.kind]
-		const named = (problem: string): never =>
-			refuse(
-				"MalformedDescription",
-				childLoc(loc, "args"),
-				`the arguments of ${builder}, ${names.join(", ")}; ${problem}`
-			)
+		const named = (problem: SplitProblem): never =>
+			refuseCheck(childLoc(loc, "args"), { kind: "splitArguments", builder, names, problem })
 		const stray = Object.keys(src.args).filter((name) => !names.includes(name))
 		if (stray.length > 0) {
-			named(`${stray.join(", ")} ${stray.length === 1 ? "is" : "are"} none of them`)
+			named({ kind: "stray", stray })
 		}
 		const args = mapNonEmpty(names, (name) => {
 			const at = childLoc(loc, name)
 			const { expr, type } = this.#splitArgument(
-				src.args[name] ?? named(`${name} is missing`),
+				src.args[name] ?? named({ kind: "missing", argument: name }),
 				name,
 				at,
 				bind,
@@ -2890,11 +2812,7 @@ export class Checker {
 			)
 			const text =
 				textOf(type) ??
-				refuse(
-					"MalformedDescription",
-					at,
-					`a text for ${builder}'s ${name}; the term given it is ${typeLabel(type)}`
-				)
+				refuseCheck(at, { kind: "splitText", builder, argument: name, type: typeLabel(type) })
 			const arg: CallArg<LiveRefs> = { kind: "value", name, expr, type }
 			return { arg, text }
 		})
@@ -2907,7 +2825,7 @@ export class Checker {
 					src.split,
 					(name) =>
 						args.find((a) => a.arg.name === name)?.text ??
-						refuse("MalformedDescription", loc, `the argument ${name} of ${builder}`),
+						refuseCheck(loc, { kind: "splitArgument", argument: name, builder }),
 					loc
 				)
 			},
@@ -3074,11 +2992,11 @@ export class Checker {
 	#separator(split: Extract<TextSplit, { readonly separator: string }>, loc: SourceLoc): number {
 		return (
 			separatorPoint(split.separator) ??
-			refuse(
-				"MalformedDescription",
-				childLoc(loc, "separator"),
-				`a separator of ${splitBuilders[split.kind]}, one Unicode scalar value but U+0000; ${JSON.stringify(split.separator)} is not one`
-			)
+			refuseCheck(childLoc(loc, "separator"), {
+				kind: "separator",
+				builder: splitBuilders[split.kind],
+				separator: split.separator
+			})
 		)
 	}
 
@@ -3096,11 +3014,11 @@ export class Checker {
 				? undefined
 				: base + reference + mergedSlashBytes
 		if (bytes === undefined || bytes > byteaMaxLength) {
-			return refuse(
-				"UnsupportedOperation",
-				loc,
-				`r.resolvedWithin over a base and a reference whose patterns bound the target within ${byteaMaxLength} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${bytes} bytes`}, so bound them`
-			)
+			return refuseCheckGap(loc, {
+				kind: "resolvedWithin",
+				limit: byteaMaxLength,
+				bound: bytes === undefined ? { kind: "unbounded" } : { kind: "bounded", bytes }
+			})
 		}
 		const language = languageWithin(unwrap(this.patterns.language([wildcardPattern])), bytes)
 		return this.schema.queryFieldType(
@@ -3153,8 +3071,7 @@ export class Checker {
 	/** The declared function a call names, refused where no level of the schema declares one of that name. */
 	#declaredFunction(name: string, loc: SourceLoc): OwnedFunction {
 		return (
-			this.schema.owned.functions[name] ??
-			refuse("MalformedDescription", loc, `a declared function of the schema; ${name} is none`)
+			this.schema.owned.functions[name] ?? refuseCheck(loc, { kind: "undeclaredFunction", name })
 		)
 	}
 
@@ -3164,11 +3081,13 @@ export class Checker {
 		const missing = declared.filter((a) => !named.includes(a))
 		const stray = named.filter((a) => !declared.includes(a))
 		if (missing.length > 0 || stray.length > 0) {
-			refuse(
-				"MalformedDescription",
-				childLoc(loc, "args"),
-				`the arguments of function ${fn.name}, ${declared.length === 0 ? "none" : declared.join(", ")}; ${[...missing.map((a) => `${a} is missing`), ...stray.map((a) => `${a} is none of them`)].join(", ")}`
-			)
+			refuseCheck(childLoc(loc, "args"), {
+				kind: "functionArguments",
+				fn: fn.name,
+				declared,
+				missing,
+				stray
+			})
 		}
 	}
 
@@ -3181,11 +3100,12 @@ export class Checker {
 		switch (value.kind) {
 			case "column":
 				if (!compatible(value.type, type)) {
-					refuse(
-						"MalformedDescription",
-						loc,
-						`a value of ${typeLabel(type)} for argument ${arg}; the variable bound to it is ${typeLabel(value.type)}`
-					)
+					refuseCheck(loc, {
+						kind: "argumentType",
+						type: typeLabel(type),
+						argument: arg,
+						bound: typeLabel(value.type)
+					})
 				}
 				return this.emit(storedColumn(value.node, value.name, value.type))
 			case "param":
@@ -3195,11 +3115,7 @@ export class Checker {
 			case "literal":
 				return this.emit(boundConstant(this.schema, value, type, this.patterns))
 			case "rows":
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`a value of ${typeLabel(type)} for argument ${arg}, not the rows of a query`
-				)
+				return refuseCheck(loc, { kind: "argumentValue", type: typeLabel(type), argument: arg })
 		}
 	}
 
@@ -3639,11 +3555,7 @@ export class Checker {
 				return this.#boundRows(src.cell.name, heading, resolved, loc)
 			case "literal":
 			case "column":
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`relation parameter ${src.cell.name} bound to a relation-valued term: the importer's relation parameter, or the rows of a query`
-				)
+				return refuseCheck(loc, { kind: "relationParamTerm", param: src.cell.name })
 		}
 	}
 
@@ -3731,11 +3643,11 @@ export class Checker {
 	#relationHeading(relation: string, loc: SourceLoc): Heading {
 		const info = this.schema.relation(relation, loc)
 		if (info.kind !== "relation") {
-			refuse(
-				"MalformedDescription",
-				loc,
-				`a relation parameter typed by an ordinary relation's heading; ${info.name} is ${info.kind}`
-			)
+			refuseCheck(loc, {
+				kind: "relationParamHeading",
+				relation: info.name,
+				relationKind: info.kind
+			})
 		}
 		return headingColumns(info.heading)
 	}
@@ -3816,11 +3728,15 @@ export class Checker {
 			}
 			const type = this.paramType(param, loc)
 			if (!compatible(c.type, type)) {
-				refuse(
-					"MalformedDescription",
-					loc,
-					`operands of one type: the variable bound to parameter ${cell.name} is ${typeLabel(c.type)}, declared ${typeLabel(type)}`
-				)
+				refuseCheck(loc, {
+					kind: "operands",
+					mismatch: {
+						kind: "boundParam",
+						param: cell.name,
+						bound: typeLabel(c.type),
+						declared: typeLabel(type)
+					}
+				})
 			}
 			return { spec, type, reading: statedReading }
 		}
@@ -3894,7 +3810,7 @@ export class Checker {
 		const op = overloadOf("sha256", ["text"])
 		const id = op === undefined ? undefined : definedIdOf(op)
 		return id === undefined
-			? refuse("UnsupportedOperation", loc, "sha256 over text")
+			? refuseCheckGap(loc, { kind: "sha256Text" })
 			: this.#opNode(id, [text], plainType("sha256"))
 	}
 
@@ -3938,7 +3854,7 @@ export class Checker {
 		const op = overloadOf(fn, carriers)
 		const id = op === undefined ? undefined : definedIdOf(op)
 		if (id === undefined) {
-			return refuse("UnsupportedOperation", loc, `${fn} over ${carriers.join(", ")}`)
+			return refuseCheckGap(loc, { kind: "overCarriers", fn, carriers })
 		}
 		return this.#opNode(id, args, bool)
 	}
@@ -3973,11 +3889,10 @@ export class Checker {
 			}
 			const t = unwrap(lower(d))
 			if (!compatible(t.nominal, against)) {
-				refuse(
-					"MalformedDescription",
-					at,
-					`operands of one type: ${typeLabel(against)} never meets ${typeLabel(t.nominal)}`
-				)
+				refuseCheck(at, {
+					kind: "operands",
+					mismatch: { kind: "never", against: typeLabel(against), type: typeLabel(t.nominal) }
+				})
 			}
 			return t.expr
 		}
@@ -3995,29 +3910,19 @@ export class Checker {
 			readonly carrier: RangeCarrier
 		} => {
 			if (isBareLiteral(d)) {
-				return refuse(
-					"MalformedDescription",
-					at,
-					"a range term here; a literal takes the type of the term it meets"
-				)
+				return refuseCheck(at, { kind: "rangeLiteral" })
 			}
 			const t = unwrap(lower(d))
 			const base = rangeOf(t.nominal)
 			if (base === undefined) {
-				return refuse("MalformedDescription", at, `a range term, not ${typeLabel(t.nominal)}`)
+				return refuseCheck(at, { kind: "rangeTerm", type: typeLabel(t.nominal) })
 			}
 			return { expr: t.expr, nominal: t.nominal, range: base.range, carrier: base.carrier }
 		}
 		/** The mark of the existence `e` reads, its mark join's column; refused where no mark join delivers one. */
 		const markOf = (e: RelationalFilter): ScalarExpr => {
 			const mark = marked(existenceOf(e))
-			return mark === undefined
-				? refuse(
-						"UnsupportedOperation",
-						loc,
-						"an existence or a negation here: each is read in a rule's filter, at any depth of it, or in a head term's value"
-					)
-				: this.emit(mark)
+			return mark === undefined ? refuseCheckGap(loc, { kind: "existenceHere" }) : this.emit(mark)
 		}
 		switch (desc.kind) {
 			case "absent":
@@ -4029,10 +3934,10 @@ export class Checker {
 				const right = operand(desc.right, left.nominal, childLoc(loc, "allen", "right"))
 				const mask = parseAllenMask(desc.mask)
 				if (mask === undefined) {
-					return refuse("MalformedDescription", loc, `an Allen mask in 1..${allenMaskMax}`)
+					return refuseCheck(loc, { kind: "allenMask", most: allenMaskMax })
 				}
 				if (mask === emptyAllenMask) {
-					return refuse("MalformedDescription", loc, "a nonempty Allen mask")
+					return refuseCheck(loc, { kind: "emptyAllenMask" })
 				}
 				return lowered(
 					allenExpr(mask, left.expr, right, left.carrier, bool, (spec) => this.emit(spec))
@@ -4052,11 +3957,7 @@ export class Checker {
 					)
 				}
 				if (isBareLiteral(desc.point)) {
-					return refuse(
-						"MalformedDescription",
-						childLoc(loc, "pointIn"),
-						"a term on one side of pointIn; a literal takes the type of the term it meets"
-					)
+					return refuseCheck(childLoc(loc, "pointIn"), { kind: "pointInLiteral" })
 				}
 				const point = unwrap(lower(desc.point))
 				const window = unwrap(
@@ -4092,11 +3993,7 @@ export class Checker {
 		}
 		const carrier = kind === undefined ? undefined : plain[kind]
 		if (carrier === undefined) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				"a head literal whose type something fixes: an integer, a bigint, a Numeric, a Money, a boolean or a string, or a typed Type.literal"
-			)
+			return refuseCheck(loc, { kind: "headLiteral" })
 		}
 		return plainType(carrier)
 	}
@@ -4410,11 +4307,7 @@ class RuleCheck {
 	#parentSlot(column: string, loc: SourceLoc): ParentSlot {
 		const slot = this.parents.get(column)
 		if (slot === undefined) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`a parent variable inside an attachment; ${column} is not one`
-			)
+			return refuseCheck(loc, { kind: "notParent", column })
 		}
 		return slot
 	}
@@ -4423,7 +4316,7 @@ class RuleCheck {
 	#paramSlot(cell: ParamCell, loc: SourceLoc): ParamSlot {
 		const slot = this.paramSlots.get(cell.name)
 		if (slot === undefined) {
-			return refuse("MalformedDescription", loc, `parameter ${cell.name} read in this rule`)
+			return refuseCheck(loc, { kind: "paramRead", param: cell.name })
 		}
 		return slot
 	}
@@ -4543,7 +4436,7 @@ class RuleCheck {
 	 * later one is a rebinding (#rebind).
 	 */
 	#bindParent(slot: ParentSlot, column: HeadingColumn, loc: SourceLoc): SlotBinding {
-		comparable(column, "no parent's column correlates with it", loc)
+		comparable(column, { kind: "correlation" }, loc)
 		const bound = this.#parentBindings.get(slot.id)
 		if (bound !== undefined) {
 			return this.#rebind(slot, bound, column, loc)
@@ -4563,17 +4456,19 @@ class RuleCheck {
 		column: HeadingColumn,
 		loc: SourceLoc
 	): SlotBinding {
-		comparable(column, `variable ${slot.name} binds it and no other column`, loc)
+		comparable(column, { kind: "join", variable: slot.name }, loc)
 		this.#compatibleBinding(slot, type, column, loc)
 		if (sameScalarType(type, column.type)) {
 			return { column: column.name, var: slot }
 		}
 		if (this.#settled.has(slot.id) && !guarantees(type, column.type, this.cx.patterns)) {
-			refuse(
-				"MalformedDescription",
-				loc,
-				`variable ${slot.name} of ${typeLabel(type)}, read by a bind map before this match binds it to ${column.name} of ${typeLabel(column.type)}, which ${typeLabel(type)} does not guarantee: bind it at ${typeLabel(column.type)} in a match the bind map does not read`
-			)
+			refuseCheck(loc, {
+				kind: "bindMapGuarantee",
+				variable: slot.name,
+				type: typeLabel(type),
+				column: column.name,
+				columnType: typeLabel(column.type)
+			})
 		}
 		const hidden = this.#hidden(column)
 		this.#equated.push({ left: slot, right: hidden })
@@ -4582,11 +4477,13 @@ class RuleCheck {
 
 	#compatibleBinding(slot: Slot, type: ScalarType, column: HeadingColumn, loc: SourceLoc): void {
 		if (!compatible(type, column.type)) {
-			refuse(
-				"MalformedDescription",
-				loc,
-				`a variable bound to columns of one type: ${slot.name} is ${typeLabel(type)}, ${column.name} is ${typeLabel(column.type)}`
-			)
+			refuseCheck(loc, {
+				kind: "variableTypes",
+				variable: slot.name,
+				type: typeLabel(type),
+				column: column.name,
+				columnType: typeLabel(column.type)
+			})
 		}
 	}
 
@@ -4754,13 +4651,12 @@ class RuleCheck {
 				const unbound = waiting(p).filter((x) =>
 					(this.#binders.get(x) ?? []).every((j) => j === p.index)
 				)
-				return refuse(
-					"MalformedDescription",
-					p.match.loc,
-					isNonEmpty(unbound)
-						? `a bind map reading variables some match binds; ${unbound.join(", ")} ${unbound.length === 1 ? "is" : "are"} bound by no match before a bind map reads ${unbound.length === 1 ? "it" : "them"}`
-						: `an order of the rule's matches in which a bind map reads each variable once a match binding it is resolved, and every other binding it that does not wait on the bind map in turn; ${waiting(p).join(", ")} ${waiting(p).length === 1 ? "waits" : "wait"} on matches that wait on it in turn`
-				)
+				return refuseCheck(p.match.loc, {
+					kind: "bindMap",
+					order: isNonEmpty(unbound)
+						? { kind: "unbound", unbound }
+						: { kind: "waiting", waiting: waiting(p) }
+				})
 			}
 			const ready = found
 			pending.splice(pending.indexOf(ready), 1)
@@ -4901,13 +4797,14 @@ class RuleCheck {
 		if (c === undefined) {
 			/** The matched union, or the union a matched take bounds. */
 			const union = this.cx.unionOf(source.kind === "Take" ? source.input : source)
-			return refuse(
-				"MalformedDescription",
-				loc,
-				union !== undefined && union.discriminant.length > 0
-					? `a column every arm of the union delivers, or the discriminant (${union.discriminant.join(", ")}) bound to select arms that deliver ${column}`
-					: `a column of the source's heading (${heading.map((h) => h.name).join(", ")}), not ${column}`
-			)
+			return refuseCheck(loc, {
+				kind: "sourceColumn",
+				column,
+				columns:
+					union !== undefined && union.discriminant.length > 0
+						? { kind: "union", discriminant: union.discriminant }
+						: { kind: "heading", heading: heading.map((h) => h.name) }
+			})
 		}
 		return c
 	}
@@ -5002,11 +4899,7 @@ class RuleCheck {
 			constants.every(({ column, value }) => this.#delivers(arm, column, value))
 		)
 		if (!isNonEmpty(selected)) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`constants some arm of the source delivers; no arm of the source delivers the bound constants (${constants.map((c) => c.column).join(", ")})`
-			)
+			return refuseCheck(loc, { kind: "armConstants", constants: constants.map((c) => c.column) })
 		}
 		return selected
 	}
@@ -5074,11 +4967,7 @@ class RuleCheck {
 		if (term.kind === "parent") {
 			const slot = this.parents.get(term.column)
 			if (slot === undefined) {
-				return refuse(
-					"MalformedDescription",
-					loc,
-					`a parent variable inside an attachment; ${term.column} is not one`
-				)
+				return refuseCheck(loc, { kind: "notParent", column: term.column })
 			}
 			return { kind: "column", ...slot.outer, node: slot.head }
 		}
@@ -5106,11 +4995,7 @@ class RuleCheck {
 				loc
 			}
 		}
-		return refuse(
-			"MalformedDescription",
-			loc,
-			`a bind term that is a parameter, an in-scope variable or a typed constant for parameter ${param}, not a ${term.kind} expression`
-		)
+		return refuseCheck(loc, { kind: "bindTerm", param, term: term.kind })
 	}
 
 	/** A slot as a bind value: its column of `node`, the rule's region or a node over it, at its type. */
@@ -5172,7 +5057,7 @@ class RuleCheck {
 	 * variables (#paramConstant).
 	 */
 	#constant(column: HeadingColumn, e: ResolvedExpr, loc: SourceLoc): ConstantPlacement {
-		comparable(column, "no constant, parameter or term fixes it", loc)
+		comparable(column, { kind: "constant" }, loc)
 		const baseMatches = (t: ScalarType) => sameScalarType(baseOf(column.type), baseOf(t))
 		if (e.kind === "literal" && e.type === undefined) {
 			const literal = this.cx.schema.literal(
@@ -5190,11 +5075,15 @@ class RuleCheck {
 		}
 		const term = unwrap(lowerTerm(e, this.env(this.region, loc)))
 		if (!meets(term.nominal, column.type)) {
-			refuse(
-				"MalformedDescription",
-				loc,
-				`operands of one type: ${column.name} is ${typeLabel(column.type)}, the binding ${typeLabel(term.nominal)}`
-			)
+			refuseCheck(loc, {
+				kind: "operands",
+				mismatch: {
+					kind: "binding",
+					column: column.name,
+					type: typeLabel(column.type),
+					binding: typeLabel(term.nominal)
+				}
+			})
 		}
 		return {
 			kind:
@@ -5220,11 +5109,16 @@ class RuleCheck {
 			case "param": {
 				const declared = this.cx.paramType(param, loc)
 				if (!meets(declared, column.type)) {
-					refuse(
-						"MalformedDescription",
-						loc,
-						`operands of one type: ${column.name} is ${typeLabel(column.type)}, parameter ${cell.name} ${typeLabel(declared)}`
-					)
+					refuseCheck(loc, {
+						kind: "operands",
+						mismatch: {
+							kind: "param",
+							column: column.name,
+							type: typeLabel(column.type),
+							param: cell.name,
+							declared: typeLabel(declared)
+						}
+					})
 				}
 				const bound = compareType(declared)
 				const id = this.cx.useParam(resolved.cell, declared, loc)
@@ -5240,11 +5134,16 @@ class RuleCheck {
 				}
 			case "column": {
 				if (!compatible(resolved.type, column.type)) {
-					refuse(
-						"MalformedDescription",
-						loc,
-						`operands of one type: the variable bound to parameter ${cell.name} is ${typeLabel(resolved.type)}, ${column.name} is ${typeLabel(column.type)}`
-					)
+					refuseCheck(loc, {
+						kind: "operands",
+						mismatch: {
+							kind: "boundColumn",
+							param: cell.name,
+							bound: typeLabel(resolved.type),
+							column: column.name,
+							type: typeLabel(column.type)
+						}
+					})
 				}
 				if (baseMatches(resolved.type)) {
 					return {
@@ -5752,11 +5651,7 @@ class RuleCheck {
 					left: node,
 					right:
 						semiJoinRight(builtSides, node, sides.right) ??
-						refuse(
-							"UnsupportedOperation",
-							loc,
-							"an existence whose source reads the rule's region beyond the columns it binds"
-						),
+						refuseCheckGap(loc, { kind: "existenceRegion" }),
 					on: sides.condition,
 					mark,
 					heading: [...node.heading, { name: mark, type: plainType("bool") }]
@@ -5792,11 +5687,7 @@ class RuleCheck {
 						left,
 						right:
 							semiJoinRight(builtSides, left, right) ??
-							refuse(
-								"UnsupportedOperation",
-								loc,
-								"an existence whose source reads the rule's region beyond the columns it binds"
-							),
+							refuseCheckGap(loc, { kind: "existenceRegion" }),
 						on: condition,
 						heading: left.heading
 					},
@@ -5940,7 +5831,7 @@ class RuleCheck {
 	): NegatedBinding {
 		const col = columnOf(heading, column)
 		if (col === undefined) {
-			return refuse("MalformedDescription", at, `a column of the negated source, not ${column}`)
+			return refuseCheck(at, { kind: "negatedColumn", column })
 		}
 		const correlation = correlate(column, e, at)
 		if (correlation !== undefined) {
@@ -5971,11 +5862,16 @@ class RuleCheck {
 		 */
 		const declared = this.cx.paramType(e, at)
 		if (!meets(declared, col.type) && !sameCarrier(declared, col.type)) {
-			refuse(
-				"MalformedDescription",
-				at,
-				`operands of one type: ${col.name} is ${typeLabel(col.type)}, parameter ${e.cell.name} ${typeLabel(declared)}`
-			)
+			refuseCheck(at, {
+				kind: "operands",
+				mismatch: {
+					kind: "param",
+					column: col.name,
+					type: typeLabel(col.type),
+					param: e.cell.name,
+					declared: typeLabel(declared)
+				}
+			})
 		}
 		const bound = compareType(declared)
 		const id = this.cx.useParam(resolved.cell, declared, at)
@@ -6000,11 +5896,16 @@ class RuleCheck {
 	): NegatedBinding {
 		const { region } = correlation
 		if (!sameCarrier(region.type, col.type)) {
-			refuse(
-				"MalformedDescription",
-				at,
-				`operands of one type: ${region.name} is ${typeLabel(region.type)}, ${col.name} is ${typeLabel(col.type)}`
-			)
+			refuseCheck(at, {
+				kind: "operands",
+				mismatch: {
+					kind: "columns",
+					region: region.name,
+					regionType: typeLabel(region.type),
+					column: col.name,
+					type: typeLabel(col.type)
+				}
+			})
 		}
 		return { kind: "correlated", column: col.name, type: col.type, left: correlation.on }
 	}
@@ -6028,11 +5929,10 @@ class RuleCheck {
 		}
 		const t = this.cx.fieldType(e.type, at)
 		if (!compatible(t, col.type)) {
-			refuse(
-				"MalformedDescription",
-				at,
-				`operands of one type: ${col.name} is ${typeLabel(col.type)}`
-			)
+			refuseCheck(at, {
+				kind: "operands",
+				mismatch: { kind: "column", column: col.name, type: typeLabel(col.type) }
+			})
 		}
 		return this.cx.emit(
 			literalSpec(this.cx.schema.literal(e.value, t, at, this.cx.patterns, "stored"), t)
@@ -6058,11 +5958,10 @@ class RuleCheck {
 	): NegatedBinding {
 		const term = unwrap(lowerTerm(e, this.env(left.id, at)))
 		if (!meets(term.nominal, col.type)) {
-			refuse(
-				"MalformedDescription",
-				at,
-				`operands of one type: ${col.name} is ${typeLabel(col.type)}`
-			)
+			refuseCheck(at, {
+				kind: "operands",
+				mismatch: { kind: "column", column: col.name, type: typeLabel(col.type) }
+			})
 		}
 		return term.expr.deps.nodes.includes(left.id)
 			? { kind: "computed", column, type: col.type, value: term.expr }
@@ -6107,11 +6006,7 @@ class RuleCheck {
 			return this.#paramTerm(h, loc, column, literal, parsed)
 		}
 		if (h.kind === "absent") {
-			return refuse(
-				"UnsupportedOperation",
-				loc,
-				"r.not as a head term: relational negation is a rule-level filter"
-			)
+			return refuseCheckGap(loc, { kind: "headNegation" })
 		}
 		const term = unwrap(lowerTerm(h, this.env(input.id, loc)))
 		return { expr: this.#nominal(term), type: term.nominal, head: { kind: "term" } }
@@ -6239,11 +6134,7 @@ class RuleCheck {
 			)
 			.map(({ column: c, slot }) => {
 				if (this.rule.head[c.name] !== undefined) {
-					refuse(
-						"MalformedDescription",
-						this.at("head", c.name),
-						`a head key distinct from the attachment's correlation column ${c.name}`
-					)
+					refuseCheck(this.at("head", c.name), { kind: "correlationKey", column: c.name })
 				}
 				return { name: c.name, slot }
 			})
@@ -6452,11 +6343,11 @@ class RuleCheck {
 		const range = (a: ResolvedExpr, i: number) => {
 			const t = unwrap(lowerTerm(a, env))
 			if (rangeOf(t.nominal) === undefined) {
-				refuse(
-					"MalformedDescription",
-					childLoc(at, i),
-					`a range argument for ${p.fn}, not ${typeLabel(t.nominal)}`
-				)
+				refuseCheck(childLoc(at, i), {
+					kind: "rangeArgument",
+					fn: p.fn,
+					type: typeLabel(t.nominal)
+				})
 			}
 			return t
 		}
@@ -6473,7 +6364,7 @@ class RuleCheck {
 				const first = range(p.args[0], 0)
 				const second = range(p.args[1], 1)
 				if (!compatible(second.nominal, first.nominal)) {
-					refuse("MalformedDescription", at, `ranges of one type for ${p.fn}`)
+					refuseCheck(at, { kind: "rangeTypes", fn: p.fn })
 				}
 				return {
 					call: { producer: producerKinds[p.fn], args: [first.expr, second.expr] },

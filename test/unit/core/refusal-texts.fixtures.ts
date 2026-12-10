@@ -237,7 +237,7 @@ const malformationKinds: { readonly [K in Extract<Malformation["kind"], "approxi
 }
 
 /** Every arm of CheckFault (MalformedDescription check), complete by its type. */
-const checkKinds: { readonly [K in CheckFault["kind"]]: K } = {
+const checkFaultKinds: { readonly [K in CheckFault["kind"]]: K } = {
 	notInterior: "notInterior",
 	undeclaredInterior: "undeclaredInterior",
 	selfSource: "selfSource",
@@ -251,14 +251,87 @@ const checkKinds: { readonly [K in CheckFault["kind"]]: K } = {
 	paramKinds: "paramKinds",
 	incompatibleUses: "incompatibleUses",
 	relationHeadings: "relationHeadings",
-	uncheckedParam: "uncheckedParam"
+	uncheckedParam: "uncheckedParam",
+	boundConstant: "boundConstant",
+	armTypes: "armTypes",
+	rangeEndpoints: "rangeEndpoints",
+	takeBound: "takeBound",
+	channelParam: "channelParam",
+	orderedPage: "orderedPage",
+	orderedTake: "orderedTake",
+	orderColumn: "orderColumn",
+	sharedColumnTypes: "sharedColumnTypes",
+	attachmentName: "attachmentName",
+	attachedTwice: "attachedTwice",
+	parentColumn: "parentColumn",
+	parentPerKey: "parentPerKey",
+	importParam: "importParam",
+	scalarParamRows: "scalarParamRows",
+	unwrittenDelta: "unwrittenDelta",
+	variantArm: "variantArm",
+	fieldlessArm: "fieldlessArm",
+	seriesEnd: "seriesEnd",
+	rowsFunction: "rowsFunction",
+	nestedRows: "nestedRows",
+	rowFunction: "rowFunction",
+	volatileRow: "volatileRow",
+	rowField: "rowField",
+	valueArgument: "valueArgument",
+	rowsArgument: "rowsArgument",
+	nestedArgument: "nestedArgument",
+	argumentColumn: "argumentColumn",
+	splitArguments: "splitArguments",
+	splitText: "splitText",
+	splitArgument: "splitArgument",
+	separator: "separator",
+	undeclaredFunction: "undeclaredFunction",
+	functionArguments: "functionArguments",
+	argumentType: "argumentType",
+	argumentValue: "argumentValue",
+	relationParamTerm: "relationParamTerm",
+	relationParamHeading: "relationParamHeading",
+	operands: "operands",
+	rangeLiteral: "rangeLiteral",
+	rangeTerm: "rangeTerm",
+	allenMask: "allenMask",
+	emptyAllenMask: "emptyAllenMask",
+	pointInLiteral: "pointInLiteral",
+	headLiteral: "headLiteral",
+	notParent: "notParent",
+	paramRead: "paramRead",
+	bindMapGuarantee: "bindMapGuarantee",
+	variableTypes: "variableTypes",
+	bindMap: "bindMap",
+	sourceColumn: "sourceColumn",
+	armConstants: "armConstants",
+	bindTerm: "bindTerm",
+	negatedColumn: "negatedColumn",
+	correlationKey: "correlationKey",
+	rangeArgument: "rangeArgument",
+	rangeTypes: "rangeTypes"
 }
 
 /** Every arm of CheckGap (UnsupportedOperation check), complete by its type. */
 const checkGapKinds: { readonly [K in CheckGap["kind"]]: K } = {
 	storedParam: "storedParam",
 	searchParam: "searchParam",
-	storedRelationField: "storedRelationField"
+	storedRelationField: "storedRelationField",
+	noEquality: "noEquality",
+	aggregateBesideProducer: "aggregateBesideProducer",
+	producers: "producers",
+	widening: "widening",
+	attachedUnion: "attachedUnion",
+	outerTakeBound: "outerTakeBound",
+	unionArm: "unionArm",
+	sharedArmAttachment: "sharedArmAttachment",
+	attachmentColumnType: "attachmentColumnType",
+	seriesFilter: "seriesFilter",
+	resolvedWithin: "resolvedWithin",
+	sha256Text: "sha256Text",
+	overCarriers: "overCarriers",
+	existenceHere: "existenceHere",
+	existenceRegion: "existenceRegion",
+	headNegation: "headNegation"
 }
 
 /** Every arm of the closed causes whose sites wrote a sentence, each of its family. */
@@ -278,7 +351,7 @@ export const refusalArms: ReadonlyArray<RefusalArm> = [
 		family: "malformation",
 		kind
 	})),
-	...Arr.map(Rec.values(checkKinds), (kind): RefusalArm => ({ family: "check", kind })),
+	...Arr.map(Rec.values(checkFaultKinds), (kind): RefusalArm => ({ family: "check", kind })),
 	...Arr.map(Rec.values(checkGapKinds), (kind): RefusalArm => ({ family: "checkGap", kind }))
 ]
 
@@ -2826,5 +2899,811 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"storage: relation parameter p's field b of bytea, which is stored only and never a parameter"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "check",
+				gap: { kind: "noEquality", column: "b", type: "bytea", comparedBy: { kind: "correlation" } }
+			}
+		},
+		sentence:
+			"equality: column b is bytea, which has no equality: no parent's column correlates with it"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "check",
+				gap: {
+					kind: "noEquality",
+					column: "b",
+					type: "bytea",
+					comparedBy: { kind: "join", variable: "x" }
+				}
+			}
+		},
+		sentence:
+			"equality: column b is bytea, which has no equality: variable x binds it and no other column"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "check",
+				gap: { kind: "noEquality", column: "b", type: "bytea", comparedBy: { kind: "constant" } }
+			}
+		},
+		sentence:
+			"equality: column b is bytea, which has no equality: no constant, parameter or term fixes it"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "check", gap: { kind: "aggregateBesideProducer" } }
+		},
+		sentence:
+			"aggregate and range producer in one head: a producer yields facts per binding, an aggregate folds them"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "check", gap: { kind: "producers" } } },
+		sentence: "one range producer per head"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "check", gap: { kind: "widening", from: "int4", to: "int8" } }
+		},
+		sentence: "a widening of int4 into int8"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "check", gap: { kind: "attachedUnion" } } },
+		sentence: "an attached union of several headings: one attachment delivers one heading"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "check", gap: { kind: "outerTakeBound" } } },
+		sentence:
+			"take bound: a bound per outer variable; take's bound is a positive literal or a parameter"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "check", gap: { kind: "unionArm" } } },
+		sentence:
+			"an arm over a union of several headings: only a query's result delivers each heading group, and an arm would deliver the columns they share alone"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "check", gap: { kind: "sharedArmAttachment" } }
+		},
+		sentence:
+			"attachment on an arm of a union whose heading several arms share: a fact can come from several arms, so which arm's attachment it carries is undetermined"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "check", gap: { kind: "attachmentColumnType", column: "c" } }
+		},
+		sentence:
+			"union arm with an attachment whose column c differs in refinement or typmod from the other arms'; cast it to one type with Type.cast"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "check", gap: { kind: "seriesFilter" } } },
+		sentence:
+			"r.series as a relational filter's source: a series is a match of its rule, its element between its ends; compare a value with the ends instead"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "check",
+				gap: { kind: "resolvedWithin", limit: 9, bound: { kind: "unbounded" } }
+			}
+		},
+		sentence:
+			"r.resolvedWithin over a base and a reference whose patterns bound the target within 9 bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; an operand's pattern bounds no length, so bound them"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "check",
+				gap: { kind: "resolvedWithin", limit: 9, bound: { kind: "bounded", bytes: 12 } }
+			}
+		},
+		sentence:
+			"r.resolvedWithin over a base and a reference whose patterns bound the target within 9 bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; the operands' patterns bound it at 12 bytes, so bound them"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "check", gap: { kind: "sha256Text" } } },
+		sentence: "sha256 over text"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: {
+				kind: "check",
+				gap: { kind: "overCarriers", fn: "eq", carriers: ["bytes", "text"] }
+			}
+		},
+		sentence: "eq over bytes, text"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "check", gap: { kind: "existenceHere" } } },
+		sentence:
+			"an existence or a negation here: each is read in a rule's filter, at any depth of it, or in a head term's value"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "check", gap: { kind: "existenceRegion" } } },
+		sentence: "an existence whose source reads the rule's region beyond the columns it binds"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "check", gap: { kind: "headNegation" } } },
+		sentence: "r.not as a head term: relational negation is a rule-level filter"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "boundConstant", type: "int4", stated: "text" } }
+		},
+		sentence: "a bound constant of int4, not text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "armTypes", column: "c", types: ["int4", "text"] } }
+		},
+		sentence: "arms of one heading with one type per column; c is int4 and text"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "check", fault: { kind: "rangeEndpoints" } } },
+		sentence: "endpoints of one type for range"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "channelParam", param: "p" } }
+		},
+		sentence:
+			"parameter p bound to a column: a channel is read as the column its import binds it to"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "check", fault: { kind: "orderedPage" } } },
+		sentence: "an Ordered query for a page: page reads the completed order of an orderBy"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "check", fault: { kind: "orderedTake" } } },
+		sentence: "take over an Ordered query"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "orderColumn", column: "c" } }
+		},
+		sentence:
+			"an order column of the query's heading, over a union one common to every arm; c is not one"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "sharedColumnTypes", column: "c", first: "int4", second: "text" }
+			}
+		},
+		sentence: "arms of one query with one type per column they share; c is int4 and text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "attachmentName", name: "a" } }
+		},
+		sentence: "an attachment name distinct from the parent's columns; a is a column"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "attachedTwice", name: "a" } }
+		},
+		sentence: "one attachment per name; a is attached twice"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "parentColumn", column: "c" } }
+		},
+		sentence: "a parent variable of the parent's heading; c is not a column of it"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "parentPerKey", name: "k" } }
+		},
+		sentence: "one parent variable per head key; k delivers two"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "importParam", param: "p" } }
+		},
+		sentence:
+			"a bind map that binds parameter p: an imported query's parameters are bound completely with bind"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "scalarParamRows", param: "p" } }
+		},
+		sentence:
+			"a term for parameter p, which is used as a scalar; the import binds it to the rows of a query"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "unwrittenDelta", relation: "R", relationKind: "closed" }
+			}
+		},
+		sentence:
+			"a delta of an ordinary, stored derived or world relation; R is closed, which nothing writes"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "variantArm", handle: "h" } }
+		},
+		sentence: "an arm h of a variant for V.arm"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "fieldlessArm", handle: "h" } }
+		},
+		sentence: "an arm with a field for V.arm; arm h holds none: compare its tag instead, V.tag"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "seriesEnd", end: "first", type: "text" } }
+		},
+		sentence:
+			"an integer for r.series' first end, an int2, int4, int8 or exact integer term; it is text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "rowsFunction", fn: "fn", returns: "int4" } }
+		},
+		sentence: "a declared function that returns rows as a source; fn returns int4"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "nestedRows", fn: "fn" } }
+		},
+		sentence:
+			"a declared function whose rows a query reads, of values alone; a field of fn's rows holds rows or a row, which another function's body reads"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "rowFunction", fn: "fn", returns: "rows" } }
+		},
+		sentence:
+			"a declared function that returns one row, whose fields a query reads; fn returns rows"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "volatileRow", fn: "fn" } }
+		},
+		sentence:
+			"an immutable or stable function, whose one evaluation at its arguments every read of its row's fields shares; fn is volatile"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "rowField", fn: "fn", field: "x", holds: { kind: "missing" } }
+			}
+		},
+		sentence: "a field of fn's row that holds rows of values alone; its row has no field x"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "rowField", fn: "fn", field: "x", holds: { kind: "delivers", type: "row" } }
+			}
+		},
+		sentence:
+			"a field of fn's row that holds rows of values alone; x holds row, which another function's body reads"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "valueArgument", argument: "a" } }
+		},
+		sentence: "a value for argument a, not rows"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "rowsArgument", argument: "a" } }
+		},
+		sentence: "rows for argument a, not a value"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "nestedArgument", fn: "fn", type: "rows", argument: "a" }
+			}
+		},
+		sentence:
+			"an argument a query passes, a value or rows of values alone; fn takes rows at a, of a heading a query builds no rows of, which another function's body passes"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "argumentColumn",
+					column: "c",
+					type: "int4",
+					argument: "a",
+					delivered: { kind: "missing" }
+				}
+			}
+		},
+		sentence: "a query delivering c of int4 for argument a; it delivers no such column"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "argumentColumn",
+					column: "c",
+					type: "int4",
+					argument: "a",
+					delivered: { kind: "delivers", type: "text" }
+				}
+			}
+		},
+		sentence: "a query delivering c of int4 for argument a; it delivers text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "splitArguments",
+					builder: "Text.split",
+					names: ["text", "separator"],
+					problem: { kind: "stray", stray: ["x"] }
+				}
+			}
+		},
+		sentence: "the arguments of Text.split, text, separator; x is none of them"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "splitArguments",
+					builder: "Text.split",
+					names: ["text", "separator"],
+					problem: { kind: "stray", stray: ["x", "y"] }
+				}
+			}
+		},
+		sentence: "the arguments of Text.split, text, separator; x, y are none of them"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "splitArguments",
+					builder: "Text.split",
+					names: ["text", "separator"],
+					problem: { kind: "missing", argument: "text" }
+				}
+			}
+		},
+		sentence: "the arguments of Text.split, text, separator; text is missing"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "splitText", builder: "Text.split", argument: "text", type: "int4" }
+			}
+		},
+		sentence: "a text for Text.split's text; the term given it is int4"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "splitArgument", argument: "text", builder: "Text.split" }
+			}
+		},
+		sentence: "the argument text of Text.split"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "separator", builder: "Text.split", separator: "ab" } }
+		},
+		sentence: 'a separator of Text.split, one Unicode scalar value but U+0000; "ab" is not one'
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "undeclaredFunction", name: "fn" } }
+		},
+		sentence: "a declared function of the schema; fn is none"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "functionArguments", fn: "fn", declared: [], missing: [], stray: ["x"] }
+			}
+		},
+		sentence: "the arguments of function fn, none; x is none of them"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "functionArguments",
+					fn: "fn",
+					declared: ["a", "b"],
+					missing: ["b"],
+					stray: ["x"]
+				}
+			}
+		},
+		sentence: "the arguments of function fn, a, b; b is missing, x is none of them"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "argumentType", type: "int4", argument: "a", bound: "text" }
+			}
+		},
+		sentence: "a value of int4 for argument a; the variable bound to it is text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "argumentValue", type: "int4", argument: "a" } }
+		},
+		sentence: "a value of int4 for argument a, not the rows of a query"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "relationParamTerm", param: "p" } }
+		},
+		sentence:
+			"relation parameter p bound to a relation-valued term: the importer's relation parameter, or the rows of a query"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "relationParamHeading", relation: "R", relationKind: "derived" }
+			}
+		},
+		sentence: "a relation parameter typed by an ordinary relation's heading; R is derived"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "operands",
+					mismatch: { kind: "boundParam", param: "p", bound: "int4", declared: "text" }
+				}
+			}
+		},
+		sentence: "operands of one type: the variable bound to parameter p is int4, declared text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "operands", mismatch: { kind: "never", against: "int4", type: "text" } }
+			}
+		},
+		sentence: "operands of one type: int4 never meets text"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "check", fault: { kind: "rangeLiteral" } } },
+		sentence: "a range term here; a literal takes the type of the term it meets"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "rangeTerm", type: "int4" } }
+		},
+		sentence: "a range term, not int4"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "allenMask", most: 8191 } }
+		},
+		sentence: "an Allen mask in 1..8191"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "check", fault: { kind: "emptyAllenMask" } } },
+		sentence: "a nonempty Allen mask"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "check", fault: { kind: "pointInLiteral" } } },
+		sentence: "a term on one side of pointIn; a literal takes the type of the term it meets"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "check", fault: { kind: "headLiteral" } } },
+		sentence:
+			"a head literal whose type something fixes: an integer, a bigint, a Numeric, a Money, a boolean or a string, or a typed Type.literal"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "notParent", column: "c" } }
+		},
+		sentence: "a parent variable inside an attachment; c is not one"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "paramRead", param: "p" } }
+		},
+		sentence: "parameter p read in this rule"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "bindMapGuarantee",
+					variable: "v",
+					type: "int4",
+					column: "c",
+					columnType: "int8"
+				}
+			}
+		},
+		sentence:
+			"variable v of int4, read by a bind map before this match binds it to c of int8, which int4 does not guarantee: bind it at int8 in a match the bind map does not read"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "variableTypes",
+					variable: "v",
+					type: "int4",
+					column: "c",
+					columnType: "text"
+				}
+			}
+		},
+		sentence: "a variable bound to columns of one type: v is int4, c is text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "bindMap", order: { kind: "unbound", unbound: ["x"] } }
+			}
+		},
+		sentence:
+			"a bind map reading variables some match binds; x is bound by no match before a bind map reads it"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "bindMap", order: { kind: "unbound", unbound: ["x", "y"] } }
+			}
+		},
+		sentence:
+			"a bind map reading variables some match binds; x, y are bound by no match before a bind map reads them"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "bindMap", order: { kind: "waiting", waiting: ["m"] } }
+			}
+		},
+		sentence:
+			"an order of the rule's matches in which a bind map reads each variable once a match binding it is resolved, and every other binding it that does not wait on the bind map in turn; m waits on matches that wait on it in turn"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "bindMap", order: { kind: "waiting", waiting: ["m", "n"] } }
+			}
+		},
+		sentence:
+			"an order of the rule's matches in which a bind map reads each variable once a match binding it is resolved, and every other binding it that does not wait on the bind map in turn; m, n wait on matches that wait on it in turn"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "sourceColumn",
+					column: "c",
+					columns: { kind: "union", discriminant: ["k"] }
+				}
+			}
+		},
+		sentence:
+			"a column every arm of the union delivers, or the discriminant (k) bound to select arms that deliver c"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "sourceColumn",
+					column: "c",
+					columns: { kind: "heading", heading: ["a", "b"] }
+				}
+			}
+		},
+		sentence: "a column of the source's heading (a, b), not c"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "armConstants", constants: ["a", "b"] } }
+		},
+		sentence:
+			"constants some arm of the source delivers; no arm of the source delivers the bound constants (a, b)"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "bindTerm", param: "p", term: "op" } }
+		},
+		sentence:
+			"a bind term that is a parameter, an in-scope variable or a typed constant for parameter p, not a op expression"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "operands",
+					mismatch: { kind: "binding", column: "c", type: "int4", binding: "text" }
+				}
+			}
+		},
+		sentence: "operands of one type: c is int4, the binding text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "operands",
+					mismatch: { kind: "param", column: "c", type: "int4", param: "p", declared: "text" }
+				}
+			}
+		},
+		sentence: "operands of one type: c is int4, parameter p text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "operands",
+					mismatch: { kind: "boundColumn", param: "p", bound: "int4", column: "c", type: "text" }
+				}
+			}
+		},
+		sentence: "operands of one type: the variable bound to parameter p is int4, c is text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "negatedColumn", column: "c" } }
+		},
+		sentence: "a column of the negated source, not c"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: {
+					kind: "operands",
+					mismatch: { kind: "columns", region: "r", regionType: "int4", column: "c", type: "text" }
+				}
+			}
+		},
+		sentence: "operands of one type: r is int4, c is text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "check",
+				fault: { kind: "operands", mismatch: { kind: "column", column: "c", type: "int4" } }
+			}
+		},
+		sentence: "operands of one type: c is int4"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "correlationKey", column: "c" } }
+		},
+		sentence: "a head key distinct from the attachment's correlation column c"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "rangeArgument", fn: "overlaps", type: "int4" } }
+		},
+		sentence: "a range argument for overlaps, not int4"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "rangeTypes", fn: "overlaps" } }
+		},
+		sentence: "ranges of one type for overlaps"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "check", fault: { kind: "takeBound", most: 2147483647 } }
+		},
+		sentence: "a positive integer bound for take, at most 2147483647"
 	}
 ]

@@ -1,5 +1,5 @@
 import { nonEmpty } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect } from "effect"
 import type { Built } from "#compiler/core/phantom.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -245,9 +245,6 @@ const cellBuilt = (cell: BoundCell): unknown => {
 const unbound: Refused =
 	"bind the query's parameters before matching it or passing it as rows: Q.bind({ ... })"
 
-/** How the engine refuses an imported query whose bind map leaves a parameter unbound (check/checker.ts #resolveParam). */
-const unboundReason = ": an imported query's parameters are bound completely with bind"
-
 /** The engine's verdict on a cell: the parameters its compiled query declares, or its refusal of the argument. */
 type Verdict =
 	| { readonly kind: "admitted"; readonly params: ReadonlyArray<string> }
@@ -268,8 +265,8 @@ const verdictOf = (cell: BoundCell): Verdict => {
 	const reason = template.error.reason
 	if (
 		reason._tag === "MalformedDescription" &&
-		reason.what.kind === "prose" &&
-		Str.endsWith(unboundReason)(reason.what.sentence)
+		reason.what.kind === "check" &&
+		reason.what.fault.kind === "importParam"
 	) {
 		return { kind: "refused" }
 	}
