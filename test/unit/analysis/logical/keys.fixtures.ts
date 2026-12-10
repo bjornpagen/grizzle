@@ -340,11 +340,14 @@ const doublyKeys = ["id", "n"] as const
 export type DoublyKey = (typeof doublyKeys)[number]
 
 /**
- * Where a case reads one of Doubly's keys: a region binding it and x, the other key unbound (`region`, readsOneFact),
- * or a projection, to it and the sum of x, of a group by both keys of a region binding all three (`projection`,
- * projectsOneRow), the sum a float no fact holds.
+ * Where a case reads one of Doubly's keys: a region binding it and x, the other key unbound (`region`, readsOneFact);
+ * a projection, to it and the sum of x, of a group by both keys of a region binding all three (`projection`,
+ * projectsOneRow), the sum a float no fact holds; or a projection, to it and a float cast from m, of a projection of a
+ * region joining it to every other Doubly's id, to it, the other id and m, n + n (`computed`): m is no float and no
+ * fact's field, and the key the outer projection copies determines it (logical/props.ts oneValuePerRow), though the
+ * outer projection drops the other id, so delivers no row per input row, and its float is one value per row.
  */
-const doublyReaders = ["region", "projection"] as const
+const doublyReaders = ["region", "projection", "computed"] as const
 export type DoublyReader = (typeof doublyReaders)[number]
 
 /** One cell of the box: the key read, and the node that reads it. */
@@ -388,6 +391,34 @@ export const doublyDag = (c: DoublyCase): ValidDag => {
 					[
 						[c.key, c.key],
 						["s", "s"]
+					],
+					conservativeMeta
+				)
+			).dag
+		}
+		case "computed": {
+			const region = q.region(
+				[
+					{ source: doubly, bind: { id: "id", n: "n" }, constants: {} },
+					{ source: q.base("Doubly"), bind: { id: "other" }, constants: {} }
+				],
+				conservativeMeta
+			)
+			const summed = q.project(
+				region,
+				[
+					[c.key, c.key],
+					["other", "other"],
+					["m", q.op("add", [q.col(region, "n"), q.col(region, "n")])]
+				],
+				conservativeMeta
+			)
+			return q.build(
+				q.project(
+					summed,
+					[
+						[c.key, c.key],
+						["f", q.cast(q.col(summed, "m"), q.column(doubly, "x").type)]
 					],
 					conservativeMeta
 				)

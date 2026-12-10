@@ -779,19 +779,23 @@ type DoublyFeature = `${DoublyReader} reads ${DoublyKey}`
  * keyAmong). A region binding one key and the float x, the other left unbound, reads one fact for each binding of it
  * (readsOneFact), so it is natively distinct and keyed by that key; a projection of a group by both keys to one of them
  * and the sum of x, a float no fact holds, delivers one row for each of the group's (projectsOneRow), so it is natively
- * distinct and keyed by that key. Read by the proof's own key alone, the reader of the alternative is told apart as
- * members, a float's zeros apart, and claims no key. The box, exhausted: each key, under each reader.
+ * distinct and keyed by that key; and a projection to one key and a float cast from a computed integer the key
+ * determines, no fact's field, of rows the key does not tell apart (a join with every other Doubly's id), computes one
+ * value per row (oneValuePerRow), so it is natively distinct and keyed by that key too. Read by the proof's own key alone, the reader of the alternative is told
+ * apart as members, a float's zeros apart, and claims no key. The box, exhausted: each key, under each reader.
  */
 export const aRelationKeyedTwiceIsKeyedByEitherKeyWhereverANodeReadsItByThatKey = property.exhaust(
 	finite(doublyCaseGen),
 	{
-		box: "a region over Doubly(id, x double precision, n) key [id] key(n) binding one key and x, and a projection to one key and the sum of x of its group by both",
+		box: "a region over Doubly(id, x double precision, n) key [id] key(n) binding one key and x, a projection to one key and the sum of x of its group by both, and a projection to one key and a float cast from a computed integer it determines, over a join with every other id",
 		needs: {},
 		situations: [
 			"region reads id",
 			"region reads n",
 			"projection reads id",
-			"projection reads n"
+			"projection reads n",
+			"computed reads id",
+			"computed reads n"
 		] satisfies ReadonlyArray<Reached<DoublyFeature>>,
 		check: (_, c: Case<DoublyFeature>) => (doubly) =>
 			Effect.sync(() => {
@@ -822,6 +826,12 @@ export const aRelationKeyedTwiceIsKeyedByEitherKeyWhereverANodeReadsItByThatKey 
 				original: "\t\tconst key = keyIn(k, holds)\n",
 				replacement: "\t\tconst key = k.key.every(holds) ? k.key : undefined\n",
 				why: "A key proof is read by its own key alone, never by its alternatives (logical/props.ts keyAmong): the region binding Doubly's other key reads, for all its reader knows, two facts a binding of it, the projection of the group to it delivers, for all its reader knows, two rows a row of the group, and either, its float's zeros apart, is told apart as members and claims no key."
+			},
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original: "\t\t\t\treaches(reached, c)",
+				replacement: "\t\t\t\tfalse",
+				why: "A float a projection computes from a column that is no float and no fact's field is one value per row only where the columns it copies determine that column (logical/props.ts oneValuePerRow); read so of none, the projection of a float cast from n + n beside the key, over a join that repeats each key, holds its zeros apart and is told apart as members, claiming no key."
 			}
 		]
 	}

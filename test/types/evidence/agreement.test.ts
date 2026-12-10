@@ -168,12 +168,6 @@ export const evidence = agreement(
 				why: "The catalog roots its entries at a search's base: R28 folds the kept searchedFold case's Slot and Days into a window count over Slot, and the lowering refuses the search the checker admitted (the ranked vector from a Window node); the kept case dies."
 			},
 			{
-				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\t\treaches(reached, c)",
-				replacement: "\t\t\t\tfalse",
-				why: "A float a projection computes from columns its delivered row determines is held apart in a zero's sign (logical/props.ts oneValuePerRow), so the kept allen-mask query's head claims no key, where the types prove one; the program fails."
-			},
-			{
 				file: "packages/engine/src/types/db/workload.ts",
 				original:
 					'type PagedArgument<O> = O extends OrderedBase ? PageOf<O> : Refusal<"page needs an ordered query">',
