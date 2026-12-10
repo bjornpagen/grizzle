@@ -61,6 +61,7 @@ export const connectionTo = (
 		open: () => new net.Socket(),
 		ca: cluster.ca,
 		servername: serverName,
+		routing: { kind: "direct" },
 		credential: { kind: "password", password }
 	},
 	database,

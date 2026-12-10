@@ -406,12 +406,14 @@ const credentialRefused = (
 
 /**
  * The SQLSTATEs a server's refusal of a connection names a cause by, each with it: shut down by its administrator,
- * after a crash, or accepting no connection now, `serverDown`; every slot taken, `tooManyConnections`.
+ * after a crash, or accepting no connection now, a router's connection to it failing among them (08006, PlanetScale's
+ * "no primary available" during a failover), `serverDown`; every slot taken, `tooManyConnections`.
  */
 const serverCauses: ReadonlyMap<Sqlstate, UnavailableCause> = new Map<Sqlstate, UnavailableCause>([
 	[sqlstates.adminShutdown, "serverDown"],
 	[sqlstates.crashShutdown, "serverDown"],
 	[sqlstates.cannotConnectNow, "serverDown"],
+	[sqlstates.connectionFailure, "serverDown"],
 	[sqlstates.tooManyConnections, "tooManyConnections"]
 ])
 

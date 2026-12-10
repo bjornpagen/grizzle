@@ -380,7 +380,8 @@ export type TlsEndpoint = Omit<DirectTlsTransport, "credential">
 
 /**
  * The transport that reaches a memory endpoint: its sockets, and its CA and servername, verified as any server's. Its
- * host is the servername and its port PostgreSQL's, which a socket in memory never dials.
+ * host is the servername and its port PostgreSQL's, which a socket in memory never dials. It is routed directly: no
+ * router stands between a test and its endpoint.
  */
 export const memoryTransport = (material: TlsMaterial, open: () => PgSocket): TlsEndpoint => ({
 	kind: "directTls",
@@ -388,5 +389,6 @@ export const memoryTransport = (material: TlsMaterial, open: () => PgSocket): Tl
 	port: 5432,
 	open,
 	ca: material.ca,
-	servername: material.servername
+	servername: material.servername,
+	routing: { kind: "direct" }
 })

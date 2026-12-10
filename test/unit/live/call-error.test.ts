@@ -46,8 +46,9 @@
  *
  * - Total and exact: the call error is the oracle table's, its kind and its reason, the table written from
  *   PostgreSQL 19's errcodes.txt (class 28, Invalid Authorization Specification, is the login's refusal and 28P01,
- *   invalid_password, the password's; 53300 too_many_connections; 57P01 admin_shutdown, 57P02 crash_shutdown and 57P03
- *   cannot_connect_now; any other SQLSTATE its own code), a session ended by the server or a statement refused by its
+ *   invalid_password, the password's; 53300 too_many_connections; 57P01 admin_shutdown, 57P02 crash_shutdown, 57P03
+ *   cannot_connect_now and 08006 connection_failure, a router's failover's (PlanetScale's "no primary available"); any
+ *   other SQLSTATE its own code), a session ended by the server or a statement refused by its
  *   SQLSTATE alike, and from docs/errors-and-concurrency.md "Errors and outcomes" for the socket's codes, a session the transport lost
  *   (`sessionLost`) and every other end; its retry is `never` unless it is `unavailable`; its message is the
  *   failure's own; and
@@ -395,6 +396,12 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 				replacement:
 					'const serverCallError = (sqlstate: Sqlstate, message: string): CallErrorIn<ConnectKind> => {\n\tif (sqlstate === sqlstates.invalidPassword) {\n\t\treturn unavailable("connectionRefused", message)\n\t}',
 				why: "28P01 reads as `unavailable`, `connectionRefused`; the session-never-had property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original: '\t[sqlstates.connectionFailure, "serverDown"],\n',
+				replacement: "",
+				why: "08006, PlanetScale's proxy's answer during a failover, reads as `failed`, never retried, where the failover passes; the session-never-had property fails."
 			},
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",

@@ -273,7 +273,8 @@ const connectionConditions = [
 ] as const
 
 /**
- * The oracle's table of SQLSTATEs, written from errcodes.txt: the conditions a reason names, by their spec_name; every
+ * The oracle's table of SQLSTATEs, written from errcodes.txt and PlanetScale's proxy, whose 08006 connection_failure
+ * ("no primary available") a failover answers: the conditions a reason names, by their spec_name; every
  * other code of class 28 (Invalid Authorization Specification) is the login's refusal, as its class's own condition,
  * invalid_authorization_specification, is; any other SQLSTATE names no cause that passes, and is `failed`.
  */
@@ -283,7 +284,8 @@ const sqlstateTable: Arr.NonEmptyReadonlyArray<readonly [string, Expected]> = [
 	["53300", unavailable("tooManyConnections")],
 	["57P01", unavailable("serverDown")],
 	["57P02", unavailable("serverDown")],
-	["57P03", unavailable("serverDown")]
+	["57P03", unavailable("serverDown")],
+	["08006", unavailable("serverDown")]
 ]
 
 /**

@@ -59,9 +59,15 @@ import {
 	signInFaultKinds,
 	signInRefusal,
 	withoutSignIn,
+	misrouted,
+	networkDrawnGen,
 	type RoleFaultKind,
 	roleFaultKinds,
 	roleRefusal,
+	routingFaultGen,
+	type RoutingFaultKind,
+	routingFaultKinds,
+	routingRefusal,
 	textPart,
 	thrownCase,
 	type ThrownKind,
@@ -96,14 +102,70 @@ export const theConfigurationsConnectionGeneratedResolvesToExactlyTheDrawnRoleAn
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
-				original:
-					"\t\t\tauthority,\n\t\t\tservername,\n\t\t\tcredential: credential.success\n\t\t})",
+				original: "\t\t\tauthority,\n\t\t\tservername,\n\t\t\tcredential: credential.success,\n",
 				replacement:
-					"\t\t\tauthority,\n\t\t\tservername: host,\n\t\t\tcredential: credential.success\n\t\t})",
+					"\t\t\tauthority,\n\t\t\tservername: host,\n\t\t\tcredential: credential.success,\n",
 				why: "The parsed transport names its host as the servername TLS verifies, where the configuration names its own: the drawn connection's servername is not resolved; the agreement fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/connection/config.ts",
+				original: '\t\t\t\t? Result.succeed({ kind: "branch", branch: branchId(branch) })\n',
+				replacement: "\t\t\t\t? Result.succeed(direct)\n",
+				why: "A branch's routing is parsed as direct: the drawn branch is not resolved, and its sessions would name the role alone, which PlanetScale's router refuses (28000 invalid user format)."
 			}
 		]
 	})
+
+/**
+ * The configuration's connection, generated refuses a network transport's routing that is none, no object, of a kind
+ * no routing has, a branch id outside its alphabet or empty, or a direct routing holding a setting, at stage config,
+ * naming the setting and its rule and never quoting the password.
+ */
+export const theConfigurationsConnectionGeneratedRefusesARoutingThatIsNoneMalformedOrABranchIdOutsideItsAlphabetAtStageConfigNamingIt =
+	property.explore(
+		(source) => [source.draw(networkDrawnGen), source.draw(routingFaultGen)] as const,
+		{
+			needs: {},
+			situations: routingFaultKinds satisfies ReadonlyArray<Reached<RoutingFaultKind>>,
+			check:
+				(_, c: Case<RoutingFaultKind>) =>
+				([d, f]) =>
+					Effect.sync(() => {
+						c.note(f.kind)
+						routingRefusal(resolveConnection(misrouted(d, f)), f, d.password)
+					}),
+			oracle: {
+				kind: "specification",
+				name: "a routing that is no Routing is refused at stage config, naming connection.transport.routing's setting and rule"
+			},
+			budget: { floor: 25, steered: 0 },
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/connection/config.ts",
+					original:
+						"\t\tArr.some(branchUnits, (range) => unit >= range.least && unit <= range.most)\n",
+					replacement:
+						'\t\tunit === "" || Arr.some(branchUnits, (range) => unit >= range.least && unit <= range.most)\n',
+					why: "An empty branch id is admitted: its sessions would name `<role>.`, which routes to no branch."
+				},
+				{
+					file: "packages/grizzle/src/adapter/connection/config.ts",
+					original: '\t{ least: "a", most: "z" }\n',
+					replacement: '\t{ least: "A", most: "z" }\n',
+					why: "A branch id holding a capital or an ASCII punctuation between Z and a is admitted."
+				},
+				{
+					file: "packages/grizzle/src/adapter/connection/config.ts",
+					original:
+						"\t\t\treturn Option.match(unknownKey(Rec.keys(setting), routingSettings.direct, at), {\n",
+					replacement:
+						"\t\t\treturn Option.match(unknownKey(Rec.keys(setting), routingSettings.branch, at), {\n",
+					why: "A direct routing holding a branch is admitted, its branch silently dropped."
+				}
+			]
+		}
+	)
 
 /**
  * The configuration's connection, generated refuses a role that is no nonempty string, or none, at stage config,

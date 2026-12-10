@@ -160,6 +160,7 @@ export default g.defineConfig({
 			open: () => new net.Socket(),
 			ca: caPem,
 			servername: "db.internal",
+			routing: { kind: "direct" },
 			credential: {
 				kind: "password",
 				password: () =>
@@ -247,7 +248,8 @@ const network = {
 	port: 5432,
 	open: () => new net.Socket(),
 	ca: caPem,
-	servername: "db.internal"
+	servername: "db.internal",
+	routing: { kind: "direct" }
 } as const
 
 const connection = { driver: pgDriver, database: "app", roleSpace: { kind: "stems" } } as const
@@ -1122,9 +1124,15 @@ on one cluster:
 
 | `transport.kind` | Fields | Credential |
 | --- | --- | --- |
-| `directTls` | `host`, `port`, `open`, `ca`, `servername`, `credential` | `credential: { kind: "password", password: (role) => Effect<Redacted, CredentialFailure> }` or `{ kind: "bearer", token }` for SASL `OAUTHBEARER` (`oauth`) |
+| `directTls` | `host`, `port`, `open`, `ca`, `servername`, `credential`, `routing` | `credential: { kind: "password", password: (role) => Effect<Redacted, CredentialFailure> }` or `{ kind: "bearer", token }` for SASL `OAUTHBEARER` (`oauth`) |
 | `unixSocket` | `directory`, `port` | None (`pg_hba.conf` `peer` auth over local Unix socket; any password prompt is refused) |
 | `webSocket` | `url` (`wss:`), `open` | None (far-end origin authenticates the upgrade and splices binary frames to the local socket) |
+
+A `directTls` transport's `routing` states how the startup packet names the role grizzle signs in as: `{ kind: "direct"
+}`, the role itself; or `{ kind: "branch", branch }`, `<role>.<branch>`, for PlanetScale's PostgreSQL, whose router
+picks the branch by that suffix and strips it, so the server signs the session in as the role (`branch` is the branch
+id, lowercase ASCII letters and digits). Every name grizzle compares with the server's, and the one `password` is
+called with, is the role's own.
 
 `gRuntime.DbLayer.make` also takes `login` (the generated `served/<login>.ts` module), `pool` (`{ kind: "kept", max }`
 or `{ kind: "closing", max, attach }` for platforms that freeze idle functions such as Vercel Fluid compute), and `verify`, exactly when

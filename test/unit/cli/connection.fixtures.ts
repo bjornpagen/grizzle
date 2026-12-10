@@ -16,8 +16,10 @@ import {
 import { passed, type Wild, wild, type WildKind } from "@bjornpagen/testing/lsw"
 import { Array as Arr, Data, Effect, Redacted, type Result, String as Str } from "effect"
 import pgDriver from "pg"
+import type { SettingFault } from "#adapter/errors/failures.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
 import type { LoginSignIn, MigrationConnectionConfig } from "#adapter/types/config.ts"
+import type { Routing } from "#adapter/types/layer.ts"
 import type { CliError, Said } from "#cli/errors.ts"
 import { refusedAt } from "#test/support/assert.ts"
 import { type PgStartupVariable, type VariableValue } from "#test/support/process-env.ts"
@@ -101,7 +103,7 @@ const hostGen: Gen<string> = oneOf<string>([
 ])
 
 /**
- * A drawn connection's transport: over the network, with its host, servername and CA, signing in with the drawn
+ * A drawn connection's transport: over the network, with its host, servername, CA and routing, signing in with the drawn
  * password, a function of the role; over a Unix socket, its directory an absolute path of tricky text, with no
  * password; or over a WebSocket, its URL `wss:` with a path of plain text, with no password.
  */
@@ -112,9 +114,13 @@ type DrawnTransport =
 			readonly port: number
 			readonly servername: string
 			readonly ca: "one" | "list"
+			readonly routing: Routing
 	  }
 	| { readonly kind: "unixSocket"; readonly directory: string; readonly port: number }
 	| { readonly kind: "webSocket"; readonly url: string }
+
+/** A drawn network transport (DrawnTransport). */
+type DrawnNetwork = Extract<DrawnTransport, { readonly kind: "directTls" }>
 
 /** A drawn connection: its settings, and the password a network transport signs in with. */
 interface Drawn {
@@ -130,14 +136,34 @@ const portGen: Gen<number> = oneOf([element([1, 5432, 65535]), int(1, 65535)])
 const directoryGen: Gen<string> = (source) =>
 	`/${Arr.join(source.draw(array(textPart, { min: 1, max: 3 })), "/")}${source.draw(element(["", "/"]))}`
 
+/** The code units of a branch id: the ASCII digits and small letters (types/layer.ts Routing). */
+const branchUnits = nonEmpty(
+	Str.split("abcdefghijklmnopqrstuvwxyz0123456789", ""),
+	"branch id characters"
+)
+
+/** A branch id: one to twelve of its code units, PlanetScale's `nk35mx55qq` among its shapes. */
+const branchGen: Gen<string> = map(array(element(branchUnits), { min: 1, max: 12 }), (cs) =>
+	Arr.join(cs, "")
+)
+
+/** A network transport's routing: direct, or to a drawn branch. */
+const routingGen: Gen<Routing> = oneOf<Routing>([
+	constant({ kind: "direct" }),
+	map(branchGen, (branch): Routing => ({ kind: "branch", branch }))
+])
+
+const networkGen: Gen<DrawnNetwork> = (source) => ({
+	kind: "directTls",
+	host: source.draw(hostGen),
+	port: source.draw(portGen),
+	servername: source.draw(oneOf([hostGen, textPart])),
+	ca: source.draw(element(["one", "list"])),
+	routing: source.draw(routingGen)
+})
+
 const transportGen: Gen<DrawnTransport> = oneOf<DrawnTransport>([
-	(source) => ({
-		kind: "directTls",
-		host: source.draw(hostGen),
-		port: source.draw(portGen),
-		servername: source.draw(oneOf([hostGen, textPart])),
-		ca: source.draw(element(["one", "list"]))
-	}),
+	networkGen,
 	(source) => ({
 		kind: "unixSocket",
 		directory: source.draw(directoryGen),
@@ -149,13 +175,21 @@ const transportGen: Gen<DrawnTransport> = oneOf<DrawnTransport>([
 	})
 ])
 
-export const drawnGen: Gen<Drawn> = (source) => ({
-	role: source.draw(textPart),
-	/** Distinctive, so a reason quoting it is caught. */
-	password: source.draw(map(textPart, (p) => `pw-${p}`)),
-	database: source.draw(textPart),
-	transport: source.draw(transportGen)
-})
+/** A drawn connection over `transport`'s transports. */
+const drawnOver =
+	(transport: Gen<DrawnTransport>): Gen<Drawn> =>
+	(source) => ({
+		role: source.draw(textPart),
+		/** Distinctive, so a reason quoting it is caught. */
+		password: source.draw(map(textPart, (p) => `pw-${p}`)),
+		database: source.draw(textPart),
+		transport: source.draw(transport)
+	})
+
+export const drawnGen: Gen<Drawn> = drawnOver(transportGen)
+
+/** A drawn connection over the network, the one transport that states a routing. */
+export const networkDrawnGen: Gen<Drawn> = drawnOver(networkGen)
 
 const open = (): net.Socket => new net.Socket()
 
@@ -201,7 +235,8 @@ export const typedReading = (
 					credential: {
 						kind: "password",
 						password: () => Effect.sync(() => Redacted.make(d.password))
-					}
+					},
+					routing: t.routing
 				}
 			}
 		case "unixSocket":
@@ -231,6 +266,7 @@ type TransportFields =
 			readonly servername: string
 			readonly open: boolean
 			readonly password: boolean
+			readonly routing: Routing
 	  }
 	| { readonly kind: "unixSocket"; readonly directory: string; readonly port: number }
 	| { readonly kind: "webSocket"; readonly url: string; readonly open: boolean }
@@ -275,7 +311,8 @@ const resolvedTransport = (
 					t.credential.kind === "password" &&
 					given.transport.kind === "directTls" &&
 					given.transport.credential.kind === "password" &&
-					t.credential.password === given.transport.credential.password
+					t.credential.password === given.transport.credential.password,
+				routing: t.routing
 			}
 		case "unixSocket":
 			return { kind: "unixSocket", directory: t.directory, port: t.port }
@@ -307,7 +344,8 @@ const givenTransport = (t: MigrationConnectionConfig["transport"]): TransportFie
 				ca: typeof t.ca === "string" ? [t.ca] : t.ca,
 				servername: t.servername,
 				open: true,
-				password: true
+				password: true,
+				routing: t.routing
 			}
 		case "unixSocket":
 			return { kind: "unixSocket", directory: t.directory, port: t.port }
@@ -323,7 +361,8 @@ export const connectionFeatures = [
 	"a CA list",
 	"the highest port",
 	"a Unix socket",
-	"a WebSocket"
+	"a WebSocket",
+	"a branch's routing"
 ] as const
 
 export type ConnectionFeature = (typeof connectionFeatures)[number]
@@ -338,7 +377,8 @@ export const notes = (d: Drawn): ReadonlyArray<ConnectionFeature> => {
 			["a CA list", t.kind === "directTls" && t.ca === "list"],
 			["the highest port", t.kind !== "webSocket" && t.port === 65535],
 			["a Unix socket", t.kind === "unixSocket"],
-			["a WebSocket", t.kind === "webSocket"]
+			["a WebSocket", t.kind === "webSocket"],
+			["a branch's routing", t.kind === "directTls" && t.routing.kind === "branch"]
 		] satisfies ReadonlyArray<readonly [ConnectionFeature, boolean]>,
 		([feature, holds]) => (holds ? [feature] : [])
 	)
@@ -483,6 +523,112 @@ export const signInRefusal = (
 		{ setting: reason.setting, rule: reason.rule },
 		{ setting: ["connection", "signIn"], rule: { kind: "function" } },
 		"the sign-in's refusal names connection.signIn as no function"
+	)
+	lacksText(reported(refused), password, "the refusal holds the password")
+}
+
+/**
+ * How a network transport's routing is wrong, as JavaScript would hand it over: none at all, a value of another kind
+ * than an object, a kind no routing has, a branch id outside its alphabet (a capital, a period, a character a
+ * connection string escapes, a letter outside ASCII) or empty, or a setting beside a direct routing.
+ */
+type RoutingFault =
+	| { readonly kind: "no routing" }
+	| { readonly kind: "a routing of another kind"; readonly wild: Wild }
+	| { readonly kind: "a routing kind no routing has"; readonly given: string }
+	| { readonly kind: "a branch id outside its alphabet"; readonly branch: string }
+	| { readonly kind: "a setting beside a direct routing"; readonly branch: string }
+
+export type RoutingFaultKind = RoutingFault["kind"]
+
+export const routingFaultKinds: Arr.NonEmptyReadonlyArray<RoutingFaultKind> = [
+	"no routing",
+	"a routing of another kind",
+	"a routing kind no routing has",
+	"a branch id outside its alphabet",
+	"a setting beside a direct routing"
+]
+
+/** Text no branch id is: empty, or a branch id with one character outside its alphabet put in. */
+const outsideBranchGen: Gen<string> = oneOf<string>([
+	constant(""),
+	(source) => {
+		const branch = source.draw(branchGen)
+		const at = source.draw(int(0, branch.length))
+		const stray = source.draw(element(nonEmpty(["A", "Z", ".", "_", "-", ...tricky], "strays")))
+		return `${Str.slice(0, at)(branch)}${stray}${Str.slice(at)(branch)}`
+	}
+])
+
+export const routingFaultGen: Gen<RoutingFault> = oneOf<RoutingFault>([
+	constant({ kind: "no routing" }),
+	map(wild(unfunctional), (drawnWild) => ({ kind: "a routing of another kind", wild: drawnWild })),
+	map(element(["Direct", "branched", "planetscale", ""]), (given) => ({
+		kind: "a routing kind no routing has",
+		given
+	})),
+	map(outsideBranchGen, (branch) => ({ kind: "a branch id outside its alphabet", branch })),
+	map(branchGen, (branch) => ({ kind: "a setting beside a direct routing", branch }))
+])
+
+/** The network connection `d` with the routing fault `f`, as JavaScript would hand it over. */
+export const misrouted = (d: Drawn, f: RoutingFault): MigrationConnectionConfig => {
+	const typed = typedOf(d)
+	if (typed.transport.kind !== "directTls") {
+		return assert.fail("a routing fault is drawn over a network transport")
+	}
+	const transport = { ...typed.transport }
+	Reflect.deleteProperty(transport, "routing")
+	const routed = (routing: unknown) => ({
+		...typed,
+		transport: Object.assign(transport, { routing })
+	})
+	switch (f.kind) {
+		case "no routing":
+			return { ...typed, transport }
+		case "a routing of another kind":
+			return routed(passed({ kind: "wild", wild: f.wild }))
+		case "a routing kind no routing has":
+			return routed({ kind: f.given })
+		case "a branch id outside its alphabet":
+			return routed({ kind: "branch", branch: f.branch })
+		case "a setting beside a direct routing":
+			return routed({ kind: "direct", branch: f.branch })
+	}
+}
+
+/**
+ * The refusal of a routing fault `f`: at stage config, naming the setting of connection.transport.routing it breaks and
+ * the rule, the password unquoted.
+ */
+export const routingRefusal = (
+	r: Result.Result<MigrationConnection, CliError>,
+	f: RoutingFault,
+	password: string
+): void => {
+	const refused = refusedAt(r, "stage", "config")
+	const reason = refused.reason
+	if (reason._tag !== "ConnectionRefused") {
+		return assert.fail(`the routing's refusal is a ConnectionRefused, not ${reason._tag}`)
+	}
+	const routing = ["connection", "transport", "routing"] as const
+	const expected = ((): SettingFault => {
+		switch (f.kind) {
+			case "no routing":
+			case "a routing of another kind":
+				return { setting: routing, rule: { kind: "object", settings: ["kind"] } }
+			case "a routing kind no routing has":
+				return { setting: [...routing, "kind"], rule: { kind: "routingKind" } }
+			case "a branch id outside its alphabet":
+				return { setting: [...routing, "branch"], rule: { kind: "branchId" } }
+			case "a setting beside a direct routing":
+				return { setting: [...routing, "branch"], rule: { kind: "known", settings: ["kind"] } }
+		}
+	})()
+	assert.deepEqual(
+		{ setting: reason.setting, rule: reason.rule },
+		expected,
+		"the routing's refusal names the setting it breaks and its rule"
 	)
 	lacksText(reported(refused), password, "the refusal holds the password")
 }

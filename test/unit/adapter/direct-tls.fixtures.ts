@@ -121,7 +121,8 @@ export const resettingServer = (
 							port: address.port,
 							open: () => new Socket(),
 							ca: material.ca,
-							servername: material.servername
+							servername: material.servername,
+							routing: { kind: "direct" }
 						}
 					})
 				)

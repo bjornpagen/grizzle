@@ -177,6 +177,7 @@ export const offlineConnection: TlsConnection = {
 		open: () => new net.Socket(),
 		ca: "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n",
 		servername: pgPin.host,
+		routing: { kind: "direct" },
 		credential: {
 			kind: "password",
 			password: () => Effect.succeed(Redacted.make(offlinePassword))

@@ -414,8 +414,9 @@ fails with its `CallError`, by its `_tag`:
   - `connectionClosed`: the connection closed before the session was ready, with no ErrorResponse
     (`ConnectionClosed`), ECONNRESET, EPIPE or ECONNABORTED, a TLS handshake's among them, or a WebSocket's connection
     failed, closed or sent a text message (`WebSocketFailed`);
-  - `serverDown`: 57P01 (admin_shutdown), 57P02 (crash_shutdown) or 57P03 (cannot_connect_now: starting, recovering
-    or stopping);
+  - `serverDown`: 57P01 (admin_shutdown), 57P02 (crash_shutdown), 57P03 (cannot_connect_now: starting, recovering
+    or stopping) or 08006 (connection_failure: a router in front of the server reaching none now, as PlanetScale's
+    proxy answers "no primary available" during a failover);
   - `tooManyConnections`: 53300, the server's or the role's connection limit;
   - `providerUnavailable`: your `password` or `bearer` Effect's provider could not answer now (`CredentialUnavailable`),
     so nothing was sent;
@@ -467,7 +468,7 @@ A call's `CallError` is read from the reason that failed it, each reason a class
 
 | Reason                                                                                                                                                                       | `_tag`          |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| the server's `ServerError`, `BeginRefused` and `RollbackRefused` (its refusal of a statement, of a transaction's BEGIN or of its ROLLBACK) and `StartupRefused`, each read by its SQLSTATE alike: class 28 `credentialRefused`, a code `unavailable` names (57P01, 57P02, 57P03, 53300) `unavailable`, any other, 53200 and 54001 among them, `failed`; `SocketFailed` of a code `unavailable` names none of; `StatementTooLarge`, below; `UnreadableAnswer`, rows grizzle cannot read or its compiled proof says the query cannot deliver; `CompileError`; `DriverFailure`, pg's refusal of a query on a connection still standing; `AdviceUnloaded`, a session that does not load `pg_plan_advice` ([Install](../README.md#install)) | `failed`        |
+| the server's `ServerError`, `BeginRefused` and `RollbackRefused` (its refusal of a statement, of a transaction's BEGIN or of its ROLLBACK) and `StartupRefused`, each read by its SQLSTATE alike: class 28 `credentialRefused`, a code `unavailable` names (57P01, 57P02, 57P03, 08006, 53300) `unavailable`, any other, 53200 and 54001 among them, `failed`; `SocketFailed` of a code `unavailable` names none of; `StatementTooLarge`, below; `UnreadableAnswer`, rows grizzle cannot read or its compiled proof says the query cannot deliver; `CompileError`; `DriverFailure`, pg's refusal of a query on a connection still standing; `AdviceUnloaded`, a session that does not load `pg_plan_advice` ([Install](../README.md#install)) | `failed`        |
 | `CredentialRefused`; a server's report of SQLSTATE class 28; `TlsRefused`; `DriverRefused`; `PasswordAsked`, a password asked over a Unix socket or a WebSocket; `BearerUnoffered`, `BearerChannelUnverified`, `BearerMalformed` and `BearerRefused`, an OAUTHBEARER startup the server did not offer, over a channel it did not verify, with a token that is no b64token, or refused | `credentialRefused` |
 | `CredentialUnavailable`; a server's report of a code `unavailable` names; `SocketFailed` of a code it names, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `WebSocketFailed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
 | `NoCancelKey`                                                                                                                                                                 | `failed`        |

@@ -145,6 +145,7 @@ const main = Effect.gen(function* () {
 				open: () => new net.Socket(),
 				ca,
 				servername: target.host,
+				routing: { kind: "direct" },
 				credential: { kind: "password", password }
 			},
 			database: target.database,

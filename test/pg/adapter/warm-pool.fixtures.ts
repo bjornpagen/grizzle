@@ -20,6 +20,7 @@ import type { Generated } from "#test/support/install-migrate.ts"
 import { testExitWait } from "#test/support/limits.ts"
 import { sourcedDbLayer } from "#test/support/live-layer.ts"
 import { clusterConnection } from "#test/support/pg.ts"
+import { until } from "#test/support/pg/adapter/support.ts"
 import { fixtureTemplate, openedIn } from "#test/support/pg/reads/support.ts"
 import { openSession } from "#test/support/substrate/session.ts"
 import type { SubstrateCase } from "#test/support/substrate/substrate.ts"
@@ -400,9 +401,25 @@ const proxyFor = (host: string, port: number) =>
 			})
 	)
 
-export type ReapFeature = `${Program} after its session's server ended it unheard`
+/**
+ * How the client learns its session's server ended it: `unheard`, as a frozen instance hears nothing, its link frozen;
+ * or `heard`, as PlanetScale closes a connection after 24 hours, its FATAL and its close reaching the client while the
+ * session sits idle in the pool.
+ */
+type Hearing = "unheard" | "heard"
 
-export const reapGen: Gen<Program> = element<Program>(["put", "read"])
+export type ReapFeature = `${Program} after its session's server ended it ${Hearing}`
+
+/** A reap case: the program the third call runs, and how its session's end reached the client. */
+interface Reap {
+	readonly program: Program
+	readonly hearing: Hearing
+}
+
+export const reapGen: Gen<Reap> = (source) => ({
+	program: source.draw(element<Program>(["put", "read"])),
+	hearing: source.draw(element<Hearing>(["unheard", "heard"]))
+})
 
 /**
  * One case on a fresh clone, as an application on one instance serves it: the clone's backends counting every
@@ -415,8 +432,17 @@ export const reapGen: Gen<Program> = element<Program>(["put", "read"])
  * client's next bytes with a reset. The third call is answered as a call on a live session is: the pool probed the
  * silent session, which failed before anything of the call was sent, closed it and opened another, so no call answers
  * commitUnknown or transport; the proxy reset one connection and the pool opened two.
+ *
+ * Heard, the link is never frozen and the clock never moves: the backend's FATAL 57P01 and its close reach the client
+ * as it sits idle, and once the client has closed its end too (the proxy's link gone), the third call is answered as on
+ * a live session: pg's Pool dropped the closed client, and the pool opened one session in its place, before anything of
+ * the call was sent; nothing was reset.
  */
-export const runReap = (taken: SubstrateCase<Generated>, program: Program, c: Case<ReapFeature>) =>
+export const runReap = (
+	taken: SubstrateCase<Generated>,
+	{ program, hearing }: Reap,
+	c: Case<ReapFeature>
+) =>
 	Effect.gen(function* () {
 		const o = yield* openedIn(Notes, {}, warmInstall, taken)
 		const substrate = taken.substrate
@@ -491,23 +517,33 @@ export const runReap = (taken: SubstrateCase<Generated>, program: Program, c: Ca
 		)
 		const [first, ...others] = yield* backends
 		assert.ok(first !== undefined && others.length === 0, "one session of the login stands")
-		proxy.freeze()
-		advance(Duration.millis(reapWindowMs))
+		if (hearing === "unheard") {
+			proxy.freeze()
+			advance(Duration.millis(reapWindowMs))
+		}
 		yield* substrate.admin.query(`GRANT ${quoteIdent(role)} TO CURRENT_USER WITH INHERIT TRUE`, [])
 		const [ended] = yield* substrate.admin.queryValues(
 			"SELECT pg_catalog.pg_terminate_backend($1::int4, $2::int8)",
 			[Number(first), String(testExitWait)]
 		)
-		assert.equal(ended?.[0], true, "the session's backend exited, unheard by its client")
-		proxy.kill()
+		assert.equal(ended?.[0], true, `the session's backend exited, ${hearing} by its client`)
+		if (hearing === "unheard") {
+			proxy.kill()
+		} else {
+			yield* until(Effect.sync(() => proxy.links.size === 0))
+		}
 		const third = yield* Effect.result(call(3))
 		assert.ok(
 			Result.isSuccess(third),
 			`the call after its session's server ended it is answered as on a live session, not ${Result.isFailure(third) ? Formatter.format(third.failure) : ""}`
 		)
-		assert.equal(proxy.resets, 1, "the probe met the dead connection's reset")
+		assert.equal(
+			proxy.resets,
+			hearing === "unheard" ? 1 : 0,
+			"the probe met the dead connection's reset where its end went unheard, and nothing was reset where it was heard"
+		)
 		assert.equal(proxy.opened, 2, "the pool opened one session in the dead one's place")
 		const now = yield* backends
 		assert.ok(now.length === 1 && now[0] !== first, "the call ran on a new backend")
-		c.note(`${program} after its session's server ended it unheard`)
+		c.note(`${program} after its session's server ended it ${hearing}`)
 	})

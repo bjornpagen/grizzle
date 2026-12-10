@@ -418,6 +418,8 @@ export type SettingRule =
 	| { readonly kind: "readableCertificates" }
 	| { readonly kind: "credentialKind" }
 	| { readonly kind: "secret" }
+	| { readonly kind: "routingKind" }
+	| { readonly kind: "branchId" }
 	| { readonly kind: "servedLogin" }
 	| { readonly kind: "builtLogin" }
 	| { readonly kind: "snapshot" }
@@ -479,6 +481,10 @@ const ruleText = (rule: SettingRule): string => {
 			return 'must be "password", a password the server asks for by whatever method, or "bearer", an OAuth bearer token sent by SASL OAUTHBEARER alone'
 		case "secret":
 			return "must be a function of the role a connection signs in as, returning an Effect yielding a Redacted, called for each connection attempt"
+		case "routingKind":
+			return 'must be "direct", the startup packet naming the role itself, or "branch", naming it `<role>.<branch>` for a router that routes by it (PlanetScale\'s branch id)'
+		case "branchId":
+			return "must be a branch id: lowercase ASCII letters and digits, nonempty"
 		case "servedLogin":
 			return "must be a served login, its served module's or compileServed's"
 		case "builtLogin":

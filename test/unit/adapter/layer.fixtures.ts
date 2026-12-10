@@ -206,7 +206,8 @@ const networkDrawnGen: Gen<
 				open: () => new net.Socket(),
 				ca,
 				servername,
-				credential: { kind: "password", password: () => Effect.succeed(Redacted.make(password)) }
+				credential: { kind: "password", password: () => Effect.succeed(Redacted.make(password)) },
+				routing: { kind: "direct" }
 			},
 			database,
 			roleSpace: { kind: "stems" },

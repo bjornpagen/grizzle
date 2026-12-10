@@ -50,7 +50,8 @@ const network = {
 	port: 5432,
 	open: () => new net.Socket(),
 	ca: caPem,
-	servername: "db.internal"
+	servername: "db.internal",
+	routing: { kind: "direct" }
 } as const
 
 const connection = { driver: pgDriver, database: "app", roleSpace: { kind: "stems" } } as const

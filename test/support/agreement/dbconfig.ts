@@ -188,7 +188,8 @@ const transportOf = {
 			open: () => new net.Socket(),
 			ca: "PEM",
 			servername: "localhost",
-			credential: { kind: "password", password: () => Effect.succeed(Redacted.make("secret")) }
+			credential: { kind: "password", password: () => Effect.succeed(Redacted.make("secret")) },
+			routing: { kind: "direct" }
 		},
 		text: [
 			["kind", '"directTls"'],
@@ -200,7 +201,8 @@ const transportOf = {
 			[
 				"credential",
 				'{ kind: "password", password: () => Effect.succeed(Redacted.make("secret")) }'
-			]
+			],
+			["routing", '{ kind: "direct" }']
 		]
 	},
 	unixSocket: {
@@ -666,7 +668,7 @@ const configHeader: ReadonlyArray<string> = [
 	"export declare const failingPassword: (role: string) => Effect.Effect<Redacted.Redacted, Error>",
 	'export declare const servicedPassword: (role: string) => Effect.Effect<Redacted.Redacted, CredentialFailure, "Vault">',
 	'export declare const unpipelined: Omit<typeof pgDriver, "Client"> & { readonly Client: new (config: ClientConfig) => Omit<Client, "pipeline"> }',
-	'export const tlsEndpoint = { kind: "directTls", host: "localhost", port: 5433, open: () => new net.Socket(), ca: "PEM", servername: "localhost" } as const',
+	'export const tlsEndpoint = { kind: "directTls", host: "localhost", port: 5433, open: () => new net.Socket(), ca: "PEM", servername: "localhost", routing: { kind: "direct" } } as const',
 	'export const base = { driver: pgDriver, transport: { ...tlsEndpoint, credential: { kind: "password", password: credentialPassword } }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", max: 1 } } as const',
 	'export const socketBase = { driver: pgDriver, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", max: 1 } } as const',
 	'export const webSocketBase = { driver: pgDriver, transport: { kind: "webSocket", url: "wss://db.example/", open: (url: string) => new WebSocket(url) }, database: "work", roleSpace: { kind: "stems" }, pool: { kind: "kept", max: 1 } } as const',

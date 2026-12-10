@@ -15,6 +15,7 @@ import {
 import pgDriver from "pg"
 import type { ConnectRefusal } from "#adapter/errors/failures.ts"
 import { connectionSignIns, type InstallationSignIns } from "#adapter/migrate/session.ts"
+import type { Routing } from "#adapter/types/layer.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { pgPin } from "#test/support/env.ts"
@@ -876,6 +877,97 @@ const isCancelRequest = (first: Buffer): boolean =>
 /** The name the tap's server certificate carries, and the transport verifies. */
 const tapServername = "grizzle-tap.test"
 
+/**
+ * What a router makes of a session's first message, its startup packet: the bytes it sends the server, or the bytes it
+ * answers the client with before it ends the connection, the server never reached.
+ */
+type Routed =
+	| { readonly kind: "sent"; readonly bytes: Buffer }
+	| { readonly kind: "refused"; readonly answer: Buffer }
+
+/**
+ * What stands between a tap's sessions and the cluster: nothing, a session's startup sent as it came (`direct`); or a
+ * router of PlanetScale's kind (`branch`), which reads the startup user as `<role>.<branch>`, sends the server the
+ * startup naming the role alone, and refuses any other user with its FATAL 28000 "invalid user format", as PlanetScale's
+ * proxy does (https://planetscale.com/docs/postgres/connecting/roles). `routing` is how a session must name its role for
+ * it, which the tap's transport states.
+ */
+interface Router {
+	readonly routing: Routing
+	readonly route: (startup: Buffer) => Routed
+}
+
+const directRouter: Router = {
+	routing: { kind: "direct" },
+	route: (startup) => ({ kind: "sent", bytes: startup })
+}
+
+/** A C string's bytes, its NUL after it. */
+const cStringBytes = (text: string): Buffer =>
+	Buffer.concat([Buffer.from(text, "utf8"), Buffer.of(0)])
+
+/** An ErrorResponse of severity FATAL with `code` and `message`, as a server ends a startup it refuses. */
+const fatalResponse = (code: string, message: string): Buffer => {
+	const fields = Buffer.concat([
+		...Arr.flatMap(
+			[
+				["S", "FATAL"],
+				["V", "FATAL"],
+				["C", code],
+				["M", message]
+			] as const,
+			([field, value]) => [Buffer.from(field, "latin1"), cStringBytes(value)]
+		),
+		Buffer.of(0)
+	])
+	const length = Buffer.alloc(4)
+	length.writeInt32BE(fields.length + 4)
+	return Buffer.concat([Buffer.from("E", "latin1"), length, fields])
+}
+
+/**
+ * A router to `branch` (Router): the startup packet, whole in the first message as the driver writes it, its parameters
+ * read, its `user` stripped of `.<branch>` and the packet sent again at its new length, anything after it as it came.
+ */
+const branchRouter = (branch: string): Router => ({
+	routing: { kind: "branch", branch },
+	route: (first) => {
+		const length = first.readInt32BE(0)
+		if (length > first.length) {
+			throw new Error("the branch router reads a startup packet whole in its first message")
+		}
+		const parameters: Array<readonly [string, string]> = []
+		let offset = 8
+		while (offset < length && first[offset] !== 0) {
+			const name = cString(first, offset)
+			offset += Buffer.byteLength(name) + 1
+			const value = cString(first, offset)
+			offset += Buffer.byteLength(value) + 1
+			parameters.push([name, value])
+		}
+		const suffix = `.${branch}`
+		const user = Arr.findFirst(parameters, ([name]) => name === "user").pipe(
+			Option.map(([, value]) => value),
+			Option.getOrElse(() => "")
+		)
+		if (!Str.endsWith(suffix)(user) || user === suffix) {
+			return { kind: "refused", answer: fatalResponse("28000", "invalid user format") }
+		}
+		const role = Str.slice(0, user.length - suffix.length)(user)
+		const body = Buffer.concat([
+			first.subarray(4, 8),
+			...Arr.flatMap(parameters, ([name, value]) => [
+				cStringBytes(name),
+				cStringBytes(name === "user" ? role : value)
+			]),
+			Buffer.of(0)
+		])
+		const head = Buffer.alloc(4)
+		head.writeInt32BE(body.length + 4)
+		return { kind: "sent", bytes: Buffer.concat([head, body, first.subarray(length)]) }
+	}
+})
+
 /** The recorder of one session's traffic to the cluster. */
 export interface Tap {
 	/**
@@ -925,7 +1017,18 @@ export interface Tap {
 	readonly flight: (role: string, hold: FlightHold) => FlightGate
 }
 
-export const makeTap = (cluster: BudgetedCluster): Tap => {
+export const makeTap = (cluster: BudgetedCluster): Tap => tapThrough(cluster, directRouter)
+
+/**
+ * A tap whose sessions reach the cluster through a router of PlanetScale's kind to `branch` (branchRouter): its
+ * transport routes each session to the branch, `<role>.<branch>` its startup user, which the tap records as sent
+ * (Tap.startups), and the server reads the role alone.
+ */
+export const branchTap = (cluster: BudgetedCluster, branch: string): Tap =>
+	tapThrough(cluster, branchRouter(branch))
+
+/** A tap of the cluster's traffic, each session's startup routed by `router`. */
+const tapThrough = (cluster: BudgetedCluster, router: Router): Tap => {
 	const material = tlsMaterial(tapServername)
 	const events: Array<WireEvent> = []
 	/** Every session's traffic, in the order the sessions connected, the gated one's `events` first. */
@@ -969,6 +1072,7 @@ export const makeTap = (cluster: BudgetedCluster): Tap => {
 	const serve = (secure: TLSSocket): void => {
 		secure.once("data", (first: Buffer) => {
 			const cancel = isCancelRequest(first)
+			const routed: Routed = cancel ? { kind: "sent", bytes: first } : router.route(first)
 			const recorded = !cancel && !recording
 			if (recorded) {
 				recording = true
@@ -1059,34 +1163,45 @@ export const makeTap = (cluster: BudgetedCluster): Tap => {
 			if (recorded) {
 				sent.attach(server)
 			}
-			const forward = (chunk: Buffer): void => {
-				if (log !== undefined) {
-					written = []
-					frontend(chunk)
-					log.push({ side: "frontend", messages: written })
-					judge()
-					const startup = at === undefined ? undefined : startups[at]
-					const flight = waiting
-					if (
-						flight !== undefined &&
-						sessionGate !== undefined &&
-						startup !== undefined &&
-						startup.user === flight.role &&
-						!startup.replication &&
-						Arr.some(written, isFlightMessage)
-					) {
-						waiting = undefined
-						const session: FlightSession = { log, gate: sessionGate, from: log.length - 1 }
-						flight.state = { kind: "named", session }
-						if (flight.hold.kind === "after") {
-							sessionGate.hold(flight.hold.count, flight.hold.of)
-						}
-						Deferred.doneUnsafe(flight.named, Exit.succeed(session))
-					}
+			/** Records the client's `chunk`, as sent, and names a flight's session where it starts one. */
+			const record = (chunk: Buffer): void => {
+				if (log === undefined) {
+					return
 				}
+				written = []
+				frontend(chunk)
+				log.push({ side: "frontend", messages: written })
+				judge()
+				const startup = at === undefined ? undefined : startups[at]
+				const flight = waiting
+				if (
+					flight !== undefined &&
+					sessionGate !== undefined &&
+					startup !== undefined &&
+					startup.user === flight.role &&
+					!startup.replication &&
+					Arr.some(written, isFlightMessage)
+				) {
+					waiting = undefined
+					const session: FlightSession = { log, gate: sessionGate, from: log.length - 1 }
+					flight.state = { kind: "named", session }
+					if (flight.hold.kind === "after") {
+						sessionGate.hold(flight.hold.count, flight.hold.of)
+					}
+					Deferred.doneUnsafe(flight.named, Exit.succeed(session))
+				}
+			}
+			const forward = (chunk: Buffer): void => {
+				record(chunk)
 				outbound.write(chunk)
 			}
-			forward(first)
+			record(first)
+			if (routed.kind === "refused") {
+				outbound.destroy()
+				secure.end(routed.answer)
+				return
+			}
+			outbound.write(routed.bytes)
 			secure.on("data", forward)
 			secure.once("close", outbound.destroy)
 			secure.on("error", outbound.destroy)
@@ -1096,7 +1211,10 @@ export const makeTap = (cluster: BudgetedCluster): Tap => {
 	const endpoint = memoryEndpoint(material, serve)
 	return {
 		transport: cluster.budget.transport(
-			memoryTransport(material, () => (reachable ? endpoint() : unreachableConnection())),
+			{
+				...memoryTransport(material, () => (reachable ? endpoint() : unreachableConnection())),
+				routing: router.routing
+			},
 			"a tapped session"
 		),
 		mark: () => events.length,
@@ -1175,8 +1293,24 @@ export interface Tapped extends Omit<Tap, "transport" | "flight" | "until"> {
 export const tappedSession = (
 	options: TapOptions
 ): Effect.Effect<Tapped, ConnectRefusal, Scope.Scope> =>
+	Effect.suspend(() => tappedThrough(options, makeTap(options.cluster)))
+
+/**
+ * An adapter session to the cluster through a tap whose router routes it to `branch` (branchTap), as PlanetScale's
+ * routes a session to a branch, its migration's copying session through the same router; closed with the scope.
+ */
+export const branchTappedSession = (
+	options: TapOptions,
+	branch: string
+): Effect.Effect<Tapped, ConnectRefusal, Scope.Scope> =>
+	Effect.suspend(() => tappedThrough(options, branchTap(options.cluster, branch)))
+
+/** An adapter session through `tap`, and the sign-ins of an installation migrated over it (Tapped). */
+const tappedThrough = (
+	options: TapOptions,
+	tap: Tap
+): Effect.Effect<Tapped, ConnectRefusal, Scope.Scope> =>
 	Effect.suspend(() => {
-		const tap = makeTap(options.cluster)
 		const connection = migratingConnection(
 			{
 				driver: pgDriver,

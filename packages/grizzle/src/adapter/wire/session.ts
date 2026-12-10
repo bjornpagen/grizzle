@@ -53,7 +53,8 @@
  *   ConnectRefusal): the CredentialRefused or CredentialUnavailable, a socket error code, the
  *   server's refusal of the startup with its ErrorResponse as it gave it, TLS, a connection closed before it was ready,
  *   pg's own refusal, a password asked over a Unix socket, or no cancellation key.
- * - Startup. pg sends user and database, and a login's session its pinned defaults as `options`
+ * - Startup. pg sends user and database, the user the session's role as its transport's routing names it
+ *   (startupUserOf: the role, or `<role>.<branch>` to a router's branch), and a login's session its pinned defaults as `options`
  *   (physical/ddl/startup.ts loginStartupOptions), the very defaults its role stores, which Db.open's admission
  *   verifies; an owner's session sends its default level, READ COMMITTED, generic plans and row security off
  *   (startupOptionsOf), generic plans the one of them every session grizzle opens starts under, and otherwise starts
@@ -123,6 +124,7 @@ import {
 import type {
 	ParsedConnection,
 	ParsedDirectTls,
+	ParsedRouting,
 	ParsedTransport,
 	ParsedUnixSocket,
 	ParsedWebSocket
@@ -158,7 +160,8 @@ import type {
 	PgQueryConfig,
 	PgSocket,
 	PgClientSettings,
-	PgWireMode
+	PgWireMode,
+	StartupUser
 } from "#adapter/types/driver.ts"
 import type { RoleSecret } from "#adapter/types/layer.ts"
 import type {
@@ -701,7 +704,7 @@ const clientConfig = (
 	const settings: PgClientSettings = {
 		...destinationOf(spec.transport),
 		database: spec.database,
-		user: spec.role,
+		user: startupUserOf(spec.transport, spec.role),
 		password,
 		client_encoding: "utf8",
 		sslnegotiation: spec.transport.kind === "directTls" ? "direct" : "postgres",
@@ -712,6 +715,37 @@ const clientConfig = (
 	}
 	const options = startupOptionsOf(spec.startup, spec.controls)
 	return options === undefined ? settings : { ...settings, options }
+}
+
+/** The one maker of a StartupUser (types/driver.ts): startupUserOf alone calls it. */
+const startupUser = Brand.nominal<StartupUser>()
+
+/**
+ * The startup packet's `user` for a session of `role` over `transport` (types/driver.ts StartupUser): a network
+ * transport's by its routing (routedUser); the role itself over a Unix socket or a WebSocket, which reach their server
+ * with no router between.
+ */
+const startupUserOf = (transport: ParsedTransport, role: string): StartupUser => {
+	switch (transport.kind) {
+		case "directTls":
+			return routedUser(transport.routing, role)
+		case "unixSocket":
+		case "webSocket":
+			return startupUser(role)
+	}
+}
+
+/**
+ * The name `routing` sends `role` under (types/layer.ts Routing): the role itself, directly; `<role>.<branch>` to a
+ * branch, which the router strips before the server reads it.
+ */
+const routedUser = (routing: ParsedRouting, role: string): StartupUser => {
+	switch (routing.kind) {
+		case "direct":
+			return startupUser(role)
+		case "branch":
+			return startupUser(`${role}.${routing.branch}`)
+	}
 }
 
 /**

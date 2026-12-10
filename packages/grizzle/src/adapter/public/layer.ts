@@ -67,6 +67,7 @@ export type {
 	KeptPool,
 	ClosingPool,
 	RoleSecret,
+	Routing,
 	DirectTlsTransport,
 	ServedClock,
 	ServedDecoder,

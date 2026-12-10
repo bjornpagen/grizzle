@@ -41,6 +41,7 @@ export default g.defineConfig({
 			open: () => new net.Socket(),
 			ca: caPem,
 			servername: "db.internal",
+			routing: { kind: "direct" },
 			credential: {
 				kind: "password",
 				password: () =>
@@ -220,8 +221,9 @@ export default g.defineConfig({
   `"write"`, every one open: a role deletes nothing it writes by `"insert"`. Delete a family's other members through their owner, never one by one
   when the owner is closed.
 - `connection` is the migration role's: `driver` (the pg module), `transport` (`kind: "directTls"`, `host`, `port`,
-  `open`, which returns a new socket, `ca` and `servername`; TLS is always verify-full, the server certificate chaining
-  to `ca` and naming `servername`), `database`, `role`, `password` (a function of the role grizzle signs in as,
+  `open`, which returns a new socket, `ca`, `servername` and `routing`; TLS is always verify-full, the server
+  certificate chaining to `ca` and naming `servername`; `routing` is `{ kind: "direct" }`, or `{ kind: "branch", branch
+  }` for PlanetScale, whose router reads `<role>.<branch>` as the startup user and strips the suffix), `database`, `role`, `password` (a function of the role grizzle signs in as,
   returning an Effect yielding a Redacted, called for each connection attempt: an RDS IAM token signed for that role, a
   secret manager's lookup; `() => Effect.succeed(p)` where it is the same for every role). grizzle bounds no connection attempt: it
   waits for the server's answer or the operating system's failure. README "Logins, connecting and RDS IAM" shows the RDS IAM password with `@aws-sdk/rds-signer`.
@@ -841,7 +843,7 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
 
   `connection` is the config's connection without its `role`, which is the migration role's (`DbLayer.make` refuses
   a `role` as an unknown setting): `driver: pgDriver` (`import pgDriver from "pg"`), the
-  `transport` (`{ kind: "directTls", host, port, open: () => new net.Socket(), ca, servername }`, always
+  `transport` (`{ kind: "directTls", host, port, open: () => new net.Socket(), ca, servername, credential, routing }`, always
   verify-full, `{ kind: "unixSocket", directory, port }` on the database's machine, or `{ kind: "webSocket", url,
   open }` from a runtime that opens no socket) and the `database`.
   Its `password` is the installation's one function of the role, which grizzle calls with the login's role

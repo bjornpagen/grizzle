@@ -166,7 +166,8 @@ class WireServer {
 				return socket
 			},
 			ca: this.#material.ca,
-			servername: this.#material.servername
+			servername: this.#material.servername,
+			routing: { kind: "direct" }
 		}
 		tcp.on("connection", (raw: Socket) => {
 			this.#accept(raw)

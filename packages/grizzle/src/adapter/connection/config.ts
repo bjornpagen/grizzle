@@ -18,6 +18,7 @@ import type {
 	DirectTlsTransport,
 	PoolBounds,
 	RoleSecret,
+	Routing,
 	Transport,
 	WebSocketTransport
 } from "#adapter/types/layer.ts"
@@ -203,7 +204,7 @@ export const connectionSettings = ["driver", "transport", "database", "roleSpace
  * type.
  */
 export const transportSettings = {
-	directTls: ["kind", "host", "port", "open", "ca", "servername", "credential"],
+	directTls: ["kind", "host", "port", "open", "ca", "servername", "credential", "routing"],
 	unixSocket: ["kind", "directory", "port"],
 	webSocket: ["kind", "url", "open"]
 } as const satisfies {
@@ -245,6 +246,18 @@ const socketDirectory = Brand.nominal<SocketDirectory>()
  */
 type WebSocketUrl = string & Brand.Brand<"WebSocketUrl">
 const webSocketUrl = Brand.nominal<WebSocketUrl>()
+
+/**
+ * A branch id, as the parse admits it (parseRouting): lowercase ASCII letters and digits, nonempty (types/layer.ts
+ * Routing), so `<role>.<branch>` holds the branch after its last period and the role before it.
+ */
+type BranchId = string & Brand.Brand<"BranchId">
+const branchId = Brand.nominal<BranchId>()
+
+/** A network transport's routing as the parse admits it (parseRouting): a branch's id a BranchId. */
+export type ParsedRouting =
+	| { readonly kind: "direct" }
+	| { readonly kind: "branch"; readonly branch: BranchId }
 
 /** PEM certificate text, as the parse admits it (caBundle): more than whitespace, which no certificate is. */
 type PemText = string & Brand.Brand<"PemText">
@@ -292,6 +305,7 @@ export interface ParsedDirectTls {
 	readonly authority: SecureContext
 	readonly servername: string
 	readonly credential: ConnectionCredential
+	readonly routing: ParsedRouting
 }
 
 /**
@@ -567,7 +581,13 @@ const parseNetwork = (
 	if (Option.isSome(extra)) {
 		return Result.fail(extra.value)
 	}
-	const { host, port: portSetting, ca: caSetting, servername } = read.setting.data
+	const {
+		host,
+		port: portSetting,
+		ca: caSetting,
+		servername,
+		routing: routingSetting
+	} = read.setting.data
 	const open = read.opener.kind === "socket" ? read.opener.open : undefined
 	if (typeof host !== "string" || host === "") {
 		return Result.fail(faultAt(where, "host", { kind: "nonemptyText" }))
@@ -593,6 +613,10 @@ const parseNetwork = (
 	if (Result.isFailure(credential)) {
 		return Result.fail(credential.failure)
 	}
+	const routing = parseRouting(routingSetting, where)
+	if (Result.isFailure(routing)) {
+		return Result.fail(routing.failure)
+	}
 	const bundle = ca.value
 	return Result.map(
 		readHost(faultAt(where, "ca", { kind: "readableCertificates" }), () =>
@@ -606,9 +630,74 @@ const parseNetwork = (
 			ca: bundle,
 			authority,
 			servername,
-			credential: credential.success
+			credential: credential.success,
+			routing: routing.success
 		})
 	)
+}
+
+/**
+ * A routing's settings, by its kind (types/layer.ts Routing): a direct routing's none beside the kind, a branch's
+ * `branch`. Every kind a Routing has is here, by its type.
+ */
+const routingSettings = {
+	direct: ["kind"],
+	branch: ["kind", "branch"]
+} as const satisfies {
+	readonly [K in Routing["kind"]]: ReadonlyArray<keyof Extract<Routing, { readonly kind: K }>>
+}
+
+/** A direct routing: the startup packet names the role itself. */
+const direct: ParsedRouting = Object.freeze({ kind: "direct" })
+
+/** The code units of a branch id, as one-unit texts compare: the ASCII digits and small letters. */
+const branchUnits = [
+	{ least: "0", most: "9" },
+	{ least: "a", most: "z" }
+] as const
+
+/**
+ * Whether `text` is a branch id: nonempty, each code unit a lowercase ASCII letter or digit (types/layer.ts Routing).
+ * Str.split splits the empty text into one empty unit, which no range holds, so the empty text is none.
+ */
+const isBranchId = (text: string): boolean =>
+	Arr.every(Str.split("")(text), (unit) =>
+		Arr.some(branchUnits, (range) => unit >= range.least && unit <= range.most)
+	)
+
+/**
+ * A network transport's routing, `setting` as its plain data holds it: its kind read first, then exactly its kind's
+ * settings (routingSettings), a branch's id of lowercase ASCII letters and digits, nonempty; or the setting it refuses
+ * and the rule it breaks.
+ */
+const parseRouting = (
+	setting: unknown,
+	where: SettingPath
+): Result.Result<ParsedRouting, SettingFault> => {
+	const at: SettingPath = [...where, "routing"]
+	if (!Predicate.isObject(setting)) {
+		return Result.fail({ setting: at, rule: { kind: "object", settings: ["kind"] } })
+	}
+	const { kind } = setting
+	switch (kind) {
+		case "direct":
+			return Option.match(unknownKey(Rec.keys(setting), routingSettings.direct, at), {
+				onNone: () => Result.succeed(direct),
+				onSome: Result.fail
+			})
+		case "branch": {
+			const extra = unknownKey(Rec.keys(setting), routingSettings.branch, at)
+			if (Option.isSome(extra)) {
+				return Result.fail(extra.value)
+			}
+			const { branch } = setting
+			return typeof branch === "string" && isBranchId(branch)
+				? Result.succeed({ kind: "branch", branch: branchId(branch) })
+				: Result.fail(faultAt(at, "branch", { kind: "branchId" }))
+		}
+		default:
+			return Result.fail(faultAt(at, "kind", { kind: "routingKind" }))
+	}
 }
 
 /** A Unix socket transport's settings as its read left them: its directory minted a socket directory, or the setting

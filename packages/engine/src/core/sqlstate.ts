@@ -66,6 +66,11 @@ export const sqlstates = {
 	/** A startup the server refused because it is starting up, recovering or shutting down. */
 	cannotConnectNow: brand("57P03"),
 	/**
+	 * A connection a router in front of the server could not make to it now: PlanetScale's proxy answers 08006 "no
+	 * primary available" while its branch fails over.
+	 */
+	connectionFailure: brand("08006"),
+	/**
 	 * A server statement the session named and the backend no longer has, or whose cached plan changed its result
 	 * type.
 	 */

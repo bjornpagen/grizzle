@@ -51,6 +51,7 @@ export default g.defineConfig({
 				open: () => new net.Socket(),
 				ca,
 				servername: serverName,
+				routing: { kind: "direct" },
 				credential: {
 					kind: "password",
 					password: () =>

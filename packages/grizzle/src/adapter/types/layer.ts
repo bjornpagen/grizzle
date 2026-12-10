@@ -85,7 +85,28 @@ export interface DirectTlsTransport {
 	readonly servername: string
 	/** How the connection signs in once its TLS is up and verified (ConnectionCredential). */
 	readonly credential: ConnectionCredential
+	/** How the role grizzle signs in as is named in the startup packet's `user` (Routing). */
+	readonly routing: Routing
 }
+
+/**
+ * How a network connection names the role it signs in as in its startup packet's `user`, one of two kinds, each stated:
+ *
+ * - `direct`: the role's own name, as a server reached with no router in front of it reads it;
+ * - `branch`: `<role>.<branch>`, for a router that picks the server a connection reaches by its startup user and strips
+ *   the suffix before the server reads it, as PlanetScale's PostgreSQL routes a connection to the branch whose id
+ *   `branch` is (https://planetscale.com/docs/postgres/connecting/roles: "the user `matt.nk35mx55qq` routes to the
+ *   PlanetScale database with branch id `nk35mx55qq`"). `branch` is lowercase ASCII letters and digits, nonempty, the
+ *   alphabet of PlanetScale's branch ids, so the suffix is the one after the role's last period.
+ *
+ * Only the startup packet's `user` reads it. The server signs the session in as the role, its current_user and
+ * session_user the role's own name, so every name grizzle compares with the server's (migrate's read of current_user,
+ * drift's of the logins, the sign-in facts) is the role's, and so is the one the connection's secret (RoleSecret) is
+ * called with. A Unix socket or a WebSocket reaches its server with no router between, so it states none.
+ */
+export type Routing =
+	| { readonly kind: "direct" }
+	| { readonly kind: "branch"; readonly branch: string }
 
 /**
  * How a connection over the network signs in once its TLS is up and verified, one of two kinds, each holding its own

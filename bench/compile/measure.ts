@@ -184,6 +184,7 @@ const offline: DbConnection = {
 		open: () => new net.Socket(),
 		ca: "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n",
 		servername: "localhost",
+		routing: { kind: "direct" },
 		credential: { kind: "password", password: () => Effect.succeed(Redacted.make("offline")) }
 	},
 	database: "offline",

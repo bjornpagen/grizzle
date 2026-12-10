@@ -81,6 +81,7 @@ export default g.defineConfig({
 			open: () => new net.Socket(),
 			ca: caPem,
 			servername: "db.internal",
+			routing: { kind: "direct" },
 			credential: {
 				kind: "password",
 				password: () =>

@@ -1,4 +1,5 @@
 import type { ConnectionOptions } from "node:tls"
+import type { Brand } from "effect"
 import type { ClientBase, Submittable } from "pg"
 
 /**
@@ -126,6 +127,14 @@ export type PgWireMode =
 export type PgClientConfig = PgClientSettings | (PgClientSettings & { readonly options: string })
 
 /**
+ * The startup packet's `user`: the name a session's role is sent under, which its transport's routing makes (wire/
+ * session.ts startupUserOf), the role's own over a direct one, `<role>.<branch>` over a branch's (types/layer.ts
+ * Routing). A brand of its own, which only a client's settings take and only startupUserOf mints, so the wire's name
+ * is no role's: every name compared with the server's is the role's itself, which the server signs the session in as.
+ */
+export type StartupUser = string & Brand.Brand<"StartupUser">
+
+/**
  * A client's settings but its startup packet's `options`, which a config states only where it sends one: pg sends no
  * `options` for a config without (pg 8.23 lib/client.js getStartupConf `if (params.options)`).
  */
@@ -133,7 +142,7 @@ export type PgClientSettings = PgWireMode & {
 	readonly host: string
 	readonly port: number
 	readonly database: string
-	readonly user: string
+	readonly user: StartupUser
 	readonly password: () => Promise<string>
 	readonly client_encoding: string
 	readonly sslnegotiation: "postgres" | "direct"

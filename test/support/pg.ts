@@ -733,6 +733,7 @@ const clusterTransport = (
 			open: () => new net.Socket(),
 			ca: cluster.tls.ca,
 			servername: pgPin.host,
+			routing: { kind: "direct" },
 			credential
 		},
 		`a pool's session in ${database}`
