@@ -31,7 +31,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { finite } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import {
@@ -301,6 +301,64 @@ export const theNamingDoorAdmitsDistinctHashedIdentitiesAndRefusesTwoDistinctIde
 			}
 		]
 	})
+
+/** Two splits of one text into a key's fields, each list's fields joined the text. */
+type Splits = readonly [ReadonlyArray<string>, ReadonlyArray<string>]
+
+const splits: Arr.NonEmptyReadonlyArray<Splits> = [
+	[
+		["a", "bcd"],
+		["ab", "cd"]
+	],
+	[
+		["ab", "cd"],
+		["abc", "d"]
+	],
+	[
+		["a", "b", "cd"],
+		["ab", "cd"]
+	],
+	[["abcd"], ["a", "bcd"]]
+]
+
+/**
+ * Two keys of one relation whose field lists spell one text when joined are two identities: each field's text is
+ * encoded with its length (core/identity.ts encodePart), so a list's encoding is the list's alone and no two lists
+ * share one, and their canonical encodings and identifiers differ.
+ */
+export const twoKeysOfOneRelationWhoseFieldListsJoinToOneTextAreTwoIdentities = property.exhaust(
+	finite((source): Splits => source.draw(element(splits))),
+	{
+		box: "the splits of one text into fields of one key, two and three fields",
+		needs: {},
+		situations: ["two identities"] satisfies ReadonlyArray<Reached<"two identities">>,
+		check:
+			(_, c: Case<"two identities">) =>
+			([x, y]) =>
+				Effect.sync(() => {
+					const a = identity.key("Item", x)
+					const b = identity.key("Item", y)
+					const label = `key(${Arr.join(x, ", ")}) and key(${Arr.join(y, ", ")})`
+					assert.notEqual(a.canonical, b.canonical, `${label}: one canonical encoding`)
+					assert.notEqual(a.identifier, b.identifier, `${label}: one identifier`)
+					succeeded(censusOf([a, b]))
+					c.note("two identities")
+				}),
+		oracle: {
+			kind: "specification",
+			name: "two field lists are two keys: an encoding is injective"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original: `if (typeof part === "string") {\n\t\treturn \`\${part.length}:\${part}\`\n\t}`,
+				replacement: `if (typeof part === "string") {\n\t\treturn part\n\t}`,
+				why: "A part's text is encoded without its length (core/identity.ts encodePart; the census's operator mutant 796b83318f dropped the text's arm whole, so every encoding of a text threw and no module loaded): key(a, bcd) and key(ab, cd) encode alike as [abcd], one identity; the property fails."
+			}
+		]
+	}
+)
 
 /** The naming door admits a migration's distinct temporaries, and refuses one meeting a standing name or another temporary as DigestCollision where it is minted. Its budget is its suite's before it was a property (test/unit/core/identity.test.ts at 4ca3036a): 300 runs and 50 steered cases. */
 export const theNamingDoorAdmitsAMigrationsDistinctTemporariesAndRefusesOneMeetingAStandingNameOrAnotherTemporaryAsDigestCollisionWhereItIsMinted =

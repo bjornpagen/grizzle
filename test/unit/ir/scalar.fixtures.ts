@@ -741,6 +741,7 @@ type PredicateRule =
 	| "a column"
 	| "a parameter"
 	| "a dependency"
+	| "a node dependency"
 	| "VALUE of another type"
 	| "a stable root"
 	| "a root that is no boolean"
@@ -808,6 +809,10 @@ export const broken: Arr.NonEmptyReadonlyArray<readonly [PredicateRule, ExprTabl
 		}))
 	],
 	["a dependency", edited("e#1", (e) => ({ ...e, deps: { params: [ParamId("p")], nodes: [] } }))],
+	[
+		"a node dependency",
+		edited("e#1", (e) => ({ ...e, deps: { params: [], nodes: [NodeId("n1")] } }))
+	],
 	["VALUE of another type", edited("e#1", (e) => ({ ...e, type: scalarTypes.int4 }))],
 	["a stable root", edited("e#0", (e) => ({ ...e, volatility: "stable" }))],
 	["a root that is no boolean", edited("e#0", (e) => ({ ...e, type: scalarTypes.int8 }))],

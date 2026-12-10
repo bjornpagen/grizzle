@@ -565,12 +565,6 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 				why: "The binding reads no network containment: the read is a scan its plan states, no containment probe requests the network column's GiST index, and the installation holds none."
 			},
 			{
-				file: "packages/engine/src/ir/desc.ts",
-				original: '\t\t\t\tdesc.type === "inet" ||\n',
-				replacement: "",
-				why: "A context admits no inet field, so the role's Where and Origin are refused when the schema is built."
-			},
-			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
 				original:
 					"\tleaving.existential.occurrences.some((o) => heldOutside(region, o)) ||\n\tleaving.filters.some((f) => f.joining.length > 0)\n",

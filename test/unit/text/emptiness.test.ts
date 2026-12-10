@@ -133,6 +133,12 @@ export const aPatternNoTextMatchesIsNeverInTheIRRefusedByAnalyzeTextAndMatchedBy
 					original: '\t\tif (item.kind === "never") {\n\t\t\treturn never',
 					replacement: '\t\tif (item.kind === "never") {\n\t\t\tcontinue',
 					why: "A sequence passes over an item no text matches, as if it matched the empty text; the property fails."
+				},
+				{
+					file: "packages/text/src/regex/ir.ts",
+					original: '\t\tif (body.kind === "never") {',
+					replacement: '\t\tif (body.kind !== "never") {',
+					why: "A repetition reads its body's emptiness inverted (regex/ir.ts repeat; the census's operator mutant 2f8934ec20): a repetition of a body no text matches, `(?:a^b){2}`, is repeated as if it matched some text, and one of a body that does, at a least count above 0, is never; the property fails."
 				}
 			]
 		}

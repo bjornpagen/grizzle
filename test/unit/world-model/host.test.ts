@@ -111,14 +111,7 @@ export const theWorldsModelsHostSemanticsEvaluatesEveryDrawnRuleSetAsTheReferenc
 		},
 		budget: { floor: 50 },
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/ir/expr.ts",
-				original: "\t\t...(expr.deps.params.length > 0 || expr.deps.nodes.length > 0",
-				replacement: "\t\t...(expr.deps.params.length > 0 || expr.deps.nodes.length <= 0",
-				why: "Operator mutant (comparison) at packages/engine/src/ir/expr.ts:1115 in entryProblems: `>` becomes `<=`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			}
-		]
+		kills: []
 	})
 
 /**

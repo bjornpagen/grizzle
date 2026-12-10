@@ -70,6 +70,9 @@ export const aDomainsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPredi
 			({ base, atoms, declared, needs, form }) =>
 				Effect.sync(() => {
 					c.note(`over ${base.name}`)
+					if (Arr.some(atoms, (a) => a.op !== "between" && a.literalFirst)) {
+						c.note("a comparison whose literal stands left of VALUE")
+					}
 					const name = `Facts_${base.name}`
 					const implied = impliedFacts(base, atoms)
 					const predicate = predicateOf(atoms, base)
@@ -154,6 +157,12 @@ export const aDomainsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPredi
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original: "? { op: flippedComparison[op], literal: x }",
+				replacement: "? { op, literal: x }",
+				why: "A comparison whose literal stands left of VALUE is read unflipped, `0 <= VALUE` as VALUE at most 0 (scalar/compute/typing.ts literalComparison; the census's operator mutant c4861198b7, `===` become `!==`, read no comparison as one, so no module declaring a domain loaded): its predicate implies no nonnegative, and the domain declaring it is refused; the property fails."
+			},
 			{
 				file: "packages/engine/src/scalar/compute/total.ts",
 				original: "\t\tconst unproved = unprovedFact(base, owned, facts)",

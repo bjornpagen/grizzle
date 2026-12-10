@@ -177,6 +177,12 @@ export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefus
 				original: "() => noClaim(field)).desc",
 				replacement: '() => malformed(label, "a field")).desc',
 				why: "A context field grizzle writes, drawn(natural), refused as a malformed field rather than as no claim (schema/world.ts admitContext)."
+			},
+			{
+				file: "packages/engine/src/ir/desc.ts",
+				original: '\t\t\t\tdesc.type === "inet" ||\n',
+				replacement: "",
+				why: "A context admits no inet field, so a context of an address claim is refused as no claim, and its description is malformed."
 			}
 		]
 	})

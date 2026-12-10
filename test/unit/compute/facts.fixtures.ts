@@ -24,15 +24,26 @@ type Small = -5 | -1 | 0 | 1 | 5
 
 const smalls: Arr.NonEmptyReadonlyArray<Small> = [-5, -1, 0, 1, 5]
 
-/** A comparison of the domain's value with literals, a conjunct of its predicate. */
+/**
+ * A comparison of the domain's value with literals, a conjunct of its predicate: VALUE `op` the literal, spelt with
+ * the literal, typed as the base (a bare literal never stands first), left of VALUE and the comparison flipped where
+ * `literalFirst` (`0 <= VALUE` for VALUE >= 0).
+ */
 type Atom =
-	| { readonly op: "ge" | "gt" | "le" | "lt" | "ne" | "eq"; readonly value: Small }
+	| {
+			readonly op: "ge" | "gt" | "le" | "lt" | "ne" | "eq"
+			readonly value: Small
+			readonly literalFirst: boolean
+	  }
 	| { readonly op: "between"; readonly low: Small; readonly high: Small }
+
+/** Each comparison with its sides swapped: VALUE `op` x is x `flipped[op]` VALUE. */
+const flipped = { ge: "le", gt: "lt", le: "ge", lt: "gt", ne: "ne", eq: "eq" } as const
 
 const atomGen: Gen<Atom> = (source) => {
 	const op = source.draw(element(["ge", "gt", "le", "lt", "ne", "eq", "between"] as const))
 	if (op !== "between") {
-		return { op, value: source.draw(element(smalls)) }
+		return { op, value: source.draw(element(smalls)), literalFirst: source.draw(boolean) }
 	}
 	const a = source.draw(element(smalls))
 	const b = source.draw(element(smalls))
@@ -105,7 +116,12 @@ const comparison = (x: ScalarTerm, atom: Atom, base: Base): { readonly expr: Ope
 		case "lt":
 		case "ne":
 		case "eq":
-			return computeCore[atom.op](x, base.literal(atom.value))
+			return atom.literalFirst
+				? computeCore[flipped[atom.op]](
+						computeCore.literal(base.field, base.literal(atom.value)),
+						x
+					)
+				: computeCore[atom.op](x, base.literal(atom.value))
 	}
 }
 
@@ -195,6 +211,7 @@ export type Feature =
 	| `${Fact} refused, its guard named`
 	| "a declaration its predicate implies, compiled"
 	| "a declaration its predicate does not imply, refused"
+	| "a comparison whose literal stands left of VALUE"
 
 /** The base of `name`. */
 const baseNamed = (name: Base["name"]): Base => {
@@ -204,16 +221,16 @@ const baseNamed = (name: Base["name"]): Base => {
 
 /** A comparison implying `fact` (atomFacts): above zero, at or above it, at or below five. */
 const implying: { readonly [F in Fact]: Atom } = {
-	nonzero: { op: "gt", value: 0 },
-	nonnegative: { op: "ge", value: 0 },
-	finite: { op: "le", value: 5 }
+	nonzero: { op: "gt", value: 0, literalFirst: false },
+	nonnegative: { op: "ge", value: 0, literalFirst: false },
+	finite: { op: "le", value: 5, literalFirst: false }
 }
 
 /** A comparison not implying `fact` (atomFacts): at or above zero, not zero, at or above zero. */
 const notImplying: { readonly [F in Fact]: Atom } = {
-	nonzero: { op: "ge", value: 0 },
-	nonnegative: { op: "ne", value: 0 },
-	finite: { op: "ge", value: 0 }
+	nonzero: { op: "ge", value: 0, literalFirst: false },
+	nonnegative: { op: "ne", value: 0, literalFirst: false },
+	finite: { op: "ge", value: 0, literalFirst: false }
 }
 
 /** The case of these parts, drawn by nothing. */
@@ -235,6 +252,16 @@ const factCase = (
  */
 const aims = [
 	["over integer", factCase("integer", implying.nonzero, [], "nonzero", "column")],
+	[
+		"a comparison whose literal stands left of VALUE",
+		factCase(
+			"numeric",
+			{ op: "ge", value: 0, literalFirst: true },
+			["nonnegative"],
+			"nonnegative",
+			"column"
+		)
+	],
 	["over bigint", factCase("bigint", implying.nonzero, [], "nonzero", "column")],
 	["over numeric", factCase("numeric", implying.nonzero, [], "nonzero", "column")],
 	["over a column", factCase("integer", implying.nonzero, [], "nonzero", "column")],

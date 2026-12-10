@@ -237,14 +237,7 @@ export const scalarTypeOfAFieldDescToItsScalarTypeReadsEveryDescriptorKindAndAgr
 		},
 		budget: { floor: 250, steered: 0 },
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/scalar/compute/typing.ts",
-				original: "? { op: flippedComparison[op], literal: x }",
-				replacement: "? { op, literal: x }",
-				why: "A comparison whose literal stands left of VALUE is read unflipped, `0 <= VALUE` as VALUE at most 0 (scalar/compute/typing.ts literalComparison; the census's operator mutant c4861198b7, `===` become `!==`, read no comparison as one, so no module that declares a domain loaded and its trial judged nothing); the property fails."
-			}
-		]
+		kills: []
 	})
 
 /**

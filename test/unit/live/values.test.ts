@@ -196,12 +196,11 @@ export const theLiveModelsValuesAReadsEventsFoldIntoTheModelsValueAndAReSentUpse
 				why: "A live value serializes as no row, so JSON.stringify and Response.json of a read's rows send none."
 			},
 			{
-				file: "packages/text/src/text.ts",
-				original:
-					"export const isAsciiDigit = (unit: number): boolean => unit >= 0x30 && unit <= 0x39",
+				file: "packages/engine/src/scalar/values/decimal.ts",
+				original: "\twhile (i < text.length && isAsciiDigit(text.charCodeAt(i))) {",
 				replacement:
-					"export const isAsciiDigit = (unit: number): boolean => unit < 0x30 && unit <= 0x39",
-				why: "Operator mutant (comparison) at packages/engine/src/scalar/values/decimal.ts:42 in isDigit: `>=` becomes `<`; the property fails (lane CATCH, grizzle 0baff5d6)."
+					"\twhile (i < text.length && text.charCodeAt(i) < 0x30 && text.charCodeAt(i) <= 0x39) {",
+				why: "A decimal's digit test reads `>=` as `<` (scalar/values/decimal.ts digitsEnd), so no digit is one and every numeric's text is refused as decimal syntax; a numeric key's value never decodes (lane CATCH, grizzle 0baff5d6)."
 			}
 		]
 	})

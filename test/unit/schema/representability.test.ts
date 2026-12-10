@@ -355,6 +355,12 @@ export const keyTextBytesIsTheMostBytesATextHoldsAsItselfBesideItsFieldsInEveryI
 				original: '\t\t\t: r === "numeric"',
 				replacement: '\t\t\t: r !== "numeric"',
 				why: "Operator mutant 8e1e18ac38 at packages/engine/src/scalar/compute/typing.ts:2160 in <module>: `===` becomes `!==`; the property fails (the census, lane TESTPOLICY2)."
+			},
+			{
+				file: "packages/text/src/base/nonempty.ts",
+				original: "\tisNonEmpty(xs) ? [xs[0], ...xs.slice(1), last] : [last]",
+				replacement: "\tisNonEmpty(xs) ? [xs[0], ...xs.slice(1)] : [last]",
+				why: "A list appended to a nonempty one drops what it appends (base/nonempty.ts appendNonEmpty; the census's operator mutant f2f6277bf3): a tree axis's fold names its accumulators short of their (before, after) pairs, so a schema keying a text at its bound is refused as a malformed description where it is admitted; the property fails."
 			}
 		]
 	})

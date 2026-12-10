@@ -420,6 +420,12 @@ export const domainPredicatesNormalizesAnyAllocationToTheOneTableNumberedFromThe
 					replacement:
 						'\tif (root !== undefined && baseOf(root.type).carrier !== "bool" && problems.length < 0) {',
 					why: "A predicate whose root is no boolean is admitted (ir/expr.ts predicateProblems; lane CATCH's operator mutant at grizzle 0baff5d6, `!==` become `===`, refused every boolean root, so no module that declares a domain loaded, and this form survived on the scalar registry, which breaks no predicate's root); the property fails."
+				},
+				{
+					file: "packages/engine/src/ir/expr.ts",
+					original: "\t\t...(expr.deps.params.length > 0 || expr.deps.nodes.length > 0",
+					replacement: "\t\t...(expr.deps.params.length > 0 || expr.deps.nodes.length < 0",
+					why: "A predicate depending on a node is admitted (ir/expr.ts entryProblems), the half of lane CATCH's operator mutant (grizzle 0baff5d6, `>` become `<=`) a module can load under, since its other half refuses every predicate of no node dependency, so no module declaring a domain loads; the property fails on the node dependency."
 				}
 			]
 		}
@@ -455,14 +461,7 @@ export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarrier = property.explor
 			name: "the IR's money payload grammar beside the Money carrier that wrote it"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/core/identity.ts",
-				original: `if (typeof part === "string") {\n\t\treturn \`\${part.length}:\${part}\`\n\t}`,
-				replacement: "{}",
-				why: `Operator mutant 796b83318f at packages/engine/src/core/identity.ts:173 in encodePart: \`if (typeof part === "string") {   return \`\${part.length}:\${part}\`  }\` becomes \`{}\`; the property fails (the census, lane TESTPOLICY2).`
-			}
-		]
+		kills: []
 	}
 )
 
