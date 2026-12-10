@@ -16,7 +16,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { codePoint, followed, type GenValue, oneOf, string } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { uuid } from "@bjornpagen/testing/values"
-import { Array as Arr, Effect, Option, Order } from "effect"
+import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { writtenCounts } from "#compiler/core/counts.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
 import { compareTextsIds, type TextsId, textsId } from "#compiler/core/text.ts"
@@ -335,10 +335,16 @@ export const relationIdentityIdentifiesAConvertedFactExactlyAsTheBoundarysFactId
 		(source) =>
 			[
 				source.draw(uuid(4)),
-				source.draw(
-					string(
-						oneOf([codePoint(0x20, 0x7e), codePoint(0xa0, 0xd7_ff), codePoint(0xe0_00, 0x10_ffff)]),
-						{ min: 0, max: 8 }
+				Str.normalize("NFC")(
+					source.draw(
+						string(
+							oneOf([
+								codePoint(0x20, 0x7e),
+								codePoint(0xa0, 0xd7_ff),
+								codePoint(0xe0_00, 0x10_ffff)
+							]),
+							{ min: 0, max: 8 }
+						)
 					)
 				)
 			] as const,

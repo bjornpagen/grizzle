@@ -227,22 +227,29 @@ const caseShuffled: Gen<string> = (source) => {
 	)
 }
 
-/** The spellings a text comparison trips on: empty, composed and decomposed, beyond the BMP, U+FFFD and U+10FFFF. */
-const textEdges = ["", "\u00e9", "e\u0301", "𝔘", "�", "\u{10ffff}"] as const
+/**
+ * The spellings a text comparison trips on, each storable (core/text.ts validateText): empty, a precomposed letter, a
+ * letter and a combining mark NFC composes with nothing (q and U+0301), beyond the BMP, U+FFFD and U+10FFFF.
+ */
+const textEdges = ["", "\u00e9", "q\u0301", "𝔘", "�", "\u{10ffff}"] as const
 
 /**
- * Texts of up to twelve code points, each well-formed and never NUL: ASCII, the rest of the BMP outside the surrogates,
- * and the supplementary planes; or one of the spellings a text comparison trips on.
+ * Texts of up to twelve code points, each well-formed, never NUL and in NFC, the one form a storable text is in: ASCII,
+ * the rest of the BMP outside the surrogates, and the supplementary planes, the drawn scalars in NFC; or one of the
+ * spellings a text comparison trips on.
  */
 const textGen: Gen<string> = oneOf([
-	string(
-		oneOf([
-			codePoint(0x1, 0x7f),
-			codePoint(0x80, 0xd7ff),
-			codePoint(0xe000, 0xffff),
-			codePoint(0x1_00_00, 0x10_ff_ff)
-		]),
-		{ min: 0, max: 12 }
+	map(
+		string(
+			oneOf([
+				codePoint(0x1, 0x7f),
+				codePoint(0x80, 0xd7ff),
+				codePoint(0xe000, 0xffff),
+				codePoint(0x1_00_00, 0x10_ff_ff)
+			]),
+			{ min: 0, max: 12 }
+		),
+		Str.normalize("NFC")
 	),
 	element(textEdges)
 ])

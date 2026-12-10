@@ -10,6 +10,7 @@ import {
 	element,
 	type Gen,
 	int,
+	map,
 	oneOf,
 	string,
 	subset,
@@ -206,13 +207,16 @@ const rangeUnits =
 		return [start, start + length]
 	}
 
-/** A text PostgreSQL's text holds: scalars of every plane, NUL drawn as a letter. */
-const textGen: Gen<string> = string(
-	(source) => {
-		const c = source.draw(unicodeScalar)
-		return c === "\u0000" ? "a" : c
-	},
-	{ min: 0, max: 12 }
+/** A text PostgreSQL's text holds as grizzle stores it: scalars of every plane, NUL drawn as a letter, in NFC. */
+const textGen: Gen<string> = map(
+	string(
+		(source) => {
+			const c = source.draw(unicodeScalar)
+			return c === "\u0000" ? "a" : c
+		},
+		{ min: 0, max: 12 }
+	),
+	Str.normalize("NFC")
 )
 
 /** A value of `spec`'s type, as the server holds one. */
