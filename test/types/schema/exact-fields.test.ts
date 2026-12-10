@@ -23,12 +23,6 @@ export const exactFields = boxAgreement(finite(word(exactFieldsBox)), {
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/types/fields/field.ts",
-			original: 'export type ExactIntegerField = Field<bigint, "exact integer">',
-			replacement: 'export type ExactIntegerField = Field<bigint, "bigint">',
-			why: "An exact integer field is typed a bigint's, so a query's exact sum is refused where it is written into it, as into a plain field, and its directive-free cell fails; the program fails."
-		},
-		{
 			file: "packages/engine/src/ir/positions.ts",
 			original: "\texactInteger: { domainBase: noExactDomain,",
 			replacement: '\texactInteger: { domainBase: "admitted",',

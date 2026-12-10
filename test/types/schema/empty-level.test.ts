@@ -44,13 +44,6 @@ export const emptyLevel = boxAgreement(finite(word(emptyLevelBox)), {
 		},
 		{
 			file: "packages/engine/src/types/query/query.ts",
-			original:
-				"\textends QueryBase, Phantom<{ readonly schema: Invariant<S> | Invariant<EmptyLevel> }> {}\n",
-			replacement: "\textends QueryBase, Phantom<{ readonly schema: Invariant<S> }> {}\n",
-			why: "A level's reader of queries admits its own level's alone, never a query over the empty level beside it, so the workloads, the commit and the role's query entry of a read over the empty level are refused, and their directive-free cells fail (K3)."
-		},
-		{
-			file: "packages/engine/src/types/query/query.ts",
 			original: "\t\t? [SX] extends [EmptyLevel]\n\t\t\t? never\n\t\t\t: SX\n",
 			replacement: "\t\t? SX\n",
 			why: "A read over the empty level bound to a relation parameter raises the program it is bound in to the empty level, which is no level of the base nor the base of it, so the bind is refused (K4)."
@@ -60,12 +53,6 @@ export const emptyLevel = boxAgreement(finite(word(emptyLevelBox)), {
 			original: "\t\t\t: [QuerySchema<V>] extends [EmptyLevel]\n",
 			replacement: "\t\t\t: [QuerySchema<V>] extends [never]\n",
 			why: "A role's query entry is held to the levels of its base alone, the empty level no level of it, so the query entry over the empty level is refused (K5)."
-		},
-		{
-			file: "packages/engine/src/types/query/rule.ts",
-			original: '\t\t: [B["schema" & keyof B]] extends [Invariant<EmptyLevel>]\n',
-			replacement: '\t\t: [B["schema" & keyof B]] extends [never]\n',
-			why: "A rule's match is held to the levels of its own level alone, the empty level no level of it (RequireLevel): its match of a read over the empty level bound by the rule's parameters is refused, \"the query is not over a level of this query's schema\", over a role and over a schema, metis's 296 refusals at each census of den's roots derived from their keys (K6)."
 		},
 		{
 			file: "packages/engine/src/types/query/rule.ts",

@@ -26,8 +26,8 @@ export const loginList = costGate(loginLists, {
 			file: "packages/engine/src/types/schema/world.ts",
 			original: '\treadonly [R in Roles[number] as R["name"]]: LoginRole<R, Ws>\n',
 			replacement:
-				'\treadonly [R in Roles[number] as R["name"]]: LoginRole<R, ProgramsOf<R, Ws>>\n',
-			why: "Each role of a login carries its programs, a walk of the login's every workload against its levels, in the login's own type, read at each relation of the login: AnyLogin's, the list's and every parameter's it is passed to, metis's TS2589 and TS5114 over its 23 logins at c8cf6d6fb; a login costs 2,098 instantiations against its bound of 1,570."
+				'\treadonly [R in Roles[number] as R["name"]]: LoginRole<R, Ws> & Phantom<{ readonly programs: Invariant<ProgramsOf<R, Ws>> }>\n',
+			why: "Each role of a login carries its programs, a walk of the login's every workload against its levels, in the login's own type, read at each relation of the login: AnyLogin's, the list's and every parameter's it is passed to, metis's TS2589 and TS5114 over its 23 logins at c8cf6d6fb, here as a phantom beside each role's workloads; a login costs more instantiations than its bound of 1,570."
 		},
 		{
 			file: "packages/engine/src/types/schema/schema.ts",

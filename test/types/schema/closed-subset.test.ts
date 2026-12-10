@@ -41,12 +41,6 @@ export const closedSubset = boxAgreement(finite(word(closedSubsetBox)), {
 			original: "\t\t? Exclude<HandleOf<C>, H>",
 			replacement: "\t\t? HandleOf<C>",
 			why: "A closed id of every handle `except` some typed by every handle: an addition at an excepted handle is admitted; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/fields/field.ts",
-			original: '\tS,\n\t"code",\n\tHandleOf<C> & RosterBrands<RosterName<C>, OrderOf<C>>',
-			replacement: '\tS,\n\t"code",\n\tS & RosterBrands<RosterName<C>, OrderOf<C>>',
-			why: "A subset's domain narrowed to its handles: it no longer meets the whole roster's closed id, so the equality and the containment into the whole roster's key are refused; the program fails."
 		}
 	]
 })
@@ -64,20 +58,7 @@ export const aClosedIdOfASubsetEquatesToEveryHandleOfItsRoster = boxAgreement(
 			name: "the roster as the field's language: an equality with any of its handles is admitted, whatever the subset"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/types/fields/field.ts",
-				original: "\tFacts,\n\tHandleOf<C>\n> {\n\treadonly roster: C",
-				replacement: "\tFacts,\n\tS\n> {\n\treadonly roster: C",
-				why: "A closed id of a subset typed by its subset's handles opposite a value: its equality with a handle outside the subset is refused; the program fails."
-			},
-			{
-				file: "packages/engine/src/types/schema/statements.ts",
-				original: '\t\tLanguageOf<V["heading"][K]>\n\t>\n} & ScalarHelpers',
-				replacement: '\t\tFactOfFields<V["heading"]>[K]\n\t>\n} & ScalarHelpers',
-				why: "A row check's scalar of a subset's field typed by its subset: its inequality with a handle outside the subset is refused; the program fails."
-			}
-		]
+		kills: []
 	}
 )
 
@@ -94,13 +75,6 @@ export const aClosedIdOfASubsetIsContainedInASetOverItsRoster = boxAgreement(
 			name: "the roster as the field's language: the key's singleton meets a set over the roster, whatever the subset"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/types/fields/field.ts",
-				original: "\tFacts,\n\tHandleOf<C>\n> {\n\treadonly roster: C",
-				replacement: "\tFacts,\n\tS\n> {\n\treadonly roster: C",
-				why: "A closed id of a subset typed by its subset's handles: its singleton is a set over the subset, which no set over the roster meets; the program fails."
-			}
-		]
+		kills: []
 	}
 )

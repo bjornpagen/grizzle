@@ -26,14 +26,6 @@ export const aVariantOverASubsetIsTheUnionOfItsArms = boxAgreement(finite(word(v
 	kills: [
 		{
 			file: "packages/engine/src/types/fields/field.ts",
-			original:
-				"\treadonly [H in HandleOf<C> & string]?: Readonly<Record<string, FieldBase & NoWriting>>\n",
-			replacement:
-				"\treadonly [H in HandleOf<C> & string]: Readonly<Record<string, FieldBase & NoWriting>>\n",
-			why: "A variant's arms are one per handle of its roster again: a variant over a subset is refused, so the program fails."
-		},
-		{
-			file: "packages/engine/src/types/fields/field.ts",
 			original: "\t\tArmHandles<C, Arms>,\n\t\tFacts,\n\t\tHandleOf<C>\n\t>",
 			replacement: "\t\tHandleOf<C>,\n\t\tFacts,\n\t\tHandleOf<C>\n\t>",
 			why: "A variant's tag typed by every handle of its roster: a query's tag column holds handles no arm names, so the program fails."

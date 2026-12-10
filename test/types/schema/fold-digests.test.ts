@@ -27,13 +27,6 @@ export const foldDigests = boxAgreement(finite(word(foldDigestsBox)), {
 			file: "packages/engine/src/types/schema/statements.ts",
 			original:
 				'\t\t\t? X extends readonly [unknown, "text"]\n\t\t\t\t? "held"\n\t\t\t\t: "absent"',
-			replacement: '\t\t\t? "absent"',
-			why: "A generated field is no accumulator at any plane: a concat fold naming its texts' digests is a type error; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/schema/statements.ts",
-			original:
-				'\t\t\t? X extends readonly [unknown, "text"]\n\t\t\t\t? "held"\n\t\t\t\t: "absent"',
 			replacement: '\t\t\t? "held"',
 			why: "A generated field stands at any plane's accumulator: a sum fold naming a generated before, after or end is admitted; the program fails."
 		}

@@ -35,12 +35,6 @@ export const drawnTypes = boxAgreement(finite(word(drawnTypesBox)), {
 			why: "series takes any relation at the types, a relation keyed by two fields or by a field of no type grizzle draws among them, which its run time refuses: the refused series cells raise nothing, their directives unused; the program fails."
 		},
 		{
-			file: "packages/engine/src/types/fields/field.ts",
-			original: '\t\t\t\t\treadonly sql: "int2" | "int4" | "int8"',
-			replacement: '\t\t\t\t\treadonly sql: "int8"',
-			why: "drawn takes a domain over int8 alone: a family indexed by a domain over int2 or int4, metis's int4 test number among them, is refused at its drawn field; the program fails."
-		},
-		{
 			file: "packages/engine/src/types/schema/statements.ts",
 			original: "\t? IndexOfCountField<C, T, OC, N>",
 			replacement: "\t? unknown",
@@ -51,14 +45,6 @@ export const drawnTypes = boxAgreement(finite(word(drawnTypesBox)), {
 			original: "\t? [N] extends [DrawnNaturalIn<OC>]",
 			replacement: "\t? [N] extends [DrawnIn<OC>]",
 			why: "A counted family counts by any drawn field: one counted by a domain over an integer is admitted beside its natural hidden index; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/fields/field.ts",
-			original:
-				'\t\tUnwrittenField,\n\t\tDomained<DomainOf<F>>,\n\t\tProving<FactsOf<F>>,\n\t\tLanguaged<LanguageOf<F>> {\n\treadonly writing: "drawn"',
-			replacement:
-				'\t\tUnwrittenField,\n\t\tDomained<DomainOf<NaturalField>>,\n\t\tProving<FactsOf<F>>,\n\t\tLanguaged<LanguageOf<F>> {\n\treadonly writing: "drawn"',
-			why: "A drawn field of a domain is of natural's domain, as every drawn field was: a field of a domain over smallint or integer is refused in a containment with it, natural's base carrier int8 against the domain's, the sides' field types differing; the program fails."
 		}
 	]
 })

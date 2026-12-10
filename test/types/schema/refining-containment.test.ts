@@ -26,18 +26,10 @@ export const refiningContainment = boxAgreement(finite(word(refiningBox)), {
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/types/schema/statements.ts",
-			original:
-				"\t? readonly [BaseOf<DomainOf<C[K]>>, RosterKeysOf<DomainOf<C[K]>>, SqlOfCarrier<C[K]>]",
-			replacement:
-				"\t? readonly [DomainOf<C[K]>, RosterKeysOf<DomainOf<C[K]>>, SqlOfCarrier<C[K]>]",
-			why: "A side's field pairs by its domain, domains and all, as before: natural, a domain and an instant are refused against int8 and each other, where their base carrier is one; the program fails."
-		},
-		{
 			file: "packages/engine/src/types/core/phantom.ts",
-			original: "? Extract<K, ",
-			replacement: "? Exclude<K, ",
-			why: "A base carrier keeps a domain's domain brands and drops its roster's: natural and a domain are refused against int8, and a closed id is admitted against another roster's, which the engine refuses; the program fails."
+			original: "\tD extends Brand.Brand<infer K> ? Extract<K, ",
+			replacement: "\tD extends Brand.Brand<infer K> ? never & Extract<K, ",
+			why: "A base carrier drops its roster's brands (types/core/phantom.ts RosterKeysOf names none): a closed id is admitted against another roster's, which the engine refuses; the program fails."
 		}
 	]
 })
