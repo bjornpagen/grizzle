@@ -267,6 +267,14 @@ const rowOrder: Order.Order<Row> = Order.combine(
 )
 
 /** The pairs of a stage's rows, as codes, in order: each row's parent and slot. */
+/**
+ * Whether Last's rows hold both kinds at every position (laws/model/plan.ts intoClosed): every value Step's and
+ * StepProduct's closed ids admit is then one of them, so the containments are proved and install no CHECK, and no
+ * constant stands for them.
+ */
+const proved = (s: Stage): boolean =>
+	new Set(Arr.map(s.rows, (r) => `${r.parent}:${r.at}`)).size === 2 * s.positions.length
+
 const rowPairs = (s: Stage): ValueIdentity => {
 	const pairs: Array<number> = []
 	for (const r of Arr.sort(s.rows, rowOrder)) {
@@ -380,15 +388,21 @@ export const finCase = (h: History, c: Case<FinFeature>) =>
 			}
 			assert.deepEqual(now.rows, admitted, `version ${v}: every admitted probe is kept`)
 			if (v === 0) {
-				assert.ok(now.step.length > 0, "Step's CHECK reads Last's constants")
+				assert.equal(
+					now.step.length > 0,
+					!proved(stage),
+					"Step's CHECK reads Last's constants, unless Last holds every kind at every position"
+				)
 				continue
 			}
 			const change = defined(h.later[v - 1], "the version's change")
 			c.note(change.kind)
 			const was = defined(observed[v - 1], "the version before")
 			const before = defined(stages[v - 1], "the stage before")
-			const space = (s: Stage): ValueIdentity => [...rowPairs(s), s.counts[0], s.counts[1]]
-			const product = (s: Stage): ValueIdentity => [...rowPairs(s), s.positions.length]
+			const space = (s: Stage): ValueIdentity =>
+				proved(s) ? [] : [...rowPairs(s), s.counts[0], s.counts[1]]
+			const product = (s: Stage): ValueIdentity =>
+				proved(s) ? [] : [...rowPairs(s), s.positions.length]
 			const bodyBefore = new Map(was.stepBodies)
 			for (const [name, body] of now.stepBodies) {
 				const kept = bodyBefore.get(name)
@@ -397,7 +411,7 @@ export const finCase = (h: History, c: Case<FinFeature>) =>
 					`version ${v}: ${name} keeps its name only with its body`
 				)
 			}
-			if (change.kind === "a count grows") {
+			if (change.kind === "a count grows" && !proved(stage)) {
 				if (admitted.length > 0) {
 					c.note("a count grown under stored probes")
 				}

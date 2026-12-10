@@ -938,7 +938,8 @@ const migrationPlan = (law: TheoryLaw): LawPlan => ({
 	rules: []
 })
 
-/** A containment its roster's domain discharges (`rosterDischarges`): no native, no rule. */
+/** A containment its source's roster domains discharge (`rosterDischarges`, or a closed side holding every combination
+ * of their handles, `#intoClosed`): no native, no rule. */
 const rosterPlan = (law: TheoryLaw): LawPlan => ({
 	discharge: "roster",
 	law,
@@ -2845,8 +2846,10 @@ export class Recognizer {
 	/**
 	 * A containment of an open relation's side into a closed relation's: a lone closed-id field contained in its own
 	 * roster's unselected id is discharged by the roster's domain, which types the field, whatever rows the source
-	 * selects (`rosterPlan`); every other is a ClosedCheck, a table CHECK on the source reading the target side's constant at the row's
-	 * codes, holding vacuously outside the source's selection. The target side is a closed relation of its own
+	 * selects (`rosterPlan`), and so is one whose target side holds a row at every combination of its key fields' rosters'
+	 * live handles and states no payload, which every value the source's domains admit meets; every other is a
+	 * ClosedCheck, a table CHECK on the source reading the target side's constant at the row's codes, holding vacuously
+	 * outside the source's selection. The target side is a closed relation of its own
 	 * (ir/cells.ts sideOf), its rows the target's facts its fixed selection keeps, keyed by the smallest declared key it
 	 * contains or else by all its fields. Each of its key fields is a closed id, and its source a field of that
 	 * roster's type, so every digit of its mixed-radix index is a code its column's roster domain proves in range; a
@@ -2906,19 +2909,27 @@ export class Recognizer {
 					}
 				})
 			}
-			return { source: fieldColumn(source), target }
+			return { source: fieldColumn(source), target, roster: targetRoster }
 		})
 		const payloadPairs = side.payload.map((name) => {
 			const target = targetField(name)
 			return { source: fieldColumn(sourceOf(target)), target }
 		})
+		/** The source's key fields' domains prove the law where the side holds a row at every combination of their
+		 * rosters' live handles and states no payload: every row of the source holds it, so no object checks it. */
+		const proved =
+			payloadPairs.length === 0 &&
+			side.rows.size === keyPairs.reduce((n, pair) => n * pair.roster.handles.length, 1)
+		if (proved) {
+			return rosterPlan(law)
+		}
 		return done([
 			{
 				kind: "ClosedCheck",
 				relation: fromRel,
 				target: toRel,
 				side,
-				keyPairs,
+				keyPairs: mapNonEmpty(keyPairs, ({ source, target }) => ({ source, target })),
 				payloadPairs,
 				guard: d.from.selection.conjuncts
 			}

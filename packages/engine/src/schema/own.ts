@@ -2232,7 +2232,9 @@ class Owner {
 	 * - a containment between stored relations, any of its sides below, the lower sides' terms fields of no range,
 	 *   selected or not, into a target that holds a key (`#keyOf`), so its foreign key is the law (laws/model/plan.ts
 	 *   containmentDischarge), its selections' and fixed fields' law columns generated columns PostgreSQL computes on the
-	 *   row however it is written. A lower source's target is one no write changes, neither mutable nor in a unit, whose
+	 *   row however it is written; or into a closed relation's or a roster's key, whose law its source's roster domain, a
+	 *   CHECK on the source's table reading the closed side's constant, or nothing where the source's types prove it,
+	 *   holds on every write of the source (laws/model/plan.ts intoClosed). A lower source's target is one no write changes, neither mutable nor in a unit, whose
 	 *   rows a unit's delete removes: a write below inserting a source row meets a target row PostgreSQL's foreign key
 	 *   check holds and nothing removes, where into a changing target the law is held by triggers whose witness, or by a
 	 *   check a replaced row would fail, the inserting write must borrow, which a compile below cannot know
@@ -2328,11 +2330,15 @@ class Owner {
 	}
 
 	/**
-	 * Whether `side` holds a key of `entry`'s ordinary relation: its terms fields, and its fields and the fields its
-	 * selection fixes, each by a conjunct `field = literal`, none of them a range, together holding the relation's primary
-	 * key or a candidate key a key statement at `level` or below declares. Its other conjuncts narrow the facts it reads
-	 * and hold nothing apart. The UNIQUE over them a foreign key into it references is that key's own, or one over a
-	 * superkey of it or over its selected columns, which refuses nothing the key admits.
+	 * Whether `side` holds a key of `entry`: its terms fields, and its fields and the fields its selection fixes, each by a
+	 * conjunct `field = literal`, together holding a key of the relation. An ordinary relation's key is its primary key or
+	 * a candidate key a key statement at `level` or below declares, none of its fields a range, and the UNIQUE over them a
+	 * foreign key into it references is that key's own, or one over a superkey of it or over its selected columns, which
+	 * refuses nothing the key admits. A closed relation's key is its declared key, and a roster's its handle `id`: a
+	 * containment into either lowers to its roster's domain or to a CHECK on its source reading the closed side's
+	 * constant (laws/model/plan.ts intoClosed), which PostgreSQL runs on every write of the source whatever its compile,
+	 * and to nothing where the source's types prove it. Its other conjuncts narrow the facts it reads and hold nothing
+	 * apart.
 	 */
 	#keyOf(side: SideDesc, entry: RelationEntry, level: number): boolean {
 		const terms = candidateKeyFields({ ...side, selection: { conjuncts: [] } })
@@ -2340,15 +2346,25 @@ class Owner {
 			const field = fixedField(c)
 			return field === undefined ? [] : [field]
 		})
-		const desc = entry.desc
-		if (terms === undefined || desc.kind !== "relation") {
+		if (terms === undefined) {
 			return false
 		}
 		const fields = [...new Set([...terms, ...fixed])]
+		const held = (key: ReadonlyArray<string>): boolean => key.every((f) => fields.includes(f))
+		const desc = entry.desc
+		switch (desc.kind) {
+			case "closedRelation":
+				return held(desc.key)
+			case "closed":
+				return held(["id"])
+			case "derived":
+				return false
+			case "relation":
+				break
+		}
 		if (fields.some((f) => ranged(desc.fields[f]?.type))) {
 			return false
 		}
-		const held = (key: ReadonlyArray<string>): boolean => key.every((f) => fields.includes(f))
 		return (
 			held(desc.primaryKey) ||
 			this.#statements.some((k) => {
