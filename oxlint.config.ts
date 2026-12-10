@@ -151,6 +151,7 @@ const DICTIONARY_MINTS = [
 	"test/pg/migrate/decoder-again.dictionary.ts",
 	"test/pg/migrate/kept-logins.dictionary.ts",
 	"test/pg/migrate/branch-routing.dictionary.ts",
+	"test/pg/adapter/commit-severed.dictionary.ts",
 	"test/pg/migrate/sign-in.dictionary.ts",
 	"test/pg/migrate/database-access.dictionary.ts",
 	"test/unit/physical/membership.dictionary.ts",

@@ -19,6 +19,7 @@ import {
 	enterValues,
 	type ExplainText,
 	type Prepared,
+	sqlstateClass,
 	sqlstates,
 	type StatementName,
 	statementNameBytes,
@@ -553,9 +554,22 @@ const statementFailure = (session: Session, index: number, answer: Unanswered): 
 		: lost(session, answer)
 
 /**
+ * Whether `answer` says the connection to the server is gone, so nothing it says decides what the server ran: the
+ * transport failed, the session's server or a router in front of it ended it (FATAL), or a router reported the
+ * connection behind it lost (class 08, connection exception, at any severity: PlanetScale's proxy's 08006). A router
+ * answers for queries it forwarded and the server may have run, so where in the flight such an answer lands says
+ * nothing of whether COMMIT ran. Only a refusal of another class is the server's own word on its query.
+ */
+const connectionGone = (answer: Unanswered): boolean =>
+	answer._tag !== "refused" ||
+	sqlstateClass(answer.error.sqlstate) === sqlstateClass(sqlstates.connectionException)
+
+/**
  * The flight's failure, from the first query of its transaction the server answered neither with a result nor with an
- * unreadable one: `answer` at `position`. A flight whose write was `cut` (Sent.cut) never carried COMMIT to the server,
- * so a connection lost under it committed nothing.
+ * unreadable one: `answer` at `position`. Once a flight's COMMIT left whole (its write not `cut`, Sent.cut), an answer
+ * that says the connection is gone (connectionGone), wherever it lands, is CommitLost: the transaction may have
+ * committed, and nothing reads it as retry safe. A flight whose write was cut never carried COMMIT to the server, so a
+ * connection lost under it committed nothing.
  */
 const failureAt = <P, F>(
 	session: Session,
@@ -566,13 +580,7 @@ const failureAt = <P, F>(
 ): BatchFailure | F => {
 	/** A flight that opens a transaction carries no end, so nothing of it commits. */
 	const commits = plan.transaction.end === "COMMIT" && ends(plan.carried)
-	if (
-		commits &&
-		!cut &&
-		(answer._tag === "unanswered" ||
-			answer._tag === "failed" ||
-			(answer._tag === "terminated" && position.kind === "end"))
-	) {
+	if (commits && !cut && connectionGone(answer)) {
 		session.retire()
 		return new CommitLost()
 	}
@@ -1217,10 +1225,11 @@ const runEntered = <P, F>(
  *   per statement in order.
  * - Failures. BatchRefused: the first statement the server refused, by its index; the statements before it rolled
  *   back and the ones after it never ran. CommitRefused: a refusal at COMMIT once every statement ran (a deferred constraint, a serialization
- *   failure); nothing committed. CommitLost: the connection failed after COMMIT was written whole and
- *   before it answered, with no statement refused before it, so the transaction may have committed. ConnectionLost:
- *   the session failed with a flight in flight that carried no COMMIT, or one whose write failed before COMMIT left
- *   the process (Sent.cut), or the server ended it (FATAL, PANIC) before COMMIT ran; a refused BEGIN is one too, since
+ *   failure); nothing committed. CommitLost: once COMMIT was written whole, the first answer that decides says the
+ *   connection is gone (failureAt connectionGone: the transport failed, a FATAL or PANIC, or a class 08 report,
+ *   wherever in the flight it lands), so the transaction may have committed. ConnectionLost: the session failed with
+ *   a flight in flight that carried no COMMIT, or one whose write failed before COMMIT left the process
+ *   (Sent.cut); a refused BEGIN is one too, since
  *   the statements after it ran outside any transaction.
  *   DriverFailure: an answer that does not fit the pipeline, or a query pg would not send. UnreadableAnswer: a statement
  *   answered rows grizzle's SQL cannot deliver; it decides nothing, so a transaction's fate still comes from COMMIT, and

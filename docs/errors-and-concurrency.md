@@ -346,7 +346,7 @@ fails with its `CallError`, by its `_tag`:
 | `unavailable`   | `safe`  | no session could be had for now: the network, the server, a released layer, `verify`'s verifier (`reason`)     |
 | `transport`     | `safe`  | a connection broke before the call's end: a read's, which commits nothing, or a write's before COMMIT was sent |
 | `stale`         | `never` | the database is not at the Db's snapshot ([Deploying](operations.md#deploying)), or the call's wire names another form, so the call ran nothing (`reason`) |
-| `commitUnknown` | `never` | a write's COMMIT was sent and no answer came: it may have committed                                             |
+| `commitUnknown` | `never` | a write's COMMIT was sent and no answer said its fate (a lost connection, a FATAL, a router's 08006): it may have committed |
 | `failed`        | `never` | the server refused a statement, or answered rows grizzle cannot read                                            |
 | `route`         | `never` | over HTTP, no served member at the path                                                                         |
 
@@ -385,8 +385,10 @@ fails with its `CallError`, by its `_tag`:
   migration to another snapshot completed, a live read's source among those that saw it, so deploy the server with the
   files generate wrote for it; `wireOther`, the call's wire header names another form of its member than the one
   served, so build the client against the served document again.
-- **`commitUnknown`**: COMMIT was sent whole and no answer came, so the change may have committed. Read back before
-  running it again. A write the socket failed before COMMIT's last byte left the process is `transport` instead: COMMIT
+- **`commitUnknown`**: COMMIT was sent whole and no answer came that says what the server did, so the change may have
+  committed. That includes a connection that ended after COMMIT left, at any answer of the write: the transport failed,
+  a FATAL report, or a class 08 report such as PlanetScale's proxy's 08006 "no primary available", which a router
+  sends for queries the server may already have run. Read back before running it again. A write the socket failed before COMMIT's last byte left the process is `transport` instead: COMMIT
   never reached the server.
 - **`credentialRefused`**: no session could be had, and the same call meets the same refusal until the connection's
   configuration changes, so it is never to retry. Its `reason` is `{ _tag }`, one of:

@@ -129,7 +129,7 @@ export type PgClientConfig = PgClientSettings | (PgClientSettings & { readonly o
 /**
  * The startup packet's `user`: the name a session's role is sent under, which its transport's routing makes (wire/
  * session.ts startupUserOf), the role's own over a direct one, `<role>.<branch>` over a branch's (types/layer.ts
- * Routing). A brand of its own, which only a client's settings take and only startupUserOf mints, so the wire's name
+ * Routing). A brand of its own, which only a client's settings take and only connection/routing.ts mints, so the wire's name
  * is no role's: every name compared with the server's is the role's itself, which the server signs the session in as.
  */
 export type StartupUser = string & Brand.Brand<"StartupUser">

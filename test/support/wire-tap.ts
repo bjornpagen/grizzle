@@ -902,17 +902,34 @@ const directRouter: Router = {
 	route: (startup) => ({ kind: "sent", bytes: startup })
 }
 
+/**
+ * How a router ends a session whose link to the server broke (Tap.sever): with a report of `code` at `severity`, as
+ * PlanetScale's proxy answers 08006 "no primary available" in a failover; or with no word, its connection cut.
+ */
+export type Severance =
+	| {
+			readonly kind: "report"
+			readonly severity: "FATAL" | "ERROR"
+			readonly code: string
+			readonly message: string
+	  }
+	| { readonly kind: "cut" }
+
 /** A C string's bytes, its NUL after it. */
 const cStringBytes = (text: string): Buffer =>
 	Buffer.concat([Buffer.from(text, "utf8"), Buffer.of(0)])
 
 /** An ErrorResponse of severity FATAL with `code` and `message`, as a server ends a startup it refuses. */
-const fatalResponse = (code: string, message: string): Buffer => {
+const fatalResponse = (code: string, message: string): Buffer =>
+	errorResponse("FATAL", code, message)
+
+/** An ErrorResponse of `severity` with `code` and `message`. */
+const errorResponse = (severity: "FATAL" | "ERROR", code: string, message: string): Buffer => {
 	const fields = Buffer.concat([
 		...Arr.flatMap(
 			[
-				["S", "FATAL"],
-				["V", "FATAL"],
+				["S", severity],
+				["V", severity],
 				["C", code],
 				["M", message]
 			] as const,
@@ -1009,6 +1026,12 @@ export interface Tap {
 	 */
 	readonly unreachable: () => void
 	/**
+	 * Ends the recorded session's connection as a router whose link to the server broke ends it: the client gets
+	 * `ending`'s bytes, a report (an ErrorResponse) or none (cut), and then its connection's end, every byte the gate held
+	 * dropped, and the connection to the server is closed. What the server ran stands.
+	 */
+	readonly sever: (ending: Severance) => void
+	/**
 	 * The gate on the session the next flight of `role` runs on, held as `hold` says: the first of the role's sessions,
 	 * none a replication connection, to send a flight's message (isFlightMessage) once the gate is made. The flight names
 	 * its session as it starts, so a test gates the session its call runs on whichever that is: one a pool connected
@@ -1018,6 +1041,16 @@ export interface Tap {
 }
 
 export const makeTap = (cluster: BudgetedCluster): Tap => tapThrough(cluster, directRouter)
+
+/**
+ * A tap whose router has no server to route to, as PlanetScale's proxy has no primary while its branch fails over: it
+ * answers every session's startup with FATAL 08006 "no primary available", the server never reached.
+ */
+export const failoverTap = (cluster: BudgetedCluster): Tap =>
+	tapThrough(cluster, {
+		routing: { kind: "direct" },
+		route: () => ({ kind: "refused", answer: fatalResponse("08006", "no primary available") })
+	})
 
 /**
  * A tap whose sessions reach the cluster through a router of PlanetScale's kind to `branch` (branchRouter): its
@@ -1063,6 +1096,10 @@ const tapThrough = (cluster: BudgetedCluster, router: Router): Tap => {
 		}
 	}
 	let recording = false
+	/** The recorded session's two ends, once it connected: the client's TLS socket and its connection to the server. */
+	let recordedEnds:
+		| { readonly client: TLSSocket; readonly server: Pick<Upstream, "destroy"> }
+		| undefined = undefined
 	let cancels = 0
 	let ended = 0
 	/**
@@ -1161,6 +1198,7 @@ const tapThrough = (cluster: BudgetedCluster, router: Router): Tap => {
 				? { write: sent.write, destroy: sent.end }
 				: server
 			if (recorded) {
+				recordedEnds = { client: secure, server }
 				sent.attach(server)
 			}
 			/** Records the client's `chunk`, as sent, and names a flight's session where it starts one. */
@@ -1233,6 +1271,20 @@ const tapThrough = (cluster: BudgetedCluster, router: Router): Tap => {
 		cancelsEnded: () => ended,
 		gate,
 		sent,
+		sever: (ending) => {
+			if (recordedEnds === undefined) {
+				throw new Error("the tap severs a recorded session only once it connected")
+			}
+			recordedEnds.server.destroy()
+			switch (ending.kind) {
+				case "cut":
+					recordedEnds.client.end()
+					return
+				case "report":
+					recordedEnds.client.end(errorResponse(ending.severity, ending.code, ending.message))
+					return
+			}
+		},
 		unreachable: () => {
 			reachable = false
 		},
@@ -1336,6 +1388,7 @@ const tappedThrough = (
 			cancelsEnded: tap.cancelsEnded,
 			gate: tap.gate,
 			sent: tap.sent,
-			unreachable: tap.unreachable
+			unreachable: tap.unreachable,
+			sever: tap.sever
 		}))
 	})

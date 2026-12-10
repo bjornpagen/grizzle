@@ -37,8 +37,9 @@ import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Exit, Redacted } from "effect"
+import { Array as Arr, Effect, Exit, Redacted, Result } from "effect"
 import pgDriver from "pg"
+import { startupUserFor } from "#adapter/connection/routing.ts"
 import { migrationSession } from "#adapter/migrate/session.ts"
 import type { LoginSignIn } from "#adapter/types/config.ts"
 import { connectSession } from "#adapter/wire/session.ts"
@@ -163,6 +164,11 @@ export const aBranchRoutedConnectionNamesItsRoleWithTheBranchInItsStartupAndEver
 								[`${desk.role}.${branch}`],
 								"the session named its role with the branch"
 							)
+							assert.deepEqual(
+								startupUserFor({ kind: "branch", branch }, desk.role),
+								Result.succeed(`${desk.role}.${branch}`),
+								"startupUserFor names a session grizzle does not open as grizzle's own are named"
+							)
 							return
 						}
 						case "a role named directly through the router": {
@@ -209,7 +215,7 @@ export const aBranchRoutedConnectionNamesItsRoleWithTheBranchInItsStartupAndEver
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/wire/session.ts",
+				file: "packages/grizzle/src/adapter/connection/routing.ts",
 				original: '\t\tcase "branch":\n\t\t\treturn startupUser(',
 				replacement: '\t\tcase "branch":\n\t\t\treturn startupUser(role) ?? startupUser(',
 				why: "A branch's routing names the role alone: the router refuses every routed session (28000 invalid user format), the migration's and the login's."

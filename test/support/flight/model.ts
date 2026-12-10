@@ -1,5 +1,5 @@
 import { failureText } from "@bjornpagen/testing/failure"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { Cause, Effect, Exit, Option, Result } from "effect"
 import type { ConnectionLost, DriverFailure, TransactionFate } from "#adapter/errors/failures.ts"
 import {
@@ -794,6 +794,23 @@ const judgeTransaction = (
 	})
 	const lostQuery = (sqlstate: string | null) => failure({ tag: "ConnectionLost", sqlstate }, true)
 	const lost = () => (commits ? failure({ tag: "CommitLost" }, true) : lostQuery(null))
+	/**
+	 * Once COMMIT was sent, the first answer that decides, wherever it lands, says whether the transaction may have
+	 * committed: a failed connection, a FATAL, or a class 08 report (a router's word on a link it lost) is CommitLost,
+	 * since a router answers for queries the server may have run.
+	 */
+	const deciding = Arr.findFirst(
+		[begin, ...Arr.map(prologue, (p) => p.answer), ...statements, end],
+		(a): a is Exclude<Answer, { readonly _tag: "result" | "unreadable" }> =>
+			a._tag !== "result" && a._tag !== "unreadable"
+	)
+	if (
+		commits &&
+		Option.isSome(deciding) &&
+		(deciding.value._tag !== "refused" || Str.startsWith("08")(deciding.value.error.sqlstate))
+	) {
+		return failure({ tag: "CommitLost" }, true)
+	}
 	switch (begin._tag) {
 		case "result":
 		case "unreadable":

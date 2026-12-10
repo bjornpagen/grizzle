@@ -80,6 +80,7 @@ export type {
 	WebSocketTransport
 } from "#adapter/types/layer.ts"
 export { timerMaxMs, timerMinMs } from "#adapter/connection/config.ts"
+export { startupUserFor } from "#adapter/connection/routing.ts"
 export { readServedFile, rolePrefixOf, servedLogin } from "#adapter/served/served.ts"
 export {
 	maxRolePrefixBytes,

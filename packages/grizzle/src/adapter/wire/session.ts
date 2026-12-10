@@ -126,11 +126,11 @@ import {
 import type {
 	ParsedConnection,
 	ParsedDirectTls,
-	ParsedRouting,
 	ParsedTransport,
 	ParsedUnixSocket,
 	ParsedWebSocket
 } from "#adapter/connection/config.ts"
+import { routedUser, unroutedUser } from "#adapter/connection/routing.ts"
 import { tlsPolicy } from "#adapter/connection/tls-policy.ts"
 import { CredentialRefused, CredentialUnavailable } from "#adapter/errors/credential.ts"
 import {
@@ -719,9 +719,6 @@ const clientConfig = (
 	return options === undefined ? settings : { ...settings, options }
 }
 
-/** The one maker of a StartupUser (types/driver.ts): startupUserOf alone calls it. */
-const startupUser = Brand.nominal<StartupUser>()
-
 /**
  * The startup packet's `user` for a session of `role` over `transport` (types/driver.ts StartupUser): a network
  * transport's by its routing (routedUser); the role itself over a Unix socket or a WebSocket, which reach their server
@@ -733,20 +730,7 @@ const startupUserOf = (transport: ParsedTransport, role: string): StartupUser =>
 			return routedUser(transport.routing, role)
 		case "unixSocket":
 		case "webSocket":
-			return startupUser(role)
-	}
-}
-
-/**
- * The name `routing` sends `role` under (types/layer.ts Routing): the role itself, directly; `<role>.<branch>` to a
- * branch, which the router strips before the server reads it.
- */
-const routedUser = (routing: ParsedRouting, role: string): StartupUser => {
-	switch (routing.kind) {
-		case "direct":
-			return startupUser(role)
-		case "branch":
-			return startupUser(`${role}.${routing.branch}`)
+			return unroutedUser(role)
 	}
 }
 

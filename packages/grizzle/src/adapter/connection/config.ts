@@ -670,7 +670,7 @@ const isBranchId = (text: string): boolean =>
  * settings (routingSettings), a branch's id of lowercase ASCII letters and digits, nonempty; or the setting it refuses
  * and the rule it breaks.
  */
-const parseRouting = (
+export const parseRouting = (
 	setting: unknown,
 	where: SettingPath
 ): Result.Result<ParsedRouting, SettingFault> => {

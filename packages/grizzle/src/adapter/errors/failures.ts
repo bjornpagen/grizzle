@@ -859,8 +859,10 @@ export class RollbackRefused extends Data.TaggedError("RollbackRefused")<{
 }
 
 /**
- * The connection failed after COMMIT was sent and before it answered, no statement having been refused before it:
- * the transaction may have committed.
+ * The connection was gone once COMMIT was sent, before any answer decided the transaction: the transport failed, a
+ * FATAL ended the session, or a router in front of the server reported the link behind it lost (class 08, PlanetScale's
+ * 08006), wherever in the flight that answer landed, since a router answers for queries the server may have run. The
+ * transaction may have committed, so it is never retried as unavailable.
  */
 export class CommitLost extends Data.TaggedError("CommitLost") {
 	override get message(): string {

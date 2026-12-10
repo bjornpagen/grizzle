@@ -323,6 +323,12 @@ const answered: PrologueAnswer = { kind: "answered" }
 
 const anyFrame = element<FrameName>(["read", "write", "rollback"])
 
+/**
+ * The frame that sends no COMMIT, a read's and a write's both ending in one: once a COMMIT left, a connection that ends,
+ * wherever, is CommitLost (wire/batch.ts failureAt), so only it ends ConnectionLost.
+ */
+const uncommitted = constant<FrameName>("rollback")
+
 /** A framed call whose prologue faults as `fault` says at `step`, its statements answering their rows. */
 const prologueFault = (step: FenceStep, fault: PrologueFault): Gen<FlightCase> =>
 	framedCase(anyFrame, { kind: "fault", step, fault }, [], "answered", "answered")
@@ -332,7 +338,7 @@ const prologueFault = (step: FenceStep, fault: PrologueFault): Gen<FlightCase> =
  * of the prologue (framedUnder); a read of rows, which ends with them; a refused statement, BatchRefused, and in
  * flight under the interruption after no answer; the prologue refused, PrologueRefused, and fenced, StaleSnapshot; a
  * write of rows its COMMIT dooms, CommitRefused, and one whose COMMIT's connection is lost, CommitLost and retired; BEGIN
- * refused, ConnectionLost, and in flight or draining under an interruption; a NULL cell read, UnreadableAnswer; a write
+ * refused, BeginRefused; a FATAL statement in a frame that sends no COMMIT, ConnectionLost; BEGIN refused in flight or draining under an interruption; a NULL cell read, UnreadableAnswer; a write
  * of rows interrupted after no answer, in flight, and after its statements', awaiting COMMIT, which then commits; a
  * rollback interrupted past its statements, draining; a statement that holds until a CancelRequest, which blocks
  * without an interruption and sends one under it; a stuck one on a server no CancelRequest reaches, which its
@@ -373,7 +379,7 @@ export const drawnFlights = steeredAtList<FlightCase, FlightFeature>(caseGen(spa
 		framedCase(constant("write"), answered, ["doomed"], "answered", "answered")
 	],
 	["ending CommitLost", framedCase(constant("write"), answered, [], "answered", "lost")],
-	["ending ConnectionLost", framedCase(anyFrame, answered, [], "refused", "answered")],
+	["ending ConnectionLost", framedCase(uncommitted, answered, ["fatal"], "answered", "answered")],
 	[
 		"ending UnreadableAnswer",
 		framedCase(constant("read"), answered, ["nullCell"], "answered", "answered")

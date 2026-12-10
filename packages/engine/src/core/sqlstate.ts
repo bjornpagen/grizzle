@@ -71,6 +71,11 @@ export const sqlstates = {
 	 */
 	connectionFailure: brand("08006"),
 	/**
+	 * Class 08, connection exception: a report that the connection to the server is gone or never was, which only a
+	 * router in front of the server sends over a session that stands, of a link to the server whose fate it cannot see.
+	 */
+	connectionException: brand("08000"),
+	/**
 	 * A server statement the session named and the backend no longer has, or whose cached plan changed its result
 	 * type.
 	 */
