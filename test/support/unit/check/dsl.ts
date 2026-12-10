@@ -1,13 +1,12 @@
 import { Array as Arr } from "effect"
 import {
-	type ComputeFn,
 	connectiveExpr,
 	type FieldDesc,
 	type GuardDesc,
 	guardedExpr,
 	type LiteralDesc,
 	type OrderDesc,
-	type ScaledComputeFn
+	type PlainComputeFn
 } from "#compiler/ir/desc.ts"
 
 import type { Direction } from "#compiler/core/order.ts"
@@ -88,11 +87,8 @@ export const not = (source: SourceDesc, bindings: BindingsDesc): ExprDesc => ({
 	bindings
 })
 
-/** A function without a scale argument; round and trunc state their scale (ir/desc.ts ScaledComputeFn). */
-export const compute = (
-	fn: Exclude<ComputeFn, ScaledComputeFn>,
-	...args: ReadonlyArray<ExprDesc>
-): ExprDesc => ({
+/** A function of its terms alone; round and trunc state their scale and matches its bytes (ir/desc.ts PlainComputeFn). */
+export const compute = (fn: PlainComputeFn, ...args: ReadonlyArray<ExprDesc>): ExprDesc => ({
 	kind: "compute",
 	fn,
 	args

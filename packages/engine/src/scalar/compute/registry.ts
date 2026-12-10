@@ -491,6 +491,7 @@ export const computeSpecs: { readonly [F in ComputeFn]: ComputeSpec } = deepFree
 	endsWith: { arity: 2, check: true, nodes: ["endsWith"] },
 	contains: { arity: 2, check: true, nodes: ["contains"] },
 	matches: { arity: 2, check: true, nodes: ["matches"] },
+	matchesWithin: { arity: 2, check: true, nodes: ["matches", "octetLength", "between", "and"] },
 	translate: { arity: 3, check: true, nodes: ["translate"] },
 	lowerAscii: { arity: 1, check: true, nodes: ["lowerAscii"] },
 	lowercase: { arity: 1, check: true, nodes: ["lowercase"] },

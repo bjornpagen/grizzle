@@ -15,7 +15,7 @@ import {
 	type GuardDesc,
 	guardedExpr,
 	type LiteralDesc,
-	type ScaledComputeFn
+	type PlainComputeFn
 } from "#compiler/ir/desc.ts"
 import { type ExprSpec, type ScalarExpr, storedColumn } from "#compiler/ir/expr.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
@@ -250,7 +250,9 @@ export const compareSketchGen = (depth: number): Gen<CompareSketch> => {
  * one's the carrier its operands meet at (types.ts meetingType). Each is a ComputeFn whose overloads the registry admits
  * over that carrier (or a composite lowering of them); casts are drawn separately.
  */
-const unaryFns: Readonly<Partial<Record<Carrier, ReadonlyArray<ComputeFn>>>> = {
+const unaryFns: Readonly<
+	Partial<Record<Carrier, ReadonlyArray<Exclude<ComputeFn, "matchesWithin">>>>
+> = {
 	int2: ["neg", "abs", "sign"],
 	int4: ["neg", "abs", "sign"],
 	int8: ["neg", "abs", "sign"],
@@ -260,9 +262,6 @@ const unaryFns: Readonly<Partial<Record<Carrier, ReadonlyArray<ComputeFn>>>> = {
 	float8: ["neg", "abs", "sign", "sqrt"]
 }
 
-/** The operations that take no scale argument, which is every binary operation. */
-type UnscaledComputeFn = Exclude<ComputeFn, ScaledComputeFn>
-
 /** numeric of no typmod, a number's conversion into numeric, its own numeric (scalar/compute/typing.ts ownNumeric). */
 const toNumeric: FieldDesc = { kind: "pg", type: "numeric" }
 
@@ -270,7 +269,7 @@ const toNumeric: FieldDesc = { kind: "pg", type: "numeric" }
  * Each carrier's binary operations, picked cyclically by a drawn index (pick.ts at). numeric's remainder, numeric_mod,
  * holds two places of its list, so a kept tape's index draws the operation it was kept for.
  */
-const binaryFns: Readonly<Partial<Record<Carrier, ReadonlyArray<UnscaledComputeFn>>>> = {
+const binaryFns: Readonly<Partial<Record<Carrier, ReadonlyArray<PlainComputeFn>>>> = {
 	int2: ["add", "sub", "mul", "div", "mod", "gcd", "lcm", "least", "greatest"],
 	int4: ["add", "sub", "mul", "div", "mod", "gcd", "lcm", "least", "greatest"],
 	int8: ["add", "sub", "mul", "div", "mod", "gcd", "lcm", "least", "greatest"],

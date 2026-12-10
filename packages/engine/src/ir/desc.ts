@@ -319,6 +319,7 @@ export const computeFns = [
 	"endsWith",
 	"contains",
 	"matches",
+	"matchesWithin",
 	"translate",
 	"lowerAscii",
 	"lowercase",
@@ -356,6 +357,8 @@ export const computeFns = [
 export type ComputeFn = (typeof computeFns)[number]
 /** The functions that take a scale argument: round(a, scale) and trunc(a, scale). */
 export type ScaledComputeFn = "round" | "trunc"
+/** The compute functions that take no argument but their terms: neither a scale nor a match's byte bound. */
+export type PlainComputeFn = Exclude<ComputeFn, ScaledComputeFn | "matchesWithin">
 
 export const compareOps = ["eq", "ne", "lt", "le", "gt", "ge"] as const
 export type CompareOp = (typeof compareOps)[number]
@@ -566,8 +569,20 @@ export type ExprDesc<L = Located, R extends Refs = Spelled> =
 	| ExprLeaf<R>
 	| {
 			readonly kind: "compute"
-			readonly fn: Exclude<ComputeFn, ScaledComputeFn>
+			readonly fn: PlainComputeFn
 			readonly args: ReadonlyArray<ExprDesc<L, R>>
+	  }
+	| {
+			/**
+			 * Text.matches(subject, pattern) of a pattern that holds a byte bound (scalar/regex/pattern.ts Pattern bytes), a
+			 * lexical form's: a match of the pattern within `octets` UTF-8 bytes, its bytes tested beside the match where the
+			 * subject's own type does not prove them (scalar/compute/typing.ts matchesOver). A pattern of no byte bound and a
+			 * text term are `matches`.
+			 */
+			readonly kind: "compute"
+			readonly fn: "matchesWithin"
+			readonly args: ReadonlyArray<ExprDesc<L, R>>
+			readonly octets: number
 	  }
 	| {
 			readonly kind: "compute"
@@ -3528,14 +3543,17 @@ const computeArgs = {
 } as const
 const unscaledCompute = S.struct(computeArgs)
 const scaledCompute = S.struct({ ...computeArgs, scale: S.integer })
+const matchesWithinCompute = S.struct({ ...computeArgs, octets: S.nonNegativeInteger })
 /**
- * Each compute function's decoder: round and trunc take a scale, every other function none. Total over ComputeFn,
+ * Each compute function's decoder: round and trunc take a scale, matchesWithin its bytes, every other function neither. Total over ComputeFn,
  * and its type fixes each entry, so a new function is decoded where it is added.
  */
 const computeCases: {
 	readonly [F in ComputeFn]: F extends ScaledComputeFn
 		? typeof scaledCompute
-		: typeof unscaledCompute
+		: F extends "matchesWithin"
+			? typeof matchesWithinCompute
+			: typeof unscaledCompute
 } = {
 	add: unscaledCompute,
 	sub: unscaledCompute,
@@ -3569,6 +3587,7 @@ const computeCases: {
 	endsWith: unscaledCompute,
 	contains: unscaledCompute,
 	matches: unscaledCompute,
+	matchesWithin: matchesWithinCompute,
 	translate: unscaledCompute,
 	lowerAscii: unscaledCompute,
 	lowercase: unscaledCompute,

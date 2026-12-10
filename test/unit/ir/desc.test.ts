@@ -339,11 +339,16 @@ export const descriptionsDecodesAScaleAndAnAggregatesArgumentExactlyWhereTheirAr
 								kind: "field",
 								field: `f${i}`
 							}))
+							/** matchesWithin states its octets, which its arm holds whatever the case's scale. */
+							const stated =
+								c.fn === "matchesWithin"
+									? { kind: "compute", fn: c.fn, args, octets: 0 }
+									: { kind: "compute", fn: c.fn, args }
 							const decoded = decodeDesc(
 								"expr",
 								Option.match(c.scale, {
-									onNone: () => ({ kind: "compute", fn: c.fn, args }),
-									onSome: (scale) => ({ kind: "compute", fn: c.fn, args, scale })
+									onNone: () => stated,
+									onSome: (scale) => ({ ...stated, scale })
 								})
 							)
 							const admitted =

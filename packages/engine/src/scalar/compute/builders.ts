@@ -31,6 +31,7 @@ import {
 	guardedExpr,
 	type LiteralDesc,
 	type NetFn,
+	type PlainComputeFn,
 	type Refs,
 	type ScaledComputeFn,
 	type Spelled
@@ -599,7 +600,7 @@ export const scalarTerm = <T, S extends SqlTag>(
  * placeholder form, which its builder finishes, and the first term's carrier.
  */
 const computeCall = (
-	fn: Exclude<ComputeFn & CatalogueName, ScaledComputeFn>,
+	fn: PlainComputeFn & CatalogueName,
 	literals: "literal" | "term",
 	args: ReadonlyArray<unknown>
 ): {
@@ -618,7 +619,7 @@ const computeCall = (
 }
 
 const unary =
-	(fn: Exclude<ComputeFn & CatalogueName, ScaledComputeFn>) =>
+	(fn: PlainComputeFn & CatalogueName) =>
 	(a: unknown, extra: ReadonlyArray<unknown>): PlainChecked => {
 		const call = new Call(spelling[fn])
 		if (extra.length > 0) {
@@ -632,7 +633,7 @@ const unary =
 	}
 
 const binary =
-	(fn: Exclude<ComputeFn & CatalogueName, ScaledComputeFn>, literals: "literal" | "term") =>
+	(fn: PlainComputeFn & CatalogueName, literals: "literal" | "term") =>
 	(a: unknown, b: unknown, ...extra: ReadonlyArray<unknown>): PlainChecked => {
 		if (extra.length > 0) {
 			return malformed(captureLoc(spelling[fn], []), { kind: "operands", count: "two", fn })
@@ -642,7 +643,7 @@ const binary =
 	}
 
 const ternary =
-	(fn: Exclude<ComputeFn & CatalogueName, ScaledComputeFn>, literals: "literal" | "term") =>
+	(fn: PlainComputeFn & CatalogueName, literals: "literal" | "term") =>
 	(a: unknown, b: unknown, c: unknown, ...extra: ReadonlyArray<unknown>): PlainChecked => {
 		if (extra.length > 0) {
 			return malformed(captureLoc(spelling[fn], []), { kind: "operands", count: "three", fn })
@@ -950,30 +951,24 @@ const refuseNonString = (source: unknown): void => {
 }
 
 /**
- * A match `match` of `subject` against a pattern of the byte bound `bytes` (scalar/regex/pattern.ts Pattern bytes):
- * the match alone where the pattern bounds no bytes, else the match and `Num.within(Text.octetLength(subject), 0, N)`,
- * so a match of a lexical form holds of exactly its members, its language within its bytes.
+ * Text.matches of `subject` against `pattern`, a pattern of the byte bound `bytes` (scalar/regex/pattern.ts Pattern
+ * bytes): `matches` where the pattern bounds no bytes, else `matchesWithin` its bytes, whose typing states them beside
+ * the match where the subject's own type does not prove them (typing.ts matchesOver).
  */
-const withinBytes = <L, R extends Refs>(
-	match: ExprDesc<L, R>,
+const matchOf = <L, R extends Refs>(
 	subject: ExprDesc<L, R>,
+	pattern: ExprDesc<L, R>,
 	bytes: TextBytes
 ): ExprDesc<L, R> => {
 	switch (bytes.kind) {
 		case "unbounded":
-			return match
+			return { kind: "compute", fn: "matches", args: [subject, pattern] }
 		case "within":
 			return {
-				kind: "and",
-				args: [
-					match,
-					{
-						kind: "between",
-						arg: { kind: "compute", fn: "octetLength", args: [subject] },
-						low: { kind: "literal", value: 0 },
-						high: { kind: "literal", value: bytes.octets }
-					}
-				]
+				kind: "compute",
+				fn: "matchesWithin",
+				args: [subject, pattern],
+				octets: bytes.octets
 			}
 	}
 }
@@ -1016,15 +1011,8 @@ const matches = (subject: unknown, pattern: unknown): GuardParts => {
 		throw fault
 	}
 	const bytes = Pattern.is(pattern) ? pattern.bytes : unboundedBytes
-	const real = withinBytes(
-		{ kind: "compute", fn: "matches", args: [s.real, read.operand.real] },
-		s.real,
-		bytes
-	)
-	call.finishPredicate(
-		real,
-		withinBytes({ kind: "compute", fn: "matches", args: [s.ph, read.operand.ph] }, s.ph, bytes)
-	)
+	const real = matchOf(s.real, read.operand.real, bytes)
+	call.finishPredicate(real, matchOf(s.ph, read.operand.ph, bytes))
 	return {
 		expr: real,
 		guardTest: read.guardTest,

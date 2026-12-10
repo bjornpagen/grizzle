@@ -1,11 +1,13 @@
 /** What the properties of lexical.test.ts read: its spaces, models and helpers. */
 
 import { buildNfa, type Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
-import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
+import { type Patterns, parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { type Config, Configurations, successorAt } from "@bjornpagen/grizzle-text/regex/subset"
 import { defined } from "@bjornpagen/testing/assert"
 import { constant, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import type { FieldDesc } from "#compiler/ir/desc.ts"
+import { wildcardPattern, withinOctets } from "#compiler/ir/scalar.ts"
 import { Logic, Text, Type } from "#compiler/public/compute.ts"
 import {
 	accumulated,
@@ -29,6 +31,7 @@ import { toFloat } from "#compiler/scalar/compute/cast.ts"
 import { numericTextMaxBytes, formSource, type LexicalTarget } from "#compiler/scalar/lexical.ts"
 import { generatedField } from "#compiler/schema/relation.ts"
 import { regexField } from "#compiler/text/field.ts"
+import { textLookup } from "#compiler/text/refinement.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { Id } from "#test/support/ids.ts"
 import {
@@ -417,3 +420,78 @@ const naturalAsParseField: LexicalType = natural
 
 /** lexicalForm of natural, a domain, which has no form. */
 export const domainForm = (): unknown => lexicalForm(naturalAsParseField)
+
+/**
+ * The routes of a match of numericText whose subject's own type bounds its bytes, or does not: a predicate
+ * (Text.matches as a term) and a guard (Logic.when's), each over a text of 64 bytes, of exactly the form's bytes, of a
+ * byte past them, and of no bound; and a predicate over a text of no bound inside the branch of a byte guard
+ * (Logic.when(Num.within(Text.octetLength(s), 0, N), ...)), whose bound N the branch's text holds (a "branch" site's
+ * subject is the guard's bound, its column unbounded).
+ */
+export const matchBytesRoutes = [
+	"a predicate over 64 bytes",
+	"a predicate over the form's bytes",
+	"a predicate over a byte past the form's",
+	"a predicate over no bound",
+	"a guard over 64 bytes",
+	"a guard over the form's bytes",
+	"a guard over a byte past the form's",
+	"a guard over no bound",
+	"a predicate in a byte guard's branch within 64 bytes",
+	"a predicate in a byte guard's branch a byte past the form's"
+] as const
+
+export type MatchBytesRoute = (typeof matchBytesRoutes)[number]
+
+/** A route's site and its subject's own byte bound. */
+export const matchBytesCase: {
+	readonly [R in MatchBytesRoute]: {
+		readonly site: "predicate" | "guard" | "branch"
+		readonly subject:
+			| { readonly kind: "bounded"; readonly octets: number }
+			| { readonly kind: "unbounded" }
+	}
+} = {
+	"a predicate over 64 bytes": { site: "predicate", subject: { kind: "bounded", octets: 64 } },
+	"a predicate over the form's bytes": {
+		site: "predicate",
+		subject: { kind: "bounded", octets: numericTextMaxBytes }
+	},
+	"a predicate over a byte past the form's": {
+		site: "predicate",
+		subject: { kind: "bounded", octets: numericTextMaxBytes + 1 }
+	},
+	"a predicate over no bound": { site: "predicate", subject: { kind: "unbounded" } },
+	"a guard over 64 bytes": { site: "guard", subject: { kind: "bounded", octets: 64 } },
+	"a guard over the form's bytes": {
+		site: "guard",
+		subject: { kind: "bounded", octets: numericTextMaxBytes }
+	},
+	"a guard over a byte past the form's": {
+		site: "guard",
+		subject: { kind: "bounded", octets: numericTextMaxBytes + 1 }
+	},
+	"a guard over no bound": { site: "guard", subject: { kind: "unbounded" } },
+	"a predicate in a byte guard's branch within 64 bytes": {
+		site: "branch",
+		subject: { kind: "bounded", octets: 64 }
+	},
+	"a predicate in a byte guard's branch a byte past the form's": {
+		site: "branch",
+		subject: { kind: "bounded", octets: numericTextMaxBytes + 1 }
+	}
+}
+
+/** Any text within `octets` UTF-8 bytes, as str.bytes(octets) declares it. */
+export const bytesText = (octets: number): Extract<FieldDesc, { readonly kind: "text" }> => {
+	const patterns: Patterns = [wildcardPattern]
+	return {
+		kind: "text",
+		patterns,
+		bytes: octets,
+		language: succeeded(
+			textLookup(patterns, withinOctets(octets)),
+			`any text within ${octets} bytes`
+		)
+	}
+}

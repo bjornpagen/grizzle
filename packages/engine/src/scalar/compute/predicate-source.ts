@@ -74,26 +74,28 @@ const fieldSource = (field: FieldDesc): string =>
 			: `pg.${field.type}`
 
 /**
- * The search functions, whose public spelling is no builder name of their own: a document's term is the field helper
- * searchDocument's, and a match or a rank is Search's over either query form, which the query term spells.
+ * The compute functions whose public spelling is no builder name of their own: a document's term is the field helper
+ * searchDocument's, a match or a rank is Search's over either query form, which the query term spells, and a match of a
+ * pattern holding its bytes is Text.matches, which spells every match.
  */
-const searchSpelling = {
+const sharedSpelling = {
 	textDocument: "searchDocument",
 	websearchMatches: spelling.textMatches,
 	plainMatches: spelling.textMatches,
 	websearchRank: spelling.textRank,
 	plainRank: spelling.textRank,
 	websearchRankCd: spelling.textRankCd,
-	plainRankCd: spelling.textRankCd
+	plainRankCd: spelling.textRankCd,
+	matchesWithin: spelling.matches
 } as const
 
-/** Whether a compute function is a search function (searchSpelling). */
-const isSearchFn = (fn: ComputeFn): fn is keyof typeof searchSpelling =>
-	Object.hasOwn(searchSpelling, fn)
+/** Whether a compute function's spelling is another builder's (sharedSpelling). */
+const isSharedSpelling = (fn: ComputeFn): fn is keyof typeof sharedSpelling =>
+	Object.hasOwn(sharedSpelling, fn)
 
-/** A compute function's public spelling: a search function's (searchSpelling), any other its builder's. */
+/** A compute function's public spelling: one sharedSpelling names, any other its builder's. */
 const computeSpelling = (fn: ComputeFn): string =>
-	isSearchFn(fn) ? searchSpelling[fn] : spelling[fn]
+	isSharedSpelling(fn) ? sharedSpelling[fn] : spelling[fn]
 
 /** What a Logic.when's guard tests of its subject, as the author writes the test. */
 const guardSource = (guard: GuardDesc, subject: string, pattern: PatternPrinting): string => {

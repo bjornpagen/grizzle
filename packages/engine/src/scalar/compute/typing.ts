@@ -3052,9 +3052,10 @@ class Typing<R extends Refs> {
 	matches(
 		subjectDesc: ExprDesc<Located, R>,
 		patternDesc: ExprDesc<Located, R>,
+		bytes: TextBytes,
 		at: SourceLoc
 	): Typed {
-		return this.matchesOver(this.term(subjectDesc, childLoc(at, 0)), patternDesc, at)
+		return this.matchesOver(this.term(subjectDesc, childLoc(at, 0)), patternDesc, bytes, at)
 	}
 
 	/**
@@ -3083,8 +3084,18 @@ class Typing<R extends Refs> {
 		return this.conditional(p, onTrue, onFalse, here)
 	}
 
-	/** Text.matches over a subject already typed: a guard's (whenScope), or a call's (matches). */
-	matchesOver(subject: Typed, patternDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
+	/**
+	 * Text.matches over a subject already typed, a guard's (guardPredicate) or a call's (matches): the match, and where
+	 * the pattern bounds its bytes (a lexical form's, `bytes`) and the subject's own type does not already bound them
+	 * within it (ownBytesWithin), `octet_length(subject) BETWEEN 0 AND bytes` before it, the cheaper test first, so the predicate holds of
+	 * exactly the pattern's members within its bytes and states no test its subject's type proves.
+	 */
+	matchesOver(
+		subject: Typed,
+		patternDesc: ExprDesc<Located, R>,
+		bytes: TextBytes,
+		at: SourceLoc
+	): Typed {
 		this.textSubject("matches", subject, at)
 		const pattern = this.patternOperand(subject, patternDesc, childLoc(at, 1), at)
 		const op = this.overload("matches", [subject.actual, pattern.actual], at)
@@ -3093,7 +3104,7 @@ class Typing<R extends Refs> {
 		}
 		const bool = plainType("bool")
 		const patternAt = childLoc(at, "pattern")
-		return this.emitAt(
+		const match = this.emitAt(
 			{
 				kind: "matches",
 				spec: {
@@ -3113,6 +3124,43 @@ class Typing<R extends Refs> {
 			undefined,
 			noFacts
 		)
+		if (bytes.kind === "unbounded" || this.ownBytesWithin(subject, bytes.octets)) {
+			return match
+		}
+		const count = this.overload("octetLength", [subject.actual], at)
+		const bounds = ofRange(0n, BigInt(maxAllocSize), String(maxAllocSize).length)
+		const octets = this.native(
+			count,
+			[subject],
+			this.resultType(count, bounds),
+			bounds,
+			at,
+			"octetLength"
+		)
+		const int4 = plainType("int4")
+		const within = this.comparison(
+			"between",
+			[octets, this.literal(0, int4, at), this.literal(bytes.octets, int4, at)],
+			at
+		)
+		return this.native(
+			this.overload("and", [bool], at),
+			[within, match],
+			bool,
+			undefined,
+			at,
+			"and"
+		)
+	}
+
+	/**
+	 * Whether the text `subject`'s own type bounds its UTF-8 bytes within `octets` (ir/scalar.ts textBoundsOf, the bound
+	 * its refinement enforces: a str.bytes, a domain's, a lexical form's, a guard's in whose branch it stands), so a
+	 * test of its bytes against `octets` holds of every value and is stated nowhere.
+	 */
+	ownBytesWithin(subject: Typed, octets: number): boolean {
+		const own = textBoundsOf(subject.nominal)?.bytes
+		return own !== undefined && own <= octets
 	}
 
 	/**
@@ -4490,8 +4538,7 @@ class Typing<R extends Refs> {
 		const info = textOf(text.nominal)
 		const ceiling = floorOfExact(high)
 		const octets = ceiling < 0n ? 0 : Number(ceiling)
-		const bytes = info === undefined ? undefined : textInfoBounds(info)?.bytes
-		if (info === undefined || (bytes !== undefined && bytes <= octets)) {
+		if (info === undefined || this.ownBytesWithin(text, octets)) {
 			return undefined
 		}
 		return {
@@ -4583,42 +4630,16 @@ class Typing<R extends Refs> {
 					proved: { kind: "within", low, high }
 				}
 			}
-			case "matches": {
-				const match = this.matchesOver(subject, { kind: "literal", value: guard.pattern }, at)
-				switch (guard.bytes.kind) {
-					case "unbounded":
-						return { predicate: match, proved: guard }
-					case "within": {
-						const op = this.overload("octetLength", [subject.actual], at)
-						const bounds = ofRange(0n, BigInt(maxAllocSize), String(maxAllocSize).length)
-						const octets = this.native(
-							op,
-							[subject],
-							this.resultType(op, bounds),
-							bounds,
-							at,
-							"octetLength"
-						)
-						const int4 = plainType("int4")
-						const within = this.comparison(
-							"between",
-							[octets, this.literal(0, int4, at), this.literal(guard.bytes.octets, int4, at)],
-							at
-						)
-						return {
-							predicate: this.native(
-								this.overload("and", [plainType("bool")], at),
-								[match, within],
-								plainType("bool"),
-								undefined,
-								at,
-								"and"
-							),
-							proved: guard
-						}
-					}
+			case "matches":
+				return {
+					predicate: this.matchesOver(
+						subject,
+						{ kind: "literal", value: guard.pattern },
+						guard.bytes,
+						at
+					),
+					proved: guard
 				}
-			}
 			case "held":
 				return { predicate: subject, proved: guard }
 		}
@@ -5011,7 +5032,9 @@ class Typing<R extends Refs> {
 				return this.native(op, [a, b], plainType("bool"), undefined, here, spelling[desc.fn])
 			}
 			case "matches":
-				return this.matches(arg(0), arg(1), here)
+				return this.matches(arg(0), arg(1), unboundedBytes, here)
+			case "matchesWithin":
+				return this.matches(arg(0), arg(1), withinOctets(desc.octets), here)
 			case "translate":
 				return this.translate(arg(0), arg(1), arg(2), here)
 			case "lowerAscii":

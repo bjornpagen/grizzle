@@ -180,7 +180,10 @@ const columnsOf = (family: Family): Arr.NonEmptyReadonlyArray<string> =>
  */
 type Signature = { readonly result: Family | "same"; readonly args: ReadonlyArray<Family | "same"> }
 
-const signatures: { readonly [F in ComputeFn]: Signature } = {
+/** Every function the sketches draw: each but matchesWithin, a match of a lexical form, whose pattern no sketch draws. */
+type DrawnFn = Exclude<ComputeFn, "matchesWithin">
+
+const signatures: { readonly [F in DrawnFn]: Signature } = {
 	add: { result: "same", args: ["same", "same"] },
 	sub: { result: "same", args: ["same", "same"] },
 	mul: { result: "same", args: ["same", "same"] },
@@ -253,8 +256,11 @@ const signatures: { readonly [F in ComputeFn]: Signature } = {
 }
 
 /** The functions whose result is of `family`: arithmetic's at a number family, every other at its own. */
-const functionsOf = (family: Family): ReadonlyArray<ComputeFn> =>
-	Arr.filter(computeFns, (fn) => {
+const functionsOf = (family: Family): ReadonlyArray<DrawnFn> =>
+	Arr.filter(computeFns, (fn): fn is DrawnFn => {
+		if (fn === "matchesWithin") {
+			return false
+		}
 		const result = signatures[fn].result
 		return result === "same" ? Arr.contains(numberFamilies, family) : result === family
 	})

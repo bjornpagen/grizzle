@@ -48,6 +48,7 @@ import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { dayNumber, toCalendarDate } from "#compiler/ir/date.ts"
+import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { bytesOctets } from "#compiler/ir/scalar.ts"
 import { schema } from "#compiler/public/schema.ts"
 import { numericText, lexicalForm } from "#compiler/public/text.ts"
@@ -69,8 +70,16 @@ import {
 	targetGen
 } from "#test/support/lexical.ts"
 import { checkedIn } from "#test/support/policy.ts"
+import {
+	baseParams,
+	field,
+	lowerWith,
+	plainRender,
+	renderSql,
+	testPg
+} from "#test/support/unit/compute/support.ts"
 import { admittedPatternOver, walkGen } from "#test/support/unit/text/generators.ts"
-import { formBytesBox } from "#test/unit/scalar/lexical.dictionary.ts"
+import { formBytesBox, matchBytesBox } from "#test/unit/scalar/lexical.dictionary.ts"
 import {
 	admittedMaxPrecision,
 	alphabet,
@@ -92,7 +101,11 @@ import {
 	nfaOf,
 	pairGen,
 	roundDouble,
-	type Route
+	type Route,
+	bytesText,
+	matchBytesCase,
+	type MatchBytesRoute,
+	matchBytesRoutes
 } from "#test/unit/scalar/lexical.fixtures.ts"
 
 /** A pattern automaton's minimization at the text analysis's bounds, what an inclusion compares. */
@@ -602,6 +615,111 @@ export const aLexicalFormsByteBoundRidesOnItsPatternSoItsMatchAndItsFieldProveTh
 				original: "\tif (scalar.domain !== undefined) {\n",
 				replacement: "\tif (false) {\n",
 				why: "lexicalForm reads a domain as its base, so lexicalForm(natural) is int8's form, whose cast into natural is not total."
+			}
+		]
+	})
+
+/**
+ * A match of a lexical form states its byte bound beside its pattern only where its subject's own type does not prove
+ * it (scalar/compute/typing.ts matchesOver): numericText's match, as a predicate and as a Logic.when guard, over a text
+ * of 64 bytes or of exactly the form's bytes tests no octet_length, and over a text a byte past them or of no bound
+ * tests it, so a check provable from the field's own bound compiles to no test of it.
+ *
+ * Oracle: the specification, docs/reads-and-writes.md "Parsing text", which states the byte test only where the subject's
+ * type leaves its bytes unproved. Features: every route.
+ */
+export const aMatchOfALexicalFormTestsItsBytesOnlyWhereItsSubjectsTypeLeavesThemUnproved =
+	property.exhaust(finite(word(matchBytesBox)), {
+		needs: {},
+		situations: matchBytesRoutes satisfies ReadonlyArray<Reached<MatchBytesRoute>>,
+		check: (_, run: Case<MatchBytesRoute>) => (route) =>
+			Effect.sync(() => {
+				run.note(route)
+				const { site, subject } = matchBytesCase[route]
+				const type =
+					subject.kind === "bounded" && site !== "branch"
+						? field(bytesText(subject.octets), "text").scalar
+						: testPg.text.scalar
+				const pattern: ExprDesc = { kind: "literal", value: numericText.value }
+				const match: ExprDesc = {
+					kind: "compute",
+					fn: "matchesWithin",
+					args: [{ kind: "var", var: "s" }, pattern],
+					octets: numericTextMaxBytes
+				}
+				const desc: ExprDesc =
+					site === "predicate"
+						? match
+						: site === "branch"
+							? {
+									kind: "when",
+									guard: {
+										kind: "within",
+										low: 0,
+										high: subject.kind === "bounded" ? subject.octets : 0
+									},
+									subject: {
+										kind: "compute",
+										fn: "octetLength",
+										args: [{ kind: "var", var: "s" }]
+									},
+									proved: match,
+									otherwise: { kind: "literal", value: false }
+								}
+							: {
+									kind: "when",
+									guard: { kind: "matches", pattern: numericText.value, bytes: numericText.bytes },
+									subject: { kind: "var", var: "s" },
+									proved: { kind: "literal", value: true, type: { kind: "pg", type: "bool" } },
+									otherwise: { kind: "literal", value: false }
+								}
+				const lowered = succeeded(
+					lowerWith("check", desc, { s: { kind: "column", type } }, true, baseParams),
+					route
+				)
+				const sql = renderSql(lowered.root.expr, plainRender)
+				const proved = subject.kind === "bounded" && subject.octets <= numericTextMaxBytes
+				/** The byte guard of a branch site counts its text once, apart from the match's. */
+				const tests = Str.split("octet_length")(sql).length - 1
+				assert.equal(tests, (site === "branch" ? 1 : 0) + (proved ? 0 : 1), `${route}: ${sql}`)
+				if (!proved) {
+					assert.ok(
+						Str.includes(`BETWEEN 0 AND ${numericTextMaxBytes} AND `)(sql),
+						`${route}: the byte test stands before the match, the cheaper first: ${sql}`
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "docs/reads-and-writes.md Parsing text: a match of a lexical form tests its bytes only where its subject's type leaves them unproved"
+		},
+		box: "every route: a predicate and a guard, over 64 bytes, the form's bytes, a byte past them and no bound, and a predicate in a byte guard's branch within 64 bytes and past the form's",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original:
+					'\t\tif (bytes.kind === "unbounded" || this.ownBytesWithin(subject, bytes.octets)) {\n',
+				replacement: '\t\tif (bytes.kind === "unbounded") {\n',
+				why: "A match states its form's bytes whatever its subject's type proves, so a match over 64 bytes tests octet_length."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original: "\t\treturn own !== undefined && own <= octets\n",
+				replacement: "\t\treturn own !== undefined\n",
+				why: "Any byte bound of the subject's is taken to prove the form's, so a match over a byte past the form's tests no octet_length."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original: "\t\tconst own = textBoundsOf(subject.nominal)?.bytes\n",
+				replacement: "\t\tconst own = textBoundsOf(subject.actual)?.bytes\n",
+				why: "The subject's bound is read off its value type, never its branch's narrowing, so a match in a byte guard's branch within 64 bytes tests octet_length again."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original: "\t\t\t[within, match],\n",
+				replacement: "\t\t\t[match, within],\n",
+				why: "The match is tested before the bytes, so PostgreSQL runs the regex over a text the cheaper byte test refuses."
 			}
 		]
 	})

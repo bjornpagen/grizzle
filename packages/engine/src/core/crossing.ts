@@ -1110,6 +1110,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-LOCKS recorded how many indexes each relation of the planned queries stands with (physical/planned/graph.ts PlannedRelation `indexes`), which a call's count of the relations it locks reads (program/planned.ts lockedRelations), which moved the record's type and no record: the planned queries are the snapshot's derived facts (SnapshotDerived `planned`), which generate writes again from its compile and no crossing restates",
 		step: unchanged
+	},
+	{
+		pin: "bf35958b1c0cb0055621b472a3df96ba03420a90",
+		from: "14:3b194f3670398b4c0e472b131ce51c9d9fc72b7cda7cebfc7cbc283def39af33",
+		to: "14:8ef2c5eab3e0b49b237a5e8935d6eddea6c792cc0609702f02cd0b824a89f190",
+		change:
+			"lane R3-TEXT-2 gave a Text.matches of a pattern holding its bytes, a lexical form's, a compute function of its own (ir/desc.ts ExprDesc compute `matchesWithin`, its octets beside its terms), so its octet_length test is stated where the subject's type leaves it unproved, which moved the snapshot's and the served file's types and no record: no committed record holds a term's description, since every position the host evaluates records none and every position read in SQL records the SQL it prints or a digest, and a served file is written again by generate",
+		step: unchanged
 	}
 ]
 
