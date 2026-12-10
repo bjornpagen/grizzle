@@ -101,3 +101,19 @@ export const readInChunks = (chunks: ReadonlyArray<Uint8Array>): string | undefi
 			)
 		: undefined
 }
+
+/** The text of one ASCII letter's bytes, well-formed whatever reads it: what a chunked reader is handed after it stopped. */
+const AFTER_STOP = Uint8Array.of(0x61)
+
+/**
+ * Whether a chunked reader read on after it stopped: after the first chunk it refused, a later chunk or the end it read
+ * as text; or after its end, another chunk of well-formed bytes it read as text, as the start of another stream.
+ */
+export const readsOnAfterStop = (chunks: ReadonlyArray<Uint8Array>): boolean => {
+	const reader = utf8Chunks()
+	const answers = [...Arr.map(chunks, (chunk) => reader.chunk(chunk)), reader.end()]
+	const refusedAt = answers.indexOf(undefined)
+	const pastRefusal =
+		refusedAt >= 0 && Arr.some(answers.slice(refusedAt + 1), (a) => a !== undefined)
+	return pastRefusal || reader.chunk(AFTER_STOP) !== undefined || reader.end() !== undefined
+}

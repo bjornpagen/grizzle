@@ -34,15 +34,21 @@ export const proved: (text: string) => asserts text is WellFormedText = () => un
 /** A decoder that refuses a malformed sequence and keeps a byte order mark (see the header). */
 const strict = (): TextDecoder => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
-/** What `decode` reads, a well-formed text (`proved`), or undefined where it refused the bytes: the TypeError a fatal
- * decoder throws is its one signal. */
+/**
+ * What `decode` reads, a well-formed text (`proved`), or undefined where it refused the bytes: the TypeError a fatal
+ * decoder throws is its one signal (WHATWG Encoding, "decode": a fatal decoder's error "throw a TypeError"), so that
+ * alone is a refusal, and any other fault, a string past the platform's longest or a detached buffer, is thrown on.
+ */
 const readWith = (decode: () => string): WellFormedText | undefined => {
 	try {
 		const text = decode()
 		proved(text)
 		return text
-	} catch {
-		return undefined
+	} catch (fault) {
+		if (fault instanceof TypeError) {
+			return undefined
+		}
+		throw fault
 	}
 }
 
@@ -56,18 +62,29 @@ export const utf8Text = (bytes: Uint8Array): WellFormedText | undefined =>
 /**
  * A reader of UTF-8 text that arrives in chunks: each chunk's text, a sequence a chunk boundary cuts carried into the
  * next chunk, and the end, which refuses a sequence the last chunk left cut. Where the bytes are cut changes nothing it
- * reads.
+ * reads. It reads until it refuses or ends, and refuses every call after either: no read goes on past a refusal, which
+ * is the stream's, nor past the end, a stream's last read, as the start of another stream.
  */
 export interface Utf8Chunks {
 	readonly chunk: (bytes: Uint8Array) => WellFormedText | undefined
 	readonly end: () => WellFormedText | undefined
 }
 
-/** A reader of chunked UTF-8 text from its first byte (Utf8Chunks), with a decoder of its own. */
+/** A reader of chunked UTF-8 text from its first byte (Utf8Chunks), with a decoder of its own and its state. */
 export const utf8Chunks = (): Utf8Chunks => {
 	const decoder = strict()
+	let state: "reading" | "stopped" = "reading"
+	/** The read of `decode` while reading, which stops the reader where it refuses, or at the end (`then`). */
+	const read = (decode: () => string, then: "reading" | "stopped"): WellFormedText | undefined => {
+		if (state === "stopped") {
+			return undefined
+		}
+		const text = readWith(decode)
+		state = text === undefined ? "stopped" : then
+		return text
+	}
 	return {
-		chunk: (bytes) => readWith(() => decoder.decode(bytes, { stream: true })),
-		end: () => readWith(() => decoder.decode())
+		chunk: (bytes) => read(() => decoder.decode(bytes, { stream: true }), "reading"),
+		end: () => read(() => decoder.decode(), "stopped")
 	}
 }

@@ -6,7 +6,8 @@
  *   U+FFFD itself), their UTF-8 bytes read whole are the text, every character kept, a leading U+FEFF too; with one
  *   fault spliced in at a scalar boundary (a lone continuation byte, an overlong form, an encoded surrogate, a byte no
  *   UTF-8 holds, a sequence the bytes end inside) they are refused. Read in chunks cut at drawn places, inside a
- *   scalar's sequence among them, the answer is the whole reading's.
+ *   scalar's sequence among them, the answer is the whole reading's; and the chunked reader, once it refused or ended,
+ *   refuses every chunk after, so nothing reads on past a refusal or an end.
  * - Oracle: the platform's UTF-8 encoder, whose bytes are the text's by definition, and faults that no UTF-8 holds by
  *   the Unicode Standard's table of well-formed byte sequences (3.9, table 3-7), wherever they are spliced.
  *
@@ -25,6 +26,7 @@ import {
 	caseGen,
 	chunksOf,
 	readInChunks,
+	readsOnAfterStop,
 	type Utf8Feature
 } from "#test/unit/core/utf8.fixtures.ts"
 
@@ -72,6 +74,11 @@ export const theOneReaderOfUTF8BytesAsTextReadsWellFormedBytesAsExactlyTheirText
 					expected,
 					`the bytes of ${Formatter.format(k)} read in ${chunks.length} chunks`
 				)
+				assert.equal(
+					readsOnAfterStop(chunks),
+					false,
+					`the reader of ${Formatter.format(k)} in ${chunks.length} chunks, past its refusal or its end`
+				)
 			}),
 		oracle: {
 			kind: "specification",
@@ -102,6 +109,12 @@ export const theOneReaderOfUTF8BytesAsTextReadsWellFormedBytesAsExactlyTheirText
 				replacement:
 					'const strict = (): TextDecoder => new TextDecoder("utf-8", { ignoreBOM: true })',
 				why: "The decoder is not fatal, so bytes that are no UTF-8 read as text with U+FFFD in place of the fault."
+			},
+			{
+				file: "packages/text/src/decode.ts",
+				original: '		state = text === undefined ? "stopped" : then',
+				replacement: '		state = "reading"',
+				why: "The chunked reader never stops, so a chunk after its end reads as the start of another stream, and a chunk after a refusal reads on from a decoder the refusal reset."
 			}
 		]
 	})
