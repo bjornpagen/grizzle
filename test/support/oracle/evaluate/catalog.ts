@@ -26,7 +26,12 @@ import {
 	type ScalarType,
 	textOf
 } from "#compiler/ir/scalar.ts"
-import type { CastValue, HostCast, IntCarrier } from "#compiler/scalar/compute/cast.ts"
+import {
+	type CastValue,
+	type HostCast,
+	type IntCarrier,
+	parseBy
+} from "#compiler/scalar/compute/cast.ts"
 import { totalFloat } from "#compiler/scalar/compute/float.ts"
 import * as TotalNumeric from "#compiler/scalar/compute/numeric.ts"
 import {
@@ -36,7 +41,7 @@ import {
 	nativeOp,
 	nativeOps
 } from "#compiler/scalar/compute/registry.ts"
-import { numericTextMaxBytes } from "#compiler/scalar/lexical.ts"
+import { lexicalTargetOf, numericTextMaxBytes } from "#compiler/scalar/lexical.ts"
 import type { BytesDigest } from "#compiler/scalar/values/bytes.ts"
 import { compareDecimal, Numeric, normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
 import { compareFloat } from "#compiler/scalar/values/float.ts"
@@ -1048,10 +1053,12 @@ const hostCast = (
 			return isNumber(v) ? converted(host.convert(v)) : unsupported(`a cast from ${source}`)
 		case "money":
 			return isMoney(v) ? converted(host.convert(v)) : unsupported(`a cast from ${source}`)
-		case "text":
-			return typeof v === "string"
-				? converted(host.convert(v, baseOf(to)))
+		case "text": {
+			const target = lexicalTargetOf(baseOf(to))
+			return typeof v === "string" && target !== undefined
+				? converted(parseBy(target, v))
 				: unsupported(`a cast from ${source}`)
+		}
 	}
 }
 

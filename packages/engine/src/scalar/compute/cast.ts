@@ -1,6 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { integerRanges } from "#compiler/ir/carriers.ts"
-import type { NumericTypmod, ScalarType } from "#compiler/ir/scalar.ts"
+import type { NumericTypmod } from "#compiler/ir/scalar.ts"
 import { fromUnits, toInteger } from "#compiler/scalar/compute/numeric.ts"
 import type { Undefined } from "#compiler/scalar/compute/registry.ts"
 import {
@@ -10,7 +10,6 @@ import {
 	binary64MaxExponent,
 	binary64Precision,
 	decimalDigitsOf,
-	lexicalTargetOf,
 	lexicalValue
 } from "#compiler/scalar/lexical.ts"
 import {
@@ -287,7 +286,7 @@ export type HostCast =
 	| { readonly from: "numeric"; readonly convert: (d: Numeric) => CastResult }
 	| { readonly from: "float"; readonly convert: (x: number) => CastResult }
 	| { readonly from: "money"; readonly convert: (m: Money) => CastResult }
-	| { readonly from: "text"; readonly convert: (text: string, to: ScalarType) => CastResult }
+	| { readonly from: "text" }
 
 /** rint: round half to even, to the nearer of the integers around x, the even one at a tie. */
 const rint = (x: number): number => {
@@ -480,14 +479,11 @@ export const parseBy = (target: LexicalTarget, text: string): CastResult => {
 	return value === undefined ? Result.err("lexical") : Result.ok(value)
 }
 
-/** A text's parse into `to`, by `to`'s lexical form (parseBy); a target with no form has no parse. */
-const parseText = (text: string, to: ScalarType): CastResult => {
-	const target = lexicalTargetOf(to)
-	return target === undefined ? Result.err("lexical") : parseBy(target, text)
-}
-
-/** The parse as a registered cast's host conversion. */
-export const textCast: HostCast = { from: "text", convert: parseText }
+/**
+ * The parse as a registered cast's host conversion: its target's lexical form is the cast's own, resolved once where
+ * the cast is staged (compute/evaluate.ts castOperand), and each text is parsed by it (parseBy).
+ */
+export const textCast: HostCast = { from: "text" }
 
 /**
  * A constant of the numeric family as PostgreSQL's planner folds one (clauses.c eval_const_expressions), by its carrier:

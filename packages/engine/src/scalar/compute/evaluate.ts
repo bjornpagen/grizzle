@@ -43,7 +43,7 @@ import {
 	type VariantInfo,
 	isRangeCarrier
 } from "#compiler/ir/scalar.ts"
-import type { CastValue, HostCast } from "#compiler/scalar/compute/cast.ts"
+import { type CastValue, type HostCast, parseBy } from "#compiler/scalar/compute/cast.ts"
 import { floatBits, totalFloat } from "#compiler/scalar/compute/float.ts"
 import { hostOfLiteral, type LiteralMeeting, literalAt } from "#compiler/scalar/compute/literal.ts"
 import * as N from "#compiler/scalar/compute/numeric.ts"
@@ -56,7 +56,7 @@ import {
 	nullRules,
 	type Undefined
 } from "#compiler/scalar/compute/registry.ts"
-import { decimalOfText, doubleOfText } from "#compiler/scalar/lexical.ts"
+import { decimalOfText, doubleOfText, lexicalTargetOf } from "#compiler/scalar/lexical.ts"
 import {
 	type PatternReads,
 	ProgramPatterns,
@@ -1074,8 +1074,11 @@ const castOperand = (
 			}
 			return (v) => host.convert(hostOf(source, v))
 		case "text": {
-			const base = baseOf(to)
-			return (v) => host.convert(hostOf("text", v), base)
+			const target = defined(
+				lexicalTargetOf(baseOf(to)),
+				"a parse's target, whose lexical form its typing proved (typing.ts parse)"
+			)
+			return (v) => parseBy(target, hostOf("text", v))
 		}
 	}
 }
