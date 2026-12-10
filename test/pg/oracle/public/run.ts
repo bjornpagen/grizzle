@@ -156,12 +156,8 @@ const sideExit = <A, E, R>(
 	)
 
 const describe = (error: unknown): string => {
-	if (
-		Predicate.hasProperty(error, "kind") &&
-		Predicate.hasProperty(error, "retry") &&
-		Predicate.hasProperty(error, "message")
-	) {
-		return `${String(error.kind)}{${String(error.message)}}`
+	if (Predicate.hasProperty(error, "_tag") && Predicate.hasProperty(error, "retry")) {
+		return `${String(error._tag)}${Formatter.format(error)}`
 	}
 	if (error instanceof OpenError) {
 		return `${error._tag}{stage: ${error.stage}, reason: ${describe(error.reason)}}`
@@ -172,7 +168,7 @@ const describe = (error: unknown): string => {
 	if (Error.isError(error)) {
 		return `${error.name}: ${error.message}`
 	}
-	return String(error)
+	return Formatter.format(error)
 }
 
 /** A case's setup refused where its served login compiles or opens, as the setup's disagreement. */
