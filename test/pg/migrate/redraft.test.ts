@@ -16,7 +16,8 @@
  * byte for byte at its ordinal refuses the apply at `edited`, naming exactly those files; then another source, another
  * file count, or a regeneration whose meta.json is another of a folder the started draft stopped within a no-transaction file,
  * some of whose statements may have committed, refuses it at `order`, the last naming the file it would resume at; each refusal runs nothing, the
- * ledger and the catalog read back unchanged. Otherwise the folder resumes at its first file without a row. A next file refused stops it there, and the ledger and
+ * ledger and the catalog read back unchanged, every table analyzed between the reads as autovacuum may analyze it, the catalog
+ * read of declared facts alone (test/support/catalog/read.ts). Otherwise the folder resumes at its first file without a row. A next file refused stops it there, and the ledger and
  * the catalog read back unchanged: the re-record of a regeneration rolls back with its file. The rerun completes: every
  * row of the folder records the regeneration's source, target and file count, its folder row the SHA-256 of the
  * regeneration's meta.json and each file row its file's; the ledger's latest target is the regeneration's; the
@@ -96,6 +97,14 @@ export const redraft = property.explore(aimed(caseGen, aims), {
 			original: "\t]\n\t\t.toSorted(([x], [y]) => compareStrings(x, y))\n\t\t.map(([, d]) => d)\n",
 			replacement: "\t].map(([, d]) => d)\n",
 			why: "PUBLIC's domain revoke lists the domains in the order the schema declares and reads them, so v1 budget renamed, which renames a domain its definition names alike, edits 05-publish.sql and its redraft is refused where it resumes."
+		},
+		{
+			file: "test/support/catalog/read.ts",
+			original:
+				"'statisticsTarget', CASE WHEN c.relkind IN ('r', 'p', 'm') THEN COALESCE(a.attstattarget::text, 'default') END",
+			replacement:
+				"'statisticsTarget', CASE WHEN c.relkind IN ('r', 'p', 'm') THEN pg_catalog.concat_ws(' ', COALESCE(a.attstattarget::text, 'default'), (SELECT st.n_distinct::text FROM pg_catalog.pg_stats st WHERE st.schemaname = n.nspname AND st.tablename = c.relname AND st.attname = a.attname AND NOT st.inherited)) END",
+			why: "The catalog read describes a column by what an ANALYZE sampled (pg_stats' n_distinct), so the ANALYZE run between the two reads around a refusal that ran nothing, as autovacuum may run one at any moment, changes the ledger's columns and 'nothing ran: the catalog' fails: the flake 2.1d4o.cro.1.1.1 met under load."
 		}
 	]
 })

@@ -76,6 +76,7 @@ import {
 import {
 	expectGuard,
 	observedLedger,
+	analyzedSchema,
 	observedState,
 	ranNothing
 } from "#test/support/pg/migrate/ledger-reads.ts"
@@ -897,6 +898,7 @@ const refusedThere = (
 				const before = yield* observedState(m, schema)
 				const report = yield* apply(m, earlier, noFurther)
 				assert.deepEqual(report.applied, [], "an apply up to date runs no folder")
+				yield* analyzedSchema(schema)
 				const after = yield* observedState(m, schema)
 				assert.deepEqual(after, before, "an apply up to date runs nothing")
 				return

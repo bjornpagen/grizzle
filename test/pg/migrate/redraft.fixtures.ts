@@ -55,6 +55,7 @@ import {
 	noDeclarations,
 	type Previous
 } from "#test/support/migrate/kit.ts"
+import { analyzedSchema } from "#test/support/pg/migrate/ledger-reads.ts"
 import {
 	apply,
 	kept,
@@ -607,10 +608,11 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 			completed,
 			regeneration.g.folder.meta.source === original.folder.meta.source
 		)
-		/** A refusal that runs nothing: the ledger and the catalog read back unchanged. */
+		/** A refusal that runs nothing: the ledger and the catalog read back unchanged, every table analyzed between the reads. */
 		const unchanged = (e: MigrateError, stage: MigrateError["stage"]) =>
 			Effect.gen(function* () {
 				assert.equal(e.stage, stage, e.message)
+				yield* analyzedSchema(schema)
 				const after = yield* observe(m, schema)
 				assert.deepEqual(after.ledger, started.ledger, "nothing ran: the ledger")
 				assert.deepEqual(after.catalog, started.catalog, "nothing ran: the catalog")

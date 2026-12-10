@@ -5,7 +5,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Result } from "effect"
 import { readLedger } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
@@ -20,7 +20,7 @@ import {
 	snapshotGuardName
 } from "#compiler/physical/ddl/ledger.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { type InstalledCatalog, readCatalog } from "#test/support/catalog/read.ts"
+import { readCatalog } from "#test/support/catalog/read.ts"
 import { type apply, refusal } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -270,37 +270,35 @@ export const observedLedger = (m: MigrationSession, schema: string) =>
 	})
 
 /**
- * The catalog as a file of a migration leaves it, each column's statistics its declared target alone: what an ANALYZE
- * samples (pg_stats' distinct values and its sampled statistics) is autovacuum's to write at any moment, of a table
- * changed past its threshold, the ledger's head first, which every file's transaction updates, so no comparison of two
- * reads around a refused file reads it.
+ * Every table of `schema` analyzed, as autovacuum may analyze any of them between two reads at any moment (the ledger's
+ * head first, which every file's transaction updates): a comparison of two reads around a refusal runs it between them,
+ * so a catalog read that describes what an ANALYZE samples (pg_stats) differs every time rather than under load alone.
  */
-const declared = (read: InstalledCatalog): InstalledCatalog =>
-	read.kind === "absent"
-		? read
-		: {
-				kind: "present",
-				catalog: {
-					...read.catalog,
-					tables: Arr.map(read.catalog.tables, (t) => ({
-						...t,
-						columns: Arr.map(t.columns, (c) => ({
-							...c,
-							statistics: Option.map(c.statistics, (st) =>
-								Arr.join(Arr.take(Str.split(" ")(st), 2), " ")
-							)
-						}))
-					}))
-				}
-			}
+export const analyzedSchema = (schema: string) =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const tables = yield* substrate.admin.queryValues(
+			"SELECT pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1::text AND c.relkind IN ('r', 'p', 'm') ORDER BY c.relname COLLATE \"C\"",
+			[schema]
+		)
+		if (Arr.isReadonlyArrayNonEmpty(tables)) {
+			yield* substrate.admin.queryValues(
+				`ANALYZE ${Arr.join(
+					Arr.map(tables, (row) => String(defined(row[0], "a table's name"))),
+					", "
+				)}`,
+				[]
+			)
+		}
+	})
 
-/** The ledger (observedLedger) and the declared catalog of `schema`, read back. */
+/** The ledger (observedLedger) and the catalog of `schema`, read back. */
 export const observedState = (m: MigrationSession, schema: string) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const ledger = yield* observedLedger(m, schema)
 		const catalog = yield* readCatalog(substrate.admin, [schema])
-		return { ledger, catalog: declared(catalog) }
+		return { ledger, catalog }
 	})
 
 /** An apply refused before any statement of it ran: its refusal, the ledger and the catalog of `schema` read back
@@ -313,6 +311,7 @@ export const ranNothing = <A>(
 	Effect.gen(function* () {
 		const before = yield* observedState(m, schema)
 		const refused = yield* refusal(attempt)
+		yield* analyzedSchema(schema)
 		const after = yield* observedState(m, schema)
 		assert.deepEqual(after.ledger, before.ledger, "nothing ran: the ledger")
 		assert.deepEqual(after.catalog, before.catalog, "nothing ran: the catalog")
