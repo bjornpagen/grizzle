@@ -12,7 +12,7 @@ import {
 	type Lowerers,
 	nodeLabel,
 	type NodeLowerer,
-	refuseStep
+	refuseFault
 } from "#compiler/lower/conservative/context.ts"
 import type { ContextColumn, ContextSource } from "#compiler/sql/ast.ts"
 import { col, columnDefinition, provedCore, select, target } from "#compiler/sql/build.ts"
@@ -48,7 +48,7 @@ const judgedType = (cx: LowerContext, t: ScalarType): TypeRef => {
  */
 const lowerContext: NodeLowerer<"Context"> = (node, cx) => {
 	if (!isNonEmpty(node.heading)) {
-		return refuseStep("MalformedDescription", nodeLabel(node), "a context of at least one field")
+		return refuseFault(nodeLabel(node), { kind: "contextFields" })
 	}
 	const source = contextSourceOf(cx, node.context, node.heading, { kind: "node", node: node.id })
 	return select(

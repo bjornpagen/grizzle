@@ -1,5 +1,6 @@
 /**
- * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap,
+ * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap, LoweringFault,
+ * the LoweringGap arms of pages and the catalog,
  * and the Malformation arms that hold their facts themselves),
  * built from its facts, renders through its one renderer the sentence the refusal site wrote in words before the cause
  * held its facts, byte for byte, so a refusal that moved from prose to facts says what it said. The arms are complete by
@@ -25,7 +26,7 @@ const rendered = (reason: RefusalCause): string =>
 export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = property.exhaust(
 	refusalArmWords,
 	{
-		box: "every arm of TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap and Malformation's own",
+		box: "every arm of TermFault, TermGap, BuilderFault, DeclarationFault, ApproximateGap, CheckFault, CheckGap, LoweringFault, LoweringGap's page and catalog arms and Malformation's own",
 		needs: {},
 		situations: [],
 		check: () => (arm) =>
@@ -95,6 +96,12 @@ export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = p
 				original: `return \`a bind map reading variables some match binds; \${o.unbound.join(", ")} \${one ? "is" : "are"} bound by no match before a bind map reads \${one ? "it" : "them"}\``,
 				replacement: `return \`a bind map reading variables some match binds; \${o.unbound.join(", ")} \${one ? "are" : "is"} bound by no match before a bind map reads \${one ? "it" : "them"}\``,
 				why: 'A bind map\'s unbound variables lose their number: one variable reads "are bound", several "is bound".'
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: `return \`a \${f.carrier} range on the \${f.side} of \${f.op}\``,
+				replacement: `return \`a \${f.carrier} range on the left of \${f.op}\``,
+				why: "A range operator's right operand is refused as its left: the side drops out of the sentence."
 			}
 		]
 	}

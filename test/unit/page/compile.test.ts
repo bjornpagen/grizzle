@@ -85,9 +85,9 @@ export const thePageCompilerRefusesABoundedHeterogeneousUnionWhateverItsBoundAnd
 				{
 					file: "packages/engine/src/lower/shapes/page/compile.ts",
 					original:
-						'\t\t\tcase "takeThenOrder":\n\t\t\t\treturn refuseStep(\n\t\t\t\t\t"UnsupportedOperation",\n\t\t\t\t\tnodeLabel(bound.take),\n\t\t\t\t\t"a page over a bounded heterogeneous union: a group statement cannot tell which of its rows are among the union\'s first k, which only the merge across groups decides"\n\t\t\t\t)',
+						'\t\t\tcase "takeThenOrder":\n\t\t\t\treturn refuseGap(nodeLabel(bound.take), { kind: "pageUnion" })',
 					replacement:
-						'\t\t\t\treturn refuseStep(\n\t\t\t\t\t"UnsupportedOperation",\n\t\t\t\t\tnodeLabel(bound.take),\n\t\t\t\t\t"a page over a bounded heterogeneous union: a group statement cannot tell which of its rows are among the union\'s first k, which only the merge across groups decides"\n\t\t\t\t)\n\t\t\tcase "takeThenOrder":',
+						'\t\t\t\treturn refuseGap(nodeLabel(bound.take), { kind: "pageUnion" })\n\t\t\tcase "takeThenOrder":',
 					why: "An order over the take is paged as an unbounded union is, not refused; the property fails."
 				}
 			]

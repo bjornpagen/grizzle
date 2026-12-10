@@ -6,11 +6,10 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { clockInstant } from "#compiler/check/clock.ts"
-import { refuse, refuseWith } from "#compiler/core/canonical.ts"
-import type { ApproximateGap, LoweringGap } from "#compiler/core/causes.ts"
+import { refuseWith } from "#compiler/core/canonical.ts"
+import type { ApproximateGap, LoweringFault, LoweringGap } from "#compiler/core/causes.ts"
 import { type BorrowLock, type LockFact, sameLock } from "#compiler/core/certificate.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
-import type { ProseTag } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import type { NodeId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
@@ -537,10 +536,6 @@ export interface InputSource {
 /** Where a lowering step refuses: the step's label under conservative lowering. */
 export const loweringAt = (at: string): SourceLoc => SourceLoc("conservative lowering", [at])
 
-/** A refusal at the lowering step labelled `at` (core/canonical.ts refuse at loweringAt's place). */
-export const refuseStep = (tag: ProseTag, at: string, capability: string): never =>
-	refuse(tag, loweringAt(at), capability)
-
 /** What a lowering does not emit, refused at the lowering step labelled `at` (LoweringGap). */
 export const refuseGap = (at: string, gap: LoweringGap): never =>
 	refuseWith({
@@ -548,6 +543,14 @@ export const refuseGap = (at: string, gap: LoweringGap): never =>
 		at: loweringAt(at),
 		capability: { kind: "lowering", gap }
 	})
+
+/** A relational DAG or term malformed as a lowering reads it, refused at `at` (LoweringFault). */
+export const refuseFaultAt = (at: SourceLoc, fault: LoweringFault): never =>
+	refuseWith({ _tag: "MalformedDescription", at, what: { kind: "lowering", fault } })
+
+/** A malformed input refused at the lowering step labelled `at`, as refuseFaultAt refuses it. */
+export const refuseFault = (at: string, fault: LoweringFault): never =>
+	refuseFaultAt(loweringAt(at), fault)
 
 /** An approximate search a lowering does not run, refused at the lowering step labelled `at` (ApproximateGap). */
 export const refuseSearch = (at: string, gap: ApproximateGap): never =>
@@ -1855,7 +1858,7 @@ export class LowerContext {
 	scalarParam(param: ParamId, type: ScalarType, at: string): Expr {
 		const p = this.options.params.find((d) => d.id === param)
 		if (p === undefined || p.kind === "relation") {
-			return refuseStep("MalformedDescription", at, `a declared scalar parameter ${param}`)
+			return refuseFault(at, { kind: "scalarParam", param })
 		}
 		const checked = this.paramTypeRef(p.type, { kind: "scalar", name: param })
 		return this.scalarValue(p, type, checked)
@@ -1919,18 +1922,10 @@ export class LowerContext {
 			case "scalar":
 				return this.params.scalar(bound.param, p.type, this.baseTypeRef(p.type))
 			case "clock":
-				return refuseStep(
-					"MalformedDescription",
-					"take bound",
-					`a take bound the call states; ${bound.param} is bound to the database's clock`
-				)
+				return refuseFault("take bound", { kind: "clockTakeBound", param: bound.param })
 			case "relation":
 			case undefined:
-				return refuseStep(
-					"MalformedDescription",
-					"take bound",
-					`a declared scalar parameter ${bound.param}`
-				)
+				return refuseFault("take bound", { kind: "scalarParam", param: bound.param })
 		}
 	}
 

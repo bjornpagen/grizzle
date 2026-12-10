@@ -9,6 +9,8 @@ import type {
 	ApproximateGap,
 	CheckFault,
 	CheckGap,
+	LoweringFault,
+	LoweringGap,
 	Malformation,
 	UnsupportedCapability
 } from "#compiler/core/causes.ts"
@@ -26,6 +28,14 @@ interface RefusalText {
 
 /** An arm of a closed cause: its family, the cause it is an arm of, and its kind. */
 type RefusalArm =
+	| {
+			readonly family: "loweringGap"
+			readonly kind: Extract<
+				LoweringGap["kind"],
+				"pageUnion" | "pageSeek" | "precondition" | "nativeCast"
+			>
+	  }
+	| { readonly family: "lowering"; readonly kind: LoweringFault["kind"] }
 	| { readonly family: "term"; readonly kind: TermFault["kind"] }
 	| { readonly family: "termGap"; readonly kind: TermGap["kind"] }
 	| { readonly family: "builder"; readonly kind: BuilderFault["kind"] }
@@ -228,7 +238,8 @@ const approximateGapKinds: { readonly [K in ApproximateGap["kind"]]: K } = {
 	dimensions: "dimensions",
 	distinctUniverse: "distinctUniverse",
 	orderedStream: "orderedStream",
-	feedbackUniverse: "feedbackUniverse"
+	feedbackUniverse: "feedbackUniverse",
+	plainScan: "plainScan"
 }
 
 /** Every arm of Malformation whose facts stand in its own arm, complete by its type. */
@@ -334,6 +345,58 @@ const checkGapKinds: { readonly [K in CheckGap["kind"]]: K } = {
 	headNegation: "headNegation"
 }
 
+/** Every arm of LoweringFault (MalformedDescription lowering), complete by its type. */
+const loweringKinds: { readonly [K in LoweringFault["kind"]]: K } = {
+	contextFields: "contextFields",
+	scalarParam: "scalarParam",
+	clockTakeBound: "clockTakeBound",
+	deltaField: "deltaField",
+	scopeColumn: "scopeColumn",
+	valueOutsideDomain: "valueOutsideDomain",
+	ambiguousOuter: "ambiguousOuter",
+	unresolvedPair: "unresolvedPair",
+	unresolvedVariable: "unresolvedVariable",
+	producerRange: "producerRange",
+	producerRanges: "producerRanges",
+	producerEndpoint: "producerEndpoint",
+	producerEndpoints: "producerEndpoints",
+	rangeOperands: "rangeOperands",
+	rangeResult: "rangeResult",
+	rangeSide: "rangeSide",
+	rangePoint: "rangePoint",
+	nativeCarriers: "nativeCarriers",
+	operands: "operands",
+	searchWeight: "searchWeight",
+	searchDocument: "searchDocument",
+	searchConfiguration: "searchConfiguration",
+	feedbackOutside: "feedbackOutside",
+	vectorIn: "vectorIn",
+	inOperand: "inOperand",
+	distinctConsumer: "distinctConsumer",
+	pinnedPlain: "pinnedPlain",
+	comparisonOperand: "comparisonOperand",
+	connectiveOperand: "connectiveOperand",
+	oneArgument: "oneArgument",
+	windowDefault: "windowDefault",
+	windowColumns: "windowColumns",
+	pageRoot: "pageRoot",
+	pageOrder: "pageOrder",
+	pageTemplate: "pageTemplate",
+	feedbackUnion: "feedbackUnion"
+}
+
+/** The arms of LoweringGap (UnsupportedOperation lowering) whose sentences this property holds, complete by their type. */
+const loweringGapKinds: {
+	readonly [
+		K in Extract<LoweringGap["kind"], "pageUnion" | "pageSeek" | "precondition" | "nativeCast">
+	]: K
+} = {
+	pageUnion: "pageUnion",
+	pageSeek: "pageSeek",
+	precondition: "precondition",
+	nativeCast: "nativeCast"
+}
+
 /** Every arm of the closed causes whose sites wrote a sentence, each of its family. */
 export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(termFaultKinds), (kind): RefusalArm => ({ family: "term", kind })),
@@ -352,12 +415,17 @@ export const refusalArms: ReadonlyArray<RefusalArm> = [
 		kind
 	})),
 	...Arr.map(Rec.values(checkFaultKinds), (kind): RefusalArm => ({ family: "check", kind })),
-	...Arr.map(Rec.values(checkGapKinds), (kind): RefusalArm => ({ family: "checkGap", kind }))
+	...Arr.map(Rec.values(checkGapKinds), (kind): RefusalArm => ({ family: "checkGap", kind })),
+	...Arr.map(Rec.values(loweringKinds), (kind): RefusalArm => ({ family: "lowering", kind })),
+	...Arr.map(Rec.values(loweringGapKinds), (kind): RefusalArm => ({ family: "loweringGap", kind }))
 ]
 
 /** The arm a cause is, by its family and its kind: the key refusalTexts' entries are found by. */
 export const armKey = (reason: RefusalCause): string => {
 	if (reason.kind === "capability") {
+		if (reason.capability.kind === "lowering") {
+			return `loweringGap:${reason.capability.gap.kind}`
+		}
 		if (reason.capability.kind === "check") {
 			return `checkGap:${reason.capability.gap.kind}`
 		}
@@ -369,6 +437,9 @@ export const armKey = (reason: RefusalCause): string => {
 			: `capability:${reason.capability.kind}`
 	}
 	const what = reason.what
+	if (what.kind === "lowering") {
+		return `lowering:${what.fault.kind}`
+	}
 	if (what.kind === "check") {
 		return `check:${what.fault.kind}`
 	}
@@ -3705,5 +3776,286 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 			what: { kind: "check", fault: { kind: "takeBound", most: 2147483647 } }
 		},
 		sentence: "a positive integer bound for take, at most 2147483647"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "contextFields" } } },
+		sentence: "a context of at least one field"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "scalarParam", param: "p" } }
+		},
+		sentence: "a declared scalar parameter p"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "clockTakeBound", param: "p" } }
+		},
+		sentence: "a take bound the call states; p is bound to the database's clock"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "deltaField", field: "x" } }
+		},
+		sentence: "a delta relation that holds the field x"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "scopeColumn", node: "n1", column: "c" } }
+		},
+		sentence: "a column n1.c of a node in scope"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "valueOutsideDomain" } }
+		},
+		sentence: "VALUE only inside a domain predicate"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "ambiguousOuter", reader: "n2", source: "n3" } }
+		},
+		sentence:
+			"an outer reference from n2 to one occurrence: the source n3 is matched by several occurrences of the region, so a reference to it names none of them"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "unresolvedPair", a: "x", b: "y" } }
+		},
+		sentence: "a value for x or y: a binding or a correlation"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "unresolvedVariable", variable: "x" } }
+		},
+		sentence: "a value for the variable x: a binding, an equality or a correlation"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "producerRange", carrier: "int4" } }
+		},
+		sentence: "a range argument of the producer, not a value of int4"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "producerRanges", producer: "series" } }
+		},
+		sentence: "ranges of one range type for series"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "producerEndpoint", carrier: "text" } }
+		},
+		sentence: "a range endpoint of the producer, not a value of text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "producerEndpoints", producer: "series" } }
+		},
+		sentence: "endpoints of one type for series"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "rangeOperands", op: "overlaps" } }
+		},
+		sentence: "two operands for the range operator overlaps"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "rangeResult", op: "overlaps" } }
+		},
+		sentence: "a boolean result of the range operator overlaps"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "lowering",
+				fault: { kind: "rangeSide", carrier: "int4range", side: "left", op: "overlaps" }
+			}
+		},
+		sentence: "a int4range range on the left of overlaps"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "lowering",
+				fault: { kind: "rangeSide", carrier: "int4range", side: "right", op: "overlaps" }
+			}
+		},
+		sentence: "a int4range range on the right of overlaps"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "lowering",
+				fault: { kind: "rangePoint", endpoint: "int4", op: "contains", carrier: "text" }
+			}
+		},
+		sentence: "a point of the range's endpoint type int4 in contains, not text"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "lowering",
+				fault: { kind: "nativeCarriers", op: "add", operands: ["int4", "int4"], result: "int4" }
+			}
+		},
+		sentence: "operands and result of the carriers add names (int4, int4 to int4)"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "operands", op: "matches" } }
+		},
+		sentence: "the operands of matches"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "searchWeight" } } },
+		sentence: "a search document's part weighted by a literal weight label, A, B, C or D"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "searchDocument", op: "matches" } }
+		},
+		sentence: "the document of matches"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "searchConfiguration" } }
+		},
+		sentence: "a search document of a text search configuration"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "feedbackOutside", recursive: "n4" } }
+		},
+		sentence: "a feedback reference read inside the step of n4"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "vectorIn" } } },
+		sentence: "the members of an IN over vectors, each a vector literal"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "inOperand" } } },
+		sentence: "the operand of an IN"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "oneArgument", fn: "count" } }
+		},
+		sentence: "count over one argument"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "windowDefault", fn: "lag" } }
+		},
+		sentence: "lag with its offset and default, so it never yields NULL"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "windowColumns" } } },
+		sentence: "a window over a relation with columns"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "pageRoot" } } },
+		sentence: "a page over an Ordered query, its root an ordered result"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "pageOrder" } } },
+		sentence: "a page template whose stated order begins its query's completed order"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "pageTemplate" } } },
+		sentence: 'a page over a query template compiled for pages (read "page")'
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "feedbackUnion" } } },
+		sentence: "recursive feedback realized with its UNION: no UNION ALL elision applies to it"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "lowering",
+				fault: { kind: "distinctConsumer", nodeKind: "Group", node: "n5", heading: ["a", "b"] }
+			}
+		},
+		sentence:
+			"a duplicate elimination over the whole heading of Group n5 that discharges its consumer's need for (a, b)"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "lowering", fault: { kind: "pinnedPlain" } } },
+		sentence: "a pinned set form realized plainly"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "comparisonOperand", fn: "eq" } }
+		},
+		sentence: "an operand of the comparison eq"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "lowering", fault: { kind: "connectiveOperand", op: "not" } }
+		},
+		sentence: "an operand of not"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "approximate", gap: { kind: "plainScan", relation: "R" } }
+		},
+		sentence:
+			"approximateNearest: the searched relation R read by one plain scan its ordered stream can bound"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "lowering", gap: { kind: "precondition", op: "div" } }
+		},
+		sentence: "div needs the proof of its precondition"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "lowering", gap: { kind: "nativeCast", from: "int8", to: "int4" } }
+		},
+		sentence: "a native cast from int8 to int4"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "lowering", gap: { kind: "pageUnion" } } },
+		sentence:
+			"a page over a bounded heterogeneous union: a group statement cannot tell which of its rows are among the union's first k, which only the merge across groups decides"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "lowering", gap: { kind: "pageSeek", field: "f" } }
+		},
+		sentence:
+			"ordering: a page seeks by f, of a type no parameter carries; retain a key of the result in find"
 	}
 ]

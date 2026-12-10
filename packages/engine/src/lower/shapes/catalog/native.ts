@@ -15,7 +15,7 @@ import {
 	namedMap,
 	nodeLabel,
 	type NodeLowerer,
-	refuseStep
+	refuseFault
 } from "#compiler/lower/conservative/context.ts"
 import { conservativeLowerers } from "#compiler/lower/conservative/dispatch.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
@@ -96,7 +96,7 @@ const windowOverload = (
 ): { readonly overload: AggregateOverload; readonly zeros: ArgumentZeros } => {
 	const [arg] = w.args
 	if (arg === undefined) {
-		return refuseStep("MalformedDescription", at, `${fn} over one argument`)
+		return refuseFault(at, { kind: "oneArgument", fn })
 	}
 	return {
 		overload: unwrap(unaryOverload(fn === "avg" ? "mean" : fn, arg.type, SourceLoc(at, []))),
@@ -143,11 +143,7 @@ const windowCall = (cx: LowerContext, w: NodeOf<"Window">, map: ColumnMap, scope
 		case "lag":
 		case "lead":
 			if (args.length !== 3) {
-				return refuseStep(
-					"MalformedDescription",
-					at,
-					`${w.fn} with its offset and default, so it never yields NULL`
-				)
+				return refuseFault(at, { kind: "windowDefault", fn: w.fn })
 			}
 			return { ...call(w.fn, args), over }
 	}
@@ -194,7 +190,7 @@ const lowerWindowNative: NodeLowerer<"Window"> = (node, cx, env) => {
 	const base = below
 	const heading = cx.narrowing.heading(base)
 	if (heading.length === 0) {
-		return refuseStep("MalformedDescription", at, "a window over a relation with columns")
+		return refuseFault(at, { kind: "windowColumns" })
 	}
 	const source = cx.source(base, env)
 	/** Every window of the chain reads its own input's columns, which are the base's: none reads another's output. */

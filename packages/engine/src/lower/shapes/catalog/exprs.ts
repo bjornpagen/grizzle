@@ -1,7 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { catchSignal } from "@bjornpagen/grizzle-text/base/result"
 import { canonicalEquals, Refusal } from "#compiler/core/canonical.ts"
-import { unsupported } from "#compiler/core/errors.ts"
+import { unsupportedBy } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { CompareOp } from "#compiler/ir/desc.ts"
@@ -210,10 +210,10 @@ const opExpr = (
 ): ScalarExpr => {
 	if (op.partial) {
 		throw new Refusal(
-			unsupported(
-				SourceLoc("catalog operator", []),
-				`${describeOp(op.id)} needs the proof of its precondition`
-			)
+			unsupportedBy(SourceLoc("catalog operator", []), {
+				kind: "lowering",
+				gap: { kind: "precondition", op: describeOp(op.id) }
+			})
 		)
 	}
 	return ed.expr({
@@ -304,7 +304,10 @@ export const castExpr = (
 	const native = castOf(from, to)
 	if (native === undefined) {
 		throw new Refusal(
-			unsupported(SourceLoc("catalog cast", []), `a native cast from ${from} to ${to}`)
+			unsupportedBy(SourceLoc("catalog cast", []), {
+				kind: "lowering",
+				gap: { kind: "nativeCast", from, to }
+			})
 		)
 	}
 	if (!native.partial) {

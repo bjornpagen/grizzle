@@ -1,4 +1,5 @@
 import { placementCertificate } from "#compiler/analysis/certificates/builder.ts"
+import type { LoweringFault } from "#compiler/core/causes.ts"
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
@@ -10,7 +11,7 @@ import {
 	type RootObservation
 } from "#compiler/analysis/physical/analyze.ts"
 import type { Realization } from "#compiler/analysis/physical/props.ts"
-import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
+import { type CompileError, malformedBy } from "#compiler/core/errors.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Certificate, MultiplicityRule } from "#compiler/ir/certificate.ts"
@@ -39,8 +40,9 @@ export interface PlacementEnv {
 	readonly roots: RootObservation
 }
 
-const defect = (where: string, capability: string): CompileError =>
-	malformedDescription(SourceLoc("dedup placement", [where]), capability)
+/** A placement's realization malformed at `where` (LoweringFault). */
+const defect = (where: string, fault: LoweringFault): CompileError =>
+	malformedBy(SourceLoc("dedup placement", [where]), { kind: "lowering", fault })
 
 /** The physical analysis's environment of a realization, each node's decision by its label, under the placement's. */
 const physicalEnv = (
@@ -169,14 +171,16 @@ export const placeDeduplication = (
 			placed.add(target)
 			if (realization.get(target.id) === "distinct") {
 				return Result.err(
-					defect(
-						`node ${target.id}`,
-						`a duplicate elimination over the whole heading of ${target.kind} ${target.id} that discharges its consumer's need for (${o.heading.join(", ")})`
-					)
+					defect(`node ${target.id}`, {
+						kind: "distinctConsumer",
+						nodeKind: target.kind,
+						node: target.id,
+						heading: o.heading
+					})
 				)
 			}
 			if (isPinnedDistinct(target)) {
-				return Result.err(defect(`node ${target.id}`, `a pinned set form realized plainly`))
+				return Result.err(defect(`node ${target.id}`, { kind: "pinnedPlain" }))
 			}
 			realization.set(target.id, "distinct")
 			if (target.kind === "Union") {

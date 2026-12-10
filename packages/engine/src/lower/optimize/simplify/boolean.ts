@@ -1,5 +1,6 @@
 import { Refusal } from "#compiler/core/canonical.ts"
-import { malformedDescription } from "#compiler/core/errors.ts"
+import type { LoweringFault } from "#compiler/core/causes.ts"
+import { malformedBy } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	type ColumnRef,
@@ -34,8 +35,8 @@ type Rebuild<E> = (
 ) => E
 
 /** An operator without the operand its arity needs, which validation leaves to the operator's builder. */
-const refusal = (loc: SourceLoc, capability: string): Refusal =>
-	new Refusal(malformedDescription(loc, capability))
+const refusal = (loc: SourceLoc, fault: LoweringFault): Refusal =>
+	new Refusal(malformedBy(loc, { kind: "lowering", fault }))
 
 /** The position of the first operand that folded to `decider`, the value that decides its connective, if one did. */
 const decidingPart = <E>(
@@ -72,10 +73,10 @@ const literalOf = (e: ScalarExpr, column: ColumnValue): TypedLiteral | undefined
 const compare = (expr: ScalarExpr, fn: ComparisonFn, column: ColumnValue): boolean | undefined => {
 	const [first] = expr.args
 	if (first === undefined) {
-		throw refusal(
-			SourceLoc(`boolean folding at expression ${expr.id}`, []),
-			`an operand of the comparison ${fn}`
-		)
+		throw refusal(SourceLoc(`boolean folding at expression ${expr.id}`, []), {
+			kind: "comparisonOperand",
+			fn
+		})
 	}
 	const values: Array<HostValue> = []
 	for (const a of expr.args) {
@@ -164,10 +165,10 @@ const foldAs = <E>(expr: ScalarExpr, column: ColumnValue, rebuild: Rebuild<E>): 
 		case "not": {
 			const [operand] = expr.args
 			if (operand === undefined) {
-				throw refusal(
-					SourceLoc(`boolean folding at expression ${expr.id}`, []),
-					`an operand of ${describeOp(expr.op)}`
-				)
+				throw refusal(SourceLoc(`boolean folding at expression ${expr.id}`, []), {
+					kind: "connectiveOperand",
+					op: describeOp(expr.op)
+				})
 			}
 			const inner = foldAs(operand, column, rebuild)
 			if (inner.kind === "value") {

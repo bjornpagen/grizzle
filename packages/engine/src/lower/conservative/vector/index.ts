@@ -1,5 +1,5 @@
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { refuse, refuseWith } from "#compiler/core/canonical.ts"
+import { refuseWith } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { type FactOrderColumn, factOrderItems } from "#compiler/ir/compare.ts"
 import { describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -9,7 +9,8 @@ import {
 	factSetCore,
 	headingFacts,
 	type Lowerers,
-	type NodeLowerer
+	type NodeLowerer,
+	refuseFaultAt
 } from "#compiler/lower/conservative/context.ts"
 import { admitsArity, nativeOp, operandCarriers } from "#compiler/scalar/compute/registry.ts"
 import type { BinaryOperator, Expr } from "#compiler/sql/ast.ts"
@@ -73,11 +74,7 @@ const memberArray = (members: NonEmptyReadonlyArray<Expr>, at: SourceLoc): Expr 
 	const [first] = members
 	const type = first.kind === "literal" ? arrayOf(first.type) : undefined
 	if (type === undefined || !texts.every((t) => t !== undefined)) {
-		return refuse(
-			"MalformedDescription",
-			at,
-			"the members of an IN over vectors, each a vector literal"
-		)
+		return refuseFaultAt(at, { kind: "vectorIn" })
 	}
 	const elements = texts.map((t) => `"${t.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`)
 	return lit.text(`{${elements.join(",")}}`, type)
@@ -129,7 +126,7 @@ export const lowerVectorOp = (
 		})
 	}
 	if (!admitsArity(native.operands, args.length)) {
-		return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
+		return refuseFaultAt(at, { kind: "operands", op: describeOp(expr.op) })
 	}
 	const [first, ...rest] = dims
 	if (first === undefined || !rest.every((d) => d === first)) {
@@ -143,7 +140,7 @@ export const lowerVectorOp = (
 	const [a, b] = args
 	const operands = (): readonly [Expr, Expr] => {
 		if (a === undefined || b === undefined) {
-			return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
+			return refuseFaultAt(at, { kind: "operands", op: describeOp(expr.op) })
 		}
 		return [a, b]
 	}
@@ -184,7 +181,7 @@ export const lowerVectorOp = (
 		case "between": {
 			const [x, low, high] = args
 			if (x === undefined || low === undefined || high === undefined) {
-				return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
+				return refuseFaultAt(at, { kind: "operands", op: describeOp(expr.op) })
 			}
 			return and([
 				qualifiedBinary(">=", x, low, vectorSchema),
@@ -194,7 +191,7 @@ export const lowerVectorOp = (
 		case "in": {
 			const [x, ...list] = args
 			if (x === undefined) {
-				return refuse("MalformedDescription", at, "the operand of an IN")
+				return refuseFaultAt(at, { kind: "inOperand" })
 			}
 			if (!isNonEmpty(list)) {
 				return lit.bool(false)
@@ -208,7 +205,7 @@ export const lowerVectorOp = (
 		case "greatest": {
 			const [x, ...more] = args
 			if (x === undefined) {
-				return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
+				return refuseFaultAt(at, { kind: "operands", op: describeOp(expr.op) })
 			}
 			return { kind: sql.kind, args: [x, ...more] }
 		}

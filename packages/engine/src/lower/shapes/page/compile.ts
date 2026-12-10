@@ -7,7 +7,7 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { approximatePageMisuse, misuseGap } from "#compiler/check/approximate/provenance.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
-import { type CompileError, malformedDescription, reportedAt } from "#compiler/core/errors.ts"
+import { type CompileError, malformedBy, reportedAt } from "#compiler/core/errors.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { opposite } from "#compiler/core/order.ts"
@@ -47,7 +47,8 @@ import {
 	LowerContext,
 	nodeLabel,
 	refuseSearch,
-	refuseStep,
+	refuseFault,
+	refuseGap,
 	restrictedEnv,
 	type StatementParams,
 	targetFacts
@@ -473,11 +474,7 @@ const pageShapeOf = <F extends PageFill>(
 		switch (bound.kind) {
 			case "take":
 			case "takeThenOrder":
-				return refuseStep(
-					"UnsupportedOperation",
-					nodeLabel(bound.take),
-					"a page over a bounded heterogeneous union: a group statement cannot tell which of its rows are among the union's first k, which only the merge across groups decides"
-				)
+				return refuseGap(nodeLabel(bound.take), { kind: "pageUnion" })
 			case "none":
 			case "order":
 				return {
@@ -992,12 +989,7 @@ export const statedOrderOf = (
 				keys: desc.stage.order.map((o) => ({ column: statedFieldName(o.column), dir: o.dir })),
 				at: childLoc(desc.stage.loc, "order")
 			})
-		: Result.err(
-				malformedDescription(
-					root,
-					"an Ordered query for a page: page reads the completed order of an orderBy"
-				)
-			)
+		: Result.err(malformedBy(root, { kind: "check", fault: { kind: "orderedPage" } }))
 
 /**
  * The order a page compares by: the user's stated keys completed into a total order of the delivered relation `origin`
@@ -1055,10 +1047,7 @@ export const completedPage = (
 	const root = input.checked.dag.roots[0]
 	if (root.kind !== "OrderedResult") {
 		return Result.err(
-			malformedDescription(
-				SourceLoc("page compiler", []),
-				"a page over an Ordered query, its root an ordered result"
-			)
+			malformedBy(SourceLoc("page compiler", []), { kind: "lowering", fault: { kind: "pageRoot" } })
 		)
 	}
 	return catchRefusal(() => {
@@ -1075,11 +1064,7 @@ export const completedPage = (
 				input.stated.keys.slice(0, shared).map((k) => ({ column: k.column, dir: k.dir }))
 			)
 		) {
-			return refuseStep(
-				"MalformedDescription",
-				"page compiler",
-				"a page template whose stated order begins its query's completed order"
-			)
+			return refuseFault("page compiler", { kind: "pageOrder" })
 		}
 		const order =
 			shape.kind === "rows"
@@ -1150,11 +1135,7 @@ export const compilePage = (input: PageCompileInput): Result.Result<PageTemplate
 		const { root: checkedRoot, shape: conservativeShape, order } = input.completed
 		const optimizedRoot = input.optimized.query.dag.roots[0]
 		if (optimizedRoot.kind !== "OrderedResult") {
-			return refuseStep(
-				"MalformedDescription",
-				at,
-				"a page over an Ordered query, its root an ordered result"
-			)
+			return refuseFault(at, { kind: "pageRoot" })
 		}
 		/** Exact page membership never rests on approximate retrieval. */
 		const misuse = approximatePageMisuse(checkedRoot)
@@ -1179,11 +1160,7 @@ export const compilePage = (input: PageCompileInput): Result.Result<PageTemplate
 		 */
 		const unbound = comparators.find((c) => storedOnly(c.type) || searchedOnly(c.type))
 		if (unbound !== undefined) {
-			return refuseStep(
-				"UnsupportedOperation",
-				at,
-				`ordering: a page seeks by ${unbound.field}, of a type no parameter carries; retain a key of the result in find`
-			)
+			return refuseGap(at, { kind: "pageSeek", field: unbound.field })
 		}
 		return {
 			order,
@@ -1222,10 +1199,10 @@ export const pageInputOf = (
 	switch (template.reading.kind) {
 		case "rows":
 			return Result.err(
-				malformedDescription(
-					SourceLoc("page compiler", []),
-					'a page over a query template compiled for pages (read "page")'
-				)
+				malformedBy(SourceLoc("page compiler", []), {
+					kind: "lowering",
+					fault: { kind: "pageTemplate" }
+				})
 			)
 		case "page":
 			return Result.ok({

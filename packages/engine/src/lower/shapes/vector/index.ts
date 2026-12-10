@@ -201,13 +201,10 @@ const fenceOf = (
 	readonly ordered: OperandSelect
 	readonly distance: () => Expr
 } => {
-	const { scan, body, alias } = fencedScan(
-		cx,
-		trace.base,
-		env,
-		at,
-		`approximateNearest: the searched relation ${trace.relation} read by one plain scan its ordered stream can bound`
-	)
+	const { scan, body, alias } = fencedScan(cx, trace.base, env, at, {
+		kind: "plainScan",
+		relation: trace.relation
+	})
 	const origin: NameOrigin = { kind: "node", node: trace.base.id }
 	const { value, anchor } = anchoredVector(cx, vector, origin)
 	/** The distance of the stream's vector from the query vector's value, which reads no row. */

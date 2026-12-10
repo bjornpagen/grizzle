@@ -1,5 +1,6 @@
+import type { ApproximateGap } from "#compiler/core/causes.ts"
 import type { NodeOf } from "#compiler/ir/rel.ts"
-import { type Env, type LowerContext, refuseStep } from "#compiler/lower/conservative/context.ts"
+import { type Env, type LowerContext, refuseSearch } from "#compiler/lower/conservative/context.ts"
 import type { OperandSelect } from "#compiler/sql/ast.ts"
 
 /**
@@ -12,7 +13,7 @@ export const fencedScan = (
 	base: NodeOf<"Base">,
 	env: Env,
 	at: string,
-	capability: string
+	unfenced: ApproximateGap
 ): {
 	readonly scan: OperandSelect
 	readonly body: Extract<OperandSelect["body"], { readonly kind: "core"; readonly distinct: false }>
@@ -31,7 +32,7 @@ export const fencedScan = (
 		table?.kind !== "table" ||
 		more.length > 0
 	) {
-		return refuseStep("UnsupportedOperation", at, capability)
+		return refuseSearch(at, unfenced)
 	}
 	return { scan, body, alias: table.alias }
 }

@@ -1705,7 +1705,8 @@ export const headingMismatchText = (m: HeadingMismatch): string => {
  * - `builder`: a public scalar builder's call malformed (BuilderFault);
  * - `declaration`: a scalar declaration malformed (DeclarationFault);
  * - `approximateBy`: an approximate search whose `by` names no column of its source's heading;
- * - `check`: a query's description malformed as the checker reads it (CheckFault).
+ * - `check`: a query's description malformed as the checker reads it (CheckFault);
+ * - `lowering`: a relational DAG or term malformed as a lowering reads it (LoweringFault).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1750,6 +1751,7 @@ export type Malformation =
 	| { readonly kind: "declaration"; readonly fault: DeclarationFault }
 	| { readonly kind: "approximateBy"; readonly by: string }
 	| { readonly kind: "check"; readonly fault: CheckFault }
+	| { readonly kind: "lowering"; readonly fault: LoweringFault }
 
 /**
  * A comparison of a term with itself (Malformation selfComparison), each by what decides what its type gives of it
@@ -1830,6 +1832,8 @@ export const malformationText = (m: Malformation): string => {
 			return `approximateNearest: by naming a column of the source's heading; ${JSON.stringify(m.by)} is none`
 		case "check":
 			return checkFaultText(m.fault)
+		case "lowering":
+			return loweringFaultText(m.fault)
 	}
 }
 
@@ -1889,7 +1893,11 @@ export type UnsupportedCapability =
  *   (`document`); `tsvector`: the tsvector operator `op`;
  * - `vector`: `op`, no pgvector operation of the catalogue (`catalogue`), one over `carriers` where vectors stand
  *   (`operands`), operands of unlike dimension counts (`dimensions`), the pgvector function or operator `name` of
- *   another owner (`function`, `operator`), or the vector operation `op` of another SQL (`sql`).
+ *   another owner (`function`, `operator`), or the vector operation `op` of another SQL (`sql`);
+ * - `pageUnion`, `pageSeek`: a page over a bounded heterogeneous union, or seeking by `field`, of a type no parameter
+ *   carries;
+ * - `precondition`, `nativeCast`: a catalog operator `op` without the proof of its precondition, a native cast from
+ *   `from` to `to`.
  */
 export type LoweringGap =
 	| { readonly kind: "memberSlot"; readonly slot: string; readonly relation: string }
@@ -1944,10 +1952,22 @@ export type LoweringGap =
 				| { readonly kind: "operator"; readonly name: string }
 				| { readonly kind: "sql"; readonly op: string }
 	  }
+	| { readonly kind: "pageUnion" }
+	| { readonly kind: "pageSeek"; readonly field: string }
+	| { readonly kind: "precondition"; readonly op: string }
+	| { readonly kind: "nativeCast"; readonly from: string; readonly to: string }
 
 /** What a lowering does not emit, as its refusal names it. */
 const loweringGapText = (g: LoweringGap): string => {
 	switch (g.kind) {
+		case "pageUnion":
+			return "a page over a bounded heterogeneous union: a group statement cannot tell which of its rows are among the union's first k, which only the merge across groups decides"
+		case "pageSeek":
+			return `ordering: a page seeks by ${g.field}, of a type no parameter carries; retain a key of the result in find`
+		case "precondition":
+			return `${g.op} needs the proof of its precondition`
+		case "nativeCast":
+			return `a native cast from ${g.from} to ${g.to}`
 		case "memberSlot":
 			return `the member slot ${g.slot} of ${g.relation} outside a write statement that fills it`
 		case "nestedRows":
@@ -3251,7 +3271,8 @@ export type RankedFrom =
  *   match's vector, from no stored relation's scan, of no vector field `relation`.`field`, or of `dimensions` past
  *   HNSW's `most`;
  * - `distinctUniverse`, `orderedStream`, `feedbackUniverse`: an eligible universe `member` owing a DISTINCT, the
- *   searched `relation` read through more than its ordered stream, or a universe reading recursive feedback.
+ *   searched `relation` read through more than its ordered stream, or a universe reading recursive feedback;
+ * - `plainScan`: the searched `relation` read by more than one plain scan its ordered stream can bound.
  */
 export type ApproximateGap =
 	| { readonly kind: "parents"; readonly parents: ReadonlyArray<string> }
@@ -3307,6 +3328,7 @@ export type ApproximateGap =
 	| { readonly kind: "distinctUniverse"; readonly member: string }
 	| { readonly kind: "orderedStream"; readonly relation: string }
 	| { readonly kind: "feedbackUniverse" }
+	| { readonly kind: "plainScan"; readonly relation: string }
 
 /** A use of approximate candidates as exact evidence, as its refusal names it. */
 const approximateMisuseText = (g: Extract<ApproximateGap, { readonly kind: "misuse" }>): string => {
@@ -3373,6 +3395,8 @@ const approximateGapText = (g: ApproximateGap): string => {
 			return `approximateNearest: the searched relation ${g.relation} read through its ordered stream alone`
 		case "feedbackUniverse":
 			return "approximateNearest: an eligible universe that reads no recursive feedback"
+		case "plainScan":
+			return `approximateNearest: the searched relation ${g.relation} read by one plain scan its ordered stream can bound`
 	}
 }
 
@@ -3487,6 +3511,152 @@ const comparedByText = (c: ComparedBy): string => {
 			return `variable ${c.variable} binds it and no other column`
 		case "constant":
 			return "no constant, parameter or term fixes it"
+	}
+}
+
+/**
+ * A relational DAG or term malformed as a lowering reads it (Malformation `lowering`, lower/), each with the facts its
+ * sentence names: a context, parameter, delta or column it lacks; a region's outer reference, pair or variable no
+ * binding resolves; a producer's or range operator's operands of another carrier (`producerRange`, `producerRanges`,
+ * `producerEndpoint`, `producerEndpoints`, `rangeOperands`, `rangeResult`, `rangeSide`, `rangePoint`, `nativeCarriers`,
+ * `operands`); a search document, vector IN or feedback reference malformed; a duplicate elimination or pinned set form
+ * a placement realizes otherwise (`distinctConsumer`, `pinnedPlain`); a connective without its operand; a window
+ * function's call malformed; a page compiled over a query that is not its template (`pageRoot`, `pageOrder`,
+ * `pageTemplate`); recursive feedback realized with its UNION.
+ */
+export type LoweringFault =
+	| { readonly kind: "contextFields" }
+	| { readonly kind: "scalarParam"; readonly param: string }
+	| { readonly kind: "clockTakeBound"; readonly param: string }
+	| { readonly kind: "deltaField"; readonly field: string }
+	| { readonly kind: "scopeColumn"; readonly node: string; readonly column: string }
+	| { readonly kind: "valueOutsideDomain" }
+	| { readonly kind: "ambiguousOuter"; readonly reader: string; readonly source: string }
+	| { readonly kind: "unresolvedPair"; readonly a: string; readonly b: string }
+	| { readonly kind: "unresolvedVariable"; readonly variable: string }
+	| { readonly kind: "producerRange"; readonly carrier: string }
+	| { readonly kind: "producerRanges"; readonly producer: string }
+	| { readonly kind: "producerEndpoint"; readonly carrier: string }
+	| { readonly kind: "producerEndpoints"; readonly producer: string }
+	| { readonly kind: "rangeOperands"; readonly op: string }
+	| { readonly kind: "rangeResult"; readonly op: string }
+	| {
+			readonly kind: "rangeSide"
+			readonly carrier: string
+			readonly side: "left" | "right"
+			readonly op: string
+	  }
+	| {
+			readonly kind: "rangePoint"
+			readonly endpoint: string
+			readonly op: string
+			readonly carrier: string
+	  }
+	| {
+			readonly kind: "nativeCarriers"
+			readonly op: string
+			readonly operands: ReadonlyArray<string>
+			readonly result: string
+	  }
+	| { readonly kind: "operands"; readonly op: string }
+	| { readonly kind: "searchWeight" }
+	| { readonly kind: "searchDocument"; readonly op: string }
+	| { readonly kind: "searchConfiguration" }
+	| { readonly kind: "feedbackOutside"; readonly recursive: string }
+	| { readonly kind: "vectorIn" }
+	| { readonly kind: "inOperand" }
+	| {
+			readonly kind: "distinctConsumer"
+			readonly nodeKind: string
+			readonly node: string
+			readonly heading: ReadonlyArray<string>
+	  }
+	| { readonly kind: "pinnedPlain" }
+	| { readonly kind: "comparisonOperand"; readonly fn: string }
+	| { readonly kind: "connectiveOperand"; readonly op: string }
+	| { readonly kind: "oneArgument"; readonly fn: string }
+	| { readonly kind: "windowDefault"; readonly fn: string }
+	| { readonly kind: "windowColumns" }
+	| { readonly kind: "pageRoot" }
+	| { readonly kind: "pageOrder" }
+	| { readonly kind: "pageTemplate" }
+	| { readonly kind: "feedbackUnion" }
+
+/** A lowering's malformed input, as its refusal names it. */
+const loweringFaultText = (f: LoweringFault): string => {
+	switch (f.kind) {
+		case "contextFields":
+			return "a context of at least one field"
+		case "scalarParam":
+			return `a declared scalar parameter ${f.param}`
+		case "clockTakeBound":
+			return `a take bound the call states; ${f.param} is bound to the database's clock`
+		case "deltaField":
+			return `a delta relation that holds the field ${f.field}`
+		case "scopeColumn":
+			return `a column ${f.node}.${f.column} of a node in scope`
+		case "valueOutsideDomain":
+			return "VALUE only inside a domain predicate"
+		case "ambiguousOuter":
+			return `an outer reference from ${f.reader} to one occurrence: the source ${f.source} is matched by several occurrences of the region, so a reference to it names none of them`
+		case "unresolvedPair":
+			return `a value for ${f.a} or ${f.b}: a binding or a correlation`
+		case "unresolvedVariable":
+			return `a value for the variable ${f.variable}: a binding, an equality or a correlation`
+		case "producerRange":
+			return `a range argument of the producer, not a value of ${f.carrier}`
+		case "producerRanges":
+			return `ranges of one range type for ${f.producer}`
+		case "producerEndpoint":
+			return `a range endpoint of the producer, not a value of ${f.carrier}`
+		case "producerEndpoints":
+			return `endpoints of one type for ${f.producer}`
+		case "rangeOperands":
+			return `two operands for the range operator ${f.op}`
+		case "rangeResult":
+			return `a boolean result of the range operator ${f.op}`
+		case "rangeSide":
+			return `a ${f.carrier} range on the ${f.side} of ${f.op}`
+		case "rangePoint":
+			return `a point of the range's endpoint type ${f.endpoint} in ${f.op}, not ${f.carrier}`
+		case "nativeCarriers":
+			return `operands and result of the carriers ${f.op} names (${f.operands.join(", ")} to ${f.result})`
+		case "operands":
+			return `the operands of ${f.op}`
+		case "searchWeight":
+			return "a search document's part weighted by a literal weight label, A, B, C or D"
+		case "searchDocument":
+			return `the document of ${f.op}`
+		case "searchConfiguration":
+			return "a search document of a text search configuration"
+		case "feedbackOutside":
+			return `a feedback reference read inside the step of ${f.recursive}`
+		case "vectorIn":
+			return "the members of an IN over vectors, each a vector literal"
+		case "inOperand":
+			return "the operand of an IN"
+		case "distinctConsumer":
+			return `a duplicate elimination over the whole heading of ${f.nodeKind} ${f.node} that discharges its consumer's need for (${f.heading.join(", ")})`
+		case "pinnedPlain":
+			return "a pinned set form realized plainly"
+		case "comparisonOperand":
+			return `an operand of the comparison ${f.fn}`
+		case "connectiveOperand":
+			return `an operand of ${f.op}`
+		case "oneArgument":
+			return `${f.fn} over one argument`
+		case "windowDefault":
+			return `${f.fn} with its offset and default, so it never yields NULL`
+		case "windowColumns":
+			return "a window over a relation with columns"
+		case "pageRoot":
+			return "a page over an Ordered query, its root an ordered result"
+		case "pageOrder":
+			return "a page template whose stated order begins its query's completed order"
+		case "pageTemplate":
+			return 'a page over a query template compiled for pages (read "page")'
+		case "feedbackUnion":
+			return "recursive feedback realized with its UNION: no UNION ALL elision applies to it"
 	}
 }
 

@@ -43,7 +43,7 @@ import {
 	type NodeLowerer,
 	noRestriction,
 	refuseGap,
-	refuseStep,
+	refuseFault,
 	restrictedEnv,
 	type RowsBefore,
 	wholeSelect
@@ -191,11 +191,7 @@ const sharedSources = (node: Region): ReadonlySet<NodeId> => {
 }
 
 const ambiguous = (node: Region, source: NodeId, reader: string): never =>
-	refuseStep(
-		"MalformedDescription",
-		nodeLabel(node),
-		`an outer reference from ${reader} to one occurrence: the source ${source} is matched by several occurrences of the region, so a reference to it names none of them`
-	)
+	refuseFault(nodeLabel(node), { kind: "ambiguousOuter", reader, source })
 
 /** The variables of the region and the occurrence sources an occurrence's source reads through outer references. */
 const occurrenceNeeds = (
@@ -812,11 +808,7 @@ export const regionParts = (
 
 	const unresolved = equalities[0]
 	if (unresolved !== undefined) {
-		return refuseStep(
-			"MalformedDescription",
-			at,
-			`a value for ${unresolved.a.name} or ${unresolved.b.name}: a binding or a correlation`
-		)
+		return refuseFault(at, { kind: "unresolvedPair", a: unresolved.a.name, b: unresolved.b.name })
 	}
 
 	for (const c of deferred) {
@@ -879,11 +871,7 @@ export const regionParts = (
 		const v = varOf.get(column.name)
 		const e = v === undefined ? undefined : value.get(v)
 		if (e === undefined) {
-			return refuseStep(
-				"MalformedDescription",
-				at,
-				`a value for the variable ${column.name}: a binding, an equality or a correlation`
-			)
+			return refuseFault(at, { kind: "unresolvedVariable", variable: column.name })
 		}
 		return { column, value: e }
 	})

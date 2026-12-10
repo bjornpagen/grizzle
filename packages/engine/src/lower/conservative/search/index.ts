@@ -1,8 +1,9 @@
-import { refuse, refuseWith } from "#compiler/core/canonical.ts"
+import { refuseWith } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { isTextSearchWeight, type TextQueryParser } from "#compiler/ir/search.ts"
+import { refuseFaultAt } from "#compiler/lower/conservative/context.ts"
 import { admitsArity, nativeOp, type TextSearchRead } from "#compiler/scalar/compute/registry.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { binary, call, lit, types } from "#compiler/sql/build.ts"
@@ -40,7 +41,7 @@ export const lowerSearchOp = (
 	}
 	const [first, second] = args
 	if (first === undefined || second === undefined) {
-		return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
+		return refuseFaultAt(at, { kind: "operands", op: describeOp(expr.op) })
 	}
 	const sql = native.sql
 	switch (sql.kind) {
@@ -52,11 +53,7 @@ export const lowerSearchOp = (
 				weight.value.kind !== "text" ||
 				!isTextSearchWeight(weight.value.value)
 			) {
-				return refuse(
-					"MalformedDescription",
-					at,
-					"a search document's part weighted by a literal weight label, A, B, C or D"
-				)
+				return refuseFaultAt(at, { kind: "searchWeight" })
 			}
 			return call("setweight", [
 				call("to_tsvector", [configuration, first]),
@@ -75,7 +72,7 @@ export const lowerSearchOp = (
 			const document = expr.args[0]
 			const configuration = configurationOf(
 				document === undefined
-					? refuse("MalformedDescription", at, `the document of ${describeOp(expr.op)}`)
+					? refuseFaultAt(at, { kind: "searchDocument", op: describeOp(expr.op) })
 					: document.type,
 				at
 			)
@@ -142,5 +139,5 @@ const configurationOf = (type: ScalarType, at: SourceLoc): Expr => {
 	const base = baseOf(type)
 	return base.carrier === "tsvector"
 		? lit.text(`pg_catalog.${base.configuration}`, types.regconfig)
-		: refuse("MalformedDescription", at, "a search document of a text search configuration")
+		: refuseFaultAt(at, { kind: "searchConfiguration" })
 }

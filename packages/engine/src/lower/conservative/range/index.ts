@@ -1,9 +1,10 @@
-import { refuse, refuseWith } from "#compiler/core/canonical.ts"
+import { refuseWith } from "#compiler/core/canonical.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { describeOp, type RangeOpCode, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { baseOf, type ScalarType, type RangeCarrier } from "#compiler/ir/scalar.ts"
+import { refuseFaultAt } from "#compiler/lower/conservative/context.ts"
 import { defaultOps } from "#compiler/lower/conservative/expr/ops.ts"
 import {
 	admits,
@@ -78,27 +79,28 @@ const rangeOperator = (
 		leftOperand === undefined ||
 		rightOperand === undefined
 	) {
-		return refuse("MalformedDescription", at, `two operands for the range operator ${name}`)
+		return refuseFaultAt(at, { kind: "rangeOperands", op: name })
 	}
 	if (carrierOf(expr.type) !== "bool") {
-		return refuse("MalformedDescription", at, `a boolean result of the range operator ${name}`)
+		return refuseFaultAt(at, { kind: "rangeResult", op: name })
 	}
 	if (carrierOf(leftOperand.type) !== carrier) {
-		return refuse("MalformedDescription", at, `a ${carrier} range on the left of ${name}`)
+		return refuseFaultAt(at, { kind: "rangeSide", carrier, side: "left", op: name })
 	}
 	if (form.kind === "atom") {
 		if (carrierOf(rightOperand.type) !== carrier) {
-			return refuse("MalformedDescription", at, `a ${carrier} range on the right of ${name}`)
+			return refuseFaultAt(at, { kind: "rangeSide", carrier, side: "right", op: name })
 		}
 		return binary(form.op, left, right)
 	}
 	const endpoint = rangeEndpointCarrier[carrier]
 	if (carrierOf(rightOperand.type) !== endpoint) {
-		return refuse(
-			"MalformedDescription",
-			at,
-			`a point of the range's endpoint type ${endpoint} in ${name}, not ${carrierOf(rightOperand.type)}`
-		)
+		return refuseFaultAt(at, {
+			kind: "rangePoint",
+			endpoint,
+			op: name,
+			carrier: carrierOf(rightOperand.type)
+		})
 	}
 	return binary("@>", left, cast(right, endpointType[endpoint]))
 }
@@ -172,11 +174,12 @@ export const lowerRangeOp = (
 	const native = nativeOp(expr.op)
 	if (native !== undefined) {
 		if (!registryCarriersAgree(native, expr)) {
-			return refuse(
-				"MalformedDescription",
-				at,
-				`operands and result of the carriers ${describeOp(expr.op)} names (${operandCarriers(native.operands).join(", ")} to ${native.result})`
-			)
+			return refuseFaultAt(at, {
+				kind: "nativeCarriers",
+				op: describeOp(expr.op),
+				operands: operandCarriers(native.operands),
+				result: native.result
+			})
 		}
 		const lowered = defaultOps(expr, args, library)
 		if (lowered !== undefined) {

@@ -27,7 +27,7 @@ import {
 	type Env,
 	type LowerContext,
 	loweringAt,
-	refuseStep
+	refuseFault
 } from "#compiler/lower/conservative/context.ts"
 import { defaultOps } from "#compiler/lower/conservative/expr/ops.ts"
 import { equalityChain, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
@@ -579,14 +579,10 @@ const querySite = (cx: LowerContext, env: Env): ScalarSite => ({
 			case "column":
 				return (
 					env.columns.get(expr.column.node)?.get(expr.column.name) ??
-					refuseStep(
-						"MalformedDescription",
-						at,
-						`a column ${expr.column.node}.${expr.column.name} of a node in scope`
-					)
+					refuseFault(at, { kind: "scopeColumn", node: expr.column.node, column: expr.column.name })
 				)
 			case "value":
-				return refuseStep("MalformedDescription", at, "VALUE only inside a domain predicate")
+				return refuseFault(at, { kind: "valueOutsideDomain" })
 			case "param":
 				return cx.scalarParam(expr.param, expr.type, at)
 		}

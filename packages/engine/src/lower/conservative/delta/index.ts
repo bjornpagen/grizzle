@@ -6,7 +6,7 @@ import {
 	nodeLabel,
 	type NodeLowerer,
 	refuseGap,
-	refuseStep
+	refuseFault
 } from "#compiler/lower/conservative/context.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import type { FromSource } from "#compiler/sql/ast.ts"
@@ -47,7 +47,7 @@ const lowerDelta: NodeLowerer<"Delta"> = (node, cx) => {
 	const alias = cx.relationAlias({ kind: "node", node: node.id })
 	const columnOf = (field: string): string =>
 		source.columns.find((c) => c.field === field)?.column ??
-		refuseStep("MalformedDescription", at, `a delta relation that holds the field ${field}`)
+		refuseFault(at, { kind: "deltaField", field })
 	const targets = isNonEmpty(heading)
 		? mapNonEmpty(heading, (c) => target(col(alias, columnOf(c.name))))
 		: unitTargets

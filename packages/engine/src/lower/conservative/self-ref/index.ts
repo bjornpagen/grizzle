@@ -7,7 +7,7 @@ import {
 	nodeLabel,
 	type NodeLowerer,
 	refuseGap,
-	refuseStep
+	refuseFault
 } from "#compiler/lower/conservative/context.ts"
 import { cteRefAs } from "#compiler/sql/build.ts"
 
@@ -30,11 +30,7 @@ const lowerSelfRef: NodeLowerer<"SelfRef"> = (node, cx: LowerContext) => {
 	const at = nodeLabel(node)
 	const feedback = cx.feedback.get(node.recursive)
 	if (feedback === undefined) {
-		return refuseStep(
-			"MalformedDescription",
-			at,
-			`a feedback reference read inside the step of ${node.recursive}`
-		)
+		return refuseFault(at, { kind: "feedbackOutside", recursive: node.recursive })
 	}
 	if (feedback.reads > 0) {
 		return refuseGap(at, { kind: "feedbackReferences", recursive: node.recursive })

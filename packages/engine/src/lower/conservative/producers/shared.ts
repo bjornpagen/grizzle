@@ -15,7 +15,7 @@ import {
 	type Env,
 	factSetCore,
 	type LowerContext,
-	refuseStep,
+	refuseFault,
 	targetFacts
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
@@ -81,11 +81,7 @@ export const producedQuery = (
 const rangeCarrierOf = (e: ScalarExpr, at: string): RangeCarrier => {
 	const carrier = e.type.carrier
 	if (!isRangeCarrier(carrier)) {
-		return refuseStep(
-			"MalformedDescription",
-			at,
-			`a range argument of the producer, not a value of ${carrier}`
-		)
+		return refuseFault(at, { kind: "producerRange", carrier })
 	}
 	return carrier
 }
@@ -112,7 +108,7 @@ export const rangeArguments = (
 	const [a, b] = node.args
 	const carrier = rangeCarrierOf(a, at)
 	if (rangeCarrierOf(b, at) !== carrier) {
-		return refuseStep("MalformedDescription", at, `ranges of one range type for ${node.producer}`)
+		return refuseFault(at, { kind: "producerRanges", producer: node.producer })
 	}
 	const left = lowerExpr(cx, a, scope)
 	const right = lowerExpr(cx, b, scope)
@@ -136,14 +132,10 @@ export const endpointArguments = (
 	const [a, b] = node.args
 	const carrier = baseOf(a.type).carrier
 	if (!isRangeEndpointCarrier(carrier)) {
-		return refuseStep(
-			"MalformedDescription",
-			at,
-			`a range endpoint of the producer, not a value of ${carrier}`
-		)
+		return refuseFault(at, { kind: "producerEndpoint", carrier })
 	}
 	if (baseOf(b.type).carrier !== carrier) {
-		return refuseStep("MalformedDescription", at, `endpoints of one type for ${node.producer}`)
+		return refuseFault(at, { kind: "producerEndpoints", producer: node.producer })
 	}
 	return {
 		args: [lowerExpr(cx, a, scope), lowerExpr(cx, b, scope)],
