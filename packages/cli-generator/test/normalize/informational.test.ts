@@ -64,8 +64,8 @@ export const informationalAccounting = property.explore(informationalSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/informational.ts",
-			original: '["informative", "links", "link"]',
-			replacement: '["informative", "link"]',
+			original: ',\n\t\t["informative", "links", "link"]',
+			replacement: "",
 			why: "A response's links are no longer an edge of the walk, so no link is recorded; the property fails (CATCH's evidence, mutant 1f1d3e1f28)."
 		},
 		{
