@@ -69,7 +69,10 @@ import {
 	recordsBox,
 	sumBound,
 	sumKey,
-	treeQuery
+	treeQuery,
+	type UnionDepth,
+	unionAtDepth,
+	unionDepths
 } from "#test/support/unit/program/records.fixtures.ts"
 
 /** The declaration a field holds (schema/relation.ts describeDeclared). */
@@ -377,3 +380,47 @@ export const theDynamicDoorsRecordsNameEveryRelationAsStatedAndDeclareWhatRecord
 			}
 		]
 	})
+
+/**
+ * Records of a query are refused where any level of it, the root or an attachment's child at any depth, is a union of
+ * several headings, whose rows no one relation holds, each lacking the others' fields; a query of one heading at every
+ * level is admitted. The box, exhausted: a root with a child and a grandchild, each an array, and the union of Item's id
+ * and of its id beside its int at no level, at the root, at the child or at the grandchild.
+ */
+export const recordsRefuseAUnionOfSeveralHeadingsAtAnyDepth = property.exhaust(
+	finite((source) => source.draw(element(unionDepths))),
+	{
+		needs: {},
+		situations: ["none", "root", "child", "grandchild"] satisfies ReadonlyArray<UnionDepth>,
+		check: (_, k: Case<UnionDepth>) => (depth) =>
+			Effect.sync(() => {
+				k.note(depth)
+				const built = catchCompileError(() =>
+					records("Found", unionAtDepth(depth), { at: natural }, ["at"])
+				)
+				if (depth === "none") {
+					assert.ok(built.ok, "records of a query of one heading at every level")
+					return
+				}
+				assert.ok(
+					!built.ok && built.error.reason._tag === "UnsupportedOperation",
+					`records of a query of two headings at its ${depth} are refused`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "records are refused exactly where some level of the query is a union of several headings"
+		},
+		box: "a root with a child and a grandchild, each an array, the union of two headings at no level or at one of them",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/program/records.ts",
+				original:
+					'\t\tif (field.kind === "attachment") {\n\t\t\trequireOneHeading(field.child, `${label} attachment ${name}`)\n\t\t}\n',
+				replacement: "",
+				why: "Only the root's headings are checked: a child that is a union of two headings is held by one relation of both arms' fields, each NOT NULL, whose rows each lack the other arm's field."
+			}
+		]
+	}
+)

@@ -49,8 +49,7 @@ import {
 	type DecoderForm,
 	type Delivery,
 	decoderOf,
-	formFields,
-	headingsOf
+	formFields
 } from "#compiler/core/decoder.ts"
 import { type CompileError, unsupported } from "#compiler/core/errors.ts"
 import { parseDerivedName, type HeldName } from "#compiler/core/identity.ts"
@@ -412,7 +411,6 @@ interface Building {
 	readonly occurrences: ReadonlyMap<string, number>
 	readonly names: ReadonlyMap<string, string>
 	readonly declared: Declarations
-	readonly level: Level
 	readonly label: string
 }
 
@@ -521,6 +519,26 @@ interface Admitted {
 	readonly label: string
 }
 
+/**
+ * Refuses records of a form of several headings, at its root or at any attachment's child at any depth, naming where:
+ * a relation holds one heading's rows, so a union of several, whose rows each lack the others' fields, is held by
+ * none.
+ */
+const requireOneHeading = (form: DecoderForm, label: string): void => {
+	const [fields, ...others] = formFields(form)
+	if (fields === undefined || others.length > 0) {
+		throw unsupported(
+			SourceLoc(label, []),
+			"records of a query of one heading, its own and each attachment's, which one relation holds"
+		)
+	}
+	for (const [name, field] of fields) {
+		if (field.kind === "attachment") {
+			requireOneHeading(field.child, `${label} attachment ${name}`)
+		}
+	}
+}
+
 /** The owner's descriptor of its key field `field`, which admission found among its fields. */
 const ownerField = (owner: RecordOwner, field: string): FieldBase =>
 	defined(owner[field], "an owner key field among the owner's fields")
@@ -544,12 +562,7 @@ const admitRecords = (
 	if (state === undefined) {
 		throw malformed(label, "a query the builder made")
 	}
-	if (headingsOf(query.rows).length !== 1) {
-		throw unsupported(
-			SourceLoc(label, []),
-			"records of a query of one heading; a union's heading groups are a later cut"
-		)
-	}
+	requireOneHeading(query.rows.form, label)
 	if (!isRecord(owner) || isList(owner)) {
 		throw malformed(label, "an owner: a record of field descriptors")
 	}
@@ -644,7 +657,6 @@ export const recordsBuilder = <
 			occurrences,
 			names: admitted.names,
 			declared: admitted.declared,
-			level: state.schema.over,
 			label: admitted.label
 		},
 		built

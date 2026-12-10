@@ -439,3 +439,50 @@ export const treeQuery = (tree: Attachments): QueryValue =>
 		}),
 		(q, child) => q.attach(child.name, () => treeQuery(child.under), "array")
 	)
+
+/**
+ * Where a query's union of two headings stands, a union whose arms find Item's id alone and its id beside its int: at
+ * no level, at the root, at an attachment's child, or at the child of an attachment's child.
+ */
+export const unionDepths = ["none", "root", "child", "grandchild"] as const
+
+export type UnionDepth = (typeof unionDepths)[number]
+
+/** One level's query over Rec: Item's id, or, for a union, a union of Item's id and of its id beside its int. */
+const headedQuery = (union: boolean): QueryValue => {
+	const id = queryOver(Rec).rule((r: RuleValue) => {
+		const item = v(Item, "item")
+		return r.match(Item, { id: item.id }).find({ id: item.id })
+	})
+	return union
+		? id.rule((r: RuleValue) => {
+				const item = v(Item, "wide")
+				return r.match(Item, { id: item.id, int: item.int }).find({ id: item.id, int: item.int })
+			})
+		: id
+}
+
+/**
+ * The query of a depth: a root, its child `notes` and that child's child `items`, each an array, the union at its
+ * depth and nothing attached below it.
+ */
+export const unionAtDepth = (depth: UnionDepth): QueryValue => {
+	switch (depth) {
+		case "none":
+			return headedQuery(false).attach(
+				"notes",
+				() => headedQuery(false).attach("items", () => headedQuery(false), "array"),
+				"array"
+			)
+		case "root":
+			return headedQuery(true)
+		case "child":
+			return headedQuery(false).attach("notes", () => headedQuery(true), "array")
+		case "grandchild":
+			return headedQuery(false).attach(
+				"notes",
+				() => headedQuery(false).attach("items", () => headedQuery(true), "array"),
+				"array"
+			)
+	}
+}
