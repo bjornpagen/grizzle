@@ -247,8 +247,8 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 			},
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original: "bound.filter((b) => b.input.stratum === s)",
-				replacement: "bound.filter(() => s === 0)",
+				original: '(b) => b.input.at.kind === "stratum" && b.input.at.stratum === s',
+				replacement: "() => s === 0",
 				why: "Every carried binding is filled before the first stratum: the second part's binding its read-back carries holds the target before the first stratum's marks."
 			},
 			{

@@ -213,7 +213,10 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 	})
 
 	for (const [s, { actions, outside, family }] of strataAt(ir.strata)) {
-		for (const input of Arr.filter(ir.bound, (b) => b.stratum === s)) {
+		for (const input of Arr.filter(
+			ir.bound,
+			(b) => b.at.kind === "stratum" && b.at.stratum === s
+		)) {
 			const carrier = supply.next(
 				Arr.map(input.node.heading, (c) => ({ name: c.name, type: c.type })),
 				nodeRows([input.node], `relation parameter ${input.param}`)

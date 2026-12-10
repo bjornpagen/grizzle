@@ -88,6 +88,7 @@ import type {
 	ActionCore,
 	ActionOp,
 	ActionSource,
+	BoundAt,
 	BoundInput,
 	ReadBack,
 	Stratum,
@@ -1417,7 +1418,9 @@ const compile = (
 		/** Evaluated before the first stratum at or after its own that writes, or, where none does, after the last,
 		 * before the read-backs, its readers then the read-backs and the inputs evaluated with it. */
 		const before = occupiedStrata[stateBefore(stratum)]?.[0]
-		boundInputs.push(Object.freeze({ param: ParamId(name), stratum: before, node }))
+		const boundAt: BoundAt =
+			before === undefined ? { kind: "around" } : { kind: "stratum", stratum: before }
+		boundInputs.push(Object.freeze({ param: ParamId(name), at: boundAt, node }))
 	}
 	for (const name of later) {
 		carry(name)

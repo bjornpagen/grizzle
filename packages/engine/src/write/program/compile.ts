@@ -1482,10 +1482,7 @@ const optimizedPlacement = (
 					() => ({
 						kind: "carrier",
 						carriers: [carrier.name],
-						scope:
-							input.stratum === undefined
-								? { kind: "around" }
-								: { kind: "stratum", stratum: input.stratum }
+						scope: input.at
 					})
 				)
 				break

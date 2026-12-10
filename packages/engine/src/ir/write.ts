@@ -91,9 +91,15 @@ export interface WriteIR<Info> {
  */
 export interface BoundInput {
 	readonly param: ParamId
-	/** The stratum before whose statements it is evaluated: the first that writes at or after the part's first; none
-	 * where no stratum at or after it writes, its readers the read-backs and the inputs evaluated with it, before which
-	 * it is evaluated, after the last stratum. */
-	readonly stratum: StratumAt | undefined
+	readonly at: BoundAt
 	readonly node: RelNode
 }
+
+/**
+ * Where a carried bound input is evaluated (BoundInput): before the statements of `stratum`, the first that writes at
+ * or after its part's first; or `around`, after the last stratum, where no stratum at or after its part writes, its
+ * readers the read-backs and the inputs evaluated with it, before which it is evaluated.
+ */
+export type BoundAt =
+	| { readonly kind: "stratum"; readonly stratum: StratumAt }
+	| { readonly kind: "around" }

@@ -21,7 +21,7 @@ import { headStamped, type Stamped } from "#compiler/ir/instant.ts"
 import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import { boundParamsRead, type DeltaSide, inputsOf, type RelNode } from "#compiler/ir/rel.ts"
 import { type ActionAt, actionsAt, type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
-import type { BoundInput, ReadBack } from "#compiler/ir/write.ts"
+import type { BoundAt, BoundInput, ReadBack } from "#compiler/ir/write.ts"
 import { type Rank, rowsBound } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { keySetReads } from "#compiler/lower/shapes/share/keys.ts"
 import type { CarriedShare, ChangedBefore } from "#compiler/lower/shapes/share/statements.ts"
@@ -1637,7 +1637,7 @@ const placeReadBacks = (
 const settledFills = (
 	frontend: RestatedFrontend,
 	strata: ReadonlyArray<PlanStep>,
-	ownStart: (stratum: StratumAt | undefined) => number
+	ownStart: (at: BoundAt) => number
 ): void => {
 	strata.forEach((step, position) => {
 		if (step.kind !== "bound") {
@@ -1645,7 +1645,7 @@ const settledFills = (
 		}
 		const between = copiedInto(
 			frontend.laws.copies,
-			strata.slice(position + 1, ownStart(step.input.stratum)).flatMap(stepWrites)
+			strata.slice(position + 1, ownStart(step.input.at)).flatMap(stepWrites)
 		)
 		const written = step.input.node.meta.reads.find((r) =>
 			storedReads(frontend.schema.world, r).some((s) => between.has(s))
@@ -1788,7 +1788,9 @@ export const planWrite = (
 		begins.push(strata.length)
 		/** Where the stratum's fills go: first among its steps, before its outside checks and its statements. */
 		let head = strata.length
-		for (const { input } of bound.filter((b) => b.input.stratum === s)) {
+		for (const { input } of bound.filter(
+			(b) => b.input.at.kind === "stratum" && b.input.at.stratum === s
+		)) {
 			head += fillAt(input, head)
 		}
 		for (const refused of outside) {
@@ -1874,8 +1876,8 @@ export const planWrite = (
 	for (const { input } of bound) {
 		fillAt(input, strata.length)
 	}
-	settledFills(frontend, strata, (stratum) =>
-		stratum === undefined ? strata.length : defined(begins[stratum], "a stratum's first step")
+	settledFills(frontend, strata, (at) =>
+		at.kind === "around" ? strata.length : defined(begins[at.stratum], "a stratum's first step")
 	)
 	const placement = placeReadBacks(frontend, strata, supply)
 	const steps: Array<PlanStep> = [...placement.strata]
