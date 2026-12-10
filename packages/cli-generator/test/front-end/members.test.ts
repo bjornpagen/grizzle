@@ -47,7 +47,7 @@ export const membersReadAsDeclared = property.exhaust(memberCases, {
 			file: "packages/cli-generator/src/generate.ts",
 			original: 'Effect.catchTag("UnsupportedOpenApiVersion", versionRefusals(document))\n\t\t\t)',
 			replacement:
-				'Effect.catch(() => Effect.succeed<ResolveMember>({ document, kind: "fragment", value }))\n\t\t\t)',
+				'Effect.orElseSucceed((): ResolveMember => ({ document, kind: "fragment", value }))\n\t\t\t)',
 			why: "A member whose openapi names no supported line is read as a fragment under the entry's line, as it was; the property fails."
 		},
 		{
