@@ -223,7 +223,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 			const before = yield* readLedger(m, schema, statements)
 			notes.note(c.stop)
 			if (c.stop === "interrupted") {
-				yield* interruptedApply(holder, substrate.owner, schema, stopping)
+				yield* interruptedApply(holder, substrate.owner, schema, stopping, Effect.void)
 			} else {
 				const e = yield* refusal(apply(m, stopping, noFurther))
 				assert.equal(e.stage, "statement", e.message)

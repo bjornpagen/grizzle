@@ -125,16 +125,17 @@ const until = (substrate: SubstrateShape, condition: string) =>
 
 /**
  * `target`, whose folder holds `waitingStatement` at a point, applied as `grizzle migrate` applies it, on a session of
- * its own as `credentials`, opened and closed with the apply, and interrupted once the server reports it waiting on
- * `holder`'s lock: the apply ends as its interruption alone, nothing of it still waits once the interruption has ended,
+ * its own as `credentials`, opened and closed with the apply, and, once the server reports it waiting on `holder`'s
+ * lock, `waiting` run, then the apply interrupted: the apply ends as its interruption alone, nothing of it still waits once the interruption has ended,
  * every backend it opened ends, and its apply lock on `schema` is free. `holder` holds the lock from before the apply
  * until every backend of it has ended.
  */
-export const interruptedApply = (
+export const interruptedApply = <E, R>(
 	holder: RawSession,
 	credentials: Credentials,
 	schema: string,
-	target: TextTarget
+	target: TextTarget,
+	waiting: Effect.Effect<void, E, R>
 ) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
@@ -157,6 +158,7 @@ export const interruptedApply = (
 		/** The apply at the point: a backend waits on the holder's lock. */
 		const atPoint = until(substrate, waitingOnHolder)
 		yield* atPoint
+		yield* waiting
 		const exit = yield* applying.pipe(Fiber.interrupt, Effect.andThen(Fiber.await(applying)))
 		assert.ok(
 			Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),

@@ -964,7 +964,7 @@ const realOf = (
 				)
 				const substrate = yield* Substrate
 				const { stopping } = stoppedDirectory(r, model, point, waitingStatement)
-				yield* interruptedApply(r.holder, substrate.owner, r.schema, stopping)
+				yield* interruptedApply(r.holder, substrate.owner, r.schema, stopping, Effect.void)
 				const observed = yield* observe(r)
 				yield* expectLedger(r, after, observed.ledger)
 			}),
