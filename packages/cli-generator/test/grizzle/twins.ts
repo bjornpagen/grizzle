@@ -49,14 +49,17 @@ import { isJson } from "#model/json-tree.ts"
 import { type InvalidJsonText, parseJson } from "#runtime/json.ts"
 import {
 	anything,
+	array,
 	member,
+	nothing,
 	property,
 	type Reader,
 	type ReadIssues,
 	record,
 	refine,
 	string,
-	struct
+	struct,
+	union
 } from "#runtime/read.ts"
 import {
 	type Cluster,
@@ -478,23 +481,49 @@ const servedOverHttp = (handler: gHttp.HttpHandler) =>
 			: yield* setupFailed("serving twin A")("its server holds no TCP address")
 	})
 
-/** An operation of the login's document: the digest of its `x-grizzle-wire`. */
-const operationDigest: Reader<string> = property("x-grizzle-wire", property("digest", string))
+/** The pointer of the document's table of shared wire nodes, before an entry's index (packages/openapi document.ts). */
+const sharedPointer = "#/x-grizzle-wire/shared/"
 
-/** The login's OpenAPI document, as far as the tier reads it: each path's POST operation's digest, by the path. */
-const loginDocument: Reader<Readonly<Record<string, string>>> = property(
-	"paths",
-	record(string, property("post", operationDigest))
+/** The document's table of shared wire nodes, each written once and referenced everywhere else. */
+const sharedNodes: Reader<ReadonlyArray<unknown>> = property(
+	"x-grizzle-wire",
+	property("shared", array(anything))
 )
 
-/** Each program's digest, by the program's name: the last segment of its operation's path. */
+/** A program's digest, in its wire as written or in the shared node its reference names. */
+const programDigest = (shared: ReadonlyArray<unknown>): Reader<string> =>
+	union([
+		property("digest", string),
+		(value) =>
+			Result.flatMap(property("$ref", string)(value), (target) =>
+				Option.match(
+					Str.startsWith(sharedPointer)(target)
+						? Arr.get(shared, Number(Str.slice(sharedPointer.length)(target)))
+						: Option.none(),
+					{ onNone: () => nothing(target), onSome: property("digest", string) }
+				)
+			)
+	])
+
+/**
+ * The login's OpenAPI document, as far as the tier reads it: its root `x-grizzle-wire`, each role's programs by name,
+ * each program's digest, as the client reads the wire.
+ */
+const loginDocument = (
+	shared: ReadonlyArray<unknown>
+): Reader<Readonly<Record<string, Readonly<Record<string, string>>>>> =>
+	property(
+		"x-grizzle-wire",
+		property("roles", record(string, property("programs", record(string, programDigest(shared)))))
+	)
+
+/** Each program's digest, by the program's name, over every role of the login. */
 const digestsOf = (document: string) =>
-	Effect.map(readText("the login's OpenAPI document", loginDocument, document), (paths) => {
+	Effect.gen(function* () {
+		const shared = yield* readText("the login's shared wire nodes", sharedNodes, document)
+		const roles = yield* readText("the login's OpenAPI document", loginDocument(shared), document)
 		const digests: ReadonlyMap<string, string> = new Map(
-			Arr.map(Rec.toEntries(paths), ([route, digest]) => [
-				Option.getOrElse(Arr.last(Str.split("/")(route)), () => route),
-				digest
-			])
+			Arr.flatMap(Rec.values(roles), (programs) => Rec.toEntries(programs))
 		)
 		return digests
 	})
