@@ -25,6 +25,7 @@ import {
 	rewritePass,
 	type Rule
 } from "#compiler/lower/optimize/demand/frame.ts"
+import { conjunction } from "#compiler/lower/optimize/simplify/boolean.ts"
 import { carrierEquality } from "#compiler/scalar/compute/registry.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 
@@ -196,64 +197,105 @@ const membershipRuleOf: Rule = {
 }
 
 /**
- * The region's other occurrences `rest` with the one fact of `m`'s relation fixed where they bind its key: each key
- * column's variable fixed to the fact's literal at each occurrence that binds it. A relation of one fact is its key's
- * one value, so its membership is that value, which the region states as constants: every key the closed occurrence
- * gave the region, its key columns fixed, stays one of the region's (a take over it ordered by no column stays totally
- * ordered), where a predicate of membership states none.
+ * What a membership leaves the region: its other occurrences, as the membership fixes them, and the tests it states over
+ * them, conjoined in a filter over the region.
  */
-const fixedAt = (
+interface Stated {
+	readonly occurrences: ReadonlyArray<Occurrence>
+	readonly tests: ReadonlyArray<ScalarExpr>
+}
+
+/** The literal `value` of the type `type`. */
+const literalOf = (ed: DagEditor, value: TypedLiteral, type: ScalarType): ScalarExpr =>
+	ed.expr({ kind: "literal", value, args: [], type, nonNull: "literal" })
+
+/**
+ * The one fact `fact` of `m`'s relation stated at every key term of the membership, each term equal to the fact's cell at
+ * its column: a variable fixed to the cell's literal at each other occurrence that binds it, a constant tested equal to
+ * it. A relation of one fact is its key's one value, so its membership is each key term's equality with that value, which
+ * the region states as constants where a term is a variable: every key the closed occurrence gave the region, its key
+ * columns fixed, stays one of the region's (a take over it ordered by no column stays totally ordered), where a predicate
+ * of membership states none. A constant reads no column, so its test is one value for each evaluation of the region.
+ */
+const factStated = (
 	ed: DagEditor,
 	rest: ReadonlyArray<Occurrence>,
 	m: Membership,
 	fact: ReadonlyArray<TypedLiteral>
-): ReadonlyArray<Occurrence> => {
+): Stated => {
 	const fixed = new Map<string, TypedLiteral>()
+	const tests: Array<ScalarExpr> = []
 	m.key.forEach((value, i) => {
-		if (value.kind === "var") {
-			fixed.set(value.var.id, closedCell(fact, i))
+		const cell = closedCell(fact, i)
+		switch (value.kind) {
+			case "var":
+				fixed.set(value.var.id, cell)
+				return
+			case "constant":
+				tests.push(
+					ed.expr({
+						kind: "op",
+						form: "fixed",
+						op: carrierEquality(baseOf(value.expr.type).carrier),
+						args: [value.expr, literalOf(ed, cell, value.expr.type)],
+						type: plainType("bool"),
+						nonNull: "strict",
+						volatility: "immutable"
+					})
+				)
+				return
 		}
 	})
-	return rest.map((x) => {
+	const occurrences = rest.map((x) => {
 		const constants = x.bindings.flatMap((b) => {
 			const literal = fixed.get(b.var.id)
 			return literal === undefined
 				? []
-				: [
-						{
-							column: b.column,
-							expr: ed.expr({
-								kind: "literal",
-								value: literal,
-								args: [],
-								type: b.var.type,
-								nonNull: "literal"
-							})
-						}
-					]
+				: [{ column: b.column, expr: literalOf(ed, literal, b.var.type) }]
 		})
 		return constants.length === 0 ? x : { ...x, constants: [...x.constants, ...constants] }
 	})
+	return { occurrences, tests }
 }
 
 /**
- * The membership `m` of the region `cell` holds made a predicate over it, or nothing where it is a roster's; refused where
- * a correlated source of the region is read past it too, which the predicate's filter over the region would leave
- * reading the region's columns where nothing binds them (DagEditor above).
+ * What the membership `m` states over the region's other occurrences `rest`: its one fact's key (factStated); a roster's
+ * tautology, nothing; else the membership test of its key (predicateOf).
+ */
+const statedOf = (
+	ed: DagEditor,
+	cell: Cell,
+	rest: ReadonlyArray<Occurrence>,
+	m: Membership
+): Stated => {
+	const [fact, ...more] = m.facts
+	if (fact !== undefined && more.length === 0) {
+		return factStated(ed, rest, m, fact)
+	}
+	return {
+		occurrences: rest,
+		tests: m.evidence.kind === "roster" ? [] : [predicateOf(ed, cell, m)]
+	}
+}
+
+/**
+ * The membership `m` of the region `cell` holds made what it states over the region: its other occurrences fixed, and
+ * its tests a filter over the region; refused where it states a test and a correlated source of the region is read past
+ * it too, which the filter over the region would leave reading the region's columns where nothing binds them (DagEditor
+ * above).
  */
 const rewriteMembership = (cx: RewriteCx, cell: Cell, region: Region, m: Membership): boolean => {
 	const ed: DagEditor = cx.editor
 	const o = m.occurrence
 	const rest = region.occurrences.filter((x) => x.id !== o.id)
 	const outputs: Array<NodeId> = [cell.id]
-	const [fact, ...more] = m.facts
-	if (fact !== undefined && more.length === 0) {
-		ed.set(cell, { ...region, occurrences: fixedAt(ed, rest, m, fact) })
-	} else if (m.evidence.kind === "roster") {
-		ed.set(cell, { ...region, occurrences: rest })
+	const stated = statedOf(ed, cell, rest, m)
+	const remaining: Region = { ...region, occurrences: stated.occurrences }
+	if (!isNonEmpty(stated.tests)) {
+		ed.set(cell, remaining)
 	} else {
-		const remaining: Region = { ...region, occurrences: rest }
-		const pred = predicateOf(ed, cell, m)
+		const [first] = stated.tests
+		const pred = conjunction(ed, stated.tests, first)
 		const above = ed.above(cell)
 		if (above === undefined) {
 			return false
@@ -327,8 +369,10 @@ const membershipPotential: Potential = (cx) => {
  * hides them from the planner and hashes them per statement; the occurrence becomes a predicate over the region
  * instead:
  *
- * - an occurrence of a relation of one fact is that fact's key: each other occurrence that binds a key variable fixes
- *   its column to the fact's literal, so every key the occurrence gave the region stays one of its keys (fixedAt);
+ * - an occurrence of a relation of one fact is each key term's equality with that fact's key (factStated): each other
+ *   occurrence that binds a key variable fixes its column to the fact's literal, so every key the occurrence gave the
+ *   region stays one of its keys, and a constant key term is tested equal to the fact's literal in a filter over the
+ *   region;
  * - a roster's occurrence of more facts is a tautology, since the domain that types the variable's column holds only
  *   the roster's live codes, and it disappears;
  * - a closed relation's occurrence is the membership test of its key, closedHas, which lowers to one binary search of
