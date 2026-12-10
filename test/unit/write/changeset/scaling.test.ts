@@ -12,7 +12,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, finite, int, map } from "@bjornpagen/testing/gen"
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	asTheOldPath,
@@ -93,7 +93,16 @@ export const aChangeSetBuilderStepReadsOnlyWhatItAddsAssemblesTheDescriptionTheW
 				kind: "second-implementation",
 				name: "the whole decode of the Description, the old path, with its keys' order"
 			},
-			kept: [],
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/write/changeset/scaling.test.ts#aChangeSetBuilderStepReadsOnlyWhatItAddsAssemblesTheDescriptionTheWholeDecodeGivesOverGeneratedPrograms@small-stack:-:1.0.0"
+					),
+					reason:
+						"one insert of a query member: its variables' locations hold the stacks the builder captured, which a plain copy holds as no site member, as JSON does (42a57d77 made a site member holding undefined unrepresentable, and sitesRead wrote one, so the decode refused it as MalformedDescription)",
+					since: "2026-12-10"
+				}
+			],
 			kills: [
 				{
 					file: "packages/engine/src/write/changeset/value.ts",
