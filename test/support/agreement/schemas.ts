@@ -549,9 +549,9 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 			rule: "writeOutside"
 		}
 	),
-	parameterizedDefinition: structural(
-		{ tag: "MalformedDescription" },
-		"a derived definition is parameterless"
+	parameterizedDefinition: typed(
+		"a derived definition reads no parameter: its rows are one relation's, the same at every read",
+		{ tag: "MalformedDescription" }
 	),
 	derivedAtOwnLevel: structural(
 		{ refused: "a derived definition is a query over a level of the schema it extends" },
@@ -8018,7 +8018,7 @@ const slotSideProbe = (d: Drawing, base: Base): Probe | undefined => {
 					)
 				case "predOfPred":
 					return building(() =>
-						Reflect.apply(predBuilder, undefined, [predBuilder("children", [])])
+						Reflect.apply(predBuilder, undefined, [predBuilder("children", []), []])
 					)
 			}
 		}

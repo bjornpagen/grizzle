@@ -48,6 +48,14 @@ export const schemas = agreement(
 		kept: [
 			{
 				token: ReplayToken(
+					"test/types/schema/agreement.test.ts#schemas:80000010030000000d2400000001000000c0607400004000000000000.32:0.0.0.3.0.0.1.0.0.0.0.0.1.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a derived relation over a parameterized definition, planted as parameterizedDefinition: since 8cedfbaf (R3-DERIVED, neon-r3 pub-derived#11) the types refuse it by the named Refusal \"a derived definition reads no parameter: its rows are one relation's, the same at every read\", where the oracle still planted the bare refusal of no Refusal (`refused: a derived definition is parameterless`), so the case's directive at its derived(...) line named no rule and the program failed (steered seed 0x1c94138a, case 0, at main 68ac6cca); the engine refuses it as MalformedDescription still, so the fault is typed: the types' Refusal beside the engine's tag",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/types/schema/agreement.test.ts#schemas:-:1.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
@@ -72,6 +80,14 @@ export const schemas = agreement(
 			}
 		],
 		kills: [
+			{
+				file: "test/support/agreement/schemas.ts",
+				original:
+					'\tparameterizedDefinition: typed(\n\t\t"a derived definition reads no parameter: its rows are one relation\'s, the same at every read",\n\t\t{ tag: "MalformedDescription" }\n\t),',
+				replacement:
+					'\tparameterizedDefinition: structural(\n\t\t{ tag: "MalformedDescription" },\n\t\t"a derived definition is parameterless"\n\t),',
+				why: "A parameterized definition planted as refused by no Refusal again, where the types name one: its case's directive names no rule and the kept case fails."
+			},
 			{
 				file: "test/support/agreement/schemas.ts",
 				original: '\tv === "boolean"\n\t\t? "booleanLiteral"\n',
