@@ -320,6 +320,7 @@ class UnservableRole extends Data.TaggedError("UnservableRole")<{
 interface OpenTarget {
 	readonly value: BuiltRole
 	readonly reached: LoginRole<BuiltRole, readonly []>
+	readonly holder: BuiltLogin
 	readonly held: Option.Option<Held>
 	readonly opening: Effect.Effect<Opening, OpenError | ServedRefusal | UnservableRole, Scope.Scope>
 }
@@ -375,7 +376,7 @@ const servedOver = (
 	login: BuiltLogin,
 	snapshot: unknown
 ): Effect.Effect<ServedLogin<BuiltLogin, "transaction">, ServedRefusal> =>
-	Effect.suspend(() => servedCompilerOf(login, snapshot).compileServed(login, login.workload))
+	Effect.suspend(() => servedCompilerOf(login, snapshot).compileServed(login.workload))
 
 /**
  * The served file of each unheld login (unheldServed) of a planned world, by the fingerprint of the version it was
@@ -451,7 +452,7 @@ const versionPlanOf = (
 		const compiled = yield* Effect.forEach(spec.logins, (l) =>
 			Effect.flatMap(get(built.logins, l.name, "login"), (value) =>
 				Effect.suspend(() =>
-					servedCompilerOf(value, snapshotJson).compileServed(value, value.workload)
+					servedCompilerOf(value, snapshotJson).compileServed(value.workload)
 				).pipe(
 					Effect.orDie,
 					Effect.map((file) => [l.name, file] as const)
@@ -910,6 +911,7 @@ const worldOver = (
 				return {
 					value,
 					reached: reached.role,
+					holder: reached.login,
 					held: Option.none<Held>(),
 					served: Result.map(file, (served) => servedRoleOf(served, name)),
 					snapshot: current.snapshotJson,
@@ -939,6 +941,7 @@ const worldOver = (
 						return {
 							value,
 							reached,
+							holder,
 							held: heldOf(current.spec, ref.role, name),
 							served: Result.succeed(servedRoleOf(layer.served, ref.role)),
 							snapshot: layer.snapshot,
@@ -965,11 +968,12 @@ const worldOver = (
 		const openTarget = (ref: RoleRef, snapshot: SnapshotRef): Effect.Effect<OpenTarget> =>
 			Effect.gen(function* () {
 				const target = yield* roleFor(ref)
-				const { value, reached, held } = target
+				const { value, reached, holder, held } = target
 				if (snapshot === "current" || ref.kind !== "own" || Option.isNone(held)) {
 					return {
 						value,
 						reached,
+						holder,
 						held,
 						opening: target.served.pipe(
 							Effect.fromResult,
@@ -987,6 +991,7 @@ const worldOver = (
 				return {
 					value,
 					reached,
+					holder,
 					held,
 					opening: Effect.gen(function* () {
 						const made = yield* layerOf(
@@ -1057,7 +1062,7 @@ const worldOver = (
 		 * the pool's choice, never how long a connection took to start.
 		 */
 		const openedDb = (
-			target: Pick<OpenTarget, "value" | "reached" | "held">,
+			target: Pick<OpenTarget, "value" | "reached" | "holder" | "held">,
 			ctx: ServedDbContext,
 			snapshot: unknown,
 			verifyCalls: 0 | 1
@@ -1084,6 +1089,7 @@ const worldOver = (
 							refusals: refusalReader(current.installation),
 							value: target.value,
 							reached: target.reached,
+							holder: target.holder,
 							snapshot,
 							compile: compileOf(current),
 							ctx: { ...ctx, pool: leaseRecording(ctx.pool, backend) },

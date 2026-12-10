@@ -113,7 +113,7 @@ export const aLoginsProgramsCompiledApartThroughOneCompilerMakeEachRolesViewOnce
 				)
 				const compiler = servedCompiler(app, snapshot)
 				const [files, counted] = yield* callCounts(
-					Effect.orDie(Effect.forEach(apart, (each) => compiler.compileServed(app, [each]))),
+					Effect.orDie(Effect.forEach(apart, (each) => compiler.compileServed([each]))),
 					roleSites
 				)
 				assert.deepEqual(

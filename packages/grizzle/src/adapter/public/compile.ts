@@ -97,16 +97,13 @@ const atLogin = (error: ServedRefusal["error"]): ServedRefusal => ({
  * login owned over its base, the snapshot read at its level, and the artifacts, borrow facts and each role's view and
  * reader over every set of served imports its workloads reach (adapter/served/compile.ts SnapshotCompiler), is made
  * once for all of them, where each call made its own: what a test that compiles a login's programs one at a time under
- * its snapshot holds. A compile served as a login's type is given the login again, for its type: the compiler's own,
- * and a compile of any other login is a defect.
+ * its snapshot holds. A compile served as a login's type is served as L, the type of the compiler's one login.
  */
-export interface ServedCompiler {
-	readonly compileServed: <L extends AnyLogin>(
-		login: L,
+export interface ServedCompiler<L extends AnyLogin> {
+	readonly compileServed: (
 		workloads: ReadonlyArray<AnyWorkload>
 	) => Effect.Effect<ServedLogin<L, "transaction">, ServedRefusal>
-	readonly compileServedMoved: <L extends AnyLogin>(
-		login: L,
+	readonly compileServedMoved: (
 		workloads: ReadonlyArray<AnyWorkload>
 	) => Effect.Effect<ServedLogin<L, "moved">, ServedRefusal>
 	readonly plannedQueriesOf: (
@@ -144,7 +141,10 @@ const clockSources: { readonly [C in ServedClock]: ClockSource } = {
  * The compiles of `login` under `snapshot` (ServedCompiler): `login` owned over its base once, where its first compile
  * reads it, and a value login(...) did not build refused at each compile, called by the compile's own name.
  */
-export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompiler => {
+export const servedCompiler = <L extends AnyLogin>(
+	login: L,
+	snapshot: unknown
+): ServedCompiler<L> => {
 	const compiler = once(() => {
 		const built = builtLogin(login)
 		return built === undefined
@@ -175,34 +175,28 @@ export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompil
 				Effect.flatMap((c) => c.compiled(parsed.value, clock))
 			)
 		})
-	const servedLogin = <L extends AnyLogin, C extends ServedClock>(
+	const servedLogin = <C extends ServedClock>(
 		caller: string,
-		own: L,
 		workloads: ReadonlyArray<AnyWorkload>,
 		clock: C
-	): Effect.Effect<ServedLogin<L, C>, ServedRefusal> => {
-		if (own !== login) {
-			defect(`${caller} of a compiler's own login, ${login.name}, not ${own.name}`)
-		}
-		return compiled(caller, workloads, clockSources[clock]).pipe(
+	): Effect.Effect<ServedLogin<L, C>, ServedRefusal> =>
+		compiled(caller, workloads, clockSources[clock]).pipe(
 			Effect.flatMap(servedEntryOf),
 			Effect.map((entry) => {
 				const read = readJson(entry.text)
 				if (!read.ok) {
 					defect(`the compile's own served file reads as JSON: ${read.error.expected}`)
 				}
-				const servedOwn = served<L, C>(read.value, own.name, clock)
+				const servedOwn = served<L, C>(read.value, login.name, clock)
 				if (Result.isFailure(servedOwn)) {
 					defect(`the compile's own served file is a served file: ${servedOwn.failure.message}`)
 				}
 				return servedOwn.success
 			})
 		)
-	}
 	return {
-		compileServed: (own, workloads) => servedLogin("compileServed", own, workloads, "transaction"),
-		compileServedMoved: (own, workloads) =>
-			servedLogin("compileServedMoved", own, workloads, "moved"),
+		compileServed: (workloads) => servedLogin("compileServed", workloads, "transaction"),
+		compileServedMoved: (workloads) => servedLogin("compileServedMoved", workloads, "moved"),
 		plannedQueriesOf: (workloads) =>
 			Effect.map(compiled("plannedQueriesOf", workloads, transactionClock), plannedLogin),
 		realizedQueriesOf: (workloads) =>
@@ -229,15 +223,14 @@ export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompil
  * grizzle generate), a program that does not compile for a role it runs on, and a live read whose footprint the
  * snapshot's live source does not decode, so that a watch of it would miss its changes (UncoveredRead, a snapshot of an
  * installation migrated without the program's workload), are each its ServedRefusal, naming where the compile refused;
- * an answered read (workload answered), which no change wakes, needs none of the source. A test that compiles one
- * login under one snapshot again and again compiles through one ServedCompiler (servedCompiler) instead.
+ * an answered read (workload answered), which no change wakes, needs none of the source.
  */
 export const compileServed = <L extends AnyLogin>(
 	login: L,
 	snapshot: unknown,
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<ServedLogin<L, "transaction">, ServedRefusal> =>
-	servedCompiler(login, snapshot).compileServed(login, workloads)
+	servedCompiler(login, snapshot).compileServed(workloads)
 
 /**
  * compileServedMoved(login, snapshot, workloads): compileServed's login `login` with `workloads`, compiled for a moved
@@ -253,7 +246,7 @@ export const compileServedMoved = <L extends AnyLogin>(
 	snapshot: unknown,
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<ServedLogin<L, "moved">, ServedRefusal> =>
-	servedCompiler(login, snapshot).compileServedMoved(login, workloads)
+	servedCompiler(login, snapshot).compileServedMoved(workloads)
 
 /**
  * plannedQueriesOf(login, snapshot, workloads): the bound of the pg_stat_statements entries one call of each program of

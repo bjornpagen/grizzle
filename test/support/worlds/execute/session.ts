@@ -15,7 +15,7 @@ import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { compute } from "#compiler/scalar/compute/builders.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
 import { regexField } from "#compiler/text/field.ts"
-import type { AnyLogin, LoginRole } from "#compiler/types/schema/world.ts"
+import type { LoginRole } from "#compiler/types/schema/world.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import type { TestCompileOptions } from "#test/support/compile.ts"
@@ -31,7 +31,7 @@ import {
 	servedMembers,
 	sidedMembers
 } from "#test/support/worlds/execute/artifacts.ts"
-import type { BuiltRole } from "#test/support/worlds/execute/build.ts"
+import type { BuiltLogin, BuiltRole } from "#test/support/worlds/execute/build.ts"
 import { headDomains } from "#test/support/worlds/execute/describe.ts"
 import { carrierOf, factOfRow } from "#test/support/worlds/execute/host.ts"
 import { errorStory, errorTexts, type Found } from "#test/support/worlds/execute/leak.ts"
@@ -102,8 +102,10 @@ export interface DbSession {
 	readonly base: BaseSpec
 	readonly refusals: RefusalReader
 	readonly value: BuiltRole
-	/** The role reached through its login, whose served files the session's programs are compiled into. */
+	/** The role reached through its login, `holder`, whose served files the session's programs are compiled into. */
 	readonly reached: LoginRole<BuiltRole, readonly []>
+	/** The login `reached` is reached through, whose compiler compiles the session's programs (servedCompilerOf). */
+	readonly holder: BuiltLogin
 	readonly snapshot: unknown
 	readonly compile: TestCompileOptions
 	/** The Db's context, its pool's every lease recording the connection it holds in `backend` (pool.ts leaseRecording). */
@@ -122,13 +124,16 @@ export interface DbSession {
  * compile through one ServedCompiler, which makes each role's views and readers over the snapshot's installation once,
  * where each compile made every role's again. Held weakly, so a compiler goes with its login or its snapshot.
  */
-const compilers = new WeakMap<AnyLogin, WeakMap<object, ServedCompiler>>()
+const compilers = new WeakMap<BuiltLogin, WeakMap<object, ServedCompiler<BuiltLogin>>>()
 
 /**
  * The compiles of `login` under `snapshot` (ServedCompiler), one for each login and snapshot (`compilers`); a snapshot
  * that is no object, which no compile reads as a snapshot.json, is compiled under by a compiler of its own.
  */
-export const servedCompilerOf = (login: AnyLogin, snapshot: unknown): ServedCompiler =>
+export const servedCompilerOf = (
+	login: BuiltLogin,
+	snapshot: unknown
+): ServedCompiler<BuiltLogin> =>
 	typeof snapshot === "object" && snapshot !== null
 		? compilers
 				.getOrInsertComputed(login, () => new WeakMap())
@@ -150,10 +155,7 @@ const servedFileOf = (
 		Effect.flatMap((served) =>
 			Effect.map(
 				Effect.suspend(() =>
-					servedCompilerOf(session.reached.login, session.snapshot).compileServed(
-						session.reached.login,
-						[served]
-					)
+					servedCompilerOf(session.holder, session.snapshot).compileServed([served])
 				),
 				(compiled) => compiled.file
 			)
