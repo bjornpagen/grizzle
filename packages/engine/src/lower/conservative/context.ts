@@ -7,7 +7,8 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { clockInstant } from "#compiler/check/clock.ts"
-import { refuse } from "#compiler/core/canonical.ts"
+import { refuse, refuseWith } from "#compiler/core/canonical.ts"
+import type { LoweringGap } from "#compiler/core/causes.ts"
 import { type BorrowLock, type LockFact, sameLock } from "#compiler/core/certificate.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
@@ -538,6 +539,14 @@ export const loweringAt = (at: string): SourceLoc => SourceLoc("conservative low
 /** A refusal at the lowering step labelled `at` (core/canonical.ts refuse at loweringAt's place). */
 export const refuseStep = (tag: ProseTag, at: string, capability: string): never =>
 	refuse(tag, loweringAt(at), capability)
+
+/** What a lowering does not emit, refused at the lowering step labelled `at` (LoweringGap). */
+export const refuseGap = (at: string, gap: LoweringGap): never =>
+	refuseWith({
+		_tag: "UnsupportedOperation",
+		at: loweringAt(at),
+		capability: { kind: "lowering", gap }
+	})
 
 export const nodeLabel = (node: RelNode): string => `node ${node.id} (${node.kind})`
 
@@ -1451,11 +1460,7 @@ export class LowerContext {
 			case "write":
 				return statement.params.member(slot, relation, allocate)
 			case "query":
-				return refuseStep(
-					"UnsupportedOperation",
-					at,
-					`the member slot ${slot} of ${relation} outside a write statement that fills it`
-				)
+				return refuseGap(at, { kind: "memberSlot", slot, relation })
 		}
 	}
 
@@ -1475,11 +1480,7 @@ export class LowerContext {
 			case "write":
 				return statement.params.nestedRows(stratum, relation, rows, allocate)
 			case "query":
-				return refuseStep(
-					"UnsupportedOperation",
-					at,
-					`the nested rows of ${relation} in stratum ${stratum} outside a write statement that fills them`
-				)
+				return refuseGap(at, { kind: "nestedRows", relation, stratum })
 		}
 	}
 
@@ -1507,11 +1508,7 @@ export class LowerContext {
 			case "violationProbe":
 				break
 		}
-		return refuseStep(
-			"UnsupportedOperation",
-			at,
-			`relation parameter ${param} bound to a query outside a write program that holds its rows`
-		)
+		return refuseGap(at, { kind: "boundParam", param })
 	}
 
 	/**
@@ -1529,11 +1526,7 @@ export class LowerContext {
 			case "ruleRegion":
 			case "violationProbe":
 			case "readBack":
-				return refuseStep(
-					"UnsupportedOperation",
-					at,
-					"a write filter's row outside the membership that names its values"
-				)
+				return refuseGap(at, { kind: "filterRow" })
 		}
 	}
 

@@ -29,7 +29,7 @@ import {
 	headingTargets,
 	type LowerContext,
 	nodeLabel,
-	refuseStep,
+	refuseGap,
 	StatementParams,
 	targetFacts
 } from "#compiler/lower/conservative/context.ts"
@@ -184,11 +184,7 @@ const hostOrdered = (union: NodeOf<"Union">, orders: GroupOrders, at: string): v
 		for (const k of order.keys) {
 			const type = columnType(heading, k.column)
 			if (storedOnly(type) || searchedOnly(type)) {
-				refuseStep(
-					"UnsupportedOperation",
-					at,
-					`ordering: a take over a union of several headings ordered again compares two rows of one heading group by ${k.column}, of a type the host never compares; retain a key of the union in each arm's find`
-				)
+				refuseGap(at, { kind: "hostOrder", column: k.column })
 			}
 		}
 	}
@@ -589,11 +585,7 @@ export class Delivery<Own extends PageParamSlot = never> {
 		}
 		for (const arm of group.arms) {
 			if (this.spine(arm).attachments.length > 0) {
-				refuseStep(
-					"UnsupportedOperation",
-					nodeLabel(plan.union),
-					`attachments on the arm ${arm.id} of a heading group of several arms`
-				)
+				refuseGap(nodeLabel(plan.union), { kind: "groupArm", arm: arm.id })
 			}
 		}
 		return [above]
@@ -615,11 +607,7 @@ export class Delivery<Own extends PageParamSlot = never> {
 		for (const arm of spines) {
 			this.#refuseArmAttachments(arm)
 			if (arm.attachments.length > 0) {
-				refuseStep(
-					"UnsupportedOperation",
-					nodeLabel(union),
-					`attachments on the arm ${arm.nodes[0].id} of a union of several arms, whose facts may come from several arms`
-				)
+				refuseGap(nodeLabel(union), { kind: "unionArm", arm: arm.nodes[0].id })
 			}
 		}
 	}
@@ -710,11 +698,11 @@ export class Delivery<Own extends PageParamSlot = never> {
 		}
 		for (const node of spineNodes) {
 			if (!below(node)) {
-				refuseStep(
-					"UnsupportedOperation",
-					nodeLabel(node),
-					`delivering the heterogeneous union ${union.id} through ${node.kind}: each heading group is one statement, and only attachments, filters below one uncorrelated take, and one ordered result above them apply per group`
-				)
+				refuseGap(nodeLabel(node), {
+					kind: "heterogeneous",
+					union: union.id,
+					by: { kind: "through", through: node.kind }
+				})
 			}
 		}
 		return { union, spineNodes, attachments, filters, bound }
@@ -727,11 +715,11 @@ export class Delivery<Own extends PageParamSlot = never> {
 	oneHeadingAttached(attach: NodeOf<"Attach">): void {
 		const heterogeneous = heterogeneousUnion(deliverySpine(attach.child))
 		if (heterogeneous !== undefined) {
-			refuseStep(
-				"UnsupportedOperation",
-				nodeLabel(attach),
-				`an attached heterogeneous union ${heterogeneous.id} delivered per heading group; one attachment statement delivers one heading`
-			)
+			refuseGap(nodeLabel(attach), {
+				kind: "heterogeneous",
+				union: heterogeneous.id,
+				by: { kind: "attached" }
+			})
 		}
 	}
 }

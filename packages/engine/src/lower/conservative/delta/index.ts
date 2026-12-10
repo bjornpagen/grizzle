@@ -5,6 +5,7 @@ import {
 	type Lowerers,
 	nodeLabel,
 	type NodeLowerer,
+	refuseGap,
 	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
@@ -37,11 +38,7 @@ const lowerDelta: NodeLowerer<"Delta"> = (node, cx) => {
 			? subject.deltas(node.relation, node.side)
 			: undefined
 	if (source === undefined) {
-		return refuseStep(
-			"UnsupportedOperation",
-			at,
-			`delta.${node.side}(${node.relation}) outside a write program that supplies its delta relation`
-		)
+		return refuseGap(at, { kind: "delta", side: node.side, relation: node.relation })
 	}
 	const heading = cx.narrowing.heading(node)
 	if (source.kind === "empty") {

@@ -1,4 +1,4 @@
-import { refuse } from "#compiler/core/canonical.ts"
+import { refuse, refuseWith } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -29,11 +29,14 @@ export const lowerSearchOp = (
 ): Expr => {
 	const native = nativeOp(expr.op)
 	if (native === undefined || !admitsArity(native.operands, args.length)) {
-		return refuse(
-			"UnsupportedOperation",
-			at,
-			`a full text search operation of the scalar catalogue; ${describeOp(expr.op)} is not one`
-		)
+		return refuseWith({
+			_tag: "UnsupportedOperation",
+			at: at,
+			capability: {
+				kind: "lowering",
+				gap: { kind: "search", op: describeOp(expr.op), over: "catalogue" }
+			}
+		})
 	}
 	const [first, second] = args
 	if (first === undefined || second === undefined) {
@@ -63,7 +66,11 @@ export const lowerSearchOp = (
 		case "infix":
 			return sql.op === "||" && sql.owner === "catalog"
 				? binary("||", first, second)
-				: refuse("UnsupportedOperation", at, `the tsvector operator ${sql.op}`)
+				: refuseWith({
+						_tag: "UnsupportedOperation",
+						at: at,
+						capability: { kind: "lowering", gap: { kind: "tsvector", op: sql.op } }
+					})
 		case "textSearch": {
 			const document = expr.args[0]
 			const configuration = configurationOf(
@@ -101,11 +108,14 @@ export const lowerSearchOp = (
 		case "epochDay":
 		case "dateOfEpochDay":
 		case "canonical":
-			return refuse(
-				"UnsupportedOperation",
-				at,
-				`a full text search operation over a search document; ${describeOp(expr.op)} is none`
-			)
+			return refuseWith({
+				_tag: "UnsupportedOperation",
+				at: at,
+				capability: {
+					kind: "lowering",
+					gap: { kind: "search", op: describeOp(expr.op), over: "document" }
+				}
+			})
 	}
 }
 

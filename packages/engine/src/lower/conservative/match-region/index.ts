@@ -32,8 +32,8 @@ import {
 	type ColumnMap,
 	type ColumnValue,
 	type Env,
-	type EvaluationLookup,
 	equalTo,
+	type EvaluationLookup,
 	extendEnv,
 	heldInside,
 	type InputSource,
@@ -42,6 +42,7 @@ import {
 	nodeLabel,
 	type NodeLowerer,
 	noRestriction,
+	refuseGap,
 	refuseStep,
 	restrictedEnv,
 	type RowsBefore,
@@ -748,11 +749,7 @@ export const regionParts = (
 		const ready =
 			firstReady(pending, (o) => readable(o) && !waits(o, pending)) ?? firstReady(pending, readable)
 		if (ready === undefined) {
-			return refuseStep(
-				"UnsupportedOperation",
-				at,
-				"an order of the region's occurrences in which every correlated source follows what it reads"
-			)
+			return refuseGap(at, { kind: "occurrenceOrder" })
 		}
 		const o = ready.occurrence
 		pending.splice(ready.position, 1)

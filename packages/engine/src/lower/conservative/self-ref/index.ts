@@ -6,6 +6,7 @@ import {
 	namedMap,
 	nodeLabel,
 	type NodeLowerer,
+	refuseGap,
 	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import { cteRefAs } from "#compiler/sql/build.ts"
@@ -36,18 +37,10 @@ const lowerSelfRef: NodeLowerer<"SelfRef"> = (node, cx: LowerContext) => {
 		)
 	}
 	if (feedback.reads > 0) {
-		return refuseStep(
-			"UnsupportedOperation",
-			at,
-			`a single feedback reference in the step of ${node.recursive}: factor a nonlinear self-join or several transition arms to one feedback scan`
-		)
+		return refuseGap(at, { kind: "feedbackReferences", recursive: node.recursive })
 	}
 	if (cx.sublinkDepth > feedback.sublinkDepth) {
-		return refuseStep(
-			"UnsupportedOperation",
-			at,
-			`a feedback reference of ${node.recursive} outside a subquery expression, which PostgreSQL refuses`
-		)
+		return refuseGap(at, { kind: "feedbackOutside", recursive: node.recursive })
 	}
 	feedback.reads += 1
 	const alias = cx.relationAlias({ kind: "node", node: node.id })

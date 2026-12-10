@@ -1726,12 +1726,168 @@ export type ConcatBound =
  * - `unboundedResolve`: resolveReference in a query over texts whose patterns bound its target, a concatenation, at
  *   `bound`, past `limit`, the bytes PostgreSQL builds a value of (scalar/compute/typing.ts resolveReference): a read
  *   never fails on a value, so it is resolved in a domain predicate, row check or generated field;
- * - `migration`: a change a migration's draft does not make (DraftRefusal).
+ * - `migration`: a change a migration's draft does not make (DraftRefusal);
+ * - `lowering`: what a lowering does not emit (LoweringGap).
  */
 export type UnsupportedCapability =
 	| { readonly kind: "prose"; readonly sentence: string }
 	| { readonly kind: "unboundedResolve"; readonly limit: number; readonly bound: ConcatBound }
 	| { readonly kind: "migration"; readonly migration: DraftRefusal }
+	| { readonly kind: "lowering"; readonly gap: LoweringGap }
+
+/**
+ * What a lowering does not emit (UnsupportedCapability `lowering`), by what it meets:
+ * - `memberSlot`, `nestedRows`, `boundParam`, `filterRow`, `delta`: a member slot `slot` of `relation`, a stratum's
+ *   nested rows of `relation`, the relation parameter `param` bound to a query, a write filter's row, or the delta side
+ *   `side` of `relation`, outside the write statement or program that holds them;
+ * - `hostOrder`: a take over a union of several headings ordered again by `column`, of a type the host never compares;
+ * - `sharedOrder`: `consumer` over a union with no completed total order over the fields every arm shares;
+ * - `groupArm`, `unionArm`: attachments on the arm `arm` of a heading group of several arms, or of a union of several
+ *   arms whose facts may come from several;
+ * - `heterogeneous`: the heterogeneous union `union` delivered through a `through` node, or attached (`attached`);
+ * - `rounding`: an IEEE 754 rounding into `carrier`;
+ * - `operation`: no lowering of the operation `op` over `operands` operands;
+ * - `zoneOperand`: a zone's closed id as `op`'s last operand;
+ * - `occurrenceOrder`: no order of a region's occurrences in which every correlated source follows what it reads;
+ * - `composition`: a public composition where the `rule` rewrite's `node` stands, which the conservative lowering
+ *   never applies;
+ * - `range`: a range operation `op` outside the Allen operators, pointIn, range comparisons and Range.lower, upper and
+ *   width;
+ * - `feedback`: feedback that is not positive and linear in the step of `recursive`, `what` it does to `self`;
+ * - `stateHashing`: a recursion's state column `column` of `type`, which has no hash operator class;
+ * - `feedbackReferences`, `feedbackOutside`: several feedback references in the step of `recursive`, or one outside a
+ *   subquery expression;
+ * - `feedbackJoin`: an anti-join's negated side or a mark join's marked side reading the feedback (`join`);
+ * - `search`: `op`, no full text search operation of the catalogue (`catalogue`) or over a search document
+ *   (`document`); `tsvector`: the tsvector operator `op`;
+ * - `vector`: `op`, no pgvector operation of the catalogue (`catalogue`), one over `carriers` where vectors stand
+ *   (`operands`), operands of unlike dimension counts (`dimensions`), the pgvector function or operator `name` of
+ *   another owner (`function`, `operator`), or the vector operation `op` of another SQL (`sql`).
+ */
+export type LoweringGap =
+	| { readonly kind: "memberSlot"; readonly slot: string; readonly relation: string }
+	| { readonly kind: "nestedRows"; readonly relation: string; readonly stratum: number }
+	| { readonly kind: "boundParam"; readonly param: string }
+	| { readonly kind: "filterRow" }
+	| { readonly kind: "delta"; readonly side: string; readonly relation: string }
+	| { readonly kind: "hostOrder"; readonly column: string }
+	| { readonly kind: "sharedOrder"; readonly consumer: string }
+	| { readonly kind: "groupArm"; readonly arm: string }
+	| { readonly kind: "unionArm"; readonly arm: string }
+	| {
+			readonly kind: "heterogeneous"
+			readonly union: string
+			readonly by:
+				| { readonly kind: "through"; readonly through: string }
+				| { readonly kind: "attached" }
+	  }
+	| { readonly kind: "rounding"; readonly carrier: string }
+	| { readonly kind: "operation"; readonly op: string; readonly operands: number }
+	| { readonly kind: "zoneOperand"; readonly op: string }
+	| { readonly kind: "occurrenceOrder" }
+	| {
+			readonly kind: "composition"
+			readonly rule: string
+			readonly node: "ordered-set aggregate" | "window node"
+	  }
+	| { readonly kind: "range"; readonly op: string }
+	| {
+			readonly kind: "feedback"
+			readonly recursive: string
+			readonly what: string
+			readonly self: string
+	  }
+	| { readonly kind: "stateHashing"; readonly type: string; readonly column: string }
+	| { readonly kind: "feedbackReferences"; readonly recursive: string }
+	| { readonly kind: "feedbackOutside"; readonly recursive: string }
+	| { readonly kind: "feedbackJoin"; readonly join: "anti" | "mark" }
+	| { readonly kind: "search"; readonly op: string; readonly over: "catalogue" | "document" }
+	| { readonly kind: "tsvector"; readonly op: string }
+	| {
+			readonly kind: "vector"
+			readonly vector:
+				| { readonly kind: "catalogue"; readonly op: string }
+				| {
+						readonly kind: "operands"
+						readonly op: string
+						readonly carriers: ReadonlyArray<string>
+				  }
+				| { readonly kind: "dimensions" }
+				| { readonly kind: "function"; readonly name: string }
+				| { readonly kind: "operator"; readonly name: string }
+				| { readonly kind: "sql"; readonly op: string }
+	  }
+
+/** What a lowering does not emit, as its refusal names it. */
+const loweringGapText = (g: LoweringGap): string => {
+	switch (g.kind) {
+		case "memberSlot":
+			return `the member slot ${g.slot} of ${g.relation} outside a write statement that fills it`
+		case "nestedRows":
+			return `the nested rows of ${g.relation} in stratum ${g.stratum} outside a write statement that fills them`
+		case "boundParam":
+			return `relation parameter ${g.param} bound to a query outside a write program that holds its rows`
+		case "filterRow":
+			return "a write filter's row outside the membership that names its values"
+		case "delta":
+			return `delta.${g.side}(${g.relation}) outside a write program that supplies its delta relation`
+		case "hostOrder":
+			return `ordering: a take over a union of several headings ordered again compares two rows of one heading group by ${g.column}, of a type the host never compares; retain a key of the union in each arm's find`
+		case "sharedOrder":
+			return `ordering: ${g.consumer} needs a completed total order over the fields common to every arm; no key of the union lies within them, so retain a key in each arm's find`
+		case "groupArm":
+			return `attachments on the arm ${g.arm} of a heading group of several arms`
+		case "unionArm":
+			return `attachments on the arm ${g.arm} of a union of several arms, whose facts may come from several arms`
+		case "heterogeneous":
+			return g.by.kind === "through"
+				? `delivering the heterogeneous union ${g.union} through ${g.by.through}: each heading group is one statement, and only attachments, filters below one uncorrelated take, and one ordered result above them apply per group`
+				: `an attached heterogeneous union ${g.union} delivered per heading group; one attachment statement delivers one heading`
+		case "rounding":
+			return `an IEEE 754 rounding into ${g.carrier}`
+		case "operation":
+			return `a lowering for the operation ${g.op} over ${g.operands} operand(s)`
+		case "zoneOperand":
+			return `a zone's closed id as ${g.op}'s last operand`
+		case "occurrenceOrder":
+			return "an order of the region's occurrences in which every correlated source follows what it reads"
+		case "composition":
+			return `a public composition, not the ${g.rule} rewrite's ${g.node}; the conservative lowering applies no rewrite`
+		case "range":
+			return `a range operation ${g.op}: ranges admit the Allen range operators, pointIn, range comparisons, and Range.lower, upper and width`
+		case "feedback":
+			return `positive linear feedback in the step of ${g.recursive}: ${g.what} ${g.self}; precompute independent aggregates before feedback or aggregate the completed result afterward`
+		case "stateHashing":
+			return `hashing: ${g.type} state column ${g.column} has no hash operator class, and a recursive UNION deduplicates only by hashing`
+		case "feedbackReferences":
+			return `a single feedback reference in the step of ${g.recursive}: factor a nonlinear self-join or several transition arms to one feedback scan`
+		case "feedbackOutside":
+			return `a feedback reference of ${g.recursive} outside a subquery expression, which PostgreSQL refuses`
+		case "feedbackJoin":
+			return `positive linear feedback: ${g.join === "anti" ? "an anti-join whose negated side" : "a mark join whose marked side"} reads the feedback`
+		case "search":
+			return g.over === "catalogue"
+				? `a full text search operation of the scalar catalogue; ${g.op} is not one`
+				: `a full text search operation over a search document; ${g.op} is none`
+		case "tsvector":
+			return `the tsvector operator ${g.op}`
+		case "vector":
+			switch (g.vector.kind) {
+				case "catalogue":
+					return `a pgvector operation of the scalar catalogue; ${g.vector.op} is not one`
+				case "operands":
+					return `a pgvector operation over vector operands; ${g.vector.op} meets ${g.vector.carriers.join(", ")}`
+				case "dimensions":
+					return "vectorDistance: the operands of a vector operation share one dimension count"
+				case "function":
+					return `the pgvector function ${g.vector.name}`
+				case "operator":
+					return `the vector operator ${g.vector.name}`
+				case "sql":
+					return `the vector operation ${g.vector.op}`
+			}
+	}
+}
 
 /**
  * What a backfill draws anew on a relation that may hold rows (DraftRefusal `backfill`): the counts and ends of the
@@ -1868,6 +2024,8 @@ export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
 			return c.sentence
 		case "migration":
 			return draftRefusalText(c.migration)
+		case "lowering":
+			return loweringGapText(c.gap)
 		case "unboundedResolve":
 			return `resolveReference in a query over texts whose patterns bound the target within ${c.limit} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${c.bound.kind === "unbounded" ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${c.bound.bytes} bytes`}, so bound them, or resolve in a domain predicate, row check or generated field`
 	}

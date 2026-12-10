@@ -1,4 +1,4 @@
-import { refuse } from "#compiler/core/canonical.ts"
+import { refuse, refuseWith } from "#compiler/core/canonical.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { describeOp, type RangeOpCode, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -183,9 +183,9 @@ export const lowerRangeOp = (
 			return lowered
 		}
 	}
-	return refuse(
-		"UnsupportedOperation",
-		at,
-		`a range operation ${describeOp(expr.op)}: ranges admit the Allen range operators, pointIn, range comparisons, and Range.lower, upper and width`
-	)
+	return refuseWith({
+		_tag: "UnsupportedOperation",
+		at: at,
+		capability: { kind: "lowering", gap: { kind: "range", op: describeOp(expr.op) } }
+	})
 }

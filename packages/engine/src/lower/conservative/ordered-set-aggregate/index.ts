@@ -2,7 +2,7 @@ import {
 	type Lowerers,
 	nodeLabel,
 	type NodeLowerer,
-	refuseStep
+	refuseGap
 } from "#compiler/lower/conservative/context.ts"
 
 /**
@@ -13,11 +13,11 @@ import {
  * composition itself, so an OrderedSetAggregate node in its input is refused.
  */
 const lowerOrderedSetAggregate: NodeLowerer<"OrderedSetAggregate"> = (node) =>
-	refuseStep(
-		"UnsupportedOperation",
-		nodeLabel(node),
-		`a public composition, not the ${node.rule} rewrite's ordered-set aggregate; the conservative lowering applies no rewrite`
-	)
+	refuseGap(nodeLabel(node), {
+		kind: "composition",
+		rule: node.rule,
+		node: "ordered-set aggregate"
+	})
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */
 export const orderedSetAggregateLowering: Lowerers<"OrderedSetAggregate"> = {

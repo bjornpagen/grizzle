@@ -25,9 +25,9 @@ import {
 	type LowerContext,
 	namedMap,
 	nodeLabel,
-	outputNames,
 	noRestriction,
-	refuseStep,
+	outputNames,
+	refuseGap,
 	restrictsInside,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
@@ -105,11 +105,10 @@ export const existenceTest = (
 ): Select => {
 	const feedback = cx.readsFeedback(node.right)
 	if (feedback && node.kind !== "SemiJoin") {
-		return refuseStep(
-			"UnsupportedOperation",
-			nodeLabel(node),
-			`positive linear feedback: ${node.kind === "AntiJoin" ? "an anti-join whose negated side" : "a mark join whose marked side"} reads the feedback`
-		)
+		return refuseGap(nodeLabel(node), {
+			kind: "feedbackJoin",
+			join: node.kind === "AntiJoin" ? "anti" : "mark"
+		})
 	}
 	const at = feedback || readsWhole(cx.options.subject) ? undefined : rightAtLeft(node)
 	if (at?.at === "keys") {

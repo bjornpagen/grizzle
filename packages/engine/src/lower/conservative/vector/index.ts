@@ -1,5 +1,5 @@
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { refuse } from "#compiler/core/canonical.ts"
+import { refuse, refuseWith } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { type FactOrderColumn, factOrderItems } from "#compiler/ir/compare.ts"
 import { describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -98,33 +98,46 @@ export const lowerVectorOp = (
 ): Expr => {
 	const native = nativeOp(expr.op)
 	if (native === undefined) {
-		return refuse(
-			"UnsupportedOperation",
-			at,
-			`a pgvector operation of the scalar catalogue; ${describeOp(expr.op)} is not one`
-		)
+		return refuseWith({
+			_tag: "UnsupportedOperation",
+			at: at,
+			capability: {
+				kind: "lowering",
+				gap: { kind: "vector", vector: { kind: "catalogue", op: describeOp(expr.op) } }
+			}
+		})
 	}
 	const dims = expr.args.map((a) => vectorDims(a.type))
 	if (
 		!operandCarriers(native.operands).every((c) => c === "vector") ||
 		!dims.every((d) => d !== undefined)
 	) {
-		return refuse(
-			"UnsupportedOperation",
-			at,
-			`a pgvector operation over vector operands; ${describeOp(expr.op)} meets ${expr.args.map((a) => baseOf(a.type).carrier).join(", ")}`
-		)
+		return refuseWith({
+			_tag: "UnsupportedOperation",
+			at: at,
+			capability: {
+				kind: "lowering",
+				gap: {
+					kind: "vector",
+					vector: {
+						kind: "operands",
+						op: describeOp(expr.op),
+						carriers: expr.args.map((a) => baseOf(a.type).carrier)
+					}
+				}
+			}
+		})
 	}
 	if (!admitsArity(native.operands, args.length)) {
 		return refuse("MalformedDescription", at, `the operands of ${describeOp(expr.op)}`)
 	}
 	const [first, ...rest] = dims
 	if (first === undefined || !rest.every((d) => d === first)) {
-		return refuse(
-			"UnsupportedOperation",
-			at,
-			"vectorDistance: the operands of a vector operation share one dimension count"
-		)
+		return refuseWith({
+			_tag: "UnsupportedOperation",
+			at: at,
+			capability: { kind: "lowering", gap: { kind: "vector", vector: { kind: "dimensions" } } }
+		})
 	}
 	const sql = native.sql
 	const [a, b] = args
@@ -137,7 +150,14 @@ export const lowerVectorOp = (
 	switch (sql.kind) {
 		case "function": {
 			if (native.fn !== "cosineDistance" || sql.owner !== "vector") {
-				return refuse("UnsupportedOperation", at, `the pgvector function ${sql.name}`)
+				return refuseWith({
+					_tag: "UnsupportedOperation",
+					at: at,
+					capability: {
+						kind: "lowering",
+						gap: { kind: "vector", vector: { kind: "function", name: sql.name } }
+					}
+				})
 			}
 			return qualifiedCall(
 				{
@@ -151,7 +171,14 @@ export const lowerVectorOp = (
 		}
 		case "infix":
 			if (sql.owner !== "vector") {
-				return refuse("UnsupportedOperation", at, `the vector operator ${sql.op}`)
+				return refuseWith({
+					_tag: "UnsupportedOperation",
+					at: at,
+					capability: {
+						kind: "lowering",
+						gap: { kind: "vector", vector: { kind: "operator", name: sql.op } }
+					}
+				})
 			}
 			return qualifiedBinary(sql.op, ...operands(), vectorSchema)
 		case "between": {
@@ -209,7 +236,14 @@ export const lowerVectorOp = (
 		case "canonical":
 		case "searchPart":
 		case "textSearch":
-			return refuse("UnsupportedOperation", at, `the vector operation ${describeOp(expr.op)}`)
+			return refuseWith({
+				_tag: "UnsupportedOperation",
+				at: at,
+				capability: {
+					kind: "lowering",
+					gap: { kind: "vector", vector: { kind: "sql", op: describeOp(expr.op) } }
+				}
+			})
 	}
 }
 

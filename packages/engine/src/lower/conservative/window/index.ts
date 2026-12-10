@@ -2,7 +2,7 @@ import {
 	type Lowerers,
 	nodeLabel,
 	type NodeLowerer,
-	refuseStep
+	refuseGap
 } from "#compiler/lower/conservative/context.ts"
 
 /**
@@ -13,11 +13,7 @@ import {
  * it lowers the composition itself, never a rewrite's product, so a Window node in its input is refused.
  */
 const lowerWindow: NodeLowerer<"Window"> = (node) =>
-	refuseStep(
-		"UnsupportedOperation",
-		nodeLabel(node),
-		`a public composition, not the ${node.rule} rewrite's window node; the conservative lowering applies no rewrite`
-	)
+	refuseGap(nodeLabel(node), { kind: "composition", rule: node.rule, node: "window node" })
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */
 export const windowLowering: Lowerers<"Window"> = { Window: lowerWindow }

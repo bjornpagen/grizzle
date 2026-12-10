@@ -1,5 +1,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { catchRefusal, floatSpecials, refuse } from "#compiler/core/canonical.ts"
+import { catchRefusal, floatSpecials, refuse, refuseWith } from "#compiler/core/canonical.ts"
+import type { LoweringGap } from "#compiler/core/causes.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
 import type { LibraryFn } from "#compiler/core/library.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -166,6 +167,14 @@ export interface ScalarSite {
 const refuseIn = (site: ScalarSite, expr: ScalarExpr, tag: ProseTag, capability: string): never =>
 	refuse(tag, site.at(expr), capability)
 
+/** What a lowering does not emit, refused at `expr`'s place in `site` (LoweringGap). */
+const refuseGapIn = (site: ScalarSite, expr: ScalarExpr, gap: LoweringGap): never =>
+	refuseWith({
+		_tag: "UnsupportedOperation",
+		at: site.at(expr),
+		capability: { kind: "lowering", gap }
+	})
+
 /**
  * The SQL of the scalar expression `expr` at `site`.
  *
@@ -205,12 +214,7 @@ export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 			if (ieee?.kind === "guarded") {
 				return (
 					ieee.sql ??
-					refuseIn(
-						site,
-						expr,
-						"UnsupportedOperation",
-						`an IEEE 754 rounding into ${baseOf(expr.type).carrier}`
-					)
+					refuseGapIn(site, expr, { kind: "rounding", carrier: baseOf(expr.type).carrier })
 				)
 			}
 			return cast(inner, site.castType(expr.type, expr))
@@ -264,12 +268,11 @@ export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 			}
 			return (
 				defaultOps(expr, args, site.names.library) ??
-				refuseIn(
-					site,
-					expr,
-					"UnsupportedOperation",
-					`a lowering for the operation ${describeOp(expr.op)} over ${args.length} operand(s)`
-				)
+				refuseGapIn(site, expr, {
+					kind: "operation",
+					op: describeOp(expr.op),
+					operands: args.length
+				})
 			)
 		}
 		case "closedAt":
@@ -307,12 +310,7 @@ const zoneCall = (
 	const roster = rosterOf(expr.args[zoneAt]?.type ?? expr.type)
 	const zone = args[zoneAt]
 	if (roster === undefined || zone === undefined || args.length !== expr.args.length) {
-		return refuseIn(
-			site,
-			expr,
-			"UnsupportedOperation",
-			`a zone's closed id as ${describeOp(expr.op)}'s last operand`
-		)
+		return refuseGapIn(site, expr, { kind: "zoneOperand", op: describeOp(expr.op) })
 	}
 	const names = site.names.rosterNames(roster.closed)
 	const library = site.names.library(fn)

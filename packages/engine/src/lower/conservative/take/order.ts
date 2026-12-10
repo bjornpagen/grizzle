@@ -13,7 +13,7 @@ import {
 	columnIn,
 	type ColumnMap,
 	nodeLabel,
-	refuseStep
+	refuseGap
 } from "#compiler/lower/conservative/context.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { DeliveredOrder, OrderedOutput, OrderSegment } from "#compiler/runtime/lower/tree.ts"
@@ -159,11 +159,7 @@ export const sharedOrder = (
 	const [first, ...rest] = orders
 	const apart = rest.some((o) => !sameCompletedOrder(o, first))
 	if (apart || first.keys.some((k) => !heading.some((c) => c.name === k.column))) {
-		return refuseStep(
-			"UnsupportedOperation",
-			at,
-			`ordering: ${consumer} needs a completed total order over the fields common to every arm; no key of the union lies within them, so retain a key in each arm's find`
-		)
+		return refuseGap(at, { kind: "sharedOrder", consumer })
 	}
 	return first
 }
