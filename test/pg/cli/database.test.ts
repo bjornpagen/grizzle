@@ -3,11 +3,13 @@
  * dropDatabase; adapter/migrate/database.ts) make, copy and drop a deployment's database from the cluster's maintenance
  * database, and a drop takes its installations' roles exactly when no other database still depends on them.
  *
- * A case generates a shop installation and makes its database (ensureDatabase: made, then stood), migrates it, copies it
- * (copyDatabase; the copy's drift matches), each preloading pg_plan_advice by a setting of its own, drops the template or
- * the copy first, which drops no role, then the other, which drops exactly the installation's roles; then a database
- * under libc's C locale is refused (DatabaseUnfit); then an identity with no pg_signal_backend makes a database and
- * drops it while an autovacuum worker stands in it.
+ * A case generates a shop installation and makes its database (ensureDatabase: made, then stood), migrates it, copies
+ * it (copyDatabase; the copy's drift matches), each preloading pg_plan_advice by a setting of its own, drops the
+ * template or the copy first, which drops no role, then the other, while a live source's leader streams from a slot
+ * made in it, which drops exactly the installation's roles and the slot; then a database dropped beneath its
+ * installation by a superuser, whose roles a migrate into it made again adopts; then a database under libc's C locale
+ * is refused (DatabaseUnfit); then an identity with no pg_signal_backend makes a database and drops it while an
+ * autovacuum worker stands in it.
  *
  * Oracle: PostgreSQL's catalog, pg_database and pg_roles as the cluster's superuser reads them, and the drift check.
  *
@@ -51,6 +53,18 @@ export const aDeploymentsDatabaseIsMadeCopiedAndDroppedItsRolesWithTheLastDataba
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/migrate/database.ts",
+				original: '[C.text("client backend"), C.text("walsender")]',
+				replacement: '[C.text("client backend")]',
+				why: "dropDatabase leaves a leader's WAL sender streaming: the slot it reads is active, and its drop is refused (55006)."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/apply.ts",
+				original: "\tif (Arr.isReadonlyArrayNonEmpty(fresh)) {\n",
+				replacement: "\tif (Arr.isReadonlyArrayNonEmpty(fresh) && fresh.length < 0) {\n",
+				why: "Migrate adopts no orphaned role: the first file of the installation the database holds no ledger of creates a role that stands, which PostgreSQL refuses (42710)."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/orphans.ts",
 				original: "\t\t\t\tC.notExists(\n",
 				replacement: "\t\t\t\tC.exists(\n",
 				why: "The first drop drops the roles the other database still depends on, which PostgreSQL refuses (2BP01)."

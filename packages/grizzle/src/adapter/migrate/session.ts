@@ -129,12 +129,15 @@ export interface InstallationSignIns {
  * - `record`: a row of the ledger, `row` the one it writes: its folder's, its file's, its head, or its folder's as the
  *   file enters (LedgerStatements `recordFolder`, `recordFile`, `recordHead`, `enterFile`);
  * - `proofs`: the drift check's proofs, cleared and recorded again (ProofStatements);
- * - `uninstall`: a statement of `grizzle uninstall`'s one transaction.
+ * - `uninstall`: a statement of `grizzle uninstall`'s one transaction;
+ * - `orphans`: the drop of an installation's roles nothing depends on (orphans.ts), after its database's drop or before
+ *   the first file of an installation the database holds no ledger of.
  */
 export type MigrationStage =
 	| FileStage
 	| { readonly kind: "proofs" }
 	| { readonly kind: "uninstall" }
+	| { readonly kind: "orphans" }
 
 /**
  * Where a statement of a file's transaction stands (apply.ts runFile): every stage of MigrationStage but the drift

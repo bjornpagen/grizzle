@@ -9,14 +9,13 @@ import {
 	stopped
 } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
+import { orphansDropped } from "#adapter/migrate/orphans.ts"
 import {
 	apartRows,
-	decidingFailure,
 	type MigrationConnection,
 	type MigrationSession,
 	openMigrationSession
 } from "#adapter/migrate/session.ts"
-import { installationRolesAmong } from "#adapter/migrate/uninstall.ts"
 import { type BatchStatement, oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
 import type { CatalogQuery } from "#adapter/wire/statement.ts"
 import type { DatabaseStatement } from "#compiler/plan/catalog.ts"
@@ -44,8 +43,9 @@ import {
  *   template's grants on the database (sql/catalog.ts databaseAccessCopied), which CREATE DATABASE does not copy, so the
  *   copy's drift is its template's.
  * - dropDatabase closes it to new sessions (ALLOW_CONNECTIONS false), ends every client's and WAL sender's session in it,
- *   each awaited (sessionsEnded), drops the replication slots made in it, which PostgreSQL refuses to drop it beside, and
- *   drops it without FORCE, so PostgreSQL ends its autovacuum workers itself, which FORCE refuses an identity without
+ *   each awaited (sessionsEnded), so no replication slot made in it is active, and drops it without FORCE, PostgreSQL
+ *   dropping its inactive slots with it (PostgreSQL 19 src/backend/commands/dbcommands.c dropdb,
+ *   ReplicationSlotsDropDBSlots) where it refuses a database an active slot reads (55006), so PostgreSQL ends its autovacuum workers itself, which FORCE refuses an identity without
  *   pg_signal_backend's privileges (sql/catalog.ts DatabaseStatement); then, in one transaction, every role of its committed installations no
  *   database or shared object depends on any longer (pg_shdepend holds no row of it): the roles a copy shares with its
  *   template stand while the template does, and the last database's drop takes them. A rerun drops what is left.
@@ -83,31 +83,6 @@ const fits = (locale: DatabaseLocale): boolean =>
 	locale.locale === assumed.locale &&
 	locale.encoding === assumed.encoding
 
-/** The cluster's roles that no row of pg_shdepend names: none of them owns or holds anything in any database. */
-const orphanedRoles: CatalogQuery<string> = (() => {
-	const r = C.from("pg_roles", "r")
-	const s = C.from("pg_shdepend", "s")
-	return {
-		sql: emitCatalog(
-			C.query(
-				[C.asText(r.col("rolname"))],
-				[r.item],
-				C.notExists(
-					C.anyRow(
-						[s.item],
-						C.and([
-							C.eq(s.col("refclassid"), C.regclass({ schema: "pg_catalog", name: "pg_authid" })),
-							C.eq(s.col("refobjid"), r.col("oid"))
-						])
-					)
-				)
-			)
-		),
-		what: "a role name",
-		row: ([name]) => name
-	}
-})()
-
 /**
  * The end of every session in the database $1 that is a client's or a WAL sender's, each awaited to its exit
  * (pg_terminate_backend's wait, terminationWaitMaxMillis): the sessions a drop without FORCE refuses beside it, each of
@@ -129,18 +104,6 @@ const sessionsEnded = (() => {
 				C.any(C.asText(a.col("datname")), C.arrayParam(1, "text")),
 				C.inList(a.col("backend_type"), [C.text("client backend"), C.text("walsender")])
 			])
-		)
-	)
-})()
-
-/** The drop of every replication slot made in the database $1, which PostgreSQL refuses while a leader streams (55006). */
-const slotsDropped = (() => {
-	const s = C.from("pg_replication_slots", "s")
-	return emitCatalog(
-		C.query(
-			[C.catalogCall("pg_drop_replication_slot", [s.col("slot_name")])],
-			[s.item],
-			C.any(C.asText(s.col("database")), C.arrayParam(1, "text"))
 		)
 	)
 })()
@@ -282,34 +245,19 @@ export const databaseDropped = Effect.fn("databaseDropped")(function* (input: {
 		yield* sentAlone(
 			session,
 			database,
-			"dropSlots",
-			oneShotStatement(slotsDropped, [textArrayParam([database])])
-		)
-		yield* sentAlone(
-			session,
-			database,
 			"drop",
 			databaseStatement({ kind: "dropDatabase", name: database })
 		)
 	}
-	const orphans = yield* session.apart([oneShotStatement(orphanedRoles.sql, [])]).pipe(
-		Effect.flatMap((answers) =>
-			Effect.fromResult(apartRows(orphanedRoles, sentAnswer(answers, 0)))
-		),
-		Effect.mapError((failure) => stopped(new DatabaseUnread({ database, failure })))
-	)
-	const roles = installationRolesAmong(session, input.targets, orphans)
-	if (Arr.isReadonlyArrayNonEmpty(roles)) {
-		yield* Effect.mapError(
-			session.transaction([
-				{
-					stage: { kind: "uninstall" },
-					statement: oneShotStatement(emitCatalog({ kind: "dropRoles", roles }), [])
-				}
-			]),
-			(failure) =>
-				stopped(new OrphansRefused({ database, roles, failure: decidingFailure(failure) }))
+	const roles = yield* orphansDropped(
+		session,
+		new Set(Arr.flatMap(input.targets, (t) => Arr.map(t.snapshot.levels, (l) => l.schema)))
+	).pipe(
+		Effect.mapError((orphans) =>
+			orphans.kind === "unread"
+				? stopped(new DatabaseUnread({ database, failure: orphans.failure }))
+				: stopped(new OrphansRefused({ database, roles: orphans.roles, failure: orphans.failure }))
 		)
-	}
+	)
 	return { database, outcome: Option.isSome(stood) ? "dropped" : "absent", roles }
 }, Effect.scoped)

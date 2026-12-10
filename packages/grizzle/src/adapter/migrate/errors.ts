@@ -23,6 +23,7 @@ import {
 	maxConnectionsFor,
 	maxLocksPerTransactionFor
 } from "#adapter/migrate/locks.ts"
+import type { OrphansFailure } from "#adapter/migrate/orphans.ts"
 import type {
 	DirectTlsTransport,
 	UnixSocketTransport,
@@ -79,6 +80,9 @@ import type {
  *   database standing under another locale than grizzle assumes, or a CREATE DATABASE, a slot's drop or a DROP DATABASE
  *   refused, which made or dropped nothing; `orphans`, the database dropped and the drop of its installations' roles
  *   nothing depends on refused and rolled back, so they stand until the database is dropped again.
+ * - Before any folder runs, after the survey: `adopt`, the roles of an installation the database holds no ledger of that
+ *   stand with nothing depending on them, left by a dropped database, unread, or their drop refused and rolled back
+ *   (adapter/migrate/orphans.ts). Nothing was written.
  * - Before any folder runs, after the survey: `credentials`, a login's sign-in the configuration's `signIn` could not
  *   give, or a server whose pg_stat_statements would record it (adapter/migrate/sign-in.ts). Nothing was written.
  * - After every folder applied: `signIn`, the logins' sign-in refused and rolled back, so every login signs in as it did
@@ -122,6 +126,7 @@ export type MigrateStage =
 	| "uninstall"
 	| "database"
 	| "orphans"
+	| "adopt"
 
 /**
  * What ran before a stage stopped the command, as the report's outcome line says it: nothing at all, the files before
@@ -163,7 +168,8 @@ const stageOutcome: { readonly [S in MigrateStage]: MigrateOutcome } = {
 	proofs: "applied",
 	uninstall: "nothingRan",
 	database: "nothingRan",
-	orphans: "databaseDropped"
+	orphans: "databaseDropped",
+	adopt: "nothingRan"
 }
 
 /**
@@ -206,6 +212,7 @@ export type MigrateFix =
 	| "database"
 	| "unfit"
 	| "orphans"
+	| "adopt"
 
 /** A statement apart's answer that is no row its query reads: the server's refusal, or a row the catalog cannot give. */
 type RowFailure = ServerError | CatalogRowRefused
@@ -225,7 +232,7 @@ type FlightFailure =
 	| StatementTooLarge
 
 /** How a read fails: the server refused it, the session failed, or it answered what the read cannot. */
-type ReadFailure = RowFailure | FlightFailure
+export type ReadFailure = RowFailure | FlightFailure
 
 /**
  * How one statement fails: the server refused it, or refused it for want of shared memory in a migration's transaction
@@ -594,20 +601,12 @@ export class DatabaseUnfit extends Data.TaggedError("DatabaseUnfit")<{
 
 /**
  * The server refused a statement of a deployment's database's lifecycle, each alone: its CREATE DATABASE from template0
- * (`create`) or as a copy of a template (`copy`), the drop of the replication slots made in it (`dropSlots`), or its
- * DROP DATABASE (`drop`): a database of that name standing (42P04), a template another session is connected to
- * (55006), a role without CREATEDB (42501), a slot a leader streams from (55006). The statement made or dropped
- * nothing; slots an earlier `dropSlots` dropped stay dropped.
+ * (`create`) or as a copy of a template (`copy`), or its DROP DATABASE (`drop`): a database of that name standing
+ * (42P04), a template another session is connected to (55006), a role without CREATEDB (42501). The statement made or
+ * dropped nothing.
  */
 /** A step of a database's lifecycle (adapter/migrate/database.ts), each one statement sent alone. */
-export type DatabaseStep =
-	| "create"
-	| "copy"
-	| "preload"
-	| "close"
-	| "endSessions"
-	| "dropSlots"
-	| "drop"
+export type DatabaseStep = "create" | "copy" | "preload" | "close" | "endSessions" | "drop"
 
 /** What each database step does, as a refusal names it. */
 const databaseStepText: Readonly<Record<DatabaseStep, string>> = {
@@ -616,7 +615,6 @@ const databaseStepText: Readonly<Record<DatabaseStep, string>> = {
 	preload: "preload of pg_plan_advice",
 	close: "closing to new sessions",
 	endSessions: "end of the sessions",
-	dropSlots: "drop of the replication slots",
 	drop: "drop"
 }
 
@@ -642,6 +640,22 @@ export class OrphansRefused extends Data.TaggedError("OrphansRefused")<{
 }> {
 	override get message(): string {
 		return `database ${this.database} is dropped; the drop of its installations' roles ${Arr.join(this.roles, ", ")} was refused and rolled back: ${failureText(this.failure)}`
+	}
+}
+
+/**
+ * The orphaned roles of an installation the database holds no ledger of, roles its files create that stand in the
+ * cluster with nothing depending on them (adapter/migrate/orphans.ts), could not be dropped before its first file: their
+ * read failed, or the transaction that drops `roles` was refused and rolled back. Nothing ran.
+ */
+export class OrphansUnadopted extends Data.TaggedError("OrphansUnadopted")<{
+	readonly orphans: OrphansFailure
+}> {
+	override get message(): string {
+		const o = this.orphans
+		return o.kind === "unread"
+			? `the cluster's roles nothing depends on could not be read: ${failureText(o.failure)}`
+			: `the drop of the installation's roles ${Arr.join(o.roles, ", ")}, which stand with nothing depending on them, was refused and rolled back: ${failureText(o.failure)}`
 	}
 }
 
@@ -1513,6 +1527,7 @@ export type MigrateReason =
 	| DatabaseUnfit
 	| DatabaseRefused
 	| OrphansRefused
+	| OrphansUnadopted
 
 /** The stage each reason stops at. */
 const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
@@ -1564,7 +1579,8 @@ const stageOf: { readonly [Tag in MigrateReason["_tag"]]: MigrateStage } = {
 	DatabaseUnread: "database",
 	DatabaseUnfit: "database",
 	DatabaseRefused: "database",
-	OrphansRefused: "orphans"
+	OrphansRefused: "orphans",
+	OrphansUnadopted: "adopt"
 }
 
 /**
@@ -1677,6 +1693,8 @@ const fixOf = (reason: MigrateReason): MigrateFix => {
 			return failureFix(reason.failure, "database")
 		case "OrphansRefused":
 			return failureFix(reason.failure, "orphans")
+		case "OrphansUnadopted":
+			return failureFix(reason.orphans.failure, "adopt")
 	}
 }
 
@@ -1719,6 +1737,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "DatabaseUnread":
 			case "DatabaseRefused":
 			case "OrphansRefused":
+			case "OrphansUnadopted":
 			case "DatabaseUnfit":
 			case "SignInRefused":
 			case "SignInUnalterable":
@@ -1823,6 +1842,7 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "DatabaseUnread":
 			case "DatabaseRefused":
 			case "OrphansRefused":
+			case "OrphansUnadopted":
 			case "DatabaseUnfit":
 			case "SignInRefused":
 			case "SignInUnalterable":
@@ -1867,6 +1887,8 @@ export class MigrateError extends Data.TaggedError("MigrateError")<{
 			case "SignInUnread":
 			case "SignInFailed":
 				return serverReport(reason.failure)
+			case "OrphansUnadopted":
+				return serverReport(reason.orphans.failure)
 			case "ConnectRefused":
 			case "SignInUnconnected":
 				return startupReport(reason.refusal)

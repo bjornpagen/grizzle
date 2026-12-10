@@ -113,6 +113,7 @@ const reasonLines = (e: MigrateError): ReadonlyArray<string> => {
 		case "DatabaseUnfit":
 		case "DatabaseRefused":
 		case "OrphansRefused":
+		case "OrphansUnadopted":
 			return []
 	}
 }

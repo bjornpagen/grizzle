@@ -214,6 +214,7 @@ export const failedFolder = (error: MigrateError): Option.Option<string> => {
 		case "DatabaseUnfit":
 		case "DatabaseRefused":
 		case "OrphansRefused":
+		case "OrphansUnadopted":
 			return Option.none()
 	}
 }

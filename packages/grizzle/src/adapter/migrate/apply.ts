@@ -46,6 +46,7 @@ import {
 	LockTableShort,
 	type MigrateError,
 	MigratorPreloads,
+	OrphansUnadopted,
 	OwnedByAnother,
 	OwnerUnread,
 	ProofsUnrecorded,
@@ -107,6 +108,7 @@ import {
 	lockTableOf,
 	type LockTableSettings
 } from "#adapter/migrate/locks.ts"
+import { orphansDropped } from "#adapter/migrate/orphans.ts"
 import { type ApplyPlan, planApply, runFiles } from "#adapter/migrate/plan.ts"
 import {
 	apartRow,
@@ -1713,6 +1715,7 @@ export const applyOnSession = Effect.fn("applyOnSession")(function* (
 
 /**
  * Applies every checked target on a session: plans every schema and resolves every login's sign-in (sign-in.ts), then
+ * drops the orphaned roles of the targets the database holds no ledger of (orphans.ts), which their files create, then
  * runs the plans in order, then sets every login's sign-in, then gives the decoder logins their replication right, then
  * checks every schema's drift, recording each one's proofs once its check found no drift, under its apply lock.
  */
@@ -1726,6 +1729,14 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 		Arr.flatMap(checked, (c) => c.logins),
 		signIn
 	)
+	/** The targets the database holds no ledger of: only their roles can stand with nothing depending on them. */
+	const fresh = Arr.filter(planned, (p) => p.ledger === "absent")
+	if (Arr.isReadonlyArrayNonEmpty(fresh)) {
+		yield* orphansDropped(
+			session,
+			new Set(Arr.flatMap(fresh, (p) => Arr.map(p.checked.snapshot.levels, (l) => l.schema)))
+		).pipe(Effect.mapError((orphans) => stopped(new OrphansUnadopted({ orphans }))))
+	}
 	const reports: Array<SchemaApplyReport> = []
 	for (const p of planned) {
 		const report = yield* runPlan(session, p)

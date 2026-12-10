@@ -8,6 +8,7 @@ import {
 	UninstallRefused
 } from "#adapter/migrate/errors.ts"
 import { type MigrationTarget, targetSchema } from "#adapter/migrate/input.ts"
+import { type HeldRole, installationRolesAmong } from "#adapter/migrate/orphans.ts"
 import {
 	apartRows,
 	decidingFailure,
@@ -30,11 +31,9 @@ import {
 	type Identifier,
 	identifierOf,
 	identity,
-	installationRoleOf,
 	liveSlotOf,
 	textArrayParam
 } from "#compiler/plan/migrate.ts"
-import type { InstallationRole } from "#compiler/plan/migration.ts"
 
 /**
  * `grizzle roles` and `grizzle uninstall`: an installation's roles in the cluster, and its removal from its database
@@ -79,12 +78,6 @@ import type { InstallationRole } from "#compiler/plan/migration.ts"
 interface Namespace {
 	readonly levels: ReadonlySet<Identifier<"schema">>
 	readonly session: MigrationSession
-}
-
-/** A role of the installation, by its name in the cluster and what it is (installationRoleOf). */
-interface HeldRole {
-	readonly role: string
-	readonly is: InstallationRole
 }
 
 /** What uninstall dropped: the installation's schemas in its database and its roles in the cluster, each by name. */
@@ -161,28 +154,8 @@ const readAlone = <Row>(
 	)
 
 /** The installation's roles among the cluster's roles `names` (see the header), each once, in code point order. */
-const rolesHeld = (namespace: Namespace, names: ReadonlyArray<string>): ReadonlyArray<HeldRole> => {
-	const roleOf = installationRoleOf(namespace.session.installation.roles, namespace.levels)
-	const held = Arr.flatMap(Arr.dedupe(names), (role): ReadonlyArray<HeldRole> => {
-		const is = roleOf(role)
-		return is === undefined ? [] : [{ role, is }]
-	})
-	return Arr.sort(
-		held,
-		Order.mapInput(Order.String, (r: HeldRole) => r.role)
-	)
-}
-
-/**
- * The roles among `names`, cluster roles by name, that are `targets`' installation's under the session's role space (see
- * the header), each once, in code point order: database.ts's reading of which of the roles no database depends on are
- * a dropped database's installations'.
- */
-export const installationRolesAmong = (
-	session: MigrationSession,
-	targets: ReadonlyArray<MigrationTarget>,
-	names: ReadonlyArray<string>
-): ReadonlyArray<string> => Arr.map(rolesHeld(namespaceOf(session, targets), names), (r) => r.role)
+const rolesHeld = (namespace: Namespace, names: ReadonlyArray<string>): ReadonlyArray<HeldRole> =>
+	installationRolesAmong(namespace.session.installation.roles, namespace.levels, names)
 
 /** A catalog statement as uninstall sends it, printed: every role in it named as pg_roles read it. */
 const sent = (statement: UninstallStatement): BatchStatement =>

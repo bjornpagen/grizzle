@@ -28,7 +28,8 @@ export {
 	DatabaseUnfit,
 	DatabaseUnread,
 	MigrateError,
-	OrphansRefused
+	OrphansRefused,
+	OrphansUnadopted
 } from "#adapter/migrate/errors.ts"
 export type { UninstallReport } from "#adapter/migrate/uninstall.ts"
 export { CliError, CommittedFilesRefused, SchemaChoiceRefused } from "#cli/errors.ts"

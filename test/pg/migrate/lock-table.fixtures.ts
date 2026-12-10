@@ -121,7 +121,7 @@ const replaced = (
 /**
  * The place a statement of a shop file's transaction stands at, by the stage the runner sends it at (adapter/migrate/
  * session.ts MigrationStage), never by its text: a shop's file has no data step, so no bracket's laws, and a file's
- * transaction records no proofs and uninstalls nothing.
+ * transaction records no proofs, uninstalls nothing and drops no orphan.
  */
 export const lockPlaceOf = (stage: MigrationStage): LockPlace => {
 	switch (stage.kind) {
@@ -137,6 +137,7 @@ export const lockPlaceOf = (stage: MigrationStage): LockPlace => {
 		case "laws":
 		case "proofs":
 		case "uninstall":
+		case "orphans":
 			throw new Error(`a shop file's transaction sends no statement at the stage ${stage.kind}`)
 	}
 }
