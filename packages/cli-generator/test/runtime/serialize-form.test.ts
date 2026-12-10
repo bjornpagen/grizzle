@@ -81,10 +81,11 @@ export const formBody = property.explore(formSpace, {
 				)
 				return
 			}
-			const options = Option.match(form.refused, {
-				onNone: () => ({ properties: form.properties, required: form.required }),
-				onSome: (refused) => ({ properties: form.properties, required: form.required, refused })
-			})
+			const options = {
+				properties: form.properties,
+				refused: Option.getOrElse(form.refused, () => ({})),
+				required: form.required
+			}
 			const built = yield* Effect.result(
 				Serialize.request("POST", {
 					body: Serialize.urlEncoded(form.mediaType, value, options),

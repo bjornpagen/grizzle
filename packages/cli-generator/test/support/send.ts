@@ -61,20 +61,20 @@ export type SendWorld = Readonly<{
 
 /**
  * An operation's meta as the generator emits it for an operation that states only these: its display name, method, path
- * template, media and security, and no deprecation, event contract, request-id header, required or sensitive header or
+ * template, request and response media and security, and no refused field, deprecation, event contract, request-id header, required or sensitive header or
  * server override of its own.
  */
 export const plainMeta = (
 	displayName: string,
 	method: string,
 	pathTemplate: string,
-	media: Output.OperationMeta["media"],
+	media: Pick<Output.OperationMeta["media"], "request" | "responses">,
 	security: Output.OperationMeta["security"]
 ): Output.OperationMeta => ({
 	deprecated: false,
 	displayName,
 	events: {},
-	media,
+	media: { ...media, refused: {} },
 	method,
 	origin: { document: "openapi.json", pointer: "/paths" },
 	pathTemplate,

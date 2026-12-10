@@ -99,7 +99,7 @@ import type { RetryDecision } from "#runtime/client.ts"
 import { asCliError, printStderr } from "#runtime/input.ts"
 import type { MediaDeclaration } from "#runtime/negotiate.ts"
 import { accept as acceptValue, dispatchResponse } from "#runtime/negotiate.ts"
-import type { MediaChoice } from "#runtime/negotiate.ts"
+import type { BodyMedia, MediaChoice } from "#runtime/negotiate.ts"
 import type { ScrubEntry } from "#runtime/redact.ts"
 import {
 	dropTrailingFragment,
@@ -266,11 +266,10 @@ export const builtIns = [
 export const dashValueEscape = 'Write a flag value that starts with "-" as --flag=-value'
 
 /**
- * A response body: its media type (absent when the response declared none) and its bytes, not
- * yet read.
+ * A response body: the media key it dispatched to and its bytes, not yet read.
  */
 export interface ResponseBody<E, R = never> {
-	readonly mediaType: string | undefined
+	readonly media: BodyMedia
 	readonly bytes: Stream.Stream<Uint8Array, E, R>
 }
 
@@ -284,10 +283,9 @@ const textMediaType: Readonly<RegExp> = regex.as(
 )
 
 /**
- * Whether the media type is text-family. Absent or unrecognized media types count as binary.
+ * Whether the media type is text-family. Unrecognized media types count as binary.
  */
-const isText = (mediaType: string | undefined): boolean =>
-	mediaType !== undefined && textMediaType.test(Str.trim(mediaType))
+const isText = (mediaType: string): boolean => textMediaType.test(Str.trim(mediaType))
 
 /**
  * Whether a platform failure's cause is Node's `EPIPE`: the reader of the pipe went away.
@@ -403,8 +401,12 @@ const framers: Readonly<Record<"jsonseq" | "ndjson", Framer>> = {
  * Whether a body of this media type is printed as text: text-family (`isText`) or a sequential type
  * (`sequentialCodecOf`). The binary terminal guard and the `--dry-run` body both decide by it.
  */
-const printsAsText = (mediaType: string | undefined): boolean =>
-	isText(mediaType) || (mediaType !== undefined && sequentialCodecOf(mediaType) !== undefined)
+const printsAsText = (mediaType: string): boolean =>
+	isText(mediaType) || sequentialCodecOf(mediaType) !== undefined
+
+/** Whether a response body prints as text: dispatched to a key that does (`printsAsText`); an undispatched one is binary. */
+const bodyPrintsAsText = (media: BodyMedia): boolean =>
+	media._tag === "Dispatched" && printsAsText(media.key)
 
 const rawRequested = Raw.pipe(Effect.serviceOption, Effect.map(Option.getOrElse(() => false)))
 
@@ -448,8 +450,8 @@ const responseBytes = <E, R>(response: ResponseBody<E, R>, plan: EventPlan) =>
 		const raw = yield* rawRequested
 		const maxRecordBytes = yield* recordBound
 		const codec =
-			response.mediaType === undefined ? undefined : sequentialCodecOf(response.mediaType)
-		const asReceived = { binary: !printsAsText(response.mediaType), bytes: response.bytes }
+			response.media._tag === "Dispatched" ? sequentialCodecOf(response.media.key) : undefined
+		const asReceived = { binary: !bodyPrintsAsText(response.media), bytes: response.bytes }
 		if (codec === "sse" && !(raw && !hasLifecycle(plan.contract))) {
 			return {
 				binary: false,
@@ -518,7 +520,7 @@ const writeStream = <E, R>(
  * EPIPE on stdout stops the stream and succeeds.
  */
 export const writeBody = <E, R>(response: ResponseBody<E, R>) =>
-	writeStream(response.bytes, !printsAsText(response.mediaType))
+	writeStream(response.bytes, !bodyPrintsAsText(response.media))
 
 /**
  * Write a 2xx response body by its matched media key (`responseBytes`), an SSE body under
@@ -1688,17 +1690,16 @@ const bodyOf = (
 const eventPlanOf = (
 	meta: OperationMeta,
 	status: number,
-	mediaType: string | undefined,
+	media: BodyMedia,
 	stopAt: StopAt
 ): EventPlan => ({
-	contract: Option.fromUndefinedOr(mediaType).pipe(
-		Option.flatMap((key) =>
-			Option.flatMap(Rec.get(meta.events, matchResponse(meta.media.responses, status)), (byMedia) =>
-				Rec.get(byMedia, key)
-			)
-		),
-		Option.getOrElse(() => openContract)
-	),
+	contract:
+		media._tag === "Dispatched"
+			? Rec.get(meta.events, matchResponse(meta.media.responses, status)).pipe(
+					Option.flatMap((byMedia) => Rec.get(byMedia, media.key)),
+					Option.getOrElse(() => openContract)
+				)
+			: openContract,
 	stopAt
 })
 
@@ -1838,11 +1839,7 @@ const boundaryParameter = regex(
 /**
  * The boundary of a multipart media type whose first parameter is `boundary`.
  */
-const boundaryOf = (mediaType: string | undefined): string | undefined => {
-	if (mediaType === undefined) {
-		return undefined
-	}
-
+const boundaryOf = (mediaType: string): string | undefined => {
 	const type = Str.trim(mediaType)
 	const head = multipartType.exec(type)
 
@@ -2092,7 +2089,7 @@ class MultipartSummary {
 
 		const shown = redactPartHead(head, this.names)
 		const contentType = partContentType.exec(head)?.groups.type
-		const nested = boundaryOf(contentType)
+		const nested = contentType === undefined ? undefined : boundaryOf(contentType)
 		if (nested === undefined) {
 			out.push(this.scrubbed(`${shown}\r\n\r\n`))
 			this.pending = this.pending.subarray(at + headEnd.length)
@@ -2221,13 +2218,13 @@ const dryRunBody = (
 		return Stream.empty
 	}
 
-	const mediaType = Option.getOrElse(
-		Headers.get(request.headers, "content-type"),
-		(): string | undefined => body.contentType
+	const mediaType = Headers.get(request.headers, "content-type").pipe(
+		Option.orElse(() => Option.fromUndefinedOr(body.contentType))
 	)
+	const asText = Option.exists(mediaType, printsAsText)
 
 	if (body._tag === "Uint8Array") {
-		return printsAsText(mediaType)
+		return asText
 			? Option.match(Option.fromUndefinedOr(utf8Text(body.body)), {
 					onNone: () => Stream.fail(notTextBody()),
 					onSome: (text) => line(scrubValues(text, recorded))
@@ -2239,7 +2236,7 @@ const dryRunBody = (
 		return line("<binary body>")
 	}
 
-	const boundary = boundaryOf(mediaType)
+	const boundary = mediaType.pipe(Option.flatMapNullishOr(boundaryOf), Option.getOrUndefined)
 	if (boundary !== undefined) {
 		return summarizeMultipart(
 			body.stream.pipe(
@@ -2254,10 +2251,10 @@ const dryRunBody = (
 	}
 
 	if (body.contentLength === undefined) {
-		return line(printsAsText(mediaType) ? "<body from stdin>" : "<binary body from stdin>")
+		return line(asText ? "<body from stdin>" : "<binary body from stdin>")
 	}
 
-	return printsAsText(mediaType)
+	return asText
 		? body.stream.pipe(
 				Stream.mapError(
 					() => new UsageError({ subject: requestSubject, message: "cannot read the request body" })
@@ -2527,17 +2524,14 @@ export const send =
 			)
 			const framedOf = (ok: HttpClientResponse.HttpClientResponse) =>
 				Effect.gen(function* frameOk() {
-					const mediaType = dispatchResponse(
-						declaredMedia(meta, ok.status),
-						Option.getOrUndefined(Headers.get(ok.headers, "content-type"))
-					)
-					if (mediaType === undefined) {
+					const media = dispatchResponse(declaredMedia(meta, ok.status), ok.headers)
+					if (media._tag === "Undispatched") {
 						yield* undeclaredMediaNotice(operation, ok, scrub)
 					}
 
 					return yield* responseBytes(
-						{ bytes: bodyOf(ok, idle), mediaType },
-						eventPlanOf(meta, ok.status, mediaType, stopAt)
+						{ bytes: bodyOf(ok, idle), media },
+						eventPlanOf(meta, ok.status, media, stopAt)
 					)
 				})
 			const label = retryLabel(built, scrub)

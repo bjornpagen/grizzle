@@ -254,20 +254,14 @@ const refusedFieldsOf = (alternative: MediaAlternative): readonly string[] =>
  * in alternative order (design 8.5 rule 6). `None` when no alternative refuses one, so a spec
  * without a field refusal emits what it emitted before.
  */
-const refusedEntry = (alternatives: readonly MediaAlternative[]): Option.Option<Expr> => {
-	const listed = Arr.filter(alternatives, (alternative) => refusedFieldsOf(alternative).length > 0)
+const refusedEntry = (alternatives: readonly MediaAlternative[]): Expr =>
+	obj(
+		Arr.flatMap(alternatives, (alternative) => {
+			const refused = refusedFieldsOf(alternative)
 
-	return listed.length === 0
-		? Option.none()
-		: Option.some(
-				obj(
-					Arr.map(listed, (alternative) => [
-						alternative.mediaType,
-						strings(refusedFieldsOf(alternative))
-					])
-				)
-			)
-}
+			return refused.length === 0 ? [] : [[alternative.mediaType, strings(refused)] as const]
+		})
+	)
 
 /** The domain module's namespace in an api module whose event rows check their data against its schemas. */
 const domainNamespace = fixedIdentifier(domainSchemasNamespace[0])
@@ -1565,9 +1559,7 @@ const encoderOf = (
 			const properties = formProperties(alternative, bodyNodes(defs, alternative))
 			const options = obj([
 				["properties", properties],
-				...(refusedFieldsOf(alternative).length > 0
-					? ([["refused", member(ident(media), fixedMemberName("refused"))]] as const)
-					: []),
+				["refused", member(ident(media), fixedMemberName("refused"))],
 				["required", required]
 			])
 
@@ -2027,9 +2019,8 @@ const commandStatements = (
 					)
 				}
 		const requested = operation.body?.alternatives ?? []
-		const refused = refusedEntry(requested)
 		const media = obj([
-			...(Option.isSome(refused) ? ([["refused", refused.value]] as const) : []),
+			["refused", refusedEntry(requested)],
 			["request", strings(mediaTypes(requested))],
 			[
 				"responses",

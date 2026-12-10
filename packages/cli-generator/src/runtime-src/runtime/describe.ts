@@ -237,14 +237,12 @@ const byName = Order.mapInput(Order.String, (flag: DescribedFlag) => flag.name)
  * reads.
  */
 const refusedFieldsOf = ({ refused, request }: MediaDeclaration): readonly RefusedField[] =>
-	refused === undefined
-		? []
-		: Arr.flatMap(request, (mediaType) =>
-				Rec.get(refused, mediaType).pipe(
-					Option.getOrElse((): readonly string[] => []),
-					Arr.map((name) => ({ mediaType, name }))
-				)
-			)
+	Arr.flatMap(request, (mediaType) =>
+		Rec.get(refused, mediaType).pipe(
+			Option.getOrElse((): readonly string[] => []),
+			Arr.map((name) => ({ mediaType, name }))
+		)
+	)
 
 const entryOf = (
 	path: readonly string[],

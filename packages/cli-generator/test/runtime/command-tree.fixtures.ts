@@ -496,8 +496,8 @@ const commandBinding = (binding: BindingSketch): Describe.CommandBinding => ({
 	operation: {
 		media: {
 			request: binding.request,
-			responses: Record.fromEntries(Arr.map(binding.responses, (key) => [key, []])),
-			...(binding.refused.length > 0 ? { refused: Record.fromEntries(binding.refused) } : {})
+			refused: Record.fromEntries(binding.refused),
+			responses: Record.fromEntries(Arr.map(binding.responses, (key) => [key, []]))
 		},
 		method: binding.method,
 		origin: { document: "openapi.json", pointer: binding.pointer },

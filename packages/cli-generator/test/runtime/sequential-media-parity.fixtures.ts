@@ -79,7 +79,10 @@ const printed = (mediaType: string, text: string) =>
 			})
 		const capture = () => Sink.forEach(keep)
 		const written = yield* Effect.exit(
-			writeResponse({ bytes: Stream.make(new TextEncoder().encode(text)), mediaType }).pipe(
+			writeResponse({
+				bytes: Stream.make(new TextEncoder().encode(text)),
+				media: { _tag: "Dispatched", key: mediaType }
+			}).pipe(
 				Effect.provideService(
 					Stdio.Stdio,
 					Stdio.make({

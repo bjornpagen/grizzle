@@ -2119,7 +2119,7 @@ export const urlEncode = (
  * refused fields keyed by request media type, the `refused` list of its `MediaDeclaration`.
  */
 export interface UrlEncodedBodyOptions extends UrlEncodedOptions {
-	readonly refused?: MediaDeclaration["refused"]
+	readonly refused: MediaDeclaration["refused"]
 	readonly required: boolean
 }
 
@@ -2130,10 +2130,7 @@ const refusedNamesOf = (
 	mediaType: string,
 	refused: MediaDeclaration["refused"]
 ): readonly string[] =>
-	Option.fromNullishOr(refused).pipe(
-		Option.flatMap((names) => Rec.get(names, mediaType)),
-		Option.getOrElse((): readonly string[] => [])
-	)
+	Rec.get(refused, mediaType).pipe(Option.getOrElse((): readonly string[] => []))
 
 /**
  * Whether a sent pair name carries `field`: the name itself, or a bracketed or dotted name under

@@ -179,7 +179,13 @@ export const sunkIn = (dir: ScratchDir, sinking: Sinking) =>
 				)
 			)
 			const exit = yield* Effect.exit(
-				writeBody({ bytes, mediaType: sinking.media[0] }).pipe(Effect.provideContext(context))
+				writeBody({
+					bytes,
+					media:
+						sinking.media[0] === undefined
+							? { _tag: "Undispatched" }
+							: { _tag: "Dispatched", key: sinking.media[0] }
+				}).pipe(Effect.provideContext(context))
 			)
 			const exists = yield* Effect.orDie(fs.exists(target))
 			const content = exists ? yield* Effect.orDie(fs.readFileString(target)) : ""

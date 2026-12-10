@@ -89,9 +89,8 @@ export const bodySunk = property.explore(aimedSinkings, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original:
-				"isText(mediaType) || (mediaType !== undefined && sequentialCodecOf(mediaType) !== undefined)",
-			replacement: "(mediaType !== undefined && sequentialCodecOf(mediaType) !== undefined)",
+			original: "isText(mediaType) || sequentialCodecOf(mediaType) !== undefined",
+			replacement: "sequentialCodecOf(mediaType) !== undefined",
 			why: "A text body that is no sequence reads as binary, so it is refused at a terminal; the property fails (CATCH's evidence, mutant d9708ffc13)."
 		}
 	]

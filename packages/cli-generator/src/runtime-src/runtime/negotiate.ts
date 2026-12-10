@@ -1,16 +1,17 @@
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { Flag } from "effect/cli"
+import { Headers } from "effect/http"
 import { flagSubject, UsageError } from "#domain/errors.ts"
 import { isJsonFamily, mediaEssence as essence } from "#runtime/sequential.ts"
 
 /**
  * An operation's declared media: request keys, and response keys per response key, in document
  * order. `refused` lists, per request key, the body properties refused at `field` scope (design
- * 8.5); absent, none is. It is the one list the form serializer's `--body` guard reads.
+ * 8.5), a key for each request key that refuses one. It is the one list the form serializer's `--body` guard reads.
  */
 export interface MediaDeclaration {
-	readonly refused?: { readonly [requestKey: string]: readonly string[] }
+	readonly refused: { readonly [requestKey: string]: readonly string[] }
 	readonly request: readonly string[]
 	readonly responses: { readonly [responseKey: string]: readonly string[] }
 }
@@ -178,16 +179,27 @@ export const accept = (
 }
 
 /**
- * The most specific declared response key for a response `Content-Type`, or `undefined` when none
- * is declared or the response carries none (the body is then output as raw bytes).
+ * The media key a response body dispatched to: the most specific declared key its `Content-Type` matches
+ * (`Dispatched`), or none, where no declared key matches or the response carries no type (`Undispatched`), and the
+ * body is output as raw bytes.
+ */
+export type BodyMedia =
+	| { readonly _tag: "Undispatched" }
+	| { readonly _tag: "Dispatched"; readonly key: string }
+
+/**
+ * The most specific declared response key for a response's `Content-Type`, read from its headers.
  */
 export const dispatchResponse = (
 	declared: readonly string[],
-	actual: string | undefined
-): string | undefined =>
-	Option.fromUndefinedOr(actual).pipe(
+	headers: Headers.Headers
+): BodyMedia =>
+	Headers.get(headers, "content-type").pipe(
 		Option.map(essence),
 		Option.flatMap(concreteOf),
 		Option.flatMap((concrete) => matchDeclared(declared, concrete)),
-		Option.getOrUndefined
+		Option.match({
+			onNone: (): BodyMedia => ({ _tag: "Undispatched" }),
+			onSome: (key) => ({ _tag: "Dispatched", key })
+		})
 	)

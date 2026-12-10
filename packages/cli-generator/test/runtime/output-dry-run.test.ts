@@ -205,10 +205,8 @@ export const printedBodies = property.explore(aimedBodies, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original:
-				'return line(printsAsText(mediaType) ? "<body from stdin>" : "<binary body from stdin>")',
-			replacement:
-				'return line(printsAsText(mediaType) ? "<binary body from stdin>" : "<body from stdin>")',
+			original: 'return line(asText ? "<body from stdin>" : "<binary body from stdin>")',
+			replacement: 'return line(asText ? "<binary body from stdin>" : "<body from stdin>")',
 			why: "A text body from stdin prints as a binary one and a binary one as text; the property fails."
 		},
 		{

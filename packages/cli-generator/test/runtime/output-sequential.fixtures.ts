@@ -210,9 +210,13 @@ export const writtenIn = (dir: ScratchDir, written: Written) =>
 				encoder.encode(character)
 			)
 			const exit = yield* Effect.exit(
-				writeResponse({ bytes: Stream.fromIterable(chunks), mediaType: written.media[0] }).pipe(
-					Effect.provideContext(context)
-				)
+				writeResponse({
+					bytes: Stream.fromIterable(chunks),
+					media:
+						written.media[0] === undefined
+							? { _tag: "Undispatched" }
+							: { _tag: "Dispatched", key: written.media[0] }
+				}).pipe(Effect.provideContext(context))
 			)
 			const exists = yield* Effect.orDie(fs.exists(target))
 			const content = exists ? yield* Effect.orDie(fs.readFileString(target)) : ""

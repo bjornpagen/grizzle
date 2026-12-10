@@ -388,6 +388,7 @@ export const negotiationFeatures = (media: NegotiationCase): ReadonlyArray<Negot
 
 /** A media declaration as the runtime takes it. */
 export const declarationOf = (media: NegotiationCase): MediaDeclaration => ({
+	refused: {},
 	request: media.request,
 	responses: media.responses
 })

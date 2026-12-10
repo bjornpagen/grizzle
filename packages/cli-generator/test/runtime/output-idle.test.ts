@@ -72,8 +72,8 @@ export const idleBound = property.explore(aimedRuns, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: "{ bytes: bodyOf(ok, idle), mediaType },",
-			replacement: "{ bytes: bodyOf(ok, waitsOnServer), mediaType },",
+			original: "{ bytes: bodyOf(ok, idle), media },",
+			replacement: "{ bytes: bodyOf(ok, waitsOnServer), media },",
 			why: "A 2xx body is read under no idle timeout, so a wait past the bound on stdout or into --output is waited; the property fails."
 		},
 		{

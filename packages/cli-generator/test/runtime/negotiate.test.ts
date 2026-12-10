@@ -8,6 +8,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { Headers } from "effect/http"
 import type { UsageError } from "#runtime-src/domain/errors.ts"
 import * as Negotiate from "#runtime-src/runtime/negotiate.ts"
 import {
@@ -92,13 +93,20 @@ export const mediaNegotiation = property.explore(negotiationSpace, {
 				"a refusal repeats the operator's value"
 			)
 			assert.deepEqual(
-				Option.fromUndefinedOr(
-					Negotiate.dispatchResponse(
-						Arr.dedupe(Arr.flatten(Rec.values(media.responses))),
-						Option.getOrUndefined(media.actual)
+				Negotiate.dispatchResponse(
+					Arr.dedupe(Arr.flatten(Rec.values(media.responses))),
+					media.actual.pipe(
+						Option.match({
+							onNone: () => ({}),
+							onSome: (actual) => ({ "content-type": actual })
+						}),
+						Headers.fromInput
 					)
 				),
-				dispatchModel(media)
+				Option.match(dispatchModel(media), {
+					onNone: (): Negotiate.BodyMedia => ({ _tag: "Undispatched" }),
+					onSome: (key) => ({ _tag: "Dispatched", key })
+				})
 			)
 		}),
 	oracle: {

@@ -671,6 +671,7 @@ const tableOf = (seen: Array<string>): Serialize.Alternatives<TableBodies> => ({
 	"application/x-www-form-urlencoded": (body, contentType) => {
 		seen.push(contentType)
 		return Serialize.urlEncoded(contentType, body, {
+			refused: {},
 			properties: [
 				["name", {}],
 				["tags", { explode: false }]
