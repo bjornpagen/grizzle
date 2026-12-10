@@ -6858,19 +6858,22 @@ class Binder {
 	} {
 		const depth = env.depth + 1
 		/**
-		 * The statement's own top level whose conditions prove it empty (`emptyArm`), which nothing else joins: it reads
-		 * `WHERE false`, which PostgreSQL plans as a Result of a false one-time filter and no scan, so the plan names none
-		 * of its reads and the advice carries none. Every entry of it is planned beneath it (`plannedBeneath`: a stored
-		 * table, or a derived table such as a take's, whose own conditions may be the ones that prove it empty), its
-		 * targets read no sublink and no aggregate stands outside a GROUP BY (`emptyArm`), so no read of it is planned
-		 * elsewhere. An empty level another joins keeps its reads: what PostgreSQL makes of the join is the emptiness
-		 * propagation 3.1 states. Every derived table an empty level reads is read beneath it (`entryBeneathEmpty`), empty
-		 * itself, so no read beneath an empty level is advised.
+		 * A level PostgreSQL plans as a query of its own (PlanName: the statement's top level, or a level planned apart,
+		 * a fenced derived table's or a CTE's) whose conditions prove it empty (`emptyArm`): it reads `WHERE false`, which
+		 * PostgreSQL plans, in the planning of that query alone, as a Result of a false one-time filter and no scan
+		 * (plancat.c relation_excluded_by_constraints of each of its relations, the class of two unequal constants
+		 * equivclass.c generate_base_implied_equalities_const makes false among them), so the plan names none of its reads
+		 * and the advice carries none, whoever reads the level. Every entry of it is planned beneath it (`plannedBeneath`:
+		 * a stored table, or a derived table such as a take's, whose own conditions may be the ones that prove it empty),
+		 * its targets read no sublink and no aggregate stands outside a GROUP BY (`emptyArm`), so no read of it is planned
+		 * elsewhere. A level PostgreSQL names itself (no PlanName: a sublink's, or one it pulls up into its reader) keeps
+		 * its reads: what PostgreSQL makes of it is its reader's planning. Every derived table an empty level reads is read
+		 * beneath it (`entryBeneathEmpty`), empty itself, so no read beneath an empty level is advised.
 		 */
 		const marked = !(this.#scope instanceof ViewScope) && statesFalse(c.where)
 		const empty =
 			marked ||
-			(name?.kind === "top" &&
+			(name !== undefined &&
 				!(this.#scope instanceof ViewScope) &&
 				emptyArm(c, "binding") &&
 				entriesOf(c.from).every((e) => plannedBeneath(e.source)) &&

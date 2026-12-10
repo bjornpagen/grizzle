@@ -443,9 +443,23 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"an EXISTS's probe of NEQJOINSEL by `tick_0 = ANY ('{1,1,1}')`, its filter the OR of mask 3105's Allen arms, about 22 rows filtered a probe, 124,781 pages past its 30,404 (S-ATTACH-M fz2-find1): a seek whose equalities hold no key now offers its OR's arms with its equalities beside each (sql/bind.ts besideArms), and a membership of one value written three times is its equality (sql/build.ts isIn), so each arm's GiST search answers the equality and the arm",
 				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.1.0.1.0.0.0.0.1.0.0.1.0.1.0.1.0.0.0.1.0.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6bk.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.3.1.0.0.0.3.0.0.0.0.0"
+				),
+				reason:
+					"Rel0x0 keyed by Bool, its read's attachment matching Rel0x0 twice at one Bool v24, once at fixed0 0d and once at 1d: the binding merges the two matches of one key into one read, `fixed_0 = 0 AND fixed_0 = 1`, the level of a derived table fenced inside an EXISTS (r20), which PostgreSQL plans apart and proves empty (a class of two unequal constants, equivclass.c generate_base_implied_equalities_const), planning no scan of it, where the binding carried INDEX_ONLY_SCAN and NO_GATHER of REL_0_X_0@r20, failed and scanned 0 times (R3-DB's run, 2026-12-10). A level planned apart whose own conditions prove it empty reads WHERE false and is advised nothing, as the top level is (sql/bind.ts core, `empty`)",
+				since: "2026-12-10"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t(name !== undefined &&\n",
+				replacement: '\t\t\t(name?.kind === "top" &&\n',
+				why: "A level PostgreSQL plans apart whose own conditions prove it empty keeps its reads: the kept attachment's derived table r20 inside an EXISTS, `fixed_0 = 0 AND fixed_0 = 1`, a class of two unequal constants PostgreSQL proves empty and plans no scan of, carries INDEX_ONLY_SCAN and NO_GATHER of REL_0_X_0@r20, failed and scanned 0 times (Law 1, Law 2)."
+			},
 			{
 				file: "packages/engine/src/physical/access/catalog.ts",
 				original: "\t\t\tsessionsKeyed(b.schema)\n",
@@ -536,12 +550,6 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				original: "\tUnique: lazily,\n",
 				replacement: "\tUnique: through,\n",
 				why: "A DISTINCT take's scan is a whole read: Rel0x0's `SELECT DISTINCT tick_0 … LIMIT 3` through tick_0's B-tree reads 157 pages under its Unique, past its 109-page heap (the kept case of its DISTINCT take, every pg_class state)."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\tentriesOf(c.from).every((e) => plannedBeneath(e.source)) &&\n",
-				replacement: '\t\t\t\tentriesOf(c.from).every((e) => e.source.kind === "table") &&\n',
-				why: "A top level that reads a derived table is never folded empty: B1's take of two matches on one Box, its read of b_1 conditioned `tick_0 = -9007199254740993 AND tick_0 = 0`, which PostgreSQL plans as a Result of a false one-time filter, carries INDEX_SCAN of b_1's B-tree of (bool, tick_0, box), which failed, the read scanned 0 times (Laws 1 and 3, the kept case of B1's take of two matches on one key, every table skewed, never vacuumed, counted empty, analyzed and large)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
