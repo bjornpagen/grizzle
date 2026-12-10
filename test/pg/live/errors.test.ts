@@ -37,7 +37,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Fiber, Formatter } from "effect"
+import { Array as Arr, Effect, Fiber, Formatter, Result } from "effect"
 import { served } from "#adapter/served/served.ts"
 import type { DbLayerOf } from "#adapter/types/layer.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -103,7 +103,9 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 						)
 						const installed = generated.installed
 						const built = notebook(installed.declared)
-						const file = served(defined(generated.served.get("app"), "app's served file"), "app")
+						const file = Result.getOrThrow(
+							served(defined(generated.served.get("app"), "app's served file"), "app")
+						)
 						const layerOf = sourcedDbLayer(installed, {
 							...clusterConnection(
 								installed.cluster,

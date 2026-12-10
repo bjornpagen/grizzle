@@ -135,7 +135,7 @@ export const conservativeServed = <L extends AnyLogin>(
 			roles.push(next)
 		}
 		const text = yield* fromEngine(servedText({ ...file, roles }))
-		return served<L>(jsonOf(text), login.name)
+		return yield* Effect.fromResult(served<L>(jsonOf(text), login.name))
 	})
 
 /**
@@ -218,9 +218,11 @@ export const servedGenerated = <L extends AnyLogin>(
 	servedFixtureOf(
 		generated.installed,
 		login,
-		served<L>(
-			defined(generated.served.get(login.name), `the served file of login ${login.name}`),
-			login.name
+		Result.getOrThrow(
+			served<L>(
+				defined(generated.served.get(login.name), `the served file of login ${login.name}`),
+				login.name
+			)
 		)
 	)
 

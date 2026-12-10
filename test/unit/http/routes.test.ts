@@ -115,7 +115,7 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 						const { json, back } = compiled.success
 						const printed = () =>
 							`${printCase(schema.case)}\n${Formatter.format(level)}\n${Formatter.format(shapes)}`
-						const login = served<AnyLogin>(json, back.login)
+						const login = Answered.getOrThrow(served<AnyLogin>(json, back.login))
 						const routes = fileRoutes(back)
 						const lines = new Set(Arr.map(routes, (r) => r.line))
 						const listed = httpRoutes([login])

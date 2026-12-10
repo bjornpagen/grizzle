@@ -1,5 +1,5 @@
 import { readJson } from "@bjornpagen/grizzle-text/chunks"
-import { Effect, type Result } from "effect"
+import { Effect, Result } from "effect"
 import { snapshotUnread } from "#adapter/boundary/snapshot.ts"
 import { fromEngine, readHost, toResult } from "#adapter/engine.ts"
 import {
@@ -183,7 +183,11 @@ export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompil
 				if (!read.ok) {
 					defect(`the compile's own served file reads as JSON: ${read.error.expected}`)
 				}
-				return served<L>(read.value, own.name)
+				const servedOwn = served<L>(read.value, own.name)
+				if (Result.isFailure(servedOwn)) {
+					defect(`the compile's own served file is a served file: ${servedOwn.failure.message}`)
+				}
+				return servedOwn.success
 			})
 		)
 	}

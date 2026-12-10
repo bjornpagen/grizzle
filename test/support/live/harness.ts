@@ -1,5 +1,5 @@
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, type Layer, type Scope } from "effect"
+import { Array as Arr, Effect, type Layer, Result, type Scope } from "effect"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import { served } from "#adapter/served/served.ts"
 import type { DbLayerOf, PoolBounds, ServedLogin } from "#adapter/types/layer.ts"
@@ -89,7 +89,7 @@ export const installLive = (
 			yield* commitDirectly(writer, commitStatements(installed.plan, commit))
 		}
 		const tap = makeTap(installed.cluster)
-		const file = served(json, liveLogin)
+		const file = Result.getOrThrow(served(json, liveLogin))
 		const layer = sourcedDbLayer(installed, {
 			...clusterConnection(
 				installed.cluster,

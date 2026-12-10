@@ -1,5 +1,5 @@
 import * as Formatter from "effect/Formatter"
-import type * as Result from "effect/Result"
+import * as Result from "effect/Result"
 import { toResult } from "#adapter/engine.ts"
 import type {
 	DecoderLogin,
@@ -114,16 +114,19 @@ export const servedLoginRead = (value: unknown): ServedLoginRead | undefined =>
 	typeof value === "object" && value !== null ? servedLoginReads.get(value) : undefined
 
 /**
- * The served login L of the file `file`, under L's name `name`: the one builder of a ServedLogin, whose L its caller
+ * The served login L of the file `file`, under L's name `name`, or the CompileError the file's one reader (served/json.ts
+ * servedFile) refuses it with (MalformedArtifact, ArtifactFormat): the one builder of a ServedLogin, whose L its caller
  * states, which a served module (servedLogin) looks up by name in its configuration's type and compileServed reads off
  * the login it compiled, registered by its handle (servedLoginRead). No barrel exports it.
  */
-export const served = <L extends AnyLogin>(file: unknown, name: string): ServedLogin<L> => {
-	const reading = servedFile(file)
-	if (!reading.ok) {
-		throw reading.error
-	}
-	const read = reading.value
+export const served = <L extends AnyLogin>(
+	file: unknown,
+	name: string
+): Result.Result<ServedLogin<L>, CompileError> =>
+	Result.map(toResult(servedFile(file)), (read) => servedOf<L>(read, name))
+
+/** The served login L of the served file `read`, under L's name `name`, registered by its handle (servedLoginRead). */
+const servedOf = <L extends AnyLogin>(read: ServedFile, name: string): ServedLogin<L> => {
 	const tokens: Record<string, ServedRole<unknown, unknown>> = {}
 	for (const role of read.roles) {
 		tokens[role.name] = servedRole(read.base, name, role.name)
@@ -143,14 +146,18 @@ export const served = <L extends AnyLogin>(file: unknown, name: string): ServedL
 
 /**
  * servedLogin<C, N>(file, name): the login the configuration C lists under the name N, served from its committed file,
- * `migrations/<schema>/served/<login>.json`: the call a login's generated served module makes (`served/<login>.ts`),
- * which gives C's login of the name N (LoginNamed), C the type of the configuration's default export, `import type`, so
- * no schema module is evaluated. The public barrel (public/layer.ts) re-exports it.
+ * `migrations/<schema>/served/<login>.json`, or the CompileError the file is refused with (MalformedArtifact,
+ * ArtifactFormat), a value no `grizzle generate` of this grizzle wrote: the call a login's generated served module makes
+ * (`served/<login>.ts`, which throws its refusal as it is imported, its file grizzle's own), which gives C's login of the
+ * name N (LoginNamed), C the type of the configuration's default export, `import type`, so no schema module is
+ * evaluated; an application reading a served file at run time takes the Result. The public barrel (public/layer.ts)
+ * re-exports it.
  */
 export const servedLogin: ServedLoginConstructor = <C, const N extends string>(
 	file: unknown,
 	name: N
-): ServedLogin<LoginNamed<C, N>> => served<LoginNamed<C, N>>(file, name)
+): Result.Result<ServedLogin<LoginNamed<C, N>>, CompileError> =>
+	served<LoginNamed<C, N>>(file, name)
 
 /** A value's stem, where its refusal is reported, and whether it is a login's or a role's (roleNameOf). */
 interface Stemmed {

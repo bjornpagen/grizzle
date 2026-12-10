@@ -31,7 +31,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { served } from "#adapter/served/served.ts"
 import {
 	BYTE_ORDER_MARK,
@@ -105,9 +105,8 @@ export const aStoredTextsLiveReadersHearTheCommitThatWritesItByteForByteALeading
 						)
 						const installed = generated.installed
 						const book = notebook(installed.declared)
-						const file = served(
-							defined(generated.served.get(login), `the served file of ${login}`),
-							login
+						const file = Result.getOrThrow(
+							served(defined(generated.served.get(login), `the served file of ${login}`), login)
 						)
 						const writer = yield* substrate.session(
 							worldSession(installed.world(book.world.app), claimsOfNoFact)

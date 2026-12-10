@@ -298,11 +298,9 @@ const twinOf = (
 					)
 				)
 		const rolePrefix = database.name
-		const login = yield* Effect.try({
-			try: (): gRuntime.ServedLogin<typeof Server> =>
-				gRuntime.servedLogin<typeof config, typeof loginName>(draft.file, loginName),
-			catch: setupFailed("reading the login's served file")
-		})
+		const login: gRuntime.ServedLogin<typeof Server> = yield* gRuntime
+			.servedLogin<typeof config, typeof loginName>(draft.file, loginName)
+			.pipe(Effect.fromResult, Effect.mapError(setupFailed("reading the login's served file")))
 		const env = {
 			EOCG_GRIZZLE_MIGRATIONS: draft.migrations,
 			EOCG_GRIZZLE_PORT: String(cluster.port),

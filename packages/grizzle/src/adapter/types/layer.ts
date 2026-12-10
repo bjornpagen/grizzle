@@ -1,4 +1,4 @@
-import type { Effect, Layer, Redacted } from "effect"
+import type { Effect, Layer, Redacted, Result } from "effect"
 import type { Token } from "#adapter/db/token.ts"
 import type { CredentialError } from "#adapter/errors/credential.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
@@ -9,6 +9,7 @@ import type {
 	AnyLogin,
 	AnyRole,
 	Built,
+	CompileError,
 	Invariant,
 	LoginReadsToken,
 	LoginRole,
@@ -492,13 +493,14 @@ export type LoginNamed<C, N extends string> = Extract<ConfiguredLoginOf<C>, { re
 
 /**
  * servedLogin<C, N>(file, name), building the ServedLogin of the login C lists under the name N from its committed
- * file: the call each login's generated served module makes (`migrations/<schema>/served/<login>.ts`), the login it
- * gives looked up by its name in the configuration's type (LoginNamed), never asserted.
+ * file, or the CompileError the file is refused with: the call each login's generated served module makes
+ * (`migrations/<schema>/served/<login>.ts`), the login it gives looked up by its name in the configuration's type
+ * (LoginNamed), never asserted.
  */
 export type ServedLoginConstructor = <C, const N extends string>(
 	file: unknown,
 	name: N & ListedLogin<C, N>
-) => ServedLogin<LoginNamed<C, N>>
+) => Result.Result<ServedLogin<LoginNamed<C, N>>, CompileError>
 
 /** A name the configuration C lists a login under, or its refusal, at the name (servedLogin). */
 type ListedLogin<C, N extends string> = [LoginNamed<C, N>] extends [never]

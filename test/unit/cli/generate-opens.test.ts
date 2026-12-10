@@ -117,7 +117,7 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 					const opened = yield* servedSourcedLayer(offlineDecoders, {
 						...offlineConnection,
 						pool: clusterPool,
-						login: served<typeof pairs.login>(jsonOf(entry.text), "server")
+						login: Result.getOrThrow(served<typeof pairs.login>(jsonOf(entry.text), "server"))
 					}).pipe(Layer.build, Effect.scoped, Effect.exit)
 					assert.ok(Exit.isSuccess(opened), "the drafted served file opens the layer")
 					return

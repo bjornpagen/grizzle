@@ -2,7 +2,7 @@ import { inspect } from "node:util"
 import { type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Content } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, Path, Record as Rec, Redacted, type Scope } from "effect"
+import { Array as Arr, Effect, Path, Record as Rec, Redacted, Result, type Scope } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { applyOnSession, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
@@ -330,7 +330,7 @@ const applyFolders = (
 const decoderRoles = (files: ReadonlyMap<string, unknown>): ReadonlyArray<string> => [
 	...new Set(
 		Arr.flatMap([...files], ([name, json]) => {
-			const { decoder } = servedLogin<AnyLogin>(json, name)
+			const { decoder } = Result.getOrThrow(servedLogin<AnyLogin>(json, name))
 			return decoder.kind === "none" ? [] : [roleNameOf(decoder, { kind: "stems" })]
 		})
 	)

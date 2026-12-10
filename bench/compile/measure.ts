@@ -15,6 +15,7 @@ import {
 	Option,
 	Record as Rec,
 	Redacted,
+	Result,
 	String as Str
 } from "effect"
 import pgDriver from "pg"
@@ -250,7 +251,7 @@ const measure = Effect.fn("measure")(function* (scale: Scale) {
 	const text = yield* fs.readFileString(`${directory}/${servedPath(made.web.name)}`)
 	const [, layer] = yield* servedSourcedLayer(offlineDecoders, {
 		...offline,
-		login: served<typeof made.web>(trustedJson<unknown>(text), made.web.name),
+		login: Result.getOrThrow(served<typeof made.web>(trustedJson<unknown>(text), made.web.name)),
 		pool
 	}).pipe(Layer.build, Effect.scoped, timedEffect)
 	const times: Readonly<Record<Phase, Spent>> = {

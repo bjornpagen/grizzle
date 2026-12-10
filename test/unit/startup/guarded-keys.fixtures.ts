@@ -3,7 +3,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { int, map } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Layer, Record as Rec } from "effect"
+import { Array as Arr, Effect, FileSystem, Layer, Record as Rec, Result } from "effect"
 import { served } from "#adapter/served/served.ts"
 import { resolveConfig } from "#cli/config.ts"
 import { loadedConfig } from "#cli/installations.ts"
@@ -112,7 +112,7 @@ export const guardedSteps: ChildWork<{ readonly dir: string; readonly k: number 
 			)
 			const directory = defined(resolved.schemas[0], "the configured schema").directory
 			const text = yield* fs.readFileString(`${directory}/${servedPath("server")}`)
-			const file = served<typeof server>(trustedJson<unknown>(text), "server")
+			const file = Result.getOrThrow(served<typeof server>(trustedJson<unknown>(text), "server"))
 			const [, built] = yield* counts.sites(
 				servedSourcedLayer(offlineDecoders, {
 					...offlineConnection,

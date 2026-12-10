@@ -19,7 +19,6 @@ import { agree, exact, set } from "@bjornpagen/testing/oracle"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import { float, uuid } from "@bjornpagen/testing/values"
 import {
-	Result as Answered,
 	Array as Arr,
 	Effect,
 	Exit,
@@ -28,6 +27,7 @@ import {
 	Layer,
 	Option,
 	Record as Rec,
+	Result as Answered,
 	String as Str
 } from "effect"
 import { served } from "#adapter/served/served.ts"
@@ -250,6 +250,24 @@ const readsBack = (json: unknown): ServedFile | undefined => {
 }
 
 /**
+ * The reader's refusal of `json` (servedFile), as an application serving it meets it (served, servedLogin's builder):
+ * the same CompileError, a failed Result, never a throw.
+ */
+const servedRefusalOf = (json: unknown, what: string, printed: () => string) => {
+	const read = servedFile(json)
+	const login = served(json, "refused")
+	if (read.ok || Answered.isSuccess(login)) {
+		return assert.fail(`${what} is refused by the reader and by served alike\n${printed()}`)
+	}
+	assert.deepEqual(
+		login.failure,
+		read.error,
+		`${what} is served's refusal as the reader's\n${printed()}`
+	)
+	return read
+}
+
+/**
  * The reader's refusal of `json`, a served file's JSON value it must not read (see the header), as a malformed served
  * file: where in the file it refused.
  */
@@ -259,7 +277,7 @@ const unreadAt = (
 	printed: () => string
 ): ReadonlyArray<string | number> => {
 	const refusal = refused(
-		servedFile(json),
+		servedRefusalOf(json, what, printed),
 		"MalformedArtifact",
 		`${what} does not read back\n${printed()}`
 	).reason
@@ -284,7 +302,10 @@ const formatRefusalOf = (
 	recorded: RecordedFormat
 	expected: string
 }> => {
-	const reason = failed(servedFile(json), `${what} does not read back\n${printed()}`).reason
+	const reason = failed(
+		servedRefusalOf(json, what, printed),
+		`${what} does not read back\n${printed()}`
+	).reason
 	if (reason._tag !== "ArtifactFormat" || reason.artifact !== "served") {
 		return assert.fail(
 			`${what} is refused as a served file of another format, not ${reason._tag}\n${printed()}`
@@ -320,7 +341,7 @@ const hostReads = (dir: ScratchDir, file: ServedFile, text: TextChunks, printed:
 		const path = `${dir}/${file.login}.json`
 		yield* fs.writeFileString(path, joined(text))
 		const bytes = yield* fs.readFileString(path)
-		const login = served(trustedJson<unknown>(bytes), file.login)
+		const login = Answered.getOrThrow(served(trustedJson<unknown>(bytes), file.login))
 		yield* agree(
 			[
 				["the file's roles", Arr.map(file.roles, (role) => role.name)],

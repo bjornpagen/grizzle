@@ -264,7 +264,7 @@ export const nameCase = (n: Names, c: Case<NameFeature>) =>
 		if (Result.isFailure(compiled)) {
 			return assert.fail(`the login compiles: ${Formatter.format(compiled.failure)}`)
 		}
-		const servedDesk = served<typeof desk>(compiled.success.json, desk.name)
+		const servedDesk = Result.getOrThrow(served<typeof desk>(compiled.success.json, desk.name))
 		const decoder = servedDesk.decoder
 		assert.equal(
 			decoder.kind === "decoderLogin",

@@ -31,6 +31,8 @@
  * - A member dropped: one member of the file's JSON value, drawn among all of them, left out; the file read back differs from the
  *   one written, or the reader refuses it: a member the encoder drops is never one the decoder makes up, and no form
  *   the reader cannot read throws.
+ * - Each refusal, as an application serving the file meets it: served (servedLogin's builder) answers the reader's
+ *   CompileError as a failed Result, never a throw.
  * - A host's read: the file's bytes, written to disk, read back and parsed, as an application reads its committed file;
  *   served (adapter/served/served.ts served), which names the file's roles, its login's role read (roleNameOf), and the
  *   layer over it built with no database (DbLayer.make), which loads it (served/load.ts loadServed).
@@ -112,6 +114,13 @@ export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMem
 				original: '\t\tfileRoles(read["roles"])\n',
 				replacement: "",
 				why: "A file of no role, or holding one role twice, is read as a login's: the layer refuses the first as another login's file, and served dies on the second."
+			},
+			{
+				file: "packages/grizzle/src/adapter/served/served.ts",
+				original: "\tResult.map(toResult(servedFile(file)), (read) => servedOf<L>(read, name))",
+				replacement:
+					"\tResult.succeed(servedOf<L>(Result.getOrThrow(toResult(servedFile(file))), name))",
+				why: "served throws the reader's refusal, as servedLogin threw before it answered a Result: an application reading a served file at run time catches a throw where its type says it gets the CompileError."
 			},
 			{
 				file: "packages/engine/src/core/formatted.ts",

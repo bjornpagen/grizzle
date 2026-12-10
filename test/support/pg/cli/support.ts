@@ -12,7 +12,7 @@ import {
 	Path,
 	type PlatformError,
 	Redacted,
-	type Result,
+	Result,
 	type Scope,
 	Stream
 } from "effect"
@@ -582,7 +582,7 @@ export const servedAt = <L extends AnyLogin>(
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const text = yield* fs.readFileString(`${directory}/${servedPath(login.name)}`)
-		return served<L>(trustedJson<unknown>(text), login.name)
+		return Result.getOrThrow(served<L>(trustedJson<unknown>(text), login.name))
 	})
 
 /**

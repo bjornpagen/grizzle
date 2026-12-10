@@ -420,7 +420,7 @@ const unheldServed = (
 		(drafted) =>
 			Option.match(Option.fromUndefinedOr(drafted.served.get(login.name)), {
 				onNone: () => missing(`served file of the unheld login ${login.name}`),
-				onSome: (json) => Effect.succeed(served<BuiltLogin>(json, login.name))
+				onSome: (json) => Effect.fromResult(served<BuiltLogin>(json, login.name))
 			})
 	)
 
