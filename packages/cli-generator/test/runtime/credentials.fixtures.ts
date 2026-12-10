@@ -320,6 +320,14 @@ export const worlds = {
 	unreadableFile: fileRefusedBy({ kind: "unreadable" }),
 	notUtf8File: fileRefusedBy({ kind: "notUtf8" }),
 	noRequirement: map(world, (drawn): World => ({ ...drawn, requirement: [] })),
+	unreadAfterMissing: map(world, (drawn): World => ({
+		...drawn,
+		requirement: [["bearerAuth", "apiKey"], ["basicAuth"]],
+		sources: [
+			["apiKey", { env: Option.none(), file: Option.some({ kind: "unreadable" }) }],
+			["basicAuth", { env: Option.some("user:pa55"), file: Option.none() }]
+		]
+	})),
 	skippedAlternative: map(world, (drawn): World => ({
 		...drawn,
 		requirement: [["apiKey", "bearerAuth"], ["basicAuth"]],
@@ -523,6 +531,7 @@ export const expectedChoice = (drawn: World): Chosen => {
 export type ChoiceFeature =
 	| "the first qualifying alternative"
 	| "an alternative not all configured skipped"
+	| "a scheme after an unset one left unread"
 	| "an AND alternative"
 	| "anonymous allowed"
 	| "no requirement, anonymous"
@@ -552,6 +561,13 @@ export const choiceFeatures = (drawn: World): ReadonlyArray<ChoiceFeature> => {
 	const credentialed = Arr.filter(drawn.requirement, (alt) => alt.length > 0)
 	const given = new Map(drawn.sources)
 	const message = outcome.kind === "usage" ? outcome.message : ""
+	const sourcesOf = (scheme: string): Option.Option<Sources> =>
+		isScheme(scheme) ? Option.fromNullishOr(given.get(scheme)) : Option.none()
+	const unset = (scheme: string): boolean =>
+		!Option.exists(
+			sourcesOf(scheme),
+			(sources) => Option.isSome(sources.file) || Option.exists(sources.env, (text) => text !== "")
+		)
 	const chosenSources = Arr.flatMap(credentials, ([scheme]) =>
 		isScheme(scheme) ? Option.toArray(Option.fromNullishOr(given.get(scheme))) : []
 	)
@@ -570,6 +586,19 @@ export const choiceFeatures = (drawn: World): ReadonlyArray<ChoiceFeature> => {
 						!Arr.every(first, (scheme) => Arr.some(credentials, ([name]) => name === scheme))
 				),
 			"an alternative not all configured skipped"
+		],
+		[
+			Arr.some(credentialed, (alt) =>
+				Arr.some(
+					alt,
+					(scheme, index) =>
+						unset(scheme) &&
+						Arr.some(Arr.drop(alt, index + 1), (later) =>
+							Option.exists(sourcesOf(later), (sources) => Option.isSome(sources.file))
+						)
+				)
+			),
+			"a scheme after an unset one left unread"
 		],
 		[credentials.length > 1, "an AND alternative"],
 		[outcome.kind === "credentials" && credentials.length === 0, "anonymous allowed"],

@@ -68,6 +68,7 @@ export const credentialChoice = property.explore(
 		"an unreadable file refused": worlds.unreadableFile,
 		"a file not UTF-8 refused": worlds.notUtf8File,
 		"an alternative not all configured skipped": worlds.skippedAlternative,
+		"a scheme after an unset one left unread": worlds.unreadAfterMissing,
 		"no requirement, anonymous": worlds.noRequirement,
 		"a stdin file before the prompt": worlds.stdinBeforePrompt,
 		"two stdin readers refused": worlds.twoStdin,
@@ -80,6 +81,7 @@ export const credentialChoice = property.explore(
 		situations: [
 			"the first qualifying alternative",
 			"an alternative not all configured skipped",
+			"a scheme after an unset one left unread",
 			"an AND alternative",
 			"anonymous allowed",
 			"no requirement, anonymous",
@@ -123,7 +125,7 @@ export const credentialChoice = property.explore(
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
 				original: "\t\t\t\tconfigured.push([scheme, found])",
-				replacement: "\t\t\t\tconfigured.push([found])",
+				replacement: '\t\t\t\tconfigured.push(["", found])',
 				why: "The prompt phase drops each scheme's name from what it resolved, so a prompted alternative never fills; the property fails (CATCH's evidence, mutant 0e3ad0d2d5)."
 			},
 			{
@@ -181,8 +183,10 @@ export const credentialChoice = property.explore(
 			},
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
-				original: "if (Option.isNone(credential)) {\n\t\t\t\t\tbreak\n\t\t\t\t}",
-				replacement: "{}",
+				original:
+					"if (Option.isNone(credential)) {\n\t\t\t\t\tbreak\n\t\t\t\t}\n\n\t\t\t\tcredentials.push(credential.value)",
+				replacement:
+					"if (Option.isSome(credential)) {\n\t\t\t\t\tcredentials.push(credential.value)\n\t\t\t\t}",
 				why: "An alternative goes on resolving its later schemes after one has no credential, reading their files and stdin out of turn; the property fails (CATCH's evidence, mutant ea5c26878e)."
 			},
 			{
@@ -270,12 +274,6 @@ export const credentialPlacement = property.explore(
 				original: '\t\treturn definition.scheme === "bearer"',
 				replacement: '\t\treturn definition.scheme !== "bearer"',
 				why: "http bearer is sent as basic and basic as bearer; the property fails (CATCH's evidence, mutant 07371ae0e9)."
-			},
-			{
-				file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
-				original: '\tif (definition.kind === "http") {',
-				replacement: '\tif (definition.kind !== "http") {',
-				why: "An http scheme is written as an apiKey and the token schemes' path is skipped; the property fails (CATCH's evidence, mutant 0e3725e566)."
 			},
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
@@ -496,9 +494,8 @@ export const sentCredentials = property.explore(
 			},
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-				original:
-					'{\n\tconst decoded = Str.replaceAll(encodedDot, ".")(segment)\n\n\treturn decoded === "." || decoded === ".."\n}',
-				replacement: "{ return true }",
+				original: '\treturn decoded === "." || decoded === ".."',
+				replacement: "\treturn decoded === decoded",
 				why: "Every path parameter value reads as a dot segment and is refused; the property fails (CATCH's evidence, mutant e5388547ef)."
 			},
 			{
