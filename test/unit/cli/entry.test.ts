@@ -189,6 +189,12 @@ export const aCommandOverTheCommittedFilesAloneLoadsNoneOfTheCompilerAndNeverImp
 		kept: [],
 		kills: [
 			{
+				file: ".fallowrc.json",
+				original: "files-check,migrate,names",
+				replacement: "files-check,locks,migrate,names",
+				why: "A committed zone names a module no command over the committed files loads, the lock report of the public locks entry (cli/locks.ts), as 765833e3 placed it: the zone claims what the commands load, and they load less."
+			},
+			{
 				file: "packages/grizzle/src/cli/refusals.ts",
 				original: 'import { formatRefusal, servedFileFix } from "#compiler/plan/migrate.ts"',
 				replacement: 'import { formatRefusal, servedFileFix } from "#compiler/plan/common.ts"',

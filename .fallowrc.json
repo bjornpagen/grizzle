@@ -239,7 +239,7 @@
 			{
 				"name": "committed-cli",
 				"patterns": [
-					"packages/grizzle/src/cli/{args,committed,config,connection,errors,files,files-check,locks,migrate,names,phases,refusals,renames,report,usage}.ts"
+					"packages/grizzle/src/cli/{args,committed,config,connection,errors,files,files-check,migrate,names,phases,refusals,renames,report,usage}.ts"
 				]
 			},
 			{
@@ -253,11 +253,11 @@
 			{
 				// @bjornpagen/grizzle/deploy: the commands over the committed files as Effects (cli/migrate.ts), and
 				// @bjornpagen/grizzle/locks: the lock demand a migrations directory states, read by the commands' one reading of it
-				// (cli/locks.ts), and the lock table's law (adapter/migrate/locks.ts). Each loads what those commands load and no
-				// more: its rule is committed-cli's, and committed-cli by value, so it loads no schema and no compiler, as the bin
-				// running them does not.
+				// (cli/locks.ts, this entry's own, which no command loads, so no committed zone names it), and the lock table's law
+				// (adapter/migrate/locks.ts). Each loads what those commands load and no more: its rule is committed-cli's, and
+				// committed-cli by value, so it loads no schema and no compiler, as the bin running them does not.
 				"name": "deploy-entry",
-				"patterns": ["packages/grizzle/src/{deploy,locks}.ts"]
+				"patterns": ["packages/grizzle/src/{deploy,locks}.ts", "packages/grizzle/src/cli/locks.ts"]
 			},
 			{
 				// What generate and check load beyond the commands over the committed files (committed-install): drafting and
