@@ -220,9 +220,8 @@ export const expectedOf = (uniques: Uniques, form: Form): Choice => {
 		case "own fact after S's step":
 			return { target: "updateFrom", reason: "existingKeys" }
 		case "enumerated":
-			return { target: "onConflictDoUpdate", reason: "enumerated" }
 		case "enumerated after an insert in an earlier stratum":
-			return { target: "deleteThenInsert", reason: "netting" }
+			return { target: "onConflictDoUpdate", reason: "enumerated" }
 	}
 }
 

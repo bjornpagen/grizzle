@@ -16,9 +16,8 @@
  *   R's step reading R at the key its region fixes to the parameters, under a filter fixing R's key to them with each
  *   row found at the parameters, or at the columns S's step bound before it, the key each row carries being a stored
  *   fact of R's (write/put/proof.ts existingKeysProofOver).
- * - An enumerated put is an ON CONFLICT DO UPDATE (enumerated), unless another stratum writes R too: the netting of its
- *   strata needs every fact the put displaces, whose old version ON CONFLICT DO UPDATE never returns, so the put is the
- *   pair (netting).
+ * - An enumerated put is an ON CONFLICT DO UPDATE (enumerated), alone or after an insert into R in an earlier stratum:
+ *   it returns every occupant it displaces (RETURNING old), which the netting of the strata reads.
  *
  * And what its statement reads its input as: an enumerated put's facts are distinct and unique at R's key by the codec's
  * normalization, and a put of R's own facts is unique at R's key by the key its member proves, so neither statement
@@ -56,7 +55,6 @@ export const aPutsStatementIsTheOneItsRelationsUniqueObjectsAndItsStratumsOtherA
 		situations: [
 			"uniqueSplit (candidateKey)",
 			"deleteThenInsert (unproved)",
-			"deleteThenInsert (netting)",
 			"updateFrom (existingKeys)",
 			"onConflictDoUpdate (enumerated)"
 		] satisfies ReadonlyArray<Reached<ChoiceFeature>>,
@@ -124,13 +122,6 @@ export const aPutsStatementIsTheOneItsRelationsUniqueObjectsAndItsStratumsOtherA
 				replacement:
 					"\t\t\t\t\t\t\t\t!existingKeysProof(\n\t\t\t\t\t\t\t\t\treads.node,\n\t\t\t\t\t\t\t\t\trelation,\n\t\t\t\t\t\t\t\t\t[]\n",
 				why: "The existing-keys proof asked of the key alone: a put of R's own facts with d set to 1 is an UPDATE ... FROM, which can move a value of key(d) from one fact to another and raise 23505 on a lawful final state."
-			},
-			{
-				file: "packages/engine/src/write/put/choose.ts",
-				original:
-					'\t\t\t\t\t\t: severalStrata(action.relation)\n\t\t\t\t\t\t\t? "netting"\n\t\t\t\t\t\t\t: undefined',
-				replacement: "\t\t\t\t\t\t: undefined",
-				why: "A put of a relation another stratum writes is no longer the pair for its netting (write/put/choose.ts noOldVersion)."
 			},
 			{
 				file: "packages/engine/src/write/put/proof.ts",

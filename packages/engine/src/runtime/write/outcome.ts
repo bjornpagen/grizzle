@@ -123,8 +123,8 @@ type ChangesConverter = (row: ReadonlyArray<OutputText>) => ReadonlyArray<RowCha
 
 /**
  * The changes of one write statement's rows, converted as its StatementSpec converts them, by its result: an insert's rows are facts its action made present, a deletion's facts made
- * absent; an upsert's rows are a put's facts, an update's each a put's fact and the occupant it displaced, from its
- * result's `old` column on. A refusal is never a row: the statement that detects it raises it, and the runtime
+ * absent; an update's rows are each a put's fact and the occupant it displaced, from its result's `old` column on, and
+ * an upsert's the same where its held marker says its key was held before it, a put's fact alone where it inserted. A refusal is never a row: the statement that detects it raises it, and the runtime
  * classifies the error. A result descriptor records its columns, so its text rows convert without reading SQL, each
  * field through its exact codec (codec/row.ts tupleConverter), trusting PostgreSQL's output text, a closed id's and a
  * set's by the installation's codes.
@@ -141,8 +141,20 @@ const changesConverter = (result: WriteStepResult, codes: Codebook): ChangesConv
 			const tag = removedTag(result)
 			return (row) => [{ tag, fact: factOf(fields, convert(row), 0) }]
 		}
-		case "upsert":
-			return (row) => [{ tag: "put", fact: factOf(fields, convert(row), 0) }]
+		case "upsert": {
+			/** The held marker and the new fact lead each row, the old fact follows (put/statement.ts UpsertResult): an
+			 * inserted row's old columns are no fact's, so only a held row's are converted. */
+			const lead = fields.length + 1
+			const fresh = tupleConverter(result.columns.slice(0, lead), codes)
+			const old = tupleConverter(result.columns.slice(lead), codes)
+			return (row): ReadonlyArray<RowChange> => {
+				const values = fresh(row.slice(0, lead))
+				const put: RowChange = { tag: "put", fact: factOf(fields, values, 1) }
+				return values[0] === true
+					? [{ tag: "displaced", fact: factOf(fields, old(row.slice(lead)), 0) }, put]
+					: [put]
+			}
+		}
 		case "update": {
 			/** The old fact follows the new one in each row (put/statement.ts UpdateResult). */
 			const old = fields.length

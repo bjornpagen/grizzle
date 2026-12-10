@@ -193,7 +193,8 @@ type ImageReach = "always" | "underIsTrue" | "never"
  * RETURNING's row images, each where `images` says. UPDATE reaches both always; DELETE old; MERGE old unless it inserts
  * and new unless it deletes; INSERT new, and old under IS TRUE where its ON CONFLICT DO SELECT or DO UPDATE returns the
  * stored row it meets (`meetsStoredRow`), whose old is that row and is NULL on a row it inserted (PostgreSQL 19
- * INSERT's RETURNING; write/insert/protocol.ts's met marker).
+ * INSERT's RETURNING; write/insert/protocol.ts's met marker, write/put/statement.ts's held marker), and so in any
+ * argument of a COALESCE but its last, which absorbs the NULL (an upsert's old fact, its new one where it inserted).
  */
 type QueryScope =
 	| { readonly kind: "plain" }
@@ -812,9 +813,19 @@ class StatementAuditor {
 				return
 			case "greatest":
 			case "least":
-			case "coalesce":
-				this.exprs(e.args, ctx, "args")
+			case "coalesce": {
+				/** Every argument but the last is absorbed where NULL, so a row image is in reach there as under IS TRUE;
+				 * the last is the value wherever the others are NULL. */
+				const last = e.args.length - 1
+				this.at("args", () => {
+					for (const [i, arg] of e.args.entries()) {
+						this.at(i, () => {
+							this.expr(arg, i === last ? ctx : underIsTrue(ctx))
+						})
+					}
+				})
 				return
+			}
 			case "domainValue":
 				if (ctx.mode !== "domain") {
 					this.report("context", "VALUE outside a domain CHECK")

@@ -6,6 +6,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
 import { factNe, typedEq } from "#compiler/ir/compare.ts"
 import { changesThrough } from "#compiler/ir/copies.ts"
@@ -13,8 +14,11 @@ import { type ColumnKey, fieldColumnKey, fieldNames, type LawField } from "#comp
 import type { Needs } from "#compiler/ir/needs.ts"
 import type { StatementRole } from "#compiler/ir/products.ts"
 import type { KeySet, Heading } from "#compiler/ir/rel.ts"
+import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
+import { resultCast, textItself } from "#compiler/lower/delivery.ts"
 import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
+import { plainType } from "#compiler/scalar/native.ts"
 import type {
 	Assignment,
 	Cte,
@@ -34,6 +38,7 @@ import {
 	cte,
 	cteRef,
 	cteRefAs,
+	firstNonNull,
 	join,
 	lit,
 	provedCore,
@@ -71,8 +76,8 @@ import {
 	keyFirst,
 	keyOrderedSource,
 	requestedValue,
-	returnedColumn,
 	type ReturnedColumn,
+	returnedColumn,
 	returnedRows,
 	type Returning,
 	ownBuild,
@@ -91,12 +96,15 @@ import { type RefusalArm, refusalGuard, refusalRank } from "#compiler/write/refu
  * input and a unique object's refusal raise. */
 export type PutResult = UpsertResult | UpdateResult
 
-/** An upsert's rows: each a fact it made present, inserted or updated. */
+/** An upsert's rows: each a fact it made present, inserted or updated, and the occupant an update displaced. Position 0
+ * is whether the row's key was held before the statement (its OLD key equal to its NEW one), then the new fact,
+ * positions 1 to fields.length, then the old one, positions fields.length + 1 to 2 * fields.length, each key first;
+ * an inserted row's old fact is the empty text in every column, read nowhere. */
 export type UpsertResult = {
 	readonly kind: "upsert"
 	readonly relation: StoredRelationName
 	readonly columns: Heading
-	/** The complete fact, positions 0 to fields.length - 1, key first. */
+	/** The complete fact's fields, key first. */
 	readonly fields: ReadonlyArray<string>
 	readonly key: KeySet
 	/**
@@ -137,11 +145,14 @@ export type UpdateResult = {
  *     "r2" AS (INSERT INTO "s"."t" AS "r3" (k..., p...) SELECT ... FROM "r1" ORDER BY k...
  *              ON CONFLICT (k...) DO UPDATE SET "p" = EXCLUDED."p", ...
  *                WHERE ("r3"."p", ...) <> (EXCLUDED."p", ...)
- *              RETURNING "r3"."k" AS ..., "r3"."p" AS ...)
- *     SELECT "r2".…::text ... FROM "r2"
+ *              RETURNING (old."k" = new."k") IS TRUE AS ..., new."k" AS ..., new."p" AS ...,
+ *                COALESCE(old."k", new."k") AS ..., COALESCE(old."p", new."p") AS ...)
+ *     SELECT "r2".…::text ..., CASE WHEN <held> THEN "r2".<old>::text ELSE '' END ... FROM "r2"
  *
- *   Every returned row is a fact the put made present: inserted, or updated because its payload differed. An occupant
- *   equal to its member satisfies neither and returns nothing, so an identical put is unchanged.
+ *   Every returned row is a fact the put made present: inserted, or updated because its payload differed, beside the
+ *   occupant an update displaced, OLD, and whether its key was held, which OLD's key says: NULL on an inserted row,
+ *   so an inserted row's old columns are the empty text, read nowhere. An occupant equal to its member satisfies
+ *   neither and returns nothing, so an identical put is unchanged.
  *
  * - UPDATE ... FROM, a described put proved to read only existing keys. The member is the
  *   input CTE, read through SELECT DISTINCT and gated by the same-key check of the insert protocol, because an UPDATE
@@ -174,10 +185,10 @@ interface PutOf<R extends PutResult, S extends Returning, T extends StatementTex
 	readonly returning: S
 }
 
-/** An upsert: its rows the facts it made present. */
+/** An upsert: its rows the facts it made present and the occupants it displaced. */
 export type UpsertStatement<T extends StatementText = UnprintedSql> = PutOf<
 	UpsertResult,
-	Extract<Returning, { readonly kind: "added" }>,
+	Extract<Returning, { readonly kind: "both" }>,
 	T
 >
 
@@ -399,7 +410,23 @@ const putReach = (
 		)
 	)
 
-/** INSERT ... ON CONFLICT (pk) DO UPDATE SET payload = EXCLUDED.payload WHERE (t.payload) <> (EXCLUDED.payload). */
+/** A returned column of the occupant a row updated (UpsertResult): its result text where `held`, the row's key held
+ * before the statement, else the empty text, which the outcome never reads, so an inserted row sends no fact twice. */
+const heldColumn = (held: Expr, expr: Expr, type: ScalarType, alias: string): ReturnedColumn => {
+	const returned = returnedColumn(expr, type, alias)
+	return {
+		expr: {
+			kind: "case",
+			whens: [{ when: held, result: resultCast(returned.expr, returned.delivered.casts) }],
+			else: lit.text("", types.text)
+		},
+		delivered: textItself,
+		alias
+	}
+}
+
+/** INSERT ... ON CONFLICT (pk) DO UPDATE SET payload = EXCLUDED.payload WHERE (t.payload) <> (EXCLUDED.payload)
+ * RETURNING the held marker, new.<f> and old.<f>. */
 export const buildUpsert = <T extends StatementText>(
 	w: StatementWriting<T>,
 	spec: UpsertSpec
@@ -410,6 +437,23 @@ export const buildUpsert = <T extends StatementText>(
 		const head = putHead(w, spec, at)
 		const { all, written, pk, payload, r1, r2, r3, inCol, ctes, column } = head
 		const returned = fieldColumns(all, () => w.cx.supply.column(internal("returned column")))
+		/** The occupant each row updated, OLD, which is all NULL on a row the INSERT inserted, there its NEW, so no
+		 * returned column is NULL; the held marker tells the two apart. */
+		const old = fieldColumns(all, () => w.cx.supply.column(internal("old column")))
+		/** Whether the row's key was held before the statement: `old.k = new.k` over the arbiter key's first field, which
+		 * no key leaves NULL and DO UPDATE never sets, NULL on an inserted row and true on an updated one, so presence is
+		 * read from the key alone. */
+		const cH = w.cx.supply.column(internal("held marker"))
+		const [firstKey] = pk
+		const held: Expr = {
+			kind: "isTrue",
+			expr: typedEq(
+				firstKey.type,
+				{ kind: "returning", side: "old", column: column(firstKey) },
+				{ kind: "returning", side: "new", column: column(firstKey) },
+				w.names
+			)
+		}
 		/** The unique probe over the insert arm, after every other name: the input is enumerated, so
 		 * the host refused a pair within it at every object whose pairs are the host's. */
 		const probe = buildProbe(w, {
@@ -470,25 +514,48 @@ export const buildUpsert = <T extends StatementText>(
 					region: { kind: "rows", of: `the put's rows of ${relation.name} at its input's keys` }
 				}
 			},
-			returning: returned.pairs.map((p) => targetAs(col(r3, column(p.field)), p.column))
+			returning: [
+				targetAs(held, cH),
+				...returned.pairs.map((p) =>
+					targetAs({ kind: "returning", side: "new", column: column(p.field) }, p.column)
+				),
+				...old.pairs.map((p) =>
+					targetAs(
+						firstNonNull([
+							{ kind: "returning", side: "old", column: column(p.field) },
+							{ kind: "returning", side: "new", column: column(p.field) }
+						]),
+						p.column
+					)
+				)
+			]
 		}
 		ctes.push(cte(r2, insert))
-		const columns = factHeading(all)
 		const result: UpsertResult = {
 			kind: "upsert",
 			relation: relation.name,
-			columns,
+			columns: [
+				{ name: grizzleFieldName("held"), type: plainType("bool") },
+				...factHeading(all),
+				...factHeading(all)
+			],
 			fields: fieldNames(all),
 			key: fieldNames(pk),
 			unseen: unseenAt(spec.relation.uniques)
 		}
 		const returning: UpsertStatement["returning"] = {
 			cte: r2,
-			kind: "added",
-			added: { columns: returned, conditions: [] }
+			kind: "both",
+			added: { columns: returned, conditions: [] },
+			removed: { columns: old, conditions: [col(r2, cH)] }
 		}
-		const text = (alias: string) =>
-			returned.pairs.map((p) => returnedColumn(col(alias, p.column), p.field.type, p.column))
+		const text = (alias: string) => [
+			returnedColumn(col(alias, cH), plainType("bool"), cH),
+			...returned.pairs.map((p) => returnedColumn(col(alias, p.column), p.field.type, p.column)),
+			...old.pairs.map((p) =>
+				heldColumn(col(alias, cH), col(alias, p.column), p.field.type, p.column)
+			)
+		]
 		if (probe === undefined || cU === undefined) {
 			return {
 				ast: {
@@ -507,7 +574,9 @@ export const buildUpsert = <T extends StatementText>(
 			provedCore(
 				"keyed",
 				[
+					targetAs(col(r2, cH), cH),
 					...returned.columns.map((c) => targetAs(col(r2, c), c)),
+					...old.columns.map((c) => targetAs(col(r2, c), c)),
 					targetAs(lit.int(0, types.integer), cU)
 				],
 				[cteRef(r2)],
@@ -515,7 +584,12 @@ export const buildUpsert = <T extends StatementText>(
 			),
 			provedCore(
 				"keyed",
-				[...all.map((f) => target(probe.refusalValue(f))), target(probe.object)],
+				[
+					target(lit.bool(false)),
+					...all.map((f) => target(probe.refusalValue(f))),
+					...all.map((f) => target(probe.refusalValue(f))),
+					target(probe.object)
+				],
 				[cteRef(probe.refusal)],
 				undefined
 			)

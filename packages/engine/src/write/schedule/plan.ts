@@ -1274,20 +1274,20 @@ interface ReadBackPlacement {
 }
 
 /** The sides of its relation's delta a write's statement makes, by the rows it returns (runtime/write/outcome.ts
- * changesConverter): an insertion's, a put's insert half's and an upsert's the facts they made present, an insertion's
- * also the stored facts it met (insert/protocol.ts writesMet), a deletion's and a put's displacing
- * deletion's those they made absent, an update's the facts made present and absent. */
+ * changesConverter): an insertion's and a put's insert half's the facts they made present, an insertion's also the
+ * stored facts it met (insert/protocol.ts writesMet), a deletion's and a put's displacing deletion's those they made
+ * absent, an update's and an upsert's the facts made present and the occupants they displaced. */
 const opSides = (write: PlannedWrite): ReadonlyArray<DeltaSide> => {
 	switch (write.op) {
 		case "insert":
 			return ["added", "met"]
 		case "putInsert":
-		case "upsert":
 			return ["added"]
 		case "exactDelete":
 		case "anchoredDelete":
 		case "displace":
 			return ["removed"]
+		case "upsert":
 		case "updateFrom":
 		case "replace":
 			return ["added", "removed"]

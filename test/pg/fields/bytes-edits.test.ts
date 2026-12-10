@@ -9,8 +9,8 @@
  * existing key, whose UPDATE returns the row's old fact beside its new one, so a value one byte off its old one is
  * netted by its digest alone.
  *
- * Oracle: a model of the relations' rows, which counts each put whose value differs from the stored one and each exact
- * delete of a stored fact, refuses two facts at one key one byte apart, and holds every row each ChangeSet leaves.
+ * Oracle: a model of the relations' rows, which counts each put at a key no row held added, each put whose value differs
+ * from the stored one put, and each exact delete of a stored fact deleted, refuses two facts at one key one byte apart, and holds every row each ChangeSet leaves.
  *
  * Each ChangeSet is a member of the full world's served workload, its call's facts keyed by op and relation.
  *
@@ -148,9 +148,15 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 							)
 							return
 						}
-						const put = Arr.filter(d.edits, (e) => e.kind === "put" && e.as !== "same").length
+						/** A put at a key no row held counts added, one that changes a held row's value counts put
+						 * (runtime/write/net.ts countOf). */
+						const added = Arr.filter(d.edits, (e) => e.kind === "put" && e.as === "new").length
+						const put = Arr.filter(
+							d.edits,
+							(e) => e.kind === "put" && e.as !== "same" && e.as !== "new"
+						).length
 						const deleted = Arr.filter(d.edits, (e) => e.kind === "delete" && e.exact).length
-						if (put + deleted === 0) {
+						if (added + put + deleted === 0) {
 							assert.equal(outcome._tag, "unchanged", "no edit changes a row")
 						} else {
 							if (outcome._tag !== "accepted") {
@@ -162,7 +168,7 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 							)
 							assert.deepEqual(
 								{ added: counts.added, deleted: counts.deleted, put: counts.put },
-								{ added: 0n, deleted: BigInt(deleted), put: BigInt(put) },
+								{ added: BigInt(added), deleted: BigInt(deleted), put: BigInt(put) },
 								"the counts net each row by its value's digest"
 							)
 						}

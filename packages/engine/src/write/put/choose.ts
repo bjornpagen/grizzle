@@ -21,15 +21,7 @@ import { inPlaceOf, movingFields, payloadOf } from "#compiler/write/frontend/tar
 import { existingKeysProofOver } from "#compiler/write/put/proof.ts"
 
 /** Why a put is the DELETE-then-insert pair (see `choosePutTargets`). */
-type PairReason =
-	| "entry"
-	| "immutable"
-	| "pureSet"
-	| "removedRead"
-	| "netting"
-	| "candidateKey"
-	| "rangeKey"
-	| "unproved"
+type PairReason = "entry" | "immutable" | "pureSet" | "candidateKey" | "rangeKey" | "unproved"
 
 /** What an update in place may assume of its relation, proved where its choice is made: the payload its UPDATE sets,
  * every field outside the primary key, at least one (the relation is no pure set). */
@@ -185,13 +177,6 @@ export interface ChosenTargets {
  *   sets a head field the role holds no UPDATE on: a key field or a claim-fixed one (schema/entry.ts HeadStanding);
  * - its relation is immutable, the pinned default: no role holds UPDATE there;
  * - its relation is a mutable pure set, which has no payload for an update to set;
- * - a read-back names delta.removed of its relation and the put would be an ON CONFLICT DO UPDATE, whose inserted rows
- *   have no old version;
- * - another stratum of the ChangeSet also writes its relation and the put would be an ON CONFLICT DO UPDATE. Deltas and
- *   counts are netted across strata by fact identity: a fact one stratum adds and a later put displaces cancels, and so
- *   does a displaced fact a later stratum restores, so the netting needs every fact a put displaced, and an ON CONFLICT
- *   DO UPDATE returns no old version of a row it updates. UPDATE ... FROM
- *   returns it (RETURNING old) and stays admissible;
  * - its relation carries a non-deferrable UNIQUE constraint or index with a field outside the primary key, and the put
  *   would be updated in place: a declared candidate key, a key over a selected side, or a WITHOUT OVERLAPS or temporal
  *   uniqueness. Such an object is checked at
@@ -235,19 +220,10 @@ export interface ChosenTargets {
 export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 	const { ir } = frontend
 	const existingKeysProof = existingKeysProofOver(frontend)
-	const removedOf = new Set(
-		frontend.deltas.flatMap((d) =>
-			d.kind !== "relation" || !d.sides.has("removed") ? [] : [d.relation.name]
-		)
-	)
 	/** The relations a read-back reads a delta of, either side, whose put is no split (uniqueSplit). */
 	const deltaRead = new Set(
 		frontend.deltas.flatMap((d) => (d.kind === "relation" ? [d.relation.name] : []))
 	)
-	const writtenIn = ir.strata.map((stratum) => new Set(stratum.actions.map((a) => a.relation)))
-	/** Whether the actions of more than one stratum write the relation. */
-	const severalStrata = (relation: StoredRelationName): boolean =>
-		writtenIn.filter((written) => written.has(relation)).length > 1
 	const strata = strataAt(ir.strata).map(([s, stratum]): ChosenStratum =>
 		Object.freeze({
 			outside: stratum.outside,
@@ -326,12 +302,6 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 					}
 					const inPlace: InPlace = Object.freeze({ payload: payload.fields })
 					const primary = relation.uniques.arbiter
-					/** The form that returns no old version of an updated row: ON CONFLICT DO UPDATE. */
-					const noOldVersion: "removedRead" | "netting" | undefined = removedOf.has(action.relation)
-						? "removedRead"
-						: severalStrata(action.relation)
-							? "netting"
-							: undefined
 					const moved = movedOf(inPlace.payload)
 					if (isNonEmpty(moved)) {
 						return primary.kind === "key" && !deltaRead.has(action.relation)
@@ -339,18 +309,16 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 							: pair("candidateKey")
 					}
 					if (reads.kind === "slot") {
-						return noOldVersion !== undefined
-							? pair(noOldVersion)
-							: primary.kind === "key"
-								? chosen({
-										...place,
-										target: "onConflictDoUpdate",
-										reason: "enumerated",
-										inPlace,
-										arbiter: primary,
-										slot: reads.slot
-									})
-								: pair("rangeKey")
+						return primary.kind === "key"
+							? chosen({
+									...place,
+									target: "onConflictDoUpdate",
+									reason: "enumerated",
+									inPlace,
+									arbiter: primary,
+									slot: reads.slot
+								})
+							: pair("rangeKey")
 					}
 					if (
 						deletions.length === 0 &&

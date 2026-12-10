@@ -23,8 +23,8 @@ import { checking } from "#test/support/policy.ts"
  *   UPDATE ... FROM, a put of a relation parameter beside the deletion of M's other facts in its scope the scope's
  *   deletion and the put's pair; and an
  *   insert's repeat and an exact deletion compare a stored fact with the one written;
- * - I, mutable, keyed by k, whose put reads back the facts it removed, so it is the DELETE-then-insert pair
- *   (write/put/choose.ts removedRead), its deletion displacing a fact that differs;
+ * - I, mutable, keyed by k, whose enumerated put reads back the facts it removed, the occupants its ON CONFLICT DO
+ *   UPDATE displaced (RETURNING old), each a fact that differs;
  * - K, mutable, keyed by its float x.
  *
  * M sits in the unit of its g, its scope, so the scope's deletion holds the rows it reads, I in the unit of its k, and K

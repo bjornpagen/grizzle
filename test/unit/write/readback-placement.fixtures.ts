@@ -9,7 +9,7 @@ import { int4 } from "#compiler/public/fields.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
-import { removedTag, type WriteStepResult } from "#compiler/runtime/write/steps.ts"
+import type { WriteStepResult } from "#compiler/runtime/write/steps.ts"
 import {
 	changeSetDesc,
 	changeSetOver,
@@ -59,9 +59,9 @@ export const sketchGen: Gen<Sketch> = (source) => ({
 	reads: source.draw(element(["nothing", "delta", "state"] as const))
 })
 
-/** The kind of write whose statement makes a delta (the statement's result): an insertion's or a put's insert half's,
- * a deletion's or a put's displacing deletion's. */
-type Maker = "insert" | "put" | "delete" | "displaced"
+/** The kind of write whose statement makes a delta (the statement's result): an insertion's, a put's upsert's, or a
+ * deletion's. */
+type Maker = "insert" | "put" | "delete"
 
 /** A write the construction implies: the relation and side it makes, its stratum, the statement it is part of, and its
  * kind. */
@@ -74,11 +74,9 @@ interface Write {
 }
 
 /** The writes a case implies, each in the statement the realization puts it in. A put of the mutable M is its upsert,
- * one statement, where the read-back names M's added side alone, and its displacing deletion and its upsert, two, where
- * it names M's removed side. */
+ * one statement making both of M's sides, the facts it put and the occupants it displaced. */
 const writesOf = (s: Sketch): ReadonlyArray<Write> => {
-	const upsertAlone = s.op === "put" && s.sides === "added"
-	const firstSingle = (s.op !== "put" || upsertAlone) && !s.beside && s.written === "first"
+	const firstSingle = !s.beside && s.written === "first"
 	const secondSingle = s.again && s.written === "second"
 	const at = (stratum: 1 | 2, own: string): string =>
 		(stratum === 1 && firstSingle) || (stratum === 2 && secondSingle)
@@ -96,9 +94,7 @@ const writesOf = (s: Sketch): ReadonlyArray<Write> => {
 			? [of("M", "added", 1, "M", "insert")]
 			: s.op === "delete"
 				? [of("M", "removed", 1, "M", "delete")]
-				: upsertAlone
-					? [of("M", "added", 1, "M", "put")]
-					: [of("M", "removed", 1, "M displaced", "displaced"), of("M", "added", 1, "M put", "put")]
+				: [of("M", "removed", 1, "M", "put"), of("M", "added", 1, "M", "put")]
 	const beside: ReadonlyArray<Write> = !s.beside
 		? []
 		: s.op === "delete"
@@ -303,7 +299,7 @@ const makerOf = (result: WriteStepResult): Maker | undefined => {
 		case "insert":
 			return result.of
 		case "delete":
-			return removedTag(result)
+			return result.mode === "exact" ? "delete" : undefined
 		case "upsert":
 			return "put"
 		case "update":
@@ -375,7 +371,6 @@ export type Feature =
 	| "rides an insert"
 	| "rides a delete"
 	| "rides a put's insert half"
-	| "rides a put's displacing deletion"
 	| "rides one statement of two writes"
 	| "rides beside the opposite action of M in its stratum"
 	| "rides after state written beside it, named before it"
@@ -384,12 +379,10 @@ export type Feature =
 	| "carried past state its own statement writes"
 	| "carried past state a later stratum writes"
 	| "carried, two sides two statements make"
-	| "carried out of a put's displacing deletion"
 	| "refused: a side two statements make"
 
 export const ridingNotes: { readonly [K in Maker]: Feature } = {
 	insert: "rides an insert",
 	delete: "rides a delete",
-	put: "rides a put's insert half",
-	displaced: "rides a put's displacing deletion"
+	put: "rides a put's insert half"
 }

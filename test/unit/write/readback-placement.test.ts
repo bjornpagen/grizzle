@@ -15,9 +15,8 @@
  * Exhausted.
  *
  * Oracle: the rule as a model over the statements the construction implies. M's first-stratum action is one statement,
- * an insert's or a delete's, or a put's: its upsert alone where the read-back names M's added side alone, and else two,
- * its displacing deletion making removed facts and its upsert, its insert half, added ones; an action beside it is one
- * more; a second stratum's insert is one more. A stratum of one-statement writes of
+ * an insert's, a delete's, or a put's upsert, making both of M's sides, the facts it put and the occupants it displaced
+ * (RETURNING old); an action beside it is one more; a second stratum's insert is one more. A stratum of one-statement writes of
  * two relations is one statement. A side is made whole by a statement exactly where that statement is its only maker
  * and no maker of the opposite side is of another stratum: no fact is both added and removed by the writes of one
  * stratum (README, "A row one stratum both adds and deletes stays"). A read-back naming a side no statement makes whole
@@ -27,10 +26,9 @@
  * writes, and each side it names that a statement makes is carried out of the statement making it whole: one carrier per
  * side, which that statement alone fills, and the read-back reads exactly those carriers.
  *
- * Features: riding an insert, a delete, a put's insert half, a put's displacing deletion and one statement of two
- * writes; riding beside the opposite action of M in its stratum; riding after W's state written beside M, by name
+ * Features: riding an insert, a delete, a put's upsert and one statement of two writes; riding beside the opposite action of M in its stratum; riding after W's state written beside M, by name
  * before M and after it; running after the writes over no side; carrying past state written in the delta's own
- * statement and in a later stratum, two sides two statements make, and a put's displaced side; and the refused side.
+ * statement and in a later stratum, and two sides two statements make; and the refused side.
  */
 
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
@@ -75,7 +73,6 @@ export const aChangeSetsReadBackRidesTheStatementMakingItsDeltaOrRunsAfterTheWri
 			"rides an insert",
 			"rides a delete",
 			"rides a put's insert half",
-			"rides a put's displacing deletion",
 			"rides one statement of two writes",
 			"rides beside the opposite action of M in its stratum",
 			"rides after state written beside it, named before it",
@@ -84,7 +81,6 @@ export const aChangeSetsReadBackRidesTheStatementMakingItsDeltaOrRunsAfterTheWri
 			"carried past state its own statement writes",
 			"carried past state a later stratum writes",
 			"carried, two sides two statements make",
-			"carried out of a put's displacing deletion",
 			"refused: a side two statements make"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (sketch) =>
@@ -154,9 +150,6 @@ export const aChangeSetsReadBackRidesTheStatementMakingItsDeltaOrRunsAfterTheWri
 					}
 					if (read.size > 1) {
 						c.note("carried, two sides two statements make")
-					}
-					if (Arr.some(verdict.carried, ({ making: m }) => m.maker === "displaced")) {
-						c.note("carried out of a put's displacing deletion")
 					}
 					return
 				}
