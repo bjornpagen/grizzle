@@ -181,7 +181,7 @@ export const anExplainIsTheServedGenericPlanAndAnAnalyzedOneCountsItsIndexSearch
 				},
 				{
 					file: "packages/grizzle/src/adapter/explain/plan.ts",
-					original: '\t\t\t\t\t\tsearches: node["Index Searches"] ?? 0\n',
+					original: '\t\t\t\t\t\tsearches: "Index Searches" in node ? node["Index Searches"] : 0\n',
 					replacement: "\t\t\t\t\t\tsearches: 0\n",
 					why: "An executed plan drops PostgreSQL's Index Searches, so the read's index scan reports none where it searched Attempt's key once per wanted row."
 				}

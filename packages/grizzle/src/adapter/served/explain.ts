@@ -27,6 +27,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import type { FlightWrite } from "#compiler/plan/change.ts"
+import type { OutputRows } from "#compiler/plan/common.ts"
 import {
 	type Advice,
 	deallocated,
@@ -114,14 +115,14 @@ const changeFrame: Transaction = { access: "readWrite", snapshot: "statement", e
 const decodedPlans = <P>(
 	explained: ReadonlyArray<Explained>,
 	outcomes: ReadonlyArray<BatchOutcome>,
-	decode: (name: string, cell: string | undefined) => Result.Result<P, string>
+	decode: (name: string, rows: OutputRows) => Result.Result<P, string>
 ): Result.Result<ReadonlyArray<P>, ReadFailure> => {
 	const plans: Array<P> = []
 	for (const [index, [e, outcome]] of Arr.zip(explained, outcomes).entries()) {
 		if (e.kind === "run") {
 			continue
 		}
-		const plan = decode(e.name, outcome.rows[0]?.[0])
+		const plan = decode(e.name, outcome.rows)
 		if (Result.isFailure(plan)) {
 			return Result.fail(
 				new ReadFailure({
@@ -143,7 +144,7 @@ const plansOf = Effect.fn("plansOf")(function* <P>(
 	frame: Transaction,
 	advice: Advice,
 	made: (session: Session) => Result.Result<ReadonlyArray<Explained>, ReadFailure>,
-	decode: (name: string, cell: string | undefined) => Result.Result<P, string>
+	decode: (name: string, rows: OutputRows) => Result.Result<P, string>
 ): Effect.fn.Return<ReadonlyArray<P>, ReadError, Scope.Scope> {
 	const session = yield* Effect.mapError(ctx.pool.lease, (reason) => new ReadFailure({ reason }))
 	const statements = yield* Effect.fromResult(made(session))
@@ -189,8 +190,8 @@ export const explainRead = (
 			readFrame,
 			call.advice,
 			() => Result.succeed(statements),
-			(name, cell) =>
-				Result.map(decodePlan(cell, installed), (plan) => ({ statement: name, ...plan }))
+			(name, rows) =>
+				Result.map(decodePlan(rows, installed), (plan) => ({ statement: name, ...plan }))
 		)
 	)
 
@@ -210,8 +211,8 @@ export const explainReadAnalyzed = (
 			readFrame,
 			call.advice,
 			() => Result.succeed(statements),
-			(name, cell) =>
-				Result.map(decodeExecuted(cell, installed), (executed) => ({
+			(name, rows) =>
+				Result.map(decodeExecuted(rows, installed), (executed) => ({
 					statement: name,
 					...executed
 				}))
@@ -255,8 +256,8 @@ export const explainChange = (
 				}
 			)
 		}
-		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statement, cell) =>
-			Result.map(decodePlan(cell, installed), (plan) => ({ statement, ...plan }))
+		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statement, rows) =>
+			Result.map(decodePlan(rows, installed), (plan) => ({ statement, ...plan }))
 		)
 	})
 

@@ -5,6 +5,7 @@ import { decodePlan } from "#adapter/explain/plan.ts"
 import type { Plan } from "#adapter/types/db.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import type { ServedTables } from "#compiler/plan/serve.ts"
+import { outputRows } from "#test/support/wire.ts"
 import {
 	all,
 	caseGen,
@@ -31,12 +32,16 @@ export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChild
 				const nodes = all(c.root)
 				const installed = trustedJson<ServedTables>(jsonText(installedJson(c.tables)))
 				const decoded = decodePlan(
-					jsonText([
-						{
-							Plan: printed(c.root, c.bitmap),
-							Planning: { "Memory Used": 18, "Memory Allocated": 24 },
-							"Planning Time": 1.5
-						}
+					outputRows([
+						[
+							jsonText([
+								{
+									Plan: printed(c.root, c.bitmap),
+									Planning: { "Memory Used": 18, "Memory Allocated": 24 },
+									"Planning Time": 1.5
+								}
+							])
+						]
 					]),
 					installed
 				)
@@ -105,35 +110,37 @@ export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChild
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/explain/plan.ts",
-				original: "\tfor (const node of nodes ?? []) {",
-				replacement: "\tfor (const node of (nodes ?? []).toReversed()) {",
+				original: "\tfor (const node of nodes) {",
+				replacement: "\tfor (const node of nodes.toReversed()) {",
 				why: "A node's children are kept in reverse order."
 			},
 			{
 				file: "packages/grizzle/src/adapter/explain/plan.ts",
-				original: "\treturn Result.flatMap(namedOf(relation, node.Schema, installed), (named) =>",
+				original:
+					'\treturn Result.flatMap(namedOf(node["Relation Name"], node.Schema, installed), (named) =>',
 				replacement:
-					'\tconst first = Object.keys(own(installed, node.Schema ?? "") ?? {})[0] ?? relation\n\treturn Result.flatMap(namedOf(index === undefined ? relation : first, node.Schema, installed), (named) =>',
+					'\tconst first = Object.keys(own(installed, node.Schema) ?? {})[0] ?? node["Relation Name"]\n\treturn Result.flatMap(namedOf("Index Name" in node ? first : node["Relation Name"], node.Schema, installed), (named) =>',
 				why: "An index node is read against the first table of its schema rather than the table it names, so it names the relation of another table of its schema, or is refused."
 			},
 			{
 				file: "packages/grizzle/src/adapter/explain/plan.ts",
-				original: "\tif (relation === undefined) {\n\t\treturn Result.map(",
+				original: '\tif (!("Relation Name" in node)) {\n\t\treturn Result.map(',
 				replacement:
-					'\tif (relation === undefined || node.Schema === "pg_temp") {\n\t\treturn Result.map(',
+					'\tif (!("Relation Name" in node) || node.Schema === "pg_temp") {\n\t\treturn Result.map(',
 				why: "A node of the session's temporary schema is read as reading nothing, as a format 8 carrier's was, rather than refused as a table the served file does not name."
 			},
 			{
 				file: "packages/grizzle/src/adapter/explain/plan.ts",
-				original: '\t\t: Result.succeed({ kind: "function", function: { schema, name } })',
+				original:
+					'\t\t\ton: { kind: "function", function: { schema: node.Schema, name: node["Function Name"] } },',
 				replacement:
-					'\t\t: Result.succeed({ kind: "function", function: { schema: "pg_catalog", name } })',
+					'\t\t\ton: { kind: "function", function: { schema: "pg_catalog", name: node["Function Name"] } },',
 				why: "A Function Scan's function is read in PostgreSQL's own schema whatever schema the plan names, so a declared function's call reads as one of PostgreSQL's of its name, and no test can tell machine's evaluation from another."
 			},
 			{
 				file: "packages/grizzle/src/adapter/explain/plan.ts",
-				original: "\tif (fn !== undefined) {",
-				replacement: "\tif (fn !== undefined && fn === node.Schema) {",
+				original: '\tif ("Function Name" in node) {',
+				replacement: '\tif ("Function Name" in node && node["Function Name"] === node.Schema) {',
 				why: "A Function Scan names no function, read as reading nothing, as before the function target: a function's evaluation is no node a test can count."
 			}
 		]
