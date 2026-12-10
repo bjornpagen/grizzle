@@ -33,7 +33,7 @@ import { emptyEnv } from "#compiler/lower/conservative/context.ts"
 import { rankedOrder } from "#compiler/lower/conservative/take/order.ts"
 import { orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
 import { armBoundedUnion } from "#compiler/lower/shapes/union/index.ts"
-import { mergeHeadingGroups } from "#compiler/runtime/lower/union.ts"
+import { mergeHeadingGroups, takeEvery, takeFirst } from "#compiler/runtime/lower/union.ts"
 import { lit, types } from "#compiler/sql/build.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { mergeComparator } from "#test/support/merge.ts"
@@ -210,7 +210,7 @@ export const theRuntimeMergeOfHeadingGroupsKeepsTheFirstKOfEveryGroupsRowsUnderT
 				const merged = mergeHeadingGroups(
 					m.groups,
 					compare,
-					m.take.kind === "every row" ? undefined : m.take.k
+					m.take.kind === "every row" ? takeEvery : takeFirst(m.take.k)
 				)
 				const all = Arr.sort(
 					Arr.flatMap(m.groups, (rows, group) => Arr.map(rows, (row) => ({ group, row }))),
@@ -237,8 +237,9 @@ export const theRuntimeMergeOfHeadingGroupsKeepsTheFirstKOfEveryGroupsRowsUnderT
 		kills: [
 			{
 				file: "packages/engine/src/runtime/lower/union.ts",
-				original: "\tconst wanted = limit === undefined ? total : Math.min(limit, total)",
-				replacement: "\tconst wanted = limit === undefined ? total : Math.min(limit + 1, total)",
+				original: '\tconst wanted = take.kind === "every" ? total : Math.min(take.count, total)',
+				replacement:
+					'\tconst wanted = take.kind === "every" ? total : Math.min(take.count + 1, total)',
 				why: "The merge keeps one row past its take; the merge search fails."
 			}
 		]

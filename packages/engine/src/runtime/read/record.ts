@@ -1,6 +1,6 @@
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal, Refusal } from "#compiler/core/canonical.ts"
 import {
@@ -240,23 +240,15 @@ const fieldReader = (
 	}
 }
 
-/** The size of the largest of `headings` whose keys the layout delivers, or undefined when it delivers none of them. */
-const largestIn = (
+/**
+ * The sizes of `headings` whose keys the layout delivers: none where it delivers none of them, so a union arm that
+ * delivers nothing is no candidate.
+ */
+const deliveredSizes = (
 	headings: ReadonlyArray<ReadonlyArray<string>>,
 	names: ReadonlySet<string>
-): number | undefined => {
-	const delivering = headings.filter((heading) => heading.every((key) => names.has(key)))
-	return delivering.length === 0
-		? undefined
-		: maxOf(
-				delivering.map((heading) => heading.length),
-				0
-			)
-}
-
-/** Whether a size the layout delivers beats another, where an undelivered one beats nothing. */
-const larger = (x: number | undefined, y: number | undefined): boolean =>
-	x !== undefined && (y === undefined || x > y)
+): ReadonlyArray<number> =>
+	headings.filter((heading) => heading.every((key) => names.has(key))).map((h) => h.length)
 
 /** One write of a row's value into the record the row fills, under the key its field reads. */
 type Fill = (record: Record<string, unknown>, row: Row) => void
@@ -284,17 +276,21 @@ const fillsOf = (form: DecoderForm, layout: Layout, context: BindContext): Reado
 			return [...fillsOf(form.first, layout, context), ...fillsOf(form.second, layout, context)]
 		case "oneOf": {
 			const names = new Set([...layout.columns.keys(), ...layout.attachments.keys()])
-			const inFirst = largestIn(formHeadings(form.first), names)
-			const inSecond = largestIn(formHeadings(form.second), names)
-			if (inFirst === undefined && inSecond === undefined) {
+			/** Each arm that delivers one of its headings, with the size of the largest it delivers. */
+			const delivering = [form.first, form.second].flatMap((arm) => {
+				const sizes = deliveredSizes(formHeadings(arm), names)
+				return isNonEmpty(sizes) ? [{ arm, size: maxOf(sizes, 0) }] : []
+			})
+			if (!isNonEmpty(delivering)) {
 				return refuseLayout(
 					[...names].join(", "),
 					"a union arm whose keys are among the statement's columns"
 				)
 			}
-			return larger(inFirst, inSecond)
-				? fillsOf(form.first, layout, context)
-				: fillsOf(form.second, layout, context)
+			/** The arm of the largest heading, the second where the two tie. */
+			const [head, ...rest] = delivering
+			const owner = rest.reduce((a, b) => (b.size >= a.size ? b : a), head)
+			return fillsOf(owner.arm, layout, context)
 		}
 		case "refused":
 			return refuseLayout(

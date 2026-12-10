@@ -79,7 +79,7 @@ import type { Row as DeliveredRow } from "#compiler/plan/common.ts"
 import { scalarReader } from "#compiler/plan/decode.ts"
 import { columnPosition, rowCell } from "#compiler/plan/runtime.ts"
 import { keyColumns, statementOutput } from "#compiler/runtime/lower/tree.ts"
-import { mergeHeadingGroups } from "#compiler/runtime/lower/union.ts"
+import { mergeHeadingGroups, takeEvery } from "#compiler/runtime/lower/union.ts"
 import { hasCapability } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { storedValue } from "#compiler/scalar/values/identity.ts"
@@ -845,7 +845,7 @@ const fullResult = (
 				pageOrder
 			)
 		)
-		const merged = mergeHeadingGroups(decoded, byPage, undefined)
+		const merged = mergeHeadingGroups(decoded, byPage, takeEvery)
 		for (let i = 1; i < merged.length; i++) {
 			const a = defined(merged[i - 1], "row").row
 			const b = defined(merged[i], "row").row

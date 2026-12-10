@@ -433,13 +433,13 @@ interface Layout {
 }
 
 /**
- * The relations whose rows a layout's rules read (`hostRule`), by their columns: its own relation's, its row's owner's
- * where it stands in a family, and each family's members'; and each family of the write's fill by its id, as the walk
- * holds it (`FillFamily`), which a rule and a layout name a family by.
+ * The relations whose rows a layout's rules read (`hostRule`), by their columns: its own relation's, its row's owner's,
+ * which only a layout at a position in a family has and only an owner rule reads, and each family's members'; and each
+ * family of the write's fill by its id, as the walk holds it (`FillFamily`), which a rule and a layout name a family by.
  */
 interface RuleTargets {
 	readonly own: Columns
-	readonly owner: Columns | undefined
+	readonly owner: () => Columns
 	readonly family: (id: FamilyName) => FillFamily
 	readonly members: (family: FillFamily) => Columns
 }
@@ -460,12 +460,8 @@ const hostRule = (
 		case "end":
 			return { kind: rule.kind }
 		case "owner":
-		case "ownerCopy": {
-			if (targets.owner === undefined) {
-				defect(`an owner a member's ${rule.kind} rule reads, at a position in a family`)
-			}
-			return { kind: rule.kind, to: targets.owner.at(rule.to) }
-		}
+		case "ownerCopy":
+			return { kind: rule.kind, to: targets.owner().at(rule.to) }
 		case "self":
 			return { kind: "self", to: targets.own.at(rule.to) }
 		case "base":
@@ -808,9 +804,9 @@ interface Interval {
  * member's position, of its family by key, its owner outside the walk, as a fresh owner's counted fill enters a nested
  * owner (runtime/write/bind.ts freshOwners, `entered`); a tree's root, of its tree's family, at its tree's first interval
  * (`root`); or a member the walk reaches in its owner's family, by key, at its slot `at` under the family's count field
- * `count`, after the member before it (`predecessor`, none at its first slot), a tree node at its interval (`tree`, none
- * for a member of a family that is no tree of its relation). A member holds its one step from its owner, never its whole
- * path, so a chain of any depth fills in linear time and space.
+ * `count`, after the member before it (`predecessor`, `Preceding`), a tree node at its interval or outside any tree
+ * (`tree`, `TreeSpot`). A member holds its one step from its owner, never its whole path, so a chain of any depth fills
+ * in linear time and space.
  */
 type Place =
 	| { readonly kind: "top" }
@@ -822,9 +818,29 @@ type Place =
 			readonly owner: Row
 			readonly count: string
 			readonly at: number
-			readonly predecessor: Row | undefined
-			readonly tree: Interval | undefined
+			readonly predecessor: Preceding
+			readonly tree: TreeSpot
 	  }
+
+/** What precedes a member in its family: nothing at its first slot, else the member before it. */
+type Preceding = { readonly kind: "first" } | { readonly kind: "after"; readonly row: Row }
+
+/** A member at its family's first slot (`Preceding`). */
+const firstSlot: Preceding = { kind: "first" }
+
+/**
+ * Where a member stands in a tree: a node of the tree its family is of its relation, at its interval; or outside any,
+ * a member of a family that is no tree of its relation.
+ */
+type TreeSpot =
+	| { readonly kind: "node"; readonly interval: Interval }
+	| { readonly kind: "outside" }
+
+/**
+ * The counter of the tree a walked row is a node of, the start of the next node the tree meets; or none, a row of no
+ * tree.
+ */
+type TreeCounter = { readonly kind: "counted"; next: number } | { readonly kind: "none" }
 
 /** A row being filled: its layout, its cells so far (runtime/write/cells.ts Cells) and the texts its node held of them
  * (cells.ts Texts), where it stands, and what its rules read beyond it. */
@@ -873,14 +889,25 @@ export const keyHostOf = (value: CarrierHost[Carrier]): KeyHost => {
 }
 
 /**
+ * What a row holds of its keys (`wholeKey`): the first of its relation's declared keys, its primary key first, whose
+ * every field it holds a key value of, by field name; or none held whole.
+ */
+export type KeyHeld =
+	| { readonly kind: "whole"; readonly values: Readonly<Record<string, KeyHost>> }
+	| { readonly kind: "none" }
+
+/** A row that holds none of its keys whole (`KeyHeld`). */
+const noKeyHeld: KeyHeld = { kind: "none" }
+
+/**
  * A row's key: the first of a relation's declared keys `keys`, its primary key first, whose every field `read` gives a
- * key value of, by field name; none where none is whole. The witness's stated rows (runtime/write/witness.ts
- * statedKey) are keyed by it.
+ * key value of, by field name; none where none is whole (`KeyHeld`). The witness's stated rows
+ * (runtime/write/witness.ts statedKey) are keyed by it.
  */
 export const wholeKey = (
 	keys: ReadonlyArray<ReadonlyArray<string>>,
 	read: (field: string) => KeyHost | undefined
-): Readonly<Record<string, KeyHost>> | undefined => {
+): KeyHeld => {
 	for (const key of keys) {
 		const values: Record<string, KeyHost> = {}
 		let whole = true
@@ -893,10 +920,10 @@ export const wholeKey = (
 			values[name] = value
 		}
 		if (whole) {
-			return Object.freeze(values)
+			return { kind: "whole", values: Object.freeze(values) }
 		}
 	}
-	return undefined
+	return noKeyHeld
 }
 
 /**
@@ -926,10 +953,13 @@ const filledBefore = (
 /** A tree node's interval: a tree root's, or a member's of a family that is a tree of its relation. */
 const treeOf = (row: Row): Interval => {
 	const place = row.place
-	if (place.kind === "top" || place.kind === "entered" || place.tree === undefined) {
-		defect(`a tree node of ${row.layout.relation.name}`)
+	if (place.kind === "root") {
+		return place.tree
 	}
-	return place.tree
+	if (place.kind === "member" && place.tree.kind === "node") {
+		return place.tree.interval
+	}
+	return defect(`a tree node of ${row.layout.relation.name}`)
 }
 
 /** A member's owner row. */
@@ -980,9 +1010,9 @@ const ruleValue = (
 		case "end":
 			return drawnValue(column, treeOf(row).end)
 		case "predecessor":
-			return row.place.kind !== "member" || row.place.predecessor === undefined
+			return row.place.kind !== "member" || row.place.predecessor.kind === "first"
 				? Result.ok(rule.base)
-				: filledBefore(row.place.predecessor, rule.to, row, evaluate)
+				: filledBefore(row.place.predecessor.row, rule.to, row, evaluate)
 		case "last": {
 			const last = row.last.get(rule.family)
 			return last === undefined ? Result.ok(rule.base) : filledBefore(last, rule.to, row, evaluate)
@@ -1089,15 +1119,15 @@ interface Frame {
 	/** The family it is filling, and the next member of it. */
 	family: number
 	member: number
-	/** The last member of that family filled so far. */
-	previous: Row | undefined
+	/** What precedes that family's next member: the last member of it filled so far, if any. */
+	previous: Preceding
 	/** Each of its families' filled members, at its place among the node's families. */
 	readonly filled: ReadonlyArray<{
 		readonly family: FamilyName
 		readonly members: Array<FilledNode>
 	}>
-	/** The counter of the tree it is a node of: the start of the next node the tree meets. */
-	readonly tree: { next: number } | undefined
+	/** The counter of the tree it is a node of (`TreeCounter`). */
+	readonly tree: TreeCounter
 }
 
 /** Every column of a stage of a row filled, in any order: each fills what it reads first. */
@@ -1221,7 +1251,10 @@ export const filler = (
 				codes,
 				{
 					own: columns(layout.relation),
-					owner: position.kind === "member" ? columns(position.family.id.owner) : undefined,
+					owner: () =>
+						position.kind === "member"
+							? columns(position.family.id.owner)
+							: defect("an owner a member's rule reads, at a position in a family"),
 					family: familyOf,
 					members: (family) => columns(family.member)
 				},
@@ -1267,7 +1300,7 @@ export const filler = (
 		families: resolved(node, row.layout),
 		family: 0,
 		member: 0,
-		previous: undefined,
+		previous: firstSlot,
 		filled: node.families.map((g) => ({ family: g.family, members: [] })),
 		tree
 	})
@@ -1302,14 +1335,16 @@ export const filler = (
 		if (!entered.ok) {
 			return Result.err(entered.error)
 		}
-		const stack: Array<Frame> = [frameOf(first, root, tree === undefined ? undefined : { next: 1 })]
+		const stack: Array<Frame> = [
+			frameOf(first, root, tree === undefined ? { kind: "none" } : { kind: "counted", next: 1 })
+		]
 		for (let frame = stack.at(-1); frame !== undefined; frame = stack.at(-1)) {
 			const current = frame.families[frame.family]
 			if (current !== undefined) {
 				const node = current.members[frame.member]
 				if (node === undefined) {
-					if (frame.previous !== undefined) {
-						frame.row.last.set(current.family, frame.previous)
+					if (frame.previous.kind === "after") {
+						frame.row.last.set(current.family, frame.previous.row)
 					}
 					const waited = fillStage(
 						frame.row,
@@ -1321,16 +1356,17 @@ export const filler = (
 					}
 					frame.family += 1
 					frame.member = 0
-					frame.previous = undefined
+					frame.previous = firstSlot
 					continue
 				}
 				const at = frame.member
 				frame.member += 1
 				const inTree =
 					current.family.tree && current.family.member === frame.row.layout.relation.name
-				const counter = inTree ? frame.tree : undefined
-				const start = counter === undefined ? undefined : counter.next
-				if (counter !== undefined) {
+				const counter: TreeCounter = inTree ? frame.tree : { kind: "none" }
+				let spot: TreeSpot = { kind: "outside" }
+				if (counter.kind === "counted") {
+					spot = { kind: "node", interval: intervalOf(node, counter.next) }
 					counter.next += 1
 				}
 				const row = rowOf(node, layouts.member(current.family), {
@@ -1340,7 +1376,7 @@ export const filler = (
 					count: current.family.count,
 					at,
 					predecessor: frame.previous,
-					tree: start === undefined ? undefined : intervalOf(node, start)
+					tree: spot
 				})
 				const filled = fillStage(row, row.layout.entering, evaluate)
 				if (!filled.ok) {
@@ -1368,7 +1404,7 @@ export const filler = (
 			if (parent === undefined) {
 				return Result.ok(done)
 			}
-			parent.previous = frame.row
+			parent.previous = { kind: "after", row: frame.row }
 			const owned = parent.families[parent.family]
 			if (owned === undefined) {
 				defect("a member's owner fills the family it walks")

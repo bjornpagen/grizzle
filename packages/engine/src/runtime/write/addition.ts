@@ -53,19 +53,28 @@ interface Split {
 }
 
 /**
- * A position in an addition: the step from its parent's position, a count field or a member's position, and that
- * parent; the addition itself has none. Each position is one cell over its parent's, so the walk allocates nothing per
- * level of depth, and only a refusal spells its path out (`pathOf`).
+ * A position in an addition: the addition itself, or the step from its parent's position, a count field or a member's
+ * position, and that parent. Each position is one cell over its parent's, so the walk allocates nothing per level of
+ * depth, and only a refusal spells its path out (`pathOf`).
  */
-interface PathStep {
-	readonly parent: PathStep | undefined
-	readonly step: string | number
-}
+type PathStep =
+	| { readonly kind: "addition" }
+	| { readonly kind: "step"; readonly parent: PathStep; readonly step: string | number }
+
+/** The position of the addition itself (`PathStep`). */
+const additionItself: PathStep = { kind: "addition" }
+
+/** The position one step below `parent` (`PathStep`). */
+const below = (parent: PathStep, step: string | number): PathStep => ({
+	kind: "step",
+	parent,
+	step
+})
 
 /** The count fields and member positions from the addition down to `at`. */
-const pathOf = (at: PathStep | undefined): ReadonlyArray<string | number> => {
+const pathOf = (at: PathStep): ReadonlyArray<string | number> => {
 	const steps: Array<string | number> = []
-	for (let p = at; p !== undefined; p = p.parent) {
+	for (let p = at; p.kind === "step"; p = p.parent) {
 		steps.push(p.step)
 	}
 	return steps.toReversed()
@@ -151,9 +160,9 @@ const splitAddition = (
 	const pending: Array<{
 		readonly relation: StoredRelationName
 		readonly value: unknown
-		readonly at: PathStep | undefined
+		readonly at: PathStep
 		readonly slot: number
-	}> = [{ relation, value: fact, at: undefined, slot: 0 }]
+	}> = [{ relation, value: fact, at: additionItself, slot: 0 }]
 	for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
 		const read = factRecord(next.value)
 		if (!read.ok) {
@@ -166,7 +175,7 @@ const splitAddition = (
 		const groups: Array<{ readonly family: FamilyName; readonly members: ReadonlyArray<number> }> =
 			[]
 		for (const family of owned) {
-			const at: PathStep = { parent: next.at, step: family.count }
+			const at = below(next.at, family.count)
 			const members = read.value[family.count]
 			if (!isList(members)) {
 				return Result.err({ fault: "factShape", path: pathOf(at) })
@@ -178,7 +187,7 @@ const splitAddition = (
 				pending.push({
 					relation: family.member,
 					value: member,
-					at: { parent: at, step: position },
+					at: below(at, position),
 					slot
 				})
 				return slot

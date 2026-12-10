@@ -564,7 +564,7 @@ export const nodeLabel = (node: RelNode): string => `node ${node.id} (${node.kin
 
 /** The column `name` of a column map the lowering built over a heading that holds it (namedColumn). */
 export const columnIn = <V>(map: ReadonlyMap<string, V>, name: string): V =>
-	namedColumn(map.get(name), name)
+	defined(map.get(name), namedColumn(name))
 
 /** The inputs a node's query reads: an attachment is read as its parent, whose statement delivers the child (attach/). */
 export const queryInputs = (node: RelNode): ReadonlyArray<RelNode> =>

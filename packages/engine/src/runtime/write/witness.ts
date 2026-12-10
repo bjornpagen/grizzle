@@ -29,6 +29,7 @@ import {
 	closedLeaf,
 	closedNamed,
 	type Evaluation,
+	type KeyHeld,
 	keyHostOf,
 	wholeKey
 } from "#compiler/runtime/write/fill.ts"
@@ -463,13 +464,9 @@ const fieldOf = (relation: WitnessTable, name: string): WitnessField =>
 
 /**
  * The key a fact of `relation` states, its first declared key whose every field it carries, the primary key first;
- * undefined where it carries none whole.
+ * none where it carries none whole (fill.ts KeyHeld).
  */
-const statedKey = (
-	relation: WitnessTable,
-	row: JudgedRow,
-	codes: Codebook
-): Readonly<Record<string, KeyHost>> | undefined =>
+const statedKey = (relation: WitnessTable, row: JudgedRow, codes: Codebook): KeyHeld =>
 	wholeKey(relation.keys, (name) => {
 		const f = fieldOf(relation, name)
 		const raw = hostField(row, f)
@@ -503,8 +500,8 @@ export const drawnBy = (field: WitnessField): DrawnBy | undefined => {
  */
 const statedWitness = (relation: WitnessTable, row: JudgedRow, codes: Codebook): Witness => {
 	const key = statedKey(relation, row, codes)
-	if (key !== undefined) {
-		return keyWitness(relation.name, key)
+	if (key.kind === "whole") {
+		return keyWitness(relation.name, key.values)
 	}
 	for (const fields of relation.keys) {
 		const values: Record<string, KeyHost> = {}
@@ -608,7 +605,8 @@ const slotFacts = (
 				return {
 					relation,
 					row,
-					witness: key === undefined ? unreported : keyWitness(entry.entry, entryKey(entry, key))
+					witness:
+						key.kind === "none" ? unreported : keyWitness(entry.entry, entryKey(entry, key.values))
 				}
 			})
 		}

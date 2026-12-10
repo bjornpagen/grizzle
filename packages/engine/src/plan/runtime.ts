@@ -127,7 +127,12 @@ export { columnPosition, columnType } from "#compiler/runtime/lower/columns.ts"
 export { fusedTexts } from "#compiler/runtime/lower/fused.ts"
 export { partIndex } from "#compiler/runtime/lower/slots.ts"
 export { keyColumns, statementOutput } from "#compiler/runtime/lower/tree.ts"
-export { mergeHeadingGroups } from "#compiler/runtime/lower/union.ts"
+export {
+	type MergeTake,
+	mergeHeadingGroups,
+	takeEvery,
+	takeFirst
+} from "#compiler/runtime/lower/union.ts"
 export { recordsReader } from "#compiler/runtime/read/record.ts"
 export { rowTextOf } from "#compiler/runtime/read/text.ts"
 export { recordsFacts } from "#compiler/runtime/records.ts"

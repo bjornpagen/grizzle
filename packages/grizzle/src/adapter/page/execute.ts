@@ -11,7 +11,7 @@ import type {
 	RunProgram
 } from "#adapter/page/template.ts"
 import type { ReadIntake } from "#adapter/reader/run.ts"
-import { countParam, defect, mergeHeadingGroups } from "#compiler/plan/runtime.ts"
+import { countParam, defect, mergeHeadingGroups, takeFirst } from "#compiler/plan/runtime.ts"
 
 import {
 	type ExecutionInputs,
@@ -375,7 +375,7 @@ const mergedCandidates = (
 	const keyed = Arr.zipWith(order.groups, groups, (one, candidates) =>
 		Arr.map(candidates, (c): KeyedCandidate => ({ c, key: one.key(c.cells) }))
 	)
-	return mergeHeadingGroups(keyed, (a, b) => order.compare(a.key, b.key), limit).map(
+	return mergeHeadingGroups(keyed, (a, b) => order.compare(a.key, b.key), takeFirst(limit)).map(
 		(one) => one.row.c
 	)
 }
