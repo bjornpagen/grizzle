@@ -12,6 +12,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
+import type { FamilyFold } from "#compiler/ir/family.ts"
 import type { LawField } from "#compiler/ir/law.ts"
 import { type CombineFn, combine, type MonoidSpec } from "#compiler/ir/monoid.ts"
 import { enteredType, entersColumn, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
@@ -28,8 +29,8 @@ import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 export interface FoldTyping {
 	/** The family's order: a counted family hides its order, so it names no accumulator of its own. */
 	readonly order: "ordered" | "counted"
-	/** The step side's value, x, after its group: none for count. */
-	readonly step: LawField | undefined
+	/** The step side's value, x, after its group, or the one a count adds. */
+	readonly step: FamilyFold["step"]
 	/** The (before, after) accumulators the step side names after x, one pair per plane, or none. */
 	readonly pairs: ReadonlyArray<{ readonly before: LawField; readonly after: LawField }>
 	/** The owner's end fields the end side names after its key, one per plane. */
@@ -62,13 +63,13 @@ export const foldRule = (
 	fold: FoldTyping
 ): Result.Result<NonEmptyReadonlyArray<TypedLiteral>, RuleBreach> => {
 	const x = fold.step
-	if (monoid.step === "none" && x !== undefined) {
-		return Result.err(foldBreach({ kind: "stepNamed", monoid: monoid.name, value: x.name }))
+	if (monoid.step === "none" && x.kind === "value") {
+		return Result.err(foldBreach({ kind: "stepNamed", monoid: monoid.name, value: x.field.name }))
 	}
-	if (monoid.step === "value" && x === undefined) {
+	if (monoid.step === "value" && x.kind === "one") {
 		return Result.err(foldBreach({ kind: "stepUnnamed", monoid: monoid.name }))
 	}
-	if (x !== undefined && monoid.identityOf(x.type) === undefined) {
+	if (x.kind === "value" && monoid.identityOf(x.field.type) === undefined) {
 		return Result.err(
 			namedBreach(
 				"the monoid admits the step value's type: sum an exact number, or and twos a set, max an ordered value with a least one, concat a text"
@@ -112,7 +113,7 @@ export const foldRule = (
 			namedBreach("a fold's end names one accumulated field of the owner per plane")
 		)
 	}
-	const plane = x?.type ?? firstEnd.type
+	const plane = x.kind === "value" ? x.field.type : firstEnd.type
 	const identity = monoid.identityOf(plane)
 	if (identity === undefined) {
 		return Result.err(

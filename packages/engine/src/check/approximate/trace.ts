@@ -194,26 +194,30 @@ const anchorOf = (
 		: undefined
 }
 
+/** A match region a chain of single-input nodes reaches from a start, or the kind of node it stops at instead. */
+type Region = Result.Result<
+	{ readonly chain: ReadonlyArray<RelNode>; readonly region: NodeOf<"MatchRegion"> },
+	RelKind
+>
+
 /**
  * The query vector `e` is, read over the columns of `input`, the node whose rows the projection reads, which keeps the
- * variables of `region`, its region, under the rule's filters `chain` between them (undefined where the trace found no
+ * variables of `region`, its region, under the rule's filters `chain` between them (the node it stopped at where the trace found no
  * region): constant where it reads no row, keyed where every column it reads is a variable bound by anchors alone (by
  * no other match and no correlation), and none otherwise.
  */
 const queryVectorOf = (
 	e: ScalarExpr,
 	input: RelNode,
-	regioned:
-		| { readonly chain: ReadonlyArray<RelNode>; readonly region: NodeOf<"MatchRegion"> }
-		| undefined
+	regioned: Region
 ): QueryVector | undefined => {
 	if (readsNoRelation(e)) {
 		return { kind: "constant", expr: e }
 	}
-	if (regioned === undefined || e.deps.nodes.some((n) => n !== input.id)) {
+	if (!regioned.ok || e.deps.nodes.some((n) => n !== input.id)) {
 		return undefined
 	}
-	const { chain, region } = regioned
+	const { chain, region } = regioned.value
 	const fixing = fixingConjuncts(chain)
 	const anchors = new Map<Occurrence, Anchor>()
 	const names = fieldReads([e])
@@ -332,12 +336,7 @@ const exprLabel = (e: ScalarExpr): string => {
  * or the region holds none of it and the read finds nothing; and a projection whose repeated rows its readers count is
  * realized `distinct` by the placement, which the lowering refuses in the chain (lower/shapes/vector).
  */
-const toRegion = (
-	start: RelNode
-): Result.Result<
-	{ readonly chain: ReadonlyArray<RelNode>; readonly region: NodeOf<"MatchRegion"> },
-	RelKind
-> => {
+const toRegion = (start: RelNode): Region => {
 	const chain: Array<RelNode> = []
 	let node = start
 	for (;;) {
@@ -463,7 +462,7 @@ export const traceApproximate = (
 		e.kind === "column" && e.column.node === projection.input.id
 	const regioned = toRegion(projection.input)
 	const queryOf = (e: ScalarExpr): QueryVector | undefined =>
-		queryVectorOf(e, projection.input, regioned.ok ? regioned.value : undefined)
+		queryVectorOf(e, projection.input, regioned)
 	const qa = queryOf(a)
 	const qb = queryOf(b)
 	const [vector, query] =

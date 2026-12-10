@@ -580,9 +580,14 @@ type ScopeOrigin =
 interface Scope extends StageScope {
 	readonly params: ParamResolver
 	readonly origin: ScopeOrigin
-	/** The feedback reference a recursive step's arms read, undefined outside a recursive step. */
-	readonly self: RelNode | undefined
+	readonly recursion: Recursion
 }
+
+/**
+ * Where a scope stands towards a recursion: outside any recursive step, or in one, whose arms' `self` source reads the
+ * feedback reference `self`.
+ */
+type Recursion = { readonly kind: "outside" } | { readonly kind: "step"; readonly self: RelNode }
 
 /** The relation a scope's head is written into: a ChangeSet member root's. */
 const writtenTarget = (origin: ScopeOrigin): MemberTarget | undefined =>
@@ -759,11 +764,14 @@ type HeadLiteral =
 			readonly loc: SourceLoc
 	  }
 
-/** A head term: its expression, its type, and the literal a literal term is, undefined for any other term. */
+/** How an arm delivers a head column: by a literal (HeadLiteral), or by any other term. */
+type HeadTerm = HeadLiteral | { readonly kind: "term" }
+
+/** A head term: its expression, its type, and how it delivers its column. */
 interface TermOut {
 	readonly expr: ScalarExpr
 	readonly type: ScalarType
-	readonly literal: HeadLiteral | undefined
+	readonly head: HeadTerm
 }
 
 /**
@@ -993,10 +1001,10 @@ const foldedOf = (
 	return { kind: "producer", producer }
 }
 
-/** A column of a union's arm, with the bare head literal the arm delivers it by, if any. */
+/** A column of a union's arm, with how the arm delivers it. */
 interface Delivered {
 	readonly column: HeadingColumn
-	readonly bare: BareLiteral | undefined
+	readonly head: HeadTerm
 }
 
 /** A head's folding node, with each folded term's result column of its heading. */
@@ -1084,12 +1092,6 @@ const agreedType = (
 	return compatibleTypes(types) ? refinement.common(types, patterns) : undefined
 }
 
-type BareLiteral = Extract<HeadLiteral, { readonly kind: "bare" }>
-
-/** A literal head column typed by its position, or none for any other column. */
-const bareOf = (head: HeadLiteral | undefined): BareLiteral | undefined =>
-	head?.kind === "bare" ? head : undefined
-
 /**
  * The columns every group delivers, in the first heading's order, each at the type the groups' targets agree on
  * (agreedType), which every group's target widens it to: the one they share, or the guarantees common to them. Groups
@@ -1101,8 +1103,8 @@ const commonColumnsOf = (
 	patterns: PatternDfas
 ): Heading =>
 	firstHeading.flatMap((c): Heading => {
-		const known = everyDefined(mapNonEmpty(groups, (g) => g.target.get(c.name)))
-		return known === undefined
+		const known = groups.flatMap((g) => g.target.get(c.name) ?? [])
+		return known.length < groups.length
 			? []
 			: [
 					{
@@ -1114,24 +1116,6 @@ const commonColumnsOf = (
 					}
 				]
 	})
-
-/** Every element of a non-empty list, when none is undefined. */
-const everyDefined = <A>(
-	xs: NonEmptyReadonlyArray<A | undefined>
-): NonEmptyReadonlyArray<A> | undefined => {
-	const [head, ...tail] = xs
-	if (head === undefined) {
-		return undefined
-	}
-	const out: [A, ...Array<A>] = [head]
-	for (const x of tail) {
-		if (x === undefined) {
-			return undefined
-		}
-		out.push(x)
-	}
-	return out
-}
 
 const producerKinds = {
 	intersection: "rangeIntersection",
@@ -1584,8 +1568,9 @@ export class Checker {
 			define: (id, spec, loc) => this.define(id, spec, loc),
 			reserved: (id) => this.#reserved.has(id),
 			searches: this.#searches,
-			arms: (arms, scope, loc, self) =>
-				this.arms(arms, self === undefined ? scope : { ...scope, self }, loc),
+			arms: (arms, scope, loc) => this.arms(arms, scope, loc),
+			stepArms: (arms, scope, loc, self) =>
+				this.arms(arms, { ...scope, recursion: { kind: "step", self } }, loc),
 			fieldType: (desc, loc) => this.fieldType(desc, loc),
 			canonicalArm: (node, loc) => this.canonicalArm(node, loc)
 		}
@@ -1596,7 +1581,7 @@ export class Checker {
 			kind: "scope",
 			params: { kind: "own" },
 			origin: { kind: "root", role },
-			self: undefined
+			recursion: { kind: "outside" }
 		}
 	}
 
@@ -2058,6 +2043,11 @@ export class Checker {
 		return node
 	}
 
+	/** How `arm` delivers its column `name`: by the head literal the checker recorded for it (#literals), else a term. */
+	#headOf(arm: RelNode, name: FieldName): HeadTerm {
+		return this.#literals.get(arm)?.get(name) ?? { kind: "term" }
+	}
+
 	/**
 	 * The type the arms of every heading group that deliver each column by a term or a fixed literal agree on: the
 	 * position of a bare head literal of the column in a group that delivers it by none (#positionedTypes), so a value
@@ -2066,9 +2056,8 @@ export class Checker {
 	#positions(arms: NonEmptyReadonlyArray<RelNode>): ReadonlyMap<FieldName, ScalarType> {
 		const termTypes = new Map<FieldName, Array<ScalarType>>()
 		for (const a of arms) {
-			const literals = this.#literals.get(a)
 			for (const column of a.heading) {
-				if (bareOf(literals?.get(column.name)) !== undefined) {
+				if (this.#headOf(a, column.name).kind === "bare") {
 					continue
 				}
 				termTypes.getOrInsertComputed(column.name, () => []).push(column.type)
@@ -2097,9 +2086,8 @@ export class Checker {
 		/** Each column of the group, in the first arm's heading order, as every arm delivers it, in arm order. */
 		const delivered = new Map<FieldName, [Delivered, ...Array<Delivered>]>()
 		for (const a of arms) {
-			const literals = this.#literals.get(a)
 			for (const column of a.heading) {
-				const d: Delivered = { column, bare: bareOf(literals?.get(column.name)) }
+				const d: Delivered = { column, head: this.#headOf(a, column.name) }
 				const known = delivered.get(column.name)
 				if (known === undefined) {
 					delivered.set(column.name, [d])
@@ -2113,7 +2101,7 @@ export class Checker {
 			target.set(
 				name,
 				groupColumnType(
-					this.#positionedTypes(columns, positions.get(name)),
+					this.#positionedTypes(columns, positions, name),
 					columns[0].column,
 					loc,
 					this.patterns
@@ -2126,23 +2114,24 @@ export class Checker {
 	/**
 	 * The type each arm of a group delivers a column at, a bare head literal typed by its position, never by an equal
 	 * literal of another arm: it takes the type the group's arms that deliver the column by a term or a fixed literal
-	 * agree on, or, where none of them does, the union's `position` (#positions), when it is a value of that type, and
+	 * agree on, or, where none of them does, the union's position of `name` (#positions), when it is a value of that type, and
 	 * otherwise keeps the type it has, its value's JavaScript default or the type an earlier union's position gave it,
 	 * which is how a union narrowed to some of its arms keeps the types the whole union gave them.
 	 */
 	#positionedTypes(
 		delivered: NonEmptyReadonlyArray<Delivered>,
-		position: ScalarType | undefined
+		positions: ReadonlyMap<FieldName, ScalarType>,
+		name: FieldName
 	): NonEmptyReadonlyArray<ScalarType> {
 		const agreed =
 			agreedType(
-				delivered.flatMap((d) => (d.bare === undefined ? [d.column.type] : [])),
+				delivered.flatMap((d) => (d.head.kind === "bare" ? [] : [d.column.type])),
 				this.patterns
-			) ?? position
+			) ?? positions.get(name)
 		return mapNonEmpty(delivered, (d) =>
-			d.bare !== undefined &&
+			d.head.kind === "bare" &&
 			agreed !== undefined &&
-			this.schema.admitted(d.bare.value, agreed, this.patterns, "stored") !== undefined
+			this.schema.admitted(d.head.value, agreed, this.patterns, "stored") !== undefined
 				? agreed
 				: d.column.type
 		)
@@ -2312,7 +2301,7 @@ export class Checker {
 				kind: "attachChild",
 				parent: { node: parent.id, head: attachmentHead(parent).id, heading, columns }
 			},
-			self: undefined
+			recursion: { kind: "outside" }
 		}
 		const child = this.stage(desc.child.stage, childScope)
 		const childHeading = child.node.heading
@@ -2496,15 +2485,15 @@ export class Checker {
 					kind: "scope",
 					params: scope.params,
 					origin: { kind: "interior" },
-					self: undefined
+					recursion: { kind: "outside" }
 				}
 				return this.arms(interior.arms, inner, childLoc(loc, "interior"))
 			}
 			case "self": {
-				if (scope.self === undefined) {
+				if (scope.recursion.kind === "outside") {
 					return refuse("MalformedDescription", loc, "a self source inside a recursive step only")
 				}
-				return scope.self
+				return scope.recursion.self
 			}
 			case "delta": {
 				if (this.#reading !== "readBack" && this.#reading !== "region") {
@@ -3598,7 +3587,7 @@ export class Checker {
 			kind: "scope",
 			params: resolver,
 			origin: { kind: "import" },
-			self: undefined
+			recursion: { kind: "outside" }
 		}
 		const out = this.stage(src.query.stage, inner)
 		for (const param of values.keys()) {
@@ -5391,8 +5380,11 @@ class RuleCheck {
 			return undefined
 		}
 		const [l, r, ...more] = condition.args
-		const slotOf = (e: ScalarExpr | undefined): Slot | undefined =>
-			e?.kind === "column" && e.column.node === this.region
+		if (l === undefined || r === undefined || more.length > 0) {
+			return undefined
+		}
+		const slotOf = (e: ScalarExpr): Slot | undefined =>
+			e.kind === "column" && e.column.node === this.region
 				? [
 						...this.user.values(),
 						...this.parents.values(),
@@ -5403,8 +5395,7 @@ class RuleCheck {
 		const left = slotOf(l)
 		const right = slotOf(r)
 		const native = nativeOp(condition.op)
-		return more.length === 0 &&
-			left !== undefined &&
+		return left !== undefined &&
 			right !== undefined &&
 			left !== right &&
 			native !== undefined &&
@@ -6114,11 +6105,11 @@ class RuleCheck {
 	/** A head term other than an aggregate or producer, over `input`. */
 	#term(name: string, h: ResolvedExpr, input: RelNode, loc: SourceLoc): TermOut {
 		const target = writtenTarget(this.scope.origin)?.relation.heading.find((c) => c.name === name)
-		const targetType = target?.type
+		const targetTyping: Typing = target === undefined ? untyped : typed(target.type)
 		const column = (c: HeadingColumn): TermOut => ({
 			expr: this.cx.emit(storedColumn(input.id, c.name, c.type)),
 			type: c.type,
-			literal: undefined
+			head: { kind: "term" }
 		})
 		/** A literal admitted at `admitted` as `lit`, its head literal `head`. */
 		const parsed = (lit: TypedLiteral, admitted: ScalarType, head: HeadLiteral): TermOut => {
@@ -6126,7 +6117,7 @@ class RuleCheck {
 				lit.kind === "numeric" && isComputedNumeric(admitted)
 					? literalNumeric(lit.value.parts)
 					: admitted
-			return { expr: this.cx.emit(literalSpec(lit, type)), type, literal: head }
+			return { expr: this.cx.emit(literalSpec(lit, type)), type, head }
 		}
 		const literal = (value: LiteralDesc, typing: Typing, at: SourceLoc): TermOut => {
 			const admitted = typing.kind === "typed" ? typing.type : this.cx.bareLiteralType(value, at)
@@ -6143,7 +6134,7 @@ class RuleCheck {
 			return column(this.#leaf(h, loc))
 		}
 		if (h.kind === "literal") {
-			return literal(h.value, this.#literalTermType(h, targetType, loc), loc)
+			return literal(h.value, this.#literalTermType(h, targetTyping, loc), loc)
 		}
 		if (h.kind === "param") {
 			return this.#paramTerm(h, loc, column, literal, parsed)
@@ -6156,7 +6147,7 @@ class RuleCheck {
 			)
 		}
 		const term = unwrap(lowerTerm(h, this.env(input.id, loc)))
-		return { expr: this.#nominal(term), type: term.nominal, literal: undefined }
+		return { expr: this.#nominal(term), type: term.nominal, head: { kind: "term" } }
 	}
 
 	/**
@@ -6186,13 +6177,10 @@ class RuleCheck {
 	 */
 	#literalTermType(
 		h: Extract<ResolvedExpr, { readonly kind: "literal" }>,
-		targetType: ScalarType | undefined,
+		targetTyping: Typing,
 		loc: SourceLoc
 	): Typing {
-		if (h.type !== undefined) {
-			return typed(this.cx.fieldType(h.type, loc))
-		}
-		return targetType === undefined ? untyped : typed(targetType)
+		return h.type === undefined ? targetTyping : typed(this.cx.fieldType(h.type, loc))
 	}
 
 	/**
@@ -6216,7 +6204,7 @@ class RuleCheck {
 				return {
 					expr: this.cx.emit(paramSpec(id, role, declared)),
 					type: declared,
-					literal: undefined
+					head: { kind: "term" }
 				}
 			}
 			case "literal":
@@ -6318,10 +6306,10 @@ class RuleCheck {
 				}),
 				...plain.map(([name, h]) => {
 					const t = this.#term(name, h, input, this.at("head", name))
-					if (t.literal !== undefined) {
-						literals.set(name, t.literal)
+					if (t.head.kind !== "term") {
+						literals.set(name, t.head)
 					}
-					return { name, ...t }
+					return { name, expr: t.expr, type: t.type }
 				})
 			]
 			const projection = projectionOf(out)
@@ -6628,8 +6616,8 @@ class RuleCheck {
 			...results.map(({ name, column: c }) => ({ name, expr: read(c, "result"), type: c.type })),
 			...constants.map(([name, h]) => {
 				const t = this.#term(name, h, node, this.at("head", name))
-				if (t.literal !== undefined) {
-					literals.set(name, t.literal)
+				if (t.head.kind !== "term") {
+					literals.set(name, t.head)
 				}
 				return { name, expr: t.expr, type: t.type }
 			})

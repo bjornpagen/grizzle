@@ -1001,9 +1001,10 @@ export const foldEntry = (s: FoldStatement, f: FamilyShape, law: Identity<"law">
 	}
 	const runningEnds = endFields(f, s.end, loc).map((e) => runningValue(f.owner, e, loc))
 	const ends = runningEnds.map((e) => e.field)
+	const step: FamilyFold["step"] = x === undefined ? { kind: "one" } : { kind: "value", field: x }
 	const admitted = foldRule(monoid, {
 		order: orderOf(f),
-		step: x,
+		step,
 		pairs,
 		ends
 	})
@@ -1055,7 +1056,6 @@ export const foldEntry = (s: FoldStatement, f: FamilyShape, law: Identity<"law">
 			})
 		}
 	})()
-	const step: FamilyFold["step"] = x === undefined ? { kind: "one" } : { kind: "value", field: x }
 	return Object.freeze({
 		law,
 		monoid: s.monoid,

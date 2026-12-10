@@ -74,16 +74,17 @@ export interface CheckServices {
 
 /** The checker's services in the checker's own scope type `S`, which a plug-in receives and passes back unchanged. */
 export interface ScopedServices<S extends StageScope> extends CheckServices {
+	/** Checks rule arms as one stage in `scope`: their union, or the one arm's node. */
+	readonly arms: (arms: NonEmptyReadonlyArray<ResolvedRule>, scope: S, loc: SourceLoc) => RelNode
 	/**
-	 * Checks rule arms as one stage in `scope`, a `self` source reading `self` when given: their union, or the one
-	 * arm's node.
-	 * `self` is the recursive relation a step's arms read, undefined outside a step.
+	 * Checks a recursive step's arms as one stage in `scope`, as `arms` does, a `self` source in them reading `self`,
+	 * the recursive relation the step reads.
 	 */
-	readonly arms: (
+	readonly stepArms: (
 		arms: NonEmptyReadonlyArray<ResolvedRule>,
 		scope: S,
 		loc: SourceLoc,
-		self: RelNode | undefined
+		self: RelNode
 	) => RelNode
 }
 

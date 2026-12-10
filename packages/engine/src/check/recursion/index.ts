@@ -82,8 +82,7 @@ export const recursion: RecursionPlugin = {
 		const baseNode = cx.arms(
 			mapNonEmpty(arms.base, (a) => a.rule),
 			scope,
-			baseLoc,
-			undefined
+			baseLoc
 		)
 		/**
 		 * The state heading in the base's column order: the declared row at its declared types, then any correlation
@@ -139,7 +138,7 @@ export const recursion: RecursionPlugin = {
 				),
 			originParents(stage, origin, baseLoc)
 		)
-		const stepNode = cx.arms([stepRule], scope, recLoc, self)
+		const stepNode = cx.stepArms([stepRule], scope, recLoc, self)
 		const step = conform(
 			cx,
 			def.name,

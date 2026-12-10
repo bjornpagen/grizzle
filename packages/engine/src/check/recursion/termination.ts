@@ -27,8 +27,13 @@ const rangeOf = (t: ScalarType): readonly [bigint, bigint] | undefined => {
 	return c === "int2" || c === "int4" || c === "int8" ? integerRanges[c] : undefined
 }
 
+/**
+ * What a recursion's column takes: a literal, by the key that tells literals apart, an integer one also by its value;
+ * data; a copy of columns; a term computed over columns; or a counter stepping towards its limit.
+ */
 type Value =
-	| { readonly kind: "literal"; readonly key: string; readonly int: bigint | undefined }
+	| { readonly kind: "literal"; readonly key: string }
+	| { readonly kind: "integer"; readonly key: string; readonly int: bigint }
 	| { readonly kind: "data" }
 	| { readonly kind: "copy"; readonly from: ReadonlyArray<string> }
 	| { readonly kind: "computed"; readonly reads: ReadonlyArray<string> }
@@ -437,7 +442,9 @@ class Analysis {
 	/** A literal, or an integer literal cast to an integer carrier, which keeps its value. */
 	constant(h: ResolvedHead, loc: SourceLoc): Value | undefined {
 		if (h.kind === "literal") {
-			return { kind: "literal", key: literalKey(h.value), int: integer(h.value) }
+			const int = integer(h.value)
+			const key = literalKey(h.value)
+			return int === undefined ? { kind: "literal", key } : { kind: "integer", key, int }
 		}
 		if (h.kind !== "cast" && h.kind !== "base") {
 			return undefined
@@ -446,7 +453,7 @@ class Analysis {
 			return undefined
 		}
 		const inner = this.constant(h.arg, loc)
-		return inner?.kind === "literal" && inner.int !== undefined ? inner : undefined
+		return inner?.kind === "integer" ? inner : undefined
 	}
 
 	/** What a base arm delivers for one column: a constant, or data, since a base arm reads no state. */
@@ -640,7 +647,7 @@ export const terminationVerdict = (input: {
 				!(form.value.kind === "copy" && reads.every((r) => r.kind === "own"))
 		)
 		const known = inputs.flatMap(({ form }) =>
-			form.value.kind === "literal" && form.value.int !== undefined ? [form.value.int] : []
+			form.value.kind === "integer" ? [form.value.int] : []
 		)
 		const [first, ...rest] = known
 		const falling = steps.flatMap((x) => (x.delta < 0n ? [x.limit] : []))
@@ -655,7 +662,9 @@ export const terminationVerdict = (input: {
 	 */
 	const valueCount = (all: ReadonlyArray<PlacedForm>): bigint => {
 		const literals = new Set(
-			all.flatMap(({ form }) => (form.value.kind === "literal" ? [form.value.key] : []))
+			all.flatMap(({ form }) =>
+				form.value.kind === "literal" || form.value.kind === "integer" ? [form.value.key] : []
+			)
 		)
 		const data = all.some(({ form }) => form.value.kind === "data")
 		const earlier = (reads: ReadonlyArray<Read>): ReadonlyArray<bigint> =>

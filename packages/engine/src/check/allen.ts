@@ -123,7 +123,7 @@ export const joinedPair = (p: PairPredicate, q: PairPredicate, join: PairJoin): 
  * the first one's orientation (joinedPair); undefined unless every part is over the first one's pair.
  */
 export const joinedPairs = (
-	parts: ReadonlyArray<PairPredicate | undefined>,
+	parts: ReadonlyArray<PairPredicate>,
 	join: PairJoin
 ): PairPredicate | undefined => {
 	const [first, ...rest] = parts
@@ -132,7 +132,7 @@ export const joinedPairs = (
 	}
 	let joined = first
 	for (const part of rest) {
-		if (part === undefined || !samePair(first, part)) {
+		if (!samePair(first, part)) {
 			return undefined
 		}
 		joined = joinedPair(joined, part, join)
@@ -170,7 +170,9 @@ const pairMasks: ReadonlyMap<string, AllenMask> = new Map([
  * expression itself (traversal state of one reader, as a walk's seen-set is).
  */
 export class AllenReading {
-	readonly #pairs = new Map<ScalarExpr, PairPredicate | undefined>()
+	readonly #pairs = new Map<ScalarExpr, PairPredicate>()
+	/** The expressions read as no predicate over one pair, each read once as #pairs' are. */
+	readonly #unpaired = new Set<ScalarExpr>()
 
 	#range(e: ScalarExpr): Range | undefined {
 		const range = rangeOf(e.type)
@@ -245,11 +247,16 @@ export class AllenReading {
 	 * pair; undefined for any other expression.
 	 */
 	pair(e: ScalarExpr): PairPredicate | undefined {
-		if (this.#pairs.has(e)) {
-			return this.#pairs.get(e)
+		const read = this.#pairs.get(e)
+		if (read !== undefined || this.#unpaired.has(e)) {
+			return read
 		}
 		const out = this.#pairOf(e)
-		this.#pairs.set(e, out)
+		if (out === undefined) {
+			this.#unpaired.add(e)
+		} else {
+			this.#pairs.set(e, out)
+		}
 		return out
 	}
 
@@ -264,10 +271,15 @@ export class AllenReading {
 			return inner === undefined ? undefined : { ...inner, mask: complementMask(inner.mask) }
 		}
 		if (fn === "and" || fn === "or") {
-			return joinedPairs(
-				e.args.map((a) => this.pair(a)),
-				fn
-			)
+			const parts: Array<PairPredicate> = []
+			for (const a of e.args) {
+				const part = this.pair(a)
+				if (part === undefined) {
+					return undefined
+				}
+				parts.push(part)
+			}
+			return joinedPairs(parts, fn)
 		}
 		return this.leaf(e)
 	}
@@ -391,14 +403,17 @@ export const allenExpr = (
 	})
 
 /**
- * One node of a mask's spelling, read back: whether an expression is that node, and an operator node's operator and the
- * matchers of its operands.
+ * One node of a mask's spelling, read back: whether an expression is that node; an operator node's also carries its
+ * operator and the matchers of its operands, where a leaf (a truth value's literal, a range operand) has neither.
  */
-export interface SpelledNode {
-	readonly is: (e: ScalarExpr) => boolean
-	readonly op: DefinedOp | undefined
-	readonly parts: ReadonlyArray<SpelledNode>
-}
+export type SpelledNode =
+	| {
+			readonly kind: "node"
+			readonly is: (e: ScalarExpr) => boolean
+			readonly op: DefinedOp
+			readonly parts: ReadonlyArray<SpelledNode>
+	  }
+	| { readonly kind: "leaf"; readonly is: (e: ScalarExpr) => boolean }
 
 /** Whether `args` are the nodes `parts` match, one for one in their order. */
 const spells = (parts: ReadonlyArray<SpelledNode>, args: ReadonlyArray<ScalarExpr>): boolean =>
@@ -407,22 +422,21 @@ const spells = (parts: ReadonlyArray<SpelledNode>, args: ReadonlyArray<ScalarExp
 /** The spelling's nodes as matchers: an operator node of the operator over its operands, a truth value's literal. */
 const matchers: SpellingNodes<SpelledNode> = {
 	node: (op, parts) => ({
+		kind: "node",
 		is: (e) => e.kind === "op" && e.op === op && spells(parts, e.args),
 		op,
 		parts
 	}),
 	truth: (value) => ({
-		is: (e) => e.kind === "literal" && e.value.kind === "bool" && e.value.value === value,
-		op: undefined,
-		parts: []
+		kind: "leaf",
+		is: (e) => e.kind === "literal" && e.value.kind === "bool" && e.value.value === value
 	})
 }
 
 /** The matcher of a range operand: any expression that denotes it (`sameOperand`). */
 const operandMatcher = (range: Range): SpelledNode => ({
-	is: (e) => sameOperand(operandOf(e), range.operand),
-	op: undefined,
-	parts: []
+	kind: "leaf",
+	is: (e) => sameOperand(operandOf(e), range.operand)
 })
 
 /** A pair predicate's mask's spelling over its pair, as a matcher: what allenExpr writes of it, read back. */
@@ -448,5 +462,7 @@ export const spelledBy = (
 	const [only, ...rest] = members
 	return only !== undefined && rest.length === 0
 		? spelling.is(only)
-		: spelling.op === connectiveOps[join] && spells(spelling.parts, members)
+		: spelling.kind === "node" &&
+				spelling.op === connectiveOps[join] &&
+				spells(spelling.parts, members)
 }
