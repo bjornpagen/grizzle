@@ -141,14 +141,14 @@ const scansOf = (statement: ExecutedStatement, relation: string): ReadonlyArray<
 	)
 
 /**
- * What the read's plans did with a relation: how many scans of it they hold, how many times those scans ran, and the
+ * What the read's plan did with a relation: how many scans of it it holds, how many times those scans ran, and the
  * rows they returned over every run.
  */
 export const relationWork = (
-	statements: ReadonlyArray<ExecutedStatement>,
+	statement: ExecutedStatement,
 	relation: string
 ): { readonly scans: number; readonly runs: number; readonly rows: number } => {
-	const scans = Arr.flatMap(statements, (s) => scansOf(s, relation))
+	const scans = scansOf(statement, relation)
 	return {
 		scans: scans.length,
 		runs: Arr.reduce(scans, 0, (sum, n) => sum + n.actual.loops),

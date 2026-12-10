@@ -5,7 +5,6 @@ import type {
 	CallArgs,
 	CallError,
 	EventOfShape,
-	InputCheck,
 	InputCheckOf,
 	KeyRead,
 	ServedArrays,
@@ -18,12 +17,11 @@ import type {
 	WriteOutcome,
 	WrittenCounts
 } from "#compiler/live/index.ts"
-import type { AnyChangeSet, BrokenLaws, Witness } from "#compiler/plan/change.ts"
+import type { BrokenLaws, Witness } from "#compiler/plan/change.ts"
 import type {
 	AnyRole,
 	AnySchema,
 	AttestedFactsOf,
-	Clocked,
 	Invariant,
 	LawNameOf,
 	Phantom,
@@ -147,14 +145,14 @@ export type LawNamesOfRole<R> = "base" extends keyof R
  *   order), or a write's outcome; the CallError that ended it is its error.
  */
 export type MemberHandle<X, N extends string = string> = MemberCalls<X, N> &
-	ExplainOf<X> &
 	Phantom<{ readonly program: Invariant<X> }>
 
 /**
  * A served member's calls (MemberHandle): its once, and its watch but for an answered read's, a clocked one's among
- * them, whose shape is an answered one (live/events.ts answeredList). Each takes an input I inferred apart from X and checked after as X's input exactly
- * (live/program.ts InputCheck): its params, its facts and a paged member's window, each refused where the runtime
- * refuses it.
+ * them, whose shape is an answered one (live/events.ts answeredList), and its explains, a read's or a change's by its
+ * shape. Each takes an input I inferred apart from X and checked after as X's input exactly (live/program.ts
+ * InputCheckOf), or no argument where it takes none (CallArgs): its params, its facts and a paged member's window,
+ * each refused where the runtime refuses it.
  */
 export type MemberCalls<X, N extends string = string> = CallsOf<
 	ServedShape<X>,
@@ -173,13 +171,17 @@ export type MemberCalls<X, N extends string = string> = CallsOf<
  * its parameters Ps, whether it reads by a key, its value V and its events Ev. A call of a member of an interface over X
  * maps X to the program through the call's own mapper, which instantiates the program whole, its schema with it, so
  * the calls are over X's parts alone; and the shape is a parameter of its own, since a tuple of an alias over X,
- * `[ShapeOf<X>] extends [...]`, is a reference the checker resolves later, holding X.
+ * `[ShapeOf<X>] extends [...]`, is a reference the checker resolves later, holding X. The shape tells every call
+ * apart, once: an answered read's once and a read's explains; a write's once, watch and a change's explains; a read's
+ * once, watch and explains.
  */
 type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev, N extends string> = [Sh] extends [
 	"answeredList"
 ]
-	? OnceCall<In, A, Ps, Key, V, N>
-	: OnceCall<In, A, Ps, Key, V, N> & WatchCall<In, A, Ps, Key, Ev>
+	? OnceCall<In, A, Ps, Key, V, N> & ReadExplain<In, A, Ps, Key>
+	: [Sh] extends ["write"]
+		? OnceCall<In, A, Ps, Key, V, N> & WatchCall<In, A, Ps, Key, Ev> & ChangeExplain<In, A, Ps, Key>
+		: OnceCall<In, A, Ps, Key, V, N> & WatchCall<In, A, Ps, Key, Ev> & ReadExplain<In, A, Ps, Key>
 
 /**
  * A served member's once: its events taken to ready, folded, the value V or the CallError that ended them, a refusal's
@@ -197,40 +199,20 @@ interface WatchCall<In, A, Ps, Key extends boolean, Ev> {
 }
 
 /**
- * A served member's explains by its program's kind: a read's, a change's, a clocked member's by its program's, each
- * taking the member's own input. The kind is told by the program's keys (live/program.ts ServedShape), never by a test
- * of the program,
- * which holds its schema: a value typed `any` or `never`, whose keys are every symbol, is read structurally.
- */
-type ExplainOf<X> = symbol extends keyof X ? ExplainOfProgram<X> : ExplainByKey<X>
-type ExplainByKey<X> = X extends unknown
-	? "write" extends ServedShape<X>
-		? ChangeExplain<X>
-		: ReadExplain<X>
-	: never
-/** The explains of a program read structurally: none for a program typed `any`, which may be any program; a change's or a
- * read's by what the program is. */
-type ExplainOfProgram<X> = 0 extends 1 & X
-	? unknown
-	: (X extends Clocked<infer P, unknown> ? P : X) extends AnyChangeSet
-		? ChangeExplain<X>
-		: ReadExplain<X>
-
-/**
- * A served read member's plans for a call's input, as its once takes it: the one statement its once sends, a paged
+ * A served read member's plan for a call's input, as its once takes it: the one statement its once sends, a paged
  * member's for its window's template and anchor, its generic plan, the one every session serves it by, under the
  * call's advice, in one transaction of the Db's role that is rolled back, the read's own, at its level
  * (served/forms.ts ServedRead isolation). `explain` asks for PostgreSQL's estimates alone and runs nothing;
  * `explainAnalyze` runs that plan with the call's values under EXPLAIN ANALYZE and reports what each node did beside
  * its estimates. Each fails as the member's once fails, with the CallError its read would end in.
  */
-export interface ReadExplain<X> extends MeasureOf<X> {
+export interface ReadExplain<In, A, Ps, Key extends boolean> extends MeasureOf<In, A, Ps, Key> {
 	explain<const I>(
-		...input: CallArgs<I, ServedInput<X>, InputCheck<I, X>>
-	): Effect.Effect<ReadonlyArray<StatementPlan>, CallError>
+		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
+	): Effect.Effect<StatementPlan, CallError>
 	explainAnalyze<const I>(
-		...input: CallArgs<I, ServedInput<X>, InputCheck<I, X>>
-	): Effect.Effect<ReadonlyArray<ExecutedStatement>, CallError>
+		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
+	): Effect.Effect<ExecutedStatement, CallError>
 }
 
 /**
@@ -246,9 +228,9 @@ export interface ReadExplain<X> extends MeasureOf<X> {
  * same rows waits on it as it would on the call itself. It fails with the CallError a read of its statements would end
  * in, a refusal of its laws at COMMIT's place among them.
  */
-export interface MeasureOf<X> {
+export interface MeasureOf<In, A, Ps, Key extends boolean> {
 	measure<const I>(
-		...input: CallArgs<I, ServedInput<X>, InputCheck<I, X>>
+		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
 	): Effect.Effect<CallMeasure, CallError>
 }
 
@@ -258,9 +240,9 @@ export interface MeasureOf<X> {
  * rolled back, so it writes nothing. A ChangeSet's
  * statements are never run under EXPLAIN ANALYZE, which would run them. It fails with the CallError a read of its statements would end in.
  */
-export interface ChangeExplain<X> extends MeasureOf<X> {
+export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf<In, A, Ps, Key> {
 	explain<const I>(
-		...input: CallArgs<I, ServedInput<X>, InputCheck<I, X>>
+		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
 	): Effect.Effect<ReadonlyArray<StatementPlan>, CallError>
 }
 

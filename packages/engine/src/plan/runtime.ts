@@ -113,7 +113,6 @@ export {
 	executedOf,
 	type ExplainText,
 	measuredCounters,
-	nothingRecorded,
 	preparedOf
 } from "#compiler/runtime/explain.ts"
 export {

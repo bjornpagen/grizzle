@@ -251,9 +251,12 @@ export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.exp
 										const read = member(loaded.members, statement)
 										const input = { params: paramsOf(c), facts: {} }
 										const explains = memberExplains(db, loaded.tables, read)
-										const plans = yield* explains.explain(input)
+										/** The declared functions its statements evaluate: a read's one statement's, a ChangeSet's every one's. */
+										const evaluated = yield* explains.kind === "read"
+											? Effect.map(explains.explain(input), declaredEvaluations)
+											: Effect.map(explains.explain(input), Arr.flatMap(declaredEvaluations))
 										assertThat(
-											declaredEvaluations(plans),
+											evaluated,
 											elementsAre([fieldsAre({ name: "machine" })]),
 											`${statement} evaluates machine once for every field it reads`
 										)
@@ -389,9 +392,9 @@ export const aReadWhoseAttachmentsReadOneCallAtTheirParentsKeyAnswersWhatEachFie
 										if (rowsDiffer(a.success) || rowsDiffer(cs.success)) {
 											notes.note("two sessions whose rows of a field differ")
 										}
-										const plans = yield* explains.explain(input)
+										const planned = yield* explains.explain(input)
 										assertThat(
-											declaredEvaluations(plans),
+											declaredEvaluations(planned),
 											elementsAre([fieldsAre({ name: "machine" })]),
 											"attached evaluates machine once for both its attachments"
 										)

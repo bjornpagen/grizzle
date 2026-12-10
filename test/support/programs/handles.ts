@@ -11,7 +11,8 @@ export type {
 	KeyedList,
 	MemberHandle,
 	OutcomeOf,
-	RowOf
+	RowOf,
+	StatementPlan
 } from "#adapter/public/db.ts"
 export { ChangeSet } from "#compiler/public/changeset.ts"
 export { int4, int8, uuid } from "#compiler/public/fields.ts"

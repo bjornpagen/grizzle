@@ -759,10 +759,8 @@ const workCalls = (ctx: ServedDbContext, work: MemberWork): ServedCalls => {
 export type MemberExplains =
 	| {
 			readonly kind: "read"
-			readonly explain: (input: unknown) => Effect.Effect<ReadonlyArray<StatementPlan>, ReadError>
-			readonly explainAnalyze: (
-				input: unknown
-			) => Effect.Effect<ReadonlyArray<ExecutedStatement>, ReadError>
+			readonly explain: (input: unknown) => Effect.Effect<StatementPlan, ReadError>
+			readonly explainAnalyze: (input: unknown) => Effect.Effect<ExecutedStatement, ReadError>
 			readonly measure: (input: unknown) => Effect.Effect<CallMeasure, ReadError>
 	  }
 	| {

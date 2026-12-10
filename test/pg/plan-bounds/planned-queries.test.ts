@@ -49,7 +49,8 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			"a mutable fact put",
 			"a referenced row deleted",
 			"a stored join kept",
-			"a read"
+			"a read",
+			"a paged read"
 		] satisfies ReadonlyArray<Reached<PlannedFeature>>,
 		check:
 			({ substrate }, c: Case<PlannedFeature>) =>
@@ -75,17 +76,19 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 								`${call.program}, ${form}, made ${String(total)} entries past its bound ${String(entries.queries)}: ${texts}`
 							)
 							/**
-							 * The call as it ran, the writes it made and its own texts' top-level entries
-							 * (realizedQueriesOf): its count is exactly its entries, total and at every user and level, so
-							 * the graph decides every branch the call met, for every call that succeeds but a session's
+							 * The call as it ran: a read's bound, which writes nothing and sends its one text, a paged
+							 * read's its window's; a write's count of the writes it made and the texts its own statements
+							 * sent (realizedQueriesOf), its frame's and what the graph reaches counted by grizzle: its count
+							 * is exactly its entries, total and at every user and level, so the graph decides every branch
+							 * the call met, for every call that succeeds but a session's
 							 * first insert of a member a rule over a query reads as a child, whose row probe re-checks a
 							 * candidate violation only where its violation query found one (`IF FOUND THEN IF EXISTS`), the
 							 * query's own answer, which no realization carries. A refused call stops at its RAISE, its
 							 * budget the bound's. Each of those is held to its count as it ran as an upper bound.
 							 */
 							const realized = made.realized
-							assert.ok("succeeds" in realized, `${call.program} is counted as it ran`)
-							const exact = realized[made.outcome]
+							assert.ok(realized.kind === "counted", `${call.program} is counted as it ran`)
+							const exact = realized.entries
 							const rechecks =
 								call.program === "insertAll" &&
 								which === "a session's first call" &&
@@ -209,7 +212,7 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 			},
 			{
 				file: "packages/engine/src/program/planned.ts",
-				original: "\t\t\t\t\t: 0)\n",
+				original: "\t\t\t\t: 0)\n",
 				replacement: '\t\t\t\t\t: level === "nested" && met.size > 0 ? -1 : 0)\n',
 				why: "A successful call makes one nested query more than its bound counts: a read's first call, which its bound holds exactly, is past it at the level its bodies' queries run, where a RAISE's options allowed for in the success bound hid it."
 			},
@@ -225,6 +228,19 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
 				replacement:
 					'\t\tif (of === "first") {\n\t\t\tw.reach(prologueReach, "role", false, prologueReach, "all")\n\t\t}\n',
 				why: "A warm call's prologue plans nothing: the claims entry's check of the session's secret and its setting of the claims, which every transaction runs, are two entries as the installation's owner past the warm bound, the hot path's budget."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original: '\t\t\ttop: frame.role + texts + reached("role", "top"),\n',
+				replacement: '\t\t\ttop: frame.role + reached("role", "top"),\n',
+				why: "A call's own texts leave its top-level entries as its role: its bound and its count as it ran count fewer entries than each read's and write's statements make. The count as it ran took the role's top-level entries from the measurement itself until grizzle computed them, so this mutant survived."
+			},
+			{
+				file: "packages/engine/src/program/planned.ts",
+				original: '\treturn { frame: { kind: "read" }, texts: 1, reach: reach.reach() }\n',
+				replacement:
+					'\treturn { frame: { kind: "read" }, texts: statements.length, reach: reach.reach() }\n',
+				why: "A paged read charged a text for every window's statement, where a call sends one window's: its bound counts entries its call never makes, past the exact count of a read that succeeds."
 			}
 		]
 	}
@@ -235,7 +251,8 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exha
  * a call that succeeds, a session's first and a later one, runs each by the query id of a statement of one of its
  * member's ways (adapter/public/compile.ts statementsOf), or its login's prologue, or COMMIT, a SET CONSTRAINTS
  * IMMEDIATE, a utility statement, by its text; and every other statement statementsOf gives is one PostgreSQL prepares
- * and plans, its EXPLAIN stating its query id. So a budget
+ * and plans, its EXPLAIN stating its query id. A paged read's ways are its windows', each the one statement a call of
+ * that window sends (adapter page/execute.ts windowStatement), no whole read of its query among them. So a budget
  * that plans or counts what a call sends reads statementsOf and misses no statement: its read's, its stratum's writes
  * and fills, its borrow and guard, its read-backs and its SET CONSTRAINTS IMMEDIATE.
  */
@@ -248,7 +265,8 @@ export const aCallRunsAsItsRoleOnlyTheStatementsStatementsOfGivesItsMember = pro
 			"a rule over a query judged",
 			"a mutable fact put",
 			"a stored join kept",
-			"a read"
+			"a read",
+			"a paged read"
 		] satisfies ReadonlyArray<Reached<PlannedFeature>>,
 		check:
 			({ substrate }, c: Case<PlannedFeature>) =>
@@ -261,6 +279,15 @@ export const aCallRunsAsItsRoleOnlyTheStatementsStatementsOfGivesItsMember = pro
 							!stated.has(undefined),
 							`${call.program}'s every statement is planned with a query id`
 						)
+						if (call.program === "page0") {
+							assert.ok(
+								Arr.every(call.ways, (w) => w.way.call.kind === "page"),
+								`${call.program}'s every way is a window's, the one statement a call of it sends: ${Arr.join(
+									Arr.map(call.ways, (w) => w.way.call.kind),
+									", "
+								)}`
+							)
+						}
 						for (const made of [call.first, call.warm]) {
 							if (made.outcome !== "succeeds") {
 								continue
@@ -302,6 +329,13 @@ export const aCallRunsAsItsRoleOnlyTheStatementsStatementsOfGivesItsMember = pro
 				replacement:
 					'\t...change.program.statements.filter((s) => s.kind === "parted").map(writeStatement),\n',
 				why: "A ChangeSet's whole statements left out, its single statements alone given: its write actions', borrow's and fills' statements run as its role and statementsOf no longer gives them."
+			},
+			{
+				file: "packages/engine/src/program/statements.ts",
+				original: '\t\t\t\tcall: { kind: "page", window },\n',
+				replacement:
+					'\t\t\t\tcall: window === "first" ? { kind: "read" } : { kind: "page", window },\n',
+				why: "A paged read's ways list a whole read of its query beside its windows, a way no call of it runs: a budget reading statementsOf plans and counts a call it never makes."
 			}
 		]
 	}

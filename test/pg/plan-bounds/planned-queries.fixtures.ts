@@ -4,16 +4,16 @@
  * A case is a unit Doc and one to three of its members, each keyed by `doc` and `k0` and holding `v0`, closed or
  * mutable, a later member half the time a child of the first, a containment PostgreSQL states as a foreign key; half the
  * time the join of every member at `(doc, k0)`, a derived relation the installation stores or reads live, and half of
- * those a check of it, a rule over a query the judge holds. Its workload reads each member and the join by `doc`, inserts
+ * those a check of it, a rule over a query the judge holds. Its workload reads each member and the join by `doc`, pages
+ * the first member by `doc` in `k0`'s order, a window of its start, inserts
  * every member at once, and puts and deletes each mutable member, a put moving its fact's value in place, a delete of
  * the first member's fact its children reference refused by their foreign key.
  */
 
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { defined } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, type Scope, String as Str } from "effect"
-import { memberCalls } from "#adapter/db/handles.ts"
+import { memberCalls, variantOf } from "#adapter/db/handles.ts"
 import {
 	type CallStatements,
 	plannedQueriesOf,
@@ -21,13 +21,18 @@ import {
 	realizedQueriesOf,
 	statementsOf
 } from "#adapter/public/compile.ts"
+import type { LoadedMember } from "#adapter/served/load.ts"
+import type { Json } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import type { PlannedOutcomes, PlannedRealization } from "#compiler/plan/migration.ts"
+import type { PlannedRealization, RealizedEntries } from "#compiler/plan/migration.ts"
 import { servedFile } from "#compiler/plan/serve.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { generated, int8 } from "#compiler/public/fields.ts"
 import {
+	type AnyLogin,
+	type AnyLoginRole,
+	type AnySchema,
 	contained,
 	key,
 	mutable,
@@ -36,8 +41,14 @@ import {
 	schema,
 	unit
 } from "#compiler/public/schema.ts"
+import { paged } from "#compiler/public/workload.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import {
+	noImmediate,
+	type NothingRecorded,
+	type WriteImmediate
+} from "#compiler/runtime/write/flight.ts"
 import { derivedBuilder, relationBuilder } from "#compiler/schema/relation.ts"
 import { checkBuilder } from "#compiler/schema/statements.ts"
 import type { FieldBase, GeneratedField } from "#compiler/types/fields/field.ts"
@@ -54,6 +65,7 @@ import { member, openServedDb } from "#test/support/served-db.ts"
 import { snapshotValue } from "#test/support/snapshot-json.ts"
 import { superuserClient } from "#test/support/substrate/shared.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+import { type FrontendMessage, makeTap } from "#test/support/wire-tap.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
 /** A member of the unit: whether it is mutable, and whether it is a child of the first member at `(doc, k0)`. */
@@ -139,6 +151,7 @@ export type PlannedFeature =
 	| "a referenced row deleted"
 	| "a stored join kept"
 	| "a read"
+	| "a paged read"
 
 /** The value a lawful call's facts hold, under the check's bound, and a refused call's, past it. */
 const lawful = 1n
@@ -235,6 +248,7 @@ const builtPlan = (s: PlanSketch, name: string) => {
 		})
 	const programs: Readonly<Record<string, unknown>> = Rec.fromEntries([
 		...Arr.map(members, (m, at) => [`read${String(at)}`, readOf(m, `r${String(at)}`)] as const),
+		["page0", paged(readOf(memberAt(0), "p0").orderBy(["k0", "asc"]))] as const,
 		...Option.match(join, {
 			onNone: () => [],
 			onSome: (j) => [["readJoin", readOf(j, "rj")] as const]
@@ -252,22 +266,13 @@ const builtPlan = (s: PlanSketch, name: string) => {
 	return { schema: top, programs, world: fullWorld(top, programs, []) }
 }
 
-/** One call of a case: the program it calls, what it sends, and the situation it reaches. */
-interface PlanCall {
-	readonly program: string
-	readonly kind: "read" | "write"
-	readonly facts: Readonly<Record<string, Readonly<Record<string, ReadonlyArray<unknown>>>>>
-	readonly params: Readonly<Record<string, unknown>>
-	readonly reaches: ReadonlyArray<PlannedFeature>
-}
-
 /**
  * The calls of a case, in order: each read; a lawful insert of every member at document 1; where a check holds the join,
  * an insert at document 2 past its bound, which the judge refuses; and a put of each mutable member at document 1, its
  * fact's value moved, then a delete of it, the first's refused where its children reference it. `stored` is whether the installation
  * stores the join, which its upkeep keeps at each write.
  */
-const callsOf = (s: PlanSketch, stored: boolean): ReadonlyArray<PlanCall> => {
+const callsOf = (s: PlanSketch, stored: boolean): ReadonlyArray<PlanCall<PlannedFeature>> => {
 	const fact = (doc: bigint, k0: bigint, v: bigint) => ({
 		doc,
 		k0,
@@ -290,17 +295,25 @@ const callsOf = (s: PlanSketch, stored: boolean): ReadonlyArray<PlanCall> => {
 		...Arr.map(s.members, (_, at) => ({
 			program: `read${String(at)}`,
 			kind: "read" as const,
-			facts: {},
-			params: { doc: 1n },
+			input: { params: { doc: 1n }, facts: {} },
 			reaches: ["a read" as const]
 		})),
+		{
+			program: "page0",
+			kind: "read" as const,
+			input: {
+				params: { doc: 1n },
+				facts: {},
+				window: { anchor: { kind: "start" }, size: 2 }
+			},
+			reaches: ["a read" as const, "a paged read" as const]
+		},
 		...(s.join.kind === "join"
 			? [
 					{
 						program: "readJoin",
 						kind: "read" as const,
-						facts: {},
-						params: { doc: 1n },
+						input: { params: { doc: 1n }, facts: {} },
 						reaches: ["a read" as const]
 					}
 				]
@@ -308,8 +321,7 @@ const callsOf = (s: PlanSketch, stored: boolean): ReadonlyArray<PlanCall> => {
 		{
 			program: "insertAll",
 			kind: "write",
-			facts: { insert: every(1n, lawful) },
-			params: {},
+			input: { params: {}, facts: { insert: every(1n, lawful) } },
 			reaches: [
 				...(checked ? (["a rule over a query judged"] as const) : []),
 				...(stored ? (["a stored join kept"] as const) : [])
@@ -320,8 +332,7 @@ const callsOf = (s: PlanSketch, stored: boolean): ReadonlyArray<PlanCall> => {
 					{
 						program: "insertAll",
 						kind: "write" as const,
-						facts: { insert: every(2n, bound + 1n) },
-						params: {},
+						input: { params: {}, facts: { insert: every(2n, bound + 1n) } },
 						reaches: ["a refused write" as const]
 					}
 				]
@@ -332,15 +343,13 @@ const callsOf = (s: PlanSketch, stored: boolean): ReadonlyArray<PlanCall> => {
 						{
 							program: `put${String(at)}`,
 							kind: "write" as const,
-							facts: { put: { [memberName(at)]: row(1n, lawful + 1n) } },
-							params: {},
+							input: { params: {}, facts: { put: { [memberName(at)]: row(1n, lawful + 1n) } } },
 							reaches: ["a mutable fact put" as const]
 						},
 						{
 							program: `delete${String(at)}`,
 							kind: "write" as const,
-							facts: { delete: { [memberName(at)]: row(1n, lawful + 1n) } },
-							params: {},
+							input: { params: {}, facts: { delete: { [memberName(at)]: row(1n, lawful + 1n) } } },
 							reaches:
 								at === 0 && Arr.some(s.members, (c) => c.child)
 									? (["a referenced row deleted"] as const)
@@ -390,7 +399,7 @@ interface RoleStatement {
  * the top level as its role (RoleStatement). */
 interface Call extends Entries {
 	readonly outcome: PlannedOutcome
-	readonly realized: PlannedOutcomes | NonEmptyReadonlyArray<string>
+	readonly realized: RealizedEntries
 	readonly asRole: ReadonlyArray<RoleStatement>
 	readonly planned: PlannedWork
 }
@@ -422,12 +431,12 @@ const tableRows = (
 		return out
 	})
 
-/** The writes a call made (PlannedRealization `writes`), from its tables' rows before and after it (`tableRows`): a
- * key it added an insert, one it removed a delete, one whose version it replaced an update. */
+/** The writes a call that succeeded made (PlannedRealization `writes`), from its tables' rows before and after it
+ * (`tableRows`): a key it added an insert, one it removed a delete, one whose version it replaced an update. */
 const writesOf = (
 	before: ReadonlyMap<string, ReadonlyMap<string, string>>,
 	after: ReadonlyMap<string, ReadonlyMap<string, string>>
-): PlannedRealization["writes"] =>
+): Extract<PlannedRealization, { readonly outcome: "succeeds" }>["writes"] =>
 	Arr.flatMap([...after], ([relation, rows]) => {
 		const was = before.get(relation) ?? new Map<string, string>()
 		const keys = [...rows.keys()]
@@ -468,12 +477,17 @@ interface Measured {
  */
 const explainedId = (
 	admin: PgConnection,
-	sql: string
+	sql: string,
+	recorded: NothingRecorded
 ): Effect.Effect<string | undefined, SqlError> =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const pinned = yield* admin.pin
 			yield* pinned.queryValues("SET compute_query_id = on", [])
+			yield* pinned.queryValues("BEGIN", [])
+			if (recorded.kind === "set") {
+				yield* pinned.queryValues(recorded.text, [])
+			}
 			yield* pinned.queryValues(`PREPARE explained_statement AS ${sql}`, [])
 			const [counted] = yield* pinned.queryValues(
 				"SELECT pg_catalog.cardinality(p.parameter_types)::text FROM pg_catalog.pg_prepared_statements AS p WHERE p.name = 'explained_statement'",
@@ -492,6 +506,7 @@ const explainedId = (
 				[]
 			)
 			yield* pinned.queryValues("DEALLOCATE explained_statement", [])
+			yield* pinned.queryValues("ROLLBACK", [])
 			const prefix = "Query Identifier: "
 			const line = Arr.findFirst(rows, ([cell]) =>
 				Str.startsWith(prefix)(Str.trimStart(String(cell)))
@@ -501,6 +516,42 @@ const explainedId = (
 				: undefined
 		})
 	)
+
+/**
+ * The texts a write's own statements sent in its transaction, each prepared statement's once, read off the frontend
+ * messages of its session (`frontend`): the statements it binds by name after its prologue's entering of the role
+ * (`enter`), the last transaction's, but its SET CONSTRAINTS IMMEDIATE (`immediate`), a step of its frame. A session's
+ * first lease's reap window read and seal, and a stand-up's transaction, come before it.
+ */
+const ownTexts = (
+	frontend: ReadonlyArray<FrontendMessage>,
+	enter: string,
+	immediate: WriteImmediate
+): number => {
+	const bound = Arr.flatMap(frontend, (m) => (m.type === "B" && m.name !== "" ? [m.name] : []))
+	const own = bound.slice(bound.lastIndexOf(enter) + 1)
+	return new Set(
+		Arr.filter(own, (name) => immediate.kind === "none" || name !== immediate.text.name)
+	).size
+}
+
+/**
+ * What the variant `way` runs of `loaded` sets before its statements are planned apart (runtime/write/flight.ts
+ * NothingRecorded), its decision's contexts walked as `way` holds them: none of a read's.
+ */
+const recordedOf = (loaded: LoadedMember, way: CallStatements): NothingRecorded => {
+	if (loaded.kind !== "change" || way.call.kind !== "change") {
+		return { kind: "none" }
+	}
+	let variants = loaded.variants
+	for (const held of way.call.contexts) {
+		variants =
+			variants.kind === "split" ? (held.holding ? variants.holding : variants.lacking) : variants
+	}
+	return variants.kind === "change"
+		? variants.change.entry.program.nothingRecorded
+		: assert.fail("a way's contexts walk its member's decision to one variant")
+}
 
 /** The entries of a call `rows` read (`measured`), each a row of its user, its level and its text, by class. */
 const entriesOf = (
@@ -520,28 +571,69 @@ const entriesOf = (
 }
 
 /**
- * The case `s` installed as `grizzle generate` drafts and serves it, its database's statements counted (pg_stat_statements
- * on for it alone), its login's bound read from the compile (plannedQueriesOf, under the snapshot its installation
- * reached), and each of its calls made on a brand-new backend, a session's first call, then again on the same session,
- * a warm call, each after pg_stat_statements_reset of the database's entries: each call's entries, by the user each ran
- * as (the login's own, its role, the installation's owner) and whether it ran at the top level, and the bound of its
- * member. `note` notes each situation a call reaches.
+ * A world measured (`measuredWorld`): its schema, its login, whose role `app` its Db opens on with the token `payload`,
+ * and the programs it loads, as `built` builds them under an installation's declared name; and its calls, as `calls`
+ * reads them of whether the installation stores the join (`joinName`).
  */
+export interface MeasuredWorld<F extends string> {
+	readonly built: (name: string) => {
+		readonly schema: AnySchema
+		readonly login: AnyLogin & { readonly roles: { readonly app: AnyLoginRole } }
+		readonly programs: Readonly<Record<string, unknown>>
+	}
+	readonly calls: (stored: boolean) => ReadonlyArray<PlanCall<F>>
+	readonly payload: Json
+}
+
+/** One call of a case: the program it calls, its input (its params, its facts and a paged read's window), and the
+ * situation it reaches. */
+interface PlanCall<F extends string> {
+	readonly program: string
+	readonly kind: "read" | "write"
+	readonly input: Readonly<Record<string, unknown>>
+	readonly reaches: ReadonlyArray<F>
+}
+
+/** The case `s` measured (`measuredWorld`): its world (builtPlan) and its calls (callsOf), its Db holding no claim. */
 export const measured = (
 	s: PlanSketch,
 	note: (feature: PlannedFeature) => void
 ): Effect.Effect<ReadonlyArray<Measured>, CompileError | SqlError, Substrate | Scope.Scope> =>
+	measuredWorld(
+		{
+			built: (name) => {
+				const b = builtPlan(s, name)
+				return { schema: b.schema, login: b.world.server, programs: b.programs }
+			},
+			calls: (stored) => callsOf(s, stored),
+			payload: {}
+		},
+		note
+	)
+
+/**
+ * The world `w` installed as `grizzle generate` drafts and serves it, its database's statements counted
+ * (pg_stat_statements on for it alone), its login's bound read from the compile (plannedQueriesOf, under the snapshot
+ * its installation reached), and each of its calls made on a brand-new backend of its Db, a session's first call, then
+ * again on the same session, a warm call, each after pg_stat_statements_reset of the database's entries: each call's
+ * entries, by the user each ran as (the login's own, its role, the installation's owner) and whether it ran at the top
+ * level, and the bound of its member. `note` notes each situation a call reaches.
+ */
+export const measuredWorld = <F extends string>(
+	w: MeasuredWorld<F>,
+	note: (feature: F) => void
+): Effect.Effect<ReadonlyArray<Measured>, CompileError | SqlError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const generated = yield* installGenerated(
 			(name) => {
-				const b = builtPlan(s, name)
-				return { schema: b.schema, logins: [b.world.server] }
+				const b = w.built(name)
+				return { schema: b.schema, logins: [b.login] }
 			},
 			{ label: "planned_queries", ambient: ordinarySession }
 		)
 		const installed = generated.installed
-		const b = builtPlan(s, installed.declared)
-		const login = b.world.server
+		const b = w.built(installed.declared)
+		const login = b.login
 		const substrate = yield* Substrate
 		for (const setting of tracked) {
 			yield* substrate.admin.query(
@@ -592,24 +684,35 @@ export const measured = (
 			return yield* Effect.die(file.error)
 		}
 		const frame = {
-			enter: yield* explainedId(substrate.admin, file.value.prologue.enter.sql),
+			enter: yield* explainedId(substrate.admin, file.value.prologue.enter.sql, { kind: "none" }),
 			commit: file.value.session.commit
 		}
+		const enterName = file.value.prologue.enter.name
 		const schemas = [...installed.installation.names.installed]
 		const loginRole = installed.as(login).role
-		const db = yield* Effect.orDie(openServedDb(installed, login.roles.app, {}))
+		const db = yield* Effect.orDie(openServedDb(installed, login.roles.app, w.payload))
 		const loaded = yield* Effect.orDie(db.load(b.programs))
 		const out: Array<Measured> = []
 		const stored = installed.installation.checked.holding(joinName)?.kind === "stored"
-		for (const call of callsOf(s, stored)) {
+		for (const call of w.calls(stored)) {
 			const [first, warm] = yield* Effect.scoped(
 				Effect.gen(function* () {
+					const tap = makeTap(substrate.cluster)
 					const pool = yield* poolFor(installed.as(login), {
 						...defaultPool,
 						seal: db.ctx.pool.seal,
+						transport: { kind: "given", transport: tap.transport },
 						pool: { kind: "kept", max: 1 }
 					})
-					const calls = memberCalls({ ...db.ctx, pool }, member(loaded, call.program))
+					const loadedMember = member(loaded, call.program)
+					const calls = memberCalls({ ...db.ctx, pool }, loadedMember)
+					/** The statement a write sends last before COMMIT, a step of its frame (runtime/write/flight.ts
+					 * WriteImmediate); none of a read. */
+					const immediate =
+						loadedMember.kind === "change"
+							? variantOf(db.ctx, loadedMember.variants).entry.program.immediate
+							: noImmediate
+					const bound = defined(bounds.get(call.program), `the bound of ${call.program}`)
 					/** The call's entries, the database's reset before it, and its count as it ran. */
 					const once = (of: "first" | "warm") =>
 						Effect.gen(function* () {
@@ -617,12 +720,10 @@ export const measured = (
 							yield* statistics.query("SELECT public.pg_stat_statements_reset(0, $1::oid, 0)", [
 								dbid
 							])
+							const mark = tap.mark()
 							const outcome: PlannedOutcome = yield* call.kind === "read"
-								? readOnce(calls)({ params: call.params, facts: call.facts }).pipe(
-										Effect.orDie,
-										Effect.as("succeeds" as const)
-									)
-								: writeOnce(calls)({ params: call.params, facts: call.facts }).pipe(
+								? readOnce(calls)(call.input).pipe(Effect.orDie, Effect.as("succeeds" as const))
+								: writeOnce(calls)(call.input).pipe(
 										Effect.as("succeeds" as const),
 										Effect.catchIf(isRefusal, () => Effect.succeed("refused" as const)),
 										Effect.orDie
@@ -645,10 +746,28 @@ export const measured = (
 							)
 							const after = yield* tableRows(substrate.admin, schemas)
 							const measured = entriesOf(rows, loginRole)
-							const realize = defined(
-								realizing.get(call.program),
-								`the realized count of ${call.program}`
-							)
+							/**
+							 * A write's count as it ran, of the variant this Db runs by its claims, given its writes and
+							 * the texts its own statements sent (ownTexts); a read's is its bound.
+							 */
+							const realized: RealizedEntries =
+								call.kind === "read"
+									? bound.kind === "bounded"
+										? { kind: "counted", entries: bound[of][outcome] }
+										: bound
+									: defined(
+											realizing.get(call.program),
+											`the realized count of ${call.program}`
+										)(db.ctx.claims)(
+											of,
+											outcome === "refused"
+												? { outcome }
+												: {
+														outcome,
+														writes: writesOf(before, after),
+														texts: ownTexts(tap.since(mark).frontend, enterName, immediate)
+													}
+										)
 							return {
 								outcome,
 								...measured,
@@ -661,10 +780,7 @@ export const measured = (
 									queryId: String(queryId),
 									query: String(query)
 								})),
-								realized: realize(of, {
-									writes: outcome === "refused" ? "attempted" : writesOf(before, after),
-									role: measured.entries.get("role top") ?? 0
-								})
+								realized
 							}
 						})
 					return [yield* once("first"), yield* once("warm")] as const
@@ -684,7 +800,11 @@ export const measured = (
 							Effect.forEach(way.statements, (st) =>
 								st.step === "immediate"
 									? Effect.succeed(st.sql)
-									: explainedId(substrate.admin, st.sql)
+									: explainedId(
+											substrate.admin,
+											st.sql,
+											recordedOf(member(loaded, call.program), way)
+										)
 							),
 							(queryIds) => ({ way, queryIds })
 						)

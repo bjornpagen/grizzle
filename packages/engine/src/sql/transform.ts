@@ -623,9 +623,10 @@ export class Transform {
 					return column === c.column ? c : { ...c, column }
 				})
 				const refusal = this.#functionRef(item.refusal)
-				return columns === item.columns && refusal === item.refusal
+				const reader = this.#functionRef(item.reader)
+				return columns === item.columns && refusal === item.refusal && reader === item.reader
 					? item
-					: { ...item, columns, refusal }
+					: { ...item, columns, refusal, reader }
 			}
 		}
 	}

@@ -244,7 +244,6 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 								const executed = yield* db.workload.matching.explainAnalyze(input)
 								const reads = lessonReads(o.installed, executed)
 								const at = `${Formatter.format(c)}: ${matches.size} matches`
-								assert.equal(reads.statements, 1, `${at}: one statement`)
 								assert.equal(reads.sequential.length, 0, `${at}: no sequential scan of Lesson`)
 								assert.ok(reads.gin.length > 0, `${at}: Lesson read through its GIN index`)
 								assert.ok(

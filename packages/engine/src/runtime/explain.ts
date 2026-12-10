@@ -1,8 +1,6 @@
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { binaryArrayText } from "#compiler/codec/bytea.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { Param } from "#compiler/core/wire.ts"
-import type { FlightSetting } from "#compiler/runtime/write/flight.ts"
 import type { WriteText } from "#compiler/runtime/write/parted.ts"
 
 declare const explainTextBrand: unique symbol
@@ -11,8 +9,7 @@ declare const explainTextBrand: unique symbol
  * What an explain or a measure sends of its own: the three statements that explain a statement's generic plan, its text,
  * printed or assembled by the engine (runtime/write/parted.ts WriteText), prepared (preparedOf), its EXECUTE explained
  * with a call's values written as literals (estimatedOf, executedOf), and the prepared statement deallocated
- * (`deallocated`); the statement that sets what a flight's statements record for later ones to its value over nothing
- * (`nothingRecorded`); or a measure's two (`measuredCounters`, `deferredFired`). Minted here alone, so the text an
+ * (`deallocated`); or a measure's two (`measuredCounters`, `deferredFired`). Minted here alone, so the text an
  * explain or a measure sends is a served statement's or grizzle's own, and a call's values only where literalOf writes
  * them.
  */
@@ -85,25 +82,6 @@ export const executedOf = (params: ReadonlyArray<Param>): ExplainText =>
  * (adapter/served/explain.ts).
  */
 export const deallocated: ExplainText = explained(`DEALLOCATE ${explainedName}`)
-
-/**
- * The statement that sets each of `settings`, the settings a write's flight sets for a later statement of it to read
- * (runtime/write/flight.ts ServedWrite `settings`), to its text where the statement that sets it records nothing
- * (FlightSetting `none`), local to the transaction: what a flight's statements are planned after wherever they are
- * planned apart and none of them runs, as an explain plans a write's statements, running its carriers' fills alone,
- * which set theirs again over it (adapter/served/explain.ts), and the plan bounds plan each statement of a flight in a
- * frame of its own (test/pg/plan-bounds/observed.ts). PostgreSQL evaluates a setting a statement reads as it plans it, to
- * estimate the function scan that unnests it: a guard reads what its borrow statement records, a read-back a delta side
- * a planned write statement carries out of itself, a stratum a carrier an earlier one fills. One the transaction never
- * set it refuses (SQLSTATE 42704), and the empty text an earlier transaction leaves it at on the session, which no
- * array's text is, as malformed (22P02).
- */
-export const nothingRecorded = (settings: NonEmptyReadonlyArray<FlightSetting>): ExplainText =>
-	explained(
-		`SELECT ${settings
-			.map((setting) => `pg_catalog.set_config('${setting.name}', '${setting.none}', true)`)
-			.join(", ")}`
-	)
 
 /**
  * A measure's read of what its transaction has done so far (adapter/served/measure.ts): one row of one json cell, an

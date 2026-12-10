@@ -36,8 +36,7 @@ import {
 } from "#adapter/wire/batch.ts"
 import type { Advice } from "#compiler/core/advice.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { nothingRecorded } from "#compiler/runtime/explain.ts"
-import type { FlightSetting } from "#compiler/runtime/write/flight.ts"
+import type { NothingRecorded } from "#compiler/runtime/write/flight.ts"
 import {
 	bindsDoc,
 	bindsKey,
@@ -154,9 +153,9 @@ interface Judged {
 	readonly sent: Arr.NonEmptyReadonlyArray<Sent>
 	readonly scope: LawScope
 	readonly advice: Advice
-	/** What its statements set for a later one to read, as its program records it (runtime/write/flight.ts ServedWrite
-	 * `settings`); a read's none. */
-	readonly settings: ReadonlyArray<FlightSetting>
+	/** The statement setting what its statements set for a later one to read to its text over nothing, as its program
+	 * records it (runtime/write/flight.ts ServedWrite `nothingRecorded`); a read's none. */
+	readonly nothingRecorded: NothingRecorded
 }
 
 /** The statements one call sent past its prologue as its scope's statements, each by its prepared name. */
@@ -273,7 +272,7 @@ const observed = (
 					vehicle: { kind: "flight", advice }
 				},
 				advice,
-				settings: []
+				nothingRecorded: { kind: "none" }
 			})
 		}
 		for (const [at, write] of writeCalls(s).entries()) {
@@ -311,14 +310,14 @@ const observed = (
 				sent,
 				scope,
 				advice: program.advice,
-				settings: program.settings
+				nothingRecorded: program.nothingRecorded
 			})
 		}
 		/**
 		 * Each judged call's statements planned in a transaction its Db's own frame opens and rolls back, its prologue
 		 * setting the call's advice: the settings a statement of the flight writes for a later one to read, as its program
-		 * records them (Judged `settings`), set to their value over nothing, each statement planned where none of its
-		 * flight ran (runtime/explain.ts nothingRecorded); the advice in force read; then each statement of the
+		 * records them (Judged `nothingRecorded`), set to their value over nothing, each statement planned where none of its
+		 * flight ran (runtime/write/flight.ts NothingRecorded); the advice in force read; then each statement of the
 		 * call's scope planned through the substrate's planner function (test/support/planner.ts), fresh, each answering one plan.
 		 */
 		const framed = () =>
@@ -327,9 +326,10 @@ const observed = (
 				Effect.flatMap((session) =>
 					Effect.forEach(judged, (j) =>
 						Effect.gen(function* () {
-							const emptied = Arr.isReadonlyArrayNonEmpty(j.settings)
-								? [oneShotStatement(nothingRecorded(j.settings), [])]
-								: []
+							const emptied =
+								j.nothingRecorded.kind === "set"
+									? [oneShotStatement(j.nothingRecorded.text, [])]
+									: []
 							const outcomes = yield* Effect.orDie(
 								runFramed(
 									session,

@@ -93,7 +93,7 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 					"test/pg/plan-bounds/statements-per-action.test.ts#aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding:-:0.0.0.1.0.0.0.0.1"
 				),
 				reason:
-					"one member of one key and one value under a global key of its own, its key `k0` alone holding no field of Doc: its borrow site is learned, a lookup of the stored row at the written `k0`, whose placeholder the borrow statement binds beside the member's and the rank's, which wire-laws.ts borrowArrays bounded at the member's and the rank's alone; and the lookup is held under Doc's borrow, so its flight sends a guard after its borrow statement, a statement past the bound before wire-laws.ts guardCount counted it, and the guard, planned in observed.ts's frame where no borrow statement ran, read the locks it records unset, `''::text[]`, refused as malformed (SQLSTATE 22P02) before observed.ts's frame set them (runtime/explain.ts nothingRecorded)",
+					"one member of one key and one value under a global key of its own, its key `k0` alone holding no field of Doc: its borrow site is learned, a lookup of the stored row at the written `k0`, whose placeholder the borrow statement binds beside the member's and the rank's, which wire-laws.ts borrowArrays bounded at the member's and the rank's alone; and the lookup is held under Doc's borrow, so its flight sends a guard after its borrow statement, a statement past the bound before wire-laws.ts guardCount counted it, and the guard, planned in observed.ts's frame where no borrow statement ran, read the locks it records unset, `''::text[]`, refused as malformed (SQLSTATE 22P02) before observed.ts's frame set them (runtime/write/flight.ts NothingRecorded)",
 				since: "2026-12-02"
 			},
 			{
@@ -128,10 +128,9 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 			},
 			{
 				file: "test/pg/plan-bounds/observed.ts",
-				original:
-					"\t\t\t\t\t\t\tconst emptied = Arr.isReadonlyArrayNonEmpty(j.settings)\n\t\t\t\t\t\t\t\t? [oneShotStatement(nothingRecorded(j.settings), [])]\n\t\t\t\t\t\t\t\t: []\n",
-				replacement: "\t\t\t\t\t\t\tconst emptied = Arr.empty()\n",
-				why: "The plans' frame sets nothing a flight's statements record for later ones (runtime/explain.ts nothingRecorded): a statement reading one back, planned where none of its flight ran, reads it unset (SQLSTATE 42704), or as the empty text an earlier frame's transaction left it at on the session, which no array's text is (22P02)."
+				original: "\t\t\t\t\t\t\t\t\t? [oneShotStatement(j.nothingRecorded.text, [])]\n",
+				replacement: "\t\t\t\t\t\t\t\t\t? []\n",
+				why: "The plans' frame sets nothing a flight's statements record for later ones (runtime/write/flight.ts NothingRecorded): a statement reading one back, planned where none of its flight ran, reads it unset (SQLSTATE 42704), or as the empty text an earlier frame's transaction left it at on the session, which no array's text is (22P02)."
 			},
 			{
 				file: "packages/engine/src/write/program/slot-carriers.ts",

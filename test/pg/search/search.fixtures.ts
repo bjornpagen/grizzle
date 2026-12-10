@@ -3,7 +3,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import { aimed, array, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Number as Num, Order } from "effect"
+import { Array as Arr, Effect, Order } from "effect"
 import type { ExecutedPlan, ExecutedStatement } from "#adapter/types/db.ts"
 import { planNodes } from "#bench/harness/explain.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
@@ -481,7 +481,6 @@ export const byKey = (
 
 /** What an executed member's plans say of its reads of Lesson: the GIN index's scans, any other read, and the buffers. */
 interface LessonReads {
-	readonly statements: number
 	readonly gin: ReadonlyArray<ExecutedPlan>
 	readonly sequential: ReadonlyArray<ExecutedPlan>
 	readonly buffers: number
@@ -518,17 +517,13 @@ export const markerReadBound = (installed: Installed, marker: string) =>
 	)
 
 /**
- * The reads of Lesson a member's executed statements make: its scans of the GIN index its matches requested, as the
+ * The reads of Lesson a member's executed statement makes: its scans of the GIN index its matches requested, as the
  * served file names it; its sequential scans of the table; and every buffer its nodes touched, hit or read.
  */
-export const lessonReads = (
-	installed: Installed,
-	statements: ReadonlyArray<ExecutedStatement>
-): LessonReads => {
+export const lessonReads = (installed: Installed, statement: ExecutedStatement): LessonReads => {
 	const gin = namesOf(installed).accessIndex(Lesson, ["search"])
-	const nodes = Arr.flatMap(statements, (s) => [...planNodes(s.plan)])
+	const nodes = [...planNodes(statement.plan)]
 	return {
-		statements: statements.length,
 		gin: Arr.filter(
 			nodes,
 			(n) => n.on.kind === "index" && n.on.relation === "Lesson" && n.on.index.name === gin
@@ -537,8 +532,6 @@ export const lessonReads = (
 			nodes,
 			(n) => n.node === "Seq Scan" && n.on.kind === "relation" && n.on.relation === "Lesson"
 		),
-		buffers: Num.sumAll(
-			Arr.map(statements, (s) => s.plan.buffers.sharedHit + s.plan.buffers.sharedRead)
-		)
+		buffers: statement.plan.buffers.sharedHit + statement.plan.buffers.sharedRead
 	}
 }

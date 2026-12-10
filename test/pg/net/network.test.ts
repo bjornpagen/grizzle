@@ -292,10 +292,10 @@ const gistSql = (names: ReturnType<typeof namesOf>) =>
 	WHERE i.indrelid = '${names.table(Network)}'::regclass AND am.amname = 'gist' AND i.indnatts = 1
 		AND a.attname = '${names.columnIdent(Network, "network")}'`
 
-/** The nodes of a read's planned statements that read Network, whole or through an index. */
-const networkScans = (plans: ReadonlyArray<StatementPlan>): ReadonlyArray<Plan> =>
+/** The nodes of a read's planned statement that read Network, whole or through an index. */
+const networkScans = (planned: StatementPlan): ReadonlyArray<Plan> =>
 	Arr.filter(
-		Arr.flatMap(plans, (s) => [...planNodes(s.plan)]),
+		[...planNodes(planned.plan)],
 		(n) => (n.on.kind === "relation" || n.on.kind === "index") && n.on.relation === Network.name
 	)
 
@@ -451,22 +451,22 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 									const reads = [
 										{
 											name: "whereIn",
-											plans: yield* db.workload.whereIn.explain(),
+											planned: yield* db.workload.whereIn.explain(),
 											holds: c.source === "token"
 										},
 										{
 											name: "originIn",
-											plans: yield* db.workload.originIn.explain(),
+											planned: yield* db.workload.originIn.explain(),
 											holds: true
 										},
 										{
 											name: "holding",
-											plans: yield* db.workload.holding.explain(),
+											planned: yield* db.workload.holding.explain(),
 											holds: true
 										}
 									]
 									for (const read of reads) {
-										const scans = networkScans(read.plans)
+										const scans = networkScans(read.planned)
 										assert.ok(
 											Arr.every(
 												scans,

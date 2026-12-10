@@ -200,15 +200,16 @@ export const writeCall = (write: ServableWrite): PlannedCall => ({
 })
 
 /**
- * One call of a served read whose statements are `statements`, each form of each (a paged read's bound and page
- * statements among them), of which a call sends `texts` at most.
+ * One call of a served read, which sends one of `statements`: a read's or a key's one statement, a paged read's one
+ * window's (adapter page/execute.ts windowStatement), each its own text, so a call sends one text, and reaches what
+ * any of them reaches.
  */
-export const readCall = (statements: ReadonlyArray<SqlStatement>, texts: number): PlannedCall => {
+export const readCall = (statements: NonEmptyReadonlyArray<SqlStatement>): PlannedCall => {
 	const reach = new ReachOf()
 	for (const s of statements) {
 		reach.statement(s)
 	}
-	return { frame: { kind: "read" }, texts, reach: reach.reach() }
+	return { frame: { kind: "read" }, texts: 1, reach: reach.reach() }
 }
 
 /** Whether `trigger` fires for a write's `event`: its event's, and an update of a column it names, if it names any. */
@@ -464,23 +465,32 @@ class Walk {
 }
 
 /**
- * A call as it ran (`realizedQueries`): each event its own statements wrote rows of a table at, by the table's printed
- * name as a write names it (PlannedWrite `relation`), or `attempted`, every write of them, for a refused call, whose
- * rows its rollback leaves no trace of; and its top-level entries as the role, the frame's and its own texts', which
- * the forms its facts select fix; its frame's as the login are its form's (`frameEntries`). Its statements' every other write wrote no
- * row: a statement-level trigger of it fires all the same (a rule capture, PlannedTrigger `capture`), every row-level
- * one and every row check none. What the graph's guards decide, every entry below the top level and every one as the
- * owner, is counted of the realization alone.
+ * A call of a write as it ran (`realizedQueries`), by its outcome: one that succeeds, with each event its own
+ * statements wrote rows of a table at (`writes`), by the table's printed name as a write names it (PlannedWrite
+ * `relation`), its statements' every other write having written no row, so a statement-level trigger of it fires all
+ * the same (a rule capture, PlannedTrigger `capture`), every row-level one and every row check none, and the texts its
+ * own statements sent (`texts`), each prepared statement's once, the forms its facts selected (`partedTexts`); or one
+ * refused, whose rows its rollback leaves no trace of, every write of its statements counted as one that may have
+ * written rows and every text its statements can send. What the graph's guards decide, every entry below the top
+ * level and every one as the owner, is counted of the realization alone, and its top-level entries as the role are its
+ * frame's (`frameEntries`), its own texts' and those the walk reaches there.
  */
-export interface PlannedRealization {
-	readonly writes:
-		| ReadonlyArray<{
+export type PlannedRealization =
+	| {
+			readonly outcome: "succeeds"
+			readonly writes: ReadonlyArray<{
 				readonly relation: string
 				readonly event: "insert" | "update" | "delete"
-		  }>
-		| "attempted"
-	readonly role: number
-}
+			}>
+			readonly texts: number
+	  }
+	| { readonly outcome: "refused" }
+
+/** The entries of one call as it ran (`realizedQueries`): its count, of its outcome; or the declared functions it
+ * reaches (PlannedQueries `declared`), whose bodies' queries grizzle cannot count. */
+export type RealizedEntries =
+	| { readonly kind: "counted"; readonly entries: PlannedEntries }
+	| Extract<PlannedQueries, { readonly kind: "declared" }>
 
 /** A Db's own statements over its session, as the bound walks them: its session's seal (deploy/ledger/ledger.ts
  * sealQuery), sent once at the session's first lease, and its transactions' prologue (enterQuery). */
@@ -490,20 +500,30 @@ export interface PlannedSession {
 }
 
 /**
- * The entries of `call` as the session's call `of` makes them (see the header) under the installation's planned queries
- * `graph`, whose Db's own statements are `session`: the seal's queries, walked from its statement as the login, which
- * sends it, on a session's first call alone; the prologue's and the call's on every call, the seal and the claims'
- * entry each a definer's, the owner's; or the declared functions it reaches (PlannedQueries `declared`).
+ * Which of a call's own writes wrote rows as a walk counts them: every one (`every`), as the bound counts a call, and a
+ * refused call as it ran; or those of a call that succeeded, each by its event and its table (`eventKey`).
  */
-const entriesOf = (
+type Wrote = "every" | ReadonlySet<string>
+
+/** A call walked (`walkOf`): its walk, or the declared functions it reaches (PlannedQueries `declared`). */
+type Walked =
+	| { readonly kind: "walked"; readonly walk: Walk }
+	| Extract<PlannedQueries, { readonly kind: "declared" }>
+
+/**
+ * The walk of `call` as the session's call `of` makes it (see the header) under the installation's planned queries
+ * `graph`, whose Db's own statements are `session`, its own writes having written rows as `wrote` says: the seal's
+ * queries, walked from its statement as the login, which sends it, on a session's first call alone; the prologue's
+ * and the call's on every call, the seal and the claims' entry each a definer's, the owner's; or the declared
+ * functions it reaches (PlannedQueries `declared`).
+ */
+const walkOf = (
 	graph: PlannedGraph,
 	session: PlannedSession,
 	call: PlannedCall,
 	of: CallOf,
-	realization: PlannedRealization | undefined
-):
-	| { readonly kind: "entries"; readonly entries: PlannedOutcomes }
-	| Extract<PlannedQueries, { readonly kind: "declared" }> => {
+	wrote: Wrote
+): Walked => {
 	/** The walk of the call under the sides `holding` may hold rows (Walk `may`). */
 	const walkUnder = (
 		holding: ReadonlySet<string> | "every side",
@@ -516,17 +536,7 @@ const entriesOf = (
 		}
 		const prologueReach = plannedOf(new ReachOf().statement(session.prologue).reach())
 		w.reach(prologueReach, "role", false, prologueReach, "all")
-		if (realization === undefined) {
-			const callReach = plannedOf(call.reach)
-			w.reach(callReach, "role", false, callReach, "all")
-			return w
-		}
-		/** The call's own statements as they ran: each write of them wrote rows where the realization says so. */
-		const writes = realization.writes
-		const ran =
-			writes === "attempted"
-				? undefined
-				: new Set(writes.map((x) => `${x.event}\u0000${x.relation}`))
+		/** The call's own statements: each write of them wrote rows where `wrote` says so. */
 		const callReach: PlannedReach = { ...plannedOf(call.reach), writes: [] }
 		w.reach(callReach, "role", false, callReach, "all")
 		for (const write of call.reach.writes) {
@@ -534,7 +544,7 @@ const entriesOf = (
 				write.relation,
 				write.event,
 				"role",
-				ran === undefined || ran.has(`${write.event.kind}\u0000${write.relation}`)
+				wrote === "every" || wrote.has(eventKey(write.relation, write.event.kind))
 			)
 		}
 		return w
@@ -554,77 +564,92 @@ const entriesOf = (
 		walk = next
 	}
 	const [first, ...rest] = [...walk.declared].toSorted(compareStrings)
-	if (first !== undefined) {
-		return { kind: "declared", functions: [first, ...rest] }
+	return first === undefined
+		? { kind: "walked", walk }
+		: { kind: "declared", functions: [first, ...rest] }
+}
+
+/**
+ * The entries of `call` walked as `walk`, the session's call `of`, of `outcome`: its frame's (`frameEntries`), its own
+ * `texts` as the role at the top level, and every query reached, by user and level, and a refused call's the most new
+ * ones one RAISE reached there plans, since the first RAISE a call runs ends it; a call that succeeds runs none.
+ */
+const entriesOf = (
+	walk: Walk,
+	call: PlannedCall,
+	of: CallOf,
+	outcome: Outcome,
+	texts: number
+): PlannedEntries => {
+	const frame = frameEntries(call.frame, of, outcome)
+	const reached = (user: PlannedUser, level: "top" | "nested"): number => {
+		const met = walk.entries[user][level]
+		return (
+			met.size +
+			(outcome === "refused"
+				? walk.raises[user][level].reduce(
+						(most, raise) => Math.max(most, raise.filter((q) => !met.has(q)).length),
+						0
+					)
+				: 0)
+		)
 	}
-	/**
-	 * The entries of a call of `outcome`: its frame's (`frameEntries`) and every query reached, by user and level, and a
-	 * refused call's the most new ones one RAISE reached there plans, since the first RAISE a call runs ends it; a call
-	 * that succeeds runs none.
-	 */
-	const entries = (outcome: Outcome): PlannedEntries => {
-		const frame = frameEntries(call.frame, of, outcome)
-		const reached = (user: PlannedUser, level: "top" | "nested"): number => {
-			const met = walk.entries[user][level]
-			return (
-				met.size +
-				(outcome === "refused"
-					? walk.raises[user][level].reduce(
-							(most, raise) => Math.max(most, raise.filter((q) => !met.has(q)).length),
-							0
-						)
-					: 0)
-			)
-		}
-		const by = {
-			login: {
-				top: frame.login + reached("login", "top"),
-				nested: reached("login", "nested")
-			},
-			role: {
-				top: realization?.role ?? frame.role + call.texts + reached("role", "top"),
-				nested: reached("role", "nested")
-			},
-			owner: { top: reached("owner", "top"), nested: reached("owner", "nested") }
-		}
-		return { queries: plannedUsers.reduce((sum, u) => sum + by[u].top + by[u].nested, 0), by }
+	const by = {
+		login: {
+			top: frame.login + reached("login", "top"),
+			nested: reached("login", "nested")
+		},
+		role: {
+			top: frame.role + texts + reached("role", "top"),
+			nested: reached("role", "nested")
+		},
+		owner: { top: reached("owner", "top"), nested: reached("owner", "nested") }
 	}
-	return {
-		kind: "entries",
-		entries: { succeeds: entries("succeeds"), refused: entries("refused") }
-	}
+	return { queries: plannedUsers.reduce((sum, u) => sum + by[u].top + by[u].nested, 0), by }
 }
 
 /**
  * The bound of one call's entries (see the header) under the installation's planned queries `graph`, whose Db's own
- * statements are `session`, the call `call`: a session's first call's and every later call's (`entriesOf`).
+ * statements are `session`, the call `call`: a session's first call's and every later call's, each by its outcome,
+ * every write of the call's counted as one that wrote rows (`walkOf`, `entriesOf`).
  */
 export const plannedQueries = (
 	graph: PlannedGraph,
 	session: PlannedSession,
 	call: PlannedCall
 ): PlannedQueries => {
-	const first = entriesOf(graph, session, call, "first", undefined)
+	const first = walkOf(graph, session, call, "first", "every")
 	if (first.kind === "declared") {
 		return first
 	}
-	const warm = entriesOf(graph, session, call, "warm", undefined)
+	const warm = walkOf(graph, session, call, "warm", "every")
 	if (warm.kind === "declared") {
 		return warm
 	}
-	return { kind: "bounded", first: first.entries, warm: warm.entries }
+	const outcomes = (walk: Walk, of: CallOf): PlannedOutcomes => ({
+		succeeds: entriesOf(walk, call, of, "succeeds", call.texts),
+		refused: entriesOf(walk, call, of, "refused", call.texts)
+	})
+	return {
+		kind: "bounded",
+		first: outcomes(first.walk, "first"),
+		warm: outcomes(warm.walk, "warm")
+	}
 }
 
 /**
- * The entries of one call as it ran (`realization`), its `of` of a session, by its outcome (PlannedOutcomes): what
- * `plannedQueries` counts of the call, under the writes and the texts it made alone, so the count is exact where the
- * graph decides every branch the call met. `plannedQueries` is its greatest over every realization, the budget.
+ * The entries of one call of a write as it ran (`realization`), its `of` of a session, of its outcome
+ * (RealizedEntries): what `plannedQueries` counts of the call, under the writes it made and the texts it sent alone,
+ * so the count is exact where the graph decides every branch the call met. `plannedQueries` is its greatest over every
+ * realization, the budget. A read writes nothing and sends its one text, so its count as it ran is its bound.
  *
- * Two data-path decisions the realization does not carry, each counted at its greatest: a refused call's, which ends at
- * the RAISE that refuses it, whatever its statements would have reached past it, the refused path no hot path takes,
- * its budget `plannedQueries`'s; and a body's test of a query's own answer, a row probe's `IF FOUND` past its violation
- * query, which re-checks a candidate violation only where that query found one, the statement's own answer that a
- * realization would only restate.
+ * Three data-path decisions the realization does not carry, each counted at its greatest: a refused call's, which ends
+ * at the RAISE that refuses it, whatever its statements would have reached or sent past it, the refused path no hot
+ * path takes, its budget `plannedQueries`'s; a body's test of a query's own answer, a row probe's `IF FOUND` past its
+ * violation query, which re-checks a candidate violation only where that query found one, the statement's own answer
+ * that a realization would only restate; and a context source's read of the claims document, an InitPlan PostgreSQL
+ * evaluates when a row first reaches it (sql/print.ts contextClaims), so its claims reader runs only where the
+ * statement's rows reach the context, the rows' own decision.
  */
 export const realizedQueries = (
 	graph: PlannedGraph,
@@ -632,7 +657,26 @@ export const realizedQueries = (
 	call: PlannedCall,
 	of: CallOf,
 	realization: PlannedRealization
-): PlannedOutcomes | NonEmptyReadonlyArray<string> => {
-	const walked = entriesOf(graph, session, call, of, realization)
-	return walked.kind === "declared" ? walked.functions : walked.entries
+): RealizedEntries => {
+	const walked = walkOf(
+		graph,
+		session,
+		call,
+		of,
+		realization.outcome === "succeeds"
+			? new Set(realization.writes.map((w) => eventKey(w.relation, w.event)))
+			: "every"
+	)
+	return walked.kind === "declared"
+		? walked
+		: {
+				kind: "counted",
+				entries: entriesOf(
+					walked.walk,
+					call,
+					of,
+					realization.outcome,
+					realization.outcome === "succeeds" ? realization.texts : call.texts
+				)
+			}
 }

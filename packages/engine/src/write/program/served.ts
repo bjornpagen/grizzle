@@ -4,8 +4,10 @@
  * process runs it, so every application runs the served form.
  */
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Advice } from "#compiler/core/advice.ts"
+import { unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
@@ -25,6 +27,7 @@ import {
 	type FlightSetting,
 	type FlightWrite,
 	loadWrite,
+	type NothingRecorded,
 	type ServedPartedForm,
 	type ServedStatement,
 	type ServedWrite,
@@ -37,7 +40,10 @@ import type { ServedReadBack } from "#compiler/served/read.ts"
 import { servedReadBacks } from "#compiler/served/spine.ts"
 import { transactionAdvice } from "#compiler/sql/advice.ts"
 import type { EmittedText } from "#compiler/sql/ast.ts"
+import { call, lit, provedSelect, targetAs, types } from "#compiler/sql/build.ts"
+import { costChosen, emit } from "#compiler/sql/emit.ts"
 import type { PlanResolver } from "#compiler/sql/index-ref.ts"
+import { emptyNameMap } from "#compiler/sql/naming.ts"
 import { joinPlans, type ReadPlan } from "#compiler/sql/plan.ts"
 import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
@@ -148,8 +154,9 @@ export interface ServableWrite {
 	readonly statements: ReadonlyArray<ServedStatement>
 	readonly readBacks: ReadonlyArray<ServedReadBack>
 	readonly carried: ReadonlyArray<CarrierColumn>
-	/** Every setting a statement of its flight sets for a later one to read (`flightSettings`). */
-	readonly settings: ReadonlyArray<FlightSetting>
+	/** The statement setting what its flight's statements set for later ones to its text over nothing
+	 * (`nothingRecordedOf`). */
+	readonly nothingRecorded: NothingRecorded
 	readonly params: ReadonlyArray<CallerParamDecl>
 	readonly clocked: ReadonlyArray<ClockParamDecl>
 	readonly binding: Binding
@@ -187,6 +194,38 @@ const flightSettings = (artifact: WriteArtifact): ReadonlyArray<FlightSetting> =
 		: [])
 ]
 
+/**
+ * The statement setting each of `settings` to its text over nothing (runtime/write/flight.ts NothingRecorded), local
+ * to the transaction, printed under no advice: none where `settings` holds none.
+ */
+const nothingRecordedOf = (settings: ReadonlyArray<FlightSetting>): NothingRecorded =>
+	isNonEmpty(settings)
+		? {
+				kind: "set",
+				text: unwrap(
+					emit(
+						provedSelect(
+							"oneRow",
+							settings.map((setting, at) =>
+								targetAs(
+									call("set_config", [
+										lit.text(setting.name, types.text),
+										lit.text(setting.none, types.text),
+										lit.bool(true)
+									]),
+									`c${String(at + 1)}`
+								)
+							),
+							[],
+							[]
+						),
+						emptyNameMap,
+						costChosen
+					)
+				).text
+			}
+		: { kind: "none" }
+
 /** `compiled` as everything past its compile reads it (ServableWrite). */
 export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 	const { artifact } = compiled
@@ -202,7 +241,7 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 		statements: Object.freeze(artifact.statements.flatMap(servedStatements)),
 		readBacks: Object.freeze(servedReadBacks(artifact.readBacks)),
 		carried: Object.freeze(artifact.carriers.flatMap((c) => c.heading)),
-		settings: Object.freeze(flightSettings(artifact)),
+		nothingRecorded: Object.freeze(nothingRecordedOf(flightSettings(artifact))),
 		params: compiled.params,
 		clocked: compiled.clocked,
 		binding: compiled.binding,
@@ -232,7 +271,7 @@ export const projectWrite = (compiled: ServableWrite, advice: Advice): ServedWri
 		sends:
 			compiled.statements.length +
 			compiled.readBacks.filter((read) => read.carried.kind === "sent").length,
-		settings: compiled.settings,
+		nothingRecorded: compiled.nothingRecorded,
 		written: Object.freeze(
 			compiled.frontend.written.map((r) =>
 				Object.freeze({

@@ -131,12 +131,12 @@ export const aReadThatEquatesATextOfNoByteBoundWithAValueDeliversItsRuleRowsSeek
 												: []
 										)
 									)
-									const carriedPlans = yield* w.carriedParameter.explainAnalyze({
+									const carried = yield* w.carriedParameter.explainAnalyze({
 										params: at,
 										facts: {}
 									})
 									assertThat(
-										Arr.flatMap(carriedPlans, (statement) => [...planNodes(statement.plan)]),
+										[...planNodes(carried.plan)],
 										containsElement(
 											truly(
 												"an index scan of T by an index leading with h2",

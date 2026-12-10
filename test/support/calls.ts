@@ -80,15 +80,13 @@ const evaluatedIn = (plan: Plan): ReadonlyArray<PlanFunction> => [
 ]
 
 /**
- * The declared functions a member's statements evaluate, one per Function Scan of any of its plans: each a function in
- * a FROM list a statement calls once per row that drives it, every one but PostgreSQL's own (pg_catalog's, the unnest
- * a field of a function's row and a carrier are read by among them). A function a member evaluates once appears once,
- * so a law of one evaluation per group is a count of its own scans, never of every Function Scan less PostgreSQL's.
+ * The declared functions a statement evaluates, one per Function Scan of its plan: each a function in a FROM list the
+ * statement calls once per row that drives it, every one but PostgreSQL's own (pg_catalog's, the unnest a field of a
+ * function's row and a carrier are read by among them). A function a statement evaluates once appears once, so a law
+ * of one evaluation per group is a count of its own scans, never of every Function Scan less PostgreSQL's; a change
+ * member's are its statements' together.
  */
-export const declaredEvaluations = (
-	plans: ReadonlyArray<{ readonly plan: Plan }>
-): ReadonlyArray<PlanFunction> =>
-	Arr.filter(
-		Arr.flatMap(plans, (p) => evaluatedIn(p.plan)),
-		(f) => f.schema !== "pg_catalog"
-	)
+export const declaredEvaluations = (planned: {
+	readonly plan: Plan
+}): ReadonlyArray<PlanFunction> =>
+	Arr.filter(evaluatedIn(planned.plan), (f) => f.schema !== "pg_catalog")

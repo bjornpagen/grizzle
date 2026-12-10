@@ -675,14 +675,11 @@ export const hybridSeededTemplate = seededGeneratedTemplate(
 	seededBudget
 )
 
-/** Whether a member's executed statements read Lesson through the HNSW index its nearest arm requested. */
-export const servedByHnsw = (
-	installed: Installed,
-	statements: ReadonlyArray<ExecutedStatement>
-): boolean => {
+/** Whether a member's executed statement reads Lesson through the HNSW index its nearest arm requested. */
+export const servedByHnsw = (installed: Installed, statement: ExecutedStatement): boolean => {
 	const hnsw = namesOf(installed).accessIndex(Lesson, ["embedding"])
 	return Arr.some(
-		Arr.flatMap(statements, (s) => [...planNodes(s.plan)]),
+		[...planNodes(statement.plan)],
 		(n) => n.on.kind === "index" && n.on.relation === "Lesson" && n.on.index.name === hnsw
 	)
 }

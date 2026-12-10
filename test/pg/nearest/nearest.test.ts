@@ -139,10 +139,9 @@ export const aSearchWhoseQueryVectorIsAStoredItemsByItsKeyAnswersWhatReadingTheI
 										params: { item: probe.item, catalog: probe.catalog },
 										facts: {}
 									})
-									const plan = hnswScans(o.installed, executed)
-									assert.equal(plan.statements, 1, `${at}: one statement`)
-									assert.equal(plan.scans.length, 1, `${at}: one HNSW scan, as its advice carries`)
-									const [scan] = plan.scans
+									const scans = hnswScans(o.installed, executed)
+									assert.equal(scans.length, 1, `${at}: one HNSW scan, as its advice carries`)
+									const [scan] = scans
 									if (scan !== undefined) {
 										if (row === undefined) {
 											assert.equal(
@@ -276,10 +275,9 @@ export const aRecordOfReadsAnswersOneRowHoldingEachReadsOwnAnswerTheSearchsCandi
 											: "an empty read"
 									)
 									const executed = yield* db.workload.reads.explainAnalyze(input)
-									const plan = hnswScans(o.installed, executed)
-									assert.equal(plan.statements, 1, `${at}: a record is one statement`)
-									assert.equal(plan.scans.length, 1, `${at}: one HNSW scan, as its advice carries`)
-									if (plan.scans.length === 1 && item.size > 0) {
+									const scans = hnswScans(o.installed, executed)
+									assert.equal(scans.length, 1, `${at}: one HNSW scan, as its advice carries`)
+									if (scans.length === 1 && item.size > 0) {
 										k.note("a nearest read in the record served by one HNSW scan")
 									}
 								}

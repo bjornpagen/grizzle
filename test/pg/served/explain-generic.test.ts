@@ -64,15 +64,14 @@ const succeeded = <A, E, R>(
 		)
 	)
 
-/** Each statement's estimated plan, by its name, and whether its planning was reported. */
-const plansOf = (plans: ReadonlyArray<StatementPlan>) =>
-	Arr.map(plans, (p) => {
-		assert.ok(
-			p.planning.memory.usedKb > 0 && p.planning.memory.allocatedKb >= p.planning.memory.usedKb,
-			`${p.statement}'s planning reports the planner's memory: ${Formatter.format(p.planning)}`
-		)
-		return { statement: p.statement, plan: estimated(p.plan) }
-	})
+/** A statement's estimated plan, by its name, and whether its planning was reported. */
+const planOf = (p: StatementPlan) => {
+	assert.ok(
+		p.planning.memory.usedKb > 0 && p.planning.memory.allocatedKb >= p.planning.memory.usedKb,
+		`${p.statement}'s planning reports the planner's memory: ${Formatter.format(p.planning)}`
+	)
+	return { statement: p.statement, plan: estimated(p.plan) }
+}
 
 /**
  * An explain plans each statement's generic plan, the same for any of the call's values; an explainAnalyze runs it and
@@ -113,6 +112,9 @@ export const anExplainIsTheServedGenericPlanAndAnAnalyzedOneCountsItsIndexSearch
 											if (wanted.kind !== "read") {
 												return assert.fail("wanted explains as a read")
 											}
+											if (grade.kind !== "change") {
+												return assert.fail("grade explains as a change")
+											}
 											const fewer = yield* succeeded(
 												wanted.explain(wantedOf(count)),
 												`the explain of reading ${count} attempts`
@@ -122,8 +124,8 @@ export const anExplainIsTheServedGenericPlanAndAnAnalyzedOneCountsItsIndexSearch
 												`the explain of reading ${count + 3} attempts`
 											)
 											assert.deepEqual(
-												plansOf(fewer),
-												plansOf(more),
+												planOf(fewer),
+												planOf(more),
 												`reading ${count} attempts and ${count + 3} plans one generic plan`
 											)
 											const writes = yield* succeeded(
@@ -135,8 +137,8 @@ export const anExplainIsTheServedGenericPlanAndAnAnalyzedOneCountsItsIndexSearch
 												`the explain of grading ${count + 1} attempts`
 											)
 											assert.deepEqual(
-												plansOf(writes),
-												plansOf(moreWrites),
+												Arr.map(writes, planOf),
+												Arr.map(moreWrites, planOf),
 												`grading ${count} attempts and ${count + 1} plans one generic plan of each statement`
 											)
 											const ran = yield* succeeded(
@@ -144,12 +146,12 @@ export const anExplainIsTheServedGenericPlanAndAnAnalyzedOneCountsItsIndexSearch
 												`the explainAnalyze of reading ${count} attempts`
 											)
 											assert.deepEqual(
-												Arr.map(ran, (s) => ({ statement: s.statement, plan: estimated(s.plan) })),
-												plansOf(fewer),
+												{ statement: ran.statement, plan: estimated(ran.plan) },
+												planOf(fewer),
 												`reading ${count} attempts runs the generic plan its explain estimates`
 											)
 											const searches = Arr.reduce(
-												Arr.flatMap(ran, (s) => nodesOf(s.plan)),
+												nodesOf(ran.plan),
 												0,
 												(sum, node) => sum + node.actual.searches
 											)

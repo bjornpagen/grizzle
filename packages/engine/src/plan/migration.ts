@@ -197,10 +197,12 @@ export {
 	type PlannedRealization,
 	type PlannedSession,
 	plannedQueries,
+	type RealizedEntries,
 	realizedQueries,
 	readCall,
 	writeCall
 } from "#compiler/program/planned.ts"
+export { pageVariants } from "#compiler/lower/shapes/page/seek.ts"
 export {
 	type CallStatements,
 	type HeldContext,

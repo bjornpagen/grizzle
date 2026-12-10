@@ -18,7 +18,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Formatter, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { memberExplains, memberCalls } from "#adapter/db/handles.ts"
 import {
 	drawnFeatures,
@@ -78,7 +78,7 @@ export const writesFromACallGuardedByADerivedRelationCallItOnceAndWriteTheGuarde
 										}
 										const plans = yield* explains.explain(input)
 										assertThat(
-											declaredEvaluations(plans),
+											Arr.flatMap(plans, declaredEvaluations),
 											elementsAre([fieldsAre({ name: "grade" })]),
 											"answer evaluates grade once for both members"
 										)

@@ -112,8 +112,8 @@ export interface ServedCompiler {
 	readonly plannedQueriesOf: (
 		workloads: ReadonlyArray<AnyWorkload>
 	) => Effect.Effect<PlannedLogin, ServedRefusal>
-	/** Each program's count of one call as it ran (adapter/served/planned.ts realizedLogin), which a test holds a call's
-	 * measured entries equal to, beside its bound (`plannedQueriesOf`). */
+	/** Each change member's count of one call as it ran (adapter/served/planned.ts realizedLogin), which a test holds a
+	 * call's measured entries equal to, beside its bound (`plannedQueriesOf`). */
 	readonly realizedQueriesOf: (
 		workloads: ReadonlyArray<AnyWorkload>
 	) => Effect.Effect<RealizedLogin, ServedRefusal>
@@ -276,11 +276,12 @@ export const plannedQueriesOf = (
 	servedCompiler(login, snapshot).plannedQueriesOf(workloads)
 
 /**
- * realizedQueriesOf(login, snapshot, workloads): each program's count of one call of it as it ran (adapter/served/
- * planned.ts RealizedLogin), by role and member as plannedQueriesOf gives its bound: given whether the call is a
- * session's first and the writes and texts it made (engine program/planned.ts PlannedRealization), the entries it
- * makes by its outcome, exactly where the snapshot's planned queries decide every branch the call meets. It compiles
- * the login under the snapshot as compileServed does, and is refused where compileServed is.
+ * realizedQueriesOf(login, snapshot, workloads): each change member's count of one call of it as it ran
+ * (adapter/served/planned.ts RealizedLogin), by role and member as plannedQueriesOf gives its bound, of the variant its
+ * Db's claims select: given whether the call is a session's first and its outcome with the writes it made and the
+ * texts it sent (engine program/planned.ts PlannedRealization), the entries it makes, exactly where the snapshot's
+ * planned queries decide every branch the call meets; a read's is its bound. It compiles the login under the snapshot
+ * as compileServed does, and is refused where compileServed is.
  */
 export const realizedQueriesOf = (
 	login: AnyLogin,

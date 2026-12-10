@@ -238,21 +238,18 @@ export const populationFacts = (p: Population): FactSet => {
 }
 
 /**
- * The nodes of a member's executed statements that read Lesson through the HNSW index its searches requested, as the
- * served file names it, and whether the member sent one statement.
+ * The nodes of a member's executed statement that read Lesson through the HNSW index its searches requested, as the
+ * served file names it.
  */
 export const hnswScans = (
 	installed: Installed,
-	statements: ReadonlyArray<ExecutedStatement>
-): { readonly statements: number; readonly scans: ReadonlyArray<ExecutedPlan> } => {
+	statement: ExecutedStatement
+): ReadonlyArray<ExecutedPlan> => {
 	const hnsw = namesOf(installed).accessIndex(Lesson, ["embedding"])
-	return {
-		statements: statements.length,
-		scans: Arr.filter(
-			Arr.flatMap(statements, (s) => [...planNodes(s.plan)]),
-			(n) => n.on.kind === "index" && n.on.relation === "Lesson" && n.on.index.name === hnsw
-		)
-	}
+	return Arr.filter(
+		[...planNodes(statement.plan)],
+		(n) => n.on.kind === "index" && n.on.relation === "Lesson" && n.on.index.name === hnsw
+	)
 }
 
 /** A search's candidates as a set's members: each lesson with its distance, exact text of the double. */

@@ -85,6 +85,23 @@ export interface FlightSetting {
 }
 
 /**
+ * The statement that sets every setting a statement of a write's flight sets for a later one to read (FlightSetting)
+ * to its text where the statement that sets it records nothing, local to the transaction, printed as every statement
+ * grizzle sends is (write/program/served.ts nothingRecordedOf): none where no statement of the flight sets one; else
+ * the one statement (`set`). What a flight's statements are planned after wherever they are planned apart and none of
+ * them runs, as an explain plans a write's statements, running its carriers' fills alone, which set theirs again over
+ * it (adapter/served/explain.ts), and the plan bounds plan each statement of a flight in a frame of its own
+ * (test/pg/plan-bounds/observed.ts). PostgreSQL evaluates a setting a statement reads as it plans it, to estimate the
+ * function scan that unnests it: a guard reads what its borrow statement records, a read-back a delta side a planned
+ * write statement carries out of itself, a stratum a carrier an earlier one fills. One the transaction never set it
+ * refuses (SQLSTATE 42704), and the empty text an earlier transaction leaves it at on the session, which no array's
+ * text is, as malformed (22P02).
+ */
+export type NothingRecorded =
+	| { readonly kind: "none" }
+	| { readonly kind: "set"; readonly text: EmittedText }
+
+/**
  * A write as its flight runs it, as data: its declared parameters, which an application admits and its read-backs
  * read; what binding an application reads besides its values (binding.ts Binding); what its flight sends last, before
  * COMMIT (WriteImmediate); the rank of each lock kind its borrow statements take (lower/conservative/types.ts LockRank), its place
@@ -108,13 +125,11 @@ export interface ServedWrite {
 	 */
 	readonly sends: number
 	/**
-	 * Every setting a statement of its flight sets for a later one to read (FlightSetting), each once: each carrier's,
-	 * the carriers in their ordinals' order, then, where a guard follows its borrow statement, what that statement records
-	 * (steps.ts borrowedSettings); none where no statement sets one. The program's one record of them: what an explain,
-	 * which plans its statements apart and runs none of them but the carriers' fills, sets before them, each to its
-	 * `none` (runtime/explain.ts nothingRecorded).
+	 * The statement setting every setting a statement of its flight sets for a later one to read to its text over
+	 * nothing (NothingRecorded): what an explain, which plans its statements apart and runs none of them but the
+	 * carriers' fills, sends before them.
 	 */
-	readonly settings: ReadonlyArray<FlightSetting>
+	readonly nothingRecorded: NothingRecorded
 	readonly written: ReadonlyArray<WrittenHeading>
 	/**
 	 * What its transaction is planned under (sql/advice.ts transactionAdvice): the plan of every statement its flight may
@@ -223,8 +238,8 @@ export interface FlightWrite {
 	readonly statements: ReadonlyArray<FlightStatement>
 	/** The statements one call sends inside its transaction, its frame aside (ServedWrite `sends`). */
 	readonly sends: number
-	/** Every setting a statement of its flight sets for a later one to read (ServedWrite `settings`). */
-	readonly settings: ReadonlyArray<FlightSetting>
+	/** What an explain sends before its statements (ServedWrite `nothingRecorded`). */
+	readonly nothingRecorded: NothingRecorded
 	/** What its transaction is planned under (ServedWrite `advice`), which every call's prologue sets. */
 	readonly advice: Advice
 	readonly outcome: OutcomeContext
@@ -277,7 +292,7 @@ export const loadWrite = (
 		codes,
 		statements: Object.freeze(served.statements.map(loadedStatement)),
 		sends: served.sends,
-		settings: served.settings,
+		nothingRecorded: served.nothingRecorded,
 		advice: served.advice,
 		outcome: Object.freeze({
 			written: Object.freeze(served.written.map(writtenOutcome(codes))),

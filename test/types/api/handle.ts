@@ -13,10 +13,12 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * role over the level or over its extension; the handle of the kind's other program is refused. Each pairing states
  * its verdict as a type the program must hold, and each admitted handle is also passed to the function, so the program
  * typechecks clean exactly when every verdict holds. Each read kind's explain fails as its once does, with CallError.
- * Each kind's handle holds a `watch` exactly where its program is live: an answered read's holds `once` alone, so a
- * watch of it is a type error. Each kind's once and measure take no argument exactly where its program takes no input,
- * else its one input. Each pairing is a cell of the box, and so is each read kind's explain, each kind's watch and each
- * kind's arguments; the level, its programs and the Dbs are the batch's own.
+ * Each kind's explain answers by what it sends: a read's plan of its one statement, a ChangeSet's a list of its
+ * statements' plans, and a read's handle alone holds `explainAnalyze`. Each kind's handle holds a `watch` exactly where
+ * its program is live: an answered read's holds `once` alone, so a watch of it is a type error. Each kind's once and
+ * measure take no argument exactly where its program takes no input, else its one input. Each pairing is a cell of the
+ * box, and so is each read kind's explain, each kind's explains, each kind's watch and each kind's arguments; the
+ * level, its programs and the Dbs are the batch's own.
  */
 
 /** The kinds of program a served member's handle runs, each with its two programs' declarations. */
@@ -40,6 +42,23 @@ const readErrors: Arr.NonEmptyReadonlyArray<readonly [Kind, string]> = [
 	["answeredPaged", "CallError"],
 	["answeredKey", "CallError"]
 ]
+
+/**
+ * What each kind's explain answers, a read's one statement's plan or a ChangeSet's statements' plans, and whether its
+ * handle holds an explainAnalyze: a read's alone.
+ */
+const explains: {
+	readonly [K in Kind]: Readonly<{ plans: string; analyzes: boolean }>
+} = {
+	query: { plans: "StatementPlan", analyzes: true },
+	paged: { plans: "StatementPlan", analyzes: true },
+	key: { plans: "StatementPlan", analyzes: true },
+	answered: { plans: "StatementPlan", analyzes: true },
+	answeredPaged: { plans: "StatementPlan", analyzes: true },
+	answeredKey: { plans: "StatementPlan", analyzes: true },
+	change: { plans: "ReadonlyArray<StatementPlan>", analyzes: false },
+	facts: { plans: "ReadonlyArray<StatementPlan>", analyzes: false }
+}
 
 /** Whether each kind's handle holds a watch: every kind's but an answered read's, whose program is never live. */
 const watches: { readonly [K in Kind]: boolean } = {
@@ -178,12 +197,13 @@ const pairings: Arr.NonEmptyReadonlyArray<Pairing> = Arr.flatMap(kinds, (kind) =
 )
 
 /**
- * A cell of the box: a pairing, a read kind's explain and the error it fails with, or a kind's handle and whether it
- * holds a watch.
+ * A cell of the box: a pairing, a read kind's explain and the error it fails with, a kind's explain's answer and
+ * whether its handle holds an explainAnalyze, or a kind's handle and whether it holds a watch.
  */
 type HandleCell =
 	| Readonly<{ kind: "pairing"; pairing: Pairing }>
 	| Readonly<{ kind: "explain"; read: Kind; error: string }>
+	| Readonly<{ kind: "explains"; program: Kind; plans: string; analyzes: boolean }>
 	| Readonly<{ kind: "watch"; program: Kind; watches: boolean }>
 	| Readonly<{ kind: "arguments"; program: Kind; count: 0 | 1 }>
 
@@ -191,6 +211,7 @@ type HandleCell =
 export const handleBoxItems: Arr.NonEmptyReadonlyArray<HandleCell> = [
 	...Arr.map(pairings, (pairing): HandleCell => ({ kind: "pairing", pairing })),
 	...Arr.map(readErrors, ([read, error]): HandleCell => ({ kind: "explain", read, error })),
+	...Arr.map(kinds, (program): HandleCell => ({ kind: "explains", program, ...explains[program] })),
 	...Arr.map(kinds, (program): HandleCell => ({
 		kind: "watch",
 		program,
@@ -229,6 +250,11 @@ const cellLines = (cell: HandleCell, index: number): ReadonlyArray<string> => {
 		case "explain":
 			return [
 				`export type e${index} = Expect<Equals<Effect.Error<ReturnType<typeof atLevel.workload.${memberOf(cell.read, 0)}.explain>>, ${cell.error}>>`
+			]
+		case "explains":
+			return [
+				`export type p${index} = Expect<Equals<Effect.Success<ReturnType<typeof atLevel.workload.${memberOf(cell.program, 0)}.explain>>, ${cell.plans}>>`,
+				`export type a${index} = Expect<Equals<"explainAnalyze" extends keyof typeof atLevel.workload.${memberOf(cell.program, 0)} ? true : false, ${cell.analyzes}>>`
 			]
 		case "watch":
 			return [

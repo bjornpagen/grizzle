@@ -15,11 +15,12 @@ import { handleProgram } from "#test/types/api/handle.ts"
 
 /**
  * Over every kind of served program, a function over MemberHandle<typeof p> admits exactly p's handles off a role of its
- * level and of an extension, and refuses another program's; each read's explain fails with its read's error; an
+ * level and of an extension, and refuses another program's; each read's explain fails with its read's error and
+ * answers its one statement's plan, a ChangeSet's its statements' plans, and a read's handle alone analyzes; an
  * answered read's handle holds no watch, and every other's holds one.
  */
 export const handle = boxAgreement(finite(word(handleBox)), {
-	box: "every kind of served program (a query, a paged query, a key, an answered query, paged query and key, a ChangeSet of query members, one of array members) by a Db of the level and of its extension by the function's own program's handle and the other's, each read kind's explain, each kind's watch, and each kind's arguments",
+	box: "every kind of served program (a query, a paged query, a key, an answered query, paged query and key, a ChangeSet of query members, one of array members) by a Db of the level and of its extension by the function's own program's handle and the other's, each read kind's explain, each kind's explains, each kind's watch, and each kind's arguments",
 	situations: [],
 	notes: () => [],
 	program: handleProgram,
@@ -34,6 +35,12 @@ export const handle = boxAgreement(finite(word(handleBox)), {
 			original: '\t\t\t? AnsweredShapeOf<ShapeOfRead<X["answered" & keyof X]>>',
 			replacement: '\t\t\t? ShapeOfRead<X["answered" & keyof X]>',
 			why: "An answered read's handle is typed as a live one's (live/program.ts ServedShape), so it holds a watch: answered treated as live; the program fails."
+		},
+		{
+			file: "packages/grizzle/src/adapter/types/db.ts",
+			original: "& WatchCall<In, A, Ps, Key, Ev> & ChangeExplain<In, A, Ps, Key>",
+			replacement: "& WatchCall<In, A, Ps, Key, Ev> & ReadExplain<In, A, Ps, Key>",
+			why: "A ChangeSet's handle explains as a read's, its one statement's plan and an explainAnalyze, though it sends several statements and runs none under EXPLAIN ANALYZE; each ChangeSet kind's explains fail."
 		}
 	]
 })

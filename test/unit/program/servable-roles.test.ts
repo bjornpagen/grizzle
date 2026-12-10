@@ -63,12 +63,12 @@ const servableFields = fieldsOf({
 	frontend: true,
 	immediate: true,
 	locks: true,
+	nothingRecorded: true,
 	params: true,
 	plan: true,
 	ranks: true,
 	reach: true,
 	readBacks: true,
-	settings: true,
 	statements: true
 } satisfies Record<keyof ServableWrite, true>)
 

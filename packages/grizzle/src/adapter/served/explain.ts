@@ -27,13 +27,13 @@ import {
 } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import type { FlightWrite } from "#compiler/plan/change.ts"
-import type { OutputRows } from "#compiler/plan/common.ts"
+import type { OutputRows, Param } from "#compiler/plan/common.ts"
 import {
 	type Advice,
 	deallocated,
 	estimatedOf,
 	executedOf,
-	nothingRecorded,
+	type ExplainText,
 	preparedOf
 } from "#compiler/plan/runtime.ts"
 import type { ServedTables } from "#compiler/plan/serve.ts"
@@ -51,54 +51,79 @@ import type { ServedTables } from "#compiler/plan/serve.ts"
  * statement after it plans against the carrier. A statement planned and never run records nothing a later one reads of
  * it, in settings local to the transaction: a guard the locks its borrow statement took, a read-back a delta side a
  * write statement carries out of itself. So before the flight's first statement, every setting its statements set for a
- * later one, as its program records them (runtime/write/flight.ts ServedWrite `settings`), is set to its value over
- * nothing (runtime/explain.ts nothingRecorded), as the plan bounds set them before they plan a flight's statements
+ * later one is set to its value over nothing, by the statement its program records (runtime/write/flight.ts ServedWrite
+ * `nothingRecorded`), as the plan bounds set them before they plan a flight's statements
  * apart: each statement plans over what a statement that recorded nothing leaves, and a fill, which runs, sets its
  * carrier's again.
  */
 
 /** One statement an explain sends: planned, for the served statement it names, or run as it is. */
-type Explained =
-	| {
-			readonly kind: "planned"
-			readonly statement: BatchStatement
-			readonly name: PreparedStatement["text"]["name"]
-	  }
-	| { readonly kind: "run"; readonly statement: BatchStatement }
+type Explained = Planned | { readonly kind: "run"; readonly statement: BatchStatement }
+
+/** A statement an explain plans, for the served statement it names (Explained `planned`). */
+interface Planned {
+	readonly kind: "planned"
+	readonly statement: BatchStatement
+	readonly name: PreparedStatement["text"]["name"]
+}
+
+/**
+ * How an explain plans a served statement, its EXPLAIN paired with the decoder of that EXPLAIN's answer, so no answer
+ * is read by another mode's decoder: its generic plan's estimates (`estimate`), or its run under EXPLAIN ANALYZE
+ * (`analyze`), each answer decoded under the served statement's name.
+ */
+interface Mode<P> {
+	readonly explain: (params: ReadonlyArray<Param>) => ExplainText
+	readonly decode: (
+		statement: string,
+		rows: OutputRows,
+		installed: ServedTables
+	) => Result.Result<P, string>
+}
+
+/** A served statement's generic plan estimated, running nothing (Mode). */
+const estimate: Mode<StatementPlan> = {
+	explain: estimatedOf,
+	decode: (statement, rows, installed) =>
+		Result.map(decodePlan(rows, installed), (plan) => ({ statement, ...plan }))
+}
+
+/** A served statement's generic plan run under EXPLAIN ANALYZE (Mode). */
+const analyze: Mode<ExecutedStatement> = {
+	explain: executedOf,
+	decode: (statement, rows, installed) =>
+		Result.map(decodeExecuted(rows, installed), (executed) => ({ statement, ...executed }))
+}
 
 /**
  * The statement setting every setting `program`'s statements set for a later one to its value over nothing, run before
- * them (see the header); none where they set none.
+ * them (see the header; runtime/write/flight.ts NothingRecorded); none where they set none.
  */
-const recordedNothing = (program: FlightWrite): ReadonlyArray<Explained> =>
-	Arr.isReadonlyArrayNonEmpty(program.settings)
-		? [{ kind: "run", statement: oneShotStatement(nothingRecorded(program.settings), []) }]
-		: []
+const recordedNothing = (program: FlightWrite): ReadonlyArray<Explained> => {
+	switch (program.nothingRecorded.kind) {
+		case "none":
+			return []
+		case "set":
+			return [{ kind: "run", statement: oneShotStatement(program.nothingRecorded.text, []) }]
+	}
+}
 
 /**
- * The served statement `served`'s generic plan explained by `explain` with its values, under its name: prepared,
- * explained, deallocated (see the header).
+ * The served statement `served`'s generic plan explained by `mode` with its values, under its name: prepared,
+ * explained, deallocated (see the header), the planned one second.
  */
-const explainedBy =
-	(explain: typeof estimatedOf) =>
-	(served: PreparedStatement): ReadonlyArray<Explained> => [
-		{ kind: "run", statement: oneShotStatement(preparedOf(served.text.sql), []) },
-		{
-			kind: "planned",
-			statement: oneShotStatement(explain(served.params), []),
-			name: served.text.name
-		},
-		{ kind: "run", statement: oneShotStatement(deallocated, []) }
-	]
-
-/** A served statement's generic plan estimated, running nothing. */
-const planned = explainedBy(estimatedOf)
-
-/** A served statement's generic plan run under EXPLAIN ANALYZE. */
-const analyzed = explainedBy(executedOf)
-
-/** How a served statement is explained: its estimate (`planned`), or its run (`analyzed`). */
-type Planning = typeof planned
+const explainedBy = (
+	mode: Mode<unknown>,
+	served: PreparedStatement
+): readonly [Explained, Planned, Explained] => [
+	{ kind: "run", statement: oneShotStatement(preparedOf(served.text.sql), []) },
+	{
+		kind: "planned",
+		statement: oneShotStatement(mode.explain(served.params), []),
+		name: served.text.name
+	},
+	{ kind: "run", statement: oneShotStatement(deallocated, []) }
+]
 
 /**
  * A read's EXPLAIN in its own read-only transaction, READ COMMITTED READ ONLY as the read runs; a ChangeSet's in a
@@ -108,44 +133,35 @@ const readFrame: Transaction = { access: "readOnly", end: "ROLLBACK" }
 const changeFrame: Transaction = { access: "readWrite", snapshot: "statement", end: "ROLLBACK" }
 
 /**
- * The plan of each planned statement of `explained` by `decode`, one outcome each in order, under the statement's
- * name: a planned statement whose answer `decode` refuses is UnreadableAnswer at its index, saying what `decode` could
- * not read.
+ * The plan of `planned`, the statement at `index` of its flight, by `mode` from its answer `outcome`: one `mode`
+ * refuses is UnreadableAnswer at its index, saying what `mode` could not read.
  */
-const decodedPlans = <P>(
-	explained: ReadonlyArray<Explained>,
-	outcomes: ReadonlyArray<BatchOutcome>,
-	decode: (name: string, rows: OutputRows) => Result.Result<P, string>
-): Result.Result<ReadonlyArray<P>, ReadFailure> => {
-	const plans: Array<P> = []
-	for (const [index, [e, outcome]] of Arr.zip(explained, outcomes).entries()) {
-		if (e.kind === "run") {
-			continue
-		}
-		const plan = decode(e.name, outcome.rows)
-		if (Result.isFailure(plan)) {
-			return Result.fail(
-				new ReadFailure({
-					reason: new UnreadableAnswer({ index, what: plan.failure, fate: "rolledBack" })
-				})
-			)
-		}
-		plans.push(plan.success)
-	}
-	return Result.succeed(plans)
-}
+const decodedAt = <P>(
+	mode: Mode<P>,
+	installed: ServedTables,
+	planned: Planned,
+	index: number,
+	outcome: BatchOutcome | undefined
+): Result.Result<P, ReadFailure> =>
+	Result.mapError(
+		mode.decode(planned.name, outcome?.rows ?? [], installed),
+		(what) => new ReadFailure({ reason: new UnreadableAnswer({ index, what, fate: "rolledBack" }) })
+	)
 
 /**
  * Sends the statements `made` makes for the session it leases from the context's pool, in one flight on that session
- * in `frame`, and decodes the plan of each planned one by `decode`.
+ * in `frame`, and reads its answers by `answer`.
  */
-const plansOf = Effect.fn("plansOf")(function* <P>(
+const plansOf = Effect.fn("plansOf")(function* <R>(
 	ctx: ServedDbContext,
 	frame: Transaction,
 	advice: Advice,
 	made: (session: Session) => Result.Result<ReadonlyArray<Explained>, ReadFailure>,
-	decode: (name: string, rows: OutputRows) => Result.Result<P, string>
-): Effect.fn.Return<ReadonlyArray<P>, ReadError, Scope.Scope> {
+	answer: (
+		statements: ReadonlyArray<Explained>,
+		outcomes: ReadonlyArray<BatchOutcome>
+	) => Result.Result<R, ReadFailure>
+): Effect.fn.Return<R, ReadError, Scope.Scope> {
 	const session = yield* Effect.mapError(ctx.pool.lease, (reason) => new ReadFailure({ reason }))
 	const statements = yield* Effect.fromResult(made(session))
 	const outcomes = yield* runFramed(
@@ -156,68 +172,42 @@ const plansOf = Effect.fn("plansOf")(function* <P>(
 		Effect.tapError(() => Effect.sync(() => session.retire())),
 		Effect.mapError(asReadFailure)
 	)
-	return yield* Effect.fromResult(decodedPlans(statements, outcomes, decode))
+	return yield* Effect.fromResult(answer(statements, outcomes))
 }, Effect.scoped)
-
-/**
- * A read call's one statement, the one its once and watch send (reader/stream.ts ReadCall), planned by `planning`: its
- * rows go to an intake no flight reads, since a plan answers its EXPLAIN alone.
- */
-const readStatement = (
-	call: ReadCall,
-	planning: Planning
-): Effect.Effect<ReadonlyArray<Explained>, ReadError> =>
-	Effect.mapBoth(call.open(unread), {
-		onSuccess: (opened) => planning(opened.statement),
-		onFailure: (reason) => new ReadFailure({ reason })
-	})
 
 /** What a planned read's rows are emitted to: nothing, since its EXPLAIN runs in place of it. */
 const unread = (): void => undefined
 
 /**
- * A read call's statement, the one its once and watch send, its generic plan's estimates in one rolled-back
- * read-only transaction (see the header).
+ * A read call's one statement, the one its once and watch send (reader/stream.ts ReadCall), its generic plan
+ * explained by `mode` in one rolled-back read-only transaction (see the header): its rows go to an intake no flight
+ * reads, since a plan answers its EXPLAIN alone.
  */
-export const explainRead = (
-	ctx: ServedDbContext,
-	installed: ServedTables,
-	call: ReadCall
-): Effect.Effect<ReadonlyArray<StatementPlan>, ReadError> =>
-	Effect.flatMap(readStatement(call, planned), (statements) =>
-		plansOf(
-			ctx,
-			readFrame,
-			call.advice,
-			() => Result.succeed(statements),
-			(name, rows) =>
-				Result.map(decodePlan(rows, installed), (plan) => ({ statement: name, ...plan }))
+const explainReadBy =
+	<P>(mode: Mode<P>) =>
+	(ctx: ServedDbContext, installed: ServedTables, call: ReadCall): Effect.Effect<P, ReadError> =>
+		call.open(unread).pipe(
+			Effect.mapError((reason) => new ReadFailure({ reason })),
+			Effect.flatMap((opened) => {
+				const flight = explainedBy(mode, opened.statement)
+				return plansOf(
+					ctx,
+					readFrame,
+					call.advice,
+					() => Result.succeed(flight),
+					(_, outcomes) => decodedAt(mode, installed, flight[1], 1, outcomes[1])
+				)
+			})
 		)
-	)
+
+/** A read call's statement, its generic plan's estimates (explainReadBy). */
+export const explainRead = explainReadBy(estimate)
 
 /**
- * A read call's statement, its generic plan run under EXPLAIN ANALYZE with the call's values in one rolled-back
- * read-only transaction (see the header): what each node did beside its estimates, the planning, and the execution's
- * time.
+ * A read call's statement, its generic plan run under EXPLAIN ANALYZE with the call's values (explainReadBy): what each
+ * node did beside its estimates, the planning, and the execution's time.
  */
-export const explainReadAnalyzed = (
-	ctx: ServedDbContext,
-	installed: ServedTables,
-	call: ReadCall
-): Effect.Effect<ReadonlyArray<ExecutedStatement>, ReadError> =>
-	Effect.flatMap(readStatement(call, analyzed), (statements) =>
-		plansOf(
-			ctx,
-			readFrame,
-			call.advice,
-			() => Result.succeed(statements),
-			(name, rows) =>
-				Result.map(decodeExecuted(rows, installed), (executed) => ({
-					statement: name,
-					...executed
-				}))
-		)
-	)
+export const explainReadAnalyzed = explainReadBy(analyze)
 
 /**
  * A change member's program for `call`, rolled back: its write statements, then its read-backs' (change.reads), each
@@ -249,15 +239,21 @@ export const explainChange = (
 					onSuccess: (writes) => [
 						...recordedNothing(entry.program),
 						...Arr.flatMap(writes.statements, (statement, at): ReadonlyArray<Explained> =>
-							writes.sent[at]?.part === "fill" ? [{ kind: "run", statement }] : planned(statement)
+							writes.sent[at]?.part === "fill"
+								? [{ kind: "run", statement }]
+								: explainedBy(estimate, statement)
 						),
-						...Arr.flatMap(backs, planned)
+						...Arr.flatMap(backs, (back) => explainedBy(estimate, back))
 					]
 				}
 			)
 		}
-		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statement, rows) =>
-			Result.map(decodePlan(rows, installed), (plan) => ({ statement, ...plan }))
+		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statements, outcomes) =>
+			Result.all(
+				Arr.flatMap(statements, (e, index) =>
+					e.kind === "planned" ? [decodedAt(estimate, installed, e, index, outcomes[index])] : []
+				)
+			)
 		)
 	})
 

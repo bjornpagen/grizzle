@@ -180,9 +180,10 @@ const variantCalls = (
 }
 
 /**
- * Every way a call of `member` runs (CallStatements): a read's or a key's one statement; a paged read's whole read and
- * each window's page, in the order of the windows; a ChangeSet's each variant, the decision's holding branch before its
- * lacking one. A variant whose flight sends no statement is none of them.
+ * Every way a call of `member` runs (CallStatements): a read's or a key's one statement; a paged read's each window's
+ * page, in the order of the windows, a call sending its window's alone (adapter page/execute.ts windowStatement); a
+ * ChangeSet's each variant, the decision's holding branch before its lacking one. A variant whose flight sends no
+ * statement is none of them.
  */
 const memberStatements = (member: ServedMember): ReadonlyArray<CallStatements> => {
 	switch (member.kind) {
@@ -196,18 +197,11 @@ const memberStatements = (member: ServedMember): ReadonlyArray<CallStatements> =
 				}
 			]
 		case "paged":
-			return [
-				{
-					call: { kind: "read" },
-					advice: member.read.advice,
-					statements: [programStatement(member.read.source, "read")]
-				},
-				...mapNonEmpty(pageVariants, (window): CallStatements => ({
-					call: { kind: "page", window },
-					advice: member.page.advice,
-					statements: [programStatement(member.page.requests[window].program, "page")]
-				}))
-			]
+			return mapNonEmpty(pageVariants, (window): CallStatements => ({
+				call: { kind: "page", window },
+				advice: member.page.advice,
+				statements: [programStatement(member.page.requests[window].program, "page")]
+			}))
 		case "change":
 			return variantCalls(member.variants, [])
 	}

@@ -6,9 +6,9 @@
  * evaluates the carrier's settings as it plans the read-back, to estimate the scan's rows: on a session where no call
  * had run it refused the unset setting (SQLSTATE 42704), and on one where one had, the empty text that transaction left
  * it at on the session, no array's, as malformed (22P02), each refusing the explain as a failed call. Before the flight's
- * first statement the explain now sets every setting its statements set for a later one, as its program records them
- * (runtime/write/flight.ts ServedWrite `settings`), the carriers' and a guarded flight's borrow statement's alike, to its
- * value over nothing (runtime/explain.ts nothingRecorded), as the plan bounds do before they plan a flight's statements
+ * first statement the explain now sets every setting its statements set for a later one, the carriers' and a guarded
+ * flight's borrow statement's alike, to its value over nothing, by the statement its program records
+ * (runtime/write/flight.ts ServedWrite `nothingRecorded`), as the plan bounds do before they plan a flight's statements
  * apart (test/pg/plan-bounds/observed.ts), so the read-back plans over a delta of no row.
  *
  * Box: the call takes one attempt or two, and it runs between the two explains.

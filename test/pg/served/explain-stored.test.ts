@@ -117,23 +117,19 @@ export const aReadOfAStoredRelationExplainsOverItsTableAndAnUnnamedTableIsRefuse
 														`${program}'s EXPLAIN ANALYZE decodes: ${Formatter.format(ran.failure)}`
 													)
 												}
-												for (const s of planned.success) {
-													assert.ok(
-														Arr.some(readsOf(s.plan), stored),
-														`${program}'s plan reads ${what}'s table: ${Formatter.format(s.plan)}`
-													)
-												}
-												for (const s of ran.success) {
-													assert.ok(
-														Arr.some(readsOf(s.plan), stored),
-														`${program}'s analyzed plan reads ${what}'s table: ${Formatter.format(s.plan)}`
-													)
-													assert.equal(
-														s.plan.actual.rows,
-														n,
-														`${program}'s analyzed root returned the places the document holds`
-													)
-												}
+												assert.ok(
+													Arr.some(readsOf(planned.success.plan), stored),
+													`${program}'s plan reads ${what}'s table: ${Formatter.format(planned.success.plan)}`
+												)
+												assert.ok(
+													Arr.some(readsOf(ran.success.plan), stored),
+													`${program}'s analyzed plan reads ${what}'s table: ${Formatter.format(ran.success.plan)}`
+												)
+												assert.equal(
+													ran.success.plan.actual.rows,
+													n,
+													`${program}'s analyzed root returned the places the document holds`
+												)
 												const unnamed = memberExplains(db, {}, member(loaded.members, program))
 												if (unnamed.kind !== "read") {
 													return assert.fail("a read explains as a read")
@@ -179,10 +175,8 @@ export const aReadOfAStoredRelationExplainsOverItsTableAndAnUnnamedTableIsRefuse
 				},
 				{
 					file: "packages/grizzle/src/adapter/served/explain.ts",
-					original:
-						'reason: new UnreadableAnswer({ index, what: plan.failure, fate: "rolledBack" })',
-					replacement:
-						'reason: new UnreadableAnswer({ index, what: "a plan", fate: "rolledBack" })',
+					original: 'new UnreadableAnswer({ index, what, fate: "rolledBack" })',
+					replacement: 'new UnreadableAnswer({ index, what: "a plan", fate: "rolledBack" })',
 					why: "An explain's refused decode drops the decoder's reason, so its refusal says only that statement 0 answered rows grizzle cannot read, never the table the served file does not name."
 				}
 			]
