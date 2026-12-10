@@ -13,13 +13,12 @@ import {
 	type ServerError,
 	UnseenOccupant
 } from "#adapter/errors/failures.ts"
-import type { ApplyOutcomeConstructor } from "#adapter/types/db.ts"
 import {
-	canonicalRefusal,
 	grizzleBreakText,
 	type ViolationClassifier,
 	type WrittenAt
 } from "#adapter/witness/classify.ts"
+import type { WriteOutcome, WrittenCounts } from "#compiler/live/index.ts"
 import type {
 	BrokenLaws,
 	CarrierScope,
@@ -35,12 +34,13 @@ import { encodeFailure, fieldPlace, outcomeKind, sqlstates } from "#compiler/pla
  *
  * Two kinds of result leave a write transaction, and they stay distinct:
  *
- * - an outcome value: `accepted` or `unchanged`, with counts and reads, released only after COMMIT succeeded;
- *   `invariant-rejected` with the laws it broke, decided as types/changeset BrokenLaws says, and its witness, or `outside-world` naming
- *   the query entry an addition wrote outside of, each reported only after the failing transaction rolled back;
- * - a failure in the error channel: TransientFailure when a concurrent transaction's work met the transaction, the
- *   one retryable error, or an operational failure: EncodingFailure, TransportFailure, ExecutionFailure, or
- *   CommitUnknown.
+ * - its outcome (live/program.ts WriteOutcome): `accepted` or `unchanged`, with counts and reads, released only after
+ *   COMMIT succeeded;
+ * - a failure in the error channel (ApplyError): the laws' refusal, InvariantRejected with the laws the write broke,
+ *   decided as types/changeset BrokenLaws says, and its witness, or OutsideWorld naming the query entry's world an
+ *   addition wrote outside of, each only after the failing transaction rolled back; TransientFailure when a concurrent
+ *   transaction's work met the transaction, the one retryable error; or an operational failure: EncodingFailure,
+ *   TransportFailure, ExecutionFailure, or CommitUnknown.
  *
  * The mapping reads only fields grizzle controls, never PostgreSQL's message or DETAIL prose; a failure the server
  * raised carries its whole report as given (errors/failures.ts ServerError). No outcome but the changes is read from
@@ -48,8 +48,8 @@ import { encodeFailure, fieldPlace, outcomeKind, sqlstates } from "#compiler/pla
  * arrives as a server error and the transaction is already aborted when the client learns of it.
  *
  * - Refusals a write statement raises: 23000 with a law's identity and a `k` DETAIL, a conflict, a same-key pair or a
- *   unique object's refusal, is `invariant-rejected` with that law and the refused key; 42Z01, a query entry's precheck,
- *   is `outside-world` for the entry it names; 40Z01 with an `a` DETAIL, a concurrent change the statement met, is the
+ *   unique object's refusal, is InvariantRejected with that law and the refused key; 42Z01, a query entry's precheck,
+ *   is OutsideWorld for the entry it names; 40Z01 with an `a` DETAIL, a concurrent change the statement met, is the
  *   TransientFailure of the reason it names (LookupMoved, PutTargetConflict). The installation's violation classifier
  *   converts them (packages/grizzle/src/adapter/witness). A query entry's precheck raises a key a fact outside the entry holds the same
  *   way, on that key's law at the submitted key (write/entry/precheck.ts), so an insert through an entry meets no fact
@@ -64,7 +64,7 @@ import { encodeFailure, fieldPlace, outcomeKind, sqlstates } from "#compiler/pla
  *   other server error goes to the installation's violation classifier (packages/grizzle/src/adapter/witness), the one
  *   reader of integrity violations: a violation of class 23 (23505 on a UNIQUE no gate covers, 23503 on a foreign key,
  *   23514 on a CHECK, a declared domain or a text refinement domain, 23P01 on a range key no gate covers) is
- *   `invariant-rejected` with the laws its
+ *   InvariantRejected with the laws its
  *   constraint name maps to through the installation's
  *   key-law map, narrowed by the relations the failing statement writes where a shared domain's columns decide them,
  *   and a 23502 on a generated column the generated field's law; a native violation reports its key only in its
@@ -87,7 +87,7 @@ import { encodeFailure, fieldPlace, outcomeKind, sqlstates } from "#compiler/pla
  *   never fails: a defect stays a defect (apply/run.ts).
  *
  * The driver's own "retryable" flag is never read, and a COMMIT whose outcome is unknown is CommitUnknown, never a
- * TransientFailure. The outcome values are the public ApplyOutcome's (types/db.ts), their read-backs the records the
+ * TransientFailure. A committed write's outcome is the public WriteOutcome (writeOutcome), its read-backs the records the
  * applied ChangeSet's reads decoder assembles.
  */
 
@@ -472,16 +472,11 @@ export const hiddenOccupantRefusal = (
 }
 
 /**
- * The outcome values, each frozen, built only here: a committed application's, its kind following its counts
- * (runtime/write/net.ts outcomeKind) and its read-backs the record the reads decoder assembled; a rejected application's; and
- * one a query entry refused.
+ * A committed application's outcome, frozen, built only here: `accepted` with each written relation's counts where some
+ * count is nonzero (runtime/write/net.ts outcomeKind), else `unchanged`, each with `reads`, the record the reads decoder
+ * assembled.
  */
-export const applyOutcome: ApplyOutcomeConstructor = {
-	committed: (counts, reads) =>
-		outcomeKind(counts) === "accepted"
-			? Object.freeze({ _tag: "accepted", counts, reads })
-			: Object.freeze({ _tag: "unchanged", reads }),
-	invariantRejected: (refused, witness) =>
-		Object.freeze({ _tag: "invariant-rejected", refused: canonicalRefusal(refused), witness }),
-	outsideWorld: (relation) => Object.freeze({ _tag: "outside-world", relation })
-}
+export const writeOutcome = <R>(counts: WrittenCounts<string>, reads: R): WriteOutcome<R, string> =>
+	outcomeKind(counts) === "accepted"
+		? Object.freeze({ _tag: "accepted", counts, reads })
+		: Object.freeze({ _tag: "unchanged", reads })

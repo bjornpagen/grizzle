@@ -1,11 +1,11 @@
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { Array as Arr, Effect, Record as Rec, Result, type Scope } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
+import type { WrittenOutcome } from "#adapter/db/handles.ts"
 import type { ApplyError, OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { type CompiledEntry, type CompiledProgram, compiledWrite } from "#adapter/served/forms.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type { Session, WireQuery } from "#adapter/wire/session.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -24,6 +24,7 @@ import type {
 } from "#compiler/types/changeset/changeset.ts"
 import type { ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { AmbientSession } from "#test/support/ambient.ts"
+import { type ApplyAnswer, isApplyRefusal } from "#test/support/apply-answer.ts"
 import {
 	generatedHistory,
 	type Installed,
@@ -571,7 +572,11 @@ export const applyWith = (
 	).pipe(
 		Effect.result,
 		Effect.map((result): Applied => ({
-			outcome: Result.map(result, (outcome) => outcomeOf(t.ctx.artifacts.described, outcome)),
+			outcome: Result.isSuccess(result)
+				? Result.succeed(outcomeOf(t.ctx.artifacts.described, result.success))
+				: isApplyRefusal(result.failure)
+					? Result.succeed(outcomeOf(t.ctx.artifacts.described, result.failure))
+					: Result.fail(result.failure),
 			flights: log.length,
 			flightProblems: Arr.map(batchProblems(log, result), (p) => `the two-flight property: ${p}`)
 		}))
@@ -641,17 +646,17 @@ const refusedIdsOf = (
  */
 const outcomeOf = (
 	described: ReadonlyMap<LawId, RecordedLaw>,
-	o: ApplyOutcome<unknown>
+	o: ApplyAnswer<WrittenOutcome>
 ): WriteOutcome => {
 	switch (o._tag) {
-		case "invariant-rejected":
+		case "InvariantRejected":
 			return {
-				kind: o._tag,
+				kind: "invariant-rejected",
 				refused: refusedIdsOf(described, o.refused),
 				witness: o.witness
 			}
-		case "outside-world":
-			return { kind: o._tag, relation: o.relation }
+		case "OutsideWorld":
+			return { kind: "outside-world", relation: o.relation }
 		case "accepted":
 			return {
 				kind: o._tag,

@@ -43,7 +43,7 @@ import {
 	TransportFailure
 } from "#adapter/errors/execution.ts"
 import type { CallInputRefused } from "#adapter/errors/failures.ts"
-import { applyCallError, outcomeReading, readCallError } from "#adapter/live/call-error.ts"
+import { applyCallError, readCallError } from "#adapter/live/call-error.ts"
 import { routeKeys } from "#adapter/live/router.ts"
 import type { Live, LiveAnswer } from "#adapter/live/subscriptions.ts"
 import { boundWindow } from "#adapter/page/execute.ts"
@@ -69,12 +69,7 @@ import type {
 	LoadedVariants
 } from "#adapter/served/load.ts"
 import { measureChange, measureRead } from "#adapter/served/measure.ts"
-import type {
-	ApplyOutcome,
-	CallMeasure,
-	ExecutedStatement,
-	StatementPlan
-} from "#adapter/types/db.ts"
+import type { CallMeasure, ExecutedStatement, StatementPlan } from "#adapter/types/db.ts"
 import {
 	type Frame,
 	type FrameClock,
@@ -84,7 +79,6 @@ import {
 import { leaseRefused } from "#adapter/wire/pool.ts"
 import {
 	type AnswerFailure,
-	callError,
 	diffList,
 	type FailureOf,
 	fold,
@@ -159,7 +153,7 @@ export type OnceCalls =
 			readonly shape: "list"
 			readonly once: (
 				input: unknown
-			) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"list">, CallDeadline>
+			) => Effect.Effect<KeyedList<DecodedRow>, FailureOf<"read">, CallDeadline>
 	  }
 	| {
 			readonly shape: "answeredList"
@@ -507,7 +501,7 @@ const readCalls = <E>(
 ): {
 	readonly once: (
 		input: unknown
-	) => Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"list">, CallDeadline>
+	) => Effect.Effect<KeyedList<DecodedRow>, FailureOf<"read">, CallDeadline>
 	readonly watch: (input: unknown) => Stream.Stream<E, never, ReadSla>
 } => {
 	const refused = (failure: ReadError): Stream.Stream<E> =>
@@ -529,7 +523,7 @@ const readCalls = <E>(
 				}),
 				Stream.unwrap
 			),
-		once: readOnce(callEvents(ctx, answer, parse), answer.settle)
+		once: readOnce(callEvents(ctx, answeredAnswer, parse), answeredAnswer.settle)
 	}
 }
 
@@ -776,15 +770,15 @@ const changePacker = (ctx: ServedDbContext, change: LoadedChange, params: unknow
 
 /**
  * A fitted call's one transaction on a session of the Db's pool (run.ts runWrite), the lease and every flight by the
- * call's deadline, whose acquisition's refusal is a TransportFailure at stage acquire; a host rejection answered as
- * invariant-rejected, before any SQL.
+ * call's deadline, whose acquisition's refusal is a TransportFailure at stage acquire; a host rejection its
+ * InvariantRejected, before any SQL.
  */
 const runFitted = (
 	ctx: ServedDbContext,
 	fitted: FittedWrite<unknown> | HostRejection
-): Effect.Effect<ApplyOutcome<unknown>, ApplyError, CallDeadline> =>
+): Effect.Effect<WrittenOutcome, ApplyError, CallDeadline> =>
 	fitted.kind === "rejected"
-		? Effect.succeed(hostRejection(fitted))
+		? Effect.fail(hostRejection(fitted))
 		: Effect.flatMap(dbCallDeadline(ctx), (deadline) =>
 				Effect.mapError(
 					ctx.pool.lease(deadline),
@@ -800,37 +794,8 @@ const applyChange = (
 	ctx: ServedDbContext,
 	change: LoadedChange,
 	host: HostCall
-): Effect.Effect<ApplyOutcome<unknown>, ApplyError, CallDeadline> =>
+): Effect.Effect<WrittenOutcome, ApplyError, CallDeadline> =>
 	Effect.flatMap(fitChange(ctx, change, host), (fitted) => runFitted(ctx, fitted))
-
-/**
- * A committed application's outcome, or the refusal it is: accepted, with its counts and read-backs; unchanged, with
- * its read-backs; the laws' rejection, with which laws refused it and the witness; a fact outside the world relation.
- */
-const writtenOf = (
-	outcome: ApplyOutcome<unknown>
-): Result.Result<WrittenOutcome, FailureOf<"outcome">> => {
-	switch (outcome._tag) {
-		case "accepted":
-		case "unchanged":
-			return Result.succeed(outcome)
-		case "invariant-rejected":
-			return Result.fail(
-				callError(outcomeReading[outcome._tag], {
-					message: "the schema's laws refused the write",
-					refused: outcome.refused,
-					witness: outcome.witness
-				})
-			)
-		case "outside-world":
-			return Result.fail(
-				callError(outcomeReading[outcome._tag], {
-					message: `a fact the write adds lies outside the world relation ${outcome.relation}`,
-					relation: outcome.relation
-				})
-			)
-	}
-}
 
 /**
  * A change's one application for a caller's input (changeInput, applyChange), its outcome and its failure as the
@@ -839,23 +804,17 @@ const writtenOf = (
  */
 export const changeApplication =
 	(ctx: ServedDbContext, change: LoadedChange) =>
-	(input: unknown): Effect.Effect<ApplyOutcome<unknown>, ApplyError, CallDeadline> =>
+	(input: unknown): Effect.Effect<WrittenOutcome, ApplyError, CallDeadline> =>
 		changeInput(ctx.dbClock, change, input).pipe(
 			Effect.mapError(inputApplyError),
 			Effect.flatMap((host) => applyChange(ctx, change, host))
 		)
 
-/** A change member's write: its one application (changeApplication), its outcome or its error. */
+/** A change member's write: its one application (changeApplication), its outcome or its error read as its CallError. */
 const changeWrite =
 	(ctx: ServedDbContext, change: LoadedChange) =>
 	(input: unknown): Effect.Effect<WrittenOutcome, AnswerFailure<"change">, CallDeadline> =>
-		changeApplication(
-			ctx,
-			change
-		)(input).pipe(
-			Effect.mapError(applyCallError),
-			Effect.flatMap((outcome) => Effect.fromResult(writtenOf(outcome)))
-		)
+		Effect.mapError(changeApplication(ctx, change)(input), applyCallError)
 
 /**
  * A change member's fit, run and pack (types/db ChangeFit): `fit`, a call fitted before any session is leased
@@ -900,10 +859,7 @@ const changeFits = (ctx: ServedDbContext, change: LoadedChange): ChangeFits => {
 			/** Whether the call is this member's and its frame's prologue (its role, its claims) this Db's. */
 			const fittedHere = write.entry === change.entry && write.frame.prologue === ctx.prologue
 			return fittedHere
-				? runFitted(ctx, write).pipe(
-						Effect.mapError(applyCallError),
-						Effect.flatMap((outcome) => Effect.fromResult(writtenOf(outcome)))
-					)
+				? Effect.mapError(runFitted(ctx, write), applyCallError)
 				: Effect.sync(() => defect("a FittedCall is run by the member of the Db that fitted it"))
 		},
 		locks: change.entry.program.locks,
@@ -923,11 +879,9 @@ const changeFits = (ctx: ServedDbContext, change: LoadedChange): ChangeFits => {
 const unitError = (error: ApplyError | HostRejection): AnswerFailure<"change"> =>
 	"_tag" in error ? applyCallError(error) : rejectionError(error)
 
-/** A host rejection as the CallError its once meets (writtenOf). */
-const rejectionError = (rejection: HostRejection): AnswerFailure<"change"> => {
-	const written = writtenOf(hostRejection(rejection))
-	return Result.isFailure(written) ? written.failure : defect("a host rejection is refused")
-}
+/** A host rejection as the CallError its once meets (applyCallError of its InvariantRejected). */
+const rejectionError = (rejection: HostRejection): AnswerFailure<"change"> =>
+	applyCallError(hostRejection(rejection))
 
 /** Packing's refusal as a handle's: each refusal as the CallError its once would meet, a unit's with its position. */
 const packError = (failure: PackFailure): AnswerFailure<"change"> | UnitRefused | UnitsConflict => {
@@ -968,7 +922,12 @@ export const readCallOf = (
 }
 
 /** A change member's fit, run and pack as its handle holds them: its fit typed by its caller's input (Typed). */
-const fitsOf = (fits: ChangeFits, typed: Typed): object => ({ ...fits, fit: typed(fits.fit) })
+const fitsOf = (fits: ChangeFits, typed: Typed): HandleFits => ({ ...fits, fit: typed(fits.fit) })
+
+/** A change member's fit, run and pack as its handle holds them, its fit typed (TypedCall). */
+type HandleFits = Omit<ChangeFits, "fit"> & {
+	readonly fit: TypedCall<Effect.Effect<FittedCall, AnswerFailure<"change">>>
+}
 
 /** A loaded change member's fit, run and pack over a Db's context (`changeFits`); a read member has none. */
 export const memberFits = (ctx: ServedDbContext, member: LoadedMember): ChangeFits => {
@@ -1068,7 +1027,10 @@ const workExplains = (
  * A typed handle's call of `call`: its arguments read as the input they stand for by its member's input shape (live/codec.ts
  * calledInput), so a member that takes no input is called with none.
  */
-type Typed = <A>(call: (input: unknown) => A) => (...given: ReadonlyArray<unknown>) => A
+type Typed = <A>(call: (input: unknown) => A) => TypedCall<A>
+
+/** A call as a typed handle holds it: its arguments, read as the input they stand for (Typed). */
+export type TypedCall<A> = (...given: ReadonlyArray<unknown>) => A
 
 /** The typed calls of `member`, by its wire's input shape (Typed). */
 const typedBy =
@@ -1081,10 +1043,29 @@ const typedBy =
 type CallerInput = LoadedMember["wire"]["member"]["input"]
 
 /**
+ * What a handle holds of its member's explains, by its kind: a read's explain, explainAnalyze and measure; a change's
+ * explain and measure; each failing as a read's once fails (FailureOf "read").
+ */
+export type HandleExplains =
+	| {
+			readonly explain: TypedCall<Effect.Effect<StatementPlan, FailureOf<"read">, CallDeadline>>
+			readonly explainAnalyze: TypedCall<
+				Effect.Effect<ExecutedStatement, FailureOf<"read">, CallDeadline>
+			>
+			readonly measure: TypedCall<Effect.Effect<CallMeasure, FailureOf<"read">, CallDeadline>>
+	  }
+	| {
+			readonly explain: TypedCall<
+				Effect.Effect<ReadonlyArray<StatementPlan>, FailureOf<"read">, CallDeadline>
+			>
+			readonly measure: TypedCall<Effect.Effect<CallMeasure, FailureOf<"read">, CallDeadline>>
+	  }
+
+/**
  * The members a handle holds of its member's explains, each its own call, typed by `typed`, failing as the member's
  * once fails: a read's failure read as its CallError (live/call-error.ts readCallError).
  */
-const explainsOf = (explains: MemberExplains, typed: Typed): object => {
+const explainsOf = (explains: MemberExplains, typed: Typed): HandleExplains => {
 	switch (explains.kind) {
 		case "read":
 			return {
@@ -1103,10 +1084,40 @@ const explainsOf = (explains: MemberExplains, typed: Typed): object => {
 }
 
 /**
+ * What a handle holds of its member's calls, by the shape of its answer, each typed (TypedCall): a live read's once
+ * and watch, an answered read's once alone, a write's once and watch (types/db MemberCalls).
+ */
+export type HandleCalls =
+	| {
+			readonly once: TypedCall<
+				Effect.Effect<KeyedList<DecodedRow>, FailureOf<"read">, CallDeadline>
+			>
+			readonly watch: TypedCall<Stream.Stream<ListEvent<DecodedRow>, never, ReadSla>>
+	  }
+	| {
+			readonly once: TypedCall<
+				Effect.Effect<KeyedList<DecodedRow>, ShapeFailure<"answeredList">, CallDeadline>
+			>
+	  }
+	| {
+			readonly once: TypedCall<Effect.Effect<WrittenOutcome, ShapeFailure<"write">, CallDeadline>>
+			readonly watch: TypedCall<Stream.Stream<WriteEvent<WrittenOutcome>, never, CallDeadline>>
+	  }
+
+/**
+ * One member's handle as the runtime builds it: its calls beside its explains, under its name in its Db's workload; a
+ * change member's holds its fits (HandleFits) beside them.
+ */
+export type RuntimeHandle = HandleCalls & HandleExplains
+
+/** A Db's workload handles as the runtime builds them, each member's under its name (RuntimeHandle). */
+export type RuntimeHandles = { readonly [name: string]: RuntimeHandle }
+
+/**
  * The calls a handle holds of its member's (memberCalls), typed by `typed`: its once and watch, an answered read's once
  * alone, whose answer only the HTTP handler sends (types/db MemberCalls).
  */
-const handleCalls = (calls: ServedCalls, typed: Typed): object => {
+const handleCalls = (calls: ServedCalls, typed: Typed): HandleCalls => {
 	switch (calls.shape) {
 		case "list":
 			return { once: typed(calls.once), watch: typed(calls.watch) }
@@ -1127,8 +1138,8 @@ export const servedHandles = (
 	ctx: ServedDbContext,
 	members: ReadonlyArray<LoadedMember>,
 	installed: ServedTables
-): object => {
-	const handles: Record<string, object> = {}
+): RuntimeHandles => {
+	const handles: Record<string, RuntimeHandle> = {}
 	for (const member of members) {
 		const work = workOf(ctx, member)
 		const typed = typedBy(callerInput(member))

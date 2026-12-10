@@ -463,7 +463,7 @@ export default defineGate({
 						enumeratedAbort: scheduleText(enumeratedAbort),
 						describedRepeat: scheduleText(describedRepeat),
 						conflict:
-							conflict.value._tag === "invariant-rejected"
+							conflict.value._tag === "InvariantRejected"
 								? `invariant-rejected ${Arr.join(
 										Arr.map(refusedLaws(conflict.value.refused), (l) => l.kind),
 										", "
@@ -604,7 +604,7 @@ export default defineGate({
 					),
 					equivalence(
 						"a committed different payload is a conflict, invariant-rejected with the key law",
-						conflict.value._tag === "invariant-rejected" &&
+						conflict.value._tag === "InvariantRejected" &&
 							Arr.every(namedLaws(conflict.value.refused), (l) => reported(l) === itemKey),
 						outcomeText(conflict)
 					),

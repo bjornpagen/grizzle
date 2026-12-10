@@ -159,7 +159,7 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 					const model = modelOf(c)
 					if (model.kind === "refused") {
 						assert.ok(
-							outcome._tag === "invariant-rejected",
+							outcome._tag === "InvariantRejected",
 							`two facts of one Budget key refuse the call, not ${outcome._tag}`
 						)
 						assert.deepEqual(

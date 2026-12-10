@@ -17,6 +17,8 @@ import {
 	type ApplyError,
 	CommitUnknown,
 	ExecutionFailure,
+	InvariantRejected,
+	OutsideWorld,
 	TransportFailure
 } from "#adapter/errors/execution.ts"
 import {
@@ -37,18 +39,17 @@ import {
 	UnreadableAnswer
 } from "#adapter/errors/failures.ts"
 import {
-	applyOutcome,
 	type Classified,
 	classifyServerError,
 	type FailureOrigin,
 	type HiddenOccupant,
 	hiddenOccupantAt,
-	hiddenOccupantRefusal
+	hiddenOccupantRefusal,
+	writeOutcome
 } from "#adapter/outcomes/index.ts"
 import type { ExecutionInputs, HostParams } from "#adapter/reader/execution.ts"
 import { type ParamValues, relationStreams } from "#adapter/reader/params.ts"
 import { executionInputs } from "#adapter/reader/relations.ts"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
 import {
 	type BatchStatement,
 	bindFrame,
@@ -68,6 +69,7 @@ import {
 import type { ControlTexts, SealedSession } from "#adapter/wire/session.ts"
 import type { WrittenAt } from "#adapter/witness/classify.ts"
 import type { Unmatched } from "#adapter/witness/index.ts"
+import type { WriteOutcome } from "#compiler/live/index.ts"
 import type {
 	AdmittedFacts,
 	BoundStatement,
@@ -454,13 +456,18 @@ export const encodedInputs = (
 			: yield* Effect.fromResult(writtenInputs(entry, params, measured, [admitted]))
 	})
 
-/** The outcome a classified failure means. */
-const outcomeOf = <R>(classified: Classified): Effect.Effect<ApplyOutcome<R>, ApplyError> => {
+/**
+ * The failure a classified refusal is: the laws' refusal (InvariantRejected), a fact outside the world relation
+ * (OutsideWorld), any other failure as itself, and a defect as a defect.
+ */
+const classifiedFailure = (classified: Classified): Effect.Effect<never, ApplyError> => {
 	switch (classified.kind) {
 		case "rejected":
-			return Effect.succeed(applyOutcome.invariantRejected(classified.refused, classified.witness))
+			return Effect.fail(
+				new InvariantRejected({ refused: classified.refused, witness: classified.witness })
+			)
 		case "outside":
-			return Effect.succeed(applyOutcome.outsideWorld(classified.relation))
+			return Effect.fail(new OutsideWorld({ relation: classified.relation }))
 		case "failed":
 			return Effect.fail(classified.error)
 		case "defect":
@@ -522,14 +529,14 @@ const sessionFailure = (
  * What a write's failed flight means, but a refusal at COMMIT (`commitRefusal`): a refused statement is classified at
  * its origin; the fence's refusal is StaleSnapshot; any other refused prologue, which only a login that lost the role's membership meets, is the server's.
  */
-const flightFailure = <R>(
+const flightFailure = (
 	failure: Exclude<FlightFailure, CommitRefused>,
 	sent: ReadonlyArray<SentStatement>,
 	context: WitnessContext
-): Effect.Effect<ApplyOutcome<R>, ApplyError> => {
+): Effect.Effect<never, ApplyError> => {
 	switch (failure._tag) {
 		case "BatchRefused":
-			return outcomeOf(
+			return classifiedFailure(
 				classifyServerError(failure.failure, {
 					...context,
 					origin: statementOrigin(sent, failure.index)
@@ -558,17 +565,19 @@ const flightFailure = <R>(
  * unmatched, a refusal `entry`'s witness reads as unmatched, has the witness `diagnose` reads of it
  * (`unmatchedWitness`), where the server reports none.
  */
-const commitRefusal = <R>(
+const commitRefusal = (
 	failure: ServerError,
 	context: WitnessContext,
 	entry: WriteEntry,
 	diagnose: (unmatched: Unmatched) => Effect.Effect<Witness, ApplyError>
-): Effect.Effect<ApplyOutcome<R>, ApplyError> => {
+): Effect.Effect<never, ApplyError> => {
 	const classified = classifyServerError(failure, { ...context, origin: { kind: "commit" } })
 	const unmatched = entry.witness.unmatched(failure)
 	return classified.kind === "rejected" && unmatched !== undefined
-		? Effect.flatMap(diagnose(unmatched), (witness) => outcomeOf<R>({ ...classified, witness }))
-		: outcomeOf<R>(classified)
+		? Effect.flatMap(diagnose(unmatched), (witness) =>
+				classifiedFailure({ ...classified, witness })
+			)
+		: classifiedFailure(classified)
 }
 
 /**
@@ -674,16 +683,16 @@ const unrefused: Diagnosis = { kind: "unrefused" }
  * again by `diagnosis`, in a transaction of the write's frame that sends no SET CONSTRAINTS and ends ROLLBACK, as
  * unmatchedWitness sends them, so their precheck reads at READ COMMITTED the facts committed since, the occupant among
  * them, and nothing of the flight lasts. A refusal of its precheck by the key's law at the stratum the 42501 was raised
- * in (outcomes hiddenOccupantRefusal) is the write's answer, `invariant-rejected` with that law and the precheck's
+ * in (outcomes hiddenOccupantRefusal) is the write's answer, InvariantRejected with that law and the precheck's
  * witness, the key the write submitted: the outcome of the write run after the occupant's commit, which the borrow rules
  * give every call of grizzle's. Anything else, a flight that commits nothing refused, another refusal, or the same 42501
  * again, a privilege refusal, leaves the write's own report `unconfirmed`, an ExecutionFailure.
  */
-const hiddenOccupant = <R>(
+const hiddenOccupant = (
 	hidden: HiddenOccupant,
 	diagnosis: Effect.Effect<Diagnosis, ApplyError>,
-	unconfirmed: Effect.Effect<ApplyOutcome<R>, ApplyError>
-): Effect.Effect<ApplyOutcome<R>, ApplyError> =>
+	unconfirmed: Effect.Effect<never, ApplyError>
+): Effect.Effect<never, ApplyError> =>
 	Effect.flatMap(diagnosis, (diagnosed) => {
 		const refusal =
 			diagnosed.kind === "unrefused"
@@ -696,7 +705,7 @@ const hiddenOccupant = <R>(
 						}),
 						diagnosed.origin
 					)
-		return refusal === undefined ? unconfirmed : outcomeOf<R>(refusal)
+		return refusal === undefined ? unconfirmed : classifiedFailure(refusal)
 	})
 
 /**
@@ -987,7 +996,7 @@ export const runWrite = <R>(
 	session: SealedSession,
 	deadline: Deadline,
 	fitted: FittedWrite<R>
-): Effect.Effect<ApplyOutcome<R>, ApplyError> =>
+): Effect.Effect<WriteOutcome<R, string>, ApplyError> =>
 	Effect.gen(function* () {
 		const { frame, entry, inputs, reads } = fitted
 		const { sent: sentBacks, backs } = fitted.backs
@@ -1006,11 +1015,11 @@ export const runWrite = <R>(
 		if (Result.isFailure(ran)) {
 			const failure = ran.failure
 			if (failure._tag !== "CommitRefused") {
-				const unconfirmed = flightFailure<R>(failure, sent, context)
+				const unconfirmed = flightFailure(failure, sent, context)
 				const hidden = failure._tag === "BatchRefused" ? hiddenAt(failure, sent) : undefined
 				return yield* hidden === undefined
 					? unconfirmed
-					: hiddenOccupant<R>(
+					: hiddenOccupant(
 							hidden,
 							runFramed(
 								session,
@@ -1040,7 +1049,7 @@ export const runWrite = <R>(
 							unconfirmed
 						)
 			}
-			return yield* commitRefusal<R>(failure.failure, context, entry, (unmatched) =>
+			return yield* commitRefusal(failure.failure, context, entry, (unmatched) =>
 				unmatchedWitness(session, deadline, frame, writes.statements, unmatched)
 			)
 		}
@@ -1074,12 +1083,15 @@ export const runWrite = <R>(
 			Effect.mapError((reason) => new ExecutionFailure({ reason }))
 		)
 		const changes = interpretRows(flight.outcome, flight.statements, (i) => raws.get(i) ?? noRows)
-		return applyOutcome.committed(changes.counts, reads.read(readsRow(delivered)))
+		return writeOutcome(changes.counts, reads.read(readsRow(delivered)))
 	})
 
 /**
  * A call's rejection by the laws its host judges as it binds it (hostInputs `rejected`): the law and the witness, the
  * call's answer as it stands.
  */
-export const hostRejection = <R>(rejected: HostRejection): ApplyOutcome<R> =>
-	applyOutcome.invariantRejected({ kind: "every", laws: [rejected.refused] }, rejected.witness)
+export const hostRejection = (rejected: HostRejection): InvariantRejected =>
+	new InvariantRejected({
+		refused: { kind: "every", laws: [rejected.refused] },
+		witness: rejected.witness
+	})

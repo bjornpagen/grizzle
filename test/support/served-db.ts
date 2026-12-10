@@ -1,7 +1,13 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Layer, Option, Record as Rec, Result, type Scope } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
-import { changeApplication, memberCalls, type OnceCalls, variantOf } from "#adapter/db/handles.ts"
+import {
+	changeApplication,
+	memberCalls,
+	type OnceCalls,
+	variantOf,
+	type WrittenOutcome
+} from "#adapter/db/handles.ts"
 import { openServed } from "#adapter/db/served.ts"
 import type { CallDeadline } from "#adapter/deadline.ts"
 import { fromEngine, toResult } from "#adapter/engine.ts"
@@ -11,7 +17,6 @@ import { compiledWrite } from "#adapter/served/forms.ts"
 import { type LoadedMember, loadServed } from "#adapter/served/load.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import { served } from "#adapter/served/served.ts"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type { ServedClock, ServedLogin, ServedRole } from "#adapter/types/layer.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -505,7 +510,7 @@ const servedOn = (snapshot: unknown, role: AnyLoginRole, ctx: ServedDbContext): 
  */
 export const applicationOf =
 	(ctx: ServedDbContext, loaded: LoadedMember) =>
-	(input: unknown): Effect.Effect<ApplyOutcome<unknown>, ApplyError, CallDeadline> =>
+	(input: unknown): Effect.Effect<WrittenOutcome, ApplyError, CallDeadline> =>
 		loaded.kind === "change"
 			? changeApplication(ctx, variantOf(ctx, loaded.variants))(input)
 			: Effect.sync(() => defect(`a write of the ${loaded.kind} member ${loaded.name}`))

@@ -3,7 +3,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
+import type { WrittenOutcome } from "#adapter/db/handles.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
@@ -25,6 +25,7 @@ import {
 	type State,
 	verdictOf
 } from "#test/pg/fin/counted-set.fixtures.ts"
+import { type ApplyAnswer, applyAnswerOf } from "#test/support/apply-answer.ts"
 import { bounded } from "#test/support/deadline.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { applicationOf, member, openServedDb } from "#test/support/served-db.ts"
@@ -96,12 +97,12 @@ export const aCountedSetKeyedByThreeFieldsAndANameStoresEachOwnersCountAndFoldsO
 											return { put: { Owner: Arr.map(w.owners, ownerFact) } }
 									}
 								})()
-								const outcome: ApplyOutcome<unknown> = yield* applicationOf(
+								const outcome: ApplyAnswer<WrittenOutcome> = yield* applicationOf(
 									db.ctx,
 									member(loaded, w.kind)
-								)({ params: {}, facts })
+								)({ params: {}, facts }).pipe(applyAnswerOf)
 								if (verdict.kind === "refused") {
-									if (outcome._tag !== "invariant-rejected") {
+									if (outcome._tag !== "InvariantRejected") {
 										return assert.fail(
 											`${label}: it breaks ${Formatter.format([...verdict.broken])}, so it is invariant-rejected, not ${outcome._tag}`
 										)

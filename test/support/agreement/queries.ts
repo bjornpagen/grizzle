@@ -150,7 +150,7 @@ import { upTo } from "#test/support/up-to.ts"
  * (schemaOf). Each case reads through the Db of a full role, Reader over Agree or Reporter over Rollup, which reads its
  * query exactly where the runtime's compilation against the role does (readsThrough): Reporter reads queries over Agree,
  * and Reader refuses one over Rollup, its once under its directive, its value a KeyedList of the query's records with
- * the error channel the Db's CallError, its refusals named by the laws of its role's base (LawNameOf). Each clean case also states a keyed read (keyedOf): through a relation's primary key,
+ * the error channel a read's CallErrors (FailureOf "read"), its refusals named by the laws of its role's base (LawNameOf). Each clean case also states a keyed read (keyedOf): through a relation's primary key,
  * Item's candidate key, the closed relation's key or the roster's id, its values named exactly the key's fields, those
  * and one more, all but one, or all but one and one more in its place, admitted exactly where the names hold the
  * engine's key fields (query/build/key.ts keyLookup), as the runtime reads them, its value a KeyedList of the keyed
@@ -4944,12 +4944,13 @@ const lookupLines = (c: AgreementCase, i: number): ReadonlyArray<string> =>
 	})
 
 /**
- * The error channel of a call through each role's Db: a CallError whose refusals name the laws of the role's base, the
- * full role's Agree and the reporter's Rollup, by their declared names (LawNameOf).
+ * The error channel of a read's once through each role's Db: the CallErrors of a read's run (FailureOf "read"), whose
+ * refusals name the laws of the role's base, the full role's Agree and the reporter's Rollup, by their declared names
+ * (LawNameOf).
  */
 const callErrorOf: { readonly [Db in QuerySpec["db"]]: string } = {
-	Reader: "CallError<LawNameOf<typeof Agree>>",
-	Reporter: "CallError<LawNameOf<typeof Rollup>>"
+	Reader: 'FailureOf<"read", LawNameOf<typeof Agree>>',
+	Reporter: 'FailureOf<"read", LawNameOf<typeof Rollup>>'
 }
 
 /**

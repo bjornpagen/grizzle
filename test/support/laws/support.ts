@@ -5,10 +5,10 @@ import type { Content } from "@bjornpagen/testing/resources"
 import { type Swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Option, Record as Rec, type Scope } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
+import type { WrittenOutcome } from "#adapter/db/handles.ts"
 import { type ApplyError, OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import type { LoadedMember } from "#adapter/served/load.ts"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type { CompileError, CompileReason } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -217,7 +217,7 @@ export interface LawSession {
 	/** The served apply of the ChangeSet of `ops` (servedApply): its outcome, or its refusal as it compiled. */
 	readonly apply: (
 		ops: ReadonlyArray<HostOp>
-	) => Effect.Effect<ApplyOutcome<unknown>, ApplyError | ServedRefusal>
+	) => Effect.Effect<WrittenOutcome, ApplyError | ServedRefusal>
 	/** The committed state, read as the owner, in stateRows' form. */
 	readonly read: Effect.Effect<StateRows, SqlError>
 	/** The LawId of a law an outcome names, its own, which the installation describes as that law (reportedLawId). */
@@ -336,7 +336,7 @@ const stepChangeOf = (
 /** A step's served apply: its outcome, or its ChangeSet's refusal as it compiled into a served member. */
 type StepApply = (
 	ops: ReadonlyArray<StepOp>
-) => Effect.Effect<ApplyOutcome<unknown>, ApplyError | ServedRefusal>
+) => Effect.Effect<WrittenOutcome, ApplyError | ServedRefusal>
 
 /**
  * A step's served write: its ChangeSet compiled into a served member, or its refusal as it compiled, then the call that
@@ -344,7 +344,7 @@ type StepApply = (
  */
 export type StepWrite = (
 	ops: ReadonlyArray<StepOp>
-) => Effect.Effect<Effect.Effect<ApplyOutcome<unknown>, ApplyError>, ServedRefusal>
+) => Effect.Effect<Effect.Effect<WrittenOutcome, ApplyError>, ServedRefusal>
 
 /**
  * The served write of each step on `opened`: the step's ChangeSet (stepChangeOf) compiled into a member of `app`'s

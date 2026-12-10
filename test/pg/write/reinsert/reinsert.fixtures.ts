@@ -13,11 +13,12 @@ import {
 } from "@bjornpagen/testing/gen"
 import { swarm } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
+import type { WrittenOutcome } from "#adapter/db/handles.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { namedLaws } from "#compiler/runtime/law-entry.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import type { AnyRelation } from "#compiler/types/schema/relation.ts"
+import type { ApplyAnswer } from "#test/support/apply-answer.ts"
 import {
 	type AgainVerdict,
 	againVerdict,
@@ -650,11 +651,11 @@ export const judgeRefused = (
 	label: string,
 	spec: FillSpec,
 	again: ReadonlyArray<InstanceRow>,
-	outcome: ApplyOutcome<unknown>,
+	outcome: ApplyAnswer<WrittenOutcome>,
 	v: Extract<AgainVerdict, { readonly kind: "refused" }>,
 	laws: Laws
 ): void => {
-	if (outcome._tag !== "invariant-rejected") {
+	if (outcome._tag !== "InvariantRejected") {
 		return assert.fail(
 			`${label}: a stated row differs from the stored row at its key (${Formatter.format(Arr.map(v.keyed, (x) => x.id))}), or a new counted member joins a stored closed owner's family (${Formatter.format(Arr.map(v.joined, (j) => j.row.id))}), so the insert is invariant-rejected, not ${outcome._tag}`
 		)
@@ -777,7 +778,7 @@ export const storesExactly = (
 
 /** Each relation's added rows in an accepted outcome, none where its counts do not name it. */
 export const addedOf = (
-	outcome: Extract<ApplyOutcome<unknown>, { readonly _tag: "accepted" }>,
+	outcome: Extract<WrittenOutcome, { readonly _tag: "accepted" }>,
 	relation: string
 ) => Option.getOrUndefined(Rec.get(outcome.counts, relation))
 

@@ -135,7 +135,7 @@ const refusedBy = (db: OpenedDb, changes: unknown, params: ParamMap, what: strin
 		const observed = yield* observedChange(db, changes, attemptLabel, { kind: "none" })
 		const outcome = yield* observed.apply(params)
 		const value = outcome.value
-		if (value._tag !== "invariant-rejected") {
+		if (value._tag !== "InvariantRejected") {
 			return assert.fail(`${what} is refused, not ${value._tag}`)
 		}
 		return { refused: value.refused, witness: value.witness }

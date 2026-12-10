@@ -1,6 +1,6 @@
 import { Array as Arr, Option, Result } from "effect"
+import type { WrittenOutcome } from "#adapter/db/handles.ts"
 import type { ApplyError } from "#adapter/errors/execution.ts"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
 
 /**
  * One flight an attempt's session sent: how many statements it carried besides BEGIN, COMMIT and ROLLBACK, how it ended
@@ -32,14 +32,14 @@ export interface Flight {
  */
 export const batchProblems = (
 	flights: ReadonlyArray<Flight>,
-	result: Result.Result<ApplyOutcome<unknown>, ApplyError>
+	result: Result.Result<WrittenOutcome, ApplyError>
 ): ReadonlyArray<string> => {
 	const problems: Array<string> = []
 	const diagnosed =
 		flights.length === 3 &&
 		Arr.some(flights.slice(0, 2), (f) => f.commitRefused) &&
 		flights[2]?.ends === "ROLLBACK"
-	if (diagnosed && !(Result.isSuccess(result) && result.success._tag === "invariant-rejected")) {
+	if (diagnosed && !(Result.isFailure(result) && result.failure._tag === "InvariantRejected")) {
 		problems.push("a diagnosis flight after a refusal at COMMIT the outcome is no law's refusal of")
 	}
 	/** The attempt's own flights, its diagnosis aside: its statements', then its end alone. */
@@ -71,8 +71,7 @@ export const batchProblems = (
 	}
 	const last = log[log.length - 1]
 	const committed = last?.ends === "COMMIT" && last.committed
-	const applied = Result.isSuccess(result) && result.success._tag !== "invariant-rejected"
-	if (applied) {
+	if (Result.isSuccess(result)) {
 		if (Option.isSome(firstRefused)) {
 			problems.push("an applied outcome after a refused query")
 		}
@@ -83,11 +82,10 @@ export const batchProblems = (
 	}
 	/** A refusal before any SQL sent no flight; any other refusal or abort is PostgreSQL's failure. */
 	const refused =
-		(Result.isSuccess(result) && result.success._tag === "invariant-rejected") ||
-		(Result.isFailure(result) && result.failure._tag === "TransientFailure")
+		result.failure._tag === "InvariantRejected" || result.failure._tag === "TransientFailure"
 	if (refused && log.length > 0 && Option.isNone(firstRefused)) {
 		problems.push(
-			`${Result.isSuccess(result) ? "invariant-rejected" : "a TransientFailure"} though every query succeeded: the client decided from rows`
+			`${result.failure._tag === "InvariantRejected" ? "invariant-rejected" : "a TransientFailure"} though every query succeeded: the client decided from rows`
 		)
 	}
 	return problems

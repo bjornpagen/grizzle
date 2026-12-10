@@ -17,7 +17,7 @@ import { changeSets } from "#compiler/write/changeset/value.ts"
  * value alone, write/changeset/value.ts changeSets: a ChangeSet's type is its value's, `typeof` it, which keeps every
  * phantom it holds (its contexts, strata and array members, types/changeset ChangeSetOf), and AnyChangeSet bounds any;
  * no public type names a ChangeSet by fewer parameters, so no annotation widens a phantom away. WriteListOf, a role's write list, is the schema
- * barrel's; Compiled and ApplyOutcome, what db.compile and db.apply return, are the shell's
+ * barrel's; WriteOutcome, what a served change member's call answers, is the shell's
  * (packages/grizzle/src/adapter/public/db.ts).
  */
 export const ChangeSet: ChangeSetConstructor = Object.freeze({

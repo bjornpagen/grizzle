@@ -319,7 +319,7 @@ const byIdentity = <L extends { readonly id: string }>(
  * A refusal in the one order every refusal leaves the database in (Bjorn's canonical-order ruling): each of its lists,
  * its own laws and a level above's, by its laws' identities in code point order, pg_c_utf8's, the collation the
  * canonical result order sorts text by, whatever order PostgreSQL reported or the host judged them in. The two
- * constructors of a refusal a caller meets read it, a write's outcome (outcomes/index.ts applyOutcome) and a read's
+ * constructors of a refusal a caller meets read it, a write's (errors/execution.ts InvariantRejected) and a read's
  * refusal by a domain (domainRefusal), so every reporter, the runtime's outcome, the command line's and an explain's,
  * names the laws alike.
  */

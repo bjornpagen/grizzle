@@ -4,9 +4,9 @@ import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { transientReason } from "#adapter/errors/execution.ts"
 import * as Execution from "#adapter/errors/execution.ts"
-import { applyOutcome, deadlockRefusal } from "#adapter/outcomes/index.ts"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
+import { deadlockRefusal, writeOutcome } from "#adapter/outcomes/index.ts"
 import { fenceReason } from "#adapter/wire/batch.ts"
+import type { WriteOutcome } from "#compiler/live/index.ts"
 import {
 	adapterBound,
 	allFeatures,
@@ -96,7 +96,7 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 						return
 					}
 					case "committed": {
-						const outcome: ApplyOutcome<Reads> = applyOutcome.committed(
+						const outcome: WriteOutcome<Reads, string> = writeOutcome(
 							drawnCase.counts,
 							drawnCase.reads
 						)
@@ -122,26 +122,23 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 					}
 					case "rejected": {
 						c.note("outcome invariant-rejected")
-						const outcome: ApplyOutcome<Reads> = applyOutcome.invariantRejected(
-							drawnCase.refused,
-							drawnCase.witness
-						)
-						assert.ok(Object.isFrozen(outcome))
+						const rejected = new Execution.InvariantRejected({
+							refused: drawnCase.refused,
+							witness: drawnCase.witness
+						})
 						if (outOfOrderOfThree(drawnCase.refused)) {
 							c.note("outcome invariant-rejected of three laws or more out of canonical order")
 						}
-						assert.deepEqual(outcome, {
-							_tag: "invariant-rejected",
-							refused: canonicalOf(drawnCase.refused),
-							witness: drawnCase.witness
-						})
+						assert.deepEqual(
+							{ refused: rejected.refused, witness: rejected.witness },
+							{ refused: canonicalOf(drawnCase.refused), witness: drawnCase.witness }
+						)
 						return
 					}
 					case "outside": {
 						c.note("outcome outside-world")
-						const outcome: ApplyOutcome<Reads> = applyOutcome.outsideWorld(drawnCase.relation)
-						assert.ok(Object.isFrozen(outcome))
-						assert.deepEqual(outcome, { _tag: "outside-world", relation: drawnCase.relation })
+						const outside = new Execution.OutsideWorld({ relation: drawnCase.relation })
+						assert.equal(outside.relation, drawnCase.relation)
 						return
 					}
 				}

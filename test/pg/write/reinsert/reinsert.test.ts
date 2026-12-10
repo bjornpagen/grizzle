@@ -22,6 +22,7 @@ import {
 	verdictLabel
 } from "#test/pg/write/reinsert/reinsert.fixtures.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { applyAnswerOf } from "#test/support/apply-answer.ts"
 import { bounded } from "#test/support/deadline.ts"
 import { againVerdict, differed, unitDelete, unitRelations } from "#test/support/families/again.ts"
 import {
@@ -137,7 +138,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 								applicationOf(
 									flight.context,
 									member(loaded, name)
-								)({ params: {}, facts: callFacts })
+								)({ params: {}, facts: callFacts }).pipe(applyAnswerOf)
 							const applied = calledWith("insert")
 							const replaced = calledWith("replace")
 							const first = yield* flight.judged(

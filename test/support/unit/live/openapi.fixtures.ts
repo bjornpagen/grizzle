@@ -304,7 +304,7 @@ const answeredOf = (member: ServedMember): boolean => {
 /**
  * The sources a member's call over HTTP meets its failures at (live/events.ts failures), by its served form: the HTTP
  * door's and its Db's opening before it runs, then a live read's run and subscription, an answered read's run alone,
- * and a ChangeSet's run and refusing outcome.
+ * and a ChangeSet's run, its refusals among it.
  */
 const sourcesOf = (member: ServedMember): ReadonlyArray<FailureSource> => {
 	switch (member.kind) {
@@ -313,7 +313,7 @@ const sourcesOf = (member: ServedMember): ReadonlyArray<FailureSource> => {
 		case "paged":
 			return answeredOf(member) ? ["door", "open", "read"] : ["door", "open", "read", "watch"]
 		case "change":
-			return ["door", "open", "apply", "outcome"]
+			return ["door", "open", "apply"]
 	}
 }
 

@@ -65,7 +65,7 @@ const addedOf = (o: ObservedApply): bigint | "not accepted" =>
 /** An outcome as its measure reads: its kind, its law when rejected, and the SQLSTATE of its wire failure. */
 const outcomeText = (o: ObservedApply): string =>
 	`${
-		o.value._tag === "invariant-rejected"
+		o.value._tag === "InvariantRejected"
 			? `invariant-rejected ${Arr.join(
 					Arr.map(refusedLaws(o.value.refused), (l) => l.kind),
 					", "
@@ -278,7 +278,7 @@ export default defineGate({
 					),
 					equivalence(
 						"two facts with one key and different payloads are refused with the key law, never PostgreSQL's error",
-						sameKey.value._tag === "invariant-rejected" &&
+						sameKey.value._tag === "InvariantRejected" &&
 							Arr.every(namedLaws(sameKey.value.refused), (l) => reported(l) === itemKey) &&
 							(sameKeyWire.kind === "none" ||
 								(sameKeyWire.failure.sqlstate !== "21000" &&

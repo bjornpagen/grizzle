@@ -61,6 +61,7 @@ import {
 	weights,
 	worldOf
 } from "#test/pg/write/whole/whole.fixtures.ts"
+import { applyAnswerOf } from "#test/support/apply-answer.ts"
 import { bounded } from "#test/support/deadline.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { applicationOf, member, openServedDb } from "#test/support/served-db.ts"
@@ -153,7 +154,8 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 											}
 											return Result.fail(error.reason)
 										}
-										return Result.succeed(applicationOf(db.ctx, member(loaded.success, "step")))
+										const applied = applicationOf(db.ctx, member(loaded.success, "step"))
+										return Result.succeed((input: unknown) => applied(input).pipe(applyAnswerOf))
 									})
 
 								const reals: Real<Model, Params, Refusal, never, Substrate> = {
@@ -382,10 +384,10 @@ export const deletingAGroupWholeAndReplacingItOnPostgreSQL19EveryChangeSetStores
 													])
 													assert.equal(
 														outcome._tag,
-														"invariant-rejected",
+														"InvariantRejected",
 														`${label}: ${verdict.refusal}`
 													)
-													if (outcome._tag === "invariant-rejected") {
+													if (outcome._tag === "InvariantRejected") {
 														const named = Arr.map(namedLaws(outcome.refused), (law) =>
 															names.reported(law)
 														)

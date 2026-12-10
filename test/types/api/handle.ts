@@ -12,7 +12,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * The oracle: a handle is admitted exactly when its program is the function's own, whichever login's role holds it, a
  * role over the level or over its extension; the handle of the kind's other program is refused. Each pairing states
  * its verdict as a type the program must hold, and each admitted handle is also passed to the function, so the program
- * typechecks clean exactly when every verdict holds. Each read kind's explain fails as its once does, with CallError.
+ * typechecks clean exactly when every verdict holds. Each read kind's explain fails as its once does, with its read's
+ * CallError kinds (FailureOf "read").
  * Each kind's explain answers by what it sends: a read's plan of its one statement, a ChangeSet's a list of its
  * statements' plans, and a read's handle alone holds `explainAnalyze`. Each kind's handle holds a `watch` exactly where
  * its program is live: an answered read's holds `once` alone, so a watch of it is a type error. Each kind's once and
@@ -35,12 +36,12 @@ const kinds = [
 
 /** The read kinds, each with the error its explain fails with. */
 const readErrors: Arr.NonEmptyReadonlyArray<readonly [Kind, string]> = [
-	["query", "CallError"],
-	["paged", "CallError"],
-	["key", "CallError"],
-	["answered", "CallError"],
-	["answeredPaged", "CallError"],
-	["answeredKey", "CallError"]
+	["query", 'FailureOf<"read">'],
+	["paged", 'FailureOf<"read">'],
+	["key", 'FailureOf<"read">'],
+	["answered", 'FailureOf<"read">'],
+	["answeredPaged", 'FailureOf<"read">'],
+	["answeredKey", 'FailureOf<"read">']
 ]
 
 /**

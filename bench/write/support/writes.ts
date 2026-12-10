@@ -11,7 +11,7 @@ import {
 } from "effect"
 import { fitWrite, hostRejection, inputApplyError, runWrite } from "#adapter/apply/run.ts"
 import { dbChangeFrame, type ServedDbContext } from "#adapter/db/context.ts"
-import { variantOf } from "#adapter/db/handles.ts"
+import { variantOf, type WrittenOutcome } from "#adapter/db/handles.ts"
 import { fromEngine, toResult } from "#adapter/engine.ts"
 import { type ApplyError, OpenError, TransportFailure } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
@@ -20,7 +20,6 @@ import { boundReads, type CompiledEntry, compiledWrite } from "#adapter/served/f
 import type { LoadedChange } from "#adapter/served/load.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
 import { oneShotStatement, transactionFrameClock } from "#adapter/wire/batch.ts"
 import { leaseRefused, type SessionPool } from "#adapter/wire/pool.ts"
 import { type Answer, controlText, type WireQuery, type Session } from "#adapter/wire/session.ts"
@@ -45,6 +44,7 @@ import { type Fixture, GateSetupError, installFixture } from "#bench/query/suppo
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
+import type { WriteOutcome } from "#compiler/live/index.ts"
 import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
 import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
 import type { WriteStepResult } from "#compiler/runtime/write/steps.ts"
@@ -60,6 +60,7 @@ import {
 } from "#compiler/write/changeset/value.ts"
 import type { ArtifactStatement } from "#compiler/write/program/artifact.ts"
 import { refusalFunctionName } from "#compiler/write/refusal.ts"
+import { type ApplyAnswer, applyAnswerOf } from "#test/support/apply-answer.ts"
 import { conservativeChange } from "#test/support/conservative.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
@@ -474,11 +475,12 @@ type FirstFailure =
 	| { readonly kind: "refused"; readonly failure: AttemptFailure }
 
 /**
- * The outcome of an observed application: the runtime's, or the reason of the TransientFailure that refused the
- * attempt. A load records a transient attempt as an outcome, and retries it, rather than ending the measurement.
+ * The answer of an observed application: the runtime's outcome, its refusal by the laws or by a fact outside the world
+ * relation, or the reason of the TransientFailure that refused the attempt. A load records a transient attempt as an
+ * answer, and retries it, rather than ending the measurement.
  */
 export type ObservedValue =
-	| ApplyOutcome<ObservedReads>
+	| ApplyAnswer<WriteOutcome<ObservedReads, string>>
 	| { readonly _tag: "transient"; readonly reason: TransientReason }
 
 /**
@@ -504,10 +506,10 @@ const observedReads = (reads: unknown): ObservedReads => {
 }
 
 /** An outcome with its read-backs as the harness reads them. */
-const observedOutcome = (value: ApplyOutcome<unknown>): ApplyOutcome<ObservedReads> =>
-	value._tag === "invariant-rejected" || value._tag === "outside-world"
-		? value
-		: { ...value, reads: observedReads(value.reads) }
+const observedOutcome = (value: WrittenOutcome): WriteOutcome<ObservedReads, string> => ({
+	...value,
+	reads: observedReads(value.reads)
+})
 
 /** The rows of the read-back `name`; a read-back the ChangeSet does not declare is a defect of the gate's setup. */
 export const readBackRows = (reads: ObservedReads, name: string): ReadonlyArray<unknown> => {
@@ -785,11 +787,11 @@ const attemptedOf = (
 	labelOf: (f: AttemptFailure) => string
 ): Attempted => {
 	const outcome: Outcome =
-		value._tag === "invariant-rejected" || value._tag === "transient"
-			? failure.kind === "none"
+		value._tag === "accepted" || value._tag === "unchanged"
+			? { kind: "committed" }
+			: failure.kind === "none"
 				? { kind: "rolledBack" }
 				: failedOf(failure.failure)
-			: { kind: "committed" }
 	return {
 		outcome,
 		transient:
@@ -877,8 +879,8 @@ const realized = (
  * One application of the loaded change `change` with `facts` and `params` on the Db `ctx`, as a served change member
  * applies one (adapter/db/handles.ts) before its outcome is classified as a call's: its host call read as the served
  * change reads it (adapter/served/load.ts ChangeCall), `facts` given only where its ChangeSet holds array members; its
- * inputs fitted on the host (apply/run.ts fitWrite), a same-key pair the host already refuses answered as
- * invariant-rejected before any SQL; else its one transaction (apply/run.ts runWrite) on a session of the Db's pool.
+ * inputs fitted on the host (apply/run.ts fitWrite), a same-key pair the host already refuses its InvariantRejected
+ * before any SQL; else its one transaction (apply/run.ts runWrite) on a session of the Db's pool.
  * Its failure is the runtime's ApplyError, so a TransientFailure keeps its reason.
  */
 const appliedChange = (
@@ -886,7 +888,7 @@ const appliedChange = (
 	change: LoadedChange,
 	facts: CallFacts,
 	params: ParamMap
-): Effect.Effect<ApplyOutcome<unknown>, ApplyError> =>
+): Effect.Effect<WrittenOutcome, ApplyError> =>
 	Effect.gen(function* () {
 		const call = change.call
 		const host = yield* (call.kind === "facts" ? call.call(facts, params) : call.call(params)).pipe(
@@ -906,7 +908,7 @@ const appliedChange = (
 			ctx.wire
 		)
 		if (fitted.kind === "rejected") {
-			return hostRejection(fitted)
+			return yield* hostRejection(fitted)
 		}
 		return yield* leaseOf(ctx.pool).pipe(
 			Effect.mapError(leaseRefused((reason) => new TransportFailure({ reason }))),
@@ -978,6 +980,7 @@ const observedArtifact = (
 					}
 					return appliedChange(observed, running, facts, params).pipe(
 						Effect.map((value): ObservedValue => observedOutcome(value)),
+						applyAnswerOf,
 						Effect.catchTag("TransientFailure", (error) =>
 							Effect.succeed<ObservedValue>({ _tag: "transient", reason: error.reason })
 						),

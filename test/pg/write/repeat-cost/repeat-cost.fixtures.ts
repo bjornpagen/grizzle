@@ -158,7 +158,7 @@ export const runRepeat = (c: RepeatCase, noteReached: (f: RepeatFeature) => void
 				db,
 				ChangeSet.empty(S).insert(Tag, [{ tag: 0n, label: "another", weight: 0n }])
 			)
-			if (differing._tag !== "invariant-rejected") {
+			if (differing._tag !== "InvariantRejected") {
 				return assert.fail(
 					`a stored tag stated again with another label and weight 0 is refused, not ${differing._tag}`
 				)

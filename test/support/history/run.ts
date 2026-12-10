@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Record } from "effect"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
+import type { WrittenOutcome } from "#adapter/db/handles.ts"
 import type { TransientTag } from "#compiler/core/errors.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import {
@@ -14,6 +14,7 @@ import {
 } from "#test/support/laws/model.ts"
 
 import { defined } from "@bjornpagen/testing/assert"
+import { type ApplyAnswer, applyAnswerOf } from "#test/support/apply-answer.ts"
 import { type ClosedField, closedField, namedText } from "#test/support/closed/stored.ts"
 import type { GrizzleSettled, Settled, WitnessKey } from "#test/support/history/check.ts"
 import type { GrizzleWriter, HistoryRig } from "#test/support/history/families.ts"
@@ -206,11 +207,11 @@ const hostKeys = (keys: ReadonlyArray<WitnessKey>): ReadonlyArray<WitnessKey> =>
  * A grizzle operation's answer as a history outcome. A history's writers run as full roles, whose worlds are reality:
  * no fact lies outside them, so an outside-world outcome is a defect.
  */
-const grizzleOutcome = (names: Names, o: ApplyOutcome<unknown>): Effect.Effect<Settled> => {
-	if (o._tag === "outside-world") {
+const grizzleOutcome = (names: Names, o: ApplyAnswer<WrittenOutcome>): Effect.Effect<Settled> => {
+	if (o._tag === "OutsideWorld") {
 		return Effect.die(new Error(`a full role's write is outside its world: ${o.relation}`))
 	}
-	if (o._tag !== "invariant-rejected") {
+	if (o._tag !== "InvariantRejected") {
 		return Effect.succeed({ kind: o._tag })
 	}
 	return Effect.succeed({
@@ -242,7 +243,9 @@ export const runGrizzle = (
 	writer: GrizzleWriter,
 	ops: ReadonlyArray<HostOp>
 ): Effect.Effect<GrizzleRun> =>
-	Effect.flatMap(env.rig.writes[writer](ops), (call) => untilApplied(call)).pipe(
+	Effect.flatMap(env.rig.writes[writer](ops), (call) =>
+		call.pipe(applyAnswerOf, untilApplied)
+	).pipe(
 		Effect.flatMap((run) =>
 			Effect.map(grizzleOutcome(env.names, run.answered), (outcome) => ({
 				outcome,

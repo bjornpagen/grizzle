@@ -7,6 +7,7 @@ import type {
 	CallArgs,
 	CallError,
 	EventOfShape,
+	FailureOf,
 	InputCheckOf,
 	KeyRead,
 	ServedArrays,
@@ -16,10 +17,8 @@ import type {
 	ServedRow,
 	ServedShape,
 	ServedValue,
-	WriteOutcome,
-	WrittenCounts
+	ShapeFailure
 } from "#compiler/live/index.ts"
-import type { BrokenLaws, Witness } from "#compiler/plan/change.ts"
 import type { CallLocks } from "#compiler/plan/change.ts"
 import type {
 	AnyRole,
@@ -145,7 +144,8 @@ export type LawNamesOfRole<R> = "base" extends keyof R
  *   per change; a write's are its `outcome` after its COMMIT. Every failure is one `error` with its CallError, then
  *   `end`; the Stream itself never fails, and a read's runs until the consumer interrupts it.
  * - `once(input)`: watch taken to `ready`, folded (live/fold.ts): a read's value (ValueOf: its KeyedList, in its
- *   order), or a write's outcome; the CallError that ended it is its error.
+ *   order), or a write's outcome; the CallError that ended it is its error, of the kinds its shape's once meets
+ *   (OnceFailure).
  *
  * Every call is bound (adapter/deadline.ts): a once, a write's watch, an explain and a measure require CallDeadline,
  * the one deadline of the call they run in, which Deadline.provide(sla) discharges at the caller's boundary; a read's
@@ -187,24 +187,33 @@ export type MemberCalls<X, N extends string = string> = CallsOf<
 type CallsOf<Sh, In, A, Ps, Key extends boolean, V, Ev, N extends string> = [Sh] extends [
 	"answeredList"
 ]
-	? OnceCall<In, A, Ps, Key, V, N> & ReadExplain<In, A, Ps, Key>
+	? OnceCall<Sh, In, A, Ps, Key, V, N> & ReadExplain<In, A, Ps, Key>
 	: [Sh] extends ["write"]
-		? OnceCall<In, A, Ps, Key, V, N> &
+		? OnceCall<Sh, In, A, Ps, Key, V, N> &
 				WatchCall<In, A, Ps, Key, Ev, CallDeadline> &
 				ChangeExplain<In, A, Ps, Key> &
 				ChangeFit<In, A, Ps, Key, V, N>
-		: OnceCall<In, A, Ps, Key, V, N> &
+		: OnceCall<Sh, In, A, Ps, Key, V, N> &
 				WatchCall<In, A, Ps, Key, Ev, ReadSla> &
 				ReadExplain<In, A, Ps, Key>
 
 /**
- * A served member's once: its events taken to ready, folded, the value V or the CallError that ended them, a refusal's
- * own laws named by one of N, bound by the deadline of the call it runs in (CallDeadline).
+ * The CallErrors a served member's once of shape Sh ends with, a refusal's own laws named by one of N: a read's, live or
+ * answered, its run's alone (FailureOf "read"), since a once registers no subscription and so meets no source's loss
+ * and no token's expiry; a write's, its run's (ShapeFailure "write").
  */
-interface OnceCall<In, A, Ps, Key extends boolean, V, N extends string> {
+export type OnceFailure<Sh, N extends string = string> = Sh extends "write"
+	? ShapeFailure<"write", N>
+	: FailureOf<"read", N>
+
+/**
+ * A served member's once: its events taken to ready, folded, the value V or the CallError that ended them
+ * (OnceFailure), a refusal's own laws named by one of N, bound by the deadline of the call it runs in (CallDeadline).
+ */
+interface OnceCall<Sh, In, A, Ps, Key extends boolean, V, N extends string> {
 	once<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<V, CallError<N>, CallDeadline>
+	): Effect.Effect<V, OnceFailure<Sh, N>, CallDeadline>
 }
 
 /**
@@ -223,15 +232,15 @@ interface WatchCall<In, A, Ps, Key extends boolean, Ev, Rq> {
  * call's advice, in one transaction of the Db's role that is rolled back, the read's own, at its level
  * (served/forms.ts ServedRead isolation). `explain` asks for PostgreSQL's estimates alone and runs nothing;
  * `explainAnalyze` runs that plan with the call's values under EXPLAIN ANALYZE and reports what each node did beside
- * its estimates. Each fails as the member's once fails, with the CallError its read would end in.
+ * its estimates. Each fails as the member's once fails, with the CallError its read would end in (FailureOf "read").
  */
 export interface ReadExplain<In, A, Ps, Key extends boolean> extends MeasureOf<In, A, Ps, Key> {
 	explain<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<StatementPlan, CallError, CallDeadline>
+	): Effect.Effect<StatementPlan, FailureOf<"read">, CallDeadline>
 	explainAnalyze<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<ExecutedStatement, CallError, CallDeadline>
+	): Effect.Effect<ExecutedStatement, FailureOf<"read">, CallDeadline>
 }
 
 /**
@@ -245,24 +254,25 @@ export interface ReadExplain<In, A, Ps, Key extends boolean> extends MeasureOf<I
  * is a measurement that changes nothing a later transaction reads, but it runs the call's writes for real until its
  * rollback: it takes their row locks and its borrows' locks and holds them until then, so a concurrent call of the
  * same rows waits on it as it would on the call itself. It fails with the CallError a read of its statements would end
- * in, a refusal of its laws at COMMIT's place among them.
+ * in (FailureOf "read"), a refusal of its laws at COMMIT's place among them.
  */
 export interface MeasureOf<In, A, Ps, Key extends boolean> {
 	measure<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<CallMeasure, CallError, CallDeadline>
+	): Effect.Effect<CallMeasure, FailureOf<"read">, CallDeadline>
 }
 
 /**
  * A served change member's plans for a call's input, as its once takes it: the estimates of every statement its once
  * sends, each its generic plan under the call's advice, in one transaction of the Db's role at READ COMMITTED that is
  * rolled back, so it writes nothing. A ChangeSet's
- * statements are never run under EXPLAIN ANALYZE, which would run them. It fails with the CallError a read of its statements would end in.
+ * statements are never run under EXPLAIN ANALYZE, which would run them. It fails with the CallError a read of its
+ * statements would end in (FailureOf "read").
  */
 export interface ChangeExplain<In, A, Ps, Key extends boolean> extends MeasureOf<In, A, Ps, Key> {
 	explain<const I>(
 		...input: CallArgs<I, In, InputCheckOf<I, In, A, Ps, Key>>
-	): Effect.Effect<ReadonlyArray<StatementPlan>, CallError, CallDeadline>
+	): Effect.Effect<ReadonlyArray<StatementPlan>, FailureOf<"read">, CallDeadline>
 }
 
 /**
@@ -307,45 +317,6 @@ export type FittedCallOf<V> = FittedCall & Phantom<{ readonly value: Invariant<V
 export type PackOf<In> = In extends { readonly params: infer P; readonly facts: infer F }
 	? { readonly params: P; readonly units: Iterable<F> }
 	: never
-
-/**
- * What a ChangeSet's application answers: a committed one's outcome, the one a write member's call answers (live
- * WriteOutcome), `accepted` with each written relation's counts and the read-backs or `unchanged` with the read-backs;
- * laws rejected it, `refused` saying which and how grizzle decided them (types/changeset BrokenLaws), with the witness;
- * or a fact it inserts or puts lies outside the written world relation. A rejection names `every` law grizzle decides
- * refused it: each rule of a table's CHECKs a row you stated breaks, the one law of any other object grizzle's
- * statement or PostgreSQL names, or the laws one native object discharges together where it cannot tell them apart, as
- * a family's axis foreign key does every containment merged into it; and the `first` CHECK PostgreSQL reported where
- * the refused row is one only PostgreSQL computes (packages/grizzle/src/adapter/witness/classify.ts). A member's call
- * answers each refusal as its CallError (db/handles.ts writtenOf), so the committed arms are the one outcome type.
- */
-export type ApplyOutcome<Reads> =
-	| WriteOutcome<Reads, string>
-	| {
-			readonly _tag: "invariant-rejected"
-			readonly refused: BrokenLaws
-			readonly witness: Witness
-	  }
-	| { readonly _tag: "outside-world"; readonly relation: string }
-
-/**
- * The outcome values' constructors, the ones the adapter answers with (adapter/outcomes), which type each outcome's
- * kind by what built it.
- */
-export interface ApplyOutcomeConstructor {
-	/**
-	 * A committed application: `accepted` with `counts` when some relation's count is nonzero, and `unchanged`
-	 * otherwise, each with the read-backs `reads`. The kind follows the counts alone.
-	 */
-	committed<Reads>(counts: WrittenCounts<string>, reads: Reads): WriteOutcome<Reads, string>
-	/** A rejected application: the laws `refused` names and how grizzle decided them, with the `witness`. */
-	invariantRejected(
-		refused: BrokenLaws,
-		witness: Witness
-	): Extract<ApplyOutcome<never>, { readonly _tag: "invariant-rejected" }>
-	/** An application a query entry refused: a fact its addition requested lies outside the world `relation`. */
-	outsideWorld(relation: string): Extract<ApplyOutcome<never>, { readonly _tag: "outside-world" }>
-}
 
 /**
  * An index a plan node reads through, by its PostgreSQL name, one of its table's within its table's schema. A plan names

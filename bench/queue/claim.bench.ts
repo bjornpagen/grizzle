@@ -251,13 +251,13 @@ const lostRaceOf = (o: ObservedApply, seatLaw: LawId): Option.Option<LostRace> =
 	switch (o.value._tag) {
 		case "unchanged":
 			return Option.some("item")
-		case "invariant-rejected":
+		case "InvariantRejected":
 			return o.value.refused.kind !== "above" &&
 				Arr.every(o.value.refused.laws, (refused) => refused.id === seatLaw)
 				? Option.some("seat")
 				: Option.none()
 		case "accepted":
-		case "outside-world":
+		case "OutsideWorld":
 		case "transient":
 			return Option.none()
 	}
@@ -694,7 +694,7 @@ export default defineGate({
 							}
 							const retriedClaim = attempt.success.claimed.value
 							const claimed = retriedClaim.last
-							if (claimed.value._tag === "invariant-rejected") {
+							if (claimed.value._tag === "InvariantRejected") {
 								stats.rejected += 1
 							}
 							if (claimed.value._tag === "transient") {
@@ -1445,7 +1445,7 @@ export default defineGate({
 						"no settlement of a live lease is invariant-rejected or unchanged",
 						Arr.every(
 							runs,
-							(r) => !r.stats.settled.has("invariant-rejected") && !r.stats.settled.has("unchanged")
+							(r) => !r.stats.settled.has("InvariantRejected") && !r.stats.settled.has("unchanged")
 						),
 						Arr.join(
 							Arr.map(runs, (r) => tally(r.stats.settled)),

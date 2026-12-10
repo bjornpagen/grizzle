@@ -9,7 +9,8 @@ import type { DbOf } from "#adapter/types/db.ts"
  * driver type appears here. A call's input, value and events, and the CallError every failure is, are the live event
  * model's (engine live/index.ts), re-exported here: Input and InputOf, a paged member's Window and Anchor, a row's
  * RowKey, ValueOf (a read's KeyedList, its Entry at a key, EntryAt, and its Ends, a write's WriteOutcome), RowOf (a served read's row) and OutcomeOf (a served write's
- * outcome), EventOf and each shape's events, and CallError.
+ * outcome), EventOf and each shape's events, and CallError with the kinds each source of a failure and each shape's
+ * answer meet (FailureOf, ShapeFailure), and each once's (OnceFailure).
  */
 import { openMoved } from "#adapter/db/moved.ts"
 import { openDb } from "#adapter/db/served.ts"
@@ -69,6 +70,8 @@ export type {
 	Entry,
 	EntryAt,
 	EventOf,
+	FailureOf,
+	FailureSource,
 	Input,
 	InputOf,
 	KeyedList,
@@ -76,6 +79,8 @@ export type {
 	OutcomeOf,
 	RowKey,
 	RowOf,
+	Shape,
+	ShapeFailure,
 	StaleCause,
 	UnavailableCause,
 	UnavailableReason,
@@ -102,6 +107,7 @@ export type {
 	MeasureOf,
 	MemberCalls,
 	MemberHandle,
+	OnceFailure,
 	Plan,
 	PlanFunction,
 	PlanIndex,

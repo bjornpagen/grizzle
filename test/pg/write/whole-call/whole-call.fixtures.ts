@@ -169,7 +169,7 @@ export const runWholeCall = (c: WholeCall, k: Case<WholeCallFeature>) =>
 			}
 			assert.equal(
 				outcome._tag,
-				"invariant-rejected",
+				"InvariantRejected",
 				`${Formatter.format(c)}: two facts at one seq are refused, not ${outcome._tag}`
 			)
 			const substrate = yield* Substrate

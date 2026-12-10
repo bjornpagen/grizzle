@@ -487,7 +487,8 @@ A call's `CallError` is read from the reason that failed it, each reason a class
 | `ConnectionLost`, a read's `CommitLost`                                                                                                                                      | `transport`     |
 | `EncodingFailure`; `InputTooLarge`, below; `CallInputRefused`, below                                                                                                         | `input`         |
 | `ParamRejected`, a parameter's value outside its pattern, its `param` the `CallError`'s                                                                                      | `paramRejected` |
-| `LawRejected`, the laws a domain's or a pattern's domain discharges, which refused a value a statement cast to it; `InputRejected`, below                                 | `refused`       |
+| `InvariantRejected`, a write the schema's laws refused, its `refused` and `witness` the `CallError`'s; `LawRejected`, the laws a domain's or a pattern's domain discharges, which refused a value a statement cast to it; `InputRejected`, below                                 | `refused`       |
+| `OutsideWorld`, a fact a write adds outside the written world relation, its `relation` the `CallError`'s | `outsideWorld` |
 | `TransientFailure`, its reason the `CallError`'s `reason`                                                                                                                    | `transient`     |
 | `StaleSnapshot`: `Migrating` or `Migrated` ([Deploying](operations.md#deploying))                                                                                                         | `stale`         |
 | `CommitUnknown`, a write's COMMIT sent and never answered (its `CommitLost`, `lost` or `timedOut`): the change may have committed                                          | `commitUnknown` |

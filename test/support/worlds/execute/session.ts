@@ -19,6 +19,7 @@ import { regexField } from "#compiler/text/field.ts"
 import type { LoginRole } from "#compiler/types/schema/world.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
+import { applyAnswerOf } from "#test/support/apply-answer.ts"
 import type { TestCompileOptions } from "#test/support/compile.ts"
 import { bounded } from "#test/support/deadline.ts"
 import { Id } from "#test/support/ids.ts"
@@ -937,9 +938,10 @@ export const applySession = (
 		if (Result.isFailure(served)) {
 			return servedRefused(served.failure)
 		}
-		const outcome = yield* Effect.result(
-			applicationOf(session.ctx, served.success)({ params: {}, facts })
-		)
+		const outcome = yield* applicationOf(
+			session.ctx,
+			served.success
+		)({ params: {}, facts }).pipe(applyAnswerOf, Effect.result)
 		if (Result.isFailure(outcome)) {
 			const failed = yield* applyFailed(outcome.failure)
 			return refusedWith(failed, outcome.failure)
@@ -1021,9 +1023,10 @@ export const applyValue = (session: DbSession, changes: unknown): Effect.Effect<
 		if (Result.isFailure(served)) {
 			return servedRefused(served.failure)
 		}
-		const outcome = yield* Effect.result(
-			applicationOf(session.ctx, served.success)({ params: {}, facts: {} })
-		)
+		const outcome = yield* applicationOf(
+			session.ctx,
+			served.success
+		)({ params: {}, facts: {} }).pipe(applyAnswerOf, Effect.result)
 		if (Result.isFailure(outcome)) {
 			const failed = yield* applyFailed(outcome.failure)
 			return refusedWith(failed, outcome.failure)

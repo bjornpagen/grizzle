@@ -38,8 +38,8 @@ import { fieldText } from "#test/support/server-fields.ts"
  * The failure values an application's test builds: every failure Db.open or DbLayer.make can fail with has a
  * constructor in the public barrel, and every failure the adapter classifies, which a call's
  * CallError reads, is built by its own constructor, the one the adapter builds that failure with, so a test's value is exactly grizzle's, built with no cast and no object literal standing in for a class. The
- * outcome values are the adapter's own (adapter/outcomes applyOutcome), which a write call reads as its WriteOutcome or
- * its refusal; they are built here with those constructors.
+ * outcome values are the adapter's own (adapter/outcomes writeOutcome), which a write call answers as its WriteOutcome,
+ * its refusals ApplyError reasons; they are built here with those constructors.
  *
  * The type tier: `Failure` is every failure reachable from the public error channels through what each carries (a
  * reason, a server's report, a nested failure), derived by the compiler from the classes themselves, so a reason added
@@ -116,6 +116,7 @@ const constructors: {
 	ExpiryRefused: gRuntime.ExpiryRefused,
 	InputRejected: Failures.InputRejected,
 	InputTooLarge: Failures.InputTooLarge,
+	InvariantRejected: Execution.InvariantRejected,
 	LawRejected: Failures.LawRejected,
 	LayerReleased: Failures.LayerReleased,
 	AcquireTimedOut: Failures.AcquireTimedOut,
@@ -126,6 +127,7 @@ const constructors: {
 	Migrating: Failures.Migrating,
 	NoCancelKey: Failures.NoCancelKey,
 	OpenError: gRuntime.OpenError,
+	OutsideWorld: Execution.OutsideWorld,
 	ParamRejected: Failures.ParamRejected,
 	PasswordAsked: Failures.PasswordAsked,
 	PayloadRefused: gRuntime.PayloadRefused,

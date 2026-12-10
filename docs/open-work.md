@@ -777,6 +777,28 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   (`Fact | undefined`), a "nothing found" spelled as absence; the decoder's ClaimObject already names `absent`. Fix: a
   tagged result (a fact, or none) that tokenFacts switches on, under the optional-members ratchet.
 
+- **HIDDEN-OCCUPANT-DEFECT** (to verify: it may hide a real defect). A hidden occupant's diagnosis flight
+  (`adapter/apply/run.ts:684` hiddenOccupant) classifies the statement refusal it meets with classifyServerError and
+  hands the result to `adapter/outcomes/index.ts:451` hiddenOccupantRefusal, which answers undefined for every kind but
+  `rejected` (`:457`), so a `defect` classification (a roster domain's 23514 met when the write runs again at READ
+  COMMITTED) falls back to the write's own 42501 ExecutionFailure instead of dying, against "a defect stays a defect".
+  Found by a Neon review of R3-FAILURES's pub-db landing; no case reaches it yet. Fix: hiddenOccupant dispatches on the
+  classification's kind, a defect dying as every other classified defect does.
+- **CALL-ERROR-DEAD.** `adapter/live/call-error.ts:733` applyCallError's TransportFailure arm tests
+  isServerReport(reason) after isAcquireRefusal, where the reason is ConnectionLost or DriverFailure, never a
+  ServerReport: the branch never runs, and the predicate accepts it only because it takes `{ readonly _tag: string }`.
+  Found by the same review. Fix: delete the branch and type isServerReport and isInputRefusal by ReadReason |
+  ExecutionReason, so the compiler refuses a call on a union that holds no server report.
+- **CLASSIFIED-REFUSAL-ARMS.** `adapter/outcomes/index.ts:95` Classified keeps `rejected` and `outside` beside
+  `failed`, though ApplyError now holds InvariantRejected and OutsideWorld, so one refusal has two spellings and the
+  laws are put in canonical order only when the error is built (run.ts classifiedFailure). No producer makes the second
+  spelling. Fix: Classified is `failed` (TransientFailure | ExecutionFailure | InvariantRejected | OutsideWorld) or
+  `defect`, classifyServerError builds the refusals, and commitRefusal and hiddenOccupantRefusal read InvariantRejected.
+- **HOST-REJECTION-VALUE.** A refusal the host judges as it binds a write travels as a success value
+  (`adapter/apply/run.ts:252` boundWrite's `{ kind: "rejected" }`, through encodedInputs `:444`) until hostRejection
+  (`:1084`) makes it an InvariantRejected. Fix: boundWrite fails with InvariantRejected itself, deleting HostInputs'
+  rejected arm and hostRejection.
+
 - **CLOSED-PATTERN-ADMITTED.** A closed relation's str.pattern values are admitted where the relation is checked
   (`check/closed.ts` payloadPatterns), but its rows keep each as a text literal (`analysis/schema.ts` #cells), so the
   ARE dictionary its constants plan (`physical/ddl/constants.ts` plannedAre) prints each through

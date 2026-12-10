@@ -9,6 +9,7 @@ export type {
 	Db,
 	Ends,
 	EntryAt,
+	FailureOf,
 	KeyedList,
 	MemberHandle,
 	OutcomeOf,

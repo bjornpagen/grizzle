@@ -130,6 +130,8 @@ const callReasonTags: { readonly [T in CallReasonTag]: T } = {
 	AdviceUnloaded: "AdviceUnloaded",
 	TransientFailure: "TransientFailure",
 	CommitUnknown: "CommitUnknown",
+	InvariantRejected: "InvariantRejected",
+	OutsideWorld: "OutsideWorld",
 	BatchRefused: "BatchRefused",
 	CommitRefused: "CommitRefused",
 	ReplicationEnded: "ReplicationEnded",

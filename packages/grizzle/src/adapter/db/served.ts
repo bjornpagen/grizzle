@@ -15,7 +15,7 @@ import {
 	tokenFacts
 } from "#adapter/db/claims.ts"
 import { type DbClock, type ServedDbContext, transactionDbClock } from "#adapter/db/context.ts"
-import { servedHandles } from "#adapter/db/handles.ts"
+import { type RuntimeHandles, servedHandles } from "#adapter/db/handles.ts"
 import { anonymous, type Credential, parseToken, type Token } from "#adapter/db/token.ts"
 import { loginSla } from "#adapter/deadline.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
@@ -46,17 +46,17 @@ const refusedOption = (capability: string): OpenError =>
 	new OpenError({ reason: malformedDescription(openLoc, capability) })
 
 /**
- * The one site of the fact that the record of handles Db.open builds (workload.ts workloadHandles), one under the name
- * of each program the layer loaded for the role, is WorkloadHandles<R, P>, a mapped type over P, the programs the
- * login's type gives R. P has no runtime value, and a record built key by key is beyond what TypeScript checks against
+ * The one site of the fact that the record of handles Db.open builds (handles.ts servedHandles, RuntimeHandles: each
+ * member's calls and explains typed by its shape), one under the name of each program the layer loaded for the role,
+ * is WorkloadHandles<R, P>, a mapped type over P, the programs the login's type gives R. P has no runtime value, and a record built key by key is beyond what TypeScript checks against
  * a mapped type (packages/engine/src/schema/record.ts states the same of the engine's records), so the type is this
  * predicate's statement. Its check is the part of that statement a runtime can read, at the boundary that builds the
  * record: the record's own keys are exactly the programs' names. Each handle's records are its own program's decoder's.
  */
 const isWorkloadOf = <R, P>(
-	handles: object,
+	handles: RuntimeHandles,
 	names: ReadonlyArray<string>
-): handles is object & WorkloadHandles<R, P> =>
+): handles is RuntimeHandles & WorkloadHandles<R, P> =>
 	Reflect.ownKeys(handles).length === names.length &&
 	Arr.every(names, (name) => Reflect.has(handles, name))
 

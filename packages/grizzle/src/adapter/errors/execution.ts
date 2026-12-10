@@ -35,8 +35,9 @@ import {
 	UnreadableAnswer,
 	type VerifierUnavailable
 } from "#adapter/errors/failures.ts"
+import { canonicalRefusal } from "#adapter/witness/classify.ts"
 import type { Retry } from "#compiler/live/index.ts"
-import type { ConcurrentChange } from "#compiler/plan/change.ts"
+import type { BrokenLaws, ConcurrentChange, Witness } from "#compiler/plan/change.ts"
 import type { CompileError, EncodingFailure } from "#compiler/plan/common.ts"
 import { SchemaFingerprint, sqlstates } from "#compiler/plan/runtime.ts"
 
@@ -47,12 +48,12 @@ import { SchemaFingerprint, sqlstates } from "#compiler/plan/runtime.ts"
  * field, and each error's `message` renders a sentence from its reason.
  *
  * Db.open and DbLayer.make fail with OpenError; a read with ReadError (ReadFailure, StaleSnapshot or AdviceUnloaded); a
- * write with ApplyError (TransientFailure, TransportFailure, ExecutionFailure, CommitUnknown, StaleSnapshot or
- * AdviceUnloaded); compile with the engine's CompileError. The host's refusals of a call before any SQL (its input,
- * CallInputRefused; a codec's, the engine's EncodingFailure; parameters past a bound of their transport, InputTooLarge;
- * the compiler's, CompileError) are a reason of the call's one failure class alike, a read's ReadFailure and a write's
- * ExecutionFailure, so a reader of either meets them one level down. `invariant-rejected` is an outcome value, never an
- * error, and a defect stays a defect. A served member's call reads each as its one CallError (live/call-error.ts).
+ * write with ApplyError (TransientFailure, TransportFailure, ExecutionFailure, CommitUnknown, StaleSnapshot,
+ * AdviceUnloaded, or its refusal, InvariantRejected or OutsideWorld), a committed write answering its WriteOutcome;
+ * compile with the engine's CompileError. The host's refusals of a call before any SQL (its input, CallInputRefused; a
+ * codec's, the engine's EncodingFailure; parameters past a bound of their transport, InputTooLarge; the compiler's,
+ * CompileError) are a reason of the call's one failure class alike, a read's ReadFailure and a write's
+ * ExecutionFailure, so a reader of either meets them one level down. A defect stays a defect. A served member's call reads each as its one CallError (live/call-error.ts).
  * Every failure the server raised carries the server's own report (failures.ts ServerError): its SQLSTATE, message,
  * DETAIL and HINT as given.
  */
@@ -404,7 +405,39 @@ export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
 	}
 }
 
-/** The errors a write fails with. */
+/**
+ * The schema's laws refused the write, which changed nothing, every statement rolled back: `refused` names `every` law
+ * grizzle decides refused it and how it decided them (types/changeset BrokenLaws): each rule of a table's CHECKs a row
+ * the ChangeSet states breaks, the one law of any other object grizzle's statement or PostgreSQL names, or the laws one
+ * native object discharges together where it cannot tell them apart, as a family's axis foreign key does every
+ * containment merged into it; and the `first` CHECK PostgreSQL reported where the refused row is one only PostgreSQL
+ * computes (witness/classify.ts). `witness` is the key of the fact that breaks them. Its constructor holds the laws in
+ * their canonical order (canonicalRefusal), whatever order the classifier met them in.
+ */
+export class InvariantRejected extends Data.TaggedError("InvariantRejected")<{
+	readonly refused: BrokenLaws
+	readonly witness: Witness
+}> {
+	constructor(rejected: { readonly refused: BrokenLaws; readonly witness: Witness }) {
+		super({ refused: canonicalRefusal(rejected.refused), witness: rejected.witness })
+	}
+
+	override get message(): string {
+		return "the schema's laws refused the write"
+	}
+}
+
+/**
+ * A fact the write adds lies outside the written world relation `relation`, which the query entry's precheck refused,
+ * and the write changed nothing.
+ */
+export class OutsideWorld extends Data.TaggedError("OutsideWorld")<{ readonly relation: string }> {
+	override get message(): string {
+		return `a fact the write adds lies outside the world relation ${this.relation}`
+	}
+}
+
+/** The errors a write fails with: every way a write changes nothing, or may have committed (CommitUnknown). */
 export type ApplyError =
 	| TransientFailure
 	| TransportFailure
@@ -412,3 +445,5 @@ export type ApplyError =
 	| CommitUnknown
 	| StaleSnapshot
 	| AdviceUnloaded
+	| InvariantRejected
+	| OutsideWorld

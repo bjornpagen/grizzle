@@ -1,7 +1,7 @@
 import { Array as Arr, Effect, Record as Rec } from "effect"
+import type { WrittenOutcome } from "#adapter/db/handles.ts"
 import type { ApplyError, OpenError, ReadError } from "#adapter/errors/execution.ts"
 import type { StaleReason } from "#adapter/errors/failures.ts"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type { LawId, RelationIdent } from "#compiler/core/ids.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { namedLaws } from "#compiler/runtime/law-entry.ts"
@@ -11,6 +11,7 @@ import type {
 	RefusedLaw,
 	Witness as GrizzleWitness
 } from "#compiler/types/changeset/changeset.ts"
+import type { ApplyAnswer, ApplyRefusal } from "#test/support/apply-answer.ts"
 import { reportedLawId } from "#test/support/kernel/naming.ts"
 import { valueText } from "#test/support/laws/model.ts"
 import { factOfKey } from "#test/support/worlds/execute/host.ts"
@@ -94,7 +95,9 @@ export const openRefused = (error: OpenError, verifyCalls: 0 | 1): Effect.Effect
 }
 
 /** A write's failure. */
-export const applyFailed = (error: ApplyError): Effect.Effect<Observation> => {
+export const applyFailed = (
+	error: Exclude<ApplyError, ApplyRefusal>
+): Effect.Effect<Observation> => {
 	switch (error._tag) {
 		case "TransientFailure":
 			return Effect.succeed({ kind: "transient", reason: error.reason._tag })
@@ -286,16 +289,16 @@ const refusedByOf = (reader: RefusalReader, refused: RefusedLaw<Law>): Effect.Ef
  * refusing that law is read back by the installation's tables (refusedByOf).
  */
 export const applied = (
-	outcome: ApplyOutcome<unknown>,
+	outcome: ApplyAnswer<WrittenOutcome>,
 	reader: RefusalReader
 ): Effect.Effect<Observation> => {
 	switch (outcome._tag) {
 		case "accepted":
 		case "unchanged":
 			return Effect.succeed({ kind: "applied", outcome: outcome._tag, reads: [] })
-		case "outside-world":
+		case "OutsideWorld":
 			return Effect.succeed({ kind: "outside-world", relation: outcome.relation })
-		case "invariant-rejected":
+		case "InvariantRejected":
 			return Effect.gen(function* () {
 				const witness = yield* witnessOf(outcome.witness)
 				/**

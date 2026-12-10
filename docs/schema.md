@@ -991,7 +991,7 @@ definition too.
 - **Judged live.** A rule reads its query as the tables stand at commit, a stored derived relation's table as its
   upkeep left it there included: the judge keeps every stored relation first, then judges the rules. A key or a check
   over a stored relation refuses there, at its table's UNIQUE or CHECK, and a served write refused so is
-  `invariant-rejected` naming the law, as a write of the relation's holders changes the relation by its COMMIT.
+  refused (`refused`, its InvariantRejected) naming the law, as a write of the relation's holders changes the relation by its COMMIT.
 - **A check the schema proves emits nothing.** Before a probe of the rows a write adds to a relation R is built, each
   occurrence of R in each arm of the rule, at any depth (a definition's rules, a fold's body, a negated query's arms),
   is put to the schema's containments, stated or composed, its keys and its closed relations. Where a stored relation

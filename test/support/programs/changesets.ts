@@ -4,7 +4,7 @@
  */
 export type { Effect } from "effect"
 export type { WorkloadHandles } from "#adapter/types/db.ts"
-export type { CallError, InputOf, WriteOutcome } from "#compiler/live/index.ts"
+export type { CallError, InputOf, ShapeFailure, WriteOutcome } from "#compiler/live/index.ts"
 export type { LawNameOf } from "#compiler/plan/common.ts"
 export type { Phantom } from "#compiler/core/phantom.ts"
 export { ChangeSet } from "#compiler/public/changeset.ts"

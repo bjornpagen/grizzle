@@ -9,11 +9,11 @@ import { boundReads, type CompiledEntry } from "#adapter/served/forms.ts"
 import { builtLogin, type LayerRole, ownLoginOver } from "#adapter/served/login.ts"
 import { installationWitness } from "#adapter/served/refusals.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
 import { transactionFrameClock } from "#adapter/wire/batch.ts"
 import { leaseRefused } from "#adapter/wire/pool.ts"
 import { lawsAbove } from "#adapter/witness/keylaw.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
+import type { WriteOutcome } from "#compiler/live/index.ts"
 import { type ClockSource, codeNames, defect, Engine } from "#compiler/plan/common.ts"
 import { type RowDecoder, transactionClock } from "#compiler/plan/common.ts"
 import { ownCheck, templateFor } from "#compiler/plan/read.ts"
@@ -112,7 +112,7 @@ export const servedRoleContext = (
 
 /**
  * One application of a compiled ChangeSet on a served Db's context, its read-backs decoded by `decoder`: its inputs
- * readied on the host, a same-key pair the host already refuses answered as invariant-rejected before any SQL, else its
+ * readied on the host, a same-key pair the host already refuses its InvariantRejected before any SQL, else its
  * one transaction on a session of the Db's pool, as a served change member's once runs its loaded entry
  * (adapter/db/handles.ts changeApplication). The write oracle runs its optimized and conservative realizations through
  * it, each compiled at run time.
@@ -122,7 +122,7 @@ export const runEntry = <R>(
 	entry: CompiledEntry,
 	params: unknown,
 	decoder: RowDecoder<R>
-): Effect.Effect<ApplyOutcome<R>, ApplyError> =>
+): Effect.Effect<WriteOutcome<R, string>, ApplyError> =>
 	Effect.gen(function* () {
 		const reads = boundReads(entry, decoder)
 		if (Result.isFailure(reads)) {
@@ -140,7 +140,7 @@ export const runEntry = <R>(
 			ctx.wire
 		)
 		if (fitted.kind === "rejected") {
-			return hostRejection<R>(fitted)
+			return yield* hostRejection(fitted)
 		}
 		return yield* leaseOf(ctx.pool).pipe(
 			Effect.mapError(leaseRefused((reason) => new TransportFailure({ reason }))),

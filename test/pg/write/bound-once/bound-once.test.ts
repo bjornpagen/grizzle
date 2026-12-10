@@ -200,10 +200,7 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 							outcome.kind === "applied"
 								? outcome.applied
 								: assert.fail(`the ChangeSet loads, not ${Formatter.format(outcome.refusal)}`)
-						const reads =
-							applied._tag === "accepted" || applied._tag === "unchanged"
-								? applied.reads
-								: assert.fail(`the call commits, not ${applied._tag}`)
+						const reads = applied.reads
 						/** The ids a table holds, in order. */
 						const ids = (table: string) =>
 							Effect.map(admin.query(`SELECT id FROM ${table} ORDER BY id`, []), (result) =>
@@ -330,10 +327,7 @@ export const aBindingNoStratumAtOrAfterItsPartWritesIsEvaluatedOnceAfterTheWrite
 									)({ params: {}, facts: afterFactsOf(c) })
 								})
 						)
-						const reads =
-							applied._tag === "accepted" || applied._tag === "unchanged"
-								? applied.reads
-								: assert.fail(`the call commits, not ${applied._tag}`)
+						const reads = applied.reads
 						const marks = yield* Effect.map(
 							admin.query(`SELECT id FROM ${names.table(Mark)} ORDER BY id`, []),
 							(result) => Arr.map(result.rows, (row) => Number(row["id"]))
@@ -425,26 +419,18 @@ export const aBindingsQueryReadsTheCallsOwnRelationParameterThroughEveryComposit
 						)
 						const admin = seat.substrate.admin
 						const names = namesOf(opened.installed)
-						const applied = yield* withServedDb(
-							opened.installed,
-							opened.server.roles.app,
-							{},
-							({ ctx, load }) =>
-								Effect.gen(function* () {
-									const served = yield* load({ bound: skipChangeOf(c) })
-									const loaded = member(served, "bound")
-									if (loaded.kind !== "change") {
-										return yield* Effect.die(new Error("the ChangeSet loads as a change"))
-									}
-									return yield* changeApplication(
-										ctx,
-										variantOf(ctx, loaded.variants)
-									)({ params: { skip: Arr.map(c.skip, (id) => ({ id })) }, facts: {} })
-								})
-						)
-						assert.ok(
-							applied._tag === "accepted" || applied._tag === "unchanged",
-							`the call commits, not ${applied._tag}`
+						yield* withServedDb(opened.installed, opened.server.roles.app, {}, ({ ctx, load }) =>
+							Effect.gen(function* () {
+								const served = yield* load({ bound: skipChangeOf(c) })
+								const loaded = member(served, "bound")
+								if (loaded.kind !== "change") {
+									return yield* Effect.die(new Error("the ChangeSet loads as a change"))
+								}
+								return yield* changeApplication(
+									ctx,
+									variantOf(ctx, loaded.variants)
+								)({ params: { skip: Arr.map(c.skip, (id) => ({ id })) }, facts: {} })
+							})
 						)
 						const ids = (table: string) =>
 							Effect.map(admin.query(`SELECT id FROM ${table} ORDER BY id`, []), (result) =>

@@ -32,7 +32,6 @@ import type {
 import { isAcquireRefusal } from "#adapter/errors/failures.ts"
 import type { LeaderReason } from "#adapter/live/leader.ts"
 import type { SourceLoss, SourceRefusal } from "#adapter/live/source.ts"
-import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type {
 	CallErrorIn,
 	CallErrorKind,
@@ -233,7 +232,9 @@ const readReading = {
  * `timedOut`, nothing committed; a relation input past its bound, or an input the host refused, `input`; a
  * parameter's value PostgreSQL refused by its pattern as it bound it, `paramRejected`, naming the parameter; a deadlock
  * or a concurrent writer's change, `transient`; the fence's refusal, `stale`; a COMMIT sent and unanswered,
- * `commitUnknown`, the call's deadline passing after it was sent among them; the rest is the server's or the driver's, `failed`: pg's refusal of a query on a connection still
+ * `commitUnknown`, the call's deadline passing after it was sent among them; the laws' refusal, `refused` with which
+ * laws and the witness; a fact outside the world relation, `outsideWorld`; the rest is the server's or the driver's,
+ * `failed`: pg's refusal of a query on a connection still
  * standing (DriverFailure), which broke no connection; and a session that does not load pg_plan_advice
  * (AdviceUnloaded).
  */
@@ -251,7 +252,9 @@ const applyReading = {
 	TransientFailure: "transient",
 	StaleSnapshot: "stale",
 	AdviceUnloaded: "failed",
-	CommitUnknown: "commitUnknown"
+	CommitUnknown: "commitUnknown",
+	InvariantRejected: "refused",
+	OutsideWorld: "outsideWorld"
 } as const satisfies Reading<
 	| Exclude<
 			TransportReason["_tag"] | ExecutionReason["_tag"],
@@ -349,18 +352,6 @@ const watchEndReading = {
 	TokenExpired: "tokenExpired"
 } as const satisfies Reading<WatchEnd, "watch">
 
-/**
- * A ChangeSet's application that is a refusal, by its outcome's kind (types/db.ts ApplyOutcome): the laws', `refused`
- * with which laws and the witness; a fact outside the world relation, `outsideWorld`.
- */
-export const outcomeReading = {
-	"invariant-rejected": "refused",
-	"outside-world": "outsideWorld"
-} as const satisfies Reading<
-	Exclude<ApplyOutcome<unknown>["_tag"], "accepted" | "unchanged">,
-	"outcome"
->
-
 /** The kinds a refusal of a session reads as (connectCallError), under themselves: complete by their type. */
 const connectKindRoster: { readonly [K in ConnectKind]: K } = {
 	credentialRefused: "credentialRefused",
@@ -392,8 +383,7 @@ export const readings: { readonly [S in FailureSource]: ReadonlyArray<CallErrorK
 		...kindsOf(watchEndReading),
 		...connectKinds
 	],
-	apply: [...kindsOf(applyReading), ...connectKinds],
-	outcome: kindsOf(outcomeReading)
+	apply: [...kindsOf(applyReading), ...connectKinds]
 }
 
 /** The error `unavailable` for the named cause `cause`, carrying a failure's own message. */
@@ -740,6 +730,17 @@ export const applyCallError = (error: ApplyError): FailureOf<"apply"> => {
 			return callError(applyReading.TransientFailure, {
 				message: error.message,
 				reason: transientOf(error.reason)
+			})
+		case "InvariantRejected":
+			return callError(applyReading.InvariantRejected, {
+				message: error.message,
+				refused: error.refused,
+				witness: error.witness
+			})
+		case "OutsideWorld":
+			return callError(applyReading.OutsideWorld, {
+				message: error.message,
+				relation: error.relation
 			})
 		case "StaleSnapshot":
 			return staleCallError(error)

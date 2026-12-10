@@ -242,7 +242,7 @@ export const runPairs = (c: PairsCase, noteReached: (f: PairsFeature) => void) =
 				model.verdict === "refused for a pair within it" ||
 				model.verdict === "refused at the stored stay"
 			) {
-				if (outcome.value._tag !== "invariant-rejected") {
+				if (outcome.value._tag !== "InvariantRejected") {
 					return assert.fail(`the ${what} is refused by the key's law, not ${outcome.value._tag}`)
 				}
 				const names = namesOf(fx.installed)

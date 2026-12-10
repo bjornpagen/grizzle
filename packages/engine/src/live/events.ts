@@ -437,8 +437,8 @@ export const callError = <K extends CallErrorKind>(
  *   (OpenError), its verifier unavailable among them;
  * - `read`: a read's run, its input's parse included (ReadError);
  * - `watch`: a live read's subscription: its change source's refusal or loss, its layer's release, its token's expiry;
- * - `apply`: a write's run, its input's parse included (ApplyError);
- * - `outcome`: a ChangeSet's application that is a refusal: by the laws, or a fact outside the world relation.
+ * - `apply`: a write's run, its input's parse included, and its refusal by the laws or by a fact outside the world
+ *   relation (ApplyError).
  */
 export const failures = {
 	door: ["route", "input", "tokenRefused", "stale"],
@@ -463,9 +463,10 @@ export const failures = {
 		"transport",
 		"stale",
 		"commitUnknown",
-		"failed"
-	],
-	outcome: ["refused", "outsideWorld"]
+		"failed",
+		"refused",
+		"outsideWorld"
+	]
 } as const satisfies { readonly [source: string]: NonEmptyReadonlyArray<CallErrorKind> }
 
 /** The sources a call's failure is met at (failures). */
@@ -482,13 +483,12 @@ export type FailureOf<S extends FailureSource, N extends string = string> = Call
 
 /**
  * What a member's answer is, each with the sources of the failures its calls meet (failures): a live read's, its run's
- * and its subscription's; an answered read's, at its call's instant alone, its run's alone; and a ChangeSet's, its run's
- * and its outcome's.
+ * and its subscription's; an answered read's, at its call's instant alone, its run's alone; and a ChangeSet's, its run's.
  */
 export const answers = {
 	live: ["read", "watch"],
 	answered: ["read"],
-	change: ["apply", "outcome"]
+	change: ["apply"]
 } as const satisfies { readonly [answer: string]: NonEmptyReadonlyArray<FailureSource> }
 
 /** The kind of a member's answer (answers). */
