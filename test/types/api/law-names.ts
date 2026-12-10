@@ -8,11 +8,13 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * (types/schema LawNameOf), at every place a law's entry is declared, and a Db's refusals name its own laws by them.
  *
  * Each site is a cell, a schema of its own whose one declared entry stands there: a key, a check, a containment, a
- * counted family, a sealed unit, a relation (its primary key), a field's type, a generated field, a domain, a statement
- * of a fragment the schema lists, and a statement of the level below it. The oracle: the schema's LawNameOf is exactly
- * the cell's name, so a site whose name a schema's type drops, or keeps under another, fails. Two cells declare an
- * entry where no law stands, law(...) refusing it: over an unsealed unit and over a field type of no law of its own
- * (int4), so a declaration law(...) admits that states nothing fails. Two more cells read a
+ * counted family, a sealed unit, a relation (its primary key), a field's type, a domain, grizzle's own domains natural
+ * and instant.stored, a statement of a fragment the schema lists, and a statement of the level below it. The oracle:
+ * the schema's LawNameOf is exactly the cell's name, so a site whose name a schema's type drops, or keeps under another,
+ * fails, and a lawful type law(...) refuses fails to compile. Five cells declare an entry where no law stands, law(...)
+ * refusing it, as scalar/registry.ts statesLaw refuses it at run time: over an unsealed unit, a field type of no law of
+ * its own (int4), a generated field, and the fields of a lawful type the database writes, a place and the clock's
+ * instant, so a declaration law(...) admits that states nothing fails. Two more cells read a
  * refusal: refusedBy over a refusal of the schema's laws admits the name it declares and refuses one it does not; and a
  * Db over a role of the schema fails its once with a refusal whose own laws are named by the schema's names
  * (BrokenLaws<LawNameOf<S>>), no wider.
@@ -25,12 +27,16 @@ const sites = [
 	"sealed",
 	"relation",
 	"field",
-	"generated",
 	"domain",
+	"natural",
+	"stored instant",
 	"fragment",
 	"below",
 	"unsealed",
 	"plain type",
+	"generated",
+	"place",
+	"clock instant",
 	"refusedBy",
 	"db"
 ] as const
@@ -45,6 +51,10 @@ export const lawNamesBoxItems: Arr.NonEmptyReadonlyArray<Site> = [
 
 /** The entry law(...) takes at cell `i`: its name the cell's own. */
 const entry = (i: number): string => `{ name: "n${i}", source: "s${i}" }`
+
+/** law(...)'s refusal of a field of a lawful type the database writes (schema/api.ts StatesLaw). */
+const databaseWritten =
+	"a field the database writes states no law of its own: its type's is the law, law(entry, natural) or law(entry, instant.stored)"
 
 /** The schema S<i> a cell declares, its one declared entry at its site. */
 const schemaLines = (site: Site, i: number): ReadonlyArray<string> => {
@@ -80,16 +90,23 @@ const schemaLines = (site: Site, i: number): ReadonlyArray<string> => {
 				`export const R${i} = relation("R${i}", { id: Id, code: law(${e}, str.regex("^[a-z]{1,4}$")) }, ["id"])`,
 				`export const S${i} = schema("S${i}", [R${i}], [])`
 			]
-		case "generated":
-			return [
-				`export const R${i} = relation.generated("R${i}", { id: Id, n: int4 }, ["id"], (r) => ({ twice: law(${e}, generated(int4, r.n)) }))`,
-				`export const S${i} = schema("S${i}", [R${i}], [])`
-			]
 		case "domain":
 			return [
 				`const key${i} = Symbol("D${i}")`,
 				`export const D${i} = law(${e}, domain(key${i}, "D${i}", int8))`,
 				`export const R${i} = relation("R${i}", { id: Id, d: D${i} }, ["id"])`,
+				`export const S${i} = schema("S${i}", [R${i}], [])`
+			]
+		case "natural":
+			return [
+				`export const N${i} = law(${e}, natural)`,
+				`export const R${i} = relation("R${i}", { id: Id, m: N${i} }, ["id"])`,
+				`export const S${i} = schema("S${i}", [R${i}], [])`
+			]
+		case "stored instant":
+			return [
+				`export const I${i} = law(${e}, instant.stored)`,
+				`export const R${i} = relation("R${i}", { id: Id, at: I${i} }, ["id"])`,
 				`export const S${i} = schema("S${i}", [R${i}], [])`
 			]
 		case "fragment":
@@ -111,6 +128,21 @@ const schemaLines = (site: Site, i: number): ReadonlyArray<string> => {
 			return [
 				"// @ts-expect-error -- refused: int4 states no law of its own",
 				`export const T${i} = law(${e}, int4)`
+			]
+		case "generated":
+			return [
+				"// @ts-expect-error -- refused: a generated field states no law of its own",
+				`export const R${i} = relation.generated("R${i}", { id: Id, n: int4 }, ["id"], (r) => ({ twice: law(${e}, generated(int4, r.n)) }))`
+			]
+		case "place":
+			return [
+				`// @ts-expect-error -- refusal: ${databaseWritten}`,
+				`export const P${i} = law(${e}, place)`
+			]
+		case "clock instant":
+			return [
+				`// @ts-expect-error -- refusal: ${databaseWritten}`,
+				`export const C${i} = law(${e}, instant)`
 			]
 	}
 }
@@ -140,13 +172,17 @@ const probeLines = (site: Site, i: number): ReadonlyArray<string> => {
 		case "sealed":
 		case "relation":
 		case "field":
-		case "generated":
 		case "domain":
+		case "natural":
+		case "stored instant":
 		case "fragment":
 		case "below":
 			return [`export type n${i} = Expect<Equals<LawNameOf<typeof S${i}>, "n${i}">>`]
 		case "unsealed":
 		case "plain type":
+		case "generated":
+		case "place":
+		case "clock instant":
 			return []
 	}
 }

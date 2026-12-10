@@ -53,14 +53,14 @@ import type {
 } from "#compiler/types/core/phantom.ts"
 import type { AnyDerived, RuleReadDerived } from "#compiler/types/derived/derived.ts"
 import type {
-	AnyDomain,
 	AnyVariant,
+	DatabaseWrittenField,
 	DrawnType,
 	FieldBase,
 	GeneratedField,
+	LawfulField,
 	NamedIds,
 	StoredOnlySql,
-	TextField,
 	WritingTag
 } from "#compiler/types/fields/field.ts"
 import type {
@@ -1024,20 +1024,24 @@ export const law = <const N extends string, const S extends LawDeclaration>(
 ): S & LawNamed<N> => lawBuilder<S>(entry, declaration, extra)
 
 /**
- * What law(entry, declaration) takes: a declaration that states a law of its own (scalar/registry.ts statesLaw): a
- * statement but a mutable and a race, a relation, a str.regex, str.and or str.bytes text, or a domain.
+ * What law(entry, declaration) takes: a declaration that states a law of its own: a statement but a mutable and a
+ * race, a relation, or a field of a lawful type (types/fields LawfulField, the types scalar/registry.ts statesLaw admits).
  */
 type LawDeclaration =
 	| Exclude<Statement, Mutable<unknown> | Race<unknown>>
 	| AnyRelation
-	| TextField<string>
-	| AnyDomain
+	| LawfulField
 
-/** An unsealed unit states no law: the seal is a sealed unit's law, law(entry, unit.sealed(name, heading)). */
+/**
+ * An unsealed unit states no law: the seal is a sealed unit's law, law(entry, unit.sealed(name, heading)); nor does a
+ * field the database writes (types/fields DatabaseWrittenField): its type's law is the one its entry is declared at.
+ */
 type StatesLaw<S> =
 	S extends Unit<string, unknown, false>
 		? Refusal<"an unsealed unit states no law: the seal is a sealed unit's, law(entry, unit.sealed(name, heading))">
-		: unknown
+		: S extends DatabaseWrittenField
+			? Refusal<"a field the database writes states no law of its own: its type's is the law, law(entry, natural) or law(entry, instant.stored)">
+			: unknown
 
 /** The closed set of monoids a fold combines by: count, sum, or, twos (two planes) and max. */
 export const Monoid: { readonly [M in MonoidName]: MonoidOf<M> } = monoids

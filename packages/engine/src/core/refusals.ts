@@ -50,6 +50,7 @@ export const refusals = [
 	"a family's member side is a relation, never a selection: its members are every fact of the relation",
 	"a family's member that owns a sequence is written by inserting its owner with its rows nested",
 	"a family's slots are fin(owner, count), the owner's count",
+	"a field the database writes states no law of its own: its type's is the law, law(entry, natural) or law(entry, instant.stored)",
 	"a fold over a counted family combines in a commutative monoid: concat folds an ordered family or a tree",
 	"a fold over a counted family hides its accumulators: name the step's value alone",
 	"a count reads each fact it matches once, by a key: bind a key of every source the rule matches, or match a query of the distinct values",

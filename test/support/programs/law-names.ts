@@ -7,7 +7,16 @@ export type { Db } from "#adapter/public/db.ts"
 export { refusedBy } from "#adapter/public/errors.ts"
 export type { BrokenLaws } from "#compiler/public/changeset.ts"
 export { ChangeSet } from "#compiler/public/changeset.ts"
-export { domain, drawn, generated, int4, int8, natural } from "#compiler/public/fields.ts"
+export {
+	domain,
+	drawn,
+	generated,
+	instant,
+	int4,
+	int8,
+	natural,
+	place
+} from "#compiler/public/fields.ts"
 export {
 	check,
 	contained,

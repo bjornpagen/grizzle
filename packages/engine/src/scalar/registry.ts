@@ -463,7 +463,9 @@ export const registerWrittenField = (value: object, type: object): void => {
 
 /**
  * Whether a registration states a law of its own wherever its descriptor types a stored field: a str.regex, str.and or
- * str.bytes text's, its pattern law, or a domain's, grizzle's own (natural) as any other, its domain's law.
+ * str.bytes text's, its pattern law, or a domain's, grizzle's own (natural, instant.stored) as any other, its domain's
+ * law; never a field of a writing of its own, which the clock's instant and a place are (schema/relation.ts
+ * clockInstant, placed). The types law(...) takes are these (types/fields LawfulField, DatabaseWrittenField).
  */
 const statesLaw = (registration: Registration): boolean => {
 	switch (registration.kind) {

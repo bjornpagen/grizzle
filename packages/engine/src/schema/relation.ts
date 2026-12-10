@@ -286,10 +286,12 @@ export const drawnField = <F extends FieldBase>(
  * `value`, the instant descriptor of the database's clock (scalar/instant.ts instantDescriptor), registered: a field
  * whose instant the database writes (ir/desc.ts Writing `instant`), stamped by the insert that adds its row or carried
  * from a stored one as the schema's laws make it (analysis/theory/instants.ts), its declared type instant's, `stored`'s,
- * the field of that type its caller writes as it is.
+ * the field of that type its caller writes as it is, so the scalar registry holds it as a field of a writing of its
+ * own, whose values are `stored`'s, and law(...) refuses it (scalar/registry.ts statesLaw).
  */
 export const clockInstant = <F extends { readonly stored: object }>(value: F): F => {
 	fieldEntries.set(value, { kind: "instant", stored: value.stored })
+	registerWrittenField(value, value.stored)
 	return value
 }
 

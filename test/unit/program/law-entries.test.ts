@@ -14,8 +14,8 @@
  * declares an entry carries that entry, `declared`, with its name and source as written; every other law the entry
  * grizzle derives from what it states, `derived`. Two statements of one law, or two copies of one statement, that
  * declare two entries are refused (MalformedDescription), a unit's copies among them, which state no law but carry one
- * entry, keyed by the unit's own text; and so is law(...) of a mutable or of a generated field, which state no law, and of
- * a statement
+ * entry, keyed by the unit's own text; and so is law(...) of a mutable, of a generated field and of a field of a lawful
+ * type the database writes, a place and the clock's instant, which state no law, and of a statement
  * law(...) has named already. Every place a law is named carries the expected entry:
  *
  * - lawsOf and lawsByStatement, the schema's identity sites;
@@ -45,6 +45,7 @@ import {
 } from "#compiler/deploy/snapshot/build.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawIdOf, lawsByStatement, lawsOf } from "#compiler/program/laws.ts"
+import { instant, place } from "#compiler/public/fields.ts"
 import { derivedLaw, namedAbove, namedLaws } from "#compiler/runtime/law-entry.ts"
 import { lawBuilder } from "#compiler/schema/law-entries.ts"
 import type { Law } from "#compiler/types/changeset/changeset.ts"
@@ -90,6 +91,7 @@ type EntriesFeature =
 	| "a refusal by a law above"
 	| "a relation's declared primary-key entry"
 	| "a generated field refused"
+	| "a field the database writes refused"
 	| "one type's declared entry at its two fields"
 	| "a domain's declared entry"
 	| "a builtin domain's declared entry"
@@ -154,6 +156,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 			"a refusal by a law above",
 			"a relation's declared primary-key entry",
 			"a generated field refused",
+			"a field the database writes refused",
 			"one type's declared entry at its two fields",
 			"a domain's declared entry",
 			"a builtin domain's declared entry",
@@ -286,6 +289,14 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 						)
 						k.note("a generated field refused")
 					}
+					for (const written of [instant, place]) {
+						throwsRefused(
+							() => lawBuilder(catalogAt(0), written, []),
+							"MalformedDescription",
+							"law(...) of a place or the clock's instant, which the database writes, is refused"
+						)
+					}
+					k.note("a field the database writes refused")
 					for (const declaration of cataloguedDeclarations(c.catalogued)) {
 						throwsRefused(
 							() => lawBuilder(catalogAt(0), declaration, []),
@@ -465,6 +476,12 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/schema/relation.ts",
+				original: "\tregisterWrittenField(value, value.stored)\n",
+				replacement: "",
+				why: "The clock's instant is registered as its domain's descriptor, so law(...) copies it, a caller's instant that is no longer the clock's."
+			},
 			{
 				file: "packages/engine/src/runtime/law-entry.ts",
 				original:

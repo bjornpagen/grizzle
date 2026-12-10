@@ -477,6 +477,20 @@ export interface Domain<
 export type AnyDomain = Domain<string, FieldBase, symbol>
 
 /**
+ * The field types that state a law of their own wherever they type a stored field, the types scalar/registry.ts
+ * statesLaw admits at run time: a str.regex, str.and or str.bytes text (TextField), its pattern law, and a domain, its
+ * law, a consumer's (AnyDomain) as grizzle's own, natural (NaturalField) and a stored instant (StoredInstantField). A
+ * field of one of these types the database writes states no law of its own (DatabaseWrittenField).
+ */
+export type LawfulField = TextField<string> | AnyDomain | NaturalField | StoredInstantField
+
+/**
+ * The fields of a lawful type (LawfulField) the database writes, a place and the clock's instant, which state no law
+ * of their own: no caller's write reaches them, and their type's law is natural's or instant.stored's.
+ */
+export type DatabaseWrittenField = PlaceField | InstantField
+
+/**
  * Not a field of a writing of its own. A caller's descriptor carries no `writing` member, so an absent optional `never`
  * admits it and refuses a drawn field's, an accumulated field's and a generated field's. A
  * domain's base is one (types/fields DomainConstructor), so no domain's chain holds a field of a writing of its
