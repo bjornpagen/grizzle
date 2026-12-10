@@ -229,9 +229,10 @@ export const compute = agreement(
 			{
 				file: "test/support/agreement/compute.ts",
 				original:
-					'\t"a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal":\n',
-				replacement: '\t"a boolean term compared with a literal":\n',
-				why: "The agreement no longer knows the boolean literal's Refusal the types name, so a comparison of a term with a boolean, Logic.eq(cell.flag, true), is expected refused structurally in the engine's words where the types name it: the aimed case fails."
+					"\t\t\tArr.findFirst(Rec.keys(refusalNotes), (named) => named === reason.refusal),\n",
+				replacement:
+					"\t\t\tArr.findFirst(Rec.keys(refusalNotes), (named) => named === reason.refusal && named !== booleanRefusal),\n",
+				why: "The agreement's reading of the engine's refusals (claimOf) no longer knows the boolean literal's Refusal the types name, so a comparison of a term with a boolean, Logic.eq(cell.flag, true), is expected refused structurally in the engine's words where the types name it: the aimed case fails."
 			},
 			{
 				file: "packages/engine/src/types/compute/scalar.ts",

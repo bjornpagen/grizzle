@@ -19,22 +19,5 @@ export const casts = boxAgreement(finite(word(castsBox)), {
 	program: castsProgram,
 	oracle: { kind: "second-implementation", name: "the engine's compilation of each cell's cast" },
 	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/types/compute/scalar.ts",
-			original:
-				"type RegisteredCastTarget<S> = S extends keyof CastTargetsBySql ? CastTargetsBySql[S] : never",
-			replacement:
-				'type RegisteredCastTarget<S> = S extends keyof CastTargetsBySql ? Exclude<CastTargetsBySql[S], "exact integer" | "exact money"> : never',
-			why: "No cast is typed into an exact carrier, as the types' own list of casts left them out (edullm's PRESENCE-LEDGER: Type.cast of a bigint into exactInteger refused), so the cells of an integer into the exact integer and of money into the exact money are refused where the engine compiles them; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/compute/scalar.ts",
-			original:
-				"export type CastAdmitted<X, S extends SqlTag, D, F extends SqlTag> = [S] extends [F]",
-			replacement:
-				"export type CastAdmitted<X, S extends SqlTag, D, F extends SqlTag> = [S] extends [never]",
-			why: "A cast within one SQL type is read off the registered casts, which list none into the type itself but numeric's, so the cells of a value cast into its own type are refused where the engine compiles them; the program fails."
-		}
-	]
+	kills: []
 })

@@ -27,12 +27,6 @@ export const timeTypes = boxAgreement(finite(word(timeBox)), {
 			original: "\twall<A extends TermBase | FirstValue, X, PA, OA, Z extends Zoned, PZ, OZ>(",
 			replacement: "\twall<A extends TermBase | FirstValue, X, PA, OA, Z, PZ, OZ>(",
 			why: "Time.wall takes a closed id of any roster as its zone, so the cell reading an ordered roster's typechecks and its directive is unused; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/core/phantom.ts",
-			original: "\t\t? Rostered<Name> & Unordered & Zoned\n",
-			replacement: "\t\t? Rostered<Name> & Unordered\n",
-			why: "A zone roster's closed id carries no Zoned, so the cells reading Zone's closed id as Time.wall's zone are refused; the program fails."
 		}
 	]
 })

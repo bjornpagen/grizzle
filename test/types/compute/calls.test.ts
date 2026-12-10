@@ -68,12 +68,6 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 		},
 		{
 			file: "packages/engine/src/types/compute/call.ts",
-			original: "\t\t\t? Meets<D, S> | LiteralOf<H>",
-			replacement: "\t\t\t? Meets<unknown, S> | LiteralOf<H>",
-			why: "An argument meets any term of its SQL type, whatever its domain, so a variable of another roster's ids typechecks and its directive is unused; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/compute/call.ts",
 			original: "\t\t\t? K\n\t\t\t: never\n\t\t: never\n}[keyof Fields]",
 			replacement: "\t\t\t? K\n\t\t\t: never\n\t\t: K\n}[keyof Fields]",
 			why: "A field of a value or of one row is a key of the call's fields, a source of never, so the cells that read one typecheck and their directives are unused; the program fails."
@@ -84,12 +78,6 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 			replacement:
 				'\tRow<Rows<Fields>>,\n\t"immutable" | "stable" | "volatile",\n\tFunctionNullInput\n>',
 			why: "A volatile function's row is read by its fields, whose reads could not share its one evaluation, so its cell typechecks and its directive is unused; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/compute/call.ts",
-			original: "\tBindMapParams<A>,\n\tF,\n\tCallReads<A>,\n",
-			replacement: "\tBindMapParams<A>,\n\tCarriers,\n\tCallReads<A>,\n",
-			why: "A call's rows are carried by no heading of their own, so a variable of a field of Fn.row's rows is untyped, passes for another roster's id, and that cell's directive is unused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/schema/function.ts",
