@@ -37,3 +37,15 @@ runs stock PostgreSQL 19.0 only.
      GUC's value instead (a GUC extension that lets *extra hold a memory context would do it).
    - No regression test yet: the module's tests would pass unchanged; a test would assert one parse per text through
      a debug counter.
+
+5. BUILT AND MEASURED AGAINST STOCK 19.0 (2026-12-10, lane F-FK-LOCK, a scratch bench cluster only)
+   v1-0001 applied to a copy of 19.0's contrib/pg_plan_advice, built by PGXS against the installed 19.0
+   (make USE_PGXS=1), the scratch cluster preloading the built module; grizzle's tests and databases run stock 19.0.
+   The cost it removes is the check hook's: a SECURITY DEFINER function whose SET clause carries its advice parses that
+   text at every call, its plan cached under force_generic_plan. Backend CPU of a row probe, a deferred constraint
+   trigger whose function holds two probes' advice (12 atoms, 450 bytes), 10,000 transactions of 20 rows each:
+      module        us per row   the same function with no advice
+      stock 19.0       10.9          6.4
+      v1-0001           6.4          6.4
+   So the parse was 4.5 us of each call, every row a deferred row trigger fired for. Under 64 concurrent clients,
+   19,200 transactions of 20 rows: PostgreSQL's CPU per transaction 497-515 us stock, 364-407 us with v1-0001.
