@@ -115,7 +115,7 @@ const admissionKey: Gen<KeyCase> = weighted<KeyCase>([
 /**
  * What domain(key, name, base) admits from a JavaScript caller: a key of its module's own, a symbol no registry holds
  * (core/brand.ts admitHostKey), a declared name (core/identity.ts parseDeclaredName, the naming door's one rule), a
- * descriptor a builder made, and no argument past the predicate. A live name is drawn near
+ * descriptor a builder made, and no argument past the base that is no predicate. A live name is drawn near
  * the rule's edges, a name of the rule's characters led by any of them or a printable ASCII string, and a name the wild
  * arm draws is judged by what it is ("anything" may draw a declared name); a wild base is never a descriptor.
  * A registered key is refused by the rule the types name; everything else is MalformedDescription.
@@ -131,7 +131,7 @@ export type AdmissionFeature =
 export const isDeclaredName = (name: unknown): name is string =>
 	typeof name === "string" && parseDeclaredName(name).ok
 
-/** A call of domain(key, name, base): its key, its name, its base, and the arguments past the predicate. */
+/** A call of domain(key, name, base): its key, its name, its base, and the arguments past the base, none a predicate. */
 type AdmissionCase = Readonly<{
 	key: KeyCase
 	name: Drawn<string, never>
@@ -167,7 +167,7 @@ const wildOnly = <T>(kind: WildKind): Gen<Drawn<T, never>> =>
 
 /**
  * A call of domain(key, name, base) whose name and base `name` and `base` draw, its key a module's own most often, so
- * the name and the base decide, and up to one argument past the predicate.
+ * the name and the base decide, and up to one argument past the base, which is no predicate.
  */
 const admissionCaseOf =
 	(name: Gen<Drawn<string, never>>, base: Gen<Drawn<unknown, never>>): Gen<AdmissionCase> =>

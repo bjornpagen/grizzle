@@ -202,8 +202,7 @@ const declarationFaultKinds: { readonly [K in DeclarationFault["kind"]]: K } = {
 	predicateCallback: "predicateCallback",
 	predicateBuilt: "predicateBuilt",
 	provesObject: "provesObject",
-	provesDistinct: "provesDistinct",
-	provesDeclared: "provesDeclared",
+	provesFact: "provesFact",
 	domainName: "domainName",
 	domainArity: "domainArity",
 	unreadableField: "unreadableField",
@@ -2014,16 +2013,9 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 	{
 		reason: {
 			kind: "malformation",
-			what: { kind: "declaration", fault: { kind: "provesDistinct" } }
+			what: { kind: "declaration", fault: { kind: "provesFact" } }
 		},
-		sentence: "distinct facts the predicate proves: nonzero, nonnegative or finite, each once"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "declaration", fault: { kind: "provesDeclared" } }
-		},
-		sentence: "a predicate that proves the declared facts"
+		sentence: "facts the predicate proves: nonzero, nonnegative or finite"
 	},
 	{
 		reason: { kind: "malformation", what: { kind: "declaration", fault: { kind: "domainName" } } },

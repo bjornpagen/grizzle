@@ -2875,9 +2875,9 @@ const builderFaultText = (f: BuilderFault): string => {
  *   of handles, of handles not storable or repeated, a zone roster's handles no IANA names, or one a refusing proxy
  *   hides;
  * - `subset`: a closed id's subset malformed (ClosedSubsetFault);
- * - `predicateCallback`, `predicateBuilt`, `provesObject`, `provesDistinct`, `provesDeclared`, `domainName`,
- *   `domainArity`: a domain's predicate no callback or none built from Logic, its proves no object, of repeated facts or
- *   unproved, its name no declared name, or its call of another arity;
+ * - `predicateCallback`, `predicateBuilt`, `provesObject`, `provesFact`, `domainName`, `domainArity`: a domain's
+ *   predicate no callback or none built from Logic, its proves no object or naming no fact, its name no declared name,
+ *   or its call of another arity;
  * - `unreadableField`, `descriptorCopy`, `unbrandedDescriptor`: a field descriptor a refusing proxy hides, a copy of
  *   one, or none a builder made;
  * - `variantArms`, `armFields`: a variant's arms not each a handle of `closed` once in order (`handles`), or an arm's
@@ -2901,8 +2901,7 @@ export type DeclarationFault =
 	| { readonly kind: "predicateCallback" }
 	| { readonly kind: "predicateBuilt" }
 	| { readonly kind: "provesObject" }
-	| { readonly kind: "provesDistinct" }
-	| { readonly kind: "provesDeclared" }
+	| { readonly kind: "provesFact" }
 	| { readonly kind: "domainName" }
 	| { readonly kind: "domainArity" }
 	| { readonly kind: "unreadableField" }
@@ -2979,10 +2978,8 @@ const declarationFaultText = (f: DeclarationFault): string => {
 			return "a predicate built from Logic's comparisons over the value, or a boolean term"
 		case "provesObject":
 			return "{ proves: [...] }, the facts the predicate proves"
-		case "provesDistinct":
-			return "distinct facts the predicate proves: nonzero, nonnegative or finite, each once"
-		case "provesDeclared":
-			return "a predicate that proves the declared facts"
+		case "provesFact":
+			return "facts the predicate proves: nonzero, nonnegative or finite"
 		case "domainName":
 			return "a domain name: a declared name, the domain's identity; a name given as a string"
 		case "domainArity":

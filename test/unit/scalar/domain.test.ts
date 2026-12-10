@@ -6,7 +6,7 @@
  * refused before the predicate runs, as grizzle mints no ids, and a callback that builds no predicate is malformed.
  *
  * Admission: domain(key, name, base) builds exactly from a key of its module's own, a declared name, a descriptor and
- * no argument past the predicate,
+ * no argument past the base that is no predicate,
  * over Live names near the rule's edges and Wild keys, names and bases of every kind (@bjornpagen/testing/lsw); a
  * registered key is Refused, everything else MalformedDescription.
  *
@@ -295,7 +295,7 @@ export const domainAdmissionBuildsExactlyFromADeclaredNameADescriptorAndNoExtraA
 					const n = passed(name)
 					const b = passed(base)
 					/** The public domain as a JavaScript caller calls it, every argument as drawn. */
-					const made = (): unknown => domainAsCalled(k, n, b, undefined, ...argumentsOf(extra))
+					const made = (): unknown => domainAsCalled(k, n, b, ...argumentsOf(extra))
 					if (typeof k !== "symbol") {
 						c.note("a key that is no symbol")
 						throwsRefused(made, "MalformedDescription")
@@ -351,9 +351,10 @@ export const domainAdmissionBuildsExactlyFromADeclaredNameADescriptorAndNoExtraA
 			},
 			{
 				file: "packages/engine/src/scalar/domain.ts",
-				original: "\tif (declared === undefined) {",
-				replacement: "\tif (!hasProperties(declared)) {",
-				why: "An argument past the predicate that is no object is taken for no declaration, so a domain given one is admitted; the admission property fails."
+				original:
+					"\t\tcase 1:\n\t\t\treturn { predicate: buildPredicate(predicate, base, domain), facts: [] }\n",
+				replacement: "\t\tcase 1:\n\t\t\treturn { predicate: undefined, facts: [] }\n",
+				why: "An argument past the base that is no predicate is taken for none, so a domain given one is admitted; the admission property fails."
 			}
 		]
 	})
@@ -655,14 +656,13 @@ export const aKeyDeclaresOneDomain = property.exhaust(
 			({ sameKey, sameName, base }) =>
 				Effect.sync(() => {
 					const key = Symbol("Money")
-					const first = domainAsCalled(key, "Usd", int8, undefined)
+					const first = domainAsCalled(key, "Usd", int8)
 					const oneName = sameName && base !== 2
 					const second = (): unknown =>
 						domainAsCalled(
 							sameKey ? key : Symbol("Other"),
 							oneName ? "Usd" : "Eur",
-							base === 0 ? int8 : base === 1 ? int4 : first,
-							undefined
+							base === 0 ? int8 : base === 1 ? int4 : first
 						)
 					if (!sameKey) {
 						c.note("two keys")
@@ -693,6 +693,108 @@ export const aKeyDeclaresOneDomain = property.exhaust(
 				original: "\tif (declared !== undefined && declared !== name) {\n",
 				replacement: "\tif (declared === name && declared !== name) {\n",
 				why: "Two domains are declared under one key, so their host types are one type and a value of one is written where the other's belongs; the property fails at one key and two names."
+			}
+		]
+	}
+)
+
+/** What a domain states after its base, by each arity and declaration its admission parts. */
+const statedCases = [
+	"nothing",
+	"a predicate",
+	"a predicate and a fact",
+	"a fact twice",
+	"a fact with no predicate",
+	"a fact no fact names",
+	"an argument past its facts"
+] as const
+
+type StatedCase = (typeof statedCases)[number]
+
+/** Each case's arguments after the base, as a JavaScript caller passes them. */
+const statedRest = (s: StatedCase): ReadonlyArray<unknown> => {
+	const nonzero = (v: ScalarTerm) => computeCore.ne(v, 0n)
+	switch (s) {
+		case "nothing":
+			return []
+		case "a predicate":
+			return [nonzero]
+		case "a predicate and a fact":
+			return [nonzero, { proves: ["nonzero"] }]
+		case "a fact twice":
+			return [nonzero, { proves: ["nonzero", "nonzero"] }]
+		case "a fact with no predicate":
+			return [undefined, { proves: ["nonzero"] }]
+		case "a fact no fact names":
+			return [nonzero, { proves: ["nonzero", "positive"] }]
+		case "an argument past its facts":
+			return [nonzero, { proves: ["nonzero"] }, 1]
+	}
+}
+
+/**
+ * What a domain states after its base is each arity its own case (scalar/domain.ts domainStated), as the types state
+ * it (types/fields/constructors.ts DomainStated, test/types/schema/domain-stated.test.ts): nothing, its predicate, or
+ * its predicate and the facts it proves, each once, kept; a fact twice refused by the rule the types name; facts with
+ * no predicate, a name that is no fact and an argument past the facts malformed, each by its fault. Over every case.
+ */
+export const whatADomainStatesAfterItsBaseIsEachArityItsOwnCase = property.exhaust(
+	finite((s) => s.draw(element(statedCases))),
+	{
+		box: "a domain stating nothing, a predicate, a predicate and a fact; a fact twice, a fact with no predicate, a fact no fact names and an argument past its facts",
+		needs: {},
+		situations: statedCases satisfies ReadonlyArray<Reached<StatedCase>>,
+		check: (_, c: Case<StatedCase>) => (s: StatedCase) =>
+			Effect.sync(() => {
+				c.note(s)
+				const made = () => admitDomain("Stated", int8, statedRest(s))
+				const factsOf = (): unknown => {
+					const { scalar } = succeeded(describeField(made(), SourceLoc("Stated", [])))
+					return defined(scalar.domain, "the domain").facts
+				}
+				const faultOf = (): unknown => {
+					const { reason } = throwsRefused(made, "MalformedDescription", s)
+					return reason.what
+				}
+				switch (s) {
+					case "nothing":
+					case "a predicate":
+						assert.deepEqual(factsOf(), [])
+						return
+					case "a predicate and a fact":
+						assert.deepEqual(factsOf(), ["nonzero"])
+						return
+					case "a fact twice":
+						assert.equal(
+							throwsRefused(made, "Refused", s).reason.refusal,
+							"a domain proves each declared fact once"
+						)
+						return
+					case "a fact with no predicate":
+						assert.deepEqual(faultOf(), {
+							kind: "declaration",
+							fault: { kind: "predicateCallback" }
+						})
+						return
+					case "a fact no fact names":
+						assert.deepEqual(faultOf(), { kind: "declaration", fault: { kind: "provesFact" } })
+						return
+					case "an argument past its facts":
+						assert.deepEqual(faultOf(), { kind: "declaration", fault: { kind: "domainArity" } })
+						return
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a domain states nothing, its predicate, or its predicate and the facts it proves, each once"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/domain.ts",
+				original: "\tif (new Set(proves).size !== proves.length) {\n",
+				replacement: "\tif (proves.length < 0) {\n",
+				why: "A fact stated twice is refused as no fact rather than by the rule the types name, a MalformedDescription where the caller wrote a lawful fact twice; the property fails at a fact twice."
 			}
 		]
 	}

@@ -102,12 +102,20 @@ export type DomainConstructor = <
 
 /**
  * What a domain states after its base, each arity its own case: nothing, its predicate, or its predicate and the facts
- * it declares the predicate proves.
+ * it declares the predicate proves, each once (DistinctFacts). Facts stated without the predicate that proves them
+ * have no spelling.
  */
 export type DomainStated<B extends FieldBase, Pr extends PredicateLike, Proved> =
 	| readonly []
 	| readonly [predicate: DomainPredicate<B, Pr>]
-	| readonly [predicate: DomainPredicate<B, Pr>, declared: { readonly proves: Proved }]
+	| readonly [
+			predicate: DomainPredicate<B, Pr>,
+			declared: { readonly proves: Proved & DistinctFacts<Proved> }
+	  ]
+
+/** A domain's declaration lists each fact once (scalar/domain.ts declaredFacts): a fact is proved or not. */
+export type DistinctFacts<Proved> =
+	Repeats<Proved> extends true ? Refusal<"a domain proves each declared fact once"> : unknown
 
 /** A domain's predicate: a total predicate over one value of its base, reading no parameter. */
 type DomainPredicate<B extends FieldBase, Pr extends PredicateLike> = (

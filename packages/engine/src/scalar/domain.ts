@@ -61,30 +61,51 @@ const buildPredicate = (predicate: unknown, base: Described, name: string): Expr
 
 /**
  * The facts a domain declares it proves, `{ proves: [...] }` after its predicate: distinct facts, kept in the one
- * order, which the schema's compilation proves from the predicate (scalar/compute/total.ts domainPredicateTable). A
- * declaration needs a predicate to prove it from.
+ * order, which the schema's compilation proves from the predicate (scalar/compute/total.ts domainPredicateTable). Its
+ * predicate stands before it (domainStated), so no declaration is without one.
  */
-const declaredFacts = (
-	declared: unknown,
-	predicate: ExprDesc | undefined,
-	domain: string
-): ReadonlyArray<Fact> => {
-	if (declared === undefined) {
-		return []
-	}
+const declaredFacts = (declared: unknown, domain: string): ReadonlyArray<Fact> => {
 	const loc = captureLoc(`domain ${domain} proves`, [])
 	const proves = hasProperties(declared) ? declared["proves"] : undefined
 	if (!isList(proves)) {
 		throw malformedBy(loc, { kind: "declaration", fault: { kind: "provesObject" } })
 	}
+	if (new Set(proves).size !== proves.length) {
+		throw ruleRefused(loc, "a domain proves each declared fact once")
+	}
 	const facts = factNames.filter((f) => proves.includes(f))
 	if (facts.length !== proves.length) {
-		throw malformedBy(loc, { kind: "declaration", fault: { kind: "provesDistinct" } })
-	}
-	if (predicate === undefined && facts.length > 0) {
-		throw malformedBy(loc, { kind: "declaration", fault: { kind: "provesDeclared" } })
+		throw malformedBy(loc, { kind: "declaration", fault: { kind: "provesFact" } })
 	}
 	return facts
+}
+
+/**
+ * What a domain states after its base, by its arity (types/fields/constructors.ts DomainStated): nothing; its
+ * predicate; or its predicate and the facts it declares the predicate proves. Any other arity is none.
+ */
+const domainStated = (
+	rest: ReadonlyArray<unknown>,
+	base: Described,
+	domain: string
+): { readonly predicate: ExprDesc | undefined; readonly facts: ReadonlyArray<Fact> } => {
+	const [predicate, declaration] = rest
+	switch (rest.length) {
+		case 0:
+			return { predicate: undefined, facts: [] }
+		case 1:
+			return { predicate: buildPredicate(predicate, base, domain), facts: [] }
+		case 2:
+			return {
+				predicate: buildPredicate(predicate, base, domain),
+				facts: declaredFacts(declaration, domain)
+			}
+		default:
+			throw malformedBy(captureLoc(`domain ${domain}`, []), {
+				kind: "declaration",
+				fault: { kind: "domainArity" }
+			})
+	}
 }
 
 /**
@@ -274,13 +295,6 @@ export const domainParts = (
 	}
 	const declared = orThrow(admitDeclaredName(name, `domain name ${JSON.stringify(name)}`, nameLoc))
 	const domain = declared
-	const [predicate, declaration, ...extra] = rest
-	if (extra.length > 0) {
-		throw malformedBy(captureLoc(`domain ${domain}`, []), {
-			kind: "declaration",
-			fault: { kind: "domainArity" }
-		})
-	}
 	const described = describeFieldOrThrow(base, SourceLoc(`domain ${domain} base`, []))
 	const loc = captureLoc(`domain ${domain}`, [])
 	if (isInstantType(described.scalar)) {
@@ -290,8 +304,7 @@ export const domainParts = (
 		)
 	}
 	orThrow(domainType(domain, described.scalar, loc, undefined, []))
-	const built = predicate === undefined ? undefined : buildPredicate(predicate, described, domain)
-	const facts = declaredFacts(declaration, built, domain)
+	const { predicate: built, facts } = domainStated(rest, described, domain)
 	return {
 		name: domain,
 		sql: described.sql,
