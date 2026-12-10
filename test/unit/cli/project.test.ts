@@ -101,9 +101,9 @@ export const theLoopOverAGeneratedProjectEveryCommandsExitStatusRefusalAndFolder
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/input.ts",
-				original:
-					'\t\trefusedBy({ kind: "marker", folder, file: file.name, marker: m.kind, line: m.line })\n',
-				replacement: "\t\tResult.void\n",
+				original: "\t\t...Arr.flatMap(sqlFiles, (file) => markersOf(folder, file)),\n",
+				replacement:
+					"\t\t...Arr.flatMap(sqlFiles, (file) => Arr.filter(markersOf(folder, file), () => false)),\n",
 				why: "check reports no marker left in a file."
 			}
 		]

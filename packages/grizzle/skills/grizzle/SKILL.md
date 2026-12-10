@@ -881,7 +881,8 @@ fix above, by both commands; a compiler's refusal of a schema, a login or a draf
   enabled and not forced on every table the role writes through a query entry that leaves rows out, view definitions
   and policies. A table no role writes that way has no row security and no policy: each policy would be true, and the
   grants alone decide its writes. `grizzle drift` runs that same check alone and applies nothing (a folder not yet
-  applied is a mismatch of its own), so it can watch a production database from CI or a schedule; it connects as the
+  applied is a mismatch of its own, its markers resolved or not: drift reads the committed files' form, never their
+  review, which only `migrate` needs), so it can watch a production database from CI or a schedule; it connects as the
   migration identity, since the check replays the snapshot into a scratch schema in a transaction it rolls back.
 - Open a `Db` per request or handler: `Db.open` sends nothing, so this costs no round trip.
 - A paged member's window takes any safe integer of at least 1 as its size: there is no default and no cap.

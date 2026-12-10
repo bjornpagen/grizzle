@@ -18,7 +18,7 @@ import type {
 	RolesReason,
 	UninstallReason
 } from "#adapter/migrate/errors.ts"
-import { type CommittedTarget, committedInput } from "#adapter/migrate/input.ts"
+import { committedInput, type ReviewedTarget } from "#adapter/migrate/input.ts"
 import type { MigrationConnection } from "#adapter/migrate/session.ts"
 import {
 	installationRoles,
@@ -146,7 +146,7 @@ const opened = Effect.fn("opened")(function* (
  * one offline parse proved it (checkedMigration). */
 interface CheckedMigration {
 	readonly connection: MigrationConnection
-	readonly targets: ReadonlyArray<CommittedTarget>
+	readonly targets: ReadonlyArray<ReviewedTarget>
 }
 
 /**
@@ -204,7 +204,8 @@ export interface DriftReport {
 /**
  * `grizzle drift` over `deployment`'s installation `schema`: the drift check of every
  * schema (adapter/migrate/apply.ts checkDriftOf), which takes no apply lock, runs no file and commits nothing. A folder
- * not yet applied is a mismatch of its own.
+ * not yet applied is a mismatch of its own, whether or not a reviewer has resolved its markers and decided its losses:
+ * drift reads the committed files' form (input.ts committedInput), never their review, which only applying needs.
  */
 export const drift = Effect.fn("drift")(function* (
 	deployment: Deployment,

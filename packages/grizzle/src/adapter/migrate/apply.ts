@@ -71,11 +71,13 @@ import {
 } from "#adapter/migrate/errors.ts"
 
 import {
+	boundTarget,
 	type CommittedTarget,
 	filledTarget,
 	type ParsedFile,
 	type ParsedFolder,
-	type ParsedTarget
+	type ParsedTarget,
+	type ReviewedTarget
 } from "#adapter/migrate/input.ts"
 
 import { ownSettingsQuery } from "#adapter/admission/roles.ts"
@@ -141,6 +143,7 @@ import {
 import {
 	type ApartAnswer,
 	type BatchStatement,
+	type MigrationText,
 	oneShotStatement,
 	sentAnswer
 } from "#adapter/wire/batch.ts"
@@ -466,7 +469,7 @@ const installedRechecks: CatalogQuery<ObjectName> = (() => {
  * A list of plans surveyAll answers fits the server's lock table (lockTableHolds).
  */
 interface Planned {
-	readonly checked: Checked
+	readonly checked: Checked<MigrationText>
 	readonly plan: ApplyPlan
 	/** Whether the ledger existed when the apply read it, under its apply lock. */
 	readonly ledger: LedgerTable
@@ -489,7 +492,7 @@ interface Planned {
  * snapshot gives it (live.ts decoderRole), none where it installs none. The one representation of a target every stage
  * reads: the survey, the plan, the drift check and the proofs it records.
  */
-export interface Checked extends ParsedTarget {
+export interface Checked<S> extends ParsedTarget<S> {
 	readonly statements: LedgerStatements
 	readonly proofs: ProofStatements
 	readonly decoder: LiveDecoder
@@ -497,11 +500,12 @@ export interface Checked extends ParsedTarget {
 	readonly logins: ReadonlyArray<string>
 }
 
-export const checkTarget = (
-	target: CommittedTarget,
+/** A filled target checked against `installation`: its ledger's and proofs' statements, its logins and its decoder. */
+const checkedOf = <S>(
+	filled: Result.Result<ParsedTarget<S>, MigrateError<TargetReason>>,
 	installation: InstallationNames
-): Result.Result<Checked, MigrateError<TargetReason>> =>
-	Result.flatMap(filledTarget(target, installation), (parsed) =>
+): Result.Result<Checked<S>, MigrateError<TargetReason>> =>
+	Result.flatMap(filled, (parsed) =>
 		Result.flatMap(statementsFor(parsed.schema), (statements) =>
 			toResult(proofStatements(parsed.schema)).pipe(
 				Result.mapError((error) => stopped(new LedgerUncompiled({ schema: parsed.schema, error }))),
@@ -523,15 +527,34 @@ export const checkTarget = (
 		)
 	)
 
-/**
- * Every committed target bound to `installation` (checkTarget), in order: what migrate binds before it connects and
- * applies, and drift checks and judges by. Each was parsed once, offline (input.ts committedTarget), which no binding
- * repeats. A schema named twice is refused.
- */
-const checkTargets = (
-	targets: ReadonlyArray<CommittedTarget>,
+/** A reviewed target bound to `installation` (input.ts filledTarget), its statements the ones migrate sends. */
+export const checkTarget = (
+	target: ReviewedTarget,
 	installation: InstallationNames
-): Result.Result<ReadonlyArray<Checked>, MigrateError<TargetReason>> =>
+): Result.Result<Checked<MigrationText>, MigrateError<TargetReason>> =>
+	checkedOf(filledTarget(target, installation), installation)
+
+/** A committed target, reviewed or not, bound to `installation` (input.ts boundTarget), its statements text the drift
+ * check reads and never sends. */
+const checkDriftTarget = (
+	target: CommittedTarget,
+	installation: InstallationNames
+): Result.Result<Checked<string>, MigrateError<TargetReason>> =>
+	checkedOf(boundTarget(target, installation), installation)
+
+/**
+ * Every target bound to `installation` by `bind` (checkTarget for migrate, checkDriftTarget for drift), in order: what
+ * migrate binds before it connects and applies, and drift checks and judges by. Each was parsed once, offline (input.ts
+ * committedTarget), which no binding repeats. A schema named twice is refused.
+ */
+const checkTargets = <T extends CommittedTarget, S>(
+	targets: ReadonlyArray<T>,
+	installation: InstallationNames,
+	bind: (
+		target: T,
+		installation: InstallationNames
+	) => Result.Result<Checked<S>, MigrateError<TargetReason>>
+): Result.Result<ReadonlyArray<Checked<S>>, MigrateError<TargetReason>> =>
 	Result.gen(function* () {
 		const schemas = Arr.map(targets, (t) => t.schema)
 		const repeated = Arr.findFirst(schemas, (s, i) => schemas.indexOf(s) !== i)
@@ -541,9 +564,9 @@ const checkTargets = (
 				faults: [{ kind: "repeatedSchema" }]
 			}).pipe(stopped, Result.fail)
 		}
-		const checked: Array<Checked> = []
+		const checked: Array<Checked<S>> = []
 		for (const t of targets) {
-			checked.push(yield* checkTarget(t, installation))
+			checked.push(yield* bind(t, installation))
 		}
 		return checked
 	})
@@ -559,7 +582,7 @@ const schemaReadOrder = ["owner", "ledger", "proofs"] as const
 type SchemaRead = (typeof schemaReadOrder)[number]
 
 /** The statements of a schema's survey reads, in schemaReadOrder. */
-const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
+const schemaReads = (checked: Checked<MigrationText>): ReadonlyArray<BatchStatement> => {
 	const schema = checked.schema
 	return [
 		oneShotStatement(schemaOwner.sql, [textParam(schema)]),
@@ -577,7 +600,7 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
  * on (orphans.ts orphanedRoles), which an installation the database holds no ledger of adopts.
  */
 const sessionReads = (
-	checked: ReadonlyArray<Checked>
+	checked: ReadonlyArray<Checked<MigrationText>>
 ): Arr.NonEmptyReadonlyArray<BatchStatement> => [
 	oneShotStatement(sessionRead.sql, []),
 	oneShotStatement(ownSettingsQuery.sql, []),
@@ -602,7 +625,9 @@ const sessionPreloads = "session_preload_libraries"
  * Each schema with where its answers start in the survey step: behind the session's reads, then the reads of the
  * schemas before it.
  */
-const placed = (checked: ReadonlyArray<Checked>): ReadonlyArray<readonly [Checked, number]> =>
+const placed = (
+	checked: ReadonlyArray<Checked<MigrationText>>
+): ReadonlyArray<readonly [Checked<MigrationText>, number]> =>
 	Arr.zip(
 		checked,
 		Arr.scan(checked, sessionReads(checked).length, (at, c) => at + schemaReads(c).length)
@@ -626,7 +651,7 @@ interface Standing {
  * (`lock`): its owner, its apply lock (apply-lock.ts lockHeld), and what stands of its ledger and its proofs.
  */
 const surveySchema = (
-	checked: Checked,
+	checked: Checked<MigrationText>,
 	lock: TriedLock,
 	answers: ReadonlyArray<ApartAnswer>,
 	at: number,
@@ -667,7 +692,7 @@ const standingReads = (standing: Standing): ReadonlyArray<StandingRead> => [
 ]
 
 /** The statement of a schema's read `read` of what stands. */
-const standingStatement = (checked: Checked, read: StandingRead): BatchStatement => {
+const standingStatement = (checked: Checked<MigrationText>, read: StandingRead): BatchStatement => {
 	switch (read) {
 		case "folders":
 			return ledgerRowsRead(checked.statements)[0]
@@ -680,7 +705,7 @@ const standingStatement = (checked: Checked, read: StandingRead): BatchStatement
 
 /** One schema's plan from its ledger and its proofs as the survey read them, its replay's locks `replay`. */
 const planSchema = (
-	checked: Checked,
+	checked: Checked<MigrationText>,
 	read: LedgerRead,
 	proofs: ReadonlyMap<string, ProofRow>,
 	replay: number
@@ -701,7 +726,7 @@ const planSchema = (
  */
 const surveyAll = Effect.fn("surveyAll")(function* (
 	session: MigrationSession,
-	checked: ReadonlyArray<Checked>
+	checked: ReadonlyArray<Checked<MigrationText>>
 ): Effect.fn.Return<
 	{
 		readonly planned: ReadonlyArray<Planned>
@@ -771,7 +796,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		Result.mapError((failure) => stopped(new RoleUnread({ failure }))),
 		Effect.fromResult
 	)
-	const surveyed: Array<readonly [Checked, Standing]> = []
+	const surveyed: Array<readonly [Checked<MigrationText>, Standing]> = []
 	for (const [[c, at], lock] of Arr.zip(schemas, step.locks)) {
 		surveyed.push([c, yield* Effect.fromResult(surveySchema(c, lock, answers, at, user))])
 	}
@@ -1504,7 +1529,7 @@ const driftFailure = (
  */
 export const checkDrift = Effect.fn("checkDrift")(function* (
 	session: MigrationSession,
-	target: Checked,
+	target: Checked<string>,
 	proofs: DriftProofs
 ): Effect.fn.Return<DriftVerdict, MigrateError<DriftCheckReason>> {
 	const { schema, snapshot } = target
@@ -1532,7 +1557,7 @@ export type DriftProofs =
  */
 const readDrift = Effect.fn("readDrift")(function* (
 	session: MigrationSession,
-	target: Checked,
+	target: Checked<string>,
 	given: DriftProofs
 ): Effect.fn.Return<
 	{ readonly verdict: DriftVerdict; readonly ledger: LedgerState },
@@ -1685,7 +1710,7 @@ export const readLedger = Effect.fn("readLedger")(function* (
  */
 const recordProofs = (
 	session: MigrationSession,
-	target: Checked,
+	target: Checked<MigrationText>,
 	verdict: DriftVerdict
 ): Effect.Effect<void, MigrateError<ApplyReason>> => {
 	const held = verdict.proofs
@@ -1720,15 +1745,15 @@ const recordProofs = (
 }
 
 /**
- * Applies every committed target on a session: binds every target (checkTargets) to the session's installation before
+ * Applies every reviewed target on a session: binds every target (checkTargets) to the session's installation before
  * a statement is sent, then applies them (applyChecked). A refusal of any schema's binding runs no statement of any
  * folder.
  */
 export const applyOnSession = Effect.fn("applyOnSession")(function* (
 	session: MigrationSession,
-	targets: ReadonlyArray<CommittedTarget>
+	targets: ReadonlyArray<ReviewedTarget>
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
-	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
+	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation, checkTarget))
 	return yield* applyChecked(session, checked)
 }, Effect.scoped)
 
@@ -1740,7 +1765,9 @@ export const driftOnSession = Effect.fn("driftOnSession")(function* (
 	session: MigrationSession,
 	targets: ReadonlyArray<CommittedTarget>
 ): Effect.fn.Return<void, MigrateError<DriftReason>> {
-	const checked = yield* Effect.fromResult(checkTargets(targets, session.installation))
+	const checked = yield* Effect.fromResult(
+		checkTargets(targets, session.installation, checkDriftTarget)
+	)
 	return yield* driftChecked(session, checked)
 })
 
@@ -1752,7 +1779,7 @@ export const driftOnSession = Effect.fn("driftOnSession")(function* (
  */
 const applyChecked = Effect.fn("applyChecked")(function* (
 	session: MigrationSession,
-	checked: ReadonlyArray<Checked>
+	checked: ReadonlyArray<Checked<MigrationText>>
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
 	const { planned, given, signIn, orphans } = yield* surveyAll(session, checked)
 	const signIns = yield* resolveSignIns(
@@ -1790,7 +1817,7 @@ const applyChecked = Effect.fn("applyChecked")(function* (
  */
 const driftChecked = Effect.fn("driftChecked")(function* (
 	session: MigrationSession,
-	checked: ReadonlyArray<Checked>
+	checked: ReadonlyArray<Checked<string>>
 ): Effect.fn.Return<void, MigrateError<DriftCheckReason>> {
 	for (const target of checked) {
 		yield* checkDrift(session, target, { kind: "read" })
@@ -1798,29 +1825,34 @@ const driftChecked = Effect.fn("driftChecked")(function* (
 })
 
 /**
- * What `grizzle migrate` and `grizzle drift` are given: the migration identity's connection and every target, each a
- * CommittedTarget, which only the offline parse mints (input.ts committedTarget): neither command parses a committed
- * file, and none is handed one the parse has not proved.
+ * What `grizzle migrate` and `grizzle drift` are given: the migration identity's connection and every target, each one
+ * only the offline parse mints (input.ts committedTarget): migrate's a ReviewedTarget, drift's a CommittedTarget, whose
+ * folders not yet applied may still hold what a reviewer resolves. Neither command parses a committed file, and none is
+ * handed one the parse has not proved.
  */
-export interface MigrationInput {
+export interface MigrationInput<T extends CommittedTarget> {
 	readonly connection: MigrationConnection
-	readonly targets: ReadonlyArray<CommittedTarget>
+	readonly targets: ReadonlyArray<T>
 }
 
 /**
  * Binds every target to the connection's installation (checkTargets), then connects as the migration identity and
  * runs `run` over the session and the bound targets: a target refused is refused before any connection is opened.
  */
-const withCheckedSession = <A, R extends MigrateReason>(
-	input: MigrationInput,
+const withCheckedSession = <T extends CommittedTarget, S, A, R extends MigrateReason>(
+	input: MigrationInput<T>,
+	bind: (
+		target: T,
+		installation: InstallationNames
+	) => Result.Result<Checked<S>, MigrateError<TargetReason>>,
 	run: (
 		session: MigrationSession,
-		checked: ReadonlyArray<Checked>
+		checked: ReadonlyArray<Checked<S>>
 	) => Effect.Effect<A, MigrateError<R>, Scope.Scope>
 ): Effect.Effect<A, MigrateError<R | TargetReason | ConnectRefused>, Scope.Scope> =>
 	Effect.gen(function* () {
 		const checked = yield* Effect.fromResult(
-			checkTargets(input.targets, connectionInstallation(input.connection))
+			checkTargets(input.targets, connectionInstallation(input.connection), bind)
 		)
 		const session = yield* openMigrationSession(input.connection)
 		return yield* run(session, checked)
@@ -1831,14 +1863,14 @@ const withCheckedSession = <A, R extends MigrateReason>(
  * applying nothing.
  */
 export const checkDriftOf = Effect.fn("checkDriftOf")(function* (
-	input: MigrationInput
+	input: MigrationInput<CommittedTarget>
 ): Effect.fn.Return<void, MigrateError<DriftReason>, Scope.Scope> {
-	return yield* withCheckedSession(input, driftChecked)
+	return yield* withCheckedSession(input, checkDriftTarget, driftChecked)
 }, Effect.scoped)
 
-/** `grizzle migrate`: binds every target, then connects as the migration identity and applies every target. */
+/** `grizzle migrate`: binds every reviewed target, then connects as the migration identity and applies every target. */
 export const applyMigrations = Effect.fn("applyMigrations")(function* (
-	input: MigrationInput
+	input: MigrationInput<ReviewedTarget>
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError<ApplyReason>, Scope.Scope> {
-	return yield* withCheckedSession(input, applyChecked)
+	return yield* withCheckedSession(input, checkTarget, applyChecked)
 }, Effect.scoped)

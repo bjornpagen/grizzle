@@ -27,8 +27,8 @@ import {
 	stopped
 } from "#adapter/migrate/errors.ts"
 import {
-	type CommittedTarget,
-	committedInput,
+	type ReviewedTarget,
+	reviewedInput,
 	type FolderTexts,
 	folderSource as parsedSource,
 	type MigrationTarget
@@ -204,10 +204,10 @@ export const parsedTarget = (t: TextTarget): MigrationTarget => ({
 	folders: Arr.map(t.folders, parsedSource)
 })
 
-/** A directory's texts as `grizzle migrate` applies them, parsed once, offline (input.ts committedInput): a fault of
- * them fails the test, whose setup commits only what the parse proves. */
-export const committedOf = (t: TextTarget): CommittedTarget =>
-	succeeded(committedInput(parsedTarget(t)), "the committed files parse")
+/** A directory's texts as `grizzle migrate` applies them, parsed once, offline, and reviewed (input.ts reviewedInput): a
+ * fault of them fails the test, whose setup commits only what the parse proves. */
+export const reviewedOf = (t: TextTarget): ReviewedTarget =>
+	succeeded(reviewedInput(parsedTarget(t)), "the committed files parse")
 
 /** A further admission of the applied catalog, such as the installed-catalog checker, run on the migration session
  * after the runner's own drift check: each problem it finds the snapshot does not account for, in words. */
@@ -227,7 +227,7 @@ export const apply = (
 	further: Option.Option<FurtherAdmission>
 ): Effect.Effect<SchemaApplyReport, MigrateError<ApplyReason>> =>
 	Effect.gen(function* () {
-		const target = yield* Effect.fromResult(committedInput(parsedTarget(t)))
+		const target = yield* Effect.fromResult(reviewedInput(parsedTarget(t)))
 		const [report] = yield* applyOnSession(session, [target])
 		assert.ok(report !== undefined, "the apply reports its one schema")
 		const schema = levelsRoot(t.snapshot.levels).schema

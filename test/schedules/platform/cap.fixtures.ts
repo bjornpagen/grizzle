@@ -6,7 +6,7 @@ import { fullSwarm, keep, type Swarm, swarm } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Number as Num, Option } from "effect"
 import {
 	beforeOf,
-	committedOf,
+	reviewedOf,
 	type ExplainedRun,
 	explainedIds,
 	type Race,
@@ -139,7 +139,7 @@ const judgeCap = (
 	readonly reached: ReadonlyArray<RaceFeature<Planted>>
 } => {
 	const reached: Array<RaceFeature<Planted>> = []
-	const committed = committedOf(e)
+	const committed = reviewedOf(e)
 	if (Option.contains(W.capIn(committed), W.spentIn(committed))) {
 		reached.push("planted: the cap is hit exactly")
 	}

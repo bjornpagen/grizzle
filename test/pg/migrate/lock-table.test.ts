@@ -41,7 +41,7 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { ReplayRange } from "#adapter/admission/drift.ts"
 import { applyOnSession, checkDrift, checkTarget, readLedger } from "#adapter/migrate/apply.ts"
 import { LockTableShort } from "#adapter/migrate/errors.ts"
-import type { CommittedTarget } from "#adapter/migrate/input.ts"
+import type { ReviewedTarget } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { migrationSession, proofsStage, type StagedStatement } from "#adapter/migrate/session.ts"
 import { uninstallOnSession } from "#adapter/migrate/uninstall.ts"
@@ -76,12 +76,7 @@ import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { specifiedReplay } from "#test/support/migrate/proofs.ts"
 import { standingOfText } from "#test/support/migrate/review.ts"
-import {
-	committedOf,
-	kept,
-	parsedTarget,
-	reviewedSource
-} from "#test/support/pg/migrate/support.ts"
+import { reviewedOf, kept, parsedTarget, reviewedSource } from "#test/support/pg/migrate/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { shopV1, shopV2 } from "#test/support/unit/deploy/schemas.ts"
 import { tappedSession } from "#test/support/wire-tap.ts"
@@ -134,8 +129,8 @@ export const lockTable = property.explore(lockSpace, {
 								fromEmpty
 							)
 							const sources = Arr.map(folders, (g) => reviewedSource(g, kept))
-							const target = (n: number): CommittedTarget =>
-								committedOf({
+							const target = (n: number): ReviewedTarget =>
+								reviewedOf({
 									snapshot: defined(folders[n - 1], "a drafted folder").snapshot,
 									folders: sources.slice(0, n)
 								})
@@ -283,7 +278,7 @@ export const uninstallLockTable = property.exhaust(finite(int(0, 3)), {
 				const g = defined(drafted, "the drafted folder")
 				const texts = { snapshot: g.snapshot, folders: [reviewedSource(g, kept)] }
 				const target = parsedTarget(texts)
-				yield* applyOnSession(m, [committedOf(texts)])
+				yield* applyOnSession(m, [reviewedOf(texts)])
 				const relations = () =>
 					substrate.admin.queryValues(
 						"SELECT count(*)::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1",
@@ -382,8 +377,8 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 				)
 				const sources = Arr.map(folders, (g) => reviewedSource(g, kept))
 				/** The target of the shop's first `n` versions. */
-				const target = (n: number): CommittedTarget =>
-					committedOf({
+				const target = (n: number): ReviewedTarget =>
+					reviewedOf({
 						snapshot: defined(folders[n - 1], "a drafted folder").snapshot,
 						folders: sources.slice(0, n)
 					})

@@ -5,7 +5,7 @@ import { array, element, type Gen, int, constant } from "@bjornpagen/testing/gen
 import { Array as Arr } from "effect"
 import {
 	beforeOf,
-	committedOf,
+	reviewedOf,
 	type ExplainedRun,
 	explainedIds,
 	type Race,
@@ -112,7 +112,7 @@ const judgeRevoke = (
 	readonly reached: ReadonlyArray<RaceFeature<Planted>>
 } => {
 	const reached: Array<RaceFeature<Planted>> = []
-	const revoked = rowsIn(committedOf(e), "Revocation").length > 0
+	const revoked = rowsIn(reviewedOf(e), "Revocation").length > 0
 	for (const id of explainedIds(e)) {
 		const observed = ranOf(e, id).observed
 		const q = requestAt(id)

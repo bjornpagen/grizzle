@@ -18,7 +18,7 @@ import { callCounting } from "@bjornpagen/testing/calls"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
-import { committedTarget, folderSource } from "#adapter/migrate/input.ts"
+import { committedTarget, folderSource, reviewedTarget } from "#adapter/migrate/input.ts"
 import { readMeta } from "#compiler/deploy/render/folder.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -43,13 +43,15 @@ const passesOf = (handed: ReturnType<typeof folders>, applies: number) =>
 		Effect.sync(() => {
 			const sources = Arr.map(handed, folderSource)
 			return Array.from({ length: applies }, () =>
-				committedTarget({
-					snapshot: defined(
-						Arr.last(shopChain).pipe(Option.getOrUndefined),
-						"the shop's last version"
-					).snapshot,
-					folders: sources
-				})
+				reviewedTarget(
+					committedTarget({
+						snapshot: defined(
+							Arr.last(shopChain).pipe(Option.getOrUndefined),
+							"the shop's last version"
+						).snapshot,
+						folders: sources
+					})
+				)
 			)
 		}),
 		passes

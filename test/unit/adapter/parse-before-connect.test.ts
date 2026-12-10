@@ -19,7 +19,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import pgDriver from "pg"
 import { applyMigrations, checkDriftOf } from "#adapter/migrate/apply.ts"
-import { type CommittedTarget, committedTarget } from "#adapter/migrate/input.ts"
+import { committedTarget, type ReviewedTarget, reviewedTarget } from "#adapter/migrate/input.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { parsedConnection } from "#test/support/pg.ts"
 import { firstShop } from "#test/unit/adapter/migrate.fixtures.ts"
@@ -42,8 +42,8 @@ const nowhere = parsedConnection(
 )
 
 /** One schema's target twice: the binding refuses the second (InputRefused repeatedSchema). */
-const repeated = (): ReadonlyArray<CommittedTarget> => {
-	const target = succeeded(committedTarget({ snapshot: firstShop, folders: [] }))
+const repeated = (): ReadonlyArray<ReviewedTarget> => {
+	const target = succeeded(reviewedTarget(committedTarget({ snapshot: firstShop, folders: [] })))
 	return [target, target]
 }
 
@@ -85,9 +85,9 @@ export const migrateAndDriftRefuseATargetTheParseRefusesBeforeTheyConnect = prop
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
 				original:
-					"\t\tconst checked = yield* Effect.fromResult(\n\t\t\tcheckTargets(input.targets, connectionInstallation(input.connection))\n\t\t)\n\t\tconst session = yield* openMigrationSession(input.connection)\n",
+					"\t\tconst checked = yield* Effect.fromResult(\n\t\t\tcheckTargets(input.targets, connectionInstallation(input.connection), bind)\n\t\t)\n\t\tconst session = yield* openMigrationSession(input.connection)\n",
 				replacement:
-					"\t\tconst session = yield* openMigrationSession(input.connection)\n\t\tconst checked = yield* Effect.fromResult(\n\t\t\tcheckTargets(input.targets, connectionInstallation(input.connection))\n\t\t)\n",
+					"\t\tconst session = yield* openMigrationSession(input.connection)\n\t\tconst checked = yield* Effect.fromResult(\n\t\t\tcheckTargets(input.targets, connectionInstallation(input.connection), bind)\n\t\t)\n",
 				why: "migrate and drift connect before they parse, so a target set the parse refuses is refused as a connection that failed, ConnectRefused."
 			}
 		]

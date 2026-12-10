@@ -107,7 +107,7 @@ const borrowWaiterOf = (run: Interleaving) =>
  * the other's flight commits, so it committed second. Without such a wait each append ended apart, in the order the
  * clock gives.
  */
-const committedOf = (run: Interleaving): ReadonlyArray<Append> =>
+const reviewedOf = (run: Interleaving): ReadonlyArray<Append> =>
 	Option.match(borrowWaiterOf(run), {
 		onNone: () => Arr.filter(run.commits, isAppend),
 		onSome: (waiter) => [otherOf(waiter), waiter]
@@ -248,7 +248,7 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 					`the committed state breaks the families theorem: ${Formatter.format(read.failure)}`
 				)
 			}
-			const want = [0, ...Arr.map(committedOf(run), (w) => appends[w])]
+			const want = [0, ...Arr.map(reviewedOf(run), (w) => appends[w])]
 			const got = Arr.flatMap(read.success, (f) => (f.owner === 0 ? f.members : []))
 			if (Option.isSome(borrowWaiterOf(run))) {
 				borrowWaited = true

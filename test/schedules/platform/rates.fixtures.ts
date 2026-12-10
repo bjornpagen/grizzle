@@ -6,7 +6,7 @@ import { Array as Arr, Order } from "effect"
 import {
 	amountOf,
 	beforeOf,
-	committedOf,
+	reviewedOf,
 	type ExplainedRun,
 	type Race,
 	type RaceFeature,
@@ -175,7 +175,7 @@ const judgeRates = (
 	readonly departure: string | undefined
 	readonly reached: ReadonlyArray<RaceFeature<Planted>>
 } => {
-	const committed = committedOf(e)
+	const committed = reviewedOf(e)
 	const reached: Array<RaceFeature<Planted>> = []
 	const accepted = Arr.filter(changes, (c) => ranOf(e, c.id).observed.kind === "accepted")
 	/**

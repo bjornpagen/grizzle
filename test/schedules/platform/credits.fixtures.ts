@@ -11,7 +11,7 @@ import { Uuid } from "#compiler/public/fields.ts"
 import {
 	amountOf,
 	beforeOf,
-	committedOf,
+	reviewedOf,
 	type ExplainedRun,
 	explainedIds,
 	type Race,
@@ -272,7 +272,7 @@ const judgeCredits = (
 			}
 		}
 	}
-	const committed = committedOf(e)
+	const committed = reviewedOf(e)
 	for (const g of grantsIn(committed)) {
 		if (debitedFrom(committed, g.id) === g.amount) {
 			reached.push("planted: a grant debited to its last micro")

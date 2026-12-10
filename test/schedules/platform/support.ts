@@ -422,7 +422,7 @@ export interface ExplainedRun {
 	readonly refusals: ReadonlyMap<number, State>
 }
 
-export const committedOf = (e: ExplainedRun): State =>
+export const reviewedOf = (e: ExplainedRun): State =>
 	defined(e.states[e.states.length - 1], "the committed state")
 
 const stateBefore = (e: ExplainedRun, place: number): State =>
@@ -1663,7 +1663,7 @@ const exactRepeats = (
 	written: ReadonlySet<RelationName>
 ): Effect.Effect<string | undefined, SqlError> =>
 	Effect.gen(function* () {
-		const committed = committedOf(e)
+		const committed = reviewedOf(e)
 		const repeat = Arr.findFirst(
 			e.ran,
 			(r) =>

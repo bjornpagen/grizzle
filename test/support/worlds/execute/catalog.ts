@@ -3,7 +3,7 @@ import { mismatchFact } from "#adapter/admission/drift.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { applyOnSession, driftOnSession } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
-import { committedInput, type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
+import { reviewedInput, type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
 import {
 	type MigrationSession,
 	type InstallationSignIns,
@@ -336,7 +336,7 @@ export const runFolders = (
 			const ran = yield* Effect.result(
 				Effect.gen(function* () {
 					const target = yield* Effect.fromResult(
-						committedInput({ snapshot, folders: Arr.map(folders, folderSource) })
+						reviewedInput({ snapshot, folders: Arr.map(folders, folderSource) })
 					)
 					return yield* command(session, [target])
 				})

@@ -7,7 +7,7 @@ import { Array as Arr, Number as Num } from "effect"
 import {
 	amountOf,
 	beforeOf,
-	committedOf,
+	reviewedOf,
 	type ExplainedRun,
 	explainedIds,
 	type Race,
@@ -118,7 +118,7 @@ const judgeRefunds = (
 	readonly reached: ReadonlyArray<RaceFeature<Planted>>
 } => {
 	const reached: Array<RaceFeature<Planted>> = []
-	const committed = committedOf(e)
+	const committed = reviewedOf(e)
 	const charged = amountOf(defined(rowsIn(committed, "Invoice")[0], "the invoice"), "amount")
 	if (W.refundedIn(committed) === charged) {
 		reached.push("planted: refunds summing to the invoice exactly")

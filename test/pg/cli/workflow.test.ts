@@ -88,15 +88,27 @@ export const commandLineWorkflow = property.explore(
 				reason:
 					"A failing data step migrated into, fixed and resumed, then rows written and every table of the schema analyzed, then grizzle drift: a drift check that describes what ANALYZE writes refuses the analyzed database by 20 facts, its columns' statistics, `__live_secret` and the ledger's among them, the refusal qti-pie's COLD review met on every migrate of an analyzed populated database at its grizzle pin 26760a21 (`unexpected column statistics` on `__package_founding` and `__live_secret`)",
 				since: "2026-11-30"
+			},
+			{
+				token: ReplayToken("test/pg/cli/workflow.test.ts#commandLineWorkflow:-:5.5.6.0.1.0.1.d.c"),
+				reason:
+					"A failing data step migrated into and fixed, then version 2 generated over version 1, its added field's value a placeholder a reviewer has yet to resolve, then a table created by hand, then grizzle drift: drift must name the stray table and the pending folder, never refuse at input for the unreviewed folder's markers, which only migrate's apply needs resolved; red from 6a12e0c8, where drift took the reviewed parse",
+				since: "2026-12-10"
 			}
 		],
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/migrate/input.ts",
-				original:
-					'\t\trefusedBy({ kind: "marker", folder, file: file.name, marker: m.kind, line: m.line })\n',
-				replacement: "\t\tResult.void\n",
+				original: "\t\t...Arr.flatMap(sqlFiles, (file) => markersOf(folder, file)),\n",
+				replacement:
+					"\t\t...Arr.flatMap(sqlFiles, (file) => Arr.filter(markersOf(folder, file), () => false)),\n",
 				why: "`grizzle check` finds no unresolved marker, so check passes a committed file the model says it must refuse."
+			},
+			{
+				file: "packages/grizzle/src/adapter/migrate/input.ts",
+				original: "\tResult.mapError(formedTarget(committedTarget(target)), (faults) =>\n",
+				replacement: "\tResult.mapError(reviewedTarget(committedTarget(target)), (faults) =>\n",
+				why: "`grizzle drift` reads the committed files' review as well as their form, so it refuses at input a folder not yet applied whose placeholders a reviewer has yet to resolve, where the model says drift names the pending folder and the stray table."
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",

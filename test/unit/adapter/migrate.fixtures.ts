@@ -17,7 +17,7 @@ import {
 	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, pipe, String as Str } from "effect"
-import type { FolderTexts, ParsedTarget } from "#adapter/migrate/input.ts"
+import type { FolderTexts, ParsedFolder } from "#adapter/migrate/input.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type {
@@ -1277,10 +1277,7 @@ export const reviewedSource = (folder: MigrationFolder): FolderTexts => source(f
 export type FolderRecord = Omit<CompleteFolder, "kind">
 
 /** The ledger's record of a parsed folder's first `files` files and its folder's row (FolderRecord). */
-export const recordedOf = (
-	folder: ParsedTarget["folders"][number],
-	files: number
-): FolderRecord => ({
+export const recordedOf = (folder: ParsedFolder, files: number): FolderRecord => ({
 	folder: folder.name,
 	ordinal: folder.ordinal,
 	source: metaSource(folder.meta),

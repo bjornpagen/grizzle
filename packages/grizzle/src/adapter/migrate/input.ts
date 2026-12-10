@@ -3,9 +3,11 @@ import { Array as Arr, Brand, Record as Rec, Result, String as Str } from "effec
 import { toResult } from "#adapter/engine.ts"
 import {
 	type FileFault,
+	type FormFault,
 	InputRefused,
 	type MetaFault,
 	type MigrateError,
+	type ReviewFault,
 	stopped
 } from "#adapter/migrate/errors.ts"
 import type { MigrationText } from "#adapter/wire/batch.ts"
@@ -50,7 +52,10 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  * is the SHA-256 of the text it ran.
  *
  * Each declared schema's snapshot and folders are parsed once, offline, before anything connects (committedTarget),
- * every fault of every folder found at once, which `grizzle check` reports and `grizzle migrate` refuses alike:
+ * every fault of every folder found at once, which `grizzle check` reports and `grizzle migrate` refuses alike. The
+ * parse proves two things apart (CommittedParse): the files' form, which every command that reads them as a target
+ * needs (CommittedTarget, which `grizzle drift` reads), and their review, which only applying them needs
+ * (ReviewedTarget, which `grizzle migrate` applies):
  *
  * - each folder is named `<ordinal>_<words>` (render/folder.ts parseFolderName), names are distinct, and its meta.json reads as
  *   this schema's (readMeta); its files are `NN-<words>.sql`, one per ordinal, applied in ordinal
@@ -62,9 +67,12 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  *   or opens a transaction itself would break;
  * - each statement's variables are read (compiler/deploy/render/variables.ts variablesOf), and one whose name no
  *   installation fills is refused;
- * - each marker a reviewer has left to resolve is refused, and so is a no-transaction marker below a file's first line;
+ * - a no-transaction marker below a file's first line is refused;
  * - each file's standing against its folder's meta.json is read (recordedStanding), and a file that cannot run as
- *   written is refused, as is each loss of stored data a drafted folder leaves undecided (lossDecisions).
+ *   written is refused;
+ * - review: each marker a reviewer has left to resolve, and each loss of stored data a drafted folder leaves undecided
+ *   (lossDecisions), is refused to migrate alone. Neither is a fault of the files' form: generate leaves both for a
+ *   reviewer, and a folder holding them is still one `grizzle drift` reads, pending until it is reviewed and applied.
  *
  * Binding the parsed target to a connection only fills each variable with what its installation names it
  * (filledTarget), its one refusal a role its role space names past PostgreSQL's longest identifier: what is sent is the
@@ -155,16 +163,17 @@ export interface FolderOf<S> {
 	readonly files: ReadonlyArray<FileOf<S>>
 }
 
-/** A committed file filled under an installation's names. */
+/** A reviewed committed file filled under an installation's names, its statements what migrate sends. */
 export type ParsedFile = FileOf<MigrationText>
 export type ParsedFolder = FolderOf<MigrationText>
 
 /**
- * One schema's committed installation as its one offline parse proved it (committedTarget): its snapshot and every
- * folder, in ordinal order, which is the chain's order, each file's statements read for their variables, its digest, its
- * ordinal and its standing, with no fault of any. `grizzle check` reports that parse's faults, and `grizzle migrate`
- * and `grizzle drift` take only this, which binding to a connection fills (filledTarget): no command parses a committed
- * file twice, and none reaches a connection with a file the check would refuse.
+ * One schema's committed installation as its one offline parse proved its form (committedTarget): its snapshot and
+ * every folder, in ordinal order, which is the chain's order, each file's statements read for their variables, its
+ * digest, its ordinal and its standing, with no fault of its form. `grizzle check` reports that parse's faults, form and
+ * review; `grizzle drift` takes only this, and `grizzle migrate` only this reviewed (ReviewedTarget), which binding to a
+ * connection fills (filledTarget): no command parses a committed file twice, and none reaches a connection with a file
+ * it reads that the check would refuse.
  */
 export type CommittedTarget = {
 	readonly schema: string
@@ -175,12 +184,26 @@ export type CommittedTarget = {
 /** The one door of CommittedTarget: committedTarget's parse. */
 const committed = Brand.nominal<CommittedTarget>()
 
-/** A committed installation filled under the names of the installation it binds to (filledTarget). */
-export interface ParsedTarget {
+/**
+ * A committed installation whose parse also proved it reviewed (committedTarget's `reviewed` arm): no marker left to
+ * resolve and no loss left undecided in any folder. Only this is applied (`grizzle migrate`, apply.ts applyMigrations
+ * and applyOnSession), and only this is filled into the statements migrate sends (filledTarget).
+ */
+export type ReviewedTarget = CommittedTarget & Brand.Brand<"ReviewedTarget">
+
+/** The one door of ReviewedTarget: committedTarget, over the same parse that proved its form. */
+const passedReview = Brand.nominal<ReviewedTarget>()
+
+/**
+ * A committed installation filled under the names of the installation it binds to, its statements held as `S`: a
+ * reviewed one's as the MigrationText migrate sends (filledTarget), any committed one's as text drift reads to name
+ * what a statement defines and never sends (boundTarget).
+ */
+export interface ParsedTarget<S> {
 	readonly schema: string
 	readonly snapshot: DeploySnapshot
 	/** In ordinal order, which is the chain's order. */
-	readonly folders: ReadonlyArray<ParsedFolder>
+	readonly folders: ReadonlyArray<FolderOf<S>>
 }
 
 /** The ASCII upper-cased text of the token at `at` of `tokens` when it is a word, or undefined past them or for another. */
@@ -287,11 +310,11 @@ export const ownMeta = (
 export const targetSchema = (target: MigrationTarget): string =>
 	levelsRoot(target.snapshot.levels).schema
 
-/** A piece of a committed folder's parse, or every fault it has. */
-type Parsed<A> = Result.Result<A, Arr.NonEmptyReadonlyArray<FileFault>>
+/** A piece of a committed folder's form, or every fault of its form it has. */
+type Parsed<A> = Result.Result<A, Arr.NonEmptyReadonlyArray<FormFault>>
 
 /** Every fault of `pieces`. */
-const faultsOf = (pieces: Iterable<Parsed<unknown>>): ReadonlyArray<FileFault> =>
+const faultsOf = (pieces: Iterable<Parsed<unknown>>): ReadonlyArray<FormFault> =>
 	Arr.flatten(Arr.getFailures(pieces))
 
 /** Every value of `pieces`, or every fault among them: a fault of any is refused with the faults of all. */
@@ -309,7 +332,7 @@ const allOf = <P extends Readonly<Record<string, Parsed<unknown>>>>(pieces: P) =
 	})
 
 /** `fault` refused alone. */
-const refusedBy = (fault: FileFault): Parsed<never> => Result.fail(Arr.of(fault))
+const refusedBy = (fault: FormFault): Parsed<never> => Result.fail(Arr.of(fault))
 
 /** A file's statement read for its variables (variablesOf), refused where it controls the transaction or names a
  * variable no installation fills, with each of the two faults it has. */
@@ -336,19 +359,16 @@ const statementOf = (
 }
 
 /**
- * A file's statements read for their variables, each refused at once (statementOf), and its lines: each marker a
- * reviewer has left to resolve, and a no-transaction marker below its first line, where it means nothing.
+ * A file's statements read for their variables, each refused at once (statementOf), and its lines: a no-transaction
+ * marker below its first line, where it means nothing.
  */
 const statementsOf = (
 	folder: string,
 	file: SourceFile
 ): Parsed<ReadonlyArray<VariableStatement>> => {
-	const view = new ChunkView(file.text)
-	const lines: Array<Parsed<void>> = Arr.map(findMarkers(view), (m) =>
-		refusedBy({ kind: "marker", folder, file: file.name, marker: m.kind, line: m.line })
-	)
+	const lines: Array<Parsed<void>> = []
 	let line = 0
-	for (const written of textLines(view)) {
+	for (const written of textLines(new ChunkView(file.text))) {
 		line += 1
 		if (line > 1 && Str.trim(written) === noTransactionMarker) {
 			lines.push(refusedBy({ kind: "misplacedNoTransaction", folder, file: file.name, line }))
@@ -379,39 +399,75 @@ const standingOf = (folder: string, file: SourceFile, meta: ReadMeta): Parsed<Re
 		: refusedBy({ ...standing.error, folder, file: file.name })
 }
 
-/** Each loss a drafted folder's record holds that its files leave undecided, refused (lossDecisions); a custom
- * migration drafts nothing, so it records no decisions. */
+/** Each marker a reviewer has left to resolve in a file. */
+const markersOf = (folder: string, file: SourceFile): ReadonlyArray<ReviewFault> =>
+	Arr.map(findMarkers(new ChunkView(file.text)), (m): ReviewFault => ({
+		kind: "marker",
+		folder,
+		file: file.name,
+		marker: m.kind,
+		line: m.line
+	}))
+
+/** Each loss a drafted folder's record holds that its files leave undecided (lossDecisions); a custom migration
+ * drafts nothing, so it records no decisions. */
 const lossesOf = (
 	folder: string,
 	meta: ReadMeta,
 	files: ReadonlyArray<SourceFile>
-): Parsed<ReadonlyArray<void>> =>
-	gathered(
-		meta.kind === "drafted"
-			? Arr.flatMap(lossDecisions(meta.record, files), (d): ReadonlyArray<Parsed<void>> =>
-					d.kind === "unresolved"
-						? [refusedBy({ kind: "loss", folder, file: d.file, loses: lossText(d.loss.loses) })]
-						: []
-				)
-			: []
-	)
+): ReadonlyArray<ReviewFault> =>
+	meta.kind === "drafted"
+		? Arr.flatMap(lossDecisions(meta.record, files), (d): ReadonlyArray<ReviewFault> =>
+				d.kind === "unresolved"
+					? [{ kind: "loss", folder, file: d.file, loses: lossText(d.loss.loses) }]
+					: []
+			)
+		: []
 
 /**
- * One folder of a schema `owner` parsed, offline, with every fault it has: its name (parseFolderName), given once
- * (`repeated` says it was given before); its meta.json this schema's (ownMeta); its files named once, meta.json not
- * among them, and in ordinal order (orderFolderFiles); each file's statements and lines (statementsOf); and, where its
- * meta.json is this schema's, each file's standing against it (standingOf) and each loss it leaves undecided
- * (lossesOf).
+ * Committed folders parsed, offline, a folder or all of a schema's: their form, every fault that keeps any command from
+ * reading them as a target, and apart from it the faults of their review, each marker a reviewer has left to resolve
+ * and each loss a drafted folder leaves undecided, which keep only migrate from applying them.
+ */
+export interface FoldersParse<A> {
+	readonly form: Parsed<A>
+	readonly review: ReadonlyArray<ReviewFault>
+}
+
+/**
+ * One schema's committed installation parsed, offline (committedTarget), in the one of its three states it is:
+ * reviewed, the target migrate applies; unreviewed, a target drift reads whose review still holds faults; or
+ * malformed, no target, with every fault of its form and those of its review, which `grizzle check` reports.
+ */
+export type CommittedParse =
+	| { readonly kind: "reviewed"; readonly target: ReviewedTarget }
+	| {
+			readonly kind: "unreviewed"
+			readonly target: CommittedTarget
+			readonly review: Arr.NonEmptyReadonlyArray<ReviewFault>
+	  }
+	| {
+			readonly kind: "malformed"
+			readonly form: Arr.NonEmptyReadonlyArray<FormFault>
+			readonly review: ReadonlyArray<ReviewFault>
+	  }
+
+/**
+ * One folder of a schema `owner` parsed, offline, with every fault it has. Its form: its name (parseFolderName),
+ * given once (`repeated` says it was given before); its meta.json this schema's (ownMeta); its files named once,
+ * meta.json not among them, and in ordinal order (orderFolderFiles); each file's statements and lines (statementsOf);
+ * and, where its meta.json is this schema's, each file's standing against it (standingOf). Its review: each file's
+ * markers (markersOf) and, where its meta.json is this schema's, each loss it leaves undecided (lossesOf).
  */
 const committedFolder = (
 	owner: MetaOwner,
 	source: FolderSource,
 	repeated: boolean
-): Parsed<FolderOf<VariableStatement>> => {
+): FoldersParse<FolderOf<VariableStatement>> => {
 	const folder = source.name
 	const parsedName = parseFolderName(folder)
 	const meta = Result.mapError(ownMeta(source.meta, owner), (fault) =>
-		Arr.of<FileFault>({ ...fault, folder, schemaName: owner.schemaName })
+		Arr.of<FormFault>({ ...fault, folder, schemaName: owner.schemaName })
 	)
 	const fileNames = new Set(Arr.map(source.files, (f) => f.name))
 	/** The folder's SQL files: meta.json among them is a fault of its own, never read as SQL. */
@@ -423,7 +479,11 @@ const committedFolder = (
 		standing: Result.flatMap(meta, (m) => standingOf(folder, file, m))
 	}))
 	const ordered = orderFolderFiles(reads)
-	return Result.flatMap(
+	const review = [
+		...Arr.flatMap(sqlFiles, (file) => markersOf(folder, file)),
+		...Result.match(meta, { onFailure: () => [], onSuccess: (m) => lossesOf(folder, m, sqlFiles) })
+	]
+	const form = Result.flatMap(
 		allOf({
 			name:
 				parsedName === undefined
@@ -441,13 +501,7 @@ const committedFolder = (
 				? Result.succeed(ordered.value)
 				: refusedBy({ kind: "fileNames", folder, error: ordered.error }),
 			recorded: Result.flatMap(meta, (m) =>
-				Result.map(
-					allOf({
-						standings: gathered(Arr.map(reads, (r) => r.standing)),
-						losses: lossesOf(folder, m, sqlFiles)
-					}),
-					() => m
-				)
+				Result.map(gathered(Arr.map(reads, (r) => r.standing)), () => m)
 			),
 			statements: gathered(Arr.map(reads, (r) => r.statements))
 		}),
@@ -477,61 +531,128 @@ const committedFolder = (
 				})
 			)
 	)
+	return { form, review }
 }
 
 /**
  * A schema's committed folders, as the command line read them, parsed once, offline, under the schema `owner` their
- * meta.json must be the meta of, in ordinal order, which is the chain's order: each folder as committedFolder parses it, or
- * every fault of every folder. It is the one parse of committed files, which `grizzle check` reports every fault of
- * (cli/files-check.ts) and committedTarget proves a target by.
+ * meta.json must be the meta of, in ordinal order, which is the chain's order: each folder as committedFolder parses
+ * it, its form every folder's or every fault of every folder's form, its review every folder's. It is the one parse of
+ * committed files, which `grizzle check` reports every fault of (cli/files-check.ts) and committedTarget proves a
+ * target by.
  */
 export const committedFolders = (
 	owner: MetaOwner,
 	sources: ReadonlyArray<FolderSource>
-): Parsed<ReadonlyArray<FolderOf<VariableStatement>>> => {
+): FoldersParse<ReadonlyArray<FolderOf<VariableStatement>>> => {
 	const seen = new Set<string>()
-	const folders: Array<Parsed<FolderOf<VariableStatement>>> = []
+	const folders: Array<FoldersParse<FolderOf<VariableStatement>>> = []
 	for (const source of sources) {
 		folders.push(committedFolder(owner, source, seen.has(source.name)))
 		seen.add(source.name)
 	}
-	return Result.map(gathered(folders), (parsed) =>
-		[...parsed].sort((a, b) => compareOrdinals(a.ordinal, b.ordinal))
-	)
+	return {
+		form: Result.map(gathered(Arr.map(folders, (f) => f.form)), (parsed) =>
+			[...parsed].sort((a, b) => compareOrdinals(a.ordinal, b.ordinal))
+		),
+		review: Arr.flatMap(folders, (f) => f.review)
+	}
 }
+
+/** Every fault a parse of folders found, of their form and of their review: what `grizzle check` reports. */
+export const foldersFaults = (parsed: FoldersParse<unknown>): ReadonlyArray<FileFault> => [
+	...faultsOf([parsed.form]),
+	...parsed.review
+]
 
 /**
- * One schema's snapshot and folders parsed, offline (committedFolders, under the schema its snapshot's root declares):
- * its CommittedTarget, the one door of one, or every fault of its folders, which `grizzle check` reports.
+ * One schema's snapshot and folders parsed, offline (committedFolders, under the schema its snapshot's root declares),
+ * in its state (CommittedParse): the one door of CommittedTarget and of ReviewedTarget, the latter minted only where the
+ * same parse proved the form and found no fault of the review.
  */
-export const committedTarget = (
-	target: MigrationTarget
-): Result.Result<CommittedTarget, Arr.NonEmptyReadonlyArray<FileFault>> => {
+export const committedTarget = (target: MigrationTarget): CommittedParse => {
 	const schema = targetSchema(target)
 	const owner: MetaOwner = { schemaName: levelsRoot(target.snapshot.levels).name, schema }
-	return Result.map(committedFolders(owner, target.folders), (folders) =>
-		committed({ schema, snapshot: target.snapshot, folders })
-	)
+	const parsed = committedFolders(owner, target.folders)
+	return Result.match(parsed.form, {
+		onFailure: (form): CommittedParse => ({ kind: "malformed", form, review: parsed.review }),
+		onSuccess: (folders): CommittedParse => {
+			const proved = committed({ schema, snapshot: target.snapshot, folders })
+			return Arr.match(parsed.review, {
+				onEmpty: (): CommittedParse => ({ kind: "reviewed", target: passedReview(proved) }),
+				onNonEmpty: (review): CommittedParse => ({ kind: "unreviewed", target: proved, review })
+			})
+		}
+	})
 }
 
-/** A schema's committed target (committedTarget), or its faults refused as the input `grizzle migrate` is given:
- * what a caller that hands migrate its own texts parses them by. */
+/** Every fault a parse found, of its form and of its review: what `grizzle check` reports. */
+export const parseFaults = (parsed: CommittedParse): ReadonlyArray<FileFault> => {
+	switch (parsed.kind) {
+		case "reviewed":
+			return []
+		case "unreviewed":
+			return parsed.review
+		case "malformed":
+			return [...parsed.form, ...parsed.review]
+	}
+}
+
+/** A parse's reviewed target, what migrate applies, or every fault of its form and its review. */
+export const reviewedTarget = (
+	parsed: CommittedParse
+): Result.Result<ReviewedTarget, Arr.NonEmptyReadonlyArray<FileFault>> => {
+	switch (parsed.kind) {
+		case "reviewed":
+			return Result.succeed(parsed.target)
+		case "unreviewed":
+			return Result.fail(parsed.review)
+		case "malformed":
+			return Result.fail(Arr.appendAll(parsed.form, parsed.review))
+	}
+}
+
+/** A parse's committed target, reviewed or not, what drift reads, or every fault of its form. */
+const formedTarget = (
+	parsed: CommittedParse
+): Result.Result<CommittedTarget, Arr.NonEmptyReadonlyArray<FormFault>> => {
+	switch (parsed.kind) {
+		case "reviewed":
+		case "unreviewed":
+			return Result.succeed(parsed.target)
+		case "malformed":
+			return Result.fail(parsed.form)
+	}
+}
+
+/** A schema's committed target (committedTarget), reviewed or not, or its form's faults refused as the input
+ * `grizzle drift` is given: what a caller that hands drift its own texts parses them by. */
 export const committedInput = (
 	target: MigrationTarget
 ): Result.Result<CommittedTarget, MigrateError<InputRefused>> =>
-	Result.mapError(committedTarget(target), (faults) =>
+	Result.mapError(formedTarget(committedTarget(target)), (faults) =>
+		stopped(new InputRefused({ schema: targetSchema(target), faults }))
+	)
+
+/** A schema's committed target reviewed (reviewedTarget), or every fault of its form and its review refused as the
+ * input `grizzle migrate` is given: what a caller that hands migrate its own texts parses them by. */
+export const reviewedInput = (
+	target: MigrationTarget
+): Result.Result<ReviewedTarget, MigrateError<InputRefused>> =>
+	Result.mapError(reviewedTarget(committedTarget(target)), (faults) =>
 		stopped(new InputRefused({ schema: targetSchema(target), faults }))
 	)
 
 /**
  * A committed target bound to the installation `installation` names: each statement's variables filled with what it
- * names them (fillStatement), the one fault binding finds, a role its role space names past PostgreSQL's longest
- * identifier, refused with every such statement.
+ * names them (fillStatement) and held as `mint` makes it, the one fault binding finds, a role its role space names past
+ * PostgreSQL's longest identifier, refused with every such statement.
  */
-export const filledTarget = (
+const filledWith = <S>(
 	target: CommittedTarget,
-	installation: InstallationNames
-): Result.Result<ParsedTarget, MigrateError<InputRefused>> => {
+	installation: InstallationNames,
+	mint: (filled: string) => S
+): Result.Result<ParsedTarget<S>, MigrateError<InputRefused>> => {
 	const folders = gathered(
 		Arr.map(target.folders, (folder) =>
 			Result.map(
@@ -542,7 +663,7 @@ export const filledTarget = (
 								Arr.map(file.statements, (statement, i) => {
 									const filled = fillStatement(statement, installation)
 									return filled.ok
-										? Result.succeed(reviewed(filled.value))
+										? Result.succeed(mint(filled.value))
 										: refusedBy({
 												kind: "variable",
 												folder: folder.name,
@@ -552,11 +673,11 @@ export const filledTarget = (
 											})
 								})
 							),
-							(statements): ParsedFile => ({ ...file, statements })
+							(statements): FileOf<S> => ({ ...file, statements })
 						)
 					)
 				),
-				(files): ParsedFolder => ({ ...folder, files })
+				(files): FolderOf<S> => ({ ...folder, files })
 			)
 		)
 	)
@@ -567,3 +688,19 @@ export const filledTarget = (
 			Result.succeed({ schema: target.schema, snapshot: target.snapshot, folders: filled })
 	})
 }
+
+/** A reviewed target bound to an installation (filledWith), its statements the MigrationText migrate sends: the one
+ * door of MigrationText, which no unreviewed statement passes. */
+export const filledTarget = (
+	target: ReviewedTarget,
+	installation: InstallationNames
+): Result.Result<ParsedTarget<MigrationText>, MigrateError<InputRefused>> =>
+	filledWith(target, installation, reviewed)
+
+/** A committed target, reviewed or not, bound to an installation (filledWith), its statements text drift reads and
+ * never sends. */
+export const boundTarget = (
+	target: CommittedTarget,
+	installation: InstallationNames
+): Result.Result<ParsedTarget<string>, MigrateError<InputRefused>> =>
+	filledWith(target, installation, (filled) => filled)

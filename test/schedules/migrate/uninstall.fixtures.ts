@@ -21,7 +21,7 @@ import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import {
 	migrationConnection,
 	openMigrator,
-	committedOf,
+	reviewedOf,
 	parsedTarget
 } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -217,7 +217,7 @@ export const uninstallRace = (decisions: ReadonlyArray<number>) =>
 			)
 		)
 		const texts = { snapshot: drafted.snapshot, folders: [drafted.folder] }
-		const target = committedOf(texts)
+		const target = reviewedOf(texts)
 		const installed: MigrationTarget = parsedTarget(texts)
 		const owner = yield* ambientOwner(ordinarySession, [root])
 		const sessions = {
@@ -343,7 +343,7 @@ export const uninstallFirstStepLost = (way: LostFeature) =>
 			)
 		)
 		const texts = { snapshot: drafted.snapshot, folders: [drafted.folder] }
-		const target = committedOf(texts)
+		const target = reviewedOf(texts)
 		const installed: MigrationTarget = parsedTarget(texts)
 		const owner = yield* ambientOwner(ordinarySession, [root])
 		const migrator = yield* openMigrator(substrate, owner.credentials)

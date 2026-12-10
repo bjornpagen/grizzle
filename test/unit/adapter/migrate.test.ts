@@ -32,7 +32,8 @@ import {
 	committedTarget,
 	filledTarget,
 	folderSource,
-	type ParsedTarget,
+	type ParsedFolder,
+	reviewedTarget,
 	transactionControl
 } from "#adapter/migrate/input.ts"
 import { planApply, runFiles } from "#adapter/migrate/plan.ts"
@@ -172,10 +173,11 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 					"a version's draft"
 				).snapshot
 				const planted = plantedFolders(handed, c.fault)
-				const parsed = committedTarget({
+				const parse = committedTarget({
 					snapshot,
 					folders: Arr.map(planted.folders, folderSource)
 				})
+				const parsed = reviewedTarget(parse)
 				/** A fault as the property names it: its kind, at its folder. */
 				type Named = { readonly kind: string; readonly folder: string }
 				const sameFault = (a: Named, b: Named) => a.kind === b.kind && a.folder === b.folder
@@ -203,6 +205,13 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 						expected,
 						"every fault planted, and each unreviewed folder's markers, at its folder, and no other"
 					)
+					if (planted.refusal === undefined) {
+						assert.equal(
+							parse.kind,
+							"unreviewed",
+							"markers alone are the review migrate refuses, never a fault of the form drift reads"
+						)
+					}
 					k.note(
 						planted.refusal === undefined ? "refused marker" : `refused ${planted.refusal.kind}`
 					)
@@ -310,10 +319,13 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				const ran = succeeded(
 					filledTarget(
 						succeeded(
-							committedTarget({
-								snapshot: defined(Arr.last(chain).pipe(Option.getOrUndefined), "a draft").snapshot,
-								folders: Arr.map(sources, folderSource)
-							})
+							reviewedTarget(
+								committedTarget({
+									snapshot: defined(Arr.last(chain).pipe(Option.getOrUndefined), "a draft")
+										.snapshot,
+									folders: Arr.map(sources, folderSource)
+								})
+							)
 						),
 						stemsInstallation
 					)
@@ -333,11 +345,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 					c.edit.kind === "a recorded folder of another target" && recordedFolders.length > 0
 						? c.edit.pick % recordedFolders.length
 						: undefined
-				const recordedAt = (
-					i: number,
-					folder: ParsedTarget["folders"][number],
-					files: number
-				): FolderRecord =>
+				const recordedAt = (i: number, folder: ParsedFolder, files: number): FolderRecord =>
 					i === moved
 						? { ...recordedOf(folder, files), target: emptyFingerprint(shop) }
 						: recordedOf(folder, files)
@@ -496,7 +504,11 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				})()
 				const parsed = succeeded(
 					filledTarget(
-						succeeded(committedTarget({ snapshot: known, folders: Arr.map(target, folderSource) })),
+						succeeded(
+							reviewedTarget(
+								committedTarget({ snapshot: known, folders: Arr.map(target, folderSource) })
+							)
+						),
 						stemsInstallation
 					)
 				)

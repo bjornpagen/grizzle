@@ -17,12 +17,7 @@ import { firstCodes } from "#test/support/compile.ts"
 import { fenceSql, prologueIn } from "#test/support/flight/model.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
-import {
-	kept,
-	openMigrator,
-	committedOf,
-	reviewedSource
-} from "#test/support/pg/migrate/support.ts"
+import { kept, openMigrator, reviewedOf, reviewedSource } from "#test/support/pg/migrate/support.ts"
 import { sealSession } from "#test/support/session-seal.ts"
 import { testSql } from "#test/support/sql.ts"
 import { freshSchema, Substrate } from "#test/support/substrate/substrate.ts"
@@ -145,7 +140,7 @@ export const runCase = (x: AdviceCase) =>
 				const m = yield* openMigrator(s, s.owner)
 				const applied = yield* Effect.result(
 					applyOnSession(m, [
-						committedOf({ snapshot: drafted.snapshot, folders: [reviewedSource(drafted, kept)] })
+						reviewedOf({ snapshot: drafted.snapshot, folders: [reviewedSource(drafted, kept)] })
 					])
 				)
 				const schemas = yield* s.admin.queryValues(

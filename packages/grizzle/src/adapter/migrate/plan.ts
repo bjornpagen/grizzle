@@ -8,6 +8,7 @@ import {
 	stopped
 } from "#adapter/migrate/errors.ts"
 import type { ParsedFile, ParsedFolder, ParsedTarget } from "#adapter/migrate/input.ts"
+import type { MigrationText } from "#adapter/wire/batch.ts"
 import type { SchemaFingerprint } from "#compiler/plan/common.ts"
 import { decideFolder, metaSource, metaTarget } from "#compiler/plan/migrate.ts"
 import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/plan/serve.ts"
@@ -64,7 +65,10 @@ const advance = (state: LedgerState, folder: ParsedFolder): LedgerState => {
 }
 
 /** The applied files of the recorded folders whose texts are no longer the ones that ran. */
-const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<AppliedEdit> => {
+const appliedEdits = (
+	target: ParsedTarget<MigrationText>,
+	state: LedgerState
+): ReadonlyArray<AppliedEdit> => {
 	/**
 	 * The edits of a recorded folder: its meta.json missing, when the directory no longer holds it; else each file row
 	 * whose file is missing or edited, and what `beyond` finds of the folder's meta.json and of its files beyond its rows.
@@ -140,10 +144,10 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
  * snapshot's fingerprint, which is what admission then requires of the ledger. Folders that end
  * elsewhere, or a ledger at a target no folder leads from, are refused the same way. A marker left to resolve or a loss
  * left undecided is no target's: the offline parse refused it in any folder before any connection (input.ts
- * committedTarget).
+ * reviewedTarget).
  */
 export const planApply = (
-	target: ParsedTarget,
+	target: ParsedTarget<MigrationText>,
 	state: LedgerState
 ): Result.Result<ApplyPlan, MigrateError<AppliedEdited | FolderRefused | SnapshotUnreached>> => {
 	const schema = target.schema

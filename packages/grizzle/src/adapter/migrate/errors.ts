@@ -716,8 +716,16 @@ export type InputFault =
 	  }
 
 /** A fault of a schema's committed files, as their offline parse finds it (input.ts committedFolders): every fault of
- * its input but a schema given twice, which only a list of targets is. */
+ * its input but a schema given twice, which only a list of targets is; a fault of their form or of their review. */
 export type FileFault = Exclude<InputFault, { readonly kind: "repeatedSchema" }>
+
+/** A fault of committed files' review: a marker a reviewer has left to resolve, or a loss a drafted folder leaves
+ * undecided. Generate leaves both for a reviewer; only migrate's apply refuses them (input.ts ReviewedTarget). */
+export type ReviewFault = Extract<FileFault, { readonly kind: "marker" | "loss" }>
+
+/** A fault of committed files' form: any fault but their review's, which keeps every command from reading them as a
+ * target (input.ts CommittedTarget). */
+export type FormFault = Exclude<FileFault, ReviewFault>
 
 /** What a statement's variable that no installation fills is, as a refusal states it (deploy/render/variables.ts). */
 export const variableFaultText = (fault: VariableFault): string => {

@@ -9,7 +9,7 @@ import {
 	checkTarget,
 	type SchemaApplyReport
 } from "#adapter/migrate/apply.ts"
-import type { CommittedTarget } from "#adapter/migrate/input.ts"
+import type { ReviewedTarget } from "#adapter/migrate/input.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -70,7 +70,7 @@ const driftSteps = driftPhases.length
  * does not hold the folder yet) or its row alone, the schema's drift check, the record of its proofs once a
  * folder applied changed what they prove, and the release of its apply lock. */
 const stepsOf = (
-	target: CommittedTarget,
+	target: ReviewedTarget,
 	report: SchemaApplyReport,
 	before: LedgerAt,
 	c: { note: (f: FlightFeature) => void }
@@ -106,7 +106,7 @@ const stepsOf = (
 export const appliedIn = (
 	tapped: Tapped,
 	m: MigrationSession,
-	target: CommittedTarget,
+	target: ReviewedTarget,
 	before: LedgerAt,
 	c: { note: (f: FlightFeature) => void }
 ) =>
@@ -130,7 +130,7 @@ export const appliedIn = (
 
 /** The drift check of `target`'s snapshot alone: its catalog reads, then its transaction's two round trips, framed by
  * its BEGIN and ROLLBACK, ending idle, the server refusing none of its statements. */
-export const admittedAlone = (tapped: Tapped, m: MigrationSession, target: CommittedTarget) =>
+export const admittedAlone = (tapped: Tapped, m: MigrationSession, target: ReviewedTarget) =>
 	Effect.gen(function* () {
 		const checked = succeeded(checkTarget(target, m.installation))
 		const mark = tapped.mark()

@@ -1,9 +1,12 @@
 import { Array as Arr, Effect, type FileSystem, Path, Result, String as Str } from "effect"
 import { type FileFault, inputFaultText, variableFaultText } from "#adapter/migrate/errors.ts"
 import {
-	type CommittedTarget,
 	committedFolders,
 	committedTarget,
+	foldersFaults,
+	parseFaults,
+	type ReviewedTarget,
+	reviewedTarget,
 	type MigrationTarget
 } from "#adapter/migrate/input.ts"
 import {
@@ -216,7 +219,7 @@ export const checkCommitted = Effect.fn("checkCommitted")(function* (
 		{ schemaName: schema.root, schema: schema.ident },
 		read.success.folders
 	)
-	return yield* checkTree(schema, read.success, committed, faultsOf(parsed), cwd)
+	return yield* checkTree(schema, read.success, committed, foldersFaults(parsed), cwd)
 })
 
 /** The path of `parts` under `schema`'s directory, relative to `cwd`, as a finding names it. */
@@ -224,12 +227,6 @@ const pathIn =
 	(paths: Path.Path, cwd: string, schema: Installation) =>
 	(...parts: ReadonlyArray<string>): string =>
 		paths.relative(cwd, Arr.join([schema.directory, ...parts], "/"))
-
-/** The faults the offline parse of a schema's folders found (adapter/migrate/input.ts committedFolders): none where it
- * proved them. */
-const faultsOf = (
-	parsed: Result.Result<unknown, ReadonlyArray<FileFault>>
-): ReadonlyArray<FileFault> => (Result.isFailure(parsed) ? parsed.failure : [])
 
 /**
  * One schema's tree checked, its snapshot as `committed` read it and its folders as their one offline parse found them
@@ -532,16 +529,16 @@ const packFaultText = (fault: PackFault): string => {
 /**
  * The committed installations' files as `grizzle migrate` checks them before it connects, in the directory's order,
  * compiling nothing (checkTree, each literal pack held to the digest and the rows it states): each installation's
- * target as the one offline parse of its files proved it (adapter/migrate/input.ts committedTarget), which migrate
- * applies, or every finding `grizzle check` finds of the files themselves, since migrate applies the committed files as
- * they are, each tree read once (committed.ts committedInstallations) and parsed once: a fault of that parse is a
- * finding of its own (faultFinding), so a target is refused exactly where its findings are.
+ * target as the one offline parse of its files proved it, form and review (adapter/migrate/input.ts reviewedTarget),
+ * which migrate applies, or every finding `grizzle check` finds of the files themselves, since migrate applies the
+ * committed files as they are, each tree read once (committed.ts committedInstallations) and parsed once: a fault of
+ * that parse is a finding of its own (faultFinding), so a target is refused exactly where its findings are.
  */
 export const checkFiles = (
 	installations: ReadonlyArray<CommittedInstallation>,
 	cwd: string
 ): Effect.Effect<
-	ReadonlyArray<Result.Result<CommittedTarget, Arr.NonEmptyReadonlyArray<CheckFinding>>>,
+	ReadonlyArray<Result.Result<ReviewedTarget, Arr.NonEmptyReadonlyArray<CheckFinding>>>,
 	never,
 	Path.Path
 > =>
@@ -551,12 +548,13 @@ export const checkFiles = (
 			const { installation, tree, committed } = read
 			const paths = yield* Path.Path
 			const path = pathIn(paths, cwd, installation)
-			const target = committedTarget(targetOf(read))
+			const parsed = committedTarget(targetOf(read))
+			const target = reviewedTarget(parsed)
 			const checked = yield* checkTree(
 				installation,
 				tree,
 				Result.succeed(committed),
-				faultsOf(target),
+				parseFaults(parsed),
 				cwd
 			)
 			return Arr.match(
