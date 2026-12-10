@@ -301,11 +301,16 @@ export type WritableNameOf<Base extends AnySchema> = WritableKeys<WholeEntriesOf
 /**
  * The writes of a role over Base that writes every whole entry it may as the base declares its relation
  * (wholeWritesOf): each closed one by `insert`, its facts inserted and never changed or deleted, and each open one,
- * declared mutable inside a unit, by `write`, the two together WritableNameOf<Base>.
+ * declared mutable inside a unit, by `write`, the two together WritableNameOf<Base>. Where Base declares a relation
+ * mutable by a name known only at run time (public/dynamic.ts), which of its relations is open is the run time's to
+ * say, so every writable name's write is either mode (WriteMode), the one the run time gives it.
  */
-export type WholeWritesOf<Base extends AnySchema> = {
-	readonly [K in Exclude<WritableNameOf<Base>, MutableNameOf<Base>>]: "insert"
-} & { readonly [K in Extract<WritableNameOf<Base>, MutableNameOf<Base>>]: "write" }
+export type WholeWritesOf<Base extends AnySchema> =
+	string extends MutableNameOf<Base>
+		? { readonly [K in WritableNameOf<Base>]: WriteMode }
+		: {
+				readonly [K in Exclude<WritableNameOf<Base>, MutableNameOf<Base>>]: "insert"
+			} & { readonly [K in Extract<WritableNameOf<Base>, MutableNameOf<Base>>]: "write" }
 
 /**
  * The highest level of a role's base it holds whole, every relation of that level and of every level below it under its

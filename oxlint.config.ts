@@ -27,6 +27,7 @@ const DICTIONARY_MINTS = [
 	"test/unit/core/refusal-texts.dictionary.ts",
 	"test/unit/docs/error-reasons.dictionary.ts",
 	"test/types/schema/variant-subset.dictionary.ts",
+	"test/types/schema/whole-writes.dictionary.ts",
 	"test/pg/served/absent-claims.dictionary.ts",
 	"test/pg/served/sealed-claims.dictionary.ts",
 	"test/pg/lower-conservative/vocabulary.dictionary.ts",

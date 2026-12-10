@@ -46,13 +46,7 @@ import type {
 	Query
 } from "#compiler/types/query/query.ts"
 import type { Fact, Relation } from "#compiler/types/schema/relation.ts"
-import type {
-	Fin,
-	Mirrors,
-	OrderedFamily,
-	Side,
-	Statement
-} from "#compiler/types/schema/statements.ts"
+import type { Fin, Mirrors, OrderedFamily, Side } from "#compiler/types/schema/statements.ts"
 
 /**
  * Whether a head carrier is one head literal's, which its records store nowhere, their read writing it again; head
@@ -235,8 +229,10 @@ export type AnyRecords = Records<
 /**
  * The records of a generated schema (public/dynamic.ts records), their stem known only at run time:
  * what their types keep of them is what any records hold, every relation one of any name, fields and key
- * (RecordsRelation) and every law a statement, so a level lists them as it lists the dynamic door's relations and no
- * typed query reads their fields. Their rows are unknown, as a query known only at run time states none.
+ * (RecordsRelation), and every law one records(...) states (program/records.ts), an array's ordered family or a
+ * single's mirror of its parent (DeliveryLaw), so a level lists them as it lists the dynamic door's relations, no typed
+ * query reads their fields, and no law of theirs declares a relation mutable. Their rows are unknown, as a query known
+ * only at run time states none.
  */
 export type GeneratedRecords = Records<
 	string,
@@ -246,7 +242,8 @@ export type GeneratedRecords = Records<
 	RecordOwner,
 	ReadonlyArray<string>,
 	RecordsRelation,
-	Statement,
+	| OrderedFamily<Side<RecordsRelation>, Fin<RecordsRelation, string>>
+	| Mirrors<Side<RecordsRelation>, Side<RecordsRelation>>,
 	RecordsRelation
 >
 
