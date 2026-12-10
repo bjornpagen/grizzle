@@ -1,0 +1,142 @@
+{
+	"slice": "bnd-codec-live",
+	"status": "stop",
+	"usd": 2.06,
+	"findings": [
+		{
+			"n": 1,
+			"title": "Untyped reflection over decoded rows breaks key identity and row equality (Numeric, Money, bits, Option, records)",
+			"location": "packages/engine/src/live/key.ts :: formOf, pushForm, sameValue",
+			"verdict": "DISPROVED",
+			"disposition": "Drop",
+			"evidence": "At origin/main 7f53010b8: scalar/values/decimal.ts::Numeric holds public enumerable `parts` and `text` (its one form, trim_scale) beside a private #minted brand; scalar/values/money.ts::Money holds public `minorUnits: bigint`. Object.keys reads them, so equal values give equal forms. Every value KeyedList/diffList compare is built by one decoder (live/wire.ts decodeScalar, in client/call.ts framesOf); bits decode from the server's encode, which writes spec.handles order (carrierWire.bits.encode filter), so iteration order is canonical; handlesOf (caller-order parse) feeds the server's parseInput only and never reaches formOf/sameValue (grep: formOf/sameValue used only in live/keyed.ts and live/fold.ts). Variant/range records are built in declared order by their decoders. The bytes base64 form is client-side, where no digest exists."
+		},
+		{
+			"n": 2,
+			"title": "One is+encode pair serves trusted server output and untrusted caller input: caller values crash with defect or silently lose bits handles; trusted rows re-parse",
+			"location": "packages/engine/src/live/wire.ts :: CarrierWire, encodeAt, givenAt, variantWire, carrierWire.bits; packages/engine/src/live/codec.ts :: hostDoor.column",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"evidence": "At origin/main 7f53010b8: live/wire.ts::givenAt calls row.is then row.encode. variantWire.is accepts any plain record with a string tag; variantWire.encode calls heldArm, which defect()s on an unknown tag, and encodeScalar on each field, which defect()s on a wrong host type (encodeAt). carrierWire.bits.is accepts any Set of strings and encode is `spec.handles.filter((h) => value.has(h))`, so a handle outside the roster is dropped silently and the server never sees it. hostDoor.column (live/codec.ts) is not wrapped in givenRead, so a throw (defect, or toBase64 on a detached Uint8Array; checkBytes in scalar/values/bytes.ts does test `buffer.detached`, wire bytes.is does not) escapes encodeInput, whose doc says 'A value the caller gives is never asserted' and 'a value whose reading throws refused json'. On the trusted side encodeAt runs the same is() on every server row: dateWire.is = isCalendarDate, inet/cidr is = isInetText/isCidrText, bits is = [...value].every(isString). Sub-claims not proved: NaN for int4 becomes JSON null, which the server parse refuses (no corruption); early client refusal of malformed date/inet text is harmless.",
+			"files": ["packages/engine/src/live/wire.ts", "packages/engine/src/live/codec.ts"],
+			"fix": "Split CarrierWire's caller path from its server path: each carrier gets one total `given: (value: unknown, spec) => Result<WireJson, WireFaultKind>` (variant recursing through given and refusing an unknown tag as handle and wrong members as members, bits refusing a handle outside the roster as handle, bytes refusing a detached buffer), and the trusted `encode` takes its typed host value with no `is` re-check; deletes encodeAt's is()/defect pair and givenAt's is-then-encode composition."
+		},
+		{
+			"n": 3,
+			"title": "Three PostgreSQL output conventions share OutputText, so detailValue mis-decodes or crashes on bytes, money and inet keys",
+			"location": "packages/engine/src/codec/read.ts :: detailValue; packages/engine/src/codec/row.ts :: returnedValue; packages/engine/src/codec/bits.ts :: fromText",
+			"verdict": "DISPROVED",
+			"disposition": "Drop",
+			"evidence": "At origin/main 7f53010b8: the DETAIL detailValue reads is grizzle's own, not PostgreSQL's key report: write/refusal.ts::lawKeyDetail/valueText builds `k[relation,[fields],[texts]]` with each value cast by codec/scalar.ts::resultTextCasts (money through numeric, inet/cidr ::text = network_show), the delivered convention scalarReader reads; its one difference, sha256 (valueText casts the `wire` step to text, giving byteaout hex), is exactly detailValue's sha256FromText arm. A key over bytes is refused (runtime/write/outcome.ts witnessDecoder: 'ownership refuses a key over a set or bytes'). ir/scalar.ts::DomainType<C> carries its base's carrier and DomainBase excludes bytes, so row.ts returnedValue's `type.carrier` is right. codec/bits.ts::fromText has no production caller at all (see finding 12)."
+		},
+		{
+			"n": 4,
+			"title": "openPayload treats an authenticated batch inconsistently: bad UTF-8 is a defect, bad grammar is silently dropped like spoofed noise",
+			"location": "packages/engine/src/live/notify.ts :: openPayload, batchNotifications, LiveTextRefused; packages/grizzle/src/adapter/live/listen.ts :: notified",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"evidence": "At origin/main 7f53010b8: notify.ts::openPayload returns refused(...) when base64 or GCM fails, defect()s when the opened bytes are no UTF-8 ('only a holder of the secret seals one ... one that is no UTF-8 is a defect'), and returns batchNotifications' Result.err(LiveTextRefused) when an opened, authenticated batch parts from the grammar. adapter/live/listen.ts notified: `if (!opened.ok) return`, so an authenticated batch the leader sealed but that fails parseNotification is dropped exactly like a third party's NOTIFY, losing its invalidations with no signal. Not proved: the claim that the other parsers' shared LiveTextRefused record harms a caller (each is handled at its own call site).",
+			"files": [
+				"packages/engine/src/live/notify.ts",
+				"packages/grizzle/src/adapter/live/listen.ts"
+			],
+			"fix": "openPayload's error is only 'not sealed under the secret' (a unit refusal, expected noise on a shared channel); an opened batch is grizzle's own text, so its grammar failure is a defect as its UTF-8 failure already is, deleting the post-authentication Result.err arm and the LiveTextRefused prose from that path."
+		},
+		{
+			"n": 5,
+			"title": "RouteKey.value carries no NUL/canonical proof; pgoutput text vs canonical key text; duplicated identifier and count grammars",
+			"location": "packages/engine/src/live/notify.ts :: RouteKey, parseWalPosition, isInstalledIdentifier; packages/engine/src/live/replication.ts :: isCount",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"evidence": "Main claims DISPROVED at origin/main 7f53010b8: no PostgreSQL text holds NUL or a lone surrogate (notify.ts header states it); ir/scalar.ts::routable admits only the carriers whose `::text` equals the codec's canonical text (int2/4/8, bool, uuid, text, code, range4/8), and logical/routes.ts reads it, so numeric/float/money/bits/sha256/vector never route by value. PROVED residue: one grammar, the canonical decimal natural (digits, no leading zero), is written three times: notify.ts::parseWalPosition's loop, replication.ts::isCount, and core/canonical.ts::isCanonicalInteger (signed variant).",
+			"files": [
+				"packages/engine/src/live/notify.ts",
+				"packages/engine/src/live/replication.ts",
+				"packages/engine/src/core/canonical.ts"
+			],
+			"fix": "One owner of the canonical decimal integer text (core/canonical.ts, a natural reader returning the bigint or a refusal), read by parseWalPosition and parseSenderDeadline/parseSnapshot; deletes notify.ts's digit loop and replication.ts::isCount."
+		},
+		{
+			"n": 6,
+			"title": "Multi-pass decoding, re-hashing and re-encoding across delivery, read and recordset",
+			"location": "packages/engine/src/codec/read.ts :: cellTextByCarrier, textReaderOf; packages/engine/src/codec/recordset.ts :: normalArray, memberArray, ArrayForm",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"evidence": "Narrow PROVED at origin/main 7f53010b8: codec/read.ts::cellTextByCarrier is typed over every TextCarrier, so it holds `variant: itself`, an entry textReaderOf never reads (it overrides variant with canonicalText(spec, convert(cell))); codec/recordset.ts::normalArray takes the shared ArrayForm and defect()s on `column.form.kind === \"binary\"` ('No parameter is of bytes'), a case its type admits. Not proved: re-hashing bytes (each adapter caller, adapter/reader/execution.ts, takes one of convert/cellText/keyText per column, and a bytes key is refused, so keyText on bytes is unreached); parameterNormalizer's `rows` is read (adapter/reader/relations.ts:182); begunRows' re-scan unmeasured.",
+			"files": ["packages/engine/src/codec/read.ts", "packages/engine/src/codec/recordset.ts"],
+			"fix": "Key cellTextByCarrier by the text carriers whose cell text is not derived from their value (variant excluded from its domain), and give relation-parameter columns a form type with no binary arm (members keep written|binary), deleting the dead variant entry and normalArray's bytes defect."
+		},
+		{
+			"n": 7,
+			"title": "Two scalar-spec stacks (WireScalar vs CarrierSpec) drift: a subset closed id's wire schema and parse admit its whole roster",
+			"location": "packages/engine/src/live/member.ts :: wireScalarOf; packages/engine/src/codec/scalar.ts :: carrierSpecOf",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"evidence": "At origin/main 7f53010b8: codec/scalar.ts::carrierSpecOf gives code `only: subsetHandlesOf(type)` (ir/scalar.ts::onlyOf, base.only); live/member.ts::wireScalarOf returns `{ carrier: \"code\", handles: type.roster.handles }` with no onlyOf, so live/wire.ts's code schema (`enum: [...spec.handles]`) and parse (handleOf) admit every roster handle, and no schemaGaps entry names the gap; the in-process admission refuses it later. exactInteger: wire enforces `digits`, carrierSpecOf gives `typmod: undefined` (another divergence). Not proved: numeric infinities (PostgreSQL's numeric(p,s) refuses them; both sides agree) and float -0 (codec canonicalizes after the wire parse, no wrong value).",
+			"files": [
+				"packages/engine/src/live/member.ts",
+				"packages/engine/src/codec/scalar.ts",
+				"packages/engine/src/live/wire.ts"
+			],
+			"fix": "Derive WireScalar from the one CarrierSpec derivation (or both from one scalar-layer constraint record) so a code's handles are onlyOf ?? roster.handles and exact digits agree; deletes wireScalarOf's independent switch."
+		},
+		{
+			"n": 8,
+			"title": "Client HTTP/SSE decoders trust remote frames through trusted<T> with non-exhaustive fallbacks",
+			"location": "packages/engine/src/live/codec.ts :: slotDecoders, decodeUnavailableReason, decodeParamPlace, decodeWitness, decodeOutcome; packages/grizzle/src/client/call.ts :: framesOf",
+			"verdict": "OPEN",
+			"disposition": "Owner decision",
+			"evidence": "At origin/main 7f53010b8: client/call.ts::framesOf states the trust on purpose ('the server's own ... the one site of that trust'), trustedJson on frame.data; decodeUnavailableReason's default mints any tag as UnavailableCause, decodeParamPlace/decodeOutcome fall to their second arm on any other tag. CONTRIBUTING.md (Code rules) names as trusted what PostgreSQL answers grizzle's own statements and sealed snapshot/meta; an HTTP answer is not listed, and 'a value trusted ... before its integrity is checked' is a named loophole; the request carries the member's wire digest, the response no integrity check.",
+			"options": "(a) Keep the client's trust of its server's frames as the one trust site: no second parse, zero cost per frame; a drifted or proxied server's frame becomes a client defect or a forged tag downstream. (b) Make the client's frame reader a foreign-input reader that fails closed with a typed protocol CallError, exhaustive over every closed tag: costs a full narrowing pass per frame on the client and a new CallError kind, deletes trusted<T> from live/codec.ts's decoders."
+		},
+		{
+			"n": 9,
+			"title": "Flat Slot vocabulary conflates event payload slots with CallError payload slots, forcing defect arms",
+			"location": "packages/engine/src/live/events.ts :: Slot; packages/engine/src/live/codec.ts :: encodeErrorMember; packages/engine/src/live/shape.ts :: payloadSlot",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"evidence": "At origin/main 7f53010b8: live/events.ts::Slot = keyof SlotValues, one 13-member union for both events and callErrors payloads. live/codec.ts::encodeErrorMember's switch defect()s on fields/row/key/after/outcome/error ('a CallError's payload holds texts, laws, a witness, a reason and a place alone'); live/shape.ts::payloadSlot defect()s on slot === \"error\".",
+			"files": [
+				"packages/engine/src/live/events.ts",
+				"packages/engine/src/live/codec.ts",
+				"packages/engine/src/live/shape.ts"
+			],
+			"fix": "Split Slot into EventSlot and ErrorSlot, type callErrors' payloads over ErrorSlot and events' over EventSlot, and give encodeErrorMember/payloadSlot only ErrorSlot; deletes both defect arms."
+		},
+		{
+			"n": 10,
+			"title": "Read/write fold state machines: answered reads' error type widened, post-terminal events handled inconsistently",
+			"location": "packages/engine/src/live/fold.ts :: ReadState, fold, foldWrite; packages/engine/src/live/program.ts :: StateOf",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"evidence": "At origin/main 7f53010b8: live/program.ts::StateOf maps answeredList to ReadState<Row>, whose failed arm is `error: ShapeFailure<\"list\">` (fold.ts), wider than ShapeFailure<\"answeredList\"> that EventOf gives (events.ts EventNamed uses ShapeFailure<S>). fold silently ignores an error or reset after failed, while foldWrite defect()s on error after ready but silently ignores a second error after failed. Not proved: a missing `ended` state is harmful (client/call.ts tracks end itself: framesOf returns kind ended, takeUntil stops).",
+			"files": ["packages/engine/src/live/fold.ts", "packages/engine/src/live/program.ts"],
+			"fix": "Parameterize ReadState by its shape's failure (ReadState<Row, ShapeFailure<S>>) so StateOf keeps answeredList's narrower error, and make every event after a terminal state one rule in both folds (a defect of the stream), deleting the silent post-failed arms."
+		},
+		{
+			"n": 11,
+			"title": "Wire shape IR admits a windowed write; recordOf's sameField refuses headings joinedColumn would join",
+			"location": "packages/engine/src/live/shape.ts :: MemberShape; packages/engine/src/live/member.ts :: recordOf, sameField, joinedColumn",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"evidence": "At origin/main 7f53010b8: live/shape.ts::MemberShape's write arm holds `input: WireInput<L>`, whose union includes kind \"window\"; only reads build one (member.ts memberShape). live/member.ts::sameField compares whole wire fields (canonicalEquals of mapField, constant values included), so in recordOf two layouts of one heading whose column is head literal 'a' in one and 'b' (or a scalar) in the other are refused 'one spelling of the field', while joinedField/joinedColumn's constant union and constant-plus-scalar widening are then reachable only for equal fields; keyOf (member.ts ~498) joins the same columns with joinedColumn. Not proved: memberShape dropping other fill contexts' ServedLeaf types (fill contexts compile one declaration).",
+			"files": ["packages/engine/src/live/shape.ts", "packages/engine/src/live/member.ts"],
+			"fix": "Give MemberShape's write arm the call input alone, and have recordOf join columns of one scalar spelling (leaf.wire) as keyOf does, so sameField compares spellings only; deletes the unreachable half of joinedColumn's use and the write-window case."
+		},
+		{
+			"n": 12,
+			"title": "BitString.words is mutable outside Accumulator; replication command inputs unbranded",
+			"location": "packages/engine/src/codec/bits.ts :: BitString, Accumulator; packages/engine/src/live/replication.ts :: startTemplate, slotCommand, parseSnapshot",
+			"verdict": "PROVED",
+			"disposition": "Land",
+			"evidence": "At origin/main 7f53010b8, stronger than claimed: `git grep codec/bits origin/main` finds only oxlint.config.ts (its brand door entry), test/unit/codec/bits.fixtures.ts and test/unit/codec/bits.test.ts; no module under packages/ imports codec/bits.ts, so BitString/Accumulator are dead production code kept alive by their own tests. The replication sub-claims are not proved (startTemplate is fed by program/live.ts from the installed publication name).",
+			"files": [
+				"packages/engine/src/codec/bits.ts",
+				"test/unit/codec/bits.test.ts",
+				"test/unit/codec/bits.fixtures.ts",
+				"oxlint.config.ts"
+			],
+			"fix": "Delete codec/bits.ts with its unit test and fixtures and its oxlint brand-door entry; the mutability question disappears with it."
+		}
+	]
+}

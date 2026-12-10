@@ -65,9 +65,8 @@
  *    `(s: S) => S` whose variance TypeScript measures reliably, so Query<Ext> is never a Query<Base> and a derived
  *    definition cannot read its own level. Schema records the schema it extends (`extends`), and
  *    LevelsOf<S> is S and every level below it. Where a query over a base must stand for a query over an
- *    extension, the consumer is generic over a level: `execute<L extends LevelsOf<S>, ...>(query: Query<L, ...>)` on
- *    every reader, the same on db.apply, compile, plan and explain, and level unions (QueryAt<LevelsOf<S>>) for
- *    attachment children, ChangeSet members, read-backs and the workload. ChangeSet.union and sequence take a schema
+ *    extension, the consumer takes a level union (QueryAt<LevelsOf<S>>): attachment children, ChangeSet members,
+ *    read-backs and the workload. ChangeSet.union and sequence take a schema
  *    per argument and are over the higher of them (HigherLevel), refusing schemas of which neither is a level of the
  *    other. schema.extend accepts a derived relation only over a level of
  *    its base, and Rule<S>.match accepts only relations of S and sources over a level of S: a query,

@@ -1,0 +1,49 @@
+{
+	"name": "@bjornpagen/grizzle-engine",
+	"private": true,
+	"description": "The pure compiler behind @bjornpagen/grizzle: checks, analyzes, and lowers TypeScript schemas, invariants, roles, and workloads into PostgreSQL 19 SQL, plan advice, borrow proofs, and snapshot migrations",
+	"license": "0BSD",
+	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
+	"type": "module",
+	"engines": {
+		"node": ">=26"
+	},
+	"imports": {
+		"#compiler/*": "./src/*"
+	},
+	"exports": {
+		".": "./src/index.ts",
+		"./internal/core/page.ts": "./src/core/page.ts",
+		"./internal/live/index.ts": "./src/live/index.ts",
+		"./internal/plan/catalog.ts": "./src/plan/catalog.ts",
+		"./internal/plan/change.ts": "./src/plan/change.ts",
+		"./internal/plan/client.ts": "./src/plan/client.ts",
+		"./internal/plan/common.ts": "./src/plan/common.ts",
+		"./internal/plan/domain.ts": "./src/plan/domain.ts",
+		"./internal/plan/decode.ts": "./src/plan/decode.ts",
+		"./internal/plan/migrate.ts": "./src/plan/migrate.ts",
+		"./internal/plan/migration.ts": "./src/plan/migration.ts",
+		"./internal/plan/openapi.ts": "./src/plan/openapi.ts",
+		"./internal/plan/read.ts": "./src/plan/read.ts",
+		"./internal/plan/runtime.ts": "./src/plan/runtime.ts",
+		"./internal/plan/serve.ts": "./src/plan/serve.ts",
+		"./internal/plan/usage.ts": "./src/plan/usage.ts",
+		"./internal/public/dynamic.ts": "./src/public/dynamic.ts",
+		"./package.json": "./package.json"
+	},
+	"sideEffects": false,
+	"scripts": {
+		"typecheck": "rm -rf types && toolchain-typecheck -p tsconfig.json",
+		"oxlint": "toolchain-oxlint"
+	},
+	"dependencies": {
+		"@bjornpagen/grizzle-text": "workspace:*",
+		"arkregex": "catalog:"
+	},
+	"devDependencies": {
+		"effect": "catalog:"
+	},
+	"peerDependencies": {
+		"effect": "^4.1.2"
+	}
+}

@@ -1,0 +1,83 @@
+{
+	"slice": "w-runtime-fill",
+	"status": "none (Neon v2 exhausted)",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "Every host-computed column is proved again in PostgreSQL (CHECK for key generations and folds, FK/CHECK for copies and draws), so a disagreement refuses, never stores; one lawful case is refused before SQL (own-1)."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "Draws are per row's place in its own group; fresh fills draw only inserted owners' groups (puts excluded) and additions.ts HostDrawn hands groups with stored members to the scan."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "Collapse only at equal identity (bytes by digest, DigestBook refuses a collision); same-key detection complete; netting by exact identity; range overlap exact."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "An insert computing a field a key generation reads compiles and is refused at every call (factShape)",
+			"location": "packages/engine/src/write/frontend/compile.ts :: keyHeading (group builder, insert singleInput); packages/engine/src/runtime/write/normalize.ts :: admit, filledFacts",
+			"verdict": "PROVED",
+			"severity": "refusal",
+			"evidence": "singleInput sets admitted = keyHeading(relation, stated, facts); keyHeads appends the key generation's reads, resolved from facts, so the computed field c joins admitted; insertAllComputed rows omit c (ComputedRow, value.ts); identity.ts readFact refuses a fact whose key count differs from the heading as factShape. No compile check (keyGeneratedRule, ComputedRefusals, strataComputed) refuses the pairing; no test covers it. Proved by trace, no run.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/write/frontend/compile.ts",
+				"packages/engine/src/runtime/write/normalize.ts",
+				"packages/engine/src/write/normalize/normalize.ts"
+			],
+			"fix": "Make a key generation that reads a computed field a computed field itself, filled by the statement (left) and compared by the host at its other fields, with keyHeading resolving reads in the stated heading alone (deleting its reach into facts); or, by owner ruling, refuse the pairing in strataComputed at compile.",
+			"witness": "test/unit/write/computed.test.ts case: relation keyed by a key generation over the computed field and a stated field; bindRows of one call; red at main with factShape at the member slot."
+		},
+		{
+			"id": "own-2",
+			"title": "A host-generated value differs from PostgreSQL's and is stored",
+			"location": "packages/engine/src/runtime/write/fill.ts :: generation, ruleValue",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "Every host-filled column is proved again in the database (CHECK for key generations and folds, FK/CHECK for copies and draws); a mismatch refuses.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/runtime/write/fill.ts"]
+		},
+		{
+			"id": "own-3",
+			"title": "A host-drawn index or count collides with a stored member",
+			"location": "packages/engine/src/runtime/write/bind.ts :: freshOwners",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "Only owners the stratum inserts are filled, puts' members never kept; write/family/additions.ts HostDrawn takes a host group only where no stored member is, else the scan draws it.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/runtime/write/bind.ts",
+				"packages/engine/src/write/family/additions.ts"
+			]
+		},
+		{
+			"id": "own-4",
+			"title": "collect() merges facts whose distinct bytes share a digest",
+			"location": "packages/engine/src/runtime/write/normalize.ts :: collect",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "scalar/values/bytes.ts DigestBook.holds refuses a second value of one digest at admission; admit passes the write's one book.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/scalar/values/bytes.ts"]
+		},
+		{
+			"id": "own-5",
+			"title": "sameKey's unsorted fast path misses a non-adjacent same-key pair",
+			"location": "packages/engine/src/runtime/write/normalize.ts :: sameKey, keyConflictIn",
+			"verdict": "DISPROVED",
+			"severity": "refusal",
+			"evidence": "keyConflictIn keys every addition in a TextsMap, meeting any two at one key in any order; the sort only chooses the named refusal.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/runtime/write/normalize.ts"]
+		}
+	]
+}

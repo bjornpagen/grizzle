@@ -1,0 +1,138 @@
+{
+	"slice": "runtime-write",
+	"status": "stop",
+	"usd": 1.26,
+	"findings": [
+		{
+			"n": 1,
+			"title": "put owner slots judged at fresh counts/ends (freshOwners/judgedRow)",
+			"location": "packages/engine/src/runtime/write/bind.ts :: freshOwners, judgedRow, ownRows",
+			"verdict": "DISPROVED",
+			"evidence": "A put is INSERT ... ON CONFLICT DO UPDATE (write/put/statement.ts header) whose slot proposal is 'every' (write/program/decide.ts proposalAt); PostgreSQL 19 judges the proposed tuple by every CHECK before the arbiter (nodeModifyTable.c ExecInsert: ExecConstraints then the speculative insertion, the fact write/insert/statement.ts Proposal documents), so the proposed row carries the counts and ends freshOwners drew and judging it at them is what PostgreSQL meets first; 'unfilled' would leave that refusal unwitnessed. The ColumnKey sub-claim is wrong: ir/law.ts ColumnKey/fieldColumnKey define a field's key as its name, by construction.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/runtime/write/bind.ts"]
+		},
+		{
+			"n": 2,
+			"title": "Fill refusals lost or reordered: readerOf swallows FillRefusal; filledFacts and freshOwners stop at the first GeneratedNull",
+			"location": "packages/engine/src/runtime/write/fill.ts :: readerOf; packages/engine/src/runtime/write/normalize.ts :: filledFacts; packages/engine/src/runtime/write/bind.ts :: freshOwners",
+			"verdict": "PROVED",
+			"evidence": "fill.ts readerOf maps fieldOf's Result.err to undefined, and ruleValue's 'generated' arm passes it to generation; valueOf fills a column on demand and caches only an ok value, so a generated field reading a fold end or count whose fill fails (range) loses that refusal and reports the evaluator's stop instead, while selects in the same file pre-reads w.reads with Result to keep it. normalize.ts filledFacts returns the first refusal of any fact at once, and bind.ts freshOwners returns on the first filledOf failure, where nesting.ts nestedRows (doc: GeneratedNull 'only once every other fact has filled, so an encoding failure of any...') and normalizeChangeSet (stopped ??= ...; continue) defer GeneratedNull so an EncodingFailure wins. Sub-claim 2.2's `one: 1n` is right: ir/monoid.ts count admits only natural over int8.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/runtime/write/fill.ts",
+				"packages/engine/src/runtime/write/normalize.ts",
+				"packages/engine/src/runtime/write/bind.ts",
+				"packages/engine/src/runtime/write/nesting.ts"
+			],
+			"fix": "Give generation one Result-propagating field reader (delete readerOf, as selects reads), and make every per-fact fill loop (filledFacts, freshOwners, nestedRows) one shared fold that defers GeneratedNull past every EncodingFailure, deleting the three hand-written loops' differing stop rules."
+		},
+		{
+			"n": 3,
+			"title": "inserted()/insertedKey ignore call-computed fields",
+			"location": "packages/engine/src/runtime/write/bind.ts :: inserted, insertedKey",
+			"verdict": "DISPROVED",
+			"evidence": "BoundRows.inserted's one caller is program/preview.ts insertPreview, which compiles ChangeSet.empty(S).insertAll(rows) (its header), never insertAllComputed, so binding.computed is empty wherever inserted() runs.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/runtime/write/bind.ts",
+				"packages/engine/src/program/preview.ts"
+			]
+		},
+		{
+			"n": 4,
+			"title": "Decoded reads through a module WeakMap; LevelRead.level unused; scalar parameters read three times",
+			"location": "packages/engine/src/runtime/write/decoded.ts :: decoded; addition.ts :: LevelRead; bind.ts :: hostRows",
+			"verdict": "DISPROVED",
+			"evidence": "decoded.ts is a WeakMap keyed by the decoded array as a handle, which CONTRIBUTING.md 'No module state' allows as a registry; a miss re-reads decode's own frozen rows, not the caller's (decoded.ts header). LevelRead.level is read by program/decode.ts (`for (const { level: at, read } of reading.reads)`). inputs.params is grizzle's own record, read once from the caller at the boundary (packages/grizzle/src/adapter/apply/run.ts hostInputs: declaredParams/readParams before bindWrite), so re-reading it runs no caller code.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/runtime/write/decoded.ts"]
+		},
+		{
+			"n": 5,
+			"title": "Module-level caches of derived facts and per-call rebuilds of static closures in the write runtime",
+			"location": "packages/engine/src/runtime/write/nesting.ts :: fillsByNesting; fill.ts :: indexes; bind.ts :: hostRows",
+			"verdict": "PROVED",
+			"evidence": "nesting.ts `const fillsByNesting = new WeakMap<NestingData, StatementFills>()` caches statementFills, a function of the nesting, and fill.ts `const indexes = new WeakMap<ClosedRows, IndexedClosed>()` caches indexedClosed, a function of the rows: both are module-level caches of derived facts, which CONTRIBUTING.md 'No module state' says are never module state ('it is deleted'). bind.ts hostRows builds parameterNormalizer(...) and paramEncoder(...) for every declared parameter on every call, from load-time data (host.params, codes). The cells.ts columnIndex sub-claim is per-prepared-write state, not module state; rankSlotOf left unchecked.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/runtime/write/nesting.ts",
+				"packages/engine/src/runtime/write/fill.ts",
+				"packages/engine/src/runtime/write/bind.ts",
+				"packages/engine/src/runtime/write/binding.ts"
+			],
+			"fix": "Compute each nesting's StatementFills and each closed relation's index once in prepareBinding (the ClosedTable carrying its index), and each declared parameter's normalizer and encoder there too, so hostRows only applies them; delete fillsByNesting and indexes."
+		},
+		{
+			"n": 6,
+			"title": "Witness leaves closed-containment and endpoint CHECKs over generated fields unjudged",
+			"location": "packages/engine/src/runtime/write/witness.ts :: closedContainment, verdictOf, hostField",
+			"verdict": "PROVED",
+			"evidence": "hostField returns undefined for writing 'generated'; domainValue routes a generated field through judge.reading(relation,row).generated, and a row CHECK through reading.evaluate, but closedContainment (pair sources) and verdictOf's 'endpoint' arm read hostField alone, so a generated source or a generated range field is 'unjudged' and the refusal unreported. The Refuser-scan and two-Evaluation sub-claims are refusal-path shape, not checked further.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/runtime/write/witness.ts"],
+			"fix": "Read every CheckTest's field through the row's one RowReading (a generated field by its generation), deleting the hostField reads in closedContainment and the endpoint arm, and move `side` into the 'fields' arm of the closed test so a law pair carries no rows."
+		},
+		{
+			"n": 7,
+			"title": "Heterogeneous union decoder binds equal-key arms to the wrong group",
+			"location": "packages/engine/src/runtime/read/record.ts :: fillsOf; runtime/read/text.ts :: rowTextOf",
+			"verdict": "DISPROVED",
+			"evidence": "query/build/query.ts HeadingGroup doc: 'No two groups of a query share a heading (unionRecords), so oneOf binds every layout to the one group whose heading it delivers'; a heading group is the arms of one key set (types/query/query.ts Heterogeneous by keys), so equal-key arms are one group and largestIn's tie cannot arise. The variant-arm 'bytes' ColumnForm sub-point is a type narrowing only (scalar/registry.ts isArmFieldType already refuses it).",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/runtime/read/record.ts"]
+		},
+		{
+			"n": 8,
+			"title": "Flight statement cross-products; BoundWrite partial form/values; batchedExecutions' silent continue",
+			"location": "packages/engine/src/runtime/write/flight.ts :: FlightStatement; steps.ts :: WriteStep; bind.ts :: BoundWrite, batchedExecutions",
+			"verdict": "PROVED",
+			"evidence": "8.1 (sentWhere's single arm) and 8.2 (carrier stratum twice) duplicate round 1 write-runtime.4 #1 (ADAPTED) and #2 (ACCEPTED), docs/review/neon-2026-12-08/write-runtime.4.md, still open at origin/main (steps.ts CarrierCasts, `case \"single\"`). New: BoundWrite exposes skip beside form/values that defect on a skipped statement (bind.ts BoundWrite doc 'none of a statement it skips'); batchedExecutions `if (shareForm === undefined) { continue }` drops a cut silently, though every cut holds a fact of a member slot the statement's placeholders name and each needs alternative is one slot (write/insert/input.ts inputNeeds), so the case is impossible and should not be expressible.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/runtime/write/bind.ts",
+				"packages/engine/src/runtime/write/steps.ts",
+				"packages/engine/src/runtime/write/flight.ts"
+			],
+			"fix": "Bind a call to one list of sent statements (each its form, values and executions), so a skipped statement has no form to ask for and skip disappears; make the impossible empty share a defect, not a continue; land round 1's write-runtime.4 #1/#2 with it."
+		},
+		{
+			"n": 9,
+			"title": "recordsFacts: lying type predicate, Effect Option duck-typed, apart facts dropped by ?.",
+			"location": "packages/engine/src/runtime/records.ts :: recordsFacts, optionValue",
+			"verdict": "PROVED",
+			"evidence": "holdsLayout claims `insert is Readonly<Record<string, unknown>> & I` for a caller-chosen I while checking only that each named relation holds a list, the loophole CONTRIBUTING.md Code rules name ('a type predicate that doesn't check what it claims'; 'a value trusted anywhere but through #compiler/core/trusted.ts'). optionValue reads Effect Option's `_tag`/`value` layout inside the Effect-free engine, where runtime/read/record.ts and text.ts take an OptionVocabulary. `apart.get(name)?.push(fact)` hides a name the layout does not list.",
+			"disposition": "Land",
+			"files": ["packages/engine/src/runtime/records.ts", "packages/engine/src/program/records.ts"],
+			"fix": "Return the plain record type and let the one typed claim pass through core/trusted.ts at the public barrel (or type I from the layout), take the OptionVocabulary the readers take instead of reading _tag, and read apart by defined(...) so an unlisted relation is a defect; delete holdsLayout."
+		},
+		{
+			"n": 10,
+			"title": "Nested cells re-sniff their kind per cell; an empty bytes column is sent as a text literal",
+			"location": "packages/engine/src/runtime/write/arrays.ts :: columnArray, typedColumnArray",
+			"verdict": "PROVED",
+			"evidence": "typedColumnArray knows the column's ScalarType but columnArray partitions every cell by typeof and picks the encoding from what it found: zero cells takes the `values.length === 0` branch and sends columnLiteral's text '{}' for a bytea[] placeholder, any non-empty bytes column byteaArray's binary, and a mix is a defect at runtime. PostgreSQL accepts both, so no wrong row, but the encoding is chosen by row count, not by the type that proves it.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/runtime/write/arrays.ts",
+				"packages/engine/src/runtime/write/executions.ts"
+			],
+			"fix": "Dispatch on type.carrier alone (text: textArray, bytes: byteaArray, else columnLiteral), deleting the partition and its defect."
+		},
+		{
+			"n": 11,
+			"title": "Refusal DETAIL decoding: untagged 40Z01 read, key fields truncated, KeyHost narrowing written three times",
+			"location": "packages/engine/src/runtime/write/refusal.ts :: readChangeDetail, readLawDetail; fill.ts :: keyHostOf; normalize.ts :: keyHost; outcome.ts :: witnessDecoder",
+			"verdict": "PROVED",
+			"evidence": "Sub-claim 1 is a documented decision: write/refusal.ts refusalGuard reads a DETAIL 'only under grizzle's own SQLSTATEs, from grizzle's own statements', 40Z01 being grizzle's own code. Proved: the KeyHost narrowing is three implementations (fill.ts isSet + keyHostOf, normalize.ts isSet + keyHost, outcome.ts isSet + isVector check), which differ in whether a Vector is excluded; readLawDetail drops a field whose text is missing (`fieldText === undefined ? []`), hiding an impossible mismatch of its own encoding.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/runtime/write/fill.ts",
+				"packages/engine/src/runtime/write/normalize.ts",
+				"packages/engine/src/runtime/write/outcome.ts",
+				"packages/engine/src/runtime/write/refusal.ts"
+			],
+			"fix": "One KeyHost narrowing beside KeyHost (scalar/values/identity.ts) used by all three, deleting the three isSet copies, and readLawDetail defects on a field/text count mismatch instead of dropping it."
+		}
+	]
+}

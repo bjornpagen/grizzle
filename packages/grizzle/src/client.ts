@@ -41,6 +41,7 @@ export {
 	Inet,
 	Numeric,
 	KeyedList,
+	type KeyedRow,
 	Money,
 	type RelationCounts,
 	type Retry,

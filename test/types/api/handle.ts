@@ -310,6 +310,10 @@ const handleHeader: ReadonlyArray<string> = [
 	"/** A served read's row and a served write's outcome, by their public names, are what its once answers. */",
 	"export type rowOf = Expect<Equals<Effect.Success<ReturnType<typeof atLevel.workload.query0.once>>, KeyedList<RowOf<typeof query0>>>>",
 	"export type outcomeOf = Expect<Equals<Effect.Success<ReturnType<typeof atLevel.workload.change0.once>>, OutcomeOf<typeof change0>>>",
+	"/** A key member's value is the row held at its key or the key unheld, never a list; a query's is its keyed list. */",
+	'export type keyHeld = Expect<Equals<Extract<Effect.Success<ReturnType<typeof atLevel.workload.key0.once>>, { readonly kind: "held" }>["row"], RowOf<typeof key0>>>',
+	'export type keyUnheld = Expect<Equals<keyof Extract<Effect.Success<ReturnType<typeof atLevel.workload.key0.once>>, { readonly kind: "unheld" }>["key"], "id">>',
+	"export type answeredKeyHeld = Expect<Equals<Effect.Success<ReturnType<typeof atLevel.workload.answeredKey0.once>>[\"kind\"], \"held\" | \"unheld\">>",
 	"/** A read's input holds no facts, a ChangeSet's holds them (live/program.ts ReadInput, Input). */",
 	...Arr.map(
 		kinds,

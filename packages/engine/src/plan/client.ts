@@ -62,6 +62,7 @@ export type {
 	ClientInput,
 	InputCheckOf,
 	KeyRead,
+	KeyedRow,
 	ServedArrays,
 	ServedInput,
 	ServedParams,
@@ -72,7 +73,7 @@ export type {
 	WriteOutcome
 } from "#compiler/live/program.ts"
 export type { RelationCounts, WrittenCounts } from "#compiler/core/counts.ts"
-export type { MemberWire, RoleWitness } from "#compiler/live/shape.ts"
+export type { MemberWire, RoleWitness, WireReadInput } from "#compiler/live/shape.ts"
 export { trustedMember, type WireJson, type WireScalar } from "#compiler/live/wire.ts"
 export { Numeric } from "#compiler/scalar/values/decimal.ts"
 export { Money } from "#compiler/scalar/values/money.ts"

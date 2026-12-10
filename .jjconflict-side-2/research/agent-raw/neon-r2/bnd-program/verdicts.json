@@ -1,0 +1,173 @@
+{
+	"slice": "bnd-program",
+	"status": "stop",
+	"usd": 2.26,
+	"findings": [
+		{
+			"n": 1,
+			"title": "Workload programs cross boundaries as unknown; parsed forms discarded and re-parsed downstream",
+			"location": "packages/engine/src/program/workload/value.ts :: WorkloadProgram / workload; packages/engine/src/program/workload/change.ts :: preparedVariants; packages/engine/src/program/workload/reads.ts :: ReadCompiles.compiled / pagedTemplate; packages/engine/src/program/workload/compile.ts :: servedPrograms",
+			"verdict": "PROVED",
+			"evidence": "At origin/main 7f53010b: workload() parses each program (queryFound runs queryInput; changeSetFound runs changeSetState + parseOver) and then keeps only {value, desc}: WorkloadProgram's changeSet arm holds the raw ChangeSetValue, the key arm `query: unknown`. change.ts preparedVariants then calls parsedChange(role, changes) (parseChangeSet + parseOver + levelSchema) inside every variant's entry; reads.ts ReadCompiles.compiled re-runs queryInput(query) (publicDesc + parseOver, with its Description fallback) for every compile; reads.ts pagedTemplate sniffs `(queryState(query)?.pending.size ?? 0) > 0`. ChangeLoginInput.workload, programsOn, workloadReader, servedCalls, loginReads and servedPrograms all take ReadonlyArray<unknown>, so each carries an error arm (programsOn's malformedDescription) that login.ts admitWorkloads already excluded, and servedPrograms substitutes `workloadState(w)?.programs ?? []`. False part: workloadState itself is a WeakMap lookup of the stored state (value.ts:512), not a re-parse; the repeated cost is the per-program queryInput/parsedChange and the unknown-typed list, not workloadState.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/workload/value.ts",
+				"packages/engine/src/program/workload/login.ts",
+				"packages/engine/src/program/workload/roles.ts",
+				"packages/engine/src/program/workload/change.ts",
+				"packages/engine/src/program/workload/reads.ts",
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/schema/world.ts",
+				"packages/engine/src/program/isolation/borrows.ts"
+			],
+			"fix": "Export one ParsedWorkload (schema BuiltSchema | ParsedRole, programs whose read arms carry their QueryInput and whose changeSet arm carries its ParsedChangeSet), returned by admitWorkloads and stored by loginBuilder so login.workload is ReadonlyArray<ParsedWorkload>; delete parsedChange's re-parse in preparedVariants, queryInput in ReadCompiles.compiled, the pending sniff in pagedTemplate (proved once in paged()), programsOn's malformed arm and servedPrograms' `?? []`."
+		},
+		{
+			"n": 2,
+			"title": "Public entry points sniff or skip narrowing: schemaNameOf, rowTextOver, constraintNamesOf, recordsBuilder",
+			"location": "packages/engine/src/program/names.ts :: schemaNameOf; packages/engine/src/program/text.ts :: rowTextOver; packages/engine/src/program/laws.ts :: constraintNamesOf; packages/engine/src/program/records.ts :: recordsBuilder",
+			"verdict": "PROVED",
+			"evidence": "All for JavaScript (ill-typed) callers; typed calls are unaffected. names.ts schemaNameOf switches on `of.kind` before any registry lookup: `{}` falls out of the switch and returns undefined under return type string, null throws a raw TypeError, against its own doc ('throws CompileError for a value schema(...), schema.extend or role(...) did not build'). text.ts rowTextOver reads `query.rows.form` before testing `state === undefined`, so a value without `rows` throws TypeError instead of the MalformedDescription Result it returns for other non-builder values. laws.ts constraintNamesOf's lookup reads law.relation/law.name unnarrowed: null throws TypeError when the schema has a check and MalformedDescription when it has none; any object with a matching relation and name passes as a check. records.ts recordsBuilder admits ownerKey into admitted.key but passes the caller's raw ownerKey to namedRelationBuilder (a second read of the caller's list) and stores the caller's raw owner and ownerKey on the value (recordsValue -> assembled freezes only the outer record, schema/record.ts:97).",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/names.ts",
+				"packages/engine/src/program/text.ts",
+				"packages/engine/src/program/laws.ts",
+				"packages/engine/src/program/records.ts"
+			],
+			"fix": "Dispatch schemaNameOf on schemaDescOf/roleDescOf registry lookups (a value neither knows is MalformedDescription), read rowTextOver's form from the QueryState after the state check, index SchemaLaws.checks once by (relation, name) in a TupleMap and narrow the lookup's law, and have recordsBuilder pass and expose the admitted, frozen key and owner fields only."
+		},
+		{
+			"n": 3,
+			"title": "roleBase takes every planned WriteFrontend eagerly and pins it in compilingLogin's cached RoleBase for the whole served compile",
+			"location": "packages/engine/src/program/workload/change.ts :: roleBase / compilingLogin; packages/engine/src/program/workload/planned.ts :: PlannedFrontends.take; packages/engine/src/program/workload/compile.ts :: servedWorkload",
+			"verdict": "PROVED",
+			"evidence": "planned.ts take deletes its entry so 'the served compile that takes it holds the one reference to it, and the front end dies with the compiles that read it' (citing metis: 213 front ends, 1,198 MB). change.ts roleBase calls login.planned.take(...) for every changeSet program of the role when the base is first built and captures `planned` in that program's `prepare` closure; compilingLogin stores each RoleBase in its `bases` Map on the ChangeLogin. WorkloadLogin extends ChangeLogin (compile.ts:1076), and cli/generate.ts:539-556 builds the logins inline as servedWorkload's argument, which holds `logins` through regroupedChanges, servedCalls, certification and loginReads (compile.ts:1235-1330). So every taken front end stays reachable until servedWorkload returns, the lifetime take's doc says it prevents. Nuance: regroupedChanges' second pass (isolation/borrows.ts:302) calls program.prepare() again for stale members and today reuses the captured front end, so moving take into prepare alone would make that pass recompile from the Description.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/workload/change.ts",
+				"packages/engine/src/program/workload/planned.ts",
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/program/isolation/borrows.ts",
+				"packages/grizzle/src/cli/generate.ts"
+			],
+			"fix": "Scope the role bases (and the front ends they take) to the change compile, not the login: the bases map is built inside servedWorkload's regroupedChanges call and dropped when it returns, so no RoleBase or WriteFrontend survives into certification and loginReads, and take's doc states the lifetime it then holds (through the regrouping fixpoint)."
+		},
+		{
+			"n": 4,
+			"title": "AdmittedRow<R> is not tied to its evaluator or schema: well-typed cross-evaluator calls die with defect",
+			"location": "packages/engine/src/program/evaluate.ts :: rowEvaluatorOver / evaluated / selectedOf / isReadingOf",
+			"verdict": "PROVED",
+			"evidence": "types/schema/evaluation.ts AdmittedRow<R> carries only R, and RowEvaluator<S>'s call takes AdmittedRow<SourceRelation<Src>>. rowEvaluatorOver allocates a fresh `readings` Map per call and relationReadingOf builds a fresh RelationReading per evaluator; admitted() records that reading in the module-level `admissions` WeakMap, and evaluated() does `if (source.relation !== relation) defect(...)` by identity. packages/grizzle/src/adapter/public/host.ts rowEvaluator calls rowEvaluatorOver afresh each time (no memo). So `const e1 = rowEvaluator(S), e2 = rowEvaluator(S); e2(R, e1.admit(R, row).value)` typechecks and throws defect('a source of R, the relation the row was admitted to'); the same for a row admitted under S1 and evaluated under schema.extend(S1, ...), whose RelationOf includes R. Sub-claims: name-only matching in selectedOf/isReadingOf holds (isReadingOf compares a reading to the very name it was looked up by, so it never fails), and an unknown relation from an untyped caller reaches defect in readingOf; false: a non-object does not crash WeakMap.get (it returns undefined), the failure comes from ownedDesc/namedRelation first.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/evaluate.ts",
+				"packages/engine/src/program/schema.ts",
+				"packages/engine/src/types/schema/evaluation.ts"
+			],
+			"fix": "Hold each relation's RelationReading on the CompiledSchema (a lazy slot like `laws`), so every evaluator of one schema shares it and exchanges admitted rows, and brand AdmittedRow by its schema, AdmittedRow<S, R>, so a row of another schema is a type error; an untyped caller's foreign relation is refused as MalformedDescription at admit/evaluate, never a defect."
+		},
+		{
+			"n": 5,
+			"title": "factsDecoder: unchecked relation name reaches defect; freeze is shallow for nested levels",
+			"location": "packages/engine/src/program/decode.ts :: factsDecoderOver / decode / frozen",
+			"verdict": "PROVED",
+			"evidence": "Well-typed calls cannot reach it: decode's K extends InsertableNameOf<S>, whose runtime list schema/world.ts insertableNamesOf is the same (ordinary names minus ordered members). An untyped caller's name does: decode goes straight to decoders.getOrInsertComputed(relation, decoderOf) -> inserts.writeOf([relation]) (preview.ts familyInsertsMade), which filters the insertable names by writtenFamilies, so an unknown name compiles the empty insert and a nested member compiles its owner's, and decoderOf then dies in defined(host.binding.members.find(...)) ('the member of X, a relation its insert inserts at its top level') instead of a typed refusal; preview.ts previewThrough bounds its calls by insertableNamesOf. Freeze: frozen() freezes the array and each row only, so a nested relation's sequence arrays and child rows (and a set's array value) stay mutable after recordDecoded, against decode.ts's and decoded.ts's stated 'neither holds anything after decode but what decode read'. Consequence is bounded: the write takes decode's reads (decoded.ts keptReadings), so what is stored is what decode admitted, and only the caller's array diverges.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/decode.ts",
+				"packages/engine/src/runtime/write/decoded.ts"
+			],
+			"fix": "Admit the relation against insertableNamesOf(schema) once in factsDecoderOver (a name outside it is a typed refusal before any insert compiles), and freeze the decoded value along its NestingLevels (every sequence array and member row) before recordDecoded, skipping the record where any level refuses freezing."
+		},
+		{
+			"n": 6,
+			"title": "Plan-to-served hand-off: a role reader of shared content makes the plan's check miss; NUL keys; ReaderContent as unknown",
+			"location": "packages/engine/src/program/workload/reads.ts :: RoleReaders / readerRole / ReaderContent; packages/engine/src/program/compile.ts :: sourceCheck; packages/engine/src/program/workload/planned.ts :: placeOf / take",
+			"verdict": "PROVED",
+			"evidence": "Core holds: planWorkload checks a login's reads on schema.roleOver(readerRole(reader.owned)) (compile.ts workloadReader), readerRole keyed by the login's own OwnedRole, while servedWorkload's `new ReadCompiles(new RoleReaders())` (compile.ts:1297) gives a second login whose role has the same ReaderContent over the shared artifacts the first login's reader; sourceCheck's `planned?.over === read` then fails and checkQuery runs again, which sourceCheck's own doc states ('a role whose reader another login's role of its content made ... is made again'): a check made twice. False parts: ClockSource is {kind:'transaction'}|{kind:'moved'} with no payload (ir/clock.ts:47), so `.kind` equality is complete; placeOf's NUL join is injective, since login, role and program names are declared names (ASCII letters, digits, underscores, ir/clock.ts:56); take's unconditional delete is its stated lifetime rule. ReaderContent's unknown fields are a weakening but compared structurally (sameContent) over typed OwnedRole parts.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/workload/reads.ts",
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/program/compile.ts"
+			],
+			"fix": "Choose a read's reader by content once for both phases: planWorkload checks each read on the RoleReader the served compile will use (one RoleReaders over the generate's logins, keyed by typed content), so the handed check always matches and sourceCheck's re-check arm for a foreign reader is deleted."
+		},
+		{
+			"n": 7,
+			"title": "Shadow type predicates bypass core/trusted.ts",
+			"location": "packages/engine/src/program/decode.ts :: isRowsOf; packages/engine/src/program/preview.ts :: isPreviewRowsOf; packages/engine/src/program/evaluate.ts :: isItemsOf / isReadingOf / isAdmittedRow",
+			"verdict": "DISPROVED",
+			"evidence": "Each is the repository's documented 'one site of the fact' predicate (18 such sites in packages/engine/src), stating a run-time correlation of a schema type with the compiled program that no TypeScript type ties, next to the construction that proves it. core/trusted.ts's own doc scopes `trusted` to PostgreSQL's answers to grizzle's statements and verified files, so routing these through it would misuse the door. Round 1 rejected the same objection to a sound narrowing predicate (docs/review/neon-2026-12-08/fields.1.md #4: holds/holdsEvery 'is how the generic handles narrow ... without a cast'). The one real defect underneath, isReadingOf's name-only match admitting another schema's relation, is finding 4's and is fixed there.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/program/evaluate.ts",
+				"packages/engine/src/program/decode.ts",
+				"packages/engine/src/program/preview.ts"
+			]
+		},
+		{
+			"n": 8,
+			"title": "SchemaArtifacts' world is unparameterized: role-only types admit reality, base-only inputs admit a role",
+			"location": "packages/engine/src/program/schema.ts :: SchemaArtifacts / ArtifactsWorld / roleArtifacts; packages/engine/src/program/workload/compile.ts :: servedWorldViews; packages/engine/src/program/workload/change.ts :: RoleViews / RoleBase",
+			"verdict": "PROVED",
+			"evidence": "schema.ts SchemaArtifacts<S> types `world: ArtifactsWorld` (reality | role) wide; baseArtifacts/plannedArtifacts build `world: reality` (schema.ts:271, 298) and roleArtifacts builds the role arm (schema.ts:333), both returning the wide type. roleArtifacts(named, base) spreads `base` and rebuilds `catalog` from base.catalog.law, so a role's artifacts passed as base silently replace that role's reads and world views; RoleViews, ChangeLoginInput.artifacts and RoleReaders accept any artifacts. RoleBase/RoleMembers/ServableRole artifacts come only from RoleViews.of -> roleArtifacts, yet workload/compile.ts servedWorldViews guards `if (world.kind !== 'role') return []`, a dead arm. False part: change.ts preparedFrom's `world.kind === 'role'` dispatch is live, since compileParsed takes reality's or a role's artifacts (packages/grizzle/src/adapter/served/forms.ts:339).",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/schema.ts",
+				"packages/engine/src/program/workload/change.ts",
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/program/workload/reads.ts",
+				"packages/engine/src/program/workload/world.ts"
+			],
+			"fix": "Parameterize SchemaArtifacts by its world (RealityArtifacts<S> from baseArtifacts/plannedArtifacts, RoleArtifacts<S> from roleArtifacts), require RealityArtifacts as roleArtifacts' base and in RoleViews/ChangeLoginInput, type RoleView/RoleBase/RoleMembers/ServableRole by RoleArtifacts, and delete servedWorldViews' reality arm."
+		},
+		{
+			"n": 9,
+			"title": "QuerySource.schema unread by compileQuery; pageSubject falls back to a query lowering; flat read/clock options",
+			"location": "packages/engine/src/program/compile.ts :: QuerySource / compileQuery / pageSubject; packages/engine/src/program/workload/reads.ts :: pageOf; packages/engine/src/program/describe.ts :: lowerQuery",
+			"verdict": "PROVED",
+			"evidence": "compile.ts compileQuery reads only source.desc (through sourceCheck); source.schema, the level schemaOfInput chose, is never read, and nothing ties it to options.artifacts, which supply the checked schema (template.ts templateFor takes schema and artifacts apart). pageSubject catches completedPageOrder's refusal (catchRefusal) and returns {kind:'query'}, so a page read whose order no page completes is optimized and emitted as a query, and reads.ts pageOf re-parses statedOrderOf(compiled.desc, SourceLoc('query', [])) and compilePageOf re-derives the order to surface the refusal: the refusal is computed twice and the work between is thrown away. CompileQueryOptions/ExecutionRequest hold read, clock and source as independent fields (compile.ts:86-100, template.ts:20). Minor/true: describe.ts lowerQuery owns a 'desc' input twice (ownedOf then schemaArtifacts), an internal inspection path only.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/compile.ts",
+				"packages/engine/src/program/template.ts",
+				"packages/engine/src/program/workload/reads.ts",
+				"packages/engine/src/program/describe.ts"
+			],
+			"fix": "Make the page read its own request arm ({kind:'rows', clock, source} | {kind:'page'}) whose compile carries the completed page order or returns its refusal at once (pageSubject's catchRefusal fallback and pageOf's re-parse deleted), and have querySchema's result carry the artifacts the chosen level compiles over so compileQuery takes one coupled source."
+		},
+		{
+			"n": 10,
+			"title": "Roster discovery: reflective heldRosters crawl, duplicate DecoderForm walks, unbranded roster names re-parsed",
+			"location": "packages/engine/src/program/served.ts :: heldRosters / decoderRosters / servedRosters; packages/engine/src/program/records.ts :: formRosters / servedRecords; packages/engine/src/program/text.ts :: rowTextOver",
+			"verdict": "PROVED",
+			"evidence": "served.ts heldRosters(value: unknown) walks a typed ServedRoleForm by typeof, instanceof Roster/Map/Set, isList and Object.values; decoderRosters/variantRosters walk DecoderForm again, and records.ts formRosters a third time. core/decoder.ts stores a code/bits/variant column's roster as `roster: string` (decoder.ts:55, 66, 119), so records.ts servedRecords (:886) and text.ts rowTextOver (:90) re-parse it with parseDerivedName and die with defect on failure, inside engine code that minted it; servedRosters returns ReadonlySet<string> while schema.ts Raisable.rosters is ReadonlySet<HeldName>.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/served.ts",
+				"packages/engine/src/program/records.ts",
+				"packages/engine/src/program/text.ts",
+				"packages/engine/src/core/decoder.ts"
+			],
+			"fix": "Brand DecoderForm's roster as HeldName at its mint (codeColumn, bitsColumn, variant column), give core/decoder.ts one formRosters(form): ReadonlySet<HeldName> that served.ts and records.ts share, delete both parseDerivedName re-parses, and collect served rosters by typed functions over the fields that hold a Roster instead of the reflective crawl."
+		},
+		{
+			"n": 11,
+			"title": "Workload and records boundary seams: OutsideRole replaced, built workload's schema unchecked, kind re-check, reads outside hostRead",
+			"location": "packages/engine/src/program/workload/value.ts :: workloadProgram / workload / admitClockKeys / workloadDescOf; packages/engine/src/program/workload/compile.ts :: workloadInput; packages/engine/src/program/workload/roles.ts :: programsOn; packages/engine/src/program/records.ts :: admitRecords / admitNames",
+			"verdict": "PROVED",
+			"evidence": "value.ts workloadProgram tests `!levelSchema(over, built, ...).ok` and throws a fresh MalformedDescription, discarding levelSchema's OutsideRole (change.ts parsedChange and compile.ts schemaOfInput keep it); roles.ts programsOn builds and drops a CompileError per non-matching role/workload pair. compile.ts workloadInput returns state.schema for a built workload and ignores its `schema` argument (only a WorkloadDesc is held to baseName(schema)); its only callers are the internal compileWorkload (test/support/compile.ts, planned-frontends test) and planWorkload, whose logins login() admitted, so the gap is reachable from tests only. workload() dispatches on roleDescOf(schema) === undefined and then re-checks `built.kind !== 'built' && built.kind !== 'role'`, widening WorkloadState.schema back to SchemaInput. admitClockKeys reads `keys` (isPlainRecord, Object.keys, keys[name]) and records.ts admitRecords/admitNames read owner, ownerKey and options outside hostRead, while workload() reads its record under hostRead. False part: noClock is the empty ClockBinding (ir/clock.ts:13, a Readonly<Record<string, ClockUnit>>), a genuine empty collection, so workloadDescOf's Object.keys(...).length > 0 is a size test, not a sentinel sniff.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/program/workload/value.ts",
+				"packages/engine/src/program/workload/compile.ts",
+				"packages/engine/src/program/workload/roles.ts",
+				"packages/engine/src/program/input.ts",
+				"packages/engine/src/program/records.ts"
+			],
+			"fix": "Give input.ts one parseBuiltOrRole door returning BuiltSchema | ParsedRole (used by workload() and schemaNameOf) and a level-membership query programsOn reads without minting errors; propagate levelSchema's OutsideRole intact; hold a built workload's schema to the plan's schema in workloadInput; read clocked keys and records' owner, ownerKey and options once under hostRead."
+		}
+	]
+}

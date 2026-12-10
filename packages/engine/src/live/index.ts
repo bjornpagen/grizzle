@@ -70,6 +70,7 @@ export type {
 	Input,
 	InputCheckOf,
 	InputOf,
+	KeyedRow,
 	KeyRead,
 	NoInput,
 	OutcomeOf,

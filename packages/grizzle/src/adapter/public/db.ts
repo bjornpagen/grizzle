@@ -75,6 +75,7 @@ export type {
 	Input,
 	InputOf,
 	KeyedList,
+	KeyedRow,
 	ListEvent,
 	OutcomeOf,
 	ReadInput,

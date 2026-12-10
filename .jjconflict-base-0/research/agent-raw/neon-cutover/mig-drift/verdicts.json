@@ -1,0 +1,52 @@
+{
+	"slice": "mig-drift",
+	"status": "exhausted",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Breaks",
+			"note": "deparse-based descriptions plus proofs sound for described objects; gaps: own-1 constants' SQL bodies never judged (OPEN), own-2 grants to roles outside the snapshot not drift (OPEN)"
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "quote_ident keys, columns by name, plpgsqlHeader dollar-tag rule, same-server deparse under closed search path, environment-keyed proofs"
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "judged schemas only; extension members excluded; unowned facts always compared (unexpected)"
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "A constant's SQL body is never compared: a hand-replaced constant passes drift",
+			"location": "packages/grizzle/src/adapter/admission/drift.ts :: descriptionRead (pg_proc arm)",
+			"verdict": "OPEN",
+			"severity": "data",
+			"evidence": "provolatile='i' and empty prosrc describe only 'constant returning <type>' plus owner; prosqlbody never read; snapshot records constants by header only and the replay stubs them",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/grizzle/src/adapter/admission/drift.ts",
+				"packages/engine/src/deploy/snapshot/recorded.ts"
+			],
+			"options": "A: keep (constants named by content digest; no replay of large packs); cost: out-of-band content edits undetected. B: describe constants by sha256(pg_get_function_sqlbody) plus prosecdef/proconfig/proisstrict/proparallel, expected side from a one-time full replay recorded in proofs, or a canonical body digest generate records; cost: one replay per constant on first check, or a server-reproducible canonicalization."
+		},
+		{
+			"id": "own-2",
+			"title": "Grant on an installation object to a role outside the snapshot is not drift",
+			"location": "packages/grizzle/src/adapter/admission/drift.ts :: driftCheck (roleReads)",
+			"verdict": "OPEN",
+			"severity": "security",
+			"evidence": "documented: 'A grant to a role the snapshot does not create is not drift, unless it makes that role a member of a login or theory role'; privilegesQuery judges snapshot roles only",
+			"disposition": "Owner decision",
+			"files": [
+				"packages/grizzle/src/adapter/admission/drift.ts",
+				"packages/grizzle/src/adapter/admission/roles.ts"
+			],
+			"options": "A: keep (operator roles may hold grants without blocking deploys); cost: learner-data access by outside roles unreported. B: report every ACL entry on judged objects whose grantee is neither a snapshot role nor the owner; cost: every operator grant must be declared or it blocks deploys."
+		}
+	]
+}

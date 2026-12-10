@@ -24,6 +24,7 @@ import {
 	foldWrite,
 	isPlainRecord,
 	type KeyedList,
+	type KeyedRow,
 	type ListValueEvent,
 	type MemberWire,
 	opening,
@@ -36,6 +37,7 @@ import {
 	trustedJson,
 	type ValueRole,
 	type WireJson,
+	type WireReadInput,
 	type WireScalar,
 	trustedMember,
 	type WriteState,
@@ -109,31 +111,72 @@ interface Reading<St, V, Ev> {
 	readonly opening: St
 	readonly whole: ValueRole
 	readonly fold: (state: St, batch: ReadonlyArray<Ev>) => St
-	readonly valueOf: (state: St) => V
+	readonly valueOf: (state: St, input: unknown) => V
 	readonly lost: (message: string) => CallError
 	readonly settled: boolean
 }
 
 /**
- * A read's reading: whole at `ready`, folded by the live fold. A lost exchange ends a read with `transport`, whatever
+ * What a read's calls answer: a read's and a paged read's keyed list, or a key member's KeyedRow, the row held at the
+ * key it was called at, or that key unheld, its values as the call's params state them (live/program.ts KeyedRow).
+ */
+export type ClientReadValue = KeyedList<object> | KeyedRow<object, Readonly<Record<string, unknown>>>
+
+/** The rows of a read's ready state, which its batch made whole. */
+const readyRows = (state: ReadState<object, ShapeFailure<"list">>): KeyedList<object> => {
+	if (state._tag !== "ready") {
+		defect("a read's batch ended at ready with no ready value")
+	}
+	return state.value
+}
+
+/**
+ * A key member's value of its rows, called with `input`, which its wire encoded (a plain record of its params, its
+ * key's values): the one row held, or the key unheld where none is. A key binds a key of its relation whole, so two
+ * rows are a defect of the server's answer.
+ */
+const keyedRowOf = (rows: KeyedList<object>, input: unknown): ClientReadValue => {
+	const ends = rows.ends
+	switch (ends.kind) {
+		case "empty": {
+			const params = isPlainRecord(input) ? input["params"] : undefined
+			return isPlainRecord(params)
+				? { kind: "unheld", key: params }
+				: defect("a key member's encoded input holds its params")
+		}
+		case "rows":
+			return rows.size === 1
+				? { kind: "held", row: ends.first.row }
+				: defect("a key member's answer holds more than one row: its key is no key")
+	}
+}
+
+/**
+ * A read's reading: whole at `ready`, folded by the live fold, its value its rows as `valueOf` reads them: a key
+ * member's KeyedRow (keyedRowOf), any other read's keyed list. A lost exchange ends a read with `transport`, whatever
  * value it held: a read changed nothing, and the same call may succeed; a live read is never settled.
  */
-const readReading: Reading<
-	ReadState<object, ShapeFailure<"list">>,
-	KeyedList<object>,
-	ListValueEvent<object>
-> = {
+const readReading = (
+	valueOf: (rows: KeyedList<object>, input: unknown) => ClientReadValue
+): Reading<ReadState<object, ShapeFailure<"list">>, ClientReadValue, ListValueEvent<object>> => ({
 	opening: opening(),
 	whole: "ready",
 	fold,
-	valueOf: (state) => {
-		if (state._tag !== "ready") {
-			defect("a read's batch ended at ready with no ready value")
-		}
-		return state.value
-	},
+	valueOf: (state, input) => valueOf(readyRows(state), input),
 	lost: (message) => callError("transport", { message }),
 	settled: false
+})
+
+/** A read's value of its rows, by its wire input: a key member's KeyedRow, any other read's keyed list. */
+const readValues: {
+	readonly [K in WireReadInput<WireScalar>["kind"]]: (
+		rows: KeyedList<object>,
+		input: unknown
+	) => ClientReadValue
+} = {
+	read: (rows) => rows,
+	window: (rows) => rows,
+	key: keyedRowOf
 }
 
 /**
@@ -253,7 +296,7 @@ const over = { kind: "over" } as const
  * end before the first value among them, so every answer ends with a value, a CallError or the end after a value.
  */
 const advance =
-	<St, V, Ev>(reading: Reading<St, V, Ev>) =>
+	<St, V, Ev>(reading: Reading<St, V, Ev>, input: unknown) =>
 	(
 		batch: Batch<St, Ev>,
 		arrival: Arrival<Ev>
@@ -268,7 +311,7 @@ const advance =
 			case "whole": {
 				const made = Arr.append(batch.pending, arrival.event)
 				const state = reading.fold(batch.state, made)
-				const answered = { value: reading.valueOf(state), events: made }
+				const answered = { value: reading.valueOf(state, input), events: made }
 				return [
 					{ kind: "open", state, answered: true, pending: [] },
 					[{ kind: "answered", answered }]
@@ -375,7 +418,7 @@ const answer = <St, V, Ev>(
 		Stream.orElseSucceed((broken): Arrival<Ev> => ({ kind: "cut", message: broken.message })),
 		Stream.mapAccum(
 			(): Batch<St, Ev> => ({ kind: "open", state: reading.opening, answered: false, pending: [] }),
-			advance(reading),
+			advance(reading, input),
 			{ onHalt: halted }
 		),
 		Stream.takeUntil((step) => step.kind !== "answered"),
@@ -452,11 +495,11 @@ const callsOf = <St, V, Ev, E>(
 export type ShapedCalls<E> =
 	| {
 			readonly shape: "list"
-			readonly calls: ProgramCalls<KeyedList<object>, ListValueEvent<object>, E>
+			readonly calls: ProgramCalls<ClientReadValue, ListValueEvent<object>, E>
 	  }
 	| {
 			readonly shape: "answeredList"
-			readonly calls: Pick<ProgramCalls<KeyedList<object>, ListValueEvent<object>, E>, "once">
+			readonly calls: Pick<ProgramCalls<ClientReadValue, ListValueEvent<object>, E>, "once">
 	  }
 	| { readonly shape: "write"; readonly calls: ProgramCalls<unknown, WriteValueEvent<unknown>, E> }
 
@@ -468,13 +511,17 @@ export const memberCalls = <E>(
 	member: ClientMember,
 	credential: Credential<Token<E>>
 ): ShapedCalls<E> => {
-	switch (member.wire.shape) {
+	const wire = member.wire
+	switch (wire.shape) {
 		case "list":
-			return { shape: "list", calls: callsOf(member, readReading, credential) }
+			return {
+				shape: "list",
+				calls: callsOf(member, readReading(readValues[wire.input.kind]), credential)
+			}
 		case "answeredList":
 			return {
 				shape: "answeredList",
-				calls: { once: callsOf(member, readReading, credential).once }
+				calls: { once: callsOf(member, readReading(readValues[wire.input.kind]), credential).once }
 			}
 		case "write":
 			return { shape: "write", calls: callsOf(member, writeReading, credential) }

@@ -122,12 +122,13 @@ export type WireCall<L> = {
 }
 
 /**
- * A read's input: its parameters, `{}` where none (`read`); or a paged read's parameters and window (`window`), its
+ * A read's input: its parameters, `{}` where none (`read`); a key member's, its key's values, whose value is the row
+ * held at them or them unheld (`key`, live/program.ts KeyedRow); or a paged read's parameters and window (`window`), its
  * anchor's key read by `key`, the program's key columns in key order, each held by every heading, as a page orders by
  * fields its heading groups share. A read takes no facts.
  */
 export type WireReadInput<L> =
-	| { readonly kind: "read"; readonly params: ReadonlyArray<WireParam<L>> }
+	| { readonly kind: "read" | "key"; readonly params: ReadonlyArray<WireParam<L>> }
 	| {
 			readonly kind: "window"
 			readonly params: ReadonlyArray<WireParam<L>>
@@ -241,7 +242,8 @@ const mapCall = <L, M>(call: WireCall<L>, f: (leaf: L) => M): WireCall<M> => ({
 const mapInput = <L, M>(input: WireReadInput<L>, f: (leaf: L) => M): WireReadInput<M> => {
 	switch (input.kind) {
 		case "read":
-			return { kind: "read", params: mapParams(input.params, f) }
+		case "key":
+			return { kind: input.kind, params: mapParams(input.params, f) }
 		case "window":
 			return {
 				kind: "window",
@@ -504,7 +506,7 @@ const windowSchema = <L>(
 }
 
 /**
- * The JSON Schema of a program's input: a ChangeSet's `{ params, facts }`, a read's `{ params }`, or a page's
+ * The JSON Schema of a program's input: a ChangeSet's `{ params, facts }`, a read's and a key's `{ params }`, or a page's
  * `{ params, window }`, and the schemas it references by name (ReferencingSchema), each a nesting fact's level, named
  * after `name`, the program's.
  */
@@ -516,6 +518,7 @@ export const inputSchema = <L>(
 ): ReferencingSchema => {
 	switch (input.kind) {
 		case "read":
+		case "key":
 			return { schema: closedObject([["params", paramsSchema(input.params, leaf)]]), named: [] }
 		case "window":
 			return {

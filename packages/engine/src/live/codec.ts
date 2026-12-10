@@ -480,6 +480,7 @@ const walkInput = <V, P, F, K>(
 				)
 			)
 		case "read":
+		case "key":
 			return Result.flatMap(door.record(value, ["params"], []), (body) =>
 				Result.map(params(body["params"], ["params"]), (p): WalkedInput<P, F, K> => ({ params: p }))
 			)

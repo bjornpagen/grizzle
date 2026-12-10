@@ -1,0 +1,155 @@
+{
+	"slice": "cg-names-check",
+	"status": "stop",
+	"usd": 1.18,
+	"findings": [
+		{
+			"n": 1,
+			"title": "Module-scope identifier allocation lets generated names collide",
+			"location": "src/names/index.ts :: planModule, planNamespaces; src/names/domain.ts :: domainIdentifiers; src/names/plan.ts :: familyOf",
+			"verdict": "PROVED",
+			"evidence": "Case A (untagged op, body $ref Root): CliEmitError name-clash 'Root', so the whole package fails (domain.ts reserved lacks Root). Case B3 (3.2 child group pets under auth, auth op body $ref PetsCli): name-clash 'PetsCli' (planNamespaces never checks the parent module's domain names under NCli). Case F (op reader.commentEvents beside the SSE op reader.comment): ApiEmitError unprintable-name 'commentEvents', because familyOf omits Events/Bodies/Form, which emit/api.ts commandStatements declares (control F2 passes). Case D: root and root-meta both renamed spuriously (a notice only). Sub-claim 1.1a disproved (case C rc 0): cli modules declare no <Cmd>Input and api modules import domain as the Domain namespace. Neon's root-level PetsCli example is also wrong: cli/root.ts loads groups through import().",
+			"disposition": "Land",
+			"files": [
+				"packages/cli-generator/src/names/index.ts",
+				"packages/cli-generator/src/names/plan.ts",
+				"packages/cli-generator/src/names/domain.ts",
+				"packages/cli-generator/src/emit/cli.ts",
+				"packages/cli-generator/src/emit/api.ts"
+			],
+			"fix": "Cli modules import domain/schemas.ts as one Domain namespace, as api modules do, deleting domainNames and every domain reservation in planModule, planGroup, planNamespaces and domainIdentifiers. familyOf becomes the one roster of names emit/api.ts declares per command (Events included), and planModule claims a base and its whole family together, the speculative familyOf(bases) pre-insertion deleted."
+		},
+		{
+			"n": 2,
+			"title": "Group checks key on file segment only; digit-prefix asymmetry lets two sibling groups share a visible name",
+			"location": "src/names/index.ts :: checkGroups, groupNode, extensionNode; src/names/fold.ts :: foldKebab, foldFileSegment",
+			"verdict": "PROVED",
+			"evidence": "Case E (tags 2fa and n-2fa): rc 0 with no TAG-02 refusal; cli/2fa.ts and cli/n-2fa.ts both Command.make('n-2fa'), and the cli/root.ts table lists name 'n-2fa' twice. foldKebab adds the n prefix and foldFileSegment does not; checkGroups indexes bySegment only.",
+			"disposition": "Land",
+			"files": [
+				"packages/cli-generator/src/names/fold.ts",
+				"packages/cli-generator/src/names/index.ts"
+			],
+			"fix": "Derive GroupNode.segment from the folded kebab name (one fold, read as a SafeFileSegment), so equal visible names mean equal segments and bySegment refuses them. foldFileSegment's separate word split and the second folds in groupNode and extensionNode are deleted."
+		},
+		{
+			"n": 3,
+			"title": "Divergent raw-JSON schema walkers across names/",
+			"location": "src/names/flatten.ts :: isReadOnly, isPassword, inPlace, classify; src/names/plan.ts :: secretFile, memberSchema, dereference, isPassword, isBooleanSchema",
+			"verdict": "PROVED",
+			"evidence": "Case J (3.0 two-hop $ref alias to readOnly) gets --ro, while case J2 (one hop) omits it: isReadOnly follows one $ref. Case I (multipart part allOf [type string, format password]) becomes an unsupported part, while a plain password part becomes a file flag; it fails closed. secretFile re-parses flag.pointer (Effect.orDie) and re-walks defs through its own memberSchema. FlattenedBody.reserved is read only by test/names/flatten.fixtures.ts. The emit-side re-walk duplicates cligen.1 #1 (ACCEPTED, open).",
+			"disposition": "Land",
+			"files": [
+				"packages/cli-generator/src/names/flatten.ts",
+				"packages/cli-generator/src/names/plan.ts",
+				"packages/cli-generator/src/names/constant.ts",
+				"packages/cli-generator/src/emit/cli.ts",
+				"packages/cli-generator/src/emit/api.ts",
+				"packages/cli-generator/test/names/flatten.fixtures.ts"
+			],
+			"fix": "Classify over model/schema-graph.ts flattenSchema (the walker normalize already uses), deciding readOnly, password, password items, boolean and one-value once on the flattened node, and carry secret-file and constants on PlannedFlag. isReadOnly, inPlace's sentinel, plan.ts's memberSchema, dereference, isPassword, hasPasswordItems and secretFile re-parse, isBooleanSchema's walk and FlattenedBody.reserved are deleted."
+		},
+		{
+			"n": 4,
+			"title": "Flag-ownership leaks: --body vs positionals, refused/empty schemes, part headers",
+			"location": "src/names/plan.ts :: draftPartHeaders (draftBody, checkFlags; src/names/index.ts :: planCredentials disproved)",
+			"verdict": "PROVED",
+			"evidence": "4.1 disproved (case G): checkFlags lets a lone positional take a reserved flag name as its metavar, and Describe.Binding keys no whole-body flag. 4.2 disproved: planNames's documented rule is that every check runs over all candidate operations so one refusal never hides another. 4.3 proved: case K (X-Tag boolean in one form-data medium, string in another) gives one Flag.Boolean('doc-x-tag') serialized into both media, because draftPartHeaders merges on part+header without comparing shape. Case K2 (header 2x) gives --doc-n-2x with no folded notice (notes: []). An unfoldable header is skipped in the plan and refused later by the emitter (EMT-1), so the drop is not silent.",
+			"disposition": "Land",
+			"files": [
+				"packages/cli-generator/src/names/plan.ts",
+				"packages/cli-generator/src/emit/cli.ts"
+			],
+			"fix": "Draft part-header flags through the header-parameter path: fold notes reported, an empty fold refused in the plan (the emitter's EMT-1 fallback for it deleted), and a merge across alternatives only when sameFlag holds (kind, boolean, serialization); any other shared name is an owner collision."
+		},
+		{
+			"n": 5,
+			"title": "Spec-text check blind spots and split structural ownership",
+			"location": "src/check/path-items.ts :: locate, pathItems; src/check/structure.ts, src/check/grammar.ts :: operationsOf, toDiagnostic; src/normalize/operations.ts :: locate; src/names/index.ts :: maxParentHops; src/names/plan.ts :: templateExpression",
+			"verdict": "PROVED",
+			"evidence": "Case M (3.1 /x {$ref A, post}, A holds get): rc 0, only ref-get generated; the non-conflicting sibling post is dropped with no diagnostic (both locates read the target only, and PTH-11 refuses only conflicts). structure.ts and grammar.ts each define operationsOf, OperationSite and toDiagnostic, and the copies diverge (viaReference test, related kept vs dropped, member order). maxParentHops = 64 has no @limitKind, and the visited set already ends the walk. templateExpression duplicates path-items.ts expression. Disproved parts: cross-document Path Items are refused PTH-10 (generate.ts otherDocumentPathItems); an invalid 3.2 nested-encoding header name is refused VAL-04 by the official schema (case L).",
+			"disposition": "Land",
+			"files": [
+				"packages/cli-generator/src/check/path-items.ts",
+				"packages/cli-generator/src/check/structure.ts",
+				"packages/cli-generator/src/check/grammar.ts",
+				"packages/cli-generator/src/normalize/operations.ts",
+				"packages/cli-generator/src/names/index.ts",
+				"packages/cli-generator/src/names/plan.ts"
+			],
+			"fix": "One Path Item reading in check/path-items.ts (target fields plus non-conflicting $ref siblings), shared by normalize and both checks, with one operationsOf and one toDiagnostic; delete the duplicates, normalize's locate, maxParentHops with TAG-06/parent-depth, and templateExpression in favour of expressionsOf."
+		},
+		{
+			"n": 6,
+			"title": "Repeated version parsing, triple folds, hardcoded 3.1.2 URL in validate/",
+			"location": "src/validate/index.ts :: diagnoseDocument, validateCopy, validateDocument; src/validate/dialect.ts :: rewriteDialect; src/validate/surrogates.ts :: surrogateRefusal",
+			"verdict": "PROVED",
+			"evidence": "diagnoseDocument calls lineOf, then declaredOpenapi with an unreachable fallback (() => line); rewriteDialect and validateCopy each call lineOf again. A 3.1 document takes three foldJson walks (surrogateSites, sites, rewriting). surrogateRefusal hardcodes https://spec.openapis.org/oas/v3.1.2.html#format although where.line is at hand. validateDocument's only callers are in test/validate/validate.test.ts, and it skips the surrogate guard. The $schema rewrite anywhere is documented as intended.",
+			"disposition": "Land",
+			"files": [
+				"packages/cli-generator/src/validate/index.ts",
+				"packages/cli-generator/src/validate/dialect.ts",
+				"packages/cli-generator/src/validate/dispatch.ts",
+				"packages/cli-generator/src/validate/surrogates.ts",
+				"packages/cli-generator/test/validate/validate.test.ts"
+			],
+			"fix": "Parse {line, openapi} once at the boundary and pass it to rewriteDialect, validateCopy and the diagnostics; one fold yields the surrogate sites, dialect occurrences and copy; surrogateRefusal uses specSectionUrl(where.line, ...); validateDocument is deleted and its tests go through diagnoseDocument."
+		},
+		{
+			"n": 7,
+			"title": "Process-global registration cache in validate/index.ts",
+			"location": "src/validate/index.ts :: registered, register, validateCopy",
+			"verdict": "OPEN",
+			"evidence": "registered = Effect.runSync(Effect.cached(register)). Effect 4.1.4 makeCachedUnsafe caches failure Exits (only interrupts are not cached) and runs under the first caller's services. hyperjump 1.18.1 registerSchema throws on a re-registered URI, so the registry is process-global and some once-guard is forced. No test was found that injects a failing FileSystem or Digest first.",
+			"disposition": "Owner decision",
+			"files": ["packages/cli-generator/src/validate/index.ts"],
+			"options": "(a) Keep the once-per-process guard as the library registry's own state, allowed by a no-module-state override with its reason. A first failure and the first caller's services are kept for the process; no signatures change. (b) A Layer that verifies, registers and compiles on build and unregisters on release. The service is threaded through generate.ts, main.ts and the tests, and two live instances in one process would collide on hyperjump's global registry unless serialized."
+		},
+		{
+			"n": 8,
+			"title": "Stringly findings drop FMT-05's anchor; error classes use string reasons",
+			"location": "src/names/plan.ts :: Finding, anchors, makeCollector; src/names/index.ts :: toDiagnostic; src/validate/index.ts :: SchemaManifestError, ValidatorError; src/names/fold.ts :: UnsafeFileSegment",
+			"verdict": "PROVED",
+			"evidence": "Case H: refused FMT-05/password-array with specSection file:///.../openapi.json, because anchors (keyed by the code's first three characters) has no FMT, so toDiagnostic sets openapi to an empty string and cites the document. CONTRIBUTING's Effect rule (a reason that is a union of reason classes; cause only a wrapped foreign value) is broken by SchemaManifestError (string reason plus optional cause), ValidatorError (string literal cause) and UnsafeFileSegment (string reason).",
+			"disposition": "Land",
+			"files": [
+				"packages/cli-generator/src/names/plan.ts",
+				"packages/cli-generator/src/names/index.ts",
+				"packages/cli-generator/src/validate/index.ts",
+				"packages/cli-generator/src/names/fold.ts"
+			],
+			"fix": "A closed names/ rule catalog in which every spec code carries its required anchor and config findings are their own variant (the prefix slice and anchors map deleted); SchemaManifestError reasons become Unreadable(cause), Sha256Mismatch and NotJsonObject (moved out of ValidatorError), and UnsafeFileSegment's reasons become tagged classes."
+		},
+		{
+			"n": 9,
+			"title": "Unbranded names, sentinels, parallel optionals in names/",
+			"location": "src/names/index.ts :: identifierOf, root, planFlags, planModule, planCredentials; src/names/plan.ts :: commandName, credentialNames, runtimeScheme, draftBody; src/names/flatten.ts :: wholeBody, Ctx, flattenBody; src/names/reserved.ts",
+			"verdict": "PROVED",
+			"evidence": "At origin/main: identifierOf Result.getOrThrow; alias.operationId ?? empty string (plan.ts:322); root is the empty string while GroupNode.parent is undefined; wholeBody pointer and schemaPointer are empty strings; operation.body?.origin.pointer ?? pointer inside the alternatives loop (plan.ts:1466); slug === empty string sentinels (index.ts:880, 921, 955); runtimeScheme returns undefined only for mutualTls, which credentialNames handles first, so its Option.none is unreachable; flattenBody takes Partial<Pick<MediaAlternative>>; Ctx holds per-codec booleans and empty sets; ?? fallbacks over maps built in the same function (index.ts 546, 913, 1046, 1075, 1138). Overlaps cligen.1 #4 and cligen.2 #8 (both ADAPTED, open).",
+			"disposition": "Land",
+			"files": [
+				"packages/cli-generator/src/names/fold.ts",
+				"packages/cli-generator/src/names/index.ts",
+				"packages/cli-generator/src/names/plan.ts",
+				"packages/cli-generator/src/names/flatten.ts",
+				"packages/cli-generator/src/names/reserved.ts",
+				"packages/cli-generator/src/emit/cli.ts"
+			],
+			"fix": "Brand the non-empty kebab fold so identifier derivation is total; a container is Root|Group; BodyFlag and FlagSource split into WholeBody|BodyField; CredentialNames gains an Unnamed arm, with an exhaustive switch on scheme.kind.type; Ctx becomes a codec-discriminated mode with a full MediaAlternative; results go on the records, not side maps; one as-const runtime-flag roster (name, booleanity, camel identifier) replaces booleanNames and fixedFlagIdentifiers."
+		},
+		{
+			"n": 10,
+			"title": "Weak disagreement, error-group and validation-result types in validate/",
+			"location": "src/validate/disagreements.ts :: Disagreement, knownDisagreements, matchDisagreement, refusalFor; src/validate/locations.ts :: ErrorGroup, groupLocated; src/validate/index.ts :: ValidationResult, ValidationUnit, sch01, diagnoseDocument",
+			"verdict": "PROVED",
+			"evidence": "Disagreement.match is {..}|undefined (only SCH-01 is undefined); sch01 = Arr.findFirst plus Effect.die('SCH-01 is missing...'); ErrorGroup.deepest is readonly ErrorUnit[] though built from a non-empty groupBy bucket, with an impossible [] fallback; locations[0] ?? empty string in refusalFor; Option.getOrElse(.., () => empty string) in diagnoseDocument; ValidationResult has valid beside errors; ValidationUnit duplicates ErrorUnit; matchDisagreement re-parses a branded JsonPointer and falls back to [].",
+			"disposition": "Land",
+			"files": [
+				"packages/cli-generator/src/validate/disagreements.ts",
+				"packages/cli-generator/src/validate/locations.ts",
+				"packages/cli-generator/src/validate/index.ts"
+			],
+			"fix": "sch01 becomes its own typed constant and the post-validation entries take a required match; deepest becomes NonEmptyReadonlyArray<ErrorUnit>; ErrorUnit stays the one unit type and ValidationResult becomes Valid | Invalid(NonEmpty); ErrorGroup carries decoded tokens. The die, the three fallbacks and the re-parse are deleted."
+		}
+	]
+}

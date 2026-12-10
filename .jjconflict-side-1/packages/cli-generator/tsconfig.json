@@ -1,0 +1,20 @@
+{
+	"$schema": "../../node_modules/@effect/tsgo/schema.json",
+	"extends": "../../tsconfig.json",
+	"references": [
+		{
+			"path": "../engine"
+		},
+		{
+			"path": "../grizzle"
+		},
+		{
+			"path": "../openapi"
+		},
+		{
+			"path": "../text"
+		}
+	],
+	"include": ["**/*"],
+	"exclude": ["node_modules", "types", "test/fixtures/golden"]
+}

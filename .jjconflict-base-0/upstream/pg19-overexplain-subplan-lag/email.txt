@@ -1,0 +1,70 @@
+To: pgsql-hackers@lists.postgresql.org
+Cc: Robert Haas <robertmhaas@gmail.com>
+Subject: [PATCH] Fix pg_overexplain's Subplan display after a subplan
+ with no RTEs
+Attach: master/v1-0001-Fix-pg_overexplain-s-Subplan-display-after-a-subp.patch
+ repro.sql
+
+Hi,
+
+pg_overexplain's EXPLAIN (RANGE_TABLE) can print a range table entry's
+"Subplan:" one subplan behind, and every entry after it, until a
+subplan with more than one entry makes up the difference.  With
+pg_overexplain and pg_plan_advice loaded, on 19.0 or master:
+
+    CREATE TABLE item (kind int, id int, PRIMARY KEY (kind, id));
+    EXPLAIN (COSTS OFF, RANGE_TABLE, PLAN_ADVICE)
+    SELECT id FROM (SELECT id FROM item WHERE kind = 1 OFFSET 0) a
+    UNION
+    SELECT id FROM (SELECT id FROM item WHERE false OFFSET 0) b;
+
+prints, in part:
+
+     RTI 3 (relation, in-from-clause):
+       Subplan: setop_2 (dummy)
+       Eref: item (kind, id)
+     ...
+     RTI 4 (subquery, in-from-clause):
+       Subplan: b (dummy)
+       Alias: a ()
+       Eref: a (id)
+     RTI 5 (relation, in-from-clause):
+       Subplan: setop_1
+       Eref: item (kind, id)
+     ...
+     Generated Plan Advice:
+       BITMAP_HEAP_SCAN(item@a)
+       NO_GATHER(a@setop_1 item@a)
+
+RTI 3 is b's item, RTI 4 is the subquery a, planned in setop_1, and
+RTI 5 is a's item, as the advice says.  So the lines should be
+"Subplan: b (dummy)", "Subplan: setop_1" and "Subplan: a".
+
+The plan's subrtinfos are setop_2 (rtoffset 2, dummy), b (rtoffset 2,
+dummy), setop_1 (rtoffset 3) and a (rtoffset 4).  When
+add_rtes_to_flat_rtable() recurses into a dummy subquery it adds only
+relation RTEs, so the dummy arm setop_2, whose range table holds only
+the subquery b, appends a SubPlanRTInfo and adds no entry.
+overexplain_range_table() advances at most one SubPlanRTInfo per RTE,
+so from RTI 3 on it is one behind.
+pgpa_create_identifiers_for_planned_stmt() advances in a loop, which is
+why the advice is right; the comment there says the loop "probably
+shouldn't ever iterate more than once, because that would imply that a
+subquery was planned but added nothing to the range table", and here
+it iterates twice at RTI 3.
+
+The attached patch makes overexplain_range_table() advance in the same
+way, rewrites that comment, and adds the case, over the test's
+vegetables table, to pg_overexplain's regression test.  Only the
+Subplan lines change, and only after such a subplan.  repro.sql is
+the statement above as a script.
+
+The display came with adbad833f3d, so 19 has it too.  The patch is for
+master and applies to REL_19_STABLE as is.  On master (5fb7b34d541)
+with assertions, meson test passes (every suite but TAP), and without
+the pg_overexplain.c change the new case fails in just those three
+lines.  On 19.0, the patched module built with PGXS passes
+pg_overexplain's test, and the released one fails it the same way.
+
+Regards,
+Bjorn Pagen

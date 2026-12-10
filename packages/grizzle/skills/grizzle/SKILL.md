@@ -130,8 +130,8 @@ export default g.defineConfig({
   (docs/operations.md "Login connection limits"). `workload: []` for a login that runs no program.
   A workload, `workload(schemaOrRole, { name: program })`, is over the login's base, a level of it, or one of its
   roles, and names queries, ordered queries, ChangeSets and relation keys. Every member is called the same
-  way: `once(input)`, its value (a read's keyed list, in its order, its key's where it states none, a write's
-  outcome), and `watch(input)`, its events, live
+  way: `once(input)`, its value (a read's keyed list, in its order, its key's where it states none; a relation key's
+  `{ kind: "held", row }` or `{ kind: "unheld", key }`; a write's outcome), and `watch(input)`, its events, live
   for a read; `input` is a read's `{ params }` and a ChangeSet's `{ params, facts }`, each always present, `{}` where
   the program takes none of one, and a program that takes neither, nor a window, is called with no input at all:
   `once()`, `watch()`. An ordered query

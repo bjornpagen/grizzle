@@ -1,0 +1,7 @@
+{
+	"subject_files": [
+		"packages/grizzle/src/adapter/wire/pool.ts",
+		"packages/grizzle/src/adapter/wire/statement.ts"
+	],
+	"reference_files": []
+}

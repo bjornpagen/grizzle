@@ -1,0 +1,96 @@
+{
+	"slice": "w-put-delete",
+	"status": "exhausted",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "Every put statement meets stored rows only at its input's primary key (statement.ts putReach/joinedAtKey, ON CONFLICT (pk), buildReplace reach), and sets only the payload its choice proved: payloadOf (frontend/targets.ts) is the carried fields outside the key, narrowed to an entry's free head fields by inPlaceOf; drawn counts, accumulated ends, instants, places and generated fields are never assigned (a re-placement copies them from the deleted row)."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "Upsert and update write the fact's absolute payload (EXCLUDED / the input column), no read-modify-write; a described put that reads stored rows runs READ COMMITTED only under the unit borrows generate proves (docs/errors-and-concurrency.md 'READ COMMITTED writes'), every unborrowed read site refused as BorrowRefused, so no concurrent writer changes what its FROM read between snapshot and update."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "Exact deletion matches each stored fact at every carried field plus the key's instants (exact.ts buildDelete factEq + keyedAmong); anchored deletion only where the head is exactly one occurrence's bound columns and no other part of the region reads its alone-variables (anchor.ts deleteAnchor); displacing deletion only occupants colliding at the key and differing (collidingAtKey + factNe). Unit deletes reach members by group equality from the doomed owners' keysets (unit.ts doom/membersOf); a member left behind would fail the immediate owner-axis FK at statement end (refusal, never a dangling row); grizzle prints no ON DELETE action (sql/print.ts FOREIGN KEY ... MATCH SIMPLE), so nothing is removed by cascade, and copies live on member rows that go with them."
+		},
+		{
+			"q": 4,
+			"answer": "Holds",
+			"note": "A put has no 'row does not exist' case: S' = S \\ D U A, so an absent key is inserted (upsert insert arm, ownerPut put half, pair insert); UPDATE ... FROM is chosen only where existingKeysProof proves every member row carries a stored fact's key in the same statement's snapshot and the stratum deletes nothing of the relation (choose.ts). A delete of an absent fact is the lawful no-op its definition is, counted 0 from RETURNING, never a done count of rows not removed."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "Re-placement of an owner (buildReplace) could remove its members by an ON DELETE action or trip the owner axis",
+			"location": "packages/engine/src/write/put/statement.ts :: buildReplace",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "No foreign key carries a referential action: sql/print.ts prints 'FOREIGN KEY (...) REFERENCES ... MATCH SIMPLE' plus deferrability only, and no ON DELETE/ON UPDATE exists in the engine (grep). The owner axis is NO ACTION, immediate, checked at the statement's end, when the re-inserted row holds the key again; member copies of the payload are updated in the same statement by ownerCopies.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/write/put/statement.ts", "packages/engine/src/sql/print.ts"]
+		},
+		{
+			"id": "own-2",
+			"title": "Re-placement's INSERT could run before its DELETE completes and meet the old row at a unique object (23505 on a lawful swap)",
+			"location": "packages/engine/src/write/put/statement.ts :: buildReplace",
+			"verdict": "DISPROVED",
+			"severity": "refusal",
+			"evidence": "The INSERT's source cross-joins the one-row CTE count(*) over the DELETE's CTE (the 'deletions finished' barrier); no join can emit a row before that aggregate has read every row of the DELETE's tuplestore, so every deletion precedes the first insertion, and a tuple deleted by the own transaction is invisible to the btree uniqueness check.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/write/put/statement.ts"]
+		},
+		{
+			"id": "own-3",
+			"title": "UPDATE ... FROM's same-key check refuses a described member repeating one fact",
+			"location": "packages/engine/src/write/put/statement.ts :: sameKeyCheck",
+			"verdict": "DISPROVED",
+			"severity": "refusal",
+			"evidence": "putHead reads the input through readInput, whose inputSet (insert/input.ts) makes an unproved carrier or described member a factSet (deduplicated by fact identity) before sameKeyCte counts rows per key; only two distinct facts at one key, which the key law refuses, reach count > 1.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/write/put/statement.ts",
+				"packages/engine/src/write/insert/input.ts"
+			]
+		},
+		{
+			"id": "own-4",
+			"title": "An upsert's DO UPDATE overwrites a stamp, drawn count or accumulated end with EXCLUDED's default",
+			"location": "packages/engine/src/write/put/statement.ts :: buildUpsert",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "DO UPDATE assigns spec.inPlace.payload only, which is payloadOf (frontend/targets.ts): fields outside the key with writing 'caller'. A relation owning a family never takes the upsert (choose.ts ownerPut), so drawn/accumulated columns are never in its INSERT's EXCLUDED set either.",
+			"disposition": "Drop",
+			"files": [
+				"packages/engine/src/write/put/statement.ts",
+				"packages/engine/src/write/frontend/targets.ts",
+				"packages/engine/src/write/put/choose.ts"
+			]
+		},
+		{
+			"id": "own-5",
+			"title": "UPDATE ... FROM silently drops a put row whose key is not stored (lost insertion)",
+			"location": "packages/engine/src/write/put/choose.ts :: choosePutTargets / proof.ts existingKeysProofOver",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "updateFrom is chosen only with deletions.length === 0 in the stratum and existingKeysProof, which proves every member row's whole key (and moving fields) comes from one occurrence of the relation's own Base read in the same statement's snapshot, through kept-row nodes only (keptRowsOf); unrecognized shapes fall back to the pair. A concurrent delete between snapshot and update is excluded by the unit borrow the read site needs.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/write/put/choose.ts", "packages/engine/src/write/put/proof.ts"]
+		},
+		{
+			"id": "own-6",
+			"title": "Unit delete by ctid deletes a different row version or skips one, leaving members",
+			"location": "packages/engine/src/write/delete/unit.ts :: unitSql",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "Every doomed keyset and every DELETE read one statement snapshot, and the call holds the unit's exclusive borrow from its first statement to COMMIT, so no other transaction changes the unit's rows; a skipped member would in any case fail the immediate owner-axis FK at statement end (a refusal, never a dangling row). Kept rows are only rows the stratum adds again equal at every stated column, under the counted-group, sequence-prefix and tree-prefix rules closed by wholeAcross.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/write/delete/unit.ts"]
+		}
+	]
+}

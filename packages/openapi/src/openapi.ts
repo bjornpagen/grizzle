@@ -381,6 +381,8 @@ const inputDescription = (input: WireInput<ServedLeaf>): string => {
 			return `The call's input: ${params}; ${factsWords(input.facts)}.`
 		case "read":
 			return `The call's input: ${params}.`
+		case "key":
+			return `The call's input: ${params}, its key's values.`
 		case "window":
 			return `The call's input: ${params}; and the window of its page, an anchor and a size.`
 	}

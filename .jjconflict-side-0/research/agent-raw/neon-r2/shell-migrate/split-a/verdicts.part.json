@@ -1,0 +1,116 @@
+[
+	{
+		"n": 1,
+		"title": "Divergent managed-object discovery between apply/drift and uninstall",
+		"location": "packages/grizzle/src/adapter/migrate/uninstall.ts :: uninstall, uninstallStatements, publicationsOf, installationRolesOf",
+		"verdict": "DISPROVED",
+		"evidence": "No file in scope changed since 1ae9e2d0. Every leak Neon describes needs the installation to have been altered outside grizzle. (a) Slots: a migration that removes a live source drops that source's slot itself (packages/engine/src/physical/ddl/live.ts :: dropLiveSlot, which refuses with 55006 while a leader streams), so 'a live source removed in an earlier migration' leaves no slot behind. Uninstall only meets a slot without its decoder login when someone dropped that login by hand. (b) Publications: an installation has exactly one live source (packages/engine/src/deploy/snapshot/objects.ts :: decoderLoginOf refuses a second), and its publication always lists the ledger table in the root schema (packages/engine/src/deploy/ledger/ledger.ts :: publishingLedger), so it always has a pg_publication_rel row that publicationsOf finds. CreatePublication (sql/ast.ts) has only a list of tables: grizzle never emits FOR TABLES IN SCHEMA, so pg_publication_namespace is never involved. Dropping an outside publication that publishes an installation table is the rule the header states ('each publication of the database that publishes a relation of its schemas ... whatever its name'), not a contradiction of it, and that publication would publish nothing once the schemas are dropped. (c) Role schemas: candidates are read from the roles that exist. A role schema can outlive its role only if the role was dropped out of band, and PostgreSQL's DROP ROLE refuses (2BP01) while the role still holds privileges on that schema. No grizzle path produces any of these states. One shared inventory across apply, drift and uninstall would be a refactor for tampered catalogs, not the fix of a defect.",
+		"disposition": "Drop",
+		"files": [
+			"packages/grizzle/src/adapter/migrate/uninstall.ts",
+			"packages/engine/src/physical/ddl/live.ts",
+			"packages/engine/src/deploy/ledger/ledger.ts",
+			"packages/engine/src/deploy/snapshot/objects.ts"
+		]
+	},
+	{
+		"n": 2,
+		"title": "uninstall takes no apply lock, so it can interleave with a running grizzle migrate",
+		"location": "packages/grizzle/src/adapter/migrate/uninstall.ts :: uninstall",
+		"verdict": "PROVED",
+		"evidence": "uninstall.ts never takes the apply lock: grep finds no applyLock, pg_try_advisory_lock or ApplyBusy in it. Only apply.ts :: surveyAll takes it, and it holds it from the survey through grants, drift and proofs. uninstall reads its catalogs in three separate flights with nothing held: installationRolesOf (roleNames), then schemasNamed, then publicationsOf. Its drop transaction is a fourth flight. A concurrent `grizzle migrate` can therefore commit a file between uninstall's reads and its transaction. A role created in that window, or a level schema created after schemasNamed answered, is not in uninstall's lists, so it survives while the rest is dropped. Equally, uninstall can drop the installation between two of migrate's files. docs/operations.md promises the opposite: 'drops ... in one transaction ... After it, `grizzle roles` prints nothing, and `grizzle migrate` installs afresh'. The sub-claims fail. The ownership checks are already covered: the drift check judges that the migration identity owns every object (apply.ts checkDrift doc, drift.ts), and surveySchema checks the root before anything runs. Pre-connect parsing is cli.4.md finding 1 (Status: fixed e3c995eb, for migrate and drift). For uninstall the targets only supply level names, and a repeated schema is harmless in its Set.",
+		"disposition": "Land",
+		"files": [
+			"packages/grizzle/src/adapter/migrate/uninstall.ts",
+			"packages/grizzle/src/adapter/migrate/apply.ts"
+		],
+		"fix": "Make the apply lock the entry gate of every command that mutates an installation. uninstall sends each target root schema's ApplyLock.take (exported from apply.ts as the one lock door) in the same flight as its catalog reads, refuses ApplyBusy if any lock is not taken, registers the release as surveyAll does, and only then opens its drop transaction. The separate unlocked readAlone flights are deleted."
+	},
+	{
+		"n": 3,
+		"title": "pg_drop_replication_slot cannot be rolled back but runs before uninstall's fallible drops",
+		"location": "packages/grizzle/src/adapter/migrate/uninstall.ts :: uninstallStatements",
+		"verdict": "PROVED",
+		"evidence": "uninstallStatements puts droppedSlots straight after the publications, ahead of dropSchemas, adoptRoles, databaseLock, endHolders, dropOwned and dropRoles. PostgreSQL 19.0 does not undo a slot drop when the transaction aborts: slotfuncs.c pg_drop_replication_slot calls ReplicationSlotDrop, and slot.c ReplicationSlotDropPtr renames and fsyncs the slot directory immediately (~/.local/opt/postgresql/19.0.src/src/backend/replication/slot.c around line 1082). So when DROP ROLE is refused with the documented 2BP01, or any earlier drop fails, the transaction rolls back but the slots are already gone. Both uninstall.ts's header and docs/operations.md ('the transaction rolls back whole, nothing is dropped') say otherwise. endHolders (pg_terminate_backend) cannot be undone either, so the same refusal also ends sessions. It cannot move after DROP OWNED or DROP ROLE, because those need the sessions ended first; the docs should say so. Neon's side point holds too: uninstall maps every failure through decidingFailure into UninstallRefused and never through refusalOf, so a 53200 does not carry LockTableExhausted's settings as migrate and drift do.",
+		"disposition": "Land",
+		"files": ["packages/grizzle/src/adapter/migrate/uninstall.ts", "docs/operations.md"],
+		"fix": "Run the one statement that cannot be undone last: droppedSlots becomes the transaction's final statement, after dropRoles, so 42501, 2BP01 or 53200 on any drop leaves every slot in place, and a 55006 on an active slot rolls back everything before it. uninstall's BatchRefused then goes through apply.ts's refusalOf, so a 53200 is LockTableExhausted. The header and docs/operations.md state that ending sessions is the one effect a refused uninstall does not undo."
+	},
+	{
+		"n": 4,
+		"title": "Redraft resume on a no-transaction file mutates the ledger head before redraftFolder commits",
+		"location": "packages/grizzle/src/adapter/migrate/apply.ts :: runFile, recordFolderRow, runPlan",
+		"verdict": "PROVED",
+		"evidence": "The headline claim is false. A redraft can never resume at a no-transaction file: packages/engine/src/deploy/ledger/decide.ts :: resumed refuses it as `redraftUnverifiable`. So the first file a redraft runs is always transactional and carries redraftFolder, and by the time any later no-transaction file of that run calls recordFolderRow, the redraft has already committed. The head target recordFolderRow writes is then the target the rows already hold. Separately, the head's target is read only once the head is complete (physical/ddl/ledger.ts snapshotGuardDdl: 'migrating' whenever NOT complete). The empty-files concern also fails: resumed's run is the folder's files without a row, which is non-empty for any partial folder. What does hold: runFile's no-transaction branch calls recordFolderRow unconditionally. That costs one extra transaction (BEGIN, ACCESS EXCLUSIVE on the ledger, INSERT ... ON CONFLICT DO NOTHING, head upsert, COMMIT) for every no-transaction file that is not the first file of a `start` run, and in all those cases it changes nothing. The folder row already exists, and the head already says (folder, target, complete=false), written by the file before it (headParams(prev.ordinal), which is not the last ordinal). A drafted folder's no-transaction indexes file always comes after its transactional setup and structure files, so this extra transaction runs in practically every drafted apply.",
+		"disposition": "Land",
+		"files": [
+			"packages/grizzle/src/adapter/migrate/apply.ts",
+			"packages/grizzle/src/adapter/migrate/plan.ts"
+		],
+		"fix": "Make whether the folder's row is already in the ledger part of what runPlan passes to runFile: LedgerTable becomes absent | installed | folderOpen (folderOpen after any committed file of the folder, and for every resume and redraft). runFile records the folder row before a no-transaction file only when the folder is not open, and the transaction that does nothing is deleted. The headline redraft-clobber claim needs no change."
+	},
+	{
+		"n": 5,
+		"title": "applyChecked grants the replication right from a held flag read before the files ran",
+		"location": "packages/grizzle/src/adapter/migrate/apply.ts :: surveyAll, planSchema, applyChecked; packages/grizzle/src/adapter/migrate/live.ts :: grantReplicationRight",
+		"verdict": "PROVED",
+		"evidence": "The cardinality claim fails. An installation has one live source: deploy/snapshot/objects.ts :: decoderLoginOf refuses a second decoder ('an installation has one live source'), so Checked.decoder being one value or none is exact. uninstall's per-level liveSource classification (core/identity.ts installationRoleOf) is a name classifier, not a cardinality. The stale read is real. planSchema fills SurveyedDecoder.held from replicationHeldQuery in the survey, before runPlan runs any folder. applyChecked passes that same p.decoder to grantReplicationRight after runPlan, and grantReplicationRight returns without granting when decoder.held is true (live.ts). The decoder's name is deterministic (identity.liveSource), so one apply that runs a folder removing the live source (which drops the decoder login and its slot, physical/ddl/live.ts dropLiveSlot) and a later folder re-adding it recreates the login under the same name without the right. The grant is skipped, and the drift check, which judges each login's replication right (admission/roles.ts RoleExpectation replication), refuses a lawful apply as Drifted. A rerun reads held=false and succeeds.",
+		"disposition": "Land",
+		"files": [
+			"packages/grizzle/src/adapter/migrate/apply.ts",
+			"packages/grizzle/src/adapter/migrate/live.ts",
+			"packages/engine/src/sql/catalog.ts"
+		],
+		"fix": "Decide whether the decoder holds its right after the files have run. Either C.replicationRightBlock checks pg_roles in the server and grants only when the right is not held, so the grant step reads nothing, or the step reads replicationHeldQuery in its own flight after runPlan. SurveyedDecoder.held and the survey's 'decoder' read slot (schemaReadOrder, schemaReads) are deleted. The survey keeps only what the migration identity may grant (ReplicationGrants)."
+	},
+	{
+		"n": 6,
+		"title": "checkDriftOf skips the server and session expectations applyMigrations enforces; expectation.ts keeps settings as raw strings",
+		"location": "packages/grizzle/src/adapter/migrate/apply.ts :: checkDriftOf, surveyAll; packages/grizzle/src/adapter/admission/expectation.ts :: stackTooShallow, blockSizeRefusal",
+		"verdict": "DISPROVED",
+		"evidence": "The contract assigns these checks to migrate. docs/operations.md 'The server' says of max_stack_depth '`grizzle migrate` refuses a server below it' and of block_size '`grizzle migrate` refuses a server built with other pages at stage `blocks` ... in the same first read'. It does not give them to drift. block_size is fixed when the server is built, so a server migrate admitted cannot drift on it. pg_plan_advice being loaded is checked on every served transaction by the snapshot guard's first refusal (physical/ddl/ledger.ts adviceLoaded; apply.ts adviceLoadedColumn's doc), so a Db never runs unadvised, whatever `grizzle drift` reports. Ownership of the schema and every object in it is a fact the drift check itself judges (apply.ts checkDrift doc, admission/drift.ts description by owner). The parsing complaint fails as well. max_stack_depth comes from grizzle's own catalog read of pg_settings, which CONTRIBUTING's Code rules ('The engine is pure') trust as PostgreSQL's answer to grizzle's own statement. And stackTooShallow refuses closed (Number('') = 0, or not a safe integer, gives StackTooShallow) rather than admitting a bad value. Keeping the setting as a string rather than an integer in SessionRow is a matter of taste.",
+		"disposition": "Drop",
+		"files": [
+			"packages/grizzle/src/adapter/migrate/apply.ts",
+			"packages/grizzle/src/adapter/admission/expectation.ts",
+			"docs/operations.md"
+		]
+	},
+	{
+		"n": 7,
+		"title": "The lock-table pre-check counts the drift replay by ledger absence, not by whether any proof is held",
+		"location": "packages/grizzle/src/adapter/migrate/apply.ts :: lockedTransactions, lockTableHolds, readDrift",
+		"verdict": "PROVED",
+		"evidence": "lockedTransactions adds replayLocks(p.checked.snapshot) only when p.ledger === 'absent'. docs/operations.md gives the reason the drift check counts: it 'replays every object of the snapshot beside the schema in one transaction, none yet proven'. What decides how much readDrift replays is the proofs, not the ledger: with a proofs table that is absent or empty, heldProofs gives an empty Map and the whole snapshot is replayed. Setup creates the proofs table (bookkeepingTables), but recordProofs writes it only after a clean drift check. So a first apply whose files commit and which then stops before recordProofs (Drifted, DecoderUnreplicated, or an interruption) leaves the ledger installed and no proof held. The next `grizzle migrate`, for example after a new folder is added, so that the snapshot is larger, budgets only the files. Its whole-snapshot replay is never counted against LockTableShort, and it meets 53200 inside the drift check (DriftUnchecked / ReplayRefused / LockTableExhausted) after its files have committed, instead of being refused before anything ran. The narrower case Neon also raises, a later migration whose replay of objects without a proof exceeds every one of its files, is outside the documented contract ('A schema's first migration counts its drift check too'). It is not judged here.",
+		"disposition": "Land",
+		"files": [
+			"packages/grizzle/src/adapter/migrate/apply.ts",
+			"packages/grizzle/src/adapter/admission/drift.ts"
+		],
+		"fix": "Count the whole replay from the fact that decides it. The survey reads, under the apply lock, whether any proof is held (proofsExistRead beside ledgerExistsRead, and the proof rows beside the ledger rows where the table exists). Planned carries that state instead of LedgerTable for this purpose, and lockedTransactions adds replayLocks(snapshot) exactly when no proof is held. The ledger-absence proxy is deleted."
+	},
+	{
+		"n": 8,
+		"title": "A custom folder's guard bracket and guarded tables read the final snapshot's levels, not the folder's own",
+		"location": "packages/grizzle/src/adapter/migrate/apply.ts :: runPlan, runFile, guardBracket, guardedOf, rechecksRead",
+		"verdict": "PROVED",
+		"evidence": "runPlan passes Arr.map(snapshot.levels, l => l.schema), the final target's levels, to every runFile. A custom folder's runFile hands those levels to guardBracket (rechecksRead, then dataStepBracket) and to guardedOf. Levels do change between snapshots: deploy/render/generate.ts :: folderLaws records 'the level schemas of both' the previous and the target, and deploy/diff/diff.ts levelSchemas unions previous.levels with target.levels. A custom folder's own levels are already in its meta: customMigration sets laws: folderLaws(snapshot, snapshot, []), so r.folder.meta.laws.schemas is exactly the level schemas of that folder's snapshot. In one apply where a custom folder runs before a drafted folder that drops a level, the bracket leaves out the level that still stands. Its closed tables' guards are not lifted, so a lawful data step's UPDATE or DELETE there is refused with 42501, and its level's re-check (__recheck) is skipped, so a broken rule there goes unrefused until that level is dropped. Neon's other direction (a level a later folder adds) is harmless: guardBracketBlock's schemas scope and installedRechecks filter pg_namespace by name, with no regnamespace cast (sql/catalog.ts guardBracketBlock), so a missing schema matches nothing and raises no 3F000.",
+		"disposition": "Land",
+		"files": ["packages/grizzle/src/adapter/migrate/apply.ts"],
+		"fix": "runFile reads the levels of the folder it runs: guardBracket and guardedOf take r.folder.meta.laws.schemas, which for a custom folder is its own snapshot's level schemas. runPlan's snapshot.levels argument and runFile's separate levels parameter are deleted."
+	},
+	{
+		"n": 9,
+		"title": "Positional batch indexing and stage tags: the guard drop's refusal is reported as the ledger lock's",
+		"location": "packages/grizzle/src/adapter/migrate/apply.ts :: runFile (bracket.before staged as lockStage), schemaReadOrder, readAnswer; packages/grizzle/src/adapter/migrate/session.ts :: MigrationStage",
+		"verdict": "PROVED",
+		"evidence": "One concrete misclassification holds. In runFile's transaction, bracket.before (the custom data step's unguard DO block, which takes ACCESS EXCLUSIVE on every guarded table to drop its guard triggers, physical/ddl/immutable.ts guardBracket) is staged as `{ stage: lockStage, ... }`. refusedAt maps 'lock' to lockFailed, which is LedgerUnlocked, 'the ledger of <schema> could not be locked' (errors.ts). So a refusal of the guard drop (a deadlock with a direct reader, a 53200 that refusalOf turns into LockTableExhausted and that lockFailed then wraps, or a permission failure) is reported as the ledger's lock. The other claims fail. The decoder index is only ever read when checked.decoder !== undefined (planSchema), and that same condition decides whether schemaReads emits it, so no answer is read from another schema today: the hazard is latent. recordFolderRow's `failure.index < fence.length` gives the right answer. MigrationStage being one shared union of stages, and the `next++` cursor, are matters of taste.",
+		"disposition": "Land",
+		"files": [
+			"packages/grizzle/src/adapter/migrate/apply.ts",
+			"packages/grizzle/src/adapter/migrate/session.ts",
+			"packages/grizzle/src/adapter/migrate/errors.ts"
+		],
+		"fix": "Give the bracket a stage of its own: FileStage gains `unguard`, and its refusal is a reason that names the guard bracket at the file (for example GuardsUnlifted { schema, at, failure }), so that LedgerUnlocked means only the ledger's ACCESS EXCLUSIVE. Better still, fold the decoder read out of the survey (finding 5's fix), which deletes the conditional slot in schemaReadOrder that makes the positional reading fragile."
+	}
+]

@@ -502,6 +502,7 @@ export const calledInput = <L>(input: WireInput<L>, given: ReadonlyArray<unknown
 			return input.params.length === 0 && input.facts.length === 0
 				? noArgument(given, noChangeInput)
 				: oneArgument(given)
+		case "key":
 		case "window":
 			return oneArgument(given)
 	}
@@ -523,19 +524,40 @@ export type ServedValue<X> = ServedValueOf<X, ServedShape<X>>
  */
 type ListOf<Row extends object> = KeyedList<Row>
 
+/**
+ * A key member's value: the row stored at the key it was called at, `held`, or that key, `unheld`, where no row is
+ * stored at it. A key member binds a key of its relation whole, so its read holds at most one row, a fact its value
+ * states, never a list of at most one.
+ */
+export type KeyedRow<Row, Key> =
+	| { readonly kind: "held"; readonly row: Row }
+	| { readonly kind: "unheld"; readonly key: Key }
+
+/** The key a key member X is called at, by its keys (ReadByKey): its relation's key's values. */
+type ServedKey<X> = KeyValues<ReadByKey<X>>
+
 /** The value of a program X whose answer has shape S, each shape's member read only where S is it. */
 type ServedValueOf<X, S> = S extends "list" | "answeredList"
-	? ListOf<ServedRow<X>>
+	? KeyRead<X> extends true
+		? KeyedRow<ServedRow<X>, ServedKey<X>>
+		: ListOf<ServedRow<X>>
 	: S extends "write"
 		? ServedOutcome<X>
 		: never
 
-/** A served program's value: a read's keyed list, at its call's instant or live alike, and a write's outcome. */
+/**
+ * A served program's value: a read's keyed list, at its call's instant or live alike, a key member's KeyedRow, and a
+ * write's outcome.
+ */
 export type ValueOf<X> = {
-	readonly list: ListOf<RowOf<X>>
-	readonly answeredList: ListOf<RowOf<X>>
+	readonly list: ReadValueOf<X>
+	readonly answeredList: ReadValueOf<X>
 	readonly write: OutcomeOf<X>
 }[ShapeOf<X>]
+
+/** A read's value (ValueOf): a key member's KeyedRow at its key's values, any other read's keyed list. */
+type ReadValueOf<X> =
+	ReadOf<X> extends KeyTarget ? KeyedRow<RowOf<X>, KeyValues<ReadOf<X>>> : ListOf<RowOf<X>>
 
 /** A served program's events, by its shape (live/events.ts events). */
 export type EventOf<X> = EventOfShape<ShapeOf<X>, RowOf<X>, OutcomeOf<X>>
