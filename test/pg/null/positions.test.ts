@@ -33,7 +33,7 @@
  * - each stored generated value is PostgreSQL's;
  * - each owner's fold total sums the members its selection makes true;
  * - a filter returns the rows it makes true, an aggregate the groups of those rows and no row where none is, and a head
- *   delivers PostgreSQL's value, or is refused at compile when it reads a closed relation.
+ *   delivers PostgreSQL's value, a closed read's among them (C.at is total, so a head may deliver one).
  *
  * The generator aims a steered witness at each operator family not reached in a position yet (steeredCases): the
  * position's expression is built around a node of that family over drawn operands (language.ts aimedPredGen,

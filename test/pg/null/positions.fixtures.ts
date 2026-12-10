@@ -20,7 +20,6 @@ import {
 import type { OnceCalls, WrittenOutcome } from "#adapter/db/handles.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
-import { isCompileError } from "#compiler/core/errors.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { lawColumnGuard } from "#compiler/ir/law.ts"
 import { compileLaws, type LawModel } from "#compiler/laws/model/model.ts"
@@ -120,7 +119,7 @@ type Verdict =
 	| "a fold skips a member its selection makes false"
 	| "a filter drops a row it makes false"
 	| "an aggregate whose filter keeps no row delivers none"
-	| "a head refuses a closed read"
+	| "a head delivers a closed read"
 	| "a head delivers its value"
 
 export type Feature = Family | Position | Decision | Verdict
@@ -206,7 +205,7 @@ export const situations: NonEmptyReadonlyArray<Reached<Feature>> = [
 	"a fold skips a member its selection makes false",
 	"a filter drops a row it makes false",
 	"an aggregate whose filter keeps no row delivers none",
-	"a head refuses a closed read",
+	"a head delivers a closed read",
 	"a head delivers its value",
 	...pairs
 ]
@@ -499,8 +498,8 @@ const appliedFacts = (change: OnceCalls, facts: unknown) => {
 }
 
 /**
- * What the head's member read: refused where the served file is compiled, its head reading a closed relation, or its
- * rows or the read's failure.
+ * What the head's member read: refused where the served file is compiled (which no head now is, a closed read's
+ * included), or its rows or the read's failure.
  */
 type Head =
 	| { readonly kind: "refused"; readonly refusal: ServedRefusal | OpenError }
@@ -829,7 +828,7 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 				const filtered = yield* collect(reads, "filtered")
 				const grouped = yield* collect(reads, "grouped")
 				const whole = yield* collect(reads, "whole")
-				/** The head's member, which the compile of the served file refuses where its head reads a closed relation. */
+				/** The head's member, as the compile of the served file serves it. */
 				const headServed = yield* Effect.result(
 					serve({
 						head: rule((r, x) =>
@@ -883,41 +882,30 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 		}
 		const headSort = sortOf(nc.head)
 		if (readsClosed(nc.head)) {
-			const head = delivered.head
-			assert.ok(
-				head.kind === "refused" &&
-					!(head.refusal instanceof OpenError) &&
-					isCompileError(head.refusal.error) &&
-					head.refusal.error.reason._tag === "UnsupportedOperation",
-				`a head that reads a closed relation is refused where its member is compiled, not ${Formatter.format(head)}: ${Formatter.format(nc)}`
-			)
-			notes.note("a head refuses a closed read")
-		} else {
-			const head = delivered.head
-			if (head.kind !== "read" || !Result.isSuccess(head.rows)) {
-				return assert.fail(
-					`a head that reads no closed relation delivers, not ${Formatter.format(head)}: ${Formatter.format(nc)}`
-				)
-			}
-			const rows = Arr.sort(
-				Arr.map(
-					head.rows.success,
-					(row) => [Number(field(row, "id")), fromDelivered(headSort, field(row, "g"))] as const
-				),
-				Order.mapInput(Order.Number, ([id]: readonly [number, Val]) => id)
-			)
-			yield* agree<ReadonlyArray<readonly [number, Val]>>(
-				[
-					[
-						"PostgreSQL's head",
-						Arr.map(itemRows, ([id]) => [id, answer(id, judged.length - 1)] as const)
-					],
-					["grizzle's head", rows]
-				],
-				identicalValue
-			)
-			notes.note("a head delivers its value")
+			notes.note("a head delivers a closed read")
 		}
+		const head = delivered.head
+		if (head.kind !== "read" || !Result.isSuccess(head.rows)) {
+			return assert.fail(`a head delivers, not ${Formatter.format(head)}: ${Formatter.format(nc)}`)
+		}
+		const rows = Arr.sort(
+			Arr.map(
+				head.rows.success,
+				(row) => [Number(field(row, "id")), fromDelivered(headSort, field(row, "g"))] as const
+			),
+			Order.mapInput(Order.Number, ([id]: readonly [number, Val]) => id)
+		)
+		yield* agree<ReadonlyArray<readonly [number, Val]>>(
+			[
+				[
+					"PostgreSQL's head",
+					Arr.map(itemRows, ([id]) => [id, answer(id, judged.length - 1)] as const)
+				],
+				["grizzle's head", rows]
+			],
+			identicalValue
+		)
+		notes.note("a head delivers its value")
 		const s = yield* Substrate
 		const owner = yield* s.session(ownerSession())
 		for (const g of [0, 1, 2] as const) {
