@@ -783,6 +783,9 @@ export const immediateKeysOf = (
  * - a family's count of its owner, or a refill of its owner that carries its counts (an update), runs after its
  *   member's and its owner's deletions, puts and updates, before its owner's insertions, and before its member's
  *   insertions where its owner axis is immediate;
+ * - a member's insertion recounts its owners in the same statement (schedule.ts FamilyAdditions, which the cycle names
+ *   by its member's insert), reading their rows as their puts and deletions leave them (schedule.ts orderFamilyWrite),
+ *   so it runs after its owner's puts and deletions;
  * - a member's update or put (a refill among them) runs before an update, a put or a count of its owner, or of an
  *   owner its owner's families lead up to: members first, ahead of the change that would cascade into them.
  */
@@ -822,6 +825,10 @@ export const justified = (
 			(o.op === "delete" || o.op === "put" || o.op === "update")
 		return (
 			(b.relation === owner && counts(b) && changes(a)) ||
+			(a.relation === owner &&
+				(a.op === "put" || a.op === "delete") &&
+				b.relation === member &&
+				b.op === "insert") ||
 			(a.relation === owner &&
 				counts(a) &&
 				((b.relation === owner && b.op === "insert") ||

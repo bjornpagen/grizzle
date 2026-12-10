@@ -528,6 +528,14 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				reason:
 					"R0 owns the tree n1, R1 in the counted n0, n2 and n4 and the ordered n3 of R0; R1 copies R0's end along n3 (c2), R0 copies its last n3 member's c2 (c4), and each tree node copies its parent's c4 (c7). A follow-up puts R1, which changes R0's c4, so the tree n1 is refilled; its refill redraws each node's end, the interval its last axis carries from its last child (analysis/theory/refill.ts madeBy), which R1's c2 copies and n3's last copy reads, so n3 is refilled, whose c4 the tree reads again: the compile refuses the step as StaleDerivedRead, cause cycle, where the reference's refill of a tree changed no end and stated the cause tree (R3-DB's run, 2026-12-10)",
 				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.g.2.1.3.3.3.0.3.3.3.2.3.1.1.2.3.0.1.2.1.0.2.2.3.2.0.3.3.2.1.1.1.3.3.1.0.2.2.1.2.0.1.0.1.1.1.1.1.0.0.1.3.5.1.1.1.0.1.0.1.2.1.0.1.2.0.0.1.1.1.0.3.0.0.0.0.1.1.8.5.0.1.0.4.3.1.4.3.0.4.2.5.0.0.0.1.2.13.2.2.4.5.1.4.2.3.4.4.2.3.5.4.0.3.4.0.1.1.0.4.4.1.2.2.3.1.5.0.5.2.2.4.1.3.5.3.4.p.1.0.1.0.3.2.1.3.3.0.3.0.1.0.4.0.4.0.2.0.1.2.2.2.5.1.3.2.2.3.0.5.2.3.3.5.1.0.5.0.0.2.0.1.3.1.3.4.0.2.1.2.4.1.1.3.0.3.2.4.2.1.2.1.2.1.2.0.4.3.0.1l.4.3.4.2.5.2.3.0.4.1.0.1.0.5.0.3.3.5.0.3.4.2.2.0.3.2.2.0.1.3.4.5.3.0.0.1.5.1.0.0.3.2.5.1.1.1.5.4.0.2.4.4.3.0.5.5.2.1.h.7.f.2.k.8.3.m.c.i.1.9.d.k.c.2.6.3.7.c.b.e.a.d.5.6.5.j.c.k.c.o.3.0.b.n.n.5.0.0.1.0.0.1.0.0.0.0.1.1.1.0.1.0.1.10.1.0.1.0.0.0.f.2.a.z.1.0.0.0.0.1.0.8.0.2.5.1.0.1.5.0.1.1.1.0.0.1.c.1.1.0.1.0.g.2.14.r.2.0.1.1.1.1.1.0.2.0.1"
+				),
+				reason:
+					"R1 owns the counted f0 of R0 (fold sum) and the ordered f1 of R3, and R1's rows name R0's rows whole (into member rows), an immediate key from R1 into R0. A follow-up puts R1's stored row 79 beside an insert of a new f0 member of it, a removal and a move of f1 members: R0's family additions inserts its rows and recounts R1 in one statement (schedule.ts FamilyAdditions), after R1's put, whose rows it recounts, and before it along the key, so the compile refuses the stratum as UnorderableStratum, the cycle R0 insert, R1 put, where the oracle stated no order of an owner's put before its member's insertion.",
+				since: "2026-12-11"
 			}
 		],
 		kills: [
@@ -595,6 +603,12 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				replacement:
 					"\t\t\t\treturn glue.union([glue.inputSet({ slot: reads.slot.slot, heading }, relation), ...reads.roots], heading)\n",
 				why: "A described deletion's slot is declared at the heading its reader takes, the deletion's unrefined, where every other statement that reads the slot declares the slot's own: the kept SWARM-SLOT-HEADING delete of everything by its rows dies on the internal error that every statement that reads member slot slot:0:delete:none:P0 declares its heading alike."
+			},
+			{
+				file: "test/pg/write/swarm/oracle.ts",
+				original: '\t\t\t\t(a.op === "put" || a.op === "delete") &&\n',
+				replacement: "\t\t\t\tfalse &&\n",
+				why: "The oracle states no order of an owner's put or deletion before its member's insertion, whose family additions recount the owner in the same statement, after the put whose rows they read (schedule.ts orderFamilyWrite): the kept follow-up putting R1's stored row 79 beside an insert of its f0 member, R1's rows naming R0's whole, is refused as UnorderableStratum with the cycle R0 insert, R1 put, an order the oracle finds no write requires."
 			}
 		]
 	})
