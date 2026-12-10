@@ -4,7 +4,12 @@ import type { ServedDbContext } from "#adapter/db/context.ts"
 import { anonymous, type Credential, parseToken } from "#adapter/db/token.ts"
 import { doorCaused, doorRefusal } from "#adapter/live/call-error.ts"
 import type { CallErrorOf, FailureOf } from "#compiler/live/index.ts"
-import { messageMaxBytes, trustedJson, wireHeader } from "#compiler/plan/runtime.ts"
+import {
+	maxStringLength,
+	messageMaxBytes,
+	trustedJson,
+	wireHeader
+} from "#compiler/plan/runtime.ts"
 
 /**
  * What the handler reads of a request, each read once at the boundary into what its call takes: the request line it
@@ -79,18 +84,35 @@ const noJson = () => doorCaused("BodyNoJson", "the body is no JSON text in UTF-8
 /** The refusal of a body whose stream failed as it was read. */
 const unreadable = () => doorCaused("BodyUnreadable", "the body could not be read")
 
-/** The refusal of a body longer than any message PostgreSQL reads (messageMaxBytes), cut off where it passed it. */
+/**
+ * The most bytes a request's body holds: the fewer of the longest message PostgreSQL reads (messageMaxBytes), the
+ * bound grizzle states on what a client sends its database, and the longest string the runtime builds
+ * (maxStringLength), so a body within it is always decoded into one string. UTF-8 spells each UTF-16 code unit in at
+ * least one byte (a code point of 1 to 3 bytes is one unit, one of 4 bytes two), so a body of n bytes decodes to at
+ * most n units.
+ *
+ * @limitKind derived
+ * @owner grizzle's HTTP door
+ * @unit bytes
+ * @scope one request's body, as it arrives
+ * @derivation the fewer of messageMaxBytes and maxStringLength: a body of no more bytes than maxStringLength decodes
+ *   to no more code units, as UTF-8 spells each unit in at least one byte
+ * @from {@link messageMaxBytes}, {@link maxStringLength}
+ */
+const bodyMaxBytes = Math.min(messageMaxBytes, maxStringLength)
+
+/** The refusal of a body longer than bodyMaxBytes, cut off where it passed it. */
 const overlong = () =>
 	doorCaused(
 		"BodyUnreadable",
-		`the body is longer than ${messageMaxBytes} bytes, the longest message PostgreSQL reads`
+		`the body is longer than ${bodyMaxBytes} bytes, the most a body holds (the fewer of the longest message PostgreSQL reads and the longest string the runtime builds)`
 	)
 
 /**
- * A body's bytes as they arrive, each chunk held, never more than messageMaxBytes in all: the longest message
- * PostgreSQL reads, the bound grizzle states on what a client sends its database, so a server holds no more of one
- * request's body than of one message to PostgreSQL. The chunk that passes the bound refuses the body there, and the
- * stream is cancelled, its rest never read; a request with no body holds no bytes.
+ * A body's bytes as they arrive, each chunk held, never more than bodyMaxBytes in all, so a server holds no more of
+ * one request's body than of one message to PostgreSQL, and decodes every body it holds into a string. The chunk that
+ * passes the bound refuses the body there, and the stream is cancelled, its rest never read; a request with no body
+ * holds no bytes.
  */
 const boundedBytes = (
 	body: ReadableStream<Uint8Array> | null
@@ -103,7 +125,7 @@ const boundedBytes = (
 					(held, chunk) => {
 						held.length += chunk.length
 						held.chunks.push(chunk)
-						return held.length > messageMaxBytes ? Effect.fail(overlong()) : Effect.succeed(held)
+						return held.length > bodyMaxBytes ? Effect.fail(overlong()) : Effect.succeed(held)
 					}
 				),
 				Effect.map(({ chunks, length }) => {
@@ -127,7 +149,7 @@ export interface OpenedBody {
  * The body of a request whose principal is opened, `ctx` (db/served.ts servedContext: its token verified and its
  * claims read), read as it streams (boundedBytes) and parsed as JSON once, beside `ctx`: a body is read only for an
  * opened principal, so a request whose token is refused reads none of its body. A body that cannot be read, is longer
- * than messageMaxBytes, is not UTF-8 or is not JSON text as written is a refused input. Its bytes are read as the UTF-8
+ * than bodyMaxBytes, is not UTF-8 or is not JSON text as written is a refused input. Its bytes are read as the UTF-8
  * they are (grizzle-text utf8.ts), so a body that begins with a byte order mark is no JSON text and is refused, never
  * read as the JSON after the mark: a body is the JSON it spells, and grizzle's clients send none. Its value is admitted
  * against the member's input by its wire, never here.

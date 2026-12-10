@@ -1,5 +1,6 @@
 /** What the properties of body.test.ts read: its spaces, models and helpers. */
 
+import { constants } from "node:buffer"
 import { Option } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
@@ -93,7 +94,14 @@ export type BoundFeature =
 	| "the bound passed by the last chunk"
 	| "the bound passed with chunks left"
 
-/** How far a body runs past messageMaxBytes: its last chunk passes it, or one or several chunks follow that one. */
+/**
+ * The most bytes a body holds, the oracle's: the fewer of the longest message PostgreSQL reads and the longest string
+ * the running engine builds, read from it (node:buffer's constants.MAX_STRING_LENGTH), since a body of no more UTF-8
+ * bytes decodes to no more UTF-16 code units.
+ */
+export const bodyBound = Math.min(messageMaxBytes, constants.MAX_STRING_LENGTH)
+
+/** How far a body runs past bodyBound: its last chunk passes it, or one or several chunks follow that one. */
 export type Overrun = "last chunk" | "one chunk more" | "several chunks more"
 
 /** The chunks after the one that passes the bound, by overrun. */
@@ -104,7 +112,7 @@ const chunksAfter: { readonly [K in Overrun]: number } = {
 }
 
 /**
- * A body of one shared chunk of `chunkBytes` zero bytes repeated until it has passed messageMaxBytes, then `overrun`'s
+ * A body of one shared chunk of `chunkBytes` zero bytes repeated until it has passed bodyBound, then `overrun`'s
  * chunks more, as a stream of high-water mark 0 that counts the bytes pulled from it and notes its cancel.
  */
 export const boundedStream = (
@@ -116,7 +124,7 @@ export const boundedStream = (
 	readonly cancelled: () => boolean
 } => {
 	const chunk = new Uint8Array(chunkBytes)
-	const chunks = Math.floor(messageMaxBytes / chunkBytes) + 1 + chunksAfter[overrun]
+	const chunks = Math.floor(bodyBound / chunkBytes) + 1 + chunksAfter[overrun]
 	let pulled = 0
 	let cancelled = false
 	return {
