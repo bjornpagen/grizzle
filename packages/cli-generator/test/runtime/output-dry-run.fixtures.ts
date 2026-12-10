@@ -648,8 +648,6 @@ export const aimedBodies: Aimed<Body, BodyFeature> = aimed(bodies, {
 	"a credential cut across chunks": constant(fileBody([credentialThen(",")], "application/json"))
 })
 
-const BOUNDARY = "BOUNDARY"
-
 const partOf = (part: Part): Multipart.Part => {
 	switch (part.kind) {
 		case "text":
@@ -704,9 +702,8 @@ const bodyRequest = (body: Body, read: Ref.Ref<boolean>) => {
 		case "binary from a file":
 			return streamed(Stream.make(filled(body.size)), body.media, body.size)
 		case "multipart":
-			return Effect.map(
-				Multipart.formData(Arr.map(body.parts, partOf), Option.some(BOUNDARY)),
-				(multipart) => HttpClientRequest.setBody(post, multipart)
+			return Effect.map(Multipart.formData(Arr.map(body.parts, partOf)), (multipart) =>
+				HttpClientRequest.setBody(post, multipart)
 			)
 	}
 }
@@ -744,9 +741,9 @@ const partShown = (part: Part): string => {
  * its placeholder; a body from stdin `<body from stdin>` for a text media type, `<binary body from stdin>` for any other,
  * never read; a binary body `<binary body, N bytes>`; a multipart body its delimiters and part heads as written, each
  * text part scrubbed, a file part `<file <filename>, N bytes>` and a binary part `<binary part, N bytes>`. Its last line
- * is ended.
+ * is ended. A multipart body's delimiters carry the boundary its request's `Content-Type` names.
  */
-export const expectedBody = (body: Body): string => {
+export const expectedBody = (body: Body, request: HttpClientRequest.HttpClientRequest): string => {
 	switch (body.kind) {
 		case "text in memory":
 		case "text from a file":
@@ -756,16 +753,24 @@ export const expectedBody = (body: Body): string => {
 		case "binary in memory":
 		case "binary from a file":
 			return `<binary body, ${body.size} bytes>\n`
-		case "multipart":
+		case "multipart": {
+			const boundary = boundaryOf(request)
 			return `${Arr.join(
 				Arr.map(
 					body.parts,
-					(part) => `--${BOUNDARY}\r\n${partHead(part)}\r\n\r\n${partShown(part)}\r\n`
+					(part) => `--${boundary}\r\n${partHead(part)}\r\n\r\n${partShown(part)}\r\n`
 				),
 				""
-			)}--${BOUNDARY}--\r\n`
+			)}--${boundary}--\r\n`
+		}
 	}
 }
+
+/** The boundary a multipart request's `Content-Type` names: the text after its `boundary=`. */
+const boundaryOf = (request: HttpClientRequest.HttpClientRequest): string =>
+	request.body._tag === "Stream"
+		? Arr.lastNonEmpty(Str.split("boundary=")(request.body.contentType))
+		: ""
 
 /** A value a request carries under a name a dry run may redact. */
 type Carried =

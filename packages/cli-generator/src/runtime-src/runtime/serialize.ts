@@ -1497,7 +1497,7 @@ const formDataOf = (fields: FormFields, options: FormDataOptions) =>
 			return HttpBody.empty
 		}
 
-		return yield* Multipart.formData(sent, Option.none())
+		return yield* Multipart.formData(sent)
 	})
 
 /**
@@ -1854,7 +1854,7 @@ const mixedOf = (bodies: MixedParts, options: MixedOptions) =>
 			return yield* partCountError(`at least ${partCount(least)}`)
 		}
 
-		return yield* Multipart.mixed(Multipart.positionalParts(bodies, options), Option.none())
+		return yield* Multipart.mixed(Multipart.positionalParts(bodies, options))
 	})
 
 /**

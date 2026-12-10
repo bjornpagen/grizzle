@@ -191,7 +191,7 @@ export const printedBodies = property.explore(aimedBodies, {
 					sent: 0,
 					stdinRead: false,
 					stderr: "",
-					body: Option.some(expectedBody(body))
+					body: Option.some(expectedBody(body, world.request))
 				}
 			)
 			lacksText(sent.stdout, PASSWORD)

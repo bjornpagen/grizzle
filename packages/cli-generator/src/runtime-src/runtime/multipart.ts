@@ -182,30 +182,26 @@ const base64Stream = (
 const leafBody = (part: LeafPart): Stream.Stream<Uint8Array, unknown> =>
 	part.contentEncoding === "base64" ? base64Stream(bodyStream(part.body)) : bodyStream(part.body)
 
-const nestedBoundary = (injected: Option.Option<string>, index: number): string =>
-	Option.match(injected, { onNone: randomBoundary, onSome: (fixed) => `${fixed}-${index}` })
-
 /**
- * The body as a re-runnable stream: running it again reopens every file part. `injected` is the
- * fixed boundary a nested part derives its own from, none for a CSPRNG one. `terminator` is the
- * text after the close delimiter: CRLF at the top level, nothing inside a part.
+ * The body as a re-runnable stream: running it again reopens every file part. Every nested part
+ * takes a fresh CSPRNG boundary of its own. `terminator` is the text after the close delimiter:
+ * CRLF at the top level, nothing inside a part.
  */
 const encode = (
 	parts: readonly Part[],
 	kind: Kind,
 	boundary: string,
-	injected: Option.Option<string>,
 	terminator: string
 ): Stream.Stream<Uint8Array, unknown> =>
-	Stream.fromIterable(Arr.map(parts, (part, index) => [part, index] as const)).pipe(
-		Stream.flatMap(([part, index]) => {
+	Stream.fromIterable(parts).pipe(
+		Stream.flatMap((part) => {
 			if (isNested(part)) {
-				const inner = nestedBoundary(injected, index)
+				const inner = randomBoundary()
 
 				return Stream.succeed(
 					partHead(boundary, kind, part, `multipart/${part.kind}; boundary=${inner}`)
 				).pipe(
-					Stream.concat(encode(part.parts, part.kind, inner, Option.none(), "")),
+					Stream.concat(encode(part.parts, part.kind, inner, "")),
 					Stream.concat(Stream.succeed(encoder.encode(crlf)))
 				)
 			}
@@ -218,44 +214,32 @@ const encode = (
 		Stream.concat(Stream.succeed(encoder.encode(`--${boundary}--${terminator}`)))
 	)
 
-const write = (
-	kind: Kind,
-	parts: readonly Part[],
-	fixed: Option.Option<string>
-): Effect.Effect<HttpBody.Stream, UsageError> => {
+const write = (kind: Kind, parts: readonly Part[]): Effect.Effect<HttpBody.Stream, UsageError> => {
 	const problem = partsProblem(kind, parts)
 
 	if (problem !== null) {
 		return Effect.fail(refuse(problem))
 	}
 
-	const boundary = Option.getOrElse(fixed, randomBoundary)
+	const boundary = randomBoundary()
 
 	return Effect.succeed(
-		HttpBody.stream(
-			encode(parts, kind, boundary, fixed, crlf),
-			`multipart/${kind}; boundary=${boundary}`
-		)
+		HttpBody.stream(encode(parts, kind, boundary, crlf), `multipart/${kind}; boundary=${boundary}`)
 	)
 }
 
 /**
- * A `multipart/form-data` request body as one `HttpBody.stream`. Refuses before any bytes exist.
- * `fixed` is a fixed boundary for tests, a nested part then taking `<boundary>-<index>`; production
- * callers pass none and get CSPRNG boundaries.
+ * A `multipart/form-data` request body as one `HttpBody.stream`, under a CSPRNG boundary. Refuses
+ * before any bytes exist.
  */
-export const formData = (
-	parts: readonly Part[],
-	fixed: Option.Option<string>
-): Effect.Effect<HttpBody.Stream, UsageError> => write("form-data", parts, fixed)
+export const formData = (parts: readonly Part[]): Effect.Effect<HttpBody.Stream, UsageError> =>
+	write("form-data", parts)
 
 /**
- * A `multipart/mixed` request body, for 3.2 positional parts. `fixed` is as for `formData`.
+ * A `multipart/mixed` request body, for 3.2 positional parts, under a CSPRNG boundary.
  */
-export const mixed = (
-	parts: readonly Part[],
-	fixed: Option.Option<string>
-): Effect.Effect<HttpBody.Stream, UsageError> => write("mixed", parts, fixed)
+export const mixed = (parts: readonly Part[]): Effect.Effect<HttpBody.Stream, UsageError> =>
+	write("mixed", parts)
 
 /**
  * `-` names stdin, so its part uses the part name; otherwise the basename of the path. A path with
