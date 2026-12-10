@@ -65,6 +65,14 @@ export const theBuilderAndTheCheckerGiveEveryGeneratedQueryReadTheMeaningItsProg
 				reason:
 					"a comparison over a variable bound to two spellings of one value, in a closure's step: R(k int4, f0 numeric, f1 numeric, h handle) holding (0, 1, 1) and (1, 1.0, 0), matched beside its recursive closure from f1 to f0 where f1 < f0, whose step binds one variable to the state's 1.0 and a fact's 1 and compares it with f0, which the reference once read as a comparison over a declined value",
 				since: "2026-11-04"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/check/meaning.test.ts#theBuilderAndTheCheckerGiveEveryGeneratedQueryReadTheMeaningItsProgramStatesByTheReference:-:0.x.0.1.0.0.0.1.0.1.0.0.0.1.1.0.0.0.0.0.1.0.1.0.0.1.0.3.0.0.1.0.0.0.0.1.2.0.0.0.0.0.1.1.1.0.0.1.3.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.1.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.1"
+				),
+				reason:
+					"R2-IR-EXPR-4's rotating-stream red: attachment0, an attached count of the parent's Rel0x0 rows whose Bool no fact pairs with the parent's field0, at a parent with no child row, which the checked IR folds total, one row at the parent, count 0 (check/checker.ts #foldOver), and the public meaning, which built every child fold as one row a group, read as no child (red from 12dd91b8, the reference evaluator's total arm, to 97f7d7e7; meaning.ts headFoldOf)",
+				since: "2026-12-10"
 			}
 		],
 		kills: [
@@ -75,6 +83,12 @@ export const theBuilderAndTheCheckerGiveEveryGeneratedQueryReadTheMeaningItsProg
 				replacement:
 					'\t\t\t\t? { kind: "AntiJoin", left, right, on: condition.slice(1), heading: left.heading }',
 				why: "A negation's join drops its first equated column (check/checker.ts relational); the property fails."
+			},
+			{
+				file: "test/support/oracle/public/meaning.ts",
+				original: '\t\t? { kind: "total", parent: outer.parent }\n',
+				replacement: '\t\t? { kind: "groups" }\n',
+				why: "The meaning's child fold one row a group wherever it stands (headFoldOf): an attached count at a parent with no child row has no child by the meaning, where the checked IR's total fold holds its count 0."
 			},
 			{
 				file: "packages/engine/src/check/checker.ts",
