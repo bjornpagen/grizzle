@@ -437,14 +437,21 @@ export class KeyAnalysis {
 	}
 
 	/**
-	 * The keys `reader` reads `node` at (#readBy), read past each node computed over `node` (#over) where they read one,
-	 * through the inputs below it holding its rows (keysPast), whole where none holds them: every read of every node's,
-	 * so no key set reads a node computed over the node it keys.
+	 * The keys `reader` reads `node` at (#readBy), read past each node computed over `node` (#over) or read within it
+	 * alone, by `node` and the nodes under it (readsWithin) and by no node besides, where they read one, through the
+	 * inputs below it holding its rows (keysPast), whole where none holds them: every read of every node's, so no key set
+	 * reads a node computed over the node it keys, nor a part of that node's definition no other read of the statement
+	 * shares, which the statement would scan again to key it, past the occurrences its definition reads it at.
 	 */
 	#readAt(reader: RelNode, node: RelNode, wanted: Wanted): KeyRestriction {
 		const over = this.#over(node)
+		const under = readsWithin(node)
+		/** A node the statement reads within `node` alone: every reader of it is `node` or under it. */
+		const inside = (n: RelNode): boolean =>
+			under.has(n) && (this.#readers.get(n) ?? []).every((r) => r === node || under.has(r))
+		const blocked = (n: RelNode): boolean => over.has(n) || inside(n)
 		return eachArm(this.#readBy(reader, node, wanted), (keys) =>
-			keySetReads(keys).some((n) => over.has(n)) ? keysPast(keys, (n) => over.has(n)) : keys
+			keySetReads(keys).some(blocked) ? keysPast(keys, blocked) : keys
 		)
 	}
 

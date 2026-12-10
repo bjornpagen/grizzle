@@ -48,6 +48,14 @@ export const aReadsStatementScansEachRelationAtMostOncePerOccurrenceItsDefinitio
 		kept: [
 			{
 				token: ReplayToken(
+					"test/pg/plan-bounds/statement-size.test.ts#aReadsStatementScansEachRelationAtMostOncePerOccurrenceItsDefinitionReadsItAt:-:1.0.0.0.1.0.0.0.1.0.1.1.1.1.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a read of a derived relation over another twice, M1 joined to itself without M0, read at its keys: the key set of the inner relation spelled M1's self-join again from base rows before the statement derived it twice, 6 scans of M1 against the 4 occurrences its definition reads it at (L-LIFECYCLE4's red, seed 0x346e48f4)",
+				since: "2026-12-10"
+			},
+			{
+				token: ReplayToken(
 					"test/pg/plan-bounds/statement-size.test.ts#aReadsStatementScansEachRelationAtMostOncePerOccurrenceItsDefinitionReadsItAt:4.2:2.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0"
 				),
 				reason:
@@ -56,6 +64,13 @@ export const aReadsStatementScansEachRelationAtMostOncePerOccurrenceItsDefinitio
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/lower/shapes/share/keys.ts",
+				original: "\t\tconst blocked = (n: RelNode): boolean => over.has(n) || inside(n)\n",
+				replacement:
+					"\t\tconst blocked = (n: RelNode): boolean => over.has(n) || (inside(n) && false)\n",
+				why: "A key set reads a part of the node it keys that no other read shares: the inner relation's keys are its own self-join spelled again from M1's rows, scanned past its definition's occurrences."
+			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original: "\t\t\t\tif (atRows || (once && readers(site.occurrence.source) === 1)) {\n",
