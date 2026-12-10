@@ -377,19 +377,25 @@ claims gives that judgment's answer: 42501 for a write, no rows for a read, fals
 - **A role's scope is its programs' meaning.** Every read a role's programs make of a member of a unit its claims bind
   reads the claimed keys' rows alone, and every write of one refuses a fact outside them, in the compiled statements
   themselves ([The scope of a role](#the-scope-of-a-role)). No view or policy of its own holds it: a raw SQL session as the role
-  reads what its entries give it, every row of a table it holds whole, as a password holder could anyway by setting any
-  claims.
+  reads what its entries give it, every row of a table it holds whole, whatever claims it holds. Only a query entry's
+  view, a security-barrier view over the claims, holds raw SQL to them, so a session another sealed, which holds its
+  claims and no password, reads its whole tables in full all the same.
 - **A session's claims are its sealer's.** Its pool seals each session as it first leases it and keeps the secret, and
   every transaction enters its claims under it, so no SQL a session runs states or changes them
-  ([The claims](#the-claims)).
+  ([The claims](#the-claims)). The claims alone: the rest of a backend's state outlives a transaction, its session's
+  settings, temporary tables, prepared statements and session advisory locks, which SQL a session runs can set and the
+  next transaction on that backend meets.
 - **A login's sessions are one another's.** Any SQL of a session acts as its login once it returns to it, as
   `RESET ROLE` or `set_config('role', 'none', true)` does, in a read-only transaction too, and PostgreSQL 19 lets a
   role read the statement text of every backend of a role it has the privileges of, and cancel or terminate it
   (`pg_stat_activity`, `pg_cancel_backend`, `pg_terminate_backend`: REL_19_0 pgstatfuncs.c HAS_PGSTAT_PERMISSIONS,
   signalfuncs.c pg_signal_backend), whatever the login is granted. A `Db` binds every value it sends, its claims and
   its session's secret among them, so another session's text shows `$n`, never them; and a backend another session
-  of the login ends rolls its transaction back whole. So SQL you do not trust, an agent's tool among it, runs under a
-  login of its own, never one an application's pool shares: its worst is to read and end its own login's sessions.
+  of the login ends rolls its transaction back whole. SQL grizzle did not compile states its values as literals, which
+  every session of its login reads in `pg_stat_activity`, and after `RESET ROLE` it takes any role of its login by
+  `SET ROLE`, each granted to the login `WITH SET TRUE`, with that role's every privilege. So SQL you do not trust, an
+  agent's tool among it, runs under a login of its own, never one an application's pool shares: its worst is all its
+  login's roles may do, reading every statement text of its login's sessions and ending them.
 - **Claims are verified once, then decoded.** `verify` decides the token. grizzle decodes the value it returns, never
   the token's JSON text (so a key the token repeats is `verify`'s to refuse), through the contexts' fields, and reads
   its top-level `exp` as the `Db`'s expiry for every role, refusing any `exp` that is no finite number of seconds as
