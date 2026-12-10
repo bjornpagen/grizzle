@@ -23,7 +23,8 @@ type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : 
  * Typed schema authoring requires a literal source and literal flags: the descriptor carries them as its
  * pattern, and the host type is inferred from exactly that pattern. A source typed `string`, a template with a hole
  * (`^${string}$`, `${number}`), or a union of sources is no single literal, so it is refused rather than accepted with
- * a host type no declared pattern backs. Each refusal is a message type that no argument of that type satisfies.
+ * a host type no declared pattern backs. Each refusal is a message type that no argument of that type satisfies; a
+ * single literal is admitted, `true`, no message.
  */
 type SourceRefusal<S extends string> = string extends S
 	? "str.regex needs a literal source in typed schema authoring; this source is typed string"
@@ -31,7 +32,7 @@ type SourceRefusal<S extends string> = string extends S
 		? "str.regex needs a literal source in typed schema authoring; this source is a template with a hole"
 		: true extends IsUnion<S>
 			? "str.regex needs a literal source in typed schema authoring; this source is a union of sources"
-			: undefined
+			: true
 
 /**
  * ArkRegex's type-level pattern check on the rewritten source (types/fields/source.ts): S itself when it parses,
