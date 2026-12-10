@@ -245,9 +245,10 @@ type Kinds<X> = X extends unknown
 	: never
 
 /**
- * ProgramContexts of a program that is no ChangeSet, each member of a union its own, told by its keys: an answered
- * member's read's, a paged member's ordered query's, a clocked read's program's, and a query's own, read off its
- * phantom by key (ContextsOf). A value typed `any` or holding a ChangeSet's reads is read by ProgramContexts itself.
+ * ProgramContexts of the programs ChecksOf hands it, each member of a union its own: reads with no clock and no
+ * ChangeSet's reads (Kinds), told by their keys: an answered member's read's (a read of ProgramAt's, with neither key
+ * either), a paged member's ordered query's, and a query's own, read off its phantom by key (ContextsOf). An answered
+ * read typed `any` is read by ProgramContexts itself.
  */
 type ReadContexts<X> = X extends unknown
 	? symbol extends keyof X
@@ -256,11 +257,7 @@ type ReadContexts<X> = X extends unknown
 			? ReadContexts<X["answered" & keyof X]>
 			: "paged" extends keyof X
 				? ContextsOf<X["paged" & keyof X]>
-				: "clocked" extends keyof X
-					? ReadContexts<X["clocked" & keyof X]>
-					: "reads" extends keyof X
-						? ProgramContexts<X>
-						: ContextsOf<X>
+				: ContextsOf<X>
 	: never
 
 /**
