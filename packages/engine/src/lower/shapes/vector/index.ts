@@ -434,27 +434,34 @@ const delivering = (
  * An ApproximateNearest node over a source the checker admitted (check/approximate/trace.ts) lowers to the one shape
  * an HNSW index serves, which only approximateNearest emits:
  *
- *   SELECT r2.c3 OPERATOR("vector_ext".<=>) $2::"vector_ext"."vector"(4), r2.c1, r2.c2
- *   FROM (<the rule's region, its filters and negations>) AS r2(c1, c2, c3)
+ *   SELECT r2.d, r2.c1, r2.c2
+ *   FROM (<the rule's region over the searched relation's stream, its filters and negations>) AS r2(c1, c2, d)
  *   [WHERE <the rule's filters and negations above its projection>]
- *   ORDER BY r2.c3 OPERATOR("vector_ext".<=>) $2::"vector_ext"."vector"(4), r2.c1, r2.c2
- *   LIMIT 20
+ *   ORDER BY r2.d, r2.c1, r2.c2
+ *   LIMIT <the take's bound>
  *
- * - The source's projection is lowered here rather than by its own plug-in, because its score must be the cosine
- *   operator `<=>`, the ordering operator of the vector_cosine_ops class, not the function `cosine_distance` the exact
- *   Distance.cosine lowers to, which no index orders. `<=>` and `cosine_distance` call one C
- *   function, so every returned score is the admitted native distance, bit for bit. The other head terms
- *   are lowered as their own expressions.
- * - The rule's region, filters and negations are the eligible universe, lowered by their own plug-ins and read as one
- *   simple derived table, which PostgreSQL pulls up: the ORDER BY is then the operator over the stored column of the
- *   scan, the LIMIT is the request's bound, and every filter is evaluated in the same statement before the bound, so
- *   every candidate obeys every filter even when the search underfills. Each node of that chain
- *   must be realized plainly; a DISTINCT on one would hide the column from the index, and is refused rather than
- *   emitted as a broad scan presented as the indexed path. A filter or negation the checker placed above
- *   the projection (an `r.not` whose correlated variables are all head columns) is still the rule's: it is lowered
- *   here, into this statement's WHERE over the projected terms, as the predicate or the EXISTS or NOT EXISTS its own
- *   plug-in would write, so it too restricts the eligible universe before the bound rather than the candidates after
- *   it.
+ *   the stream (fenceOf): (SELECT s.c1, s.c2, s.c3, s.c3 OPERATOR("vector_ext".<=>) $2 AS d FROM stored AS s
+ *                          ORDER BY s.c3 OPERATOR("vector_ext".<=>) $2 LIMIT current_setting('hnsw.max_scan_tuples'))
+ *
+ * - The searched occurrence's stored relation is read as an ordered stream, the fence (fenceOf): its scan ordered by
+ *   the cosine operator `<=>` from the query vector, the ordering operator of the vector_cosine_ops class, which the
+ *   HNSW index serves, never the function `cosine_distance` the exact Distance.cosine lowers to, which no index
+ *   orders, and bounded by pgvector's own hnsw.max_scan_tuples (streamBound). `<=>` and `cosine_distance` call one C
+ *   function, so every returned score is the admitted native distance, bit for bit.
+ * - The distance the stream orders by is delivered up through the region as a column of its own, the region's every
+ *   query, CTEs among them, delivering it beside its outputs, so the outer ORDER BY and the score read that one column
+ *   and PostgreSQL reads the stream's order as its own: a sort key it computed anew over the stream would sort the
+ *   whole stream. The source's projection is lowered here rather than by its own plug-in for that reason: its score is
+ *   the delivered distance; the other head terms are lowered as their own expressions.
+ * - The rule's region, filters and negations are the eligible universe, lowered by their own plug-ins above the
+ *   stream: a subquery with a LIMIT is neither pulled up nor given a filter from outside, so they read the stream above
+ *   it, the take's bound is the outer LIMIT, and every filter is evaluated in the same statement before the bound, so
+ *   every candidate obeys every filter even when the search underfills, up to the stream's bound. Each node of that
+ *   chain must be realized plainly; a DISTINCT on one would hide the column from the index, and is refused rather than
+ *   emitted as a broad scan presented as the indexed path. A filter or negation the checker placed above the
+ *   projection (an `r.not` whose correlated variables are all head columns) is still the rule's: it is lowered here,
+ *   into this statement's WHERE over the projected terms, as the predicate or the EXISTS or NOT EXISTS its own plug-in
+ *   would write, so it too restricts the eligible universe before the bound rather than the candidates after it.
  * - Candidate multiplicity is resolved before top-k. Where the physical facts prove the
  *   source's rows unique, a retained candidate key such as (document, revision), the shape has no DISTINCT, and the
  *   order completes the distance with the fewest heading columns that determine a key, so ties at the bound are
