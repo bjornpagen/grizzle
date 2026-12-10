@@ -403,9 +403,9 @@ export const languageEquivalentSpellingsShareOneCanonicalKeyGivesAFiniteLanguage
 			{
 				file: "packages/engine/src/scalar/compute/types.ts",
 				original:
-					"a === undefined || b === undefined ? a === b : compatible(a.endpoint, b.endpoint)",
-				replacement: "false",
-				why: "Operator mutant 8ab20ec726 at packages/engine/src/scalar/compute/types.ts:231 in sameEndpoint: `a === undefined || b === undefined ? a === b : compatible(a.endpoint, b.endpoint)` becomes `false`; the property fails (the census, lane TESTPOLICY2)."
+					"\treturn ra === undefined || rb === undefined\n\t\t? ra === rb\n\t\t: compatible(ra.range.endpoint, rb.range.endpoint)\n",
+				replacement: "\treturn false\n",
+				why: "Operator mutant 8ab20ec726 at packages/engine/src/scalar/compute/types.ts in sameEndpoint: two types never share an endpoint, whether ranges or not; the property fails (the census, lane TESTPOLICY2)."
 			}
 		]
 	})

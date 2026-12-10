@@ -8,8 +8,7 @@ import {
 	type PlainType,
 	regexOf,
 	sameScalarType,
-	type ScalarType,
-	textOf
+	type ScalarType
 } from "#compiler/ir/scalar.ts"
 
 import {
@@ -18,6 +17,7 @@ import {
 	exactNumericBound,
 	numericHull,
 	sameRegex,
+	sameTextOf,
 	wildcardText
 } from "#compiler/scalar/compute/types.ts"
 import { languageIncludes, languageOf, type PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
@@ -94,7 +94,7 @@ const combine = (x: ScalarType, y: ScalarType, patterns: PatternDfas): ScalarTyp
 		return x
 	}
 	if (x.carrier === "text" && y.carrier === "text") {
-		return sameRegex(x.text, textOf(y)) || guarantees(y, x, patterns)
+		return sameTextOf(x, y) || guarantees(y, x, patterns)
 			? x
 			: guarantees(x, y, patterns)
 				? y

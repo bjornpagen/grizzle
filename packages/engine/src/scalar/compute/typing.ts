@@ -181,7 +181,7 @@ import {
 	mixesExact,
 	moneyDigits,
 	sameCarrier,
-	sameRegex,
+	sameTextOf,
 	wideningOf,
 	wildcardText,
 	withoutRangeWidth
@@ -5861,7 +5861,7 @@ const sameShape = (a: ScalarType, b: ScalarType): boolean => {
 	if (a.domain?.name !== b.domain?.name) {
 		return false
 	}
-	return sameRegex(textOf(a), textOf(b))
+	return sameTextOf(a, b)
 }
 
 /** Whether a value already carries the refinement a cast target names: the same domain, or the same regex. */

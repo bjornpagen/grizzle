@@ -8,7 +8,6 @@ import {
 	type PlainType,
 	type Roster,
 	type ScalarType,
-	type RangeInfo,
 	type TextInfo,
 	baseOf,
 	capabilitySet,
@@ -225,10 +224,16 @@ const sameCore = (a: ScalarType, b: ScalarType): boolean =>
 	a.carrier === b.carrier &&
 	rosterOf(a)?.closed === rosterOf(b)?.closed &&
 	vectorTypmodOf(a)?.dims === vectorTypmodOf(b)?.dims &&
-	sameEndpoint(rangeOf(a)?.range, rangeOf(b)?.range)
+	sameEndpoint(a, b)
 
-const sameEndpoint = (a: RangeInfo | undefined, b: RangeInfo | undefined): boolean =>
-	a === undefined || b === undefined ? a === b : compatible(a.endpoint, b.endpoint)
+/** Whether two types are ranges over one endpoint type, or neither is a range. */
+const sameEndpoint = (a: ScalarType, b: ScalarType): boolean => {
+	const ra = rangeOf(a)
+	const rb = rangeOf(b)
+	return ra === undefined || rb === undefined
+		? ra === rb
+		: compatible(ra.range.endpoint, rb.range.endpoint)
+}
 
 /**
  * The type two operands that meet combine to in a conditional or LEAST/GREATEST: their common type when they agree
@@ -311,17 +316,22 @@ const sameMeaning = (a: ScalarType, b: ScalarType): boolean => {
 	) {
 		return false
 	}
-	return sameRegex(textOf(a), textOf(b)) && sameSubset(onlyOf(a), onlyOf(b))
+	return sameTextOf(a, b) && sameSubset(onlyOf(a), onlyOf(b))
 }
 
 /**
  * Whether two types' text refinements are one: both absent, both the canonical wildcard, or two patterns of one
  * language's key.
  */
-export const sameRegex = (a: TextInfo | undefined, b: TextInfo | undefined): boolean =>
-	a === undefined || b === undefined || typeof a === "string" || typeof b === "string"
-		? a === b
-		: a.key === b.key
+export const sameRegex = (a: TextInfo, b: TextInfo): boolean =>
+	typeof a === "string" || typeof b === "string" ? a === b : a.key === b.key
+
+/** Whether two types' text refinements are one (sameRegex), or neither is a text. */
+export const sameTextOf = (a: ScalarType, b: ScalarType): boolean => {
+	const ta = textOf(a)
+	const tb = textOf(b)
+	return ta === undefined || tb === undefined ? ta === tb : sameRegex(ta, tb)
+}
 
 export const isInteger = (t: ScalarType): boolean => {
 	const c = baseOf(t).carrier
