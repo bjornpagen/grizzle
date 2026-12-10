@@ -5,9 +5,8 @@ import { array, type Gen, int, map, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
-import type { Term } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, type Rule, type SelfSource, v } from "#compiler/public/query.ts"
+import { query, type Rule, type SelfSource, type TermOf, v } from "#compiler/public/query.ts"
 import { contained, schema as declareSchema, on, relation } from "#compiler/public/schema.ts"
 import { publicCase } from "#test/pg/recursion/graph/support.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
@@ -168,7 +167,7 @@ const page = (n: number) =>
  * The vertices one or more steps below the parent: the base reads the parent's column `from`, its id unless an
  * attachment names another.
  */
-const below = (from: Term<number, unknown, unknown, "int4">) =>
+const below = (from: TermOf<typeof int4, unknown, unknown>) =>
 	query(Net).recursive("Below", {
 		row: { node: int4 },
 		base: [

@@ -5,9 +5,9 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes, readWork } from "#bench/harness/explain.ts"
-import { Num, type Term } from "#compiler/public/compute.ts"
+import { Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { query, type TermOf, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
 import {
 	caseTransaction,
@@ -72,8 +72,8 @@ const Controlled = schema.extend([Ledger], "AttachmentReachControlled", [Control
  * (ledger/session-control.ts sessionControlOf, its `control` with `left` under it).
  */
 const controlOf = (head: {
-	readonly child: Term<number, unknown, unknown, "int4">
-	readonly n: Term<number, unknown, unknown, "int4">
+	readonly child: TermOf<typeof int4, unknown, unknown>
+	readonly n: TermOf<typeof int4, unknown, unknown>
 }) =>
 	query(Controlled)
 		.rule((r) => {

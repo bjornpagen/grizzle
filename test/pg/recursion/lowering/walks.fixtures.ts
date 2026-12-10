@@ -7,9 +7,9 @@ import { statedFieldName } from "#compiler/core/field-name.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { keyFieldNames } from "#compiler/ir/law.ts"
-import { Num, type Predicate, type Term, Type } from "#compiler/public/compute.ts"
+import { Num, type Predicate, Type } from "#compiler/public/compute.ts"
 import { type Uuid, int4 } from "#compiler/public/fields.ts"
-import { query, type Rule, type SelfSource, v } from "#compiler/public/query.ts"
+import { query, type Rule, type SelfSource, type TermOf, v } from "#compiler/public/query.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
@@ -223,7 +223,7 @@ type NetworkRule = Rule<typeof Network>
 /** The feedback of a counter: the person reached and the hop count. */
 type CounterSelf = SelfSource<{ readonly person: typeof Id; readonly hops: typeof int4 }>
 
-type Hops = Term<number, unknown, unknown, "int4">
+type Hops = TermOf<typeof int4, unknown, unknown>
 
 /** An integer literal of the counter's field. */
 const lit = (n: number) => Type.literal(int4, n)

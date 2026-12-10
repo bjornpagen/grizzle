@@ -165,15 +165,18 @@ type ParentOrigins<C, Ev> = {
 type ParentOriginOf<O, K> = K extends keyof O ? (O[K] extends Origin ? O[K] : unknown) : unknown
 
 /**
- * The term a function over a field F's value takes, to build a child or a predicate from it: an input (InputOrigin), a
- * parent variable attach passes its child or a parameter, of F's domain and SQL type, delivering F's values, its facts
- * and language F's, as attach mints a parent variable of F (ParentVars). A function's argument written TermOf<typeof
- * F>, never a type parameter, keeps inside it the keys an equality with it proves, as a child written inline does.
+ * The term of a field F's values that reads the parameters P and is of origin O: of F's domain and SQL type,
+ * delivering F's values, with its facts and its language F's, as attach mints a parent variable of F (ParentVars) and
+ * a match a variable of it. A function over a field's value writes its argument TermOf<typeof F, P, O>, never a type
+ * parameter, so the keys an equality with it proves stay inside it, as a child written inline keeps them: O
+ * InputOrigin for a parent variable attach passes (unknown for a term of any origin), and P the parameters it may
+ * read, unknown for a term that reads none, a type parameter of the function for one that reads its caller's (Term's
+ * parameters are read contravariantly, so no one P is right for both, and none is assumed).
  */
-export type TermOf<F> = Term<
+export type TermOf<F, P, O> = Term<
 	DomainOf<F>,
-	unknown,
-	InputOrigin,
+	P,
+	O,
 	SqlOfCarrier<F> & SqlTag,
 	FieldHost<F>,
 	ColumnFacts<F>,

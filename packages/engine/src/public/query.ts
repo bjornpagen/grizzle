@@ -6,7 +6,9 @@
  * ConstantOrigin, LiteralOrigin, ComputedOrigin, Literal, Aggregate, Producer, ResultOf, ParamsOf, ParamType,
  * ParamArg, DeliveredKeys, DeliveredHeading), a union's arms (UnionArm, ArmStage), a record of reads as one query
  * (ReadsQuery over ReadsChildren, query(S).reads(R)'s type), a relation's whole-row query (RowsOf, rowsOf's) and the
- * evidence vocabulary (Evidence, EvidenceOf) are the public supporting types, and so is TermOf, the input term a function over a field's value takes. Term and Predicate are the compute barrel's, ALLEN the allen barrel's.
+ * evidence vocabulary (Evidence, EvidenceOf) are the public supporting types, and so is TermOf<typeof F, P, O>, the term
+ * of a field's values a function over one takes, the one public spelling of a term's type. Predicate is the compute
+ * barrel's, ALLEN the allen barrel's.
  */
 export { query, rowsOf, v } from "#compiler/query/build/query.ts"
 export { param } from "#compiler/query/build/rule.ts"

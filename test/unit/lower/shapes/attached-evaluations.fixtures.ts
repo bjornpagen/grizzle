@@ -2,9 +2,9 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
-import { type Facts, Fn, type Term } from "#compiler/public/compute.ts"
+import { Fn } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { query, type TermOf, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -66,7 +66,7 @@ const sessions = query(Attached).rule((r) => {
 
 /** A session's key as its parent row carries it. */
 type SessionKey = Readonly<{
-	s: Term<number, unknown, unknown, "int4", unknown, Facts, unknown>
+	s: TermOf<typeof int4, unknown, unknown>
 }>
 
 /**

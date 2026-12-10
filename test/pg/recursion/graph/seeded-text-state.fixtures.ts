@@ -4,9 +4,8 @@ import { type Gen, int, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { statedFieldName } from "#compiler/core/field-name.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
-import type { Term } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
+import { query, type TermOf, v } from "#compiler/public/query.ts"
 import { contained, schema as declareSchema, on, relation } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { publicCase } from "#test/pg/recursion/graph/support.ts"
@@ -85,7 +84,7 @@ export const sketchGen: Gen<Sketch> = (source) => {
 const seedWord = "seed"
 
 /** The vertices one or more steps below the parent's id, each with the label of the edge that reached it. */
-const below = (from: Term<number, unknown, unknown, "int4">, seed: SeedText) =>
+const below = (from: TermOf<typeof int4, unknown, unknown>, seed: SeedText) =>
 	query(Net).recursive("Below", {
 		row: { node: int4, tag: text },
 		base: [

@@ -100,6 +100,7 @@ const DICTIONARY_MINTS = [
 	"test/types/query/roster-generic.dictionary.ts",
 	"test/types/query/roster-in.dictionary.ts",
 	"test/types/query/take.dictionary.ts",
+	"test/types/query/term-of.dictionary.ts",
 	"test/types/query/union-join.dictionary.ts",
 	"test/types/schema/agreement.dictionary.ts",
 	"test/types/schema/budget/depth.dictionary.ts",

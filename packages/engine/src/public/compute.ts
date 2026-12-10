@@ -20,9 +20,9 @@ import type {
 
 /**
  * Public barrel: the scalar catalogue of expressions and their typing, in the namespaces whose domain each member reads
- * (types/compute/compute.ts), Bit the field barrel's, beside Bit.of. Term and Predicate are the scalar
- * expression types every area threads, Meets the one relation a position takes a term by, and Facts what a term's
- * values are proved to have; LiteralOf and SqlOf are the field barrel's.
+ * (types/compute/compute.ts), Bit the field barrel's, beside Bit.of. Predicate is the boolean term every area
+ * threads, a term of a field's values the query barrel's TermOf<typeof F, P, O>, Meets the one relation a position
+ * takes a term by, and Facts what a term's values are proved to have; LiteralOf and SqlOf are the field barrel's.
  *
  * Each namespace is the typed builders of packages/engine/src/scalar/compute bound to its public signature (TypeApi,
  * NumApi, …): every member is implemented under its signature, and returns the term its builder made, whose column the
@@ -261,6 +261,6 @@ export const Fn: FnApi = Object.freeze<FnApi>({
 export { floatBits } from "#compiler/scalar/compute/float.ts"
 
 export type { AvgSql, PlainHost, QuotientSql, SumSql } from "#compiler/scalar/compute/tables.ts"
-export type { BaseOf, Facts, Meets, Predicate, Term } from "#compiler/types/core/phantom.ts"
+export type { BaseOf, Facts, Meets, Predicate } from "#compiler/types/core/phantom.ts"
 export type { Scalar } from "#compiler/types/compute/scalar.ts"
 export type { ScalarHelpers } from "#compiler/types/compute/compute.ts"
