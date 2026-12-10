@@ -1,3 +1,5 @@
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+
 /**
  * The units a reading of the database's clock counts since the Unix epoch, floored: `micros`, PostgreSQL's own
  * resolution, the exact reading; `millis`, the unit of JavaScript's Date and Effect's DateTime.
@@ -50,7 +52,7 @@ const endTimestamp = 9_223_371_331_200_000_000n
  * @derivation (POSTGRES_EPOCH_JDATE - UNIX_EPOCH_JDATE) * SECS_PER_DAY * USECS_PER_SEC = (2451545 - 2440588) * 86400 *
  *   10^6 (https://github.com/postgres/postgres/blob/REL_19_0/src/include/datatype/timestamp.h#L234-L235)
  */
-const postgresEpochMicros = 946_684_800_000_000n
+export const postgresEpochMicros = 946_684_800_000_000n
 
 /**
  * Every value a reading of the database's clock in `unit` can be, counted since the Unix epoch and floored (sql/print.ts
@@ -70,6 +72,17 @@ export const clockReadingRange: {
 		high: (endTimestamp + postgresEpochMicros - 1n) / 1000n
 	})
 })
+
+/**
+ * The instant a moved Db's caller states, `at` microseconds since the Unix epoch, in PostgreSQL's own coordinate, the
+ * clock's stated instant's (check/clock.ts clockInstant): `at` less PostgreSQL's epoch, one int8 for every instant of
+ * the clock's range (clockReadingRange `micros`); `outside` for an instant timestamptz cannot hold, before MIN_TIMESTAMP
+ * or at END_TIMESTAMP or after it, which no statement is sent for.
+ */
+export const statedInstant = (at: bigint): Result.Result<bigint, "outside"> =>
+	at >= clockReadingRange.micros.low && at <= clockReadingRange.micros.high
+		? Result.ok(at - postgresEpochMicros)
+		: Result.err("outside")
 
 /**
  * The milliseconds in a day: 86,400 seconds of 1,000 milliseconds, as PostgreSQL's timestamps count a day, which keep no

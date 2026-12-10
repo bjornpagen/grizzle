@@ -71,11 +71,13 @@ export const clockParams = (
 }
 
 /**
- * The clock's stated instant: a bigint count of microseconds since the Unix epoch, the parameter every program a moved
- * clock's compile serves that may read the clock declares (sourcedParams), which a Db over a moved clock states at each
- * call, the same in every statement of the call, and which every reading of the clock in the program reads
- * (lower/conservative/context.ts clockReading). PostgreSQL's own resolution, so every unit's reading of it is exact: a
- * reading in microseconds is the stated count itself.
+ * The clock's stated instant: a bigint count of microseconds since 2000-01-01 00:00:00+00, PostgreSQL's own epoch and
+ * coordinate, timestamptz's value itself, so every instant timestamptz holds is one int8 of it (core/clock.ts
+ * clockReadingRange): the parameter every program a moved clock's compile serves that may read the clock declares
+ * (sourcedParams), which a Db over a moved clock states at each call, the instant its caller states in microseconds
+ * since the Unix epoch less PostgreSQL's epoch (core/clock.ts statedInstant), the same in every statement of the call,
+ * and which every reading of the clock in the program reads (lower/conservative/context.ts clockReading, sql/print.ts
+ * clockReading). PostgreSQL's own resolution, so every unit's reading of it is exact.
  */
 export const clockInstant: Extract<ParamDecl, { readonly kind: "scalar" }> = Object.freeze({
 	id: ParamId(clockInstantName),

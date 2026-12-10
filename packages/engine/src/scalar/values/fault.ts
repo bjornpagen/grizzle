@@ -252,6 +252,8 @@ const valueFaults: { readonly [F in ValueFault]: string } = {
 	integerType:
 		"an integer host value: a JavaScript integer for int2 and int4, a bigint for int8 and numeric(p, 0)",
 	integerRange: "an integer within the PostgreSQL type's signed range",
+	instantRange:
+		"an instant timestamptz holds, in microseconds since the Unix epoch: from 4714-11-24 BC to before 294277-01-01",
 	floatType: "a JavaScript number",
 	float4Inexact:
 		"a real that is a binary32 value exactly: a double binary32 cannot hold is refused, never rounded to the nearest one",

@@ -15,6 +15,7 @@ import {
 } from "#adapter/apply/run.ts"
 import { dbChangeFrame, type DbClock, type ServedDbContext } from "#adapter/db/context.ts"
 import { type CallInput, callInput, noFacts, windowedInput } from "#adapter/db/input.ts"
+import { toResult } from "#adapter/engine.ts"
 import {
 	type ApplyError,
 	type ReadError,
@@ -71,7 +72,15 @@ import {
 	type WriteOutcome
 } from "#compiler/live/index.ts"
 import type { EncodingFailure } from "#compiler/plan/common.ts"
-import { calledInput, clockInstantName, defect, type RouteKey } from "#compiler/plan/runtime.ts"
+import {
+	calledInput,
+	clockInstantName,
+	defect,
+	encodeFailure,
+	type RouteKey,
+	slotPlace,
+	statedInstant
+} from "#compiler/plan/runtime.ts"
 import type { ServedReadLive, ServedTables } from "#compiler/plan/serve.ts"
 
 /**
@@ -142,7 +151,8 @@ export interface ParsedRead {
  * A call's parameters `params`, read at its boundary, with the instant its Db's clock `clock` states among them: under
  * a moved clock (Db.openMoved), a program that declares the clock's stated instant among its parameters `declared`
  * (engine check/clock.ts sourcedParams), a clocked read's or a change's, reads `clock`'s instant once, at its call, and
- * holds it under the instant's name; every other call, and every call of a Db over the database's own clock, holds its
+ * holds it under the instant's name in PostgreSQL's own coordinate (engine core/clock.ts statedInstant), an instant
+ * timestamptz cannot hold refused as the instant's EncodingFailure, `instantRange`, before any statement; every other call, and every call of a Db over the database's own clock, holds its
  * parameters as read. The one place a call states its clock, its once, its watch and its explains alike: a key's and a
  * page's program, which the engine compiles under the transaction's clock alone (program/workload/value.ts
  * UnclockedReadDesc), declares no instant and states none.
@@ -151,13 +161,19 @@ const statedAt = (
 	clock: DbClock,
 	declared: ReadonlyArray<{ readonly name: string }>,
 	params: ParamValues
-): Effect.Effect<ParamValues> => {
+): Effect.Effect<ParamValues, EncodingFailure> => {
 	switch (clock.kind) {
 		case "transaction":
 			return Effect.succeed(params)
 		case "moved":
 			return Arr.some(declared, (param) => param.name === clockInstantName)
-				? clock.instant.pipe(Effect.map((at) => ({ ...params, [clockInstantName]: at })))
+				? Effect.flatMap(clock.instant, (at) =>
+						toResult(statedInstant(at)).pipe(
+							Result.map((micros) => ({ ...params, [clockInstantName]: micros })),
+							Result.mapError(() => encodeFailure("instantRange", slotPlace(clockInstantName))),
+							Effect.fromResult
+						)
+					)
 				: Effect.succeed(params)
 	}
 }
@@ -174,7 +190,9 @@ const readInputs = (
 	params: unknown
 ): Effect.Effect<ExecutionInputs, ReadError> =>
 	hostParams(name, read.params, params).pipe(
-		Effect.flatMap((values) => statedAt(clock, read.params, values)),
+		Effect.flatMap((values) =>
+			Effect.mapError(statedAt(clock, read.params, values), (reason) => new ReadFailure({ reason }))
+		),
 		Effect.flatMap((values) =>
 			executionInputs(read.codecs, values).pipe(
 				Effect.fromResult,

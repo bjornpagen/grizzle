@@ -29,7 +29,9 @@ import type { AnyRole } from "#compiler/plan/common.ts"
  * Db.openMoved(role, options, instant): the Db of `role` opened with `options` as Db.open opens it, over a moved clock
  * (see the header): `instant`, read once at each call of a clocked read or a change, is the instant every reading of
  * the database's clock in the call is, a count of microseconds since the Unix epoch, PostgreSQL's own resolution (a
- * millisecond is 1000n); an instant timestamptz cannot hold is PostgreSQL's refusal of the call, and a stamp before the
+ * millisecond is 1000n), any instant timestamptz holds, from 4714-11-24 BC to before 294277-01-01, bound in
+ * PostgreSQL's own coordinate (db/handles.ts statedAt); an instant timestamptz cannot hold is refused before any
+ * statement as the instant's EncodingFailure, `instantRange`, and a stamp before the
  * epoch instant's own law's (never below zero). A test that wants an instant relative to the database's own reads it
  * and states it moved (`now + 3_600_000_000n`).
  * Its role is a role of a served file compiled for a moved clock (compileServedMoved), served by that login's DbLayer.

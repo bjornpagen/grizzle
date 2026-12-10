@@ -164,8 +164,8 @@ export const aMemberBoundToTheDatabasesClockIsProvedAsItsProgramWithTheCallsNowR
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: `\t\t\treturn \`\${inCatalog("transaction_timestamp")}()\``,
-				replacement: `\t\t\treturn \`\${inCatalog("statement_timestamp")}()\``,
+				original: `, \${inCatalog("transaction_timestamp")}())\``,
+				replacement: `, \${inCatalog("statement_timestamp")}())\``,
 				why: "The clock is read by statement_timestamp(); the statements' property fails."
 			},
 			{

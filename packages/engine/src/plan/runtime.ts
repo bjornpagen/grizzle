@@ -6,6 +6,7 @@
  */
 export { wellFormed } from "#compiler/core/text.ts"
 export { clockInstantName } from "#compiler/ir/clock.ts"
+export { statedInstant } from "#compiler/core/clock.ts"
 export { assembled, cellKindOf, deliveryOf } from "#compiler/codec/delivery.ts"
 export { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 export { scalarReader } from "#compiler/codec/read.ts"

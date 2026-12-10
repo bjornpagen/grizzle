@@ -45,7 +45,7 @@ const untilOf = Logic.when(
 /**
  * `take`: a lease taken, its `until` the call's reading plus `budget`, and its mark stamped, reading the reading back in
  * its transaction; `live`: each lease whose `until` is past the call's reading, with that reading. Each is clocked in
- * microseconds.
+ * microseconds. `ahead`: the call's reading in milliseconds, which every instant of the clock's range fits.
  */
 const programs = Object.freeze({
 	take: clocked(
@@ -62,6 +62,12 @@ const programs = Object.freeze({
 			return r.match(Lease, { id, until }).where(r.gt(until, reading)).find({ id, now: reading })
 		}),
 		{ now: "micros" }
+	),
+	ahead: clocked(
+		query(Moved).rule((r) => r.find({ now: r.param("now", int8) })),
+		{
+			now: "millis"
+		}
 	)
 })
 

@@ -1937,6 +1937,7 @@ export const valueFaultWords = [
 	"moneySpecial",
 	"integerType",
 	"integerRange",
+	"instantRange",
 	"floatType",
 	"float4Inexact",
 	"float4Overflow",

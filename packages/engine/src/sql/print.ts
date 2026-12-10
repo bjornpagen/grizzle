@@ -9,7 +9,7 @@ import { isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { maxStringLength, unwrap } from "#compiler/core/canonical.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
-import type { ClockUnit } from "#compiler/core/clock.ts"
+import { type ClockUnit, postgresEpochMicros } from "#compiler/core/clock.ts"
 import { resourceBound } from "#compiler/core/errors.ts"
 import {
 	BlockLines,
@@ -407,26 +407,9 @@ const writeEndHolders = (out: Lines, names: NonEmptyReadonlyArray<string>): void
 	)
 }
 
-/**
- * The instant a reading counts (sql/ast.ts ClockInstant): the call's transaction's, or the instant a moved call states,
- * the Unix epoch plus its microseconds as an interval, `<n> microseconds`, which interval input reads as exactly n, an
- * int64 of the unit (REL_19_0 src/backend/utils/adt/datetime.c DecodeInterval, strtoi64 then AdjustMicroseconds), where
- * to_timestamp's float8 seconds would round an instant to a float's precision, so the instant is exactly the one
- * stated, a reading of it in microseconds the stated count itself, and one timestamptz cannot hold is PostgreSQL's
- * refusal, every reading of it inside the clock's range (core/clock.ts clockReadingRange).
- */
-const printInstant = (instant: ClockInstant): string => {
-	switch (instant.kind) {
-		case "transaction":
-			return `${inCatalog("transaction_timestamp")}()`
-		case "moved":
-			return `(${printLiteral({ kind: "text", value: "epoch" }, types.text).text}::${inCatalog("timestamptz")} + ${inCatalog("format")}(${printLiteral({ kind: "text", value: "%s microseconds" }, types.text).text}, ${exprText(instant.at)})::${inCatalog("interval")})`
-	}
-}
-
-/** The seconds since the Unix epoch at `instant`: numeric, exact to the microsecond. */
-const clockSeconds = (instant: ClockInstant): string =>
-	`${inCatalog("extract")}(${printLiteral({ kind: "text", value: "epoch" }, types.text).text}, ${printInstant(instant)})`
+/** The seconds since the Unix epoch at the call's transaction's instant: numeric, exact to the microsecond. */
+const transactionSeconds = (): string =>
+	`${inCatalog("extract")}(${printLiteral({ kind: "text", value: "epoch" }, types.text).text}, ${inCatalog("transaction_timestamp")}())`
 
 /**
  * The microseconds in a second, the resolution PostgreSQL's timestamps hold (SI prefix micro, 10^-6).
@@ -448,17 +431,48 @@ const clockFactors: { readonly [U in ClockUnit]: bigint } = {
 	millis: millisPerSecond
 }
 
+/** The microseconds in a millisecond, the factor a microsecond count is floored by to count milliseconds. */
+const microsPerMilli = microsPerSecond / millisPerSecond
+
 /**
- * `instant` counted in `unit` since the Unix epoch, floored (sql/ast.ts Expr clock): its seconds times the unit's
- * factor, which counts microseconds exactly and milliseconds with a fraction `floor` drops.
+ * `instant` counted in `unit` since the Unix epoch, floored (sql/ast.ts Expr clock). The call's transaction's instant
+ * is read through its timestamptz: its seconds times the unit's factor, which counts microseconds exactly and
+ * milliseconds with a fraction `floor` drops. A moved call's instant is a count already, microseconds in PostgreSQL's
+ * own coordinate (check/clock.ts clockInstant), so its reading is that count plus PostgreSQL's epoch in microseconds
+ * since the Unix epoch (core/clock.ts postgresEpochMicros), numeric, so no sum leaves int8, and its milliseconds that
+ * floored by a thousand: no timestamptz is made of it, whose extract('epoch') past PG_INT64_MAX microseconds since 1970,
+ * the top 29 years of the clock's range, divides at numeric_div's default scale and rounds (REL_19_0
+ * src/backend/utils/adt/timestamp.c timestamptz_part_common, DTK_EPOCH), so every instant of the range, which the shell
+ * holds the stated instant to, reads exactly.
  */
 const clockReading = (instant: ClockInstant, unit: ClockUnit): string => {
-	const counted = `${clockSeconds(instant)} * ${printLiteral({ kind: "int", value: clockFactors[unit] }, types.numeric).text}`
+	switch (instant.kind) {
+		case "transaction":
+			return transactionReading(unit)
+		case "moved":
+			return movedReading(exprText(instant.at), unit)
+	}
+}
+
+/** The call's transaction's instant counted in `unit` (clockReading). */
+const transactionReading = (unit: ClockUnit): string => {
+	const counted = `${transactionSeconds()} * ${printLiteral({ kind: "int", value: clockFactors[unit] }, types.numeric).text}`
 	switch (unit) {
 		case "micros":
 			return counted
 		case "millis":
 			return `${inCatalog("floor")}(${counted})`
+	}
+}
+
+/** A moved call's stated instant `at`, PostgreSQL's microseconds since 2000-01-01, counted in `unit` (clockReading). */
+const movedReading = (at: string, unit: ClockUnit): string => {
+	const micros = `(${at}::${inCatalog("numeric")} + ${printLiteral({ kind: "int", value: postgresEpochMicros }, types.numeric).text})`
+	switch (unit) {
+		case "micros":
+			return micros
+		case "millis":
+			return `${inCatalog("floor")}(${micros} / ${printLiteral({ kind: "int", value: microsPerMilli }, types.numeric).text})`
 	}
 }
 

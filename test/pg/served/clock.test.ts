@@ -172,8 +172,8 @@ export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBe
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: `\t\t\treturn \`\${inCatalog("transaction_timestamp")}()\``,
-				replacement: `\t\t\treturn \`\${inCatalog("statement_timestamp")}()\``,
+				original: `, \${inCatalog("transaction_timestamp")}())\``,
+				replacement: `, \${inCatalog("statement_timestamp")}())\``,
 				why: "The clock reads statement_timestamp(); caught by Mark's stamps against Stamp's."
 			},
 			{
@@ -190,8 +190,8 @@ export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBe
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: `\t\t\treturn \`\${inCatalog("transaction_timestamp")}()\``,
-				replacement: `\t\t\treturn \`\${inCatalog("clock_timestamp")}()\``,
+				original: `, \${inCatalog("transaction_timestamp")}())\``,
+				replacement: `, \${inCatalog("clock_timestamp")}())\``,
 				why: "The clock reads clock_timestamp(); caught by stamps of one statement apart."
 			},
 			{

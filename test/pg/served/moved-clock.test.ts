@@ -34,13 +34,21 @@
  * own file's layer, the production Db reading its clocked read and the moved Db's take reading back the instant it
  * states. Before the clock was a login's, a production file
  * under Db.openMoved opened and ran its clocked reads on the database's own clock.
+ *
+ * A third property: a moved instant is any instant timestamptz holds. `ahead`, clocked in milliseconds, read at the
+ * first and the last microsecond of the clock's range (core/clock.ts clockReadingRange) and at the epoch, answers each
+ * instant's milliseconds, floored; an instant a microsecond before the range or after it is refused before any
+ * statement, as the call's input, by the instant's EncodingFailure `instantRange`. Before the instant was bound in
+ * PostgreSQL's own coordinate, the top 29 years of the range, past int8's microseconds since 1970, were refused by
+ * the int8 codec, and the last microsecond of the range was no instant a test could state.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Ref, Result } from "effect"
+import { Array as Arr, Effect, Ref, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
+import { clockReadingRange } from "#compiler/core/clock.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
@@ -144,8 +152,8 @@ export const aDbOverAMovedClockReadsEveryReadingAndStampOfACallAsExactlyTheInsta
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",
-				original: `\t\tcase "moved":\n\t\t\treturn \`(\${printLiteral({ kind: "text", value: "epoch" }, types.text).text}::\${inCatalog("timestamptz")} + \${inCatalog("format")}(\${printLiteral({ kind: "text", value: "%s microseconds" }, types.text).text}, \${exprText(instant.at)})::\${inCatalog("interval")})\``,
-				replacement: `\t\tcase "moved":\n\t\t\treturn \`\${inCatalog("transaction_timestamp")}()\``,
+				original: "\t\t\treturn movedReading(exprText(instant.at), unit)",
+				replacement: "\t\t\treturn transactionReading(unit)",
 				why: "The moved instant reads the transaction's: every reading is the database's own instant, so the take reads back an instant it never stated."
 			},
 			{
@@ -265,6 +273,98 @@ export const aMovedFileAndAProductionFileNeverCrossEachsRoleIsRefusedByTheOthers
 				original: `\tContext.Service<I, ServedSessions>(\`\${keyPrefix}\${clock}/\${base}/\${login}\`)`,
 				replacement: `\tContext.Service<I, ServedSessions>(\`\${keyPrefix}\${base}/\${login}\`)`,
 				why: "A login's moved and production layers share one key, one shadowing the other: the moved Db opens on the production file's layer and its take reads the database's own clock, not the instant it stated."
+			}
+		]
+	})
+
+/** The instants a moved call states, against the clock's range. */
+const statings = {
+	"the first microsecond of the range": clockReadingRange.micros.low,
+	"the epoch": 0n,
+	"the last microsecond of the range": clockReadingRange.micros.high,
+	"a microsecond before the range": clockReadingRange.micros.low - 1n,
+	"a microsecond after the range": clockReadingRange.micros.high + 1n
+} as const
+
+type Stating = keyof typeof statings
+
+/** The statings' names, each once. */
+const statingNames = [
+	"the first microsecond of the range",
+	"the epoch",
+	"the last microsecond of the range",
+	"a microsecond before the range",
+	"a microsecond after the range"
+] as const satisfies ReadonlyArray<Stating>
+
+const statingGen: Gen<Stating> = (source) => source.draw(element(statingNames))
+
+/** The milliseconds since the Unix epoch a reading of `micros` answers, floored. */
+const floorMillis = (micros: bigint): bigint =>
+	micros >= 0n || micros % 1000n === 0n ? micros / 1000n : micros / 1000n - 1n
+
+/** A moved instant is any instant timestamptz holds, and one outside the clock's range is refused before any statement. */
+export const aMovedInstantIsAnyInstantTimestamptzHoldsAndOneOutsideTheClocksRangeIsRefusedBeforeAnyStatement =
+	property.exhaust(finite(statingGen), {
+		box: "the first and last microsecond of the clock's range, the epoch, and one microsecond past either end",
+		needs: { fixture: Substrate.fresh(movedTemplate) },
+		situations: statingNames,
+		check:
+			({ fixture }, k: Case<Stating>) =>
+			(stating) =>
+				Effect.flatMap(fixture, (taken) =>
+					Effect.provideService(
+						Effect.gen(function* () {
+							k.note(stating)
+							const o = yield* openedIn(Moved, {}, movedInstall, taken)
+							const moved = yield* movedServedFixture(o.installed, o.server)
+							return yield* Effect.gen(function* () {
+								const at = statings[stating]
+								const db = yield* Db.openMoved(moved.login.roles.app, {}, Effect.succeed(at))
+								const read = yield* Effect.result(db.workload.ahead.once())
+								const within =
+									at >= clockReadingRange.micros.low && at <= clockReadingRange.micros.high
+								if (!within) {
+									assert.ok(
+										Result.isFailure(read) &&
+											read.failure._tag === "input" &&
+											Str.includes("instantRange")(read.failure.message),
+										`an instant outside the clock's range is refused as the call's input: ${Result.isFailure(read) ? read.failure.message : "answered"}`
+									)
+									return
+								}
+								assert.ok(
+									Result.isSuccess(read),
+									`an instant of the range is read: ${String(Result.isFailure(read) && read.failure.message)}`
+								)
+								assert.deepEqual(
+									Arr.map(Arr.fromIterable(read.success), (row) => row.now),
+									[floorMillis(at)],
+									"the reading is the stated instant's milliseconds, floored"
+								)
+							}).pipe(Effect.scoped, withLayer(moved.layer))
+						}).pipe(Effect.scoped),
+						Substrate,
+						taken.substrate
+					)
+				),
+		oracle: {
+			kind: "specification",
+			name: "core/clock.ts clockReadingRange: the instants timestamptz holds, from MIN_TIMESTAMP to the one before END_TIMESTAMP"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/clock.ts",
+				original: "\t\t? Result.ok(at - postgresEpochMicros)",
+				replacement: "\t\t? Result.ok(at)",
+				why: "The instant is bound in Unix microseconds while the statement reads PostgreSQL's coordinate: every reading is 30 years late, and the last microsecond of the range is no int8."
+			},
+			{
+				file: "packages/engine/src/core/clock.ts",
+				original: "\tat >= clockReadingRange.micros.low && at <= clockReadingRange.micros.high",
+				replacement: "\tat >= clockReadingRange.micros.low",
+				why: "An instant after the range is bound and sent: its statement is PostgreSQL's refusal, never the instant's own refusal before any statement."
 			}
 		]
 	})
