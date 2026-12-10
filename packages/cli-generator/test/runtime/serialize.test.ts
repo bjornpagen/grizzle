@@ -260,8 +260,8 @@ export const queryExpansion = property.explore(querySpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: 'style === "deepObject" && !deepObjectTakes(text, options.scalars === true)',
-			replacement: "!deepObjectTakes(text, options.scalars === true)",
+			original: 'style === "deepObject" && !deepObjectTakes(text, options.scalars)',
+			replacement: "!deepObjectTakes(text, options.scalars)",
 			why: "Every style, not only deepObject, refuses a value that is not an object; the property fails (CATCH's evidence, mutant a1dfc19cc0)."
 		},
 		{

@@ -518,18 +518,18 @@ export interface QueryOptions {
 	readonly allowEmptyValue?: boolean
 	readonly allowReserved: boolean
 	/**
-	 * `deepObject` only: send nested values in the bracket convention (design 6.1, D-OQ1 (b)). Set
-	 * only by the author config's `nonStandard.deepObjectBrackets`; absent is strict.
+	 * `deepObject` only: send nested values in the bracket convention (design 6.1, D-OQ1 (b)). True
+	 * only by the author config's `nonStandard.deepObjectBrackets`; false is strict.
 	 */
-	readonly brackets?: boolean
+	readonly brackets: boolean
 	readonly explode: boolean
 	readonly required: boolean
 	/**
 	 * `deepObject` only: send a scalar value as one `name=value` pair by the type-to-text rule
-	 * (design 6.1 Scalar switch). Set only by the author config's `nonStandard.deepObjectScalars`;
-	 * absent is strict, and a scalar is refused.
+	 * (design 6.1 Scalar switch). True only by the author config's `nonStandard.deepObjectScalars`;
+	 * false is strict, and a scalar is refused.
 	 */
-	readonly scalars?: boolean
+	readonly scalars: boolean
 }
 
 /**
@@ -551,7 +551,7 @@ export interface QueryParameter {
 const queryDelimiter = (
 	style: QueryStyle,
 	text: Text,
-	options: QueryOptions
+	options: Pick<QueryOptions, "allowReserved" | "explode">
 ): string | undefined => {
 	if (options.explode || text.kind === "primitive") {
 		return undefined
@@ -590,7 +590,7 @@ const checkQueryDelimiter = (
 	name: string,
 	style: QueryStyle,
 	text: Text,
-	options: QueryOptions
+	options: Pick<QueryOptions, "allowReserved" | "explode">
 ) => {
 	if (style === "deepObject" && text.kind === "object") {
 		return Arr.some(text.members, ([member]) => bracketInKey.test(member))
@@ -777,7 +777,7 @@ const queryStyled =
 				return yield* refuse(`parameter ${name} has a name with no UTF-8 form`)
 			}
 
-			if (bracketed(style, value, options.brackets === true, options.scalars === true)) {
+			if (bracketed(style, value, options.brackets, options.scalars)) {
 				const pairs = yield* bracketPairs(name, value, queryCodec(options.allowReserved))
 
 				return pairs === undefined ? yield* nothingSent(name, value, options) : Arr.join(pairs, "&")
@@ -793,7 +793,7 @@ const queryStyled =
 				return yield* nothingSent(name, value, options)
 			}
 
-			if (style === "deepObject" && !deepObjectTakes(text, options.scalars === true)) {
+			if (style === "deepObject" && !deepObjectTakes(text, options.scalars)) {
 				return yield* refuse(`parameter ${name} is not an object, which deepObject requires`)
 			}
 
@@ -2016,7 +2016,7 @@ const styledPairs = (
 			return yield* refuse(`property ${name} is not an object, which deepObject requires`)
 		}
 
-		yield* checkQueryDelimiter(name, style, text, { ...options, required: false })
+		yield* checkQueryDelimiter(name, style, text, options)
 
 		return {
 			members: text.kind === "object" && (style === "deepObject" || options.explode),

@@ -417,21 +417,17 @@ const domainImport: Import = {
 	typeOnly: false
 }
 
-/**
- * The bracket convention option, `brackets: true`, for an entry the model marks (design 6.1);
- * nothing for an unmarked one, so it emits what it emitted before (C16).
- */
-const brackets = (marker: EncodingRule["nonStandard"]): readonly (readonly [string, Expr])[] =>
-	marker === "deepObjectBrackets" ? [["brackets", bool(true)]] : []
+/** The bracket convention option, `brackets`: whether the model marks the entry (design 6.1). */
+const brackets = (marker: EncodingRule["nonStandard"]): readonly [string, Expr] => [
+	"brackets",
+	bool(marker === "deepObjectBrackets")
+]
 
-/**
- * The scalar switch's option, `scalars: true`, for an entry the model marks (design 6.1 Scalar
- * switch); nothing for an unmarked one (C16).
- */
-const scalars = (
-	marker: EncodingRule["nonStandardScalars"]
-): readonly (readonly [string, Expr])[] =>
-	marker === "deepObjectScalars" ? [["scalars", bool(true)]] : []
+/** The scalar switch's option, `scalars`: whether the model marks the entry (design 6.1 Scalar switch). */
+const scalars = (marker: EncodingRule["nonStandardScalars"]): readonly [string, Expr] => [
+	"scalars",
+	bool(marker === "deepObjectScalars")
+]
 
 /**
  * The list of the request a parameter's serializer call joins: its location's, and `query` for a
@@ -733,10 +729,10 @@ const parameterParts = (
 		if (parameter.location === "query") {
 			const options = obj([
 				["allowReserved", bool(allowReserved)],
-				...brackets(serialization.nonStandard),
+				brackets(serialization.nonStandard),
 				["explode", bool(explode)],
 				["required", required],
-				...scalars(serialization.nonStandardScalars)
+				scalars(serialization.nonStandardScalars)
 			])
 
 			return { call: fn(style, [wire, value, options]), input, list: "query" }
@@ -1395,11 +1391,11 @@ const formEncoding = (alternative: Pick<MediaAlternative, "encoding">, name: str
 				...(serialization?.allowReserved === undefined
 					? []
 					: ([["allowReserved", bool(serialization.allowReserved)]] as const)),
-				...brackets(rule.nonStandard),
+				brackets(rule.nonStandard),
 				...(serialization?.explode === undefined
 					? []
 					: ([["explode", bool(serialization.explode)]] as const)),
-				...scalars(rule.nonStandardScalars),
+				scalars(rule.nonStandardScalars),
 				...(serialization?.style === undefined
 					? []
 					: ([["style", str(serialization.style)]] as const))
