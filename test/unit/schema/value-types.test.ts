@@ -1,10 +1,12 @@
 /**
- * A value type is a descriptor, and every admission of one takes the same first step (schema/relation.ts refuseWritten):
- * a field a field builder made, drawn or accumulated, is no value type, refused by the admission's own
- * reason before its value is described, where the description would refuse it as no descriptor. The box: each such
- * field at each admission that reads a value type, beside the context's (test/unit/schema/worlds.test.ts): an
- * accumulated field's type, a generated field's type, a closed relation's field and a heading's field (rows, which a
- * declared function's signature reads too).
+ * A value type is a descriptor, and every admission of one takes the same first step (schema/relation.ts
+ * isSelfWritten): a field of a writing of its own, drawn, accumulated, a place or the clock's instant, is no value
+ * type, refused by the admission's own reason before its value is described, where the description would refuse it as
+ * no descriptor, as the types refuse it (types/fields NoWriting). The box: each such field at each admission that reads
+ * a value type, beside the context's (test/unit/schema/worlds.test.ts): an accumulated field's type, a generated
+ * field's type, a closed relation's field, a heading's field (rows, which a declared function's signature reads too)
+ * and a variant arm's field. Before it, a variant arm's field was described with no first step, so an arm of `instant`
+ * was admitted as instant.stored's, and of a place as natural's.
  *
  * Oracle: each admission's documented reason, a specification.
  *
@@ -16,16 +18,29 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { compileReasonText } from "#compiler/core/errors.ts"
-import { accumulated, drawn, natural, int8 } from "#compiler/public/fields.ts"
-import { rows } from "#compiler/public/schema.ts"
+import {
+	accumulated,
+	drawn,
+	instant,
+	natural,
+	int8,
+	place,
+	variant
+} from "#compiler/public/fields.ts"
+import { closed, rows } from "#compiler/public/schema.ts"
 import { admitClosedRelation, generatedField } from "#compiler/schema/relation.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { throwsRefused } from "#test/support/assert.ts"
 
-/** The fields a field builder makes that are no value type, each by its builder. */
+/** A roster of one handle, a variant's arm over it. */
+const Arm = closed.ordered("Arm", ["a"])
+
+/** The fields of a writing of their own, no value type: each a field builder's, a place and the clock's instant. */
 const writtenFields = {
 	"drawn(natural)": () => drawn(natural),
-	"accumulated(int8, 0n)": () => accumulated(int8, 0n)
+	"accumulated(int8, 0n)": () => accumulated(int8, 0n),
+	place: () => place,
+	instant: () => instant
 } as const satisfies Readonly<Record<string, () => FieldBase>>
 
 type Written = keyof typeof writtenFields
@@ -52,6 +67,11 @@ const admissions = {
 		admit: (value: FieldBase) => rows({ f: value }),
 		tag: "MalformedDescription",
 		reason: "a value type, which no field of a writing of its own is"
+	},
+	"a variant arm's field": {
+		admit: (value: FieldBase) => variant("Held", Arm, { a: { f: value } }),
+		tag: "MalformedDescription",
+		reason: "a value type, which no field of a writing of its own is"
 	}
 } as const
 
@@ -72,7 +92,7 @@ export const everyAdmissionOfAValueTypeRefusesAFieldAFieldBuilderMadeByItsOwnRea
 	property.exhaust(
 		finite((source) => source.draw(element(cases))),
 		{
-			box: "each written field (drawn, accumulated) at each admission that reads a value type",
+			box: "each field of a writing of its own (drawn, accumulated, a place, the clock's instant) at each admission that reads a value type, a variant arm's field among them",
 			needs: {},
 			situations: Arr.map(
 				cases,
@@ -99,8 +119,8 @@ export const everyAdmissionOfAValueTypeRefusesAFieldAFieldBuilderMadeByItsOwnRea
 				{
 					file: "packages/engine/src/schema/relation.ts",
 					original:
-						'\tif (entry?.kind === "written" || entry?.kind === "instant" || entry?.kind === "generated") {',
-					replacement: "\tif (false) {",
+						'\treturn entry?.kind === "written" || entry?.kind === "instant" || entry?.kind === "generated"',
+					replacement: "\treturn false",
 					why: "No admission takes the first step: every written field is refused as no descriptor, by no admission's reason."
 				},
 				{
@@ -123,6 +143,19 @@ export const everyAdmissionOfAValueTypeRefusesAFieldAFieldBuilderMadeByItsOwnRea
 					original: "is written by grizzle`)",
 					replacement: "is written`)",
 					why: "A closed relation's written field refused by another reason."
+				},
+				{
+					file: "packages/engine/src/schema/variant.ts",
+					original: "\t\tif (isSelfWritten(value)) {\n",
+					replacement: "\t\tif (false) {\n",
+					why: "A variant arm's field takes no first step: an arm of the clock's instant is admitted as instant.stored's, and of a place as natural's."
+				},
+				{
+					file: "packages/engine/src/schema/variant.ts",
+					original:
+						'malformed(fieldLoc, "a value type, which no field of a writing of its own is")',
+					replacement: 'malformed(fieldLoc, "a value type")',
+					why: "A variant arm's written field refused by another reason."
 				},
 				{
 					file: "packages/engine/src/schema/function.ts",

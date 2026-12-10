@@ -544,8 +544,10 @@ export const instant: InstantField = clockInstant(instantDescriptor)
 export const drawn: DrawnConstructor = builder(
 	"drawn",
 	[1],
-	<const F extends FieldBase>(type: F & DrawnType<F>, ...key: MintKey<F>): DrawnField<F> =>
-		drawnField<F>(type, key)
+	<const F extends FieldBase>(
+		type: F & NoWriting<F> & DrawnType<F>,
+		...key: MintKey<F>
+	): DrawnField<F> => drawnField<F>(type, key)
 )
 
 /**

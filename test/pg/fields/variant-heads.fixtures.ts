@@ -32,7 +32,7 @@ const Processing = variant("Processing", ProcessingKind, {
 /** A save's state: submitted at an instant with its count of values, left at its default, or posted. */
 const SaveKind = closed.unordered("SaveKind", ["submitted", "default", "posted"])
 const Save = variant("Save", SaveKind, {
-	submitted: { at: instant, values: int4 },
+	submitted: { at: instant.stored, values: int4 },
 	default: {},
 	posted: {}
 })

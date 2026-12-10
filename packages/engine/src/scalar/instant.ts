@@ -55,14 +55,15 @@ const storedInstantDescriptor = defineField(
 /**
  * The type of `instant` fields (schema/relation.ts clockInstant): an instant of instant's type the database's clock
  * writes (ir/desc.ts Writing `instant`), stamped by its insert or carried from a stored one as the schema's laws make it
- * (analysis/theory/instants.ts), so a term of it is a stored instant. `instant: true` is the member its type is told
- * apart by, and `stored` is the field of its type its caller writes (storedInstantDescriptor).
+ * (analysis/theory/instants.ts), so a term of it is a stored instant. Its writing, `instant`, tells it apart from
+ * `stored`, the field of its type its caller writes (storedInstantDescriptor), as the types read it (types/fields
+ * InstantField).
  */
 export const instantDescriptor = defineField(
 	{},
 	int8.sql,
 	parts.desc,
-	{ ...members, instant: true, stored: storedInstantDescriptor },
+	{ ...members, writing: "instant", stored: storedInstantDescriptor },
 	SourceLoc(instantName, []),
 	parts.env
 )

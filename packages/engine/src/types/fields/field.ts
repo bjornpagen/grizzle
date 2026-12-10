@@ -320,20 +320,29 @@ export type StoredInstantField = Field<
  * insert stamps its relation's clock, or states a stored instant into a reference, as the schema's laws say which a
  * field is (analysis/theory/instants.ts); no parameter, literal or cast is of its type, so no value a caller holds
  * reaches one. Its host type is Instant, as a read delivers it; its domain is InstantDomain, so a term of it meets only
- * another instant's, and `Type.base` reads one as the bigint it is. `instant: true` is the member its type is told apart
- * by from instant.stored's, `stored`, the one field of its type its caller writes.
+ * another instant's, and `Type.base` reads one as the bigint it is. Its writing, `instant`, tells it apart from
+ * instant.stored, `stored`, the one field of its type its caller writes: as every field of a writing of its own, it
+ * stands at no value type's position (NoWriting): a domain's base, a generated, accumulated or drawn field's type, a
+ * variant arm's field or a declared function's signature.
  */
 export interface InstantField extends StoredInstantField {
-	readonly instant: true
+	readonly writing: "instant"
 	readonly stored: StoredInstantField
 }
 
 /**
- * How a field is written, as its descriptor's type states it under `writing`; a caller's field carries none.
- * generated: by PostgreSQL from its row; drawn: by grizzle from the nested arrays its caller writes; accumulated: by
- * grizzle on the host, proved by PostgreSQL; place: by the insert that adds its row, one past its group's greatest place.
+ * How a field its caller never writes is written: generated, by PostgreSQL from its row; drawn, by grizzle from the
+ * nested arrays its caller writes; accumulated, by grizzle on the host, proved by PostgreSQL; place, by the insert that
+ * adds its row, one past its group's greatest place.
  */
-export type WritingTag = "generated" | "drawn" | "accumulated" | "place"
+export type UnwrittenTag = "generated" | "drawn" | "accumulated" | "place"
+
+/**
+ * How a field is written, as its descriptor's type states it under `writing`; a caller's field carries none: a field
+ * its caller never writes (UnwrittenTag), or instant, by its insert's clock where its row leaves it out, or from a
+ * stored instant a query's row states (types/changeset InsertionOf).
+ */
+export type WritingTag = UnwrittenTag | "instant"
 
 /**
  * A range's field, range(endpoint)'s, of any width, of its SQL type Sql, its pg_type name, int4range, int8range or
@@ -499,9 +508,10 @@ export type DatabaseWrittenField = PlaceField | InstantField
 
 /**
  * F is no field of a writing of its own: a caller's descriptor, which carries no `writing` member, passes; a drawn
- * field's, an accumulated field's, a generated field's and a place's, each of which states its writing (WritingTag),
- * are refused. A domain's base is one (types/fields DomainConstructor), so no domain's chain holds a field of a writing
- * of its own.
+ * field's, an accumulated field's, a generated field's, a place's and the clock's instant's, each of which states its
+ * writing (WritingTag), are refused, as every admission of a value type refuses each at run time (schema/relation.ts
+ * isSelfWritten). A domain's base is one (types/fields DomainConstructor), so no domain's chain holds a field of a
+ * writing of its own.
  */
 export type NoWriting<F> = F extends { readonly writing: WritingTag }
 	? Refusal<"a value type, which no field of a writing of its own is">
@@ -781,7 +791,7 @@ export type Bits<C> = ReadonlySet<HandleOf<C>> & Rostered<RosterName<C>>
 
 /** A field no insert's head holds: one that states under `writing` that PostgreSQL or grizzle writes it. */
 export interface UnwrittenField {
-	readonly writing: WritingTag
+	readonly writing: UnwrittenTag
 }
 
 /**

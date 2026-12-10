@@ -144,9 +144,14 @@ const boxCases: ReadonlyArray<InstantsCase> = [
 		verdict: { kind: "refusal", refusal: inputRefusal }
 	},
 	{
-		what: "a range of instants",
-		statement: "range(instant)",
+		what: "a range of stored instants",
+		statement: "range(instant.stored)",
 		verdict: { kind: "refusal", refusal: inputRefusal }
+	},
+	{
+		what: "a range of the clock's instants",
+		statement: "range(instant)",
+		verdict: { kind: "refusal", refusal: "a value type, which no field of a writing of its own is" }
 	},
 	{
 		what: "a literal compared with an instant",

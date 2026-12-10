@@ -56,7 +56,7 @@ import {
 } from "#compiler/scalar/registry.ts"
 import { ownValue } from "#compiler/schema/protocol.ts"
 import { armSource, casesTerm } from "#compiler/schema/record.ts"
-import { closedRosterOf } from "#compiler/schema/relation.ts"
+import { closedRosterOf, isSelfWritten } from "#compiler/schema/relation.ts"
 import { rowHelpers } from "#compiler/schema/terms.ts"
 import type {
 	ArmFields,
@@ -91,8 +91,9 @@ const malformed = (loc: SourceLoc, what: string): CompileError => malformedDescr
 type AuthorCallback = (argument: unknown) => unknown
 
 /**
- * One arm's fields, read from the caller's record: each a declared name other than `tag`, its descriptor a builder's,
- * held as one frozen record in the caller's order. A declared name never starts with a digit (core/identity.ts
+ * One arm's fields, read from the caller's record: each a declared name other than `tag`, its descriptor a builder's
+ * of a value type, no field of a writing of its own (schema/relation.ts isSelfWritten; the types' NoWriting), held as
+ * one frozen record in the caller's order. A declared name never starts with a digit (core/identity.ts
  * parseNameCharacters), so the record keeps that order.
  */
 const readArm = (
@@ -113,7 +114,13 @@ const readArm = (
 		if (!parseDeclaredName(name).ok) {
 			return Result.err(malformed(fieldLoc, "an arm's field named by a declared name"))
 		}
-		const described = describeField(arm[name], fieldLoc)
+		const value = arm[name]
+		if (isSelfWritten(value)) {
+			return Result.err(
+				malformed(fieldLoc, "a value type, which no field of a writing of its own is")
+			)
+		}
+		const described = describeField(value, fieldLoc)
 		if (!described.ok) {
 			return described
 		}

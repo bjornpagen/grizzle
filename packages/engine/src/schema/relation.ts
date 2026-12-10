@@ -231,14 +231,23 @@ const fieldEntryOf = (value: unknown): FieldEntry | undefined =>
 const isSlot = (value: unknown): boolean => fieldEntryOf(value)?.kind === "slot"
 
 /**
+ * Whether `value` is a field of a writing of its own, which grizzle or PostgreSQL writes: a drawn, accumulated or
+ * generated field, a place or the clock's instant; no value type (types/fields NoWriting). A slot's codes are its
+ * caller's, so a slot is none.
+ */
+export const isSelfWritten = (value: unknown): boolean => {
+	const entry = fieldEntryOf(value)
+	return entry?.kind === "written" || entry?.kind === "instant" || entry?.kind === "generated"
+}
+
+/**
  * The first step of every admission of a field its caller writes (a context's field, a heading's or a signature's, an
- * accumulated or a generated field's type, a closed relation's field), taken before the field is described: a field
- * grizzle writes, a drawn, accumulated, generated or instant field, is refused by `refusal`, which names why,
- * where its description would refuse it as no descriptor. A slot's codes are its caller's, so a slot passes.
+ * accumulated or a generated field's type, a closed relation's field, a variant arm's field), taken before the field
+ * is described: a field of a writing of its own (isSelfWritten) is refused by `refusal`, which names why, where its
+ * description would refuse it as no descriptor.
  */
 const refuseWritten = (value: unknown, refusal: () => CompileError): void => {
-	const entry = fieldEntryOf(value)
-	if (entry?.kind === "written" || entry?.kind === "instant" || entry?.kind === "generated") {
+	if (isSelfWritten(value)) {
 		throw refusal()
 	}
 }

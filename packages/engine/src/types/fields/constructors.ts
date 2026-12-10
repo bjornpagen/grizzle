@@ -285,11 +285,12 @@ export type BitConstructor = <C extends AnyRoster>(roster: C) => BitField<C>
 
 /**
  * drawn(type): a value grizzle draws, a family's index or count or a tree's start or end, of `type`, natural or a
- * domain over an integer (DrawnType). A domain of a consumer's is drawn under its key, `drawn(TestNumber,
+ * domain over an integer (DrawnType), a value type (NoWriting): a place, natural's though it is, is written by its
+ * insert. A domain of a consumer's is drawn under its key, `drawn(TestNumber,
  * testNumberKey)`, since grizzle makes its values from counting (MintKey).
  */
 export type DrawnConstructor = <const F extends FieldBase>(
-	type: F & DrawnType<F>,
+	type: F & NoWriting<F> & DrawnType<F>,
 	...key: MintKey<F>
 ) => DrawnField<F>
 
