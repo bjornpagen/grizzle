@@ -782,14 +782,25 @@ const reportOnce = <E extends object>(
 	)
 
 /**
- * What the run recorded for its error rendering (design 7.4 revision 31b): the effective format,
- * once `recordRun` ran, the retry-hint input, once `send` reached the client, and the implicit
- * help `presenter` held back until the run's outcome decides whether it prints.
+ * What the run recorded for its error rendering (design 7.4 revision 31b): the effective format, `Recorded` once
+ * `recordRun` ran; the retry-hint input, `Sent` once `send` reached the client; and the implicit help `presenter` held
+ * back until the run's outcome decides whether it prints, `Held` until it is taken.
  */
 export interface RunRecordState {
-	readonly format?: ErrorFormat | undefined
-	readonly help?: string | undefined
-	readonly sent?: { readonly idempotencyKey: boolean; readonly method: string } | undefined
+	readonly format:
+		| { readonly _tag: "Unrecorded" }
+		| { readonly _tag: "Recorded"; readonly format: ErrorFormat }
+	readonly help: { readonly _tag: "Unheld" } | { readonly _tag: "Held"; readonly text: string }
+	readonly sent:
+		| { readonly _tag: "Unsent" }
+		| { readonly _tag: "Sent"; readonly idempotencyKey: boolean; readonly method: string }
+}
+
+/** A run's record before anything is recorded. */
+export const freshRecord: RunRecordState = {
+	format: { _tag: "Unrecorded" },
+	help: { _tag: "Unheld" },
+	sent: { _tag: "Unsent" }
 }
 
 /**
@@ -804,9 +815,7 @@ export class RunRecord extends Context.Service<RunRecord, Ref.Ref<RunRecordState
 /**
  * A fresh record per run: nothing recorded yet.
  */
-export const runRecordLayer: Layer.Layer<RunRecord> = Layer.effect(RunRecord)(
-	Ref.make<RunRecordState>({})
-)
+export const runRecordLayer: Layer.Layer<RunRecord> = Layer.effect(RunRecord)(Ref.make(freshRecord))
 
 const errorFormatName = (envPrefix: string): string => `${envPrefix}_ERROR_FORMAT`
 
@@ -846,7 +855,10 @@ export const recordRun = Effect.fnUntraced(function* recordRunFormat(envPrefix: 
 
 	const flag = yield* flagErrorFormat
 	const format = Option.isSome(flag) ? flag.value : yield* envErrorFormat(envPrefix)
-	yield* Ref.update(record.value, (state) => ({ ...state, format }))
+	yield* Ref.update(record.value, (state): RunRecordState => ({
+		...state,
+		format: { _tag: "Recorded", format }
+	}))
 })
 
 /**
@@ -861,9 +873,10 @@ const recordSent = (request: HttpClientRequest.HttpClientRequest): Effect.Effect
 			Option.match({
 				onNone: () => Effect.void,
 				onSome: (record) =>
-					Ref.update(record, (state) => ({
+					Ref.update(record, (state): RunRecordState => ({
 						...state,
 						sent: {
+							_tag: "Sent",
 							idempotencyKey: Headers.has(request.headers, "idempotency-key"),
 							method: request.method
 						}
@@ -896,11 +909,11 @@ const parseTimeFormat = (envPrefix: string): Effect.Effect<ErrorFormat> =>
  */
 const runRendering = Effect.fnUntraced(function* readRendering(envPrefix: string) {
 	const record = yield* Effect.serviceOption(RunRecord)
-	const state: RunRecordState = Option.isSome(record) ? yield* Ref.get(record.value) : {}
+	const state = Option.isSome(record) ? yield* Ref.get(record.value) : freshRecord
 	const parseTime = yield* parseTimeFormat(envPrefix)
 	const rendering: Rendering = {
-		format: state.format ?? parseTime,
-		hint: state.sent !== undefined && wouldRetry(state.sent.method, state.sent.idempotencyKey)
+		format: state.format._tag === "Recorded" ? state.format.format : parseTime,
+		hint: state.sent._tag === "Sent" && wouldRetry(state.sent.method, state.sent.idempotencyKey)
 	}
 
 	return rendering
@@ -1097,12 +1110,12 @@ const flushHeldHelp = (drop: boolean): Effect.Effect<void> =>
 			Option.isNone(record)
 				? Effect.void
 				: record.value.pipe(
-						Ref.modify((state): [string | undefined, RunRecordState] => [
+						Ref.modify((state): [RunRecordState["help"], RunRecordState] => [
 							state.help,
-							{ ...state, help: undefined }
+							{ ...state, help: { _tag: "Unheld" } }
 						]),
 						Effect.flatMap((help) =>
-							help === undefined || drop ? Effect.void : Console.error(help)
+							help._tag === "Unheld" || drop ? Effect.void : Console.error(help.text)
 						)
 					)
 		)
@@ -1235,7 +1248,10 @@ export const presenter: CliOutput.Presenter = {
 			const record = yield* Effect.serviceOption(RunRecord)
 			yield* Option.isNone(record)
 				? Console.error(help)
-				: Ref.update(record.value, (state) => ({ ...state, help }))
+				: Ref.update(record.value, (state): RunRecordState => ({
+						...state,
+						help: { _tag: "Held", text: help }
+					}))
 		})
 }
 
@@ -1469,13 +1485,9 @@ const findCommand = (
 
 const helpNotesOf = (
 	root: Command.Command.Any,
-	path: readonly string[] | undefined
+	path: readonly string[]
 ): Option.Option<HelpNotes> =>
-	Option.flatMap(Option.fromNullishOr(path), (known) =>
-		Option.flatMap(findCommand(root, known), (command) =>
-			Context.getOption(command.annotations, Help)
-		)
-	)
+	Option.flatMap(findCommand(root, path), (command) => Context.getOption(command.annotations, Help))
 
 const isRootHelp = (doc: HelpDoc.HelpDoc): boolean => (doc.commandPath ?? []).length <= 1
 
@@ -1492,7 +1504,7 @@ export const formatter = (root: Command.Command.Any): CliOutput.Formatter => ({
 	formatError: valueFreeFormatter.formatError,
 	formatErrors: valueFreeFormatter.formatErrors,
 	formatHelpDoc: (doc) => {
-		const text = Option.match(helpNotesOf(root, doc.commandPath), {
+		const text = Option.match(helpNotesOf(root, doc.commandPath ?? []), {
 			onNone: () => helpBase.formatHelpDoc(doc),
 			onSome: (notes) =>
 				isNotesLayout(doc) ? renderNotedHelp(doc, notes) : helpBase.formatHelpDoc(doc)
@@ -1966,6 +1978,18 @@ const scrubStream =
  * its own boundary. Every delimiter is read as CRLF `--<boundary>`, so a CRLF is put before the
  * first one and left out of the output.
  */
+/**
+ * How the summary shows the part it reads: as text, none of it read yet (`Unread`) or read through its scrubber
+ * (`Text`), or summarized by `label`, its bytes only counted (`Summarized`).
+ */
+type PartShown =
+	| { readonly _tag: "Unread" }
+	| { readonly _tag: "Text"; readonly scrubber: StreamScrubber }
+	| { readonly _tag: "Summarized"; readonly label: string }
+
+/** A part shown as text, none of it read yet. */
+const unread: PartShown = { _tag: "Unread" }
+
 class MultipartSummary {
 	private readonly boundaries: string[]
 	private counted = 0
@@ -1974,8 +1998,7 @@ class MultipartSummary {
 	private readonly names: readonly (string | RegExp)[]
 	private pending: Uint8Array = crlf
 	private readonly recorded: readonly ScrubEntry[]
-	private summary: string | undefined = undefined
-	private text: StreamScrubber | undefined = undefined
+	private shown: PartShown = unread
 
 	constructor(
 		boundary: string,
@@ -2004,32 +2027,36 @@ class MultipartSummary {
 	 * A part's content bytes: text is emitted through the recorded-value scrub; a summarized part is only counted.
 	 */
 	private content(bytes: Uint8Array, out: Piece[]): void {
-		if (this.summary === undefined) {
-			this.text ??= new StreamScrubber(this.recorded)
-			for (const piece of this.text.push(bytes)) {
-				out.push(piece)
-			}
-		} else {
+		if (this.shown._tag === "Summarized") {
 			this.counted += bytes.length
+
+			return
+		}
+
+		const scrubber =
+			this.shown._tag === "Text" ? this.shown.scrubber : new StreamScrubber(this.recorded)
+		this.shown = { _tag: "Text", scrubber }
+		for (const piece of scrubber.push(bytes)) {
+			out.push(piece)
 		}
 	}
 
 	private flushText(out: Piece[]): void {
-		if (this.text !== undefined) {
-			for (const piece of this.text.end()) {
+		if (this.shown._tag === "Text") {
+			for (const piece of this.shown.scrubber.end()) {
 				out.push(piece)
 			}
-			this.text = undefined
+			this.shown = unread
 		}
 	}
 
 	private closePart(out: Piece[]): void {
 		this.flushText(out)
-		if (this.summary !== undefined) {
-			out.push(this.scrubbed(`<${this.summary}, ${this.counted} bytes>`))
+		if (this.shown._tag === "Summarized") {
+			out.push(this.scrubbed(`<${this.shown.label}, ${this.counted} bytes>`))
 		}
 
-		this.summary = undefined
+		this.shown = unread
 		this.counted = 0
 	}
 
@@ -2095,9 +2122,9 @@ class MultipartSummary {
 			this.pending = this.pending.subarray(at + headEnd.length)
 			const filename = partFilename.exec(head)?.groups.filename
 			if (filename !== undefined) {
-				this.summary = `file ${filename}`
+				this.shown = { _tag: "Summarized", label: `file ${filename}` }
 			} else if (contentType !== undefined && !isText(contentType)) {
-				this.summary = "binary part"
+				this.shown = { _tag: "Summarized", label: "binary part" }
 			}
 		} else {
 			out.push(this.scrubbed(`${shown}\r\n`))

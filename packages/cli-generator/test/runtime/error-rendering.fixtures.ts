@@ -281,13 +281,14 @@ export const renderedOf = (failing: Failing) =>
 		Effect.gen(function* () {
 			const err: Array<string> = []
 			const record = yield* Ref.make<Output.RunRecordState>({
-				...Option.match(failing.rendering.format, {
-					onNone: () => ({}),
-					onSome: (format) => ({ format })
+				help: { _tag: "Unheld" },
+				format: Option.match(failing.rendering.format, {
+					onNone: (): Output.RunRecordState["format"] => ({ _tag: "Unrecorded" }),
+					onSome: (format) => ({ _tag: "Recorded", format })
 				}),
-				...Option.match(failing.rendering.sent, {
-					onNone: () => ({}),
-					onSome: (sent) => ({ sent })
+				sent: Option.match(failing.rendering.sent, {
+					onNone: (): Output.RunRecordState["sent"] => ({ _tag: "Unsent" }),
+					onSome: (sent) => ({ _tag: "Sent", ...sent })
 				})
 			})
 			const context = yield* Layer.build(

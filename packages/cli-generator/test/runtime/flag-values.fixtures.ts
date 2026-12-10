@@ -606,7 +606,7 @@ const ran = (drawn: Line) =>
 				})
 			),
 			Effect.provideServiceEffect(RunCredentials, Ref.make<ReadonlyArray<ScrubEntry>>([])),
-			Effect.provideServiceEffect(Output.RunRecord, Ref.make<Output.RunRecordState>({})),
+			Effect.provideServiceEffect(Output.RunRecord, Ref.make(Output.freshRecord)),
 			Effect.provideService(CliOutput.Formatter, Output.formatter(command)),
 			Effect.provideService(CliOutput.Presenter, Output.presenter),
 			Effect.provideService(CliConfig.CliConfig, CliConfig.make({ builtIns: Output.builtIns })),

@@ -217,14 +217,14 @@ export const printedBodies = property.explore(aimedBodies, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: `this.summary = \`file \${filename}\``,
-			replacement: "this.summary = undefined",
+			original: `this.shown = { _tag: "Summarized", label: \`file \${filename}\` }`,
+			replacement: "this.shown = unread",
 			why: "A multipart file part's content prints where its summary belongs; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: 'this.summary = "binary part"',
-			replacement: "this.summary = undefined",
+			original: 'this.shown = { _tag: "Summarized", label: "binary part" }',
+			replacement: "this.shown = unread",
 			why: "A multipart binary part's bytes print where its summary belongs; the property fails."
 		},
 		{
@@ -235,7 +235,7 @@ export const printedBodies = property.explore(aimedBodies, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: "for (const piece of this.text.push(bytes)) {",
+			original: "for (const piece of scrubber.push(bytes)) {",
 			replacement: "for (const piece of [Result.succeed(bytes)]) {",
 			why: "A multipart text part prints unscrubbed, so the recorded value and the credential show; the property fails."
 		},

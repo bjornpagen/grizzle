@@ -65,7 +65,8 @@ export const errorFormat = property.exhaust(runs, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
-			original: ": Ref.update(record.value, (state) => ({ ...state, help }))",
+			original:
+				': Ref.update(record.value, (state): RunRecordState => ({\n\t\t\t\t\t\t...state,\n\t\t\t\t\t\thelp: { _tag: "Held", text: help }\n\t\t\t\t\t}))',
 			replacement: ": Console.error(help)",
 			why: "The presenter prints the help at once instead of holding it, so a parse error under json prints help beside its object; the property fails."
 		},

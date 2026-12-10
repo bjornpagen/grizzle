@@ -93,7 +93,10 @@ export const filePart = property.explore(fileSpace, {
 				Output.finalCatch([], { envPrefix: "EXAMPLE" }),
 				Effect.provideServiceEffect(
 					Output.RunRecord,
-					Ref.make<Output.RunRecordState>({ format: run.format })
+					Ref.make<Output.RunRecordState>({
+						...Output.freshRecord,
+						format: { _tag: "Recorded", format: run.format }
+					})
 				),
 				Effect.provideServiceEffect(RunCredentials, Ref.make<ReadonlyArray<ScrubEntry>>([])),
 				Effect.provideService(
