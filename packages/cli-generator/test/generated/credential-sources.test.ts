@@ -223,8 +223,8 @@ export const credentialPrompt = property.explore(typedCases, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
-			original: "\tPrompt.run(Prompt.Password({",
-			replacement: "\tPrompt.run(Prompt.Text({",
+			original: `\tPrompt.run(Prompt.Password({ message: \`Credential for \${safeName(scheme)}\` })).pipe(`,
+			replacement: `\tPrompt.run(Prompt.String({ message: \`Credential for \${safeName(scheme)}\` }).pipe(Prompt.map(Redacted.make))).pipe(`,
 			why: "The prompt echoes what is typed, so the terminal shows the credential; the property fails."
 		}
 	]
