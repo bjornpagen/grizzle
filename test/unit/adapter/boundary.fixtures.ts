@@ -12,11 +12,12 @@ import {
 import { type Drawn, type DrawnFeature, lsw, passed, type WildKind } from "@bjornpagen/testing/lsw"
 import { Array as Arr, Option, Result } from "effect"
 import { windowedInput } from "#adapter/db/input.ts"
-import type { InputShape, CallInputRefused } from "#adapter/errors/failures.ts"
+import type { CallInputRefused } from "#adapter/errors/failures.ts"
 import type { PageCall } from "#adapter/page/execute.ts"
 import { windowCall } from "#adapter/page/window.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
+import type { InputShape } from "#compiler/plan/runtime.ts"
 
 import { relation, schema } from "#compiler/public/schema.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"

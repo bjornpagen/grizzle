@@ -64,6 +64,8 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { ExecutionFailure, ReadFailure } from "#adapter/errors/execution.ts"
+import { CallInputRefused, InputTooLarge } from "#adapter/errors/failures.ts"
 import {
 	applyCallError,
 	readCallError,
@@ -71,8 +73,14 @@ import {
 	sourceCallError
 } from "#adapter/live/call-error.ts"
 import { LeaderFailed } from "#adapter/live/leader.ts"
+import { EncodingFailure } from "#compiler/core/errors.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
-import { type CallError, type FailureSource, failures } from "#compiler/live/events.ts"
+import {
+	type CallError,
+	type FailureSource,
+	failures,
+	type InputReason
+} from "#compiler/live/events.ts"
 import { type SharedCause, sharedCauses, sources } from "#test/unit/live/call-error.dictionary.ts"
 import {
 	calledWith,
@@ -426,3 +434,110 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 			}
 		]
 	})
+
+/** Each refusal of a call's input on the host, with the reason its `input` error states as data. */
+const inputRefusals = [
+	{
+		refusal: new EncodingFailure({
+			reason: { _tag: "nullValue" },
+			place: { _tag: "Slot", name: "a" }
+		}),
+		reason: { _tag: "encoding", place: { _tag: "Slot", name: "a" }, fault: "nullValue" }
+	},
+	{
+		refusal: new EncodingFailure({ reason: { _tag: "nullValue" }, place: { _tag: "Fact" } }),
+		reason: { _tag: "encoding", place: { _tag: "Fact" }, fault: "nullValue" }
+	},
+	{
+		refusal: new InputTooLarge({ bound: { kind: "message", statement: 2, bytes: 9, limit: 8 } }),
+		reason: { _tag: "tooLarge", bound: { kind: "message", statement: 2, bytes: 9, limit: 8 } }
+	},
+	{
+		refusal: new InputTooLarge({
+			bound: { kind: "literal", form: "text", input: "R", column: "c", limit: 8 }
+		}),
+		reason: {
+			_tag: "tooLarge",
+			bound: { kind: "literal", form: "text", input: "R", column: "c", limit: 8 }
+		}
+	},
+	{
+		refusal: new InputTooLarge({ bound: { kind: "flight", bytes: 9, limit: 8 } }),
+		reason: { _tag: "tooLarge", bound: { kind: "flight", bytes: 9, limit: 8 } }
+	},
+	{
+		refusal: new InputTooLarge({ bound: { kind: "input", input: "R", bytes: 9, limit: 8 } }),
+		reason: { _tag: "tooLarge", bound: { kind: "input", input: "R", bytes: 9, limit: 8 } }
+	},
+	{
+		refusal: new CallInputRefused({ fault: { kind: "envelope" } }),
+		reason: { _tag: "refused", fault: { kind: "envelope" } }
+	},
+	{
+		refusal: new CallInputRefused({ fault: { kind: "undeclared", program: "p", parameter: "q" } }),
+		reason: { _tag: "refused", fault: { kind: "undeclared", program: "p", parameter: "q" } }
+	}
+] as const satisfies ReadonlyArray<{
+	readonly refusal: EncodingFailure | InputTooLarge | CallInputRefused
+	readonly reason: InputReason
+}>
+
+/**
+ * A refusal of a call's input on the host reads as `input` whose reason states it as data, a codec's place and word, a
+ * transport's bound, a part's fault, on a read and a write alike, and the wire carries it, so a caller splits an input
+ * past its bound, or names the refused place, by data, never by the message.
+ */
+export const anInputsRefusalReadsAsInputWhoseReasonStatesItAsDataOnAReadAndAWriteAndTheWireCarriesIt =
+	property.exhaust(
+		finite((source) => ({
+			at: source.draw(element(Arr.map(inputRefusals, (_, at) => at))),
+			program: source.draw(element(["read", "write"] as const))
+		})),
+		{
+			box: "every kind of refusal of a call's input, each bound and each fault kind, on a read and on a write",
+			needs: {},
+			situations: [
+				"a codec's refusal",
+				"a transport's bound",
+				"a part of the input refused"
+			] satisfies ReadonlyArray<
+				Reached<"a codec's refusal" | "a transport's bound" | "a part of the input refused">
+			>,
+			check:
+				(_, c: Case<"a codec's refusal" | "a transport's bound" | "a part of the input refused">) =>
+				({ at, program }) =>
+					Effect.sync(() => {
+						const met = inputRefusals[at]
+						assert.ok(met !== undefined, "a drawn refusal")
+						const error =
+							program === "read"
+								? readCallError(new ReadFailure({ reason: met.refusal }))
+								: applyCallError(new ExecutionFailure({ reason: met.refusal }))
+						assertVariant(error, "_tag", "input", "a refusal of the input is `input`")
+						assert.deepEqual(error.reason, met.reason, "the refusal stated as data")
+						assert.deepEqual(decodedOff(error), error, "the wire carries the error unchanged")
+						c.note(
+							met.reason._tag === "encoding"
+								? "a codec's refusal"
+								: met.reason._tag === "tooLarge"
+									? "a transport's bound"
+									: "a part of the input refused"
+						)
+					}),
+			oracle: {
+				kind: "specification",
+				name: 'docs/errors-and-concurrency.md "Errors and outcomes", `input`\'s reason'
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/live/call-error.ts",
+					original:
+						'\t\t\treturn callError("input", { message, reason: { _tag: "tooLarge", bound: refusal.bound } })\n',
+					replacement:
+						'\t\t\treturn callError("input", { message, reason: { _tag: "refused", fault: { kind: "envelope" } } })\n',
+					why: "An input past its transport's bound reads as a refused part of it, so a caller cannot tell it to split the input; the input property fails."
+				}
+			]
+		}
+	)

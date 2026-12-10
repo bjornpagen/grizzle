@@ -329,11 +329,11 @@ fails with its `CallError`, by its `_tag`:
 
 | `_tag`          | `retry` | What happened                                                                                                   |
 | --------------- | ------- | --------------------------------------------------------------------------------------------------------------- |
-| `input`         | `never` | a parameter, a fact or a window the member's codecs or input boundary refuse, past a bound of its transport included |
+| `input`         | `never` | a parameter, a fact or a window the member's codecs or input boundary refuse, past a bound of its transport included (`reason`) |
 | `paramRejected` | `never` | PostgreSQL refused a parameter's value outside its pattern, a `str.bytes` bound included, as it bound it (`param`) |
 | `tokenRefused`  | `never` | no token where the role declares a token's context, a token `verify` refuses, or claims that do not decode      |
 | `tokenExpired`  | `safe`  | the token expired, before the call or while it streamed                                                         |
-| `refused`       | `never` | the schema's laws refused the write (`refused`, `witness`)                                                      |
+| `refused`       | `never` | the schema's laws refused the call, a write's facts or a read's or a write's value cast to a domain (`refused`, `witness`) |
 | `outsideWorld`  | `never` | a row the write adds lies outside the written world relation (`relation`)                                       |
 | `transient`     | `safe`  | the attempt changed nothing, refused by a concurrent transaction (`reason`)                                     |
 | `credentialRefused` | `never` | no session could be had: its connection was not authenticated, either way (`reason`)                       |
@@ -366,6 +366,14 @@ fails with its `CallError`, by its `_tag`:
   witnessed by the key it submitted, the outcome of the two writes run one after the other. grizzle never runs a call
   again: running it again is the caller's (a den step runs again past one). Each refusal changed nothing, and a call
   run again starts past the work it met. A deadline is yours to put on the call, `Effect.timeout`.
+- **`input`**: the call ran nothing. Its `reason` is a `{ _tag }` record, one of: `wireAbsent`, `bodyUnreadable` or
+  `bodyNoJson`, the HTTP door's refusal of a call naming no wire digest, a body it could not read, or one that is no
+  JSON text; `{ _tag: "unparsed", kind, at }`, the body or a typed client's input does not parse as the member's wire
+  input, the fault's `kind` at its path `at`; `{ _tag: "encoding", place, fault }`, a codec refused a value, `place`
+  `{ _tag: "Slot", name }` or `{ _tag: "Fact" }` and `fault` the codec's word, never the value; `{ _tag: "tooLarge",
+  bound }`, the input is past a bound of its transport (`InputTooLarge`'s `bound`, below): split it across calls; `{
+  _tag: "refused", fault }`, a part of the input is no shape of its own or names no parameter of its program
+  (`CallInputRefused`'s `fault`, below).
 - **`stale`**: the call ran nothing. Its `reason` is `{ _tag }`, one of: `migrating`, a migration is running or
   stopped part-way, so the same call may pass once it completes and the server runs its snapshot; `migrated`, a
   migration to another snapshot completed, a live read's source among those that saw it, so deploy the server with the

@@ -21,7 +21,7 @@ import {
 	type SettingFault,
 	settingFaultText
 } from "#adapter/errors/failures.ts"
-import { doorRefusal, openCallError } from "#adapter/live/call-error.ts"
+import { doorRefusal, inputUnparsed, openCallError } from "#adapter/live/call-error.ts"
 import { type HeldRole, heldRole, readServedLogin } from "#adapter/pool/served.ts"
 import type { LoadedMember, LoadedRole } from "#adapter/served/load.ts"
 import type { ServedLoginRead } from "#adapter/served/served.ts"
@@ -342,8 +342,8 @@ const framed = (
 
 /** The refusal of a body its member's wire does not parse: the fault, at its path in the body. */
 const inputRefused = (fault: WireFault): FailureOf<"door"> =>
-	doorRefusal(
-		"InputUnparsed",
+	inputUnparsed(
+		fault,
 		`the body does not parse as the program's input: ${fault.kind} at ${Arr.join(
 			Arr.map(fault.at, (step) => `${step}`),
 			"."

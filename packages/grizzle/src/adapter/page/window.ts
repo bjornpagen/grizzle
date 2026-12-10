@@ -1,10 +1,11 @@
 import { Array as Arr, Option, Predicate, Record as Rec, Result } from "effect"
 import { exactRecord, ownData } from "#adapter/db/input.ts"
 import { readHost } from "#adapter/engine.ts"
-import { CallInputRefused, type InputShape } from "#adapter/errors/failures.ts"
+import { CallInputRefused } from "#adapter/errors/failures.ts"
 import type { PageCall } from "#adapter/page/execute.ts"
 import type { ParamText } from "#compiler/plan/common.ts"
 import type { PageVariant, ScalarCodec } from "#compiler/plan/read.ts"
+import type { InputShape } from "#compiler/plan/runtime.ts"
 
 /**
  * A paged member's window, the `window` of its input (`{ params, facts, window }`), read once at the boundary into the

@@ -18,6 +18,9 @@ import type {
 } from "#compiler/plan/common.ts"
 import {
 	admittedIdentifier,
+	type CallInputFault,
+	type InputBound,
+	type InputShape,
 	namedLaws,
 	type ParamPlace,
 	paramPlaceText,
@@ -925,55 +928,6 @@ export class ParamRejected extends Data.TaggedError("ParamRejected")<{
 }
 
 /**
- * Which transport bound an execution's parameters are past, found on the host before its flight is sent:
- *
- * - message: the Bind message of the flight's statement at `statement` would be `bytes` long, as its length word
- *   counts it, past the longest message PostgreSQL reads, `limit` (messageMaxBytes), past which the
- *   backend ends the connection instead of answering. A family statement, which no execution cuts (its counts and ends
- *   are drawn over every row it holds), meets it as every statement does: the largest real call, pantry's QTI publish
- *   at 161.8 MB, is about 6 times under it; a real call that approaches it is answered by cutting the family statement
- *   by owner group, never by carrying its rows between statements;
- * - literal: the array of the relation input `input`'s column `column` would be longer than any placeholder carries,
- *   so none can carry it (ir/products.ts LiteralBound): a text array longer than the longest string the host builds,
- *   `limit` UTF-16 code units (maxStringLength), or a bytes column's binary array longer than the longest
- *   message PostgreSQL reads, `limit` bytes (messageMaxBytes);
- * - flight: the flight's messages, every byte pg writes for it in its one corked write, would be `bytes` long, past the
- *   most one write over TLS carries, `limit` (flightMaxBytes), past which the write fails whole and the
- *   connection with it, its end unsent;
- * - input: the member `input`'s arrays, or one row of it for a nested write, would make a Bind message of at least
- *   `bytes`, past the longest message PostgreSQL reads, `limit` (ir/products.ts MessageBound), found from its values'
- *   lengths before any of its bytes is read or copied.
- *
- * None bounds a count of rows: a ChangeSet input, a relation parameter or a family of any number of facts travels
- * whenever each row's texts fit and the call's flight fits one write.
- */
-export type InputBound =
-	| {
-			readonly kind: "message"
-			readonly statement: number
-			readonly bytes: number
-			readonly limit: number
-	  }
-	| {
-			readonly kind: "literal"
-			readonly form: "text" | "binary"
-			readonly input: string
-			readonly column: string
-			readonly limit: number
-	  }
-	| {
-			readonly kind: "flight"
-			readonly bytes: number
-			readonly limit: number
-	  }
-	| {
-			readonly kind: "input"
-			readonly input: string
-			readonly bytes: number
-			readonly limit: number
-	  }
-
-/**
  * An execution's parameters are past a bound of their transport (InputBound), before any SQL: split the input across
  * calls.
  */
@@ -1031,28 +985,8 @@ export const literalBound = (bound: LiteralBound): InputTooLarge =>
 		}
 	})
 
-/**
- * Which part of a call's input is no shape of its own, at the boundary that reads it, before any SQL: `envelope`, no
- * record of exactly `params` and `facts` (and `window`, a paged member's), or one whose reading throws; `params`,
- * params that are no record, or whose reading throws; `facts`, facts a member that takes none is given, any but `{}`;
- * `window`, a window that is no record of exactly an anchor and a size; `size`, a size that is no safe integer of at
- * least 1; `anchor`, an anchor that is no start, end, or after or before with a key of one value per comparator of the
- * page's completed order, each admitted by its comparator column's codec.
- */
-export type InputShape = "envelope" | "params" | "facts" | "window" | "size" | "anchor"
-
-/**
- * Why a call's input is refused at the boundary that reads it, before any SQL: a part of it no shape of its own
- * (InputShape), or a key of its params that names none of its program's parameters (`undeclared`, reader/params.ts
- * readParams): the program, by the name its workload serves it under, and the key, so a parameter the caller meant and
- * misspelled, or one another program takes, is refused as itself, never bound to nothing.
- */
-export type CallInputFault =
-	| { readonly kind: InputShape }
-	| { readonly kind: "undeclared"; readonly program: string; readonly parameter: string }
-
 /** What each input shape's fault says. */
-const inputShapes: { readonly [F in InputShape]: string } = {
+const inputShapeTexts: { readonly [F in InputShape]: string } = {
 	envelope: "the input is no record of exactly its params and facts, and a paged member's window",
 	params: "the input's params is no record of the program's parameters",
 	facts: "the member takes no facts: its input's facts are {}",
@@ -1077,7 +1011,7 @@ export class CallInputRefused extends Data.TaggedError("CallInputRefused")<{
 			case "window":
 			case "size":
 			case "anchor":
-				return inputShapes[fault.kind]
+				return inputShapeTexts[fault.kind]
 		}
 	}
 }

@@ -353,6 +353,7 @@ const answer = <St, V, Ev>(
 		const { kind, at } = encoded.error
 		return Stream.fail(
 			callError("input", {
+				reason: { _tag: "unparsed", kind, at },
 				message: `the input does not encode as the program's input: ${kind} at ${Arr.join(
 					Arr.map(at, (step) => `${step}`),
 					"."

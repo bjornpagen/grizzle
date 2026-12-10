@@ -1,7 +1,7 @@
 import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import { anonymous, type Credential, parseToken } from "#adapter/db/token.ts"
-import { doorRefusal, wireOther } from "#adapter/live/call-error.ts"
+import { doorCaused, doorRefusal } from "#adapter/live/call-error.ts"
 import type { CallErrorOf, FailureOf } from "#compiler/live/index.ts"
 import { trustedJson, wireHeader } from "#compiler/plan/runtime.ts"
 
@@ -60,19 +60,20 @@ export const wireNamed = (
 	digest: string
 ): Result.Result<void, FailureOf<"door">> =>
 	Option.match(Option.fromNullishOr(request.headers.get(wireHeader)), {
-		onNone: () => Result.fail(doorRefusal("WireAbsent", `the call names no ${wireHeader} digest`)),
+		onNone: () => Result.fail(doorCaused("WireAbsent", `the call names no ${wireHeader} digest`)),
 		onSome: (named) =>
 			named === digest
 				? Result.void
 				: Result.fail(
-						wireOther(
+						doorCaused(
+							"WireOther",
 							`the call's ${wireHeader} digest names a form of its program the server no longer serves`
 						)
 					)
 	})
 
 /** The refusal of a body that is no JSON text as written, in UTF-8 (RFC 8259). */
-const noJson = () => doorRefusal("BodyNoJson", "the body is no JSON text in UTF-8")
+const noJson = () => doorCaused("BodyNoJson", "the body is no JSON text in UTF-8")
 
 /**
  * A request's body, read whole and parsed as JSON once: a body that cannot be read, is not UTF-8 or is not JSON text
@@ -84,7 +85,7 @@ export const bodyJson = (request: Request): Effect.Effect<unknown, FailureOf<"do
 	Effect.flatMap(
 		Effect.tryPromise({
 			try: () => request.arrayBuffer(),
-			catch: () => doorRefusal("BodyUnreadable", "the body could not be read")
+			catch: () => doorCaused("BodyUnreadable", "the body could not be read")
 		}),
 		(bytes) => {
 			const text = utf8Text(new Uint8Array(bytes))

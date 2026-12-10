@@ -1,6 +1,7 @@
 import { Array as Arr, Predicate, Result } from "effect"
 import { readHost } from "#adapter/engine.ts"
-import { CallInputRefused, type InputShape } from "#adapter/errors/failures.ts"
+import { CallInputRefused } from "#adapter/errors/failures.ts"
+import type { InputShape } from "#compiler/plan/runtime.ts"
 
 /**
  * The own data properties of `value`, a record no list, each read once through its own descriptor, by name; or none,

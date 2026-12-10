@@ -23,7 +23,9 @@ import type {
 import type {
 	AcquireRefusal,
 	BeginRefused,
+	CallInputRefused,
 	ConnectionLost,
+	InputTooLarge,
 	RollbackRefused,
 	ServerError
 } from "#adapter/errors/failures.ts"
@@ -40,9 +42,12 @@ import type {
 	FailureKind,
 	FailureOf,
 	FailureSource,
+	InputCause,
+	InputReason,
 	StaleCause,
 	UnavailableCause
 } from "#compiler/live/index.ts"
+import type { EncodingFailure } from "#compiler/plan/common.ts"
 import {
 	callError,
 	type Sqlstate,
@@ -63,7 +68,6 @@ type MessageKind = {
 /** Each kind of CallError whose payload is a message alone, with the error of it carrying a failure's own message. */
 const messageErrors: { readonly [K in MessageKind]: (message: string) => CallErrorIn<K> } = {
 	route: (message) => callError("route", { message }),
-	input: (message) => callError("input", { message }),
 	tokenRefused: (message) => callError("tokenRefused", { message }),
 	tokenExpired: (message) => callError("tokenExpired", { message }),
 	transport: (message) => callError("transport", { message }),
@@ -91,6 +95,7 @@ const isServerReport = (reason: { readonly _tag: string }): reason is ServerRepo
 interface CauseOf {
 	readonly unavailable: UnavailableCause
 	readonly stale: StaleCause
+	readonly input: InputCause
 }
 
 /**
@@ -106,7 +111,8 @@ const causedErrors: {
 	readonly [Q in keyof CauseOf]: (cause: CauseOf[Q], message: string) => CallErrorIn<Q>
 } = {
 	unavailable: (cause, message) => callError("unavailable", { message, reason: { _tag: cause } }),
-	stale: (cause, message) => callError("stale", { message, reason: { _tag: cause } })
+	stale: (cause, message) => callError("stale", { message, reason: { _tag: cause } }),
+	input: (cause, message) => callError("input", { message, reason: { _tag: cause } })
 }
 
 /** The error a caused entry (Caused) reads as, carrying a failure's own message. */
@@ -157,11 +163,11 @@ const readAs = <K extends MessageKind, P extends keyof CauseOf>(
  */
 const doorReading = {
 	RouteUnserved: "route",
-	WireAbsent: wireRefusals.absent,
+	WireAbsent: { kind: wireRefusals.absent, cause: "wireAbsent" },
 	WireOther: { kind: wireRefusals.other, cause: "wireOther" },
 	TokenUnreadable: "tokenRefused",
-	BodyUnreadable: "input",
-	BodyNoJson: "input",
+	BodyUnreadable: { kind: "input", cause: "bodyUnreadable" },
+	BodyNoJson: { kind: "input", cause: "bodyNoJson" },
 	InputUnparsed: "input"
 } as const satisfies Reading<string, "door">
 
@@ -544,9 +550,15 @@ type MessageDoor = {
 	readonly [T in keyof typeof doorReading]: (typeof doorReading)[T] extends MessageKind ? T : never
 }[keyof typeof doorReading]
 
-/** The door's refusal of a call whose wire header names another form of its member, `stale`, `wireOther`. */
-export const wireOther = (message: string): CallErrorIn<"stale"> =>
-	causedError(doorReading.WireOther, message)
+/** The door's refusals whose error names its cause (doorReading): the wire header's and the body's. */
+type CausedDoor = Exclude<keyof typeof doorReading, MessageDoor | "InputUnparsed">
+
+/**
+ * The HTTP door's refusal `refusal` whose error names its cause (CausedDoor), carrying its own message: a wire header
+ * naming no digest or another form, a body unread or no JSON.
+ */
+export const doorCaused = (refusal: CausedDoor, message: string): FailureOf<"door"> =>
+	causedError(doorReading[refusal], message)
 
 /**
  * What ends a live read's subscription by its change source's refusal or loss, carrying `message`: a refused
@@ -615,6 +627,9 @@ export const readCallError = (error: ReadError): FailureOf<"read"> => {
 					param: reason.param
 				})
 			}
+			if (isInputRefusal(reason)) {
+				return inputCallError(reason, error.message)
+			}
 			return messageErrors[readReading[reason._tag]](error.message)
 		}
 		case "StaleSnapshot":
@@ -647,6 +662,40 @@ const transientOf = (reason: TransientFailure["reason"]): CallErrorOf<"transient
 	}
 }
 
+/** A refusal of a call's input on the host, before any SQL: a codec's, a transport's bound, or its shape's. */
+type InputRefusal = EncodingFailure | InputTooLarge | CallInputRefused
+
+/** Whether a read's or a write's reason is a refusal of its input (InputRefusal). */
+const isInputRefusal = (reason: { readonly _tag: string }): reason is InputRefusal =>
+	reason._tag === "EncodingFailure" ||
+	reason._tag === "InputTooLarge" ||
+	reason._tag === "CallInputRefused"
+
+/**
+ * A refusal of a call's input as the error `input` states it, as data (live/events.ts InputReason): a codec's, where
+ * the value sits and the codec's word; a transport's, its bound; a part of the input refused, its fault.
+ */
+const inputCallError = (refusal: InputRefusal, message: string): CallErrorOf<"input"> => {
+	switch (refusal._tag) {
+		case "EncodingFailure":
+			return callError("input", {
+				message,
+				reason: { _tag: "encoding", place: refusal.place, fault: refusal.reason._tag }
+			})
+		case "InputTooLarge":
+			return callError("input", { message, reason: { _tag: "tooLarge", bound: refusal.bound } })
+		case "CallInputRefused":
+			return callError("input", { message, reason: { _tag: "refused", fault: refusal.fault } })
+	}
+}
+
+/** The door's refusal of a body its member's wire does not parse (InputUnparsed): the fault, at its path. */
+export const inputUnparsed = (
+	fault: Omit<Extract<InputReason, { readonly _tag: "unparsed" }>, "_tag">,
+	message: string
+): CallErrorOf<"input"> =>
+	callError("input", { message, reason: { _tag: "unparsed", kind: fault.kind, at: fault.at } })
+
 /** The call error a write fails with, its message the failure's. */
 export const applyCallError = (error: ApplyError): FailureOf<"apply"> => {
 	switch (error._tag) {
@@ -662,9 +711,11 @@ export const applyCallError = (error: ApplyError): FailureOf<"apply"> => {
 			const reason = error.reason
 			return isServerReport(reason)
 				? serverCallError(reportedSqlstate(reason), error.message)
-				: reason._tag === "ParamRejected"
-					? callError(applyReading.ParamRejected, { message: error.message, param: reason.param })
-					: messageErrors[applyReading[reason._tag]](error.message)
+				: isInputRefusal(reason)
+					? inputCallError(reason, error.message)
+					: reason._tag === "ParamRejected"
+						? callError(applyReading.ParamRejected, { message: error.message, param: reason.param })
+						: messageErrors[applyReading[reason._tag]](error.message)
 		}
 		case "TransientFailure":
 			return callError(applyReading.TransientFailure, {

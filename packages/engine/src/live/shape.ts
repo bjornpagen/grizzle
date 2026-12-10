@@ -13,6 +13,7 @@ import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-tex
 import { naturals } from "@bjornpagen/grizzle-text/regex/words"
 import type { Json, Path } from "#compiler/core/canonical.ts"
 import type { Delivery } from "#compiler/core/decoder.ts"
+import { valueFaultWords } from "#compiler/core/errors.ts"
 import { int8Max } from "#compiler/core/integers.ts"
 import {
 	type AnswerKind,
@@ -20,6 +21,8 @@ import {
 	callErrors,
 	credentialCauses,
 	failures,
+	inputCauses,
+	inputShapes,
 	servedSources,
 	type Shape,
 	type ShapeAnswers,
@@ -37,6 +40,7 @@ import {
 	type WireFaultKind,
 	type WireScalar,
 	type WireSchema,
+	wireFaults,
 	withGaps
 } from "#compiler/live/wire.ts"
 
@@ -674,6 +678,91 @@ const errorSchema = (kinds: ReadonlySet<string>, schemas: ErrorSchemas): WireSch
 const causeSchema = (causes: ReadonlyArray<string>): WireSchema =>
 	closedObject([[wireTag, { type: "string", enum: [...causes] }]])
 
+/** A schema of a count of bytes, units or a statement's place: a non-negative integer. */
+const countOfSchema: WireSchema = { type: "integer", minimum: 0 }
+
+/**
+ * The JSON Schema of an input CallError's reason (live/events.ts InputReason): a door's cause alone; the wire's parse
+ * fault at its path; a codec's refusal at its place; a transport's bound (InputBound); or a part of the input refused
+ * (CallInputFault).
+ */
+const inputReasonSchema: WireSchema = {
+	oneOf: [
+		causeSchema(inputCauses),
+		closedObject([
+			[wireTag, { const: "unparsed" }],
+			["kind", { type: "string", enum: [...wireFaults] }],
+			["at", { type: "array", items: { oneOf: [{ type: "string" }, { type: "integer" }] } }]
+		]),
+		closedObject([
+			[wireTag, { const: "encoding" }],
+			[
+				"place",
+				{
+					oneOf: [
+						closedObject([
+							[wireTag, { const: "Slot" }],
+							["name", { type: "string" }]
+						]),
+						closedObject([[wireTag, { const: "Fact" }]])
+					]
+				}
+			],
+			["fault", { type: "string", enum: [...valueFaultWords, "nullValue"] }]
+		]),
+		closedObject([
+			[wireTag, { const: "tooLarge" }],
+			[
+				"bound",
+				{
+					oneOf: [
+						closedObject([
+							["kind", { const: "message" }],
+							["statement", countOfSchema],
+							["bytes", countOfSchema],
+							["limit", countOfSchema]
+						]),
+						closedObject([
+							["kind", { const: "literal" }],
+							["form", { type: "string", enum: ["text", "binary"] }],
+							["input", { type: "string" }],
+							["column", { type: "string" }],
+							["limit", countOfSchema]
+						]),
+						closedObject([
+							["kind", { const: "flight" }],
+							["bytes", countOfSchema],
+							["limit", countOfSchema]
+						]),
+						closedObject([
+							["kind", { const: "input" }],
+							["input", { type: "string" }],
+							["bytes", countOfSchema],
+							["limit", countOfSchema]
+						])
+					]
+				}
+			]
+		]),
+		closedObject([
+			[wireTag, { const: "refused" }],
+			[
+				"fault",
+				{
+					oneOf: [
+						closedObject([["kind", { type: "string", enum: [...inputShapes] }]]),
+						closedObject([
+							["kind", { const: "undeclared" }],
+							["program", { type: "string" }],
+							["parameter", { type: "string" }]
+						])
+					]
+				}
+			]
+		])
+	]
+}
+
 /**
  * The JSON Schema of a transient CallError's reason (core/errors.ts TransientReason): one object per arm, its tag and
  * each text it names (live/events.ts transientMembers).
@@ -728,6 +817,7 @@ export const slotSchemas = <L>(
 		credentialReason: causeSchema(credentialCauses),
 		unavailableReason: causeSchema(unavailableCauses),
 		staleReason: causeSchema(staleCauses),
+		inputReason: inputReasonSchema,
 		paramPlace: paramPlaceSchema
 	})
 	if (member.shape === "write") {

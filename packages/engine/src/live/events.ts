@@ -16,10 +16,11 @@
  * alone: no `reset` opened an answer it never gave.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { TransientReason } from "#compiler/core/errors.ts"
+import type { CodecFault, EncodingPlace, TransientReason } from "#compiler/core/errors.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import type { KeyFields, RowKey } from "#compiler/live/key.ts"
 import type { WriteOutcome } from "#compiler/live/program.ts"
+import type { WireFaultKind } from "#compiler/live/wire.ts"
 import type { BrokenLaws, Witness } from "#compiler/types/changeset/changeset.ts"
 
 /**
@@ -140,6 +141,110 @@ export const transientMembers = {
 }
 
 /**
+ * Which transport bound an execution's parameters are past, found on the host before its flight is sent:
+ *
+ * - message: the Bind message of the flight's statement at `statement` would be `bytes` long, as its length word
+ *   counts it, past the longest message PostgreSQL reads, `limit` (messageMaxBytes), past which the
+ *   backend ends the connection instead of answering. A family statement, which no execution cuts (its counts and ends
+ *   are drawn over every row it holds), meets it as every statement does: the largest real call, pantry's QTI publish
+ *   at 161.8 MB, is about 6 times under it; a real call that approaches it is answered by cutting the family statement
+ *   by owner group, never by carrying its rows between statements;
+ * - literal: the array of the relation input `input`'s column `column` would be longer than any placeholder carries,
+ *   so none can carry it (ir/products.ts LiteralBound): a text array longer than the longest string the host builds,
+ *   `limit` UTF-16 code units (maxStringLength), or a bytes column's binary array longer than the longest
+ *   message PostgreSQL reads, `limit` bytes (messageMaxBytes);
+ * - flight: the flight's messages, every byte pg writes for it in its one corked write, would be `bytes` long, past the
+ *   most one write over TLS carries, `limit` (flightMaxBytes), past which the write fails whole and the
+ *   connection with it, its end unsent;
+ * - input: the member `input`'s arrays, or one row of it for a nested write, would make a Bind message of at least
+ *   `bytes`, past the longest message PostgreSQL reads, `limit` (ir/products.ts MessageBound), found from its values'
+ *   lengths before any of its bytes is read or copied.
+ *
+ * None bounds a count of rows: a ChangeSet input, a relation parameter or a family of any number of facts travels
+ * whenever each row's texts fit and the call's flight fits one write.
+ */
+export type InputBound =
+	| {
+			readonly kind: "message"
+			readonly statement: number
+			readonly bytes: number
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "literal"
+			readonly form: "text" | "binary"
+			readonly input: string
+			readonly column: string
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "flight"
+			readonly bytes: number
+			readonly limit: number
+	  }
+	| {
+			readonly kind: "input"
+			readonly input: string
+			readonly bytes: number
+			readonly limit: number
+	  }
+
+/**
+ * Which part of a call's input is no shape of its own, at the boundary that reads it, before any SQL: `envelope`, no
+ * record of exactly `params` and `facts` (and `window`, a paged member's), or one whose reading throws; `params`,
+ * params that are no record, or whose reading throws; `facts`, facts a member that takes none is given, any but `{}`;
+ * `window`, a window that is no record of exactly an anchor and a size; `size`, a size that is no safe integer of at
+ * least 1; `anchor`, an anchor that is no start, end, or after or before with a key of one value per comparator of the
+ * page's completed order, each admitted by its comparator column's codec.
+ */
+export const inputShapes = ["envelope", "params", "facts", "window", "size", "anchor"] as const
+
+/** A part of a call's input that is no shape of its own (inputShapes). */
+export type InputShape = (typeof inputShapes)[number]
+
+/**
+ * Why a call's input is refused at the boundary that reads it, before any SQL: a part of it no shape of its own
+ * (InputShape), or a key of its params that names none of its program's parameters (`undeclared`, reader/params.ts
+ * readParams): the program, by the name its workload serves it under, and the key, so a parameter the caller meant and
+ * misspelled, or one another program takes, is refused as itself, never bound to nothing.
+ */
+export type CallInputFault =
+	| { readonly kind: InputShape }
+	| { readonly kind: "undeclared"; readonly program: string; readonly parameter: string }
+
+/**
+ * The causes a call's input is refused by at the HTTP door that name nothing beside themselves: a call naming no wire
+ * digest (`wireAbsent`), a body that cannot be read (`bodyUnreadable`), and one that is no JSON text in UTF-8
+ * (`bodyNoJson`).
+ */
+export const inputCauses = ["wireAbsent", "bodyUnreadable", "bodyNoJson"] as const
+
+/** A cause a call's input is refused by at the HTTP door (inputCauses). */
+export type InputCause = (typeof inputCauses)[number]
+
+/**
+ * Why a call's input was refused (`input`), as data, so a caller branches on it, never on the message:
+ *
+ * - a door cause (inputCauses);
+ * - `unparsed`: the body, or a typed client's input, does not parse as the member's wire input, its fault's `kind`
+ *   (live/wire.ts wireFaults) at its path `at`;
+ * - `encoding`: a codec refused a parameter's or a fact's value, `place` where it sits (core/errors.ts EncodingPlace),
+ *   `fault` the codec's word (CodecFault), never the value;
+ * - `tooLarge`: the input is past a bound of its transport (InputBound), split it across calls;
+ * - `refused`: a part of the input is no shape of its own, or names no parameter of its program (CallInputFault).
+ */
+export type InputReason =
+	| { readonly _tag: InputCause }
+	| {
+			readonly _tag: "unparsed"
+			readonly kind: WireFaultKind
+			readonly at: ReadonlyArray<string | number>
+	  }
+	| { readonly _tag: "encoding"; readonly place: EncodingPlace; readonly fault: CodecFault }
+	| { readonly _tag: "tooLarge"; readonly bound: InputBound }
+	| { readonly _tag: "refused"; readonly fault: CallInputFault }
+
+/**
  * What one member of an event's payload holds, by the slot that types it: reset's key fields; a row; a key; the key a
  * row follows, null for the first; a write's outcome; and a CallError, of the kinds its answer may end with (Failure).
  */
@@ -174,6 +279,7 @@ export interface ErrorSlotValues<N extends string = string> {
 	readonly credentialReason: CredentialReason
 	readonly unavailableReason: UnavailableReason
 	readonly staleReason: { readonly _tag: StaleCause }
+	readonly inputReason: InputReason
 	readonly paramPlace: ParamPlace
 }
 
@@ -224,7 +330,7 @@ export type Retry = "safe" | "never"
  */
 export const callErrors = {
 	route: { retry: "never", payload: { message: "text" } },
-	input: { retry: "never", payload: { message: "text" } },
+	input: { retry: "never", payload: { message: "text", reason: "inputReason" } },
 	paramRejected: { retry: "never", payload: { message: "text", param: "paramPlace" } },
 	tokenRefused: { retry: "never", payload: { message: "text" } },
 	tokenExpired: { retry: "safe", payload: { message: "text" } },

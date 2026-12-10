@@ -32,6 +32,7 @@ import {
 	events,
 	type EventSlot,
 	type EventSlotValues,
+	type InputReason,
 	type Shape,
 	staleCauses,
 	transientMembers,
@@ -901,6 +902,8 @@ const encodeErrorMember = (
 			return encodeCause(value, unavailableCauses, "an unavailable CallError's reason")
 		case "staleReason":
 			return encodeCause(value, staleCauses, "a stale CallError's reason")
+		case "inputReason":
+			return plainJson(value)
 		case "paramPlace":
 			return encodeParamPlace(value)
 	}
@@ -1093,7 +1096,11 @@ const errorDecoders = (
 	readonly [K in CallErrorKind]: (record: { readonly [member: string]: WireJson }) => CallError
 } => ({
 	route: (r) => callError("route", { message: messageOf(r) }),
-	input: (r) => callError("input", { message: messageOf(r) }),
+	input: (r) =>
+		callError("input", {
+			message: messageOf(r),
+			reason: trusted<InputReason>(trustedMember(r, "reason"))
+		}),
 	paramRejected: (r) =>
 		callError("paramRejected", {
 			message: messageOf(r),

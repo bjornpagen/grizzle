@@ -15,10 +15,10 @@ import {
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
-import { type InputShape } from "#adapter/errors/failures.ts"
 import type { PageCall } from "#adapter/page/execute.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { ParamText } from "#compiler/plan/common.ts"
+import type { InputShape } from "#compiler/plan/runtime.ts"
 import { boolType, int4Type, int8Type, scalarOfSpec } from "#test/support/oracle/gen/domain.ts"
 import { paramText } from "#test/support/wire.ts"
 
