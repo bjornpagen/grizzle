@@ -85,10 +85,8 @@ const syntaxCharacters = "^$\\.*+?()[]{}|"
 /** The code point of a one-unit ASCII literal of the grammar. */
 const cp = (ch: string): number => ch.charCodeAt(0)
 
-const hexValue = (c: number | undefined): number | undefined => {
-	if (c === undefined) {
-		return undefined
-	}
+/** The value of a hexadecimal digit, or none for any other code point. */
+const hexValue = (c: number): number | undefined => {
 	if (isAsciiDigit(c)) {
 		return c - 0x30
 	}
@@ -101,8 +99,7 @@ const hexValue = (c: number | undefined): number | undefined => {
 	return undefined
 }
 
-const isAsciiLetter = (c: number | undefined): boolean =>
-	c !== undefined && ((c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a))
+const isAsciiLetter = (c: number): boolean => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a)
 
 const isSurrogate = (c: number): boolean => c >= surrogateLo && c <= surrogateHi
 const isLeadSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdbff
@@ -157,9 +154,8 @@ const isNameStart = (c: number): boolean =>
 const isNamePart = (c: number): boolean =>
 	isNameStart(c) || isAsciiDigit(c) || c === 0x200c || c === 0x200d
 
-const isPropertyNameChar = (c: number | undefined): boolean => isAsciiLetter(c) || c === 0x5f
-const isPropertyValueChar = (c: number | undefined): boolean =>
-	isPropertyNameChar(c) || (c !== undefined && isAsciiDigit(c))
+const isPropertyNameChar = (c: number): boolean => isAsciiLetter(c) || c === 0x5f
+const isPropertyValueChar = (c: number): boolean => isPropertyNameChar(c) || isAsciiDigit(c)
 
 /**
  * A placeholder for a construct already refused as unsupported: the parse goes on only to find a later syntax error,
@@ -222,8 +218,13 @@ class Parser {
 	/** What dot matches: under the s and u flags, every code point. */
 	readonly #dot: CharSet
 	#pos = 0
-	/** The first construct outside the fragment, reported once the whole pattern is known to be valid ECMAScript. */
-	#deferred: Failure | undefined
+	/**
+	 * The first construct outside the fragment, reported once the whole pattern is known to be valid ECMAScript, or
+	 * none met yet.
+	 */
+	#deferred: { readonly kind: "met"; readonly failure: Failure } | { readonly kind: "none" } = {
+		kind: "none"
+	}
 	#captures = 0
 	readonly #named: Array<{ readonly name: string; readonly path: ArmPath }> = []
 	readonly #references: Array<Reference> = []
@@ -242,6 +243,18 @@ class Parser {
 
 	#is(ch: string, ahead: number): boolean {
 		return this.#peek(ahead) === cp(ch)
+	}
+
+	/** Whether the code point `ahead` of the cursor is in the pattern and one `holds` holds. */
+	#isAt(holds: (c: number) => boolean, ahead: number): boolean {
+		const c = this.#peek(ahead)
+		return c !== undefined && holds(c)
+	}
+
+	/** The value of the hexadecimal digit `ahead` of the cursor, or none where no digit is there. */
+	#hexAt(ahead: number): number | undefined {
+		const c = this.#peek(ahead)
+		return c === undefined ? undefined : hexValue(c)
 	}
 
 	#text(from: number, to: number): string {
@@ -263,7 +276,12 @@ class Parser {
 
 	/** Records a construct outside the fragment and lets the scan go on, so a later syntax error still wins. */
 	#unsupported(offset: number, construct: string, message: string): void {
-		this.#deferred ??= this.#fail("UnsupportedOperation", offset, construct, message)
+		if (this.#deferred.kind === "none") {
+			this.#deferred = {
+				kind: "met",
+				failure: this.#fail("UnsupportedOperation", offset, construct, message)
+			}
+		}
 	}
 
 	/**
@@ -320,8 +338,8 @@ class Parser {
 				)
 			}
 		}
-		if (this.#deferred !== undefined) {
-			throw this.#deferred
+		if (this.#deferred.kind === "met") {
+			throw this.#deferred.failure
 		}
 		return node
 	}
@@ -622,7 +640,7 @@ class Parser {
 		if (this.#is("{", 2)) {
 			let i = 3
 			let value = 0
-			for (let h = hexValue(this.#peek(i)); h !== undefined; h = hexValue(this.#peek(i))) {
+			for (let h = this.#hexAt(i); h !== undefined; h = this.#hexAt(i)) {
 				value = Math.min(value * 16 + h, 0x110000)
 				i += 1
 			}
@@ -683,7 +701,7 @@ class Parser {
 				throw invalid()
 			}
 			for (let j = 3; j < equals; j++) {
-				if (!isPropertyNameChar(this.#peek(j))) {
+				if (!this.#isAt(isPropertyNameChar, j)) {
 					throw invalid()
 				}
 			}
@@ -816,8 +834,8 @@ class Parser {
 				return this.#literal(0, at, "\\0")
 			}
 			case "x": {
-				const h1 = hexValue(this.#peek(2))
-				const h2 = hexValue(this.#peek(3))
+				const h1 = this.#hexAt(2)
+				const h2 = this.#hexAt(3)
 				if (h1 === undefined || h2 === undefined) {
 					throw this.#malformed(at, "\\x", "invalid hexadecimal escape in Unicode mode")
 				}
@@ -850,7 +868,7 @@ class Parser {
 	#hex4(offset: number): number | undefined {
 		let value = 0
 		for (let i = 0; i < hex4Digits; i++) {
-			const h = hexValue(this.#peek(offset + i))
+			const h = this.#hexAt(offset + i)
 			if (h === undefined) {
 				return undefined
 			}
@@ -865,7 +883,7 @@ class Parser {
 			let i = 3
 			let value = 0
 			let digits = 0
-			for (let h = hexValue(this.#peek(i)); h !== undefined; h = hexValue(this.#peek(i))) {
+			for (let h = this.#hexAt(i); h !== undefined; h = this.#hexAt(i)) {
 				value = Math.min(value * 16 + h, 0x110000)
 				digits += 1
 				i += 1

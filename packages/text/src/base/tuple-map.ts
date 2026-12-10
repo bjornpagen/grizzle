@@ -19,13 +19,22 @@ class Slot<K, V> {
 	}
 }
 
+/** Whether a key ends at a position of the trie: one does, its entry, or every key there passes on. */
+type End<K, V> = { readonly kind: "ends"; readonly slot: Slot<K, V> } | Passes
+
+interface Passes {
+	readonly kind: "passes"
+}
+
+const passes: Passes = { kind: "passes" }
+
 /**
  * A position of the trie that two or more keys pass: the entry of each next element's keys, a slot where only one key
- * holds that element there and a branch where several do, and the entry of the key that ends here, none where none does.
+ * holds that element there and a branch where several do, and whether a key ends here (End).
  */
 class Branch<K extends ReadonlyArray<unknown>, V> {
 	readonly children = new Map<K[number], Branch<K, V> | Slot<K, V>>()
-	end: Slot<K, V> | undefined = undefined
+	end: End<K, V> = passes
 }
 
 /** Whether two keys hold equal elements from `from` on, each pair as a Map compares its keys (SameValueZero). */
@@ -73,7 +82,7 @@ export class TupleMap<K extends ReadonlyArray<unknown>, V> implements ReadonlyTu
 			}
 			node = child
 		}
-		return node.end
+		return node.end.kind === "ends" ? node.end.slot : undefined
 	}
 
 	get size(): number {
@@ -129,17 +138,17 @@ export class TupleMap<K extends ReadonlyArray<unknown>, V> implements ReadonlyTu
 			const branch = new Branch<K, V>()
 			depth += 1
 			if (child.key.length === depth) {
-				branch.end = child
+				branch.end = { kind: "ends", slot: child }
 			} else {
 				branch.children.set(child.key[depth], child)
 			}
 			node.children.set(element, branch)
 			node = branch
 		}
-		if (node.end === undefined) {
-			node.end = this.#added(key, value)
+		if (node.end.kind === "ends") {
+			node.end.slot.value = value
 		} else {
-			node.end.value = value
+			node.end = { kind: "ends", slot: this.#added(key, value) }
 		}
 		return this
 	}
@@ -163,12 +172,12 @@ export class TupleMap<K extends ReadonlyArray<unknown>, V> implements ReadonlyTu
 			}
 			node = child
 		}
-		const slot = node.end
-		if (slot === undefined) {
+		const { end } = node
+		if (end.kind === "passes") {
 			return false
 		}
-		node.end = undefined
-		this.#slots.delete(slot)
+		node.end = passes
+		this.#slots.delete(end.slot)
 		return true
 	}
 

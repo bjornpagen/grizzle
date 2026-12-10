@@ -176,8 +176,8 @@ export const xsdPatternReadsEveryDrawnPatternAsAppendixFDefinesItsLanguage = pro
 			},
 			{
 				file: "packages/text/src/regex/xsd.ts",
-				original: "\t\t\t\t\tset = intersection(this.#groupSet(of), complement(set))",
-				replacement: "\t\t\t\t\tset = this.#groupSet(of)",
+				original: "\t\t\t\t\tset = intersection(this.#groupSet(stands.of), complement(set))",
+				replacement: "\t\t\t\t\tset = this.#groupSet(stands.of)",
 				why: "A subtraction leaves its class whole; a word of the subtracted characters is admitted."
 			}
 		]

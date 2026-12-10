@@ -139,23 +139,27 @@ const spacesOf = (node: RegexNode): Spaces =>
 
 /**
  * The unbounded repetition a position is one whole iteration of, reached through alternations alone, with its least
- * count: a word may give that iteration up where its least count is 0, and two adjacent iterations may become one where
- * it is at most 1.
+ * count, or outside any: a word may give that iteration up where its least count is 0, and two adjacent iterations may
+ * become one where it is at most 1. Each run is its own object, so two copies of one repetition are two runs.
  */
-interface Run {
-	readonly min: number
-}
+type Run = { readonly kind: "iterating"; readonly min: number } | { readonly kind: "outside" }
 
-/** One code point position of a node, Glushkov's: whether its set holds the space, and the run it iterates, if any. */
+/** The run of a position that is no whole iteration of an unbounded repetition. */
+const outside: Run = { kind: "outside" }
+
+/** Whether a word may give up a position of `run`, an iteration of a repetition of least count 0. */
+const mayGiveUp = (run: Run): boolean => run.kind === "iterating" && run.min === 0
+
+/** One code point position of a node, Glushkov's: whether its set holds the space, and the run it iterates. */
 interface Position {
 	readonly space: boolean
-	readonly run: Run | undefined
+	readonly run: Run
 }
 
 /** A node read where its position's run is `run`: one occurrence, which Glushkov's sets number apart. */
 interface Occurrence {
 	readonly node: LiveNode
-	readonly run: Run | undefined
+	readonly run: Run
 }
 
 /** Glushkov's sets of an occurrence, its follow pairs read for one question: whether two spaces may not merge. */
@@ -173,9 +177,9 @@ interface Glushkov {
 const unmergeable = (from: Position, to: Position): boolean =>
 	from.space &&
 	to.space &&
-	!(from.run !== undefined && from.run === to.run && from.run.min <= 1) &&
-	from.run?.min !== 0 &&
-	to.run?.min !== 0
+	!(from.run.kind === "iterating" && from.run === to.run && from.run.min <= 1) &&
+	!mayGiveUp(from.run) &&
+	!mayGiveUp(to.run)
 
 /** Whether a word may hold some position of `last` just before one of `first` that may not merge with it. */
 const joinsUnmerged = (last: ReadonlyArray<Position>, first: ReadonlyArray<Position>): boolean =>
@@ -188,9 +192,9 @@ const joinsUnmerged = (last: ReadonlyArray<Position>, first: ReadonlyArray<Posit
  * least count 0. Each occurrence is read once, after its children, on the heap.
  */
 const mergeSafe = (node: LiveNode): boolean => {
-	const occurrences = new Map<LiveNode, Map<Run | undefined, Occurrence>>()
-	const occurrence = (n: LiveNode, run: Run | undefined): Occurrence => {
-		const byRun = occurrences.get(n) ?? new Map<Run | undefined, Occurrence>()
+	const occurrences = new Map<LiveNode, Map<Run, Occurrence>>()
+	const occurrence = (n: LiveNode, run: Run): Occurrence => {
+		const byRun = occurrences.get(n) ?? new Map<Run, Occurrence>()
 		occurrences.set(n, byRun)
 		const known = byRun.get(run)
 		if (known !== undefined) {
@@ -202,14 +206,11 @@ const mergeSafe = (node: LiveNode): boolean => {
 	}
 	const runs = new Map<Occurrence, Run>()
 	/** The run an unbounded repetition's occurrence is, one per occurrence, so two copies of one node are two runs. */
-	const runOf = (
-		o: Occurrence,
-		n: Extract<LiveNode, { readonly kind: "repeat" }>
-	): Run | undefined => {
+	const runOf = (o: Occurrence, n: Extract<LiveNode, { readonly kind: "repeat" }>): Run => {
 		if (n.max !== "unbounded") {
-			return undefined
+			return outside
 		}
-		const known = runs.get(o) ?? { min: n.min }
+		const known = runs.get(o) ?? { kind: "iterating", min: n.min }
 		runs.set(o, known)
 		return known
 	}
@@ -217,7 +218,7 @@ const mergeSafe = (node: LiveNode): boolean => {
 		const n = o.node
 		switch (n.kind) {
 			case "seq":
-				return n.items.map((item) => occurrence(item, undefined))
+				return n.items.map((item) => occurrence(item, outside))
 			case "alt":
 				return n.arms.map((arm) => occurrence(arm, o.run))
 			case "repeat":
@@ -237,7 +238,7 @@ const mergeSafe = (node: LiveNode): boolean => {
 		}
 		return known
 	}
-	const root = occurrence(node, undefined)
+	const root = occurrence(node, outside)
 	for (const o of postorder([root], inputs)) {
 		const n = o.node
 		const children = inputs(o).map(of)

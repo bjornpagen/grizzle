@@ -15,15 +15,26 @@
 import { utf8Text } from "#text/utf8.ts"
 
 /**
- * A reference's five components (§3, as Appendix B splits them): a component the reference does not state is
- * undefined, which the resolver tells apart from one stated empty, as `?` and `#` with nothing after them state one.
+ * A component a reference may leave out (§5.2.1): stated, its text, or unstated, which the resolver tells apart from one
+ * stated empty, as `?` and `#` with nothing after them state one.
  */
+type Part = { readonly kind: "stated"; readonly text: string } | { readonly kind: "unstated" }
+
+const unstated: Part = { kind: "unstated" }
+
+const stated = (text: string): Part => ({ kind: "stated", text })
+
+/** A part as recomposition writes it (§5.3): its text between `before` and `after`, or nothing where it is unstated. */
+const written = (part: Part, before: string, after: string): string =>
+	part.kind === "stated" ? `${before}${part.text}${after}` : ""
+
+/** A reference's five components (§3, as Appendix B splits them), its path always stated, the rest Parts. */
 interface Components {
-	readonly scheme: string | undefined
-	readonly authority: string | undefined
+	readonly scheme: Part
+	readonly authority: Part
 	readonly path: string
-	readonly query: string | undefined
-	readonly fragment: string | undefined
+	readonly query: Part
+	readonly fragment: Part
 }
 
 /**
@@ -34,10 +45,10 @@ interface Components {
  */
 const componentsOf = (reference: string): Components => {
 	const hash = reference.indexOf("#")
-	const fragment = hash < 0 ? undefined : reference.slice(hash + 1)
+	const fragment = hash < 0 ? unstated : stated(reference.slice(hash + 1))
 	const beforeFragment = hash < 0 ? reference : reference.slice(0, hash)
 	const mark = beforeFragment.indexOf("?")
-	const query = mark < 0 ? undefined : beforeFragment.slice(mark + 1)
+	const query = mark < 0 ? unstated : stated(beforeFragment.slice(mark + 1))
 	const hierarchical = mark < 0 ? beforeFragment : beforeFragment.slice(0, mark)
 	const colon = hierarchical.indexOf(":")
 	let firstDelimiter = hierarchical.length
@@ -47,16 +58,17 @@ const componentsOf = (reference: string): Components => {
 			firstDelimiter = at
 		}
 	}
-	const scheme = colon > 0 && colon < firstDelimiter ? hierarchical.slice(0, colon) : undefined
-	const afterScheme = scheme === undefined ? hierarchical : hierarchical.slice(colon + 1)
+	const schemed = colon > 0 && colon < firstDelimiter
+	const scheme = schemed ? stated(hierarchical.slice(0, colon)) : unstated
+	const afterScheme = schemed ? hierarchical.slice(colon + 1) : hierarchical
 	if (!afterScheme.startsWith("//")) {
-		return { scheme, authority: undefined, path: afterScheme, query, fragment }
+		return { scheme, authority: unstated, path: afterScheme, query, fragment }
 	}
 	const slash = afterScheme.indexOf("/", 2)
 	const end = slash < 0 ? afterScheme.length : slash
 	return {
 		scheme,
-		authority: afterScheme.slice(2, end),
+		authority: stated(afterScheme.slice(2, end)),
 		path: afterScheme.slice(end),
 		query,
 		fragment
@@ -139,7 +151,7 @@ export const removeDotSegments = (path: string): string => walked(path).path
 
 /** merge (§5.2.3): a relative path against the base's, after the base's last `/`, or after `/` for an empty one. */
 const merge = (base: Components, path: string): string => {
-	if (base.authority !== undefined && base.path === "") {
+	if (base.authority.kind === "stated" && base.path === "") {
 		return `/${path}`
 	}
 	const slash = base.path.lastIndexOf("/")
@@ -148,9 +160,7 @@ const merge = (base: Components, path: string): string => {
 
 /** Component recomposition (§5.3). */
 const recomposed = (t: Components): string =>
-	`${t.scheme === undefined ? "" : `${t.scheme}:`}${t.authority === undefined ? "" : `//${t.authority}`}${t.path}${
-		t.query === undefined ? "" : `?${t.query}`
-	}${t.fragment === undefined ? "" : `#${t.fragment}`}`
+	`${written(t.scheme, "", ":")}${written(t.authority, "//", "")}${t.path}${written(t.query, "?", "")}${written(t.fragment, "#", "")}`
 
 /**
  * The target of `reference` resolved against `base` (§5.2.2, Transform References, strict), and how many `..` segments
@@ -163,11 +173,11 @@ const resolution = (
 ): { readonly target: string; readonly climbed: number } => {
 	const b = componentsOf(base)
 	const r = componentsOf(reference)
-	if (r.scheme !== undefined) {
+	if (r.scheme.kind === "stated") {
 		const path = walked(r.path)
 		return { target: recomposed({ ...r, path: path.path }), climbed: path.climbed }
 	}
-	if (r.authority !== undefined) {
+	if (r.authority.kind === "stated") {
 		const path = walked(r.path)
 		return {
 			target: recomposed({ ...r, scheme: b.scheme, path: path.path }),
@@ -180,7 +190,7 @@ const resolution = (
 				scheme: b.scheme,
 				authority: b.authority,
 				path: b.path,
-				query: r.query ?? b.query,
+				query: r.query.kind === "stated" ? r.query : b.query,
 				fragment: r.fragment
 			}),
 			climbed: 0

@@ -10,6 +10,7 @@ import {
 } from "#text/regex/charset.ts"
 import {
 	type CanonicalDfa,
+	completedStates,
 	type DfaLimits,
 	longestWithin,
 	type WithinOutcome
@@ -30,13 +31,14 @@ import { codePointsText } from "#text/text.ts"
 
 /**
  * A state of the walk over the product of two canonical DFAs within a byte bound: a state of the first, a state of the
- * second or none where the second has rejected the prefix (a canonical DFA omits its dead state), the fewest bytes a
+ * second completed by its dead state (dfa.ts completedStates), which the walk reaches where the second has rejected the
+ * prefix, the fewest bytes a
  * prefix reaching the pair takes, and how the walk reached it: the state it extends and the code point it read, the
  * least of the set it stands for.
  */
 interface Reached {
 	readonly a: number
-	readonly b: number | undefined
+	readonly b: number
 	readonly bytes: number
 	readonly parent: number
 	readonly last: number
@@ -47,7 +49,7 @@ interface Reached {
  * canonical DFAs which read whole values: a walk of their product from the pair of initial states, each pair reached at
  * the fewest bytes a prefix reaching it takes, pairs taken in order of their bytes, so a pair is taken first at its
  * fewest, from a ring of a bucket for each byte count up to a code point's widest past the one taken (Dial's queue), so
- * the walk's memory is its pairs' whatever the bound, a text's of 2^28 bytes among them; a pair whose first state accepts and whose second does not, or has none, refutes the
+ * the walk's memory is its pairs' whatever the bound, a text's of 2^28 bytes among them; a pair whose first state accepts and whose second does not, its dead state among them, refutes the
  * inclusion with the prefix that reached it, a member of the fewest bytes outside. A prefix reaching a pair at more
  * bytes has no continuation the fewest's lacks, so the walk finds a refutation within the bound exactly when one is,
  * and proves the inclusion otherwise. Each edge of the first state is split by the second state's edges, the rest of
@@ -64,10 +66,11 @@ export const includedWithin = (
 	if (inner.states.length === 0) {
 		return { kind: "included" }
 	}
-	const initial = outer.states.length === 0 ? undefined : 0
-	const reached: Array<Reached> = [{ a: 0, b: initial, bytes: 0, parent: -1, last: -1 }]
+	const seconds = completedStates(outer)
+	const dead = outer.states.length
+	const reached: Array<Reached> = [{ a: 0, b: 0, bytes: 0, parent: -1, last: -1 }]
 	/** The fewest bytes each pair is reached at so far, with its place in `reached`. */
-	const fewest = new Map<string, number>([[`0,${initial ?? "-"}`, 0]])
+	const fewest = new Map<string, number>([["0,0", 0]])
 	/** The pairs to take at each byte count, by the count modulo the ring's length, one more than the widest code point's. */
 	const ring: Array<Array<number>> = Array.from({ length: maxUtf8Width(domain) + 1 }, () => [])
 	entry(ring, 0).push(0)
@@ -85,15 +88,15 @@ export const includedWithin = (
 		idle = taken.length === 0 ? idle + 1 : 0
 		for (const at of taken) {
 			const { a, b } = entry(reached, at)
-			if (fewest.get(`${a},${b ?? "-"}`) !== at) {
+			if (fewest.get(`${a},${b}`) !== at) {
 				continue
 			}
 			const first = entry(inner.states, a)
-			const second = b === undefined ? undefined : entry(outer.states, b)
-			if (first.accept && second?.accept !== true) {
+			const second = entry(seconds, b)
+			if (first.accept && !second.accept) {
 				return { kind: "refuted", witness: witness(at) }
 			}
-			const visit = (to: number, next: number | undefined, set: CharSet): Inclusion | undefined => {
+			const visit = (to: number, next: number, set: CharSet): Inclusion | undefined => {
 				for (const { width, set: of } of utf8Classes) {
 					const piece = intersection(set, of)
 					const least = piece[0]
@@ -101,7 +104,7 @@ export const includedWithin = (
 					if (least === undefined || after > octets) {
 						continue
 					}
-					const key = `${to},${next ?? "-"}`
+					const key = `${to},${next}`
 					const known = fewest.get(key)
 					if (known !== undefined && entry(reached, known).bytes <= after) {
 						continue
@@ -116,22 +119,19 @@ export const includedWithin = (
 				return undefined
 			}
 			for (const edge of first.edges) {
-				work += 1 + (second?.edges.length ?? 0)
+				work += 1 + second.edges.length
 				if (work > limits.maxWork) {
 					return { kind: "bounded" }
 				}
-				for (const along of second?.edges ?? []) {
+				for (const along of second.edges) {
 					const both = intersection(edge.set, along.set)
 					const stop = isEmpty(both) ? undefined : visit(edge.to, along.to, both)
 					if (stop !== undefined) {
 						return stop
 					}
 				}
-				const rest = intersection(
-					edge.set,
-					complement(union((second?.edges ?? []).map((e) => e.set)))
-				)
-				const stop = isEmpty(rest) ? undefined : visit(edge.to, undefined, rest)
+				const rest = intersection(edge.set, complement(union(second.edges.map((e) => e.set))))
+				const stop = isEmpty(rest) ? undefined : visit(edge.to, dead, rest)
 				if (stop !== undefined) {
 					return stop
 				}

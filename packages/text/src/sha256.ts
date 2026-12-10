@@ -161,15 +161,18 @@ const compress = (hash: Int32Array, schedule: Int32Array, view: DataView, at: nu
 }
 
 /**
- * The SHA-256 digest of `first`, a whole block or nothing, then `message`, never joined: each whole block of the
+ * The SHA-256 digest of `first`, whole blocks (HMAC's one, a plain digest's none), then `message`, never joined: each whole block of the
  * message compressed where it lies, and its rest padded in a buffer of one block or two, the length in bits of every
  * byte hashed written as two 32-bit words, exact for every length a Uint8Array has.
  */
-const digestOf = (first: Uint8Array | undefined, message: Uint8Array): Uint8Array<ArrayBuffer> => {
+const digestOf = (
+	first: ReadonlyArray<Uint8Array>,
+	message: Uint8Array
+): Uint8Array<ArrayBuffer> => {
 	const hash = Int32Array.from(initialHash)
 	const schedule = new Int32Array(64)
-	if (first !== undefined) {
-		compress(hash, schedule, new DataView(first.buffer, first.byteOffset, first.byteLength), 0)
+	for (const whole of first) {
+		compress(hash, schedule, new DataView(whole.buffer, whole.byteOffset, whole.byteLength), 0)
 	}
 	const view = new DataView(message.buffer, message.byteOffset, message.byteLength)
 	const rest = message.length % block.bytes
@@ -181,7 +184,7 @@ const digestOf = (first: Uint8Array | undefined, message: Uint8Array): Uint8Arra
 	tail.set(message.subarray(whole))
 	tail[rest] = 0x80
 	const tailView = new DataView(tail.buffer)
-	const hashed = message.length + (first === undefined ? 0 : block.bytes)
+	const hashed = message.length + first.length * block.bytes
 	const highWordBytes = 2 ** 29
 	tailView.setUint32(tail.length - 8, Math.floor(hashed / highWordBytes))
 	tailView.setUint32(tail.length - 4, (hashed % highWordBytes) * 8)
@@ -197,7 +200,7 @@ const digestOf = (first: Uint8Array | undefined, message: Uint8Array): Uint8Arra
 }
 
 /** The SHA-256 digest of `message`: its 32 bytes, in a fresh array, as PostgreSQL's `sha256(bytea)` computes them. */
-export const sha256 = (message: Uint8Array): Uint8Array<ArrayBuffer> => digestOf(undefined, message)
+export const sha256 = (message: Uint8Array): Uint8Array<ArrayBuffer> => digestOf([], message)
 
 /**
  * HMAC-SHA-256 of `message` under `key` (RFC 2104): `H((K ⊕ opad) ‖ H((K ⊕ ipad) ‖ message))`, a key longer than a block
@@ -208,5 +211,5 @@ export const hmacSha256 = (key: Uint8Array, message: Uint8Array): Uint8Array<Arr
 	padded.set(key.length > block.bytes ? sha256(key) : key)
 	const inner = padded.map((byte) => byte ^ 0x36)
 	const outer = padded.map((byte) => byte ^ 0x5c)
-	return digestOf(outer, digestOf(inner, message))
+	return digestOf([outer], digestOf([inner], message))
 }

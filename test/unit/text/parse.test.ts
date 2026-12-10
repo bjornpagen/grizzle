@@ -294,9 +294,9 @@ export const nestingParsesAPatternNestedToAnyDepth100000LevelsIncluded = propert
 			},
 			{
 				file: "packages/text/src/regex/xsd.ts",
-				original: "\t\t\t\tgroup = this.#openGroup(group)\n",
+				original: '\t\t\t\tgroup = this.#openGroup({ kind: "subtrahend", of: group })\n',
 				replacement:
-					'\t\t\t\tlet depth = 0\n\t\t\t\tfor (let of = group.of; of !== undefined; of = of.of) {\n\t\t\t\t\tdepth += 1\n\t\t\t\t}\n\t\t\t\tif (depth >= 100) {\n\t\t\t\t\tthrow this.#malformed(at, "-[", "nested too deep")\n\t\t\t\t}\n\t\t\t\tgroup = this.#openGroup(group)\n',
+					'\t\t\t\tlet depth = 0\n\t\t\t\tfor (let s = group.stands; s.kind === "subtrahend"; s = s.of.stands) {\n\t\t\t\t\tdepth += 1\n\t\t\t\t}\n\t\t\t\tif (depth >= 100) {\n\t\t\t\t\tthrow this.#malformed(at, "-[", "nested too deep")\n\t\t\t\t}\n\t\t\t\tgroup = this.#openGroup({ kind: "subtrahend", of: group })\n',
 				why: "XML Schema's reader refuses a class subtraction nested past 100 levels, as plate's deleted reader did; the nesting property fails at 1,000 levels."
 			}
 		]

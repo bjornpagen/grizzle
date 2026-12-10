@@ -222,8 +222,10 @@ interface CharGroup {
 	readonly members: Array<Interval>
 	/** The sets its class escapes name, canonical as they are, joined to its members by merging (#groupSet). */
 	readonly escapes: Array<CharSet>
-	/** The group it is the subtrahend of, `-[…]` at that group's end; none for a class an atom opens. */
-	readonly of: CharGroup | undefined
+	/** Where it stands: the subtrahend of a group, `-[…]` at that group's end, or the class an atom opens. */
+	readonly stands:
+		| { readonly kind: "subtrahend"; readonly of: CharGroup }
+		| { readonly kind: "atom" }
 }
 
 class Reader {
@@ -421,7 +423,7 @@ class Reader {
 	 * subtraction `-[…]` opens a group whose set the group before it loses, and which closes that group's `]` at once.
 	 */
 	#classExpression(): CharSet {
-		let group: CharGroup = this.#openGroup(undefined)
+		let group: CharGroup = this.#openGroup({ kind: "atom" })
 		for (;;) {
 			const at = this.#pos
 			const c = this.#peek(0)
@@ -442,7 +444,7 @@ class Reader {
 				}
 				this.#pos += 1
 				let set = this.#groupSet(group)
-				for (let of = group.of; of !== undefined; of = group.of) {
+				for (let stands = group.stands; stands.kind === "subtrahend"; stands = group.stands) {
 					if (!this.#is("]", 0)) {
 						throw this.#malformed(
 							this.#pos,
@@ -451,8 +453,8 @@ class Reader {
 						)
 					}
 					this.#pos += 1
-					set = intersection(this.#groupSet(of), complement(set))
-					group = of
+					set = intersection(this.#groupSet(stands.of), complement(set))
+					group = stands.of
 				}
 				return set
 			}
@@ -472,7 +474,7 @@ class Reader {
 					)
 				}
 				this.#pos += 1
-				group = this.#openGroup(group)
+				group = this.#openGroup({ kind: "subtrahend", of: group })
 				continue
 			}
 			if (c === cp("-")) {
@@ -497,14 +499,14 @@ class Reader {
 	}
 
 	/** A group whose `[` is the next character, its `^` read where it stands first. */
-	#openGroup(of: CharGroup | undefined): CharGroup {
+	#openGroup(stands: CharGroup["stands"]): CharGroup {
 		const at = this.#pos
 		this.#pos += 1
 		const negated = this.#is("^", 0)
 		if (negated) {
 			this.#pos += 1
 		}
-		return { at, negated, members: [], escapes: [], of }
+		return { at, negated, members: [], escapes: [], stands }
 	}
 
 	/** A group's set within XML's characters: its members', or their complement for a negative group. */

@@ -108,17 +108,17 @@ export const aLanguageWithinAByteBoundIsIncludedExactlyWhereNoMemberWithinItFall
 			{
 				file: "packages/text/src/regex/within.ts",
 				original:
-					'\tif (inner.states.length === 0) {\n\t\treturn { kind: "included" }\n\t}\n\tconst initial',
+					'\tif (inner.states.length === 0) {\n\t\treturn { kind: "included" }\n\t}\n\tconst seconds',
 				replacement:
-					'\tif (inner.states.length >= 0) {\n\t\treturn { kind: "included" }\n\t}\n\tconst initial',
+					'\tif (inner.states.length >= 0) {\n\t\treturn { kind: "included" }\n\t}\n\tconst seconds',
 				why: "Every bounded inclusion holds: a language with a member within the bound outside the other is called included."
 			},
 			{
 				file: "packages/text/src/regex/within.ts",
 				original:
-					'\tif (inner.states.length === 0) {\n\t\treturn { kind: "included" }\n\t}\n\tconst initial',
+					'\tif (inner.states.length === 0) {\n\t\treturn { kind: "included" }\n\t}\n\tconst seconds',
 				replacement:
-					'\tif (inner.states.length >= 0) {\n\t\treturn { kind: "refuted", witness: "" }\n\t}\n\tconst initial',
+					'\tif (inner.states.length >= 0) {\n\t\treturn { kind: "refuted", witness: "" }\n\t}\n\tconst seconds',
 				why: "Every bounded inclusion is refuted by the empty text, which no inner conjunction that requires a character holds."
 			}
 		]

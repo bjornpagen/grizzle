@@ -217,10 +217,18 @@ interface End {
 	readonly counts: ReadonlyArray<CountOp>
 }
 
-/** The repetitions around a construction, innermost first: each one's number and whether it counts consuming iterations. */
+/**
+ * The repetitions around a construction, innermost first: inside one, its number, whether it counts consuming
+ * iterations and the repetitions around it, or at the top, inside none.
+ */
 type Around =
-	| { readonly repeat: number; readonly consuming: boolean; readonly outer: Around }
-	| undefined
+	| {
+			readonly kind: "inside"
+			readonly repeat: number
+			readonly consuming: boolean
+			readonly outer: Around
+	  }
+	| { readonly kind: "top" }
 
 type Seq = Extract<RegexNode, { readonly kind: "seq" }>
 
@@ -284,7 +292,7 @@ class Builder {
 	 * come in the order a recursive construction makes them.
 	 */
 	build(node: RegexNode, from: End, to: End): void {
-		const tasks: Array<Task> = [{ kind: "build", node, from, to, scope: undefined }]
+		const tasks: Array<Task> = [{ kind: "build", node, from, to, scope: { kind: "top" } }]
 		for (let task = tasks.pop(); task !== undefined; task = tasks.pop()) {
 			switch (task.kind) {
 				case "build":
@@ -364,7 +372,7 @@ class Builder {
 					node: node.body,
 					from: op("again"),
 					to: op("counted"),
-					scope: { repeat, consuming, outer: scope }
+					scope: { kind: "inside", repeat, consuming, outer: scope }
 				})
 				return
 			}
@@ -386,7 +394,7 @@ class Builder {
 const consumedIn = (scope: Around): ReadonlyArray<CountOp> => {
 	const out: Array<CountOp> = []
 	let below = 0
-	for (let s = scope; s !== undefined; s = s.outer) {
+	for (let s = scope; s.kind === "inside"; s = s.outer) {
 		if (s.consuming) {
 			out.push({ kind: "consumed", repeat: s.repeat, below })
 		}

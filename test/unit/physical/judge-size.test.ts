@@ -138,8 +138,10 @@ export const aWholeRulesStatementOverReadsOfAUnionReadsEachOfItsRulesOnceHowever
 			},
 			{
 				file: "packages/text/src/base/graph.ts",
-				original: "\t\tconst at = first === undefined ? undefined : rest.reduce(meet, first)\n",
-				replacement: "\t\tconst at = rest.length === 0 ? first : undefined\n",
+				original:
+					"\t\tconst at = first === undefined ? virtualRoot : rest.reduce<V | VirtualRoot>(meet, first)\n",
+				replacement:
+					"\t\tconst at = first === undefined || rest.length > 0 ? virtualRoot : first\n",
 				why: "A node several readers read is dominated by none of them, as though its readers met only above every root, so the node the rules of a union read is held in no region and inlined at each read, and a chain of unions three deep reads Node eight times; the property fails."
 			}
 		]

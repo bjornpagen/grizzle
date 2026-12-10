@@ -69,6 +69,16 @@ export interface CanonicalDfa {
 	}>
 }
 
+/**
+ * The states of `dfa` completed by its dead state, numbered last, one past its own: the state a walk of a product reaches
+ * where `dfa` has rejected the prefix, accepting nothing and leading nowhere, so a product's pair always holds a state of
+ * each side, and the initial state is 0 whether `dfa` has states or none.
+ */
+export const completedStates = (dfa: CanonicalDfa): CanonicalDfa["states"] => [
+	...dfa.states,
+	{ accept: false, edges: [] }
+]
+
 /** The element of `xs` at `i`, which the caller's bounds make present (scalar/regex/table.ts entry). */
 const at = (xs: Int32Array, i: number): number => cell(xs, i)
 

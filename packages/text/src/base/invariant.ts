@@ -42,13 +42,14 @@ const broken = (what: string): Defect => new Defect([{ at: [], what }], [])
 
 /**
  * Internal invariants: a value the surrounding code has already established is there, such as the frame on a
- * nonempty stack or the entry of an id the traversal has checked against its table.
+ * nonempty stack or the entry of an id the traversal has checked against its table, which a read of an array or a map
+ * types as possibly absent: the value, which no such read holds as null, with its absence ruled out.
  *
  * A violation is a defect of the compiler, never a property of its input, so it throws an Error rather than returning
  * a CompileError, as reading the missing value would have thrown.
  */
-export const defined = <A>(value: A | undefined, invariant: string): A => {
-	if (value === undefined) {
+export const defined = <A>(value: A, invariant: string): NonNullable<A> => {
+	if (value === undefined || value === null) {
 		throw broken(invariant)
 	}
 	return value

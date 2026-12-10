@@ -102,7 +102,21 @@ const follows = (e: NfaEdge, position: Position): boolean =>
  */
 interface CounterTrie {
 	number: number
-	next: Map<number, CounterTrie> | undefined
+	readonly next: Map<number, CounterTrie>
+}
+
+/** A trie node no configuration's path has numbered yet, with no children. */
+const trieNode = (): CounterTrie => ({ number: -1, next: new Map() })
+
+/** The child of `node` at `key`, made where it is new. */
+const childAt = (node: CounterTrie, key: number): CounterTrie => {
+	const known = node.next.get(key)
+	if (known !== undefined) {
+		return known
+	}
+	const child = trieNode()
+	node.next.set(key, child)
+	return child
 }
 
 /** The counters of a configuration outside every repetition. */
@@ -118,9 +132,10 @@ export class Configurations {
 	readonly nfa: Nfa
 	#states: Array<number> = []
 	#counters: Array<ReadonlyArray<number>> = []
-	#successors: Array<Int32Array | undefined> = []
+	/** Each configuration's successors (#successors), by its number, once read. */
+	#successors = new Map<Config, Int32Array>()
 	/** Each state's configurations by their counters, outermost first, a trie of their values (CounterTrie). */
-	#numbers: Array<CounterTrie | undefined> = []
+	#numbers: ReadonlyArray<CounterTrie>
 	/** Scratch a closure marks its configurations in, by number, each closure under a fresh stamp. */
 	#mark = new Int32Array(0)
 	#stamp = 0
@@ -133,9 +148,12 @@ export class Configurations {
 	 * Each configuration's prune keys, once read: for each counter of its state's that counts consuming iterations, the
 	 * class a prune keeps one configuration of, then the iterations, in pairs (#pruneKeysOf).
 	 */
-	#pruneKeys: Array<Int32Array | undefined> = []
-	/** The prune classes by state, then counter, a trie of the counters' values with that counter's iterations dropped. */
-	#classes: Array<Array<CounterTrie | undefined> | undefined> = []
+	#pruneKeys = new Map<Config, Int32Array>()
+	/**
+	 * The prune classes by state, then by its counters that count consuming iterations (#consuming), a trie of the
+	 * counters' values with that counter's iterations dropped.
+	 */
+	#classes: ReadonlyArray<ReadonlyArray<CounterTrie>>
 	#classCount = 0
 	/** Each prune class's fewest iterations among the configurations of the prune under way, under its stamp. */
 	#fewest = new Int32Array(0)
@@ -148,6 +166,8 @@ export class Configurations {
 			chain.flatMap((r, depth) => (entry(nfa.repeats, r).consuming ? [depth] : []))
 		)
 		this.#prunes = nfa.repeats.some((r) => r.consuming)
+		this.#numbers = this.#consuming.map(trieNode)
+		this.#classes = this.#consuming.map((depths) => depths.map(trieNode))
 	}
 
 	/**
@@ -198,7 +218,7 @@ export class Configurations {
 
 	/** A configuration's prune keys (#pruneKeys), read the first time a prune meets it. */
 	#pruneKeysOf(config: Config): Int32Array {
-		const known = this.#pruneKeys[config]
+		const known = this.#pruneKeys.get(config)
 		if (known !== undefined) {
 			return known
 		}
@@ -208,28 +228,27 @@ export class Configurations {
 		const keys = new Int32Array(depths.length * 2)
 		for (const [i, depth] of depths.entries()) {
 			const value = entry(counters, depth)
-			keys[2 * i] = this.#classOf(state, depth, counters, value % 2)
+			keys[2 * i] = this.#classOf(state, i, depth, counters, value % 2)
 			keys[2 * i + 1] = Math.floor(value / 2)
 		}
-		this.#pruneKeys[config] = keys
+		this.#pruneKeys.set(config, keys)
 		return keys
 	}
 
-	/** The prune class of a state's configuration under `counters`, the counter at `depth` holding its flag alone. */
-	#classOf(state: number, depth: number, counters: ReadonlyArray<number>, flag: number): number {
-		const byDepth = this.#classes[state] ?? []
-		this.#classes[state] = byDepth
-		let node = byDepth[depth] ?? { number: -1, next: undefined }
-		byDepth[depth] = node
+	/**
+	 * The prune class of a state's configuration under `counters`, the counter at `depth`, the `nth` of the state's that
+	 * count consuming iterations, holding its flag alone.
+	 */
+	#classOf(
+		state: number,
+		nth: number,
+		depth: number,
+		counters: ReadonlyArray<number>,
+		flag: number
+	): number {
+		let node = entry(entry(this.#classes, state), nth)
 		for (const [i, value] of counters.entries()) {
-			const key = i === depth ? flag : value
-			node.next ??= new Map()
-			let child = node.next.get(key)
-			if (child === undefined) {
-				child = { number: -1, next: undefined }
-				node.next.set(key, child)
-			}
-			node = child
+			node = childAt(node, i === depth ? flag : value)
 		}
 		if (node.number < 0) {
 			node.number = this.#classCount
@@ -245,19 +264,9 @@ export class Configurations {
 
 	/** The number of the configuration of `state` under `counters`, numbered here where it is new. */
 	number(state: number, counters: ReadonlyArray<number>): Config {
-		let node = this.#numbers[state]
-		if (node === undefined) {
-			node = { number: -1, next: undefined }
-			this.#numbers[state] = node
-		}
+		let node = entry(this.#numbers, state)
 		for (const value of counters) {
-			node.next ??= new Map()
-			let child = node.next.get(value)
-			if (child === undefined) {
-				child = { number: -1, next: undefined }
-				node.next.set(value, child)
-			}
-			node = child
+			node = childAt(node, value)
 		}
 		const known = node.number
 		if (known >= 0) {
@@ -268,7 +277,6 @@ export class Configurations {
 		node.number = number
 		this.#states.push(state)
 		this.#counters.push(counters)
-		this.#successors.push(undefined)
 		numbered(number)
 		return number
 	}
@@ -288,7 +296,7 @@ export class Configurations {
 
 	/** The configuration each edge of the configuration's state leads to, or -1 where the edge's guard blocks it. */
 	successors(config: Config): Int32Array {
-		const known = this.#successors[config]
+		const known = this.#successors.get(config)
 		if (known !== undefined) {
 			return known
 		}
@@ -299,7 +307,7 @@ export class Configurations {
 			const moved = follow(this.nfa, counters, e.counts)
 			out[i] = moved === undefined ? -1 : this.number(e.to, moved)
 		}
-		this.#successors[config] = out
+		this.#successors.set(config, out)
 		return out
 	}
 
@@ -343,10 +351,10 @@ export class Configurations {
 	forget(): void {
 		this.#states = []
 		this.#counters = []
-		this.#successors = []
-		this.#numbers = []
-		this.#pruneKeys = []
-		this.#classes = []
+		this.#successors = new Map()
+		this.#numbers = this.#consuming.map(trieNode)
+		this.#pruneKeys = new Map()
+		this.#classes = this.#consuming.map((depths) => depths.map(trieNode))
 		this.#classCount = 0
 	}
 }
@@ -377,7 +385,7 @@ export class SubsetNumbers {
 	#roots: { readonly initial: CounterTrie; readonly later: CounterTrie } = SubsetNumbers.#fresh()
 
 	static #fresh(): { readonly initial: CounterTrie; readonly later: CounterTrie } {
-		return { initial: { number: -1, next: undefined }, later: { number: -1, next: undefined } }
+		return { initial: trieNode(), later: trieNode() }
 	}
 
 	/** The slot of `subset`, made where it is new, its number -1 until the reader numbers it. */
@@ -387,13 +395,7 @@ export class SubsetNumbers {
 		}
 		let node = subset.initial ? this.#roots.initial : this.#roots.later
 		for (const config of Int32Array.from(subset.configs).toSorted()) {
-			node.next ??= new Map()
-			let child = node.next.get(config)
-			if (child === undefined) {
-				child = { number: -1, next: undefined }
-				node.next.set(config, child)
-			}
-			node = child
+			node = childAt(node, config)
 		}
 		return node
 	}

@@ -1,7 +1,8 @@
-import { isNonEmpty, mapNonEmpty, type NonEmptyReadonlyArray } from "#text/base/nonempty.ts"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "#text/base/nonempty.ts"
 import { type CharSet, complement, intersection, isEmpty, union } from "#text/regex/charset.ts"
 import {
 	type CanonicalDfa,
+	completedStates,
 	type DfaLimits,
 	type DfaOutcome,
 	type IntersectionOutcome,
@@ -32,13 +33,13 @@ export type Inclusion =
 	| { readonly kind: "bounded" }
 
 /**
- * A state of the walk over the product of two canonical DFAs: a state of the first, a state of the second or none
- * where the second has rejected the prefix (a canonical DFA omits its dead state), and how the walk reached it: the
- * state it extends and the code point it read, the least of the set it stands for.
+ * A state of the walk over the product of two canonical DFAs: a state of the first, a state of the second completed by
+ * its dead state (dfa.ts completedStates), which the walk reaches where the second has rejected the prefix, and how the
+ * walk reached it: the state it extends and the code point it read, the least of the set it stands for.
  */
 interface Pair {
 	readonly a: number
-	readonly b: number | undefined
+	readonly b: number
 	readonly parent: number
 	readonly last: number
 }
@@ -46,7 +47,7 @@ interface Pair {
 /**
  * Whether the language of `inner` is included in that of `outer`, two canonical DFAs, which read whole values: a
  * breadth-first walk of their product from the pair of initial states, where a pair whose first state accepts and
- * whose second does not, or has none, ends it with the prefix that reached it, the shortest such value. Every state of
+ * whose second does not, its dead state among them, ends it with the prefix that reached it, the shortest such value. Every state of
  * a canonical DFA leads to a member, so a pair whose second state is gone still leads to a refutation, and the walk
  * follows each edge of the first state split by the second state's edges, the rest of its set leading nowhere in the
  * second. The product is one more DFA the analysis builds, bounded as the subset construction is.
@@ -59,9 +60,10 @@ export const included = (
 	if (inner.states.length === 0) {
 		return { kind: "included" }
 	}
-	const initial = outer.states.length === 0 ? undefined : 0
-	const pairs: Array<Pair> = [{ a: 0, b: initial, parent: -1, last: -1 }]
-	const seen = new Set<string>([`0,${initial ?? "-"}`])
+	const seconds = completedStates(outer)
+	const dead = outer.states.length
+	const pairs: Array<Pair> = [{ a: 0, b: 0, parent: -1, last: -1 }]
+	const seen = new Set<string>(["0,0"])
 	let work = 0
 	const witness = (at: number): string => {
 		const points: Array<number> = []
@@ -73,12 +75,12 @@ export const included = (
 	for (let at = 0; at < pairs.length; at++) {
 		const { a, b } = entry(pairs, at)
 		const first = entry(inner.states, a)
-		const second = b === undefined ? undefined : entry(outer.states, b)
-		if (first.accept && second?.accept !== true) {
+		const second = entry(seconds, b)
+		if (first.accept && !second.accept) {
 			return { kind: "refuted", witness: witness(at) }
 		}
-		const visit = (to: number, next: number | undefined, set: CharSet): Inclusion | undefined => {
-			const key = `${to},${next ?? "-"}`
+		const visit = (to: number, next: number, set: CharSet): Inclusion | undefined => {
+			const key = `${to},${next}`
 			const least = set[0]
 			if (least === undefined || seen.has(key)) {
 				return undefined
@@ -91,22 +93,19 @@ export const included = (
 			return undefined
 		}
 		for (const edge of first.edges) {
-			work += 1 + (second?.edges.length ?? 0)
+			work += 1 + second.edges.length
 			if (work > limits.maxWork) {
 				return { kind: "bounded" }
 			}
-			for (const along of second?.edges ?? []) {
+			for (const along of second.edges) {
 				const both = intersection(edge.set, along.set)
 				const stop = isEmpty(both) ? undefined : visit(edge.to, along.to, both)
 				if (stop !== undefined) {
 					return stop
 				}
 			}
-			const rest = intersection(
-				edge.set,
-				complement(union((second?.edges ?? []).map((e) => e.set)))
-			)
-			const stop = isEmpty(rest) ? undefined : visit(edge.to, undefined, rest)
+			const rest = intersection(edge.set, complement(union(second.edges.map((e) => e.set))))
+			const stop = isEmpty(rest) ? undefined : visit(edge.to, dead, rest)
 			if (stop !== undefined) {
 				return stop
 			}
@@ -115,10 +114,6 @@ export const included = (
 	return { kind: "included" }
 }
 
-/** The canonical DFA a minimization made within its limits, or none past them. */
-const dfaOf = (outcome: DfaOutcome): CanonicalDfa | undefined =>
-	outcome.kind === "minimal" ? outcome.dfa : undefined
-
 /**
  * A judgment of one canonical DFA's language inside another's: `included`, or within.ts includedWithin, the inner
  * language within a byte bound.
@@ -126,13 +121,13 @@ const dfaOf = (outcome: DfaOutcome): CanonicalDfa | undefined =>
 export type Judge = (inner: CanonicalDfa, outer: CanonicalDfa) => Inclusion
 
 /**
- * Whether the intersection of `inner`'s languages is included in `outer`'s language, the canonical DFA of one member of
+ * Whether the intersection of the inner conjunction's languages is included in `outer`'s language, the canonical DFA of one member of
  * the outer conjunction, by `judge`: by the inner intersection's own DFA `product` where the bounds reach it; where
- * they reach neither the intersection nor its walk, proved where one inner member's language lies inside, which holds
+ * they reach neither the intersection nor its walk, proved where the language of one member of `inner`, the inner members minimized within the bounds, lies inside, which holds
  * the intersection's, and unknown otherwise.
  */
 const inclusionInto = (
-	inner: ReadonlyArray<CanonicalDfa | undefined>,
+	inner: ReadonlyArray<CanonicalDfa>,
 	product: IntersectionOutcome,
 	outer: CanonicalDfa,
 	judge: Judge
@@ -140,7 +135,7 @@ const inclusionInto = (
 	const verdict: Inclusion =
 		product.kind === "minimal" ? judge(product.dfa, outer) : { kind: "bounded" }
 	return verdict.kind === "bounded" &&
-		inner.some((member) => member !== undefined && judge(member, outer).kind === "included")
+		inner.some((member) => judge(member, outer).kind === "included")
 		? { kind: "included" }
 		: verdict
 }
@@ -161,16 +156,16 @@ export const conjunctionInclusion = (
 	judge: Judge,
 	limits: DfaLimits
 ): Inclusion => {
-	const innerDfas = mapNonEmpty(inner, dfaOf)
-	const known = innerDfas.filter((dfa) => dfa !== undefined)
+	const minimal = inner.flatMap((outcome) => (outcome.kind === "minimal" ? [outcome.dfa] : []))
 	const product: IntersectionOutcome =
-		known.length === innerDfas.length && isNonEmpty(known)
-			? intersectionDfa(known, limits)
+		minimal.length === inner.length && isNonEmpty(minimal)
+			? intersectionDfa(minimal, limits)
 			: { kind: "bounded" }
-	const verdicts = outer.map((outcome): Inclusion => {
-		const dfa = dfaOf(outcome)
-		return dfa === undefined ? { kind: "bounded" } : inclusionInto(innerDfas, product, dfa, judge)
-	})
+	const verdicts = outer.map((outcome): Inclusion =>
+		outcome.kind === "minimal"
+			? inclusionInto(minimal, product, outcome.dfa, judge)
+			: { kind: "bounded" }
+	)
 	return (
 		verdicts.find((v) => v.kind === "refuted") ??
 		verdicts.find((v) => v.kind === "bounded") ?? { kind: "included" }

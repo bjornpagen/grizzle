@@ -200,13 +200,14 @@ export const immediateDominatorsGivesEachVertexTheNearestVertexEveryPathFromARoo
 			},
 			{
 				file: "packages/text/src/base/graph.ts",
-				original: "\t\tconst at = first === undefined ? undefined : rest.reduce(meet, first)\n",
-				replacement: "\t\tconst at = first\n",
+				original:
+					"\t\tconst at = first === undefined ? virtualRoot : rest.reduce<V | VirtualRoot>(meet, first)\n",
+				replacement: "\t\tconst at = first ?? virtualRoot\n",
 				why: "A vertex of several readers takes its first reader for its dominator, where the paths through the others pass it by; the dominators differ."
 			},
 			{
 				file: "packages/text/src/base/graph.ts",
-				original: "\t\tdepth.set(vertex, at === undefined ? 0 : depthOf(at) + 1)\n",
+				original: "\t\tdepth.set(vertex, depthOf(at) + 1)\n",
 				replacement: "\t\tdepth.set(vertex, 0)\n",
 				why: "Every chain is of one depth, so a meet walks both chains up together and passes where they meet when one is longer; the dominators differ."
 			}

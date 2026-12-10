@@ -137,7 +137,7 @@ export const aTupleMapAnswersEveryProgramOfSetsAndDeletesAsAListOfEntriesCompare
 			},
 			{
 				file: "packages/text/src/base/tuple-map.ts",
-				original: "branch.end = child",
+				original: 'branch.end = { kind: "ends", slot: child }',
 				replacement: "branch.children.set(child.key[depth], child)",
 				why: "A key moved below a branch it ends at is held as a child, so a key that ends where another goes on is lost."
 			}

@@ -324,12 +324,8 @@ const writeAscii = (out: Uint8Array, to: number, text: string): number => {
 	return to + text.length
 }
 
-/**
- * Whether a byte is one JSON.stringify writes escaped, a control's, a quotation mark's or a reverse solidus's; a place
- * past the bytes, which no encoder wrote, is read as one, so the bytes are never taken for a literal there.
- */
-const escapedByte = (byte: number | undefined): boolean =>
-	byte === undefined || byte < 0x20 || byte === 0x22 || byte === 0x5c
+/** Whether a byte is one JSON.stringify writes escaped, a control's, a quotation mark's or a reverse solidus's. */
+const escapedByte = (byte: number): boolean => byte < 0x20 || byte === 0x22 || byte === 0x5c
 
 /**
  * Whether a pair of bytes holds one JSON.stringify escapes (escapedByte), both tested at once by the subtraction tests
@@ -338,10 +334,7 @@ const escapedByte = (byte: number | undefined): boolean =>
  * four: every value of a pair is a small integer, which V8 holds unboxed in any tier, where a word past 2^30 is a heap
  * number its interpreter allocates for each one read.
  */
-const escapedPair = (pair: number | undefined): boolean => {
-	if (pair === undefined) {
-		return true
-	}
+const escapedPair = (pair: number): boolean => {
 	const quote = pair ^ 0x2222
 	const solidus = pair ^ 0x5c5c
 	return (
@@ -355,7 +348,8 @@ const escapedPair = (pair: number | undefined): boolean => {
  * Whether UTF-8 bytes `from` to `to` of `bytes`, a writer's own buffer from its first byte, whose pairs `pairs` are, hold
  * no byte JSON.stringify escapes, so the text they encode is its own literal's: a byte before the first aligned pair and
  * one after the last alone (escapedByte), and the pairs between two bytes at a time (escapedPair), every byte of a code point past
- * ASCII being 0x80 or more, so none of them is read as an escape.
+ * ASCII being 0x80 or more, so none of them is read as an escape. A place past the bytes, which no encoder wrote, is
+ * read as an escape, so the bytes are never taken for a literal there.
  */
 const plainJsonBytes = (
 	bytes: Uint8Array,
@@ -366,17 +360,20 @@ const plainJsonBytes = (
 	const head = Math.min(to, (from + 1) & ~1)
 	const tail = Math.max(head, to & ~1)
 	for (let at = from; at < head; at++) {
-		if (escapedByte(bytes[at])) {
+		const byte = bytes[at]
+		if (byte === undefined || escapedByte(byte)) {
 			return false
 		}
 	}
 	for (let pair = head >> 1; pair < tail >> 1; pair++) {
-		if (escapedPair(pairs[pair])) {
+		const both = pairs[pair]
+		if (both === undefined || escapedPair(both)) {
 			return false
 		}
 	}
 	for (let at = tail; at < to; at++) {
-		if (escapedByte(bytes[at])) {
+		const byte = bytes[at]
+		if (byte === undefined || escapedByte(byte)) {
 			return false
 		}
 	}

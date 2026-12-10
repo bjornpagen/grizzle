@@ -59,6 +59,11 @@ export const dependencyOrder = <A>(
 	return [defined(first, "a walk from its first item, which it places"), ...rest]
 }
 
+/** The virtual root of a dominator tree, above every vertex: the immediate dominator of a vertex no vertex dominates. */
+const virtualRoot: unique symbol = Symbol("virtual root")
+
+type VirtualRoot = typeof virtualRoot
+
 /**
  * Each vertex's immediate dominator in a directed acyclic graph: the vertex nearest it that every path from a root to it
  * passes through, none for a root, which a path reaches directly whatever else reads it, nor for a vertex the paths to
@@ -73,35 +78,39 @@ export const immediateDominators = <V>(
 	readers: (vertex: V) => ReadonlyArray<V>,
 	isRoot: (vertex: V) => boolean
 ): ((vertex: V) => V | undefined) => {
-	const dominator = new Map<V, V | undefined>()
-	const depth = new Map<V, number>()
-	const depthOf = (vertex: V): number =>
+	/** Each vertex's immediate dominator, the virtual root for a vertex no vertex dominates. */
+	const dominator = new Map<V | VirtualRoot, V | VirtualRoot>()
+	/** Each vertex's depth on its chain of dominators, the virtual root above every vertex. */
+	const depth = new Map<V | VirtualRoot, number>([[virtualRoot, -1]])
+	const depthOf = (vertex: V | VirtualRoot): number =>
 		defined(depth.get(vertex), "a reader's depth, worked out before the vertices it reads")
-	const meet = (a: V | undefined, b: V | undefined): V | undefined => {
+	const up = (vertex: V | VirtualRoot): V | VirtualRoot =>
+		defined(dominator.get(vertex), "the dominator of a vertex below the virtual root")
+	const meet = (a: V | VirtualRoot, b: V | VirtualRoot): V | VirtualRoot => {
 		let x = a
 		let y = b
 		while (x !== y) {
-			if (x === undefined || y === undefined) {
-				return undefined
-			}
 			const dx = depthOf(x)
 			const dy = depthOf(y)
 			if (dx >= dy) {
-				x = dominator.get(x)
+				x = up(x)
 			}
 			if (dy >= dx) {
-				y = dominator.get(y)
+				y = up(y)
 			}
 		}
 		return x
 	}
 	for (const vertex of order.toReversed()) {
 		const [first, ...rest] = isRoot(vertex) ? [] : readers(vertex)
-		const at = first === undefined ? undefined : rest.reduce(meet, first)
+		const at = first === undefined ? virtualRoot : rest.reduce<V | VirtualRoot>(meet, first)
 		dominator.set(vertex, at)
-		depth.set(vertex, at === undefined ? 0 : depthOf(at) + 1)
+		depth.set(vertex, depthOf(at) + 1)
 	}
-	return (vertex) => dominator.get(vertex)
+	return (vertex) => {
+		const at = dominator.get(vertex)
+		return at === virtualRoot ? undefined : at
+	}
 }
 
 /**
