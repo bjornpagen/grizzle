@@ -59,31 +59,33 @@ export type Attest<Ls extends ReadonlyArray<AnyLogin>> = (
 	request: Request
 ) => AttestedFactsOf<RolesOf<Ls[number]>>
 
-/** A handler's config that attests its requests: `attest`, the facts the server attests of each (Attest). */
-export interface AttestingConfig<Ls extends ReadonlyArray<AnyLogin>> {
+/**
+ * A handler's config that attests nothing, as no served role reads an attested context: the served logins whose roles'
+ * members it serves, each a served login, whose DbLayer the handler's Effect requires; and the interval of the
+ * heartbeat every answer carries, in milliseconds, an integer from 1 to 2,147,483,647: the caller's, since grizzle states
+ * no interval of its own. It holds no `attest`, so a config that gives one is no UnattestedConfig.
+ */
+export interface UnattestedConfig<Ls extends ReadonlyArray<AnyLogin>> {
+	readonly logins: { readonly [K in keyof Ls]: ServedLogin<Ls[K], "transaction"> }
+	readonly heartbeatMs: number
+}
+
+/** A handler's config that attests its requests: an UnattestedConfig's, and `attest`, the facts the server attests of each (Attest). */
+export interface AttestingConfig<Ls extends ReadonlyArray<AnyLogin>> extends UnattestedConfig<Ls> {
 	readonly attest: Attest<Ls>
 }
 
-/** A handler's config that attests nothing: it holds no `attest`, which no served role reads. */
-export interface UnattestedConfig {
-	readonly attest?: never
-}
-
 /**
- * httpHandler's config: the served logins whose roles' members it serves, each a served login, whose
- * DbLayer the handler's Effect requires; the interval of the heartbeat every answer carries, in milliseconds, an
- * integer from 1 to 2,147,483,647: the caller's, since grizzle states no interval of its own; and, one of two variants,
- * `attest`, the facts the server attests of each request (AttestingConfig), exactly when a served role declares an
- * attested context, or none (UnattestedConfig), exactly when none does: where the logins' types do not say, either.
+ * httpHandler's config, one of two variants: one that attests each request (AttestingConfig), exactly when a served
+ * role declares an attested context, or one that attests nothing (UnattestedConfig), exactly when none does; where the
+ * logins' types do not say, either.
  */
-export type HttpConfig<Ls extends ReadonlyArray<AnyLogin>> = {
-	readonly logins: { readonly [K in keyof Ls]: ServedLogin<Ls[K], "transaction"> }
-	readonly heartbeatMs: number
-} & (unknown extends ReadsAttested<RolesOf<Ls[number]>>
-	? AttestingConfig<Ls> | UnattestedConfig
-	: ReadsAttested<RolesOf<Ls[number]>> extends true
-		? AttestingConfig<Ls>
-		: UnattestedConfig)
+export type HttpConfig<Ls extends ReadonlyArray<AnyLogin>> =
+	unknown extends ReadsAttested<RolesOf<Ls[number]>>
+		? AttestingConfig<Ls> | UnattestedConfig<Ls>
+		: ReadsAttested<RolesOf<Ls[number]>> extends true
+			? AttestingConfig<Ls>
+			: UnattestedConfig<Ls>
 
 /** A setting of httpHandler's config no handler can use, `fault` the setting and the rule it breaks (SettingFault). */
 export class HttpSettingRefused extends Data.TaggedError("HttpSettingRefused")<{
@@ -177,7 +179,7 @@ const readConfig = <Ls extends ReadonlyArray<AnyLogin>>(
 		if (typeof heartbeatMs !== "number" || !timerDelay(heartbeatMs)) {
 			return Result.fail(faultAt(httpConfig, "heartbeatMs", timerRule))
 		}
-		const attest: unknown = config.attest
+		const attest: unknown = "attest" in config ? config.attest : undefined
 		if (attest !== undefined && typeof attest !== "function") {
 			return Result.fail(faultAt(httpConfig, "attest", { kind: "function" }))
 		}
