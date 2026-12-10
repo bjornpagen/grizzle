@@ -125,7 +125,7 @@ export const deliverPage = Effect.fn("deliverPage")(
 			Effect.mapError((reason) => new ReadFailure({ reason }))
 		)
 		const statements = sentStatements(runtime)
-		if (pages.artifact.requests[call.variant].delivery.kind !== "concat") {
+		if (pages.artifact.requests[call.variant].delivery.kind !== "rows") {
 			throw new GateSetupError({
 				what: `the ${call.variant} window delivers heading groups, not one rows part`
 			})

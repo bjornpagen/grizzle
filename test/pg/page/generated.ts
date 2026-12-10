@@ -1032,9 +1032,7 @@ const windowReader = (
 			const sent = partRuns(program.run.parts, raw)
 			const delivery = program.delivery
 			const groups =
-				delivery.kind === "concat"
-					? delivery.groups
-					: Arr.map(delivery.order.groups, (g) => g.group)
+				delivery.kind === "rows" ? [delivery.rows] : Arr.map(delivery.order.groups, (g) => g.group)
 			/** The record of the rows statement that delivered a row, by its heading group. */
 			const recordOf = (row: DeliveredRow) =>
 				defined(groups[row.group], "a delivered row's heading group").record

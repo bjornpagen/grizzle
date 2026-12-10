@@ -22,6 +22,7 @@ import type {
 import {
 	columnPosition,
 	compareFacts,
+	defect,
 	defined,
 	rowCell,
 	scalarCodec
@@ -56,11 +57,11 @@ export interface RowsStatement {
 }
 
 /**
- * What a request delivers: the Rows of its delivered statements, a rows delivery's one statement concatenated, or its
+ * What a request delivers: the Rows of its delivered statements, a rows delivery's one statement, or its
  * heading groups merged on the fetch order, each group with its reading of a row's key under it.
  */
 export type PageDelivery =
-	| { readonly kind: "concat"; readonly groups: Arr.NonEmptyReadonlyArray<RowsStatement> }
+	| { readonly kind: "rows"; readonly rows: RowsStatement }
 	| { readonly kind: "groups"; readonly order: GroupOrder<RowsStatement> }
 
 /**
@@ -159,8 +160,9 @@ const rowsStatement = (
 }
 
 /**
- * What a request delivers (PageDelivery), from its delivered records in flight order: a rows delivery's concatenated, or
- * its heading groups merged on its fetch order, under `heading`, the union's heading every group carries.
+ * What a request delivers (PageDelivery), from its delivered records in flight order: a rows delivery's one rows part
+ * (the engine's PageRequestDelivery `rows`, lower/shapes/page/compile.ts), or its heading groups merged on its fetch
+ * order, under `heading`, the union's heading every group carries.
  */
 const pageDelivery = (
 	delivery: ServedPageRequest["delivery"],
@@ -171,7 +173,7 @@ const pageDelivery = (
 ): PageDelivery => {
 	const rows = Arr.map(delivered, (record) => rowsStatement(record, comparators))
 	return delivery.kind === "rows"
-		? { kind: "concat", groups: rows }
+		? { kind: "rows", rows: onlyRows(rows) }
 		: {
 				kind: "groups",
 				order: groupOrder(
@@ -184,10 +186,22 @@ const pageDelivery = (
 			}
 }
 
+/**
+ * The one rows part a rows delivery delivers: the engine compiles a rows delivery of exactly one rows part, so a
+ * request delivering more is a defect of the compiler.
+ */
+const onlyRows = (rows: Arr.NonEmptyReadonlyArray<RowsStatement>): RowsStatement => {
+	const [only, ...more] = rows
+	if (more.length > 0) {
+		defect("a page request's rows delivery delivers one rows part")
+	}
+	return only
+}
+
 /** The layouts of the Rows a request delivers: its rows statement's, or each heading group's, in group order. */
 const deliveredLayouts = (delivery: PageDelivery): Arr.NonEmptyReadonlyArray<Layout> =>
-	delivery.kind === "concat"
-		? Arr.map(delivery.groups, (rows) => rows.record.layout)
+	delivery.kind === "rows"
+		? [delivery.rows.record.layout]
 		: Arr.map(delivery.order.groups, (g) => g.group.record.layout)
 
 interface ArtifactParts {

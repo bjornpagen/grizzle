@@ -80,11 +80,6 @@ export type PageCall =
 	  }
 	| { readonly variant: "at"; readonly size: number; readonly position: number }
 
-/** A delivered row of a window: the Row the query's decoder reads, its row's cells with its attachments' child Rows. */
-interface DeliveredEdge {
-	readonly row: Row
-}
-
 /** The binding of a plain window's page placeholder, its size fill: the window's size. */
 const sizeBinding =
 	(size: number): ((fill: SizeFill) => ParamText) =>
@@ -190,22 +185,23 @@ const boundTo = <V extends PageVariant>(
 }
 
 /**
- * A row a rows statement delivered, a candidate row of the window: its statement, its heading group, its cells and its
- * comparison tuple.
+ * A row a rows statement delivered, a candidate row of the window: its statement, its cells and its comparison tuple.
  */
 interface Candidate {
 	readonly statement: RowsStatement
-	readonly group: number
 	readonly cells: ReadonlyArray<Cell>
 	readonly tuple: ComparisonTuple
 }
 
-/** The server's answer contradicting what statement `index` is proved to deliver, by `what`, after the read committed. */
-const contradicted = (index: number, what: string): UnreadableAnswer =>
-	new UnreadableAnswer({ index, what, fate: "committed" })
+/**
+ * The server's answer contradicting what the window's one statement, the flight's first, is proved to deliver, by
+ * `what`, after the read committed.
+ */
+const contradicted = (what: string): UnreadableAnswer =>
+	new UnreadableAnswer({ index: 0, what, fate: "committed" })
 
 /**
- * The candidates of each group a delivery fetches, a rows delivery's statements and a union's heading groups alike, each
+ * The candidates of each group a delivery fetches, a rows delivery's one statement and a union's heading groups alike, each
  * held to what its statement is proved to deliver before any is concatenated or merged: at most `limit` rows, the
  * size its LIMIT binds, strictly increasing in the fetch order `fetch` (inOrder). The rows are the server's answer, so a
  * group answering more than its LIMIT, or out of its order, is UnreadableAnswer at the window's statement.
@@ -217,10 +213,10 @@ const groupCandidates = (
 	fetch: RunProgram["fetch"]
 ): Result.Result<ReadonlyArray<ReadonlyArray<Candidate>>, UnreadableAnswer> => {
 	const out: Array<ReadonlyArray<Candidate>> = []
-	for (const [group, rows] of statements.entries()) {
-		const candidates = candidatesOf(rows, group, sent)
+	for (const rows of statements) {
+		const candidates = candidatesOf(rows, sent)
 		if (candidates.length > limit) {
-			return Result.fail(contradicted(0, "more rows than its LIMIT binds"))
+			return Result.fail(contradicted("more rows than its LIMIT binds"))
 		}
 		const held = inOrder(candidates, fetch)
 		if (Result.isFailure(held)) {
@@ -232,7 +228,7 @@ const groupCandidates = (
 }
 
 /**
- * The candidates in fetch order (groupCandidates): a rows delivery's statements' concatenated, or the heading groups
+ * The candidates in fetch order (groupCandidates): a rows delivery's one statement's, or the heading groups
  * merged on the fetch order and cut to `limit`; the sequence itself strictly increasing in the fetch order (inOrder).
  */
 const fetchOrder = (
@@ -241,24 +237,21 @@ const fetchOrder = (
 	limit: number,
 	fetch: RunProgram["fetch"]
 ): Result.Result<ReadonlyArray<Candidate>, UnreadableAnswer> => {
-	const statements = deliveredStatements(delivery)
-	return Result.flatMap(groupCandidates(statements, sent, limit, fetch), (groups) => {
-		switch (delivery.kind) {
-			case "concat":
-				return inOrder(Arr.flatten(groups), fetch)
-			case "groups":
-				return inOrder(mergedCandidates(delivery.order, groups, limit), fetch)
-		}
-	})
-}
-
-/** The rows statements a delivery's candidates come from, in its groups' order. */
-const deliveredStatements = (delivery: PageDelivery): ReadonlyArray<RowsStatement> => {
 	switch (delivery.kind) {
-		case "concat":
-			return delivery.groups
+		case "rows":
+			return Result.map(groupCandidates([delivery.rows], sent, limit, fetch), (groups) =>
+				Arr.flatten(groups)
+			)
 		case "groups":
-			return Arr.map(delivery.order.groups, (g) => g.group)
+			return Result.flatMap(
+				groupCandidates(
+					Arr.map(delivery.order.groups, (g) => g.group),
+					sent,
+					limit,
+					fetch
+				),
+				(groups) => inOrder(mergedCandidates(delivery.order, groups, limit), fetch)
+			)
 	}
 }
 
@@ -273,7 +266,7 @@ const inOrder = (
 ): Result.Result<ReadonlyArray<Candidate>, UnreadableAnswer> =>
 	outOfOrder(candidates, fetch) === undefined
 		? Result.succeed(candidates)
-		: Result.fail(contradicted(0, "a window's rows out of its fetch order"))
+		: Result.fail(contradicted("a window's rows out of its fetch order"))
 
 /** The first candidate whose comparison tuple does not strictly follow the one before it in the fetch order. */
 const outOfOrder = (
@@ -299,29 +292,51 @@ const windowEdges = (
 	program: RunProgram,
 	sent: SentRuns,
 	size: number
-): Result.Result<ReadonlyArray<DeliveredEdge>, UnreadableAnswer> =>
-	Result.flatMap(fetchOrder(program.delivery, sent, size, program.fetch), (candidates) => {
-		const statements = deliveredStatements(program.delivery)
-		/** Each candidate as a row at its fetch position, its rows statement's rows read as Rows together. */
-		const placed: Array<{ readonly at: number; readonly edge: DeliveredEdge }> = []
-		for (const [group, rows] of statements.entries()) {
-			const mine = candidates.flatMap((c, at) => (c.statement === rows ? [{ c, at }] : []))
-			const read = recordRowsOf(
-				rows.record,
+): Result.Result<ReadonlyArray<Row>, UnreadableAnswer> =>
+	Result.flatMap(fetchOrder(program.delivery, sent, size, program.fetch), (candidates) =>
+		Result.map(fetchedRows(program.delivery, sent, candidates), (fetched) =>
+			program.program.direction === "backward" ? fetched.toReversed() : fetched
+		)
+	)
+
+/**
+ * The Rows of `candidates`, in fetch order: a rows delivery's its one statement's rows read as Rows together; a union's
+ * each heading group's read as Rows together (reader/execution.ts recordRowsOf), each at its fetch position.
+ */
+const fetchedRows = (
+	delivery: PageDelivery,
+	sent: SentRuns,
+	candidates: ReadonlyArray<Candidate>
+): Result.Result<ReadonlyArray<Row>, UnreadableAnswer> => {
+	switch (delivery.kind) {
+		case "rows":
+			return recordRowsOf(
+				delivery.rows.record,
 				sent,
-				Arr.map(mine, ({ c }) => c.cells),
-				group
+				Arr.map(candidates, (c) => c.cells),
+				0
 			)
-			if (Result.isFailure(read)) {
-				return Result.fail(read.failure)
+		case "groups": {
+			const placed: Array<{ readonly at: number; readonly row: Row }> = []
+			for (const [group, { group: rows }] of delivery.order.groups.entries()) {
+				const mine = candidates.flatMap((c, at) => (c.statement === rows ? [{ c, at }] : []))
+				const read = recordRowsOf(
+					rows.record,
+					sent,
+					Arr.map(mine, ({ c }) => c.cells),
+					group
+				)
+				if (Result.isFailure(read)) {
+					return Result.fail(read.failure)
+				}
+				for (const [{ at }, row] of Arr.zip(mine, read.success)) {
+					placed.push({ at, row })
+				}
 			}
-			for (const [{ at }, row] of Arr.zip(mine, read.success)) {
-				placed.push({ at, edge: { row } })
-			}
+			return Result.succeed(placed.toSorted((a, b) => a.at - b.at).map((p) => p.row))
 		}
-		const fetched = placed.toSorted((a, b) => a.at - b.at).map((p): DeliveredEdge => p.edge)
-		return Result.succeed(program.program.direction === "backward" ? fetched.toReversed() : fetched)
-	})
+	}
+}
 
 /**
  * A window's intake for one call (reader/run.ts ReadIntake): every row of its statement taken as it arrives, and its
@@ -340,22 +355,17 @@ export const windowIntake = (
 		},
 		end: () =>
 			Result.map(windowEdges(program, partRuns(program.run.parts, rows), size), (edges) => {
-				for (const edge of edges) {
-					emit(edge.row)
+				for (const row of edges) {
+					emit(row)
 				}
 			})
 	}
 }
 
-/** The candidates of `rows`, heading group `group`, in a flight whose statement answered `sent`. */
-const candidatesOf = (
-	rows: RowsStatement,
-	group: number,
-	sent: SentRuns
-): ReadonlyArray<Candidate> =>
+/** The candidates of `rows`, in a flight whose statement answered `sent`. */
+const candidatesOf = (rows: RowsStatement, sent: SentRuns): ReadonlyArray<Candidate> =>
 	runOf(rows.record, sent).map((row): Candidate => ({
 		statement: rows,
-		group,
 		cells: row,
 		tuple: rows.tuple(row)
 	}))

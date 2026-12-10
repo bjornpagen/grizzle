@@ -1500,7 +1500,7 @@ const runWindow = (
 		const program = runtime.artifact.requests[call.variant]
 		const delivery = program.delivery
 		const groups =
-			delivery.kind === "concat" ? delivery.groups : Arr.map(delivery.order.groups, (g) => g.group)
+			delivery.kind === "rows" ? [delivery.rows] : Arr.map(delivery.order.groups, (g) => g.group)
 		const comparators = Arr.map(runtime.page.comparators, (cmp) => ({
 			field: cmp.field,
 			value: scalarReader(cmp.type, codes)
