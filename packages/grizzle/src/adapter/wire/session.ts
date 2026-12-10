@@ -101,7 +101,6 @@ import {
 import * as Arr from "effect/Array"
 import * as Brand from "effect/Brand"
 import * as Cause from "effect/Cause"
-import type * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
@@ -113,6 +112,7 @@ import * as Rec from "effect/Record"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
+import type { Runner } from "#adapter/services.ts"
 import {
 	flightMaxBytes,
 	messageMaxBytes,
@@ -607,8 +607,8 @@ export const attemptFailed = (
 		: Effect.fail(connectRefusalOf(spec, handshakes, error))
 
 /**
- * The services a client's password Effect runs under: `current`, else its pool's or its caller's (`own`). A pool's are
- * its layer's own (services.ts ownServices), the trace its layer was built in left behind; a lone session's are its
+ * The services a client's password Effect runs under, each a Runner: `current`, else its pool's or its caller's (`own`). A pool's are
+ * its layer's own (services.ts ownServices, its runPromise), the trace its layer was built in left behind; a lone session's are its
  * caller's, for whom it connects.
  *
  * A pool's: a client is constructed synchronously inside the call that needs it (pg's Pool constructs and connects one
@@ -618,8 +618,8 @@ export const attemptFailed = (
  * hold its Scope, which keeps its Exit, so no connected client keeps a lease's.
  */
 export interface AttemptServices {
-	current: Context.Context<never>
-	readonly own: Context.Context<never>
+	current: Runner
+	readonly own: Runner
 }
 
 /**
@@ -671,7 +671,7 @@ const networkPassword = (
 ): (() => Promise<string>) => {
 	const secret = Effect.suspend(() => configured(role))
 	return () =>
-		Effect.runPromiseWith(services.current)(
+		services.current(
 			secret.pipe(
 				Effect.map(Redacted.value),
 				Effect.sandbox,
@@ -1616,7 +1616,8 @@ const connectOne = <A>(
 > =>
 	Effect.uninterruptibleMask((restore) =>
 		Effect.gen(function* () {
-			const services = yield* Effect.context()
+			const context = yield* Effect.context()
+			const services: Runner = context.pipe(Effect.runPromiseWith)
 			const sockets: Array<PgSocket> = []
 			const sessions: Array<Session> = []
 			const handshakes: Handshakes = new WeakSet()

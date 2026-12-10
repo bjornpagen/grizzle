@@ -562,7 +562,8 @@ export const aBearerConnectionsPasswordFunctionThatPgHoldsRefusesAndNeverYieldsI
 						database,
 						roleSpace: { kind: "stems" }
 					}
-					const services = yield* Effect.context()
+					const context = yield* Effect.context()
+					const services = context.pipe(Effect.runPromiseWith)
 					const sockets: Array<PgSocket> = []
 					const Client = sessionClient(
 						{

@@ -51,7 +51,7 @@
  * unseen, as it would by any clock of the process.
  */
 import { Array as Arr, Clock, Deferred, Effect, Exit, Option, Result } from "effect"
-import type { Context, Scope } from "effect"
+import type { Scope } from "effect"
 import {
 	type AcquireRefusal,
 	ConnectionClosed,
@@ -59,7 +59,7 @@ import {
 	NoCancelKey,
 	type ServerError
 } from "#adapter/errors/failures.ts"
-import { ownServices } from "#adapter/services.ts"
+import { ownServices, type Runner } from "#adapter/services.ts"
 import type { PgClient, PgPool, PgPoolClient, PgSocket, PoolAnswer } from "#adapter/types/driver.ts"
 import type { PoolBounds } from "#adapter/types/layer.ts"
 import {
@@ -200,7 +200,7 @@ type AskState =
 interface Ask {
 	state: AskState
 	/** The services of the lease the ask is for, under which its connection attempt's password runs. */
-	readonly services: Context.Context<never>
+	readonly services: Runner
 	/** Done with what the ask came to, once it is connected or refused. */
 	readonly settled: Deferred.Deferred<Settled>
 }
@@ -362,7 +362,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			controls: config.session
 		}
 		const own = yield* ownServices()
-		const attemptServices: AttemptServices = { current: own, own }
+		const attemptServices: AttemptServices = { current: own.runPromise, own: own.runPromise }
 		/**
 		 * The session of each client pg's Pool connected, made when its client is ready, before anyone holds the
 		 * client, and kept beside it; a client with none had no BackendKeyData, and an ended session goes with its
@@ -448,7 +448,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			const started = Result.try(() => {
 				native.connect(answerAttempt(spec, handshakes, attempt, owner))
 			})
-			attemptServices.current = own
+			attemptServices.current = own.runPromise
 			if (Result.isSuccess(started)) {
 				return true
 			}
@@ -484,7 +484,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 		}
 
 		/** A new ask for the lease whose services are `services`: given a free permit and pg asked at once, or queued. */
-		const newAsk = (services: Context.Context<never>): Ask => {
+		const newAsk = (services: Runner): Ask => {
 			const made: Ask = {
 				state: { _tag: "queued" },
 				services,
@@ -611,7 +611,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 						return yield* new LayerReleased()
 					}
 					const context = yield* Effect.context()
-					const asked = newAsk(context)
+					const asked = newAsk(context.pipe(Effect.runPromiseWith))
 					const waited = yield* Effect.exit(restore(Deferred.await(asked.settled)))
 					if (Exit.isFailure(waited)) {
 						withdraw(asked)

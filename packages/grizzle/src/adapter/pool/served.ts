@@ -210,16 +210,20 @@ export const readServedRole = <R, C extends ServedClock>(
 	)
 }
 
+/** A read of the sessions of a login's layer from a context of layers, by the layer's key (sessionsKey). */
+export type SessionsLookup = (
+	key: Context.Key<never, ServedSessions>
+) => Option.Option<ServedSessions>
+
 /**
- * The role `names` names, among the layers `context` holds, as its login's layer loaded it (see the header): a login
- * whose layer `context` does not hold, or whose layer holds no role of the name, is RoleOutsideLayers.
+ * The role `names` names, among the layers `lookup` reads, as its login's layer loaded it (see the header): a login
+ * whose layer `lookup` does not read, or whose layer holds no role of the name, is RoleOutsideLayers.
  */
-export const heldRole = <S>(
-	context: Context.Context<S>,
+export const heldRole = (
+	lookup: SessionsLookup,
 	names: RoleNames
 ): Result.Result<HeldRole, RoleOutsideLayers> =>
-	context.pipe(
-		Context.getOption(sessionsKey<S>(names.base, names.login, names.clock)),
+	lookup(sessionsKey<never>(names.base, names.login, names.clock)).pipe(
 		Option.flatMap((sessions) =>
 			Option.map(
 				Arr.findFirst(sessions.roles, (r) => r.role.name === names.role),
@@ -237,7 +241,7 @@ export const servedSessions = <R, C extends ServedClock>(
 	address: RoleAddress<R, C>
 ): Effect.Effect<HeldRole, OpenError, DbLayerService<R, C>> =>
 	Effect.flatMap(Effect.context<DbLayerService<R, C>>(), (context) =>
-		heldRole(context, address).pipe(
+		heldRole((key) => Context.getOption(context, key), address).pipe(
 			Result.mapError((reason) => new OpenError({ reason })),
 			Effect.fromResult
 		)

@@ -142,14 +142,15 @@ export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsTraceLeftBehind
 			{
 				file: "packages/grizzle/src/adapter/live/subscriptions.ts",
 				original:
-					"\t\t\t\tEffect.updateContext((_: Context.Context<never>): Context.Context<never> => services),\n\t\t\t\tEffect.forkIn(scope),",
-				replacement: "\t\t\t\tEffect.forkIn(scope),",
+					"\t\t\treturn run(generation).pipe(services.run, Effect.forkIn(scope), Effect.as(generation))",
+				replacement:
+					"\t\t\treturn run(generation).pipe(Effect.forkIn(scope), Effect.as(generation))",
 				why: "The source is forked under the context of the watch whose registering opened it, as subscriptions.ts did: it opens under that watch's Caller and trace, and every later watch's source is traced under the first watch's request."
 			},
 			{
 				file: "packages/grizzle/src/adapter/services.ts",
-				original: "> => Effect.map(Effect.context<R>(), Context.omit(Tracer.ParentSpan))",
-				replacement: "> => Effect.context<R>()",
+				original: "\t\tcontext.pipe(Context.omit(Tracer.ParentSpan), ownServicesOf)",
+				replacement: "\t\tcontext.pipe(ownServicesOf)",
 				why: "A layer's own services keep the trace it was built in: the source opens under the build's trace, which ended with the build."
 			}
 		]

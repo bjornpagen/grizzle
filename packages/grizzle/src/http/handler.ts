@@ -1,14 +1,4 @@
-import {
-	Array as Arr,
-	type Context,
-	Data,
-	Deferred,
-	Effect,
-	Exit,
-	Option,
-	Result,
-	Stream
-} from "effect"
+import { Array as Arr, Data, Deferred, Effect, Exit, Option, Result, Stream } from "effect"
 import { faultAt, timerDelay, timerRule } from "#adapter/connection/config.ts"
 import { transactionDbClock } from "#adapter/db/context.ts"
 import { memberCalls, type ServedCalls } from "#adapter/db/handles.ts"
@@ -22,7 +12,12 @@ import {
 	settingFaultText
 } from "#adapter/errors/failures.ts"
 import { doorRefusal, inputUnparsed, openCallError } from "#adapter/live/call-error.ts"
-import { type HeldRole, heldRole, readServedLogin } from "#adapter/pool/served.ts"
+import {
+	type HeldRole,
+	heldRole,
+	readServedLogin,
+	type SessionsLookup
+} from "#adapter/pool/served.ts"
 import type { LoadedMember, LoadedRole } from "#adapter/served/load.ts"
 import type { ServedLoginRead } from "#adapter/served/served.ts"
 import { ownServices } from "#adapter/services.ts"
@@ -249,19 +244,19 @@ type LoadedServedRole = Omit<ServedRole, "attesting">
 type ServedRoute = RouteOf<ServedRole>
 
 /**
- * The roles of a login as its layer among `context`'s loaded them, by the names its served file gives them, each
+ * The roles of a login as its layer among the layers `lookup` reads loaded them, by the names its served file gives them, each
  * member with its slots' encoders built from its wire: a role of a login whose layer the context does not hold is
  * refused as RoleOutsideLayers.
  */
-const servedRoles = <S>(
-	context: Context.Context<S>,
+const servedRoles = (
+	lookup: SessionsLookup,
 	login: ServedLoginRead
 ): Result.Result<ReadonlyArray<LoadedServedRole>, HttpConfigRefused> =>
 	Result.mapError(
 		Result.all(
 			Arr.map(login.file.roles, (role) =>
 				Result.map(
-					heldRole(context, {
+					heldRole(lookup, {
 						base: login.base,
 						login: login.name,
 						role: role.name,
@@ -606,7 +601,7 @@ export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLog
 		const loaded = yield* Effect.fromResult(
 			Result.all(
 				Arr.map(read.logins, (login) =>
-					Result.map(servedRoles(context, login), (roles) => ({ login: login.name, roles }))
+					Result.map(servedRoles(context.lookup, login), (roles) => ({ login: login.name, roles }))
 				)
 			)
 		)
@@ -621,9 +616,8 @@ export const httpAnswers = <const Ls extends readonly [AnyLogin, ...Array<AnyLog
 			const progress = answerProgress()
 			return {
 				response: new Response(
-					Stream.toReadableStreamWith(
+					context.readableStream(
 						sseStream(progress.writing(answerEvents(table, request, progress)), read.heartbeatMs),
-						context,
 						{ signal: request.signal }
 					),
 					{ status: 200, headers: sseHeaders }

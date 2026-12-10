@@ -1,14 +1,4 @@
-import {
-	Clock,
-	type Context,
-	Deferred,
-	Duration,
-	Effect,
-	Option,
-	Result,
-	type Scope,
-	Stream
-} from "effect"
+import { Clock, Deferred, Duration, Effect, Option, Result, type Scope, Stream } from "effect"
 import type { Expiry } from "#adapter/db/claims.ts"
 import type { ServerError } from "#adapter/errors/failures.ts"
 import { sourceCallError, watchEnded } from "#adapter/live/call-error.ts"
@@ -617,11 +607,7 @@ export const makeSubscriptions = (
 				ended: Deferred.makeUnsafe()
 			}
 			registry.state = { kind: "active", generation }
-			return run(generation).pipe(
-				Effect.updateContext((_: Context.Context<never>): Context.Context<never> => services),
-				Effect.forkIn(scope),
-				Effect.as(generation)
-			)
+			return run(generation).pipe(services.run, Effect.forkIn(scope), Effect.as(generation))
 		})
 
 		/**
