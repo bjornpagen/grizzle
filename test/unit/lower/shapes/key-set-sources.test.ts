@@ -86,9 +86,8 @@ export const aKeySetDeduplicatesExactlyWhereItsRowsMayRepeatAKey = property.exha
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keyed.ts",
-				original:
-					"\t\t\tpending.size === 0 ? { just: joinJustifications(justs), key: columns } : undefined\n",
-				replacement: "\t\t\tundefined\n",
+				original: "\t\treturn pending.size === 0\n",
+				replacement: "\t\treturn false\n",
 				why: "A key set a node is computed at proves nothing of its source: the accounts a person holds, one holding per account, are deduplicated."
 			},
 			{
@@ -100,7 +99,7 @@ export const aKeySetDeduplicatesExactlyWhereItsRowsMayRepeatAKey = property.exha
 			},
 			{
 				file: "packages/engine/src/lower/shapes/index.ts",
-				original: "drivenSemiJoin(cx, env, node, on, rowKeysOf(facts, cx, node.right, undefined))",
+				original: 'drivenSemiJoin(cx, env, node, on, rowKeysOf(facts, cx, node.right, "unfixed"))',
 				replacement: 'drivenSemiJoin(cx, env, node, on, () => ({ kind: "unproved" }))',
 				why: "A driven semi-join's keys prove nothing of its right side: the region's accounts, keyed by id, are deduplicated before the fold or the transactions are read at them."
 			}

@@ -5,7 +5,6 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
-	type Identification,
 	type Justification,
 	joinJustifications,
 	structural
@@ -743,9 +742,9 @@ export class KeyedLowering {
 				known.add(b.slot)
 			}
 		}
-		const within: Identification | undefined =
-			pending.size === 0 ? { just: joinJustifications(justs), key: columns } : undefined
-		return keySetOf(columns, within, atStatement, undefined)
+		return pending.size === 0
+			? keySetOf(columns, { just: joinJustifications(justs), key: columns }, atStatement, "unfixed")
+			: unproved
 	}
 
 	/** An atom of `pending` whose row the `known` slots identify (#identifies), and on what; none where no atom's is. */

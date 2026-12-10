@@ -37,17 +37,17 @@ const ParentFixed = nominal<ParentFixedOf, ParentFixed>()
 /**
  * Whether the children of `attach` fix their parent key `parentKey`: its proof where every parent key column is one
  * the correlation equates with a child column, and none where the child reads a parent column the correlation does not
- * equate, which leaves one child under more than one parent key.
+ * equate ("unfixed"), which leaves one child under more than one parent key.
  */
 export const parentFixed = (
 	attach: NodeOf<"Attach">,
 	parentKey: Heading
-): ParentFixed | undefined => {
+): ParentFixed | "unfixed" => {
 	const correlated: Array<FieldName> = []
 	for (const k of parentKey) {
 		const pair = attach.correlation.find((c) => c.parent === k.name)
 		if (pair === undefined) {
-			return undefined
+			return "unfixed"
 		}
 		correlated.push(pair.child)
 	}
@@ -116,20 +116,17 @@ export const keySetCore = (
  */
 export const keySetOf = (
 	columns: KeySet,
-	within: Identification | undefined,
+	within: Identification,
 	outer: OuterRefs,
-	fixed: ParentFixed | undefined
+	fixed: ParentFixed | "unfixed"
 ): KeySetProof => {
-	if (within === undefined) {
-		return unproved
-	}
 	if (outer.size === 0) {
 		return {
 			kind: "proved",
 			key: DeliveredKey({ columns, within, across: { kind: "evaluatedOnce" } })
 		}
 	}
-	if (fixed?.correlated.every((c) => columns.includes(c)) === true) {
+	if (fixed !== "unfixed" && fixed.correlated.every((c) => columns.includes(c))) {
 		return {
 			kind: "proved",
 			key: DeliveredKey({ columns, within, across: { kind: "parentFixed", fixed } })

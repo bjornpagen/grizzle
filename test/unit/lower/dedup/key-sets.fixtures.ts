@@ -20,7 +20,12 @@ import {
 	LowerContext
 } from "#compiler/lower/conservative/context.ts"
 import { dispatchNode } from "#compiler/lower/conservative/dispatch.ts"
-import { keySetOf, type KeySetProof, parentFixed } from "#compiler/lower/conservative/keys.ts"
+import {
+	keySetOf,
+	type KeySetProof,
+	parentFixed,
+	unproved
+} from "#compiler/lower/conservative/keys.ts"
 import type { ConservativeParamSlot } from "#compiler/lower/conservative/types.ts"
 import {
 	lowerOptimized,
@@ -146,15 +151,21 @@ export const judge = (j: Judged, note: (feature: KeySetFeature) => void): number
 		const parent = site.parent
 		if (parent.kind === "rows") {
 			const node = rowsOrigin(dag, parent.role)
-			return keySetOf(site.demand, facts.keyedBy(node, site.demand), cx.freeRefs(node), undefined)
+			const within = facts.keyedBy(node, site.demand)
+			return within === undefined
+				? unproved
+				: keySetOf(site.demand, within, cx.freeRefs(node), "unfixed")
 		}
 		const node = parent.attach.child
-		return keySetOf(
-			site.demand,
-			facts.keyedBy(node, site.demand),
-			cx.freeRefs(node),
-			parentFixed(parent.attach, keyColumns(parent.part.role))
-		)
+		const within = facts.keyedBy(node, site.demand)
+		return within === undefined
+			? unproved
+			: keySetOf(
+					site.demand,
+					within,
+					cx.freeRefs(node),
+					parentFixed(parent.attach, keyColumns(parent.part.role))
+				)
 	}
 	const sites = keySetSites(j.program)
 	for (const site of sites) {

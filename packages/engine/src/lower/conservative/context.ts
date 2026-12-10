@@ -15,6 +15,7 @@ import type { ProseTag } from "#compiler/core/errors.ts"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import type { NodeId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import { Lazy } from "#compiler/core/lazy.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { TextsMap } from "#compiler/core/text.ts"
@@ -891,19 +892,20 @@ interface Shared {
 	statement: StatementPlaceholders
 	/**
 	 * The host of the evaluations the statement holds once each in its own WITH (call/index.ts statementEvaluations),
-	 * which the statement's builder states after it begins it, undefined where it states none.
+	 * which the statement's builder states after it begins it, `hostsNone` where it states none.
 	 */
-	evaluations: EvaluationLookup | undefined
+	evaluations: EvaluationLookup
 	readonly free: Map<RelNode, OuterRefs>
-	scopes: Fold<RelNode, NodeScope> | undefined
+	/** Each node's scope, a fold over the DAG made at its first read. */
+	readonly scopes: Lazy<Fold<RelNode, NodeScope>>
 	/** The templates its keys read (`templatesOf`). */
 	readonly templates: DagTemplates
 	/** The numbers its expressions' interning reads (expr/share.ts FieldNumbers). */
 	readonly fieldNumbers: FieldNumbers
 	/** The evaluation keys of the DAG's reads of fields of calls (call/keys.ts), made at the first key read. */
-	evaluationKeys: EvaluationKeys | undefined
+	readonly evaluationKeys: Lazy<EvaluationKeys>
 	/** What the lowering asks of the DAG about a node beside the node (dag-index.ts DagIndex), made at the first question. */
-	index: DagIndex | undefined
+	readonly index: Lazy<DagIndex>
 	/** How many nodes the builds of `index` visited, summed over every build. */
 	indexVisits: number
 }
@@ -918,8 +920,8 @@ interface Shared {
  * are in scope at the root's WITH, and nothing lowered inside the root binds them anew.
  */
 export interface ShareFrame {
-	/** The frame the root was lowered in, whose CTEs the queries of this one read too. */
-	readonly outer: ShareFrame | undefined
+	/** The frame the root was lowered in, whose CTEs the queries of this one read too, or "unframed". */
+	readonly outer: Frames
 	readonly shared: ReadonlySet<RelNode>
 	readonly cx: LowerContext
 	readonly env: Env
@@ -1008,15 +1010,21 @@ export interface HostedEvaluation {
 	readonly attributes: NonEmptyReadonlyArray<Expr>
 }
 
+/** The innermost share frame a query is lowered in (ShareFrame), or "unframed", outside every frame. */
+export type Frames = ShareFrame | "unframed"
+
 /**
  * What hosts the evaluations of the calls whose fields a scope's queries read: a host's evaluation of the call of the
  * read `read`, of evaluation key `key` (call/index.ts evaluationKey), undefined where it holds none, and the host
- * around it, which a read asks next.
+ * around it, which a read asks next, or "unhosted".
  */
 interface EvaluationHost {
-	readonly outer: EvaluationHost | undefined
+	readonly outer: Hosts
 	readonly evaluation: EvaluationLookup
 }
+
+/** The innermost host of the evaluations a scope's field reads read (EvaluationHost), or "unhosted" where none hosts one. */
+type Hosts = EvaluationHost | "unhosted"
 
 /**
  * A host's evaluation of the call a field read `read` reads, of evaluation key `key`, undefined where it holds none
@@ -1028,6 +1036,9 @@ export type EvaluationLookup = (
 	cx: LowerContext,
 	env: Env
 ) => HostedEvaluation | undefined
+
+/** A host that holds no evaluation: a statement that states none. */
+const hostsNone: EvaluationLookup = () => undefined
 
 /**
  * What the query being lowered is nested in: how many subquery expressions (EXISTS) enclose it, the feedback relations
@@ -1041,10 +1052,10 @@ interface Scope {
 	/** The feedback relation of each Recursive being lowered, by its label, the name its SelfRef holds. */
 	readonly feedback: ReadonlyMap<NodeId, Feedback>
 	readonly dispatch: NodeDispatch
-	/** The innermost share frame the query is lowered in, if its dispatch shares (dispatch.ts). */
-	readonly sharing: ShareFrame | undefined
-	/** The innermost host of the evaluations its field reads read, undefined where none hosts one. */
-	readonly evaluations: EvaluationHost | undefined
+	/** The innermost share frame the query is lowered in, where its dispatch shares (dispatch.ts). */
+	readonly sharing: Frames
+	/** The innermost host of the evaluations its field reads read. */
+	readonly evaluations: Hosts
 	/** How a call's evaluation's query is built (EvaluationHolding). */
 	readonly holding: EvaluationHolding
 	/** How a node placed as a source carries columns beside its heading (Carrying). */
@@ -1208,21 +1219,21 @@ export class LowerContext {
 		this.#shared = {
 			supply: new NameSupply(firstStart(options)),
 			statement: { kind: "query", params: new StatementParams<never>() },
-			evaluations: undefined,
+			evaluations: hostsNone,
 			free: new Map(),
-			scopes: undefined,
+			scopes: new Lazy(),
 			templates: templatesOf(options.subject),
 			fieldNumbers: new FieldNumbers(),
-			evaluationKeys: undefined,
-			index: undefined,
+			evaluationKeys: new Lazy(),
+			index: new Lazy(),
 			indexVisits: 0
 		}
 		this.#scope = {
 			sublinkDepth: 0,
 			feedback: new Map(),
 			dispatch,
-			sharing: undefined,
-			evaluations: undefined,
+			sharing: "unframed",
+			evaluations: "unhosted",
 			holding,
 			carrying,
 			once: noneOnce
@@ -1296,8 +1307,8 @@ export class LowerContext {
 			sublinkDepth: 0,
 			feedback: new Map(),
 			dispatch,
-			sharing: undefined,
-			evaluations: undefined,
+			sharing: "unframed",
+			evaluations: "unhosted",
 			holding: this.#scope.holding,
 			carrying: this.#scope.carrying,
 			once: this.#scope.once
@@ -1328,7 +1339,7 @@ export class LowerContext {
 	}
 
 	/** The innermost share frame the query being lowered is inside, undefined outside every frame. */
-	get sharing(): ShareFrame | undefined {
+	get sharing(): Frames {
 		return this.#scope.sharing
 	}
 
@@ -1368,11 +1379,9 @@ export class LowerContext {
 
 	/** The evaluation key of `read`, a read of a field of a call (call/keys.ts EvaluationKeys). */
 	evaluationKey(read: NodeOf<"Call">): string {
-		const keys =
-			this.#shared.evaluationKeys ??
-			new EvaluationKeys(this.dag, this.narrowing, this.#shared.templates)
-		this.#shared.evaluationKeys = keys
-		return keys.of(read)
+		return this.#shared.evaluationKeys
+			.read(() => new EvaluationKeys(this.dag, this.narrowing, this.#shared.templates))
+			.of(read)
 	}
 
 	/**
@@ -1380,14 +1389,11 @@ export class LowerContext {
 	 * question, and every later question of every scope and statement of the lowering read off it.
 	 */
 	get index(): DagIndex {
-		const made = this.#shared.index
-		if (made !== undefined) {
-			return made
-		}
-		const index = new DagIndex(this.dag)
-		this.#shared.index = index
-		this.#shared.indexVisits += index.visited
-		return index
+		return this.#shared.index.read(() => {
+			const index = new DagIndex(this.dag)
+			this.#shared.indexVisits += index.visited
+			return index
+		})
 	}
 
 	/** How many nodes the lowering's builds of its index (`index`) visited: the DAG's nodes once, whatever it asks. */
@@ -1400,13 +1406,13 @@ export class LowerContext {
 	 * it, undefined where none does, so the read evaluates the call itself.
 	 */
 	hostedEvaluation(read: NodeOf<"Call">, key: string, env: Env): HostedEvaluation | undefined {
-		for (let host = this.#scope.evaluations; host !== undefined; host = host.outer) {
+		for (let host = this.#scope.evaluations; host !== "unhosted"; host = host.outer) {
 			const hosted = host.evaluation(read, key, this, env)
 			if (hosted !== undefined) {
 				return hosted
 			}
 		}
-		return this.#shared.evaluations?.(read, key, this, env)
+		return this.#shared.evaluations(read, key, this, env)
 	}
 
 	/**
@@ -1431,7 +1437,7 @@ export class LowerContext {
 	beginStatementWith(start: NameSupplyStart, params: Placeholders): void {
 		this.#shared.supply = new NameSupply(start)
 		this.#shared.statement = { kind: "query", params }
-		this.#shared.evaluations = undefined
+		this.#shared.evaluations = hostsNone
 	}
 
 	/**
@@ -1441,7 +1447,7 @@ export class LowerContext {
 	beginWriteStatement(start: NameSupplyStart, params: WriteParams): void {
 		this.#shared.supply = new NameSupply(start)
 		this.#shared.statement = { kind: "write", params }
-		this.#shared.evaluations = undefined
+		this.#shared.evaluations = hostsNone
 	}
 
 	/**
@@ -1814,8 +1820,7 @@ export class LowerContext {
 	 * environment must bind wherever it is lowered.
 	 */
 	scopeOf(node: RelNode): NodeScope {
-		this.#shared.scopes ??= nodeScopes()
-		return this.#shared.scopes.of(node)
+		return this.#shared.scopes.read(nodeScopes).of(node)
 	}
 
 	/** The PostgreSQL type of a value of `t` (physicalTypeRef). */

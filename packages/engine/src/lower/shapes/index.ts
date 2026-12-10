@@ -60,7 +60,8 @@ import {
 	keySetOf,
 	type ParentFixed,
 	parentFixed,
-	type RowKeys
+	type RowKeys,
+	unproved
 } from "#compiler/lower/conservative/keys.ts"
 import { lowerMarkJoinAt } from "#compiler/lower/conservative/mark-join/index.ts"
 import { lowerSemiJoinAt } from "#compiler/lower/conservative/semi-join/index.ts"
@@ -681,9 +682,11 @@ const delivering =
  * attachment's child, where `fixed` proves the child fixes its parent key.
  */
 const rowKeysOf =
-	(facts: ShapeFacts, cx: LowerContext, node: RelNode, fixed: ParentFixed | undefined): RowKeys =>
-	(columns) =>
-		keySetOf(columns, facts.keyedBy(node, columns), cx.freeRefs(node), fixed)
+	(facts: ShapeFacts, cx: LowerContext, node: RelNode, fixed: ParentFixed | "unfixed"): RowKeys =>
+	(columns) => {
+		const within = facts.keyedBy(node, columns)
+		return within === undefined ? unproved : keySetOf(columns, within, cx.freeRefs(node), fixed)
+	}
 
 /**
  * A semi-join keeps its DISTINCT over a recursion's feedback, where it lowers as a join (semi-join/exists.ts); one its
@@ -696,7 +699,7 @@ const semiJoinShape = (facts: ShapeFacts): NodeLowerer<"SemiJoin"> => {
 		const on = semiJoinDriven(node)
 		return on === undefined
 			? test(node, cx, env)
-			: drivenSemiJoin(cx, env, node, on, rowKeysOf(facts, cx, node.right, undefined))
+			: drivenSemiJoin(cx, env, node, on, rowKeysOf(facts, cx, node.right, "unfixed"))
 	})
 	return (node, cx, env) =>
 		cx.readsFeedback(node.right)
@@ -1114,7 +1117,7 @@ export class OptimizedDelivery<
 		keyWidth: number,
 		childWidth: number,
 		origin: NameOrigin,
-		fixed: ParentFixed | undefined
+		fixed: ParentFixed | "unfixed"
 	): HeldPairs {
 		const held = this.#hold(query, keyWidth + childWidth, origin)
 		return {
@@ -1123,7 +1126,7 @@ export class OptimizedDelivery<
 				cteRead(this.cx.relationAlias(origin), {
 					name: held.name,
 					columns: held.columns.slice(keyWidth),
-					rows: fixed === undefined ? "operand" : "set"
+					rows: fixed === "unfixed" ? "operand" : "set"
 				})
 		}
 	}
@@ -1319,7 +1322,7 @@ export class OptimizedDelivery<
 				heading,
 				origin,
 				held.rows,
-				rowKeysOf(this.facts, this.cx, origin, undefined)
+				rowKeysOf(this.facts, this.cx, origin, "unfixed")
 			),
 			read: held.rows
 		}
@@ -1404,7 +1407,7 @@ export class OptimizedDelivery<
 			spec.heading,
 			spec.origin,
 			held.rows,
-			rowKeysOf(this.facts, this.cx, spec.origin, undefined)
+			rowKeysOf(this.facts, this.cx, spec.origin, "unfixed")
 		)
 		return {
 			statement,

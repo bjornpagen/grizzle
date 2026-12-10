@@ -97,8 +97,8 @@ export const aLoweringBuildsItsDagsIndexOnceVisitingEachNodeOnceHoweverManyNodes
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/context.ts",
-				original: "\t\tconst made = this.#shared.index\n",
-				replacement: "\t\tconst made: DagIndex | undefined = undefined\n",
+				original: "\t\treturn this.#shared.index.read(() => {\n",
+				replacement: "\t\treturn ((compute: () => DagIndex): DagIndex => compute())(() => {\n",
 				why: "Every question builds the index again, the walk of the whole DAG each take's question took before: a take asks two, whether its union is a root and who reads it, so the builds visit the DAG twice for each take, and the search fails."
 			}
 		]

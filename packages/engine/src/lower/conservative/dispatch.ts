@@ -15,6 +15,7 @@ import {
 	type LowerContext,
 	type Lowerers,
 	type NodeLowerer,
+	type Frames,
 	type ShareFrame,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
@@ -103,8 +104,8 @@ const loweredInputs = (node: RelNode): ReadonlyArray<RelNode> =>
 	node.kind === "Attach" ? [node.parent] : edgesOf(node)
 
 /** The innermost of `frame` and the frames around it that shares `node`. */
-const frameSharing = (frame: ShareFrame | undefined, node: RelNode): ShareFrame | undefined => {
-	for (let f = frame; f !== undefined; f = f.outer) {
+const frameSharing = (frame: Frames, node: RelNode): ShareFrame | undefined => {
+	for (let f = frame; f !== "unframed"; f = f.outer) {
 		if (f.shared.has(node)) {
 			return f
 		}
@@ -117,10 +118,6 @@ const noRecursions: ReadonlySet<NodeId> = new Set()
 /** How often a frame's lowering lowers a node it lowers at all: once, or more than once. */
 type Lowerings = "once" | "many"
 
-/** A node's lowerings once a consumer lowers it `more` again, from `known`, none when it was not lowered yet. */
-const plus = (known: Lowerings | undefined, more: Lowerings): Lowerings =>
-	known === undefined ? more : "many"
-
 /**
  * The nodes a frame rooted at `root`, inside `outer`, shares: those its lowering would lower more than once that its
  * root's WITH can hold.
@@ -131,11 +128,7 @@ const plus = (known: Lowerings | undefined, more: Lowerings): Lowerings =>
  * lowered once, when the root's WITH can hold it: it reads no column of a node inside the root, whose row is not in
  * scope at the root's WITH, and no feedback of a recursion around it, which only its recursive term may scan.
  */
-const sharedOf = (
-	cx: LowerContext,
-	root: RelNode,
-	outer: ShareFrame | undefined
-): ReadonlySet<RelNode> => {
+const sharedOf = (cx: LowerContext, root: RelNode, outer: Frames): ReadonlySet<RelNode> => {
 	const order = postorder([root], loweredInputs)
 	const inside = new Set(order.map((n) => n.id))
 	/** The recursions each node scans the feedback of and does not enclose, inputs first. */
@@ -173,7 +166,7 @@ const sharedOf = (
 		}
 		const times = shares ? "once" : counted
 		for (const input of loweredInputs(node)) {
-			lowered.set(input, plus(lowered.get(input), times))
+			lowered.set(input, lowered.has(input) ? "many" : times)
 		}
 	}
 	/**
@@ -212,14 +205,9 @@ const sharedOf = (
  * another is opened only where it shares a node, so a node lowered inside one with nothing to share is its plug-in's
  * query.
  */
-const framed = (
-	node: RelNode,
-	cx: LowerContext,
-	env: Env,
-	outer: ShareFrame | undefined
-): OperandSelect => {
+const framed = (node: RelNode, cx: LowerContext, env: Env, outer: Frames): OperandSelect => {
 	const shared = sharedOf(cx, node, outer)
-	if (outer !== undefined && shared.size === 0) {
+	if (outer !== "unframed" && shared.size === 0) {
 		return plugIn(node, cx, env)
 	}
 	const frame: ShareFrame = { outer, shared, cx, env, table: freshCtes() }
@@ -263,8 +251,8 @@ const sharedRead = (node: RelNode, cx: LowerContext, home: ShareFrame): OperandS
  */
 export const dispatchNode = (node: RelNode, cx: LowerContext, env: Env): OperandSelect => {
 	const frame = cx.sharing
-	if (frame === undefined) {
-		return framed(node, cx, env, undefined)
+	if (frame === "unframed") {
+		return framed(node, cx, env, "unframed")
 	}
 	const home = frameSharing(frame, node)
 	return home === undefined ? owned(node, cx, env, frame) : sharedRead(node, cx, home)
