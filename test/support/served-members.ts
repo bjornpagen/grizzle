@@ -1,7 +1,7 @@
 /**
  * The members a served file holds that its type does not declare (undeclaredMembers): each record the file holds, read
  * at its place in served/forms.ts ServedFile as the TypeScript checker resolves it over the engine's project
- * (test/support/record-shape.ts typeGraphOf), holds only members some type standing there declares. The writer writes
+ * (test/support/record-shape.ts typeGraphsOf), holds only members some type standing there declares. The writer writes
  * a record as it is given, every member it holds (served/json.ts ServedWriter), so an object wider than the type its
  * place declares, a LawField where a Heading's column stands, is written whole, its every other member in the file,
  * though no reader reads one; this finds each such member, by the type it stands in and its place.
@@ -20,10 +20,10 @@ import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as St
 import { trustedJson } from "#compiler/core/trusted.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
 import { repoRoot } from "#test/support/files.ts"
-import { type TypeGraph, typeGraphOf, type TypeNode } from "#test/support/record-shape.ts"
+import { type TypeGraph, typeGraphsOf, type TypeNode } from "#test/support/record-shape.ts"
 
-/** The served file's type graph, resolved once, when the module loads (typeGraphOf). */
-const servedGraph: TypeGraph = typeGraphOf(`${repoRoot}packages/engine`, "served")
+/** The served file's type graph, resolved once, when the module loads (typeGraphsOf). */
+const servedGraph: TypeGraph = typeGraphsOf(`${repoRoot}packages/engine`).served
 
 /**
  * The value of a literal type of its text, where it is a string (the checker prints one as its JSON text, which

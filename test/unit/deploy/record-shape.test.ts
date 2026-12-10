@@ -3,7 +3,7 @@
  * grizzle writes it from: a committed snapshot's two files as they lie (deploy/snapshot/types.ts SnapshotLayout), each
  * file's members, its record's and the derived runtime facts snapshot.json records beside it, a meta.json's meta (deploy/render/folder.ts
  * MigrationMeta), and a served file (served/forms.ts ServedFile), each
- * resolved by the TypeScript compiler's checker and minimized (test/support/record-shape.ts recordShapeOf). So a change
+ * resolved by the TypeScript compiler's checker and minimized (test/support/record-shape.ts recordShapesOf). So a change
  * of what a file holds fails this test until the constant states the new shape in the same change, and every file of
  * the old shape is refused by its format.
  *
@@ -15,25 +15,26 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { type FormattedFile, formattedFiles, recordShapes } from "#compiler/core/format.ts"
-import { repoRoot } from "#test/support/files.ts"
-import { recordShapeOf } from "#test/support/record-shape.ts"
+import { engineShapes } from "#test/support/record-shape.ts"
 
 /** The shape each file's format states is the shape of the type this grizzle writes it from. */
 export const theShapeEachFilesFormatStatesIsTheShapeOfTheTypeThisGrizzleWritesItFrom =
 	property.exhaust(
 		finite((source): FormattedFile => source.draw(element(formattedFiles))),
 		{
-			needs: {},
+			needs: { shapes: engineShapes },
 			situations: formattedFiles satisfies ReadonlyArray<Reached<FormattedFile>>,
-			check: (_, c: Case<FormattedFile>) => (file) =>
-				Effect.sync(() => {
-					c.note(file)
-					assert.equal(
-						recordShapeOf(`${repoRoot}packages/engine`, file),
-						recordShapes[file],
-						`core/format.ts recordShapes.${file} is the digest of the ${file} file's type as this grizzle declares it: a change of what the file holds states its new shape there`
-					)
-				}),
+			check:
+				({ shapes }, c: Case<FormattedFile>) =>
+				(file) =>
+					Effect.map(shapes, (read) => {
+						c.note(file)
+						assert.equal(
+							read[file],
+							recordShapes[file],
+							`core/format.ts recordShapes.${file} is the digest of the ${file} file's type as this grizzle declares it: a change of what the file holds states its new shape there`
+						)
+					}),
 			oracle: {
 				kind: "second-implementation",
 				name: "the TypeScript checker's resolution of each file's type over the engine's project (test/support/record-shape.ts)"

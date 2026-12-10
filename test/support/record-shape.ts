@@ -14,14 +14,17 @@
  * finite; the digest is that of the root's class and every class's label and edges, sorted. So any change of a member,
  * its type or its optionality anywhere the file reaches changes it, and nothing else does.
  *
- * The graph itself, each type by the checker's id for it (typeGraphOf), is what a served file's declared members are
+ * The graph itself, each type by the checker's id for it (typeGraphsOf), is what a served file's declared members are
  * read off (test/support/served-members.ts undeclaredMembers).
  */
 
-import { Array as Arr, Option, Order, String as Str } from "effect"
-import { API, SymbolFlags, type Type, TypeFlags } from "typescript/sync"
+import type { Need } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
+import { API, type Project, SymbolFlags, type Type, TypeFlags } from "typescript/sync"
 import type { FormattedFile } from "#compiler/core/format.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
+import { fixtureNeedBudget } from "#test/support/budgets.ts"
+import { repoRoot } from "#test/support/files.ts"
 
 /** A node of a file's type graph as its shape reads it: its label, whether its edges' order is its own, and its edges. */
 interface ShapeNode {
@@ -144,9 +147,11 @@ const digestOf = (text: string): string => sha256Hex(new TextEncoder().encode(te
 const sortedTexts = (texts: ReadonlyArray<string>): ReadonlyArray<string> =>
 	Arr.sort(texts, Order.String)
 
-/** The type graph of `file` as the engine at `engine` (its package directory) declares it (see the module's doc). */
-export const typeGraphOf = (engine: string, file: FormattedFile): TypeGraph => {
-	const { module, name } = rootOf[file]
+/**
+ * Each formatted file's type graph as the engine at `engine` (its package directory) declares it (see the module's
+ * doc), all read from one checker over the engine's project: the project is opened once, never once a file.
+ */
+export const typeGraphsOf = (engine: string): { readonly [F in FormattedFile]: TypeGraph } => {
 	const api = new API({ cwd: engine })
 	const project = api
 		.createSnapshot({ openProjects: [`${engine}/tsconfig.json`] })
@@ -154,6 +159,17 @@ export const typeGraphOf = (engine: string, file: FormattedFile): TypeGraph => {
 	if (project === undefined) {
 		throw new Error(`no project at ${engine}/tsconfig.json`)
 	}
+	const graphs = Rec.map(rootOf, (root) => typeGraphIn(project, engine, root))
+	api.close()
+	return graphs
+}
+
+/** The type graph of the type `name` the engine's module `module` exports, as `project`'s checker resolves it. */
+const typeGraphIn = (
+	project: Project,
+	engine: string,
+	{ module, name }: { readonly module: string; readonly name: string }
+): TypeGraph => {
 	const checker = project.checker
 	const source = project.program.getSourceFile(`${engine}/src/${module}`)
 	const moduleSymbol = source === undefined ? undefined : checker.getSymbolAtLocation(source)
@@ -238,7 +254,6 @@ export const typeGraphOf = (engine: string, file: FormattedFile): TypeGraph => {
 			nodes.set(type.id, nodeOf(type))
 		}
 	}
-	api.close()
 	return { root: root.id, nodes }
 }
 
@@ -288,12 +303,28 @@ const shapeNodeOf = (node: TypeNode): ShapeNode => {
 	}
 }
 
+/** Each formatted file's shape, by the file. */
+type RecordShapes = { readonly [F in FormattedFile]: string }
+
 /**
- * The shape of `file` as the engine at `engine` (its package directory) declares it: the digest of its type's graph,
- * minimized (see the module's doc).
+ * Each formatted file's shape as the engine at `engine` (its package directory) declares it: the digest of its type's
+ * graph, minimized (see the module's doc), every file's from one checker over the engine's project (typeGraphsOf).
  */
-export const recordShapeOf = (engine: string, file: FormattedFile): string => {
-	const graph = typeGraphOf(engine, file)
+const recordShapesOf = (engine: string): RecordShapes => Rec.map(typeGraphsOf(engine), shapeOfGraph)
+
+/**
+ * The engine's record shapes as a need (recordShapesOf over the checkout's engine): read once per worker, its project
+ * opened once there, and every case of a property that compares a file's shape reads them.
+ */
+export const engineShapes = {
+	key: "test/support/record-shape.ts engineShapes",
+	budget: fixtureNeedBudget,
+	runNeeds: [],
+	open: Effect.sync(() => Effect.succeed(recordShapesOf(`${repoRoot}packages/engine`)))
+} as const satisfies Need<RecordShapes>
+
+/** The digest of a type graph minimized (see the module's doc). */
+const shapeOfGraph = (graph: TypeGraph): string => {
 	const nodes = new Map(Arr.map([...graph.nodes], ([id, node]) => [id, shapeNodeOf(node)] as const))
 	/** A node's signature under `classOf`: its label and its edges' classes, unordered where its edges are. */
 	const signature = (node: ShapeNode, classOf: ReadonlyMap<number, string>): string => {

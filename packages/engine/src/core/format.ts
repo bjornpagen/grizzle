@@ -42,7 +42,7 @@ export type FormattedFile = (typeof formattedFiles)[number]
  * under its seal, a meta.json's the
  * meta it seals (deploy/render/folder.ts MigrationMeta), a served file's served/forms.ts ServedFile, an OpenAPI
  * document's the wire its root carries for a client (live/document.ts DocumentWire), every object, member and
- * statement kind it holds resolved, names, comments and order aside (test/support/record-shape.ts recordShapeOf, which
+ * statement kind it holds resolved, names, comments and order aside (test/support/record-shape.ts recordShapesOf, which
  * the unit test record-shape.test.ts holds these to). A kind of
  * object a snapshot may hold is one of its type's members, so the shape digests the roster of them, and a kind's
  * removal is a change of this format. A change of
