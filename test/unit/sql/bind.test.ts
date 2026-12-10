@@ -42,7 +42,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
 import { nameKey } from "#compiler/sql/ast.ts"
-import { bindSelect, bindStatement, keyedReads } from "#compiler/sql/bind.ts"
+import { bindBlock, bindSelect, bindStatement, keyedReads } from "#compiler/sql/bind.ts"
 import { col, keyedSet, select, table, target } from "#compiler/sql/build.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
@@ -85,6 +85,7 @@ import {
 	foldedTrueStatement,
 	literalPointStatement,
 	searchWorldRead,
+	foundProbeBlock,
 	excludedUnionStatement,
 	type FoldedTake,
 	foldedTakeStatement,
@@ -2585,6 +2586,64 @@ export const aTakeFoldsTheFencedProjectionItReads = property.exhaust(
 					"\t\t\t\t\t: limit !== undefined && stated.orderBy.length === 0 && oneRowLimit(limit)\n",
 				replacement: "\t\t\t\t\t: false\n",
 				why: "A take of one row in no order folds nothing: the DISTINCT beneath its LIMIT 1 reads every row of T at b for its one."
+			}
+		]
+	}
+)
+
+/**
+ * A FOUND probe's query is bound as PostgreSQL plans `SELECT 1 FROM (<query>) AS <alias>` (sql/bind.ts Binder pl
+ * `whenFound`): a bare query, which PostgreSQL pulls up, its read at the PERFORM's own level, the top; a limited query,
+ * which it never pulls up, its read in a level of its own under the binding's name for the probe's alias, the top level
+ * reading that level's rows.
+ */
+export const aFoundProbesQueryIsPlannedWherePostgreSqlPlansItsDerivedTable = property.exhaust(
+	finite(boolean),
+	{
+		needs: {},
+		situations: ["a bare query", "a limited query"],
+		check: (_, c: Case<"a bare query" | "a limited query">) => (limited) =>
+			Effect.sync(() => {
+				c.note(limited ? "a limited query" : "a bare query")
+				const bound = bindBlock(foundProbeBlock(limited), new AdviceScope(), catalog, keyedReads)
+				const [probe] = bound.block.body
+				const levels: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = Arr.map(
+					bound.plan.levels,
+					(level) =>
+						[
+							level.name.kind === "named" ? level.name.name : "top",
+							Arr.map(levelItems(level), (item) => item.scan.kind)
+						] as const
+				)
+				assert.deepEqual(
+					levels,
+					limited
+						? [
+								[probe.kind === "whenFound" ? probe.alias : "", ["seq"]],
+								["top", ["rows"]]
+							]
+						: [["top", ["seq"]]],
+					"the probe's query planned where PostgreSQL plans it"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL's plan of SELECT 1 FROM (<query>) AS <alias>"
+		},
+		box: "a FOUND probe of a bare and of a limited query",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\tconst pulledUp = simpleCore(s.query) !== undefined\n",
+				replacement: "\t\t\t\tconst pulledUp = true\n",
+				why: "Every probe's query is bound as the top level its PERFORM is: a limited query, which PostgreSQL plans under the probe's alias, is advised under the top level's name, and the plan names no level PostgreSQL makes."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\tconst pulledUp = simpleCore(s.query) !== undefined\n",
+				replacement: "\t\t\t\tconst pulledUp = false\n",
+				why: "A bare query's probe is planned apart, fenced where PostgreSQL pulls it up: an OFFSET 0 PL/pgSQL never wrote, a level PostgreSQL did not plan."
 			}
 		]
 	}

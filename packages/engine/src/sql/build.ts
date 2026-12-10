@@ -1384,7 +1384,7 @@ export const calledAlone = (fn: ObjectName): Select =>
 export const whenFound = (
 	query: OperandSelect,
 	body: NonEmptyReadonlyArray<PlStatement>
-): PlStatement => ({ kind: "whenFound", query, body })
+): PlStatement => ({ kind: "whenFound", query, alias: "found", body })
 
 /**
  * IF EXISTS (<query>) THEN <body> END IF: `body` run where `query` holds a row, the query read to its first row and no

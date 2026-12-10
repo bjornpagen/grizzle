@@ -1402,7 +1402,7 @@ export const draftPlanned = (
 			const [found, ...more] = draft.block.body
 			return found.kind === "whenFound" && more.length === 0
 				? Option.some({
-						sql: printPlannedQuery({ kind: "found", query: found.query }),
+						sql: printPlannedQuery({ kind: "found", query: found.query, alias: found.alias }),
 						params: Arr.reduce(placeholderReadings(found.query), 0, (most, p) =>
 							Math.max(most, p.number)
 						),

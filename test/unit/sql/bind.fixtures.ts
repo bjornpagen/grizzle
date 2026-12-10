@@ -11,6 +11,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type {
 	Delete,
+	PlBlock,
 	Expr,
 	FromItem,
 	FromSource,
@@ -85,6 +86,7 @@ import {
 	targetAs,
 	types,
 	unionAll,
+	whenFound,
 	windowOf
 } from "#compiler/sql/build.ts"
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
@@ -4286,5 +4288,31 @@ export const foldedTakeStatement = (shape: FoldedTake): Select => {
 		),
 		orderBy,
 		limit: shape === "unordered" ? count : orderedLimit("take seek", orderBy, count)
+	}
+}
+
+/**
+ * A DO block's one statement, a FOUND probe (sql/build.ts whenFound) of T's a at f = 1, its query ordered by a and
+ * limited to 3 rows where `limited`, a query PostgreSQL plans as a level of its own under the probe's alias, else bare.
+ */
+export const foundProbeBlock = (limited: boolean): PlBlock => {
+	const query = operandSelect(
+		keyedSet(
+			[target(col("t", "a"))],
+			[table("app", "t", "t")],
+			eq(col("t", "f"), lit.int(1, types.smallint)),
+			"T at f"
+		)
+	)
+	return {
+		declare: [],
+		body: [
+			whenFound(
+				limited
+					? { ...query, orderBy: [asc(col("t", "a"))], limit: lit.int(3, types.bigint) }
+					: query,
+				[{ kind: "raise", message: "a row of T at f", using: [] }]
+			)
+		]
 	}
 }

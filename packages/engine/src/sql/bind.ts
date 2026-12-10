@@ -8930,16 +8930,39 @@ class Binder {
 			}
 			case "whenFound": {
 				const [b0, ...bs] = s.body
-				const query = s.query
-				return {
-					...s,
-					query: this.#planned(
-						queryParallelism(query),
-						(t) => t.select(query),
-						() => this.query(query, topEnv, { kind: "top" })
-					),
-					body: [this.pl(b0), ...bs.map((x) => this.pl(x))]
+				const body: NonEmptyReadonlyArray<PlStatement> = [this.pl(b0), ...bs.map((x) => this.pl(x))]
+				/**
+				 * The probe PL/pgSQL plans, `SELECT 1 FROM (<query>) AS <alias>`, bound as PostgreSQL plans it: a simple query
+				 * (sql/pull-up.ts simpleCore, prepjointree.c is_simple_subquery) pulled up into the PERFORM's own level, the top,
+				 * its items that level's; any other a derived table its level reads (`derivedEntry`), a level of its own under
+				 * the binding's name for the alias (allpaths.c choose_plan_name), or an append relation's members where
+				 * PostgreSQL pulls a UNION ALL up.
+				 */
+				const pulledUp = simpleCore(s.query) !== undefined
+				if (pulledUp) {
+					const query = s.query
+					return {
+						...s,
+						query: this.#planned(
+							queryParallelism(query),
+							(t) => t.select(query),
+							() => this.query(query, topEnv, { kind: "top" })
+						),
+						body
+					}
 				}
+				const probe = operandSelect(
+					core([target(lit.int(1, types.integer))], [derived(s.query, s.alias, false)], undefined)
+				)
+				const bound = this.#planned(
+					queryParallelism(s.query),
+					(t) => t.select(probe),
+					() => this.query(probe, topEnv, { kind: "top" })
+				)
+				const [found] = bound.body.kind === "core" ? bound.body.from : []
+				return found?.kind === "derived"
+					? { ...s, query: found.query, alias: found.alias, body }
+					: defect("a FOUND probe bound reads its query as the derived table it states")
 			}
 			case "wholeReads": {
 				if (this.#reads.kind === "asked") {
@@ -9245,7 +9268,9 @@ export const plannedOf = (
 				}
 				case "whenFound": {
 					const found = s.query
-					placed((t) => printPlannedQuery({ kind: "found", query: t.select(found) }))
+					placed((t) =>
+						printPlannedQuery({ kind: "found", query: t.select(found), alias: s.alias })
+					)
 					walk(s.body)
 					break
 				}

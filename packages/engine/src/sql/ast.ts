@@ -2676,10 +2676,12 @@ export type PlStatement =
 	  }
 	| {
 			/**
-			 * PERFORM 1 FROM (<query>) AS "found"; IF FOUND THEN <body> END IF: the query read whole and what a row of it
+			 * PERFORM 1 FROM (<query>) AS <alias>; IF FOUND THEN <body> END IF: the query read whole and what a row of it
 			 * obliges, one statement, so FOUND is read only right after the probe that set it (sql/build.ts whenFound). The
-			 * PERFORM around the query is the printer's spelling, so any query stands in it, its WITH and its set operations
-			 * included, and every walk of the statement meets the query itself. PostgreSQL plans a PERFORM for every
+			 * query is the derived table of the probe PL/pgSQL plans, under `alias` (`found` as built, the binding's own
+			 * name once bound), so any query stands in it, its WITH and its set operations included, and the binding plans
+			 * it as it plans any derived table, a level of its own where PostgreSQL plans one (sql/bind.ts derivedEntry), and
+			 * every walk of the statement meets the query itself. PostgreSQL plans a PERFORM for every
 			 * row of its query (PostgreSQL 19, src/pl/plpgsql/src/pl_exec.c exec_run_select at 5929-5935, no
 			 * CURSOR_OPT_FAST_PLAN; src/backend/optimizer/plan/planner.c at 485-488, tuple_fraction 0) and an EXISTS
 			 * sublink for its first (src/backend/optimizer/plan/subselect.c make_subplan at 215-216, "just like a LIMIT
@@ -2688,6 +2690,7 @@ export type PlStatement =
 			 */
 			readonly kind: "whenFound"
 			readonly query: OperandSelect
+			readonly alias: string
 			readonly body: NonEmptyReadonlyArray<PlStatement>
 	  }
 	| {

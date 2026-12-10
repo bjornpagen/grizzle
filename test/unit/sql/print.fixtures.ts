@@ -184,6 +184,7 @@ const statementAt = (depth: number): Gen<PlStatement> =>
 					(s) => ({
 						kind: "whenFound",
 						query: operandSelect(s.draw(scan)),
+						alias: "found",
 						body: s.draw(nonEmptyStatements(depth - 1))
 					})
 				],

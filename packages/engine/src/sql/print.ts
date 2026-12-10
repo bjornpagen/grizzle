@@ -2248,7 +2248,7 @@ const plannedQuery = (
 	query:
 		| { readonly kind: "query"; readonly query: OperandSelect }
 		| { readonly kind: "perform"; readonly query: SelectCore }
-		| { readonly kind: "found"; readonly query: OperandSelect }
+		| { readonly kind: "found"; readonly query: OperandSelect; readonly alias: string }
 		| { readonly kind: "expr"; readonly expr: Expr }
 ): string => {
 	switch (query.kind) {
@@ -2259,7 +2259,7 @@ const plannedQuery = (
 			return inlineText((row) => coreClauses(row, performed, "SELECT", "placed"))
 		}
 		case "found":
-			return `SELECT 1 FROM ${nestedSelect(query.query, "placed")} AS ${quoteIdent("found")}`
+			return `SELECT 1 FROM ${nestedSelect(query.query, "placed")} AS ${quoteIdent(query.alias)}`
 		case "expr":
 			return `SELECT ${exprText(query.expr)}`
 	}
@@ -2312,7 +2312,7 @@ const plStatement = (out: Lines, statement: PlStatement): void => {
 			return out.line(`INTO ${statement.into.map(quoteIdent).join(", ")};`)
 		case "whenFound":
 			out.line(
-				`PERFORM 1 FROM ${nestedSelect(statement.query, "placed")} AS ${quoteIdent("found")};`
+				`PERFORM 1 FROM ${nestedSelect(statement.query, "placed")} AS ${quoteIdent(statement.alias)};`
 			)
 			out.line("IF FOUND THEN")
 			plStatements(out.nested(), statement.body)

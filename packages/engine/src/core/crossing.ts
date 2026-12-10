@@ -170,6 +170,14 @@ const unspelledClausesNamed = everyNode((node) => {
 		: node
 })
 
+/**
+ * Each FOUND probe names the alias its query is read under (sql/ast.ts PlStatement `whenFound` `alias`): before neon-r2
+ * sql-bind#9 the printer spelled every probe's derived table `found`, the alias each recorded probe is printed under.
+ */
+const probeNamesFound = everyNode((node) =>
+	node["kind"] === "whenFound" && !Object.hasOwn(node, "alias") ? { ...node, alias: "found" } : node
+)
+
 /** The member each lock kind names its unit or relation by (core/certificate.ts BorrowLock), by the kind. */
 const lockNamedBy: Readonly<Record<string, string>> = {
 	unit: "unit",
@@ -496,6 +504,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane O-NULL made C.at total, compiling only at a key its closed relation is proved to hold, so a generated field's term has a value at every row, and deleted the generated field's law (the law kind generated, its identity and its refusal), which moved the record's type and no record: a committed record's laws are its theory's, and no theory law was ever a generated field's, which lawsOf and a served file's key laws alone listed",
 		step: unchanged
+	},
+	{
+		pin: "211ecc7e099a6ef6630616763a75b84f488231a6",
+		from: "14:ea3a9d9c4c1a54313b5b39bab871e95ee594581f7705ddb3a08ffeab35243f1e",
+		to: "14:ff5965100a4fbfc552baa358d6c07ce87634492bf24ffbf9f8d306716a786069",
+		change:
+			"lane R2-SQL-BIND (neon-r2 sql-bind#9) made a FOUND probe name the alias its query is read under, where the printer spelled it found: each recorded probe names found",
+		step: probeNamesFound
 	}
 ]
 

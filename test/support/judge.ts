@@ -390,6 +390,7 @@ const raisedRule = (raise: Raise): string =>
 /** A test of a rule: the query a whenFound (sql/build.ts) reads whole, and the rule its RAISE raises under where it returns a row. */
 interface Found {
 	readonly query: OperandSelect
+	readonly alias: string
 	readonly rule: string
 }
 
@@ -403,7 +404,7 @@ const alone = (body: ReadonlyArray<PlStatement>): PlStatement | undefined => {
 const raisingFound = (s: PlStatement | undefined): Found | undefined => {
 	const raise = s?.kind === "whenFound" ? alone(s.body) : undefined
 	return s?.kind === "whenFound" && raise?.kind === "raise"
-		? { query: s.query, rule: raisedRule(raise) }
+		? { query: s.query, alias: s.alias, rule: raisedRule(raise) }
 		: undefined
 }
 
@@ -473,7 +474,7 @@ const rowProbeTestOf = (routine: JudgeFunction): Found => {
 		return found
 	}
 	return only?.kind === "whenFound" && raise?.kind === "raise"
-		? { query: only.query, rule: raisedRule(raise) }
+		? { query: only.query, alias: only.alias, rule: raisedRule(raise) }
 		: assert.fail(
 				`${routine.created.name.name}, a row probe's block, runs one rule's test, its raise alone or under the standing of its news`
 			)
@@ -715,6 +716,7 @@ export interface RuleStatement {
 	readonly routine: JudgeFunction
 	readonly rule: string
 	readonly query: OperandSelect
+	readonly alias: string
 	readonly deltas: ReadonlySet<string>
 	readonly stored: ReadonlySet<string>
 	readonly guard: Option.Option<GuardStatement>
@@ -780,6 +782,7 @@ export const judgedStatementsOf = (installation: Installation): ReadonlyArray<Ru
 				routine,
 				rule: test.rule,
 				query: test.query,
+				alias: test.alias,
 				...read(test.query),
 				guard: Option.map(guard, (query): GuardStatement => ({
 					kind: "guard",
@@ -875,7 +878,7 @@ const explained = (
  * statement without the INTO, a SELECT or a write.
  */
 type PlannedQuery =
-	| { readonly kind: "found"; readonly query: OperandSelect }
+	| { readonly kind: "found"; readonly query: OperandSelect; readonly alias: string }
 	| { readonly kind: "query"; readonly query: OperandSelect }
 	| { readonly kind: "expr"; readonly expr: Expr }
 	| { readonly kind: "statement"; readonly statement: SqlStatement }
@@ -884,6 +887,7 @@ type PlannedQuery =
 const walkedBy = (planned: PlannedQuery, transform: Transform): PlannedQuery => {
 	switch (planned.kind) {
 		case "found":
+			return { ...planned, query: transform.select(planned.query) }
 		case "query":
 			return { kind: planned.kind, query: transform.select(planned.query) }
 		case "expr":
@@ -920,7 +924,10 @@ const plannedOf = (
 } => {
 	switch (statement.kind) {
 		case "rule":
-			return { planned: { kind: "found", query: statement.query }, sets: Option.none() }
+			return {
+				planned: { kind: "found", query: statement.query, alias: statement.alias },
+				sets: Option.none()
+			}
 		case "guard":
 			return { planned: { kind: "expr", expr: exists(statement.query) }, sets: Option.none() }
 		case "producer":

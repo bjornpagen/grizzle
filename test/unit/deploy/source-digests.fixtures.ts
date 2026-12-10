@@ -71,6 +71,7 @@ export const functionsGen: Gen<FunctionsShape> = (source) => {
 const probeOf = (probe: ProbeShape, at: number): PlStatement => ({
 	kind: "whenFound",
 	query: statementOf(probe.query),
+	alias: "found",
 	body: [
 		{
 			kind: "raise",
@@ -163,6 +164,7 @@ export const forwardBranchRuleUpkeep: PlFunction = plFunction("__upkeep_forward_
 				]
 			}
 		},
+		alias: "found",
 		body: [{ kind: "raise", message: "a forward branch rule moved", using: [] }]
 	}
 ])
