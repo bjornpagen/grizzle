@@ -87,8 +87,8 @@ export const aClosedReadCompilesExactlyWhereItsKeyIsProvedHeld = property.explor
 		},
 		{
 			file: "packages/engine/src/scalar/compute/typing.ts",
-			original: '\t\tif (guard.kind === "held") {\n\t\t\treturn keyScope(subject)\n\t\t}\n',
-			replacement: '\t\tif (guard.kind === "held") {\n\t\t\treturn []\n\t\t}\n',
+			original: '\t\tif (proved.kind === "held") {\n\t\t\treturn keyScope(subject)\n\t\t}\n',
+			replacement: '\t\tif (proved.kind === "held") {\n\t\t\treturn []\n\t\t}\n',
 			why: "A C.has guard that establishes nothing proves no key: the guarded read at a key Pick lacks is refused."
 		}
 	]

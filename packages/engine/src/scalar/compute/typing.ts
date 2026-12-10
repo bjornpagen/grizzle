@@ -783,8 +783,8 @@ export type TypedNode =
 			readonly value: Typed
 			/** The domain or regex-refined type the value is coerced into. */
 			readonly target: ScalarType
-			/** How the value's own refinement is checked before any SQL, where it is: a literal's, a parameter's. */
-			readonly checked: "literal" | "parameter" | undefined
+			/** How the value's own refinement is checked (CheckedBy). */
+			readonly checked: CheckedBy
 			readonly at: SourceLoc
 	  }
 	| {
@@ -1189,10 +1189,13 @@ const oneExact: Exact = exactOf(1n, 0)
 /** The comparisons a domain predicate states of VALUE and a literal. */
 type Comparison = "lt" | "le" | "gt" | "ge" | "eq" | "ne"
 
-const comparisonOf = (fn: NativeFn | undefined): Comparison | undefined =>
-	fn === "lt" || fn === "le" || fn === "gt" || fn === "ge" || fn === "eq" || fn === "ne"
+/** The comparison an operator states, where it is one. */
+const comparisonOf = (e: TableExpr & { readonly kind: "op" }): Comparison | undefined => {
+	const fn = opFn(e)
+	return fn === "lt" || fn === "le" || fn === "gt" || fn === "ge" || fn === "eq" || fn === "ne"
 		? fn
 		: undefined
+}
 
 /** The comparison a flipped operand order states: c < VALUE is VALUE > c. */
 const flippedComparison: { readonly [C in Comparison]: Comparison } = {
@@ -1209,11 +1212,11 @@ const flippedComparison: { readonly [C in Comparison]: Comparison } = {
  * any other term.
  */
 export const literalComparison = (
-	fn: NativeFn | undefined,
+	e: TableExpr & { readonly kind: "op" },
 	x: TableExpr,
 	y: TableExpr
 ): { readonly op: Comparison; readonly value: Exact } | undefined => {
-	const op = comparisonOf(fn)
+	const op = comparisonOf(e)
 	const oriented =
 		op === undefined
 			? undefined
@@ -1234,11 +1237,11 @@ export const literalComparison = (
  * literal, open where strict, the literal itself, or never zero for `<> 0`; undefined where it states none here.
  */
 const comparisonAtom = (
-	fn: NativeFn | undefined,
+	e: TableExpr & { readonly kind: "op" },
 	x: TableExpr,
 	y: TableExpr
 ): Refinement | undefined => {
-	const c = literalComparison(fn, x, y)
+	const c = literalComparison(e, x, y)
 	if (c === undefined) {
 		return undefined
 	}
@@ -1317,7 +1320,7 @@ const predicateAtoms = (table: ExprTable): ReadonlyArray<Refinement> => {
 		if (x === undefined || y === undefined) {
 			return
 		}
-		const atom = comparisonAtom(fn, x, y)
+		const atom = comparisonAtom(e, x, y)
 		if (atom !== undefined) {
 			atoms.push(atom)
 		}
@@ -1368,14 +1371,19 @@ const concatParts = <R extends Refs>(
 	)
 }
 
+/**
+ * A Logic.when guard as its predicate proves it (Typing guardPredicate): a Num.within guard at its two finite ends, the
+ * literals' values, and every other as stated.
+ */
+type ProvedGuard =
+	| Exclude<GuardDesc, { readonly kind: "within" }>
+	| { readonly kind: "within"; readonly low: Exact; readonly high: Exact }
+
 /** A guard that states facts of a numeric subject: every guard but a match, which states a language. */
-type FactGuard = Exclude<GuardDesc, { readonly kind: "matches" | "held" }>
+type FactGuard = Exclude<ProvedGuard, { readonly kind: "matches" | "held" }>
 
 /** What a Logic.when guard establishes of its subject inside the guarded branch (bounds.ts Refinement). */
-const guardRefinement = (
-	guard: FactGuard,
-	within: readonly [Exact, Exact] | undefined
-): Refinement => {
+const guardRefinement = (guard: FactGuard): Refinement => {
 	switch (guard.kind) {
 		case "nonzero":
 			return { kind: "nonzero" }
@@ -1386,9 +1394,7 @@ const guardRefinement = (
 		case "finite":
 			return { kind: "finite" }
 		case "within":
-			return within === undefined
-				? { kind: "finite" }
-				: { kind: "within", low: within[0], high: within[1] }
+			return { kind: "within", low: guard.low, high: guard.high }
 	}
 }
 
@@ -1396,10 +1402,7 @@ const guardRefinement = (
  * The facts a guard gives its subject in the guarded branch, as its TypeScript signature gives them: within two finite
  * bounds is finite, nonnegative from a bound at or above zero, and nonzero from bounds on one side of zero.
  */
-const guardFacts = (
-	guard: FactGuard,
-	within: readonly [Exact, Exact] | undefined
-): ReadonlyArray<Fact> => {
+const guardFacts = (guard: FactGuard): ReadonlyArray<Fact> => {
 	switch (guard.kind) {
 		case "nonzero":
 			return ["nonzero"]
@@ -1410,10 +1413,7 @@ const guardFacts = (
 		case "finite":
 			return ["finite"]
 		case "within": {
-			if (within === undefined) {
-				return ["finite"]
-			}
-			const [low, high] = within
+			const { low, high } = guard
 			const nonnegative = compareExact(low, zero) >= 0
 			const nonzero = compareExact(low, zero) > 0 || compareExact(high, zero) < 0
 			return [
@@ -1676,13 +1676,19 @@ const builtNode = (expr: ScalarExpr): TypedNode => ({ kind: "built", expr })
 /** A leaf's spec as the environment resolved it, over the nodes of the expressions it built for it to read. */
 const leafSpec = (spec: ExprSpec): TypedSpec => withArgs<LiveArgs, TypedArgs>(spec, builtNode)
 
-/** How a value's refinement is checked before any SQL, where it is: a literal at compile time, a parameter at bind. */
-const checkedKind = (node: TypedNode): "literal" | "parameter" | undefined =>
+/**
+ * How a value's own refinement is checked: before any SQL, a literal's at compile time or a parameter's at bind; or by
+ * the cast alone, `cast`, in the statement.
+ */
+export type CheckedBy = "literal" | "parameter" | "cast"
+
+/** How a value's refinement is checked (CheckedBy): a literal's and a parameter's before any SQL, any other's by its cast. */
+const checkedKind = (node: TypedNode): CheckedBy =>
 	nodeLiteral(node) !== undefined
 		? "literal"
 		: node.kind === "stated" && node.spec.kind === "param"
 			? "parameter"
-			: undefined
+			: "cast"
 
 /** A stated node's spelling in a refusal. */
 const specText = (spec: TypedSpec): string => {
@@ -2230,12 +2236,7 @@ class Typing<R extends Refs> {
 	 * as it binds it (lower/conservative/context.ts paramTypeRef), or a value whose bounds satisfy each domain level's
 	 * predicate; else PartialOperation. `checked` is how the value's own refinement is checked before any SQL.
 	 */
-	domainCast(
-		value: Typed,
-		to: ScalarType,
-		checked: "literal" | "parameter" | undefined,
-		at: SourceLoc
-	): Typed {
+	domainCast(value: Typed, to: ScalarType, checked: CheckedBy, at: SourceLoc): Typed {
 		const type = provedType(to, value.bounds)
 		return this.emitAt(
 			{
@@ -4418,7 +4419,7 @@ class Typing<R extends Refs> {
 		const guard = this.guardPredicate(desc.guard, subject, here)
 		const branch = new Typing(
 			this.env,
-			[...this.#scope, ...this.whenScope(desc.guard, desc.subject, subject, guard.within, here)],
+			[...this.#scope, ...this.whenScope(desc.guard, desc.subject, subject, guard.proved, here)],
 			this.#tape
 		)
 		const onTrue = branch.term(desc.proved, childLoc(here, "proved"))
@@ -4467,35 +4468,35 @@ class Typing<R extends Refs> {
 		guard: GuardDesc,
 		subjectDesc: ExprDesc<Located, R>,
 		subject: Typed,
-		within: readonly [Exact, Exact] | undefined,
+		proved: ProvedGuard,
 		at: SourceLoc
 	): ReadonlyArray<WhenScope> {
 		const analysis = this.env.analysis
-		if (guard.kind === "held") {
+		if (proved.kind === "held") {
 			return keyScope(subject)
 		}
-		if (guard.kind !== "matches") {
+		if (proved.kind !== "matches") {
 			const parameter: WhenScope = {
 				kind: "parameter",
 				guard,
 				holds: {
 					kind: "facts",
 					subject: subject.node,
-					refinement: guardRefinement(guard, within),
-					facts: guardFacts(guard, within)
+					refinement: guardRefinement(proved),
+					facts: guardFacts(proved)
 				}
 			}
 			const counted = unguarded(subjectDesc)
 			if (
 				analysis.kind === "unanalyzed" ||
-				within === undefined ||
+				proved.kind !== "within" ||
 				counted.kind !== "compute" ||
 				counted.fn !== "octetLength"
 			) {
 				return [parameter]
 			}
 			const text = this.term(argOf(counted, 0, at), childLoc(at, "subject", 0))
-			const bytes = this.bytesGuard(text, within[1], analysis.patterns.language, at)
+			const bytes = this.bytesGuard(text, proved.high, analysis.patterns.language, at)
 			return bytes === undefined ? [parameter] : [parameter, { kind: "occurrences", holds: bytes }]
 		}
 		if (analysis.kind === "unanalyzed") {
@@ -4504,7 +4505,7 @@ class Typing<R extends Refs> {
 		const own = regexRefOf(subject.nominal)
 		const type = this.textWithin(
 			appendNonEmpty(own === undefined ? [] : own.patterns, {
-				source: guard.pattern.spelling,
+				source: proved.pattern.spelling,
 				flags: matchFlags
 			}),
 			own === undefined ? undefined : textInfoBounds(own)?.bytes,
@@ -4571,7 +4572,7 @@ class Typing<R extends Refs> {
 		guard: GuardDesc,
 		subject: Typed,
 		at: SourceLoc
-	): { readonly predicate: Typed; readonly within: readonly [Exact, Exact] | undefined } {
+	): { readonly predicate: Typed; readonly proved: ProvedGuard } {
 		const v = baseOf(subject.nominal)
 		const compareTo = (literal: LiteralDesc): Typed =>
 			this.literal(literal, this.adopt(v, "compare"), at)
@@ -4600,7 +4601,7 @@ class Typing<R extends Refs> {
 								"and"
 							)
 						: first,
-					within: undefined
+					proved: guard
 				}
 			}
 			case "within": {
@@ -4618,15 +4619,18 @@ class Typing<R extends Refs> {
 				if (low === undefined || high === undefined) {
 					return stop("MalformedDescription", at, "Num.within's bounds: two finite literals")
 				}
-				return { predicate: this.comparison("between", [subject, lo, hi], at), within: [low, high] }
+				return {
+					predicate: this.comparison("between", [subject, lo, hi], at),
+					proved: { kind: "within", low, high }
+				}
 			}
 			case "matches":
 				return {
 					predicate: this.matchesOver(subject, { kind: "literal", value: guard.pattern }, at),
-					within: undefined
+					proved: guard
 				}
 			case "held":
-				return { predicate: subject, within: undefined }
+				return { predicate: subject, proved: guard }
 		}
 	}
 
@@ -4764,7 +4768,7 @@ class Typing<R extends Refs> {
 			factsOfType(target)
 		)
 		return isRefined(to)
-			? this.domainCast(value, to, undefined, at)
+			? this.domainCast(value, to, "cast", at)
 			: this.restate(value, to, value.actual, value.facts)
 	}
 

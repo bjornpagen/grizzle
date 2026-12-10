@@ -78,7 +78,6 @@ import {
 	refined
 } from "#compiler/scalar/compute/evaluate.ts"
 import { nativeProof } from "#compiler/scalar/compute/native.ts"
-import type { NativeFn } from "#compiler/scalar/compute/registry.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
 import {
 	boundsOfType,
@@ -116,6 +115,7 @@ import {
 	typeWithin,
 	type TypingEnv,
 	type CallableFunction,
+	type CheckedBy,
 	unprovedFact,
 	withinGuards
 } from "#compiler/scalar/compute/typing.ts"
@@ -715,7 +715,7 @@ class Lowering<R extends Refs> {
 		const precondition: Precondition =
 			refinementOf(to) === undefined ? { kind: "domain" } : { kind: "language" }
 		return [
-			checked === undefined || !this.checkedAgainst(value, to, checked, at)
+			checked === "cast" || !this.checkedAgainst(value, to, checked, at)
 				? this.prove(precondition, [value], to, at, castSpelling(nodeText(value.node), to))
 				: {
 						precondition,
@@ -733,7 +733,7 @@ class Lowering<R extends Refs> {
 	checkedAgainst(
 		value: Typed,
 		to: ScalarType,
-		checked: "literal" | "parameter",
+		checked: Exclude<CheckedBy, "cast">,
 		at: SourceLoc
 	): boolean {
 		if (sameRefinement(value.nominal, to)) {
@@ -1106,19 +1106,19 @@ const predicateDecided = (table: ExprTable, b: Bounds): boolean | undefined => {
 				? insideRange(ends[0], ends[1], lo, hi) || undefined
 				: undefined
 		}
-		return comparisonDecided(fn, x, y, ends)
+		return comparisonDecided(e, x, y, ends)
 	}
 	return decide(table.root)
 }
 
 /** A comparison of VALUE with a finite literal over a finite interval: true where every value satisfies it. */
 const comparisonDecided = (
-	fn: NativeFn | undefined,
+	e: TableExpr & { readonly kind: "op" },
 	x: TableExpr,
 	y: TableExpr,
 	[low, high]: readonly [Exact, Exact]
 ): boolean | undefined => {
-	const c = literalComparison(fn, x, y)
+	const c = literalComparison(e, x, y)
 	if (c === undefined) {
 		return undefined
 	}
