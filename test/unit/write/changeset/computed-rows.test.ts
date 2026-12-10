@@ -3,13 +3,14 @@
  * ArrayRows): arrays of one op and relation in one stratum are one member exactly when their rows are alike, whole or
  * one record's, each at a slot of its own otherwise, so no whole row takes a record's value and no record's rows take
  * another's; and the write front end compiles a stratum's inserts of a relation exactly where its arrays are rows of
- * one kind and one record (write/frontend/compile.ts strataComputed), its statement filling each computed field for
+ * one kind and one record (write/frontend/compile.ts strataRows), its statement filling each computed field for
  * every row it writes.
  *
  * The box, exhausted: inserts of T(k, x) composed in one stratum and across two, whole rows stating x, rows leaving x
  * to the record {x: p}, and the same record bound to two values by a union. Property, per case: the Description's array
  * members, each stratum's in order, are the case's, each with its own facts, every slot apart; and the write compiles,
- * or is refused UnsupportedOperation, as the case states. Oracle: specification, one member per op, relation and rows.
+ * or is refused UnsupportedOperation naming both its members of one stratum by the ChangeSet calls that state them, as
+ * the case states. Oracle: specification, one member per op, relation and rows.
  * Kill: computed rows keyed by their group alone, so a whole array and computed rows of T share one member and its
  * record, and the write compiles where a whole row would take p.
  *
@@ -19,7 +20,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { compileChangeSet } from "#compiler/write/frontend/compile.ts"
 import { frontendOptions } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
@@ -67,10 +68,28 @@ export const anInsertsComputedRowsAndTheirRecordAreOneMemberApartFromEveryOtherR
 					)
 					assert.equal(new Set(slots).size, slots.length, "every array member at a slot of its own")
 					const compiled = compileChangeSet(checking(Rows), desc, frontendOptions(Rows))
-					assert.equal(
-						compiled.ok ? "compiled" : compiled.error.reason._tag,
-						c.compiles ? "compiled" : "UnsupportedOperation",
-						"the write's verdict"
+					/** The write's verdict as the case states it: compiled, or refused UnsupportedOperation, with the
+					 * case's member names its sentence holds. */
+					const verdict = compiled.ok
+						? { kind: "compiles" }
+						: {
+								kind: "refused",
+								tag: compiled.error.reason._tag,
+								names: Arr.filter(c.verdict.kind === "refused" ? c.verdict.names : [], (name) => {
+									const reason = compiled.error.reason
+									return (
+										reason._tag === "UnsupportedOperation" &&
+										reason.capability.kind === "prose" &&
+										Str.includes(name)(reason.capability.sentence)
+									)
+								})
+							}
+					assert.deepEqual(
+						verdict,
+						c.verdict.kind === "compiles"
+							? { kind: "compiles" }
+							: { kind: "refused", tag: "UnsupportedOperation", names: [...c.verdict.names] },
+						"the write's verdict, a refusal naming both its members"
 					)
 				}),
 			oracle: { kind: "specification", name: "one array member per op, relation and rows" },

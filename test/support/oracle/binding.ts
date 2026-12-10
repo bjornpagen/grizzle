@@ -7,7 +7,7 @@
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Option, Order } from "effect"
-import type { StoredRelationName } from "#compiler/core/ids.ts"
+import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { fieldReads } from "#compiler/ir/expr.ts"
 import { type Family, isSequence } from "#compiler/ir/family.ts"
 import { type FillPosition, layoutKey } from "#compiler/ir/fill.ts"
@@ -103,14 +103,15 @@ const judgedAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 }
 
 /** Where a stratum's nested writes stand `relation`'s rows: the first that fills them. */
-const nestedPosition = (
+const nestedPositions = (
 	frontend: WriteFrontend,
 	stratum: StratumAt,
 	relation: StoredRelationName
-): FillPosition | undefined =>
-	Option.getOrUndefined(
-		Arr.findFirst(frontend.nested, (n) => n.stratum === stratum && n.nesting.layouts.has(relation))
-	)?.nesting.layouts.get(relation)?.position
+): ReadonlyArray<{ readonly slot: ParamId; readonly position: FillPosition }> =>
+	Arr.flatMap(frontend.nested, (n) => {
+		const laid = n.stratum === stratum ? n.nesting.layouts.get(relation) : undefined
+		return laid === undefined ? [] : [{ slot: n.slot.slot, position: laid.position }]
+	})
 
 /** A family's group as its names and types. */
 const groupOf = (
@@ -202,10 +203,12 @@ const freshAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 					)
 			)
 			assert.deepEqual(at.inserting, sequenceMember ? [] : slots, `${owner}'s inserting slots`)
-			const position = nestedPosition(frontend, stratum, owner)
-			assert.equal(
-				at.nested.kind === "at" ? layoutKey(owner, at.nested.position) : undefined,
-				position === undefined ? undefined : layoutKey(owner, position),
+			assert.deepEqual(
+				Arr.map(at.nested, (n) => [n.slot, layoutKey(owner, n.position)] as const),
+				Arr.map(
+					nestedPositions(frontend, stratum, owner),
+					(n) => [n.slot, layoutKey(owner, n.position)] as const
+				),
 				`where stratum ${stratum}'s nested writes stand ${owner}`
 			)
 		}
@@ -231,7 +234,7 @@ const fillCovers = (frontend: WriteFrontend, binding: Binding): void => {
 		...Arr.flatMap(binding.fresh, (f) =>
 			Arr.flatMap([...f.owners], ([owner, at]) => [
 				...(at.inserting.length > 0 ? [layoutKey(owner, { kind: "top" })] : []),
-				...(at.nested.kind === "at" ? [layoutKey(owner, at.nested.position)] : [])
+				...Arr.map(at.nested, (n) => layoutKey(owner, n.position))
 			])
 		)
 	]

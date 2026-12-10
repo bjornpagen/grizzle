@@ -94,13 +94,12 @@ export interface JudgedRelation {
 	readonly owned: ReadonlyMap<ColumnKey, OwnedColumn>
 }
 
-/**
- * Where a stratum's nested writes stand an owner's rows: at their position in the walk, whose counts and ends its fill
- * draws there, or nowhere, when no nested write of the stratum fills the owner.
- */
-export type NestedOwner =
-	| { readonly kind: "none" }
-	| { readonly kind: "at"; readonly position: FillAt }
+/** A nested write of a stratum that stands an owner's rows: its slot, and their position in its walk, whose counts and
+ * ends the fill draws there. */
+export interface NestedOwner {
+	readonly slot: ParamId
+	readonly position: FillAt
+}
 
 /** A slot whose facts insert an owner: the words they are stated in (write/frontend/compile.ts StatedIn), which the
  * host reads them into rows of the owner by, a query entry's head its fields under the fields they write; and the
@@ -113,11 +112,11 @@ export interface OwnerSlot {
 	readonly family: ReadonlyArray<HeadingColumn>
 }
 
-/** An owner a stratum's appends may count: the slots whose facts insert it, and where the stratum's nested writes
- * stand its rows. A sequence's member is only ever inserted nested, so it inserts from no slot. */
+/** An owner a stratum's appends may count: the slots whose facts insert it, and the stratum's nested writes that stand
+ * its rows, none where none fills it. A sequence's member is only ever inserted nested, so it inserts from no slot. */
 export interface FreshOwner {
 	readonly inserting: ReadonlyArray<OwnerSlot>
-	readonly nested: NestedOwner
+	readonly nested: ReadonlyArray<NestedOwner>
 }
 
 /**
@@ -134,6 +133,11 @@ export interface FreshStratum {
 		/** The words its facts are stated in (write/frontend/compile.ts StatedIn), which the host reads them into rows of
 		 * the member by, as an owner slot's (OwnerSlot `stated`). */
 		readonly stated: StatedIn
+	}>
+	/** Each nested write of the stratum, by its slot, with each relation whose rows it fills. */
+	readonly walked: ReadonlyArray<{
+		readonly relation: StoredRelationName
+		readonly slot: ParamId
 	}>
 	readonly counted: ReadonlyArray<CountedFamily>
 	/** Each counted family's fresh layout (write/program/decide.ts freshLayoutOf), by the family's key: its fresh groups'
@@ -158,7 +162,8 @@ export interface ArrayMemberAt {
 }
 
 /**
- * The fields of a relation's host rows one stratum's insert computes (ir/instant.ts Computed, ChangeSet.insertAllComputed),
+ * The fields of the host rows of `relation` the input at `slot` computes (ir/instant.ts Computed,
+ * ChangeSet.insertAllComputed), a nested input's those of its nesting's root,
  * each by its name and its type with its term, which reads the call alone, its declared parameters, its clock and
  * literals, lowered as the host evaluator reads it: the host evaluates each once a call (runtime/write/bind.ts
  * computedValues), so the rows its write states hold the value every row of the call holds there, as the statement
@@ -166,7 +171,7 @@ export interface ArrayMemberAt {
  * reading the call's clock among them, leaves its field to the statement, and a witness names it by its `source`.
  */
 export interface ComputedFields {
-	readonly stratum: StratumAt
+	readonly slot: ParamId
 	readonly relation: StoredRelationName
 	readonly fields: ReadonlyArray<{
 		readonly name: string
@@ -178,9 +183,10 @@ export interface ComputedFields {
 	}>
 }
 
-/** Each relation whose rows one stratum's nested writes fill, by name, as the first of them that fills it lays it out. */
+/** A nested write of a stratum: its slot, and each relation whose rows it fills, by name, as its nesting lays it out. */
 export interface NestedAt {
 	readonly stratum: StratumAt
+	readonly slot: ParamId
 	readonly layouts: ReadonlyMap<StoredRelationName, NestedLayoutData>
 }
 
@@ -196,7 +202,7 @@ export interface Binding {
 	readonly fresh: ReadonlyArray<FreshStratum>
 	/** Each relation whose stated rows are judged, by name. */
 	readonly judged: ReadonlyMap<StoredRelationName, JudgedRelation>
-	/** Each stratum's computed fields of each relation it inserts computing some (ComputedFields). */
+	/** Each input's computed fields, of an input whose rows leave some to the call (ComputedFields). */
 	readonly computed: ReadonlyArray<ComputedFields>
 	/** What the write's nested walks and fresh fills fill by: the layouts they meet. */
 	readonly fill: HostFill

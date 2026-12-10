@@ -40,17 +40,27 @@ type CompositionFeature =
 	| "whole rows twice"
 
 /**
+ * A composition's write as the front end decides it: it compiles, or it is refused UnsupportedOperation naming its two
+ * members of one stratum by the ChangeSet calls that state them, each one `names` lists.
+ */
+type Verdict =
+	| { readonly kind: "compiles" }
+	| { readonly kind: "refused"; readonly names: readonly [string, string] }
+
+/**
  * A composition of inserts of T, its ChangeSet, the array members it holds (each stratum's, in canonical order: whole
- * rows before computed ones), and whether its write compiles: a stratum's inserts of T are one statement, which fills
- * the computed field for every row it writes, so it compiles exactly where each stratum's arrays of T are rows of one
- * kind and one record.
+ * rows before computed ones), and its write's verdict: a stratum's inserts of T are one statement, which fills the
+ * computed field for every row it writes, so it compiles exactly where each stratum's arrays of T are rows of one kind
+ * and one record.
  */
 interface Composition {
 	readonly name: CompositionFeature
 	readonly value: () => ChangeSetValue
 	readonly arrays: ReadonlyArray<ExpectedArray>
-	readonly compiles: boolean
+	readonly verdict: Verdict
 }
+
+const compiles: Verdict = { kind: "compiles" }
 
 const compositions: readonly [Composition, ...ReadonlyArray<Composition>] = [
 	{
@@ -60,13 +70,16 @@ const compositions: readonly [Composition, ...ReadonlyArray<Composition>] = [
 			{ stratum: 0, rows: "whole", facts: 1 },
 			{ stratum: 0, rows: "computed", facts: 1 }
 		],
-		compiles: false
+		verdict: {
+			kind: "refused",
+			names: ["(ChangeSet.insertAllComputed) beside", "(ChangeSet.insert), in one stratum"]
+		}
 	},
 	{
 		name: "computed rows of one record twice",
 		value: () => ChangeSet.union(computing([1n]), computing([2n])),
 		arrays: [{ stratum: 0, rows: "computed", facts: 2 }],
-		compiles: true
+		verdict: compiles
 	},
 	{
 		name: "computed rows of two records, a union of two bindings",
@@ -75,7 +88,13 @@ const compositions: readonly [Composition, ...ReadonlyArray<Composition>] = [
 			{ stratum: 0, rows: "computed", facts: 1 },
 			{ stratum: 0, rows: "computed", facts: 1 }
 		],
-		compiles: false
+		verdict: {
+			kind: "refused",
+			names: [
+				"(ChangeSet.insertAllComputed) beside",
+				"(ChangeSet.insertAllComputed), in one stratum"
+			]
+		}
 	},
 	{
 		name: "computed rows, then whole rows a stratum later",
@@ -84,13 +103,13 @@ const compositions: readonly [Composition, ...ReadonlyArray<Composition>] = [
 			{ stratum: 0, rows: "computed", facts: 1 },
 			{ stratum: 1, rows: "whole", facts: 1 }
 		],
-		compiles: true
+		verdict: compiles
 	},
 	{
 		name: "whole rows twice",
 		value: () => ChangeSet.union(whole([1n]), whole([2n])),
 		arrays: [{ stratum: 0, rows: "whole", facts: 2 }],
-		compiles: true
+		verdict: compiles
 	}
 ]
 

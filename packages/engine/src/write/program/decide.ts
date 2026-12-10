@@ -75,7 +75,7 @@ import {
 	type EnumeratedInput,
 	type MemberSlot,
 	type SlotGroup,
-	stratumLayouts,
+	layoutsOf,
 	type WriteFrontend,
 	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
@@ -108,18 +108,17 @@ const ownerSlots = (
 			)
 		)
 
-/** Where the nested writes of `stratum` stand the rows of `relation`: where the one nesting that fills them lays them
- * out (frontend/compile.ts stratumLayouts), none where none does. */
-const nestedOwner = (
+/** The nested writes of `stratum` that stand the rows of `relation`, each where its nesting lays them out
+ * (frontend/compile.ts layoutsOf). */
+const nestedOwners = (
 	frontend: WriteFrontend,
 	stratum: StratumAt,
 	relation: StoredRelationName
-): NestedOwner => {
-	const at = stratumLayouts(frontend.nested, stratum).get(relation)
-	return at === undefined
-		? { kind: "none" }
-		: { kind: "at", position: fillAtOf(at.layout.position) }
-}
+): ReadonlyArray<NestedOwner> =>
+	layoutsOf(frontend.nested, stratum, relation).map((at) => ({
+		slot: at.slot,
+		position: fillAtOf(at.layout.position)
+	}))
 
 /**
  * Each stratum written in the call's flight (`familyWrittenInFlight`), as its fresh owners are counted (binding.ts
@@ -149,15 +148,18 @@ const freshStrata = (frontend: WriteFrontend): ReadonlyArray<FreshStratum> => {
 					)
 				: []
 		)
-		const nestedRelations = new Set(
-			frontend.nested.flatMap((n) => (n.stratum === stratum ? [...n.nesting.layouts.keys()] : []))
+		const walked = frontend.nested.flatMap((n) =>
+			n.stratum === stratum
+				? [...n.nesting.layouts.keys()].map((relation) => ({ relation, slot: n.slot.slot }))
+				: []
 		)
 		const fill = defined(frontend.fresh.get(stratum), `the fresh fill of stratum ${stratum}`)
 		const reached = families.filter(
 			(f) =>
 				!isSequence(f) &&
 				!fill.scanned.has(familyKey(f.id)) &&
-				(appended.some((a) => a.relation === f.member.name) || nestedRelations.has(f.member.name))
+				(appended.some((a) => a.relation === f.member.name) ||
+					walked.some((w) => w.relation === f.member.name))
 		)
 		const owners = new Map<StoredRelationName, FreshOwner>()
 		for (const { owner } of reached) {
@@ -168,7 +170,7 @@ const freshStrata = (frontend: WriteFrontend): ReadonlyArray<FreshStratum> => {
 				inserting: families.some((f) => isSequence(f) && f.member.name === owner.name)
 					? []
 					: ownerSlots(frontend, stratum, owner.name),
-				nested: nestedOwner(frontend, stratum, owner.name)
+				nested: nestedOwners(frontend, stratum, owner.name)
 			})
 		}
 		const left = fill.left
@@ -176,6 +178,7 @@ const freshStrata = (frontend: WriteFrontend): ReadonlyArray<FreshStratum> => {
 			{
 				stratum,
 				appended,
+				walked,
 				counted: reached.map((f) => countedFamily(frontend.laws.theory.fill, f)),
 				fresh: new Map(
 					reached.map((f) => [familyKey(f.id), freshLayoutOf(frontend, f, stratum)] as const)
@@ -398,7 +401,7 @@ const fillStarts = (
 	...fresh.flatMap((s) =>
 		[...s.owners].flatMap(([relation, owner]) => [
 			...(owner.inserting.length > 0 ? [{ relation, position: topAt }] : []),
-			...(owner.nested.kind === "at" ? [{ relation, position: owner.nested.position }] : [])
+			...owner.nested.map((n) => ({ relation, position: n.position }))
 		])
 	)
 ]
@@ -457,16 +460,16 @@ const keyGenerationTables = (frontend: WriteFrontend): ReadonlyArray<ExprTable> 
 	frontend.slots.flatMap(({ facts }) => facts.generations.map((g) => g.generation))
 
 /**
- * Each stratum's computed fields of each relation it inserts computing some (binding.ts ComputedFields): every field of
+ * Each input's computed fields, of an input whose rows leave some to the call (binding.ts ComputedFields): every field of
  * its computed record with its term lowered as the host evaluator reads it (ir/expr.ts predicateTable), and what
  * supplies its value where the host does not evaluate it: the database's clock where the term reads a parameter its
  * member binds to the clock (ir/products.ts ClockParamDecl), the statement's evaluation of the term otherwise.
  */
 const computedFieldsOf = (frontend: WriteFrontend): ReadonlyArray<ComputedFields> => {
 	const clocks = new Set(frontend.params.flatMap((p) => (p.kind === "clock" ? [p.id] : [])))
-	return frontend.computed.map(({ stratum, relation, record }) =>
+	return frontend.computed.map(({ slot, relation, record }) =>
 		Object.freeze({
-			stratum,
+			slot,
 			relation,
 			fields: record.fields.map(({ field, expr }) => {
 				const term = predicateTable(expr)
@@ -569,15 +572,14 @@ const groupData = (group: SlotGroup): GroupData => ({
 	inputs: mapNonEmpty(group.inputs, inputData)
 })
 
-/** Each stratum's nested layouts (binding.ts NestedAt), in the order its nested writes are first met: each relation as
- * the one nesting of the stratum that fills it lays it out (frontend/compile.ts stratumLayouts). */
+/** Each nested write's layouts (binding.ts NestedAt), in the order the writes stand: each relation as its nesting
+ * lays it out. */
 const nestedAts = (frontend: WriteFrontend): ReadonlyArray<NestedAt> =>
-	[...new Set(frontend.nested.map((n) => n.stratum))].map((stratum) => ({
-		stratum,
+	frontend.nested.map((n) => ({
+		stratum: n.stratum,
+		slot: n.slot.slot,
 		layouts: new Map(
-			[...stratumLayouts(frontend.nested, stratum)].map(
-				([relation, at]) => [relation, nestedLayoutData(at.layout)] as const
-			)
+			[...n.nesting.layouts].map(([relation, laid]) => [relation, nestedLayoutData(laid)] as const)
 		)
 	}))
 

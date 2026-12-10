@@ -68,16 +68,16 @@ export const normalizationAgainstTheAddWinsMeaningRefusesOnlyWhatAddWinsRejectsW
 			kills: [
 				{
 					file: "packages/engine/src/runtime/write/normalize.ts",
-					original: "\t\t\tdelete: settledSet(sets.delete).map((set) => without(set, additions)),",
-					replacement: "\t\t\tdelete: settledSet(sets.delete),",
+					original:
+						'\t\t\t\t...writing("delete").map(({ input, set }) => ({ input, set: without(set, additions) })),',
+					replacement: '\t\t\t\t...writing("delete"),',
 					why: "A stratum's deletions keep the facts its insertions and puts add (runtime/write/normalize.ts normalizeChangeSet, step 3's netting removed)."
 				},
 				{
 					file: "packages/engine/src/runtime/write/normalize.ts",
-					original:
-						"\t\tconst settled: Readonly<Record<keyof GroupSets, ReadonlyArray<NormalFacts>>> = {",
+					original: "\t\tconst settled = new Map<AdmittedInput, NormalFacts>(",
 					replacement:
-						"\t\tconst deletes = settledSet(sets.delete)\n\t\tconst deletedAtOneKey = sameKey(facts, factReading(deletes), { put: [], insert: Array.from({ length: deletes.reduce((n, set) => n + set.count, 0) }, (_, at) => at) })\n\t\tif (deletedAtOneKey !== undefined) {\n\t\t\treturn Result.ok({ ...deletedAtOneKey, stratum })\n\t\t}\n\t\tconst settled: Readonly<Record<keyof GroupSets, ReadonlyArray<NormalFacts>>> = {",
+						'\t\tconst deletes = writing("delete")\n\t\tconst deleting = deletes.map(({ input }) => input.slot.slot)\n\t\tconst deletedPlaces = new Map<ParamId, ReadonlyArray<number>>()\n\t\tlet deletedNext = 0\n\t\tfor (const { input, set } of deletes) {\n\t\t\tconst start = deletedNext\n\t\t\tdeletedPlaces.set(input.slot.slot, Array.from({ length: set.count }, (_, at) => start + at))\n\t\t\tdeletedNext += set.count\n\t\t}\n\t\tconst deletedAtOneKey = sameKey({ ...facts, host: { keys: facts.host.keys.map((k) => ({ ...k, over: deleting })), ranges: [] } }, factReading(deletes.map(({ set }) => set)), deletedPlaces)\n\t\tif (deletedAtOneKey !== undefined) {\n\t\t\treturn Result.ok(deletedAtOneKey)\n\t\t}\n\t\tconst settled = new Map<AdmittedInput, NormalFacts>(',
 					why: "The engine's same-key check over a stratum's deletes restored, so two deletions at one key are refused by that key."
 				},
 				{

@@ -1,3 +1,9 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 /**
  * A stratum's deletes of whole units as one statement. A delete of a relation that is a tree, or that owns a family and
  * is no family's member, names units: a tree by its root fields, an owner by its facts. Each unit is the named rows and
@@ -71,12 +77,7 @@
  * The outcome nets its removals against the stratum's additions by fact (runtime/write/net.ts), so the counts are the
  * difference of the two states.
  */
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import {
-	isNonEmpty,
-	mapNonEmpty,
-	type NonEmptyReadonlyArray
-} from "@bjornpagen/grizzle-text/base/nonempty"
+import type { ParamId } from "#compiler/core/ids.ts"
 import { factEq, factFieldEq, typedEq } from "#compiler/ir/compare.ts"
 import { type Family, isSequence, type TreeMembers } from "#compiler/ir/family.ts"
 import {
@@ -204,6 +205,7 @@ export type AddedRows =
 	| {
 			readonly kind: "nestedRows"
 			readonly stratum: StratumAt
+			readonly input: ParamId
 			readonly layout: RowLayout
 	  }
 

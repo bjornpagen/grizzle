@@ -82,7 +82,7 @@ import {
 } from "#compiler/ir/scalar.ts"
 import { type TextSearchConfiguration, textSearchConfigurations } from "#compiler/ir/search.ts"
 import * as S from "#compiler/ir/shape.ts"
-import { reservedSlot } from "#compiler/ir/slots.ts"
+import { reservedSlot, wholeRows } from "#compiler/ir/slots.ts"
 import { numericBoundRefusal } from "#compiler/scalar/values/decimal.ts"
 import {
 	numericMaxFractionDigits,
@@ -2565,7 +2565,7 @@ export type MemberDesc<L = Located> = L &
 	)
 
 /** A write member of facts as the planner's slots and statements read it: an insert's computed rows (ComputedSourceDesc)
- * an array of its slot, its record read apart (write/frontend/compile.ts strataComputed), and a query member's query
+ * an array of its slot, its record read apart (write/frontend/compile.ts strataRows), and a query member's query
  * with every query it names inlined. */
 export type FactsMemberDesc<L = Located> = L & {
 	readonly op: FactsOp
@@ -5341,7 +5341,9 @@ const changeSetDescShape: S.Shape<ChangeSetDesc> = S.audited(
 		}
 		const reserved = changeSet.strata.flatMap((stratum, s) =>
 			stratum.members.flatMap((m, i) =>
-				enumeratedMember(m.member) ? [{ s, i, slot: reservedSlot(s, m.op, m.relation) }] : []
+				enumeratedMember(m.member)
+					? [{ s, i, slot: reservedSlot(s, m.op, m.relation, wholeRows) }]
+					: []
 			)
 		)
 		const taken = reserved.find(({ slot }) => used.has(slot))

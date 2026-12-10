@@ -332,18 +332,16 @@ export type PageFill = SizeFill | BoundaryFill | OffsetFill
 
 /**
  * Which of a stratum's rows of a relation the host fills a placeholder carries, each set in its own layout:
- * - `walked`: the rows its nested writes' walk fills, in their sent layout (write/family/nesting.ts sentLayout);
+ * - `walked`: the rows one of its nested writes' walk fills, `input` the write's slot, in their sent layout
+ *   (write/family/nesting.ts sentLayout);
  * - `fresh`: the members of the fresh groups of one counted family, `family` its key (ir/law.ts familyKey), as the
  *   stratum's fresh fill draws them (runtime/write/bind.ts freshOwners): each member's key and every column the family
  *   draws on it, in its fresh layout (write/program/decide.ts freshLayoutOf). A group is fresh where the stratum
  *   inserts its owner and stores none of its members, so the host holds it whole.
  */
 export type FilledRows =
-	| { readonly kind: "walked" }
+	| { readonly kind: "walked"; readonly input: ParamId }
 	| { readonly kind: "fresh"; readonly family: FamilyKey }
-
-/** The rows a stratum's nested writes' walk fills (`FilledRows` walked). */
-export const walkedRows: FilledRows = Object.freeze({ kind: "walked" })
 
 /**
  * The key of a stratum's set of filled rows of a relation (`FilledRows`), which a statement's placeholders of them send
@@ -357,7 +355,7 @@ export const filledRowsKey = (
 ): TextsId =>
 	textsId(
 		rows.kind === "walked"
-			? [String(stratum), relation, "walked"]
+			? [String(stratum), relation, "walked", rows.input]
 			: [String(stratum), relation, "fresh", rows.family]
 	)
 

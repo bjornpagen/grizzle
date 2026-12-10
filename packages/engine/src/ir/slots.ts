@@ -33,19 +33,10 @@ export type RowsKey =
 	| { readonly kind: "whole" }
 	| { readonly kind: "computed"; readonly identity: IdentityDigest }
 
-/**
- * The slot of a stratum's array members of one op and relation whose rows are alike (`RowsKey`), which are one input
- * (write/changeset/value.ts spells it): whole rows at the slot's spelling, rows a record computes fields of at that
- * spelling, `:` and the record's identity digest. A relation's name holds no colon (core/identity.ts parseDeclaredName)
- * and a digest is hex digits, so the two stay apart and each is injective.
- */
-export const arraySlot = (
-	stratum: number,
-	op: MemberDesc["op"],
-	relation: string,
-	rows: RowsKey
-): string => {
-	const slot = slotSpelling("member", stratum, op, relation)
+/** A slot's spelling `slot` keyed by its rows (`RowsKey`): whole rows at the spelling itself, rows a record computes
+ * fields of at the spelling, `:` and the record's identity digest. A relation's name holds no colon
+ * (core/identity.ts parseDeclaredName) and a digest is hex digits, so the two stay apart and each is injective. */
+const keyedByRows = (slot: string, rows: RowsKey): string => {
 	switch (rows.kind) {
 		case "whole":
 			return slot
@@ -54,12 +45,29 @@ export const arraySlot = (
 	}
 }
 
+/** The slot of a stratum's array members of one op and relation whose rows are alike (`RowsKey`), which are one input
+ * (write/changeset/value.ts spells it). */
+export const arraySlot = (
+	stratum: number,
+	op: MemberDesc["op"],
+	relation: string,
+	rows: RowsKey
+): string => keyedByRows(slotSpelling("member", stratum, op, relation), rows)
+
 /**
  * Whether `name` is spelled in the space of a compiled write's member slots (`reservedSlot`), so may be one of them:
  * every such slot's spelling begins with its space and the first colon.
  */
 export const inReservedSpace = (name: string): boolean => name.startsWith("slot:")
 
-/** The name a compiled write's member slot for the enumerated members of `op` on `relation` in `stratum` takes. */
-export const reservedSlot = (stratum: number, op: MemberDesc["op"], relation: string): string =>
-	slotSpelling("slot", stratum, op, relation)
+/** The name a compiled write's member slot for the enumerated members of `op` on `relation` in `stratum` whose rows are
+ * alike (`RowsKey`) takes: one input of the write, as the array members it reads are one (`arraySlot`). */
+export const reservedSlot = (
+	stratum: number,
+	op: MemberDesc["op"],
+	relation: string,
+	rows: RowsKey
+): string => keyedByRows(slotSpelling("slot", stratum, op, relation), rows)
+
+/** Rows that state every field (`RowsKey`). */
+export const wholeRows: RowsKey = Object.freeze({ kind: "whole" })

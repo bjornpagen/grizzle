@@ -3,7 +3,8 @@
  * (runtime/write/normalize.ts HostChecks): its declared keys the host holds every field of, a key generation's by its
  * generation, which the host fills before it compares any, and its range keys the probe leaves to the host.
  */
-import type { LawId } from "#compiler/core/ids.ts"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { LawId, ParamId } from "#compiler/core/ids.ts"
 import { predicateTable } from "#compiler/ir/expr.ts"
 import type { Stamped } from "#compiler/ir/instant.ts"
 import type { LawField } from "#compiler/ir/law.ts"
@@ -12,7 +13,6 @@ import type {
 	HostKey,
 	HostKeyField,
 	HostRangeKey,
-	KeyCompares,
 	KeyGeneration
 } from "#compiler/runtime/write/normalize.ts"
 import {
@@ -85,118 +85,110 @@ const hostPaired = (uniques: RelationUniques): ReadonlyArray<Probed> => [
 	...uniques.checks
 ]
 
-/** The host checks of a relation's keys, each at the fields it holds of rows that leave out `stamped` (`heldAt`), and of
- * its range keys, its primary key's and its candidate keys', whose every field such a row holds (`hostPaired`). */
+/** A key check of `law` at `fields` over the additions of the inputs `over` names (runtime/write/normalize.ts HostKey). */
+const keyCheck = (
+	law: LawId,
+	fields: ReadonlyArray<HostKeyField>,
+	called: ReadonlyArray<HostKeyField>,
+	over: NonEmptyReadonlyArray<ParamId>
+): HostKey => Object.freeze({ law, fields, called, over })
+
+/** A range key check of `law` over the additions of the inputs `over` names (runtime/write/normalize.ts
+ * HostRangeKey). */
+const rangeCheck = (
+	law: LawId,
+	equal: ReadonlyArray<HostKeyField>,
+	range: HostRangeKey["range"],
+	called: ReadonlyArray<HostKeyField>,
+	over: NonEmptyReadonlyArray<ParamId>
+): HostRangeKey => Object.freeze({ law, equal, range, called, over })
+
+/** A source of a written relation's additions in one stratum as the host checks them: its input's slot, and the fields
+ * its rows leave out that the statement that writes them fills (ir/instant.ts Stamped), none for rows stating every
+ * field. */
+export interface HostSource {
+	readonly slot: ParamId
+	readonly stamps: ReadonlyArray<Stamped>
+}
+
+/**
+ * The host checks of a relation's additions from `sources`, each check over the sources whose additions it compares
+ * (runtime/write/normalize.ts HostKey `over`). A source compares its rows with the others' at a key or range key its
+ * stamps fill no field of, the key's every field, as the relation's own check does; where its stamps fill one, its rows
+ * meet only one another there, at the fields they hold of it (`heldAt`), every row of the source holding one stamp of
+ * it, which no other source's rows share; and none at all where it holds another field no fact holds, or a head's
+ * stamped field without its child, or a range key a head's stamp fills a field of. A range key whose range the call's
+ * value fills is, for that source, a key of its other fields, since every range is nonempty (scalar/values/range.ts) and
+ * the call's one range overlaps itself; those keys follow every declared key. A pair across two sources at a key either
+ * stamps meets in their statements, the later one's arbiter or probe meeting the earlier's row as a stored one.
+ */
 export const hostChecks = (
 	keyLaws: ReadonlyArray<{
 		readonly fields: ReadonlyArray<LawField>
 		readonly law: LawId
 	}>,
 	uniques: RelationUniques,
-	stamped: ReadonlyArray<Stamped>
-): HostChecks =>
-	Object.freeze({
-		keys: keyLaws.flatMap((k): ReadonlyArray<HostKey> => {
-			const held = heldAt(k.fields, stamped)
-			return held === undefined
-				? []
-				: [
-						Object.freeze({
-							law: k.law,
-							fields: held.map(hostKeyField),
-							called: k.fields
-								.filter((f) =>
-									stamped.some((s) => s.field.name === f.name && s.stamp.kind === "call")
-								)
-								.map(hostKeyField),
-							compares: "every" as const
-						})
-					]
-		}),
-		ranges: hostPaired(uniques).flatMap(({ object: check, pairs }) =>
-			check.kind !== "range" ||
-			pairs !== "host" ||
-			[...check.equal, check.range].some((f) => stamped.some((s) => s.field.name === f.name))
-				? []
-				: [
-						Object.freeze({
-							law: check.law,
-							equal: check.equal.map(hostKeyField),
-							range: { field: check.range.name, type: check.range.type },
-							called: [],
-							compares: "every" as const
-						})
-					]
-		)
-	})
-
-/**
- * The host checks of a relation's additions in a stratum whose `op`, an insert or a put, computes `computed`, fields its
- * host rows leave out, every row of the call holding the call's one value of each (ir/instant.ts Stamp `call`), which
- * only the statement that writes the rows computes: a key or range key over no computed field compares every addition,
- * as the relation's own checks do (`hostChecks`); one over a computed field compares the other op's additions at all of
- * its fields and `op`'s at its other fields alone (runtime/write/normalize.ts KeyCompares), since two rows of one call
- * that agree there agree at it too; and a range key whose range the call computes is, for `op`'s additions, a key of
- * its compared fields, since every range is nonempty (scalar/values/range.ts) and the call's one range overlaps itself.
- */
-export const computedChecks = (
-	keyLaws: ReadonlyArray<{
-		readonly fields: ReadonlyArray<LawField>
-		readonly law: LawId
-	}>,
-	uniques: RelationUniques,
-	computed: ReadonlyArray<Stamped>,
-	op: Exclude<KeyCompares, "every">
+	sources: ReadonlyArray<HostSource>
 ): HostChecks => {
-	const other = op === "insert" ? "put" : "insert"
-	const own = hostChecks(keyLaws, uniques, [])
-	const computes = (f: { readonly field: string }): boolean =>
-		computed.some((s) => s.field.name === f.field)
-	const held = (fields: ReadonlyArray<HostKeyField>): ReadonlyArray<HostKeyField> =>
-		fields.filter((f) => !computes(f))
 	const keys: Array<HostKey> = []
-	const ranges: Array<HostRangeKey> = []
-	/** The keys a range key whose range the call computes is for `op`'s additions, after every declared key. */
+	/** The keys a range key whose range a source's call fills is for that source's rows, after every declared key. */
 	const rangeKeys: Array<HostKey> = []
-	for (const k of own.keys) {
-		if (k.fields.some(computes)) {
-			keys.push(
-				Object.freeze({ ...k, compares: other }),
-				Object.freeze({
-					...k,
-					fields: held(k.fields),
-					called: k.fields.filter(computes),
-					compares: op
-				})
-			)
-		} else {
-			keys.push(k)
+	const ranges: Array<HostRangeKey> = []
+	/** The sources whose stamps fill none of `fields`, by slot, which compare at every field. */
+	const unstamped = (fields: ReadonlyArray<{ readonly name: string }>): ReadonlyArray<ParamId> =>
+		sources.flatMap((source) =>
+			source.stamps.some((st) => fields.some((f) => f.name === st.field.name)) ? [] : [source.slot]
+		)
+	for (const k of keyLaws) {
+		const [first, ...rest] = heldAt(k.fields, []) === undefined ? [] : unstamped(k.fields)
+		if (first !== undefined) {
+			keys.push(keyCheck(k.law, k.fields.map(hostKeyField), [], [first, ...rest]))
+		}
+		for (const source of sources) {
+			const stamped = source.stamps.filter((st) => k.fields.some((f) => f.name === st.field.name))
+			const held = isNonEmpty(stamped) ? heldAt(k.fields, stamped) : undefined
+			if (held !== undefined) {
+				keys.push(
+					keyCheck(
+						k.law,
+						held.map(hostKeyField),
+						k.fields
+							.filter((f) =>
+								stamped.some((st) => st.field.name === f.name && st.stamp.kind === "call")
+							)
+							.map(hostKeyField),
+						[source.slot]
+					)
+				)
+			}
 		}
 	}
-	for (const check of own.ranges) {
-		if (!computes(check.range) && !check.equal.some(computes)) {
-			ranges.push(check)
+	for (const { object: check, pairs } of hostPaired(uniques)) {
+		if (check.kind !== "range" || pairs !== "host") {
 			continue
 		}
-		ranges.push(Object.freeze({ ...check, compares: other }))
-		if (computes(check.range)) {
-			rangeKeys.push(
-				Object.freeze({
-					law: check.law,
-					fields: held(check.equal),
-					called: [...check.equal.filter(computes), check.range],
-					compares: op
-				})
-			)
-		} else {
-			ranges.push(
-				Object.freeze({
-					...check,
-					equal: held(check.equal),
-					called: check.equal.filter(computes),
-					compares: op
-				})
-			)
+		const fields = [...check.equal, check.range]
+		const range = { field: check.range.name, type: check.range.type }
+		const [first, ...rest] = unstamped(fields)
+		if (first !== undefined) {
+			ranges.push(rangeCheck(check.law, check.equal.map(hostKeyField), range, [], [first, ...rest]))
+		}
+		for (const source of sources) {
+			const stamped = source.stamps.filter((st) => fields.some((f) => f.name === st.field.name))
+			if (!isNonEmpty(stamped) || stamped.some((st) => st.stamp.kind !== "call")) {
+				continue
+			}
+			const computes = (f: { readonly name: string }): boolean =>
+				stamped.some((st) => st.field.name === f.name)
+			const equal = check.equal.filter((f) => !computes(f)).map(hostKeyField)
+			const called = check.equal.filter(computes).map(hostKeyField)
+			if (computes(check.range)) {
+				rangeKeys.push(
+					keyCheck(check.law, equal, [...called, hostKeyField(check.range)], [source.slot])
+				)
+			} else {
+				ranges.push(rangeCheck(check.law, equal, range, called, [source.slot]))
+			}
 		}
 	}
 	return Object.freeze({ keys: [...keys, ...rangeKeys], ranges })

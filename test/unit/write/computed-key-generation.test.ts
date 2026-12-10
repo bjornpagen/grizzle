@@ -2,7 +2,7 @@
  * An insert computing a field a key generation reads (ChangeSet.insertAllComputed; ir/law.ts FieldWriting
  * keyGenerated): a key generation over computed fields alone is the call's one value too, its generation over the
  * record's terms (ir/law.ts generationOver), which the record computes beside them (write/frontend/compile.ts
- * strataComputed), so the host rows, which state neither, are admitted at the fields they state and the statement fills
+ * strataRows), so the host rows, which state neither, are admitted at the fields they state and the statement fills
  * both; one over a field the rows state alone is the host's to fill, as any key generation; and one over both is
  * neither, refused as UnsupportedOperation where the write compiles, naming the key generation.
  *
@@ -12,7 +12,7 @@
  *
  * Property, per case: the write compiles and binds, the call's record computing h exactly where it computes p and x; or
  * the bind refuses its two rows at R's primary key where that key is h alone, the call's one value, which the host
- * compares at the key's other fields, none (write/normalize/normalize.ts computedChecks); or the compile refuses h over
+ * compares at the key's other fields, none (write/normalize/normalize.ts hostChecks); or the compile refuses h over
  * p computed and x stated.
  * Oracle: the rule over the case (computed-key-generation.fixtures.ts verdictOf). Its database half, the rows stored with
  * h the call's digest, is test/pg/write/computed.
@@ -110,8 +110,8 @@ export const anInsertComputingAFieldAKeyGenerationReadsBindsWhereTheCallComputes
 		kills: [
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: "fields: [first, ...rest, ...generated] }\n",
-				replacement: "fields: [first, ...rest] }\n",
+				original: "\t\t\t\tfields: [first, ...rest, ...generated]\n",
+				replacement: "\t\t\t\tfields: [first, ...rest]\n",
 				why: "A key generation over the computed field is left to the host, whose rows hold no p: every call is refused as its member's encoding, factShape, before any SQL."
 			},
 			{

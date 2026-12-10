@@ -534,7 +534,7 @@ export const nestingFillsFirst = (
 					: [{ m: generationOf(o.a), b: o.b, apart: Arr.some(at, (p) => p.a !== o.a) }]
 			})
 		)
-		const { columns, result } = yield* normalizedIn(Lines, nestedChangeSetOf(strata))
+		const { frontend, columns, result } = yield* normalizedIn(Lines, nestedChangeSetOf(strata))
 		const normalization = succeeded(result, "a nested insert of admitted facts normalizes")
 		if (normalization.kind === "keyConflict") {
 			if (Arr.some(conflicts, (k) => k.apart)) {
@@ -556,8 +556,12 @@ export const nestingFillsFirst = (
 		)
 		assert.deepEqual(conflicts, [], "no two owners of one stratum share a filled key")
 		for (const [s, owners] of strataAt(distinct)) {
-			const rows = Arr.flatMap([...(normalization.nested.get(s) ?? [])], ([name, lines]) =>
-				name === Line.name ? lines : []
+			const rows = Arr.flatMap(frontend.nested, (n) =>
+				n.stratum === s
+					? Arr.flatMap([...(normalization.nested.get(n.slot.slot) ?? [])], ([name, lines]) =>
+							name === Line.name ? lines : []
+						)
+					: []
 			)
 			const field = (row: { readonly values: Cells }, name: string): unknown =>
 				cellAt(columns, { relation: Line.name, values: row.values }, fieldColumnKey({ name }))
@@ -818,8 +822,12 @@ export const treeFillsFirst = (
 		)
 		assert.deepEqual(conflicts, [], "no two trees of one stratum meet at a filled key")
 		for (const [s, trees] of strataAt(distinct)) {
-			const rows = Arr.flatMap([...(normalization.nested.get(s) ?? [])], ([name, nodes]) =>
-				name === Node.name ? nodes : []
+			const rows = Arr.flatMap(frontend.nested, (n) =>
+				n.stratum === s
+					? Arr.flatMap([...(normalization.nested.get(n.slot.slot) ?? [])], ([name, nodes]) =>
+							name === Node.name ? nodes : []
+						)
+					: []
 			)
 			const field = (row: { readonly values: Cells }, name: string): unknown =>
 				cellAt(columns, { relation: Node.name, values: row.values }, fieldColumnKey({ name }))

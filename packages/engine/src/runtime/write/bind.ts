@@ -224,12 +224,12 @@ export interface InsertedStratum {
 }
 
 /**
- * An application's rows of its member slots and nested writes: each member slot's facts, and a stratum's nested rows of
- * a relation, as normalization leaves them or as the write's statements send them.
+ * An application's rows of its member slots and nested writes: each member slot's facts, and a nested write's rows of
+ * a relation, by the write's slot, as normalization leaves them or as the write's statements send them.
  */
 interface WriteRows {
 	readonly slot: (slot: ParamId) => NormalizedSlot
-	readonly nested: (stratum: StratumAt, relation: StoredRelationName) => ReadonlyArray<NestedRow>
+	readonly nested: (input: ParamId, relation: StoredRelationName) => ReadonlyArray<NestedRow>
 }
 
 /**
@@ -298,15 +298,15 @@ const freshLayoutAt = (binding: Binding, stratum: StratumAt, family: FamilyKey):
 		`the fresh layout of family ${family} in stratum ${stratum}`
 	)
 
-/** Where `relation` stands in a nested write of `stratum` that fills its rows (binding.ts NestedAt). */
+/** Where `relation` stands in the nested write at `input` that fills its rows (binding.ts NestedAt). */
 const nestedAt = (
 	binding: Binding,
-	stratum: StratumAt,
+	input: ParamId,
 	relation: StoredRelationName
 ): NestedLayoutData =>
 	defined(
-		binding.nested.find((n) => n.stratum === stratum)?.layouts.get(relation),
-		`the nested layout of ${relation}, a relation a nested write of stratum ${stratum} fills`
+		binding.nested.find((n) => n.slot === input)?.layouts.get(relation),
+		`the nested layout of ${relation}, a relation the nested write ${input} fills`
 	)
 
 /**
@@ -335,7 +335,7 @@ interface HostRows extends BoundRows {
 }
 
 /**
- * The fields of a relation's rows a stratum's call computes (`computedValues`): each the host evaluates at its value, as
+ * The fields of a relation's rows an input's call computes (`computedValues`): each the host evaluates at its value, as
  * the field holds it, and each it does not by what supplies it, its term's source (binding.ts ComputedFields).
  */
 interface CallFields {
@@ -378,8 +378,8 @@ const calledWitness = (
 }
 
 /**
- * Each stratum's computed fields of each relation it inserts computing some (binding.ts ComputedFields), by stratum and
- * relation (CallFields): each field's term over the call's parameters as their admission holds them, `params`,
+ * Each input's computed fields (binding.ts ComputedFields), by its slot and the relation its rows are of (CallFields):
+ * each field's term over the call's parameters as their admission holds them, `params`,
  * evaluated once a call, its value the one every row of the call holds there, which the statement that writes them
  * fills; and a term the host does not evaluate, one reading the call's clock among them, is the database's to supply,
  * named by its source. A term has a value at every call, as its typing proves every node of it holds one, so NULL is a
@@ -390,11 +390,11 @@ const computedValues = (
 	evaluate: CallEvaluator,
 	params: (id: ParamId) => SqlValue | undefined
 ): Result.Result<
-	ReadonlyMap<StratumAt, ReadonlyMap<StoredRelationName, CallFields>>,
+	ReadonlyMap<ParamId, ReadonlyMap<StoredRelationName, CallFields>>,
 	EncodingFailure
 > => {
-	const out = new Map<StratumAt, Map<StoredRelationName, CallFields>>()
-	for (const { stratum, relation, fields } of computed) {
+	const out = new Map<ParamId, Map<StoredRelationName, CallFields>>()
+	for (const { slot, relation, fields } of computed) {
 		const values = new Map<string, HostValue>()
 		const drawn = new Map<string, DrawnBy>()
 		for (const field of fields) {
@@ -411,7 +411,7 @@ const computedValues = (
 				values.set(field.name, stored.value)
 			}
 		}
-		out.getOrInsertComputed(stratum, () => new Map()).set(relation, { values, drawn })
+		out.getOrInsertComputed(slot, () => new Map()).set(relation, { values, drawn })
 	}
 	return Result.ok(out)
 }
@@ -488,9 +488,11 @@ const hostRows = (
 			kind: "invariant-rejected",
 			relation: normalized.relation,
 			law: normalized.law,
+			/** A key a call computes fields of compares one input's rows alone (write/normalize/normalize.ts
+			 * hostChecks), the input whose call they are. */
 			witness: calledWitness(
 				normalized,
-				computed.get(normalized.stratum)?.get(normalized.relation) ?? noneComputed
+				computed.get(normalized.over[0])?.get(normalized.relation) ?? noneComputed
 			)
 		})
 	}
@@ -501,18 +503,18 @@ const hostRows = (
 	 * lookup, a key fixed at compile time against a table built at run time, which no type makes total. */
 	const factsOf = (slot: ParamId): NormalizedSlot =>
 		defined(normalized.slots.get(slot), `the normal facts of member slot ${slot}`)
-	/** A stratum's nested rows of a relation as normalization left them, each as the walk filled it. */
+	/** A nested write's rows of a relation as normalization left them, each as the walk filled it. */
 	const normalNestedRows = (
-		stratum: StratumAt,
+		input: ParamId,
 		relation: StoredRelationName
-	): ReadonlyArray<NestedRow> => normalized.nested.get(stratum)?.get(relation) ?? []
+	): ReadonlyArray<NestedRow> => normalized.nested.get(input)?.get(relation) ?? []
 	/** The write's rows as normalization leaves them: each slot's normal facts, each nested row as the walk filled it. */
 	const normalRows: WriteRows = { slot: factsOf, nested: normalNestedRows }
 	const ctx: FillContext = { codes, evaluate: prepared.evaluate, columns: prepared.columns }
-	/** The fields of `relation`'s rows the call computes at `stratum`, each at its value (`computedValues`); none where
-	 * the stratum computes none of them. */
-	const computedAt = (stratum: StratumAt, relation: StoredRelationName): CallFields =>
-		computed.get(stratum)?.get(relation) ?? noneComputed
+	/** The fields of `relation`'s rows the call computes for the input at `input`, each at its value (`computedValues`);
+	 * none where it computes none of them. */
+	const computedAt = (input: ParamId, relation: StoredRelationName): CallFields =>
+		computed.get(input)?.get(relation) ?? noneComputed
 	/** How `relation`'s stated rows are judged, which the binding decided when the write compiled. */
 	const judgedOf = (relation: StoredRelationName): JudgedRelation =>
 		defined(binding.judged.get(relation), `the judged relation ${relation}, a written one`)
@@ -602,20 +604,25 @@ const hostRows = (
 		},
 		nested: (stratum: StratumAt, relation: StoredRelationName) => {
 			const columns = prepared.columns(relation)
-			const calls = computedAt(stratum, relation)
-			return fill.rows
-				.nested(stratum, relation)
-				.map((row) =>
-					judgedRow(
-						fill,
-						relation,
-						(column) => row.values[columns.at(column)],
-						"insert",
-						true,
-						"walk",
-						calls
+			return binding.nested.flatMap((n) => {
+				if (n.stratum !== stratum || !n.layouts.has(relation)) {
+					return []
+				}
+				const calls = computedAt(n.slot, relation)
+				return fill.rows
+					.nested(n.slot, relation)
+					.map((row) =>
+						judgedRow(
+							fill,
+							relation,
+							(column) => row.values[columns.at(column)],
+							"insert",
+							true,
+							"walk",
+							calls
+						)
 					)
-				)
+			})
 		}
 	})
 	/**
@@ -638,7 +645,7 @@ const hostRows = (
 					? "drawn"
 					: "stated"
 		const { primary } = judgedOf(relation)
-		const calls = computedAt(group.stratum, relation)
+		const calls = computedAt(slot.slot, relation)
 		const keyed = primary.every((name) => facts.columns.has(name) || calls.values.has(name))
 		return Array.from({ length: facts.count }, (_, row) =>
 			judgedRow(
@@ -671,12 +678,8 @@ const hostRows = (
 				)
 			)
 		),
-		(stratum, relation) =>
-			cellsReader(
-				codes,
-				prepared.columns(relation),
-				sentLayout(nestedAt(binding, stratum, relation))
-			)
+		(input, relation) =>
+			cellsReader(codes, prepared.columns(relation), sentLayout(nestedAt(binding, input, relation)))
 	)
 	if (!freshlyCounted.ok) {
 		return Result.err(freshlyCounted.error)
@@ -698,8 +701,8 @@ const hostRows = (
 	 */
 	const sentRows: WriteRows = {
 		slot: (slot) => fresh.get(slot) ?? factsOf(slot),
-		nested: (stratum, relation) =>
-			freshlyCounted.value.nested.get(stratum)?.get(relation) ?? normalNestedRows(stratum, relation)
+		nested: (input, relation) =>
+			freshlyCounted.value.nested.get(input)?.get(relation) ?? normalNestedRows(input, relation)
 	}
 	/**
 	 * How `inserted` tells the rows of `relation` apart (InsertedKey), worked out once for the relation from the fields
@@ -793,7 +796,7 @@ const hostRows = (
 				for (const n of binding.nested) {
 					if (n.stratum === stratum) {
 						for (const relation of n.layouts.keys()) {
-							for (const row of sentRows.nested(stratum, relation)) {
+							for (const row of sentRows.nested(n.slot, relation)) {
 								add(relation, row.keyed, row.values)
 							}
 						}
@@ -961,14 +964,14 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 	 * drew them (`freshOwners`), in the family's fresh layout.
 	 */
 	const filledCellsOf = (
-		nestedRows: (stratum: StratumAt, relation: StoredRelationName) => ReadonlyArray<NestedRow>,
+		nestedRows: WriteRows["nested"],
 		stratum: StratumAt,
 		relation: StoredRelationName,
 		rows: FilledRows
 	): NestedCells => {
 		switch (rows.kind) {
 			case "walked":
-				return nestedCellsOf(nestedRows, stratum, relation)
+				return nestedCellsOf(nestedRows, rows.input, relation)
 			case "fresh": {
 				const layout = freshLayoutAt(binding, stratum, rows.family)
 				return {
@@ -979,15 +982,15 @@ const boundStatements = (flight: FlightWrite, inputs: CallInputs, host: HostRows
 			}
 		}
 	}
-	/** A stratum's nested rows of `relation` as their placeholders carry them: their sent layout's column types, and each
-	 * row's cells in its order (runtime/write/executions.ts NestedCells), as the row holds them. */
+	/** A nested write's rows of `relation`, the write at `input`, as their placeholders carry them: their sent layout's
+	 * column types, and each row's cells in its order (runtime/write/executions.ts NestedCells), as the row holds them. */
 	const nestedCellsOf = (
-		nestedRows: (stratum: StratumAt, relation: StoredRelationName) => ReadonlyArray<NestedRow>,
-		stratum: StratumAt,
+		nestedRows: WriteRows["nested"],
+		input: ParamId,
 		relation: StoredRelationName
 	): NestedCells => {
-		const layout = sentLayout(nestedAt(binding, stratum, relation))
-		const rows = nestedRows(stratum, relation)
+		const layout = sentLayout(nestedAt(binding, input, relation))
+		const rows = nestedRows(input, relation)
 		return {
 			relation,
 			sends: [...layout.key, ...layout.columns].map((c) => columnSend(c.type, codes)),
@@ -1146,7 +1149,7 @@ const slotFact = (stated: StatedIn, fact: Fact): Fact =>
 type FreshFill = Result.Result<unknown, EncodingFailure>
 
 /**
- * What a fresh fill leaves (`freshOwners`): each owner slot's facts and, by stratum and relation, each nested owner's
+ * What a fresh fill leaves (`freshOwners`): each owner slot's facts and, by nested write and relation, each nested owner's
  * rows, every one with the counts and ends of its counted families as its stratum's appends to it draw them; and, by
  * stratum and counted family, by its key, the members of its fresh groups as the fill drew them, each its fill's cells
  * and their texts (cells.ts CellRow), its own and every column the family draws on it (binding.ts FreshStratum
@@ -1154,7 +1157,7 @@ type FreshFill = Result.Result<unknown, EncodingFailure>
  */
 interface FreshCounts {
 	readonly slots: ReadonlyMap<ParamId, NormalizedSlot>
-	readonly nested: ReadonlyMap<StratumAt, ReadonlyMap<StoredRelationName, ReadonlyArray<NestedRow>>>
+	readonly nested: ReadonlyMap<ParamId, ReadonlyMap<StoredRelationName, ReadonlyArray<NestedRow>>>
 	readonly members: ReadonlyMap<StratumAt, ReadonlyMap<FamilyKey, FreshMembers>>
 }
 
@@ -1189,14 +1192,22 @@ const freshOwners = (
 	fresh: ReadonlyArray<FreshStratum>,
 	normal: WriteRows,
 	puts: ReadonlySet<ParamId>,
-	cellsOf: (stratum: StratumAt, relation: StoredRelationName) => (values: Cells) => Cells
+	cellsOf: (input: ParamId, relation: StoredRelationName) => (values: Cells) => Cells
 ): Result.Result<FreshCounts, EncodingFailure> => {
 	const slotsOut = new Map<ParamId, NormalizedSlot>()
-	const nestedOut = new Map<StratumAt, Map<StoredRelationName, ReadonlyArray<NestedRow>>>()
+	const nestedOut = new Map<ParamId, Map<StoredRelationName, ReadonlyArray<NestedRow>>>()
 	const membersOut = new Map<StratumAt, ReadonlyMap<FamilyKey, FreshMembers>>()
 	const strata = filledEach(
 		fresh,
-		({ stratum: s, appended, counted: reached, fresh: layouts, owners, left }): FreshFill => {
+		({
+			stratum: s,
+			appended,
+			walked,
+			counted: reached,
+			fresh: layouts,
+			owners,
+			left
+		}): FreshFill => {
 			/** The columns of `relation`'s rows the stratum's fills leave to their statements (FreshStratum `left`). */
 			const leftOf = (relation: StoredRelationName): ReadonlySet<ColumnKey> =>
 				left.get(relation)?.pending ?? new Set()
@@ -1227,7 +1238,9 @@ const freshOwners = (
 						...appended.flatMap((a) =>
 							a.relation === relation ? [factsSegment(a.stated, columns, normal.slot(a.slot))] : []
 						),
-						rowsSegment(normal.nested(s, relation))
+						...walked.flatMap((w) =>
+							w.relation === relation ? [rowsSegment(normal.nested(w.slot, relation))] : []
+						)
 					])
 				})
 			const counted = reached.filter((f) => tableOf(f.member).count > 0)
@@ -1360,27 +1373,31 @@ const freshOwners = (
 					)
 					return Result.ok(undefined)
 				})
-				if (!inserted.ok || nested.kind === "none") {
+				if (!inserted.ok) {
 					return inserted
 				}
-				const ownerCells = cellsOf(s, owner)
-				const nestedFilled = filledEach(normal.nested(s, owner), (row) => {
-					const inputs = inputsOf(row)
-					return inputs.every((i) => i.run.hi === i.run.lo)
-						? Result.ok(row)
-						: Result.map(filledRow(row, nested.position, inputs), (filled) => {
-								keepMembers(filled, inputs)
-								const { values: drawn, texts } = filled
-								return { ...row, values: drawn, texts, cells: ownerCells(drawn) }
-							})
+				return filledEach(nested, ({ slot, position }) => {
+					const ownerCells = cellsOf(slot, owner)
+					const nestedFilled = filledEach(normal.nested(slot, owner), (row) => {
+						const inputs = inputsOf(row)
+						return inputs.every((i) => i.run.hi === i.run.lo)
+							? Result.ok(row)
+							: Result.map(filledRow(row, position, inputs), (filled) => {
+									keepMembers(filled, inputs)
+									const { values: drawn, texts } = filled
+									return { ...row, values: drawn, texts, cells: ownerCells(drawn) }
+								})
+					})
+					if (nestedFilled.ok) {
+						nestedOut
+							.getOrInsertComputed(
+								slot,
+								() => new Map<StoredRelationName, ReadonlyArray<NestedRow>>()
+							)
+							.set(owner, nestedFilled.value)
+					}
+					return nestedFilled
 				})
-				if (nestedFilled.ok) {
-					const byRelation =
-						nestedOut.get(s) ?? new Map<StoredRelationName, ReadonlyArray<NestedRow>>()
-					byRelation.set(owner, nestedFilled.value)
-					nestedOut.set(s, byRelation)
-				}
-				return nestedFilled
 			})
 			return Result.map(ownersFilled, () => {
 				membersOut.set(

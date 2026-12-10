@@ -148,7 +148,7 @@ export const generationOf = (field: Pick<LawField, "writing">): ScalarExpr | und
  * A generation's value over `terms`, a term for each field it reads where every one has one: its expression with each
  * read of a field replaced by that field's term, so it reads what the terms read and no field of its row; undefined
  * where it reads a field `terms` gives none, whose value only its row holds. An insert's computed record closes over
- * its relation's key generations by it (write/frontend/compile.ts strataComputed): a key generation over computed
+ * its relation's key generations by it (write/frontend/compile.ts strataRows): a key generation over computed
  * fields alone is one more term over the call (ir/instant.ts Computed).
  */
 export const generationOver = (

@@ -74,7 +74,7 @@ import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
 import { grizzleFieldName } from "#compiler/core/field-name.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
-import type { LawId, StoredRelationName } from "#compiler/core/ids.ts"
+import type { LawId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { typedEq } from "#compiler/ir/compare.ts"
 import { baseLiteral, type Family, isSequence } from "#compiler/ir/family.ts"
 import { type GroupStart, type FillColumn, settledOf } from "#compiler/ir/fill.ts"
@@ -96,7 +96,7 @@ import {
 	fieldColumnKey,
 	fieldColumn
 } from "#compiler/ir/law.ts"
-import { type FilledRows, walkedRows } from "#compiler/ir/products.ts"
+import type { FilledRows } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
 import { arraysSource, relationColumns, unchecked } from "#compiler/lower/conservative/context.ts"
@@ -274,6 +274,8 @@ export type RowSource =
 	| {
 			readonly kind: "nestedRows"
 			readonly stratum: StratumAt
+			/** The slot of the nested write whose rows they are. */
+			readonly input: ParamId
 			/** The columns its rows hold, their sent layout's (runtime/write/nesting.ts sentLayout) and those this statement
 			 * stamps, in their layout's order. */
 			readonly layout: RowLayout
@@ -552,17 +554,12 @@ export const additionsSql = (
 	const params = beginStatement(w)
 	const ctes: Array<Cte> = []
 	const stated = slotReader(w, ctes, filled)
-	/** Each relation's nested rows of the stratum, a CTE pushed at its first read and shared by every later one. */
+	/** Each nested write's rows of each relation, a CTE pushed at its first read and shared by every later one. */
 	const nestedRead = new Map<string, Shaped>()
-	const sent: NestedReader = (relation, source) => {
-		const known = nestedRead.get(relation.name)
-		if (known !== undefined) {
-			return known
-		}
-		const rows = nestedRowsCte(w, ctes, relation, sentOf(source))
-		nestedRead.set(relation.name, rows)
-		return rows
-	}
+	const sent: NestedReader = (relation, source) =>
+		nestedRead.getOrInsertComputed(nestedRowsKey(relation, source), () =>
+			nestedRowsCte(w, ctes, relation, sentOf(source))
+		)
 	/** Every source's rows as the statement reads them, each source this statement stamps with its stamps beside them
 	 * (`stampedSources`). */
 	const { slots, nested, described, stamped } = stampedSources(w, ctes, members, stated, sent)
@@ -1086,8 +1083,12 @@ const appendedOf = (
 	}
 }
 
-/** A stratum's nested rows of a relation as a family statement reads them (RowSource `nestedRows`). */
+/** A nested write's rows of a relation as a family statement reads them (RowSource `nestedRows`). */
 type NestedRows = Extract<RowSource, { readonly kind: "nestedRows" }>
+
+/** The key of a nested write's rows of `relation`: the write's slot and the relation's name, a slot holding no NUL. */
+const nestedRowsKey = (relation: RelationInfo, source: NestedRows): string =>
+	`${source.input}\u0000${relation.name}`
 
 /** A reader of a stratum's nested rows of a relation, each relation's CTE pushed once (`nestedRowsCte`), as the host
  * sends them (`sentOf`). */
@@ -1108,6 +1109,7 @@ const sentOf = (source: NestedRows): NestedSent => {
 	}
 	return {
 		stratum: source.stratum,
+		input: source.input,
 		layout: {
 			...source.layout,
 			key: [key, ...keys],
@@ -1191,7 +1193,8 @@ const stampedSources = (
 	sent: NestedReader
 ): StampedReaders => {
 	const bySlot = new Map<MemberSlot["slot"], Shaped>()
-	const byRelation = new Map<string, Shaped>()
+	/** Each nested write's stamped rows of each relation (`nestedRowsKey`). */
+	const byNested = new Map<string, Shaped>()
 	/** Each query's rows as the statement reads them, read once, and their stamped view where it stamps them. */
 	const describedRead = new Map<DescribedRows, Shaped>()
 	const describedView = new Map<DescribedRows, Shaped>()
@@ -1220,7 +1223,7 @@ const stampedSources = (
 						rows: sent(member.relation, source),
 						stamps: [first, ...rest],
 						view: (view) => {
-							byRelation.set(member.relation.name, view)
+							byNested.set(nestedRowsKey(member.relation, source), view)
 						}
 					})
 				}
@@ -1413,15 +1416,18 @@ const stampedSources = (
 	}
 	return {
 		slots: (relation, slot) => bySlot.get(slot.slot) ?? stated(relation, slot),
-		nested: (relation, source) => byRelation.get(relation.name) ?? sent(relation, source),
+		nested: (relation, source) =>
+			byNested.get(nestedRowsKey(relation, source)) ?? sent(relation, source),
 		described: (relation, source) => describedView.get(source) ?? queried(relation, source),
 		stamped: viewOf
 	}
 }
 
-/** A stratum's nested rows of a relation as its statements send them: its stratum and their sent layout. */
+/** A nested write's rows of a relation as its statements send them: its stratum, the write's slot and their sent
+ * layout. */
 interface NestedSent {
 	readonly stratum: StratumAt
+	readonly input: ParamId
 	readonly layout: RowLayout
 }
 
@@ -1433,7 +1439,7 @@ export const nestedRowsCte = (
 	relation: RelationInfo,
 	source: NestedSent
 ): Shaped =>
-	filledRowsCte(w, ctes, relation, source.stratum, walkedRows, [
+	filledRowsCte(w, ctes, relation, source.stratum, { kind: "walked", input: source.input }, [
 		...source.layout.key,
 		...source.layout.columns
 	])

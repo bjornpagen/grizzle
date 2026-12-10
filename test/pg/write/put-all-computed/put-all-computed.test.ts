@@ -10,7 +10,7 @@
  * a range, overlapping or not, its child computed or stated. A put breaking a law is refused computed and stated alike,
  * under the same laws with the same witness (qti-pie's ask: a query-backed form of its beacon's put was refused under
  * another law than its host rows), the overlap judged by the host at the stretches a computed put's rows hold, every
- * row of the call at one child (write/normalize/normalize.ts computedChecks); else accepted, no DELETE of
+ * row of the call at one child (write/normalize/normalize.ts hostChecks); else accepted, no DELETE of
  * Latest among its statements, Latest holding child 1's slots as put, each stored slot it does not name as stored, and
  * child 2's as stored, and Stay child 1's stays. Oracle: the same put with the child stated in every row (put), a
  * second implementation of the same rows. Kills: the put's input reading no computed field beside its rows
@@ -59,14 +59,15 @@ export const aPutWhoseChildTheCallComputesStoresWhatAPutStatingItStoresUpdatingS
 		kills: [
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
-				original: "\t\t\t\t\t\t\tsingleInput(act, stated, beside, stated, call),\n",
-				replacement: "\t\t\t\t\t\t\tsingleInput(act, stated, beside, stated, noCall),\n",
+				original:
+					'\tact.op === "put" && rows.kind === "computed" ? { kind: "call", computed: rows.record } : noCall\n',
+				replacement: "\tnoCall\n",
 				why: "The put's input reads no computed field beside its rows: its slot holds no child, so the put of rows leaving the child out is refused or writes no row of it."
 			},
 			{
 				file: "packages/engine/src/write/normalize/normalize.ts",
 				original:
-					"\t\t\tranges.push(\n\t\t\t\tObject.freeze({\n\t\t\t\t\t...check,\n\t\t\t\t\tequal: held(check.equal),\n\t\t\t\t\tcalled: check.equal.filter(computes),\n\t\t\t\t\tcompares: op\n\t\t\t\t})\n\t\t\t)\n",
+					"\t\t\t\tranges.push(rangeCheck(check.law, equal, range, called, [source.slot]))\n",
 				replacement: "",
 				why: "The host compares a computed put's stays at no range key, its child computed, as hostChecks over the call's stamps did: two overlapping stays of one call reach the put's statement, which trusts the host's normalization of its input."
 			},

@@ -61,15 +61,16 @@ export interface OwnerCopy {
 
 /**
  * A source of the rows of an owner its stratum inserts that a family statement reads its `held` copies from: one of its
- * slots' facts, by the slot's name, the stratum's nested rows of it, or one of the queries' rows of it the statement
- * inserts, by its place among the statement's of the owner (FamilyAdditions `described`) (write/family/additions.ts OwnerRows). A stamp is
+ * slots' facts, by the slot's name, a nested write's rows of it, by the write's slot, or one of the queries' rows of it
+ * the statement inserts, by its place among the statement's of the owner (FamilyAdditions `described`)
+ * (write/family/additions.ts OwnerRows). A stamp is
  * taken once in its stratum, by the statement that writes the rows carrying it (ir/instant.ts stampText), so the
  * sources of an owner the statement appends are those it appends it from, read with the stamps it takes of them, and an
  * owner another statement appends is read as the host sends it, without them (frontend/compile.ts ownerReadingOf).
  */
 export type HeldSource =
 	| { readonly kind: "slot"; readonly slot: ParamId }
-	| { readonly kind: "nestedRows" }
+	| { readonly kind: "nestedRows"; readonly input: ParamId }
 	| { readonly kind: "described"; readonly at: number }
 
 /** An owner a family statement's `held` copies read, and every source of its rows they read (`HeldSource`). */

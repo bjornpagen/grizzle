@@ -156,32 +156,28 @@ export const refilledSlot = (
 /**
  * A same-key conflict between two additions, or two deletions, of one stratum: invariant-rejected with the key law and
  * its description, refused by the key's constraint on the table of `relation`, the stored relation the facts write;
- * its witness is the key values the host holds, in the words the facts were stated in: a query entry's head fields under
- * the entry's name, where the facts are written through one; and `called`, the key's fields the facts leave out and the
- * call computes, one value for every row of the call at `stratum` (HostKey `called`), which the bind completes the
- * witness with (runtime/write/bind.ts), so it names the whole key a write stating them names.
+ * its witness is the key values the host holds, in the words the facts were stated in (`stated`): a query entry's head
+ * fields under the entry's name, where the facts are written through one; `called`, the key's fields the facts leave
+ * out and the call computes, one value for every row of the call (HostKey `called`), and `over`, the inputs whose
+ * additions the key compared, the one whose call computes them where any is called, which the bind completes the
+ * witness with (runtime/write/bind.ts calledWitness), so it names the whole key a write stating them names.
  */
-interface KeyRefusal extends KeyConflict {
-	readonly stratum: StratumAt
-}
-
-/** A same-key conflict as one stratum's checks find it (`KeyRefusal`), before its stratum is named. */
-interface KeyConflict {
+interface KeyRefusal {
 	readonly kind: "keyConflict"
 	readonly relation: StoredRelationName
 	readonly law: LawId
 	readonly witness: KeyWitness
-	/** The name the witness names the relation by, the one the facts are stated in (CheckedFacts `stated`). */
 	readonly stated: RoleRelationName
 	readonly called: ReadonlyArray<KeySpec>
+	readonly over: NonEmptyReadonlyArray<ParamId>
 }
 
 export interface Normalized {
 	readonly kind: "normalized"
 	readonly slots: ReadonlyMap<ParamId, NormalizedSlot>
-	/** Each stratum's nested rows, by reached member relation, one at each key (nesting.ts NestedSet), in the order they
-	 * are inserted. */
-	readonly nested: ReadonlyMap<StratumAt, ReadonlyMap<StoredRelationName, ReadonlyArray<NestedRow>>>
+	/** Each nested input's rows, by its slot and reached member relation, one at each key (nesting.ts NestedSet), in
+	 * the order they are inserted. */
+	readonly nested: ReadonlyMap<ParamId, ReadonlyMap<StoredRelationName, ReadonlyArray<NestedRow>>>
 }
 
 export type Normalization = Normalized | KeyRefusal
@@ -503,52 +499,41 @@ export interface KeyGeneration {
 	readonly generation: ExprTable
 }
 
-/** The host's same-key checks of one written relation's additions (see `normalizeChangeSet`, step 3), decided with the
- * relation: each declared key's law and fields, primary key first, but a key over a generated field PostgreSQL computes,
- * which the host never holds, so the statement that writes the facts compares them there (insert/unique.ts
- * `hostHeld`), a key generation being one the host fills; and each range key whose pairs are the host's, the primary
- * key's and each candidate key's the probe leaves to it (write/normalize/normalize.ts hostPaired), its law, its compared
- * fields and its range field. A conflict at a range key names its compared fields, then its range field. Each compares
- * every addition, or the ones it names (`AdditionOp`). */
+/** The host's same-key checks of one written relation's additions in one stratum (see `normalizeChangeSet`, step 3),
+ * decided with the relation and the inputs that add its rows (write/normalize/normalize.ts hostChecks): each declared
+ * key's law and fields, primary key first, but a key over a generated field PostgreSQL computes, which the host never
+ * holds, so the statement that writes the facts compares them there (insert/unique.ts `hostHeld`), a key generation
+ * being one the host fills; and each range key whose pairs are the host's, the primary key's and each candidate key's
+ * the probe leaves to it (write/normalize/normalize.ts hostPaired), its law, its compared fields and its range field. A
+ * conflict at a range key names its compared fields, then its range field. Each compares the additions of the inputs it
+ * names (`over`). */
 export interface HostChecks {
 	readonly keys: ReadonlyArray<HostKey>
 	readonly ranges: ReadonlyArray<HostRangeKey>
 }
 
-/** A declared key the host compares a relation's additions at: its law, its fields, and whose additions it compares
- * (`KeyCompares`). */
+/** A declared key the host compares a relation's additions at: its law, its fields, and the inputs whose additions it
+ * compares, by slot (`over`). */
 export interface HostKey {
 	readonly law: LawId
 	readonly fields: ReadonlyArray<HostKeyField>
 	/** The key's fields its facts leave out and the call computes, one value for every row of the call (ir/instant.ts
-	 * Stamp `call`), which the host compares no fact at and names in a conflict's witness from the call (`KeyRefusal`). */
+	 * Stamp `call`), which the host compares no fact at and names in a conflict's witness from the call (`KeyRefusal`):
+	 * none but where the key compares one input's rows alone. */
 	readonly called: ReadonlyArray<HostKeyField>
-	readonly compares: KeyCompares
+	readonly over: NonEmptyReadonlyArray<ParamId>
 }
 
-/** A range key the host compares a relation's additions at (`HostChecks`), and whose additions it compares
- * (`KeyCompares`). */
+/** A range key the host compares a relation's additions at (`HostChecks`), and the inputs whose additions it compares,
+ * by slot (`over`). */
 export interface HostRangeKey {
 	readonly law: LawId
 	readonly equal: ReadonlyArray<HostKeyField>
 	readonly range: { readonly field: string; readonly type: RangeType }
 	/** The compared fields its facts leave out and the call computes (HostKey `called`). */
 	readonly called: ReadonlyArray<HostKeyField>
-	readonly compares: KeyCompares
+	readonly over: NonEmptyReadonlyArray<ParamId>
 }
-
-/**
- * The operation whose additions of a stratum's one relation a key or range key over a field the stratum's insert or put
- * computes compares: every row of the call holds the call's one value of that field (ir/instant.ts Stamp `call`),
- * which only the statement that writes the rows computes, so the key compares the computing op's additions alone at its
- * other fields, which tell two rows of one call apart, and the other op's alone at all of its fields. A put and an
- * inserted fact meet at such a key in their statements, the insert after the put (write/frontend/schedule.ts), whose
- * arbiter or probe meets the put's fact as a stored one. Every other key compares every addition.
- */
-type AdditionOp = "put" | "insert"
-
-/** Whose additions a checked key compares: every addition's, or one kind's (`AdditionOp`). */
-export type KeyCompares = "every" | AdditionOp
 
 /** A key field as the host compares facts at it: its name, and its carrier's spec under the installation's codes. */
 interface KeySpec {
@@ -561,7 +546,7 @@ interface CheckedKey {
 	readonly law: LawId
 	readonly fields: ReadonlyArray<KeySpec>
 	readonly called: ReadonlyArray<KeySpec>
-	readonly compares: KeyCompares
+	readonly over: NonEmptyReadonlyArray<ParamId>
 }
 
 /** The host's same-key checks under the installation's codes (`HostChecks`): each key's fields by their specs, and each
@@ -577,7 +562,7 @@ interface CheckedKeys {
 		}
 		readonly witness: ReadonlyArray<KeySpec>
 		readonly called: ReadonlyArray<KeySpec>
-		readonly compares: KeyCompares
+		readonly over: NonEmptyReadonlyArray<ParamId>
 	}>
 }
 
@@ -613,7 +598,7 @@ const checkedFacts = (
 				law: k.law,
 				fields: k.fields.map(specOf),
 				called: k.called.map(specOf),
-				compares: k.compares
+				over: k.over
 			})),
 			ranges: host.ranges.map((check) => {
 				const equal = check.equal.map(specOf)
@@ -630,7 +615,7 @@ const checkedFacts = (
 					range,
 					witness: [...equal, { field: range.field, spec: range.spec }],
 					called: check.called.map(specOf),
-					compares: check.compares
+					over: check.over
 				}
 			})
 		})
@@ -757,15 +742,20 @@ const conflictOf = <E>(
 	facts: CheckedFacts,
 	value: EntryReading<E>["value"],
 	entry: E,
-	key: { readonly law: LawId; readonly called: ReadonlyArray<KeySpec> },
+	key: {
+		readonly law: LawId
+		readonly called: ReadonlyArray<KeySpec>
+		readonly over: NonEmptyReadonlyArray<ParamId>
+	},
 	fields: ReadonlyArray<KeySpec>
-): KeyConflict => ({
+): KeyRefusal => ({
 	kind: "keyConflict",
 	relation: facts.relation,
 	law: key.law,
 	witness: keyWitness(facts.stated, keyValues(value, entry, fields)),
 	stated: facts.stated,
-	called: key.called
+	called: key.called,
+	over: key.over
 })
 
 /** A nested fact's field, by its name. */
@@ -780,7 +770,7 @@ const primaryConflict = <E>(
 	facts: CheckedFacts,
 	value: EntryReading<E>["value"],
 	entry: E
-): KeyConflict => {
+): KeyRefusal => {
 	const [primary] = facts.host.keys
 	if (primary === undefined) {
 		defect(`the primary key of ${facts.relation}, which a nested write keys its rows by`)
@@ -788,16 +778,15 @@ const primaryConflict = <E>(
 	return conflictOf(facts, value, entry, primary, primary.fields)
 }
 
-/** A stratum's additions of one relation, its puts' and its inserted facts' apart, which a key over a field its insert
- * computes compares each alone (`KeyCompares`). */
-interface Additions<E> {
-	readonly put: ReadonlyArray<E>
-	readonly insert: ReadonlyArray<E>
-}
+/** A stratum's additions of one relation, by the slot of the input that adds them, which a key compares those of the
+ * inputs it names of (HostKey `over`). */
+type Additions<E> = ReadonlyMap<ParamId, ReadonlyArray<E>>
 
-/** The additions a key or range key compares (`KeyCompares`), in the order `additions` holds them. */
-const compared = <E>(compares: KeyCompares, additions: Additions<E>): ReadonlyArray<E> =>
-	compares === "every" ? [...additions.put, ...additions.insert] : additions[compares]
+/** The additions of the inputs `over` names, in its order; none of an input that adds none. */
+const compared = <E>(
+	over: NonEmptyReadonlyArray<ParamId>,
+	additions: Additions<E>
+): ReadonlyArray<E> => over.flatMap((slot) => additions.get(slot) ?? [])
 
 /**
  * Each run of `entries` sharing a key under `byKey`, two or more long, as their places in `entries`, ascending: the
@@ -846,11 +835,11 @@ const keyRuns = <E>(
 const keyConflictIn = <E>(
 	facts: CheckedFacts,
 	reading: EntryReading<E>,
-	inOrder: (compares: KeyCompares) => ReadonlyArray<E>
-): KeyConflict | undefined => {
+	inOrder: (over: NonEmptyReadonlyArray<ParamId>) => ReadonlyArray<E>
+): KeyRefusal | undefined => {
 	for (const key of facts.host.keys) {
 		const { fields } = key
-		const entries = inOrder(key.compares)
+		const entries = inOrder(key.over)
 		const at = (place: number): E => defined(entries[place], "an entry")
 		let first: number | undefined
 		for (const run of keyRuns(entries, reading.key(fields))) {
@@ -881,26 +870,28 @@ const sameKey = <E>(
 	facts: CheckedFacts,
 	reading: EntryReading<E>,
 	additions: Additions<E>
-): KeyConflict | undefined => {
+): KeyRefusal | undefined => {
 	if (
 		facts.host.ranges.length === 0 &&
-		keyConflictIn(facts, reading, (compares) => compared(compares, additions)) === undefined
+		keyConflictIn(facts, reading, (over) => compared(over, additions)) === undefined
 	) {
 		return undefined
 	}
-	/** Each kind of addition's in canonical order, sorted once where a check first compares it. */
-	const ordered = new Map<KeyCompares, ReadonlyArray<E>>()
-	return firstConflict(facts, reading, (compares) =>
-		ordered.getOrInsertComputed(compares, () => sorted(reading, compared(compares, additions)))
+	/** The additions of the inputs a check names in canonical order, sorted once where a check first compares them. */
+	const ordered = new Map<string, ReadonlyArray<E>>()
+	return firstConflict(facts, reading, (over) =>
+		ordered.getOrInsertComputed(over.join("\u0000"), () =>
+			sorted(reading, compared(over, additions))
+		)
 	)
 }
 
-/** `sameKey`'s refusal over additions in canonical order, each kind's `inOrder`'s. */
+/** `sameKey`'s refusal over additions in canonical order, each check's inputs' `inOrder`'s. */
 const firstConflict = <E>(
 	facts: CheckedFacts,
 	reading: EntryReading<E>,
-	inOrder: (compares: KeyCompares) => ReadonlyArray<E>
-): KeyConflict | undefined => {
+	inOrder: (over: NonEmptyReadonlyArray<ParamId>) => ReadonlyArray<E>
+): KeyRefusal | undefined => {
 	const keyed = keyConflictIn(facts, reading, inOrder)
 	if (keyed !== undefined) {
 		return keyed
@@ -908,7 +899,7 @@ const firstConflict = <E>(
 	for (const check of facts.host.ranges) {
 		const { range, witness } = check
 		const rangeValue = reading.value(range.field)
-		const entries = inOrder(check.compares)
+		const entries = inOrder(check.over)
 		/** The entries of one key at the range key's equal fields, by their first in `entries`, each in its order. */
 		const groups = keyRuns(entries, reading.key(check.equal))
 			.toSorted((x, y) => defined(x[0], "a run's first") - defined(y[0], "a run's first"))
@@ -939,12 +930,12 @@ const firstConflict = <E>(
 	return undefined
 }
 
-/** One slot group's admitted facts, by how its inputs write them: a deletion's of rows (`delete`) apart from a unit
- * delete's, whose facts name units (`units`). */
-type GroupSets = Readonly<Record<"insert" | "put" | "delete" | "units", Array<NormalFacts>>>
+/** How an input's admitted facts are written: inserted, put, deleted as rows (`delete`), or naming units a unit delete
+ * removes (`units`). */
+type Writes = "insert" | "put" | "delete" | "units"
 
-/** The set a single input's facts join: its operation's, a unit delete's its own (frontend/compile.ts SingleAct). */
-const setOf = (act: SingleAct): keyof GroupSets => {
+/** How a single input's facts are written: its operation, a unit delete's its own (frontend/compile.ts SingleAct). */
+const writesOf = (act: SingleAct): Writes => {
 	switch (act.op) {
 		case "insert":
 		case "put":
@@ -954,15 +945,19 @@ const setOf = (act: SingleAct): keyof GroupSets => {
 	}
 }
 
-/**
- * A slot group once every input of the ChangeSet is admitted: its facts, by how its inputs write them, with the slot of
- * each, to be judged by the keys its relation declares.
- */
+/** An input once every input of the ChangeSet is admitted: its slot, how it writes its facts, and its facts, each
+ * member's of each call, in the order they are collected (`settledSet` makes them one set). */
+interface AdmittedInput {
+	readonly slot: SlotData
+	readonly writes: Writes
+	readonly facts: Array<NormalFacts>
+}
+
+/** A slot group once every input of the ChangeSet is admitted: its inputs' facts, to be judged by the keys its relation
+ * declares. */
 interface AdmittedGroup {
-	readonly stratum: StratumAt
 	readonly facts: CheckedFacts
-	readonly sets: GroupSets
-	readonly slotOf: ReadonlyMap<keyof GroupSets, SlotData>
+	readonly inputs: ReadonlyArray<AdmittedInput>
 }
 
 /** Normalizes every enumerated slot of a compiled ChangeSet over the facts its member slots supply.
@@ -990,8 +985,8 @@ interface AdmittedGroup {
  *    field in name order, missing, NULL or a value its carrier's exact parse refuses (values/identity.ts admitValue),
  *    before fact identity is taken.
  * 2. Collapses equal facts: a ChangeSet's facts of one relation are a set by identity (rule 0), so a fact stated twice,
- *    in one array, across arrays or across inserts, is one fact. A nested insert's facts are one set across its stratum (nesting.ts NestedSet):
- *    a fact stated twice with every row it nests is one, and so is each member row it nests.
+ *    in one array, across arrays or across inserts, is one fact. A nested input's facts are one set across its members
+ *    (nesting.ts NestedSet): a fact stated twice with every row it nests is one, and so is each member row it nests.
  * 3. Refuses conflicting additions before any SQL is sent: two facts that one stratum adds, by insert or by put, or
  *    nests under an insert, with one value of a declared key and different identities, are a key conflict, which is
  *    invariant-rejected with that key's law; two nested facts at one key that nest different rows are one too, on
@@ -1311,13 +1306,15 @@ const startedFacts = (
 			)
 
 /**
- * The facts of one kind of a slot group's inputs, each member's of each call (GroupSets), as one set: each identity
- * once, the first fact that states it (codec/facts.ts concatenated). None where no input of the kind is given, so a
- * kind of no input has no set, and one of an input has its one.
+ * An input's facts, each member's of each call (`AdmittedInput`), as one set: each identity once, the first fact that
+ * states it (codec/facts.ts concatenated).
  */
-const settledSet = (inputs: ReadonlyArray<NormalFacts>): ReadonlyArray<NormalFacts> => {
-	const [first, ...rest] = inputs
-	return first === undefined ? [] : [concatenated([first, ...rest])]
+const settledSet = (input: AdmittedInput): NormalFacts => {
+	const [first, ...rest] = input.facts
+	if (first === undefined) {
+		defect(`the facts of ${input.slot.slot}, an input of no member`)
+	}
+	return concatenated([first, ...rest])
 }
 
 /** The admission of the `at`th input of one kind, `of`, of a call, member `member`'s: the binding's groups name it alike in every call. */
@@ -1364,26 +1361,24 @@ export const settledFacts = (
 			return Result.err(encodeFailure("byteaCollision", factPlace))
 		}
 	}
-	/** Each stratum's nested writes, one set across its every nested input, and the relations their rows are of. */
-	const nested = new Map<StratumAt, NestedSet>()
+	/** Each nested input's set, one across its every member, by its slot, with its stratum. */
+	const nested = new Map<ParamId, { readonly stratum: StratumAt; readonly set: NestedSet }>()
+	/** Each stratum's relations its nested inputs write rows of, each with the checks its rows are judged by across
+	 * them. */
 	const reached = new Map<StratumAt, Map<StoredRelationName, CheckedFacts>>()
 	const admittedGroups: Array<AdmittedGroup> = []
 	/** How many single and nested inputs the groups before have: the next of each kind's position in every call. */
 	let singleAt = 0
 	let nestedAt = 0
 	for (const { stratum, facts, inputs: enumerated } of groups) {
-		const sets: GroupSets = {
-			insert: [],
-			put: [],
-			delete: [],
-			units: []
-		}
-		const slotOf = new Map<keyof GroupSets, SlotData>()
+		const inputsAdmitted: Array<AdmittedInput> = []
 		for (const input of enumerated) {
 			switch (input.kind) {
 				case "nested": {
-					slotOf.set("insert", input.slot)
-					const set = nested.getOrInsertComputed(stratum, () => nestedSet())
+					const own: Array<NormalFacts> = []
+					inputsAdmitted.push({ slot: input.slot, writes: "insert", facts: own })
+					const set = nestedSet()
+					nested.set(input.slot.slot, { stratum, set })
 					const relations = reached.getOrInsertComputed(
 						stratum,
 						() => new Map<StoredRelationName, CheckedFacts>()
@@ -1396,21 +1391,28 @@ export const settledFacts = (
 						const tops = calls.flatMap((call) =>
 							heldRoots(input.nesting, admittedAt(call.nesteds, nestedAt, m).walked.roots, set)
 						)
-						const own = admit(member.normalize, member.name, tops, book, transport, new FactTally())
-						if (!own.ok) {
-							return own
+						const admittedTops = admit(
+							member.normalize,
+							member.name,
+							tops,
+							book,
+							transport,
+							new FactTally()
+						)
+						if (!admittedTops.ok) {
+							return admittedTops
 						}
-						sets.insert.push(own.value)
+						own.push(admittedTops.value)
 					}
 					nestedAt += 1
 					break
 				}
 				case "single": {
-					const category = setOf(input.act)
-					slotOf.set(category, input.slot)
+					const own: Array<NormalFacts> = []
+					inputsAdmitted.push({ slot: input.slot, writes: writesOf(input.act), facts: own })
 					for (const m of input.members.keys()) {
 						for (const call of calls) {
-							sets[category].push(admittedAt(call.singles, singleAt, m).entries)
+							own.push(admittedAt(call.singles, singleAt, m).entries)
 						}
 					}
 					singleAt += 1
@@ -1418,70 +1420,88 @@ export const settledFacts = (
 				}
 			}
 		}
-		admittedGroups.push({ stratum, facts, sets, slotOf })
+		admittedGroups.push({ facts, inputs: inputsAdmitted })
 	}
-	for (const group of admittedGroups) {
-		const { stratum, facts, sets, slotOf } = group
-		const put = settledSet(sets.put)
-		const insert = settledSet(sets.insert).map((set) => without(set, put))
-		const additions = [...put, ...insert]
-		const puts = put.reduce((n, set) => n + set.count, 0)
-		const total = additions.reduce((n, set) => n + set.count, 0)
-		const refused = sameKey(facts, factReading(additions), {
-			put: Array.from({ length: puts }, (_, at) => at),
-			insert: Array.from({ length: total - puts }, (_, at) => puts + at)
-		})
+	for (const { facts, inputs: admittedInputs } of admittedGroups) {
+		/** Each input's set, by how its facts are written, in the inputs' order. */
+		const writing = (writes: Writes) =>
+			admittedInputs.flatMap((input) =>
+				input.writes === writes ? [{ input, set: settledSet(input) }] : []
+			)
+		const puts = writing("put")
+		const putSets = puts.map(({ set }) => set)
+		const added = [
+			...puts,
+			...writing("insert").map(({ input, set }) => ({ input, set: without(set, putSets) }))
+		]
+		const additions = added.map(({ set }) => set)
+		/** Each adding input's facts, by its slot, as their places among `additions`. */
+		const places = new Map<ParamId, ReadonlyArray<number>>()
+		let next = 0
+		for (const { input, set } of added) {
+			const start = next
+			places.set(
+				input.slot.slot,
+				Array.from({ length: set.count }, (_, at) => start + at)
+			)
+			next += set.count
+		}
+		const refused = sameKey(facts, factReading(additions), places)
 		if (refused !== undefined) {
-			return Result.ok({ ...refused, stratum })
+			return Result.ok(refused)
 		}
-		const settled: Readonly<Record<keyof GroupSets, ReadonlyArray<NormalFacts>>> = {
-			put,
-			insert,
-			delete: settledSet(sets.delete).map((set) => without(set, additions)),
-			units: settledSet(sets.units)
-		}
-		for (const [category, slot] of slotOf) {
+		const settled = new Map<AdmittedInput, NormalFacts>(
+			[
+				...added,
+				...writing("delete").map(({ input, set }) => ({ input, set: without(set, additions) })),
+				...writing("units")
+			].map(({ input, set }) => [input, set] as const)
+		)
+		for (const input of admittedInputs) {
 			normals.push({
-				slot,
+				slot: input.slot,
 				relation: facts.stated,
-				normal: defined(settled[category][0], `the facts of the ${category} slot`)
+				normal: defined(settled.get(input), `the facts of ${input.slot.slot}`)
 			})
 		}
 	}
-	/** Each stratum's nested rows by relation, judged as the stratum's additions of that relation (step 3): a row its
-	 * set holds once at its key may still share another declared key with another row. */
-	const rows = new Map<StratumAt, ReadonlyMap<StoredRelationName, ReadonlyArray<NestedRow>>>()
-	for (const [stratum, set] of nested) {
-		const factsOf = (name: StoredRelationName): CheckedFacts =>
-			defined(
-				reached.get(stratum)?.get(name),
-				`the facts of ${name}, a relation a nested write writes`
-			)
+	/** The checks of `name`'s rows the nested inputs of `stratum` write. */
+	const factsOf = (stratum: StratumAt, name: StoredRelationName): CheckedFacts =>
+		defined(
+			reached.get(stratum)?.get(name),
+			`the facts of ${name}, a relation a nested write writes`
+		)
+	/** Each nested input's rows by relation, a row its set holds once at its key, then judged as its stratum's additions
+	 * of that relation (step 3), each input's by its slot: a row a set holds once at its key may still share another
+	 * declared key with another row. */
+	const rows = new Map<ParamId, ReadonlyMap<StoredRelationName, ReadonlyArray<NestedRow>>>()
+	for (const [slot, { stratum, set }] of nested) {
 		const conflict = nestedConflict(set)
 		if (conflict !== undefined) {
-			const facts = factsOf(conflict.relation)
-			return Result.ok({
-				...(conflict.kind === "fact"
+			const facts = factsOf(stratum, conflict.relation)
+			return Result.ok(
+				conflict.kind === "fact"
 					? primaryConflict(facts, byName, conflict.fact)
-					: primaryConflict(
-							facts,
-							rowReading(walk.columns(conflict.relation)).value,
-							conflict.row
-						)),
-				stratum
-			})
+					: primaryConflict(facts, rowReading(walk.columns(conflict.relation)).value, conflict.row)
+			)
 		}
-		const held = nestedRowsOf(set)
-		for (const [name, relationRows] of held) {
-			const refused = sameKey(factsOf(name), rowReading(walk.columns(name)), {
-				put: [],
-				insert: relationRows
-			})
+		rows.set(slot, nestedRowsOf(set))
+	}
+	for (const [stratum, relations] of reached) {
+		for (const name of relations.keys()) {
+			const additions = new Map(
+				[...nested].flatMap(([slot, at]) => {
+					const relationRows = rows.get(slot)?.get(name)
+					return at.stratum === stratum && relationRows !== undefined
+						? [[slot, relationRows] as const]
+						: []
+				})
+			)
+			const refused = sameKey(factsOf(stratum, name), rowReading(walk.columns(name)), additions)
 			if (refused !== undefined) {
-				return Result.ok({ ...refused, stratum })
+				return Result.ok(refused)
 			}
 		}
-		rows.set(stratum, held)
 	}
 	for (const { slot, relation, normal } of normals) {
 		const keyed = keyedFacts(slot, relation, normal)

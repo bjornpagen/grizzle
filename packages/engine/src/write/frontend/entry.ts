@@ -235,7 +235,7 @@ export const entryFacts = (entry: CheckedEntry, target: HostChecks): SlotFacts =
 				law: k.law,
 				fields: mapped(k.fields),
 				called: [],
-				compares: "every" as const
+				over: k.over
 			})),
 			ranges: target.ranges.flatMap((check) => {
 				const range = headOf.get(check.range.field)
@@ -247,7 +247,7 @@ export const entryFacts = (entry: CheckedEntry, target: HostChecks): SlotFacts =
 								equal: mapped(check.equal),
 								range: { field: range, type: check.range.type },
 								called: [],
-								compares: "every" as const
+								over: check.over
 							}
 						]
 			})

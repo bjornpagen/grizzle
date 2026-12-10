@@ -190,7 +190,7 @@ export type InstantRole =
 	| { readonly kind: "unstamped"; readonly laws: NonEmptyReadonlyArray<LawId> }
 
 /**
- * An insert's computed fields (ChangeSet.insertAllComputed, write/frontend/compile.ts strataComputed): each field its host
+ * An insert's computed fields (ChangeSet.insertAllComputed, write/frontend/compile.ts strataRows): each field its host
  * rows leave out, with its value, an expression over the call's scalar parameters and its clock reading alone, checked
  * as a query member's head writing that field (check/member.ts), so one value for every row of the call; then each key
  * generation over those fields, its generation over their values (ir/law.ts generationOver), the call's one value too. The statement that

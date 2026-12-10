@@ -48,8 +48,7 @@ import {
 	type ClockParamDecl,
 	callerParams,
 	clockedParams,
-	type ProgramArtifacts,
-	walkedRows
+	type ProgramArtifacts
 } from "#compiler/ir/products.ts"
 import {
 	type DeltaSide,
@@ -176,6 +175,7 @@ import { type FamilyWriteSql, filledSlot } from "#compiler/write/family/written.
 import {
 	compileChangeSet,
 	type EnumeratedInput,
+	layoutsOf,
 	type MemberSlot,
 	type SlotGroup,
 	stratumLayouts,
@@ -563,12 +563,17 @@ const familyProgram = (
 					: scheduled
 			if (node.kind === "unit") {
 				/** The rows the stratum adds of a unit's relation, which a doomed row is kept as: the rows its nested writes
-				 * fill, where its one nesting lays it out (frontend/compile.ts stratumLayouts), else the facts of each slot that
+				 * fill, each where its nesting lays it out (frontend/compile.ts layoutsOf), else the facts of each slot that
 				 * inserts it. */
 				const addedOf = (relation: RelationInfo): ReadonlyArray<AddedRows> => {
-					const at = stratumLayouts(frontend.nested, s).get(relation.name)
-					if (at !== undefined) {
-						return [{ kind: "nestedRows", stratum: s, layout: sentLayout(at.layout) }]
+					const laid = layoutsOf(frontend.nested, s, relation.name)
+					if (isNonEmpty(laid)) {
+						return laid.map((at): AddedRows => ({
+							kind: "nestedRows",
+							stratum: s,
+							input: at.slot,
+							layout: sentLayout(at.layout)
+						}))
 					}
 					return frontend.slots.flatMap((group) =>
 						group.stratum === s && group.relation.name === relation.name
@@ -699,16 +704,17 @@ const familyProgram = (
 				})
 			}
 			if (node.kind === "additions") {
-				/** The rows the stratum's nested writes fill, by relation, as the one nesting that lays each out sends them
-				 * (frontend/compile.ts stratumLayouts, nesting.ts sentLayout), with the columns of them the walk fills, which
-				 * they state. */
-				const nestedRows = new Map(
-					[...stratumLayouts(frontend.nested, s)].map(([relation, { nesting, layout: at }]) => {
+				/** The rows the stratum's nested writes fill, each write's of each relation as the write's nesting lays them out
+				 * and sends them (frontend/compile.ts stratumLayouts, nesting.ts sentLayout), with the columns of them the walk
+				 * fills, which they state, in the order the writes stand. */
+				const nestedRows = stratumLayouts(frontend.nested, s).map(
+					({ slot, relation, nesting, layout: at }) => {
 						const stamps = nesting.stamps.get(relation) ?? []
 						const stamped = new Set(stamps.map((st) => fieldColumnKey(st.field)))
 						const source: Extract<RowSource, { readonly kind: "nestedRows" }> = {
 							kind: "nestedRows",
 							stratum: s,
+							input: slot,
 							layout: sentLayout({
 								layout: at.layout,
 								pending: new Set([...at.pending].filter((k) => !stamped.has(k)))
@@ -717,7 +723,7 @@ const familyProgram = (
 							stamps
 						}
 						return [relation, source] as const
-					})
+					}
 				)
 				/** The member relations the statement appends, or, appending none, the one whose owners it recounts. */
 				const members = node.appends === "rows" ? node.members : [node.member]
@@ -877,7 +883,9 @@ const familyProgram = (
 											return { kind: "slot", slot: memberSlotOf(frontend, r.slot) }
 										case "nestedRows":
 											return defined(
-												nestedRows.get(owner),
+												nestedRows.find(
+													([relation, source]) => relation === owner && source.input === r.input
+												)?.[1],
 												`the nested rows of ${owner} a held copy reads`
 											)
 										case "described":
@@ -1351,15 +1359,19 @@ const filledAt = (frontend: RestatedFrontend, input: FilledInput): FilledAt => {
 	const rows = input.rows
 	switch (rows.kind) {
 		case "walked": {
-			const stratum = defined(
-				frontend.nested.find((n) => n.stratum === input.stratum),
-				`a nested write of stratum ${input.stratum}`
-			).stratum
-			const at = defined(
-				stratumLayouts(frontend.nested, stratum).get(input.relation),
-				`the layout of ${input.relation}'s nested rows in their stratum`
+			const write = defined(
+				frontend.nested.find((n) => n.slot.slot === rows.input),
+				`the nested write ${rows.input}`
 			)
-			return { stratum, rows: walkedRows, heading: columnsOf(sentLayout(at.layout)) }
+			const at = defined(
+				write.nesting.layouts.get(input.relation),
+				`the layout of ${input.relation}'s rows its nesting lays out`
+			)
+			return {
+				stratum: write.stratum,
+				rows: { kind: "walked", input: write.slot.slot },
+				heading: columnsOf(sentLayout(at))
+			}
 		}
 		case "fresh": {
 			const family = defined(

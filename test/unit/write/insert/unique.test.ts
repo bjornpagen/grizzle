@@ -124,8 +124,8 @@ export const hostNormalizationOfARangeKeyRefusesAdditionsExactlyWhenTwoHoldOneRo
 			},
 			{
 				file: "packages/engine/src/write/normalize/normalize.ts",
-				original: "\t\tranges: hostPaired(uniques).flatMap(",
-				replacement: "\t\tranges: uniques.checks.flatMap(",
+				original: "\tfor (const { object: check, pairs } of hostPaired(uniques)) {",
+				replacement: "\tfor (const { object: check, pairs } of uniques.checks) {",
 				why: "The host compares no pair at a range primary key: two facts at one room whose ranges overlap are both proposed, and the INSERT meets its own row at the exclusion constraint, read as a concurrent commit (adapter/outcomes/index.ts unseenOccupantRefusal), a TransientFailure a caller retries forever."
 			}
 		]

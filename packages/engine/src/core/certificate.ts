@@ -62,7 +62,8 @@ export type BorrowAt = "flight" | "judge"
  * An input of the call whose rows a key reads (KeySource `input`), as itself: a declared relation parameter, by its
  * declared id (`parameter`); a member slot, by its reserved slot id (ir/slots.ts reservedSlot), the rows the call
  * states of the stored relation `relation` (`member`); or a stratum's host-filled rows of the stored relation
- * `relation` (ir/products.ts FilledRows), the walk's nested rows or a fresh fill's members (`filled`), its stratum by its
+ * `relation` (ir/products.ts FilledRows), a nested write's walked rows, by the write's slot, or a fresh fill's members
+ * (`filled`), its stratum by its
  * position and a family by its key, the IR's own values (ir/stratum.ts StratumAt, ir/law.ts FamilyKey) read here as
  * the number and the text they are, core reading no type of the IR. A member's and a filled input's rows are rows of
  * `relation` itself, their fields that relation's; a parameter's are no stored relation's. Its identity is
@@ -76,7 +77,7 @@ export type InputKey =
 			readonly stratum: number
 			readonly relation: StoredRelationName
 			readonly rows:
-				| { readonly kind: "walked" }
+				| { readonly kind: "walked"; readonly input: ParamId }
 				| { readonly kind: "fresh"; readonly family: string }
 	  }
 

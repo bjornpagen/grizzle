@@ -636,9 +636,23 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   test/unit/write/computed-key-generation's box leaves the case out, naming this item.
 - **KEYGEN-OVER-COMPUTED-AND-STATED.** A key generation reading a field `insertAllComputed` computes beside a field the
   rows state is refused as `UnsupportedOperation` where the write compiles (`write/frontend/compile.ts`
-  strataComputed): it is neither the host's, which fills a key generation from a row's fields before any key is
+  strataRows): it is neither the host's, which fills a key generation from a row's fields before any key is
   compared, nor the call's one value. Fix on a consumer's ask: the statement fills it after the call's record stamps its
   computed reads (`write/insert/stamp.ts` stampedInput), the host comparing the key at its stated reads.
+- **CHANGESET-ONE-CALL-MIXED.** One stratum's inserts (or puts) of one relation of both kinds, rows stating every
+  field (`ChangeSet.insert`) beside rows a record computes fields of (`ChangeSet.insertAllComputed`), or the rows of
+  two records, are refused as `UnsupportedOperation` where the write compiles (`write/frontend/compile.ts` strataRows),
+  the refusal naming both members by the ChangeSet calls that state them and saying to sequence them
+  (`ChangeSet.sequence`) or ask for one call to write both. The engine below the front end already keys every input by
+  its own rows (each its own write slot, computed record, host key classes and nested rows), so the capability is the
+  refusals deleted, with a witness that compiles each such stratum and a pg witness through a served call. What blocks
+  it is the call protocol: a served call's array facts are keyed by op and relation (`runtime/write/members.ts`
+  memberFactsOf; `write/program/served-members.ts` servedMembers refuses two array members of one op and relation as
+  UnservedMember `repeated`), so a call cannot say which rows are whole and which are a record's. Fix on a consumer's
+  ask: key each array member's facts by op, relation and rows, the record named by the template, the `repeated`
+  refusal deleted, a served-format change every consumer's computed call repins. The front-end half, refusals deleted
+  with its witnesses (test/unit/write/changeset/computed-rows, test/pg/write/whole-and-computed), is kept as
+  ~/.cache/grizzle/handoff/r3-changeset-whole-step2.patch.
 - **ACCUMULATED-TEXT-NFC.** A text a write computes that no generation proof covers, an accumulated concat fold's
   running text (qti-pie's `piecesWas` and `piecesAfter`), a call's computed field or a query's head copied into a
   stored field, is refused as `textNotNfc` at the write where it is in no NFC (R3-UTF8-3's CHECK and

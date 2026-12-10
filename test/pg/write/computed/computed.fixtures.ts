@@ -90,7 +90,7 @@ const Path = str.regex("^.*$", "su")
 /**
  * A plain relation keyed over a key generation of a field its insert computes: Digested(env, path, v, h) keyed (env, h),
  * h the SHA-256 of `path`, which the call computes, so h is the call's one value too, its generation over the call's
- * term (write/frontend/compile.ts strataComputed).
+ * term (write/frontend/compile.ts strataRows).
  */
 const Digested = relation.generated(
 	"Digested",
