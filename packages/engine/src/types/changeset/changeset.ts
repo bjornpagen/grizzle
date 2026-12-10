@@ -300,7 +300,11 @@ type Visited<X, Seen> = true extends (Seen extends unknown ? Identical<X, Seen> 
  * each other's fields as `k?: undefined`; such a key supplies nothing.
  */
 type SuppliedKeys<Ha> = {
-	[K in keyof Ha]-?: [Ha] extends [Record<K, Ha[K]>] ? K : [Ha[K]] extends [undefined] ? never : K
+	[K in keyof Ha]-?: [Ha] extends [Record<K, Ha[K]>]
+		? K
+		: [NonNullable<Ha[K]>] extends [never]
+			? never
+			: K
 }[keyof Ha]
 
 /**
