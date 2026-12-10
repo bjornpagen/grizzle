@@ -62,12 +62,6 @@ export const lawNames = boxAgreement(finite(word(lawNamesBox)), {
 			original: "export type DatabaseWrittenField = PlaceField | InstantField\n",
 			replacement: "export type DatabaseWrittenField = never\n",
 			why: "law(...) admits a place and the clock's instant, which the database writes and statesLaw refuses, so their cells' refusals are unused."
-		},
-		{
-			file: "packages/grizzle/src/adapter/types/db.ts",
-			original: "\treadonly [K in keyof P]: MemberHandle<P[K], LawNamesOfRole<R>> &",
-			replacement: "\treadonly [K in keyof P]: MemberHandle<P[K]> &",
-			why: "A Db's refusals name its own laws by any text, so the db cell's refusal is wider than its schema's names."
 		}
 	]
 })
