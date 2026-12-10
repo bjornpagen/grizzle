@@ -182,8 +182,9 @@ export default g.defineConfig({
   whose `insert`, `insertAll`, `delete` or `put` was given its facts as an array takes them as its input's `facts`:
   under each such member's op (`insert`, which `insertAll`'s members are too, `put` or `delete`) and then its
   relation's name one array, typed and checked as that member's own facts, as in
-  `once({ params: {}, facts: { put: { Blob: stated }, delete: { Blob: removed } } })`; every other member's facts are
-  `{}`. Two array members of one op and one relation in two strata are refused: merge them into one.
+  `once({ params: {}, facts: { put: { Blob: stated }, delete: { Blob: removed } } })`, the record total over the
+  ChangeSet's array members: each one stated, `[]` where the call states none of it, one left out refused; every other
+  member's facts are `{}`. Two array members of one op and one relation in two strata are refused: merge them into one.
 - Declare the key each family of rows sits under, a sitting, a learner, a package, a workflow's step, as a unit among
   the statements: `unit("Sitting", { number: AssignmentNo })`. Every stored relation whose primary key leads with the
   heading's fields, by name and type, in any order, sits under it, at its level or any above, which states nothing

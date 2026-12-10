@@ -1570,15 +1570,17 @@ export type ArraysOf<X> =
 /**
  * One op's facts in F checked against the slots A of that op: each relation's checked as the op checks its own
  * (MemberFit), exactly an arm of its row type each, no field beyond it, and, Keyed, an insert's and a put's, no two
- * literal facts at one primary key (MemberCheck), a delete's at no key (DeletedCheck); a slot's relation F leaves out is
- * no facts, as an empty array is; and a key naming no slot's relation of the op refused. A slot's relation and row are
+ * literal facts at one primary key (MemberCheck), a delete's at no key (DeletedCheck); every slot's relation of the op
+ * required, an empty array where the call states no facts of it; and a key naming no slot's relation of the op refused. A slot's relation and row are
  * read off its ArrayFacts by key (FactsRelation, FactsRow), never bound by matching it: a bound relation and row are
  * instantiated again, whole, in the branch that reads them, a relation's every field with it, for each relation the
  * facts name.
  */
 type OpFactsCheck<F, A, Keyed extends boolean> = {
-	readonly [N in keyof F]: N extends keyof A
-		? MemberFit<F[N], FactsRow<A[N]>, FactsRelation<A[N]>, Keyed>
+	readonly [N in keyof F | keyof A]: N extends keyof A
+		? N extends keyof F
+			? MemberFit<F[N], FactsRow<A[N]>, FactsRelation<A[N]>, Keyed>
+			: ReadonlyArray<FactsRow<A[N]>>
 		: Refusal<"a served ChangeSet's facts name, under each op, only the relations of its array members of that op">
 }
 
@@ -1592,15 +1594,16 @@ export type FactsRow<A> = A["row" & keyof A]
 type KeyedOp<Op> = Op extends "delete" ? false : true
 
 /**
- * What a served member's facts F must be for the slots A: under each op of A it names, an array under each relation of
- * that op's slots it names, checked as insert, delete and put check their own (OpFactsCheck); an op or a relation F
- * leaves out is no facts, as an empty array is; and a key naming no op of a slot refused, as the engine refuses one
- * (runtime/write/members.ts memberFactsOf), so a misspelt op or relation drops no rows. F is inferred from the facts
+ * What a served member's facts F must be for the slots A: a total record over the ChangeSet's array members, under each
+ * op of A an array under each relation of that op's slots, an empty array where the call states no facts of it,
+ * checked as insert, delete and put check their own (OpFactsCheck); and a key naming no op of a slot refused, as the
+ * engine refuses it and a member left out (runtime/write/members.ts memberFactsOf), so a misspelt op or relation drops
+ * no rows. F is inferred from the facts
  * alone, apart from their rows' types, as insert's members are, and checked here after.
  */
 export type FactsCheck<F, A> = {
-	readonly [Op in keyof F]: Op extends keyof A
-		? OpFactsCheck<F[Op], A[Op], KeyedOp<Op>>
+	readonly [Op in keyof F | keyof A]: Op extends keyof A
+		? OpFactsCheck<Op extends keyof F ? F[Op] : unknown, A[Op], KeyedOp<Op>>
 		: Refusal<"a served ChangeSet's facts name only the ops of its array members: insert, put and delete">
 }
 

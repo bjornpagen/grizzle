@@ -103,8 +103,8 @@ type PreviewRow = Readonly<Record<string, unknown>>
 /**
  * A call's rows read off its record, insertAll's over every top-level relation (InsertAllRowsOf), as a served
  * insertAll's call reads them (runtime/write/members.ts memberFactsOf, the one reader of a call's facts): its record is
- * that call's facts under `insert`, so each member's facts by its slot, a relation the record leaves out none; and the
- * relations whose arrays hold a row, in the members' order, which the call writes.
+ * that call's facts under `insert`, so each member's facts by its slot, every relation's array stated (an empty one
+ * where it holds none); and the relations whose arrays hold a row, in the members' order, which the call writes.
  */
 const callFactsOf = (
 	members: ReadonlyArray<ArrayMember>,

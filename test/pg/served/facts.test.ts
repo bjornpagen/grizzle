@@ -33,8 +33,8 @@ const situations = [
 	"the put's and delete's facts swapped"
 ] as const satisfies ReadonlyArray<Reached<Feature>>
 
-/** A served ChangeSet's slots write exactly the facts each call supplies, a slot it leaves out none, and a handle that loses some is caught. */
-export const aServedChangeSetsSlotsWriteExactlyTheFactsEachCallSuppliesASlotItLeavesOutNoneAndAHandleThatLosesSomeIsCaught =
+/** A served ChangeSet's slots write exactly the facts each call supplies, a call leaving a slot out is refused, and a handle that loses some is caught. */
+export const aServedChangeSetsSlotsWriteExactlyTheFactsEachCallSuppliesACallLeavingASlotOutIsRefusedAndAHandleThatLosesSomeIsCaught =
 	property.explore(plantedCases, {
 		needs: { labelled: Substrate.fresh(labelsTemplate) },
 		situations,
@@ -108,6 +108,21 @@ export const aServedChangeSetsSlotsWriteExactlyTheFactsEachCallSuppliesASlotItLe
 										applied.success._tag === "accepted" &&
 										sameItems(storedItems, expectedItems) &&
 										storedLabels.length === facts.insert.Label.length
+									if (plant.kind === "none" && c.leftOut.kind !== "nothing") {
+										const place = c.leftOut.kind === "op" ? "Fact" : "Slot"
+										assert.ok(
+											Result.isFailure(applied) &&
+												applied.failure._tag === "input" &&
+												applied.failure.reason._tag === "encoding" &&
+												applied.failure.reason.place._tag === place,
+											`a call leaving its ${c.leftOut.kind} of ${c.leftOut.member} out is refused as its input's encoding at the ${place}: ${Formatter.format(applied)}`
+										)
+										assert.ok(
+											sameItems(storedItems, stored) && storedLabels.length === 0,
+											"a refused call writes nothing"
+										)
+										return
+									}
 									if (plant.kind !== "none") {
 										assert.ok(
 											!agrees,
@@ -141,15 +156,15 @@ export const aServedChangeSetsSlotsWriteExactlyTheFactsEachCallSuppliesASlotItLe
 		kills: [
 			{
 				file: "packages/engine/src/runtime/write/members.ts",
-				original: "\t\t\tif (!Object.hasOwn(facts, op)) {\n\t\t\t\tcontinue\n\t\t\t}\n",
-				replacement: "",
-				why: "memberFactsOf refuses an op the call leaves out, as factShape at the facts: a call leaving out a member's op is refused; the oracle disagrees."
+				original: "\t\t\tconst given = Object.hasOwn(facts, op) ? facts[op] : undefined\n",
+				replacement: "\t\t\tconst given = Object.hasOwn(facts, op) ? facts[op] : {}\n",
+				why: "memberFactsOf takes an op the call leaves out as an empty record, so the call is refused at a member's slot, never at the facts the op is missing from."
 			},
 			{
 				file: "packages/engine/src/runtime/write/members.ts",
-				original: "\t\t\t\t\t: noFacts",
-				replacement: "\t\t\t\t\t: undefined",
-				why: "memberFactsOf refuses a relation the call leaves out of its op's record, as factShape at the slot: a call leaving out a member's relation is refused; the oracle disagrees."
+				original: "\t\t\t\t\t: undefined\n",
+				replacement: "\t\t\t\t\t: []\n",
+				why: "memberFactsOf takes a relation the call leaves out of its op's record as no facts, an optional member: the call is accepted where it is refused."
 			},
 			{
 				file: "packages/engine/src/runtime/write/members.ts",

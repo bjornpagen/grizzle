@@ -40,15 +40,13 @@ const relationsByOp = (
 const strayKey = (record: Readonly<Record<string, unknown>>, keys: ReadonlySet<string>): boolean =>
 	Object.keys(record).some((key) => !keys.has(key))
 
-/** The facts of a slot its call leaves out: none, as an empty array is. */
-const noFacts: ReadonlyArray<unknown> = Object.freeze([])
-
 /**
- * The member facts of a served change's call, read once at the boundary: a plain record holding, under each op of a
- * slot it names, a plain record holding under each relation of that op's slots it names an array of that slot's facts,
- * and no other key at either level. A slot whose op or relation the call leaves out has no facts, as an empty array is.
- * A value that is no plain record, an op's value that is none, or a key that names no slot's op or no relation of its
- * op's slots, is refused as factShape at the facts; a relation's value that is no array, at the slot's; a getter that
+ * The member facts of a served change's call, read once at the boundary: a plain record holding, under each op of its
+ * slots, a plain record holding under each relation of that op's slots an array of that slot's facts, an empty one where
+ * the call states none, and no other key at either level: a total record over the change's array members. A value that
+ * is no plain record, an op's value that is none, an op of a slot left out, or a key that names no slot's op or no
+ * relation of its op's slots, is refused as factShape at the facts; a relation of a slot left out, or a relation's value
+ * that is no array, at the slot's; a getter that
  * throws as it is read, at the facts. Each op's record is read once. Each fact is admitted later, by its slot's
  * normalizer, as every write's is.
  */
@@ -66,10 +64,7 @@ export const memberFactsOf = (
 		}
 		const byOp = new Map<string, Readonly<Record<string, unknown>>>()
 		for (const [op, relations] of ops) {
-			if (!Object.hasOwn(facts, op)) {
-				continue
-			}
-			const given = facts[op]
+			const given = Object.hasOwn(facts, op) ? facts[op] : undefined
 			if (!isPlainRecord(given) || strayKey(given, relations)) {
 				return Result.err(unshaped())
 			}
@@ -81,7 +76,7 @@ export const memberFactsOf = (
 			const given =
 				record !== undefined && Object.hasOwn(record, member.relation)
 					? record[member.relation]
-					: noFacts
+					: undefined
 			if (!isList(given)) {
 				return Result.err(encodeFailure("factShape", slotPlace(member.slot)))
 			}

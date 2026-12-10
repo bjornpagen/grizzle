@@ -19,9 +19,9 @@ import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
  *   at load by its array members.
  * - Oracle: after a call over stored items, the items stored are the stored ones less those the call deletes, with the
  *   ones it puts, which no stored item shares a key with, and the labels stored are the ones it inserts.
- * - Left out: a call with no plant may leave one member out, its relation out of its op's record or its whole op out of
- *   the facts, which is no facts, as an empty array is (memberFactsOf); the oracle then reads that member's facts as
- *   none.
+ * - Left out: a call's facts are total over the change's array members, so a call with no plant that leaves one member
+ *   out, its relation out of its op's record or its whole op out of the facts, is refused as factShape (memberFactsOf),
+ *   its op at the facts and its relation at the member's slot, and writes nothing.
  * - Faults: a case may plant a fault at the handle, which loses one member's facts, its array emptied or its relation
  *   left out of its op's record, or passes the put's facts as the delete's and the delete's as the put's; the oracle
  *   must then disagree with what the call did, a store without them.
@@ -67,7 +67,7 @@ type LeftOut =
 	| { readonly kind: "relation" | "op"; readonly member: MemberKey }
 
 /** A case: the items stored before the call, the call's facts, whose deletes are stored items and whose puts are items
- * of keys none stored, a member it leaves out holding none, and what it leaves out. */
+ * of keys none stored, and what the call leaves out of them. */
 interface FactsCase {
 	readonly stored: ReadonlyArray<ItemFact>
 	readonly facts: CallFacts
@@ -108,18 +108,6 @@ const labelFacts: ReadonlyArray<LabelFact> = Arr.flatMap(Arr.range(1, 6), (item)
 	Arr.map(tags, (tag) => ({ item, tag }))
 )
 
-/** The member `member` of `facts` holding no facts. */
-const withoutFacts = (facts: CallFacts, member: MemberKey): CallFacts => {
-	switch (member) {
-		case "insert":
-			return { ...facts, insert: { Label: [] } }
-		case "put":
-			return { ...facts, put: { Item: [] } }
-		case "delete":
-			return { ...facts, delete: { Item: [] } }
-	}
-}
-
 const caseGen =
 	(leftOut: Gen<LeftOut>): Gen<FactsCase> =>
 	(source) => {
@@ -130,12 +118,7 @@ const caseGen =
 			put: { Item: source.draw(itemsGen(putIds)) },
 			delete: { Item: Arr.take(stored, deleted) }
 		}
-		const left = source.draw(leftOut)
-		return {
-			stored,
-			facts: left.kind === "nothing" ? facts : withoutFacts(facts, left.member),
-			leftOut: left
-		}
+		return { stored, facts, leftOut: source.draw(leftOut) }
 	}
 
 const memberGen: Gen<MemberKey> = element(["insert", "put", "delete"] as const)
