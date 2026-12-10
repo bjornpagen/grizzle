@@ -8728,40 +8728,41 @@ class Binder {
 				}
 			}
 			const kept = bindings.filter((b) => !implied.includes(b))
-			const boundColumns = columnsOf(kept)
-			const [b0, ...bs] = boundColumns
-			if (b0 === undefined) {
-				return defect("a write's target its driven bindings bind no column of")
-			}
-			here = withRelation(here, written, alias, depth, place)
+			const probeAlias = this.#alias(written)
+			const target = { kind: "table", table, alias: written } as const
+			const probe = this.probeEntry(
+				{ join: "cross", source: target },
+				target,
+				{ kind: "table", table: catalogTable },
+				kept,
+				undefined,
+				[],
+				where,
+				here,
+				probeAlias,
+				[tupleId],
+				(conjunct, ...by) => {
+					const at = where.indexOf(conjunct)
+					if (at >= 0) {
+						where.splice(at, 1, ...by)
+					}
+				}
+			)
+			here = withRelation(here, written, alias, depth, place + 1)
 			const rename = this.renamer(here)
-			const drivenWhere = where.map((x) => rename.expr(x))
+			const drivenWhere = [
+				...where.map((x) => rename.expr(x)),
+				eq(col(alias, tupleId), col(probeAlias, tupleId))
+			]
+			const items = [...bound, probe]
 			this.#level(
 				name,
 				[
-					...bound,
+					...items,
 					{
 						source: { kind: "read", table, alias, access: { kind: "whole" } },
 						step: { join: "cross" },
-						item: {
-							alias,
-							scan: {
-								kind: "index",
-								...searchAt(
-									requestOf(
-										catalogTable,
-										[b0, ...bs],
-										[],
-										holdsKey(catalogTable, new Set(driven.map((b) => b.column)))
-											? "key lookup"
-											: "join key"
-									),
-									boundColumns,
-									looseOf(catalogTable, kept)
-								),
-								needs: writtenNeeds(this.#read(written))
-							}
-						},
+						item: { alias, scan: { kind: "tid" } },
 						method: "nestedLoop",
 						appended: []
 					}
@@ -8769,7 +8770,7 @@ class Binder {
 				drivenWhere,
 				[]
 			)
-			return { alias, items: fromOf(bound), where: drivenWhere, env: here }
+			return { alias, items: fromOf(items), where: drivenWhere, env: here }
 		}
 		const many =
 			catalogTable !== undefined &&

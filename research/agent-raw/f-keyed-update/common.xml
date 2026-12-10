@@ -1,0 +1,372 @@
+<repo_context>
+grizzle is a TypeScript compiler that emits every SQL statement a PostgreSQL 19.0 installation runs, each carrying a plan proven at compile time and pinned by contrib/pg_plan_advice. Every write transaction runs READ COMMITTED. Plan Law 2 (binding): every column a read binds must be in its scan's index condition, never a join filter: advice pins an index and a join method, never which clauses become index conditions, so the statement's shape must carry the binding (the existing tool for reads is a LATERAL probe: LATERAL (SELECT ... FROM t AS i WHERE i.k = outer.k LIMIT 1 | OFFSET 0), planned apart per driving row, its key a parameter and hence an index condition). Rules: fix by construction (make the bad case unrepresentable), no planner settings, no stopgaps, one code path (hard cutover), never tune numbers.
+</repo_context>
+<settled>
+- PostgreSQL 19.0 only, stock, unpatched. No planner GUCs. pg_plan_advice stays.
+- Statistics are not trusted: plans must hold under any pg_class state, including reltuples = 0 with pages present ("counted empty"), where every path costs about one row and add_path ties favor the unparameterized path.
+- Every UPDATE/DELETE grizzle serves is admitted only inside a "unit" whose key the call borrows exclusively (an advisory-style lock statement sent before the call's first read, each later statement then taking its own READ COMMITTED snapshot); a stored derived relation's upkeep runs inside the commit-time judge (a PL/pgSQL VOLATILE function) after the judge takes its own exclusive borrows. Direct SQL that bypasses these borrows is declared the role's fault.
+</settled>
+<reference note="CONTEXT ONLY">
+<document path="evidence/plan.txt">
+Generated (older form; current main emits the same join as DELETE ... USING (<change>) AS d WHERE t.child = d.c1 AND t.package = d.c2 AND t.path = d.c3 AND t.stage = d.c4 RETURNING ...):
+UPDATE ledger.stored AS r10 SET counted = r10.counted + r1.c5 FROM (<20 grouped delta rows from unnest($arrays)>) AS r1 WHERE r10.child = r1.c1 AND r10.package = r1.c2 AND r10.path = r1.c3 AND r10.stage = r1.c4
+Advice pinned NESTED_LOOP_PLAIN(r10) INDEX_SCAN(r10 key_index). Under counted-empty statistics:
+ Update on stored r10 (actual rows=0)  Buffers: shared hit=6573748
+   -> Nested Loop  Join Filter: ((r10.child)::text = r1.c1 AND (r10.package)::text = r1.c2 AND (r10.path)::text = r1.c3 AND (r10.stage)::bigint = r1.c4)
+        Rows Removed by Join Filter: 6498420
+        -> Subquery Scan on r1 (actual rows=20)
+        -> Index Scan using key_index on stored r10 (actual rows=324921 loops=20)   <- no Index Cond: whole index per outer row
+2.4 s per statement; two such statements are 99% of a 4.2 s submit. A correlated-probe form, UPDATE t ... FROM (SELECT d.*, (SELECT t2.ctid FROM t t2 WHERE t2.k = d.k) AS tid FROM d) k WHERE t.ctid = k.tid, ran 6.3 ms on the same data (TID Scan per row).
+</document>
+<document path="contrib/pg_plan_advice/README (excerpt)">
+==================
+
+Tags such as NESTED_LOOP_PLAIN specify the method that should be used to
+perform a certain join. More specifically, NESTED_LOOP_PLAIN(x (y z)) says
+that the plan should put the relation whose identifier is "x" on the inner
+side of a plain nested loop (one without materialization or memoization)
+and that it should also put a join between the relation whose identifier is
+"y" and the relation whose identifier is "z" on the inner side of a nested
+loop. Hence, for an N-table join problem, there will be N-1 pieces of join
+method advice; no join method advice is required for the outermost
+table in the join problem.
+
+Considering that we have both join order advice and join method advice,
+it might seem natural to say that NESTED_LOOP_PLAIN(x) should be redefined
+to mean that x should appear by itself on one side or the other of a nested
+loop, rather than specifically on the inner side, but this definition appears
+useless in practice. It gives the planner too much freedom to do things that
+bear little resemblance to what the user probably had in mind. This makes
+only a limited amount of practical difference in the case of a merge join or
+unparameterized nested loop, but for a parameterized nested loop or a hash
+join, the two sides are treated very differently, and saying that a certain
+relation should be involved in one of those operations without saying which
+role it should take isn't saying much.
+
+This choice of definition implies that join method advice also imposes some
+join order constraints. For example, given a join between foo and bar,
+</document>
+<document path="src/backend/executor/nodeTidscan.c (TidRecheck)">
+	 */
+	return ExecClearTuple(slot);
+}
+
+/*
+ * TidRecheck -- access method routine to recheck a tuple in EvalPlanQual
+ */
+static bool
+TidRecheck(TidScanState *node, TupleTableSlot *slot)
+{
+	ItemPointer match;
+
+	/* WHERE CURRENT OF always intends to resolve to the latest tuple */
+	if (node->tss_isCurrentOf)
+		return true;
+
+	if (node->tss_TidList == NULL)
+		TidListEval(node);
+
+	/*
+	 * Binary search the TidList to see if this ctid is mentioned and return
+	 * true if it is.
+	 */
+	match = (ItemPointer) bsearch(&slot->tts_tid, node->tss_TidList,
+								  node->tss_NumTids, sizeof(ItemPointerData),
+								  itemptr_comparator);
+	return match != NULL;
+}
+
+
+/* ----------------------------------------------------------------
+</document>
+<document path="src/backend/executor/nodeModifyTable.c (ExecUpdate TM_Updated handling, excerpt)">
+				 * and then return NULL to cancel the outer update.
+				 */
+				if (context->tmfd.cmax != estate->es_output_cid)
+					ereport(ERROR,
+							(errcode(ERRCODE_TRIGGERED_DATA_CHANGE_VIOLATION),
+							 errmsg("tuple to be updated was already modified by an operation triggered by the current command"),
+							 errhint("Consider using an AFTER trigger instead of a BEFORE trigger to propagate changes to other rows.")));
+
+				/* Else, already updated by self; nothing to do */
+				return NULL;
+
+			case TM_Ok:
+				break;
+
+			case TM_Updated:
+				{
+					TupleTableSlot *inputslot;
+					TupleTableSlot *epqslot;
+
+					if (IsolationUsesXactSnapshot())
+						ereport(ERROR,
+								(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+								 errmsg("could not serialize access due to concurrent update")));
+
+					/*
+					 * Already know that we're going to need to do EPQ, so
+					 * fetch tuple directly into the right slot.
+					 */
+					inputslot = EvalPlanQualSlot(context->epqstate, resultRelationDesc,
+												 resultRelInfo->ri_RangeTableIndex);
+
+					result = table_tuple_lock(resultRelationDesc, tupleid,
+											  estate->es_snapshot,
+											  inputslot, estate->es_output_cid,
+											  updateCxt.lockmode, LockWaitBlock,
+											  TUPLE_LOCK_FLAG_FIND_LAST_VERSION,
+											  &context->tmfd);
+
+					switch (result)
+					{
+						case TM_Ok:
+							Assert(context->tmfd.traversed);
+
+							epqslot = EvalPlanQual(context->epqstate,
+												   resultRelationDesc,
+												   resultRelInfo->ri_RangeTableIndex,
+												   inputslot);
+							if (TupIsNull(epqslot))
+								/* Tuple not passing quals anymore, exiting... */
+								return NULL;
+
+							/* Make sure ri_oldTupleSlot is initialized. */
+							if (unlikely(!resultRelInfo->ri_projectNewInfoValid))
+								ExecInitUpdateProjection(context->mtstate,
+														 resultRelInfo);
+
+							if (resultRelInfo->ri_needLockTagTuple)
+							{
+								UnlockTuple(resultRelationDesc,
+											&lockedtid, InplaceUpdateTupleLock);
+								LockTuple(resultRelationDesc,
+										  tupleid, InplaceUpdateTupleLock);
+							}
+
+							/* Fetch the most recent version of old tuple. */
+							oldSlot = resultRelInfo->ri_oldTupleSlot;
+							if (!table_tuple_fetch_row_version(resultRelationDesc,
+															   tupleid,
+															   SnapshotAny,
+															   oldSlot))
+								elog(ERROR, "failed to fetch tuple being updated");
+							slot = ExecGetUpdateNewTuple(resultRelInfo,
+														 epqslot, oldSlot);
+							goto redo_act;
+
+						case TM_Deleted:
+							/* tuple already deleted; nothing to do */
+							return NULL;
+
+						case TM_SelfModified:
+
+							/*
+							 * This can be reached when following an update
+							 * chain from a tuple updated by another session,
+							 * reaching a tuple that was already updated in
+							 * this transaction. If previously modified by
+							 * this command, ignore the redundant update,
+							 * otherwise error out.
+							 *
+							 * See also TM_SelfModified response to
+							 * table_tuple_update() above.
+</document>
+<document path="docs/errors-and-concurrency.md (READ COMMITTED writes, excerpt)">
+### READ COMMITTED writes
+
+Every write runs READ COMMITTED and behaves as if every call ran alone, one after another, in the order they
+committed. What makes it so is the unit ([Units](schema.md#units)): a ChangeSet that writes a unit's rows holds their key
+exclusively, from before its first read until it commits, and one that reads them and writes none holds the key
+shared, so a read inside a unit the call holds sees every earlier holder's commit and no concurrent writer. A real
+conflict outside every unit is a key's law, refused by the unique check that decides it. Nothing is retried.
+
+**What generate proves.** generate reads every statement each ChangeSet of every login's workload can send, in every
+variant, its read-backs and foreign key checks included, against what every role of every login may do to each
+relation. Each site takes a borrow, needs none, or is a fault:
+
+- **A write.** An update or a delete is admitted only inside a unit: the statement reads the rows it changes at the
+  unit's whole key, bound to the call, so the call borrows the unit exclusively there; `mutable(R)` is admitted only
+  where R's key leads with a unit's heading. An insert into a unit's relation borrows the unit exclusively at the key it
+  binds. A family member outside every unit is written under its owner's unit at its group: every write of a member
+  there writes its owner there, exclusively. A write of a relation a series is declared over borrows the series' one
+  lock exclusively, at no key, from before its first statement ([The series](schema.md#the-series)). Where a served
+  member reads a group of a relation's rows, the rows whose foreign key references one row, every served write of the
+  relation borrows that row's place exclusively at the group of each row it makes or changes: the referenced row's
+  declared unit, or else its derived unit at the referenced key ([Units](schema.md#units)). Any other insert outside
+  every unit is an append to a relation no role updates or deletes, arbitrated at a whole declared key, which PostgreSQL's unique check decides, or at a primary key
+  holding a range by its exclusion constraint, whose 23P01 at a row another call committed after the statement's
+Every call takes all its locks in one statement before its first read, in one order generate gives every unit, derived
+unit and series of the installation, so two calls never wait on each other in a cycle; the locks the commit's law judge takes
+come after them, so an installation whose borrows need an order that cycles, a lock one ChangeSet takes before its
+judge's and another at its judge, is refused, `LockOrderCycle`, naming each edge and the ChangeSet that needs it: hold
+one of the keys under another unit. That statement reads every key at its own snapshot, before its locks, so where a
+key is a column of a row held under a lock, which a concurrent call may move until this one holds that lock, the call
+reads it again once every lock is held, in a statement sent in the same flight, and is refused `transient`,
+`LookupMoved`, where it now keys a lock the call does not hold; the call run again reads it under the lock, and a call
+no commit raced is never so refused. A ChangeSet compiled outside generate (a test's) whose lock the order does not rank is refused,
+`UnrankedLock`: serve it from a workload of the login and run `grizzle generate`.
+
+</document>
+<document path="packages/engine/src/core/privilege.ts (grants model, excerpt)">
+/**
+ * A table privilege a role's grant plan holds on a base relation's table, a column privilege counting as its table's:
+ * what the borrow rules read of each role (program/isolation/borrows.ts installationWrites).
+ */
+export type TablePrivilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE"
+
+/**
+ * A privilege a role holds on a relation's table (RoleGrants): on the table, every column and every system column, a
+ * tuple id among them (a GRANT ... ON TABLE); or on the columns named alone (a column grant), which PostgreSQL never
+ * extends to a system column, whose reference it checks against the table's privilege alone.
+ */
+export type TableHeld =
+	| { readonly kind: "table" }
+	| { readonly kind: "columns"; readonly columns: ReadonlySet<string> }
+
+/**
+ * The privileges a role holds on each relation's table, by the relation's name and the privilege, as its installation
+ * grants them, one ordered list of table grants folded into this record (physical/ddl/roles.ts `roleGrants`): on each
+ * relation it writes, its entry's, a whole entry's on the table and a query entry's on its columns (`entryGrants`);
+ * UPDATE of a member's successors it sets and, on each owner of a family whose member it writes and which it does not
+ * write whole, SELECT of the columns it reads beside its key and UPDATE of its count and ends where it recounts it
+ * (`familyGrants`, over `seamHolds` and `ownerHolds`); a relation held two ways holds both, a table grant covering
+ * every column. No other table, a head's none (physical/ddl/stamps.ts): the role reads through its views. The one derivation of what the role may read and
+ * write of a table: the borrow rules' facts (`grantedPrivileges`, its base's relations alone), its UPDATEs
+ * (`roleUpdates`), each statement it is served (sql/emit.ts Emitting `served`) and the tid reads its writes may make
+ * (write/delete/unit.ts, write/family/keyset.ts) read it.
+ */
+export type RoleGrants = ReadonlyMap<string, ReadonlyMap<TablePrivilege, TableHeld>>
+
+/** Whether `held` covers the column `column` of its table (TableHeld): a table grant every column, a column grant its own. */
+</document>
+<document path="packages/engine/src/write/probe.ts (joinedAtKey, amongHeld, keyedAmong)">
+ * of its value, in the CTE `held` names. */
+export interface HeldKey {
+	readonly field: LawField
+	readonly column: string
+}
+
+/**
+ * The conjuncts of the stored rows of `relation`, read as `alias`, at the keys of the rows the CTE `held` holds, read as
+ * `at`: each of `keys` equal to the held row's value, at its type, and, beside that equality, among the held rows' values of it
+ * (`keyedAmong`), a fact the first implies, stated, so PostgreSQL reaches the stored rows by their key's index. A
+ * write's UPDATE, DELETE and keyed joins of a stored relation reach it so; an index-led probe (`probeKey`) reaches one
+ * row per driving row instead. Where the binding keeps the equality as the read's access, the read the inner of a nested
+ * loop over the held rows, it states the membership nowhere (sql/bind.ts impliedBy), which would read the array again at
+ * each held row.
+ */
+export const joinedAtKey = (
+	w: WriteContext,
+	relation: string,
+	alias: string,
+	held: { readonly name: string; readonly at: string },
+	keys: NonEmptyReadonlyArray<HeldKey>
+): NonEmptyReadonlyArray<Expr> => {
+	const stored = (f: LawField): Expr => col(alias, w.names.column(relation, f.name))
+	return concatNonEmpty(
+		mapNonEmpty(keys, (k) =>
+			typedEq(k.field.type, stored(k.field), col(held.at, k.column), w.names)
+		),
+		keyedAmong(w, relation, alias, held.name, keys)
+	)
+}
+
+/**
+ * The stored rows a write statement joins, `stored` read of each, among the values the rows of its CTE `held` give,
+ * `value` reading a held row under the alias it is given, a membership (sql/ast.ts Expr `among`), printed
+ * `stored = ANY (ARRAY(SELECT DISTINCT <value> FROM <held>))`,
+ * at the operator of `schema` (none for a row's tid). One condition an index on `stored`'s column serves, a TID scan
+ * where it is a row's tid, its array read once, so PostgreSQL reaches the stored rows by it however many rows it
+ * estimates the held CTE at, a never-analyzed carrier's ten pages among them, and never reads the relation whole, so
+ * the statement's cost follows the rows it writes. Every restriction of a write's stored joins to its rows is this
+ * one (`keyedAmong`, family/keyset.ts heldAmong and rowsAmong), stated beside the join's own equalities, which imply it:
+ * the binding states none an equality it keeps to a row of the same CTE implies (sql/bind.ts impliedMembership), a
+ * probe's, a seek's or a driven write target's, each reaching its rows at the equality's value.
+ */
+export const amongHeld = (
+	w: WriteContext,
+	stored: Expr,
+	held: string,
+	value: (h: string) => Expr,
+	schema: string | undefined
+): Expr => {
+	const h = w.cx.supply.relation(internal("held key"))
+	return {
+		kind: "among",
+		among: {
+			columns: [{ expr: stored, key: value(h), schema }],
+			from: [cteRefAs(held, h)],
+			where: []
+		}
+	}
+}
+
+/**
+ * The stored rows of `relation`, read as `alias`, among the keys the rows of the CTE `held` hold: each of `keys` among
+ * the held rows' values of it (`amongHeld`). A statement whose own conditions already equate each key field with a held
+ * row's, a row comparison over more fields among them, states these beside them (`joinedAtKey` is both).
+ */
+export const keyedAmong = (
+	w: WriteContext,
+	relation: string,
+	alias: string,
+	held: string,
+	keys: NonEmptyReadonlyArray<HeldKey>
+): NonEmptyReadonlyArray<Expr> =>
+	mapNonEmpty(keys, (k) =>
+		amongHeld(
+			w,
+			col(alias, w.names.column(relation, k.field.name)),
+			held,
+			(h) => col(h, k.column),
+			operatorSchemaOf(w.names, k.field.type)
+		)
+	)
+</document>
+<document path="packages/engine/src/physical/ddl/rules.ts (counted upkeep doc, excerpt)">
+		/**
+		 * A counted form's call (analysis/theory/upkeep.ts CountedForm): each group's net change, its rows a write added
+		 * there less those it removed, every group whose change is none dropped (`change`), applied to S at each group by
+		 * one probe of S's key. Each group S holds is taken out, its row deleted and kept in `__taken` at its count moved
+		 * by its change; each group the zero arm loses is deleted where its count is zero; each group taken is put back
+		 * at its new count where that is above zero; each group S does not hold is inserted at its change, a conflict on
+		 * S's key where S held it and it was put back; and each group the zero arm gains is inserted at zero, one the
+		 * change left at zero among them, a conflict where S holds it or the change's insert took it. Each statement reads
+		 * the written rows once and probes a key at each, never the written rows again at each row it reads: a put back
+		 * that read the groups a removal left at each row taken, to keep the zero arm's, read k² rows at a write of k
+		 * rows. No row is moved in place (PartStatements): every delete runs before every insert, so each row an
+		 * insert meets is one the part leaves S, and a key of a law over S is checked against the state the part leaves.
+		 * An attempt of an item moved from one child to another, under a key at the item alone, leaves the first child's
+		 * group at zero and inserts the second's; a write that swaps two children's counts, under a key at the count,
+		 * takes both out before it puts either back, where an UPDATE of both moved the first to the count the second
+		 * still held. A group S does not hold holds no row of the counted relation, so no removal stands there and its
+		 * change is a count of rows added, above zero. The change's names, the added rows' r<a+2>, the removed rows' past
+		 * them, their union's and the change's past those, the rows taken past the change's:
+		 *
+		 *   <change> := SELECT r<x>.c1, …, sum(r<x>.c<k>)::bigint FROM (SELECT r<a+2>.c<j1>, …, r<a+2>.c<n> FROM (<each
+		 *     group's added rows counted>) AS r<a+2> (c1, …) UNION ALL SELECT r<r>.c<j1>, …, -r<r>.c<n> FROM (<each group's
+		 *     removed rows counted>) AS r<r> (c1, …)) AS r<x> (c1, …) GROUP BY r<x>.c1, … HAVING sum(r<x>.c<k>) <> 0
+		 *   WITH r<d+1> AS (DELETE FROM <S> AS r1 USING (<change>) AS r<d> (c1, …) WHERE r1.<g1> = r<d>.c1 AND …
+		 *       RETURNING (r1.<f1>, …, r1.<n> + r<d>.c<k>, …)::<S> AS c1)
+		 *     SELECT coalesce(array_agg(r<d+2>.c1), '{}'::<S>[]) FROM r<d+1> AS r<d+2> INTO __taken
+		 *   DELETE FROM <S> AS r1 USING (SELECT DISTINCT r<s>.ctid FROM (<the groups the zero arm lost>) AS r<l> (c1, …),
+		 *       <S> AS r<s> WHERE r<s>.<g1> = r<l>.c<j1> AND … AND r<s>.<n> = 0) AS r<i> (c1)
+		 *     WHERE r1.ctid = r<i>.c1
+		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT … FROM (SELECT r1.<g1>, …, r1.<n> FROM unnest(__taken) AS r1
+		 *       WHERE r1.<n> > 0) AS … ON CONFLICT (<S's key>) DO NOTHING
+		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT … FROM (SELECT r<d>.c1, …, r<d>.c<k> FROM (<change>) AS r<d> (c1, …)
+		 *     WHERE r<d>.c<k> > 0) AS … ON CONFLICT (<S's key>) DO NOTHING
+		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT r.* FROM (<the groups the zero arm gains, at zero>) AS r
+		 *     ON CONFLICT (<S's key>) DO NOTHING
+		 *
+		 * The rows taken are a statement's of their own, its INSERT a later one: the sub-statements of one statement run
+		 * together, an INSERT reading a DELETE's RETURNING through its CTE as the DELETE runs, so it could put a row back
+		 * before the DELETE took the row of the count it takes. So S's count at each group is its rows' as the transaction
+		 * leaves them, the stored count its rows' before it and the change the difference, S holds each group the zero arm
+		 * derives at zero, and a group whose rows a write left as many as they were is never written: its stored row
+		 * stays, and no watch of it hears a change. Over a closed relation, which no served write removes a row of, the
+		 * change is the added rows' alone, above zero, and no group is deleted.
+		 */
+</document>
+</reference>

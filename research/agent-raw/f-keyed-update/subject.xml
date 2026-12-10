@@ -1,0 +1,223 @@
+<subject note="REVIEW ONLY THIS">
+<document path="packages/engine/src/sql/bind.ts (header excerpt and Binder.written, the one place every UPDATE ... FROM / DELETE ... USING target is bound)">
+ *
+ * Level by level, as PostgreSQL plans them, each read of a stored table becomes:
+ * - a seek (FromSource `read`, LevelAccess `seek`): bound by equalities to values its level fixes, a parameter, a
+ *   literal, a PL variable, a column of an enclosing level, an `= ANY` of an array sublink that reads nothing of the
+ *   level (an InitPlan, the keys a write holds among them, write/probe.ts amongHeld, but one an equality the read keeps
+ *   implies, `impliedBy`), and past them by the one range of the least column it orders against such a value (`<`,
+ *   `<=`, `>=`, `>`), its request's key after the fixed ones, a field or a law column alike (BindColumn), and by each
+ *   its level's comparisons imply of that column through other items' columns (`orderingOf`) but one its own state;
+ *   each moved out of the level's WHERE or ON into the read, an inner join's ON conjunct that reads none of its
+ *   own step a conjunct of the level (`innerHoisted`), an implied one stated there alone, and printed back as one of
+ *   its level's conjuncts, where PostgreSQL makes it an index condition of its scan;
+ * - a probe (FromSource `probe`): bound by an equality to a column of an earlier item of its level, a keyed read of a
+ *   second relation, printed `LATERAL (SELECT … WHERE <bindings> LIMIT 1 | OFFSET 0)`, which PostgreSQL never
+ *   flattens, so every bound column is an index condition, never a join filter (CARRY-THE-PLAN finding 5);
+ * - a whole read (`read`, `whole`): no binding, or one of columns of few values alone, a roster's share of the rows;
+ * - a write's target bound by another item of its statement: read at the tuple id a probe of it at that binding found
+ *   (`tid`), sound where its relation is insert-only or the transaction holds the unit its rows sit under exclusively
+ *   (a unit delete's, write/delete/unit.ts; an upkeep's, under the judge's borrows), so no other transaction moves the
+ *   row between the probe and the write; or the inner of a nested loop over those items, by the index its bindings
+ *   lead (`written`).
+ * A world view's or an apart view's read is a view (FromSource `view`), its rows PostgreSQL's to plan from the view's
+ * text, a world's reader's conjuncts pushed past its barrier (Binder `#world`).
+ * Every other item of a level (a derived table, a CTE's scan, a function's, arrays' or VALUES rows) is planned apart
+/** A row's tuple id, the system column a write's target is read at where its condition states it (Binder `written`). */
+const tupleId = "ctid"
+
+/**
+ * What PostgreSQL reads of a write's target through an index (sql/plan.ts PlanScan `needs`): the columns `columns` the
+ * statement reads of it and its tuple id, at which the write finds each row it updates or deletes, which no index
+ * stores, so the target is never read by an index-only scan (sql/advice.ts onlyIndex), which PostgreSQL never plans for
+ * one: its advice asking for one would fail, the scan disabled.
+ */
+const writtenNeeds = (columns: ReadonlyArray<string>): ReadonlyArray<string> =>
+	[...columns, tupleId].toSorted()
+	/**
+	 * A write's target and the items it reads beside it (an UPDATE's FROM, a DELETE's USING), at the write's level: the
+	 * items first, in order, which never see the target; then the target: at the tuple id its own condition states it at
+	 * (an owner's routine's, which holds the table's privileges); where those items bind it, through the index its
+	 * bindings lead, the inner of a nested loop over them, each binding an index condition of its scan, so a statement
+	 * served under a role reads no column its grants leave out, a tuple id, which PostgreSQL checks against the table's
+	 * SELECT alone, among them (a column-granted query entry's writer, test/pg/live/errors), and no membership of a held
+	 * CTE's keys that an equality to an item's row of the same CTE implies (`impliedBy`); else at its own bindings or
+	 * whole.
+	 */
+	written(
+		table: Extract<FromSource, { readonly kind: "table" }>["table"],
+		written: string,
+		items: ReadonlyArray<FromItem>,
+		condition: ReadonlyArray<Expr>,
+		env: Env,
+		name: PlanName
+	): {
+		readonly alias: Alias
+		readonly items: ReadonlyArray<FromItem>
+		readonly where: ReadonlyArray<Expr>
+		readonly env: Env
+	} {
+		const depth = env.depth + 1
+		const where: Array<Expr> = [...conjunctsOf(condition)]
+		let here: Env = { ...env, depth }
+		const bound: Array<BoundEntry> = []
+		const viewed = name.kind === "top" ? this.#scope.topViews : new Set<Alias>()
+		const { ordered, ordering } = this.#levelEntries(
+			entriesOf(items),
+			where,
+			[written],
+			here,
+			undefined
+		)
+		for (const [place, logical] of ordered.entries()) {
+			const entry = this.#apart(logical, viewed)
+			const w = writtenOf(entry.source)
+			const alias = this.#alias(w ?? "source")
+			bound.push(this.entry(entry, place, where, here, env, alias, undefined, ordering))
+			if (w !== undefined) {
+				here = this.#declared(here, w, alias, depth, place, this.#onceRead(entry.source, here))
+			}
+		}
+		const alias = this.#alias(written)
+		const place = bound.length
+		const earlier = earlierIn(here, place)
+		/**
+		 * What the target's scan has bound before it, read after every item of its level: a value of its level's items
+		 * and enclosing levels' relations alone, a membership's of the enclosing levels' alone (ScanScope).
+		 */
+		const scan: ScanScope = {
+			before: (e) => [...freeQualifiersOf(e)].every((a) => earlier(a) || enclosingIn(here)(a)),
+			fixed: fixedIn(here)
+		}
+		/** The target's stored table, with a column for each computed key its condition equates (`withComputedKeys`). */
+		const stored = this.#catalog.table(nameKey(table))
+		const catalogTable =
+			stored === undefined
+				? undefined
+				: withComputedKeys(stored, written, where, scan, this.#catalog)
+		/**
+		 * The target's tuple id its condition states equal to a value: one its level fixes (a PL variable, a parameter, an
+		 * enclosing level's column) or an earlier item's column, so the target is read at that tid, one heap fetch a row by
+		 * a TID condition of its scan, never through an index or whole: a stale row's DELETE in an upkeep's loop
+		 * (physical/ddl/rules.ts removal), a unit delete's of the rows it removes (write/delete/unit.ts).
+		 */
+		const atTid =
+			catalogTable === undefined
+				? undefined
+				: where
+						.map((c) => bindingOf(c, written, catalogTable))
+						.find((b): b is Equality => b?.op === "=" && b.column === tupleId)
+		if (atTid !== undefined) {
+			const tidRead: BoundEntry = {
+				source: { kind: "read", table, alias, access: { kind: "whole" } },
+				step: { join: "cross" },
+				item: { alias, scan: { kind: "tid" } },
+				method: "nestedLoop",
+				appended: []
+			}
+			here = withRelation(here, written, alias, depth, place)
+			const rename = this.renamer(here)
+			const tidWhere = where.map((x) => rename.expr(x))
+			this.#level(
+				name,
+				[...qualifiersOf(atTid.value)].some(earlier) ? [...bound, tidRead] : [tidRead, ...bound],
+				tidWhere,
+				[]
+			)
+			return { alias, items: fromOf(bound), where: tidWhere, env: here }
+		}
+		if (catalogTable !== undefined) {
+			owedDigests(catalogTable, written, where, scan)
+		}
+		const bindings = catalogTable === undefined ? [] : btreeBindings(where, written, catalogTable)
+		const driven = bindings.filter(
+			(b) => b.op === "=" && [...freeQualifiersOf(b.value)].some(earlier)
+		)
+		if (catalogTable !== undefined && driven.length > 0) {
+			/**
+			 * The target's bindings but each membership a driven equality implies (`impliedBy`), whose conjunct the write
+			 * states as true (`foldedText`): the target is the inner of the nested loop over the items, read at the
+			 * equality's value once an item's row, where the membership beside it in its index condition would read the
+			 * array's every element again at each, its work the product of the items' rows and the held CTE's (a set join's
+			 * DELETE .. USING and UPDATE .. FROM, write/probe.ts joinedAtKey).
+			 */
+			const implied = impliedBy(bindings, driven, written, here)
+			for (const b of implied) {
+				const at = where.indexOf(b.conjunct)
+				if (at >= 0) {
+					where.splice(at, 1, ...foldedText(true, [b.conjunct]))
+				}
+			}
+			const kept = bindings.filter((b) => !implied.includes(b))
+			const boundColumns = columnsOf(kept)
+			const [b0, ...bs] = boundColumns
+			if (b0 === undefined) {
+				return defect("a write's target its driven bindings bind no column of")
+			}
+			here = withRelation(here, written, alias, depth, place)
+			const rename = this.renamer(here)
+			const drivenWhere = where.map((x) => rename.expr(x))
+			this.#level(
+				name,
+				[
+					...bound,
+					{
+						source: { kind: "read", table, alias, access: { kind: "whole" } },
+						step: { join: "cross" },
+						item: {
+							alias,
+							scan: {
+								kind: "index",
+								...searchAt(
+									requestOf(
+										catalogTable,
+										[b0, ...bs],
+										[],
+										holdsKey(catalogTable, new Set(driven.map((b) => b.column)))
+											? "key lookup"
+											: "join key"
+									),
+									boundColumns,
+									looseOf(catalogTable, kept)
+								),
+								needs: writtenNeeds(this.#read(written))
+							}
+						},
+						method: "nestedLoop",
+						appended: []
+					}
+				],
+				drivenWhere,
+				[]
+			)
+			return { alias, items: fromOf(bound), where: drivenWhere, env: here }
+		}
+		const many =
+			catalogTable !== undefined &&
+			bindings.some((b) => btreeColumn(catalogTable, b.column)?.holds === "many")
+		const fixedBindings = bindings.filter((b) => valuesOf(b).every(fixedIn(here)))
+		const seeking = many ? fixedBindings : []
+		const boundColumns = columnsOf(seeking)
+		const [b0, ...bs] = boundColumns
+		const sought =
+			catalogTable === undefined || b0 === undefined
+				? undefined
+				: requestOf(
+						catalogTable,
+						[b0, ...bs],
+						[],
+						lookupUse(seeking, holdsKey(catalogTable, new Set(boundColumns)), "equality lookup")
+					)
+		if (catalogTable !== undefined && (sought === undefined || !this.#serves(sought))) {
+			this.#keyedWhole(catalogTable, where, written, (q) => earlier(q) || enclosingIn(here)(q))
+		}
+		const targetItem: PlanItem<AccessIndexRequest> =
+			catalogTable === undefined
+				? { alias, scan: { kind: "rows" } }
+				: sought === undefined || !this.#serves(sought)
+					? { alias, scan: { kind: "seq" } }
+					: {
+							alias,
+							scan: {
+</document>
+</subject>

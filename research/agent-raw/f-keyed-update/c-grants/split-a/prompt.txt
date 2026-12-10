@@ -1,0 +1,320 @@
+<repo_context>
+grizzle is a TypeScript compiler that emits every SQL statement a PostgreSQL 19.0 installation runs, each carrying a plan proven at compile time and pinned by contrib/pg_plan_advice. Every write transaction runs READ COMMITTED. Plan Law 2 (binding): every column a read binds must be in its scan's index condition, never a join filter: advice pins an index and a join method, never which clauses become index conditions, so the statement's shape must carry the binding (the existing tool for reads is a LATERAL probe: LATERAL (SELECT ... FROM t AS i WHERE i.k = outer.k LIMIT 1 | OFFSET 0), planned apart per driving row, its key a parameter and hence an index condition). Rules: fix by construction (make the bad case unrepresentable), no planner settings, no stopgaps, one code path (hard cutover), never tune numbers.
+</repo_context>
+<settled>
+- PostgreSQL 19.0 only, stock, unpatched. No planner GUCs. pg_plan_advice stays.
+- Statistics are not trusted: plans must hold under any pg_class state, including reltuples = 0 with pages present ("counted empty"), where every path costs about one row and add_path ties favor the unparameterized path.
+- Every UPDATE/DELETE grizzle serves is admitted only inside a "unit" whose key the call borrows exclusively (an advisory-style lock statement sent before the call's first read, each later statement then taking its own READ COMMITTED snapshot); a stored derived relation's upkeep runs inside the commit-time judge (a PL/pgSQL VOLATILE function) after the judge takes its own exclusive borrows. Direct SQL that bypasses these borrows is declared the role's fault.
+</settled>
+<reference note="CONTEXT ONLY">
+<document path="evidence/problem.md">
+Every UPDATE ... FROM / DELETE ... USING whose target another item of the statement binds at a key (`t.k1 = d.k1 AND ...`) is planned by PostgreSQL with the target as the inner of a nested loop through the key index; pg_plan_advice pins the index and the join method but not parameterization, so under reltuples = 0 PostgreSQL picks the unparameterized index scan and filters the key in the join (measured: 6.5M rows filtered to write 20; reproduced on stock PG 19.0). Proposed single form: a LATERAL probe of the target at the key delivering ctid (key as a parameter, an index condition by necessity), and the target read at that ctid (TID scan). Its EPQ soundness holds because every such write runs under an exclusive borrow taken by an earlier statement before this statement's snapshot. Remaining obstacle: PostgreSQL checks a system column reference (ctid) against table-level SELECT only, and grizzle grants some writer roles column-level SELECT only on tables they UPDATE (query entries' tables; family owners they recount; members they copy into), so the ctid form raises 42501 for them. Known alternative without ctid: keep per-column memberships `t.ki = ANY(ARRAY(SELECT DISTINCT d.ki FROM <driving>))` as restriction clauses (index conditions under any statistics), the target scanned once as the outer of a hash join with the driving rows; on multi-column keys it over-fetches the cross product of the per-column value sets.
+</document>
+<document path="src/backend/executor/execMain.c (ExecCheckOneRelPerms)">
+ExecCheckOneRelPerms(RTEPermissionInfo *perminfo)
+{
+	AclMode		requiredPerms;
+	AclMode		relPerms;
+	AclMode		remainingPerms;
+	Oid			userid;
+	Oid			relOid = perminfo->relid;
+
+	requiredPerms = perminfo->requiredPerms;
+	Assert(requiredPerms != 0);
+
+	/*
+	 * userid to check as: current user unless we have a setuid indication.
+	 *
+	 * Note: GetUserId() is presently fast enough that there's no harm in
+	 * calling it separately for each relation.  If that stops being true, we
+	 * could call it once in ExecCheckPermissions and pass the userid down
+	 * from there.  But for now, no need for the extra clutter.
+	 */
+	userid = OidIsValid(perminfo->checkAsUser) ?
+		perminfo->checkAsUser : GetUserId();
+
+	/*
+	 * We must have *all* the requiredPerms bits, but some of the bits can be
+	 * satisfied from column-level rather than relation-level permissions.
+	 * First, remove any bits that are satisfied by relation permissions.
+	 */
+	relPerms = pg_class_aclmask(relOid, userid, requiredPerms, ACLMASK_ALL);
+	remainingPerms = requiredPerms & ~relPerms;
+	if (remainingPerms != 0)
+	{
+		int			col = -1;
+
+		/*
+		 * If we lack any permissions that exist only as relation permissions,
+		 * we can fail straight away.
+		 */
+		if (remainingPerms & ~(ACL_SELECT | ACL_INSERT | ACL_UPDATE))
+			return false;
+
+		/*
+		 * Check to see if we have the needed privileges at column level.
+		 *
+		 * Note: failures just report a table-level error; it would be nicer
+		 * to report a column-level error if we have some but not all of the
+		 * column privileges.
+		 */
+		if (remainingPerms & ACL_SELECT)
+		{
+			/*
+			 * When the query doesn't explicitly reference any columns (for
+			 * example, SELECT COUNT(*) FROM table), allow the query if we
+			 * have SELECT on any column of the rel, as per SQL spec.
+			 */
+			if (bms_is_empty(perminfo->selectedCols))
+			{
+				if (pg_attribute_aclcheck_all(relOid, userid, ACL_SELECT,
+											  ACLMASK_ANY) != ACLCHECK_OK)
+					return false;
+			}
+
+			while ((col = bms_next_member(perminfo->selectedCols, col)) >= 0)
+			{
+				/* bit #s are offset by FirstLowInvalidHeapAttributeNumber */
+				AttrNumber	attno = col + FirstLowInvalidHeapAttributeNumber;
+
+				if (attno == InvalidAttrNumber)
+				{
+					/* Whole-row reference, must have priv on all cols */
+					if (pg_attribute_aclcheck_all(relOid, userid, ACL_SELECT,
+												  ACLMASK_ALL) != ACLCHECK_OK)
+						return false;
+				}
+				else
+				{
+					if (pg_attribute_aclcheck(relOid, attno, userid,
+											  ACL_SELECT) != ACLCHECK_OK)
+						return false;
+				}
+			}
+		}
+</document>
+<document path="packages/engine/src/core/privilege.ts (excerpt)">
+/**
+ * A table privilege a role's grant plan holds on a base relation's table, a column privilege counting as its table's:
+ * what the borrow rules read of each role (program/isolation/borrows.ts installationWrites).
+ */
+export type TablePrivilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE"
+
+/**
+ * A privilege a role holds on a relation's table (RoleGrants): on the table, every column and every system column, a
+ * tuple id among them (a GRANT ... ON TABLE); or on the columns named alone (a column grant), which PostgreSQL never
+ * extends to a system column, whose reference it checks against the table's privilege alone.
+ */
+export type TableHeld =
+	| { readonly kind: "table" }
+	| { readonly kind: "columns"; readonly columns: ReadonlySet<string> }
+
+/**
+ * The privileges a role holds on each relation's table, by the relation's name and the privilege, as its installation
+ * grants them, one ordered list of table grants folded into this record (physical/ddl/roles.ts `roleGrants`): on each
+ * relation it writes, its entry's, a whole entry's on the table and a query entry's on its columns (`entryGrants`);
+ * UPDATE of a member's successors it sets and, on each owner of a family whose member it writes and which it does not
+ * write whole, SELECT of the columns it reads beside its key and UPDATE of its count and ends where it recounts it
+ * (`familyGrants`, over `seamHolds` and `ownerHolds`); a relation held two ways holds both, a table grant covering
+ * every column. No other table, a head's none (physical/ddl/stamps.ts): the role reads through its views. The one derivation of what the role may read and
+ * write of a table: the borrow rules' facts (`grantedPrivileges`, its base's relations alone), its UPDATEs
+ * (`roleUpdates`), each statement it is served (sql/emit.ts Emitting `served`) and the tid reads its writes may make
+ * (write/delete/unit.ts, write/family/keyset.ts) read it.
+ */
+export type RoleGrants = ReadonlyMap<string, ReadonlyMap<TablePrivilege, TableHeld>>
+
+/** Whether `held` covers the column `column` of its table (TableHeld): a table grant every column, a column grant its own. */
+</document>
+<document path="evidence/next.md">Adopted for the release after this one (F-A1): logins become SELECT-only, and every write runs inside one SECURITY DEFINER function per flight owned by a NOLOGIN writer role; the write grants then live on that writer role, never on a login.</document>
+</reference>
+<subject note="REVIEW ONLY THIS">
+<document path="packages/engine/src/physical/ddl/roles.ts (grant plan excerpts)">
+}
+
+/** The fields of the table a query entry writes that its role may update by its write list, which names an open
+ * relation alone: each head field that takes UPDATE (`takesUpdate`). */
+const updatableFields = (writable: CheckedEntry): ReadonlyArray<LawField> =>
+	[...writable.head.values()].flatMap((h) => (takesUpdate[h.kind] ? [h.field] : []))
+
+/** What a role's write of one entry holds on the table it writes, in the order a GRANT names them: SELECT and INSERT,
+ * then UPDATE and DELETE, which only an entry of the write list holds. */
+type EntryPrivileges = readonly [
+	"SELECT",
+	"INSERT",
+	...ReadonlyArray<Exclude<TablePrivilege, "SELECT" | "INSERT">>
+]
+
+/**
+ * The privileges a role's write of one entry holds on the table it writes, by the entry's mode, the one source its
+ * grants are built from (`writePlan`) and the borrow rules read (`grantedPrivileges`). By the insert list, SELECT and
+ * INSERT alone. By the write list, which names an open relation alone (schema/own.ts writeClosed), mutable inside a
+ * unit, UPDATE where it may update a field, a whole entry or a query entry with an updatable field
+ * (`updatableFields`), and DELETE where a delete through it deletes rows: a whole entry, or a query entry that is not
+ * put-only (schema/entry.ts EntryDeletes).
+ */
+const entryPrivileges = (w: RoleWrite): EntryPrivileges => {
+	switch (w.mode) {
+		case "insert":
+			return ["SELECT", "INSERT"]
+		case "write": {
+			if (w.kind === "whole") {
+				return ["SELECT", "INSERT", "UPDATE", "DELETE"]
+			}
+			const updates: ReadonlyArray<"UPDATE"> = isNonEmpty(updatableFields(w.writable))
+				? ["UPDATE"]
+				: []
+			return ["SELECT", "INSERT", ...updates, ...entryDeletes[w.writable.deletes]]
+		}
+	}
+}
+
+/** The DELETE a write list's query entry holds on its table, by what a delete through it does (EntryDeletes). */
+const entryDeletes: Readonly<Record<EntryDeletes, ReadonlyArray<"DELETE">>> = {
+	relation: string,
+	privilege: ColumnPrivilege,
+	columns: ReadonlyArray<string>
+): ReadonlyArray<TableGrant> =>
+	isNonEmpty(columns) ? [{ kind: "columns", relation, privilege, columns }] : []
+
+/**
+ * The grants a role's write of one entry holds on the table it writes (`entryPrivileges`). A whole entry's are on the
+ * table. A query entry writes by column grants on its fields alone: SELECT of every field; INSERT of every column a
+ * write names, every field but a generated one, the caller's and those grizzle writes for it (a family's drawn index
+ * and count, a fold's accumulator), then the drawn law columns grizzle writes; UPDATE of its updatable fields where its
+ * entry holds UPDATE; then DELETE on the table where it holds it. A generated field, which PostgreSQL computes, takes no
+ * INSERT or UPDATE.
+ */
+const entryGrants = (
+	natives: ReadonlyArray<NamedNative>,
+	w: RoleWrite
+): ReadonlyArray<TableGrant> => {
+	const relation = w.target.name
+	const held = entryPrivileges(w)
+	if (w.kind === "whole") {
+		return [{ kind: "table", relation, privileges: held }]
+	}
+	const fields = w.target.fields
+	const deletes: TableGrant = { kind: "table", relation, privileges: ["DELETE"] }
+	return [
+		...columnsGrant(
+			relation,
+			"SELECT",
+			fields.map((f) => f.column)
+		),
+		...columnsGrant(relation, "INSERT", [
+			...fields.filter((f) => f.writing.kind !== "generated").map((f) => f.column),
+			...drawnColumnsOf(natives, relation)
+		]),
+		...columnsGrant(
+			relation,
+			"UPDATE",
+			held.includes("UPDATE") ? updatableFields(w.writable).map((f) => f.column) : []
+		),
+		...(held.includes("DELETE") ? [deletes] : [])
+	}
+	return withGenerationInputs(out)
+}
+
+/**
+ * What a role that writes a member of a family holds on the family's owner O beyond what its own entries grant, and
+ * nothing wider. Apart (`apart`), where the role writes O through no entry: column SELECT on its key, the owner fields
+ * the group pairs with, and `ownerReadColumns`: its count, its ends and the fields its owner axis copies into members,
+ * which the role writes into its own member rows; and column UPDATE, when O is mutable, on exactly what the recount of
+ * each family whose member the role writes in full sets (write/family/additions.ts, removals.ts): its count and
+ * `endColumns`, a closed member by its insert list, an open one by its write list (`fullyWrittenBy`). No UPDATE on an
+ * immutable O, whose family is fixed when it is inserted, nor for a family whose open member the role names under its
+ * insert list, which only adds that member's facts and changes nothing beside them, so its program is refused a recount
+ * (write/program/insert-only.ts). None of O's other fields. Recounting (`recounting`), where its insert list names O
+ * whole, whose table grant holds SELECT and INSERT and no UPDATE: the same column UPDATE, and no column SELECT, which
+ * that table grant holds already, so no grant states a column privilege its table's of the same type holds, a fact the
+ * catalog's privileges never state apart (adapter/admission/roles.ts reads a column's privilege only where its table's
+ * does not hold). A role that writes O whole otherwise holds all of O already and takes none. `families` are the
+ * families of O whose member it writes, in the law model's order; each column list is in O's field order.
+ */
+export type OwnerHold =
+		}
+	}
+	return out
+}
+
+/**
+ * The grants a role holds beyond its entries' own (`entryGrants`), on the relations of the families whose members it
+ * writes: UPDATE of each member's successors it sets (`seamHolds`), then on each owner of `holds` (`ownerHolds`), SELECT of
+ * the columns it reads beside its key and UPDATE of its count and ends where it recounts it.
+ */
+const familyGrants = (
+	model: LawModel,
+	written: ReadonlyArray<RoleWrite>,
+	holds: ReadonlyArray<OwnerHold>
+): ReadonlyArray<TableGrant> => [
+	...[...seamHolds(model, written)].flatMap(([member, successors]) =>
+		columnsGrant(member, "UPDATE", successors)
+	),
+	...holds.flatMap((h) => {
+		const of = (fields: ReadonlyArray<LawField>): ReadonlyArray<string> =>
+			fields.map((f) => f.column)
+		return [
+			...columnsGrant(h.owner.name, "SELECT", h.kind === "apart" ? of(h.select) : []),
+			...columnsGrant(h.owner.name, "UPDATE", of(h.update))
+		]
+	})
+]
+
+/** Folds `g` into `out` (RoleGrants): a table grant holds every column of each of its privileges. */
+const foldInto = (out: Map<string, Map<TablePrivilege, TableHeld>>, g: TableGrant): void => {
+	const at = out.getOrInsertComputed(g.relation, () => new Map())
+}
+
+/**
+ * The grants a role's `base` grants (its entries' and families') close over along the chains of owner axes: for each
+ * owner it updates, the copies that owner carries into a family's members (ir/copies.ts CopyHops), which its update
+ * writes in the same statement (write/family/copies.ts): SELECT of the owner's group key and carried columns, which the
+ * update returns, SELECT of the members' group and copies, which the copy write reaches and compares, and UPDATE of the
+ * copies, every member that holds one mutable (laws/model/plan.ts `#ownerCopies`). Each column grant names only the
+ * columns `base` and the closure before it do not hold.
+ */
+const copyGrants = (
+	model: LawModel,
+	base: ReadonlyArray<TableGrant>
+): ReadonlyArray<TableGrant> => {
+	const held = foldGrants(base)
+	const added: Array<TableGrant> = []
+	/** Grants `columns` of `relation` under `privilege` where it holds any of them not already, whether it did. */
+	const holdsMore = (
+		relation: string,
+		privilege: ColumnPrivilege,
+		columns: ReadonlyArray<string>
+	): boolean => {
+		const unheld = columns.filter((c) => !holdsColumn(held, relation, privilege, c))
+ *   object of T no key subsumes (write/insert/unique.ts OutsideProbe), such as a key over a selected side, over the
+ *   fields the object reads: whether such a fact conflicts with the submitted values there, within the object's
+ *   predicate. A write's precheck calls each for the facts it submits and refuses a collision with a hidden fact under
+ *   the object's law, in the same statement;
+ * - its privileges: USAGE on its base's levels' schemas, on the schema of whole views of each relation it holds whole,
+ *   on its own schema where it holds one, and on the vector extension's schema when a relation it reads or writes holds
+ *   a vector column; on no domain; SELECT on the whole view of each relation it
+ *   holds whole and on each of its query entries' views, and on no other view: USAGE on a schema only resolves its
+ *   names, and PostgreSQL checks SELECT on each view's own grants, so what a role reads is exactly what it holds. For
+ *   each writable entry on T, its grants (`entryGrants`): a whole entry's table SELECT and INSERT, and UPDATE and
+ *   DELETE as well by the write list, which names an open relation alone, so a closed relation is never updated or
+ *   deleted by privilege (immutable by default is pinned); a query entry's column SELECT on T's fields, column INSERT on
+ *   every field but a generated one and on the law columns T's family draws, column UPDATE on its updatable head fields
+ *   where its write list holds UPDATE, and DELETE by its write list where T owns no family (schema/entry.ts
+ *   EntryDeletes);
+ *   EXECUTE on its filter functions and key and unique probes. For each family whose member it writes, on the family's owner O, unless it
+ *   writes O whole (`ownerHolds`): column SELECT on O's key, count, ends and the fields its owner axis copies into
+ *   members, and, when O is mutable, column UPDATE on what its recount sets, O's count and ends, none on an immutable O, whose family is fixed at insert;
+ *   where its insert list names O whole, that column UPDATE alone, its table grant holding SELECT.
+ *   EXECUTE on the refusal function, to every role, whatever it writes: a write's statements refuse through it, a
+ *   context source refuses an unreadable claims setting through it, and a read-back checks each bare child
+ *   it delivers through it (lower/conservative/deliver.ts checkedAttachment), on any role, one that writes nothing among
+ *   them; PostgreSQL checks EXECUTE on every function of a plan as the plan starts, a branch never taken included, and
+ *   the function reads and writes nothing, so holding it confers nothing. EXECUTE on every constant its statements evaluate,
+ *   through constants' bodies and domains' base types and CHECKs alike (`roleExecutes`): every type its served
+ *   statements name and every function they call, read off the statements themselves (program/workload/compile.ts
+</document>
+</subject>
+<task>
+Review ONLY <subject>. Focus: option (a) of evidence/problem.md, granting table-level SELECT on T to every role whose statements UPDATE or DELETE T by a driven target, so the ctid form is valid. State briefly what that widens now (which columns or rows a login could read that its column grants and views withheld) and after F-A1, and whether it is acceptable as the one rule, or what narrower grant rule keeps the ctid form valid. Findings as a short numbered list: title, issue, proposed change, check. No preamble.
+</task>
+
