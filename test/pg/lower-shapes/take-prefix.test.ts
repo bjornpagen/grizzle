@@ -7,14 +7,16 @@
  * level where every ORDER BY key and every target is a column of the DISTINCT's output, so SELECT DISTINCT … ORDER BY …
  * LIMIT k is the same first k distinct rows and its keys reach the read they order.
  *
- * On PostgreSQL 19, the take of the first k pairs of a self cross product, ordered first by the first item's lead and
- * tie and then by the second item's weight, its head holding no key of the second item, at two table sizes a factor of
- * four apart (SERVTOPK: serving's generated workload ~rxfzexf.0, whose self cross product of 20,000 rows hashed and
- * sorted every one of its 4·10^8 pairs behind the DISTINCT's fence, 48 s of PostgreSQL's CPU, where read in order it
- * reads 20,001).
+ * On PostgreSQL 19, the take of the first k pairs of an item's lead and the weight of the item its tie names by its key,
+ * ordered by the lead and then the weight, its head holding no key of either item, so its DISTINCT is over the join, at
+ * two table sizes a factor of four apart (SERVTOPK: serving's generated workload ~rxfzexf.0, whose take over the
+ * DISTINCT of a self cross product of 20,000 rows hashed and sorted every one of its 4·10^8 pairs behind the DISTINCT's
+ * fence, 48 s of PostgreSQL's CPU, where read in order it reads 20,001; the lowering states a cross product's
+ * DISTINCT on each read, so the DISTINCT a take folds is one over a join).
  *
- * Oracle: a bound, the read's scans of Item read at most (t + 1) × (n + 1) rows, each scan's rows times its loops, n the
- * table's rows and t its leading tie group's: linear in n at a tie group's size, where the product is n².
+ * Oracle: a bound, the read's scans of Item read at most 2 × (g + 1) rows, each scan's rows times its loops, g the items
+ * whose lead is at most the 32nd item's in lead order, the Incremental Sort's first batch read to its group's end: the
+ * leading groups and one more, each probed once, where the whole join reads n rows and n probes.
  *
  * Features: k = 1 (a take of one row, its DISTINCT dropped) and k = 3 (its DISTINCT kept); both sizes; every pg_class
  * state.
@@ -33,8 +35,8 @@ import { pgClassStates } from "#test/support/advice.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * A take ordered first by one read's columns reads that read's leading tie group times what each row joins, never the
- * whole product: its scans read at most (t + 1) × (n + 1) rows.
+ * A take ordered first by one read's columns reads that read's leading tie groups and what each row joins, never the
+ * whole join: its scans read at most 2 × (g + 1) rows.
  */
 export const aTakeOrderedByOneReadsPrefixReadsItsLeadingTieGroupTimesItsJoin = property.exhaust(
 	finite(prefixGen),
@@ -57,7 +59,7 @@ export const aTakeOrderedByOneReadsPrefixReadsItsLeadingTieGroupTimesItsJoin = p
 				}),
 		oracle: {
 			kind: "universal",
-			name: "bound: the read's scans of Item read at most (t + 1) × (n + 1) rows, n the table's rows and t its leading tie group's, at 400 and 1,600 rows"
+			name: "bound: the read's scans of Item read at most 2 × (g + 1) rows, g the items whose lead is at most the 32nd item's in lead order, at 400 and 1,600 rows"
 		},
 		kept: [],
 		kills: [
@@ -67,13 +69,13 @@ export const aTakeOrderedByOneReadsPrefixReadsItsLeadingTieGroupTimesItsJoin = p
 					"\t\t\t\tif (ref === undefined || btreeColumn(table, ref.column) === undefined) {\n\t\t\t\t\tbreak\n",
 				replacement:
 					"\t\t\t\tif (ref === undefined || btreeColumn(table, ref.column) === undefined) {\n\t\t\t\t\treturn undefined\n",
-				why: "An ordered read asks its index only for an ORDER BY its read's columns cover whole: the first read is read whole, the product formed and sorted, n + n² rows past (t + 1) × (n + 1)."
+				why: "An ordered read asks its index only for an ORDER BY its read's columns cover whole: the order's weight is the second read's, so the first read is read whole, each row probed and the whole join sorted, n rows and n probes past 2 × (g + 1)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: '\t\t? "distinct"\n\t\t: undefined\n',
 				replacement: "\t\t? undefined\n\t\t: undefined\n",
-				why: "A take of k over a DISTINCT keeps its fence: the DISTINCT of the whole product is formed behind it before the take orders it, n + n² rows past (t + 1) × (n + 1) at k = 3."
+				why: "A take of k over a DISTINCT keeps its fence: the DISTINCT of the whole join is formed behind it before the take orders it, n rows and n probes past 2 × (g + 1) at k = 3."
 			}
 		]
 	}

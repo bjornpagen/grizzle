@@ -187,6 +187,7 @@ import {
 	walkParams,
 	walkReads,
 	walkStatement,
+	worldComparisons,
 	worldTAlias
 } from "#test/unit/sql/bind.fixtures.ts"
 
@@ -1121,8 +1122,8 @@ export const aDerivedTableOfTwoReadsIsReadPerRowOnlyWhereItsReadsReachThroughInd
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: '\t\t\t\tif (source.kind === "table" && reach !== "few") {\n',
-					replacement: '\t\t\t\tif (source.kind === "table") {\n',
+					original: '\t\t\t\tif (reach !== "few") {\n',
+					replacement: "\t\t\t\t{\n",
 					why: "A read at a roster's code alone counts as reached: u at f, a code's share of T, is read again for each row of S beside t's one row at its key."
 				},
 				{
@@ -2880,15 +2881,18 @@ export const aCastThatConvertsTheColumnIsKeptBesideAValueOfTheTypeItConvertsTo =
  * A world view's reader binds T's read where PostgreSQL reads the conjunct it pushes past the view's barrier as T's e
  * (sql/bind.ts relabeled): the view delivers e under every chain of up to three casts, each to e's domain, to integer, to
  * another domain over integer, to bigint or to numeric, as `x`, which the installed text states and grizzle never
- * rewrites; its reader at `x = 7` seeks T at e alone exactly where each cast is one PostgreSQL makes no node of or
- * relabels, and otherwise binds no e, since PostgreSQL reads the converted value whole (its read asks an index of the
- * cast's expression, a computed key).
+ * rewrites; its reader at `x = 7`, or at `x > 7`, seeks T at e alone exactly where each cast is one PostgreSQL makes no
+ * node of or relabels, an equality's binding of e and a range of it alike (sql/bind.ts keyOf, rangedKeyOf), and
+ * otherwise binds no e, since PostgreSQL reads the converted value whole (its read asks an index of the cast's
+ * expression, a computed key). No level's uncasting reaches the pushed conjunct (sql/uncast.ts), so a range reaches its
+ * key through the casts here alone: a level's range of a cast of e is compared bare before its binding.
  */
 export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConjunctAsTheColumn =
 	property.exhaust(
-		finite((source) =>
-			Array.from({ length: source.draw(int(0, 3)) }, () => source.draw(element(castSteps)))
-		),
+		finite((source) => ({
+			steps: Array.from({ length: source.draw(int(0, 3)) }, () => source.draw(element(castSteps))),
+			comparison: source.draw(element(worldComparisons))
+		})),
 		{
 			needs: {},
 			situations: [
@@ -2896,7 +2900,9 @@ export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConju
 				"a cast to the column's own domain",
 				"a domain's relabel to its base",
 				"a relabel's base cast back to the domain",
-				"a conversion"
+				"a conversion",
+				"an equality",
+				"a range"
 			],
 			check:
 				(
@@ -2907,11 +2913,13 @@ export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConju
 						| "a domain's relabel to its base"
 						| "a relabel's base cast back to the domain"
 						| "a conversion"
+						| "an equality"
+						| "a range"
 					>
 				) =>
-				(steps) =>
+				({ steps, comparison }) =>
 					Effect.sync(() => {
-						const read = castWorldRead(steps)
+						const read = castWorldRead(steps, comparison)
 						const text = printStatement(read.statement)
 						const bound = bindSelect(read.statement, new AdviceScope(), read.catalog)
 						const sought = Arr.map(
@@ -2928,6 +2936,7 @@ export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConju
 						}
 						const at = steps.indexOf("base")
 						c.noteAll([
+							comparison === "equality" ? "an equality" : "a range",
 							...(steps.length === 0 ? (["the bare column"] as const) : []),
 							...(steps.includes("own") ? (["a cast to the column's own domain"] as const) : []),
 							...(at >= 0 ? (["a domain's relabel to its base"] as const) : []),
@@ -2943,7 +2952,7 @@ export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConju
 				kind: "specification",
 				name: "PostgreSQL 19.0's casts of a domain-typed column, each no node, a relabel or a conversion, as its EXPLAIN reads them"
 			},
-			box: "every chain of up to three casts of a domain-typed column over integer a world view delivers: to its domain, its base, another domain over its base, bigint, numeric",
+			box: "every chain of up to three casts of a domain-typed column over integer a world view delivers: to its domain, its base, another domain over its base, bigint, numeric; its reader at an equality or a range",
 			kept: [],
 			kills: [
 				{
@@ -2965,6 +2974,12 @@ export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConju
 					replacement:
 						'\tconst ref = e.kind === "column" && e.table === alias ? { column: e.column } : undefined\n',
 					why: "A cast to the column's own type, of which PostgreSQL's parser makes no node, is no binding: the world-model's Share read at `user::<its own text domain> = $1`, pushed past its world view's barrier, is the missed-index internal compiler error."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\tconst bound = keyOf(e, alias, table, undefined, "keys")\n',
+					replacement: '\tconst bound = keyOf(e, alias, undefined, undefined, "keys")\n',
+					why: "A range judges its key apart from a binding: the reader's `x > 7` pushed past the barrier ranges e's cast to its base, or to its own domain, as a computed key, a B-tree of the cast asked, an index more, where PostgreSQL reads the range through e's own B-tree."
 				}
 			]
 		}

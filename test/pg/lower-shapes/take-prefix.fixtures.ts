@@ -40,21 +40,18 @@ type TakeK = 1 | 3
 const takeKs = [1, 3] as const satisfies ReadonlyArray<TakeK>
 
 /**
- * The first k of the self cross product of Item, each first item beside a weight of a second, ordered first by the
- * first item's lead ascending and tie descending, then by the weight: its head holds no key of the second item, so its
- * rows are a DISTINCT's, and the order's leading keys are the first read's columns alone.
+ * The first k of Item's leads, each beside the weight of the item its tie names by its key, ordered by the lead and then
+ * the weight: its head holds no key of either item and reads a column of each, so its rows are a DISTINCT's over the
+ * join, which no DISTINCT of one read's columns states, and the order's leading key is the first read's column alone.
  */
 const topOf = (k: TakeK) =>
 	query(Prefixes)
 		.rule((r) => {
-			const { id, lead, tie } = v(Item, "first")
+			const { lead, tie } = v(Item, "first")
 			const { weight } = v(Item, "second")
-			return r
-				.match(Item, { id, lead, tie })
-				.match(Item, { weight })
-				.find({ id, lead, tie, weight })
+			return r.match(Item, { lead, tie }).match(Item, { id: tie, weight }).find({ lead, weight })
 		})
-		.orderBy(["lead", "asc"], ["tie", "desc"], ["weight", "asc"], ["id", "asc"])
+		.orderBy(["lead", "asc"], ["weight", "asc"])
 		.take(k)
 
 const reads = { top1: topOf(1), top3: topOf(3) } as const
@@ -78,9 +75,10 @@ export const takePrefixTemplate = fullWorldTemplate({
  * @owner the take prefix budget (take-prefix.test.ts)
  * @unit rows of Item
  * @scope one case's load
- * @derivation the bound (t + 1) × (n + 1) against the product's n²: at 400 rows t is about one, so the bound is some
- *   800 rows where the product is 160,000, and at 1,600 some 3,200 where it is 2,560,000; the larger is past a heap
- *   page's few hundred rows, so the second read's scan reads pages, not one
+ * @derivation the bound 2 × (g + 1) against the whole join's 2n: at 400 rows a lead's group holds some 20 items, fewer
+ *   than the Incremental Sort's first batch of 32, so g covers two groups, some 45 rows where n is 400; at 1,600 a group
+ *   holds some 80, past the batch, so g is the first group alone, some 85 where n is 1,600: each size one of the
+ *   batch's two ends, and the larger past a heap page's few hundred rows, so a whole read reads pages, not one
  */
 const sizes = [400, 1600] as const
 
@@ -129,10 +127,11 @@ const stored = (connection: PgConnection, installed: Installed, rows: number): S
  * One case in its one transaction, which the case's end rolls back: the items stored, the table stood in the case's
  * pg_class state (test/support/advice.ts standIn), the read run under its carried advice once the plan laws hold over it
  * (test/support/advice.ts servedRun), and the rows its scans of Item read, each scan's rows times its loops, counted
- * against (t + 1) × (n + 1), n the table's rows and t its leading tie group's, the items of the least lead at its
- * greatest tie: read in the order's leading keys, the first read reaches the leading group's t items and one more, which
- * ends it, and the second read is read whole once for each, and the Incremental Sort above sorts each group alone and
- * stops once k rows are out. The whole product, sorted, reads n + n² rows.
+ * against 2 × (g + 1), g the items whose lead is at most the 32nd item's in lead order: read in the order's leading key,
+ * the Incremental Sort above takes a first batch of 32 rows and then reads on to the end of its last row's lead group
+ * (PostgreSQL 19.0's nodeIncrementalSort.c, DEFAULT_MIN_GROUP_SIZE), each group past it alone, and stops once k rows
+ * are out, so the first read reaches g items and one more, which ends the group, and the second read is probed at its
+ * key once for each. The whole join, read and sorted, reads n rows and n probes.
  */
 export const runTakePrefix = (
 	installed: Installed,
@@ -155,19 +154,19 @@ export const runTakePrefix = (
 		const plan = yield* servedRun(caseTransaction(connection), read, {})
 		const quoted = namesOf(installed).table(Item)
 		const leading = yield* connection.queryValues(
-			`SELECT count(*)::int4 FROM ${quoted} WHERE (lead, tie) = (SELECT lead, tie FROM ${quoted} ORDER BY lead, tie DESC LIMIT 1)`,
+			`SELECT count(*)::int4 FROM ${quoted} WHERE lead <= (SELECT lead FROM ${quoted} ORDER BY lead OFFSET 31 LIMIT 1)`,
 			[]
 		)
-		const tie = Number(leading[0]?.[0])
+		const g = Number(leading[0]?.[0])
 		const item = regex('\\."([^"]+)"$').exec(quoted)?.[1]
 		const scans = Iterator.from(planNodes(plan))
 			.filter((n) => Option.getOrUndefined(n.relation) === item)
 			.toArray()
 		const rowsRead = Arr.reduce(scans, 0, (sum, n) => sum + n.actualRows * n.actualLoops)
-		const bound = (tie + 1) * (c.rows + 1)
+		const bound = 2 * (g + 1)
 		assert.ok(
-			scans.length > 0 && tie > 0 && rowsRead <= bound,
-			`${Formatter.format(c)}: the read's scans of Item read ${String(rowsRead)} rows, past (t + 1) × (n + 1) = (${String(tie)} + 1) × (${String(c.rows)} + 1) = ${String(bound)}\n${read.statement.sql}\n${outline(plan, 0)}`
+			scans.length > 0 && g > 0 && rowsRead <= bound,
+			`${Formatter.format(c)}: the read's scans of Item read ${String(rowsRead)} rows, past 2 × (g + 1) = 2 × (${String(g)} + 1) = ${String(bound)}\n${read.statement.sql}\n${outline(plan, 0)}`
 		)
 		k.note(c.k === 1 ? "k = 1" : "k = 3")
 		k.note(c.rows === 400 ? "400 rows" : "1600 rows")

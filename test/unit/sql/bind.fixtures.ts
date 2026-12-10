@@ -91,7 +91,14 @@ import {
 	rowCount
 } from "#compiler/sql/build.ts"
 import { wholeViewAlias } from "#compiler/sql/naming.ts"
-import type { JoinedMember, JoinMember, PlanItem, PlanLevel, ReadPlan } from "#compiler/sql/plan.ts"
+import type {
+	JoinedMember,
+	JoinMember,
+	PlanItem,
+	PlanLevel,
+	PlanScan,
+	ReadPlan
+} from "#compiler/sql/plan.ts"
 import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { keysInOrder } from "#compiler/sql/requests.ts"
@@ -1181,9 +1188,16 @@ export const groupJoinStatement = (by: GroupColumn, order: ReadonlyArray<GroupJo
 	)
 }
 
+/** The scans of an item that is no stored read: a derived table's rows, a CTE's or a function's produced rows. */
+const unstoredScans: ReadonlySet<PlanScan<AccessIndexRequest>["kind"]> = new Set([
+	"rows",
+	"produced"
+])
+
 /**
  * How the bound statement joins the derived tables of its top level: each LATERAL or not, the top level's WHERE, which
- * holds a set join's condition, and whether the top level's plan joins an item that is no stored read by a hash.
+ * holds a set join's condition, and whether the top level's plan joins an item that is no stored read by a hash, a
+ * derived table's or a CTE scan's (`unstoredScans`).
  */
 export const topJoins = (
 	bound: Select,
@@ -1208,7 +1222,10 @@ export const topJoins = (
 				level.name.kind === "top" &&
 				Arr.some(
 					joinedMembers(level.problem),
-					(j) => j.join === "hash" && j.member.kind === "item" && j.member.item.scan.kind === "rows"
+					(j) =>
+						j.join === "hash" &&
+						j.member.kind === "item" &&
+						unstoredScans.has(j.member.item.scan.kind)
 				)
 		)
 	}
@@ -3701,14 +3718,22 @@ export const readsAsColumn = (steps: ReadonlyArray<CastStep>): boolean => {
 	return true
 }
 
+/** How a world view's reader compares its output `x` with 7 (castWorldRead): an equality, or a range. */
+type WorldComparison = "equality" | "range"
+
+/** Each comparison a world view's reader states. */
+export const worldComparisons: Arr.NonEmptyReadonlyArray<WorldComparison> = ["equality", "range"]
+
 /**
- * A reader of a world view over T whose definition delivers T's e under the casts `steps` as `x`, at `x = 7`, and the
- * catalog that holds the view, `app.t_cast_world`: PostgreSQL pushes the reader's conjunct past the view's barrier into
- * the installed text as it stands, the casts with it (sql/bind.ts `#world`), so the binding binds T's read where
- * PostgreSQL reads the pushed conjunct as e, through the casts it makes no conversion of (`relabeled`).
+ * A reader of a world view over T whose definition delivers T's e under the casts `steps` as `x`, at `x = 7` or at
+ * `x > 7` (`comparison`), and the catalog that holds the view, `app.t_cast_world`: PostgreSQL pushes the reader's
+ * conjunct past the view's barrier into the installed text as it stands, the casts with it (sql/bind.ts `#world`), so
+ * the binding binds T's read where PostgreSQL reads the pushed conjunct as e, through the casts it makes no conversion
+ * of (`relabeled`), an equality's binding (`keyOf`) and a range's key (`rangedKeyOf`) alike.
  */
 export const castWorldRead = (
-	steps: ReadonlyArray<CastStep>
+	steps: ReadonlyArray<CastStep>,
+	comparison: WorldComparison
 ): { readonly statement: Select; readonly catalog: ReadCatalog } => {
 	const chain = Arr.reduce(steps, col("t", "e"), (e, step) => cast(e, castStepType[step]))
 	const definition = select(
@@ -3737,7 +3762,7 @@ export const castWorldRead = (
 			keyedSet(
 				[target(col("w", "a"))],
 				[table("app", "t_cast_world", "w")],
-				[eq(col("w", "x"), lit.int(7, types.integer))],
+				[binary(comparison === "equality" ? "=" : ">", col("w", "x"), lit.int(7, types.integer))],
 				"a reader of T's world at x"
 			)
 		),

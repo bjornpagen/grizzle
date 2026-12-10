@@ -8421,18 +8421,22 @@ class Binder {
 				? "many"
 				: equal
 		}
-		for (let grew = true; grew;) {
-			grew = false
-			for (const { source } of entries) {
-				const table =
-					source.kind === "table" && !reached.has(source.alias)
-						? this.#stored(source.table)?.table
-						: undefined
-				const reach =
-					source.kind === "table" && table !== undefined ? itemReach(source.alias, table) : "few"
-				if (source.kind === "table" && reach !== "few") {
-					reached.set(source.alias, reach)
-					grew = true
+		/**
+		 * The query's stored reads, each a round reaches where the rows reached before it fix its bindings, until a round
+		 * reaches no more: each is reached once, so the rounds end, at most one per read.
+		 */
+		const stored = entries
+			.flatMap(({ source }) => (source.kind === "table" ? [source] : []))
+			.flatMap(({ table: name, alias }) => {
+				const table = this.#stored(name)?.table
+				return table === undefined ? [] : [{ alias, table }]
+			})
+		for (let before = -1; reached.size > before;) {
+			before = reached.size
+			for (const { alias, table } of stored.filter((s) => !reached.has(s.alias))) {
+				const reach = itemReach(alias, table)
+				if (reach !== "few") {
+					reached.set(alias, reach)
 				}
 			}
 		}

@@ -4,9 +4,10 @@
  * (sql/requests.ts rangeSubtype), which a B-tree entry holds, so an Allen relation's key arm, an endpoint fixed beside
  * another ranged (allen/table.ts), reads one B-tree of the two endpoints, where each endpoint was read as a value no
  * bound sizes and its range a filter of the read whole. `lower` of a text is its case fold, a text no bound sizes, so a
- * range of it stays a filter: no hash index orders a value. A range's side names the key a binding of it binds
- * (sql/bind.ts keyOf), so a field's cast PostgreSQL makes no conversion of ranges the field, as its equality binds
- * it, where the range read the cast as a computed key of its own. An OR's arm ranges a computed key a B-tree entry
+ * range of it stays a filter: no hash index orders a value. A BETWEEN reads as its two comparisons, each compared bare
+ * (sql/uncast.ts), so a field's cast PostgreSQL makes no conversion of ranges the field, as its equality binds it; a
+ * range a world view's reader pushes past the view's barrier, which no uncasting reaches, is bind.test.ts's
+ * aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConjunctAsTheColumn. An OR's arm ranges a computed key a B-tree entry
  * holds as a conjunct does (sql/bind.ts armsOf, withComputedKeys), so an Allen relation's cover by key arms reads each
  * arm through a B-tree of the endpoints, where the arms' keys were none of the table's and the OR a filter of the read
  * whole. An arm's equality of a key no bound sizes is a lookup as a conjunct's is, so a case fold's equality or the
@@ -71,12 +72,6 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 				original: '\tconst bound = keyOf(e, alias, table, undefined, "keys")\n',
 				replacement: '\tconst bound = keyOf(e, alias, table, undefined, "columns")\n',
 				why: "A computed key is no ranged key again: a range's lower bound ranged is a filter of the read whole, every row of R read, where a B-tree of the bound reaches the rows the range holds."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: '\tconst bound = keyOf(e, alias, table, undefined, "keys")\n',
-				replacement: '\tconst bound = keyOf(e, alias, undefined, undefined, "keys")\n',
-				why: "A range judges its key apart from a binding: d's cast to its base between two values asks a B-tree of the cast, an index more, where the cast's equality binds d and PostgreSQL reads the range through d's own B-tree."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

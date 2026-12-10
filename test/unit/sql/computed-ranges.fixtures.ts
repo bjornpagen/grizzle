@@ -37,7 +37,7 @@ const dDomain: TypeRef = namedType(installedTypes("app"), "d_domain", [])
  * R(k, s, n, d) keyed by k: k an integer, s an int4range, which GiST serves by its Allen relations, n a text, and d of
  * the domain `app.d_domain` over integer, each of the PostgreSQL type its BindColumn `types` states, by which a
  * computed key's endpoint of s is an int4, a case fold of n a text no bound sizes (sql/requests.ts computedKeyType),
- * and d's cast to integer its base, which PostgreSQL makes no conversion of (sql/bind.ts relabeled).
+ * and d's cast to integer its base, which PostgreSQL makes no conversion of (sql/uncast.ts).
  */
 const rTable: BindTable = {
 	relation: "R",
@@ -105,9 +105,8 @@ export const catalog: ReadCatalog = {
  * The reads a case binds, each a situation: a range's lower bound ranged, between two values, and fixed beside its
  * upper bound ranged, as an Allen relation's key arm reads a range (allen/table.ts); a range's width ranged, the
  * difference of its endpoints, an int4; a text's case fold ranged, `lower` of a text, which no bound sizes; and a
- * domain's field cast to its base between two values, a cast PostgreSQL makes no conversion of, which a binding binds as
- * the field, and which no comparison's uncasting strips from a BETWEEN (sql/uncast.ts), as none does from a view's
- * conjunct pushed past its barrier (sql/bind.ts relabeled); and three ORs, read by their arms (sql/bind.ts armsOf):
+ * domain's field cast to its base between two values, a cast PostgreSQL makes no conversion of, which the level's
+ * uncasting strips from each of the BETWEEN's two comparisons (sql/uncast.ts), so the range is the field's; and three ORs, read by their arms (sql/bind.ts armsOf):
  * a range's lower bound fixed beside its upper bound ranged, or its lower bound ranged, two arms of an Allen relation's
  * cover; a text's case fold fixed, or ranged, a key no bound sizes in both arms; a text's case fold fixed, or the key
  * fixed, a key no bound sizes an arm's equality alone; and a text's upper case fixed beside an OR of its case fold
@@ -224,7 +223,7 @@ const upperKey = '("pg_catalog"."upper"("s"))'
  * of its subtype and the difference of two, is a B-tree's range of the key's expression, past the computed keys its
  * equalities fix; a range of one no bound sizes, a text's case fold, is a filter of the read whole, which asks no index,
  * since no hash index orders a value; a range of a field's cast PostgreSQL makes no conversion of is the field's, which
- * a B-tree of the field serves, as the cast's equality binds the field (sql/bind.ts keyOf). An OR's arms are each read
+ * a B-tree of the field serves, compared bare as the cast's equality is (sql/uncast.ts). An OR's arms are each read
  * as a read of the arm alone, each its own request, where every arm reaches its rows through an index, and none
  * otherwise: an arm's equality of a key no bound sizes is a lookup, which a hash index on it serves
  * (physical/indexes/coverage.ts coveredOf), as a conjunct's is, and a range of it reaches no index, which leaves its
