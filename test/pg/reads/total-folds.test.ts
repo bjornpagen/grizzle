@@ -160,9 +160,8 @@ export const aCountOrASumOfEachParentsChildRowsIsOneChildAtEveryParentItsIdentit
 			},
 			{
 				file: "packages/engine/src/ir/rel.ts",
-				original:
-					'\t\t\treturn n.over.kind === "groups" && empty(n.input) ? [n.input] : undefined\n',
-				replacement: "\t\t\treturn empty(n.input) ? [n.input] : undefined\n",
+				original: '\t\t\treturn n.over.kind === "total" ? free : every([n.input])\n',
+				replacement: "\t\t\treturn every([n.input])\n",
 				why: "A total fold over an input proved empty is emptied with it (emptiedBy): the united read's second rule, a count of C's rows beside None's, 0 at every parent, is an arm the union drops."
 			},
 			{

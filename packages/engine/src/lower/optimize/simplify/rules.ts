@@ -378,12 +378,14 @@ const replaceable = (cx: RewriteCx, cell: Cell): boolean => {
 }
 
 /**
- * Whether the empty relation may stand for `node`: it shapes no delivery. An ordered result delivers its order and a
- * union of several heading groups one statement per group, shapes a closed relation has not, so each is kept, its
- * empty inputs removed beneath it.
+ * Whether the empty relation may stand for `node`: it shapes no delivery. An ordered result delivers its order, a
+ * union of several heading groups one statement per group and a law its violation check, shapes a closed relation has
+ * not, so each is kept, its empty inputs removed beneath it; an attachment no replaceable cell holds (`replaceable`).
  */
 const shapesNoDelivery = (node: EditNode): boolean =>
-	node.kind !== "OrderedResult" && !(node.kind === "Union" && node.groups.length > 1)
+	node.kind !== "OrderedResult" &&
+	node.kind !== "Forbid" &&
+	!(node.kind === "Union" && node.groups.length > 1)
 
 /**
  * Whether a cell denotes the empty relation by the emptiness rules: an empty closed relation, or a node one of them

@@ -144,15 +144,16 @@ export const aSingleStatementSendsExactlyThePartsItsCallsInputsMayGiveRowsAssemb
 				why: "A call leaves out every part whose rows need one input, though its input holds facts: a shape that drops a non-empty member."
 			},
 			{
-				file: "packages/engine/src/logical/needs.ts",
-				original: '\t\t\t\t\t\treturn needing({ kind: "declared", param: n.input.param })',
-				replacement: "\t\t\t\t\t\treturn always",
+				file: "packages/engine/src/ir/rel.ts",
+				original:
+					'\t\t\t\t\treturn { kind: "input", input: { kind: "declared", param: n.input.param } }',
+				replacement: "\t\t\t\t\treturn free",
 				why: "A relation parameter is taken to hold facts whatever it holds, so every empty member is sent, as before."
 			},
 			{
-				file: "packages/engine/src/logical/needs.ts",
-				original: "\t\t\t\treturn either(unionArms(n.groups).map(of))",
-				replacement: "\t\t\t\treturn both(unionArms(n.groups).map(of))",
+				file: "packages/engine/src/ir/rel.ts",
+				original: '\t\t\treturn { kind: "any", inputs: unionArms(n.groups) }',
+				replacement: "\t\t\treturn every(unionArms(n.groups))",
 				why: "A union's rows taken to need every arm's input, so G is left out where only one of p1 and p2 holds facts."
 			},
 			{

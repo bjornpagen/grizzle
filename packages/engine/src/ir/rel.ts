@@ -1,5 +1,9 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ReadonlyTupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { isAdmittedCodePoint } from "@bjornpagen/grizzle-text/regex/charset"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
@@ -30,6 +34,7 @@ import type {
 	ViewKey,
 	ViewRead
 } from "#compiler/ir/keys.ts"
+import type { NeededInput } from "#compiler/ir/needs.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 
 export const relKinds = [
@@ -2182,61 +2187,119 @@ export const scopeExprs = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 }
 
 /**
- * The inputs whose emptiness empties `n`, `empty` judging each, or none where no empty input empties it: the one
- * statement of which nodes an empty input leaves no row. A stage that reads one input's rows alone (a filter, a
- * projection, a take, a fold, a step, an ordered result, a window) is empty where its input is, and an attachment and
- * a law's query, which keep every row of their parent and their violation (keptRowsOf), where those are; a region where one of
- * its occurrences' sources is; a semi-join or an intersection where either side is; an anti-join or a difference where
- * its left side is; a union where every arm is. A fold of no key is no exception: it groups by its input's present
- * column (lower/conservative/group groupingOf), so over no row it is none; a total fold (FoldOver) is one row whatever its
- * input holds. Any other node, a source among them, an empty
- * input does not empty. The simplifier makes the empty relation of what it proves empty (lower/optimize/simplify
- * `empty`), and every later reader of emptiness reads this one rule (lower/optimize/cte-policy provedEmpty).
+ * What a node's rows need of its inputs' rows, kind by kind, the one statement of a node's row support every reader of
+ * emptiness reads (`emptiedBy`, logical/needs.ts needsOf):
+ *
+ * - `every`: a row only of a row of each input, so one row whatever its inputs hold where it has none: a region of its
+ *   occurrences' sources; a semi-join and an intersection
+ *   both sides; an anti-join, a mark join and a difference their left side; a stage that reads one input's rows alone (a
+ *   filter, a step, a projection, a take, an order, a window, a producer, an approximate search's source, a grouped fold,
+ *   a keyed ordered-set aggregate) its input; an attachment its parent and a law its violation, each delivering its
+ *   input's rows with something more. A grouped fold of no key is no exception: it groups by its input's present column
+ *   (lower/conservative/group groupingOf), so over no row it is none.
+ * - `any`: a row of any input: a union's arms; a recursive relation's base and step, its least fixpoint empty where its
+ *   base is and one step over nothing derives nothing.
+ * - `free`: rows whatever its inputs hold: a stored or derived relation, a context, a delta, a declared function's call
+ *   (which may return rows where its rows arguments hold none), a closed relation of rows, a membership's one fact, a
+ *   total fold (FoldOverOf `total`), one row at every evaluation, and an ordered-set aggregate of no key, whose rewrite's
+ *   SQL aggregates without a GROUP BY.
+ * - `input`: the facts a call's input states, a relation parameter's or a member slot's (ir/needs.ts NeededInput).
+ * - `none`: no row ever: a closed relation of no row, and a self-reference, of no row by the induction over its
+ *   recursion's support (its fixpoint is empty where its base is and its step over an empty self-reference derives
+ *   none).
+ */
+export type RowSupport<N> =
+	| { readonly kind: "every"; readonly inputs: ReadonlyArray<N> }
+	| { readonly kind: "any"; readonly inputs: NonEmptyReadonlyArray<N> }
+	| { readonly kind: "free" }
+	| { readonly kind: "input"; readonly input: NeededInput }
+	| { readonly kind: "none" }
+
+const free = { kind: "free" } as const
+const none = { kind: "none" } as const
+const every = <N>(inputs: ReadonlyArray<N>): RowSupport<N> => ({ kind: "every", inputs })
+
+/** A node's row support (RowSupport), read off its kind and its own fields alone. */
+export const rowSupport = <N>(n: NodeOver<EdgeRefs<N>>): RowSupport<N> => {
+	switch (n.kind) {
+		case "MatchRegion":
+			return every(n.occurrences.map((o) => o.source))
+		case "SemiJoin":
+		case "Intersect":
+			return every([n.left, n.right])
+		case "AntiJoin":
+		case "MarkJoin":
+		case "Difference":
+			return every([n.left])
+		case "Filter":
+		case "Step":
+		case "ProjectSet":
+		case "Take":
+		case "OrderedResult":
+		case "Window":
+		case "Produce":
+			return every([n.input])
+		case "Group":
+			return n.over.kind === "total" ? free : every([n.input])
+		case "OrderedSetAggregate":
+			return isNonEmpty(n.keys) ? every([n.input]) : free
+		case "ApproximateNearest":
+			return every([n.source])
+		case "Attach":
+			return every([n.parent])
+		case "Forbid":
+			return every([n.violation])
+		case "Union":
+			return { kind: "any", inputs: unionArms(n.groups) }
+		case "Recursive":
+			return { kind: "any", inputs: [n.base, n.step] }
+		case "InputSet":
+			switch (n.input.kind) {
+				case "declared":
+					return { kind: "input", input: { kind: "declared", param: n.input.param } }
+				case "member":
+					return { kind: "input", input: { kind: "member", slot: n.input.slot } }
+				case "row":
+				case "bound":
+					return free
+			}
+		case "Base":
+		case "Context":
+		case "Delta":
+		case "Call":
+			return free
+		case "Closed":
+			return isNonEmpty(n.rows) ? free : none
+		case "SelfRef":
+			return none
+	}
+}
+
+/**
+ * The inputs whose emptiness empties `n`, `empty` judging each, or none where no empty input empties it, read off its
+ * row support (`rowSupport`): the empty inputs of a node that needs a row of each (`every`), each once; every input of
+ * one that needs a row of any (`any`) where all are empty. A node whose rows are free of its inputs, a call's input or
+ * of no row is emptied by no input: an empty closed relation is the empty relation itself, which every reader tests
+ * first, and a self-reference is of no row only by the induction over its recursion's support, which no rewrite reads.
+ * The simplifier makes the empty relation of what it proves empty (lower/optimize/simplify `empty`), keeping a node that
+ * shapes a delivery (simplify shapesNoDelivery, replaceable), and every later reader of emptiness reads this one rule
+ * (lower/optimize/cte-policy provedEmpty).
  */
 export const emptiedBy = <N>(
 	n: NodeOver<EdgeRefs<N>>,
 	empty: (input: N) => boolean
 ): ReadonlyArray<N> | undefined => {
-	switch (n.kind) {
-		case "Group":
-			return n.over.kind === "groups" && empty(n.input) ? [n.input] : undefined
-		case "Filter":
-		case "ProjectSet":
-		case "Take":
-		case "Step":
-		case "OrderedResult":
-		case "Window":
-			return empty(n.input) ? [n.input] : undefined
-		case "Attach":
-			return empty(n.parent) ? [n.parent] : undefined
-		case "Forbid":
-			return empty(n.violation) ? [n.violation] : undefined
-		case "MatchRegion": {
-			const e = n.occurrences.find((o) => empty(o.source))
-			return e === undefined ? undefined : [e.source]
+	const support = rowSupport(n)
+	switch (support.kind) {
+		case "every": {
+			const emptied = [...new Set(support.inputs.filter(empty))]
+			return isNonEmpty(emptied) ? emptied : undefined
 		}
-		case "SemiJoin":
-		case "Intersect":
-			return empty(n.left) || empty(n.right) ? [n.left, n.right] : undefined
-		case "AntiJoin":
-		case "MarkJoin":
-		case "Difference":
-			return empty(n.left) ? [n.left] : undefined
-		case "Union": {
-			const arms = unionArms(n.groups)
-			return arms.every(empty) ? arms : undefined
-		}
-		case "Base":
-		case "Closed":
-		case "Context":
-		case "InputSet":
-		case "Delta":
-		case "Produce":
-		case "Recursive":
-		case "SelfRef":
-		case "ApproximateNearest":
-		case "OrderedSetAggregate":
-		case "Call":
+		case "any":
+			return support.inputs.every(empty) ? support.inputs : undefined
+		case "free":
+		case "input":
+		case "none":
 			return undefined
 	}
 }
