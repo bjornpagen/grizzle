@@ -12,8 +12,9 @@ import {
 	type Session,
 	type SessionEvent,
 	type SessionSecret,
-	type SessionState,
+	type SessionStanding,
 	sessionSecret,
+	sessionState,
 	sessionTransitions,
 	type TxControl
 } from "#adapter/wire/session.ts"
@@ -238,13 +239,17 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 	const flights: Array<SentFlight> = []
 	const committed: Array<BatchStatement> = []
 	/**
-	 * Where the session stands as its client sees it (session.ts SessionState), moved only as sessionTransitions says:
+	 * Where the session stands as its client sees it (session.ts SessionStanding), moved only as sessionTransitions says:
 	 * ended once the client read the connection's end, or destroyed it.
 	 */
-	let state: SessionState = "open"
+	let standing: SessionStanding = "open"
 	const move = (event: SessionEvent): void => {
-		state = sessionTransitions[state][event]
+		standing = sessionTransitions[standing][event]
 	}
+	/** Whether the last ReadyForQuery the client read reported no transaction: the server's at the last flight's end. */
+	let idle = true
+	/** Where the session stands as its client sees it (session.ts SessionState): its standing and that report. */
+	const state = () => sessionState(standing, idle)
 	/** The server ended the connection; what it had sent before still reaches the client. */
 	let serverEnded = false
 	let cancels = 0
@@ -427,6 +432,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 			record(flight, owed.index, owed.answer)
 			if (owed.index === flight.pipeline.length - 1) {
 				running = undefined
+				idle = tx === "idle"
 				flight.onEnd()
 			}
 			return
@@ -473,7 +479,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 			onEnd()
 			return
 		}
-		if (serverEnded || state === "ended") {
+		if (serverEnded || standing === "ended") {
 			flight.owed.push({ _tag: "end", from: 0, fatal: undefined })
 		} else {
 			advance(flight)
@@ -567,7 +573,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 		flightMaxBytes: flightMaxBytes,
 		messageMaxBytes: messageMaxBytes,
 		cancel,
-		state: () => state,
+		state,
 		retire: () => {
 			move("retire")
 		},
@@ -576,7 +582,7 @@ export const scriptedSession = (script: Script, options: ScriptedOptions): Scrip
 			move("end")
 		}),
 		close: Effect.sync(() => {
-			if (state === "open") {
+			if (standing === "open") {
 				move("end")
 			} else {
 				destroy()

@@ -175,7 +175,13 @@ export interface PgPoolClient extends PgClient {
 interface PgConnection {
 	readonly stream: PgStream
 	on(event: "error", listener: () => void): unknown
-	once(event: "readyForQuery" | "sslconnect", listener: () => void): unknown
+	/** Hears the first of the event, with its message as pg-protocol parsed it: a ReadyForQuery's, none of sslconnect. */
+	once(event: "readyForQuery" | "sslconnect", listener: (message: unknown) => void): unknown
+	/**
+	 * Hears every ReadyForQuery, its message as pg-protocol parsed it, ahead of the client's own handling of it, which
+	 * ends the query it answers (wire/session.ts makeSession).
+	 */
+	prependListener(event: "readyForQuery", listener: (message: unknown) => void): unknown
 	/** Fails the startup with `error`, as pg fails one it cannot answer: the client ends the attempt with it. */
 	emit(event: "error", error: unknown): boolean
 	/**

@@ -20,7 +20,10 @@
  * wait that is interrupted leaves nothing behind: a client that arrives for a lease abandoned while pg connected it
  * goes back to the pool, and its permit with it. A lease of an ended pool is refused with LayerReleased, before pg is
  * asked for a client. A session that is not open (wire/session.ts SessionState) is released with an error, so pg's
- * Pool closes it instead of keeping it, and is counted out of the pool before its permit admits another lease.
+ * Pool closes it instead of keeping it, and is counted out of the pool before its permit admits another lease: one
+ * retired or ended, and one whose last ReadyForQuery reported a transaction, whatever ended its lease (an interruption
+ * or a defect between two flights of a transaction among them), whose transaction the server rolls back as the
+ * backend exits. So every session a lease takes stands in no transaction.
  *
  * Release. The pool ends when the scope it was built in closes (a DbLayer's): pg's Pool ends, writing a Terminate to
  * each idle session; the socket of every client still connecting, handed to a lease or leased is destroyed at once;
@@ -583,7 +586,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 
 		/**
 		 * A lease's end: the client leaves the leased count and goes back to pg's Pool, which keeps it exactly when the
-		 * session is open; a retired or ended one is released with an error, so pg's Pool closes it.
+		 * session is open; one in a transaction, retired or ended is released with an error, so pg's Pool closes it.
 		 */
 		const release = (client: PgPoolClient, session: Session): Effect.Effect<void> =>
 			Effect.sync(() => {

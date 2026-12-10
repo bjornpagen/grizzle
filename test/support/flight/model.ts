@@ -865,7 +865,7 @@ const judgeTransaction = (
 		case "refused":
 			return commits
 				? failure({ tag: "CommitRefused", sqlstate: end.error.sqlstate }, false)
-				: failure({ tag: "RollbackRefused", sqlstate: end.error.sqlstate }, true)
+				: failure({ tag: "RollbackRefused", sqlstate: end.error.sqlstate }, false)
 		case "terminated":
 			return commits ? failure({ tag: "CommitLost" }, true) : lostQuery(end.error.sqlstate)
 		case "failed":

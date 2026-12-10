@@ -83,10 +83,12 @@
  *   server's own answer or failure, as the operating system reports an unreachable host (a refused or timed-out TCP
  *   connect, a reset) and as PostgreSQL ends a startup it does not finish (authentication_timeout). A caller that
  *   answers by a deadline states it on its own call (`Effect.timeout`).
- * - State. A session is open, retired or ended (SessionState), and moves only as sessionTransitions says: retired on an
- *   interruption with a statement in flight, a failure batch.ts cannot account for, or a transaction it could not end;
- *   ended once its connection ends, lost, ended by the server, or destroyed. A pool closes a session that is not open
- *   as it is released (wire/pool.ts makePool).
+ * - State. A session is open, in a transaction, retired or ended (SessionState): its standing moves only as
+ *   sessionTransitions says, retired on an interruption with a statement in flight or a failure batch.ts cannot account
+ *   for, ended once its connection ends, lost, ended by the server, or destroyed; a standing session is open only while
+ *   its last ReadyForQuery reported no transaction. A pool closes a session that is not open as it is released
+ *   (wire/pool.ts makePool), whatever ended its lease, so a transaction its holder left open, by an interruption or a
+ *   defect between two flights, ends as its backend exits, never on the next lease.
  * - Pool. A login's sessions are pooled by wire/pool.ts makePool, over the client class and the connection attempt this
  *   module gives it (sessionClient, attemptFailed).
  */
@@ -943,32 +945,59 @@ const cancelOverWebSocket = (
 	})
 
 /**
- * Where a session stands, the one state whatever reads it consults: `open`, its connection up and the session reusable;
- * `retired`, its connection up but never reused, since what ran on it left it unaccounted for (a refused BEGIN, an
- * answer the pipeline cannot account for, a transaction it could not end, an interruption with a statement in flight);
- * or `ended`, its connection gone, lost, ended by the server or destroyed, so nothing can run on it and it is never
- * reused either. Every pair of "reusable" and "connected" a session can be in is one of these: an ended session is
- * never open, and no session comes back from retired or ended.
+ * Where a session stands, the one state whatever reads it consults: `open`, its connection up, accounted for and its
+ * last ReadyForQuery reporting no transaction (status `I`), the one state in which a session is reused;
+ * `inTransaction`, its connection up and accounted for, its last ReadyForQuery reporting a transaction, in progress
+ * (`T`) or failed (`E`), as between the flights of a transaction of several, so a lease released then, whatever
+ * released it (an interruption or a defect between two flights among them), leaves it to be closed, and the server
+ * rolls the transaction back as its backend exits; `retired`, its connection up but never reused, since what ran on it
+ * left it unaccounted for (a refused BEGIN, an answer the pipeline cannot account for, an interruption with a
+ * statement in flight); or `ended`, its connection gone, lost, ended by the server or destroyed, so nothing can run on
+ * it and it is never reused either. Every pair of "reusable" and "connected" a session can be in is one of these: an
+ * ended session is never open, and no session comes back from retired or ended. A session is never released open with
+ * a transaction of its own: no path ends one for the pool's sake.
  */
-export type SessionState = "open" | "retired" | "ended"
+export type SessionState = "open" | "inTransaction" | "retired" | "ended"
 
 /**
- * What moves a session's state: grizzle's own decision never to reuse it (`retire`), and its connection's end
+ * What grizzle and the connection decided of a session (sessionTransitions), the part of its state no ReadyForQuery
+ * reports: `open` here is a session neither retired nor ended, whose transaction status then decides its state
+ * (sessionState).
+ */
+export type SessionStanding = Exclude<SessionState, "inTransaction">
+
+/**
+ * What moves a session's standing: grizzle's own decision never to reuse it (`retire`), and its connection's end
  * (`end`), which pg reports, or a destroy causes.
  */
 export type SessionEvent = "retire" | "end"
 
 /**
- * The state each event leaves a session in, from each state: the whole of a session's transitions. Retiring an ended
- * session leaves it ended, and every state ends.
+ * The standing each event leaves a session in, from each standing: the whole of a session's transitions. Retiring an
+ * ended session leaves it ended, and every standing ends.
  */
 export const sessionTransitions: {
-	readonly [S in SessionState]: { readonly [E in SessionEvent]: SessionState }
+	readonly [S in SessionStanding]: { readonly [E in SessionEvent]: SessionStanding }
 } = {
 	open: { retire: "retired", end: "ended" },
 	retired: { retire: "retired", end: "ended" },
 	ended: { retire: "ended", end: "ended" }
 }
+
+/**
+ * Whether a ReadyForQuery reported no transaction: its status byte (PostgreSQL's protocol, ReadyForQuery's Byte1) `I`,
+ * as pg-protocol 1.16 parses it (ReadyForQueryMessage `status`); `T`, in a transaction block, `E`, in a failed one, and
+ * anything else are not idle.
+ */
+const idleAt = (message: unknown): boolean =>
+	Predicate.hasProperty(message, "status") && message.status === "I"
+
+/**
+ * A session's state from its standing and whether its last ReadyForQuery reported no transaction: a standing session
+ * is open only while it did, in a transaction otherwise.
+ */
+export const sessionState = (standing: SessionStanding, idle: boolean): SessionState =>
+	standing === "open" && !idle ? "inTransaction" : standing
 
 /** One connected client in pipeline mode, with what grizzle keeps beside it. */
 /**
@@ -1194,12 +1223,22 @@ const makeSession = (
 	client: PgClient,
 	socket: PgSocket,
 	spec: SessionSpec,
-	key: BackendKey
+	key: BackendKey,
+	firstIdle: boolean
 ): Session => {
-	let state: SessionState = "open"
+	let standing: SessionStanding = "open"
 	const move = (event: SessionEvent): void => {
-		state = sessionTransitions[state][event]
+		standing = sessionTransitions[standing][event]
 	}
+	/**
+	 * Whether the last ReadyForQuery the session read reported no transaction (idleAt), heard ahead of pg's own handling
+	 * of it, which ends the query it answers, so whoever that end resumes reads the state it left.
+	 */
+	let idle = firstIdle
+	client.connection.prependListener("readyForQuery", (message) => {
+		idle = idleAt(message)
+	})
+	const state = (): SessionState => sessionState(standing, idle)
 	const end = (): void => {
 		move("end")
 	}
@@ -1224,7 +1263,7 @@ const makeSession = (
 		let answered = 0
 		let drained = false
 		const settle = (): void => {
-			if (answered < pipeline.length || !(drained || state === "ended")) {
+			if (answered < pipeline.length || !(drained || standing === "ended")) {
 				return
 			}
 			client.off("drain", drain)
@@ -1266,15 +1305,16 @@ const makeSession = (
 		flightMaxBytes: flightMaxBytes,
 		messageMaxBytes: messageMaxBytes,
 		cancel: cancelRequest(spec, key),
-		state: () => state,
+		state,
 		retire: () => {
 			move("retire")
 		},
 		destroy,
 		closed,
 		close: Effect.suspend((): Effect.Effect<void> => {
-			switch (state) {
+			switch (state()) {
 				case "open":
+				case "inTransaction":
 					client.end(terminated)
 					return closed
 				case "retired":
@@ -1286,10 +1326,18 @@ const makeSession = (
 	}
 }
 
-/** A session from a client pg has just connected over `socket`: its BackendKeyData must be there. */
-const sessionOf = (client: PgClient, socket: PgSocket, spec: SessionSpec): Session | undefined => {
+/**
+ * A session from a client pg has just connected over `socket`, at its first ReadyForQuery, whose report is `idle`: its
+ * BackendKeyData must be there.
+ */
+const sessionOf = (
+	client: PgClient,
+	socket: PgSocket,
+	spec: SessionSpec,
+	idle: boolean
+): Session | undefined => {
 	const key = backendKeyOf(client)
-	return key === undefined ? undefined : makeSession(client, socket, spec, key)
+	return key === undefined ? undefined : makeSession(client, socket, spec, key, idle)
 }
 
 /**
@@ -1347,9 +1395,9 @@ export const sessionClient = (
 					}
 				})
 			})
-			this.connection.once("readyForQuery", () => {
+			this.connection.once("readyForQuery", (message) => {
 				services.current = services.own
-				const session = sessionOf(this, socket, spec)
+				const session = sessionOf(this, socket, spec, idleAt(message))
 				if (session !== undefined) {
 					hooks.ready(this, session)
 				}

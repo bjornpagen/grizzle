@@ -595,7 +595,6 @@ const failureAt = <P, F>(
 			if (commits) {
 				return new CommitRefused({ failure: answer.error })
 			}
-			session.retire()
 			return new RollbackRefused({ failure: answer.error })
 		case "prologue":
 			if (answer._tag !== "refused") {
@@ -1240,7 +1239,9 @@ const runEntered = <P, F>(
  * - State. A refused BEGIN, an answer that does not fit and an interruption retire the session, and a lost connection
  *   ends it (session.ts SessionState): either way it is never reused. A refused statement or COMMIT does not, nor does
  *   a transaction's or a lone statement's unreadable answer: the session stays open and idle, unless the connection
- *   ended later in the flight, which ends it whatever decided.
+ *   ended later in the flight, which ends it whatever decided. Whether a transaction stands open on it is the server's
+ *   own report, the status of its last ReadyForQuery, which no path here keeps: a session left in a transaction, a
+ *   refused ROLLBACK's or one whose holder stopped between two flights, is closed as it is released.
  * - Interruption. A flight interrupted while its statements run is abandoned (abandon): it sends a CancelRequest, and
  *   waits on its own connection for the flight to drain, the stopped statement's 57014 and every answer after it;
  *   each time the server answers another query of the flight while it has not drained, it sends another, since the
@@ -1747,8 +1748,12 @@ export interface FlightBatch<A> {
  * none. Each batch's outcomes are handed to `read` as its flight drains, before `next` makes the batch after it, so a
  * sender holds one batch's statements and outcomes at a time. A flight that fails is answered at its batch, and the
  * transaction is rolled back alone behind it, a ROLLBACK drained, so the server holds no transaction of the session and
- * commits none of it; a COMMIT the closing flight sent is decided as runFramed decides it. A failure of `next` itself
- * rolls the transaction back alone, then fails the call with it: every flight it sent before commits nothing.
+ * commits none of it, and the session stays warm for what its holder sends next (a diagnosis drawing the shares again);
+ * a COMMIT the closing flight sent is decided as runFramed decides it. A failure of `next` itself rolls the transaction
+ * back alone, then fails the call with it: every flight it sent before commits nothing. An interruption or a defect
+ * between two flights (in `next` or `read`) ends the call where it lands, the transaction open: the session's state is
+ * then inTransaction, its last ReadyForQuery's report (session.ts SessionState), so its lease's release closes it and
+ * the server rolls the transaction back as its backend exits, and no later lease meets it.
  */
 export const runFramedFlights = <A, E>(
 	session: SealedSession,
@@ -1772,7 +1777,7 @@ export const runFramedFlights = <A, E>(
 					at,
 					failure
 				} satisfies FlightsAnswer<A>)
-			const first = yield* Effect.onError(restore(next()), () => Effect.void)
+			const first = yield* restore(next())
 			if (first === undefined) {
 				return yield* Effect.die(new Error("a transaction of several flights opens on a batch"))
 			}

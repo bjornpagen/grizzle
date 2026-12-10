@@ -175,7 +175,8 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 											const interrupting = yield* Effect.forkChild(Fiber.interrupt(fiber), {
 												startImmediately: true
 											})
-											if (session.state() !== "open") {
+											const cancelling = session.state()
+											if (cancelling === "retired" || cancelling === "ended") {
 												yield* until(
 													Effect.sync(
 														() =>
