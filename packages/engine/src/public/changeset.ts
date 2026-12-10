@@ -1,4 +1,4 @@
-import type { ChangeSetConstructor, ChangeSetOf } from "#compiler/types/changeset/changeset.ts"
+import type { ChangeSetConstructor } from "#compiler/types/changeset/changeset.ts"
 import { changeSets } from "#compiler/write/changeset/value.ts"
 
 /**
@@ -12,19 +12,14 @@ import { changeSets } from "#compiler/write/changeset/value.ts"
  * ChangeSet is the sealed canonical value of packages/engine/src/write/changeset, built under its public signature
  * (types/changeset ChangeSetConstructor): the runtime records the Description and the inputs and holds the builders'
  * brand and the decoder of its read-backs (reads), and the phantoms (params, paramsInvariant, writes and schema as an
- * invariant function) are optional members under core/phantom.ts's key, which no runtime value holds. The value and
- * the type share the name, and this module alone gives it: the value is write/changeset/value.ts changeSets, the type
- * types/changeset ChangeSetOf over S, Params, Writes and Reads. WriteListOf, a role's write list, is the schema
+ * invariant function) are optional members under core/phantom.ts's key, which no runtime value holds. ChangeSet is the
+ * value alone, write/changeset/value.ts changeSets: a ChangeSet's type is its value's, `typeof` it, which keeps every
+ * phantom it holds (its contexts, strata and array members, types/changeset ChangeSetOf), and AnyChangeSet bounds any;
+ * no public type names a ChangeSet by fewer parameters, so no annotation widens a phantom away. WriteListOf, a role's write list, is the schema
  * barrel's; Compiled and ApplyOutcome, what db.compile and db.apply return, are the shell's
  * (packages/grizzle/src/adapter/public/db.ts).
  */
 export const ChangeSet: ChangeSetConstructor = changeSets
-export type ChangeSet<
-	S,
-	Params = unknown,
-	Writes extends string = never,
-	Reads = unknown
-> = ChangeSetOf<S, Params, Writes, Reads>
 
 export type {
 	AboveLaw,

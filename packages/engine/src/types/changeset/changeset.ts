@@ -819,8 +819,8 @@ export type ChangeSetAt<L> = L extends unknown ? ChangeSetOver<L> : never
  * type, not a union of several. read and bind stay methods: each is called once on a ChangeSet, and a read on a
  * choice between two ChangeSets is one call.
  *
- * ChangeSetOf is the whole type, with every parameter; its public name, over S, Params, Writes and Reads, is
- * public/changeset.ts ChangeSet, the one module that names a ChangeSet's type and its constructors' value alike.
+ * ChangeSetOf is the whole type, with every parameter, and has no public name: a caller names a ChangeSet's type by its
+ * value, `typeof` it, and bounds any by AnyChangeSet (public/changeset.ts).
  */
 export interface ChangeSetOf<
 	S,

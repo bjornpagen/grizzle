@@ -1459,7 +1459,7 @@ const attachBlock = (c: AttachCase, i: number): ReadonlyArray<string> => {
 				...linesOf(c.spec, i, () => []),
 				`export type h${i} = Expect<Equals<HeadOf<typeof a${i}>, ${c.verdict.admitted.records}>>`,
 				`export type m${i} = Expect<Equals<ImmediateHeadOf<typeof a${i}>, ${c.verdict.admitted.records}>>`,
-				`export const b${i} = (changes: ChangeSet<typeof ${schemaName(c.spec.parent.rel)}, unknown, "Task">) => changes.read("rows", () => a${i})`,
+				`export const b${i} = (changes: ChangeSetOf<typeof ${schemaName(c.spec.parent.rel)}, unknown, "Task">) => changes.read("rows", () => a${i})`,
 				`export type r${i} = Expect<Equals<ReadsOf<ReturnType<typeof b${i}>>["rows"], ReadonlyArray<${c.verdict.admitted.records}>>>`,
 				""
 			]

@@ -3,6 +3,7 @@
  * the program imports these alone, each through this module.
  */
 export { ChangeSet } from "#compiler/public/changeset.ts"
+export type { ChangeSetOf } from "#compiler/types/changeset/changeset.ts"
 export { natural } from "#compiler/public/fields.ts"
 export type { AnyRole, RoleOver } from "#compiler/public/schema.ts"
 export { relation, role, schema, wholeEntriesOf } from "#compiler/public/schema.ts"

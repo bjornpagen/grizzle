@@ -147,7 +147,7 @@ const programOf = (level: ProgramLevel): { readonly name: string; readonly write
 
 /** The probe that an admitted ChangeSet is over the role itself: a ChangeSet of the role writing the program's relation. */
 const ofRole = (at: number, c: GenericRoleCell): string =>
-	`export const ofRole${at}: ChangeSet<typeof ${c.role}, unknown, "${programOf(c.program).writes}"> = over${at}`
+	`export const ofRole${at}: ChangeSetOf<typeof ${c.role}, unknown, "${programOf(c.program).writes}"> = over${at}`
 
 /**
  * A cell's lines: a built role's call, refused where the program's level is none of the role's; or a parameter's call,
@@ -204,8 +204,8 @@ const genericRoleHeader = (): ReadonlyArray<string> => [
 	'export const ElsewhereWriter = role(Elsewhere, "elsewhere_writer", wholeEntriesOf(Elsewhere), { writes: { Note: "insert" }, contexts: [], scope: {} })',
 	"export const overRoot = ChangeSet.empty(Root).insert(Sitting, [])",
 	"export const overGraded = ChangeSet.empty(Graded).insert(Gradebook, [])",
-	'export const overRootItself: ChangeSet<typeof Root, unknown, "Sitting"> = ChangeSet.over(Root, overRoot)',
-	'export const overGradedSchema: ChangeSet<typeof Graded, unknown, "Sitting"> = ChangeSet.over(Graded, overRoot)',
+	'export const overRootItself: ChangeSetOf<typeof Root, unknown, "Sitting"> = ChangeSet.over(Root, overRoot)',
+	'export const overGradedSchema: ChangeSetOf<typeof Graded, unknown, "Sitting"> = ChangeSet.over(Graded, overRoot)',
 	`// @ts-expect-error -- refusal: ${notALevelRefusal}`,
 	"export const overRootSchema = ChangeSet.over(Root, overGraded)",
 	""
