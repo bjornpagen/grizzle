@@ -16,14 +16,12 @@ import { boolean, constant, element, type Gen, int, steeredAt } from "@bjornpage
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
-import { regex } from "arkregex"
 import {
 	Array as Arr,
 	Effect,
 	Formatter,
 	Number as Num,
 	Option,
-	Result,
 	String as Str,
 	Struct
 } from "effect"
@@ -38,11 +36,9 @@ import type {
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import { SchemaFingerprint } from "#compiler/core/ids.ts"
-import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { AbandonedSchema } from "#compiler/deploy/diff/plan.ts"
-import type { LedgerFileRow, LedgerFolderRow, LedgerState } from "#compiler/deploy/ledger/ledger.ts"
+import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import { folderName, metaFileName } from "#compiler/deploy/render/folder.ts"
 import { customMigration, type GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { findMarkers, isNoTransaction } from "#compiler/deploy/render/markers.ts"
@@ -51,11 +47,6 @@ import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
-import {
-	ledgerFilesTableName,
-	ledgerTableName,
-	snapshotGuardName
-} from "#compiler/physical/ddl/ledger.ts"
 import { catalogExpr } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type InstalledCatalog, readCatalog } from "#test/support/catalog/read.ts"
@@ -72,6 +63,10 @@ import {
 	parsedTimestamp
 } from "#test/support/migrate/kit.ts"
 import type { SqlError } from "#test/support/pg.ts"
+import {
+	expectGuard as ledgerGuard,
+	observedLedger
+} from "#test/support/pg/migrate/ledger-reads.ts"
 import {
 	failingStatement,
 	interruptedApply,
@@ -158,114 +153,19 @@ export type Feature = (typeof commandKinds)[number]
 
 const statements = (schema: string) => succeeded(statementsFor(schema))
 
-/** The relations a call of the snapshot guard may read, each by its name in the schema: the ledger's folders, its
- * files, its head and their keys. */
-const guardRelations = [
-	identity.ledger(),
-	identity.ledgerKey(),
-	identity.ledgerFiles(),
-	identity.ledgerFilesKey(),
-	identity.ledgerHead(),
-	identity.ledgerHeadKey()
-] as const
-
-/**
- * A call of the snapshot guard of the schema at `fingerprint`, as a Db's transaction makes it, by the administrator in a
- * transaction of its own: refused, its SQLSTATE; or admitted, the pages a call of it reads of each of `guardRelations`,
- * in their order, which the transaction's own statistics count (pg_stat_get_xact_blocks_fetched), with the pages the
- * head holds. The pages are a second call's, its statement planned by the first, so what they count is the read alone,
- * never the planner's look at an index's metapage, as every Db's session calls the guard again under its cached plan.
- */
-const guardCall = (schema: string, fingerprint: string) =>
-	Effect.scoped(
-		Effect.gen(function* () {
-			const admin = yield* (yield* Substrate).admin.pin
-			const qualified = (name: string) => `${quoteIdent(schema)}.${quoteIdent(name)}`
-			const fetched = Arr.map(
-				guardRelations,
-				(_, i) =>
-					`pg_catalog.pg_stat_get_xact_blocks_fetched(pg_catalog.to_regclass($${i + 1}::text))`
-			)
-			const headPages = `pg_catalog.pg_relation_size(pg_catalog.to_regclass($${guardRelations.length + 1}::text)) / pg_catalog.current_setting('block_size')::bigint`
-			yield* admin.queryValues("BEGIN", [])
-			const called = yield* Effect.result(
-				admin.queryValues(`SELECT ${qualified(snapshotGuardName)}($1::text)`, [fingerprint])
-			)
-			if (Result.isFailure(called)) {
-				yield* admin.queryValues("ROLLBACK", [])
-				const reason = called.failure.reason
-				return {
-					kind: "refused" as const,
-					sqlstate: reason._tag === "ServerError" ? reason.fields.code : reason.message
-				}
-			}
-			const counted = Effect.map(
-				admin.queryValues(`SELECT ${Arr.join([...fetched, headPages], ", ")}`, [
-					...Arr.map(guardRelations, (n) => qualified(identifierOf(n))),
-					qualified(identifierOf(identity.ledgerHead()))
-				]),
-				([read]) => Arr.map(defined(read, "the guard's pages"), Number)
-			)
-			const before = yield* counted
-			yield* admin.queryValues(`SELECT ${qualified(snapshotGuardName)}($1::text)`, [fingerprint])
-			const after = yield* counted
-			yield* admin.queryValues("ROLLBACK", [])
-			return {
-				kind: "admitted" as const,
-				pages: Arr.zipWith(after.slice(0, -1), before.slice(0, -1), (a, b) => a - b),
-				headPages: defined(after.at(-1), "the head's pages")
-			}
-		})
-	)
-
-/**
- * The snapshot guard the model claims, after every command: none before the first folder records a file; refused
- * (55Z02) at every snapshot while a folder is unfinished; else admitted at the latest target and refused (55Z01) at
- * another. Admitted, it reads no page of the ledger and of the head's key, and of the head no more pages than it holds,
- * one where its one row's versions are pruned, whatever the ledger holds: one keyed read of a derived fact, where the
- * ledger's rule read every folder row and counted each one's files in every Db transaction.
- */
+/** The snapshot guard the model claims, after every command (ledger-reads.ts expectGuard): none before the first folder
+ * records a file, every Db refused while a folder is unfinished, else a Db admitted at the latest target alone. */
 const expectGuard = (r: System, model: Model) =>
-	Effect.gen(function* () {
-		if (model.recorded === 0 && model.kind === "settled") {
-			return
-		}
-		const latest = defined(r.gs[Math.max(model.recorded, 1) - 1]).snapshot.fingerprint
-		const another = r.foreign.snapshot.fingerprint
-		const atLatest = yield* guardCall(r.schema, latest)
-		const atAnother = yield* guardCall(r.schema, another)
-		if (model.kind === "partial") {
-			assert.deepEqual(
-				atLatest,
-				{ kind: "refused", sqlstate: sqlstates.grizzleMigrating },
-				"the guard refuses a Db while a folder is unfinished"
-			)
-			assert.deepEqual(
-				atAnother,
-				{ kind: "refused", sqlstate: sqlstates.grizzleMigrating },
-				"the guard refuses every Db while a folder is unfinished"
-			)
-			return
-		}
-		assert.deepEqual(
-			atAnother,
-			{ kind: "refused", sqlstate: sqlstates.grizzleMigrated },
-			"the guard refuses a Db at another snapshot"
-		)
-		if (atLatest.kind !== "admitted") {
-			return assert.fail(`the guard admits a Db at the latest target, not ${atLatest.sqlstate}`)
-		}
-		const [ledger, ledgerKey, files, filesKey, head, headKey] = atLatest.pages
-		assert.deepEqual(
-			[ledger, ledgerKey, files, filesKey, headKey],
-			[0, 0, 0, 0, 0],
-			`the guard reads no page of the ledger's folders, its files, their keys or the head's key: a call read ${Arr.join(Arr.map(atLatest.pages, String), ", ")} of the folders, their key, the files, their key, the head and the head's key`
-		)
-		assert.ok(
-			head !== undefined && head >= 1 && head <= atLatest.headPages,
-			`the guard reads the head's ${atLatest.headPages} page(s) at most, ${head} read`
-		)
-	})
+	ledgerGuard(
+		r.schema,
+		model.recorded === 0 && model.kind === "settled"
+			? { kind: "unwritten" }
+			: {
+					kind: model.kind === "partial" ? "migrating" : "at",
+					latest: defined(r.gs[Math.max(model.recorded, 1) - 1]).snapshot.fingerprint
+				},
+		r.foreign.snapshot.fingerprint
+	)
 
 /** The ledger the model claims: its latest target, and its partial folder with the files recorded; and its guard's verdicts (`expectGuard`). */
 const expectLedger = (r: System, model: Model, actual: LedgerState) =>
@@ -298,128 +198,11 @@ const expectLedger = (r: System, model: Model, actual: LedgerState) =>
 		yield* expectGuard(r, model)
 	})
 
-/** A ledger's rows: its folders' and its files'. */
-interface LedgerRows {
-	readonly folders: ReadonlyArray<LedgerFolderRow>
-	readonly files: ReadonlyArray<LedgerFileRow>
-}
-
-/** Every row a state records, its folders' by folder and its files' by folder and ordinal: each folder's row, with its
- * file count, every file of it for a complete one, and each file of it recorded. */
-const ledgerRows = (state: LedgerState): LedgerRows => {
-	const folders = [
-		...Arr.map(state.complete, (f) => ({ f, files: f.completed.length, entered: 0 })),
-		...(state.kind === "partial"
-			? [
-					{
-						f: state.partial,
-						files: state.partial.files,
-						entered: state.partial.stopped === "withinFile" ? 1 : 0
-					}
-				]
-			: [])
-	]
-	return {
-		folders: Arr.map(folders, ({ f, files, entered }): LedgerFolderRow => ({
-			folder: f.folder,
-			source: f.source,
-			target: f.target,
-			files,
-			meta: f.meta,
-			started: f.completed.length + entered
-		})),
-		files: Arr.flatMap(folders, ({ f }) =>
-			Arr.map(f.completed, (x): LedgerFileRow => ({ folder: f.folder, ...x }))
-		)
-	}
-}
-
-/** A ledger integer cell read strictly: PostgreSQL's output of an integer at least zero. */
-const nonNegativeInteger = regex("^(?:0|[1-9][0-9]*)$")
-
-/** The cells of a row read strictly, by its column names, `what` naming it: each a nonempty text, and each integer
- * PostgreSQL's output of an integer at least zero. */
-const strictCells = (row: ReadonlyArray<unknown>, columns: ReadonlyArray<string>, what: string) => {
-	const text = (column: string): string => {
-		const cell = row[columns.indexOf(column)]
-		if (typeof cell !== "string" || cell === "") {
-			return assert.fail(`${what}'s ${column} is no nonempty text`)
-		}
-		return cell
-	}
-	const integer = (column: string): number => {
-		const cell = text(column)
-		assert.ok(
-			nonNegativeInteger.test(cell),
-			`${what}'s ${column} is no integer at least zero: ${cell}`
-		)
-		return Number(cell)
-	}
-	return { text, integer }
-}
-
-/**
- * The ledger's rows read strictly, straight from its tables, its folders' by folder and its files' by folder and
- * ordinal, none while it does not exist: every cell a nonempty text, each digest its hex, and files and ordinal
- * PostgreSQL's output of an integer at least zero. The apply runner converts its rows and trusts them
- * (adapter/migrate/ledger.ts), so what it writes is checked here, by reads of this file's own.
- */
-const strictLedgerRows = (r: System) =>
-	Effect.gen(function* () {
-		const substrate = yield* Substrate
-		const present = yield* substrate.admin.queryValues(
-			"SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname = $1::text AND tablename = $2::text",
-			[r.schema, ledgerTableName]
-		)
-		if (present.length === 0) {
-			return { folders: [], files: [] } satisfies LedgerRows
-		}
-		const table = (name: string): string => `${quoteIdent(r.schema)}.${quoteIdent(name)}`
-		const folderColumns = ["folder", "source", "target", "files", "meta", "started"]
-		const folderRows = yield* substrate.admin.queryValues(
-			`SELECT "folder"::text, pg_catalog.encode("source", 'hex'), pg_catalog.encode("target", 'hex'), "files"::text, pg_catalog.encode("meta", 'hex'), "started"::text FROM ${table(ledgerTableName)} ORDER BY "folder"`,
-			[]
-		)
-		const fileColumns = ["folder", "ordinal", "file", "digest"]
-		const fileRows = yield* substrate.admin.queryValues(
-			`SELECT "folder"::text, "ordinal"::text, "file"::text, pg_catalog.encode("digest", 'hex') FROM ${table(ledgerFilesTableName)} ORDER BY "folder", "ordinal"`,
-			[]
-		)
-		return {
-			folders: Arr.map(folderRows, (row, i): LedgerFolderRow => {
-				const { text, integer } = strictCells(row, folderColumns, `folder row ${i}`)
-				return {
-					folder: text("folder"),
-					source: SchemaFingerprint(text("source")),
-					target: SchemaFingerprint(text("target")),
-					files: integer("files"),
-					meta: text("meta"),
-					started: integer("started")
-				}
-			}),
-			files: Arr.map(fileRows, (row, i): LedgerFileRow => {
-				const { text, integer } = strictCells(row, fileColumns, `file row ${i}`)
-				return {
-					folder: text("folder"),
-					ordinal: integer("ordinal"),
-					file: text("file"),
-					digest: text("digest")
-				}
-			})
-		} satisfies LedgerRows
-	})
-
 /** The ledger and the catalog of the schema, read back, the ledger's rows read strictly as the runner reads them. */
 const observe = (r: System) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const ledger = yield* readLedger(r.m, r.schema, statements(r.schema))
-		const rows = yield* strictLedgerRows(r)
-		assert.deepEqual(
-			ledgerRows(ledger),
-			rows,
-			"the ledger's rows read strictly as the runner reads them"
-		)
+		const ledger = yield* observedLedger(r.m, r.schema)
 		const catalog = yield* readCatalog(substrate.admin, [r.schema])
 		return { ledger, catalog: declared(catalog) }
 	})
@@ -984,7 +767,7 @@ const realOf = (
 							return {
 								...f,
 								files: Arr.map(f.files, (x) =>
-									x === target ? { ...x, text: chunked(`-- tuned\n${joined(x.text)}`) } : x
+									x === target ? { ...x, text: chunked(`${joined(x.text)}\n-- tuned\n`) } : x
 								)
 							}
 						case "missing":
@@ -1607,7 +1390,6 @@ export const walkOrdinals = (c: OrdinalsCase, note: (feature: OrdinalsFeature) =
 			yield* apply(m, { snapshot, folders }, noFurther)
 		}
 		const ledger = yield* readLedger(m, schema, statements(schema))
-		const atTarget = yield* guardCall(schema, snapshot.fingerprint)
 		const recorded = stops ? c.ordinals.slice(0, -1) : c.ordinals
 		const unfinished = stops && recorded.length > 0
 		assert.equal(ledger.latest, snapshot.fingerprint, "the ledger's latest target")
@@ -1626,17 +1408,11 @@ export const walkOrdinals = (c: OrdinalsCase, note: (feature: OrdinalsFeature) =
 			stops ? [drafted.folder.name] : [drafted.folder.name, custom.name],
 			"the folders the ledger records complete"
 		)
-		if (unfinished) {
-			assert.deepEqual(
-				atTarget,
-				{ kind: "refused", sqlstate: sqlstates.grizzleMigrating },
-				"the guard refuses a Db while the custom folder is unfinished, whichever ordinals its files take"
-			)
-		} else if (atTarget.kind !== "admitted") {
-			assert.fail(
-				`the guard admits a Db at the target, every recorded folder complete, not ${atTarget.sqlstate}`
-			)
-		}
+		yield* ledgerGuard(
+			schema,
+			{ kind: unfinished ? "migrating" : "at", latest: snapshot.fingerprint },
+			emptyFingerprint(schema)
+		)
 		const gapless = Arr.every(c.ordinals, (n, i) => n === i + 1)
 		if (gapless && !stops) {
 			note("a folder whose ordinals run from 1 without a gap, recorded whole")

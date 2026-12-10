@@ -13,10 +13,13 @@
  * Oracle: the documented domain restated. An interrupted apply ends as its interruption alone, nothing of it still runs
  * once the interruption has ended, every backend it opened ends, and its apply lock is free; a refused one is
  * StatementFailed at the stopped file, by the failing statement's SQLSTATE. Either leaves the ledger, read as the runner
- * reads it, as the files before the point left it, its latest target unchanged: the folder unfinished once a file of it
- * was recorded or a no-transaction file of it began, else no row of it. The same migration, unstopped, runs the folder
- * from its first unrecorded file, and ends as an unstopped migration does: the installation holds a fresh install's
- * catalog of the step's version and the carry walk's rows (walk.ts heldAtStep), and so does every later migration.
+ * reads it and its rows read strictly from its tables alike, as the files before the point left it, its latest target
+ * unchanged: the folder unfinished once a file of it was recorded or a no-transaction file of it began, else no row of
+ * it; and the snapshot guard refuses every Db while the folder is unfinished, else admits one at the latest target
+ * alone, by one keyed read of the ledger's head. The same migration, unstopped, runs the folder from its first
+ * unrecorded file, and ends as an unstopped migration does: the ledger records the target complete, the guard admits a
+ * Db there alone, and the installation holds a fresh install's catalog of the step's version and the carry walk's rows
+ * (walk.ts heldAtStep), and so does every later migration and the first install.
  *
  * Features: each stop, each kind of point, a resume of a partial folder, one past a recorded file, and of a folder no
  * file of which committed,
@@ -72,6 +75,19 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 					replacement:
 						"\t\t\t\t\t}).pipe(\n\t\t\t\t\t\tEffect.andThen(Effect.failCause(waited.cause))\n",
 					why: "An interrupted flight retires its session and ends at once, never cancelling what it sent: the interrupted apply's statement still waits on the holder's lock once the interruption has ended."
+				},
+				{
+					file: "packages/engine/src/deploy/ledger/ledger.ts",
+					original: 'file: "name", digest: "digest" }',
+					replacement: 'file: "name", digest: "text" }',
+					why: "The hex rendering restored in the ledger: a file's digest is stored as its 64 hex digits, a text, where the ledger stores its 32 bytes, so the ledger's rows read back strictly are no longer the runner's."
+				},
+				{
+					file: "packages/grizzle/src/adapter/migrate/apply.ts",
+					original:
+						'\t\trecordOf("file", fileRecord(statements, folder, file)),\n\t\trecordOf("head", headRecord(statements, folder, filesBefore(folder, file) + 1))\n',
+					replacement: '\t\trecordOf("file", fileRecord(statements, folder, file))\n',
+					why: "A file's transaction records its row and leaves the ledger's head as it stood: a folder's files committed, the guard still reads its head unwritten or the folder before, so it refuses the Db at the target the ledger reached."
 				}
 			]
 		}

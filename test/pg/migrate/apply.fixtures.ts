@@ -7,19 +7,18 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, int, type Steered } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Number as Num, Option } from "effect"
-import { readLedger } from "#adapter/migrate/apply.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
-import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import { isNoTransaction } from "#compiler/deploy/render/markers.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import {
 	type RenamedDraw,
 	type RenamedPath,
 	lawfulWalkDrawGen
 } from "#test/support/pg/migrate-gen/support.ts"
+import { expectGuard, observedLedger } from "#test/support/pg/migrate/ledger-reads.ts"
 import {
 	failingStatement,
 	interruptedApply,
@@ -164,7 +163,6 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 			const substrate = yield* Substrate
 			const allocated = yield* substrate.schema({ create: false, label: "apply" })
 			const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
-			const statements = succeeded(statementsFor(schema))
 			const w = yield* draftedWalk(p, allocated)
 			const m = yield* openMigrator(substrate, substrate.owner)
 			const holder = yield* substrate.session({ ...ownerSession(), label: "apply lock holder" })
@@ -179,14 +177,30 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 					Arr.isReadonlyArrayNonEmpty(pointsOf(Arr.lastNonEmpty(folders)))
 				)
 			})
+			/** A fingerprint the ledger never reaches, at which the guard refuses every Db. */
+			const another = emptyFingerprint(schema)
+			/** The ledger read back, its rows strictly, holds `target` complete, and the guard admits a Db there alone. */
+			const reached = (target: TextTarget) =>
+				Effect.gen(function* () {
+					const ledger = yield* observedLedger(m, schema)
+					const latest = target.snapshot.fingerprint
+					assert.deepEqual(
+						{ kind: ledger.kind, latest: ledger.latest },
+						{ kind: "complete", latest },
+						"the ledger records the target complete"
+					)
+					yield* expectGuard(schema, { kind: "at", latest }, another)
+				})
 			const migrated = (j: number) =>
 				Effect.gen(function* () {
 					yield* writeAt(w, j)
 					yield* apply(m, directory(w.steps, j + 1), noFurther)
+					yield* reached(directory(w.steps, j + 1))
 					yield* fixturesAt(w, j + 1)
 					yield* heldAtStep(w, j, m)
 				})
 			yield* apply(m, directory(w.steps, 0), noFurther)
+			yield* reached(directory(w.steps, 0))
 			yield* fixturesAt(w, 0)
 			if (!Arr.isReadonlyArrayNonEmpty(drafting)) {
 				for (const j of p.successors.keys()) {
@@ -220,7 +234,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				...target,
 				folders: [...Arr.dropRight(target.folders, 1), stopped.folder]
 			}
-			const before = yield* readLedger(m, schema, statements)
+			const before = yield* observedLedger(m, schema)
 			notes.note(c.stop)
 			if (c.stop === "interrupted") {
 				yield* interruptedApply(holder, substrate.owner, schema, stopping, Effect.void)
@@ -238,12 +252,17 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				)
 			}
 			const state = stateAfter(folder, point)
-			const after = yield* readLedger(m, schema, statements)
+			const after = yield* observedLedger(m, schema)
 			assert.equal(after.latest, before.latest, "the stop leaves the ledger's latest target")
 			assert.deepEqual(
 				partialOf(after),
 				claimed(state),
 				"the ledger holds the state the stop leaves"
+			)
+			yield* expectGuard(
+				schema,
+				{ kind: state.kind === "partial" ? "migrating" : "at", latest: before.latest },
+				another
 			)
 			const report = yield* apply(m, target, noFurther)
 			const resumed = state.kind === "partial"
@@ -264,6 +283,7 @@ export const applyCase = (p: RenamedPath, c: ApplyCase, notes: Case<Feature>) =>
 				],
 				"the rerun runs the folder from its first unrecorded file"
 			)
+			yield* reached(target)
 			yield* fixturesAt(w, k + 1)
 			yield* heldAtStep(w, k, m)
 			for (const j of Arr.filter([...p.successors.keys()], (j) => j > k)) {
