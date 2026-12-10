@@ -606,14 +606,20 @@ const isNumberList = (elements: readonly Expr[]): boolean =>
 const shortArgumentWidth = lineWidth / 4
 
 /**
- * A call argument the formatter calls short (measured): a string literal or an identifier no wider than a quarter of
- * the line in display columns (textWidth, so a wide character counts two), `undefined`, a number or a boolean. An
- * object or array literal is never one, empty or not: a chain taking `{}` or `[]` that does not fit beside `=` or `:`
- * breaks that argument list there, `a.pipe()(` with `{},` on the next line, rather than moving below.
+ * A call argument the formatter calls short (measured): a string literal, an identifier, or a call of an identifier
+ * with no argument, whose text is no wider than a quarter of the line in display columns (textWidth, so a wide
+ * character counts two; `a()` counts its `()`), `undefined`, a number or a boolean. A call of a member or with an
+ * argument is never one, nor is `new`. An object or array literal is never one, empty or not: a chain taking `{}` or
+ * `[]` that does not fit beside `=` or `:` breaks that argument list there, `a.pipe()(` with `{},` on the next line,
+ * rather than moving below.
  */
 const isShortArgument = (expr: Expr): boolean =>
 	(expr._tag === "Identifier" && textWidth(expr.name) <= shortArgumentWidth) ||
 	(expr._tag === "String" && textWidth(stringLiteral(expr.value)) <= shortArgumentWidth) ||
+	(expr._tag === "Call" &&
+		expr.args.length === 0 &&
+		expr.callee._tag === "Identifier" &&
+		textWidth(`${expr.callee.name}()`) <= shortArgumentWidth) ||
 	expr._tag === "Undefined" ||
 	expr._tag === "Number" ||
 	expr._tag === "Boolean"

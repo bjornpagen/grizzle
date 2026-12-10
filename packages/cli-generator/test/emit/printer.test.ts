@@ -133,6 +133,14 @@ export const printedModule = property.explore(moduleSpace, {
 	kept: [
 		{
 			token: ReplayToken(
+				"packages/cli-generator/test/emit/printer.test.ts#printedModule:-:0.1.0.0.0.6.1.0.0.0.3.1.1.0.0.1.0.0.1.3.0.1.0.0.0.1.0.0"
+			),
+			reason:
+				'an exported const of a 62-column name typed boolean whose value is the curried call `a("PATCH")(a())`, past column 100 whole while `a(` fits: the formatter calls `a()` a short argument and moves the chain below `=` whole, where the printer broke the last call\'s argument list (red at main 26415d02, routed by main)',
+			since: "2026-12-09"
+		},
+		{
+			token: ReplayToken(
 				"packages/cli-generator/test/emit/printer.test.ts#printedModule:-:0.1.2.0.2.7.3.0.3.0.0.0.0.0.0"
 			),
 			reason:
@@ -206,6 +214,12 @@ export const printedModule = property.explore(moduleSpace, {
 	],
 	budget: { floor: 75, steered: 1500 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/emit/printer.ts",
+			original: "()`) <= shortArgumentWidth) ||",
+			replacement: "()`) < 0) ||",
+			why: 'A call of an identifier with no argument is no short argument, so a curried call `a("PATCH")(a())` past column 100 breaks its last argument list where the formatter moves it below `=` whole; the property fails on its kept case.'
+		},
 		{
 			file: "packages/cli-generator/src/emit/printer.ts",
 			original: "\t\tonNone: () => fits(hugged, place),",
