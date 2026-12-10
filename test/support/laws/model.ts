@@ -119,13 +119,14 @@ export const openedUnits = (
  * grizzle side's select states over a fact's own fields. `pinned` is a fact's values at the fields the predicate reads
  * that it holds of, which a fact drawn for the side takes there. A predicate `compares`, reading alike in a query and in
  * a generated column (packages/engine/src/laws/model/plan.ts readsAlike: fields and literals under comparisons, ranges,
- * literal lists, and, or and not), or `computes` (a computation, a cast, a branch, or a pred term folded into it), which
- * keeps its containment's foreign key (containmentHold).
+ * literal lists, and, or and not); `computes` (a computation, a cast or a branch), which reads alike in neither; or
+ * holds x > 0 of a `pred` term pred(x) of its side folded into it, a term the probes cannot read
+ * (containmentDischarge).
  */
 export type HostSelection =
 	| { readonly kind: "every" }
 	| {
-			readonly kind: "compares" | "computes"
+			readonly kind: "compares" | "computes" | "pred"
 			readonly holds: (fact: HostFact) => boolean
 			readonly pinned: HostFact
 	  }
@@ -324,9 +325,10 @@ interface DischargeSide {
  * (`native`), its own row triggers' probes at COMMIT (`rows`), or the rule judge at COMMIT (`judge`). */
 type Discharge = "native" | "rows" | "judge"
 
-/** Whether a side's selection reads alike in a query and in a generated column (plan.ts sideReadsAlike): every host
- * side's terms are fields, a pred term folded into a selection that computes. */
-const readsAlike = (side: DischargeSide): boolean => side.selection !== "computes"
+/** Whether a side's selection reads alike in a query and in a generated column (plan.ts sideReadsAlike): it compares,
+ * or there is none. */
+const readsAlike = (side: DischargeSide): boolean =>
+	side.selection === "every" || side.selection === "compares"
 
 /**
  * The widest unit a containment's violation is local at (packages/engine/src/analysis/theory/unit.ts unitAt, from
@@ -369,17 +371,18 @@ const judgeHolds = (source: DischargeSide, target: DischargeSide): boolean => {
  * packages/engine/src/laws/model/plan.ts containmentDischarge in its order, as docs/schema.md states them ("A
  * unit-local containment with a selected side is the judge's"), a second implementation of that spec:
  *
- * 1. sides that read alike into a target a write changes (`judgedInto`) are its row triggers' (`rows`);
+ * 1. into a target a write changes (`judgedInto`), its foreign key where a side holds a pred term (Unjudged `pred`),
+ *    else its row triggers' (`rows`), whatever its selections compute, held at COMMIT;
  * 2. neither side selected, into a target a declared key holds apart at its fields or a superkey's: its foreign key;
- * 3. a side whose selection computes: its foreign key;
+ * 3. a side whose selection computes or holds a pred term: its foreign key;
  * 4. any other, local at a unit over immutable relations or relations of one declared unit (`judgeHolds`): the rule
  *    judge's; else its foreign key.
  */
 const containmentDischarge = (source: DischargeSide, target: DischargeSide): Discharge => {
-	const alike = readsAlike(source) && readsAlike(target)
-	if (alike && judgedInto(target.relation)) {
-		return "rows"
+	if (judgedInto(target.relation)) {
+		return source.selection === "pred" || target.selection === "pred" ? "native" : "rows"
 	}
+	const alike = readsAlike(source) && readsAlike(target)
 	const plain = source.selection === "every" && target.selection === "every"
 	if (
 		(plain &&

@@ -180,9 +180,9 @@ const dischargeRelation = (group: WGroup, name: string): DischargeRelation => {
 /**
  * When a containment is checked (model.ts containmentHold, the host's one discharge evaluator): its source selected by
  * a computed condition where it is `computed`, its target unselected, and on no cycle, since its target is an earlier
- * relation of its group. Into a mutable target a plain containment is judged at COMMIT by its row triggers, a computed
- * one keeps its foreign key; into a closed one its foreign key, immediate into a pure set it references whole, deferred
- * into a target with a field outside the referenced key.
+ * relation of its group. Into a mutable target a containment, plain or computed, is judged at COMMIT by its row
+ * triggers, and orders no statement of a stratum; into a closed one its foreign key, immediate into a pure set it
+ * references whole, deferred into a target with a field outside the referenced key.
  */
 export const holdIn = (group: WGroup, c: WContainment): Hold =>
 	containmentHold(
