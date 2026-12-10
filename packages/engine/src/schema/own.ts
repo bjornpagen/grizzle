@@ -79,7 +79,11 @@ import {
 	fieldTypes,
 	heldRelation,
 	leadsWithHeading,
-	levelChain,
+	type LevelPlace,
+	levelOrder,
+	levelsBelow,
+	levelUnder,
+	levelWithin,
 	type LiteralDesc,
 	type LoginDesc,
 	nestedFields,
@@ -376,8 +380,11 @@ export interface StatedStatement {
 	readonly entry: StatedEntry
 }
 
-/** One level of an owned schema (Owned.levels). */
-export interface OwnedLevel {
+/**
+ * One level of an owned schema (Owned.levels), with the places of the levels below it (ir/desc.ts LevelPlace), which
+ * every reader of a level's place reads through levelWithin and levelUnder.
+ */
+export interface OwnedLevel extends LevelPlace {
 	readonly name: string
 	readonly installation: Identity<"schema">
 	readonly fingerprint: SchemaFingerprint
@@ -599,6 +606,7 @@ const nests = (
 const ownUnits = (
 	statements: ReadonlyArray<StatedStatement>,
 	top: number,
+	places: ReadonlyArray<LevelPlace>,
 	relations: Readonly<Record<string, OwnedRelation>>,
 	levelName: (level: number) => string
 ): {
@@ -646,7 +654,7 @@ const ownUnits = (
 			if (fields === undefined) {
 				continue
 			}
-			if (r.level < level) {
+			if (!levelWithin(places, level, r.level)) {
 				refuse(
 					"MalformedDescription",
 					st.loc,
@@ -1365,7 +1373,9 @@ const ownedLevels = (
 	fingerprinted: LevelFingerprints
 ): NonEmptyReadonlyArray<OwnedLevel> => {
 	const schemas = new Map<string, SchemaDesc>()
-	return mapNonEmpty(fingerprinted(levelChain(canonical)), ({ level, fingerprint }): OwnedLevel => {
+	const order = levelOrder(canonical)
+	const places = levelsBelow(order)
+	return mapNonEmpty(fingerprinted(order), ({ level, fingerprint }, i): OwnedLevel => {
 		const installation = unwrap(schemaInstallation(level.name, level.loc))
 		const ident = identifierOf(installation)
 		const prior = schemas.get(ident)
@@ -1385,7 +1395,8 @@ const ownedLevels = (
 			name: level.name,
 			installation,
 			fingerprint,
-			loc: level.loc
+			loc: level.loc,
+			below: defined(places[i], "a level's place").below
 		}
 	})
 }
@@ -1459,6 +1470,8 @@ interface RelationLaws {
 class Owner {
 	readonly #schemaName: string
 	readonly #levels: NonEmptyReadonlyArray<SchemaDesc>
+	/** Each level's place (ir/desc.ts levelsBelow): what every rule over two levels reads, by levelWithin and levelUnder. */
+	readonly #places: ReadonlyArray<LevelPlace>
 	readonly #relations = new Map<string, RelationEntry>()
 	readonly #statements: Array<StatementEntry> = []
 	/** The identity digests of the statements, each part they share digested once (StatementEntry identity). */
@@ -1511,7 +1524,8 @@ class Owner {
 		keys: KeyLedger,
 		declared: DeclaredEntries
 	) {
-		this.#levels = levelChain(desc)
+		this.#levels = levelOrder(desc)
+		this.#places = levelsBelow(this.#levels)
 		this.#schemaName = desc.name
 		this.#written = written
 		this.#keys = keys
@@ -1541,8 +1555,12 @@ class Owner {
 		const statements = ordered.map((s): StatedStatement => s.stated)
 		this.#checkRaces(statements)
 		const relations = this.#ownRelations(statements)
-		const { units, unitOf } = ownUnits(statements, this.#levels.length - 1, relations, (level) =>
-			this.#levelName(level)
+		const { units, unitOf } = ownUnits(
+			statements,
+			this.#levels.length - 1,
+			this.#places,
+			relations,
+			(level) => this.#levelName(level)
 		)
 		for (const s of this.#statements) {
 			this.#checkLevels(s, (relation) => this.#mutable.has(relation) || unitOf.has(relation))
@@ -1669,7 +1687,7 @@ class Owner {
 				duplicate: { kind: "variant", name: d.name, earlier: declared.loc }
 			})
 		}
-		if (declared.level > level) {
+		if (!levelWithin(this.#places, declared.level, level)) {
 			refuse(
 				"MalformedDescription",
 				loc,
@@ -1730,7 +1748,7 @@ class Owner {
 			let level = 1
 			for (const read of uses.relations) {
 				const lower = this.#relation(read, entry.desc.loc, `the definition of ${r.name}`)
-				if (lower.level >= entry.level) {
+				if (!levelUnder(this.#places, lower.level, entry.level)) {
 					refuse(
 						"MalformedDescription",
 						entry.desc.loc,
@@ -1778,7 +1796,7 @@ class Owner {
 				at: loc,
 				duplicate: { kind: "domain", name: d.name, earlier: prior.loc }
 			})
-		} else if (level < prior.level) {
+		} else if (levelUnder(this.#places, level, prior.level)) {
 			this.#domains.set(d.name, { ...prior, level })
 		}
 	}
@@ -1856,7 +1874,7 @@ class Owner {
 					`${fin} over a closed relation the schema declares; ${slot.fin.owner} is not one`
 				)
 			}
-			if (declared.level > entry.level) {
+			if (!levelWithin(this.#places, declared.level, entry.level)) {
 				return refuse(
 					"MalformedDescription",
 					loc,
@@ -1905,7 +1923,7 @@ class Owner {
 				`${former}(${roster}) over a roster the schema declares; ${roster} is not one`
 			)
 		}
-		if (declared.level > level) {
+		if (!levelWithin(this.#places, declared.level, level)) {
 			refuse(
 				"MalformedDescription",
 				loc,
@@ -1980,7 +1998,7 @@ class Owner {
 	 */
 	#declared(name: string, s: StatementEntry): RelationEntry {
 		const entry = this.#statementRelation(name, s)
-		if (entry.level > s.level) {
+		if (!levelWithin(this.#places, entry.level, s.level)) {
 			refuse(
 				"MalformedDescription",
 				s.desc.loc,
@@ -2248,7 +2266,9 @@ class Owner {
 	#checkLevels(s: StatementEntry, changes: (relation: string) => boolean): void {
 		const lower = (relation: string): RelationEntry | undefined => {
 			const entry = this.#relations.get(relation)
-			return entry?.desc.kind === "relation" && entry.level < s.level ? entry : undefined
+			return entry?.desc.kind === "relation" && levelUnder(this.#places, entry.level, s.level)
+				? entry
+				: undefined
 		}
 		const refuseLevel = (relation: string, entry: RelationEntry, reach: LevelReach): never =>
 			refuseWith({
@@ -2348,7 +2368,11 @@ class Owner {
 		return (
 			held(desc.primaryKey) ||
 			this.#statements.some((k) => {
-				if (k.desc.kind !== "key" || k.desc.side.relation !== side.relation || k.level > level) {
+				if (
+					k.desc.kind !== "key" ||
+					k.desc.side.relation !== side.relation ||
+					!levelWithin(this.#places, k.level, level)
+				) {
 					return false
 				}
 				const declared = candidateKeyFields(k.desc.side)
@@ -2459,7 +2483,7 @@ class Owner {
 				const member = this.#ordinary(d.member.relation, s, "is no family's member")
 				this.#checkSide(d.member, s)
 				this.#checkSlots(d.slots, s)
-				if (member.level > this.#lawRelation(d.slots.owner, s).level) {
+				if (!levelWithin(this.#places, member.level, this.#lawRelation(d.slots.owner, s).level)) {
 					refuse(
 						"MalformedDescription",
 						s.desc.loc,
@@ -2906,7 +2930,7 @@ export const ownedOf = (input: unknown): Owned | undefined =>
 export const own = (desc: SchemaDesc): Result.Result<Owned, CompileError> =>
 	ownWith(
 		desc,
-		mapNonEmpty(levelChain(desc), (level) => level.statements.map(everyRule.statement)),
+		mapNonEmpty(levelOrder(desc), (level) => level.statements.map(everyRule.statement)),
 		() => noDeclaredEntries,
 		hashedLevels
 	)
@@ -2964,7 +2988,7 @@ export const ownServed = (
 	ownWith(built.desc, writtenOf(built.content), () => declaredOf(built), recordedLevels(recorded))
 
 /**
- * Owns `desc`, each level's statements in canonical form in `written` (root first, as levelChain gives its levels),
+ * Owns `desc`, each level's statements in canonical form in `written` (root first, as levelOrder gives its levels),
  * each level's fingerprint as `fingerprinted` gives it. A declared key whose index entry no index holds is owned all the
  * same and carried in the Owned's `unrepresentable`, refused where the compile ends (core/canonical.ts settled), or in
  * place of a refusal of another kind ownership meets after it (metFirst).

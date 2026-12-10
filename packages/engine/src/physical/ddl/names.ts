@@ -21,6 +21,7 @@ import type { LibraryFn } from "#compiler/core/library.ts"
 import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
+import { levelWithin } from "#compiler/ir/desc.ts"
 import type { HeadName } from "#compiler/ir/instant.ts"
 import type { ClosedTheoryRelation, DomainCheck } from "#compiler/ir/law.ts"
 import type { InstalledSpellings } from "#compiler/ir/pattern.ts"
@@ -530,9 +531,19 @@ const installedLevel = (
 		return at.relation.level
 	}
 	const subject = at.relation.subject
+	const own = owned.relations[subject.name]?.level
+	if (own !== undefined) {
+		return own
+	}
+	/** The levels the subject reads, the root's where it reads none: it stands in the one every other is a level of. */
+	const read = subject.reads.map((r) => owned.relations[r]?.level ?? 0)
 	return (
-		owned.relations[subject.name]?.level ??
-		subject.reads.reduce((most, r) => Math.max(most, owned.relations[r]?.level ?? 0), 0)
+		read.find((top) => read.every((l) => levelWithin(owned.levels, l, top))) ??
+		(read.length === 0
+			? 0
+			: missing(
+					`physical: canonical ${subject.name} reads levels no one of which is over the others`
+				))
 	)
 }
 

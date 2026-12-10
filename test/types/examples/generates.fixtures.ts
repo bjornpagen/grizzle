@@ -10,7 +10,7 @@ import {
 	Result,
 	String as Str
 } from "effect"
-import { levelChain } from "#compiler/ir/desc.ts"
+import { levelOrder } from "#compiler/ir/desc.ts"
 import { isOrderedValue, isQueryValue } from "#compiler/query/build/query.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
@@ -48,7 +48,7 @@ const levelsOf = (schema: AnySchema): ReadonlyArray<string> => {
 	if (desc === undefined) {
 		throw new Error("a login's base is a schema built by schema(...) or schema.extend(...)")
 	}
-	return Arr.map(levelChain(desc), (level) => level.name)
+	return Arr.map(levelOrder(desc), (level) => level.name)
 }
 
 /**

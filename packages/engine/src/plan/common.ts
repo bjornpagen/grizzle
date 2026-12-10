@@ -202,7 +202,7 @@ export {
 	type SchemaInput
 } from "#compiler/program/input.ts"
 export { type SchemaContent, sameLevel } from "#compiler/schema/levels.ts"
-export { levelChain } from "#compiler/ir/desc.ts"
+export { levelOrder } from "#compiler/ir/desc.ts"
 export {
 	own,
 	ownBuiltLogin,

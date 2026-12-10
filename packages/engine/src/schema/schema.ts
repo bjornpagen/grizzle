@@ -16,7 +16,7 @@ import {
 	type SchemaDesc,
 	type StatementDesc,
 	type VariantFieldDesc,
-	levelChain,
+	levelOrder,
 	levelRelations,
 	schemaLevelDesc
 } from "#compiler/ir/desc.ts"
@@ -234,7 +234,7 @@ const declaresFunction = (
  */
 const levelFunctions = (desc: SchemaDesc): Map<string, FunctionDesc> => {
 	const out = new Map<string, FunctionDesc>()
-	for (const level of levelChain(desc)) {
+	for (const level of levelOrder(desc)) {
 		for (const fn of level.functions ?? []) {
 			out.getOrInsert(fn.name, fn)
 		}
@@ -248,7 +248,7 @@ const levelFunctions = (desc: SchemaDesc): Map<string, FunctionDesc> => {
  */
 const levelVariants = (desc: SchemaDesc): Map<string, VariantFieldDesc> => {
 	const out = new Map<string, VariantFieldDesc>()
-	for (const level of levelChain(desc)) {
+	for (const level of levelOrder(desc)) {
 		for (const v of level.variants ?? []) {
 			out.getOrInsert(v.name, v)
 		}

@@ -23,7 +23,7 @@ import {
 	declaredAlike,
 	identifierOf,
 	isList,
-	levelChain,
+	levelOrder,
 	longestRoleBytes,
 	maxIdentifierBytes,
 	type Owned,
@@ -96,7 +96,7 @@ export interface CompiledSchema {
 }
 
 /** The root of a description's levels, the one schema(...) built. */
-const rootOf = (desc: SchemaDesc): SchemaDesc => levelChain(desc)[0]
+const rootOf = (desc: SchemaDesc): SchemaDesc => levelOrder(desc)[0]
 
 /** Each level of a built schema, its declared name and its content, the schema itself first: a schema's content records
  * the level below it as its description does (schema/levels.ts SchemaContent). */
@@ -255,7 +255,7 @@ export const loadedWith = (
 		const desc = built.success.desc
 		const root = rootOf(desc)
 		const installed = Result.mapError(
-			Result.all(Arr.map(levelChain(desc), (l) => toResult(schemaInstallation(l.name, l.loc)))),
+			Result.all(Arr.map(levelOrder(desc), (l) => toResult(schemaInstallation(l.name, l.loc)))),
 			uncompiledSchema(i)
 		)
 		if (Result.isFailure(installed)) {

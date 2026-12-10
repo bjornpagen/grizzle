@@ -1,6 +1,5 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
-	appendNonEmpty,
 	headNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
@@ -2144,22 +2143,89 @@ export type SchemaDesc<L = Located> = L & {
 export type SchemaBases<D> = readonly [] | readonly [D]
 
 /**
- * A description's levels, root first and `desc` last, each level once: each level's bases before it (SchemaBases), the
- * one order every reader of a schema's levels reads them in.
+ * A description's levels, each once, root first and `desc` last: Kahn's topological order of the levels its bases
+ * reach, a level after every level below it, the least by name first wherever several may come next. The one order
+ * every reader of a schema's levels reads them in: a level's own levels come in the order they come in here (the order
+ * of a level's levels is a subsequence of the order of every level above it), whatever order a level lists its bases
+ * in, and a tower's order is its extends chain. A level is one description, met once however many levels are over
+ * it; two of one name are refused where the levels are owned (schema/own.ts, IdentifierCollision).
  */
-export const levelChain = <D extends { readonly bases: SchemaBases<D> }>(
+export const levelOrder = <D extends { readonly name: string; readonly bases: ReadonlyArray<D> }>(
 	desc: D
 ): NonEmptyReadonlyArray<D> => {
-	const [base] = desc.bases
-	return base === undefined ? [desc] : appendNonEmpty(levelChain(base), desc)
+	const reached = new Set<D>()
+	const reach = (level: D): void => {
+		if (!reached.has(level)) {
+			reached.add(level)
+			for (const base of level.bases) {
+				reach(base)
+			}
+		}
+	}
+	reach(desc)
+	const byName = [...reached].toSorted((x, y) => compareStrings(x.name, y.name))
+	const order: Array<D> = []
+	const placed = new Set<D>()
+	const ready = (level: D): boolean => !placed.has(level) && level.bases.every((b) => placed.has(b))
+	for (let next = byName.find(ready); next !== undefined; next = byName.find(ready)) {
+		order.push(next)
+		placed.add(next)
+	}
+	if (!isNonEmpty(order) || order.length !== reached.size) {
+		return defect("a description's levels reach no cycle: each level's bases are built before it")
+	}
+	return order
 }
+
+/**
+ * Each level of `order` (levelOrder) with the levels below it, by their places in it, every level its bases reach:
+ * the one relation a level's place is read by (levelWithin, levelUnder), never a comparison of places: places follow
+ * a topological order, which says nothing of two levels neither of which is below the other.
+ */
+export const levelsBelow = <D extends { readonly name: string; readonly bases: ReadonlyArray<D> }>(
+	order: NonEmptyReadonlyArray<D>
+): ReadonlyArray<LevelPlace> => {
+	const at = new Map(order.map((level, i) => [level, i] as const))
+	const below: Array<LevelPlace> = []
+	for (const level of order) {
+		const own = new Set<number>()
+		for (const base of level.bases) {
+			const b = defined(at.get(base), "a base of a level, placed before it")
+			own.add(b)
+			for (const under of defined(below[b], "a base's levels below, placed before it").below) {
+				own.add(under)
+			}
+		}
+		below.push({ below: own })
+	}
+	return below
+}
+
+/** A level's place among the levels of an installation as the relation reads it: the places of the levels below it. */
+export interface LevelPlace {
+	readonly below: ReadonlySet<number>
+}
+
+/** Whether the level at `lower` among `levels` is the level at `higher` or one below it (levelsBelow). */
+export const levelWithin = (
+	levels: ReadonlyArray<LevelPlace>,
+	lower: number,
+	higher: number
+): boolean => lower === higher || defined(levels[higher], "a level's place").below.has(lower)
+
+/** Whether the level at `lower` among `levels` is one below the level at `higher` (levelsBelow), never `higher`. */
+export const levelUnder = (
+	levels: ReadonlyArray<LevelPlace>,
+	lower: number,
+	higher: number
+): boolean => defined(levels[higher], "a level's place").below.has(lower)
 
 /**
  * Every relation of every level of a schema, by declared name: each level declares only the relations it introduces,
  * none a level below declares (levelsApart, schema/schema.ts declaresFirst), so each name is one level's.
  */
 export const levelRelations = (desc: SchemaDesc): ReadonlyMap<string, RelationDesc> =>
-	new Map(levelChain(desc).flatMap((at) => at.relations.map((r) => [r.name, r] as const)))
+	new Map(levelOrder(desc).flatMap((at) => at.relations.map((r) => [r.name, r] as const)))
 
 /**
  * A relation of a decoded schema: every closed relation in one is admitted (AdmittedClosedRelation), its rows proved
@@ -4470,6 +4536,7 @@ const schemaDescShape: S.Shape<SchemaDesc> = S.ref("a schema description", () =>
  */
 const levelsApart = <
 	D extends {
+		readonly name: string
 		readonly relations: ReadonlyArray<{ readonly name: string }>
 		readonly bases: SchemaBases<D>
 	}
@@ -4478,7 +4545,7 @@ const levelsApart = <
 ): boolean => {
 	const [base] = desc.bases
 	const below = new Set(
-		base === undefined ? [] : levelChain(base).flatMap((at) => at.relations.map((r) => r.name))
+		base === undefined ? [] : levelOrder(base).flatMap((at) => at.relations.map((r) => r.name))
 	)
 	return desc.relations.every((r) => !below.has(r.name))
 }

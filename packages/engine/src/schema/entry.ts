@@ -11,7 +11,7 @@ import {
 	exprChildren,
 	type FieldDesc,
 	type LiteralDesc,
-	levelChain,
+	levelOrder,
 	levelRelations,
 	type MatchDesc,
 	type QueryDesc,
@@ -173,7 +173,7 @@ const keysOfRelation = (
 	relation: OrdinaryDesc
 ): ReadonlyArray<ReadonlyArray<string>> => [
 	relation.primaryKey,
-	...levelChain(schema).flatMap((level) =>
+	...levelOrder(schema).flatMap((level) =>
 		level.statements.flatMap((s) => {
 			const fields =
 				s.kind === "key" && s.side.relation === relation.name

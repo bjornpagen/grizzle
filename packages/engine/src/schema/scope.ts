@@ -7,7 +7,7 @@ import {
 	candidateKeyFields,
 	type ExprDesc,
 	type FieldDesc,
-	levelChain,
+	levelOrder,
 	levelRelations,
 	type MatchDesc,
 	type QueryDesc,
@@ -57,7 +57,7 @@ const keysOf = (
 	return desc?.kind === "relation"
 		? [
 				desc.primaryKey,
-				...levelChain(schema).flatMap((level) =>
+				...levelOrder(schema).flatMap((level) =>
 					level.statements.flatMap((s) => {
 						const fields =
 							s.kind === "key" && s.side.relation === relation
@@ -117,7 +117,7 @@ const keyedFromContexts = (
 /** The units every level of a schema states, each once by name. */
 const unitsOf = (schema: SchemaDesc): ReadonlyArray<UnitDesc> => {
 	const out = new Map<string, UnitDesc>()
-	for (const level of levelChain(schema)) {
+	for (const level of levelOrder(schema)) {
 		for (const s of level.statements) {
 			if (s.kind === "unit" && !out.has(s.name)) {
 				out.set(s.name, s)

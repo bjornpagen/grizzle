@@ -188,14 +188,13 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: "ownUnits(statements, this.#levels.length - 1, relations, (level) =>",
-				replacement:
-					"ownUnits(statements, Math.max(0, ...statements.map((s) => s.level)), relations, (level) =>",
+				original: "\t\t\tthis.#levels.length - 1,\n\t\t\tthis.#places,\n",
+				replacement: "\t\t\tMath.max(0, ...statements.map((s) => s.level)),\n\t\t\tthis.#places,\n",
 				why: "The schema's highest level read off its statements' levels, where it is its last level: a level that states nothing of its own leaves a unit below it, which a relation of that level could still sit under, refused as holding no relation."
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",
-				original: "if (r.level < level) {",
+				original: "if (!levelWithin(places, level, r.level)) {",
 				replacement: "if (r.level < 0) {",
 				why: "A unit stated above a level whose relation leads with its heading admitted (schema/own.ts ownUnits), whose writes a process over that level compiles without the unit."
 			},

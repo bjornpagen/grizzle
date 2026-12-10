@@ -22,7 +22,7 @@ import {
 	type FieldDesc,
 	heldRelation,
 	type LoginDesc,
-	levelChain,
+	levelOrder,
 	type QueryDesc,
 	type RelationDesc,
 	type RoleDesc,
@@ -917,7 +917,7 @@ export const wholeWritesOf = <Base extends AnySchema>(base: Base): WholeWritesOf
 	/** The relations the base's mutable statements name, every level's, its listed fragments' among them, as
 	 * MutableNameOf<Base> reads them off its statements' type: its open relations. */
 	const open = new Set(
-		levelChain(schemaDesc(base, "wholeWritesOf")).flatMap((level) =>
+		levelOrder(schemaDesc(base, "wholeWritesOf")).flatMap((level) =>
 			level.statements.flatMap((s) => (s.kind === "mutable" ? [s.relation] : []))
 		)
 	)
@@ -946,7 +946,7 @@ export const wholeWritesOf = <Base extends AnySchema>(base: Base): WholeWritesOf
  */
 const orderedMembersOf = (schema: SchemaDesc): ReadonlySet<string> => {
 	const members = new Set<string>()
-	for (const level of levelChain(schema)) {
+	for (const level of levelOrder(schema)) {
 		for (const statement of level.statements) {
 			if (statement.kind === "family" && statement.order === "ordered") {
 				members.add(statement.member.relation)

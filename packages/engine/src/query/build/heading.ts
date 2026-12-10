@@ -3,7 +3,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	declaredRoster,
 	type FieldDesc,
-	levelChain,
+	levelOrder,
 	type RelationDesc,
 	type SchemaRelationDesc
 } from "#compiler/ir/desc.ts"
@@ -105,7 +105,7 @@ export const schemaInfo = (over: Level): SchemaInfo => {
 	if (over.kind === "fragment") {
 		declared(over.content.relations.values())
 	} else {
-		for (const at of levelChain(over.kind === "schema" ? over.desc : over.desc.base).toReversed()) {
+		for (const at of levelOrder(over.kind === "schema" ? over.desc : over.desc.base).toReversed()) {
 			declared(at.relations)
 		}
 	}

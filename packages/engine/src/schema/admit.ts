@@ -11,7 +11,7 @@ import {
 	recordAdmitted,
 	type SchemaBases,
 	type SchemaDesc,
-	levelChain,
+	levelOrder,
 	schemaLevelDesc,
 	type UnadmittedSchemaDesc
 } from "#compiler/ir/desc.ts"
@@ -26,7 +26,7 @@ type ClosedRelationOf = Extract<RelationDesc, { readonly kind: "closedRelation" 
  */
 const rostersOf = (desc: UnadmittedSchemaDesc): ReadonlyMap<string, RosterHandles> => {
 	const below = new Map<string, RosterHandles>()
-	for (const level of levelChain(desc)) {
+	for (const level of levelOrder(desc)) {
 		for (const r of level.relations) {
 			if (r.kind === "closed" && !below.has(r.name)) {
 				below.set(r.name, declaredRoster(r))

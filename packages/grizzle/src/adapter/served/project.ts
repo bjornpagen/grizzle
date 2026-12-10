@@ -18,7 +18,7 @@ import {
 import {
 	type CompileError,
 	defect,
-	levelChain,
+	levelOrder,
 	type LoginDesc,
 	loginStem,
 	type CallerParamDecl,
@@ -535,7 +535,7 @@ export const servedFileOf = (
 			login: login.name,
 			fingerprint: snapshot.fingerprint,
 			base: login.base.name,
-			level: levelChain(login.base).length - 1,
+			level: levelOrder(login.base).length - 1,
 			role,
 			schema,
 			prologue: {

@@ -91,6 +91,8 @@ import {
 	fieldTermsOf,
 	type InferredExpr,
 	type InferredQuery,
+	type LevelPlace,
+	levelWithin,
 	type QueryDesc,
 	type SelectionDesc,
 	seriesPair,
@@ -670,6 +672,8 @@ export interface NormalizeEnv extends SidesEnv {
 	readonly named: (law: LawIdentity) => Identity<"law">
 	/** The containments of the schema's statements a whole rule's region reads (unit.ts RegionFacts). */
 	readonly regionFacts: RegionFacts
+	/** Each level's place (schema/own.ts OwnedLevel), what a relation's `level` is read by (ir/desc.ts levelWithin). */
+	readonly levels: ReadonlyArray<LevelPlace>
 }
 
 /** A statement's pairs as a containment from its left side into its right. */
@@ -1606,7 +1610,10 @@ export class Normalizer {
 				return byTriggers
 			}
 			const target = this.env.relations.get(m.relation)
-			if (target?.kind !== "relation" || target.level > source.level) {
+			if (
+				target?.kind !== "relation" ||
+				!levelWithin(this.env.levels, target.level, source.level)
+			) {
 				return byTriggers
 			}
 			const fields = Object.entries(m.bindings)

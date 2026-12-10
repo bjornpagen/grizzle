@@ -14,7 +14,7 @@ import { transactionClock } from "#compiler/ir/clock.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { paramDomainIdentity, paramDomainUses } from "#compiler/physical/ddl/domains.ts"
-import { levelChain } from "#compiler/plan/common.ts"
+import { levelOrder } from "#compiler/plan/common.ts"
 import type { CreateDomain } from "#compiler/sql/ast.ts"
 import { domainPredicate } from "#compiler/sql/build.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -372,7 +372,7 @@ export const castsInstalled = (
 			return
 		}
 		const installed = succeeded(
-			servedSnapshot(snapshot.success, levelChain(built.base.desc).length - 1),
+			servedSnapshot(snapshot.success, levelOrder(built.base.desc).length - 1),
 			"the dropped installation's snapshot"
 		).derived.params
 		const installedPatternDomains = new Set(installed.patternDomains)

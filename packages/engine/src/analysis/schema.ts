@@ -89,6 +89,7 @@ import {
 	type FieldDesc,
 	type KeySlotDesc,
 	type LiteralDesc,
+	levelWithin,
 	type VariantFieldDesc,
 	type Writing,
 	type WriteMode
@@ -1922,13 +1923,19 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		const typed = this.#typedFields(r, patterns)
 		/** What the relation's generated fields read, gathered where the first of them is written. */
 		const row = once((): GenerationRow => {
-			const below = readable.filter((c) => c.relation.level <= r.level)
+			const below = readable.filter((c) =>
+				levelWithin(this.owned.levels, c.relation.level, r.level)
+			)
 			return {
 				written: new Map(
 					typed.flatMap((t) => (isGenerated(t.f.name) ? [] : [[t.f.name, t.type] as const]))
 				),
 				closed: closedReadsAmong(this.closedReads, below),
-				above: new Set(readable.flatMap((c) => (c.relation.level > r.level ? [c.name] : [])))
+				above: new Set(
+					readable.flatMap((c) =>
+						levelWithin(this.owned.levels, c.relation.level, r.level) ? [] : [c.name]
+					)
+				)
 			}
 		})
 		const declared = this.#lawFields(r, typed, (f, type, at) =>

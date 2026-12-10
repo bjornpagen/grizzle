@@ -547,7 +547,8 @@ class Builder {
 			columnType: this.#columns,
 			live: this.#live,
 			named: lawIdentityOf,
-			regionFacts: this.regionFacts
+			regionFacts: this.regionFacts,
+			levels: this.owned.levels
 		}
 	}
 
