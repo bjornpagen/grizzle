@@ -346,7 +346,10 @@ export const descriptionsDecodesAScaleAndAnAggregatesArgumentExactlyWhereTheirAr
 									onSome: (scale) => ({ kind: "compute", fn: c.fn, args, scale })
 								})
 							)
-							const admitted = Option.isNone(c.scale) || c.fn === "round" || c.fn === "trunc"
+							const admitted =
+								c.fn === "round" || c.fn === "trunc"
+									? Option.isSome(c.scale)
+									: Option.isNone(c.scale)
 							assert.equal(decoded.ok, admitted, `${c.fn} with scale ${Formatter.format(c.scale)}`)
 							if (decoded.ok) {
 								n.note("scale decoded")
@@ -372,7 +375,7 @@ export const descriptionsDecodesAScaleAndAnAggregatesArgumentExactlyWhereTheirAr
 				}),
 		oracle: {
 			kind: "specification",
-			name: "a scale where round and trunc state one, an argument where an aggregate reads one"
+			name: "a scale exactly where round and trunc state one, every one of theirs, an argument where an aggregate reads one"
 		},
 		box: "every function of the catalogue on 1 to 4 arguments with no scale or a scale of -2 to 4, and every aggregate with an argument or none",
 		kept: [],
@@ -382,6 +385,12 @@ export const descriptionsDecodesAScaleAndAnAggregatesArgumentExactlyWhereTheirAr
 				original: "\tadd: unscaledCompute,",
 				replacement: "\tadd: scaledCompute,",
 				why: "add decodes a scale; the arms property fails."
+			},
+			{
+				file: "packages/engine/src/ir/desc.ts",
+				original: "\ttrunc: scaledCompute,",
+				replacement: "\ttrunc: unscaledCompute,",
+				why: "trunc decodes with no scale and refuses one, trunc(x) and trunc(x, 0) two spellings again where trunc states its scale; the arms property fails."
 			}
 		]
 	})
