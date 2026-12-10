@@ -100,7 +100,7 @@ export const aReadOfAFunctionsRefinedResultIsCheckedAtItsCast = property.explore
 										programsOf(c.place, c.body, installed.declared)
 									)
 									const run = member(loaded.members, programOf(c.read))
-									const input = { params: { item: c.at }, facts: {} }
+									const input = { params: { item: c.at } }
 									const answered = yield* Effect.result(readOnce(memberCalls(db, run))(input))
 									if (c.body === "rotated") {
 										assert.ok(

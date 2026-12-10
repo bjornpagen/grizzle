@@ -244,7 +244,7 @@ const paramEntry = (p: ParamDecl): string => {
 		const row = recordType(
 			Arr.map(p.heading, (c) => [c.name, branded(c.type, carrierHost(c.type))] as const)
 		)
-		return `ReadonlyArray<${row}> | Stream.Stream<${row}>`
+		return `RelationParamType<${row}>`
 	}
 	const sql = jsonText(carrierSql[p.type.carrier])
 	const host = branded(p.type, carrierHost(p.type))

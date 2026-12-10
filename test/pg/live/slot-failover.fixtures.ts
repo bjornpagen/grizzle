@@ -63,9 +63,9 @@ export const slotFailoverCase = (value: SlotFailoverCase, c: Case<SlotFailoverFe
 			c.note(`the leader finds ${value.found}`)
 			yield* Effect.gen(function* () {
 				const reached = yield* worldSurfaces(live)
-				yield* standingOn(reached.inProcess, probeMember, { params: {}, facts: {} })
+				yield* standingOn(reached.inProcess, probeMember, { params: {} })
 				const register = yield* liveRegistrations(live.file, "app", tokenOf({}))
-				const probe = yield* register(probeAtMember, { params: { id: 1 }, facts: {} })
+				const probe = yield* register(probeAtMember, { params: { id: 1 } })
 				yield* commitDirectly(live.writer, [fenceStatement(live.installed.plan, 1)])
 				yield* marked(probe)
 			}).pipe(withLayer(live.layer))

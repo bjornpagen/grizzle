@@ -141,7 +141,7 @@ export const runHeld = (taken: SubstrateCase<Generated>, point: Point, c: Case<D
 		const read = (id: number) =>
 			Db.open(app, {}).pipe(
 				Effect.orDie,
-				Effect.flatMap((db) => listedRows(db.workload.read.once({ params: { id }, facts: {} })))
+				Effect.flatMap((db) => listedRows(db.workload.read.once({ params: { id } })))
 			)
 		/** A put of note `id` on a Db of its own. */
 		const put = (id: number) =>

@@ -44,7 +44,7 @@ export const thePublicBoundaryAnswersEveryPagedMembersWindowByTheREADMEsSpecific
 					return
 				}
 				k.note(drawnFeature(c.drawn))
-				const result = callOf({ params: {}, facts: {}, window: windowInput(c) })
+				const result = callOf({ params: {}, window: windowInput(c) })
 				const d = c.drawn
 				if (d.kind === "live") {
 					const admitted = succeeded(result)

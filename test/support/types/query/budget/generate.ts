@@ -82,10 +82,10 @@ export const ${ns}w${i} = workload(${ns}Reader, {
 	top: ${ns}total${i}.orderBy(["kind", "asc"]).take(1)
 })
 export const ${ns}reads${i} = (db: DbOf<typeof ${ns}Reader, typeof ${ns}w${i}.programs>) => [
-	db.workload.byId.once({ params: { id: toId("00000000-0000-4000-8000-000000000001") }, facts: {} }),
-	db.workload.byFilter.once({ params: { id: toId("00000000-0000-4000-8000-000000000001") }, facts: {} }),
-	db.workload.key.once({ params: { id: toId("00000000-0000-4000-8000-000000000001") }, facts: {} }),
-	db.workload.byParent.once({ params: { parent: toId("00000000-0000-4000-8000-000000000002") }, facts: {} }),
+	db.workload.byId.once({ params: { id: toId("00000000-0000-4000-8000-000000000001") } }),
+	db.workload.byFilter.once({ params: { id: toId("00000000-0000-4000-8000-000000000001") } }),
+	db.workload.key.once({ params: { id: toId("00000000-0000-4000-8000-000000000001") } }),
+	db.workload.byParent.once({ params: { parent: toId("00000000-0000-4000-8000-000000000002") } }),
 	db.workload.arms.once(),
 	db.workload.top.once()
 ] as const
@@ -167,7 +167,7 @@ const refusalProbes = (i: number): ReadonlyArray<RefusalProbe> => [
 		label: `q${i}-param`,
 		why: "a parameter of another type than the one the query's uses inferred",
 		line: (ns) =>
-			`export const ${ns}wrongParam${i} = (db: DbOf<typeof ${ns}Reader, typeof ${ns}w${i}.programs>) => db.workload.byParent.once({ params: { parent: 1 }, facts: {} })`
+			`export const ${ns}wrongParam${i} = (db: DbOf<typeof ${ns}Reader, typeof ${ns}w${i}.programs>) => db.workload.byParent.once({ params: { parent: 1 } })`
 	},
 	{
 		label: `q${i}-order`,

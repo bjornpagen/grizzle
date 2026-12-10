@@ -3,7 +3,9 @@
  * of its own program, over a role of the program's level and over a role of an extension of it, for every kind of
  * served program, each read kind's explain fails with its read's error, each kind's handle holds a watch exactly
  * where its program is live, an answered read's none, and each kind's calls take no argument exactly where its program
- * takes no input. Each pairing is a cell of the box, and so is each explain and each
+ * takes no input. Its header holds that a read's input holds no facts and a ChangeSet's does, that a relation parameter
+ * is a required key of a call's params, and that a parameter name used as a scalar and a relation parameter, or at two
+ * headings, takes no argument. Each pairing is a cell of the box, and so is each explain and each
  * watch; a batch's cells are one program, checked disarmed. Oracle: whether the handle is of the function's own program,
  * and whether its program is live.
  */
@@ -30,6 +32,20 @@ export const handle = boxAgreement(finite(word(handleBox)), {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/types/core/phantom.ts",
+			original: "\t\t? [RelationParamType<Row>] extends [X]",
+			replacement: "\t\t? [X] extends [X]",
+			why: "Two headings of one relation parameter take an argument of one of them, a call the checker refuses at build; twoHeadings fails."
+		},
+		{
+			file: "packages/engine/src/types/core/phantom.ts",
+			original:
+				"\t: { readonly [K in keyof P]: ArgumentOf<P[K]> } & { readonly [K in keyof P]: ParamValue }",
+			replacement:
+				"\t: { readonly [K in keyof P]?: ArgumentOf<P[K]> } & { readonly [K in keyof P]?: ParamValue }",
+			why: "A relation parameter is a key a call may leave out, its facts defaulted to none; relationStated fails."
+		},
 		{
 			file: "packages/engine/src/live/program.ts",
 			original: '\t\t\t? AnsweredShapeOf<ShapeOfRead<X["answered" & keyof X]>>',

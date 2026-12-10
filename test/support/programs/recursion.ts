@@ -12,7 +12,8 @@ export type {
 	EvidenceOfQuery,
 	HeadOf,
 	ParamsOf,
-	ParamType
+	ParamType,
+	RelationParamType
 } from "#compiler/public/query.ts"
 export type { WorkloadHandles } from "#adapter/types/db.ts"
 export type { CallError, InputOf, KeyedList } from "#compiler/live/index.ts"

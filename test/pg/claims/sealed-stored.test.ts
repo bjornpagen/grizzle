@@ -143,8 +143,7 @@ export const aScopedRoleReadsAStoredTableOverASealedUnitsMembersByReferenceOverI
 										/** The rows the read `name` answers, each its columns as text, sorted. */
 										const read = (name: keyof typeof columns) =>
 											readOnce(memberCalls(db, member(loaded.members, name)))({
-												params: {},
-												facts: {}
+												params: {}
 											}).pipe(
 												Effect.result,
 												Effect.flatMap((answered) =>

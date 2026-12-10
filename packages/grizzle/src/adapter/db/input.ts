@@ -30,8 +30,9 @@ export const ownData = (value: unknown): ReadonlyMap<string, unknown> | undefine
 
 /**
  * A call's input as any caller passes it, read once at the boundary that admits it (db/handles.ts), before any SQL: one
- * shape at the wire and in process (live/program.ts Input), `{ params, facts }`, both always present, `{}` where the
- * program takes none, and a paged member's `{ params, facts, window }`. Each member is read once, through its own
+ * shape at the wire and in process (live/program.ts Input, ReadInput, WindowInput): a ChangeSet's `{ params, facts }`,
+ * both always present, `{}` where the program takes none; a read's `{ params }`; and a paged member's
+ * `{ params, window }`, a read taking no facts. Each member is read once, through its own
  * property's descriptor (exactRecord), never by a property read a getter or a proxy answers, and every later read is of
  * what this read left; each value stays opaque here, to be read at its own boundary: the parameters by the program's
  * declared names (reader/params.ts), the facts by the ChangeSet's array members (runtime/write/members.ts
@@ -51,14 +52,18 @@ export const exactRecord = (
 		: undefined
 }
 
-/** A call's input: its parameters and its facts, each as the caller passed it. */
-export interface CallInput {
+/** A read's input: its parameters, as the caller passed them. */
+export interface ReadCallInput {
 	readonly params: unknown
+}
+
+/** A ChangeSet's input: its parameters and its facts, each as the caller passed it. */
+export interface CallInput extends ReadCallInput {
 	readonly facts: unknown
 }
 
-/** A paged member's call's input: its parameters, its facts and its window, each as the caller passed it. */
-export interface WindowedInput extends CallInput {
+/** A paged member's call's input: its parameters and its window, each as the caller passed it. */
+export interface WindowedInput extends ReadCallInput {
 	readonly window: unknown
 }
 
@@ -73,7 +78,11 @@ const readExact = (
 		(kind) => new CallInputRefused({ fault: { kind } })
 	)
 
-/** A call's input read off the caller's `input` (see the header). */
+/** A read's or a key member's input read off the caller's `input` (see the header). */
+export const readCallInput = (input: unknown): Result.Result<ReadCallInput, CallInputRefused> =>
+	Result.map(readExact(input, ["params"], "envelope"), (read) => ({ params: read.get("params") }))
+
+/** A ChangeSet's input read off the caller's `input` (see the header). */
 export const callInput = (input: unknown): Result.Result<CallInput, CallInputRefused> =>
 	Result.map(readExact(input, ["params", "facts"], "envelope"), (read) => ({
 		params: read.get("params"),
@@ -82,12 +91,14 @@ export const callInput = (input: unknown): Result.Result<CallInput, CallInputRef
 
 /** A paged member's call's input read off the caller's `input` (see the header). */
 export const windowedInput = (input: unknown): Result.Result<WindowedInput, CallInputRefused> =>
-	Result.map(readExact(input, ["params", "facts", "window"], "envelope"), (read) => ({
+	Result.map(readExact(input, ["params", "window"], "envelope"), (read) => ({
 		params: read.get("params"),
-		facts: read.get("facts"),
 		window: read.get("window")
 	}))
 
-/** The facts of a call of a member that takes none: `{}`, a record with no own key, or CallInputRefused at `facts`. */
+/**
+ * The facts of a call of a ChangeSet that holds no array member: `{}`, a record with no own key, or CallInputRefused at
+ * `facts`.
+ */
 export const noFacts = (facts: unknown): Result.Result<void, CallInputRefused> =>
 	Result.map(readExact(facts, [], "facts"), (): void => undefined)

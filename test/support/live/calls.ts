@@ -201,13 +201,11 @@ const byName = (callsOf: (name: string) => Effect.Effect<ServedCalls, CallError>
 })
 
 /**
- * Whether a read's input is the input of none, `{ params: {}, facts: {} }`, the input of every read that declares no
- * parameter, for which a typed call takes no argument (live/program.ts CallArgs).
+ * Whether a read's input is the input of none, `{ params: {} }`, the input of every read that declares no parameter,
+ * for which a typed call takes no argument (live/program.ts CallArgs).
  */
 const isNoInput = (input: CallInput): boolean =>
-	!("window" in input) &&
-	Reflect.ownKeys(input.params).length === 0 &&
-	Reflect.ownKeys(input.facts).length === 0
+	!("window" in input) && !("facts" in input) && Reflect.ownKeys(input.params).length === 0
 
 /** The wire digest a member's call names in its `grizzle-wire` header: the served file's, as a client holds it. */
 export const wireOf = (

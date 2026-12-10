@@ -86,8 +86,7 @@ export const aQueryEntryOverARelationItsRoleDoesNotHoldInstallsAndReadsItsRowsWh
 									const loaded = yield* loadWithTables(built.programs)
 									const answered = yield* Effect.result(
 										readOnce(memberCalls(db, member(loaded.members, "seen")))({
-											params: {},
-											facts: {}
+											params: {}
 										})
 									)
 									if (Result.isFailure(answered)) {

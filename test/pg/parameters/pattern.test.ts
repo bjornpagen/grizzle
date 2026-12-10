@@ -107,8 +107,7 @@ export const aParametersPatternNoStoredFieldDeclaresAgainstPostgreSQL19AParamete
 											.once({
 												params: {
 													rows: Arr.map(rows, (b, n) => ({ slug: b.slug, code: b.code, n }))
-												},
-												facts: {}
+												}
 											})
 											.pipe(listedRows, Effect.result)
 									: yield* db.workload.tagged
@@ -116,8 +115,7 @@ export const aParametersPatternNoStoredFieldDeclaresAgainstPostgreSQL19AParamete
 												params: {
 													slug: Arr.headNonEmpty(nonEmpty(rows, "a bound row")).slug,
 													code: Arr.headNonEmpty(nonEmpty(rows, "a bound row")).code
-												},
-												facts: {}
+												}
 											})
 											.pipe(listedRows, Effect.result)
 								if (!inside) {

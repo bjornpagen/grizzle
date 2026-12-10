@@ -149,7 +149,7 @@ export const refusals = [
 	"an attachment on an arm of a union whose heading several arms share",
 	"an immutable owner's family is fixed when its owner is inserted: declare the owner mutable to change it",
 	"an immutable owner's family takes an append only beside an insert of its owner in the same stratum: insert the owner with it, or declare it mutable",
-	"an input holds its params and facts, and a paged member's window, alone",
+	"an input holds its params, a ChangeSet's facts and a paged member's window, alone",
 	"an unsealed unit states no law: the seal is a sealed unit's, law(entry, unit.sealed(name, heading, borrows))",
 	"an instant is the database's clock's alone: no parameter, literal, constant, cast, domain or range is of its type",
 	"an integer for each end of r.series: an int2, int4, int8 or exact integer term, parameter or typed constant",

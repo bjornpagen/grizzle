@@ -204,13 +204,12 @@ export const entryFields = (
 /** The domain a head literal reads as: PostgreSQL types an untyped literal as text. */
 const literalDomain: FieldDomain = textDomain("^.*$", "su")
 
-/** A call's input of no parameters and no facts: every read a session's action draws takes none. */
-const noInput = { params: {}, facts: {} } as const
+/** A read's input of no parameters: every read a session's action draws takes none. */
+const noInput = { params: {} } as const
 
-/** A paged read's window: no parameters, no facts, `size` rows from `anchor`. */
+/** A paged read's window: no parameters, `size` rows from `anchor`. */
 const windowInput = (anchor: Anchor, size: number) => ({
 	params: {},
-	facts: {},
 	window: { anchor, size }
 })
 

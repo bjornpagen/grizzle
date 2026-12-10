@@ -210,7 +210,7 @@ export const runVisits = (taken: SubstrateCase<Generated>, visits: Visits, c: Ca
 							return
 						}
 						case "read":
-							yield* db.workload.read.once({ params: { id: i + 1 }, facts: {} })
+							yield* db.workload.read.once({ params: { id: i + 1 } })
 							return
 					}
 				}),
@@ -499,9 +499,8 @@ export const runReap = (
 								(outcome) => outcome._tag
 							)
 						case "read":
-							return yield* Effect.map(
-								db.workload.read.once({ params: { id: 1 }, facts: {} }),
-								(rows) => String([...rows].length)
+							return yield* Effect.map(db.workload.read.once({ params: { id: 1 } }), (rows) =>
+								String([...rows].length)
 							)
 					}
 				}).pipe(Effect.provideService(Clock.Clock, clock)),

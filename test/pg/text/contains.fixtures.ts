@@ -293,8 +293,8 @@ export const searchCaseRun =
 				assert.equal(written._tag, "accepted", "the staff are written")
 				for (const term of k.terms) {
 					const shown = Formatter.format({ names: k.names, term })
-					const search = yield* listedRows(db.workload.search.once({ params: { term }, facts: {} }))
-					const exact = yield* listedRows(db.workload.exact.once({ params: { term }, facts: {} }))
+					const search = yield* listedRows(db.workload.search.once({ params: { term } }))
+					const exact = yield* listedRows(db.workload.exact.once({ params: { term } }))
 					const folded = foundBy(k.names, term, asciiFolded)
 					const asWritten = foundBy(k.names, term, (text) => text)
 					assertThat(

@@ -136,7 +136,7 @@ const cellLines = (cell: ClientInputCell, at: number): ReadonlyArray<string> => 
 						`export const S${at} = schema("S${at}", [Kind, Arm, R${at}], [])`,
 						`export const p${at} = query(S${at}).rule((r) => { const { id } = v(R${at}, "r"); return r.match(R${at}, { id }).find({ id, x: param("x", F${at}) }) })`
 					],
-					`{ params: { x: ${value} }, facts: {} }`
+					`{ params: { x: ${value} } }`
 				]
 			case "a variant's arm":
 				return [
@@ -147,7 +147,7 @@ const cellLines = (cell: ClientInputCell, at: number): ReadonlyArray<string> => 
 						`export const S${at} = schema("S${at}", [Kind, Arm, V${at}, R${at}], [])`,
 						`export const p${at} = query(S${at}).rule((r) => { const { id } = v(R${at}, "r"); return r.match(R${at}, { id }).find({ id, w: param("w", V${at}) }) })`
 					],
-					`{ params: { w: { tag: "a", x: ${value} } }, facts: {} }`
+					`{ params: { w: { tag: "a", x: ${value} } } }`
 				]
 			case "a fact":
 				return [
@@ -166,7 +166,7 @@ const cellLines = (cell: ClientInputCell, at: number): ReadonlyArray<string> => 
 						`export const p${at} = relation("K${at}", { value: F${at}, n: int4 }, ["value"])`,
 						`export const S${at} = schema("S${at}", [Kind, Arm, p${at}], [])`
 					],
-					`{ params: { value: ${value} }, facts: {} }`
+					`{ params: { value: ${value} } }`
 				]
 		}
 	})()

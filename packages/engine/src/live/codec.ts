@@ -40,7 +40,7 @@ import {
 	wireTag
 } from "#compiler/live/events.ts"
 import { type KeyFields, RowKey } from "#compiler/live/key.ts"
-import type { Input, NoFacts, WindowInput } from "#compiler/live/program.ts"
+import type { Input, ReadInput, WindowInput } from "#compiler/live/program.ts"
 import type {
 	MemberWire,
 	RoleWitness,
@@ -209,18 +209,16 @@ export const decodeKey = (key: ReadonlyArray<WireKeyColumn<WireScalar>>, json: W
 	)
 
 /**
- * A caller's parsed input, the in-process input itself (live/program.ts Input, WindowInput): a call's parameters and
- * facts, or a page's parameters, no facts and window, so a served handle takes it as it is.
+ * A caller's parsed input, the in-process input itself (live/program.ts Input, ReadInput, WindowInput): a ChangeSet's
+ * parameters and facts, a read's parameters, or a page's parameters and window, so a served handle takes it as it is.
  */
 export type ParsedInput =
 	| Input<
 			Readonly<Record<string, unknown>>,
 			Readonly<Record<string, Readonly<Record<string, ReadonlyArray<unknown>>>>>
 	  >
+	| ReadInput<Readonly<Record<string, unknown>>>
 	| WindowInput<Readonly<Record<string, unknown>>>
-
-/** The facts of a page's input: none. */
-const noFacts: NoFacts = Object.freeze({})
 
 type Read<A> = Result.Result<A, WireFault>
 
@@ -232,13 +230,13 @@ type WalkedAnchor<K> =
 	| { readonly kind: "after" | "before"; readonly key: K }
 	| { readonly kind: "at"; readonly position: number }
 
-/** A caller's input as a walk builds it (`walkInput`): a call's parameters and facts, or a page's parameters, no facts
- * and window. */
-type WalkedInput<P, F, K, N> =
+/** A caller's input as a walk builds it (`walkInput`): a ChangeSet's parameters and facts, a read's parameters, or a
+ * page's parameters and window. */
+type WalkedInput<P, F, K> =
 	| { readonly params: P; readonly facts: F }
+	| { readonly params: P }
 	| {
 			readonly params: P
-			readonly facts: N
 			readonly window: { readonly anchor: WalkedAnchor<K>; readonly size: number }
 	  }
 
@@ -257,9 +255,9 @@ type WalkedInput<P, F, K, N> =
  *   the caller's own values are read, any iterable's;
  * - `column`: a value of a scalar or head literals' column;
  * - `built`, `params`, `facts`, `key`: a fact, the parameters, the facts by op and relation and a key, built from their
- *   parts, and `noFacts` a page's facts, none.
+ *   parts.
  */
-interface InputDoor<V, P, F, K, N> {
+interface InputDoor<V, P, F, K> {
 	readonly record: (
 		value: unknown,
 		names: ReadonlyArray<string>,
@@ -283,22 +281,21 @@ interface InputDoor<V, P, F, K, N> {
 		entries: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, ReadonlyArray<V>]>]>
 	) => F
 	readonly key: (values: ReadonlyArray<V>) => K
-	readonly noFacts: N
 }
 
 /**
- * A caller's input walked through `door` in the program's input shape (live/shape.ts WireInput): `{ params, facts }`, or
- * a page's `{ params, facts: {}, window }`, every record holding exactly its members; each parameter a scalar's value or
+ * A caller's input walked through `door` in the program's input shape (live/shape.ts WireInput): a ChangeSet's
+ * `{ params, facts }`, a read's `{ params }`, or a page's `{ params, window }`, every record holding exactly its members; each parameter a scalar's value or
  * a relation's facts; the facts under each op of the ChangeSet's array members and under each of its relations, each a
  * fact of its levels' first, and under each family's count field its members' facts, each of the member level, to any
  * depth; a window its anchor and its size, a positive safe integer, a keyed anchor's key its key columns' values in key
  * order, a positioned anchor's position a safe integer of at least 0. A refusal names its fault and its path.
  */
-const walkInput = <V, P, F, K, N>(
-	door: InputDoor<V, P, F, K, N>,
+const walkInput = <V, P, F, K>(
+	door: InputDoor<V, P, F, K>,
 	input: WireInput<WireScalar>,
 	value: unknown
-): Read<WalkedInput<P, F, K, N>> => {
+): Read<WalkedInput<P, F, K>> => {
 	const column = (field: WireField<WireScalar>, given: unknown, at: Path): Read<V> => {
 		if (field.kind !== "scalar" && field.kind !== "constant") {
 			defect("an input field of a scalar")
@@ -472,27 +469,30 @@ const walkInput = <V, P, F, K, N>(
 					: refused("range", [...at, "size"])
 			})
 		)
-	if (input.kind === "call") {
-		return Result.flatMap(door.record(value, ["params", "facts"], []), (body) =>
-			Result.flatMap(params(body["params"], ["params"]), (p) =>
-				Result.map(facts(input.facts, body["facts"], ["facts"]), (f): WalkedInput<P, F, K, N> => ({
-					params: p,
-					facts: f
-				}))
+	switch (input.kind) {
+		case "call":
+			return Result.flatMap(door.record(value, ["params", "facts"], []), (body) =>
+				Result.flatMap(params(body["params"], ["params"]), (p) =>
+					Result.map(facts(input.facts, body["facts"], ["facts"]), (f): WalkedInput<P, F, K> => ({
+						params: p,
+						facts: f
+					}))
+				)
 			)
-		)
+		case "read":
+			return Result.flatMap(door.record(value, ["params"], []), (body) =>
+				Result.map(params(body["params"], ["params"]), (p): WalkedInput<P, F, K> => ({ params: p }))
+			)
+		case "window":
+			return Result.flatMap(door.record(value, ["params", "window"], []), (body) =>
+				Result.flatMap(params(body["params"], ["params"]), (p) =>
+					Result.map(window(input.key, body["window"], ["window"]), (w): WalkedInput<P, F, K> => ({
+						params: p,
+						window: w
+					}))
+				)
+			)
 	}
-	return Result.flatMap(door.record(value, ["params", "facts", "window"], []), (body) =>
-		Result.flatMap(params(body["params"], ["params"]), (p) =>
-			Result.flatMap(door.record(body["facts"], [], ["facts"]), () =>
-				Result.map(window(input.key, body["window"], ["window"]), (w): WalkedInput<P, F, K, N> => ({
-					params: p,
-					facts: door.noFacts,
-					window: w
-				}))
-			)
-		)
-	)
 }
 
 /** A caller's record holding exactly the members `names`. */
@@ -524,8 +524,7 @@ const jsonDoor: InputDoor<
 	unknown,
 	Readonly<Record<string, unknown>>,
 	Readonly<Record<string, Readonly<Record<string, ReadonlyArray<unknown>>>>>,
-	RowKey,
-	NoFacts
+	RowKey
 > = {
 	record: jsonRecord,
 	fact: (json, level, at) => {
@@ -557,13 +556,12 @@ const jsonDoor: InputDoor<
 	params: frozenRecord,
 	facts: (entries) =>
 		frozenRecord(entries.map(([op, byRelation]) => [op, frozenRecord(byRelation)] as const)),
-	key: RowKey,
-	noFacts
+	key: RowKey
 }
 
 /**
- * A caller's input, parsed exactly (live/wire.ts parse, `walkInput` over `jsonDoor`): `{ params, facts }`, or a page's
- * `{ params, facts: {}, window }`, every record holding exactly its members. A refusal names its fault and its path in
+ * A caller's input, parsed exactly (live/wire.ts parse, `walkInput` over `jsonDoor`): a ChangeSet's `{ params, facts }`,
+ * a read's `{ params }`, or a page's `{ params, window }`, every record holding exactly its members. A refusal names its fault and its path in
  * the body.
  */
 export const parseInput = (input: WireInput<WireScalar>, json: unknown): Read<ParsedInput> =>
@@ -611,7 +609,7 @@ const givenRecord = (
  * of a scalar its JSON (live/wire.ts encodeGiven, which reads a variant's members and a set's handles), and every value
  * whose reading throws refused `json`.
  */
-const hostDoor: InputDoor<WireJson, WireJson, WireJson, WireJson, WireJson> = {
+const hostDoor: InputDoor<WireJson, WireJson, WireJson, WireJson> = {
 	record: givenRecord,
 	fact: (value, level, at) => {
 		const counts = level.families.map((family) => family.count)
@@ -654,8 +652,7 @@ const hostDoor: InputDoor<WireJson, WireJson, WireJson, WireJson, WireJson> = {
 		Object.fromEntries(
 			entries.map(([op, byRelation]) => [op, Object.fromEntries(byRelation)] as const)
 		),
-	key: (values) => values,
-	noFacts: {}
+	key: (values) => values
 }
 
 /**

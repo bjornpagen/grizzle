@@ -35,14 +35,16 @@ import type { AnyClosed, AnyRelation } from "#compiler/types/schema/relation.ts"
 import type { CandidateKey, KeyValues } from "#compiler/types/schema/statements.ts"
 
 /**
- * The facts of a call of a program that holds no array member, every read among them: the record of no op,
- * which names no key, and which the runtime reads as a record with no own key (adapter db/input.ts noFacts).
+ * A read's input: exactly the parameters its program takes, `{}` where none; a paged read's adds its window
+ * (WindowInput). A read takes no facts: only a ChangeSet's input holds them (Input).
  */
-export type NoFacts = FactsBy<unknown>
+export interface ReadInput<P> {
+	readonly params: P
+}
 
 /**
- * A call's input: exactly the parameters and facts its program takes, both always present, `{}` where none; a paged
- * program's adds its window (WindowInput).
+ * A ChangeSet's input: exactly the parameters and facts its program takes, both always present, `{}` where none, its
+ * facts under every op and relation of its array members (FactsBy).
  */
 export interface Input<P, F> {
 	readonly params: P
@@ -136,8 +138,8 @@ export type OutcomeOf<X> = X extends unknown
 	? WriteOutcome<RecordsOf<X>, StoredWritesOf<ProgramOf<X>>>
 	: never
 
-/** A paged program's input: its ordered query's params, no facts, and the window it reads. */
-export interface WindowInput<P> extends Input<P, NoFacts> {
+/** A paged program's input: its ordered query's params and the window it reads. */
+export interface WindowInput<P> extends ReadInput<P> {
 	readonly window: Window
 }
 
@@ -166,15 +168,16 @@ type ParamsOfProgram<X> = 0 extends 1 & X
 /**
  * The facts of the slots A (ArraysOf), a total record over the ChangeSet's array members: under each op of its slots a
  * record of an array of rows under each relation of that op's slots, an empty array where the call states no facts of
- * that member; for A of none, the record of no op (NoFacts), a record naming no key.
+ * that member; for A of none, the record of no op, `{}`.
  */
 type FactsBy<A> = object & {
 	readonly [Op in keyof A]: { readonly [N in keyof A[Op]]: ReadonlyArray<FactsRow<A[Op][N]>> }
 }
 
 /**
- * A served program's input: a key member's key values; a paged member's params and window; any other's params and
- * facts (ParamsTakenBy, ArraysTakenBy), a read's facts none; an answered member's its read's.
+ * A served program's input: a key member's key values; a paged member's params and window; a ChangeSet's, a clocked
+ * one's among them, params and facts (ParamsTakenBy, ArraysTakenBy); any other read's params; an answered member's its
+ * read's.
  */
 export type InputOf<X> = InputOfProgram<ReadOf<X>>
 
@@ -183,8 +186,10 @@ type InputOfProgram<X> =
 	X extends Paged<unknown>
 		? WindowInput<ParamArg<ParamsOfProgram<X>>>
 		: X extends KeyTarget
-			? Input<KeyValues<X> & { readonly [K in keyof KeyValues<X>]: ParamValue }, NoFacts>
-			: Input<ParamArg<ParamsOfProgram<X>>, FactsBy<ArraysTakenBy<X>>>
+			? ReadInput<KeyValues<X> & { readonly [K in keyof KeyValues<X>]: ParamValue }>
+			: ShapeOfProgram<X> extends "write"
+				? Input<ParamArg<ParamsOfProgram<X>>, FactsBy<ArraysTakenBy<X>>>
+				: ReadInput<ParamArg<ParamsOfProgram<X>>>
 
 /** The parameters an input holds. */
 type ParamsIn<I> = I extends { readonly params: infer P } ? P : unknown
@@ -361,11 +366,14 @@ type InputOfRead<X> = X extends unknown
 		? "paged" extends keyof X
 			? WindowFrom<ParamArg<ParamsOfRead<X>>>
 			: "kind" extends keyof X
-				? InputFrom<KeyValues<X> & { readonly [K in keyof KeyValues<X>]: ParamValue }, NoFacts>
-				: InputFrom<ParamArg<ParamsOfRead<X>>, FactsBy<ArraysByKey<ProgramByKey<X>>>>
+				? ReadFrom<KeyValues<X> & { readonly [K in keyof KeyValues<X>]: ParamValue }>
+				: "write" extends ShapeOfRead<X>
+					? InputFrom<ParamArg<ParamsOfRead<X>>, FactsBy<ArraysByKey<ProgramByKey<X>>>>
+					: ReadFrom<ParamArg<ParamsOfRead<X>>>
 		: InputOfProgram<X>
 	: never
 type InputFrom<P, F> = Input<P, F>
+type ReadFrom<P> = ReadInput<P>
 type WindowFrom<P> = WindowInput<P>
 
 /** Whether a served program X reads by a key (KeyTarget), by its keys. */
@@ -391,11 +399,11 @@ type KeyReads<X> = X extends unknown ? ("kind" extends keyof ReadByKey<X> ? true
  * - its members In's exactly, the runtime reading a record of exactly those (adapter db/input.ts);
  * - its params In's, naming no other parameter (OnlyParams, adapter reader/params.ts readParams), but a key member's,
  *   read by the key's fields alone, so a whole fact of its relation names its key;
- * - its facts those of A's slots (FactsCheck, runtime/write/members.ts memberFactsOf, and the record of no op for a
- *   program that holds none, adapter db/input.ts noFacts): under every op of its slots and no other, an array under
- *   every relation of that op's slots and no other, an empty one where the call states none, each checked as insert,
- *   delete and put check their own, so no fact holds a field beyond its row and no two literal facts share a key with
- *   different values;
+ * - a ChangeSet's facts those of A's slots (FactsCheck, runtime/write/members.ts memberFactsOf, and the record of no
+ *   op for a program that holds none, adapter db/input.ts noFacts): under every op of its slots and no other, an array
+ *   under every relation of that op's slots and no other, an empty one where the call states none, each checked as
+ *   insert, delete and put check their own, so no fact holds a field beyond its row and no two literal facts share a
+ *   key with different values; a read holds no facts;
  * - a paged member's window a Window.
  */
 export type InputCheckOf<I, In, A, Ps, Key extends boolean> = OnlyInputMembersOf<I, In> & {
@@ -438,55 +446,71 @@ export type ClientArrays<A> = {
 }
 
 /**
- * Whether a program of input In takes no input: a call of no parameter (NoParamsArg, whose keys are every text) and of
- * no facts (NoFacts, which names no op), and no window. Its typed calls take no argument (CallArgs), as the runtime
- * reads its wire (live/codec.ts calledInput).
+ * Whether a program of input In takes no input: no parameter (NoParamsArg, whose keys are every text), no facts (a
+ * read's input holds none, a ChangeSet's names no op) and no window. Its typed calls take no argument (CallArgs), as
+ * the runtime reads its wire (calledInput).
  */
 export type NoInput<In> = "window" extends keyof In
 	? false
-	: In extends { readonly params: infer P; readonly facts: infer F }
+	: In extends { readonly params: infer P }
 		? string extends keyof P
-			? [keyof F] extends [never]
-				? true
-				: false
+			? In extends { readonly facts: infer F }
+				? [keyof F] extends [never]
+					? true
+					: false
+				: true
 			: false
 		: false
 
 /**
  * The arguments of a typed call of a program of input In (a Db handle's and a typed client's): none where it takes no
- * input (NoInput), so `{ params: {}, facts: {} }` is no argument of such a call; else its one input I, inferred apart
- * from the program and checked after as `Check`.
+ * input (NoInput), so `{ params: {} }` is no argument of such a call; else its one input I, inferred apart from the
+ * program and checked after as `Check`.
  */
 export type CallArgs<I, In, Check> = NoInput<In> extends true ? [] : [input: I & NoInfer<Check>]
 
-/** The input of a program that takes none (NoInput), which its typed calls are called without. */
-const noInput: Input<NoParamsArg, NoFacts> = Object.freeze({
+/** The input of a read that takes none (NoInput), which its typed calls are called without. */
+const noReadInput: ReadInput<NoParamsArg> = Object.freeze({ params: Object.freeze({}) })
+
+/** The input of a ChangeSet that takes none (NoInput), which its typed calls are called without. */
+const noChangeInput: Input<NoParamsArg, FactsBy<unknown>> = Object.freeze({
 	params: Object.freeze({}),
 	facts: Object.freeze({})
 })
 
+/** A call of no argument stands for `none`, the input of a program that takes none; any other, for the list of them. */
+const noArgument = (given: ReadonlyArray<unknown>, none: unknown): unknown =>
+	given.length === 0 ? none : given
+
+/** A call of one argument stands for it; any other, for the list of them. */
+const oneArgument = (given: ReadonlyArray<unknown>): unknown =>
+	given.length === 1 ? given[0] : given
+
 /**
  * The input a typed call, its arguments `given`, stands for, by its program's input shape `input` (CallArgs): a
- * program that takes no input, a call of no parameters and no facts, is called with no argument and stands for the
- * input of none, `{ params: {}, facts: {} }`; any other is called with its one input. The arguments of any other count
- * are the list of them, which every reader of an input refuses as no record of its members, so one reader judges every
- * call's input. The wire and the untyped doors that take a call's body read the input itself.
+ * program that takes no input, a read of no parameters or a ChangeSet of no parameters and no facts, is called with no
+ * argument and stands for the input of none, `{ params: {} }` or `{ params: {}, facts: {} }`; any other, a page's
+ * always, is called with its one input. The arguments of any other count are the list of them, which every reader of an
+ * input refuses as no record of its members, so one reader judges every call's input. The wire and the untyped doors
+ * that take a call's body read the input itself.
  */
 export const calledInput = <L>(input: WireInput<L>, given: ReadonlyArray<unknown>): unknown => {
-	if (takesNoInput(input)) {
-		return given.length === 0 ? noInput : given
+	switch (input.kind) {
+		case "read":
+			return input.params.length === 0 ? noArgument(given, noReadInput) : oneArgument(given)
+		case "call":
+			return input.params.length === 0 && input.facts.length === 0
+				? noArgument(given, noChangeInput)
+				: oneArgument(given)
+		case "window":
+			return oneArgument(given)
 	}
-	return given.length === 1 ? given[0] : given
 }
-
-/** Whether a program of input shape `input` takes no input (NoInput): a call of no parameters and no facts. */
-const takesNoInput = <L>(input: WireInput<L>): boolean =>
-	input.kind === "call" && input.params.length === 0 && input.facts.length === 0
 
 /** An input I holds the members of its program's input In alone (OnlyInputMembers). */
 type OnlyInputMembersOf<I, In> = [Exclude<keyof I, keyof In>] extends [never]
 	? unknown
-	: Refusal<"an input holds its params and facts, and a paged member's window, alone">
+	: Refusal<"an input holds its params, a ChangeSet's facts and a paged member's window, alone">
 
 /** ValueOf by the program's keys: each shape's value, read only for the shape X's answer has (ServedShape). */
 export type ServedValue<X> = ServedValueOf<X, ServedShape<X>>

@@ -580,7 +580,7 @@ export const renamesCase = (p: Plan, c: Case<RenameFeature>) =>
 					Rec.fromEntries(Arr.map(p.relations, (r, i) => [`read${i}`, readOf(next, r, i)] as const))
 				)
 				return yield* Effect.forEach(p.relations, (_, i) =>
-					readOnce(member(served, `read${i}`))({ params: {}, facts: {} })
+					readOnce(member(served, `read${i}`))({ params: {} })
 				)
 			})
 		).pipe(Effect.scoped, Effect.orDie)

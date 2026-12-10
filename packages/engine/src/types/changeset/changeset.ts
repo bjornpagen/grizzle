@@ -1,6 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
-import type { Stream } from "effect"
 import type { RowDecoder } from "#compiler/core/decoder.ts"
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import type { Built, Delivering, delta, Phantom, phantom } from "#compiler/core/phantom.ts"
@@ -42,6 +41,7 @@ import type {
 	ParamsOfTerm,
 	PhantomOf,
 	Refusal,
+	RelationParamType,
 	Simplify,
 	SqlOfCarrier,
 	Source,
@@ -997,7 +997,7 @@ type BindArgOf<P, Arg> = [keyof P] extends [never]
 	: object & {
 			readonly [K in keyof Arg & keyof P]:
 				| (ArgumentOf<P[K]> & ParamValue)
-				| Source<P[K] extends ReadonlyArray<infer Row> | Stream.Stream<infer Row> ? Row : unknown>
+				| Source<P[K] extends RelationParamType<infer Row> ? Row : unknown>
 		}
 
 /**
@@ -1010,7 +1010,7 @@ type BindArgOf<P, Arg> = [keyof P] extends [never]
 type BoundRows<A, P, S> = {
 	readonly [K in keyof A]: K extends keyof P
 		? A[K] extends Phantom<{ readonly schema: unknown }>
-			? P[K] extends ReadonlyArray<infer Row> | Stream.Stream<infer Row>
+			? P[K] extends RelationParamType<infer Row>
 				? QueryRows<A[K], Row, S> &
 						AgreeingParams<Omit<P, keyof A>, ParamsOf<A[K]>> &
 						UnboundBySameBind<A, ParamsOf<A[K]>>

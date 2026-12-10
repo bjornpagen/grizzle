@@ -573,13 +573,14 @@ reads (1,073,741,822 bytes), with its length and the limit. Its text sizes it, n
 **`EncodingFailure`**'s reason is its codec's fault word, never the value, the word of the exact parse that refused it:
 `numericScale` for a `Numeric` past its field's scale and `float4Inexact` for a `number` no binary32 value is among them;
 its `place` is the `Slot` the value fills, by `name`, or a whole `Fact`. **`CallInputRefused`**'s `fault`, by its `kind`, names what
-of a call's input it refuses: `envelope`, no record of exactly `params` and `facts` (and a paged member's `window`);
+of a call's input it refuses: `envelope`, no record of exactly `params`, a ChangeSet's `facts` and a paged member's `window`;
 `params`, params that are no record; `undeclared`, with `program` and `parameter`, a key of the params that names none of the member's
 parameters, `assignByGradeBypassingGate declares no parameter titles`, so a parameter misspelled, or one another
-member takes, is refused as itself and never binds nothing; `facts`, facts given to a member that takes none;
-`window`, a paged member's window that is no record of exactly an anchor and a size; `size`, a window's size that is
-no safe integer of at least 1; `anchor`, an anchor that is no start, end, or after or before with one key value per
-column of the page's order, each its column's.
+member takes, is refused as itself and never binds nothing; `unstated`, with `program` and `parameter`, a relation
+parameter the params leave out, which every call states, `[]` for none; `facts`, facts given to a ChangeSet that holds
+no array member, any but `{}`; `window`, a paged member's window that is no record of exactly an anchor and a size;
+`size`, a window's size that is no safe integer of at least 1; `anchor`, an anchor that is no start, end, or after or
+before with one key value per column of the page's order, each its column's.
 
 </details>
 

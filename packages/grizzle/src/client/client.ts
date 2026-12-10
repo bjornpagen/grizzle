@@ -68,8 +68,8 @@ export interface Watched<X> {
 }
 
 /**
- * A served program X's operations over HTTP, each call one POST of its input (`{ params, facts }`, and a paged
- * program's window) answered by one event stream. Each fails with the server's CallError; with a cut of the exchange,
+ * A served program X's operations over HTTP, each call one POST of its input (a ChangeSet's `{ params, facts }`, a
+ * read's `{ params }`, a paged read's `{ params, window }`) answered by one event stream. Each fails with the server's CallError; with a cut of the exchange,
  * `transport` for a read, which changed nothing, and `commitUnknown` for a write before its outcome; or with the
  * token's own error E. Neither retries: a CallError's `retry` says whether the same call is safe to run again, and the
  * caller decides.

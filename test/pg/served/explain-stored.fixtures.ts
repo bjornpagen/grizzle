@@ -97,7 +97,7 @@ export const readers = [
 ] as const
 
 /** The call each explain plans: document `doc`. */
-export const input = { params: { doc }, facts: {} } as const
+export const input = { params: { doc } } as const
 
 /** Document 1's `n` places and document 2's one, each place's value ten times it, each under 100. */
 export const factsOf = (n: number) => ({

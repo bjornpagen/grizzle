@@ -252,8 +252,7 @@ const observed = (
 		for (const read of reads) {
 			const executed = yield* executedBy(
 				readOnce(memberCalls(ctx, member(loaded, read.program)))({
-					params: read.params,
-					facts: {}
+					params: read.params
 				}).pipe(bounded)
 			)
 			const loadedRead = member(loaded, read.program)

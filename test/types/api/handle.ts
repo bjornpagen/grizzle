@@ -90,6 +90,18 @@ const argumentsOf: { readonly [K in Kind]: 0 | 1 } = {
 
 type Kind = (typeof kinds)[number]
 
+/** Whether each kind's input holds facts: a ChangeSet's alone, a read taking none. */
+const takesFacts: { readonly [K in Kind]: boolean } = {
+	query: false,
+	paged: false,
+	key: false,
+	answered: false,
+	answeredPaged: false,
+	answeredKey: false,
+	change: true,
+	facts: true
+}
+
 /** Each kind's two programs over Root, of distinct types: the first over Item, the second over Note. */
 const programsOf: { readonly [K in Kind]: readonly [string, string] } = {
 	query: [
@@ -298,6 +310,18 @@ const handleHeader: ReadonlyArray<string> = [
 	"/** A served read's row and a served write's outcome, by their public names, are what its once answers. */",
 	"export type rowOf = Expect<Equals<Effect.Success<ReturnType<typeof atLevel.workload.query0.once>>, KeyedList<RowOf<typeof query0>>>>",
 	"export type outcomeOf = Expect<Equals<Effect.Success<ReturnType<typeof atLevel.workload.change0.once>>, OutcomeOf<typeof change0>>>",
+	"/** A read's input holds no facts, a ChangeSet's holds them (live/program.ts ReadInput, Input). */",
+	...Arr.map(
+		kinds,
+		(kind) =>
+			`export type facts_${kind} = Expect<Equals<"facts" extends keyof InputOf<typeof ${memberOf(kind, 0)}> ? true : false, ${takesFacts[kind]}>>`
+	),
+	"/** A relation parameter is a required key of a call's params: a call states its facts, [] for none. */",
+	'export type relationStated = Expect<Equals<{} extends InputOf<typeof change0>["params"] ? true : false, false>>',
+	"/** A name used as a scalar and a relation parameter, or as a relation parameter at two headings, takes no argument. */",
+	'export type scalarAndRelation = Expect<Equals<ParamArg<{ readonly x: ParamType<string, "text"> & RelationParamType<{ readonly id: string }> }>["x"], never>>',
+	'export type twoHeadings = Expect<Equals<ParamArg<{ readonly x: RelationParamType<{ readonly id: string }> & RelationParamType<{ readonly n: number }> }>["x"], never>>',
+	'export type oneHeading = Expect<Equals<ReadonlyArray<{ readonly id: string }> extends ParamArg<{ readonly x: RelationParamType<{ readonly id: string }> }>["x"] ? true : false, true>>',
 	"/** A read's value holds its entry at a key, held or unheld, and its ends, by their public names: no member of it is ever undefined. */",
 	'export type entryAt = Expect<Equals<ReturnType<KeyedList<RowOf<typeof query0>>["at"]>, EntryAt<RowOf<typeof query0>>>>',
 	'export type ends = Expect<Equals<KeyedList<RowOf<typeof query0>>["ends"], Ends<RowOf<typeof query0>>>>',

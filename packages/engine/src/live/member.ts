@@ -690,7 +690,7 @@ export const memberShape = (
 				Result.map(keyOf(binding, record, read.key.fields), (key): MemberShape<ServedLeaf> => ({
 					shape: readShapeOf(read),
 					fields: read.key.fields,
-					input: { kind: "call", params: paramsOf(read.params, schema), facts: [] },
+					input: { kind: "read", params: paramsOf(read.params, schema) },
 					record,
 					key
 				}))

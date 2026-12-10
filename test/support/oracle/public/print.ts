@@ -240,7 +240,7 @@ const storedFact = (f: StoredFact): string => `(${Arr.join(Arr.map(f, stored), "
 
 const read = (r: ProgramRead, i: number): string => {
 	if (r.kind === "handle") {
-		return `read ${i}: key(roster).once({ params: { id: ${r.handle} }, facts: {} })`
+		return `read ${i}: key(roster).once({ params: { id: ${r.handle} } })`
 	}
 	if (r.kind === "key") {
 		return `read ${i}: key(${
@@ -253,7 +253,7 @@ const read = (r: ProgramRead, i: number): string => {
 		}).once({ params: { ${Arr.join(
 			Arr.map(r.key, (f, k) => `${f.name}: ${printValue(r.values[k])}`),
 			", "
-		)} }, facts: {} })`
+		)} } })`
 	}
 	if (r.kind === "mixed") {
 		return Arr.join(

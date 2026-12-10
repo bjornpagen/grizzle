@@ -22,12 +22,12 @@
  *
  * - `picked` inserts into Pick each stored item with the scalar parameter `p` as its code;
  * - `listed` inserts into Pick the one fact of the relation parameter `named`, the second stored item with its code;
- * - `guarded` inserts into Pick each item of the relation parameter `named` with `p` as its code, and every case leaves
- *   `named` out, which holds no facts (adapter/reader/params.ts readParams), so the one statement that reads `p` is left
+ * - `guarded` inserts into Pick each item of the relation parameter `named` with `p` as its code, and every case states
+ *   `named` empty, holding no facts (adapter/reader/params.ts readParams), so the one statement that reads `p` is left
  *   out (runtime/write/steps.ts needs), and where `fresh` is none too, no statement is sent for the write's facts;
  * - `stamped` inserts the tag `stampId` with `p` as its code, a statement sent in every call, second in its flight, so
  *   `p` rides the first stratum's statement too;
- * - `flagged` inserts each tag of `named` with `p` as its code, `named` left out as `guarded` leaves it, so no statement
+ * - `flagged` inserts each tag of `named` with `p` as its code, `named` empty as `guarded` states it, so no statement
  *   is sent wherever `p` is exposed, and the first stratum's is sent besides to admit it.
  *
  * A fourth, `scanned`, is a ChangeSet of reads alone: it reads back the stored items whose code is `p` under the
@@ -189,7 +189,7 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 													})
 												: k.write === "guarded"
 													? db.workload.guarded.once({
-															params: { fresh: freshOf(k.first), p: k.code },
+															params: { fresh: freshOf(k.first), named: [], p: k.code },
 															facts: {}
 														})
 													: k.write === "stamped"
@@ -198,7 +198,7 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 																facts: {}
 															})
 														: db.workload.flagged.once({
-																params: { fresh: freshOf(k.first), p: k.code },
+																params: { fresh: freshOf(k.first), named: [], p: k.code },
 																facts: {}
 															})
 								).pipe(writeAnswerOf, Effect.result)
@@ -362,13 +362,6 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 					'\tsubject.kind === "query" || (subject.kind === "readBack" && subject.admission === "own")',
 				replacement: '\tsubject.kind === "query"',
 				why: "A ChangeSet of reads alone admits no parameter its read-back leaves unread, its flight holding no statement of its own to carry its write's admission: scanned's code outside Code under the constant false is answered unchanged, reading no item back."
-			},
-			{
-				file: "packages/grizzle/src/adapter/reader/params.ts",
-				original: '\t\t\t\t\t\tvalue === undefined && decl.kind === "relation" ? noFacts : value\n',
-				replacement:
-					'\t\t\t\t\t\tvalue === undefined && decl.kind === "relation" ? undefined : value\n',
-				why: "A relation parameter the call's map leaves out reaches the write's binding absent, which refuses it as no facts' shape (runtime/write/bind.ts hostRows): guarded, which leaves `named` out (metis M-PROCTOR's admitOwnEvents leaving its empty sidecars out), fails to encode where it answers."
 			}
 		]
 	})

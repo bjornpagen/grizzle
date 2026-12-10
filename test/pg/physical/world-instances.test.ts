@@ -123,8 +123,7 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 											of: number
 										) =>
 											readOnce(memberCalls(db, member(loaded.members, name)))({
-												params: { doc: of },
-												facts: {}
+												params: { doc: of }
 											}).pipe(
 												Effect.result,
 												Effect.flatMap((answered) =>

@@ -16,6 +16,7 @@ import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Record as Rec, String as Str, Stream } from "effect"
 import { ReadFailure } from "#adapter/errors/execution.ts"
 import { statedFieldName } from "#compiler/core/field-name.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import type { RelationColumn } from "#compiler/lower/conservative/types.ts"
 import { closedId, bool, int4, int8 } from "#compiler/public/fields.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
@@ -402,6 +403,15 @@ const notFacts = (value: NotFacts): Passed => {
 	}
 }
 
+/**
+ * A JavaScript caller's Stream of `facts` with an error channel, which ParamValue refuses: the host step reads it as it
+ * reads every Stream, and refuses its failure.
+ */
+const failingStream = (facts: ReadonlyArray<Fact | null>): ParamValue =>
+	trusted<ParamValue>(
+		Stream.fromIterable(facts).pipe(Stream.concat(Stream.fail("the caller's failure")))
+	)
+
 export const delivered = (c: InputCase, facts: ReadonlyArray<Fact | null>): Passed => {
 	if (c.fault.kind === "no iterable") {
 		return notFacts(c.fault.value)
@@ -414,10 +424,7 @@ export const delivered = (c: InputCase, facts: ReadonlyArray<Fact | null>): Pass
 		case "an iterable read once":
 			return { kind: "untyped", value: facts.values() }
 		case "a Stream that fails":
-			return {
-				kind: "typed",
-				value: Stream.concat(Stream.fromIterable(facts), Stream.fail("the caller's failure"))
-			}
+			return { kind: "typed", value: failingStream(facts) }
 	}
 }
 

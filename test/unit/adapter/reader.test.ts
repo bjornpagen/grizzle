@@ -18,7 +18,7 @@ import { logicValue } from "#compiler/query/build/logic.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import { paramValue, type RuleValue } from "#compiler/query/build/rule.ts"
 import { paramArrayTexts } from "#test/support/arrays.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { failed, succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import {
 	Color,
@@ -295,10 +295,11 @@ type PrototypeNamedFeature = "a relation left out" | "a scalar left out" | "a pa
 
 /**
  * A call's parameters are read off its map by the map's own properties alone, one own entry per declared name: a
- * parameter named like a member of Object.prototype (`constructor`, `toString`) and left out is absent, a relation's
- * no facts and a scalar's undefined, never the prototype's member, and one given is its value.
+ * parameter named like a member of Object.prototype (`constructor`, `toString`) and left out is refused as itself
+ * (`unstated`, the first one left out in declared order), scalar or relation, never read as the prototype's member,
+ * and one given is its value.
  */
-export const aCallsParametersAreReadOffItsMapsOwnPropertiesSoOneNamedLikeAPrototypeMemberAndLeftOutIsAbsent =
+export const aCallsParametersAreReadOffItsMapsOwnPropertiesSoOneNamedLikeAPrototypeMemberAndLeftOutIsRefusedAsItself =
 	property.explore(prototypeNamedGen, {
 		needs: {},
 		situations: [
@@ -324,34 +325,37 @@ export const aCallsParametersAreReadOffItsMapsOwnPropertiesSoOneNamedLikeAProtot
 						d.given ? [[d.name, `given ${at}`] as const] : []
 					)
 				)
-				const read = succeeded(readParams("the case's read", declared, Rec.fromEntries(given)))
+				const result = readParams("the case's read", declared, Rec.fromEntries(given))
+				const leftOut = Arr.findFirst(drawn.declared, (d) => !d.given)
+				if (leftOut._tag === "Some") {
+					const refused = failed(result)
+					assert.deepEqual(
+						refused.fault,
+						{ kind: "unstated", program: "the case's read", parameter: leftOut.value.name },
+						`${leftOut.value.name} left out is refused as itself`
+					)
+					c.note(leftOut.value.relation ? "a relation left out" : "a scalar left out")
+					return
+				}
+				const read = succeeded(result)
 				for (const d of drawn.declared) {
 					assert.ok(Rec.has(read, d.name), `${d.name} has an own entry`)
-					const value = read[d.name]
-					if (d.given) {
-						assert.equal(value, given.get(d.name), `${d.name} is the value given`)
-						c.note("a parameter given")
-					} else if (d.relation) {
-						assert.ok(Arr.isArray(value) && value.length === 0, `${d.name} left out holds no facts`)
-						c.note("a relation left out")
-					} else {
-						assert.equal(value, undefined, `${d.name} left out is absent`)
-						c.note("a scalar left out")
-					}
+					assert.equal(read[d.name], given.get(d.name), `${d.name} is the value given`)
+					c.note("a parameter given")
 				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a call's parameters, its map's own properties by its declared names, a relation left out holding no facts"
+			name: "a call's parameters, its map's own properties by its declared names, one left out refused as unstated"
 		},
 		budget: { floor: 100, steered: 0 },
 		kept: [],
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/reader/params.ts",
-				original: "\tRec.has(record, name) ? record[name] : undefined",
-				replacement: "\trecord[name]",
-				why: "A parameter named like a prototype member and left out reads Object.prototype's member: a relation's facts are a function."
+				original: "(decl) => decl.name !== clockInstantName && !Rec.has(params, decl.name)",
+				replacement: "(decl) => decl.name !== clockInstantName && !(decl.name in params)",
+				why: "A parameter named like a prototype member and left out is found on Object.prototype: it is read as the prototype's member, never refused as left out."
 			}
 		]
 	})

@@ -111,8 +111,7 @@ export const aTextSplitAtItsLastSeparatorIsTheTextAroundJavaScriptsLastIndexOfAn
 										`the texts without a comma, of ${where}`
 									)
 									const param = yield* db.workload.param.once({
-										params: { text: c.text },
-										facts: {}
+										params: { text: c.text }
 									})
 									assert.deepEqual(
 										splitsText(Arr.map(Arr.fromIterable(param), (r) => ({ id: 0, ...r }))),

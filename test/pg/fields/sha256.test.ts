@@ -112,7 +112,7 @@ export const aDigestRoundTripsAKeyOverItHoldsAnyPathAndAParameterOfItFindsItsRow
 							)
 							for (const m of media) {
 								const found = yield* listedRows(
-									db.workload.byDigest.once({ params: { digest: m.digest }, facts: {} })
+									db.workload.byDigest.once({ params: { digest: m.digest } })
 								)
 								assert.deepEqual(
 									Arr.map(found, (row) => row.path),

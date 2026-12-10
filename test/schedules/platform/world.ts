@@ -244,8 +244,7 @@ export const quotedUsageWrite = (priced: P.UsageRecord, tokens: bigint, label: s
 							model: ids.model,
 							now: instants(pricedAt(window)),
 							usage: [{ kind: "input", tokens: P.toTokens(tokens) }]
-						},
-						facts: {}
+						}
 					})
 					.pipe(
 						listedRows,

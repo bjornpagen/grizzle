@@ -186,9 +186,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			const read = (i: Installation, over: string, n: number) =>
 				Effect.flatMap(layerOver(i, over), (l) =>
 					Db.open(served.roles.reader, {}).pipe(
-						Effect.flatMap((db) =>
-							oneOf(db.workload.customer.once({ params: { id: idOf(n) }, facts: {} }))
-						),
+						Effect.flatMap((db) => oneOf(db.workload.customer.once({ params: { id: idOf(n) } }))),
 						Effect.scoped,
 						withLayer(l)
 					)

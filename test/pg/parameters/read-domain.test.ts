@@ -70,14 +70,14 @@ export const aReadsRefusalByADeclaredDomainAgainstPostgreSQL19IsTheDomainsLawWhe
 									CallError
 								> = k.via === "stored"
 									? yield* db.workload.byAmount
-											.once({ params: { amount: toCents(k.value) }, facts: {} })
+											.once({ params: { amount: toCents(k.value) } })
 											.pipe(listedRows, Effect.result)
 									: k.via === "shared"
 										? yield* db.workload.shared
-												.once({ params: { share: toShare(k.value) }, facts: {} })
+												.once({ params: { share: toShare(k.value) } })
 												.pipe(listedRows, Effect.result)
 										: yield* db.workload.rated
-												.once({ params: { ratio: toRatio(k.value) }, facts: {} })
+												.once({ params: { ratio: toRatio(k.value) } })
 												.pipe(listedRows, Effect.result)
 								const rule = domainOf[k.via]
 								if (!inside(k.via, k.value)) {

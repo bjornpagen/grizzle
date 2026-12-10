@@ -66,8 +66,7 @@ export const aFloatsTwoZerosAreOneValueToEveryMergeWhichDeliversPlus0ForEitherAn
 									const projected = yield* db.workload.projected.once()
 									const grouped = yield* db.workload.grouped.once()
 									const parameterGrouped = yield* db.workload.parameterGrouped.once({
-										params: { zs: parameterOf(s) },
-										facts: {}
+										params: { zs: parameterOf(s) }
 									})
 									const keyGrouped = yield* db.workload.keyGrouped.once()
 									const extremes = yield* db.workload.extremes.once()

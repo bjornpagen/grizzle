@@ -10,12 +10,14 @@ export type {
 	Ends,
 	EntryAt,
 	FailureOf,
+	InputOf,
 	KeyedList,
 	MemberHandle,
 	OutcomeOf,
 	RowOf,
 	StatementPlan
 } from "#adapter/public/db.ts"
+export type { ParamArg, ParamType, RelationParamType } from "#compiler/public/query.ts"
 export { ChangeSet } from "#compiler/public/changeset.ts"
 export { int4, int8, uuid } from "#compiler/public/fields.ts"
 export { param, query, v } from "#compiler/public/query.ts"

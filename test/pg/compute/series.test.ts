@@ -48,8 +48,7 @@ export const aSeriesDeliversExactlyTheIntegersFromItsLowEndToItsHighEndNoneWhere
 								const db = yield* Db.open(o.served.login.roles.app, {})
 								const rows = yield* listedRows(
 									db.workload.elements.once({
-										params: { lo: BigInt(lo), hi: BigInt(hi) },
-										facts: {}
+										params: { lo: BigInt(lo), hi: BigInt(hi) }
 									})
 								)
 								const expected = elementsOf(lo, hi)

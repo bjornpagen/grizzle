@@ -180,8 +180,7 @@ export const aChangeMembersPackHoldsEveryUnitOnceInOrderEachCallItsUnitsExactFit
 									yield* fits.run(call.call)
 								}
 								const rows = yield* readOnce(memberCalls(ctx, member(loaded, "stored")))({
-									params: {},
-									facts: {}
+									params: {}
 								})
 								unorderedEqual(
 									plainRows(rows),

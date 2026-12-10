@@ -219,8 +219,9 @@ export type InputBound =
 
 /**
  * Which part of a call's input is no shape of its own, at the boundary that reads it, before any SQL: `envelope`, no
- * record of exactly `params` and `facts` (and `window`, a paged member's), or one whose reading throws; `params`,
- * params that are no record, or whose reading throws; `facts`, facts a member that takes none is given, any but `{}`;
+ * record of exactly `params`, a ChangeSet's `facts` and a paged member's `window`, or one whose reading throws;
+ * `params`, params that are no record, or whose reading throws; `facts`, facts given to a ChangeSet that holds no array
+ * member, any but `{}`;
  * `window`, a window that is no record of exactly an anchor and a size; `size`, a size that is no safe integer of at
  * least 1; `anchor`, an anchor that is no start, end, or after or before with a key of one value per comparator of the
  * page's completed order, each admitted by its comparator column's codec.
@@ -232,13 +233,21 @@ export type InputShape = (typeof inputShapes)[number]
 
 /**
  * Why a call's input is refused at the boundary that reads it, before any SQL: a part of it no shape of its own
- * (InputShape), or a key of its params that names none of its program's parameters (`undeclared`, reader/params.ts
+ * (InputShape); a key of its params that names none of its program's parameters (`undeclared`, reader/params.ts
  * readParams): the program, by the name its workload serves it under, and the key, so a parameter the caller meant and
- * misspelled, or one another program takes, is refused as itself, never bound to nothing.
+ * misspelled, or one another program takes, is refused as itself, never bound to nothing; or a parameter its program
+ * declares that its params leave out (`unstated`): every call states every parameter, a relation parameter's facts `[]`
+ * for none.
  */
 export type CallInputFault =
 	| { readonly kind: InputShape }
-	| { readonly kind: "undeclared"; readonly program: string; readonly parameter: string }
+	| { readonly kind: ParameterFault; readonly program: string; readonly parameter: string }
+
+/** The faults of a call's input that name its program and one of its parameters (CallInputFault). */
+export const parameterFaults = ["undeclared", "unstated"] as const
+
+/** A fault of a call's input naming its program and a parameter (parameterFaults). */
+export type ParameterFault = (typeof parameterFaults)[number]
 
 /**
  * The causes a call's input is refused by at the HTTP door that name nothing beside themselves: a call naming no wire

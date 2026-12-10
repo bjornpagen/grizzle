@@ -171,7 +171,7 @@ export const runWarmPages = (
 		const read = Effect.provideContext(
 			Effect.gen(function* () {
 				const db = yield* Db.open(o.served.login.roles.app, {})
-				const rows = yield* db.workload.read.once({ params: { id: 1 }, facts: {} })
+				const rows = yield* db.workload.read.once({ params: { id: 1 } })
 				assert.deepEqual(
 					Arr.map(Arr.fromIterable(rows), (row) => row.n),
 					[10],

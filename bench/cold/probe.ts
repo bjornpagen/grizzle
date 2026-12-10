@@ -204,11 +204,9 @@ const main = Effect.gen(function* () {
 			const db = yield* runtime.Db.open(login.roles.reader, {})
 			phases["openMs"] = since(opened)
 			const reads = db.workload
-			yield* measure("automaticTasksFor", () => reads.automaticTasksFor.once({ params, facts: {} }))
-			yield* measure("automaticBudgetFor", () =>
-				reads.automaticBudgetFor.once({ params, facts: {} })
-			)
-			yield* measure("taskCards", () => reads.taskCards.once({ params, facts: {} }))
+			yield* measure("automaticTasksFor", () => reads.automaticTasksFor.once({ params }))
+			yield* measure("automaticBudgetFor", () => reads.automaticBudgetFor.once({ params }))
+			yield* measure("taskCards", () => reads.taskCards.once({ params }))
 			yield* measure("largestPerAccount", () => reads.largestPerAccount.once())
 			finished = performance.now()
 		})

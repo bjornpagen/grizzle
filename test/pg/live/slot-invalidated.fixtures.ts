@@ -30,7 +30,7 @@ export const slotInvalidatedCase = (world: LiveCase, c: Case<"a slot invalidated
 			const live = yield* installLive(world, "slot_invalidated")
 			const stand = Effect.gen(function* () {
 				const reached = yield* worldSurfaces(live)
-				yield* standingOn(reached.inProcess, probeMember, { params: {}, facts: {} })
+				yield* standingOn(reached.inProcess, probeMember, { params: {} })
 			}).pipe(withLayer(live.layer))
 			yield* stand
 			const slot = substrate.superuserRead((rows) => rows(slotRow))

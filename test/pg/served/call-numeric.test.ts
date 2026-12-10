@@ -127,7 +127,8 @@ export const aCallOfANumericOfNoTypmodPassesItsValueAsItIsThroughReadsAndWrites 
 									Effect.gen(function* () {
 										const loaded = yield* loadWithTables(programsOf(installed.declared))
 										const call = (name: string) => memberCalls(db, member(loaded.members, name))
-										const none = { params: {}, facts: {} }
+										const none = { params: {} }
+										const noFacts = { params: {}, facts: {} }
 										const held = yield* Effect.result(
 											writeOnce(call("hold"))({
 												params: {},
@@ -138,7 +139,7 @@ export const aCallOfANumericOfNoTypmodPassesItsValueAsItIsThroughReadsAndWrites 
 											Result.isSuccess(held),
 											`hold writes each Numeric: ${Formatter.format(held)}`
 										)
-										const recorded = yield* Effect.result(writeOnce(call("record"))(none))
+										const recorded = yield* Effect.result(writeOnce(call("record"))(noFacts))
 										assert.ok(
 											Result.isSuccess(recorded),
 											`record writes each call's value: ${Formatter.format(recorded)}`

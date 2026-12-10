@@ -122,9 +122,7 @@ export const slotWaitCase = (value: SlotWaitCase, c: Case<SlotWaitFeature>) =>
 			yield* Effect.gen(function* () {
 				const reached = yield* worldSurfaces(live)
 				const calls = value.surface === "in process" ? reached.inProcess : reached.http
-				const standing = yield* Effect.forkChild(
-					standingOn(calls, probeMember, { params: {}, facts: {} })
-				)
+				const standing = yield* Effect.forkChild(standingOn(calls, probeMember, { params: {} }))
 				yield* live.tap.until(listenerChecked(check, source.listen.sql))
 				yield* holder.query("ROLLBACK", [])
 				yield* Fiber.join(standing)

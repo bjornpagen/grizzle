@@ -120,8 +120,7 @@ export const aStrictFunctionsCallAtANullArgumentIsNullWithoutRunningItsBody = pr
 										const loaded = yield* loadWithTables(programOf(c, installed.declared))
 										const run = member(loaded.members, nameOf(c))
 										const answered = yield* readOnce(memberCalls(db, run))({
-											params: {},
-											facts: {}
+											params: {}
 										})
 										return Arr.sort(
 											Arr.map(answered, (row) =>

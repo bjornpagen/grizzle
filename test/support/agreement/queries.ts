@@ -4966,7 +4966,7 @@ const keyedLines = (k: KeyedVerdict | undefined, i: number): ReadonlyArray<strin
 		`export const wk${i} = workload(Reader, { m: ${k.target} })`,
 		`export const kg${i} = (h: WorkloadHandles<typeof Reader, (typeof wk${i})["programs"]>["m"]) =>`,
 		...(k.admitted ? [] : ["\t// @ts-expect-error -- refused: a key's read names every key field"]),
-		`\th.once({ params: ${k.record}, facts: {} })`,
+		`\th.once({ params: ${k.record} })`,
 		...(k.admitted
 			? [
 					`export type kr${i} = Expect<Equals<ReturnType<typeof kg${i}>, Effect.Effect<KeyedList<${k.fact}>, ${callErrorOf.Reader}, CallDeadline>>>`
@@ -4991,7 +4991,7 @@ const pageLines = (
 	return [
 		`export const o${i} = q${i}.orderBy([${jsonText(page.by)}, "asc"])`,
 		`export const wp${i} = workload(${role}, { p: paged(o${i}) })`,
-		`export const pw${i} = ${handle} h.once({ params, facts: {}, window: { anchor: { kind: "start" }, size: 2 } })`,
+		`export const pw${i} = ${handle} h.once({ params, window: { anchor: { kind: "start" }, size: 2 } })`,
 		`export type s${i} = Expect<Equals<ReturnType<ReturnType<typeof pw${i}>>, ${windowed}>>`,
 		...(page.unordered
 			? [

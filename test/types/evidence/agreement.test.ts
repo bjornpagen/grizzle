@@ -349,17 +349,17 @@ export const argumentForms = boxAgreement(argumentBox, {
 		{
 			file: "packages/engine/src/types/core/phantom.ts",
 			original:
-				"\t\t\treadonly [K in keyof P as K extends ScalarKeys<P> ? never : K]?: ArgumentOf<P[K]>\n",
+				"\t: { readonly [K in keyof P]: ArgumentOf<P[K]> } & { readonly [K in keyof P]: ParamValue }\n",
 			replacement:
-				"\t\t\treadonly [K in keyof P as K extends ScalarKeys<P> ? never : K]?: ArgumentOf<P[K]> | ReadonlyArray<object>\n",
+				"\t: { readonly [K in keyof P]: ArgumentOf<P[K]> | ReadonlyArray<object> } & { readonly [K in keyof P]: ParamValue }\n",
 			why: "A relation parameter's facts are any array of records, not its rows (types/core/phantom.ts ParamArg): `[{ id: 1 }]` for rows of a uuid is admitted by the types where the runtime refuses it (the wrongValue form for the relation shape); the program fails."
 		},
 		{
 			file: "packages/grizzle/src/adapter/reader/params.ts",
-			original: '\t\t\t\t\t\tvalue === undefined && decl.kind === "relation" ? noFacts : value\n',
+			original: "(decl) => decl.name !== clockInstantName && !Rec.has(params, decl.name)",
 			replacement:
-				'\t\t\t\t\t\tvalue === undefined && decl.kind === "relation" ? undefined : value\n',
-			why: "A relation parameter the map leaves out reaches the encoder absent, which refuses it as no facts' shape, where the types admit it (the empty form for the relation shape); the program fails."
+				'(decl) => decl.name !== clockInstantName && !Rec.has(params, decl.name) && (decl.kind === "scalar" || !Object.assign(params, { [decl.name]: [] }))',
+			why: "A relation parameter the map leaves out is stated as no facts: the runtime admits the empty form for the relation shape, where the types refuse a map that leaves a relation parameter's key out (types/core/phantom.ts ParamArg); the program fails."
 		}
 	]
 })

@@ -859,8 +859,7 @@ export const aSetLikeRelationKeyedByItsValuesDigestsHoldsAndFindsValuesOfAnyLeng
 										for (const head of c.lookups) {
 											const found = yield* listedRows(
 												db.workload.setByKey.once({
-													params: { child: head.child, variable: head.variable, value: head.value },
-													facts: {}
+													params: { child: head.child, variable: head.variable, value: head.value }
 												})
 											)
 											const model = state.get(setKey(head))

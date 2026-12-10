@@ -296,10 +296,12 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 									}
 									assert.deepEqual(actual, expectedReads, "every read answers its world's rows")
 									for (const number of [1n, 2n, 3n]) {
-										const one = yield* readOf(
-											w.assignmentOf.once({ params: { number }, facts: {} }),
-											(r) => [r.child, r.number, r.test, r.status]
-										)
+										const one = yield* readOf(w.assignmentOf.once({ params: { number } }), (r) => [
+											r.child,
+											r.number,
+											r.test,
+											r.status
+										])
 										assert.deepEqual(
 											one,
 											assignmentOver(world, number),
@@ -312,7 +314,7 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 									)
 									for (const { child, stage } of sittings.values()) {
 										const presented = yield* readOf(
-											w.presentedOf.once({ params: { child, stage }, facts: {} }),
+											w.presentedOf.once({ params: { child, stage } }),
 											(r) => [r.child, r.stage, r.at, r.k]
 										)
 										assert.deepEqual(

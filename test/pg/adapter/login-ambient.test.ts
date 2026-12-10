@@ -174,20 +174,15 @@ export const aLoginUnderHostileDatabaseDefaultsAnswersExactlyAsUnderTheDatabases
 									linked: yield* listedRows(db.workload.linkedNotes.once()),
 									amounts: yield* listedRows(db.workload.everyAmount.once()),
 									at: yield* listedRows(
-										db.workload.atAmount.once({ params: { at: Money.of(p.at) }, facts: {} })
+										db.workload.atAmount.once({ params: { at: Money.of(p.at) } })
 									),
-									from: yield* listedRows(
-										db.workload.fromExact.once({ params: { from: p.from }, facts: {} })
-									),
-									probed: yield* oneOf(
-										db.workload.amount.once({ params: { id: p.probe }, facts: {} })
-									),
+									from: yield* listedRows(db.workload.fromExact.once({ params: { from: p.from } })),
+									probed: yield* oneOf(db.workload.amount.once({ params: { id: p.probe } })),
 									pages: yield* walk(
 										(anchor) =>
 											db.workload.byExact
 												.once({
 													params: {},
-													facts: {},
 													window: { anchor, size: p.pageSize }
 												})
 												.pipe(bounded),

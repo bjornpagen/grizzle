@@ -146,8 +146,7 @@ export const anAnonymousCanonicalTableIsGrantedExactlyToTheRolesThatSeeEveryRela
 									const loaded = yield* loadWithTables(built.programs)
 									const answered = yield* Effect.result(
 										readOnce(memberCalls(db, member(loaded.members, "linked")))({
-											params: {},
-											facts: {}
+											params: {}
 										})
 									)
 									if (Result.isFailure(answered)) {

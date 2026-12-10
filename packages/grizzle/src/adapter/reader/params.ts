@@ -12,6 +12,7 @@ import {
 	encodeFailure,
 	factPlace,
 	hasProperties,
+	clockInstantName,
 	isList,
 	slotPlace
 } from "#compiler/plan/runtime.ts"
@@ -48,11 +49,13 @@ const unreadParams = new CallInputRefused({ fault: { kind: "params" } })
 /**
  * The values of the parameters `declared` of the program `program`, as its workload serves it, off a JavaScript caller's
  * map of them, read once at the call's boundary (core/host.ts hostRead): each the value of the map's own property of
- * its name (ownValue), a data property's value or what its getter returns called once, never a value the map inherits,
- * and nothing else of the map, so every later read is of the copy, one own entry per declared name; a relation parameter the
- * map leaves out holds no facts, an empty array, as a fact array a call's facts leave out does (ParamArg types its key
- * optional), so every reader after it, a read's encoder and a write's binding alike, meets a relation parameter's facts
- * and never its absence, and a scalar one left out stays absent, which its codec refuses. An argument that is no
+ * its name, a data property's value or what its getter returns called once, never a value the map inherits, and nothing
+ * else of the map, so every later read is of the copy, one own entry per declared name; a parameter the map has no own
+ * property of, scalar or relation, is refused as itself before any value is read (CallInputFault `unstated`, the first
+ * in declared order), as ParamArg types every key required, so every reader after it, a read's encoder and a write's
+ * binding alike, meets a stated value for every parameter and never its absence; but a moved clock's stated instant
+ * (clockInstantName), which no caller states and its Db states after this read (db/handles.ts statedAt). An argument
+ * that is no
  * record (undefined, null, any other primitive, a function or an array, none of which ParamArg admits), or a map whose
  * reading throws (a refusing proxy), is refused as the input's `params`, whether or not the program declares a
  * parameter; a key of the map that names none of the program's parameters, which ParamArg refuses too, is refused as
@@ -80,16 +83,19 @@ export const readParams = (
 				})
 			)
 		}
-		return Result.succeed(
-			Rec.fromEntries(
-				Arr.map(declared, (decl) => {
-					const value = ownValue(params, decl.name)
-					return [
-						decl.name,
-						value === undefined && decl.kind === "relation" ? noFacts : value
-					] as const
+		const unstated = Arr.findFirst(
+			declared,
+			(decl) => decl.name !== clockInstantName && !Rec.has(params, decl.name)
+		)
+		if (unstated._tag === "Some") {
+			return Result.fail(
+				new CallInputRefused({
+					fault: { kind: "unstated", program, parameter: unstated.value.name }
 				})
 			)
+		}
+		return Result.succeed(
+			Rec.fromEntries(Arr.map(declared, (decl) => [decl.name, params[decl.name]] as const))
 		)
 	})
 
@@ -99,9 +105,6 @@ export const readParams = (
  */
 const ownValue = (record: Readonly<Record<string, unknown>>, name: string): unknown =>
 	Rec.has(record, name) ? record[name] : undefined
-
-/** The facts of a relation parameter its call's map leaves out: none. */
-const noFacts: ReadonlyArray<never> = Object.freeze([])
 
 /**
  * A key's values off a JavaScript caller's record, read once at the boundary as readParams reads a map: the values at
