@@ -151,17 +151,12 @@ const memberOf = (c: Case): MemberFacts => {
 						base: "arbiter",
 						probes: [],
 						columns: [],
-						group: {
-							bound: [
-								{
-									field: key,
-									by: inputField(
-										{ kind: "member", slot: ParamId(c.judged), relation: c.judged },
-										key
-									)
-								}
-							]
-						}
+						bound: [
+							{
+								field: key,
+								by: inputField({ kind: "member", slot: ParamId(c.judged), relation: c.judged }, key)
+							}
+						]
 					}
 				],
 				probes: [],

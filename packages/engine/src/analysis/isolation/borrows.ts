@@ -917,7 +917,7 @@ const fieldAts = (reach: Reach, standing: Standing): ReadonlyArray<FieldAt> => {
 				continue
 			}
 			visited.add(lookup.read)
-			const learned = lookup.read.group?.bound.find((b) => b.field === stored.field)?.by
+			const learned = lookup.read.bound.find((b) => b.field === stored.field)?.by
 			if (learned !== undefined) {
 				visit(lookup.reads, { base: frame.base, uses: [...frame.uses, ...stored.uses] }, learned, {
 					read: lookup.read,
@@ -1068,7 +1068,7 @@ const factSeal = (
 	if (seal.kind !== "unsealed" || arbitrating(read.mode)) {
 		return seal
 	}
-	const bound = read.group?.bound ?? []
+	const bound = read.bound
 	const facts = at.relations.get(read.relation)
 	const key =
 		at.changed.has(read.relation) ||
@@ -1113,7 +1113,7 @@ const containedSeal = (
 		ReadFact,
 		{ readonly row: SiteRead; readonly carried: Array<{ field: string; column: string }> }
 	>()
-	for (const b of read.group?.bound ?? []) {
+	for (const b of read.bound) {
 		if (b.by.kind !== "stored") {
 			continue
 		}
@@ -1239,7 +1239,7 @@ const groupText = (
 		return `again ${read.relation}`
 	}
 	const within = new Set([...seen, read])
-	const bound = (read.group?.bound ?? []).map(({ field, by }) => {
+	const bound = read.bound.map(({ field, by }) => {
 		if (by.kind !== "stored") {
 			return `${field}=${bindingText(by)}`
 		}
@@ -1436,7 +1436,7 @@ const sameRowBinding = (
 	site: SiteRead,
 	field: string
 ): FieldBinding["by"] | undefined => {
-	const bound = site.read.group?.bound ?? []
+	const bound = site.read.bound
 	const storedAt = (key: string): ReadonlyArray<StoredField> => {
 		const by = bound.find((b) => b.field === key)?.by
 		return by?.kind === "stored" ? by.at.filter((s) => s.field === key) : []
@@ -1595,7 +1595,7 @@ const heldValues = (
 	site: SiteRead
 ): ReadonlyMap<string, KeyValue> => {
 	const values = new Map<string, KeyValue>()
-	for (const b of site.read.group?.bound ?? []) {
+	for (const b of site.read.bound) {
 		const value = keyValue(at, reach, site.reads, b.by, new Set([site.read]))
 		if (value !== undefined) {
 			values.set(b.field, value)
@@ -1890,7 +1890,7 @@ const fieldBinding = (
 	read: ReadFact,
 	field: string
 ): FieldBinding["by"] | undefined => {
-	const bound = read.group?.bound ?? []
+	const bound = read.bound
 	const own = bound.find((b) => b.field === field)?.by
 	if (own !== undefined) {
 		return own
@@ -2089,7 +2089,7 @@ const siteOfLookup = (
 	sitesOf: SitesOf
 ): Searched => {
 	const within = new Set([lookup.read])
-	const fields = (lookup.read.group?.bound ?? []).map((b) => ({
+	const fields = lookup.read.bound.map((b) => ({
 		field: b.field,
 		keyed: keyValues(reach, standingAt(lookup.reads, b.by, within, b.field), new Map(), sitesOf)
 	}))
@@ -2245,7 +2245,7 @@ const immutableFact = (p: PlacedRead): boolean =>
  * as a racing insertion is by the unique check that decides its arbitration.
  */
 const foundedGroups = (member: MemberFacts, p: PlacedRead, at: BorrowInstallation): boolean => {
-	const bound = p.read.group?.bound ?? []
+	const bound = p.read.bound
 	return (member.statements[p.statement]?.writes ?? []).some((w) => {
 		const facts = w.op === "insert" ? at.relations.get(w.relation) : undefined
 		return (facts?.families ?? []).some((family) => {
@@ -2527,7 +2527,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		through: KeyPlace
 	): ReadonlyArray<KeySite> =>
 		writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-			if (row.kind !== "removed" && p.at.cte !== undefined) {
+			if (row.kind !== "removed" && p.at.cte !== "statement") {
 				return []
 			}
 			const key = writtenKey(p, writtenRow(at, row, siteOf(member, p), heldBy(through)), through)
@@ -4077,7 +4077,7 @@ const writtenRow = (
 			g.reads.some((f) => setFields.has(f)) ? [g.column] : []
 		)
 	])
-	const kept = (site.read.group?.bound ?? []).filter((b) => !assigned.has(b.field))
+	const kept = site.read.bound.filter((b) => !assigned.has(b.field))
 	const held = new Set([...assigned, ...kept.map((b) => b.field)])
 	const found =
 		row.kind === "inserted"
@@ -4098,7 +4098,7 @@ const writtenRow = (
 		...found
 	].toSorted((a, b) => compareStrings(a.field, b.field))
 	return {
-		read: { ...site.read, group: isNonEmpty(bound) ? { bound } : undefined },
+		read: { ...site.read, bound },
 		reads: site.reads
 	}
 }

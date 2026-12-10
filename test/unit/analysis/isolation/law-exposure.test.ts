@@ -316,7 +316,7 @@ const read = (
 	base: mode,
 	probes: [],
 	columns: [],
-	group: { bound: mapNonEmpty(bound, ([field, by]) => ({ field, by })) }
+	bound: mapNonEmpty(bound, ([field, by]) => ({ field, by }))
 })
 
 const statement = (
@@ -387,7 +387,7 @@ const memberOf = (c: Case): MemberFacts => {
 						keyedBy: "reads",
 						sets: [],
 						certain: false,
-						joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
+						joined: [[{ kind: "read", at: { cte: "statement", read: 0 } }]]
 					},
 					...(deletesClaim
 						? [
@@ -397,7 +397,7 @@ const memberOf = (c: Case): MemberFacts => {
 									keyedBy: "reads",
 									sets: [],
 									certain: false,
-									joined: [[{ kind: "read", at: { cte: undefined, read: 1 } }]]
+									joined: [[{ kind: "read", at: { cte: "statement", read: 1 } }]]
 								} as const
 							]
 						: [])

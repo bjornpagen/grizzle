@@ -109,8 +109,8 @@ export const aConditionEquatingAGeneratedColumnWithItsGenerationOverHeldValuesBi
 				}))
 				const expected = expectedOf(side)
 				assert.deepEqual(
-					facts.statements[0].reads[0]?.group?.bound,
-					expected === undefined ? undefined : [expected],
+					facts.statements[0].reads[0]?.bound,
+					expected === undefined ? [] : [expected],
 					`${side}: the read's group`
 				)
 			}),

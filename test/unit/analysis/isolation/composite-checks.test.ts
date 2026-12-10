@@ -179,7 +179,7 @@ const memberOf = (k: Key): MemberFacts => ({
 					relation: "Visit",
 					op: "update",
 					keyedBy: "reads",
-					joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]],
+					joined: [[{ kind: "read", at: { cte: "statement", read: 0 } }]],
 					sets: setsOf(k),
 					certain: false
 				}
@@ -191,7 +191,7 @@ const memberOf = (k: Key): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: { bound: [{ field: "id", by: { kind: "param", name: "i" } }] }
+					bound: [{ field: "id", by: { kind: "param", name: "i" } }]
 				}
 			],
 			probes: [],

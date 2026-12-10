@@ -83,12 +83,10 @@ const member: MemberFacts = {
 					base: "arbiter",
 					probes: [],
 					columns: [],
-					group: {
-						bound: [
-							{ field: "during", by: { kind: "param", name: "d" } },
-							{ field: "k", by: { kind: "param", name: "k" } }
-						]
-					}
+					bound: [
+						{ field: "during", by: { kind: "param", name: "d" } },
+						{ field: "k", by: { kind: "param", name: "k" } }
+					]
 				}
 			],
 			probes: [],

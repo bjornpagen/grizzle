@@ -104,7 +104,7 @@ const readOf = (
 	base: "positive",
 	probes: [],
 	columns: [],
-	group: { bound: Arr.map(fields, ([field, name]) => ({ field, by: { kind: "param", name } })) }
+	bound: Arr.map(fields, ([field, name]) => ({ field, by: { kind: "param", name } }))
 })
 
 const fact = readOf("F", [["k", "k"]])
@@ -140,7 +140,7 @@ const statementOf = (
 	fills
 })
 
-const at = (read: number): ReadAt => ({ cte: undefined, read })
+const at = (read: number): ReadAt => ({ cte: "statement", read })
 
 const memberOf = (c: Case): MemberFacts => {
 	const source =

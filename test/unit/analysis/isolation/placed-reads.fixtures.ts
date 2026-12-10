@@ -145,7 +145,7 @@ const readOf = (rel: Rel, mode: ReadMode, by: By): ReadFact => ({
 	base: mode,
 	probes: [],
 	columns: [],
-	group: { bound: [{ field: "k", by: { kind: "param", name: by === ":k" ? "k" : "n" } }] }
+	bound: [{ field: "k", by: { kind: "param", name: by === ":k" ? "k" : "n" } }]
 })
 
 /** An instance's reads: its query's, each binding k as the instance does. */
@@ -171,7 +171,7 @@ const writesOf = (s: DrawnStatement): ReadonlyArray<WriteFact> =>
 					certain: s.write.op === "insert" && s.own[0]?.mode !== "positive",
 					joined:
 						s.own[0]?.mode === "positive"
-							? [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
+							? [[{ kind: "read", at: { cte: "statement", read: 0 } }]]
 							: []
 				}
 			]

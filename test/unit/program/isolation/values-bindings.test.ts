@@ -100,7 +100,7 @@ const statementOf = (c: Case): Select => {
 
 /** What a read binds `field` to, none where it binds it to nothing. */
 const boundAt = (read: ReadFact | undefined, field: string): ReadBinding | undefined =>
-	Option.getOrUndefined(Arr.findFirst(read?.group?.bound ?? [], (b) => b.field === field))?.by
+	Option.getOrUndefined(Arr.findFirst(read?.bound ?? [], (b) => b.field === field))?.by
 
 /** R's id by the specification: the item's for one row, $1's or S's id, and v's x, one per row, for two. */
 const expectedOf = (c: Case, s: number): ReadBinding =>
@@ -262,7 +262,7 @@ export const aMembersWriteOfARuleOverAContainedRowBindsTheContainersKeyAtTheRows
 						Arr.filter(reads, (r) => r.relation === "Doc" && !docBound(reads, r))
 					)
 					assert.deepEqual(
-						Arr.map(unbound, (r) => r.group?.bound),
+						Arr.map(unbound, (r) => r.bound),
 						[],
 						`the member's ${write}: the Doc reads whose id is bound to neither a placeholder nor a Note's doc`
 					)

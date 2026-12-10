@@ -144,7 +144,7 @@ export const aUnionsColumnCarriesEachArmsStoredField = property.exhaust(finite(c
 			const arbiter = Arr.findFirst(facts.statements[0].reads, (r) => r.mode === "arbiter")
 			const id =
 				arbiter._tag === "Some"
-					? Arr.findFirst(arbiter.value.group?.bound ?? [], (b) => b.field === "id").pipe(
+					? Arr.findFirst(arbiter.value.bound, (b) => b.field === "id").pipe(
 							Option.map((b) => b.by),
 							Option.getOrUndefined
 						)

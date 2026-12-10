@@ -282,7 +282,7 @@ export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 				)
 				assert.deepEqual<ReadonlyArray<string>>(
 					deleted.pipe(
-						Option.match({ onNone: () => [], onSome: (r) => r.group?.bound ?? [] }),
+						Option.match({ onNone: () => [], onSome: (r) => r.bound }),
 						Arr.sortWith((b: FieldBinding) => b.field, Order.String),
 						Arr.map((b) => `${b.field} ${bindingText(b.by)}`)
 					),

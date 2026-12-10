@@ -122,8 +122,8 @@ const memberOf = (c: Case): MemberFacts => ({
 					certain: false,
 					keyedBy: "reads",
 					joined: [
-						[{ kind: "read", at: { cte: undefined, read: 0 } }],
-						[{ kind: "read", at: { cte: undefined, read: 1 } }]
+						[{ kind: "read", at: { cte: "statement", read: 0 } }],
+						[{ kind: "read", at: { cte: "statement", read: 1 } }]
 					]
 				}
 			],
@@ -134,7 +134,7 @@ const memberOf = (c: Case): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: { bound: [{ field: "shelf", by: { kind: "param", name: "shelf" } }] }
+					bound: [{ field: "shelf", by: { kind: "param", name: "shelf" } }]
 				},
 				{
 					relation: "Book",
@@ -142,11 +142,7 @@ const memberOf = (c: Case): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: {
-						bound: [
-							{ field: "id", by: { kind: "stored", at: [{ uses: [], read: 0, field: "id" }] } }
-						]
-					}
+					bound: [{ field: "id", by: { kind: "stored", at: [{ uses: [], read: 0, field: "id" }] } }]
 				}
 			],
 			probes: [],

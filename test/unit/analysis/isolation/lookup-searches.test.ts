@@ -123,7 +123,7 @@ const read = (relation: string, bound: NonEmptyReadonlyArray<FieldBinding>): Rea
 	base: "positive",
 	probes: [],
 	columns: [],
-	group: { bound }
+	bound
 })
 
 /** A field bound to the v of each read at `at`, any one of which holds it. */
@@ -192,7 +192,7 @@ const memberOf = (chain: Chain): MemberFacts => {
 						keyedBy: "reads",
 						sets: [],
 						certain: false,
-						joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
+						joined: [[{ kind: "read", at: { cte: "statement", read: 0 } }]]
 					}
 				],
 				reads,

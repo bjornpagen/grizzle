@@ -138,9 +138,7 @@ export const aReadAtAnEnclosingSourcesColumnIsBoundToThatSourcesRead = property.
 						(r) => r.relation === "W"
 					)
 				)
-				const a = Option.flatMap(w, (r) =>
-					Arr.findFirst(r.group?.bound ?? [], (b) => b.field === "a")
-				)
+				const a = Option.flatMap(w, (r) => Arr.findFirst(r.bound, (b) => b.field === "a"))
 				const stored = { uses: [], read: 0, field: "a" }
 				const expected: ReadBinding = c.cte
 					? { kind: "placed", statement: 0, at: [stored] }
@@ -264,7 +262,7 @@ export const anEnclosingColumnCarriesIntoAQueryReadingItCorrelatedOnlyWhatItCarr
 						name: `p${n}`
 					}))
 					const a = Option.flatMap(wRead(facts.statements[0].reads), (r) =>
-						Arr.findFirst(r.group?.bound ?? [], (b) => b.field === "a")
+						Arr.findFirst(r.bound, (b) => b.field === "a")
 					)
 					assert.deepEqual(
 						a.pipe(

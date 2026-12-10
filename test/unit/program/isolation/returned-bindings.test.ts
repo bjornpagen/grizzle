@@ -187,7 +187,7 @@ export const aWritesReturnedColumnOfAFoundValueBindsItsReaderToTheReadThatFoundI
 								}
 					const id = Option.flatMap(
 						Arr.findFirst(reads, (r) => r.relation === "R"),
-						(r) => Arr.findFirst(r.group?.bound ?? [], (b) => b.field === "id")
+						(r) => Arr.findFirst(r.bound, (b) => b.field === "id")
 					)
 					assert.deepEqual(
 						id.pipe(

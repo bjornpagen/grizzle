@@ -109,7 +109,7 @@ const placeRead = (bound: readonly [FieldBinding, ...Array<FieldBinding>]): Read
 	base: "positive",
 	probes: [],
 	columns: [],
-	group: { bound }
+	bound
 })
 
 const setOf = (keyed: boolean, at: FieldBinding): AssignedValue =>
@@ -130,9 +130,9 @@ const memberOf = (c: Case): MemberFacts => ({
 					],
 					certain: false,
 					joined: [
-						[{ kind: "read", at: { cte: undefined, read: 2 } }],
-						[{ kind: "read", at: { cte: undefined, read: 0 } }],
-						[{ kind: "read", at: { cte: undefined, read: 1 } }]
+						[{ kind: "read", at: { cte: "statement", read: 2 } }],
+						[{ kind: "read", at: { cte: "statement", read: 0 } }],
+						[{ kind: "read", at: { cte: "statement", read: 1 } }]
 					]
 				}
 			],

@@ -102,25 +102,23 @@ const installationOf = (by: ReadonlyMap<string, WrittenBy>): BorrowInstallation 
 		new Map()
 	)
 
-const read = (relation: string, mode: ReadFact["mode"], bound: ReadFact["group"]): ReadFact => ({
+const read = (relation: string, mode: ReadFact["mode"], bound: ReadFact["bound"]): ReadFact => ({
 	relation,
 	mode,
 	base: mode === "arbiter" ? "arbiter" : "positive",
 	probes: [],
 	columns: [],
-	group: bound
+	bound
 })
 
 /** The read of Owner at id = :o its update is keyed by. */
-const ownerRead = read("Owner", "positive", {
-	bound: [{ field: "id", by: { kind: "param", name: "o" } }]
-})
+const ownerRead = read("Owner", "positive", [{ field: "id", by: { kind: "param", name: "o" } }])
 
 const write = (relation: string, op: WriteFact["op"], read: number): WriteFact => ({
 	relation,
 	op,
 	keyedBy: op === "insert" ? "arbiter" : "reads",
-	joined: [[{ kind: "read", at: { cte: undefined, read } }]],
+	joined: [[{ kind: "read", at: { cte: "statement", read } }]],
 	sets: [],
 	certain: false
 })
@@ -133,37 +131,27 @@ const memberWrite = (
 		case "an append":
 			return {
 				reads: [
-					read("Member", "arbiter", {
-						bound: [
-							{ field: "mid", by: { kind: "param", name: "m" } },
-							{ field: "owner", by: { kind: "param", name: "o" } }
-						]
-					}),
-					read("Member", "arbiter", { bound: [{ field: "mid", by: { kind: "param", name: "m" } }] })
+					read("Member", "arbiter", [
+						{ field: "mid", by: { kind: "param", name: "m" } },
+						{ field: "owner", by: { kind: "param", name: "o" } }
+					]),
+					read("Member", "arbiter", [{ field: "mid", by: { kind: "param", name: "m" } }])
 				],
 				write: write("Member", "insert", 1)
 			}
 		case "a predecessor's update":
 			return {
 				reads: [
-					read("Member", "positive", {
-						bound: [{ field: "owner", by: { kind: "param", name: "o" } }]
-					}),
-					read("Member", "positive", {
-						bound: [
-							{ field: "mid", by: { kind: "stored", at: [{ uses: [], read: 1, field: "mid" }] } }
-						]
-					})
+					read("Member", "positive", [{ field: "owner", by: { kind: "param", name: "o" } }]),
+					read("Member", "positive", [
+						{ field: "mid", by: { kind: "stored", at: [{ uses: [], read: 1, field: "mid" }] } }
+					])
 				],
 				write: write("Member", "update", 2)
 			}
 		case "an update at its own key alone":
 			return {
-				reads: [
-					read("Member", "positive", {
-						bound: [{ field: "mid", by: { kind: "param", name: "m" } }]
-					})
-				],
+				reads: [read("Member", "positive", [{ field: "mid", by: { kind: "param", name: "m" } }])],
 				write: write("Member", "update", 1)
 			}
 	}

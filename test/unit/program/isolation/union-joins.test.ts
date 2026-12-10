@@ -165,7 +165,7 @@ export const anUpdateJoinedToAUnionBindsItsUnionAndAKeyedSetSetsAtTheKeyItsReadB
 					(r) => r.relation === "W" && r.mode === "positive"
 				)
 				assert.equal(target.length, 1, `${how}: one positive read of W`)
-				const id = Arr.findFirst(target[0]?.group?.bound ?? [], (b) => b.field === "id")
+				const id = Arr.findFirst(target[0]?.bound ?? [], (b) => b.field === "id")
 				assert.equal(
 					shapeOf(statement, id._tag === "Some" ? id.value.by : undefined),
 					expectedRead(c),

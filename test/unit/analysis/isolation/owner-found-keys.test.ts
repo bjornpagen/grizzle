@@ -112,7 +112,7 @@ const memberOf = (c: Case): MemberFacts => {
 						keyedBy: "reads",
 						sets: [],
 						certain: false,
-						joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
+						joined: [[{ kind: "read", at: { cte: "statement", read: 0 } }]]
 					}
 				],
 				reads: [
@@ -122,7 +122,7 @@ const memberOf = (c: Case): MemberFacts => {
 						base: "positive",
 						probes: [],
 						columns: [],
-						group: first === undefined ? undefined : { bound: [first, ...rest] }
+						bound: first === undefined ? [] : [first, ...rest]
 					}
 				],
 				probes: [],

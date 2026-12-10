@@ -174,7 +174,7 @@ const read = (
 	base: mode,
 	probes: [],
 	columns: [],
-	group: { bound: Arr.sort(fields, byField) }
+	bound: Arr.sort(fields, byField)
 })
 
 /** The judged member: its one statement writes the case's relation, and reads the other's at :tie where it holds it. */
@@ -212,7 +212,7 @@ const memberOf = (c: Case): MemberFacts => {
 		keyedBy: c.write.op === "insert" ? "arbiter" : "reads",
 		sets,
 		certain: c.write.op === "insert",
-		joined: c.write.op === "insert" ? [] : [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
+		joined: c.write.op === "insert" ? [] : [[{ kind: "read", at: { cte: "statement", read: 0 } }]]
 	}
 	const o = other(w)
 	return {
@@ -319,7 +319,7 @@ const otherWriter = (c: Case): MemberFacts => {
 						keyedBy: "reads",
 						sets: [],
 						certain: false,
-						joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
+						joined: [[{ kind: "read", at: { cte: "statement", read: 0 } }]]
 					}
 				],
 				reads: [read(o, "positive", [{ field: ownField(o), by: { kind: "param", name: "tie" } }])],
@@ -405,9 +405,8 @@ export const aMirrorsWriteBorrowsTheOthersUnitSharedAtTheKeyTheWrittenRowsFields
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					"\tconst kept = (site.read.group?.bound ?? []).filter((b) => !assigned.has(b.field))\n",
-				replacement: "\tconst kept = site.read.group?.bound ?? []\n",
+				original: "\tconst kept = site.read.bound.filter((b) => !assigned.has(b.field))\n",
+				replacement: "\tconst kept = site.read.bound\n",
 				why: "A field the write sets keeps the changed row's binding first: an update whose read binds the tie to :other and that sets it to :tie borrows at :other."
 			},
 			{

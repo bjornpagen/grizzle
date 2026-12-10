@@ -88,7 +88,7 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					keyedBy: "reads",
 					sets: [],
 					certain: false,
-					joined: [[{ kind: "read", at: { cte: undefined, read: 2 } }]]
+					joined: [[{ kind: "read", at: { cte: "statement", read: 2 } }]]
 				}
 			],
 			reads: [
@@ -98,7 +98,7 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: { bound: [{ field: "number", by: { kind: "param", name: "number" } }] }
+					bound: [{ field: "number", by: { kind: "param", name: "number" } }]
 				},
 				{
 					relation: "Account",
@@ -106,7 +106,7 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: { bound: [{ field: "clerk", by: { kind: "param", name: "clerk" } }] }
+					bound: [{ field: "clerk", by: { kind: "param", name: "clerk" } }]
 				},
 				{
 					relation: "Assignment",
@@ -114,21 +114,19 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: {
-						bound: [
-							{
-								field: "child",
-								by: {
-									kind: "stored",
-									at:
-										anchor === "anchored on Open.child"
-											? [openChild, accountPerson]
-											: [accountPerson, openChild]
-								}
-							},
-							{ field: "number", by: { kind: "param", name: "number" } }
-						]
-					}
+					bound: [
+						{
+							field: "child",
+							by: {
+								kind: "stored",
+								at:
+									anchor === "anchored on Open.child"
+										? [openChild, accountPerson]
+										: [accountPerson, openChild]
+							}
+						},
+						{ field: "number", by: { kind: "param", name: "number" } }
+					]
 				}
 			],
 			probes: [],

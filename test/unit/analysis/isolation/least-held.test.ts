@@ -93,13 +93,13 @@ const stored = (read: number, field: string): StoredField => ({ uses: [], read, 
 
 const NUMBER = { field: "number", by: { kind: "param", name: "number" } } as const
 
-const readAt = (relation: string, bound: NonNullable<ReadFact["group"]>["bound"]): ReadFact => ({
+const readAt = (relation: string, bound: ReadFact["bound"]): ReadFact => ({
 	relation,
 	mode: "positive",
 	base: "positive",
 	probes: [],
 	columns: [],
-	group: { bound }
+	bound
 })
 
 /**
@@ -127,7 +127,7 @@ const memberOf = ({ needFirst, needAt }: Drawn): MemberFacts => ({
 					keyedBy: "reads",
 					sets: [],
 					certain: false,
-					joined: [[{ kind: "read", at: { cte: undefined, read: 3 } }]]
+					joined: [[{ kind: "read", at: { cte: "statement", read: 3 } }]]
 				}
 			],
 			reads: [

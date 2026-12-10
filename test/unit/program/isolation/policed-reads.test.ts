@@ -73,7 +73,7 @@ const fedBy = (s: StatementFacts, w: WriteFact): ReadonlyArray<ReadFact> =>
 			const read =
 				a.kind === "carrier"
 					? undefined
-					: a.at.cte === undefined
+					: a.at.cte === "statement"
 						? s.reads[a.at.read]
 						: s.ctes[a.at.cte]?.reads[a.at.read]
 			return read === undefined ? [] : [read]

@@ -181,7 +181,7 @@ const readOf = (
 	base: mode === "arbiter" ? mode : mode === "negated" ? "negated" : "positive",
 	probes: [],
 	columns: [],
-	group: { bound }
+	bound
 })
 
 const statementOf = (

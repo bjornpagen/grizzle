@@ -177,7 +177,7 @@ const itemRead = (bound: Arr.NonEmptyReadonlyArray<FieldBinding>): ReadFact => (
 	base: "arbiter",
 	probes: [],
 	columns: [],
-	group: { bound }
+	bound
 })
 
 /** A point lookup of Src, binding `bound`. */
@@ -187,7 +187,7 @@ const srcRead = (bound: Arr.NonEmptyReadonlyArray<FieldBinding>): ReadFact => ({
 	base: "positive",
 	probes: [],
 	columns: [],
-	group: { bound }
+	bound
 })
 
 /** The field `field` of the row the statement's `read`-th read finds. */

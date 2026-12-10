@@ -69,7 +69,7 @@ export const aReadBindsEachColumnByItsClassOfEqualitiesWhateverTheirOrderTheirRo
 				assert.equal(reads.length, 1, "one read of W")
 				const read = Arr.getUnsafe(reads, 0)
 				assert.deepEqual(
-					Arr.map(read.group?.bound ?? [], (b) => `${b.field}=${bindingText(b.by)}`),
+					Arr.map(read.bound, (b) => `${b.field}=${bindingText(b.by)}`),
 					["a=:a", "id=:b"],
 					`${c.carrier}, ${Arr.join(c.order, " AND ")}${c.row ? ", the two over t as a row" : ""}: t's a is bound to :a through o.x, its id to :b through d's query`
 				)

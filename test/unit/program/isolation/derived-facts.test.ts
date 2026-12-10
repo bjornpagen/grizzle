@@ -69,7 +69,7 @@ export const aRoleReadingAStoredDerivedRelationThroughItsWholeViewIsProvedOverIt
 				assert.ok(rowsReads.length > 0, `the member reads Rows (${level})`)
 				for (const read of rowsReads) {
 					assert.equal(
-						Arr.findFirst(read.group?.bound ?? [], (b) => b.field === "package").pipe(
+						Arr.findFirst(read.bound, (b) => b.field === "package").pipe(
 							Option.map((b) => b.by.kind),
 							Option.getOrUndefined
 						),

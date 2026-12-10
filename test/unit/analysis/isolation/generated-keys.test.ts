@@ -120,13 +120,11 @@ const memberOf = (c: Case): MemberFacts => ({
 					base: "arbiter",
 					probes: [],
 					columns: [],
-					group: {
-						bound: [
-							{ field: "__package_sel", by: bindingOf(c.by) },
-							...(c.field ? [{ field: "package", by: bindingOf("a parameter") }] : []),
-							{ field: "path", by: { kind: "param", name: "path" } }
-						]
-					}
+					bound: [
+						{ field: "__package_sel", by: bindingOf(c.by) },
+						...(c.field ? [{ field: "package", by: bindingOf("a parameter") }] : []),
+						{ field: "path", by: { kind: "param", name: "path" } }
+					]
 				}
 			],
 			probes: [],

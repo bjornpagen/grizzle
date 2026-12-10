@@ -5,7 +5,9 @@ import type {
 	ProbeFact,
 	ReadAt,
 	CoreSource,
-	SiteCore
+	SiteCore,
+	BodyPlace,
+	CorePlace
 } from "#compiler/analysis/isolation/facts.ts"
 
 /**
@@ -37,7 +39,7 @@ interface SharedBody<R, Core extends SiteCore> {
  * A statement whose query CTEs are instances (analysis/isolation/facts.ts StatementFacts), its reads `R` and its writes
  * `W`, a sketch's or the facts' own.
  */
-interface SharedStatement<R, W> extends SharedBody<R, number | undefined> {
+interface SharedStatement<R, W> extends SharedBody<R, CorePlace> {
 	readonly writes: ReadonlyArray<W>
 	readonly ctes: ReadonlyArray<
 		SharedBody<R, number | "site"> & { readonly rows: ReadonlyArray<CoreSource> }
@@ -53,7 +55,7 @@ interface FlatStatement<R, W> {
 	readonly writes: ReadonlyArray<W>
 	readonly reads: ReadonlyArray<R>
 	readonly origins: ReadonlyArray<ReadAt>
-	readonly probeOrigins: ReadonlyArray<{ readonly cte: number | undefined; readonly probe: number }>
+	readonly probeOrigins: ReadonlyArray<{ readonly cte: BodyPlace; readonly probe: number }>
 	readonly probes: ReadonlyArray<ProbeFact>
 	readonly cores: ReadonlyArray<ReadonlyArray<FlatRowSource>>
 }
@@ -71,14 +73,14 @@ export const expanded = <R extends Probed, W>(s: SharedStatement<R, W>): FlatSta
 	const reads: Array<R> = []
 	const origins: Array<ReadAt> = []
 	const probes: Array<ProbeFact> = []
-	const probeOrigins: Array<{ readonly cte: number | undefined; readonly probe: number }> = []
+	const probeOrigins: Array<{ readonly cte: BodyPlace; readonly probe: number }> = []
 	const cores: Array<ReadonlyArray<FlatRowSource>> = []
 	const emit = (
-		cte: number | undefined,
+		cte: BodyPlace,
 		body: SharedBody<R, SiteCore>,
 		rows: ReadonlyArray<CoreSource>,
 		prefix: ReadonlyArray<number>,
-		site: number | undefined
+		site: CorePlace
 	): ReadonlyArray<FlatRowSource> => {
 		const probeBase = probes.length
 		const coreBase = cores.length
@@ -90,7 +92,7 @@ export const expanded = <R extends Probed, W>(s: SharedStatement<R, W>): FlatSta
 			probeOrigins.push({ cte, probe })
 			probes.push({
 				gates: p.gates,
-				core: p.core === "site" ? site : p.core === undefined ? undefined : coreBase + p.core,
+				core: p.core === "site" ? site : p.core === "top" ? "top" : coreBase + p.core,
 				chain: chained(p.chain)
 			})
 		}
@@ -122,7 +124,7 @@ export const expanded = <R extends Probed, W>(s: SharedStatement<R, W>): FlatSta
 							instance,
 							instance.rows,
 							chained(use.probes),
-							use.core === undefined ? undefined : coreBase + use.core
+							use.core === "top" ? "top" : coreBase + use.core
 						)
 		}
 		upTo(body.reads.length)
@@ -145,7 +147,7 @@ export const expanded = <R extends Probed, W>(s: SharedStatement<R, W>): FlatSta
 		}
 		return Arr.flatMap(rows, source)
 	}
-	emit(undefined, s, [], [], undefined)
+	emit("statement", s, [], [], "top")
 	return {
 		writes: s.writes,
 		reads,

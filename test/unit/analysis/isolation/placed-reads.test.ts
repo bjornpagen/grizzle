@@ -109,8 +109,8 @@ export const theBorrowRulesPlaceEachReadOfAStatementOnceForEveryModeItTakesHowev
 			kills: [
 				{
 					file: "packages/engine/src/analysis/isolation/seals.ts",
-					original: "\t\t\t\tif (place.cte !== undefined && seen.has(key)) {\n",
-					replacement: "\t\t\t\tif (false) {\n",
+					original: "\t\t\t\t\tif (seen.has(key)) {\n",
+					replacement: "\t\t\t\t\tif (false) {\n",
 					why: "Each instance of a query CTE places its reads again: a read taking one mode at two instances is placed twice, as its expansion places it, and the property fails."
 				}
 			]

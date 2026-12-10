@@ -292,7 +292,7 @@ const compiledChange = (base: AnySchema, writer: AnyRole, change: ChangeSetValue
 								const read =
 									a.kind === "carrier"
 										? undefined
-										: (a.at.cte === undefined ? statement : statement.ctes[a.at.cte])?.reads[
+										: (a.at.cte === "statement" ? statement : statement.ctes[a.at.cte])?.reads[
 												a.at.read
 											]
 								return read === undefined

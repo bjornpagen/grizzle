@@ -204,7 +204,7 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 						const gotOf = (at: number): Expected => {
 							const origin = Arr.getUnsafe(got.origins, at)
 							const body =
-								origin.cte === undefined ? shared : Arr.getUnsafe(shared.ctes, origin.cte)
+								origin.cte === "statement" ? shared : Arr.getUnsafe(shared.ctes, origin.cte)
 							return expectedOf(Arr.getUnsafe(body.reads, origin.read), body, shared)
 						}
 						const gotReads = Arr.map(got.reads, (_, at) => gotOf(at))
@@ -267,7 +267,8 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 						assertThat(
 							Arr.map(
 								got.probes,
-								(p) => `${gateKey(p.gates, got.writes)}|${probeRows(gotCores, p.core, p.chain)}`
+								(p) =>
+									`${gateKey(p.gates, got.writes)}|${probeRows(gotCores, p.core === "top" ? undefined : p.core, p.chain)}`
 							),
 							multisetOf(
 								Arr.map(
@@ -287,7 +288,7 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 											return { key: `carrier ${j.carrier}`, relation: `carrier ${j.carrier}` }
 										}
 										const body =
-											j.at.cte === undefined ? shared : Arr.getUnsafe(shared.ctes, j.at.cte)
+											j.at.cte === "statement" ? shared : Arr.getUnsafe(shared.ctes, j.at.cte)
 										const read = Arr.getUnsafe(body.reads, j.at.read)
 										assert.equal(
 											read.mode,
@@ -445,10 +446,8 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/seals.ts",
-					original:
-						'\tconst bound = (read.group?.bound ?? []).filter((b) => bindingRows(b.by) !== "stored")\n',
-					replacement:
-						'\tconst bound = (read.group?.bound ?? []).filter((b) => b.by.kind !== "stored")\n',
+					original: '\tconst bound = read.bound.filter((b) => bindingRows(b.by) !== "stored")\n',
+					replacement: '\tconst bound = read.bound.filter((b) => b.by.kind !== "stored")\n',
 					why: "A read's call group keeps every binding but a stored row field's, a union over one among them, so a read bound to the union of a constant and a stored row's field reads a group per own row where it binds no value of the call (the kept MERGE case)."
 				},
 				{
@@ -491,9 +490,9 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
 					original:
-						"group: boundGroup(arbitration === undefined ? bound : [...bound, ...law.columns]),",
+						"bound: byField(arbitration === undefined ? bound : [...bound, ...law.columns]),",
 					replacement:
-						"group: boundGroup(arbitration === undefined ? fields(body, rel, boundAt(f).filter((b) => b.column === rowIdentity || names.fieldOf(rel, b.column) !== undefined)) : [...bound, ...law.columns]),",
+						"bound: byField(arbitration === undefined ? fields(body, rel, boundAt(f).filter((b) => b.column === rowIdentity || names.fieldOf(rel, b.column) !== undefined)) : [...bound, ...law.columns]),",
 					why: "A read that arbitrates nothing drops a column no field is from its group, as an arbitration does not: a read of W at `c_hidden = $1`, a law column, is of no one group, where the specification binds it at c_hidden; a selected key's immediate check, which reads its relation at `CASE WHEN φ THEN f END = :v`, so binds the key's other fields alone, and the borrow rules refuse its change at install (test/pg/write/oracle/oracle.test.ts's two kept projected-key cases)."
 				},
 				{

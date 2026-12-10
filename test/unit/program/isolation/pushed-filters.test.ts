@@ -140,8 +140,7 @@ export const aConditionOverADerivedTablesColumnKeysEveryCoreWhoseRowsAreItsRows 
 				assert.deepEqual(
 					Arr.map(
 						reads,
-						(r) =>
-							Option.getOrUndefined(Arr.findFirst(r.group?.bound ?? [], (b) => b.field === "a"))?.by
+						(r) => Option.getOrUndefined(Arr.findFirst(r.bound, (b) => b.field === "a"))?.by
 					),
 					Arr.map(reads, () => (pushes(form) ? P1 : undefined)),
 					`${formText(form)}: each read's a bound to :p1 iff the condition filters through q`

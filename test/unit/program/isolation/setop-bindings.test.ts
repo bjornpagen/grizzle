@@ -164,7 +164,7 @@ export const anExceptsColumnCarriesItsLeftArmsBindingAndAnIntersectsAnyArms = pr
 				const arbiter = Arr.findFirst(statement.reads, (r) => r.mode === "arbiter")
 				const id =
 					arbiter._tag === "Some"
-						? Arr.findFirst(arbiter.value.group?.bound ?? [], (b) => b.field === "id").pipe(
+						? Arr.findFirst(arbiter.value.bound, (b) => b.field === "id").pipe(
 								Option.map((b) => b.by),
 								Option.getOrUndefined
 							)

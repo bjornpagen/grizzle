@@ -67,7 +67,7 @@ export const aColumnWhoseClassHoldsOnlyStoredColumnsIsBoundToEachOfThem = proper
 				}))
 				assert.deepEqual(
 					Arr.map(facts.statements[0].reads, (r) =>
-						Arr.flatMap(r.group?.bound ?? [], (b) => (b.by.kind === "stored" ? b.by.at : []))
+						Arr.flatMap(r.bound, (b) => (b.by.kind === "stored" ? b.by.at : []))
 					),
 					expectedOf(order),
 					`${Arr.join(order, ", ")}: each read's a bound to the other two reads' a`

@@ -244,13 +244,13 @@ const readOf = (r: DrawnRead): ReadFact => {
 		base: r.mode,
 		probes: [],
 		columns: [],
-		group: Arr.isReadonlyArrayNonEmpty(bound) ? { bound } : undefined
+		bound
 	}
 }
 
 /** The statement's first read, where its rows can join it: a positive one. */
 const firstJoined = (s: DrawnStatement): Joined["joined"] =>
-	s.reads[0]?.mode === "positive" ? [[{ kind: "read", at: { cte: undefined, read: 0 } }]] : []
+	s.reads[0]?.mode === "positive" ? [[{ kind: "read", at: { cte: "statement", read: 0 } }]] : []
 
 const statementOf = (s: DrawnStatement): StatementFacts => ({
 	writes:

@@ -129,20 +129,18 @@ const readOf = (mode: Exclude<ReadMode, "probe" | "arbiter">, by: By): ReadFact 
 	base: mode,
 	probes: [],
 	columns: [],
-	group:
+	bound:
 		by === "nothing"
-			? undefined
-			: {
-					bound: [
-						{
-							field: "number",
-							by:
-								by === ":n"
-									? { kind: "param", name: "n" }
-									: { kind: "own", alias: "row", column: "c", rows: "many" }
-						}
-					]
-				}
+			? []
+			: [
+					{
+						field: "number",
+						by:
+							by === ":n"
+								? { kind: "param", name: "n" }
+								: { kind: "own", alias: "row", column: "c", rows: "many" }
+					}
+				]
 })
 
 const readsOf = (r: Reads): ReadonlyArray<ReadFact> =>

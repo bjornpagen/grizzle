@@ -165,7 +165,7 @@ const member: MemberFacts = {
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: { bound: [{ field: "stage", by: { kind: "param", name: "stage" } }] }
+					bound: [{ field: "stage", by: { kind: "param", name: "stage" } }]
 				}
 			],
 			probes: [],

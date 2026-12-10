@@ -205,12 +205,10 @@ const insertOf = (relation: string, key: Arr.NonEmptyReadonlyArray<string>): Sta
 			base: "arbiter",
 			probes: [],
 			columns: [],
-			group: {
-				bound: Arr.map(key, (field) => ({
-					field,
-					by: stated(relation, `slot:0:insert:none:${relation}`, field)
-				}))
-			}
+			bound: Arr.map(key, (field) => ({
+				field,
+				by: stated(relation, `slot:0:insert:none:${relation}`, field)
+			}))
 		}
 	],
 	probes: [],
@@ -243,12 +241,10 @@ const readingOf = (c: Case): StatementFacts => {
 		base: c.mode,
 		probes: [],
 		columns: [],
-		group: {
-			bound: [
-				{ field: c.reader === "a read of the members" ? "owner" : "id", by: bindingOf(c.binding) },
-				{ field: "pkg", by: pkg }
-			]
-		}
+		bound: [
+			{ field: c.reader === "a read of the members" ? "owner" : "id", by: bindingOf(c.binding) },
+			{ field: "pkg", by: pkg }
+		]
 	}
 	return {
 		writes: shapeWrites(c.shape),

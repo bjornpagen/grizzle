@@ -82,7 +82,7 @@ export const anInnerJoinedLateralsConditionsBindTheReadsBesideIt = property.exha
 					}))
 					const [w] = facts.statements[0].reads
 					assert.deepEqual(
-						Arr.flatMap(w?.group?.bound ?? [], (b) =>
+						Arr.flatMap(w?.bound ?? [], (b) =>
 							b.by.kind === "stored" ? [{ field: b.field, at: b.by.at }] : []
 						),
 						inner && !aggregate ? [{ field: "a", at: [{ uses: [], read: 1, field: "a" }] }] : [],

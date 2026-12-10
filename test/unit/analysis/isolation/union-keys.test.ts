@@ -91,13 +91,11 @@ const srcRead = (keyed: boolean): ReadFact => ({
 	base: "positive",
 	probes: [],
 	columns: [],
-	group: {
-		bound: [
-			keyed
-				? { field: "id", by: { kind: "param", name: "id" } }
-				: { field: "note", by: { kind: "param", name: "n" } }
-		]
-	}
+	bound: [
+		keyed
+			? { field: "id", by: { kind: "param", name: "id" } }
+			: { field: "note", by: { kind: "param", name: "n" } }
+	]
 })
 
 /** Whether an arm reads Src. */
@@ -141,19 +139,17 @@ const memberOf = (pair: readonly [Member, Member]): MemberFacts => ({
 					base: "arbiter",
 					probes: [],
 					columns: [],
-					group: {
-						bound: [
-							{
-								field: "package",
-								by: {
-									kind: "union",
-									rows: { uses: [], union: 0 },
-									arms: [bindingOf(pair, 0), bindingOf(pair, 1)]
-								}
-							},
-							{ field: "path", by: { kind: "param", name: "path" } }
-						]
-					}
+					bound: [
+						{
+							field: "package",
+							by: {
+								kind: "union",
+								rows: { uses: [], union: 0 },
+								arms: [bindingOf(pair, 0), bindingOf(pair, 1)]
+							}
+						},
+						{ field: "path", by: { kind: "param", name: "path" } }
+					]
 				},
 				...Arr.flatMap(pair, (m) => (readsSrc(m) ? [srcRead(m === "Src at its key")] : []))
 			],

@@ -106,7 +106,7 @@ export const aClassOfJoinedReadsSettlesInEvaluationsLinearInItsEdges = property.
 				assert.equal(inner.length, n - 1, "one read of each s")
 				for (const read of inner) {
 					assert.deepEqual(
-						read.group?.bound,
+						read.bound,
 						[{ field: "a", by: { kind: "param", name: "p1" } }],
 						"each s's a bound to $1, which r0's a holds"
 					)

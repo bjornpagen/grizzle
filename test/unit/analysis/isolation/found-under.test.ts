@@ -96,9 +96,7 @@ const learnerRead = (relation: string, at: readonly [StoredField, ...StoredField
 	base: "positive",
 	probes: [],
 	columns: [],
-	group: {
-		bound: [{ field: "child", by: { kind: "stored", at } }, NUMBER]
-	}
+	bound: [{ field: "child", by: { kind: "stored", at } }, NUMBER]
 })
 
 const memberOf = (personFirst: boolean): MemberFacts => ({
@@ -112,7 +110,7 @@ const memberOf = (personFirst: boolean): MemberFacts => ({
 					keyedBy: "reads",
 					sets: [],
 					certain: false,
-					joined: [[{ kind: "read", at: { cte: undefined, read: 4 } }]]
+					joined: [[{ kind: "read", at: { cte: "statement", read: 4 } }]]
 				}
 			],
 			reads: [
@@ -122,7 +120,7 @@ const memberOf = (personFirst: boolean): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: { bound: [{ field: "clerk", by: { kind: "param", name: "clerk" } }] }
+					bound: [{ field: "clerk", by: { kind: "param", name: "clerk" } }]
 				},
 				learnerRead("Open", [validChild, accountPerson]),
 				learnerRead("Valid", [openChild]),
@@ -138,11 +136,9 @@ const memberOf = (personFirst: boolean): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: {
-						bound: [
-							{ field: "test", by: { kind: "stored", at: [{ uses: [], read: 3, field: "test" }] } }
-						]
-					}
+					bound: [
+						{ field: "test", by: { kind: "stored", at: [{ uses: [], read: 3, field: "test" }] } }
+					]
 				}
 			],
 			probes: [],

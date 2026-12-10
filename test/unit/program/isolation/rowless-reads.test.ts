@@ -220,7 +220,7 @@ export const aQueryThatYieldsNoRowReadsNoneAndBindsThroughItsReaders = property.
 				}
 				const w = Arr.findFirst(statement.reads, (r) => r.relation === "W")
 				const a = w.pipe(
-					Option.flatMap((r) => Arr.findFirst(r.group?.bound ?? [], (b) => b.field === "a")),
+					Option.flatMap((r) => Arr.findFirst(r.bound, (b) => b.field === "a")),
 					Option.getOrUndefined
 				)?.by
 				assert.deepEqual(

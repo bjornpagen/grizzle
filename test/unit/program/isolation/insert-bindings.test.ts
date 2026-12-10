@@ -77,7 +77,7 @@ export const anInsertsProposedColumnCarriesTheStoredFieldItsSourceCarries = prop
 				}))
 				const arbiter = Arr.findFirst(facts.statements[0].reads, (r) => r.mode === "arbiter")
 				assert.deepEqual(
-					arbiter._tag === "Some" ? arbiter.value.group?.bound : undefined,
+					arbiter._tag === "Some" ? arbiter.value.bound : undefined,
 					[
 						{
 							field: "id",

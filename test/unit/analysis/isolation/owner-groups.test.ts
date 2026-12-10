@@ -141,7 +141,7 @@ const ownerRead: ReadFact = {
 	base: "positive",
 	probes: [],
 	columns: [],
-	group: { bound: [{ field: "id", by: { kind: "param", name: "o" } }] }
+	bound: [{ field: "id", by: { kind: "param", name: "o" } }]
 }
 
 /** What a case's member proves: its faults' kinds and its borrows of Holder (borrowText). */
@@ -193,12 +193,10 @@ const memberOf = (c: Case): MemberFacts => ({
 							base: "arbiter",
 							probes: [],
 							columns: [],
-							group: {
-								bound: [
-									{ field: "mid", by: { kind: "param", name: "m" } },
-									{ field: "owner", by: { kind: "param", name: "o" } }
-								]
-							}
+							bound: [
+								{ field: "mid", by: { kind: "param", name: "m" } },
+								{ field: "owner", by: { kind: "param", name: "o" } }
+							]
 						}
 					: {
 							relation: "Member",
@@ -206,10 +204,10 @@ const memberOf = (c: Case): MemberFacts => ({
 							base: "positive",
 							probes: [],
 							columns: [],
-							group:
+							bound:
 								c.member === "a group read"
-									? { bound: [{ field: "owner", by: { kind: "param", name: "o" } }] }
-									: undefined
+									? [{ field: "owner", by: { kind: "param", name: "o" } }]
+									: []
 						}
 			],
 			probes: [],

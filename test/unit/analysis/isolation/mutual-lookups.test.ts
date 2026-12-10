@@ -127,7 +127,7 @@ const read = (relation: string, bound: NonEmptyReadonlyArray<FieldBinding>): Rea
 	base: "positive",
 	probes: [],
 	columns: [],
-	group: { bound }
+	bound
 })
 
 const stored = (at: number, field: string): ReadBinding => ({
@@ -149,7 +149,7 @@ const memberOf = (back: Back): MemberFacts => ({
 					keyedBy: "reads",
 					sets: [],
 					certain: false,
-					joined: [[{ kind: "read", at: { cte: undefined, read: 2 } }]]
+					joined: [[{ kind: "read", at: { cte: "statement", read: 2 } }]]
 				}
 			],
 			reads: [

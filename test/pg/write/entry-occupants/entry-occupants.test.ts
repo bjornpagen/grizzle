@@ -214,8 +214,8 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\t\tgroup: boundGroup(arbitration === undefined ? bound : [...bound, ...law.columns]),\n",
-				replacement: "\t\t\t\tgroup: boundGroup(bound),\n",
+					"\t\t\t\tbound: byField(arbitration === undefined ? bound : [...bound, ...law.columns]),\n",
+				replacement: "\t\t\t\tbound: byField(bound),\n",
 				why: "The arbitration binds grp and lead, no declared key of Seat, never the law column the UNIQUE is over, so no unique check decides it: BorrowRefused at compile."
 			}
 		]

@@ -196,9 +196,7 @@ const requestKey: MemberFacts = {
 					base: "arbiter",
 					probes: [],
 					columns: [],
-					group: {
-						bound: [keyBound("child"), keyBound("number")]
-					}
+					bound: [keyBound("child"), keyBound("number")]
 				}
 			],
 			probes: [],

@@ -12,7 +12,9 @@ import {
 	type ReadBinding,
 	bindingRows,
 	bindingText,
+	type BodyPlace,
 	type CteFacts,
+	type CorePlace,
 	type CteUse,
 	type FieldBinding,
 	mapArms,
@@ -20,7 +22,6 @@ import {
 	type ProbeFact,
 	type FieldAssigned,
 	type ReadFact,
-	type ReadGroup,
 	type CoreSource,
 	type FillFact,
 	type GeneratedLawColumn,
@@ -580,10 +581,11 @@ const scopeCtes = (w: With, outer: Ctes, scope: Scope, reader: Reader): Ctes => 
 const queryCtes = (w: With, ctes: Ctes): Ctes => scopeCtes(w, ctes, new Map(), "role")
 
 /**
- * What a body's walk stands in outside every core of its own: nothing, for a statement's own body, or the core of the
- * site that reads a query CTE's instance (`site`, analysis/isolation/facts.ts SiteCore).
+ * What a body's walk stands in outside every core of its own: the top of the statement, for a statement's own body
+ * (`top`, analysis/isolation/facts.ts CorePlace), or the core of the site that reads a query CTE's instance (`site`,
+ * SiteCore).
  */
-type Arrival = "site" | undefined
+type Arrival = "site" | "top"
 
 /**
  * The writes a place's reads feed and its probes gate, as a walk records them: those its statement's own writes name,
@@ -667,7 +669,7 @@ interface Context<Top extends Arrival = Arrival> {
 	readonly closure: number | undefined
 }
 
-const top: Context<undefined> = {
+const top: Context<"top"> = {
 	polarity: "positive",
 	counted: false,
 	probe: undefined,
@@ -676,7 +678,7 @@ const top: Context<undefined> = {
 	ctes: new Map(),
 	reader: "role",
 	probes: [],
-	core: undefined,
+	core: "top",
 	at: undefined,
 	closure: undefined
 }
@@ -2759,7 +2761,7 @@ export class Walk<Top extends Arrival> {
 	}
 
 	/** The walk of a statement's own body, from its top. */
-	statement(this: Walk<undefined>, s: SqlStatement): void {
+	statement(this: Walk<"top">, s: SqlStatement): void {
 		if (s.kind === "select") {
 			this.query(s, top)
 			return
@@ -4384,7 +4386,7 @@ export class Statement {
  * at the top of a statement. A site outside every core of a CTE's query would read it from a data-modifying CTE inside
  * that query, which PostgreSQL refuses: a data-modifying statement stands in a top-level WITH alone.
  */
-const siteCore = (core: number | Arrival): number | undefined => {
+const siteCore = (core: number | Arrival): CorePlace => {
 	if (core === "site") {
 		defect(
 			"a query CTE read outside every core of a CTE's query, where no data-modifying CTE stands"
@@ -4393,13 +4395,9 @@ const siteCore = (core: number | Arrival): number | undefined => {
 	return core
 }
 
-/**
- * A read's group, from the fields it binds (each FieldBinding's), sorted by field; none where it binds none.
- */
-const boundGroup = (bound: ReadonlyArray<FieldBinding>): ReadGroup | undefined => {
-	const sorted = bound.toSorted((a, b) => compareStrings(a.field, b.field))
-	return isNonEmpty(sorted) ? { bound: sorted } : undefined
-}
+/** The fields a read binds (each FieldBinding's), sorted by field (ReadFact `bound`). */
+const byField = (bound: ReadonlyArray<FieldBinding>): ReadonlyArray<FieldBinding> =>
+	bound.toSorted((a, b) => compareStrings(a.field, b.field))
 
 /**
  * What a column of a source in scope binds a column equal to it to: a stored table's column, the row its source's read
@@ -4763,7 +4761,7 @@ const statementFacts = (
 	position: number
 ): StatementFacts => {
 	const { names } = statement
-	const walk = new Walk<undefined>(statement, [])
+	const walk = new Walk<"top">(statement, [])
 	walk.statement(sent)
 	/** The tables of the statement no relation names, by the name `relation` gives each (`?schema.name`). */
 	const opaque = new Set<string>()
@@ -5282,7 +5280,7 @@ const statementFacts = (
 					mode: "negated",
 					base: "negated",
 					probes: f.probes,
-					group: undefined,
+					bound: [],
 					columns: []
 				},
 				feeds: []
@@ -5306,7 +5304,7 @@ const statementFacts = (
 				mode: modeOf(f.context, arbitration),
 				base: baseOf(arbitration),
 				probes: f.context.probes,
-				group: boundGroup(arbitration === undefined ? bound : [...bound, ...law.columns]),
+				bound: byField(arbitration === undefined ? bound : [...bound, ...law.columns]),
 				columns: readColumns(rel, f)
 			},
 			feeds: f.feeds
@@ -5339,7 +5337,7 @@ const statementFacts = (
 			base: "arbiter",
 			probes: [],
 			columns: [],
-			group: boundGroup(
+			bound: byField(
 				(a.columns ?? []).flatMap((column) => {
 					const proposed = fields(walk, rel, [{ column, by: { kind: "proposed", column } }])
 					const value = a.values.get(column)
@@ -5394,8 +5392,8 @@ const statementFacts = (
 		walk,
 		standing: standingOf(walk),
 		placed: reads,
-		cte: undefined,
-		instance: undefined,
+		cte: "statement",
+		nested: (use) => use,
 		arrival: []
 	}
 	const bodies = new Map<number, JoinedBody>()
@@ -5411,7 +5409,7 @@ const statementFacts = (
 				standing: standings.getOrInsertComputed(template.walk, () => standingOf(template.walk)),
 				placed: readsOf(template),
 				cte: place,
-				instance,
+				nested: (use) => nestedAt(instance, use),
 				arrival: instance.arrival
 			}
 		})
@@ -5456,7 +5454,7 @@ const statementFacts = (
 							[
 								{
 									with: { kind: "read", at: { cte: body.cte, read } },
-									id: `read ${body.cte ?? ""} ${read}`,
+									id: `read ${body.cte} ${read}`,
 									reads: `read ${r.read.relation}`
 								}
 							]
@@ -5483,10 +5481,7 @@ const statementFacts = (
 				if (site === undefined || use === undefined || !feeds(site.feeds)) {
 					return []
 				}
-				return expanded(
-					body.instance === undefined ? use.cte : nestedAt(body.instance, use.cte),
-					sink
-				)
+				return expanded(body.nested(use.cte), sink)
 			}),
 			...here.disjunctions.flatMap((d): JoinedClauses => {
 				const opened = body.walk.disjunctions[d]
@@ -5650,7 +5645,7 @@ interface Placed {
 }
 
 /** What statementFacts joinedOf reads of a walk, the statement's own or a query CTE's (Walk). */
-type Walked = Pick<Walk<undefined>, "carriers" | "sites" | "uses" | "disjunctions"> & {
+type Walked = Pick<Walk<"top">, "carriers" | "sites" | "uses" | "disjunctions"> & {
 	readonly found: ReadonlyArray<Found>
 }
 
@@ -5698,15 +5693,17 @@ const standingOf = (walk: Walked): ReadonlyMap<string, Standing> => {
 
 /**
  * A body whose places stand among what a sink's rows are joined with (statementFacts joinedOf): the statement's own
- * walk or a query CTE's instance's, by its place among the instances (`cte`, ReadAt), with what stands at each place of
- * it (Standing), its reads as it places them (Placed) and the writes its site feeds (Instance `arrival`).
+ * walk or a query CTE's instance's, by its place in the statement (`cte`, BodyPlace), with what stands at each place of
+ * it (Standing), its reads as it places them (Placed), the writes its site feeds (Instance `arrival`), and the instance
+ * each query CTE its walk reads resolves to (`nested`): the statement's own, as its uses name it; an instance's, through
+ * its nested instances (nestedAt).
  */
 interface JoinedBody {
 	readonly walk: Walked
 	readonly standing: ReadonlyMap<string, Standing>
 	readonly placed: ReadonlyArray<Placed>
-	readonly cte: number | undefined
-	readonly instance: Instance | undefined
+	readonly cte: BodyPlace
+	readonly nested: (use: number) => number
 	readonly arrival: ReadonlyArray<number>
 }
 

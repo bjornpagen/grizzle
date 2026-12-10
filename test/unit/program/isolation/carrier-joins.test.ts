@@ -144,7 +144,7 @@ export const aCarriersFillIsFedByItsCoresReadsAndALaterWriteComesThroughTheCarri
 				const [fill, insert] = facts.statements
 				assert.deepEqual(
 					fill.fills,
-					[{ carrier: CARRIER, joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]] }],
+					[{ carrier: CARRIER, joined: [[{ kind: "read", at: { cte: "statement", read: 0 } }]] }],
 					"statement 0's fill"
 				)
 				assert.deepEqual(

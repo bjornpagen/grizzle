@@ -57,10 +57,8 @@ export const aReadOfNoWholeKeyOutsideEveryUnitThatARoleInsertsIntoIsRefusedAndSe
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/seals.ts",
-				original:
-					"\t\t\t? arbiterSeal(facts, read.group === undefined ? undefined : groupFields(read.group))\n",
-				replacement:
-					"\t\t\t? arbiterSeal(facts, ((g) => (g === undefined ? undefined : groupFields(g)))(callGroup(read)))\n",
+				original: "\t\t\t\t\tread.bound.map((b) => b.field)\n",
+				replacement: "\t\t\t\t\t(callGroup(read)?.bound ?? []).map((b) => b.field)\n",
 				why: "An arbitration is judged by the bindings the call holds alone, as before lane GROUP-BORROW: the held scan's INSERT into Written, its key bound to each Source row's id, arbitrates no whole key and is refused (absence, arbiter)."
 			}
 		]

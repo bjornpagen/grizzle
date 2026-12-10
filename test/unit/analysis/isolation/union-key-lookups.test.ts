@@ -96,7 +96,7 @@ const read = (relation: string, bound: NonEmptyReadonlyArray<FieldBinding>): Rea
 	base: "positive",
 	probes: [],
 	columns: [],
-	group: { bound }
+	bound
 })
 
 const param = (name: string): ReadBinding => ({ kind: "param", name })
@@ -159,7 +159,7 @@ const memberOf = (c: Case): MemberFacts => {
 						relation: "Item",
 						op: "delete",
 						keyedBy: "reads",
-						joined: [[{ kind: "read", at: { cte: undefined, read: 1 } }]],
+						joined: [[{ kind: "read", at: { cte: "statement", read: 1 } }]],
 						sets: [],
 						certain: false
 					}

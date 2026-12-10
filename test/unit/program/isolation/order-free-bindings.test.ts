@@ -141,10 +141,10 @@ export const aFieldEqualToSeveralHeldBindingsIsBoundToTheLeastInEveryOrder = pro
 					name: `p${String(slot)}`
 				}))
 				const reads = facts.statements[0].reads
-				assert.deepEqual<ReadonlyArray<NonEmptyReadonlyArray<FieldBinding> | undefined>>(
+				assert.deepEqual<ReadonlyArray<ReadonlyArray<FieldBinding>>>(
 					Arr.map(
 						Arr.filter(reads, (r) => r.relation === "R"),
-						(r) => r.group?.bound
+						(r) => r.bound
 					),
 					order.polarity.outer,
 					order.polarity.why
@@ -152,7 +152,7 @@ export const aFieldEqualToSeveralHeldBindingsIsBoundToTheLeastInEveryOrder = pro
 				assert.deepEqual(
 					Arr.map(
 						Arr.filter(reads, (r) => r.relation === "S"),
-						(r) => r.group?.bound
+						(r) => r.bound
 					),
 					[p("p1"), p("p1"), p("p1")],
 					"each s's a bound to $1, the least of $1 and $2"

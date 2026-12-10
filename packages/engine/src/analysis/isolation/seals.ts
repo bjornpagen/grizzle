@@ -8,6 +8,8 @@ import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import {
 	type BodyFacts,
+	type BodyPlace,
+	type CorePlace,
 	type CteUse,
 	bindingRows,
 	type FieldBinding,
@@ -150,7 +152,7 @@ export interface CallGroup {
 
 /** A read's CallGroup. */
 export const callGroup = (read: ReadFact): CallGroup | undefined => {
-	const bound = (read.group?.bound ?? []).filter((b) => bindingRows(b.by) !== "stored")
+	const bound = read.bound.filter((b) => bindingRows(b.by) !== "stored")
 	return isNonEmpty(bound)
 		? { bound, rows: bound.every((b) => bindingRows(b.by) === "one") ? "one" : "many" }
 		: undefined
@@ -167,7 +169,10 @@ export const sealOf = (at: SealView, read: ReadFact): ReadSeal => {
 	}
 	if (arbitrating(read.mode)) {
 		return at.writers.insertOnly(read.relation) || at.writers.inUnit(read.relation)
-			? arbiterSeal(facts, read.group === undefined ? undefined : groupFields(read.group))
+			? arbiterSeal(
+					facts,
+					read.bound.map((b) => b.field)
+				)
 			: {
 					kind: "unsealed",
 					detail:
@@ -188,7 +193,7 @@ export const sealOf = (at: SealView, read: ReadFact): ReadSeal => {
 	if (!at.writers.insertOnly(read.relation)) {
 		return { kind: "unsealed", detail: "a role updates or deletes the relation" }
 	}
-	const fields = groupFields(group)
+	const fields = groupFields(group.bound)
 	if (facts.countedGroups.some((k) => sameMembers(k, fields))) {
 		return { kind: "counted", key: fields }
 	}
@@ -255,9 +260,9 @@ const unkeyed = (columns: ReadonlyArray<string>): ReadSeal => ({
  * the range's overlap (PostgreSQL 19 execIndexing.c check_exclusion_or_unique_constraint, waiting for an in-progress
  * conflicting writer and raising 23P01 once it commits); else unsealed.
  */
-const arbiterSeal = (facts: RelationFacts, group: ReadonlyArray<string> | undefined): ReadSeal => {
+const arbiterSeal = (facts: RelationFacts, group: ReadonlyArray<string>): ReadSeal => {
 	const key =
-		group === undefined
+		group.length === 0
 			? facts.exclusions.find((k) => k.length === 0)
 			: (keyIn(facts, group) ??
 				facts.exclusions.find((k) => k.length > 0 && k.every((c) => group.includes(c))))
@@ -279,14 +284,13 @@ const outside = (seal: ReadSeal): boolean =>
 
 /**
  * One read of a member as the conditions read it: its statement's place in the member's flight, its body and its place
- * there (ReadAt), the query CTE its body walks (CteFacts.query, none for the statement's own body), its seal, and one
+ * there (ReadAt), its seal, and one
  * mode it takes where a site reaches it (readsOf): a read takes one PlacedRead per mode it takes. The reads of the
  * instances of one query at one place are one read of the statement.
  */
 export interface PlacedRead {
 	readonly statement: number
 	readonly at: ReadAt
-	readonly query: number | undefined
 	readonly read: ReadFact
 	readonly seal: ReadSeal
 	readonly mode: ReadFact["mode"]
@@ -295,9 +299,9 @@ export interface PlacedRead {
 /** One body of a statement, its own or a query CTE instance's, as the borrow rules read both. */
 type Body = BodyFacts<SiteCore>
 
-/** The body of `s` at `cte`: its own, none, or its instance `cte`; none where it holds no such instance. */
-export const bodyAt = (s: StatementFacts, cte: number | undefined): Body | undefined =>
-	cte === undefined ? s : s.ctes[cte]
+/** The body of `s` at `cte`: its own, or its instance `cte`; none where it holds no such instance. */
+export const bodyAt = (s: StatementFacts, cte: BodyPlace): Body | undefined =>
+	cte === "statement" ? s : s.ctes[cte]
 
 /** One read of a statement by its body and place, with its fact and its body's reads. */
 interface StatedRead {
@@ -332,7 +336,7 @@ export interface ReadRules {
 const statementReads = (s: StatementFacts): ReadonlyArray<StatedRead> => {
 	const out: Array<StatedRead> = []
 	const reached = new Set<number>()
-	const visit = (cte: number | undefined, body: Body): void => {
+	const visit = (cte: BodyPlace, body: Body): void => {
 		let next = 0
 		const upTo = (end: number): void => {
 			for (; next < end; next++) {
@@ -352,7 +356,7 @@ const statementReads = (s: StatementFacts): ReadonlyArray<StatedRead> => {
 		}
 		upTo(body.reads.length)
 	}
-	visit(undefined, s)
+	visit("statement", s)
 	return out
 }
 
@@ -369,15 +373,26 @@ type RowPath =
 	| { readonly kind: "use"; readonly use: number; readonly path: RowPath }
 
 /**
- * The probes a read must stand beneath, below one body, to lie on a probe's row path: `local`, the body's; and, for a
- * probe of an instance the body reads, judged in the core of one of its sites (SiteCore `site`), `via`, the place of the
- * use of that site in the body and the instance's probes the probe chains. A read of an instance stands, at a use of
- * it, beneath the use's probes and then its own.
+ * The probes a read must stand beneath, below one body, to lie on a probe's row path: `local`, the body's; and `via`,
+ * where the chain goes on (ChainVia). A read of an instance stands, at a use of it, beneath the use's probes and then
+ * its own.
  */
 interface Chain {
 	readonly local: ReadonlyArray<number>
-	readonly via: { readonly use: number; readonly chain: ReadonlyArray<number> } | undefined
+	readonly via: ChainVia
 }
+
+/**
+ * Where a chain goes on below its body: nowhere, its reads the body's own (`body`); or, for a probe of an instance the
+ * body reads, judged in the core of one of its sites (SiteCore `site`), into that instance (`site`), by the place of the
+ * use of that site in the body and the instance's probes the probe chains.
+ */
+type ChainVia =
+	| { readonly kind: "body" }
+	| { readonly kind: "site"; readonly use: number; readonly chain: ReadonlyArray<number> }
+
+/** A chain that goes on into no instance (ChainVia `body`). */
+const inBody: ChainVia = Object.freeze({ kind: "body" })
 
 /**
  * The chain below the instance a body's use reaches, at `place` among the body's uses, where `chain` is the chain below
@@ -388,10 +403,12 @@ const below = (chain: Chain, place: number, use: CteUse): Chain | undefined => {
 	if (!sameOrder(use.probes, chain.local)) {
 		return undefined
 	}
-	if (chain.via === undefined) {
-		return { local: [], via: undefined }
+	switch (chain.via.kind) {
+		case "body":
+			return { local: [], via: inBody }
+		case "site":
+			return chain.via.use === place ? { local: chain.via.chain, via: inBody } : undefined
 	}
-	return chain.via.use === place ? { local: chain.via.chain, via: undefined } : undefined
 }
 
 /**
@@ -429,7 +446,7 @@ const sourcePath = (
 		case "read": {
 			const r = body.reads[source.read]
 			return r !== undefined &&
-				chain.via === undefined &&
+				chain.via.kind === "body" &&
 				sameOrder(r.probes, chain.local) &&
 				fits(r, body)
 				? source
@@ -463,12 +480,12 @@ const sourcePath = (
 }
 
 /**
- * Where a probe is judged: the body whose core the probe's rows are, that core, none where it stands in no core, and
- * the chain below that body the reads on its row path stand beneath (Chain).
+ * Where a probe is judged: the body whose core the probe's rows are, that core, `top` where it stands in no core
+ * (CorePlace), and the chain below that body the reads on its row path stand beneath (Chain).
  */
 interface Judged {
 	readonly body: Body
-	readonly core: number | undefined
+	readonly core: CorePlace
 	readonly chain: Chain
 }
 
@@ -480,7 +497,7 @@ const rowPathOf = (
 	g: string,
 	group: GroupOfRead
 ): RowPath | undefined => {
-	const sources = judged.core === undefined ? undefined : judged.body.cores[judged.core]
+	const sources = judged.core === "top" ? undefined : judged.body.cores[judged.core]
 	return sources === undefined
 		? undefined
 		: pathOf(
@@ -581,7 +598,7 @@ const groundsOf = (
 		}
 	}
 	reach(s)
-	const reached = new TupleSet<readonly [number | undefined, number]>()
+	const reached = new TupleSet<readonly [BodyPlace, number]>()
 	for (const { at } of reads) {
 		reached.add([at.cte, at.read])
 	}
@@ -589,7 +606,7 @@ const groundsOf = (
 		positive: firstOfEach(
 			reads.filter(
 				({ at, read }) =>
-					(at.cte === undefined || bare.has(at.cte)) &&
+					(at.cte === "statement" || bare.has(at.cte)) &&
 					read.probes.length === 0 &&
 					read.mode === "positive"
 			),
@@ -666,16 +683,19 @@ const gatherRead = (into: Gathering, group: string, seal: ReadSeal): void => {
  */
 interface Sealed {
 	readonly seals: (at: ReadAt) => ReadSeal | undefined
-	readonly beneath: (cte: number | undefined, probe: number) => Beneath | undefined
+	readonly beneath: (cte: BodyPlace, probe: number) => Beneath
 }
+
+/** The outside reads beneath a probe that stands above none (Beneath). */
+const noneBeneath: Beneath = Object.freeze({ unsealed: false, groups: new Set<string>() })
 
 const sealedOf = (s: StatementFacts, sealOfRead: SealOfRead, group: GroupOfRead): Sealed => {
 	const own = s.reads.map((read) => sealOfRead(read, s.reads))
 	const ctes = s.ctes.map((instance) =>
 		instance.reads.map((read) => sealOfRead(read, instance.reads))
 	)
-	const sealsOf = (cte: number | undefined): ReadonlyArray<ReadSeal> | undefined =>
-		cte === undefined ? own : ctes[cte]
+	const sealsOf = (cte: BodyPlace): ReadonlyArray<ReadSeal> | undefined =>
+		cte === "statement" ? own : ctes[cte]
 	const whole: Array<Beneath | undefined> = []
 	const wholeOf = (cte: number): Beneath => {
 		const known = whole[cte]
@@ -699,8 +719,8 @@ const sealedOf = (s: StatementFacts, sealOfRead: SealOfRead, group: GroupOfRead)
 		whole[cte] = into
 		return into
 	}
-	const probed = new Map<number | undefined, ReadonlyMap<number, Beneath>>()
-	const probedOf = (cte: number | undefined): ReadonlyMap<number, Beneath> => {
+	const probed = new Map<BodyPlace, ReadonlyMap<number, Beneath>>()
+	const probedOf = (cte: BodyPlace): ReadonlyMap<number, Beneath> => {
 		const known = probed.get(cte)
 		if (known !== undefined) {
 			return known
@@ -737,47 +757,52 @@ const sealedOf = (s: StatementFacts, sealOfRead: SealOfRead, group: GroupOfRead)
 	}
 	return {
 		seals: (place) => sealsOf(place.cte)?.[place.read],
-		beneath: (cte, probe) => probedOf(cte).get(probe)
+		beneath: (cte, probe) => probedOf(cte).get(probe) ?? noneBeneath
 	}
 }
 
 /**
- * A probe's judgement: neutral, with one proof per group of the outside reads beneath it, where none of them is
- * unsealed and each group has its proof (neutralBy); none where it is not neutral.
+ * A probe's judgement: `neutral`, a function of positive reads, with one proof per group of the outside reads beneath
+ * it, where none of them is unsealed and each group has its proof (neutralBy); else `composes`, its reads keeping the
+ * mode they compose.
  */
+type Judgement =
+	| { readonly kind: "neutral"; readonly proofs: ReadonlyArray<Neutral> }
+	| { readonly kind: "composes" }
+
+/** A probe that is no function of positive reads (Judgement `composes`). */
+const composes: Judgement = Object.freeze({ kind: "composes" })
+
+/** A probe's Judgement, gating `gates`, judged at `judged`, the outside reads beneath it `beneath`. */
 const probeJudgement = (
 	s: StatementFacts,
 	grounds: Grounds,
 	gates: ReadonlyArray<number>,
 	judged: Judged,
-	beneath: Beneath | undefined
-): ReadonlyArray<Neutral> | undefined => {
-	if (beneath === undefined) {
-		return []
-	}
+	beneath: Beneath
+): Judgement => {
 	if (beneath.unsealed) {
-		return undefined
+		return composes
 	}
 	const proofs: Array<Neutral> = []
 	for (const g of beneath.groups) {
 		const proof = neutralBy(s, grounds, gates, judged, g)
 		if (proof === undefined) {
-			return undefined
+			return composes
 		}
 		proofs.push(proof)
 	}
-	return proofs
+	return { kind: "neutral", proofs }
 }
 
 /**
- * How a site reaches a body: through the use at `place` among `body`'s uses, none for a statement's own body; whether
- * every probe above the body on the way there is neutral (`neutral`); and the judgement of each of the body's own probes
- * there (`probes`, probeJudgement), its `site` probes judged in the core of that use.
+ * How a site reaches a body: whether every probe above the body on the way there is neutral (`neutral`); and the
+ * judgement of each of the body's own probes there (`probes`, probeJudgement), its `site` probes judged in the core of
+ * the use it reaches the body through.
  */
 interface Reach {
-	readonly from: { readonly body: Body; readonly place: number; readonly use: CteUse } | undefined
 	readonly neutral: boolean
-	readonly probes: ReadonlyArray<ReadonlyArray<Neutral> | undefined>
+	readonly probes: ReadonlyArray<Judgement>
 }
 
 /**
@@ -800,19 +825,18 @@ const reachesOf = (
 	s: StatementFacts,
 	grounds: Grounds,
 	sealed: Sealed
-): ReadonlyMap<number | undefined, ReadonlyArray<Reach>> => {
-	const own = (
-		cte: number | undefined,
-		body: Body
-	): ReadonlyArray<ReadonlyArray<Neutral> | undefined> =>
+): ReadonlyMap<BodyPlace, ReadonlyArray<Reach>> => {
+	/** The judgement of each of `body`'s own probes, alike at every site; a `site` probe's is its use's, judged there
+	 * (`enter`), and never read from here. */
+	const own = (cte: BodyPlace, body: Body): ReadonlyArray<Judgement> =>
 		body.probes.map((probe, id) =>
 			probe.core === "site"
-				? undefined
+				? composes
 				: probeJudgement(
 						s,
 						grounds,
 						probe.gates,
-						{ body, core: probe.core, chain: { local: probe.chain, via: undefined } },
+						{ body, core: probe.core, chain: { local: probe.chain, via: inBody } },
 						sealed.beneath(cte, id)
 					)
 		)
@@ -830,11 +854,11 @@ const reachesOf = (
 		}
 	}
 	visit(s)
-	const reaches = new Map<number | undefined, Array<Reach>>([
-		[undefined, [{ from: undefined, neutral: true, probes: own(undefined, s) }]]
+	const reaches = new Map<BodyPlace, Array<Reach>>([
+		["statement", [{ neutral: true, probes: own("statement", s) }]]
 	])
 	const seen = new TupleSet<readonly [number, Body, number, boolean]>()
-	const owned = new Map<number, ReadonlyArray<ReadonlyArray<Neutral> | undefined>>()
+	const owned = new Map<number, ReadonlyArray<Judgement>>()
 	const enter = (from: Body, fromReaches: ReadonlyArray<Reach>): void => {
 		for (const [place, use] of from.uses.entries()) {
 			const instance = s.ctes[use.cte]
@@ -842,11 +866,12 @@ const reachesOf = (
 				continue
 			}
 			for (const r of fromReaches) {
-				const neutral = r.neutral && use.probes.every((id) => r.probes[id] !== undefined)
-				if (seen.has([use.cte, from, place, neutral])) {
+				const throughNeutral =
+					r.neutral && use.probes.every((id) => r.probes[id]?.kind === "neutral")
+				if (seen.has([use.cte, from, place, throughNeutral])) {
 					continue
 				}
-				seen.add([use.cte, from, place, neutral])
+				seen.add([use.cte, from, place, throughNeutral])
 				const ownProbes = owned.getOrInsertComputed(use.cte, () => own(use.cte, instance))
 				const probes = instance.probes.map((probe, id) =>
 					probe.core === "site"
@@ -859,19 +884,22 @@ const reachesOf = (
 									core: use.core,
 									chain: {
 										local: use.probes,
-										via: probe.chain.length === 0 ? undefined : { use: place, chain: probe.chain }
+										via:
+											probe.chain.length === 0
+												? inBody
+												: { kind: "site", use: place, chain: probe.chain }
 									}
 								},
 								sealed.beneath(use.cte, id)
 							)
-						: ownProbes[id]
+						: (ownProbes[id] ?? composes)
 				)
 				const held = reaches.getOrInsertComputed(use.cte, () => [])
-				held.push({ from: { body: from, place, use }, neutral, probes })
+				held.push({ neutral: throughNeutral, probes })
 			}
 		}
 	}
-	enter(s, reaches.get(undefined) ?? [])
+	enter(s, reaches.get("statement") ?? [])
 	for (const cte of order.toReversed()) {
 		const instance = s.ctes[cte]
 		if (instance !== undefined) {
@@ -896,12 +924,9 @@ interface Fixed {
  * Whether a committed arbitration at `key` of a relation whose facts are `facts` fixes the row there: every one of a
  * repeatable relation, whose insertion at a stored row is an exact repeat at every field it states or
  * refused, so each key it states holds the row it proposed; and a raced relation's at its race key alone, where the row it met may hold
- * other values at its other keys than the ones it proposed. None of a relation the installation states no fact of.
+ * other values at its other keys than the ones it proposed.
  */
-const fixesAt = (facts: RelationFacts | undefined, key: ReadonlyArray<string>): boolean => {
-	if (facts === undefined) {
-		return false
-	}
+const fixesAt = (facts: RelationFacts, key: ReadonlyArray<string>): boolean => {
 	switch (facts.inserts.kind) {
 		case "repeatable":
 			return true
@@ -960,12 +985,14 @@ const placementsOf = (
 		}
 		for (const { read, seal } of seals) {
 			const group = callGroup(read)
+			const facts = relations.get(read.relation)
 			if (
 				arbitrating(read.mode) &&
 				seal.kind === "arbiter" &&
 				s.writes.some((w, place) => w.relation === read.relation && proposesItsKey(s, place)) &&
 				group?.rows === "one" &&
-				fixesAt(relations.get(read.relation), seal.key)
+				facts !== undefined &&
+				fixesAt(facts, seal.key)
 			) {
 				fixed.push({
 					relation: read.relation,
@@ -993,12 +1020,12 @@ const placementsOf = (
 			modes: (at, read) =>
 				new Set(
 					(reaches.get(at.cte) ?? []).map((r) =>
-						r.neutral && read.probes.every((id) => r.probes[id] !== undefined)
+						r.neutral && read.probes.every((id) => r.probes[id]?.kind === "neutral")
 							? read.base
 							: read.mode
 					)
 				),
-			query: (at) => (at.cte === undefined ? undefined : s.ctes[at.cte]?.query)
+			query: (cte) => s.ctes[cte]?.query
 		})
 	}
 }
@@ -1011,7 +1038,7 @@ interface StatementPlacement {
 	readonly reads: ReadonlyArray<StatedRead>
 	readonly seal: (at: ReadAt) => ReadSeal | undefined
 	readonly modes: (at: ReadAt, read: ReadFact) => ReadonlySet<ReadFact["mode"]>
-	readonly query: (at: ReadAt) => number | undefined
+	readonly query: (cte: number) => number | undefined
 }
 
 /**
@@ -1043,11 +1070,10 @@ export interface Fed {
 const placedRead = (
 	statement: number,
 	at: ReadAt,
-	query: number | undefined,
 	read: ReadFact,
 	seal: ReadSeal,
 	mode: ReadFact["mode"]
-): PlacedRead => ({ statement, at, query, read, seal, mode })
+): PlacedRead => ({ statement, at, read, seal, mode })
 
 /**
  * A member's reads placed and moded under `rules`, each read's seal and group among some installation's roles (readsOf's
@@ -1074,19 +1100,15 @@ export const readsUnder = (
 			if (seal === undefined) {
 				continue
 			}
-			const query = at.query(place)
 			for (const mode of at.modes(place, read)) {
-				const key = [
-					place.cte === undefined ? undefined : query,
-					place.read,
-					readKey(read),
-					mode
-				] as const
-				if (place.cte !== undefined && seen.has(key)) {
-					continue
+				if (place.cte !== "statement") {
+					const key = [at.query(place.cte), place.read, readKey(read), mode] as const
+					if (seen.has(key)) {
+						continue
+					}
+					seen.add(key)
 				}
-				seen.add(key)
-				placed.push(placedRead(statement, place, query, read, seal, mode))
+				placed.push(placedRead(statement, place, read, seal, mode))
 			}
 		}
 		const fedOf = (w: Joined): Fed => ({

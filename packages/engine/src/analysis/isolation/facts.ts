@@ -197,11 +197,14 @@ export interface ReferencePair {
 }
 
 /**
- * A read of a statement by the body it stands in and its place in that body's `reads`: the statement's own body (`cte`
- * none), or the CTE instance `cte` of its `ctes` (StatementFacts).
+ * Where a body stands in its statement (StatementFacts): the statement's own body (`statement`), or its CTE instance by
+ * its place in the statement's `ctes`.
  */
+export type BodyPlace = number | "statement"
+
+/** A read of a statement by the body it stands in (BodyPlace) and its place in that body's `reads`. */
 export interface ReadAt {
-	readonly cte: number | undefined
+	readonly cte: BodyPlace
 	readonly read: number
 }
 
@@ -298,7 +301,10 @@ export interface FillFact extends Joined {
  *   CONFLICT, one per object an ON CONFLICT with no target arbitrates, or a MERGE's NOT MATCHED), which meets a row
  *   whatever the snapshot sees, waiting for a conflicting writer in progress. PostgreSQL's unique check decides either
  *   (core/certificate.ts arbitrating) whatever the call read when its group binds a whole declared key;
- * - `group`: the group it binds (ReadGroup), or none where it reads the relation otherwise;
+ * - `bound`: the fields it binds, an ON CONFLICT arbitration's its conflict columns', each once and sorted by field,
+ *   with what each is bound to, none where it reads the relation otherwise. Two reads of one relation by the same
+ *   bindings read one group, and a read whose bindings on a declared key's fields are another's reads at most the row
+ *   the other reads there;
  * - `columns`: the columns of its relation its statement names of the rows it finds, each a field by its name and a law
  *   column by its identifier, sorted (program/isolation/extract.ts statementColumns), a column the statement names
  *   bare among them; none for an arbitration, whose rows are its statement's to judge, or a read no statement shows;
@@ -314,7 +320,7 @@ export interface ReadFact {
 	readonly mode: ReadMode
 	readonly base: ReadMode
 	readonly probes: ReadonlyArray<number>
-	readonly group: ReadGroup | undefined
+	readonly bound: ReadonlyArray<FieldBinding>
 	readonly columns: ReadonlyArray<string>
 }
 
@@ -323,23 +329,30 @@ export interface ReadFact {
  * IN, an EXCEPT's later arm, a MERGE's NOT MATCHED), a predicate in a value or a branch, or a count (a core that counts,
  * a scalar or ARRAY subquery). `gates` lists the statement's writes, by their places in its `writes`, whose source the
  * probe stands in, none for one the statement's result alone reads, as a refusal arm. `core` is the core whose rows the
- * probe filters or counts, the one it stands in, or a grouped core of its own, which yields no row from no input; none
+ * probe filters or counts, the one it stands in, or a grouped core of its own, which yields no row from no input; `top`
  * where it stands in no core (SiteCore). `chain` is the probes a read on that core's rows stands beneath: the core's
  * own, and a grouped core's probe with them. Every place it names is its body's (BodyFacts).
  */
-export interface ProbeFact<Core extends SiteCore = number | undefined> {
+export interface ProbeFact<Core extends SiteCore = CorePlace> {
 	readonly gates: ReadonlyArray<number>
 	readonly core: Core
 	readonly chain: ReadonlyArray<number>
 }
 
 /**
- * Where a probe stands: in a core of its body, by its number; in the core of the site that reads the CTE instance it
- * stands in (`site`), where the instance's query opens it outside every core of its own (a count of a core aggregating
- * with no GROUP BY, an EXCEPT's later arm, a subquery in its LIMIT, OFFSET or ORDER BY), judged at each use by that
- * use's core (CteUse); or in none, which only a statement's own body holds.
+ * Where a probe or a use of a query CTE stands in its body: in a core of it, by its number, or at the top of the
+ * statement, outside every core (`top`), which only a statement's own body holds: a probe of its own outside every core,
+ * or a MERGE's source.
  */
-export type SiteCore = number | "site" | undefined
+export type CorePlace = number | "top"
+
+/**
+ * Where a probe stands: in a core of its body or at the top of the statement (CorePlace); or in the core of the site
+ * that reads the CTE instance it stands in (`site`), where the instance's query opens it outside every core of its own
+ * (a count of a core aggregating with no GROUP BY, an EXCEPT's later arm, a subquery in its LIMIT, OFFSET or ORDER BY),
+ * judged at each use by that use's core (CteUse).
+ */
+export type SiteCore = CorePlace | "site"
 
 /**
  * What a field a read binds is bound to, resolved where the binding stands, so two bindings of one value are one
@@ -453,18 +466,10 @@ export interface FieldBinding {
 	readonly by: ReadBinding
 }
 
-/**
- * The fields a read binds, an ON CONFLICT arbitration's its conflict columns', each once and sorted by field, with what
- * each is bound to (`bound`). Two reads of one relation by the same bindings read one group, and a read whose bindings
- * on a declared key's fields are another's reads at most the row the other reads there.
- */
-export interface ReadGroup {
-	readonly bound: NonEmptyReadonlyArray<FieldBinding>
-}
-
-/** The fields a group binds, sorted. */
-export const groupFields = (group: ReadGroup): NonEmptyReadonlyArray<string> =>
-	mapNonEmpty(group.bound, (b) => b.field)
+/** The fields of a group's bindings `bound`, in their order. */
+export const groupFields = (
+	bound: NonEmptyReadonlyArray<FieldBinding>
+): NonEmptyReadonlyArray<string> => mapNonEmpty(bound, (b) => b.field)
 
 /**
  * How many values a binding takes for the call: `one`, a declared parameter's, a context's field's, a constant's or a
@@ -584,14 +589,14 @@ export type CoreSource =
 
 /**
  * Where a body reads a query CTE: the instance it reads (`cte`, by its place in the statement's `ctes`), the probes of
- * the body the site stands beneath (`probes`), the core of the body it stands in (`core`), none for a MERGE's source,
+ * the body the site stands beneath (`probes`), the core of the body it stands in (`core`, CorePlace), `top` for a MERGE's source,
  * and how many of the body's reads it found before it (`at`), so the instance's reads stand, for that site, between the
  * body's reads before it and after it.
  */
 export interface CteUse {
 	readonly cte: number
 	readonly probes: ReadonlyArray<number>
-	readonly core: number | undefined
+	readonly core: CorePlace
 	readonly at: number
 }
 
@@ -631,7 +636,7 @@ export interface CteFacts extends BodyFacts<number | "site"> {
  * One statement of a change member's flight: what it writes, and what its own body reads (BodyFacts), with the
  * instances of the query CTEs its bodies read (`ctes`), each by its place.
  */
-export interface StatementFacts extends BodyFacts<number | undefined> {
+export interface StatementFacts extends BodyFacts<CorePlace> {
 	readonly writes: ReadonlyArray<WriteFact>
 	readonly fills: ReadonlyArray<FillFact>
 	readonly ctes: ReadonlyArray<CteFacts>

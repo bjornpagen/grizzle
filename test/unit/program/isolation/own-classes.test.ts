@@ -94,7 +94,7 @@ export const aClassBindsAStoredRowsColumnBeforeAnOwnColumnOfNoBinding = property
 					)
 					const [w] = facts.statements[0].reads
 					assert.deepEqual(
-						Option.getOrUndefined(Arr.findFirst(w?.group?.bound ?? [], (b) => b.field === "a"))?.by,
+						Option.getOrUndefined(Arr.findFirst(w?.bound ?? [], (b) => b.field === "a"))?.by,
 						expected(stored),
 						`${stored ? (storedFirst ? "r first" : "r last") : "no r"}: w's a bound to ${stored ? "r's a" : "d's x"}`
 					)

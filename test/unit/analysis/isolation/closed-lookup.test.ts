@@ -92,7 +92,7 @@ const member: MemberFacts = {
 					keyedBy: "reads",
 					sets: [],
 					certain: false,
-					joined: [[{ kind: "read", at: { cte: undefined, read: 1 } }]]
+					joined: [[{ kind: "read", at: { cte: "statement", read: 1 } }]]
 				}
 			],
 			reads: [
@@ -102,7 +102,7 @@ const member: MemberFacts = {
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: { bound: [{ field: "number", by: { kind: "param", name: "number" } }] }
+					bound: [{ field: "number", by: { kind: "param", name: "number" } }]
 				},
 				{
 					relation: "TestContent",
@@ -110,11 +110,9 @@ const member: MemberFacts = {
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: {
-						bound: [
-							{ field: "test", by: { kind: "stored", at: [{ uses: [], read: 0, field: "test" }] } }
-						]
-					}
+					bound: [
+						{ field: "test", by: { kind: "stored", at: [{ uses: [], read: 0, field: "test" }] } }
+					]
 				}
 			],
 			fills: [],

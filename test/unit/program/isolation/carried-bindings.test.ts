@@ -125,7 +125,7 @@ export const aCarriersRowsBringALaterStatementTheStoredFieldItsFillCarries = pro
 				}))
 				const [w] = facts.statements[1]?.reads ?? []
 				assert.deepEqual(
-					w?.group?.bound,
+					w?.bound,
 					column
 						? [
 								{

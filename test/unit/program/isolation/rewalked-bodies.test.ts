@@ -168,7 +168,7 @@ const placesOf = (reads: ReadonlyArray<ReadFact>, relation: string): ReadonlyArr
 
 /** What a read binds `field` to, none where it binds it to nothing. */
 const boundAt = (read: ReadFact | undefined, field: string): ReadBinding | undefined =>
-	Option.getOrUndefined(Arr.findFirst(read?.group?.bound ?? [], (b) => b.field === field))?.by
+	Option.getOrUndefined(Arr.findFirst(read?.bound ?? [], (b) => b.field === field))?.by
 
 const storedAt = (read: number | undefined, field: string): ReadBinding | undefined =>
 	read === undefined ? undefined : { kind: "stored", at: [{ uses: [], read, field }] }

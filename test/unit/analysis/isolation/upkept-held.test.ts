@@ -289,7 +289,7 @@ const read = (
 	base: mode,
 	probes: [],
 	columns: [],
-	group: { bound: mapNonEmpty(bound, ([field, by]) => ({ field, by })) }
+	bound: mapNonEmpty(bound, ([field, by]) => ({ field, by }))
 })
 
 const statement = (write: WriteFact, reads: ReadonlyArray<ReadFact>): StatementFacts => ({
@@ -326,7 +326,7 @@ const keyedWrite = (
 			keyedBy: "reads",
 			sets: op === "update" ? [{ field: "mode", by: { kind: "bound", binding: param("to") } }] : [],
 			certain: false,
-			joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
+			joined: [[{ kind: "read", at: { cte: "statement", read: 0 } }]]
 		},
 		[
 			read(

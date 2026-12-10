@@ -155,7 +155,7 @@ const markRead = (mode: ReadFact["mode"], fields: NonEmptyReadonlyArray<string>)
 	base: mode === "probe" || mode === "arbiter" ? mode : "positive",
 	probes: [],
 	columns: [],
-	group: { bound: mapNonEmpty(fields, markBound) }
+	bound: mapNonEmpty(fields, markBound)
 })
 
 /** The insert of the call's marks, arbitrated at their key. */
@@ -204,15 +204,13 @@ const readingStatement = (c: Case): StatementFacts =>
 				base: c.mode,
 				probes: [],
 				columns: [],
-				group: {
-					bound: [
-						{
-							field: "id",
-							by: { kind: "stored", at: [{ uses: [], read: 0, field: "enrollment" }] }
-						},
-						{ field: "term", by: { kind: "param", name: "term" } }
-					]
-				}
+				bound: [
+					{
+						field: "id",
+						by: { kind: "stored", at: [{ uses: [], read: 0, field: "enrollment" }] }
+					},
+					{ field: "term", by: { kind: "param", name: "term" } }
+				]
 			}
 		],
 		c.writer !== "same"

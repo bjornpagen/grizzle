@@ -125,7 +125,7 @@ const memberOf = (read: Read): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					columns: [],
-					group: { bound: [{ field: "number", by: { kind: "param", name: "number" } }] }
+					bound: [{ field: "number", by: { kind: "param", name: "number" } }]
 				}
 			],
 			probes: [],

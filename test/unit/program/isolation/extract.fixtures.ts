@@ -2149,12 +2149,12 @@ export const expectedOf = (
 ): Expected => ({
 	relation: r.relation,
 	mode: r.mode,
-	group: r.group === undefined ? undefined : Arr.map(r.group.bound, (b) => b.field),
+	group: r.bound.length === 0 ? undefined : Arr.map(r.bound, (b) => b.field),
 	binding:
-		r.group === undefined
+		r.bound.length === 0
 			? undefined
 			: Arr.join(
-					Arr.map(r.group.bound, ({ by }) => boundText(by, body, statement)),
+					Arr.map(r.bound, ({ by }) => boundText(by, body, statement)),
 					","
 				),
 	rows: callGroup(r)?.rows
