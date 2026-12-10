@@ -968,8 +968,8 @@ const carriedImplications = (at: Implication): ReadonlyArray<Implication> =>
 class GroundsOf {
 	readonly premises = new Map<string, Premise>()
 	readonly #contexts: Array<EvidenceContext> = []
-	/** The first derivation's grounds taken whole, which the gathered grounds are where nothing adds to them. */
-	#first: Grounding | undefined
+	/** The derivations' grounds taken whole, any one of which the gathered grounds are where nothing adds to it. */
+	readonly #derived: Array<Grounding> = []
 
 	premise(p: Premise): void {
 		this.premises.set(premiseText(p), p)
@@ -981,7 +981,7 @@ class GroundsOf {
 
 	/** A derivation's grounds, taken whole. */
 	derived(g: Grounding): void {
-		this.#first ??= g
+		this.#derived.push(g)
 		for (const [text, p] of g.premises) {
 			this.premises.set(text, p)
 		}
@@ -997,24 +997,19 @@ class GroundsOf {
 	}
 
 	/**
-	 * The grounds gathered: the first derivation's own where they add nothing to it, the one shared value of their
+	 * The grounds gathered: a derivation's own where they add nothing to it, the one shared value of their
 	 * context where they hold no premise, and only otherwise a value of their own, so a chain of derivations each
 	 * carrying the one below keeps one value, where each kept a copy for as long as it lived.
 	 */
 	done(): Grounding {
 		const context = strongest(this.#contexts)
-		const first = this.#first
-		if (
-			first !== undefined &&
-			first.premises.size === this.premises.size &&
-			first.context === context
-		) {
-			return first
-		}
 		if (this.premises.size === 0) {
 			return premiseless[context]
 		}
-		return ownGrounding(this.premises, context)
+		return (
+			this.#derived.find((g) => g.premises.size === this.premises.size && g.context === context) ??
+			ownGrounding(this.premises, context)
+		)
 	}
 }
 
