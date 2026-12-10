@@ -685,3 +685,28 @@ export const sideOf = <V>(
 	}
 	return { key, payload, rows: rowsInOrder }
 }
+
+/**
+ * Whether a closed relation of `rows` rows, keyed as `has` reads them, holds a row at every key of the product of
+ * `candidates`, one set of values per key field, in key order: the one totality proof over a closed relation's keys
+ * (C.at's held key, scalar/compute/typing.ts heldKey; a containment its target side discharges, laws/model/plan.ts),
+ * each field's candidates every value it can be (ir/scalar.ts closedHandles). None where the product has more keys than
+ * the relation has rows, since its keys are distinct, so the walk reads at most as many keys as it has rows, each one
+ * probe of `has`.
+ */
+export const holdsEvery = <K>(
+	rows: number,
+	has: (key: ReadonlyArray<K>) => boolean,
+	candidates: NonEmptyReadonlyArray<ReadonlySet<K>>
+): boolean => {
+	if (candidates.reduce((n, c) => n * c.size, 1) > rows) {
+		return false
+	}
+	const walk = (prefix: ReadonlyArray<K>, rest: ReadonlyArray<ReadonlySet<K>>): boolean => {
+		const [here, ...after] = rest
+		return here === undefined
+			? has(prefix)
+			: [...here].every((value) => walk([...prefix, value], after))
+	}
+	return walk([], candidates)
+}

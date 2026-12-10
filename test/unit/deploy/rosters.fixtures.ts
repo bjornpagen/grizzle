@@ -46,7 +46,7 @@ import type {
 } from "#compiler/deploy/snapshot/types.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import { draftCodebook, firstCodebook, noRenames, reorderRefusal } from "#compiler/ir/codes.ts"
-import type { LiteralDesc } from "#compiler/ir/desc.ts"
+import type { FieldDesc, LiteralDesc } from "#compiler/ir/desc.ts"
 import { theoryViolations } from "#compiler/laws/model/violations.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
@@ -255,14 +255,18 @@ const weightRows: {
 /** The closed-only law: every value of the closed relation is one of its keys. */
 const pairLaw = contained(on("Pair", ["v"]), on("Pair", ["k"]))
 
-/** The stored relation T: a closed id of R, one of Q, the field `g` PostgreSQL generates as Pair's value at `q`
- * (C.at), and a set over R when declared. */
+/** T's q: a closed id of Q's x alone, the one key every row set of Pair holds. */
+const heldQ: FieldDesc = { kind: "closedId", roster: "Q", only: ["x"] }
+
+/** The stored relation T: a closed id of R, one of Q's x alone, which every row set of Pair holds, so the field `g`
+ * PostgreSQL generates as Pair's value at `q` (C.at) reads a key Pair is proved to hold (its key's every value one of
+ * its rows', scalar/compute/typing.ts heldKey), and a set over R when declared. */
 const storedT = (set: boolean): SchemaDesc["relations"][number] => {
 	const t = relation(
 		"T",
 		set
-			? { id: f.id, k: f.closedId("R"), q: f.closedId("Q"), s: { kind: "bit", roster: "R" } }
-			: { id: f.id, k: f.closedId("R"), q: f.closedId("Q") },
+			? { id: f.id, k: f.closedId("R"), q: heldQ, s: { kind: "bit", roster: "R" } }
+			: { id: f.id, k: f.closedId("R"), q: heldQ },
 		["id"]
 	)
 	return {

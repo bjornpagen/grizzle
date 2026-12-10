@@ -54,7 +54,6 @@ import {
 	type Spelled
 } from "#compiler/ir/desc.ts"
 import {
-	closedHandles,
 	type ExprSpec,
 	type ExprSpecOver,
 	type ExprTable,
@@ -104,7 +103,8 @@ import {
 	unboundedBytes,
 	wildcardPattern,
 	withinOctets,
-	capabilitiesOf
+	capabilitiesOf,
+	closedHandles
 } from "#compiler/ir/scalar.ts"
 import {
 	isTextSearchConfiguration,
@@ -1790,6 +1790,21 @@ export const nodeText = (node: TypedNode): string => {
 			return "x"
 	}
 }
+
+/**
+ * A key term of a closed read (Typing.keyTerm): its node, as the key field's type, and the handles it can be
+ * (Typing.keyHandles), a superset of its values, which proves its key held (Typing.heldKey).
+ */
+interface KeyTerm {
+	readonly node: TypedNode
+	readonly handles: ReadonlySet<string>
+}
+
+/** The handles a value of a key term's type can be (ir/scalar.ts closedHandles), every key term being a closed id. */
+const typeHandles = (type: ScalarType): ReadonlySet<string> =>
+	new Set(
+		defined(closedHandles(type), "a key term of a closed read meets a key field, a closed id")
+	)
 
 /**
  * A node's computation as its emission states it: its spec's kind, what names it, and its arguments, a built
@@ -3747,21 +3762,24 @@ class Typing<R extends Refs> {
 
 	/**
 	 * Argument `i` of a closed read, `d`, as the key field it stands at: a bare literal adopts its type, a term meets it.
-	 * A read states one argument per key field it fixes, so an argument past the key is refused.
+	 * A read states one argument per key field it fixes, so an argument past the key is refused. The term carries the
+	 * handles it can be (keyHandles), read from it as it was written, before it meets the key field's type, whose
+	 * handles may be more than its own.
 	 */
 	keyTerm(
 		d: ExprDesc<Located, R>,
 		i: number,
 		key: ReadonlyArray<ClosedField>,
 		at: SourceLoc
-	): Typed {
+	): KeyTerm {
 		const field = key[i]
 		const here = childLoc(at, i)
 		if (field === undefined) {
 			return stopTerm(here, { kind: "keyTermCount" })
 		}
 		if (d.kind === "literal" && d.type === undefined) {
-			return this.literal(d.value, field.type, here)
+			const literal = this.literal(d.value, field.type, here)
+			return { node: literal.node, handles: this.keyHandles(literal.node, literal.nominal) }
 		}
 		const term = this.lower(d, here)
 		if (!meets(field.type, term.nominal)) {
@@ -3771,7 +3789,10 @@ class Typing<R extends Refs> {
 				got: typeLabel(term.nominal)
 			})
 		}
-		return this.convert(term, field.type, here)
+		return {
+			node: this.convert(term, field.type, here).node,
+			handles: this.keyHandles(term.node, term.nominal)
+		}
 	}
 
 	/**
@@ -3784,7 +3805,7 @@ class Typing<R extends Refs> {
 		args: NonEmptyReadonlyArray<ExprDesc<Located, R>>,
 		heading: ClosedHeading,
 		at: SourceLoc
-	): NonEmptyReadonlyArray<TypedNode> {
+	): NonEmptyReadonlyArray<KeyTerm> {
 		if (args.length !== heading.key.length) {
 			return stopTerm(at, {
 				kind: "keyTerms",
@@ -3793,7 +3814,7 @@ class Typing<R extends Refs> {
 				read: read === "C.at" ? "at" : "has"
 			})
 		}
-		return mapNonEmpty(args, (d, i) => this.keyTerm(d, i, heading.key, at).node)
+		return mapNonEmpty(args, (d, i) => this.keyTerm(d, i, heading.key, at))
 	}
 
 	/**
@@ -3821,7 +3842,7 @@ class Typing<R extends Refs> {
 					at: here,
 					operation: `${desc.relation}.at("${desc.field}", …)`,
 					precondition: "held",
-					operand: key.map(nodeText).join(", "),
+					operand: key.map((k) => nodeText(k.node)).join(", "),
 					guard: { kind: "has", relation: desc.relation }
 				})
 			)
@@ -3830,7 +3851,7 @@ class Typing<R extends Refs> {
 			kind: "closedAt",
 			relation: desc.relation,
 			field: desc.field,
-			args: key,
+			args: mapNonEmpty(key, (k) => k.node),
 			type: payload.type,
 			nonNull: "strict"
 		})
@@ -3839,53 +3860,39 @@ class Typing<R extends Refs> {
 	/**
 	 * Whether the closed relation `relation` (`heading`) is proved to hold the key whose terms are `key`: an enclosing
 	 * Logic.when of C.has over the same terms holds it (HeldScope); or it holds a row at every key the terms can be, each
-	 * term's handles (keyHandles) taken together. A key no proof reaches may be absent, where C.at reads no row.
+	 * term's handles (KeyTerm) taken together. A key no proof reaches may be absent, where C.at reads no row.
 	 */
-	heldKey(
-		relation: string,
-		key: NonEmptyReadonlyArray<TypedNode>,
-		heading: ClosedHeading
-	): boolean {
+	heldKey(relation: string, key: NonEmptyReadonlyArray<KeyTerm>, heading: ClosedHeading): boolean {
 		const scoped = this.#scope.some(
 			(scope) =>
 				scope.kind === "held" &&
 				scope.relation === relation &&
 				scope.key.length === key.length &&
-				scope.key.every((n, i) => sameNode(n, defined(key[i], "a key term per key field")))
+				scope.key.every((n, i) => sameNode(n, defined(key[i], "a key term per key field").node))
 		)
-		if (scoped) {
-			return true
-		}
-		const candidates = mapNonEmpty(key, (node) => this.keyHandles(node))
-		return heading.holdsEvery(candidates)
+		return scoped || heading.holdsEvery(mapNonEmpty(key, (k) => k.handles))
 	}
 
 	/**
-	 * The handles a key term of a closed read can be, a superset of its values: a literal's own handle; a closed read's
-	 * payload values, each a row's (a C.at is itself held); either branch's of a conditional; and otherwise every live
-	 * handle of its closed id's roster, every key field being a closed id.
+	 * The handles a key term of a closed read, `node` of type `type`, can be, a superset of its values: a literal's own
+	 * handle; a closed read's payload values, each a row's (a C.at is itself held); either branch's of a conditional;
+	 * and otherwise every handle its type's closed id can be (ir/scalar.ts closedHandles), its subset's where it has one,
+	 * every key term meeting a key field, a closed id. A conditional's branches are of no type wider than its own.
 	 */
-	keyHandles(node: TypedNode): ReadonlySet<string> {
+	keyHandles(node: TypedNode, type: ScalarType): ReadonlySet<string> {
 		const shape = shapeOf(node)
 		if (shape?.kind === "literal" && shape.value.kind === "handle") {
 			return new Set([shape.value.handle])
 		}
 		if (shape?.kind === "closedAt") {
 			const heading = closedHeadingOf(this.env.closed, "C.at", shape.relation, this.env.loc)
-			return heading.values(shape.field) ?? this.rosterHandles(node)
+			return heading.values(shape.field) ?? typeHandles(type)
 		}
 		if (shape?.kind === "cond") {
 			const [, onTrue, onFalse] = shape.args
-			return new Set([...this.keyHandles(onTrue), ...this.keyHandles(onFalse)])
+			return new Set([...this.keyHandles(onTrue, type), ...this.keyHandles(onFalse, type)])
 		}
-		return this.rosterHandles(node)
-	}
-
-	/** Every live handle of the roster a key term's closed id is over, none where its type is of no roster. */
-	rosterHandles(node: TypedNode): ReadonlySet<string> {
-		const shape = shapeOf(node)
-		const roster = shape === undefined ? undefined : rosterOf(shape.type)
-		return new Set(roster?.handles ?? [])
+		return typeHandles(type)
 	}
 
 	/**
@@ -3978,7 +3985,10 @@ class Typing<R extends Refs> {
 		return this.emit({
 			kind: "closedHas",
 			relation: desc.relation,
-			args: this.fullKey("C.has", desc.relation, desc.args, heading, here),
+			args: mapNonEmpty(
+				this.fullKey("C.has", desc.relation, desc.args, heading, here),
+				(k) => k.node
+			),
 			type: plainType("bool"),
 			nonNull: "strict"
 		})

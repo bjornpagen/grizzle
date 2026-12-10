@@ -51,6 +51,7 @@ import type { PatternValue } from "#compiler/ir/pattern.ts"
 import type { NativeProof, OperationProof } from "#compiler/ir/proof.ts"
 import {
 	baseOf,
+	closedHandles,
 	enteredType,
 	type NonIdentityCarrier,
 	type NumericTypmod,
@@ -1674,16 +1675,6 @@ export const condProblems = (
 					`both branches of a type the conditional's own type ${typeLabel(type)} or its entered type subsumes, not ${typeLabel(t.type)} and ${typeLabel(e.type)}`
 				])
 	]
-}
-
-/**
- * The handles a closed id of `type` takes, each once, in its roster's order: its subset's, or its roster's every live
- * handle; none for a type that is no closed id. A cases over a term of `type` holds one arm for each (ExprDesc
- * `cases`).
- */
-export const closedHandles = (type: ScalarType): ReadonlyArray<string> | undefined => {
-	const base = baseOf(type)
-	return base.carrier === "code" ? (base.only ?? base.roster.handles) : undefined
 }
 
 /**

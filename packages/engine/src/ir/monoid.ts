@@ -17,7 +17,7 @@ import { integerRanges, MoneyText } from "#compiler/ir/carriers.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { AggregateFn } from "#compiler/ir/rel.ts"
-import { baseOf, naturalName, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, codeHandles, naturalName, type ScalarType } from "#compiler/ir/scalar.ts"
 
 /** The associative operations a plane accumulates by, each total over the carriers its monoid admits: an exact sum, a
  * set's union, the greater of two values, and text's concatenation. */
@@ -202,7 +202,8 @@ const leastInteger =
  *   a sum of money is a numeric or a bigint of its minor units.
  * - or and twos: a set, each plane's identity the empty set.
  * - max: the carriers with a least value: natural's 0, an integer type's minimum, money's, and an ordered roster's
- *   closed id's first handle, which holds its least code. An unordered roster's closed id has none (ir/scalar.ts
+ *   closed id's first handle it can be (ir/scalar.ts codeHandles), its subset's where it has one, which holds its least
+ *   code. An unordered roster's closed id has none (ir/scalar.ts
  *   unorderedCodeCapabilities), since no handle comes before another, and an empty roster's has no value at all.
  * - concat: text, refined or not; an accumulator's start, the empty text, is of its language.
  */
@@ -222,7 +223,7 @@ export const stepCarriers = Object.freeze({
 		int8: leastInteger("int8"),
 		code: (t: ScalarType): NonEmptyReadonlyArray<TypedLiteral> | undefined => {
 			const base = baseOf(t)
-			const first = base.carrier === "code" ? base.roster.handles[0] : undefined
+			const first = base.carrier === "code" ? codeHandles(base)[0] : undefined
 			return base.carrier === "code" && base.caps.includes("minMax") && first !== undefined
 				? [{ kind: "handle", handle: first }]
 				: undefined

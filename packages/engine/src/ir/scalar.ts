@@ -1444,6 +1444,25 @@ export const onlyOf = (t: ScalarType): NonEmptyReadonlyArray<string> | undefined
 	return base.carrier === "code" ? base.only : undefined
 }
 
+/**
+ * The handles a value of a closed id can be, each once, in its roster's order: its subset's (CodeType `only`), or its
+ * roster's every live handle. Every proof over what a closed id's value can be reads them here (closedHandles), never
+ * its roster's handles, which a subset's values are short of.
+ */
+export const codeHandles = (code: {
+	readonly roster: { readonly handles: ReadonlyArray<string> }
+	readonly only: NonEmptyReadonlyArray<string> | undefined
+}): ReadonlyArray<string> => code.only ?? code.roster.handles
+
+/**
+ * The handles a value of `t` can be when it is a closed id, read through its domains (codeHandles); none for every
+ * other type.
+ */
+export const closedHandles = (t: ScalarType): ReadonlyArray<string> | undefined => {
+	const base = baseOf(t)
+	return base.carrier === "code" ? codeHandles(base) : undefined
+}
+
 /** Whether a carrier is a range's. */
 export const isRangeCarrier = (carrier: Carrier): carrier is RangeCarrier =>
 	rangeCarriers.some((c) => c === carrier)

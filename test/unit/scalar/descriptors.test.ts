@@ -623,8 +623,9 @@ export const aRostersConstructorsReadItsHandlesOnceAndDeliverTheHandlesItsAdmiss
 		kills: [
 			{
 				file: "packages/engine/src/scalar/closed-id.ts",
-				original: "parts.only ?? parts.roster.handles",
-				replacement: 'parts.only ?? Reflect.get(Object(closed), "handles")',
+				original: "codeHandles(parts)",
+				replacement:
+					'codeHandles({ only: parts.only, roster: { handles: Reflect.get(Object(closed), "handles") } })',
 				why: "A closed id's column reads the caller's roster's handles again after its admission: a look-alike's later handles, which no admission read."
 			},
 			{

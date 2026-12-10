@@ -1,7 +1,8 @@
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ClosedRelation, ClosedRelationDesc } from "#compiler/check/schema.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import { childLoc } from "#compiler/core/loc.ts"
+import { holdsEvery } from "#compiler/ir/cells.ts"
 import { baseOf, type ScalarType, textOf } from "#compiler/ir/scalar.ts"
 import type {
 	ClosedHeading,
@@ -100,34 +101,10 @@ const closedHeading = (closed: ClosedRelation, patterns: CompilePatterns): Close
 	return {
 		key: mapNonEmpty(key, (f) => ({ name: f.name, type: f.type })),
 		payload,
-		holdsEvery: (candidates) => holdsEvery(closed, candidates),
+		holdsEvery: (candidates) =>
+			holdsEvery(closed.rows.length, (at) => closed.host.rows.has(at), candidates),
 		values: (field) => payloadHandles(closed, field)
 	}
-}
-
-/**
- * Whether `closed` holds a row at every key of the product of `candidates`, one set of handles per key field: none
- * where the product has more keys than the relation has rows, since its keys are distinct, so the walk reads at most
- * as many keys as it has rows, each one probe of its index (ir/rel.ts IndexedClosed).
- */
-const holdsEvery = (
-	closed: ClosedRelation,
-	candidates: NonEmptyReadonlyArray<ReadonlySet<string>>
-): boolean => {
-	const size = candidates.reduce((n, c) => n * c.size, 1)
-	if (size > closed.rows.length) {
-		return false
-	}
-	const walk = (
-		prefix: ReadonlyArray<string>,
-		rest: ReadonlyArray<ReadonlySet<string>>
-	): boolean => {
-		const [here, ...after] = rest
-		return here === undefined
-			? closed.host.rows.has(prefix)
-			: [...here].every((handle) => walk([...prefix, handle], after))
-	}
-	return walk([], candidates)
 }
 
 /** The handles `closed`'s rows hold in its closed-id payload field `field`, each once; none for any other field. */

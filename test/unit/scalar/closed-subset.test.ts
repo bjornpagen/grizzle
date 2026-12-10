@@ -155,7 +155,7 @@ export const aClosedIdsSubsetIsTheOneItsStatementStatesAndItsColumnsCheckHoldsIt
 			},
 			{
 				file: "packages/engine/src/live/member.ts",
-				original: '\t\t\treturn { carrier: "code", handles: type.only ?? type.roster.handles }\n',
+				original: '\t\t\treturn { carrier: "code", handles: codeHandles(type) }\n',
 				replacement: '\t\t\treturn { carrier: "code", handles: type.roster.handles }\n',
 				why: "A closed id's wire spells its roster's every handle, as it did, whatever its subset: its schema's enum and its parse admit a handle its admission refuses."
 			},

@@ -118,7 +118,7 @@ import {
 	type RelationInfo,
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
-import { rosterOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
+import { closedHandles, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import type { FrozenUnit, StoredUnit, Unit } from "#compiler/ir/unit.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
 import type { OwnedStatement, StatedStatement } from "#compiler/schema/own.ts"
@@ -760,7 +760,7 @@ const knownConditions = (
 		return closed.fields.flatMap((f, j): ReadonlyArray<InferredExpr> => {
 			const bound = m.bindings[f.name]
 			const values = [...new Set(agreeing.map((row) => literalOf(row[j])))]
-			const every = rosterOf(f.type)?.handles.length
+			const every = closedHandles(f.type)?.length
 			return bound?.kind !== "var" || !allDefined(values) || values.length === every
 				? []
 				: [{ kind: "in", arg: bound, values }]
@@ -2055,9 +2055,9 @@ const covers = (
 }
 
 /** Every value of a type, where it has finitely many a selection's literals can list (`covers`): a boolean's true and
- * false, a closed id's every handle, a domain's its base's; none for any other type. */
+ * false, every handle a closed id can be (ir/scalar.ts closedHandles), a domain's its base's; none for any other type. */
 const finiteDomain = (t: ScalarType): ReadonlyArray<LiteralDesc> | undefined =>
-	t.carrier === "bool" ? [true, false] : t.carrier === "code" ? rosterOf(t)?.handles : undefined
+	t.carrier === "bool" ? [true, false] : closedHandles(t)
 
 /**
  * What a witness fixes N's rows at (`witnessesOf`): `key`, the fields its two occurrences bind alike, a key of N among

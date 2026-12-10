@@ -138,8 +138,9 @@ export const theInstallationsCompileDoesPerRelationWorkLinearInTheSchema = prope
 			},
 			{
 				file: "packages/engine/src/scalar/closed-id.ts",
-				original: "parts.only ?? parts.roster.handles",
-				replacement: "parts.only ?? parts.roster.handles.filter((handle) => handle.length > 0)",
+				original: "codeHandles(parts)",
+				replacement:
+					"codeHandles({ only: parts.only, roster: { handles: parts.roster.handles.filter((handle) => handle.length > 0) } })",
 				why: "Each closed id over a roster copies the roster's handles it holds, though it restricts none: the builders' calls in scalar/closed-id.ts grow with the fields times the handles, the square of the schema, and the property fails."
 			}
 		]

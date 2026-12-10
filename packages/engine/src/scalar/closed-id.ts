@@ -11,6 +11,7 @@ import { isList } from "#compiler/core/record.ts"
 import { isValidText } from "#compiler/core/text.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import {
+	codeHandles,
 	handlesInOrder,
 	isZoneName,
 	Roster,
@@ -281,7 +282,7 @@ export const closedIdField = <C, H = string>(closed: C, parts: ClosedIdParts) =>
 		parts.desc,
 		{
 			roster: closed,
-			column: heldCodeColumn<H>(parts.roster.closed, parts.only ?? parts.roster.handles)
+			column: heldCodeColumn<H>(parts.roster.closed, codeHandles(parts))
 		},
 		parts.loc,
 		parts.env

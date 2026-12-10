@@ -29,7 +29,7 @@ import { sha256Hex } from "#compiler/core/sha256.ts"
 import { isIntegerTypmod } from "#compiler/ir/carriers.ts"
 import type { CallerParamDecl } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
-import { baseOf, sameScalarType, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, codeHandles, sameScalarType, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { Shape } from "#compiler/live/events.ts"
 import {
 	type MemberShape,
@@ -115,7 +115,7 @@ export const wireScalarOf = (descriptor: ScalarType): WireScalar => {
 		case "exactMoney":
 			return { carrier: type.carrier, digits: type.digits }
 		case "code":
-			return { carrier: "code", handles: type.only ?? type.roster.handles }
+			return { carrier: "code", handles: codeHandles(type) }
 		case "bits":
 			return { carrier: "bits", handles: type.roster.handles }
 		case "range4":

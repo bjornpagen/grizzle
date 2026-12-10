@@ -19,7 +19,7 @@ import { compareStrings } from "#compiler/core/order.ts"
 import { integerRanges } from "#compiler/ir/carriers.ts"
 import { bindTerms, exprChildren, headTerms, type LiteralDesc } from "#compiler/ir/desc.ts"
 import type { RelNode, TerminationCert } from "#compiler/ir/rel.ts"
-import { baseOf, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
+import { baseOf, codeHandles, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 
 /** The range of the integer carrier a counter may live in; undefined for every other carrier. */
 const rangeOf = (t: ScalarType): readonly [bigint, bigint] | undefined => {
@@ -536,15 +536,16 @@ const greatest = (first: bigint, rest: ReadonlyArray<bigint>): bigint =>
 const booleanValues = [false, true] as const
 
 /**
- * The values a state column of `type` can hold when its domain is finite: a boolean's two and a closed id's live
- * handles, through its domains; undefined for an unbounded domain. No state column is a set (StateType).
+ * The values a state column of `type` can hold when its domain is finite: a boolean's two and the handles a closed id
+ * can be (ir/scalar.ts codeHandles), its subset's where it has one, through its domains; undefined for an unbounded
+ * domain. No state column is a set (StateType).
  */
 const domainSize = (type: StateType): bigint | undefined => {
 	const base = baseOf(type)
 	return base.carrier === "bool"
 		? BigInt(booleanValues.length)
 		: base.carrier === "code"
-			? BigInt(base.roster.handles.length)
+			? BigInt(codeHandles(base).length)
 			: undefined
 }
 

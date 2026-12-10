@@ -52,7 +52,7 @@ import type {
 } from "#compiler/core/identity.ts"
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
-import { type CellSide, sideOf } from "#compiler/ir/cells.ts"
+import { type CellSide, holdsEvery, sideOf } from "#compiler/ir/cells.ts"
 import { fewestProbeIndexes, servesReverseProbe } from "#compiler/ir/chains.ts"
 import {
 	type CompareOp,
@@ -97,7 +97,13 @@ import {
 } from "#compiler/ir/law.ts"
 import { type CombineFn, combine, monoidSpecs } from "#compiler/ir/monoid.ts"
 import { closedCell } from "#compiler/ir/rel.ts"
-import { baseOf, rosterOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	closedHandles,
+	rosterOf,
+	type ScalarType,
+	sameScalarType
+} from "#compiler/ir/scalar.ts"
 import { keyOf, literalKey } from "#compiler/laws/model/names.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
 import { guardedTerm } from "#compiler/scalar/natural.ts"
@@ -2845,8 +2851,8 @@ export class Recognizer {
 	/**
 	 * A containment of an open relation's side into a closed relation's: a lone closed-id field contained in its own
 	 * roster's unselected id is discharged by the roster's domain, which types the field, whatever rows the source
-	 * selects (`rosterPlan`), and so is one whose target side holds a row at every combination of its key fields' rosters'
-	 * live handles and states no payload, which every value the source's domains admit meets; every other is a
+	 * selects (`rosterPlan`), and so is one whose target side holds a row at every combination of the handles its source
+	 * fields can be (ir/scalar.ts closedHandles) and states no payload, which every value the source's types admit meets; every other is a
 	 * ClosedCheck, a table CHECK on the source reading the target side's constant at the row's codes, holding vacuously
 	 * outside the source's selection. The target side is a closed relation of its own
 	 * (ir/cells.ts sideOf), its rows the target's facts its fixed selection keeps, keyed by the smallest declared key it
@@ -2908,17 +2914,32 @@ export class Recognizer {
 					}
 				})
 			}
-			return { source: fieldColumn(source), target, roster: targetRoster }
+			return {
+				source: fieldColumn(source),
+				target,
+				handles: defined(
+					closedHandles(source.type),
+					"a containment's source field of a closed-id target's roster, a closed id"
+				)
+			}
 		})
 		const payloadPairs = side.payload.map((name) => {
 			const target = targetField(name)
 			return { source: fieldColumn(sourceOf(target)), target }
 		})
-		/** The source's key fields' domains prove the law where the side holds a row at every combination of their
-		 * rosters' live handles and states no payload: every row of the source holds it, so no object checks it. */
+		/** The source's key fields' types prove the law where the side holds a row at every combination of the handles
+		 * they can be (ir/scalar.ts closedHandles; ir/cells.ts holdsEvery) and states no payload: every row of the source
+		 * holds it, so no object checks it. */
 		const proved =
 			payloadPairs.length === 0 &&
-			side.rows.size === keyPairs.reduce((n, pair) => n * pair.roster.handles.length, 1)
+			holdsEvery(
+				side.rows.size,
+				(key) => side.rows.has(key),
+				mapNonEmpty(
+					keyPairs,
+					(pair) => new Set(pair.handles.map((handle) => literalKey({ kind: "handle", handle })))
+				)
+			)
 		if (proved) {
 			return rosterPlan(law)
 		}
