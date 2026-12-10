@@ -206,6 +206,12 @@ export const aWritesReturnedColumnOfAFoundValueBindsItsReaderToTheReadThatFoundI
 			kills: [
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\treturn returnedColumns(ref, statement)\n",
+					replacement: "\t\treturn new Map()\n",
+					why: "A write CTE's RETURNING carries nothing, an UPDATE's or a DELETE's: R's id is bound to c's own column, which binds no key; the property fails at every found column."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
 					original: '\tif (body.kind !== "delete" && body.kind !== "update") {\n',
 					replacement: '\tif (body.kind !== "delete") {\n',
 					why: "An UPDATE's RETURNING carries nothing, as before: the copy write of a put of fin/copy-cost's Owner faults `key` at Family, owner unbound; the property fails at every UPDATE's found column."

@@ -35,12 +35,9 @@
  * - every session a call added holds exactly its call's marks at its own place, and no other mark stands;
  * - B reads back exactly the sessions it added, each at the place stamped.
  *
- * Oracle: the rule, stated over the case's stored heads and the commit order its moves give. Kills, each by hand, each
- * must turn it red: the place's head never advanced past its first stamp, so a group over a head is stamped at a place
- * it holds and the insert is refused at the key; the marks' additions a statement of their own after the session's
- * (write/frontend/compile.ts stampedTogether joining none), which stamps again over the session it now holds, so a mark
- * carries its session's place plus one and is refused at its owner; and no mark carrying its session's stamp
- * (write/family/nesting.ts carriedStamps pairing none).
+ * Oracle: the rule, stated over the case's stored heads and the commit order its moves give. Kill: the stamp's lock of
+ * its groups' heads dropped (physical/ddl/stamps.ts), so B, stamping an item A stamps concurrently, reads the group's
+ * greatest place before A commits, stamps A's place again and is refused at the key.
  *
  * Features: each stored head, an item both calls stamp, concurrently and in turn, B waiting for A, two items in one
  * call, and a session nesting marks or none.
@@ -311,10 +308,9 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
 				original:
-					'\t\t\t\t\tlast: advance(firstNonNull([binary("+", greatest, one), lit.int(0, types.bigint)]), {\n',
-				replacement:
-					'\t\t\t\t\tlast: advance(firstNonNull([binary("+", greatest, one), lit.int(1, types.bigint)]), {\n',
-				why: "A place's first stamp at a group that holds none is 1, not 0: an item over no place starts its places at 1, a gap below its first."
+					'\t\t\t\tbefore.map((statement): PlStatement => ({ kind: "modify", statement })),\n',
+				replacement: "\t\t\t\t[],\n",
+				why: "A place's stamp reads its group's greatest place in the statement that meets the head, with no lock of the head before it: B, stamping an item A stamps concurrently, reads the group before A commits, so it stamps A's place again and is refused at the key."
 			}
 		]
 	})
@@ -464,10 +460,12 @@ export const aDeleteOfAPlacesWholeGroupsLeavesEachClearedGroupStampingItsFirstPl
 				why: "A read at the ctid another read of its table found binds nothing: clearer.clear's DELETE of each Session at the ctid its lookup at the call's child and item found binds no key of unit Item, so generate refuses the role (BorrowRefused) and the rig never installs."
 			},
 			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\treturn returnedColumns(ref, statement)\n",
-				replacement: "\t\treturn new Map()\n",
-				why: "A DELETE's RETURNING carries nothing: clearer.clear's release of each cleared head deletes it at the child and item the session DELETE returned, which bind no key of unit Item, so generate refuses the role (BorrowRefused)."
+				file: "packages/engine/src/physical/ddl/stamps.ts",
+				original:
+					'\t\t\t\t\tlast: advance(firstNonNull([binary("+", greatest, one), lit.int(0, types.bigint)]), {\n',
+				replacement:
+					'\t\t\t\t\tlast: advance(firstNonNull([binary("+", greatest, one), lit.int(1, types.bigint)]), {\n',
+				why: "A place's first stamp at a group that holds none is 1, not 0: a cleared item, whose head another transaction stamped, stamps 1, a gap below its first. (A group of no head is not a witness: the stamp's lock inserts its head at 0 in its own transaction, so a proposed 1 reads as that stamp kept.)"
 			}
 		]
 	})
