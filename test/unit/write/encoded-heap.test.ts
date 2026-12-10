@@ -1,7 +1,7 @@
 /**
  * A write's call readied for its flight holds its statements' encoding once, and none of the rows its bind filled
- * (adapter/apply/run.ts encodedInputs): its statements are written as its first attempt sends them, and its write is
- * bound again from its call only where a refusal is judged or a refused cut flight is sent uncut, so no normalized fact,
+ * (adapter/apply/run.ts encodedInputs): its statements are written as its flight sends them, and its write is
+ * bound again from its call only where a refusal is judged, so no normalized fact,
  * filled row, canonical text or cell array is held while the flight runs. Where the call's bound write was held until its
  * transaction ended (apply/run.ts hostInputs, runWrite), each in-flight insert of qti-pie pantry's admission held some
  * 15 MiB of rows for under 1 MiB of facts, and sixteen forms admitted at once ran out of a 256 MiB heap.

@@ -118,9 +118,8 @@ export interface ServedWrite {
 	readonly statements: ReadonlyArray<ServedStatement>
 	/**
 	 * The statements one call sends inside its transaction, its frame aside (BEGIN, the prologue and COMMIT), as the compiler states them (write/program/served.ts projectWrite): each of its statements once, its
-	 * carriers' fills among them, and the statement of each read-back that runs after the last stratum; a statement's
-	 * facts cut into batched executions (bind.ts batchedExecutions) send it once per execution, and a statement whose
-	 * facts are none is not sent. No call sends another: no emptying, no carrier's own statement, no bookkeeping of the
+	 * carriers' fills among them, and the statement of each read-back that runs after the last stratum, each executed
+	 * once over every fact of the call, and a statement whose facts are none is not sent. No call sends another: no emptying, no carrier's own statement, no bookkeeping of the
 	 * rule judge's deltas (domain C6).
 	 */
 	readonly sends: number
@@ -151,34 +150,6 @@ export interface FlightForm {
  */
 interface PartedFlight {
 	readonly sentFor: (holdsFact: (input: NeededInput) => boolean) => FlightForm | undefined
-	/**
-	 * Whether a call's facts may be cut into executions of a share each (bind.ts batchedExecutions): every unit sent
-	 * with every part, a shared sub-query, a riding read-back or the admission, reads no fact of the call and delivers no
-	 * row, each of its placeholders sent whole (`sharedWhole`), so each execution's parts read what the whole statement's
-	 * would of their own facts.
-	 */
-	readonly cuttable: boolean
-}
-
-/**
- * Whether every execution of a statement whose facts are cut into shares (bind.ts batchedExecutions) sends `slot` whole,
- * as one execution of every fact would: a scalar parameter's value, which every row the statement makes reads alike, a
- * lock kind's rank, and an admission's placeholder (lower/conservative/types.ts AdmissionParamSlot), which nothing reads, so each
- * execution's Bind admits its parameter whole again. A member slot's facts are what an execution carries a share of;
- * a relation parameter's arrays its logic reads and a stratum's nested rows may make rows of their own, which a
- * statement sent once per share would make again in each.
- */
-export const sharedWhole = (slot: WriteSlot): boolean => {
-	switch (slot.kind) {
-		case "scalar":
-		case "admission":
-		case "lock":
-			return true
-		case "relation":
-		case "member":
-		case "nestedRows":
-			return false
-	}
 }
 
 /**
@@ -189,9 +160,6 @@ export const sharedWhole = (slot: WriteSlot): boolean => {
 const partedFlight = (parted: Parted<WriteSlot>): PartedFlight => {
 	const forms = new Map<string, FlightForm>()
 	return Object.freeze({
-		cuttable: parted.units.every(
-			(unit) => unit.kind === "part" || (unit.arms.length === 0 && unit.params.every(sharedWhole))
-		),
 		sentFor: (holdsFact: (input: NeededInput) => boolean): FlightForm | undefined => {
 			const sent = sentUnits(parted, holdsFact)
 			if (sent === undefined) {

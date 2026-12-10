@@ -538,7 +538,7 @@ window's read and its seal, sent at its first lease, and the first run of each p
 (the ledger's fence, a write's SET CONSTRAINTS IMMEDIATE), which `pg_stat_statements` counts at its first run in a
 session alone, and `warm` each later call of the member on the session, which counts none of them, the hot path. Each holds two outcomes, `{ succeeds, refused }`: a call that succeeds runs no RAISE and sends
 no refusal's statements, and a refused one plans the options of the one RAISE that ends it and, a write's, sends its
-failed flight's ROLLBACK and its diagnosis. Each outcome is `{ queries, by }`, `by` the same entries by the user each runs as (`login`, the login's
+diagnosis. Each outcome is `{ queries, by }`, `by` the same entries by the user each runs as (`login`, the login's
 own; `role`, the role it enters; `owner`, the installation's, every function and trigger of grizzle's) and whether it
 runs at the top level, as `pg_stat_statements` keys them; a ChangeSet member's are the most of any of its variants,
 `queries` and each user and level apart, and a paged member's are its windows', a call sending one. A test that measures a call by
@@ -552,8 +552,8 @@ function's, the queries of each foreign key's NO ACTION check of a referenced ro
 removes or re-keys, and a PERIOD key's check of a row it writes (a plain key's probes its index and plans none),  and,
 a refused call's, one RAISE's options that hold a sub-query, since the first RAISE a call meets ends it. Two queries PostgreSQL jumbles into one query id are counted once where their identities say so: a literal's value
 is no part of one, a relation read by its alias alone is none of its name. It is an upper bound: it counts every branch
-a call may take, a refusal's, a judge's TRUNCATE of a delta past the pages its emptying keeps and the forms a single
-statement's batched executions may send among them. A member whose call reaches a declared function, whose body
+a call may take, a refusal's and a judge's TRUNCATE of a delta past the pages its emptying keeps; a call sends each
+statement once, one form of a single statement among them. A member whose call reaches a declared function, whose body
 grizzle never reads, has no bound (`{ kind: "declared", functions }`).
 
 ### The database's clock

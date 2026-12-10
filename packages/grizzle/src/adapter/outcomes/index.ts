@@ -112,9 +112,6 @@ export type FailureOrigin =
 			readonly kind: "statement"
 			readonly index: number
 			readonly step: OwnStep
-			/** Which execution of its step it is: 0 for a step sent once, else its place among its batched executions
-			 * (runtime/write/bind.ts batchedExecutions). */
-			readonly chunk: number
 	  }
 	| { readonly kind: "readBack"; readonly index: number }
 	| { readonly kind: "commit" }
@@ -214,7 +211,7 @@ const stepText = (step: OwnStep): string => {
 const originText = (origin: FailureOrigin): string => {
 	switch (origin.kind) {
 		case "statement":
-			return `the write's statement ${origin.index}, ${stepText(origin.step)}${origin.chunk === 0 ? "" : ` (its execution ${origin.chunk + 1})`}`
+			return `the write's statement ${origin.index}, ${stepText(origin.step)}`
 		case "readBack":
 			return `the write's statement ${origin.index}, a read-back`
 		case "commit":

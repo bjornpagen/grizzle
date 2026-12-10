@@ -104,8 +104,8 @@ const sent = (flight: FlightWrite, bound: ReturnType<typeof bindWrite>): unknown
 		if (b === undefined) {
 			return []
 		}
-		const executions = b.chunks(inForce(bindFrame))
-		return executions.ok ? executions.value : { refused: executions.error }
+		const executed = b.execution()
+		return executed.ok ? [executed.value] : { refused: executed.error }
 	})
 }
 

@@ -280,8 +280,7 @@ const precheckOf = (stratum: StratumSketch): Extract<WriteStep, { readonly kind:
 const statementAt = (index: number, step: OwnStep): FailureOrigin => ({
 	kind: "statement",
 	index,
-	step,
-	chunk: 0
+	step
 })
 
 /** Where a sketch's report was raised, its index past the steps sent ahead of it. */

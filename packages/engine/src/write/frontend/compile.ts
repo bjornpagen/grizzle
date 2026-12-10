@@ -2963,30 +2963,6 @@ const compile = (
 	const structural = glue.build([
 		...new Set([...sourceRoots, ...readBacks.map((r) => r.root), ...boundInputs.map((b) => b.node)])
 	])
-	/** Each law column that holds a field's values, by its relation and key, with that field: a selected field term's
-	 * (laws/model/plan.ts LawColumnPlan `term`), its field's value where its selection holds and null elsewhere. */
-	const termFields = new Map(
-		laws.natives.flatMap((n) =>
-			n.namespace === "column" && n.plan.kind === "term" && n.plan.term.kind === "field"
-				? [
-						[
-							`${n.object.relation.name}\u0000${n.object.column}`,
-							[n.plan.term.column.name]
-						] as const
-					]
-				: []
-		)
-	)
-	/** The fields of `relation` whose values its column `c` holds: a field its own, a law column its term's field
-	 * (`termFields`), none for any other. */
-	const heldFields = (relation: StoredRelationName, c: NativeColumn): ReadonlyArray<string> => {
-		switch (c.kind) {
-			case "field":
-				return [c.field.name]
-			case "law":
-				return termFields.get(`${relation}\u0000${c.column}`) ?? []
-		}
-	}
 	const references: ReadonlyArray<ImmediateReference> = laws.natives.flatMap(({ object }) => {
 		if (object.kind !== "ForeignKey" || object.deferrable) {
 			return []
@@ -2998,12 +2974,7 @@ const compile = (
 				pairs: mapNonEmpty(object.pairs, (p) => ({
 					from: columnKey(p.source),
 					to: columnKey(p.target)
-				})),
-				equates: object.pairs.flatMap((p) =>
-					heldFields(object.relation.name, p.source).flatMap((from) =>
-						heldFields(object.target.name, p.target).map((to) => ({ from, to }))
-					)
-				)
+				}))
 			}
 		]
 	})

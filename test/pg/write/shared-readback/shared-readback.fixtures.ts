@@ -12,7 +12,6 @@ import { fin, on, ordered, relation, schema, wholeWritesOf } from "#compiler/pub
 import { str } from "#compiler/public/text.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import { writeBatching } from "#compiler/runtime/write/transport.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -22,8 +21,14 @@ import { fullWorldTemplate } from "#test/support/installed.ts"
 import { member } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-/** An essay's body: a response's text, past one share of facts at its longest, as qti-pie's extended-text responses. */
-const Essay = str.bytes(4 * writeBatching.bytes)
+/**
+ * The least body of a case's essays, 1 MiB, so a call of one essay beside its short responses carries megabytes of facts,
+ * as qti-pie's extended-text responses do, in its statements' one execution each.
+ */
+const essayBytes = 1_048_576
+
+/** An essay's body: a response's text of at most four times an essay's least body. */
+const Essay = str.bytes(4 * essayBytes)
 
 /**
  * qti-pie's ResponseSnapshot cut down: a response keyed (g, h, s), its place `s` drawn by its insert, its body an essay,
@@ -66,9 +71,8 @@ const changeOf = (S: ReturnType<typeof build>) =>
 		)
 
 /**
- * A case: `small` responses of short bodies, `essays` responses whose bodies each pass one share of facts
- * (runtime/write/transport.ts writeBatching), so each is a share of its own (adapter/apply/shares.ts drawShares), at
- * positions `at` among the small ones, each essay `over` bytes past a share.
+ * A case: `small` responses of short bodies, `essays` responses whose bodies each pass an essay's least body
+ * (`essayBytes`), at positions `at` among the small ones, each essay `over` bytes past it.
  */
 interface Shared {
 	readonly small: number
@@ -83,12 +87,10 @@ export const sharedGen: Gen<Shared> = (s) => ({
 	short: s.draw(int(1, 400)),
 	essays: s.draw(int(1, 3)),
 	at: s.draw(int(0, 3000)),
-	over: s.draw(int(1, writeBatching.bytes))
+	over: s.draw(int(1, essayBytes))
 })
 
-export type SharedFeature =
-	| "an essay alone past a share"
-	| "essays and short responses in several shares"
+export type SharedFeature = "an essay alone" | "essays and short responses together"
 
 /** The schema installed once per member with its full world: every case's clone holds it, and its call writes there. */
 export const sharedTemplate = fullWorldTemplate({
@@ -113,7 +115,7 @@ const responsesOf = (c: Shared) => {
 			g: 100000 + e,
 			h: 7,
 			x: e,
-			body: Str.repeat(writeBatching.bytes + c.over)("e"),
+			body: Str.repeat(essayBytes + c.over)("e"),
 			ms: [{ v: 2 }]
 		})
 	)
@@ -134,9 +136,9 @@ const rowText = (row: unknown): string => {
 
 /**
  * One case on its clone of the installation (sharedTemplate), `generated`: the call's responses inserted through the
- * Db's served change member, which draws them in shares, every essay one of its own, and its read-back `written` after
+ * Db's served change member, each of its statements one execution over every response, and its read-back `written` after
  * the last stratum. It answers what one execution of every fact answers: accepted, and `written` every response the
- * call added, each once, its x as stored, never the last share's alone.
+ * call added, each once, its x as stored.
  */
 export const runShared = (c: Shared, generated: Generated, k: Case<SharedFeature>) =>
 	Effect.scoped(
@@ -181,9 +183,7 @@ export const runShared = (c: Shared, generated: Generated, k: Case<SharedFeature
 				`${Formatter.format({ ...c })}: written reads back every response the call added, ${String(written.length)} of ${String(stored.length)}`
 			)
 			k.note(
-				c.small === 0 && c.essays === 1
-					? "an essay alone past a share"
-					: "essays and short responses in several shares"
+				c.small === 0 && c.essays === 1 ? "an essay alone" : "essays and short responses together"
 			)
 		})
 	)

@@ -131,10 +131,7 @@ export const runEntry = <R>(
 			changeCall("the suite's ChangeSet", entry, params),
 			inputApplyError
 		)
-		const inputs = yield* Effect.mapError(
-			encodedInputs(entry, call, reads.success.runs),
-			inputApplyError
-		)
+		const inputs = yield* Effect.mapError(encodedInputs(entry, call), inputApplyError)
 		if (inputs.kind === "rejected") {
 			return applyOutcome.invariantRejected(
 				{ kind: "every", laws: [inputs.refused] },

@@ -27,9 +27,8 @@
  * ReadBackAdmission `own`).
  *
  * Each of the admission's placeholders is an admission slot (lower/conservative/types.ts AdmissionParamSlot), the
- * declared parameter's placeholder it admits, so a statement of member inserts carrying one is cut into batched
- * executions as one carrying none is, each execution binding it whole (runtime/write/flight.ts sharedWhole): every
- * execution's Bind admits the parameter again, before anything of it runs.
+ * declared parameter's placeholder it admits: the statement's one execution binds it whole, and its Bind admits the
+ * parameter before anything of it runs.
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {

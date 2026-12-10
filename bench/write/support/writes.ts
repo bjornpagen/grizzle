@@ -903,10 +903,7 @@ const appliedChange = (
 			Effect.fromResult,
 			Effect.mapError(inputApplyError)
 		)
-		const inputs = yield* Effect.mapError(
-			encodedInputs(change.entry, host, change.reads.runs),
-			inputApplyError
-		)
+		const inputs = yield* Effect.mapError(encodedInputs(change.entry, host), inputApplyError)
 		if (inputs.kind === "rejected") {
 			return applyOutcome.invariantRejected(
 				{ kind: "every", laws: [inputs.refused] },

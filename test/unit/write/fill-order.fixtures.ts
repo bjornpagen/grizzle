@@ -672,8 +672,8 @@ export const property = (
 				`the instance binds to statements, not ${bound.ok ? bound.value.kind : Formatter.format(bound.error)}`
 			)
 		}
-		for (const { chunks } of bound.value.sent) {
-			const sent = chunks(inForce(bindFrame))
+		for (const { execution } of bound.value.sent) {
+			const sent = execution()
 			if (!sent.ok) {
 				return assert.fail(`every statement's rows, not ${Formatter.format(sent.error)}`)
 			}

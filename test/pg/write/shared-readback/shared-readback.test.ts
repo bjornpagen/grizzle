@@ -1,14 +1,12 @@
 /**
- * A call drawn in shares reads back, after its last stratum, every row of a delta carried out of a statement every share
- * sends, on PostgreSQL 19: each share's run of that statement adds its own rows to the carrier, so the read-back reads
- * the union of every share's, as one execution of every fact would (write/readback/deltas.ts carriedStash). qti-pie's
- * `written` over ResponseSnapshot, reduced: responses inserted beside an essay whose body passes one share of facts, so
- * the call is drawn in shares (adapter/apply/shares.ts drawShares, adapter/apply/run.ts runWriteShares), and a
- * read-back of the responses added, read with the state the call leaves.
+ * A call of megabytes of facts reads back, after its last stratum, every row of a delta carried out of the statement that
+ * makes it, on PostgreSQL 19: the statement runs once over every fact of the call and fills the carrier with its rows,
+ * so the read-back reads them all (write/readback/deltas.ts carriedStash). qti-pie's `written` over ResponseSnapshot,
+ * reduced: responses inserted beside essays whose bodies pass a mebibyte each, and a read-back of the responses added,
+ * read with the state the call leaves.
  *
  * Property, per case: the call commits, and `written` holds every response the table holds, each once. Oracle:
- * specification, the stored responses. Kill: the carried fill replacing what the carrier holds, so the read-back
- * reads the last share's rows alone.
+ * specification, the stored responses.
  */
 import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -21,15 +19,15 @@ import {
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * A call drawn in shares reads back every row of its carried delta.
+ * A call of megabytes of facts reads back every row of its carried delta.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aCallDrawnInSharesReadsBackEveryRowOfItsCarriedDelta = property.explore(sharedGen, {
+export const aLargeCallReadsBackEveryRowOfItsCarriedDelta = property.explore(sharedGen, {
 	needs: { shared: Substrate.fresh(sharedTemplate) },
 	situations: [
-		"an essay alone past a share",
-		"essays and short responses in several shares"
+		"an essay alone",
+		"essays and short responses together"
 	] satisfies ReadonlyArray<SharedFeature>,
 	check:
 		({ shared }, c) =>
@@ -44,19 +42,12 @@ export const aCallDrawnInSharesReadsBackEveryRowOfItsCarriedDelta = property.exp
 	kept: [
 		{
 			token: ReplayToken(
-				"test/pg/write/shared-readback/shared-readback.test.ts#aCallDrawnInSharesReadsBackEveryRowOfItsCarriedDelta:3.0:1.0.0.0.0"
+				"test/pg/write/shared-readback/shared-readback.test.ts#aLargeCallReadsBackEveryRowOfItsCarriedDelta:3.0:1.0.0.0.0"
 			),
 			reason:
-				"neon-cutover w-adapter-apply#own-1, as qti-pie's essay: one short response and one essay a byte past a share, so the call is drawn in two shares, the essay's alone. At grizzle 823cc5e3 each share's family statement set the carried added side's carrier to its own rows, so `written` read back the last share's one response of the two the table held",
+				"neon-cutover w-adapter-apply#own-1, as qti-pie's essay: one short response and one essay a byte past a mebibyte. At grizzle 823cc5e3 the call was cut in two and each part's family statement set the carried added side's carrier to its own rows, so `written` read back one response of the two the table held",
 			since: "2026-12-10"
 		}
 	],
-	kills: [
-		{
-			file: "packages/engine/src/write/readback/deltas.ts",
-			original: '\t\t\t\t\tnames,\n\t\t\t\t\t"held"\n',
-			replacement: '\t\t\t\t\tnames,\n\t\t\t\t\t"nothing"\n',
-			why: "Each share's run of the statement carrying the side replaces what its carrier holds, so the read-back after the last stratum reads the last share's rows alone."
-		}
-	]
+	kills: []
 })

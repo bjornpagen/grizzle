@@ -1,6 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { type AdmittedQuery, admitQuery } from "#compiler/check/index.ts"
 import {
 	type AdmittedRelation,
@@ -88,7 +87,6 @@ import {
 	type WorkloadPlan
 } from "#compiler/program/workload/compile.ts"
 import type { BoundStatement } from "#compiler/runtime/write/bind.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { type Owned, own, ownRole, rostersOf } from "#compiler/schema/own.ts"
 import {
 	type Cte,
@@ -799,15 +797,15 @@ export const nestedRowsColumn = (
 	relation: string,
 	part: number
 ): ReadonlyArray<string> => {
-	for (const { statement, chunks } of sent) {
+	for (const { statement, execution } of sent) {
 		const at = Arr.findFirstIndex(
 			statement.kind === "whole" ? statement.form.paramSlots : [],
 			(s) => s.kind === "nestedRows" && s.relation === relation && s.part === part
 		)
 		if (Option.isSome(at)) {
-			const [execution] = succeeded(chunks(inForce(bindFrame)))
+			const executed = succeeded(execution())
 			return paramArrayTexts(
-				defined(execution?.params[at.value], `column ${part} of ${relation}'s nested rows`)
+				defined(executed.params[at.value], `column ${part} of ${relation}'s nested rows`)
 			)
 		}
 	}

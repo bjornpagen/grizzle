@@ -1,4 +1,4 @@
-/** What batched.test.ts reads: its schemas, its spaces, and each case's run. */
+/** What whole-call.test.ts reads: its schemas, its spaces, and each case's run. */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
@@ -25,8 +25,6 @@ import {
 	observedChange,
 	openFull
 } from "#bench/write/support/writes.ts"
-import { sameBytes } from "#compiler/core/digest.ts"
-import type { Param } from "#compiler/core/wire.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -61,7 +59,7 @@ const build = (name: string) => schema(name, [Note, Wide], [key(on(Wide, "seq"))
  * share a `seq`, which the second key refuses, and whether the call writes a note first, in a stratum before the
  * insert's, in its one transaction.
  */
-interface Batched {
+interface WholeCall {
 	readonly facts: number
 	readonly body: number
 	readonly pair: boolean
@@ -70,18 +68,19 @@ interface Batched {
 
 /**
  * Thousands of facts of hundreds of bytes: past PostgreSQL's default work_mem in one execution, whose met window sorts
- * every fact twice and whose CTEs keep them, and past one execution's share of it.
+ * every fact twice and whose CTEs keep them, so the execution spills to temporary files, the stated cost of a call that
+ * large (docs/limits.md "Sizes").
  */
-export const batchedGen: Gen<Batched> = (s) => ({
+export const wholeCallGen: Gen<WholeCall> = (s) => ({
 	facts: s.draw(int(8000, 14000)),
 	body: s.draw(int(200, 400)),
 	pair: s.draw(element([false, true] as const)),
 	after: s.draw(element([false, true] as const))
 })
 
-export type BatchedFeature =
+export type WholeCallFeature =
 	| "every fact inserted"
-	| "a pair across executions refused"
+	| "a pair refused"
 	| "after a write of the same transaction"
 
 /** Fact `i` of Wide: document i mod 7, a long path, at i, `seq` as given, and a body `body` bytes wide. */
@@ -94,23 +93,20 @@ const wideFact = (body: number, i: number, seq: bigint) => ({
 })
 
 /** Fact `i` of a case: `seq` i, the last the first's where the case pairs them. */
-const factOf = (c: Batched, i: number) =>
+const factOf = (c: WholeCall, i: number) =>
 	wideFact(c.body, i, c.pair && i === c.facts - 1 ? 0n : BigInt(i))
 
 /**
  * One case on a fresh installation: the call's facts inserted, after a note in a stratum of its own where the case
- * draws it, under EXPLAIN (ANALYZE, BUFFERS), rolled back, then applied. Its executions are several, each of a share of the facts within PostgreSQL's default work_mem, none of which
- * writes a temporary block: the temporary files of a write are O(B × width) for its share B, never O(N × width) for
- * its N facts; and each answers one row, its count, so the answer the host holds is O(1) for each execution, never
- * O(B × width). Applied, it inserts every fact once, as the host counts them; or, where two facts share `seq`, the
- * first in the first share and the last in the last, it is refused on the second key's law, as one execution of every
- * fact refuses the pair, and stores nothing, the note before it included: a batched flight a statement refuses is sent
- * again whole, every statement of its transaction with it.
+ * draws it, under EXPLAIN (ANALYZE, BUFFERS), rolled back, then applied. Its insert is one execution over every fact,
+ * answering one row, its count, so the answer the host holds is O(1), never O(N × width). Applied, it inserts every
+ * fact once, as the host counts them; or, where two facts, the first and the last, share `seq`, it is refused on the
+ * second key's law and stores nothing, the note before it included: the call is one transaction.
  */
-export const runBatched = (c: Batched, k: Case<BatchedFeature>) =>
+export const runWholeCall = (c: WholeCall, k: Case<WholeCallFeature>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const fx = yield* installWrites(build("Batched"), "batched", {
+			const fx = yield* installWrites(build("WholeCall"), "whole_call", {
 				programs: {},
 				writes: c.after ? { Note: "insert", Wide: "insert" } : { Wide: "insert" },
 				logins: () => []
@@ -124,17 +120,14 @@ export const runBatched = (c: Batched, k: Case<BatchedFeature>) =>
 				: inserted
 			if (!c.pair) {
 				const plans = yield* explainedChange(db, change, {})
-				assert.ok(
-					plans.length > 1,
-					`${Formatter.format(c)}: the insert of ${c.facts} facts runs in several executions, ${plans.length} ran`
-				)
-				assert.ok(
-					Arr.every(plans, (p) => p.plan.buffers.tempWritten === 0),
-					`${Formatter.format(c)}: no execution of the insert writes a temporary block, its ${plans.length} wrote ${Formatter.format(Arr.map(plans, (p) => p.plan.buffers.tempWritten))} blocks`
+				assert.equal(
+					plans.length,
+					c.after ? 2 : 1,
+					`${Formatter.format(c)}: each statement is one execution, the insert of ${c.facts} facts among them, the note's before it where the call writes one: ${plans.length} ran`
 				)
 				assert.ok(
 					Arr.every(plans, (p) => p.plan.actualRows === 1),
-					`${Formatter.format(c)}: each execution of an insert its outcome only counts answers one row, its count, whatever its share of the facts; its ${plans.length} answered ${Formatter.format(Arr.map(plans, (p) => p.plan.actualRows))} rows`
+					`${Formatter.format(c)}: the insert, which its outcome only counts, answers one row, its count; it answered ${Formatter.format(Arr.map(plans, (p) => p.plan.actualRows))} rows`
 				)
 			}
 			const store = yield* observedChange(db, change, attemptLabel, { kind: "none" })
@@ -187,7 +180,7 @@ export const runBatched = (c: Batched, k: Case<BatchedFeature>) =>
 				[["0", "0"]],
 				`${Formatter.format(c)}: the refused call stores nothing`
 			)
-			k.note("a pair across executions refused")
+			k.note("a pair refused")
 			if (c.after) {
 				k.note("after a write of the same transaction")
 			}
@@ -222,14 +215,14 @@ const tagged = ChangeSet.sequence(
 )
 
 /** How the admitted box is installed: its label and its login's workload, `tagged`. */
-const admittedInstall = Object.freeze({ label: "batched_admitted", programs: { tagged } })
+const admittedInstall = Object.freeze({ label: "whole_call_admitted", programs: { tagged } })
 
 /** The admitted box installed as `grizzle generate` drafts it, once per member: the template every case clones. */
 export const admittedTemplate = fixtureTemplate(import.meta, Admitted, admittedInstall)
 
 /**
- * A case of the admitted box: how many facts of Wide one call inserts and how wide each fact's body is, past one
- * execution's share; and the codes the call names, one of them past Code's length where the case is `outside`.
+ * A case of the admitted box: how many facts of Wide one call inserts and how wide each fact's body is; and the codes
+ * the call names, one of them past Code's length where the case is `outside`.
  */
 interface AdmittedCall {
 	readonly facts: number
@@ -245,9 +238,8 @@ const codeGen: Gen<string> = string(codePoint(0x61, 0x7a), { min: 1, max: 4 })
 const outsideGen: Gen<string> = string(codePoint(0x61, 0x7a), { min: 5, max: 6 })
 
 /**
- * Thousands of facts of hundreds of bytes, past one execution's share of work_mem (runtime/write/transport.ts
- * writeBatching): 2,500 facts of at least 450 bytes are 1.1 MB, past its 1 MiB; and one to three codes, inside Code,
- * or one outside it beside the rest.
+ * Thousands of facts of hundreds of bytes, 1.1 MB at least, whose insert's met window sorts each twice; and one to three
+ * codes, inside Code, or one outside it beside the rest.
  */
 export const admittedGen: Gen<AdmittedCall> = (s) => {
 	const facts = s.draw(int(2500, 5000))
@@ -258,15 +250,11 @@ export const admittedGen: Gen<AdmittedCall> = (s) => {
 }
 
 export type AdmittedFeature =
-	| "every fact inserted, every execution binding the whole parameter"
-	| "an outside code refused at every execution's Bind"
+	| "every fact inserted in one execution binding the whole parameter"
+	| "an outside code refused at the execution's Bind"
 
 /** The prepared statements of a flight a session sent: each execution of a served statement, in order. */
 type Flight = ReadonlyArray<PreparedStatement>
-
-/** Whether two placeholder values are one: the same text, or the same bytes. */
-const sameParam = (a: Param, b: Param): boolean =>
-	typeof a === "string" || typeof b === "string" ? a === b : sameBytes(a, b)
 
 /**
  * One case on a clone of the admitted box: the call made once through a Db of its login's full role, every flight its
@@ -274,12 +262,11 @@ const sameParam = (a: Param, b: Param): boolean =>
  * statement whose step writes Wide, sent under its own text, its admission's placeholders those its served form marks
  * (lower/conservative/types.ts AdmissionParamSlot).
  *
- * Inside Code, the write inserts every fact once and every code once, and its one flight sends Wide's insert in several
- * executions, each binding the same value at each admission placeholder: the whole parameter, never a share. Outside
- * it, the call is refused at bind as ParamRejected at `named`'s field, nothing written, and its first flight, the
- * batched one, sends the insert in several executions; each, sent again alone in a transaction of the write's frame
- * that ends ROLLBACK, is refused by PostgreSQL, the loaded write's own classifier reading each refusal as the
- * parameter's: each execution's Bind admits the whole parameter, before anything of it runs.
+ * Inside Code, the write inserts every fact once and every code once, and the call sends one flight, which sends Wide's
+ * insert once, over every fact, binding the whole parameter at its admission's placeholders. Outside it, the call is
+ * refused at bind as ParamRejected at `named`'s field, nothing written, and its one execution, sent again alone in a
+ * transaction of the write's frame that ends ROLLBACK, is refused by PostgreSQL, the loaded write's own classifier
+ * reading the refusal as the parameter's: the Bind admits the whole parameter, before anything of it runs.
  */
 export const runAdmitted = (
 	c: AdmittedCall,
@@ -337,13 +324,18 @@ export const runAdmitted = (
 				params: { named: Arr.map(c.named, (code) => ({ code })) },
 				facts: { insert: { Wide: facts } }
 			}).pipe(writeAnswerOf, Effect.result)
-			const [batched] = Arr.filter(Arr.map(flights, executionsIn), Arr.isReadonlyArrayNonEmpty)
-			const executions = batched ?? []
-			assert.ok(
-				executions.length > 1,
-				`${Formatter.format(c)}: Wide's insert of ${c.facts} facts runs in several executions, ${executions.length} ran`
+			assert.equal(
+				flights.length,
+				1,
+				`${Formatter.format(c)}: the call sends one flight, ${flights.length} sent`
 			)
-			const [first, ...rest] = executions
+			const executions = Arr.flatMap(flights, executionsIn)
+			assert.equal(
+				executions.length,
+				1,
+				`${Formatter.format(c)}: Wide's insert of ${c.facts} facts is one execution, ${executions.length} sent`
+			)
+			const [first] = executions
 			if (first === undefined) {
 				return assert.fail("an execution of Wide's insert")
 			}
@@ -374,18 +366,7 @@ export const runAdmitted = (
 					admitted.length > 0,
 					`${Formatter.format(c)}: Wide's insert carries the admission of named`
 				)
-				for (const execution of rest) {
-					assert.ok(
-						Arr.every(admitted, (at) =>
-							sameParam(
-								defined(execution.params[at], "an admission placeholder's value"),
-								defined(first.params[at], "an admission placeholder's value")
-							)
-						),
-						`${Formatter.format(c)}: every execution binds the whole parameter at each admission placeholder`
-					)
-				}
-				k.note("every fact inserted, every execution binding the whole parameter")
+				k.note("every fact inserted in one execution binding the whole parameter")
 				return
 			}
 			if (Result.isSuccess(applied)) {
@@ -435,7 +416,7 @@ export const runAdmitted = (
 					`${Formatter.format(c)}: execution ${at}'s refusal is the parameter's, ParamRejected at named's field`
 				)
 			}
-			k.note("an outside code refused at every execution's Bind")
+			k.note("an outside code refused at the execution's Bind")
 		})
 	)
 

@@ -81,8 +81,7 @@ export const aStratumsScheduleKeepsAnImmediateForeignKeyIntoARelationItReference
 						{
 							from: nameOf(shape, "C"),
 							to: nameOf(shape, "P"),
-							pairs: [{ from: fieldColumnKey({ name: "p" }), to: fieldColumnKey({ name: "id" }) }],
-							equates: [{ from: "p", to: "id" }]
+							pairs: [{ from: fieldColumnKey({ name: "p" }), to: fieldColumnKey({ name: "id" }) }]
 						}
 					]
 				)

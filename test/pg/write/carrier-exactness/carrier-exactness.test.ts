@@ -55,7 +55,7 @@ export const everyValueOfEveryCarriedTypeACarrierHoldsReadsBackAsItselfPairedWit
 								const { names, wire, schema: own } = yield* loginLike(session, schema)
 								yield* createComposite(session, names, carried.type)
 								const carrier = carrierOf(names, carried.type)
-								const { create, load, fill, again, read, expected } = statementsOf(
+								const { create, load, fill, read, expected } = statementsOf(
 									carrier,
 									carried.type,
 									wire,
@@ -67,13 +67,6 @@ export const everyValueOfEveryCarriedTypeACarrierHoldsReadsBackAsItselfPairedWit
 								const readRows = yield* session.values(read, [])
 								const sentRows = yield* session.values(expected, [])
 								assert.deepEqual(byOrdinal(readRows), byOrdinal(sentRows), exact.label)
-								yield* session.values(again, [])
-								const heldRows = yield* session.values(read, [])
-								assert.deepEqual(
-									byOrdinal(heldRows),
-									byOrdinal([...sentRows, ...sentRows]),
-									`${exact.label}: a fill after the rows the carrier holds adds its own, every value as itself`
-								)
 							})
 						)
 						c.note(carriedOf(exact.label).feature)

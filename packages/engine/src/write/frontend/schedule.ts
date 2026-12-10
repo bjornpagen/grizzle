@@ -282,16 +282,13 @@ interface Scheduled {
 
 /**
  * An immediate reference: facts of `from` name facts of `to` at every statement, each of its pairs a column of `from`
- * holding the value of a column of `to`, each by key (ir/law.ts ColumnKey), in the foreign key's order; and the fields
- * it equates on every row it references from, each pair whose columns hold fields' values by those fields' names: a
- * field its own, and a law column of a selected field term its term's field, null outside its selection, where the
- * row references nothing (frontend/compile.ts `references`).
+ * holding the value of a column of `to`, each by key (ir/law.ts ColumnKey), in the foreign key's order
+ * (frontend/compile.ts `references`).
  */
 export interface ImmediateReference {
 	readonly from: StoredRelationName
 	readonly to: StoredRelationName
 	readonly pairs: NonEmptyReadonlyArray<{ readonly from: ColumnKey; readonly to: ColumnKey }>
-	readonly equates: ReadonlyArray<{ readonly from: string; readonly to: string }>
 }
 
 /** The columns of a reference's relation `side` its pairs name, in their order. */

@@ -215,15 +215,10 @@ const fillOf = (staged: StagedSlot): OwnPlaced => {
 		)
 	)
 	const stash = { kind: "internal", purpose: "staged slot fill" } as const
-	const ast = carrierStash(
-		carrier,
-		rows,
-		{
-			alias: supply.relation(stash),
-			columns: carrier.heading.map(() => supply.column(stash))
-		},
-		"nothing"
-	)
+	const ast = carrierStash(carrier, rows, {
+		alias: supply.relation(stash),
+		columns: carrier.heading.map(() => supply.column(stash))
+	})
 	return {
 		kind: "own",
 		form: "whole",

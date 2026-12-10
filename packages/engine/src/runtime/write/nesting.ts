@@ -473,17 +473,16 @@ interface Level {
 }
 
 /** A level of a nesting as its facts are read: the normalizer it reads them by (`nestingLevels`). */
-export interface ReadLevel {
+interface ReadLevel {
 	readonly normalize: RelationNormalizer
 }
 
 /**
  * Each level of `nesting` with the normalizer it reads its facts by, under `codes`, each refusal placed at the nested
  * input's member slot `member` (`levelNormalizer`): its own facts' and each sequence's members', by the family the
- * sequence is. A nested write reads its facts by them (`nestedRows`), and so does a call's one read of them before its
- * shares are drawn (runtime/write/read-call.ts).
+ * sequence is. A nested write reads its facts by them (`nestedRows`).
  */
-export const nestingLevels = (
+const nestingLevels = (
 	nesting: NestingData,
 	member: string,
 	codes: Codebook

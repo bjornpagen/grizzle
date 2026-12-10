@@ -49,7 +49,7 @@ export const bound = (name: string) =>
 		if (b.kind !== "bound") {
 			return assert.fail(`${name}: ${b.kind}`)
 		}
-		return Arr.map(b.sent, (statement) => succeeded(statement.values()))
+		return Arr.map(b.sent, (statement) => succeeded(statement.execution()).params)
 	})
 
 /** What the search built once before its cases (items), now once per worker: every case on it reads them. */

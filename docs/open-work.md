@@ -143,6 +143,18 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Slower writes and migrations
 
+- **ONE-TRIP-FOLLOW-UPS.** A write call is one flight, each statement one execution over every fact. Left, verified
+  in research/one-trip (Neon round, verdicts.md per slice): (a) the borrow statement still projects its recorded lock
+  arrays' text to the host (write/borrow/statement.ts recordedBorrowQuery), as carrier fills did; (b) a member slot's
+  binary arrays are encoded once per statement that sends them (runtime/write/bind.ts encodeSlot), not once per call;
+  (c) carriers are transaction-local text settings: a whole call's carrier is array_out's text, at most MaxAllocSize,
+  held in GUC memory to COMMIT and parsed again by each reader (write/carriers/carriers.ts WriteCarrier); (d) a refused
+  call's witness binds the call again from the caller's facts, reading them a second time (apply/run.ts encodedInputs
+  `again`): judging the witness over the encoded arrays the flight already holds would keep read-once within the heap
+  budget (research/one-trip/q01-read-once-witness); (e) measure and explain ready a call with hostInputs, apply with
+  encodedInputs; (f) a hidden occupant's diagnosis resends every statement, where those up to the refused one decide
+  it; (g) the host's witness judgement is O(N) over the call's rows before it chooses one (runtime/write/witness.ts).
+
 - **DRIVEN-WRITE-TARGET.** An UPDATE ... FROM or DELETE ... USING whose target another item of its statement binds at a
   key (a count's upkeep taking its changed groups out, `physical/ddl/rules.ts` `countedCalls`; served deletes and
   recounts at held keys, `write/probe.ts` `joinedAtKey`) binds the target as the inner of a nested loop through its key

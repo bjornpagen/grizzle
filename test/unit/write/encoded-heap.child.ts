@@ -43,7 +43,7 @@ const call = change.call
 /** The case's call readied for its flight, its inputs and the UTF-8 bytes of every parameter it sends. */
 const ready = (c: HeapCase) => {
 	const host = Result.getOrThrow(call.call(factsOf(c), {}))
-	const inputs = Effect.runSync(encodedInputs(change.entry, host, change.reads.runs))
+	const inputs = Effect.runSync(encodedInputs(change.entry, host))
 	assert.equal(inputs.kind, "encoded", "the call is readied for its flight")
 	return { host, inputs }
 }
@@ -52,7 +52,7 @@ const c = trustedJson<HeapCase>(process.argv[2] ?? "")
 ready(c)
 const host = Result.getOrThrow(call.call(factsOf(c), {}))
 const before = live()
-const inputs = Effect.runSync(encodedInputs(change.entry, host, change.reads.runs))
+const inputs = Effect.runSync(encodedInputs(change.entry, host))
 const held = live()
 if (inputs.kind !== "encoded") {
 	throw new Error("the call is readied for its flight")

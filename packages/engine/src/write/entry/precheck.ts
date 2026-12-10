@@ -513,15 +513,10 @@ export const buildEntryAdmission = (
 					: [universal(b, conditions)]
 			})
 			const where = [...own, ...universals]
-			return carrierStash(
-				a.carrier,
-				simpleSelect(targets, [from], where),
-				{
-					alias: w.cx.supply.relation(origin),
-					columns: a.carrier.heading.map(() => w.cx.supply.column(origin))
-				},
-				"nothing"
-			)
+			return carrierStash(a.carrier, simpleSelect(targets, [from], where), {
+				alias: w.cx.supply.relation(origin),
+				columns: a.carrier.heading.map(() => w.cx.supply.column(origin))
+			})
 		}
 		return {
 			ast: stashesOf(w, origin, admitted, stash),

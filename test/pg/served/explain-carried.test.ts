@@ -121,7 +121,7 @@ export const anExplainPlansAReadBackOverADeltaAPlannedWriteStatementCarries = pr
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/served/explain.ts",
-				original: "\t\t\t\t\t\t...recordedNothing(entry.program),\n",
+				original: "\t\t\t\t\t...recordedNothing(entry.program),\n",
 				replacement: "",
 				why: "The explain plans the flight's statements where nothing set what they record: PostgreSQL, folding the read-back's unnested carrier to estimate its scan, refuses the unset setting (42704) on a fresh session."
 			},

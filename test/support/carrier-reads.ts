@@ -39,9 +39,7 @@ const namedThrough = (
 
 /**
  * The carriers a write statement reads, by name: every carrier whose rows it reads, its setting read as a fill set it
- * (write/carriers/carriers.ts carrierRead), the one way a statement reads a carrier's rows. A carried side's fill reads
- * the rows its own carrier holds in the transaction through current_setting's missing_ok (carriers.ts StashOver
- * `held`), a setting no statement need have set, which adds to the carrier, never a read of another fill's rows.
+ * (write/carriers/carriers.ts carrierRead), the one way a statement reads a carrier's rows.
  */
 export const carrierReads = (statement: SqlStatement): ReadonlySet<CarrierName> =>
 	namedThrough(statement, "current_setting", 1)

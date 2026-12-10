@@ -4,11 +4,9 @@ import { hostInputs, type InputFailure, valuesFailure } from "#adapter/apply/run
 import { fromEngine } from "#adapter/engine.ts"
 import type { CallInputRefused } from "#adapter/errors/failures.ts"
 import { type LoadedChange, type LoadedLogin, loadServed } from "#adapter/served/load.ts"
-import { bindFrame } from "#adapter/wire/batch.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import type { AnyLogin, AnyRole, AnySchema } from "#compiler/public/schema.ts"
-import { inForce } from "#compiler/runtime/write/transport.ts"
 import { servedFile } from "#compiler/served/json.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -217,15 +215,13 @@ export const callStatements = (
 			)
 		}
 		const statements: Array<string> = []
-		for (const { chunks } of inputs.bound.sent) {
-			const executions = chunks(inForce(bindFrame))
-			if (!executions.ok) {
-				return yield* Effect.fail(valuesFailure(executions.error))
+		for (const { execution } of inputs.bound.sent) {
+			const executed = execution()
+			if (!executed.ok) {
+				return yield* Effect.fail(valuesFailure(executed.error))
 			}
-			for (const execution of executions.value) {
-				const sent = yield* inlined(execution.text.sql, execution.params)
-				statements.push(sent)
-			}
+			const sent = yield* inlined(executed.value.text.sql, executed.value.params)
+			statements.push(sent)
 		}
 		const [first, ...rest] = statements
 		return first === undefined

@@ -180,7 +180,7 @@ export const wholeChange = (change: LoadedChange): LoadedChange => {
 			statement.form.sentFor(() => true),
 			"every unit of the statement"
 		)
-		return { ...statement, form: { cuttable: true, sentFor: () => every } }
+		return { ...statement, form: { sentFor: () => every } }
 	}
 	const program: FlightWrite = {
 		...change.entry.program,

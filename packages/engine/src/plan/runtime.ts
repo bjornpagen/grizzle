@@ -153,8 +153,6 @@ export { Uuid } from "#compiler/scalar/values/uuid.ts"
 export { artifactFormat } from "#compiler/core/format.ts"
 export { Vector } from "#compiler/scalar/values/vector.ts"
 export { bindWrite } from "#compiler/runtime/write/bind.ts"
-export type { ShareUnit } from "#compiler/runtime/write/binding.ts"
-export { readCall, type SlotReads } from "#compiler/runtime/write/read-call.ts"
 export { loadWrite } from "#compiler/runtime/write/flight.ts"
 export { memberFactsOf } from "#compiler/runtime/write/members.ts"
 export { outcomeKind } from "#compiler/runtime/write/net.ts"
@@ -162,7 +160,7 @@ export { writtenCounts } from "#compiler/core/counts.ts"
 export { interpretRows, keyWitness, witnessDecoder } from "#compiler/runtime/write/outcome.ts"
 export { readChangeDetail, readLawDetail } from "#compiler/runtime/write/refusal.ts"
 export { usesLaws } from "#compiler/runtime/write/laws.ts"
-export { inForce, writeBatching } from "#compiler/runtime/write/transport.ts"
+export { inForce } from "#compiler/runtime/write/transport.ts"
 export {
 	aboveJudgement,
 	type EntryKey,

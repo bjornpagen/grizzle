@@ -69,31 +69,6 @@ export interface CountedFamily {
 }
 
 /**
- * A member slot whose facts hold rows of a counted family's owner or of its member, as the call's read names their
- * groups (FamilyShares): for each pair of the family's group the shares key, the field of a fact's top level, as the
- * call's read holds it (runtime/write/read-call.ts SlotReads `field`), whose value every row of the relation the fact
- * holds has at the pair's field: the row's own field, where the fact is the row, or the field the row's nesting copies
- * down to it unchanged along its families' groups, a tree's root field at every node.
- */
-interface GroupHolder {
-	readonly slot: string
-	readonly fields: ReadonlyArray<string>
-}
-
-/**
- * A counted family's groups as a call's facts name them (adapter/apply/shares.ts drawShares): each slot whose facts hold
- * rows of its owner and each whose facts hold rows of its member, with the fields that name, in every such fact alike,
- * the pairs of its group each of those slots' facts holds a field of (write/program/decide.ts familyShares). A pair some
- * slot's facts hold no field of, a key field its walk draws, as a tree node's `start`, or one the call computes, is no
- * part of the key, so the facts are grouped coarser and never apart: every fact that holds a row of one group holds
- * one key. Where no pair is held, every fact of the family is one group.
- */
-export interface FamilyShares {
-	readonly owners: ReadonlyArray<GroupHolder>
-	readonly members: ReadonlyArray<GroupHolder>
-}
-
-/**
  * A column of an owner's row that one of its counted families draws: the family's count, or one of its ends, an
  * accumulated field, at its `start` while the family is empty.
  */
@@ -162,9 +137,6 @@ export interface FreshStratum {
 	/** Each counted family's fresh layout (write/program/decide.ts freshLayoutOf), by the family's key: its fresh groups'
 	 * members, the stratum's fresh fills draw, as its additions statement reads them. */
 	readonly fresh: ReadonlyMap<FamilyKey, LaidLayout>
-	/** Each counted family of `counted`, as the call's facts name its groups (FamilyShares), by the family's key: what a
-	 * call drawn in shares holds whole in one share. */
-	readonly shares: ReadonlyMap<FamilyKey, FamilyShares>
 	readonly owners: ReadonlyMap<StoredRelationName, FreshOwner>
 	/** The columns of each relation's rows its fresh fills leave to the statement that writes them, their stamps' and
 	 * every generated field over one (write/frontend/compile.ts FreshFill `left`): no row the host holds holds one, and a
@@ -182,21 +154,6 @@ export interface ArrayMemberAt {
 	readonly op: MemberDesc["op"]
 	readonly relation: string
 }
-
-/**
- * Whether a write's facts may be drawn in shares by its shape (adapter/apply/shares.ts drawShares, which adds that its
- * call of no facts sends no statement): every member an array of inserted facts, all in one stratum, and no relation
- * parameter, so a share's statements are the call's over that share's facts alone. The one statement of it, which the
- * draw and the compile's check of the laws a share is judged by (write/program/decide.ts sharedChecksBacked) both read.
- */
-export const drawableShape = (
-	members: ReadonlyArray<ArrayMemberAt>,
-	params: ReadonlyArray<{ readonly kind: string }>
-): boolean =>
-	members.length > 0 &&
-	members.every((m) => m.op === "insert") &&
-	new Set(members.map((m) => m.stratum)).size === 1 &&
-	params.every((p) => p.kind !== "relation")
 
 /**
  * The fields of a relation's host rows one stratum's insert computes (ir/instant.ts Computed, ChangeSet.insertAllComputed),
@@ -225,34 +182,10 @@ export interface NestedAt {
 	readonly layouts: ReadonlyMap<StoredRelationName, NestedLayoutData>
 }
 
-/**
- * A unit of a call drawn in shares (`ShareDraw`), its slots in the members' order: `facts`, one slot's facts, each fact
- * as it comes; `groups`, the slots that hold the rows of counted families one another's facts link (FamilyShares), a
- * group at a time, every fact of a group in one share, the groups in the order their first facts are met, each group
- * holding every fact any of its facts references within the unit; `whole`, slots whose facts reference one another in a
- * cycle no order of them provably keeps, every fact of every slot in one share.
- */
-export type ShareUnit =
-	| { readonly kind: "facts"; readonly slot: string }
-	| { readonly kind: "groups"; readonly slots: NonEmptyReadonlyArray<string> }
-	| { readonly kind: "whole"; readonly slots: NonEmptyReadonlyArray<string> }
-
-/**
- * How a call is drawn in shares (adapter/apply/shares.ts drawShares): `unshared`, a write of no drawable shape
- * (`drawableShape`), bound whole; `shared`, its units in order, each after every unit any of its facts references, so
- * every fact a share sends finds each fact it references by an immediate foreign key in its own share or an earlier one
- * (write/program/decide.ts shareDrawOf). Every member slot is in one unit.
- */
-export type ShareDraw =
-	| { readonly kind: "unshared" }
-	| { readonly kind: "shared"; readonly units: NonEmptyReadonlyArray<ShareUnit> }
-
 /** A compiled write's binding (see the module's header). */
 export interface Binding {
 	/** Each array member of the ChangeSet, in its strata's order. */
 	readonly members: ReadonlyArray<ArrayMemberAt>
-	/** How a call is drawn in shares (`ShareDraw`). */
-	readonly draw: ShareDraw
 	/** The slot groups, as normalization reads them (runtime/write/normalize.ts GroupData). */
 	readonly groups: ReadonlyArray<GroupData>
 	/** Each stratum's nested layouts, in the strata's order. */

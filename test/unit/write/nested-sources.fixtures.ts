@@ -1,7 +1,7 @@
 /** What the properties of nested-sources.test.ts read: its spaces, models and helpers. */
 
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
-import { array, type Gen, int, parents, weighted } from "@bjornpagen/testing/gen"
+import { array, type Gen, int, parents } from "@bjornpagen/testing/gen"
 import { type Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
@@ -23,7 +23,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { bindWrite } from "#compiler/runtime/write/bind.ts"
 import type { FlightStatement, FlightWrite } from "#compiler/runtime/write/flight.ts"
-import { inForce, type Transport } from "#compiler/runtime/write/transport.ts"
+import { inForce } from "#compiler/runtime/write/transport.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
@@ -128,15 +128,11 @@ interface EntrySketch {
 	readonly chunks: ReadonlyArray<number>
 }
 
-/** The bound statements are cut under: the transport in force, or a drawn message bound in bytes. */
-type Cut = { readonly kind: "in force" } | { readonly kind: "drawn"; readonly bytes: number }
-
-/** A case: each package's entries, each doc's lines' note lengths, each tree's parents, and the cut. */
+/** A case: each package's entries, each doc's lines' note lengths, and each tree's parents. */
 interface Sketch {
 	readonly packages: ReadonlyArray<ReadonlyArray<EntrySketch>>
 	readonly docs: ReadonlyArray<ReadonlyArray<number>>
 	readonly trees: ReadonlyArray<ReadonlyArray<number>>
-	readonly cut: Cut
 }
 
 const entryGen: Gen<EntrySketch> = (source) => ({
@@ -147,16 +143,10 @@ const entryGen: Gen<EntrySketch> = (source) => ({
 	chunks: source.draw(array(int(0, 8), { min: 0, max: 2 }))
 })
 
-const cutGen: Gen<Cut> = weighted<Cut>([
-	[1, (): Cut => ({ kind: "in force" })],
-	[3, (source): Cut => ({ kind: "drawn", bytes: source.draw(int(400, 4_000)) })]
-])
-
 export const sketchGen: Gen<Sketch> = (source) => ({
 	packages: source.draw(array(array(entryGen, { min: 0, max: 3 }), { min: 0, max: 2 })),
 	docs: source.draw(array(array(int(0, 8), { min: 0, max: 2 }), { min: 0, max: 2 })),
-	trees: source.draw(array(parents({ min: 0, max: 3 }), { min: 0, max: 2 })),
-	cut: source.draw(cutGen)
+	trees: source.draw(array(parents({ min: 0, max: 3 }), { min: 0, max: 2 }))
 })
 
 /** A letter repeated to `length`. */
@@ -214,10 +204,6 @@ const changeOf = (sketch: Sketch) => {
 	return roots.length === 0 ? withDocs : withDocs.insert(Node, roots)
 }
 
-/** The transport a case's statements are cut under. */
-const transportOf = (cut: Cut): Transport =>
-	cut.kind === "in force" ? inForce(bindFrame) : { ...inForce(bindFrame), messageBytes: cut.bytes }
-
 export type Feature =
 	| "several sources in one stratum"
 	| "a statement inline"
@@ -240,7 +226,6 @@ export const property = (sketch: Sketch, c: Case<Feature>) =>
 		const bind = (write: FlightWrite) =>
 			boundOf(bindWrite(write, { members, params: {}, transport: inForce(bindFrame) }))
 		const whole = bind(flight)
-		const transport = transportOf(sketch.cut)
 		const alone = (statement: FlightStatement) =>
 			defined(
 				Arr.findFirst(
@@ -248,16 +233,16 @@ export const property = (sketch: Sketch, c: Case<Feature>) =>
 					(s) => s.statement.index === statement.index
 				).pipe(Option.getOrUndefined),
 				`statement ${statement.index}, sent as its flight's only statement`
-			).chunks(transport)
+			).execution()
 		const sources = new Set<string>()
-		for (const { statement, form, chunks } of whole.sent) {
+		for (const { statement, form, execution } of whole.sent) {
 			const sent = Arr.flatMap(form.paramSlots, (slot) =>
 				slot.kind === "nestedRows" ? [`${slot.stratum} ${slot.relation}`] : []
 			)
 			for (const source of sent) {
 				sources.add(source)
 			}
-			const got = chunks(transport)
+			const got = execution()
 			assert.deepEqual(
 				got,
 				alone(statement),
@@ -266,9 +251,7 @@ export const property = (sketch: Sketch, c: Case<Feature>) =>
 			if (sent.length === 0) {
 				continue
 			}
-			if (got.ok && got.value.length === 1) {
-				c.note("a statement inline")
-			}
+			c.note("a statement inline")
 		}
 		if (sources.size > 1) {
 			c.note("several sources in one stratum")

@@ -1,11 +1,5 @@
 import { Array as Arr, Effect, Result, type Scope } from "effect"
-import {
-	type BoundInputs,
-	type HostCall,
-	hostInputs,
-	sessionTransport,
-	writeStatements
-} from "#adapter/apply/run.ts"
+import { type BoundInputs, type HostCall, hostInputs, writeStatements } from "#adapter/apply/run.ts"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import { InputRejected, UnreadableAnswer } from "#adapter/errors/failures.ts"
@@ -237,29 +231,22 @@ export const explainChange = (
 	Effect.flatMap(boundChange(change, host), ({ inputs, backs }) => {
 		const entry = change.entry
 		/**
-		 * The write's statements as apply sends them unbatched (apply/run.ts writeStatements), after what they record is
-		 * set to nothing, each fill run, the rest planned.
+		 * The write's statements as apply sends them (apply/run.ts writeStatements), after what they record is set to
+		 * nothing, each fill run, the rest planned.
 		 */
-		const explainedOf = (
-			session: Session
-		): Result.Result<ReadonlyArray<Explained>, ReadFailure> => {
-			const transport = sessionTransport(session)
-			return Result.mapBoth(
-				writeStatements(inputs.bound.sent, () => transport),
-				{
-					onFailure: (reason) => new ReadFailure({ reason }),
-					onSuccess: (writes) => [
-						...recordedNothing(entry.program),
-						...Arr.flatMap(writes.statements, (statement, at): ReadonlyArray<Explained> =>
-							writes.sent[at]?.part === "fill"
-								? [{ kind: "run", statement }]
-								: explainedBy(estimate, statement)
-						),
-						...Arr.flatMap(backs, (back) => explainedBy(estimate, back))
-					]
-				}
-			)
-		}
+		const explainedOf = (): Result.Result<ReadonlyArray<Explained>, ReadFailure> =>
+			Result.mapBoth(writeStatements(inputs.bound.sent), {
+				onFailure: (reason) => new ReadFailure({ reason }),
+				onSuccess: (writes) => [
+					...recordedNothing(entry.program),
+					...Arr.flatMap(writes.statements, (statement, at): ReadonlyArray<Explained> =>
+						writes.sent[at]?.part === "fill"
+							? [{ kind: "run", statement }]
+							: explainedBy(estimate, statement)
+					),
+					...Arr.flatMap(backs, (back) => explainedBy(estimate, back))
+				]
+			})
 		return plansOf(ctx, changeFrame, entry.program.advice, explainedOf, (statements, outcomes) =>
 			Result.all(
 				Arr.flatMap(statements, (e, index) =>

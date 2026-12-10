@@ -36,7 +36,6 @@ import {
 	type Target
 } from "#compiler/sql/ast.ts"
 import {
-	binary,
 	call,
 	cast,
 	col,
@@ -44,7 +43,6 @@ import {
 	cUtf8Collation,
 	derived,
 	distinctCore,
-	firstNonNull,
 	keyedSet,
 	lit,
 	provedCore,
@@ -128,7 +126,7 @@ export interface CarrierColumn extends HeadingColumn {
  * statement naming it a new statement in each session, its creation DDL at each session's first call, catalog rows and
  * invalidations every backend reads, and its emptying a truncation that plans what reads it again. A setting writes no heap, no catalog and no WAL, and every plan over it stays valid. A setting lives until the
  * transaction ends, its value reverting there, and each flight writes every carrier it reads before any statement reads
- * it (write/program/compile.ts), so a reader never meets another flight's rows, a share's of one call among them.
+ * it (write/program/compile.ts), so a reader never meets another flight's rows.
  *
  * A column's array is typed by the column's session type (`CarrierTyping`): its value's base type, never an
  * installation's domain, the type every statement reading it reads; a value reaches a stored column through the column's
@@ -274,40 +272,17 @@ export interface StashNames {
 }
 
 /**
- * What a carrier's fill sets its settings over: `nothing`, so the carrier holds exactly the rows of the fill that ran
- * last, as every carrier a statement of the same flight reads does, a share's own (adapter/apply/run.ts
- * runWriteShares) among them; or `held`, the rows the carrier already holds in the transaction, so it holds the union of
- * every run of its fill: a side carried out of a statement every share of a call sends, which the read-back after the
- * last stratum reads once every share has run (write/readback/deltas.ts carriedStash). A setting the transaction has not
- * set holds no row: it is unset on the session (current_setting's missing_ok NULL) or holds the empty text an earlier
- * transaction leaves it at (runtime/write/flight.ts NothingRecorded), and its rows over either are the empty array, or 0.
- */
-export type StashOver = "nothing" | "held"
-
-/** The text a setting of a carrier holds in the transaction, `none` its text where it holds no row (`StashOver`). */
-const heldSetting = (setting: string, none: FlightSetting["none"]): Expr =>
-	firstNonNull([
-		{
-			kind: "nullif",
-			expr: call("current_setting", [lit.text(setting, types.text), lit.bool(true)]),
-			absent: lit.text("", types.text)
-		},
-		lit.text(none, types.text)
-	])
-
-/**
  * The query that fills `carrier` with the rows `source` delivers, each column in the carrier's order, read under
- * `names`, over what `over` says it holds (`StashOver`): one row, the call of set_config of each column's setting, local
- * to the transaction, to the text of the array of its values, each cast into the column's type, the empty array where
- * no row is (sql/build.ts rowsArray), after the array the carrier holds where `over` is `held`; of a carrier of no
- * column, its count of rows, the greater of it and the count it holds where `held`, a set of one row at most. Its one
- * aggregation reads every row once, so the arrays hold the rows in one order, index by index.
+ * `names`: one row, the call of set_config of each column's setting, local to the transaction, to the text of the
+ * array of its values, each cast into the column's type, the empty array where no row is (sql/build.ts rowsArray); of
+ * a carrier of no column, its count of rows. So the carrier holds exactly the rows of its one fill: every statement of a call runs once, and
+ * the call's transaction is its own, so no fill meets rows another fill left. Its one aggregation reads every row once,
+ * so the arrays hold the rows in one order, index by index.
  */
 export const carrierStash = (
 	carrier: WriteCarrier,
 	source: OperandSelect,
-	names: StashNames,
-	over: StashOver
+	names: StashNames
 ): Select => {
 	const from = derived(namedQuery(source, names.columns), names.alias, false)
 	const stated = (setting: string, value: Expr): Target =>
@@ -315,40 +290,14 @@ export const carrierStash = (
 			call("set_config", [lit.text(setting, types.text), cast(value, types.text), lit.bool(true)])
 		)
 	const columns = carrier.declaration.columns
-	const aggregated = (c: ColumnDef, i: number): Expr =>
+	const valueOf = (c: ColumnDef, i: number): Expr =>
 		rowsArray(
 			cast(col(names.alias, defined(names.columns[i], "a carrier column's source")), travelling(c)),
 			travellingArray(c)
 		)
-	const valueOf = (c: ColumnDef, i: number): Expr => {
-		switch (over) {
-			case "nothing":
-				return aggregated(c, i)
-			case "held":
-				return binary(
-					"||",
-					cast(heldSetting(carrierSetting(carrier.name, c.name), "{}"), travellingArray(c)),
-					aggregated(c, i)
-				)
-		}
-	}
-	const countOf = (): Expr => {
-		switch (over) {
-			case "nothing":
-				return countStar()
-			case "held":
-				return {
-					kind: "greatest",
-					args: [
-						cast(heldSetting(carrierSetting(carrier.name, undefined), "0"), types.bigint),
-						countStar()
-					]
-				}
-		}
-	}
 	const targets = isNonEmpty(columns)
 		? columns.map((c, i) => stated(carrierSetting(carrier.name, c.name), valueOf(c, i)))
-		: [stated(carrierSetting(carrier.name, undefined), countOf())]
+		: [stated(carrierSetting(carrier.name, undefined), countStar())]
 	return provedSelect("oneRow", targets, [from], [])
 }
 
@@ -637,15 +586,10 @@ export const buildFillCarriers = (
 		const origin = { kind: "internal", purpose: "carrier fill" } as const
 		const stash = ({ carrier, source }: CarrierFilling): Select => {
 			const rows = fillQuery(w, carrier, source)
-			return carrierStash(
-				carrier,
-				rows,
-				{
-					alias: w.cx.supply.relation(origin),
-					columns: carrier.heading.map(() => w.cx.supply.column(origin))
-				},
-				"nothing"
-			)
+			return carrierStash(carrier, rows, {
+				alias: w.cx.supply.relation(origin),
+				columns: carrier.heading.map(() => w.cx.supply.column(origin))
+			})
 		}
 		return {
 			ast: withLeading(stashesOf(w, origin, fills, stash), held),

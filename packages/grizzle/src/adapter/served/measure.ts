@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Order, Record as Rec, Result, type Scope } from "effect"
-import { flightTransports, type HostCall, writeStatements } from "#adapter/apply/run.ts"
+import { type HostCall, writeStatements } from "#adapter/apply/run.ts"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
 import { UnreadableAnswer } from "#adapter/errors/failures.ts"
@@ -17,7 +17,7 @@ import {
 	runFramed,
 	type Transaction
 } from "#adapter/wire/batch.ts"
-import type { Session } from "#adapter/wire/session.ts"
+
 import {
 	type Advice,
 	deferredFired,
@@ -33,7 +33,7 @@ import {
  * measuredCounters) before the call's first statement and after the deferred triggers, is the difference of the two
  * reads, since the session's pending counters hold what its earlier transactions have not flushed yet.
  *
- * A write's statements are cut as its application's first attempt cuts them (apply/run.ts flightTransports), its
+ * A write's statements are sent as its application sends them, each one execution over every fact of the call, its
  * carriers' fills and its read-backs among them, every one run; the frame sends no statement of its own before its end
  * (Immediate), since the deferred triggers' firing makes every constraint immediate. A read's one statement runs as its
  * once runs it, its rows dropped. Both run in a read-write transaction at READ COMMITTED, a snapshot per statement, which
@@ -236,17 +236,17 @@ const counters: BatchStatement = oneShotStatement(measuredCounters, [])
 const fired: BatchStatement = oneShotStatement(deferredFired, [])
 
 /**
- * Sends the call's statements `made` makes for the session it leases from the context's pool, between the two reads of
+ * Sends the call's statements `made` makes on a session it leases from the context's pool, between the two reads of
  * the counters, the deferred triggers fired before the second, in one flight on that session (see the header), and
  * answers what the call did.
  */
 const measured = Effect.fn("measured")(function* (
 	ctx: ServedDbContext,
 	advice: Advice,
-	made: (session: Session) => Result.Result<ReadonlyArray<BatchStatement>, ReadFailure>
+	made: () => Result.Result<ReadonlyArray<BatchStatement>, ReadFailure>
 ): Effect.fn.Return<CallMeasure, ReadError, Scope.Scope> {
 	const session = yield* Effect.mapError(ctx.pool.lease, (reason) => new ReadFailure({ reason }))
-	const call = yield* Effect.fromResult(made(session))
+	const call = yield* Effect.fromResult(made())
 	const sent = [counters, ...call, fired, counters]
 	const outcomes = yield* Effect.mapError(
 		runFramed(
@@ -287,8 +287,8 @@ export const measureRead = (
 	)
 
 /**
- * A change member's call `host` measured (see the header): its write statements as its application's first attempt
- * sends them, then its read-backs'.
+ * A change member's call `host` measured (see the header): its write statements as its application sends them, then
+ * its read-backs'.
  */
 export const measureChange = (
 	ctx: ServedDbContext,
@@ -297,13 +297,10 @@ export const measureChange = (
 ): Effect.Effect<CallMeasure, ReadError> =>
 	Effect.flatMap(boundChange(change, host), ({ inputs, backs }) => {
 		const program = change.entry.program
-		return measured(ctx, program.advice, (session) =>
-			Result.mapBoth(
-				writeStatements(inputs.bound.sent, flightTransports(session, change.reads.runs, true)),
-				{
-					onFailure: (reason) => new ReadFailure({ reason }),
-					onSuccess: (writes) => [...writes.statements, ...backs]
-				}
-			)
+		return measured(ctx, program.advice, () =>
+			Result.mapBoth(writeStatements(inputs.bound.sent), {
+				onFailure: (reason) => new ReadFailure({ reason }),
+				onSuccess: (writes) => [...writes.statements, ...backs]
+			})
 		)
 	})

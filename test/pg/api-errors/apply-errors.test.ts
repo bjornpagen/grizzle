@@ -208,13 +208,6 @@ export const applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputN
 				original: '\tDriverFailure: "failed",\n\tParamRejected: "paramRejected",\n',
 				replacement: '\tDriverFailure: "failed",\n\tParamRejected: "input",\n',
 				why: "A write's parameter PostgreSQL refused outside its pattern as it bound it is read as the host's refusal of its input, `input` with no place, where it is `paramRejected` naming the parameter: a host cannot tell which field the database refused."
-			},
-			{
-				file: "packages/engine/src/runtime/write/read-call.ts",
-				original: "\t\t\t\tconst given = members.get(member.name)\n",
-				replacement:
-					"\t\t\t\tconst given = members.get(member.name)\n\t\t\t\tfor (const fact of given ?? []) {\n\t\t\t\t\tvalueBytes(fact)\n\t\t\t\t}\n",
-				why: "The call's facts are measured off the caller's values before the write reads them, as shares measured them before the codec read them, so a refusing proxy's trap escapes as a defect where the codec refuses the value with its fault and slot."
 			}
 		]
 	})

@@ -458,11 +458,10 @@ const asDb = (
 
 /**
  * What of its transaction a flight carries: all of it, from BEGIN to its end (`whole`), every Db call's and every
- * migration file's; or one of several flights of one transaction (runAlongside, runFramedFlights): BEGIN and its first
- * statements, the transaction left open (`opening`), statements alone with the transaction left open before and after
- * them (`middle`), then its last statements and its end (`closing`).
+ * migration file's; or one of the two flights of one transaction (runAlongside): BEGIN and its first statements, the
+ * transaction left open (`opening`), then its last statements and its end (`closing`).
  */
-type Carried = "whole" | "opening" | "middle" | "closing"
+type Carried = "whole" | "opening" | "closing"
 
 /** Whether a flight carrying `carried` begins its transaction: BEGIN and the prologue lead it. */
 const begins = (carried: Carried): boolean => carried === "whole" || carried === "opening"
@@ -1762,136 +1761,6 @@ export const runFramed = <F extends Frame>(
 			? runEntered(session, asDb(session, frame), statements, frame)
 			: Effect.fail(overrun)
 	})
-
-/**
- * What a Db transaction sent as several flights answered (runFramedFlights): every flight ran and its end committed,
- * with the closing flight's statements' outcomes; or the flight that failed, where it failed (`at`: in the batch it
- * carried, or in the framing, the opening's prologue or the closing flight's own statements and end), with its
- * failure, its statements numbered from that flight's first.
- */
-export type FlightsAnswer<A> =
-	| { readonly kind: "committed"; readonly closing: ReadonlyArray<BatchOutcome> }
-	| { readonly kind: "failed"; readonly at: FailedAt<A>; readonly failure: FlightFailure }
-
-/** Where a flight of a Db transaction of several failed: in the batch it carried, or in the transaction's framing. */
-export type FailedAt<A> =
-	| { readonly kind: "batch"; readonly batch: A }
-	| { readonly kind: "framing" }
-
-const inFraming: FailedAt<never> = { kind: "framing" }
-
-/** A batch of a Db transaction's statements, one flight's, and what its sender reads its outcomes as. */
-export interface FlightBatch<A> {
-	readonly statements: ReadonlyArray<BatchStatement>
-	readonly batch: A
-}
-
-/**
- * A Db's transaction sent as several flights, so its statements need not all be built before the first is sent:
- * BEGIN, the frame's prologue and the first batch `next` makes, the transaction left open; then each next batch, a
- * flight of its own, the transaction open before and after it; then `closing` and the frame's end, once `next` makes
- * none. Each batch's outcomes are handed to `read` as its flight drains, before `next` makes the batch after it, so a
- * sender holds one batch's statements and outcomes at a time. A flight that fails is answered at its batch, and the
- * transaction is rolled back alone behind it, a ROLLBACK drained, so the server holds no transaction of the session and
- * commits none of it, and the session stays warm for what its holder sends next (a diagnosis drawing the shares again);
- * a COMMIT the closing flight sent is decided as runFramed decides it. A failure of `next` itself rolls the transaction
- * back alone, then fails the call with it: every flight it sent before commits nothing. An interruption or a defect
- * between two flights (in `next` or `read`) ends the call where it lands, the transaction open: the session's state is
- * then inTransaction, its last ReadyForQuery's report (session.ts SessionState), so its lease's release closes it and
- * the server rolls the transaction back as its backend exits, and no later lease meets it.
- */
-export const runFramedFlights = <A, E>(
-	session: SealedSession,
-	frame: Frame,
-	next: () => Effect.Effect<FlightBatch<A> | undefined, E>,
-	read: (batch: A, outcomes: ReadonlyArray<BatchOutcome>) => void,
-	closing: ReadonlyArray<BatchStatement>
-): Effect.Effect<FlightsAnswer<A>, E | ConnectionLost> =>
-	onSession(session, (restore) =>
-		Effect.gen(function* () {
-			const principal = asDb(session, frame)
-			/**
-			 * The transaction rolled back alone (endAlone): a failure decided the call, so nothing of its flights commits,
-			 * whichever failed, the server's refusal of a flight or `next`'s own, which the server never saw, where its frame's
-			 * end, COMMIT, would commit every flight sent before.
-			 */
-			const rolledBack = endAlone(session, principal, { ...frame, end: "ROLLBACK" })
-			const failedAt = (at: FailedAt<A>, failure: FlightFailure, begun: boolean) =>
-				Effect.as(begun ? rolledBack : Effect.void, {
-					kind: "failed",
-					at,
-					failure
-				} satisfies FlightsAnswer<A>)
-			const first = yield* restore(next())
-			if (first === undefined) {
-				return yield* Effect.die(new Error("a transaction of several flights opens on a batch"))
-			}
-			const opening = yield* Effect.result(
-				sendPlan(session, [], principal, first.statements, frame, "opening")
-			)
-			if (Result.isFailure(opening)) {
-				return {
-					kind: "failed",
-					at: { kind: "batch", batch: first.batch },
-					failure: opening.failure
-				} satisfies FlightsAnswer<A>
-			}
-			yield* execute(session, restore, opening.success.sent, opening.success.sent.drained)
-			const opened = flightOutcomes(session, opening.success.plan, opening.success.sent)
-			if (Result.isFailure(opened)) {
-				const begun = sentAnswer(opening.success.sent.answers, 0)
-				const prologue =
-					opened.failure._tag === "PrologueRefused" ||
-					opened.failure._tag === "StaleSnapshot" ||
-					opened.failure._tag === "AdviceUnloaded"
-				return yield* failedAt(
-					prologue ? inFraming : { kind: "batch", batch: first.batch },
-					opened.failure,
-					queryRan(begun)
-				)
-			}
-			read(first.batch, opened.success)
-			for (;;) {
-				const made = yield* Effect.result(restore(next()))
-				if (Result.isFailure(made)) {
-					yield* rolledBack
-					return yield* Effect.fail(made.failure)
-				}
-				const batch = made.success
-				if (batch === undefined) {
-					break
-				}
-				const middle = yield* Effect.result(
-					sendPlan(session, [], principal, batch.statements, frame, "middle")
-				)
-				if (Result.isFailure(middle)) {
-					return yield* failedAt({ kind: "batch", batch: batch.batch }, middle.failure, true)
-				}
-				yield* execute(session, restore, middle.success.sent, middle.success.sent.drained)
-				const ran = flightOutcomes(session, middle.success.plan, middle.success.sent)
-				if (Result.isFailure(ran)) {
-					return yield* failedAt({ kind: "batch", batch: batch.batch }, ran.failure, true)
-				}
-				read(batch.batch, ran.success)
-			}
-			const last = yield* Effect.result(sendPlan(session, [], principal, closing, frame, "closing"))
-			if (Result.isFailure(last)) {
-				return yield* failedAt(inFraming, last.failure, true)
-			}
-			const { plan, sent } = last.success
-			/** The end awaited: an interruption cancels nothing, and takes effect once COMMIT's answer decided. */
-			const outcomes = yield* Effect.result(
-				drainedThen(
-					restore,
-					sent,
-					Effect.suspend(() => Effect.fromResult(settledEnd(session, plan, sent)))
-				)
-			)
-			return Result.isSuccess(outcomes)
-				? ({ kind: "committed", closing: outcomes.success } satisfies FlightsAnswer<A>)
-				: ({ kind: "failed", at: inFraming, failure: outcomes.failure } satisfies FlightsAnswer<A>)
-		})
-	)
 
 /**
  * The answer of the statement a sender sent `index`th. The one site of the fact that a flight or a step apart answers

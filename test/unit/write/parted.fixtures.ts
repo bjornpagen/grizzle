@@ -173,7 +173,7 @@ export const sentOf = (
 			const b = sent.get(s.index)
 			return b === undefined
 				? undefined
-				: { form: b.form, values: succeeded(b.values(), "its values encode").length }
+				: { form: b.form, values: succeeded(b.execution(), "its values encode").params.length }
 		})
 	})
 

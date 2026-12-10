@@ -499,9 +499,9 @@ that refusal's.
 **`InputTooLarge`** is found on the host before the call's flight is sent. Its `bound`, which never counts rows:
 
 - `message`: one statement's Bind message is longer than PostgreSQL reads (1,073,741,822 bytes,
-  `PQ_LARGE_MESSAGE_LIMIT`), with the statement and its length. Split the input across calls. A family write's
-  statement, which no execution cuts, meets it as every statement does; the largest real call, pantry's QTI publish at
-  161.8 MB, is about 6 times under it.
+  `PQ_LARGE_MESSAGE_LIMIT`), with the statement and its length. Split the input across calls. Every statement of a
+  call is one execution over every fact of the call; the largest real call, pantry's QTI publish at 161.8 MB, is about
+  6 times under it.
 - `literal`: one column of a relation input is a binary array longer than the message limit, with the input and its
   column. Split the input across calls.
 - `input`: a ChangeSet member's arrays, or one row of a nested write, would make a Bind message past that limit, with
@@ -589,11 +589,9 @@ column of the page's order, each its column's.
   login's workload can send and proves each site it reads, writes or checks by the borrow rules; a ChangeSet with a
   site no borrow proves is refused, `BorrowRefused`, naming each fault and its fix ([READ COMMITTED
   writes](#read-committed-writes)).
-- **One call, one transaction, one round trip or two.** A call sends BEGIN, its statements and COMMIT in one pipelined flight.
-  A write that must read stored values first (a family edit of a group already stored, or a refill of a value a change
-  leaves stale) sends two flights in its one transaction: one batched read per family of the stored values the edit
-  continues and one per way a change reaches a refilled family's groups, then the writes filled from them with COMMIT.
-  There are no interactive transactions: a read that decides a write is a query inside the ChangeSet, and reads that
+- **One call, one transaction, one flight.** A call sends BEGIN, its statements and COMMIT in one pipelined flight, each
+  statement once, over every fact of the call; a write that continues stored values (a family edit of a group already
+  stored, or a refill of a value a change leaves stale) reads them inside its own statements. There are no interactive transactions: a read that decides a write is a query inside the ChangeSet, and reads that
   must agree are one query with nested results.
 - **No retries.** A refusal from outside the call's inputs is a `transient` `CallError` (a migration's is `stale`)
   and changes nothing: a deadlock (40P01), a concurrent transaction's commit that moved a row the call read to key its

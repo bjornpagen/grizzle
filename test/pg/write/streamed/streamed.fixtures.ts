@@ -55,7 +55,7 @@ const Member = relation("Member", { member: int8, area: int8 }, ["member"])
  * `start`, which the walk draws, whose values fold into the node's `weight`, as Attribute's slots into Node.attrs (AL2);
  * `Enough` holds every node to its need, as AL3 holds a node's attrs to its required slots. A package's every node
  * that needs a mark holds one, so the call is accepted; one whose marks fall short is refused by Enough, which
- * PostgreSQL checks itself, and the refusal's witness is that node's key, which the host finds among its share's rows.
+ * PostgreSQL checks itself, and the refusal's witness is that node's key, which the host finds among the call's rows.
  */
 const Node = relation(
 	"Node",
@@ -96,9 +96,8 @@ const Doc = relation("Doc", { doc: int8, title: Text, path: Text, at: int8 }, ["
  * A label of a document, every field of it a key field its asks reference, so the containment of asks in labels is an
  * immediate foreign key (laws/model/model.ts Deferral: no field outside the referenced columns, on no cycle), and every
  * call states both, as qti-pie's Checks load states PullTest(digest, test) in Subject(digest, test) beside them. Zone's
- * name sorts after Wide's, as Subject's after PullTest's, so shares drawn in the members' canonical order would send
- * every ask in the first share and every label only after the wide facts, each share's statements ending, and their
- * immediate key checked, before the next is drawn (write/program/decide.ts shareDrawOf).
+ * name sorts after Wide's, as Subject's after PullTest's: the stratum's schedule writes every label before the asks
+ * that reference them (write/frontend/schedule.ts), whatever the members' canonical order.
  */
 const Zone = relation("Zone", { doc: int8, label: int8 }, ["doc", "label"])
 
@@ -128,16 +127,14 @@ const build = (name: string) =>
 
 /**
  * A case: how many wide facts one call inserts and how wide each body is, how many areas and members each, and what the
- * call states besides: every fact once, its first fact again as its last (a repeat across shares), its first fact
- * stored before the call and stated again as its last (a stored fact repeated across shares), its last fact at its
- * first's seq with its own key (a pair across shares, refused on the seq key), or two last facts of one key and two
- * bodies, which the host's key law refuses as it binds the last share that holds them, after every share before it
- * was sent (a share the host refuses): the call's one read of its facts judges each fact alone, and a share's bind its
- * facts' keys; or a wide node of a document the call states no Doc of, which the containment of nodes in their
- * documents, deferred on its cycle with the documents' roots, refuses at COMMIT (a COMMIT the deferred containment
- * refuses); or a tree's node whose marks fall short of its need, which Enough refuses as AL3 refused qti-pie's
- * import, its witness the node (a node its marks fall short of). Every case writes each document's tree, of `nodes`
- * nodes, every node marked as it needs.
+ * call states besides: every fact once, its first fact again as its last (a fact repeated), its first fact stored
+ * before the call and stated again as its last (a stored fact repeated), its last fact at its first's seq with its own
+ * key (a pair refused, on the seq key), or two last facts of one key and two bodies (a pair the host refuses as it
+ * binds), both of which the host's key laws refuse as they bind the whole call, before any SQL; or a wide node of a
+ * document the call states no Doc of, which the containment of nodes in their documents, deferred on its cycle with the
+ * documents' roots, refuses at COMMIT (a COMMIT the deferred containment refuses); or a tree's node whose marks fall
+ * short of its need, which Enough refuses as AL3 refused qti-pie's import, its witness the node (a node its marks fall
+ * short of). Every case writes each document's tree, of `nodes` nodes, every node marked as it needs.
  */
 interface Streamed {
 	readonly facts: number
@@ -176,10 +173,10 @@ export const streamedGen: Gen<Streamed> = (s) => ({
 
 export type StreamedFeature =
 	| "every fact once"
-	| "a fact repeated across shares"
-	| "a stored fact repeated across shares"
-	| "a pair refused across shares"
-	| "a later share the host refuses"
+	| "a fact repeated"
+	| "a stored fact repeated"
+	| "a pair refused"
+	| "a pair the host refuses as it binds"
 	| "a COMMIT the deferred containment refuses"
 	| "a node its marks fall short of"
 
@@ -264,12 +261,10 @@ const widesOf = (c: Streamed) => {
 
 /**
  * One case on its clone of the installation (streamedTemplate), `generated`: the call's facts inserted through the Db's
- * served change member (adapter/db/
- * handles.ts applyChange), which draws them in shares of whole groups and sends each as a flight of the call's one
- * transaction (adapter/apply/run.ts runWriteShares). It answers what one execution of every fact answers: accepted with
- * every distinct fact added once, each area its members counted, each ask beside its label, a repeat added once; or,
- * for a pair across shares,
- * refused, storing nothing.
+ * served change member (adapter/db/handles.ts applyChange), which binds them whole and sends them as one flight of the
+ * call's one transaction, each statement one execution over every fact: accepted with every distinct fact added once,
+ * each area its members counted, each ask beside its label, a repeat added once; or, for a pair, refused, storing
+ * nothing.
  */
 export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedFeature>) =>
 	Effect.scoped(
@@ -423,7 +418,7 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 				assert.deepEqual(
 					stored,
 					[["0", "0", "0", "0"]],
-					`${Formatter.format({ ...c })}: the refused call stores nothing, none of the shares sent before its refusal`
+					`${Formatter.format({ ...c })}: the refused call stores nothing`
 				)
 				if (c.shape === "unmatched") {
 					assert.ok(
@@ -439,19 +434,19 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 							relation: "Node",
 							values: { doc: BigInt(docs.length - 1), start: BigInt(c.nodes - 1) }
 						},
-						`${Formatter.format({ ...c })}: Enough's refusal names the node its marks fall short of, its share's row, ${Formatter.format(outcome)}`
+						`${Formatter.format({ ...c })}: Enough's refusal names the node its marks fall short of, ${Formatter.format(outcome)}`
 					)
 				}
 				assert.equal(
 					sent,
-					c.shape === "unmatched" ? 2 : 1,
-					`${Formatter.format({ ...c })}: the refused call is its one transaction, its refusal its answer, never sent again, and at COMMIT one rolled-back draw of its shares for the witness`
+					c.shape === "paired" || c.shape === "hostRefused" ? 0 : c.shape === "unmatched" ? 2 : 1,
+					`${Formatter.format({ ...c })}: the refused call is its one transaction, none where the host's key law refuses it as it binds the whole call, its refusal its answer, never sent again, and at COMMIT one rolled-back transaction for the witness`
 				)
 				k.note(
 					c.shape === "paired"
-						? "a pair refused across shares"
+						? "a pair refused"
 						: c.shape === "hostRefused"
-							? "a later share the host refuses"
+							? "a pair the host refuses as it binds"
 							: c.shape === "unmatched"
 								? "a COMMIT the deferred containment refuses"
 								: "a node its marks fall short of"
@@ -482,9 +477,9 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 			)
 			k.note(
 				c.shape === "repeated"
-					? "a fact repeated across shares"
+					? "a fact repeated"
 					: c.shape === "stored"
-						? "a stored fact repeated across shares"
+						? "a stored fact repeated"
 						: "every fact once"
 			)
 		})

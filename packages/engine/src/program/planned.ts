@@ -39,7 +39,6 @@ import type {
 	PlannedReachKey,
 	PlannedTrigger
 } from "#compiler/physical/planned/graph.ts"
-import type { ServedStatement } from "#compiler/runtime/write/flight.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
 import type { ServableWrite } from "#compiler/write/program/served.ts"
@@ -118,8 +117,8 @@ const preparedLoginFrame = ["the fence"] as const
  * (the shell's wire/batch.ts runFramed, reader/stream.ts). */
 const loginFrame = ["BEGIN"] as const
 
-/** The statements a refused write sends at the top level as the login beside the frame's: the ROLLBACK its failed
- * flight ends its transaction with alone (the shell's wire/batch.ts runFramedFlights `rolledBack`). */
+/** The statements a refused write sends at the top level as the login beside the frame's: the ROLLBACK its diagnosis
+ * flight ends its transaction with (the shell's apply/run.ts unmatchedWitness, hiddenOccupant). */
 const refusedLoginFrame = ["a failed flight's ROLLBACK"] as const
 
 /** The statements every call's frame sends at the top level as the role: the prologue's run and COMMIT. */
@@ -165,37 +164,10 @@ const frameEntries = (
 	}
 }
 
-/**
- * The forms a single statement's parts can send in one call: its parts' every subset at most, and, where its facts are
- * cut into batched executions (runtime/write/bind.ts batchCuts), one form an interval of its member slots holds facts
- * of, the intervals of m slots a cut walks in order being 2m - 1 at most; one where it has no member slot.
- */
-const partedTexts = (
-	form: Extract<ServedStatement, { readonly kind: "parted" }>["form"]
-): number => {
-	const parts = form.units.filter((u) => u.kind === "part").length
-	const members = new Set(
-		form.units.flatMap((u) => u.params.flatMap((p) => (p.kind === "member" ? [p.slot] : [])))
-	).size
-	return Math.min(2 ** parts, Math.max(1, 2 * members - 1))
-}
-
-/** The texts one call can send of `statement`: a whole statement's one text; a single statement's forms (`partedTexts`). */
-const statementTexts = (statement: ServedStatement): number => {
-	switch (statement.kind) {
-		case "whole":
-			return 1
-		case "parted":
-			return partedTexts(statement.form)
-	}
-}
-
 /** One call of a served write (see the header): its statements and its read-backs sent behind them. */
 export const writeCall = (write: ServableWrite): PlannedCall => ({
 	frame: { kind: "write", immediate: write.immediate.kind === "set" },
-	texts:
-		write.statements.reduce((sum, s) => sum + statementTexts(s), 0) +
-		write.readBacks.filter((r) => r.carried.kind === "sent").length,
+	texts: write.statements.length + write.readBacks.filter((r) => r.carried.kind === "sent").length,
 	reach: write.reach
 })
 

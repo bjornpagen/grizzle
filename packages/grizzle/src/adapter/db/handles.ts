@@ -8,9 +8,8 @@ import {
 	type HostCall,
 	hostRejection,
 	inputApplyError,
-	preparedCall,
-	runWrite,
-	runWriteShares
+	encodedInputs,
+	runWrite
 } from "#adapter/apply/run.ts"
 import { dbChangeFrame, type DbClock, type ServedDbContext } from "#adapter/db/context.ts"
 import { type CallInput, callInput, noFacts, windowedInput } from "#adapter/db/input.ts"
@@ -654,19 +653,7 @@ const applyChange = (
 			frameClockOf(ctx.dbClock, host.params)
 		)
 		const lease = Effect.mapError(ctx.pool.lease, (reason) => new TransportFailure({ reason }))
-		const prepared = yield* Effect.mapError(
-			preparedCall(change.entry, host, change.reads),
-			inputApplyError
-		)
-		if (prepared.kind === "shared") {
-			const { shared } = prepared
-			return yield* lease.pipe(
-				Effect.flatMap((session) =>
-					runWriteShares(session, frame, change.entry, shared, change.reads)
-				),
-				Effect.scoped
-			)
-		}
+		const prepared = yield* Effect.mapError(encodedInputs(change.entry, host), inputApplyError)
 		if (prepared.kind === "rejected") {
 			return hostRejection(prepared)
 		}

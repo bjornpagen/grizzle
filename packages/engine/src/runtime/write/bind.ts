@@ -10,7 +10,6 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { columnSend } from "#compiler/codec/binary.ts"
 import { encodeFailure, slotPlace } from "#compiler/codec/fault.ts"
 import type { AdmittedRelation } from "#compiler/codec/recordset.ts"
@@ -68,12 +67,7 @@ import {
 	storedComputed,
 	type HostNode
 } from "#compiler/runtime/write/fill.ts"
-import {
-	type FlightForm,
-	type FlightStatement,
-	type FlightWrite,
-	sharedWhole
-} from "#compiler/runtime/write/flight.ts"
+import type { FlightForm, FlightStatement, FlightWrite } from "#compiler/runtime/write/flight.ts"
 import { type FillContext, type Grouped, groupReader } from "#compiler/runtime/write/keys.ts"
 import {
 	type LaidColumn,
@@ -89,14 +83,12 @@ import {
 	type MemberFacts,
 	normalizeChangeSet,
 	type NormalizedSlot,
-	cuttable,
 	refilledSlot,
-	slicedSlot,
 	type SlotData
 } from "#compiler/runtime/write/normalize.ts"
 import type { Fact } from "#compiler/runtime/write/rows.ts"
 import { type OwnStep, sentWhere } from "#compiler/runtime/write/steps.ts"
-import type { Batching, Transport } from "#compiler/runtime/write/transport.ts"
+import type { Transport } from "#compiler/runtime/write/transport.ts"
 import {
 	drawnBy,
 	type FilledColumn,
@@ -125,8 +117,8 @@ interface BindInputs {
 	/** The declared parameters' values, by name: the caller's, and the values ChangeSet.bind closed under the private
 	 * names the Description lists. */
 	readonly params: Readonly<Record<string, unknown>>
-	/** What one statement carries, which a statement's batched executions are cut to (runtime/write/transport.ts
-	 * inForce over the wire's Bind frame). */
+	/** What one statement carries, which bounds each statement's Bind (runtime/write/transport.ts inForce over the wire's
+	 * Bind frame). */
 	readonly transport: Transport
 }
 
@@ -161,17 +153,14 @@ export interface BoundWrite extends BoundRows {
  * A statement of the write's flight an application sends: the statement, the form it sends of it, of the units its
  * inputs give rows for a single statement; that form's placeholder values, each a text or a bytes or text column's
  * binary array, none reading another statement's rows, a relation input's arrays written once per statement by the
- * encoder its placeholders share; and its executions under `transport`, the message bound of the session that sends
- * them, in the order they are sent (runtime/write/executions.ts Execution): its facts cut into batched executions where
- * its transport bounds them (`batchedExecutions`), or its one, its `values`. Its rows are every execution's, in order.
+ * encoder its placeholders share: its one execution (runtime/write/executions.ts Execution), its text over those
+ * values. Every statement of a call is executed once, over every fact of the call, so no statement has a second
+ * execution to build.
  */
 export interface BoundStatement {
 	readonly statement: FlightStatement
 	readonly form: FlightForm
-	readonly values: () => Result.Result<ReadonlyArray<Param>, EncodingFailure | LiteralBound>
-	readonly chunks: (
-		transport: Transport
-	) => Result.Result<ReadonlyArray<Execution>, EncodingFailure | LiteralBound>
+	readonly execution: () => Result.Result<Execution, EncodingFailure | LiteralBound>
 }
 
 /**
@@ -839,7 +828,7 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 		}
 	}
 	/** A declared parameter's placeholder's text: its host value, by its declared name, or the array at its part of a
-	 * relation parameter's normalized input, which its own encoder writes, whole whatever share an execution carries. */
+	 * relation parameter's normalized input, which its own encoder writes. */
 	const encodeDeclared = (
 		slot: DeclaredSlot
 	): Result.Result<Param, EncodingFailure | LiteralBound> => {
@@ -949,79 +938,10 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 	): Result.Result<ReadonlyArray<Param>, EncodingFailure | LiteralBound> =>
 		Result.each(form.paramSlots, (slot) => encodeSlot(slot, sentRows))
 	/**
-	 * The executions of a statement of member inserts under `batching` (transport.ts Batching), each carrying a share of
-	 * every member slot's facts, cut in the slots' order and each slot's canonical order (`batchCuts`), its form the units
-	 * of the parts its share gives rows (`sentFormOf`), and every other placeholder whole (`sharedWhole`), its admission's
-	 * among them, so each execution's Bind admits every parameter the statement carries: none where the batching is
-	 * whole, the statement inserts nothing or reads a relation parameter or nested rows, a slot has a bytes column
-	 * (normalize.ts cuttable), or its facts fit one execution, which its statement (`BoundStatement` chunks) then sends as one. Every share is a call's
-	 * facts as host normalization left them: deduplicated, no two of one key, so no execution meets a fact another
-	 * inserted at its key, and the deferred constraints and the judge read every execution's rows at COMMIT. The slots are
-	 * cut in turn in the order of the statement's parts, the stratum's schedule's, every relation an immediate key names
-	 * before the relations that name it (write/frontend/schedule.ts), so each execution's facts find every fact they
-	 * reference immediately in its own or an earlier execution. Its rows are every execution's, in order.
-	 */
-	const batchedExecutions = (
-		statement: FlightStatement,
-		sent: FlightForm,
-		batching: Batching
-	): Result.Result<ReadonlyArray<Execution>, EncodingFailure | LiteralBound> | undefined => {
-		if (batching.kind === "whole" || !insertsOnly(statement.step)) {
-			return undefined
-		}
-		if (statement.kind === "parted" && !statement.form.cuttable) {
-			return undefined
-		}
-		if (!sent.paramSlots.every((slot) => slot.kind === "member" || sharedWhole(slot))) {
-			return undefined
-		}
-		const members = [
-			...new Set(sent.paramSlots.flatMap((slot) => (slot.kind === "member" ? [slot.slot] : [])))
-		]
-		const normalized = members.map((id) => sentRows.slot(id))
-		if (!normalized.every(cuttable)) {
-			return undefined
-		}
-		const cuts = batchCuts(normalized, batching.bytes)
-		if (cuts.length < 2) {
-			return undefined
-		}
-		const executions: Array<Execution> = []
-		for (const cut of cuts) {
-			const shares = new Map(
-				members.map((id, i) => {
-					const range = defined(cut[i], "a cut's range of each member slot")
-					return [
-						id,
-						slicedSlot(defined(normalized[i], "a member slot's facts"), range.from, range.to)
-					] as const
-				})
-			)
-			const rows: WriteRows = {
-				slot: (id) => shares.get(id) ?? sentRows.slot(id),
-				nested: sentRows.nested
-			}
-			const holdsShare = (input: NeededInput): boolean =>
-				input.kind === "member" && shares.has(input.slot)
-					? defined(shares.get(input.slot), "a member slot's share").count > 0
-					: holdsFact(input)
-			const shareForm = defined(
-				sentFormOf(statement, holdsShare),
-				"a cut's form: every cut holds a fact of a member slot the statement's placeholders name, which sends it"
-			)
-			const params = Result.each(shareForm.paramSlots, (slot) => encodeSlot(slot, rows))
-			if (!params.ok) {
-				return params
-			}
-			executions.push({ text: shareForm.text, params: params.value, part: partOf(statement.step) })
-		}
-		return Result.ok(executions)
-	}
-	/**
 	 * The statements the call sends (`BoundStatement`), each with the form it sends (`sentFormOf`): a whole statement's,
 	 * where its rows' needs hold (ir/needs.ts); a single statement's assembled of the units the call's inputs give rows
-	 * (runtime/write/parted.ts); its executions under a transport its batched ones, or its one, each placeholder of
-	 * nested rows sending its source as the write built it (`sourceOf`).
+	 * (runtime/write/parted.ts); its one execution, each placeholder of nested rows sending its source as the write built
+	 * it (`sourceOf`).
 	 */
 	const sentStatements = flight.statements.flatMap((statement): ReadonlyArray<BoundStatement> => {
 		const form = sentFormOf(statement, holdsFact)
@@ -1031,12 +951,12 @@ const boundStatements = (flight: FlightWrite, inputs: BindInputs, host: HostRows
 					{
 						statement,
 						form,
-						values: () => valuesOf(form),
-						chunks: (transport) =>
-							batchedExecutions(statement, form, transport.batching) ??
-							Result.map(valuesOf(form), (params) => [
-								{ text: form.text, params, part: partOf(statement.step) }
-							])
+						execution: () =>
+							Result.map(valuesOf(form), (params) => ({
+								text: form.text,
+								params,
+								part: partOf(statement.step)
+							}))
 					}
 				]
 	})
@@ -1099,72 +1019,6 @@ const insertsRows = (act: SingleAct): boolean => {
 		case "put":
 			return false
 	}
-}
-
-/** Whether every write of `step` inserts: a write step's or each part of a single statement's (batchedExecutions). */
-const insertsOnly = (step: OwnStep): boolean => {
-	switch (step.kind) {
-		case "write":
-			return step.result.kind === "insert"
-		case "single":
-			return step.parts.every((part) => part.result.kind === "insert")
-		case "carrier":
-		case "check":
-		case "familyWrite":
-		case "borrow":
-			return false
-	}
-}
-
-/** A range of a member slot's facts, `from` up to `to`, one execution's share of it. */
-interface ShareRange {
-	readonly from: number
-	readonly to: number
-}
-
-/** The bytes a fact takes in an execution, as its identity's texts count them: each text's UTF-8 and its end. */
-const factBytes = (texts: ReadonlyArray<string>): number => {
-	let bytes = 0
-	for (const text of texts) {
-		bytes += utf8Length(text) + 1
-	}
-	return bytes
-}
-
-/**
- * The executions' cuts of member slots `slots` within `bytes`: each cut a range of every slot, in the slots' order and
- * each slot's facts' canonical order, the facts of a cut together within `bytes` (`factBytes`) but where one fact alone
- * is past it, every fact in exactly one cut.
- */
-const batchCuts = (
-	slots: ReadonlyArray<NormalizedSlot>,
-	bytes: number
-): ReadonlyArray<ReadonlyArray<ShareRange>> => {
-	const cuts: Array<ReadonlyArray<ShareRange>> = []
-	let open: Array<ShareRange> = slots.map(() => ({ from: 0, to: 0 }))
-	let held = 0
-	let facts = 0
-	for (const [i, slot] of slots.entries()) {
-		for (const [at, entry] of slot.entries.entries()) {
-			const size = factBytes(entry.identity.texts)
-			if (facts > 0 && held + size > bytes) {
-				cuts.push(open)
-				open = slots.map((s, j) => {
-					const start = j < i ? s.entries.length : j === i ? at : 0
-					return { from: start, to: start }
-				})
-				held = 0
-				facts = 0
-			}
-			open[i] = { from: defined(open[i], "a cut's range of each member slot").from, to: at + 1 }
-			held += size
-			facts += 1
-		}
-	}
-	if (facts > 0) {
-		cuts.push(open)
-	}
-	return cuts
 }
 
 /** What a statement of `step` does, as its executions are read (runtime/write/executions.ts ExecutionPart). */

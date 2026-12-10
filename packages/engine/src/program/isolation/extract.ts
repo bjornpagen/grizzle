@@ -2138,12 +2138,11 @@ const textLiteral = (e: Expr | undefined): string | undefined =>
 
 /**
  * The column a carrier's fill aggregates into a setting's array, `COALESCE(array_agg(<column>), <empty>)`
- * (sql/build.ts rowsArray), alone or `<held> || COALESCE(...)` after the rows the carrier holds, through casts
- * (write/carriers/carriers.ts carrierStash, StashOver); none for any other value, a count's or the empty array's.
+ * (sql/build.ts rowsArray), through casts (write/carriers/carriers.ts carrierStash); none for any other value, a
+ * count's or the empty array's.
  */
 const stashedColumn = (value: Expr): Expr | undefined => {
-	const u = uncast(value)
-	const rows = uncast(u.kind === "binary" && u.op === "||" ? u.right : u)
+	const rows = uncast(value)
 	if (rows.kind !== "coalesce") {
 		return undefined
 	}

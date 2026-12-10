@@ -678,7 +678,7 @@ export const outcomeOf = (flight: FlightWrite, rows: ArrayRows) =>
 						kind: "bound",
 						statements: Arr.map(flight.statements, (statement) =>
 							Arr.findFirst(write.sent, (s) => s.statement.index === statement.index).pipe(
-								Option.map((s) => s.chunks(transport)),
+								Option.map((s) => s.execution()),
 								Option.getOrUndefined
 							)
 						)

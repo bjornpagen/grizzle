@@ -64,7 +64,7 @@ export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEvery
 				let arraysSent = 0
 				for (const s of bound.sent) {
 					const form = s.form
-					const params = succeeded(s.values())
+					const params = succeeded(s.execution()).params
 					assert.equal(params.length, form.paramSlots.length)
 					for (const [i, slot] of form.paramSlots.entries()) {
 						if (slot.kind !== "member") {

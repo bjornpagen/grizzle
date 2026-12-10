@@ -116,7 +116,7 @@ export const anExplainOfAGuardedFlightPlansItsGuardWhetherOrNotOneRanOnItsSessio
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/served/explain.ts",
-					original: "\t\t\t\t\t\t...recordedNothing(entry.program),\n",
+					original: "\t\t\t\t\t...recordedNothing(entry.program),\n",
 					replacement: "",
 					why: "The explain plans the guard where nothing set what its borrow statement records, so PostgreSQL, folding the guard's unnested settings to estimate its scan, refuses the unset setting (42704) on a fresh session."
 				},

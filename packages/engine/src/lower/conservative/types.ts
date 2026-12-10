@@ -371,8 +371,7 @@ export type DeclaredValue =
  * A placeholder of a write statement's admission (write/program/admission.ts): `admits`, what the declared parameter's
  * placeholder there carries, a checked scalar's value or one array of a relation parameter's refined columns, which the
  * unreferenced entry leading the statement binds through its type. Nothing reads it, so it reads no fact of the call and
- * makes no row: every execution of the statement binds it whole, whichever share of the call's facts the execution
- * carries (runtime/write/bind.ts batchedExecutions), and its Bind admits the whole parameter again.
+ * makes no row: the statement's one execution binds it whole, and its Bind admits the whole parameter.
  */
 export interface AdmissionParamSlot extends ValuePlaceholder {
 	readonly kind: "admission"

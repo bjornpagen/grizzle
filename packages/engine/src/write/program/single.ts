@@ -241,8 +241,7 @@ const ridingCtes = <R extends { readonly part: ReadBackPart }>(
  * The outcome reads each part's rows as its write step's (`writeRows`). Every data-modifying CTE runs to completion
  * whether or not the outer SELECT reads it, and PostgreSQL checks the immediate foreign keys at the end of the
  * statement, after every part. The parts stand in the schedule's order, every relation an immediate key names before
- * the relations that name it, which a statement whose facts are cut into executions keeps at the end of each, its slots
- * cut in the parts' order (runtime/write/bind.ts batchedExecutions).
+ * the relations that name it.
  *
  * A read-back rides the statement (`riding`) where the statement writes every delta it reads and nothing at or after
  * it changes what it reads (write/schedule/plan.ts placeReadBacks). Its deltas are CTEs over the writes' RETURNING,
