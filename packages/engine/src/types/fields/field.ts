@@ -50,7 +50,7 @@ import type {
 	Term,
 	TermBase
 } from "#compiler/types/core/phantom.ts"
-import type { VariantSpelling } from "#compiler/types/schema/function.ts"
+import type { BodySpelling } from "#compiler/types/schema/function.ts"
 import type { FactOfFields } from "#compiler/types/schema/relation.ts"
 import type { RowScalars, Shows } from "#compiler/types/schema/statements.ts"
 
@@ -650,12 +650,12 @@ export interface VariantField<Name extends string, C, Arms> extends Field<
 		CallNumberings["arm"]
 	>
 	/** In a declared function's body (fn.body): the code of the arm `handle`, which `(v).tag` holds for a value of it. */
-	readonly code: (handle: keyof Arms & string) => VariantSpelling
+	readonly code: (handle: keyof Arms & string) => BodySpelling
 	/** In a declared function's body (fn.body): the attribute of the composite the arm `handle`'s field `field` is. */
 	readonly attribute: <const H extends keyof Arms & string>(
 		handle: H,
 		field: keyof Arms[H] & string
-	) => VariantSpelling
+	) => BodySpelling
 	/**
 	 * In a declared function's body (fn.body): a value of the arm `handle`, `fields` exactly its fields, each the SQL text
 	 * of its value; every other arm absent, cast to the variant's domain, which judges it.
@@ -663,7 +663,7 @@ export interface VariantField<Name extends string, C, Arms> extends Field<
 	readonly of: <const H extends keyof Arms & string>(
 		handle: H,
 		fields: { readonly [F in keyof Arms[H]]: string }
-	) => VariantSpelling
+	) => BodySpelling
 	/** A value of the arm `handle`, each of its fields a term of the field's type or a literal of it. */
 	readonly make: <const H extends keyof Arms & string, const Fs extends ArmOperands<Arms[H]>>(
 		handle: H,

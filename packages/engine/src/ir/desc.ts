@@ -2007,11 +2007,22 @@ export interface FunctionBodyDesc {
 
 /**
  * A placeholder of a declared function's body and the text after it: a heading the body names by its row type's name,
- * or a variant's spelling (VariantSpellingDesc).
+ * or a spelling the installation prints under its codes and layouts (BodySpellingDesc).
  */
 export type BodyPlaceholderDesc =
-	| { readonly rowType: HeadingDesc; readonly text: string }
-	| { readonly spelling: VariantSpellingDesc; readonly text: string }
+	| { readonly kind: "rowType"; readonly rowType: HeadingDesc; readonly text: string }
+	| { readonly kind: "spelling"; readonly spelling: BodySpellingDesc; readonly text: string }
+
+/**
+ * A spelling of a declared function's body that the installation prints (physical/ddl/functions.ts): a variant's
+ * (VariantSpellingDesc), or `handleCode`, the code of the handle `handle` of the closed id `closedId`'s roster, which
+ * a closed id argument or result is passed as. A roster's codes are its installation's, not its schema's (ir/codes.ts),
+ * so a body names a handle's code by this spelling alone: two installations of one level's function, of two codebooks,
+ * print its body each under its own codes.
+ */
+export type BodySpellingDesc =
+	| VariantSpellingDesc
+	| { readonly kind: "handleCode"; readonly closedId: FieldDesc; readonly handle: string }
 
 /**
  * A variant's spelling in a declared function's body (fn.body), which the installation prints under its codes and its
@@ -4356,10 +4367,10 @@ const bodyTextShape = S.refine(S.string, isValidText, "a body of storable text")
 const functionBodyShape: S.Shape<FunctionBodyDesc> = S.struct({
 	text: bodyTextShape,
 	named: S.array(
-		S.unionShape(
-			S.struct({ rowType: headingShape, text: bodyTextShape }),
-			S.struct({
-				spelling: S.tagged<VariantSpellingDesc>()("kind", {
+		S.tagged<BodyPlaceholderDesc>()("kind", {
+			rowType: S.struct({ rowType: headingShape, text: bodyTextShape }),
+			spelling: S.struct({
+				spelling: S.tagged<BodySpellingDesc>()("kind", {
 					code: S.struct({
 						variant: S.ref("a field descriptor", () => fieldDescShape),
 						handle: S.nonEmptyString
@@ -4373,11 +4384,15 @@ const functionBodyShape: S.Shape<FunctionBodyDesc> = S.struct({
 						variant: S.ref("a field descriptor", () => fieldDescShape),
 						handle: S.nonEmptyString,
 						fields: S.array(S.struct({ name: S.nonEmptyString, sql: bodyTextShape }))
+					}),
+					handleCode: S.struct({
+						closedId: S.ref("a field descriptor", () => fieldDescShape),
+						handle: S.nonEmptyString
 					})
 				}),
 				text: bodyTextShape
 			})
-		)
+		})
 	)
 })
 

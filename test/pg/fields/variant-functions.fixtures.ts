@@ -15,7 +15,15 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn } from "#compiler/public/compute.ts"
-import { Numeric, exactInteger, variant, bool, int4, numeric } from "#compiler/public/fields.ts"
+import {
+	Numeric,
+	closedId,
+	exactInteger,
+	variant,
+	bool,
+	int4,
+	numeric
+} from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, fn, login, relation, role, schema } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
@@ -67,7 +75,8 @@ const beforeLibrary = (name: string): Version => {
 /**
  * The library's version of an application under `name`: a root of Base(id); over it the library level, the roster Kind
  * of b and c, an unordered roster, its variant Value, b an integer and c a boolean, Held, one value per id, and the
- * functions whose bodies spell Value: make_b and make_c (V.of), is_b (V.code) and n_of (V.attribute), a PL/pgSQL body;
+ * functions whose bodies spell Value: make_b and make_c (V.of), is_b (V.code) and n_of (V.attribute), a PL/pgSQL body,
+ * and kind_is_b, whose body spells Kind's code of b (Roster.code), over a closed id of Kind passed as its code;
  * over that the application's own level, App(id); and the login `desk` of a writer of Held, which reads it back. A
  * fresh install codes b 0 and c 1; one migrated from beforeLibrary keeps c at 0 and appends b at 1.
  */
@@ -102,6 +111,15 @@ const libraryOf = (name: string) => {
 			nullInput: "strict",
 			language: "sql",
 			body: fn.body`SELECT (value).tag = ${Value.code("b")}`
+		}),
+		fn("kind_is_b", {
+			calls: [],
+			args: { k: closedId(Kind) },
+			returns: bool,
+			volatility: "immutable",
+			nullInput: "strict",
+			language: "sql",
+			body: fn.body`SELECT k = ${Kind.code("b")}`
 		}),
 		fn("n_of", {
 			calls: [],
@@ -173,11 +191,13 @@ export const functionsCases: Gen<FunctionsCase> = element<FunctionsCase>([
 ])
 
 /**
- * What one application answers of a case, each as text: b's code under its codes; each value its functions made, as a
- * Db reads it back; and what its functions read of the value a Db wrote.
+ * What one application answers of a case, each as text: b's code under its codes; what kind_is_b answers of b's code
+ * and of c's, each its arm's code, under those codes; each value its functions made, as a Db reads it back; and what its
+ * functions read of the value a Db wrote.
  */
 interface Answers {
 	readonly code: string
+	readonly kinds: string
 	readonly made: ReadonlyArray<string>
 	readonly read: ReadonlyArray<string>
 }
@@ -206,6 +226,10 @@ export const applicationCase = (application: Application, k: FunctionsCase) =>
 			`INSERT INTO ${held} (${id}, ${value}) VALUES (1, ${call("make_b", [`${k.n}`])}), (2, ${call("make_c", [`${k.flag}`])})`
 		)
 		const [code] = yield* m.owner.values(`SELECT (${call("make_b", ["0"])}).tag::text`, [])
+		const [kinds] = yield* m.owner.values(
+			`SELECT ${call("kind_is_b", [`(${call("make_b", ["0"])}).tag`])}::text || ' ' || ${call("kind_is_b", [`(${call("make_c", ["true"])}).tag`])}::text`,
+			[]
+		)
 		const served = yield* servedFixture(m, desk)
 		const made = yield* Effect.gen(function* () {
 			const db = yield* Db.open(served.login.roles.writer, {})
@@ -236,6 +260,7 @@ export const applicationCase = (application: Application, k: FunctionsCase) =>
 		)
 		return {
 			code: String(defined(code, "b's code")[0]),
+			kinds: String(defined(kinds, "kind_is_b's answers")[0]),
 			made,
 			read: Arr.map(read, (row) => String(row[0]))
 		} satisfies Answers

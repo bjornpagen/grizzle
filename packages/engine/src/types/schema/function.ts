@@ -55,11 +55,11 @@ export interface FunctionBody extends Built {
 }
 
 /**
- * A variant's spelling in a declared function's body (fn.body), its code of an arm, an arm field's attribute or a value
- * of an arm (public/fields.ts variant `code`, `attribute`, `of`), which the installation prints under its codes and
- * layout (ir/desc.ts VariantSpellingDesc).
+ * A spelling in a declared function's body (fn.body) the installation prints under its codes and layouts (ir/desc.ts
+ * BodySpellingDesc): a variant's code of an arm, an arm field's attribute or a value of an arm (public/fields.ts
+ * variant `code`, `attribute`, `of`), or a roster's code of a handle (types/schema/relation.ts Roster `code`).
  */
-export interface VariantSpelling extends Built {
+export interface BodySpelling extends Built {
 	readonly kind: "spelling"
 }
 

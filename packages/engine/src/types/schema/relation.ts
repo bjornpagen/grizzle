@@ -30,6 +30,7 @@ import type {
 	HandleOf,
 	StoredOnlySql
 } from "#compiler/types/fields/field.ts"
+import type { BodySpelling } from "#compiler/types/schema/function.ts"
 
 /**
  * A relation's name as every constructor of one takes it, stored, closed or derived: one string literal, the key a
@@ -286,6 +287,12 @@ export interface Roster<
 		Facts,
 		Handles[number]
 	>
+	/**
+	 * A member's code in a declared function's body (fn.body), a placeholder the installation prints under its own
+	 * codebook, as a closed id argument or result is passed as its code: a roster's codes are its installation's, not
+	 * its schema's, so a body names a member's code by this spelling alone, never by a number.
+	 */
+	readonly code: (member: Handles[number]) => BodySpelling
 }
 
 /**

@@ -42,7 +42,7 @@ import type {
 	FunctionType,
 	Row,
 	Rows,
-	VariantSpelling
+	BodySpelling
 } from "#compiler/types/schema/function.ts"
 
 /**
@@ -236,7 +236,7 @@ const bodyText = (text: unknown, label: string): string => {
  */
 export const bodyBuilder = (
 	strings: TemplateStringsArray,
-	placeholders: ReadonlyArray<AnyRows | VariantSpelling>
+	placeholders: ReadonlyArray<AnyRows | BodySpelling>
 ): FunctionBody => {
 	const label = "fn.body"
 	const [text, ...after] = strings.map((run, i) => bodyText(run, `${label} text ${i}`))
@@ -244,15 +244,15 @@ export const bodyBuilder = (
 		const runAfter = bodyText(after[i], `${label} text ${i + 1}`)
 		const heading = ownedEntry(value, "rows")
 		if (heading !== undefined) {
-			return Object.freeze({ rowType: heading.desc, text: runAfter })
+			return Object.freeze({ kind: "rowType", rowType: heading.desc, text: runAfter })
 		}
 		const spelling = ownedEntry(value, "spelling")
 		if (spelling !== undefined) {
-			return Object.freeze({ spelling: spelling.desc, text: runAfter })
+			return Object.freeze({ kind: "spelling", spelling: spelling.desc, text: runAfter })
 		}
 		throw malformed(
 			`${label} placeholder ${i}`,
-			"a heading built by rows(...), or a variant's code, attribute or value"
+			"a heading built by rows(...), a variant's code, attribute or value, or a roster's code of a handle"
 		)
 	})
 	const desc: FunctionBodyDesc = Object.freeze({

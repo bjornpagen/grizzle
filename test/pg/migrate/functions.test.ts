@@ -274,14 +274,14 @@ export const declaredFunctions = property.explore(functionCaseSpace, {
 		},
 		{
 			file: "packages/engine/src/physical/ddl/functions.ts",
-			original: `\t\t\t\t\`\${text}\${"spelling" in next ? spellingText(next.spelling) : alone(rowType(next.rowType))}\${next.text}\`,\n`,
-			replacement: `\t\t\t\t\`\${text}\${"spelling" in next ? spellingText(next.spelling) : ""}\${next.text}\`,\n`,
+			original: '\t\t\t\tcase "rowType":\n\t\t\t\t\treturn alone(rowType(placeholder.rowType))\n',
+			replacement: '\t\t\t\tcase "rowType":\n\t\t\t\t\treturn ""\n',
 			why: "A body's named row type withheld: its placeholder installs as nothing, so a variable it declares, a cast and the source PostgreSQL stores are not the body's."
 		},
 		{
 			file: "packages/engine/src/physical/ddl/functions.ts",
-			original: `\t\t\t\t\`\${text}\${"spelling" in next ? spellingText(next.spelling) : alone(rowType(next.rowType))}\${next.text}\`,\n`,
-			replacement: `\t\t\t\t\`\${text}\${"spelling" in next ? spellingText(next.spelling) : \`\${identifierOf(b.settings.levels[0])}.\${alone(rowType(next.rowType))}\`}\${next.text}\`,\n`,
+			original: '\t\t\t\tcase "rowType":\n\t\t\t\t\treturn alone(rowType(placeholder.rowType))\n',
+			replacement: `\t\t\t\tcase "rowType":\n\t\t\t\t\treturn \`\${identifierOf(b.settings.levels[0])}.\${alone(rowType(placeholder.rowType))}\`\n`,
 			why: "A body's named row type wrong: qualified by the root level's schema, where an extension's function's row type does not stand, and the source PostgreSQL stores is not the body's."
 		},
 		{

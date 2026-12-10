@@ -63,7 +63,7 @@ import type {
 	VariantField,
 	VariantValueOf
 } from "#compiler/types/fields/field.ts"
-import type { VariantSpelling } from "#compiler/types/schema/function.ts"
+import type { BodySpelling } from "#compiler/types/schema/function.ts"
 import type { AnyRoster } from "#compiler/types/schema/relation.ts"
 
 /**
@@ -387,12 +387,12 @@ const variantSpellings = (
 	label: string,
 	armOf: (handle: unknown, label: string) => VariantArmParts
 ): {
-	readonly code: (handle: unknown) => VariantSpelling
-	readonly attribute: (handle: unknown, field: unknown) => VariantSpelling
-	readonly of: (handle: unknown, fields: unknown) => VariantSpelling
+	readonly code: (handle: unknown) => BodySpelling
+	readonly attribute: (handle: unknown, field: unknown) => BodySpelling
+	readonly of: (handle: unknown, fields: unknown) => BodySpelling
 } => {
 	const fieldNames = (arm: VariantArmParts): string => Object.keys(arm.fields).join(", ")
-	const spelling = (desc: VariantSpellingDesc): VariantSpelling =>
+	const spelling = (desc: VariantSpellingDesc): BodySpelling =>
 		ownValue({
 			kind: "spelling",
 			value: { ...builtMark, kind: "spelling" },

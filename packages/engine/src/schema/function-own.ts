@@ -197,7 +197,7 @@ const bodiesHeld = (
 			)
 		]
 		for (const placeholder of fn.desc.body.named) {
-			if ("spelling" in placeholder) {
+			if (placeholder.kind === "spelling") {
 				continue
 			}
 			const { rowType } = placeholder

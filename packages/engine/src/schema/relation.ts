@@ -129,6 +129,7 @@ import type {
 	GeneratedField,
 	HandleOf
 } from "#compiler/types/fields/field.ts"
+import type { BodySpelling } from "#compiler/types/schema/function.ts"
 import type {
 	AnyRoster,
 	ClosedId,
@@ -961,6 +962,26 @@ export const closedBuilder = <
 	namedClosedBuilder(name, declaredNaming, handles, order, extra)
 
 /**
+ * A roster member's code in a declared function's body (fn.body): the spelling the installation prints under its own
+ * codebook (ir/desc.ts BodySpellingDesc `handleCode`), over the closed id of the whole roster. A value no handle of the
+ * roster is is refused here, so no body names a code its roster lacks.
+ */
+const handleCode = (parts: ClosedIdParts, member: unknown): BodySpelling => {
+	if (typeof member !== "string" || !parts.roster.handles.includes(member)) {
+		throw malformed(
+			`${parts.roster.closed}.code`,
+			`a handle of the roster: ${parts.roster.handles.join(", ")}`
+		)
+	}
+	return ownValue({
+		kind: "spelling",
+		value: { ...builtMark, kind: "spelling" },
+		desc: Object.freeze({ kind: "handleCode", closedId: parts.desc, handle: member }),
+		content: undefined
+	})
+}
+
+/**
  * The roster of `name` under `naming` (ir/desc.ts RosterNaming) of `order`: closed.ordered(...)'s and
  * closed.unordered(...)'s, declared, and a derived name's (the package root's derivedName), one builder. The id of every
  * fact is the roster's closed id column, over the caller's handles, which admission read; a fact is the handle under id.
@@ -996,7 +1017,8 @@ export const namedClosedBuilder = <
 			handles: roster,
 			fact: record<[ClosedId<Handles[number], Name, Order>]>(id),
 			heading: id,
-			handle: <const M extends Handles[number]>(member: M) => handleTerm(value, parts, member)
+			handle: <const M extends Handles[number]>(member: M) => handleTerm(value, parts, member),
+			code: (member: unknown) => handleCode(parts, member)
 		},
 		desc: desc,
 		content: typed

@@ -1750,7 +1750,10 @@ export const Lexicon = g.schema("Lexicon", [folded, doubled, summary], [])
   signature. That cast makes the domain's values from what the body returned, so a function whose result holds a
   consumer's domain at any depth is declared under each such domain's key, by its name, after its definition:
   `fn("grade", { …, returns: row(Single) }, { QtiInteger: qtiIntegerKey })`; one whose result holds none takes
-  nothing. A call passes a closed id of the argument's own roster alone, as every term does.
+  nothing. A call passes a closed id of the argument's own roster alone, as every term does. A roster's codes are its
+  installation's, not its schema's (a removed handle leaves a hole no handle takes again), so a body names a member's
+  code by `${Kind.code("b")}`, which each installation prints under its own codes, never by a number:
+  `fn.body\`SELECT k = ${Kind.code("b")}\``.
 - **Order.** A heading's fields and a function's arguments are each a set of names, and PostgreSQL reads both by
   position: a row type's attributes, in the order `ROW(...)::${heading}` builds them and a body's `SELECT` or
   `RETURN QUERY` returns them, and a function's parameters, in the order a call passes them and `$1`, `$2` number

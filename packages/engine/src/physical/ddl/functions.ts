@@ -5,7 +5,10 @@ import { type Identity, identifierOf, identity } from "#compiler/core/identity.t
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { codecOf, codeOf } from "#compiler/ir/codes.ts"
 import {
+	type BodyPlaceholderDesc,
+	type BodySpellingDesc,
 	type FieldDesc,
 	type FunctionTypeDesc,
 	type HeadingDesc,
@@ -23,7 +26,7 @@ import {
 	variantAttributes,
 	variantAttributeType
 } from "#compiler/ir/physical.ts"
-import { baseOf } from "#compiler/ir/scalar.ts"
+import { baseOf, rosterOf } from "#compiler/ir/scalar.ts"
 import { negativeZeroTest } from "#compiler/lower/conservative/expr/variant.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
@@ -248,7 +251,7 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 		 * types schema, so two installations of one level's function, of two codebooks, print its body each under its own
 		 * codes. The function's object depends on the variant's domain, which is created after its composite.
 		 */
-		const spellingText = (spelling: VariantSpellingDesc): string => {
+		const variantText = (spelling: VariantSpellingDesc): string => {
 			const type = b.checked.fieldType(spelling.variant, fn.desc.loc)
 			const base = baseOf(type)
 			if (base.carrier !== "variant") {
@@ -303,6 +306,35 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 				}
 			}
 		}
+		/**
+		 * A closed id's handle's code as the body holds it (ir/desc.ts BodySpellingDesc `handleCode`), under the
+		 * installing installation's codebook of the roster (ir/codes.ts), as a closed id argument or result is passed as
+		 * its code: two installations of one level's function, of two codebooks, print its body each under its own codes.
+		 * A roster the installation's levels declare none of is the schema's defect, refused as a variant's is.
+		 */
+		const handleCodeText = (closedId: FieldDesc, handle: string): string => {
+			const roster = rosterOf(b.checked.fieldType(closedId, fn.desc.loc))
+			if (roster === undefined) {
+				return defect("a closed id's spelling names a closed id")
+			}
+			if (!b.names.codes.rosters.has(roster.closed)) {
+				return missing(
+					`function ${fn.name}'s roster ${roster.closed}, which a level of the schema declares`
+				)
+			}
+			return String(codeOf(codecOf(b.names.codes, roster), handle))
+		}
+		/** A body's spelling, printed: a variant's (variantText), or a closed id's handle's code (handleCodeText). */
+		const spellingText = (spelling: BodySpellingDesc): string => {
+			switch (spelling.kind) {
+				case "handleCode":
+					return handleCodeText(spelling.closedId, spelling.handle)
+				case "code":
+				case "attribute":
+				case "of":
+					return variantText(spelling)
+			}
+		}
 		const argType = (t: FunctionTypeDesc): TypeRef => {
 			switch (t.kind) {
 				case "value":
@@ -311,6 +343,15 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 					return defined(arrayOf(rowType(t.heading)), "the array of a row type")
 				case "row":
 					return rowType(t.heading)
+			}
+		}
+		/** A placeholder's text: a heading's row type named alone, or a spelling printed (spellingText). */
+		const placeholderText = (placeholder: BodyPlaceholderDesc): string => {
+			switch (placeholder.kind) {
+				case "rowType":
+					return alone(rowType(placeholder.rowType))
+				case "spelling":
+					return spellingText(placeholder.spelling)
 			}
 		}
 		const params: ReadonlyArray<FunctionParam> = fn.desc.args.map((a) => ({
@@ -323,8 +364,7 @@ export const addFunctions = (b: InstallBuilder): ReadonlyMap<string, InstalledFu
 				? { setOf: rowType(returned.heading), rows: { kind: "planner" } }
 				: argType(returned)
 		const body = fn.desc.body.named.reduce(
-			(text, next) =>
-				`${text}${"spelling" in next ? spellingText(next.spelling) : alone(rowType(next.rowType))}${next.text}`,
+			(text, next) => `${text}${placeholderText(next)}${next.text}`,
 			fn.desc.body.text
 		)
 		const callees = fn.desc.calls.map(

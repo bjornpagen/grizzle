@@ -67,7 +67,7 @@ import type {
 	Row as RowOf,
 	Rows as RowsOf,
 	SignatureCheck,
-	VariantSpelling
+	BodySpelling
 } from "#compiler/types/schema/function.ts"
 import type {
 	AnyClosed,
@@ -606,12 +606,13 @@ const declaredFunction = <
 /**
  * fn.body`...`: a declared function's body, its PL/pgSQL or SQL text, each placeholder a heading rows() built, which
  * the body names by its row type's name, `__rows_<digest>`, the one its function's search_path resolves: a heading of
- * the function's own arguments or result, or of a function it calls; or a variant's spelling, `V.code(handle)`,
- * `V.attribute(handle, field)` or `V.of(handle, { field: "<sql>" })` (public/fields.ts variant).
+ * the function's own arguments or result, or of a function it calls; a variant's spelling, `V.code(handle)`,
+ * `V.attribute(handle, field)` or `V.of(handle, { field: "<sql>" })` (public/fields.ts variant); or a roster's code of
+ * a member, `R.code(member)`, each printed under the installation's own codes.
  */
 const body = (
 	strings: TemplateStringsArray,
-	...placeholders: ReadonlyArray<AnyRows | VariantSpelling>
+	...placeholders: ReadonlyArray<AnyRows | BodySpelling>
 ): FunctionBody => bodyBuilder(strings, placeholders)
 
 export const fn: typeof declaredFunction & { readonly body: typeof body } = Object.freeze(

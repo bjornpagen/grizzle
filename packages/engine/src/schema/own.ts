@@ -57,6 +57,8 @@ import {
 	bareDesc,
 	candidateKeyFields,
 	closedIdBase,
+	type BodyPlaceholderDesc,
+	type BodySpellingDesc,
 	type CompareOp,
 	conjunctsOf,
 	type ContextDesc,
@@ -909,17 +911,35 @@ export const visitDeclaredFields = (
 	}
 }
 
+/** The field descriptor a body's spelling names: a variant spelling's variant, a handle's code's closed id. */
+const spellingField = (spelling: BodySpellingDesc): FieldDesc => {
+	switch (spelling.kind) {
+		case "code":
+		case "attribute":
+		case "of":
+			return spelling.variant
+		case "handleCode":
+			return spelling.closedId
+	}
+}
+
 /** Every field descriptor a declared function's signature and body name: its arguments', its result's and its rows'
- * fields', each heading's and each variant spelling's variant. */
+ * fields', each heading's and each spelling's (spellingField). */
 const functionFields = (fn: FunctionDesc): ReadonlyArray<FieldDesc> => {
 	const typed = (t: FunctionTypeDesc): ReadonlyArray<FieldDesc> =>
 		t.kind === "value" ? [t.type] : t.heading.flatMap((h) => typed(h.type))
+	const named = (p: BodyPlaceholderDesc): ReadonlyArray<FieldDesc> => {
+		switch (p.kind) {
+			case "rowType":
+				return p.rowType.flatMap((h) => typed(h.type))
+			case "spelling":
+				return [spellingField(p.spelling)]
+		}
+	}
 	return [
 		...fn.args.flatMap((a) => typed(a.type)),
 		...typed(fn.returns),
-		...fn.body.named.flatMap((p) =>
-			"rowType" in p ? p.rowType.flatMap((h) => typed(h.type)) : [p.spelling.variant]
-		)
+		...fn.body.named.flatMap(named)
 	]
 }
 

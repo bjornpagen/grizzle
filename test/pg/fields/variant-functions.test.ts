@@ -1,6 +1,6 @@
 /**
  * A declared function at a library level names a variant of that level in its body (docs/schema.md "Variants": V.of, V.code,
- * V.attribute), and every application over the library installs it under its own codes, as a column of the variant is
+ * V.attribute) and a roster's code of a handle (Roster.code), and every application over the library installs it under its own codes, as a column of the variant is
  * (physical/ddl/functions.ts spellingText): the body spells the variant's composite and domain alone, and the function's
  * pinned search_path finds them in the installation's types schema after its own level's (sql/ast.ts
  * CreateDeclaredFunction `namedAlone`, sql/print.ts declaredSearchPath), where a body naming a variant was refused
@@ -50,6 +50,16 @@ export const aLibraryLevelsFunctionNamingItsVariantAnswersAlikeUnderEveryApplica
 						["1", "0"],
 						"the application migrated to the library codes b 1, after c, and the fresh one codes it 0"
 					)
+					for (const [application, answers] of [
+						["one", one],
+						["two", two]
+					] as const) {
+						assert.equal(
+							answers.kinds,
+							"true false",
+							`the ${application} application's kind_is_b holds b's code to Kind.code("b") under its own codes, and c's not`
+						)
+					}
 					const made = [`1 b ${k.n}`, `2 c ${k.flag}`, `3 b ${k.n}`, `4 c ${!k.flag}`]
 					const read = [`1 true ${k.n}`, `3 true ${k.n}`, "4 false -"]
 					for (const [application, answers] of [
@@ -80,6 +90,12 @@ export const aLibraryLevelsFunctionNamingItsVariantAnswersAlikeUnderEveryApplica
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/functions.ts",
+				original: "\t\t\treturn String(codeOf(codecOf(b.names.codes, roster), handle))\n",
+				replacement: "\t\t\treturn String(roster.handles.indexOf(handle))\n",
+				why: "A roster's code of a handle is its place in the schema's declaration, not the installation's code: the application migrated to the library codes b 1, so its kind_is_b holds b's code to 0, c's, and answers false then true."
+			},
 			{
 				file: "packages/engine/src/physical/ddl/functions.ts",
 				original: "\t\t\tconst { variant } = base\n",

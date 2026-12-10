@@ -44,7 +44,7 @@ import {
 	decodeDesc,
 	type FieldDesc,
 	type FunctionBodyDesc,
-	type VariantSpellingDesc,
+	type BodySpellingDesc,
 	type FunctionDesc,
 	type HeadingDesc,
 	type LoginDesc,
@@ -75,7 +75,7 @@ import type {
 	AnyRow,
 	AnyRows,
 	FunctionBody,
-	VariantSpelling
+	BodySpelling
 } from "#compiler/types/schema/function.ts"
 import type { AnyClosedRelation, AnyRelation, AnyRoster } from "#compiler/types/schema/relation.ts"
 import type { AnyFragment, AnySchema } from "#compiler/types/schema/schema.ts"
@@ -343,8 +343,8 @@ interface OwnedKinds {
 		readonly content: undefined
 	}
 	readonly spelling: {
-		readonly value: VariantSpelling
-		readonly desc: VariantSpellingDesc
+		readonly value: BodySpelling
+		readonly desc: BodySpellingDesc
 		readonly content: undefined
 	}
 }
