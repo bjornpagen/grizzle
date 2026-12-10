@@ -18,7 +18,7 @@ import type { MediaAlternative } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { evaluateTokensResult, formatPointer } from "#model/pointer.ts"
-import { firstLocated, flattenSchema } from "#model/schema-graph.ts"
+import { firstLocated, flattenSchema, formatOf, itemSchemaOf } from "#model/schema-graph.ts"
 import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { factsAt, secretGraph, trueFacts } from "#names/field-facts.ts"
@@ -242,12 +242,8 @@ const storeSite = (key: string): Site => ({ key, tokens: [] })
 /** The `anyOf` and `oneOf` branches of a walk's schemas, each by its place. */
 const branchesOf = (graph: SchemaGraph<Site>, nodes: FlattenedSchema<Site>["nodes"]): Site[] =>
 	Arr.flatMap(nodes, ({ at, keywords }) => [
-		...(isArray(keywords.anyOf)
-			? Arr.map(keywords.anyOf, (_, index) => graph.child(at, "anyOf", String(index)))
-			: []),
-		...(isArray(keywords.oneOf)
-			? Arr.map(keywords.oneOf, (_, index) => graph.child(at, "oneOf", String(index)))
-			: [])
+		...Arr.map(keywords.anyOf, (_, index) => graph.child(at, "anyOf", String(index))),
+		...Arr.map(keywords.oneOf, (_, index) => graph.child(at, "oneOf", String(index)))
 	])
 
 /**
@@ -287,7 +283,7 @@ const anyBranch = (
  */
 const isPasswordAt = (graph: SchemaGraph<Site>, site: Site): boolean =>
 	anyBranch(secretGraph(graph), site, (nodes) =>
-		Arr.some(nodes, ({ keywords }) => keywords.format === "password")
+		Arr.some(nodes, ({ keywords }) => Option.contains(formatOf(keywords), "password"))
 	)
 
 /** Whether the schema at `site` is an array whose `items` is a password string, on any schema or branch it reaches. */
@@ -296,7 +292,7 @@ const hasPasswordItemsAt = (graph: SchemaGraph<Site>, site: Site): boolean =>
 		Arr.some(
 			nodes,
 			({ at, keywords }) =>
-				keywords.items !== undefined && isPasswordAt(graph, graph.child(at, "items"))
+				Option.isSome(itemSchemaOf(keywords)) && isPasswordAt(graph, graph.child(at, "items"))
 		)
 	)
 
@@ -362,14 +358,14 @@ export const valueShapeOf = (defs: JsonObject, line: SpecLine, key: string): Val
 		return { _tag: "Scalar", type: scalarOf(types) }
 	}
 
-	const items = firstLocated(nodes, (keywords) => keywords.items)
+	const items = firstLocated(nodes, itemSchemaOf)
 
 	return {
 		_tag: "Array",
-		items:
-			items === undefined
-				? "untyped"
-				: scalarOf(flattenSchema(graph, graph.child(items.at, "items")).types)
+		items: Option.match(items, {
+			onNone: (): ValueType => "untyped",
+			onSome: ({ at }) => scalarOf(flattenSchema(graph, graph.child(at, "items")).types)
+		})
 	}
 }
 /**
@@ -802,7 +798,7 @@ const isPasswordString = (ctx: Ctx, site: Site): boolean => {
 
 	return (
 		Arr.contains(types, "string") &&
-		Arr.some(nodes, ({ keywords }) => keywords.format === "password")
+		Arr.some(nodes, ({ keywords }) => Option.contains(formatOf(keywords), "password"))
 	)
 }
 
@@ -943,7 +939,7 @@ const classify = (
 
 /** Whether a property schema is `readOnly: true` on any schema its `$ref` and `allOf` walk reaches (S30-31). */
 const isReadOnly = (ctx: Ctx, site: Site): boolean =>
-	Arr.some(flattenSchema(ctx.graph, site).nodes, ({ keywords }) => keywords.readOnly === true)
+	Arr.some(flattenSchema(ctx.graph, site).nodes, ({ keywords }) => keywords.readOnly)
 
 const omitted = (ctx: Ctx, site: Site): boolean => ctx.readOnlyOmitted && isReadOnly(ctx, site)
 

@@ -151,9 +151,10 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		},
 		{
 			file: "packages/cli-generator/src/names/field-facts.ts",
-			original: "Arr.findFirst(field.nodes, ({ keywords }) => keywords.items !== undefined)",
+			original:
+				"Arr.findFirst(field.nodes, ({ keywords }) => Option.isSome(itemSchemaOf(keywords)))",
 			replacement:
-				"Arr.findFirst(Arr.take(field.nodes, 1), ({ keywords }) => keywords.items !== undefined)",
+				"Arr.findFirst(Arr.take(field.nodes, 1), ({ keywords }) => Option.isSome(itemSchemaOf(keywords)))",
 			why: "A repeated field's items are looked for on its own schema object alone, so an array of int64 integers through allOf has no items, its width is unsettled and its command is refused; the property fails."
 		},
 		{

@@ -3,7 +3,7 @@ import { Array as Arr, Option, Record as Rec, Result } from "effect"
 import type { EventContract, EventData, RetryWhen, StreamEvent } from "#model/entities.ts"
 import { isObject } from "#model/json-tree.ts"
 import { isJsonPointer } from "#model/pointer.ts"
-import { flattenSchema } from "#model/schema-graph.ts"
+import { flattenSchema, propertySchemas } from "#model/schema-graph.ts"
 import { childKey, nodeOption, schemaGraphOf, settle } from "#normalize/document-set.ts"
 import { holdsJsonContentSchema, schemaKeyAt } from "#normalize/schemas.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
@@ -210,9 +210,8 @@ const propertyOf = (
 	branch: CanonicalKey,
 	name: string
 ): Option.Option<CanonicalKey> =>
-	Arr.findFirst(
-		flattenSchema(schemaGraphOf(resolution), branch).nodes,
-		({ keywords }) => keywords.properties !== undefined && Rec.has(keywords.properties, name)
+	Arr.findFirst(flattenSchema(schemaGraphOf(resolution), branch).nodes, ({ keywords }) =>
+		Rec.has(propertySchemas(keywords), name)
 	).pipe(Option.map(({ at }) => settle(resolution, childKey(at, "properties", name))))
 
 /**

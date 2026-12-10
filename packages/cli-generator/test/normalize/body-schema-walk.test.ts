@@ -34,8 +34,8 @@ export const bodySchemaWalk = property.exhaust(finite(walkSpace), {
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/schema-graph.ts",
-			original: "const own = keywords.ref === undefined || graph.siblings",
-			replacement: "const own = keywords.ref === undefined",
+			original: 'const own = keywords.ref._tag === "Inline" || graph.siblings',
+			replacement: 'const own = keywords.ref._tag === "Inline"',
 			why: "The keywords beside a `$ref` are never read, so a 3.1 sibling `properties` declares nothing and a sibling `required` leaves its property optional; the property fails."
 		},
 		{

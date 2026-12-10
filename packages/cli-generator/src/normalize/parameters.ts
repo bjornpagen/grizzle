@@ -5,7 +5,6 @@ import {
 	HashMap,
 	Option,
 	Order,
-	Predicate,
 	Record,
 	Result,
 	String as Str
@@ -26,8 +25,14 @@ import {
 	styleNames,
 	undocumented
 } from "#model/entities.ts"
-import { isArray } from "#model/json-tree.ts"
-import { anyValue, firstLocated, flattenSchema, schemaAt } from "#model/schema-graph.ts"
+import {
+	anyValue,
+	constrainedValues,
+	firstLocated,
+	flattenSchema,
+	propertySchemas,
+	schemaAt
+} from "#model/schema-graph.ts"
 import type { FlattenedSchema, SchemaGraph, ValueSchema } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
@@ -1147,8 +1152,8 @@ const carriesMultiple = (resolution: Resolution, source: Source): boolean =>
  */
 const memberSites = (flat: FlattenedSchema<CanonicalKey>): readonly CanonicalKey[] =>
 	Arr.flatMap(flat.nodes, ({ at, keywords }) => [
-		...Arr.map(Record.keys(keywords.properties ?? {}), (name) => childKey(at, "properties", name)),
-		...(Predicate.isObject(keywords.additionalProperties)
+		...Arr.map(Record.keys(propertySchemas(keywords)), (name) => childKey(at, "properties", name)),
+		...(keywords.additionalProperties._tag === "Schema"
 			? [childKey(at, "additionalProperties")]
 			: [])
 	])
@@ -1185,20 +1190,16 @@ const nestsDeeply = (resolution: Resolution, source: Source): boolean => {
  */
 const unionSites = (flat: FlattenedSchema<CanonicalKey>): readonly CanonicalKey[] =>
 	Arr.flatMap(flat.nodes, ({ at, keywords }) =>
-		Arr.flatMap(["anyOf", "oneOf"] as const, (name) => {
-			const subschemas = keywords[name]
-
-			return isArray(subschemas)
-				? Arr.map(subschemas, (_, index) => childKey(at, name, String(index)))
-				: []
-		})
+		Arr.flatMap(["anyOf", "oneOf"] as const, (name) =>
+			Arr.map(keywords[name], (_, index) => childKey(at, name, String(index)))
+		)
 	)
 
 /**
  * Whether a flattened schema's objects declare `properties`.
  */
 const declaresProperties = (flat: FlattenedSchema<CanonicalKey>): boolean =>
-	Arr.some(flat.nodes, ({ keywords }) => keywords.properties !== undefined)
+	Arr.some(flat.nodes, ({ keywords }) => keywords.properties._tag === "Shaped")
 
 /**
  * One `objectOnly` walk: each schema site is decided once (`memo`), and a site already on the
@@ -1375,28 +1376,22 @@ const ownBranches = (flat: FlattenedSchema<CanonicalKey>): OwnBranches => {
 		return settled(["other"])
 	}
 
-	const constant = firstLocated(flat.nodes, (keywords) => keywords.const)
-	const listed = firstLocated(flat.nodes, (keywords) => keywords.enum)
+	const constant = firstLocated(flat.nodes, (keywords) => constrainedValues(keywords.const))
+	const listed = firstLocated(flat.nodes, (keywords) => constrainedValues(keywords.enum))
+	const values = Option.orElse(constant, () => listed)
 	const alternatives = unionSites(flat)
 	if (alternatives.length > 0) {
-		const constrained =
-			flat.types.length > 0 ||
-			listed !== undefined ||
-			constant !== undefined ||
-			declaresProperties(flat)
+		const constrained = flat.types.length > 0 || Option.isSome(values) || declaresProperties(flat)
 
 		return constrained
 			? settled(["other"])
 			: { kinds: [], object: { _tag: "NoObject" }, union: alternatives }
 	}
 
-	const values: readonly unknown[] | undefined =
-		constant === undefined ? listed?.value : [constant.value]
-	if (values !== undefined) {
-		return settled([Result.isSuccess(scalarValues(values)) ? "scalar" : "other"])
-	}
-
-	return typedBranches(flat)
+	return Option.match(values, {
+		onNone: () => typedBranches(flat),
+		onSome: ({ value }) => settled([Result.isSuccess(scalarValues(value)) ? "scalar" : "other"])
+	})
 }
 
 /**

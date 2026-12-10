@@ -4,38 +4,71 @@ import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 
 /**
- * The keywords a schema walk reads of one Schema Object, each `undefined` when absent. Schema
- * validation (the dialect's meta-schema) admits no other shape, so a keyword of another shape makes
- * the node `Unreadable`, never a node read as declaring less than it does. `anyOf`, `oneOf`, `if`,
- * `not`, `dependentRequired` and `dependentSchemas` are read for their presence: a walk over `$ref`
- * and `allOf` does not decide what they require.
+ * What `const` or `enum` holds an instance to: the values it lists (`const`'s one value), or, where the object
+ * states neither, no value constraint.
+ */
+export type Constraint =
+	| { readonly _tag: "Constrained"; readonly values: ReadonlyArray<Json> }
+	| { readonly _tag: "Unconstrained" }
+
+const unconstrained: Constraint = { _tag: "Unconstrained" }
+
+/**
+ * The keywords a schema walk reads of one Schema Object, each keyword absent read as what its absence means in JSON
+ * Schema. Schema validation (the dialect's meta-schema) admits no other shape, so a keyword of another shape makes the
+ * node `Unreadable`, never a node read as declaring less than it does.
+ *
+ * - `additionalProperties`: a schema its other members are held to, `true` or no keyword (every other member
+ *   allowed), or `false` (none allowed).
+ * - `allOf`, `prefixItems`, `required`: the list, empty where the keyword is absent.
+ * - `anyOf`, `oneOf`: the branches, none where the keyword is absent or no array.
+ * - `const`, `enum`: the values each lists (`Constraint`).
+ * - `contentEncoding`: the encoding a string's content is sent in, or its text as it is.
+ * - `format`: the format named, or none.
+ * - `items`: the schema every item is held to, or no `items` keyword, so every item is admitted.
+ * - `nullable`, `readOnly`: whether the keyword is `true`.
+ * - `properties`: the named members' schemas the object declares (an object shape, even of no member), or no
+ *   `properties` keyword, so the object declares no shape.
+ * - `ref`: the `$ref` the object is, or an inline schema.
+ * - `type`: the type names declared (one or more), or no `type`, so every type is admitted.
+ * - `unfollowed`: whether it holds a keyword that can make a property required on a path a walk over `$ref` and
+ *   `allOf` does not follow (`anyOf`, `oneOf`, `if`, `not`, `dependentRequired`, `dependentSchemas`), whatever its
+ *   value; `then` and `else` apply only under `if`.
  */
 interface SchemaKeywords {
-	readonly additionalProperties: Json | undefined
-	readonly allOf: ReadonlyArray<Json> | undefined
-	readonly anyOf: Json | undefined
-	readonly const: Json | undefined
-	readonly contentEncoding: string | undefined
-	readonly dependentRequired: Json | undefined
-	readonly dependentSchemas: Json | undefined
-	readonly enum: ReadonlyArray<Json> | undefined
-	readonly format: string | undefined
-	readonly if: Json | undefined
-	readonly items: Json | undefined
-	readonly not: Json | undefined
-	readonly nullable: Json | undefined
-	readonly oneOf: Json | undefined
-	readonly prefixItems: ReadonlyArray<Json> | undefined
-	readonly properties: JsonObject | undefined
-	readonly readOnly: Json | undefined
-	readonly ref: string | undefined
-	readonly required: ReadonlyArray<string> | undefined
-	readonly type: string | ReadonlyArray<string> | undefined
+	readonly additionalProperties:
+		| { readonly _tag: "Schema" }
+		| { readonly _tag: "Allowed" }
+		| { readonly _tag: "Forbidden" }
+	readonly allOf: ReadonlyArray<Json>
+	readonly anyOf: ReadonlyArray<Json>
+	readonly const: Constraint
+	readonly contentEncoding:
+		| { readonly _tag: "Encoded"; readonly encoding: string }
+		| { readonly _tag: "Text" }
+	readonly enum: Constraint
+	readonly format:
+		| { readonly _tag: "Formatted"; readonly name: string }
+		| { readonly _tag: "Unformatted" }
+	readonly items:
+		| { readonly _tag: "ItemSchema"; readonly schema: Json }
+		| { readonly _tag: "AnyItem" }
+	readonly nullable: boolean
+	readonly oneOf: ReadonlyArray<Json>
+	readonly prefixItems: ReadonlyArray<Json>
+	readonly properties:
+		| { readonly _tag: "Shaped"; readonly members: JsonObject }
+		| { readonly _tag: "Unshaped" }
+	readonly readOnly: boolean
+	readonly ref: { readonly _tag: "Reference"; readonly uri: string } | { readonly _tag: "Inline" }
+	readonly required: ReadonlyArray<string>
+	readonly type:
+		| { readonly _tag: "Typed"; readonly names: Arr.NonEmptyReadonlyArray<string> }
+		| { readonly _tag: "AnyType" }
+	readonly unfollowed: boolean
 }
 
 type Parse<A> = (value: Json) => Option.Option<A>
-
-const anything: Parse<Json> = Option.some
 
 const text: Parse<string> = Option.liftPredicate(Predicate.isString)
 
@@ -48,46 +81,148 @@ const texts: Parse<ReadonlyArray<string>> = Option.liftPredicate(
 
 const object: Parse<JsonObject> = Option.liftPredicate(isObject)
 
-const typeKeyword: Parse<string | ReadonlyArray<string>> = (value) =>
-	Option.orElse(text(value), () => texts(value))
+const isTrue = (value: Json): Option.Option<boolean> => Option.some(value === true)
+
+const typeKeyword: Parse<SchemaKeywords["type"]> = (value) =>
+	Option.orElse(text(value).pipe(Option.map(Arr.of)), () =>
+		Option.filter(texts(value), Arr.isReadonlyArrayNonEmpty)
+	).pipe(Option.map((names) => ({ _tag: "Typed", names })))
+
+/** The keywords whose presence `unfollowed` records. */
+const unfollowedKeywords = [
+	"anyOf",
+	"dependentRequired",
+	"dependentSchemas",
+	"if",
+	"not",
+	"oneOf"
+] as const
 
 /**
- * The member `name` of `node` read by `parse`: `undefined` when absent, none when it has another
+ * The member `name` of `node` read by `parse`, `absent` where the node has no such member; none when it has another
  * shape.
  */
-const keyword = <A>(
-	node: JsonObject,
-	name: string,
-	parse: Parse<A>
-): Option.Option<A | undefined> =>
+const keyword = <A>(node: JsonObject, name: string, absent: A, parse: Parse<A>): Option.Option<A> =>
 	Option.match(Record.get(node, name), {
-		onNone: () => Option.some(undefined),
+		onNone: () => Option.some(absent),
 		onSome: parse
 	})
 
+/**
+ * What `true` declares: nothing.
+ */
+const noKeywords: SchemaKeywords = {
+	additionalProperties: { _tag: "Allowed" },
+	allOf: [],
+	anyOf: [],
+	const: unconstrained,
+	contentEncoding: { _tag: "Text" },
+	enum: unconstrained,
+	format: { _tag: "Unformatted" },
+	items: { _tag: "AnyItem" },
+	nullable: false,
+	oneOf: [],
+	prefixItems: [],
+	properties: { _tag: "Unshaped" },
+	readOnly: false,
+	ref: { _tag: "Inline" },
+	required: [],
+	type: { _tag: "AnyType" },
+	unfollowed: false
+}
+
 const keywordsOf = (node: JsonObject): Option.Option<SchemaKeywords> =>
 	Option.all({
-		additionalProperties: keyword(node, "additionalProperties", anything),
-		allOf: keyword(node, "allOf", list),
-		anyOf: keyword(node, "anyOf", anything),
-		const: keyword(node, "const", anything),
-		contentEncoding: keyword(node, "contentEncoding", text),
-		dependentRequired: keyword(node, "dependentRequired", anything),
-		dependentSchemas: keyword(node, "dependentSchemas", anything),
-		enum: keyword(node, "enum", list),
-		format: keyword(node, "format", text),
-		if: keyword(node, "if", anything),
-		items: keyword(node, "items", anything),
-		not: keyword(node, "not", anything),
-		nullable: keyword(node, "nullable", anything),
-		oneOf: keyword(node, "oneOf", anything),
-		prefixItems: keyword(node, "prefixItems", list),
-		properties: keyword(node, "properties", object),
-		readOnly: keyword(node, "readOnly", anything),
-		ref: keyword(node, "$ref", text),
-		required: keyword(node, "required", texts),
-		type: keyword(node, "type", typeKeyword)
+		additionalProperties: keyword(
+			node,
+			"additionalProperties",
+			noKeywords.additionalProperties,
+			(value): Option.Option<SchemaKeywords["additionalProperties"]> =>
+				Option.some(
+					Predicate.isObject(value)
+						? { _tag: "Schema" }
+						: value === false
+							? { _tag: "Forbidden" }
+							: { _tag: "Allowed" }
+				)
+		),
+		allOf: keyword(node, "allOf", noKeywords.allOf, list),
+		anyOf: keyword(
+			node,
+			"anyOf",
+			noKeywords.anyOf,
+			(value): Option.Option<SchemaKeywords["anyOf"]> => Option.some(isArray(value) ? value : [])
+		),
+		const: keyword(
+			node,
+			"const",
+			noKeywords.const,
+			(value): Option.Option<SchemaKeywords["const"]> =>
+				Option.some({ _tag: "Constrained", values: [value] })
+		),
+		contentEncoding: keyword(
+			node,
+			"contentEncoding",
+			noKeywords.contentEncoding,
+			(value): Option.Option<SchemaKeywords["contentEncoding"]> =>
+				Option.map(text(value), (encoding) => ({ _tag: "Encoded", encoding }))
+		),
+		enum: keyword(node, "enum", noKeywords.enum, (value): Option.Option<SchemaKeywords["enum"]> =>
+			Option.map(list(value), (values) => ({ _tag: "Constrained", values }))
+		),
+		format: keyword(
+			node,
+			"format",
+			noKeywords.format,
+			(value): Option.Option<SchemaKeywords["format"]> =>
+				Option.map(text(value), (name) => ({ _tag: "Formatted", name }))
+		),
+		items: keyword(
+			node,
+			"items",
+			noKeywords.items,
+			(schema): Option.Option<SchemaKeywords["items"]> =>
+				Option.some({ _tag: "ItemSchema", schema })
+		),
+		nullable: keyword(node, "nullable", noKeywords.nullable, isTrue),
+		oneOf: keyword(
+			node,
+			"oneOf",
+			noKeywords.oneOf,
+			(value): Option.Option<SchemaKeywords["oneOf"]> => Option.some(isArray(value) ? value : [])
+		),
+		prefixItems: keyword(node, "prefixItems", noKeywords.prefixItems, list),
+		properties: keyword(
+			node,
+			"properties",
+			noKeywords.properties,
+			(value): Option.Option<SchemaKeywords["properties"]> =>
+				Option.map(object(value), (members) => ({ _tag: "Shaped", members }))
+		),
+		readOnly: keyword(node, "readOnly", noKeywords.readOnly, isTrue),
+		ref: keyword(node, "$ref", noKeywords.ref, (value): Option.Option<SchemaKeywords["ref"]> =>
+			Option.map(text(value), (uri) => ({ _tag: "Reference", uri }))
+		),
+		required: keyword(node, "required", noKeywords.required, texts),
+		type: keyword(node, "type", noKeywords.type, typeKeyword),
+		unfollowed: Option.some(Arr.some(unfollowedKeywords, (name) => Record.has(node, name)))
 	})
+
+/** The values a `const` or `enum` lists, none where it constrains none. */
+export const constrainedValues = (constraint: Constraint): Option.Option<ReadonlyArray<Json>> =>
+	constraint._tag === "Constrained" ? Option.some(constraint.values) : Option.none()
+
+/** The format an object's `format` names, none where it names none. */
+export const formatOf = ({ format }: SchemaKeywords): Option.Option<string> =>
+	format._tag === "Formatted" ? Option.some(format.name) : Option.none()
+
+/** The schema an object's `items` holds every item to, none where it has no `items` and admits every item. */
+export const itemSchemaOf = ({ items }: SchemaKeywords): Option.Option<Json> =>
+	items._tag === "ItemSchema" ? Option.some(items.schema) : Option.none()
+
+/** The named members' schemas an object's `properties` declares, none where it declares no shape. */
+export const propertySchemas = ({ properties }: SchemaKeywords): JsonObject =>
+	properties._tag === "Shaped" ? properties.members : {}
 
 /**
  * A schema graph a walk reads: the node at a place, the place a `$ref` there names (none when the
@@ -145,21 +280,16 @@ export interface FlattenedSchema<K> {
 }
 
 /**
- * The first keyword `read` finds among a walk's objects, in walk order, with the place that declares it.
+ * The first keyword `read` finds among a walk's objects, in walk order, with the place that declares it; none where
+ * no object declares it.
  */
 export const firstLocated = <K, T>(
 	nodes: ReadonlyArray<Located<K>>,
-	read: (keywords: SchemaKeywords) => T | undefined
-): { readonly at: K; readonly value: T } | undefined => {
-	for (const located of nodes) {
-		const value = read(located.keywords)
-		if (value !== undefined) {
-			return { at: located.at, value }
-		}
-	}
-
-	return undefined
-}
+	read: (keywords: SchemaKeywords) => Option.Option<T>
+): Option.Option<{ readonly at: K; readonly value: T }> =>
+	Arr.findFirst(nodes, (located) =>
+		Option.map(read(located.keywords), (value) => ({ at: located.at, value }))
+	)
 
 /**
  * The type names a walk's objects declare (`FlattenedSchema.types`).
@@ -168,13 +298,17 @@ const typesOf = <K>(
 	graph: SchemaGraph<K>,
 	nodes: ReadonlyArray<Located<K>>
 ): ReadonlyArray<string> => {
-	const declared = firstLocated(nodes, (keywords) => keywords.type)?.value
-	const names: ReadonlyArray<string> = declared === undefined ? [] : Arr.ensure(declared)
+	const names: ReadonlyArray<string> = Option.match(
+		firstLocated(nodes, ({ type }) =>
+			type._tag === "Typed" ? Option.some(type.names) : Option.none()
+		),
+		{ onNone: () => [], onSome: ({ value }) => value }
+	)
 	const nullable =
 		graph.nullable &&
 		names.length > 0 &&
 		!Arr.contains(names, "null") &&
-		Arr.some(nodes, ({ keywords }) => keywords.nullable === true)
+		Arr.some(nodes, ({ keywords }) => keywords.nullable)
 
 	return nullable ? [...names, "null"] : names
 }
@@ -189,32 +323,6 @@ interface FrameDefinition extends Data.TaggedEnum.WithGenerics<1> {
 }
 
 const Frame = Data.taggedEnum<FrameDefinition>()
-
-/**
- * What `true` declares: nothing.
- */
-const noKeywords: SchemaKeywords = {
-	additionalProperties: undefined,
-	allOf: undefined,
-	anyOf: undefined,
-	const: undefined,
-	contentEncoding: undefined,
-	dependentRequired: undefined,
-	dependentSchemas: undefined,
-	enum: undefined,
-	format: undefined,
-	if: undefined,
-	items: undefined,
-	not: undefined,
-	nullable: undefined,
-	oneOf: undefined,
-	prefixItems: undefined,
-	properties: undefined,
-	readOnly: undefined,
-	ref: undefined,
-	required: undefined,
-	type: undefined
-}
 
 /**
  * The keywords of the schema at `at`, or the stop it is: the `false` schema, and a missing node or
@@ -279,18 +387,18 @@ export const flattenSchema = <K>(graph: SchemaGraph<K>, start: K): FlattenedSche
 		 * The place the `$ref` here names: none when the graph cannot follow it, a stop at the `$ref`.
 		 */
 		const targets: Option.Option<ReadonlyArray<K>> =
-			keywords.ref === undefined ? Option.some([]) : Option.map(graph.ref(frame.at), Arr.of)
+			keywords.ref._tag === "Inline" ? Option.some([]) : Option.map(graph.ref(frame.at), Arr.of)
 		if (Option.isNone(targets)) {
 			stops.push(Stop.Unread({ at: frame.at }))
 		}
 
-		const own = keywords.ref === undefined || graph.siblings
+		const own = keywords.ref._tag === "Inline" || graph.siblings
 		if (own) {
 			nodes.push({ at: frame.at, keywords })
 		}
 
 		const members = own
-			? Arr.map(keywords.allOf ?? [], (_, index) => graph.child(frame.at, "allOf", String(index)))
+			? Arr.map(keywords.allOf, (_, index) => graph.child(frame.at, "allOf", String(index)))
 			: []
 		const next = [...Option.getOrElse(targets, () => []), ...members]
 		path.add(key)

@@ -8,9 +8,9 @@ import { evaluatePointerResult } from "#model/pointer.ts"
 export type JsonObject = Readonly<Record<string, Json>>
 
 /**
- * Whether a JSON value, where there is one, is an object (not an array, not null).
+ * Whether a JSON value is an object (not an array, not null).
  */
-export const isObject = (value: Json | undefined): value is JsonObject => Predicate.isObject(value)
+export const isObject = (value: Json): value is JsonObject => Predicate.isObject(value)
 
 /** Whether a value is a JSON scalar: null, a boolean, a finite number or a string. */
 const isJsonScalar = (value: unknown): boolean =>
@@ -54,9 +54,9 @@ export const isJson = (value: unknown): value is Json => {
 }
 
 /**
- * Whether a JSON value, where there is one, is an array.
+ * Whether a JSON value is an array.
  */
-export const isArray = (value: Json | undefined): value is readonly Json[] => Arr.isArray(value)
+export const isArray = (value: Json): value is readonly Json[] => Arr.isArray(value)
 
 /**
  * The node at `pointer`, `None` when the pointer is malformed or names no node.

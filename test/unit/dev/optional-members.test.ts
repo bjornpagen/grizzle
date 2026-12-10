@@ -23,7 +23,7 @@ import { optionalMembersOf } from "#test/unit/dev/optional-members.fixtures.ts"
  * A bound only ever goes down.
  */
 const remaining: ReadonlyMap<string, number> = new Map([
-	["cli-generator", 36],
+	["cli-generator", 14],
 	["engine", 337]
 ])
 

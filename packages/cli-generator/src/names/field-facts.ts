@@ -1,7 +1,7 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Option, Order, Predicate, Record } from "effect"
 import { isObject } from "#model/json-tree.ts"
-import { flattenSchema } from "#model/schema-graph.ts"
+import { constrainedValues, flattenSchema, formatOf, itemSchemaOf } from "#model/schema-graph.ts"
 import type { FlattenedSchema, Located, SchemaGraph } from "#model/schema-graph.ts"
 
 /**
@@ -78,7 +78,7 @@ const itemsOf = <K>(
 	field: FlattenedSchema<K>
 ): Option.Option<FlattenedSchema<K>> =>
 	Option.map(
-		Arr.findFirst(field.nodes, ({ keywords }) => keywords.items !== undefined),
+		Arr.findFirst(field.nodes, ({ keywords }) => Option.isSome(itemSchemaOf(keywords))),
 		({ at }) => flattenSchema(graph, graph.child(at, "items"))
 	)
 
@@ -130,12 +130,10 @@ export const factsAt = <K>(graph: SchemaGraph<K>, site: K, repeated: boolean): F
 		deprecated: Arr.some(field.nodes, (located) =>
 			Option.contains(member(located, "deprecated"), true)
 		),
-		enums: Arr.flatMap(reached, ({ keywords }) =>
-			keywords.enum === undefined ? [] : [keywords.enum]
-		),
+		enums: Arr.flatMap(reached, ({ keywords }) => Option.toArray(constrainedValues(keywords.enum))),
 		int64: Arr.some(
 			reached,
-			(located) => located.keywords.format === "int64" || unsafeBound(located)
+			(located) => Option.contains(formatOf(located.keywords), "int64") || unsafeBound(located)
 		),
 		maxLength: Arr.isReadonlyArrayNonEmpty(lengths)
 			? { kind: "bounded", length: Arr.min(lengths, Order.Number) }
@@ -148,13 +146,13 @@ export const factsAt = <K>(graph: SchemaGraph<K>, site: K, repeated: boolean): F
 						onSome: ({ nodes }) => nodes
 					})
 				: secretField.nodes,
-			({ keywords }) => keywords.format === "password"
+			({ keywords }) => Option.contains(formatOf(keywords), "password")
 		),
 		prose: Arr.flatMap(field.nodes, (located) => {
 			const description = text(located, "description")
 
 			return Arr.isReadonlyArrayNonEmpty(description) ? description : text(located, "title")
 		}),
-		readOnly: Arr.some(field.nodes, ({ keywords }) => keywords.readOnly === true)
+		readOnly: Arr.some(field.nodes, ({ keywords }) => keywords.readOnly)
 	}
 }

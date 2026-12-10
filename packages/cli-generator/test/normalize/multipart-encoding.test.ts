@@ -85,8 +85,10 @@ export const multipartEncoding = property.explore(multipartSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: '...(keywords.enum === undefined ? [] : [["enum", keywords.enum] as const])',
-			replacement: '...[["enum", keywords.enum ?? []] as const]',
+			original:
+				"\t\tonNone: () => true,\n\t\tonSome: (values) => Arr.some(Arr.filter(values, Predicate.isString), isBase64)",
+			replacement:
+				"\t\tonNone: () => false,\n\t\tonSome: (values) => Arr.some(Arr.filter(values, Predicate.isString), isBase64)",
 			why: "A Content-Transfer-Encoding schema with no enum or const is read as ruling out base64, so a base64 part with a plain transfer header is refused; the property fails (CATCH's evidence, mutant 060fb7b78f)."
 		},
 		{
@@ -104,8 +106,8 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
 			original:
-				'\t\t\t...(keywords.const === undefined ? [] : [["const", [keywords.const]] as const]),\n',
-			replacement: "",
+				'Arr.findFirst(["const", "enum"] as const, (field) => !admitsBase64(keywords[field]))',
+			replacement: 'Arr.findFirst(["enum"] as const, (field) => !admitsBase64(keywords[field]))',
 			why: "A Content-Transfer-Encoding schema's const is no longer read, so a const that rules out base64 conflicts with nothing; the property fails (CATCH's evidence, mutant e322d75dc6)."
 		},
 		{

@@ -54,13 +54,17 @@ import {
 import { childPointer, isPointerWithin } from "#model/pointer.ts"
 import {
 	anyValue,
+	constrainedValues,
 	firstLocated,
 	flattenSchema,
 	flattenValue,
+	formatOf,
+	itemSchemaOf,
+	propertySchemas,
 	schemaAt,
 	Stop
 } from "#model/schema-graph.ts"
-import type { FlattenedSchema, SchemaGraph, ValueSchema } from "#model/schema-graph.ts"
+import type { Constraint, FlattenedSchema, SchemaGraph, ValueSchema } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { describedAt, docsOfUse, useSiteOf } from "#normalize/docs.ts"
@@ -580,25 +584,31 @@ const positionSchema = (members: Members, index: number): ValueSchema<CanonicalK
 const membersOf = (flat: FlattenedSchema<CanonicalKey>): Members => {
 	const properties = new Map<string, CanonicalKey>()
 	for (const { at, keywords } of flat.nodes) {
-		for (const name of Record.keys(keywords.properties ?? {})) {
+		for (const name of Record.keys(propertySchemas(keywords))) {
 			if (!properties.has(name)) {
 				properties.set(name, childKey(at, "properties", name))
 			}
 		}
 	}
 
-	const prefix = firstLocated(flat.nodes, (keywords) => keywords.prefixItems)
-	const items = firstLocated(flat.nodes, (keywords) => keywords.items)
+	const prefix = firstLocated(flat.nodes, ({ prefixItems }) =>
+		Option.liftPredicate(prefixItems, Arr.isReadonlyArrayNonEmpty)
+	)
+	const items = firstLocated(flat.nodes, itemSchemaOf)
 
 	return {
-		items:
-			items === undefined || items.value === false
-				? anyValue
-				: schemaAt(childKey(items.at, "items")),
-		prefixItems:
-			prefix === undefined
-				? []
-				: Arr.map(prefix.value, (_, index) => childKey(prefix.at, "prefixItems", String(index))),
+		items: items.pipe(
+			Option.filter(({ value }) => value !== false),
+			Option.match({
+				onNone: (): ValueSchema<CanonicalKey> => anyValue,
+				onSome: ({ at }) => schemaAt(childKey(at, "items"))
+			})
+		),
+		prefixItems: Option.match(prefix, {
+			onNone: (): readonly CanonicalKey[] => [],
+			onSome: ({ at, value }) =>
+				Arr.map(value, (_, index) => childKey(at, "prefixItems", String(index)))
+		}),
 		properties
 	}
 }
@@ -613,21 +623,13 @@ type Requirement =
 	| { readonly kind: "every" }
 	| { readonly kind: "listed"; readonly names: ReadonlySet<string> }
 
-/**
- * Keywords that can make a property required on a path the walk does not follow; `then` and `else`
- * apply only under `if`.
- */
-const unresolved = ["anyOf", "dependentRequired", "dependentSchemas", "if", "not", "oneOf"] as const
-
 const requirementOf = (flat: FlattenedSchema<CanonicalKey>): Requirement =>
 	Arr.isReadonlyArrayNonEmpty(flat.stops) ||
-	Arr.some(flat.nodes, ({ keywords }) =>
-		Arr.some(unresolved, (name) => keywords[name] !== undefined)
-	)
+	Arr.some(flat.nodes, ({ keywords }) => keywords.unfollowed)
 		? { kind: "every" }
 		: {
 				kind: "listed",
-				names: new Set(Arr.flatMap(flat.nodes, ({ keywords }) => keywords.required ?? []))
+				names: new Set(Arr.flatMap(flat.nodes, ({ keywords }) => keywords.required))
 			}
 
 const isRequired = (requirement: Requirement, name: string): boolean => {
@@ -675,18 +677,23 @@ const noFacts: ScalarFacts = { form: textForm, type: [] }
  */
 const stringFormOf = (line: SpecLine, flat: FlattenedSchema<CanonicalKey>): StringForm => {
 	if (line === "3.0") {
-		const format = firstLocated(flat.nodes, (keywords) => keywords.format)?.value
+		const format = firstLocated(flat.nodes, formatOf)
 
-		return format === "binary"
+		return Option.exists(format, ({ value }) => value === "binary")
 			? { _tag: "Binary" }
-			: format === "byte"
+			: Option.exists(format, ({ value }) => value === "byte")
 				? { _tag: "Byte" }
 				: textForm
 	}
 
-	const declared = firstLocated(flat.nodes, (keywords) => keywords.contentEncoding)
+	const declared = firstLocated(flat.nodes, ({ contentEncoding }) =>
+		contentEncoding._tag === "Encoded" ? Option.some(contentEncoding.encoding) : Option.none()
+	)
 
-	return declared === undefined ? textForm : { _tag: "Encoded", ...declared }
+	return Option.match(declared, {
+		onNone: () => textForm,
+		onSome: ({ at, value }): StringForm => ({ _tag: "Encoded", at, value })
+	})
 }
 
 const scalarFactsOf = (line: SpecLine, flat: FlattenedSchema<CanonicalKey>): ScalarFacts => ({
@@ -699,14 +706,14 @@ const factsOf = (
 	graph: SchemaGraph<CanonicalKey>,
 	flat: FlattenedSchema<CanonicalKey>
 ): Facts => {
-	const items = firstLocated(flat.nodes, (keywords) => keywords.items)
+	const items = firstLocated(flat.nodes, itemSchemaOf)
 
 	return {
 		...scalarFactsOf(line, flat),
-		items:
-			items === undefined
-				? noFacts
-				: scalarFactsOf(line, flattenSchema(graph, childKey(items.at, "items")))
+		items: Option.match(items, {
+			onNone: () => noFacts,
+			onSome: ({ at }) => scalarFactsOf(line, flattenSchema(graph, childKey(at, "items")))
+		})
 	}
 }
 
@@ -1530,9 +1537,14 @@ const nestingOf = Effect.fnUntraced(function* nestingOf(
 	)
 })
 
-/** A stated `const` or `enum` of a header schema admits base64 when it lists it among its string values. */
-const admitsBase64 = (values: ReadonlyArray<unknown>): boolean =>
-	Arr.some(values, (value) => Predicate.isString(value) && isBase64(value))
+/**
+ * A header schema's `const` or `enum` admits base64 when it constrains no value or lists base64 among its strings.
+ */
+const admitsBase64 = (constraint: Constraint): boolean =>
+	Option.match(constrainedValues(constraint), {
+		onNone: () => true,
+		onSome: (values) => Arr.some(Arr.filter(values, Predicate.isString), isBase64)
+	})
 
 /**
  * ENC-39: the declared Content-Transfer-Encoding header `name` of a part sent base64 conflicts with
@@ -1546,17 +1558,12 @@ const transferConflict = (
 ): Option.Option<RefusalText> => {
 	const header = follow(ctx.resolution, childKey(input.actual, "headers", name))
 	const flat = flattenSchema(ctx.graph, childKey(header, "schema"))
-	const keyword = Arr.findFirst(flat.nodes, ({ at, keywords }) => {
-		const stated: ReadonlyArray<readonly ["const" | "enum", ReadonlyArray<unknown>]> = [
-			...(keywords.const === undefined ? [] : [["const", [keywords.const]] as const]),
-			...(keywords.enum === undefined ? [] : [["enum", keywords.enum] as const])
-		]
-
-		return Option.map(
-			Arr.findFirst(stated, ([, values]) => !admitsBase64(values)),
-			([field]) => childKey(at, field)
+	const keyword = Arr.findFirst(flat.nodes, ({ at, keywords }) =>
+		Option.map(
+			Arr.findFirst(["const", "enum"] as const, (field) => !admitsBase64(keywords[field])),
+			(field) => childKey(at, field)
 		)
-	})
+	)
 
 	return pipe(
 		keyword,
@@ -1886,11 +1893,15 @@ const dropped = (home: CanonicalKey, findings: readonly Finding[], cause: Refusa
  * The schema-valued additionalProperties of a multipart root, found through `$ref` and `allOf`.
  */
 const extraFields = (flat: FlattenedSchema<CanonicalKey>): readonly Finding[] => {
-	const found = firstLocated(flat.nodes, (keywords) =>
-		Predicate.isObject(keywords.additionalProperties) ? true : undefined
+	const found = Arr.findFirst(
+		flat.nodes,
+		({ keywords }) => keywords.additionalProperties._tag === "Schema"
 	)
 
-	return found === undefined ? [] : [extraFieldsRefusal(childKey(found.at, "additionalProperties"))]
+	return Option.match(found, {
+		onNone: () => [],
+		onSome: ({ at }) => [extraFieldsRefusal(childKey(at, "additionalProperties"))]
+	})
 }
 
 /**

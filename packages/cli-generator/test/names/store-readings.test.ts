@@ -47,9 +47,9 @@ export const storeReadings = property.exhaust(storeSpace, {
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
 			original:
-				"\tArr.some(flattenSchema(ctx.graph, site).nodes, ({ keywords }) => keywords.readOnly === true)",
+				"\tArr.some(flattenSchema(ctx.graph, site).nodes, ({ keywords }) => keywords.readOnly)",
 			replacement:
-				"\tArr.some(Arr.take(flattenSchema(ctx.graph, site).nodes, 2), ({ keywords }) => keywords.readOnly === true)",
+				"\tArr.some(Arr.take(flattenSchema(ctx.graph, site).nodes, 2), ({ keywords }) => keywords.readOnly)",
 			why: "Read-only is read on the schema and its first `$ref` target alone, so a field two hops from its read-only schema is offered on 3.0; the property fails (neon-r2 cg-names-check#3, case J)."
 		},
 		{
@@ -60,8 +60,8 @@ export const storeReadings = property.exhaust(storeSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
-			original: "const items = firstLocated(nodes, (keywords) => keywords.items)",
-			replacement: "const items = firstLocated(Arr.take(nodes, 1), (keywords) => keywords.items)",
+			original: "const items = firstLocated(nodes, itemSchemaOf)",
+			replacement: "const items = firstLocated(Arr.take(nodes, 1), itemSchemaOf)",
 			why: "An array parameter's items are read on its own schema alone, as api.ts's chain walk read them, so a list whose items sit past a `$ref` or in an allOf member is one string; the property fails."
 		}
 	]
