@@ -73,7 +73,7 @@ export type ReferenceSite =
 const printableInPlace = (cte: Cte, references: number): boolean =>
 	(cte.materialized === "NOT MATERIALIZED"
 		? references >= 1
-		: references === 1 && cte.materialized === undefined) &&
+		: references === 1 && cte.materialized === "planner") &&
 	cte.query.kind === "select" &&
 	!callsVolatile(cte.query)
 

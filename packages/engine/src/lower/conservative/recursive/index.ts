@@ -212,7 +212,7 @@ const lowerRecursive: NodeLowerer<"Recursive"> = (node, cx, env) => {
 						body,
 						named.map((n) => n.column)
 					),
-					materialized: undefined
+					materialized: "planner"
 				}
 			]
 		}

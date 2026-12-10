@@ -1075,7 +1075,7 @@ export const assertShared = (
 	const deferred = !c.stated || c.wide
 	assert.equal(
 		fk.deferrable,
-		deferred ? "INITIALLY DEFERRED" : undefined,
+		deferred ? "INITIALLY DEFERRED" : "NOT DEFERRABLE",
 		deferred
 			? "the foreign key is deferred: no stated containment holds it immediate, or R2 holds a field it does not reference"
 			: "the foreign key is immediate, as the stated containment's is"

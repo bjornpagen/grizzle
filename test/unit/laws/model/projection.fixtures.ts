@@ -855,7 +855,7 @@ export const checkReferences = (
 		)
 		assert.equal(
 			fk.deferrable,
-			cycle || replaceable ? "INITIALLY DEFERRED" : undefined,
+			cycle || replaceable ? "INITIALLY DEFERRED" : "NOT DEFERRABLE",
 			`${e.from} → ${e.to}: deferred exactly on a cycle or into a replaceable target`
 		)
 	}

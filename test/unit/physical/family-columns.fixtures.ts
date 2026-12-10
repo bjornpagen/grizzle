@@ -390,7 +390,7 @@ export const property = (r: Resolved, k: Case<FamilyFeature>) =>
 			}
 			assert.equal(
 				fk.deferrable,
-				deferred ? "INITIALLY DEFERRED" : undefined,
+				deferred ? "INITIALLY DEFERRED" : "NOT DEFERRABLE",
 				`${fk.name} defers exactly where its native does`
 			)
 		}

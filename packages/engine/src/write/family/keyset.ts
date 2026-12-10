@@ -607,7 +607,7 @@ export const storedAtKeys = (
 	s: string,
 	arms: NonEmptyReadonlyArray<KeyArm>
 ): FromItem => {
-	const keyset = keysetOf(w, ctes, { kind: "key", relation }, arms, undefined)
+	const keyset = keysetOf(w, ctes, { kind: "key", relation }, arms, "planner")
 	const k = w.cx.supply.relation(internal("keyset row"))
 	return reachFrom(w, {
 		held: { cte: keyset.name, alias: k },

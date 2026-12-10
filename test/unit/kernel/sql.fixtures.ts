@@ -546,7 +546,7 @@ const countingCte: Select = {
 		ctes: [
 			{
 				name: "r1",
-				materialized: undefined,
+				materialized: "planner",
 				query: select({
 					kind: "setOp",
 					op: "UNION",
@@ -568,7 +568,7 @@ const countingCte: Select = {
 /** A query of a value under a WITH of one CTE of no column, the unit query, read as r2. */
 const cteOfNoColumn: Select = {
 	...select(distinctCore([targetAs(lit.bool(true), "c1")], [cteRefAs("r1", "r2")], undefined)),
-	with: { recursive: false, ctes: [{ name: "r1", materialized: undefined, query: unitQuery }] }
+	with: { recursive: false, ctes: [{ name: "r1", materialized: "planner", query: unitQuery }] }
 }
 
 /**
@@ -582,16 +582,16 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 	"statement update": updateLineItems("r1", []),
 	"statement delete": deleteTag(undefined, []),
 	"statement merge": mergeTag([]),
-	with: readingCte(select(tagLabels("r1")), undefined),
+	with: readingCte(select(tagLabels("r1")), "planner"),
 	"with recursive": countingCte,
 	"cte materialized": readingCte(select(tagLabels("r1")), "MATERIALIZED"),
-	"cte insert": readingCte(insertDefaults("r1", [targetAs(at("r1", "label"), "c1")]), undefined),
-	"cte update": readingCte(updateLineItems("r1", [targetAs(at("r1", "id"), "c1")]), undefined),
+	"cte insert": readingCte(insertDefaults("r1", [targetAs(at("r1", "label"), "c1")]), "planner"),
+	"cte update": readingCte(updateLineItems("r1", [targetAs(at("r1", "id"), "c1")]), "planner"),
 	"cte delete": readingCte(
 		{ ...deleteTag(undefined, []), returning: [targetAs(at("r1", "label"), "c1")] },
-		undefined
+		"planner"
 	),
-	"cte merge": readingCte(mergeTag([targetAs(at("r2", "label"), "c1")]), undefined),
+	"cte merge": readingCte(mergeTag([targetAs(at("r2", "label"), "c1")]), "planner"),
 	"from derived": select(
 		provedCore(
 			"certified",
@@ -604,7 +604,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 		{ kind: "values", rows: [[lit.int(0, types.integer)]], alias: "r2", columns: ["c1"] }
 	]),
 	"from arrays": deleteTag(undefined, [arrays({ kind: "count", count: positionalValue(1) }, "r2")]),
-	"from cte": readingCte(select(tagLabels("r1")), undefined),
+	"from cte": readingCte(select(tagLabels("r1")), "planner"),
 	lateral: select(
 		provedCore(
 			"certified",

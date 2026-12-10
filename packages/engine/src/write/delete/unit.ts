@@ -1011,7 +1011,7 @@ export const unitSql = (
 					ctes: [
 						{
 							name: broken,
-							materialized: undefined,
+							materialized: "planner",
 							query: select(setOperation("UNION", [operandSelect(operandUnionAll(seeds)), step]))
 						}
 					]

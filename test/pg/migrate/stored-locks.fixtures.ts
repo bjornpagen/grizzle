@@ -341,7 +341,7 @@ export const statementOf = (situation: StoredSituation, schema: string): SqlStat
 					ctes: [
 						{
 							name: "d",
-							materialized: undefined,
+							materialized: "planner",
 							query: {
 								kind: "delete",
 								with: undefined,

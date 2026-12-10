@@ -71,7 +71,7 @@ const CARRIER = carrierName(0)
 /** `q`: app.r's c_a, as c, at c_id = $1. */
 const q: Cte = {
 	name: "q",
-	materialized: undefined,
+	materialized: "planner",
 	query: operandSelect(
 		core(
 			[targetAs(col("r", "c_a"), "c")],
@@ -84,7 +84,7 @@ const q: Cte = {
 /** `f`: the carrier filled with the c of q's rows, as `filled`, read in the fill's core directly or beneath a derived table. */
 const filling = (d: Drawn): Cte => ({
 	name: "f",
-	materialized: undefined,
+	materialized: "planner",
 	query: operandSelect(
 		core(
 			[
@@ -120,7 +120,7 @@ const filling = (d: Drawn): Cte => ({
 /** `g`: one row of f's. */
 const through: Cte = {
 	name: "g",
-	materialized: undefined,
+	materialized: "planner",
 	query: operandSelect(
 		core([targetAs(lit.int(1, types.integer), "one")], [cteRefAs("f", "f")], undefined)
 	)

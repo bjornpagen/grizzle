@@ -112,13 +112,13 @@ const inserting = (last: string, negated: boolean, w: Insert["with"]): Insert =>
 const statementOf = (d: Drawn): SqlStatement => {
 	const chain = Array.from({ length: d.depth }, (_, i): Cte => ({
 		name: `q${i}`,
-		materialized: undefined,
+		materialized: "planner",
 		query: reading(i === 0 ? undefined : `q${i - 1}`)
 	}))
 	const last = `q${d.depth - 1}`
 	const writers = Array.from({ length: d.writes - 1 }, (_, i): Cte => ({
 		name: `w${i}`,
-		materialized: undefined,
+		materialized: "planner",
 		query: inserting(last, false, undefined)
 	}))
 	return inserting(last, d.negated, {

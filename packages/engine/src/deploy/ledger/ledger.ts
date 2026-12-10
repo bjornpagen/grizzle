@@ -410,7 +410,7 @@ const folderReference = (schema: string, of: ObjectName, name: string): Manifest
 				columns: [{ column: "folder", period: false }],
 				references: ledgerName(schema),
 				referencedColumns: [{ column: "folder", period: false }],
-				deferrable: undefined
+				deferrable: "NOT DEFERRABLE"
 			},
 			notValid: false
 		}

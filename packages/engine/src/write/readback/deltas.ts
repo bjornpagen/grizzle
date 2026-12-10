@@ -157,7 +157,7 @@ export const deltaCte = (
 	const cte = statement.returning.cte
 	return {
 		name: named.cte,
-		materialized: undefined,
+		materialized: "planner",
 		query: namedBody(
 			provedSelect(
 				"keyed",
@@ -237,7 +237,7 @@ export const familyAddedCte = (
 	const fields = inserted.fields
 	return {
 		name: named.cte,
-		materialized: undefined,
+		materialized: "planner",
 		query: namedBody(
 			provedSelect(
 				"keyed",

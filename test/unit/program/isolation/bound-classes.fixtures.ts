@@ -129,7 +129,7 @@ const carrierQuery = (carrier: Carrier): OperandSelect => {
 		with: {
 			recursive: false,
 			ctes: [
-				{ name: "k", materialized: undefined, query: operandSelect(core([two], [], undefined)) }
+				{ name: "k", materialized: "planner", query: operandSelect(core([two], [], undefined)) }
 			]
 		}
 	}

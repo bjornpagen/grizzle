@@ -1526,7 +1526,7 @@ const ctesOf = (d: Draw, env: Env, recursive: boolean): Scoped | undefined => {
 					)
 				]
 			}),
-			materialized: undefined
+			materialized: "planner"
 		}
 		return {
 			with: { recursive: true, ctes: [counting] },
@@ -1541,14 +1541,14 @@ const ctesOf = (d: Draw, env: Env, recursive: boolean): Scoped | undefined => {
 			const query = unitQuery(d, { visible: [], ctes, depth: env.depth + 1 })
 			const name = d.relation()
 			ctes.push({ name, columns: [] })
-			return { name, materialized: undefined, query: query }
+			return { name, materialized: "planner", query: query }
 		}
 		const q = nestedQuery(d, { visible: [], ctes, depth: env.depth + 1 }, undefined)
 		const name = d.relation()
 		const columns = generatedColumns(q.types)
 		const materialized = d.keep("materialized")
 			? d.from(["MATERIALIZED", "NOT MATERIALIZED"] as const)
-			: undefined
+			: "planner"
 		ctes.push({ name, columns })
 		return {
 			name,
@@ -2038,7 +2038,7 @@ const statementWith = (d: Draw, env: Env, kind: "select" | WriteKind): Scoped | 
 		throw new Error("a data-modifying CTE's write drew no RETURNING")
 	}
 	const name = d.relation()
-	const cte: Cte = { name, query: write.statement, materialized: undefined }
+	const cte: Cte = { name, query: write.statement, materialized: "planner" }
 	const columns = write.returned.columns
 	return {
 		with: {

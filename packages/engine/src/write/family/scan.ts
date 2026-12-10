@@ -560,7 +560,7 @@ export const scanOf = (lowering: ScanLowering, spec: ScanSpec): Scan => {
 		)
 	)
 	return {
-		cte: { name, materialized: undefined, query: body },
+		cte: { name, materialized: "planner", query: body },
 		rows: out
 	}
 }
@@ -1073,8 +1073,8 @@ const chainLayer = (
 		with: {
 			recursive: true,
 			ctes: [
-				{ name: rows, materialized: undefined, query: below },
-				{ name, materialized: undefined, query: select(unionAll("disjoint", [seeded, stepped])) }
+				{ name: rows, materialized: "planner", query: below },
+				{ name, materialized: "planner", query: select(unionAll("disjoint", [seeded, stepped])) }
 			]
 		}
 	}

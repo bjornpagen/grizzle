@@ -92,9 +92,9 @@ export const volatilityClause: { readonly [V in FunctionVolatility]: DeclaredVol
 	volatile: "VOLATILE"
 }
 
-/** A null input's clause: STRICT for a strict function, and none for one called on NULL input, PostgreSQL's default. */
+/** A null input's clause: STRICT for a strict function, and CALLED ON NULL INPUT, PostgreSQL's default, for one called on it. */
 const nullInputClause: { readonly [N in FunctionNullInput]: DeclaredNullInput } = {
-	called: undefined,
+	called: "CALLED ON NULL INPUT",
 	strict: "STRICT"
 }
 

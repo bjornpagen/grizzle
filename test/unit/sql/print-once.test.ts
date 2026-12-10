@@ -80,13 +80,13 @@ export const everyCteAStatementReadsOnceIsPrintedInPlaceExactlyWherePostgreSQLWo
 		kills: [
 			{
 				file: "packages/engine/src/sql/print-once.ts",
-				original: "\t\t: references === 1 && cte.materialized === undefined) &&\n",
-				replacement: "\t\t: references >= 1 && cte.materialized === undefined) &&\n",
+				original: '\t\t: references === 1 && cte.materialized === "planner") &&\n',
+				replacement: '\t\t: references >= 1 && cte.materialized === "planner") &&\n',
 				why: "A CTE read twice printed at each reference: the one derivation printed and planned twice."
 			},
 			{
 				file: "packages/engine/src/sql/print-once.ts",
-				original: "\t\t: references === 1 && cte.materialized === undefined) &&\n",
+				original: '\t\t: references === 1 && cte.materialized === "planner") &&\n',
 				replacement: "\t\t: references === 1) &&\n",
 				why: "A MATERIALIZED CTE printed in place: a fence its lowering asked for, gone."
 			},

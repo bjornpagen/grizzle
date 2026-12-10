@@ -1712,7 +1712,7 @@ const withInline = (w: With): string => {
 }
 
 const cteHead = (cte: Cte): string => {
-	const materialized = cte.materialized === undefined ? "" : ` ${cte.materialized}`
+	const materialized = cte.materialized === "planner" ? "" : ` ${cte.materialized}`
 	return `${quoteIdent(cte.name)}${aliasList(cteColumns(cte))} AS${materialized}`
 }
 
@@ -2042,7 +2042,7 @@ const printConstraint = (constraint: TableConstraint): string => {
 			return `${head} UNIQUE NULLS DISTINCT (${printKeyColumns(constraint.columns)})`
 		case "foreignKey": {
 			const deferrable =
-				constraint.deferrable === undefined ? "" : ` DEFERRABLE ${constraint.deferrable}`
+				constraint.deferrable === "NOT DEFERRABLE" ? "" : ` DEFERRABLE ${constraint.deferrable}`
 			return `${head} FOREIGN KEY (${printForeignKeyColumns(constraint.columns)}) REFERENCES ${printObjectName(constraint.references)} (${printForeignKeyColumns(constraint.referencedColumns)}) MATCH SIMPLE${deferrable}`
 		}
 		case "check":
@@ -2077,7 +2077,7 @@ const printAlterTableAction = (action: AlterTableAction): string => {
 		case "validateConstraint":
 			return `VALIDATE CONSTRAINT ${quoteIdent(action.name)}`
 		case "alterConstraintDeferral":
-			return `ALTER CONSTRAINT ${quoteIdent(action.name)} ${action.deferrable === undefined ? "NOT DEFERRABLE" : `DEFERRABLE ${action.deferrable}`}`
+			return `ALTER CONSTRAINT ${quoteIdent(action.name)} ${action.deferrable === "NOT DEFERRABLE" ? "NOT DEFERRABLE" : `DEFERRABLE ${action.deferrable}`}`
 		case "dropConstraint":
 			return `DROP CONSTRAINT ${quoteIdent(action.name)}`
 		case "enableRowSecurity":
@@ -2565,7 +2565,7 @@ const createDeclaredFunction = (out: Lines, fn: CreateDeclaredFunction): void =>
 		`CREATE OR REPLACE FUNCTION ${printObjectName(fn.name)}(${fn.params.map((p) => `${quoteIdent(p.name)} ${printType(p.type)}`).join(", ")}) RETURNS ${"setOf" in fn.returns ? `SETOF ${printType(fn.returns.setOf)}` : printType(fn.returns)}`
 	)
 	out.line(
-		`LANGUAGE ${fn.language} ${fn.volatility}${fn.nullInput === undefined ? "" : ` ${fn.nullInput}`}${rowsClause(fn.returns)} SECURITY DEFINER SET search_path = ${declaredSearchPath(fn).map(quoteIdent).join(", ")}${declaredAdviceClause}`
+		`LANGUAGE ${fn.language} ${fn.volatility}${fn.nullInput === "CALLED ON NULL INPUT" ? "" : ` ${fn.nullInput}`}${rowsClause(fn.returns)} SECURITY DEFINER SET search_path = ${declaredSearchPath(fn).map(quoteIdent).join(", ")}${declaredAdviceClause}`
 	)
 	const tag = declaredBodyTag(fn.body)
 	out.line(`AS ${tag}${fn.body}${tag}`)

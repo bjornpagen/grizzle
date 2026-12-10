@@ -1789,7 +1789,7 @@ const withDelete = (q: OperandSelect, table: ObjectName): OperandSelect => {
 		using: [],
 		where: undefined
 	}
-	const cte: Cte = { name: freshRelation, query: del, materialized: undefined }
+	const cte: Cte = { name: freshRelation, query: del, materialized: "planner" }
 	return {
 		...q,
 		with: {

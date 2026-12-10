@@ -2020,7 +2020,7 @@ const deleteOf = (
 		ctes,
 		{ kind: "key", relation },
 		mapNonEmpty(deleted, (shape) => shapedArm(w, relation, shape)),
-		undefined
+		"planner"
 	)
 	const k = w.cx.supply.relation(internal("deleted key"))
 	const returned = keyFirst(relation).map((field) => ({

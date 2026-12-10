@@ -182,7 +182,7 @@ export const aStrictFunctionsCallAtANullArgumentIsNullWithoutRunningItsBody = pr
 			{
 				file: "packages/engine/src/physical/ddl/functions.ts",
 				original: "\t\t\t\t\t\tnullInput: nullInputClause[nullInputOf(fn.desc)],",
-				replacement: "\t\t\t\t\t\tnullInput: undefined,",
+				replacement: '\t\t\t\t\t\tnullInput: "CALLED ON NULL INPUT",',
 				why: "A strict function installs called on NULL input, so its body runs at a NULL argument: it answers 7, or fails, where STRICT answers NULL."
 			},
 			{

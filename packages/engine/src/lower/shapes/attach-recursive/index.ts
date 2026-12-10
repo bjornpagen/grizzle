@@ -244,7 +244,7 @@ export const seededAttachment = (
 					body,
 					columns.map((c) => c.column)
 				),
-				materialized: undefined
+				materialized: "planner"
 			}
 		]
 	}

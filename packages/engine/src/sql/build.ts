@@ -1076,7 +1076,7 @@ export const unitTargets: NonEmptyReadonlyArray<Target> = [target(lit.bool(true)
  */
 export const cte = (name: string, query: CteBody): Cte => ({
 	name,
-	materialized: undefined,
+	materialized: "planner",
 	query
 })
 

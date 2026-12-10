@@ -209,7 +209,7 @@ const ridingCtes = <R extends { readonly part: ReadBackPart }>(
 			columns: out.columns,
 			cte: {
 				name: out.relation,
-				materialized: undefined,
+				materialized: "planner",
 				query: namedBody(part.query, out.columns)
 			}
 		}
@@ -285,7 +285,7 @@ export const openSingleStatement = (
 		appendAll(ownNames, out.nameMap)
 		const own: Cte = {
 			name: out.relation,
-			materialized: undefined,
+			materialized: "planner",
 			query: namedBody({ ...body, with: undefined }, out.columns)
 		}
 		return {

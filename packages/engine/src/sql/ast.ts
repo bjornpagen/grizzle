@@ -1474,8 +1474,8 @@ export type CteBody = OperandSelect | Insert | Update | Delete | Merge
  */
 export interface Cte {
 	readonly name: string
-	/** Undefined leaves the choice to PostgreSQL. */
-	readonly materialized: "MATERIALIZED" | "NOT MATERIALIZED" | undefined
+	/** As it is spelled, MATERIALIZED or NOT MATERIALIZED, or `planner`, unspelled, the choice PostgreSQL's planner makes. */
+	readonly materialized: "MATERIALIZED" | "NOT MATERIALIZED" | "planner"
 	readonly query: CteBody
 }
 
@@ -1767,8 +1767,8 @@ export type TableConstraint =
 			readonly columns: NonEmptyReadonlyArray<ForeignKeyColumn>
 			readonly references: ObjectName
 			readonly referencedColumns: NonEmptyReadonlyArray<ForeignKeyColumn>
-			/** Undefined: NOT DEFERRABLE. */
-			readonly deferrable: "INITIALLY DEFERRED" | "INITIALLY IMMEDIATE" | undefined
+			/** When it is checked: NOT DEFERRABLE, PostgreSQL's default and printed as none, or deferrable, initially either. */
+			readonly deferrable: "NOT DEFERRABLE" | "INITIALLY DEFERRED" | "INITIALLY IMMEDIATE"
 	  }
 	| { readonly kind: "check"; readonly name: string; readonly predicate: Expr }
 	| {
@@ -2929,10 +2929,10 @@ export type DeclaredVolatility = "IMMUTABLE" | "STABLE" | "VOLATILE"
 
 /**
  * A declared function's null input as CREATE FUNCTION spells it: STRICT, whose call at any NULL argument is NULL
- * without running its body; none for CALLED ON NULL INPUT, PostgreSQL's default, which the statement leaves unspelled,
- * so a function called on NULL input states what it stated before a function could be strict.
+ * without running its body, or CALLED ON NULL INPUT, PostgreSQL's default, which the statement leaves unspelled, so a
+ * function called on NULL input states what it stated before a function could be strict.
  */
-export type DeclaredNullInput = "STRICT" | undefined
+export type DeclaredNullInput = "STRICT" | "CALLED ON NULL INPUT"
 
 /**
  * A declared function's body: the application's own PL/pgSQL or SQL text, carried byte for byte, which the statement

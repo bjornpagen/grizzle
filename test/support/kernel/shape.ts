@@ -113,7 +113,7 @@ const setOperatorFeature = {
 const materializedFeature = {
 	MATERIALIZED: "materialized",
 	"NOT MATERIALIZED": "not materialized"
-} as const satisfies { readonly [M in NonNullable<Cte["materialized"]>]: Lowercase<M> }
+} as const satisfies { readonly [M in Exclude<Cte["materialized"], "planner">]: Lowercase<M> }
 
 const roleOf = (e: Expr): Role => {
 	switch (e.kind) {
@@ -309,7 +309,7 @@ const coreFeatures = (core: SelectCore): ReadonlyArray<ShapeFeature> => [
 ]
 
 const cteFeatures = (cte: Cte): ReadonlyArray<ShapeFeature> => [
-	...(cte.materialized === undefined
+	...(cte.materialized === "planner"
 		? []
 		: ([`cte ${materializedFeature[cte.materialized]}`] as const)),
 	...(cte.query.kind === "select"

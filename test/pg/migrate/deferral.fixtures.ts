@@ -155,7 +155,7 @@ export const walk = (c: DeferralCase, note: (feature: Feature) => void) =>
 							{
 								kind: "alterConstraintDeferral",
 								name: fk,
-								deferrable: deferredIn(c.after) ? "INITIALLY DEFERRED" : undefined
+								deferrable: deferredIn(c.after) ? "INITIALLY DEFERRED" : "NOT DEFERRABLE"
 							}
 						]
 					)

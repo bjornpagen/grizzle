@@ -758,7 +758,7 @@ const removing = (
 						),
 						with: {
 							recursive: false,
-							ctes: [{ name: r.cte, materialized: undefined, query: r.statement }]
+							ctes: [{ name: r.cte, materialized: "planner", query: r.statement }]
 						}
 					},
 					into: [r.into.name]
@@ -4286,7 +4286,7 @@ const walked = (
 			ctes: [
 				{
 					name: "r1",
-					materialized: undefined,
+					materialized: "planner",
 					query: {
 						kind: "select",
 						with: undefined,

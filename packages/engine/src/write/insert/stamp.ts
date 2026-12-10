@@ -403,7 +403,7 @@ export const stampedInput = (
 	)
 	return appendNonEmpty([...calls.map((c) => callValuesCte(w, c)), ...stampCtes], {
 		name: out.name,
-		materialized: undefined,
+		materialized: "planner",
 		query: namedBody(whole, out.columns.columns)
 	})
 }

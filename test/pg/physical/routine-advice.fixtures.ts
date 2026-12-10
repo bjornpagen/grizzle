@@ -120,7 +120,7 @@ const declaredOf: CreateDeclaredFunction = {
 	returns: types.text,
 	language: "sql",
 	volatility: "STABLE",
-	nullInput: undefined,
+	nullInput: "CALLED ON NULL INPUT",
 	namedAlone: [],
 	body: declaredBody(
 		"SELECT pg_catalog.current_setting('pg_plan_advice.advice') FROM pg_catalog.pg_class AS r1 WHERE r1.oid = 'pg_catalog.pg_class'::pg_catalog.regclass"

@@ -145,6 +145,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	col,
+	cte,
 	cteRead,
 	type DefinedCte,
 	derived,
@@ -315,7 +316,7 @@ export const partedConservative = <Slot extends ConservativeParamSlot>(
 		const { query, columns, shape } = partQuery(executable, supply)
 		const name = supply.relation({ kind: "internal", purpose: "statement part" })
 		return {
-			cte: { name, materialized: undefined, query: query },
+			cte: cte(name, query),
 			columns,
 			shape: { ...shape, delivered: shift.query }
 		}
@@ -362,7 +363,7 @@ interface HeldCtes {
 }
 
 /** How a CTE the statement spells is planned: MATERIALIZED, or NOT MATERIALIZED (cte-policy CteStrategy). */
-type CteMaterialization = NonNullable<Cte["materialized"]>
+type CteMaterialization = Exclude<Cte["materialized"], "planner">
 
 /**
  * Where a statement places a node's rows, the one decision the CTE plan (cte-policy CtePlan) and the statement's key sets
@@ -493,12 +494,14 @@ export class ShapeState implements ShapeLog {
 	/** The CTEs of each holder being lowered, by the holder (`withHeldCtes`). */
 	readonly #held = new Map<NodeId, HeldCtes>()
 
-	/** A state whose nodes are shared by `cte` and computed at `keys`. */
-	constructor(cte: CtePlan, keys: StatementKeys) {
-		this.cte = cte
+	/** A state whose nodes are shared by `plan` and computed at `keys`. */
+	constructor(plan: CtePlan, keys: StatementKeys) {
+		this.cte = plan
 		this.keys = keys
 		this.#holding = new Set(
-			Object.values(cte.decisions).flatMap((d) => (d.scope.kind === "held" ? [d.scope.holder] : []))
+			Object.values(plan.decisions).flatMap((d) =>
+				d.scope.kind === "held" ? [d.scope.holder] : []
+			)
 		)
 	}
 
@@ -1200,7 +1203,7 @@ export class OptimizedDelivery<
 			const { query, columns, shape } = partQuery(executable, supply)
 			const name = supply.relation({ kind: "internal", purpose: "statement part" })
 			return {
-				cte: { name, materialized: undefined, query: query },
+				cte: cte(name, query),
 				columns,
 				shape: { ...shape, delivered: withLeading(ast, entries) }
 			}

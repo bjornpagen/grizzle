@@ -120,7 +120,7 @@ const built = (
 						? "MATERIALIZED"
 						: c.kind === "notMaterialized"
 							? "NOT MATERIALIZED"
-							: undefined,
+							: "planner",
 				query: query(i)
 			})
 		}

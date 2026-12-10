@@ -2083,7 +2083,7 @@ export const buildStatement = (s: StatementSpec): SqlStatement => {
 						return [
 							{
 								name,
-								materialized: undefined,
+								materialized: "planner",
 								query: buildOperand(c.query, `${name}q`, [], [])
 							}
 						]
@@ -2091,7 +2091,7 @@ export const buildStatement = (s: StatementSpec): SqlStatement => {
 						return [
 							{
 								name,
-								materialized: undefined,
+								materialized: "planner",
 								query: buildDml(c.dml, name, undefined, [], env)
 							}
 						]

@@ -97,7 +97,7 @@ const statementOf = (c: Case): Select => {
 				...operandSelect(core([targetAs(col("kk", "v"), "v")], [cteRefAs("k", "kk")], undefined)),
 				with: {
 					recursive: false,
-					ctes: [{ name: "k", materialized: undefined, query: operandSelect(reading) }]
+					ctes: [{ name: "k", materialized: "planner", query: operandSelect(reading) }]
 				}
 			}
 		: { ...operandSelect(reading), limit: lit.int(1, types.bigint) }

@@ -142,6 +142,34 @@ const performHoldsItsCore = (record: CrossedRecord): Result.Result<CrossedRecord
 		: stepped
 }
 
+/**
+ * Each clause a recorded statement left unspelled names its state (sql/ast.ts): a CTE's materialization its planner's
+ * (Cte `planner`), a foreign key's deferral NOT DEFERRABLE, and a declared function's null input CALLED ON NULL INPUT,
+ * each what an absent member stood for and printed as.
+ */
+const unspelledClausesNamed = everyNode((node) => {
+	if (Object.hasOwn(node, "recursive") && isList(node["ctes"])) {
+		return {
+			...node,
+			ctes: node["ctes"].map((cte) =>
+				isPlainRecord(cte) && !Object.hasOwn(cte, "materialized")
+					? { ...cte, materialized: "planner" }
+					: cte
+			)
+		}
+	}
+	if (
+		node["kind"] === "foreignKey" &&
+		Object.hasOwn(node, "referencedColumns") &&
+		!Object.hasOwn(node, "deferrable")
+	) {
+		return { ...node, deferrable: "NOT DEFERRABLE" }
+	}
+	return node["kind"] === "createDeclaredFunction" && !Object.hasOwn(node, "nullInput")
+		? { ...node, nullInput: "CALLED ON NULL INPUT" }
+		: node
+})
+
 /** The member each lock kind names its unit or relation by (core/certificate.ts BorrowLock), by the kind. */
 const lockNamedBy: Readonly<Record<string, string>> = {
 	unit: "unit",
@@ -359,6 +387,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R2-SQL-BIND (neon-r2 sql-bind#5) made a PERFORM hold its one core, its ORDER BY, LIMIT and OFFSET, which every recorded PERFORM held empty, gone",
 		step: performHoldsItsCore
+	},
+	{
+		pin: "630b67e85727a0141992d83b830b2d44d4514a7c",
+		from: "14:aa87edaf35c5abd3ab87419b492d31bd74946009a43372e5c98aed99124302a1",
+		to: "14:57dac79fed8cbcbbdc8e2bca1aae4dfef743b6911d77c960b57c479435938b3f",
+		change:
+			"lane OPT-SQL named each state of three clauses a statement may leave unspelled (sql/ast.ts): a CTE's materialization MATERIALIZED, NOT MATERIALIZED or its planner's, a foreign key's deferral NOT DEFERRABLE or deferrable initially either, and a declared function's null input STRICT or CALLED ON NULL INPUT, where an absent member stood for the second state: each such recorded clause states it",
+		step: unspelledClausesNamed
 	}
 ]
 

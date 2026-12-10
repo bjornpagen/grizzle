@@ -2780,7 +2780,7 @@ export const collapsedGuardStatement = (secondKept: boolean): Select => {
 			ctes: [
 				{
 					name: "w",
-					materialized: undefined,
+					materialized: "planner",
 					query: {
 						...select({
 							kind: "setOp",

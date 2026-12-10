@@ -74,7 +74,7 @@ const statementOf = (k: number): string => {
 		const fenced = `r${1001 + 2 * i}`
 		ctes.push({
 			name: plain,
-			materialized: undefined,
+			materialized: "planner",
 			query: operandSelect(
 				core(
 					[targetAs(col(`r${100000 + 2 * i}`, "a"), `c${1000 + 2 * i}`)],
