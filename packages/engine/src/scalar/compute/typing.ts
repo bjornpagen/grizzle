@@ -152,7 +152,7 @@ import {
 } from "#compiler/scalar/compute/bounds.ts"
 import { binary64MinExponent, floatNumericDigits } from "#compiler/scalar/compute/cast.ts"
 import { admitLiteral, literalRefusalReason } from "#compiler/scalar/compute/evaluate.ts"
-import { bareLiteralKind, literalAt } from "#compiler/scalar/compute/literal.ts"
+import { bareLiteralType, literalAt } from "#compiler/scalar/compute/literal.ts"
 import { type FloatCarrier, resultBounds } from "#compiler/scalar/compute/native.ts"
 import { numericMaxDisplayScale } from "#compiler/scalar/compute/numeric.ts"
 import {
@@ -4050,25 +4050,7 @@ class Typing<R extends Refs> {
 
 	/** A literal that meets no term. */
 	bareLiteral(value: LiteralDesc, at: SourceLoc): Typed {
-		const kind = bareLiteralKind(value)
-		const type = (() => {
-			switch (kind) {
-				case "integer":
-					return plainType("int4")
-				case "bigint":
-					return plainType("int8")
-				case "numeric":
-					return numericOwnLimits
-				case "money":
-					return plainType("money")
-				case "boolean":
-					return plainType("bool")
-				case "text":
-					return wildcardText
-				case undefined:
-					return stopTerm(at, { kind: "literalWithoutTerm" })
-			}
-		})()
+		const type = bareLiteralType(value) ?? stopTerm(at, { kind: "literalWithoutTerm" })
 		return this.literal(value, type, at)
 	}
 

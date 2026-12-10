@@ -601,7 +601,7 @@ export interface HeadLiteral<L>
 	readonly column: Column<L>
 	readonly sql: SqlTag
 }
-/** The host type of a JavaScript value's default SQL type (check/checker.ts bareLiteralType). */
+/** The host type of a JavaScript value's default SQL type (scalar/compute/literal.ts bareLiteralType). */
 type JavaScriptType<L> = L extends string
 	? string
 	: L extends number

@@ -197,7 +197,7 @@ import {
 	unaryOverload
 } from "#compiler/scalar/aggregate.ts"
 import { type Bounds, seriesBounds } from "#compiler/scalar/compute/bounds.ts"
-import { bareLiteralKind } from "#compiler/scalar/compute/literal.ts"
+import { bareLiteralType } from "#compiler/scalar/compute/literal.ts"
 import {
 	type LowerEnv,
 	type Lowered,
@@ -235,13 +235,13 @@ import {
 	mergedSlashBytes,
 	type ParamRef
 } from "#compiler/scalar/compute/typing.ts"
-import { type PlainCarrier, plainType } from "#compiler/scalar/native.ts"
+import { plainType } from "#compiler/scalar/native.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import { srcsetSources } from "#compiler/scalar/regex/srcset.ts"
 import { stretchSource } from "#compiler/scalar/regex/stretch.ts"
 import { tokenSource } from "#compiler/scalar/regex/whitespace.ts"
-import { hasCapability, numericOwnLimits, rangeType, exactType } from "#compiler/scalar/registry.ts"
+import { hasCapability, rangeType, exactType } from "#compiler/scalar/registry.ts"
 import { byteaMaxLength } from "#compiler/scalar/values/fault.ts"
 /**
  * How checkQuery reads a query: by a root role (RootRole) that carries nothing beside its kind, every one but a
@@ -760,7 +760,7 @@ interface PendingOccurrence {
  * A literal head column of an arm: its IR literal at the column's type, and what typed it. A fixed literal's type is
  * the one it states (X.handle, Type.literal), the declared type of the imported parameter it is bound to, or the
  * written column's; a bare literal (a JavaScript value in a head) meets no term in its rule, so its type there is its
- * value's JavaScript default (Checker bareLiteralType), which a union retypes by its position, the type the arms that deliver the column
+ * value's JavaScript default (scalar/compute/literal.ts bareLiteralType), which a union retypes by its position, the type the arms that deliver the column
  * by a term agree on (Checker #positionedTypes).
  */
 type HeadLiteral =
@@ -3984,30 +3984,9 @@ export class Checker {
 		}
 	}
 
-	/**
-	 * The type of a literal that meets no term: a JavaScript number is integer, a bigint bigint, a
-	 * Numeric numeric, a Money money, a boolean boolean and a string text with the canonical wildcard. A Numeric is
-	 * admitted as any numeric value, and its node then typed by its own value (literalNumeric).
-	 */
+	/** The type of a literal that meets no term (scalar/compute/literal.ts bareLiteralType), or its refusal. */
 	bareLiteralType(value: LiteralDesc, loc: SourceLoc): ScalarType {
-		const kind = bareLiteralKind(value)
-		const plain: Partial<Record<string, PlainCarrier>> = {
-			integer: "int4",
-			bigint: "int8",
-			money: "money",
-			boolean: "bool"
-		}
-		if (kind === "text") {
-			return wildcardText
-		}
-		if (kind === "numeric") {
-			return numericOwnLimits
-		}
-		const carrier = kind === undefined ? undefined : plain[kind]
-		if (carrier === undefined) {
-			return refuseCheck(loc, { kind: "headLiteral" })
-		}
-		return plainType(carrier)
+		return bareLiteralType(value) ?? refuseCheck(loc, { kind: "headLiteral" })
 	}
 
 	/** The literal head columns of an arm node. */

@@ -2526,7 +2526,7 @@ const headingOf = (head: ReadonlyArray<HeadItem>): ReadonlyArray<Column> =>
 	Arr.map(head, (h) => ({ name: h.name, type: h.kind === "var" ? h.var.field.type : h.type }))
 
 /**
- * The type the checker gives a head literal of each kind, which meets no term (check/checker.ts bareLiteralType): a
+ * The type the checker gives a head literal of each kind, which meets no term (scalar/compute/literal.ts bareLiteralType): a
  * JavaScript number integer, a bigint bigint, a string text with the canonical wildcard, a boolean boolean.
  */
 const literalTypes: Readonly<Record<LiteralKind, ScalarType>> = {

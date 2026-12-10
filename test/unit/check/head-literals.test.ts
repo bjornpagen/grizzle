@@ -85,10 +85,10 @@ export const headLiteralTypingTypesAHeadLiteralByTheFieldItWritesItsUnionsTermTy
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/check/checker.ts",
-				original: '\t\t\tinteger: "int4",',
-				replacement: '\t\t\tinteger: "int8",',
-				why: "A plain safe integer defaults to bigint (check/checker.ts bareLiteralType); the property fails."
+				file: "packages/engine/src/scalar/compute/literal.ts",
+				original: 'return plainType("int4")',
+				replacement: 'return plainType("int8")',
+				why: "A plain safe integer defaults to bigint (scalar/compute/literal.ts bareLiteralType); the property fails."
 			}
 		]
 	})

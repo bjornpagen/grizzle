@@ -166,9 +166,23 @@ export const unionCellsDecodesAUnionsRowsToExactlyTheRecordsItsArmsDecodeToEachR
 				reason:
 					"ORDERKEY2: a union of two heading groups keyed by int4 and by int8, whose common fields hold no key, refused (UnsupportedOperation, a completed total order over the fields common to every arm) where each group is ordered by its own key",
 				since: "2026-11-24"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/reads/union-cells.test.ts#unionCellsDecodesAUnionsRowsToExactlyTheRecordsItsArmsDecodeToEachReadAloneAndRefusesALiteralAgainstANumericField:a01044.6:0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.1.1.0"
+				),
+				reason:
+					"a union of two heading groups, one delivering the int8 literal 0n and the other the int4 literal -0, refused as MalformedDescription (headLiteral) at head.n since 27a00234: an untyped -0 travels as the Description's word {float: \"-0\"}, which the bare literal's typing read as no integer",
+				since: "2026-12-10"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/scalar/compute/literal.ts",
+				original: "if (isSafeInteger(value) || isNegativeZero(value)) {",
+				replacement: "if (isSafeInteger(value)) {",
+				why: "27a00234's red, the fix reverted: a bare head literal -0, spelled by the Description as the word {float: \"-0\"}, is no integer to the bare literal's typing, so a union delivering it is refused as headLiteral where its arms read alone are compiled."
+			},
 			{
 				file: "packages/engine/src/live/member.ts",
 				original: "columns.length < held.length ||",

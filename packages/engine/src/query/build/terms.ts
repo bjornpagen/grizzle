@@ -156,9 +156,9 @@ interface LiteralType {
 }
 
 /**
- * The SQL type a JavaScript value's kind gives it when it meets nothing, as the checker types it (check/checker.ts
- * bareLiteralType): a string is text, a number an integer, a bigint a bigint, a Numeric a numeric, a Money money and a
- * boolean a boolean.
+ * The SQL type a JavaScript value's kind gives it when it meets nothing, as the checker types it
+ * (scalar/compute/literal.ts bareLiteralType): a string is text, a number an integer, a bigint a bigint, a Numeric a
+ * numeric, a Money money and a boolean a boolean.
  */
 const literalType = (value: HeadValue): LiteralType => {
 	if (typeof value === "string") {

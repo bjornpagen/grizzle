@@ -17,6 +17,9 @@ import {
 	type ScalarType,
 	typeLabel
 } from "#compiler/ir/scalar.ts"
+import { wildcardText } from "#compiler/scalar/compute/types.ts"
+import { plainType } from "#compiler/scalar/native.ts"
+import { numericOwnLimits } from "#compiler/scalar/registry.ts"
 import {
 	Numeric,
 	integerOfDecimal,
@@ -37,40 +40,40 @@ export const isSafeInteger = (value: unknown): value is number =>
 	typeof value === "number" && Number.isSafeInteger(value)
 
 /**
- * The host type of a literal that meets no term, the rule of Logic.cond when both branches are literals: a
- * JavaScript number is an integer, a bigint a bigint, a Numeric numeric, a Money money, a boolean a boolean, and
- * a string text with the canonical wildcard. A float, a range or a vector literal always meets a term.
- */
-type BareLiteralKind = "integer" | "bigint" | "numeric" | "money" | "boolean" | "text"
-
-export const bareLiteralKind = (value: unknown): BareLiteralKind | undefined => {
-	if (isSafeInteger(value)) {
-		return "integer"
-	}
-	if (typeof value === "bigint") {
-		return "bigint"
-	}
-	if (value instanceof Numeric || isDecimalLike(value)) {
-		return "numeric"
-	}
-	if (value instanceof Money || taggedValueOf(value)?.tag === "m") {
-		return "money"
-	}
-	if (typeof value === "boolean") {
-		return "boolean"
-	}
-	if (typeof value === "string") {
-		return "text"
-	}
-	return undefined
-}
-
-/**
  * Whether a literal is the Description's spelling of -0, a JavaScript integer whose integer is 0: an untyped literal
  * wraps it (scalar/literal.ts readUntypedLiteral), since canonical JSON writes -0 as 0.
  */
 const isNegativeZero = (value: LiteralDesc): boolean =>
 	isRecord(value) && Object.hasOwn(value, "float") && "float" in value && value.float === "-0"
+
+/**
+ * The type of a literal that meets no term, a bare head literal's and both branches' of a Logic.cond, the one rule
+ * the checker and the term typer read: a JavaScript integer is int4, -0 among them in the Description's spelling
+ * (isNegativeZero, which literalOf reads at int4 as 0), a bigint int8, a Numeric numeric at its own limits, a Money
+ * money, a boolean bool, and a string text with the canonical wildcard. A float, a range or a vector literal always
+ * meets a term, so it has none.
+ */
+export const bareLiteralType = (value: LiteralDesc): ScalarType | undefined => {
+	if (isSafeInteger(value) || isNegativeZero(value)) {
+		return plainType("int4")
+	}
+	if (typeof value === "bigint") {
+		return plainType("int8")
+	}
+	if (value instanceof Numeric || isDecimalLike(value)) {
+		return numericOwnLimits
+	}
+	if (value instanceof Money || taggedValueOf(value)?.tag === "m") {
+		return plainType("money")
+	}
+	if (typeof value === "boolean") {
+		return plainType("bool")
+	}
+	if (typeof value === "string") {
+		return wildcardText
+	}
+	return undefined
+}
 
 /** A decoded Description's set literal: its handles, each a string. */
 const setHandles = (value: LiteralDesc): ReadonlyArray<string> | undefined => {
