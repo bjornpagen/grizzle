@@ -161,8 +161,9 @@ export const aRegisteredLiveReadsChangesAreTakenOnceASecondTakeDiesWhereverItCom
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/live/subscriptions.ts",
-					original: "\t\t\t\t\t\tif (handout.taken) {",
-					replacement: "\t\t\t\t\t\tif (handout.taken && !handout.taken) {",
+					original:
+						'\t\t\tif (driver.taken !== "none" && !(way === "turn" && driver.taken === "turn")) {',
+					replacement: '\t\t\tif (driver.taken !== "none" && driver.taken === "none") {',
 					why: "A registration's changes run again for every consumer, as before, so a second consumer taking it while the first waits takes the first's wait, the first never hears the change, and the second take does not die."
 				}
 			]

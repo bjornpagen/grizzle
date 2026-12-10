@@ -42,7 +42,7 @@ export const answer: LiveAnswer<Row, ListEvent<Row>> = {
 export const key: RouteKey = { kind: "table", table: admittedIdentifier<"table">("item") }
 
 /** The defect a second take of a registration's changes dies with. */
-const takenTwice = "a live read's changes are taken once"
+const takenTwice = "a live read's turns are taken by one consumer"
 
 /** Whether `exit` is a defect whose text names the taken-once rule. */
 export const diedTakenTwice = (exit: Exit.Exit<unknown>): boolean =>

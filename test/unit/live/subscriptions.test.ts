@@ -11,17 +11,18 @@
  *   and each batch its changes send, pulled after any number of commits, folds onto the value it holds to the model's
  *   rows of its group then, ends with `ready`, removes only keys it held and upserts only rows that differ; no batch
  *   comes where the model's rows equal the value it holds. Oracle: the model, a second implementation.
- * - What a subscription holds is bounded by its value: after any number of commits, one pull answers one batch and
- *   leaves it clean; a turn of a subscription whose value the commits left as it was sends nothing and leaves it clean. Oracle: the
- *   count of the model's commits.
+ * - What a subscription holds is bounded by its value: after any number of commits, one turn answers one batch and
+ *   leaves it clean; a turn of a subscription whose value the commits left as it was sends nothing and leaves it clean.
+ *   Oracle: the count of the model's commits.
  *
  * - A read ends at its token's expiry: under a test clock, a stream pulled before its Db's `exp` sends each change
  *   first, then, once the clock reaches the instant, the error `tokenExpired` and `end`, a run in flight then
  *   interrupted; one pulled at or past it ends at once. Oracle: the expiry instant.
  *
  * - A read's end ends its subscription: a run that fails, or its token's expiry, met through its stream or a turn,
- *   answers its error and `end`, leaves its state `ended`, and a change after it runs no read, every later turn
- *   answering the same error and `end`. Oracle: the subscription's states, clean, marked and ended.
+ *   a clean subscription's turn at its expiry among them, answers its error and `end`, leaves its state `ended`, and a
+ *   change after it runs no read: its stream ends there, and every later turn answers nothing. Oracle: the
+ *   subscription's states, clean, marked and ended.
  *
  * Features: a keyed subscription reached, a table-wide one reached, a commit reaching no subscription, a fail-closed
  * table key, a pull after several commits, a batch removing a row, and a marked subscription
@@ -141,11 +142,9 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 										readOf(model, reach),
 										"the initial events fold to the model's rows"
 									)
-									const pull = yield* Stream.toPull(live.changes)
 									return {
 										reach,
 										live,
-										pull,
 										holding: { value: initial.value, marked: false, commits: 0 }
 									}
 								})
@@ -215,7 +214,12 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 									if (subscription.holding.commits > 1) {
 										c.note("a pull after several commits")
 									}
-									const batch = yield* subscription.pull
+									const turned = yield* subscription.live.turn
+									assert.ok(
+										Option.isSome(turned) && Arr.isReadonlyArrayNonEmpty(turned.value),
+										"a turn whose run reads another value sends its batch"
+									)
+									const batch = turned.value
 									assert.equal(Arr.lastNonEmpty(batch)._tag, "ready", "a batch ends with ready")
 									const before = subscription.holding.value
 									for (const event of batch) {
@@ -358,9 +362,9 @@ export const theLiveRegistryALiveReadEndsWithTokenExpiredAtItsTokensExpiryEachCh
 	)
 
 /**
- * A live read whose run fails or whose token expires ends its subscription, through its stream or a turn: its state is
- * `ended`, and a change that touches it after the end runs no read, its every later turn answering the same error and
- * `end`.
+ * A live read whose run fails or whose token expires ends its subscription, through its stream or a turn, a clean
+ * subscription's turn at its expiry among them: its state is `ended`, and a change that touches it after the end runs
+ * no read, its stream ending there and its every later turn answering nothing.
  */
 export const theLiveRegistryAReadWhoseRunFailsOrWhoseTokenExpiresEndsItsSubscriptionAndRunsNoReadAfterItsEnd =
 	property.exhaust(
@@ -425,8 +429,10 @@ export const theLiveRegistryAReadWhoseRunFailsOrWhoseTokenExpiresEndsItsSubscrip
 									const endedVia =
 										way === "stream"
 											? Effect.gen(function* () {
-													const pull = yield* Stream.toPull(live.changes)
-													const waiting = yield* Effect.forkChild(pull)
+													const waiting = yield* live.changes.pipe(
+														Stream.runCollect,
+														Effect.forkChild
+													)
 													if (cause === "expiry") {
 														yield* clock.adjust(Duration.millis(expiresAt))
 													}
@@ -435,13 +441,12 @@ export const theLiveRegistryAReadWhoseRunFailsOrWhoseTokenExpiresEndsItsSubscrip
 												})
 											: Effect.gen(function* () {
 													if (cause === "expiry") {
-														touch()
 														yield* clock.adjust(Duration.millis(expiresAt))
 													}
 													const turned = yield* live.turn
 													assert.ok(
 														Option.isSome(turned),
-														"the turn of a marked read answers its end"
+														"the turn of an ended read answers its end, a clean one's at its expiry among them"
 													)
 													return turned.value
 												})
@@ -457,13 +462,10 @@ export const theLiveRegistryAReadWhoseRunFailsOrWhoseTokenExpiresEndsItsSubscrip
 									touch()
 									const touched = yield* live.state
 									assert.equal(touched, "ended", "a change after the end leaves it ended")
-									const later = yield* live.turn
-									assert.ok(Option.isSome(later), "a turn after the end answers it")
-									assert.deepEqual(
-										Arr.map(later.value, tagOf),
-										[`error ${expected}`, "end"],
-										"a turn after the end answers the same error and end"
-									)
+									if (way === "turn") {
+										const later = yield* live.turn
+										assert.ok(Option.isNone(later), "a turn after the end answers nothing")
+									}
 									assert.equal(runs.count, ran, "no read runs after the end")
 								}),
 								Clock.Clock,
@@ -476,17 +478,23 @@ export const theLiveRegistryAReadWhoseRunFailsOrWhoseTokenExpiresEndsItsSubscrip
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/live/subscriptions.ts",
-					original: "\t\t\t\t\t\t\t\t\t\treturn ending(after.error)\n",
+					original: "\t\t\t\t\t\t\t\treturn ended(after.error)\n",
 					replacement:
-						'\t\t\t\t\t\t\t\t\t\treturn Effect.succeed({ kind: "ended", error: after.error })\n',
-					why: "A failed run answers its end without ending the subscription, as subscriptions.ts did: its state stays clean, and a later mark runs the read again after its end; the ending property fails."
+						"\t\t\t\t\t\t\t\treturn Effect.succeedSome([answer.error(after.error), answer.end])\n",
+					why: "A failed run answers its end without ending the subscription: its state stays clean, and a later mark runs the read again after its end; the ending property fails."
 				},
 				{
 					file: "packages/grizzle/src/adapter/live/subscriptions.ts",
-					original: "const expired = Effect.suspend(() => ending(tokenExpired()))",
+					original: "\t\t\tEffect.suspend(() => ended(tokenExpired()))\n",
+					replacement: "\t\t\tEffect.succeedSome([answer.error(tokenExpired()), answer.end])\n",
+					why: "An expiry answers its end without ending the subscription; the ending property fails."
+				},
+				{
+					file: "packages/grizzle/src/adapter/live/subscriptions.ts",
+					original: "\treturn (pace) =>\n\t\texpiring(\n",
 					replacement:
-						'const expired = Effect.succeed({ kind: "ended", error: tokenExpired() } as const)',
-					why: "An expiry answers its end without ending the subscription, as subscriptions.ts did; the ending property fails."
+						'\treturn (pace) =>\n\t\tpace === "now" && subscription.state.kind === "clean"\n\t\t\t? step(pace)\n\t\t\t: expiring(\n',
+					why: "A turn of a clean subscription answers none without reading its token's expiry, as subscriptions.ts's once did: a clean subscription driven by turns never expires; the ending property fails."
 				}
 			]
 		}
