@@ -9,6 +9,7 @@ import type { EncodingRule } from "#model/entities.ts"
 import { strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { FormContentOutcome, formContentRules, normalizeBody } from "#normalize/bodies.ts"
+import { pathItemOwner } from "#normalize/parameters.ts"
 import { wireText } from "#test/support/diagnostic.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
@@ -194,6 +195,7 @@ export const settlementActual = (sketch: SettlementSketch) =>
 			const outcome = yield* formContentRules(
 				resolution,
 				{
+					owner: pathItemOwner,
 					nonStandard: strict,
 					openapi: openapiOf[sketch.line],
 					pointer: "/paths/~1a/get/parameters/0"
@@ -210,6 +212,7 @@ export const settlementActual = (sketch: SettlementSketch) =>
 		}
 
 		const outcome = yield* normalizeBody(resolution, {
+			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: "/paths/~1a/post/requestBody"

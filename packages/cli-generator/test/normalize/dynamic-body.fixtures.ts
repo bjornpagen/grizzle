@@ -7,6 +7,7 @@ import { strict } from "#model/entities.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
+import { pathItemOwner } from "#normalize/parameters.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
 /** Where the body schema meets a dynamic keyword, if anywhere. */
@@ -125,6 +126,7 @@ export const dynamicBodyActual = (sketch: DynamicBodySketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt(sketch.line, documentOf(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: "/paths/~1a/post/requestBody"

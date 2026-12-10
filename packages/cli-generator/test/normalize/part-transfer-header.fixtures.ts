@@ -7,6 +7,7 @@ import { scopeName } from "#model/diagnostic.ts"
 import { strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
+import { pathItemOwner } from "#normalize/parameters.ts"
 import { wireText } from "#test/support/diagnostic.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
@@ -218,6 +219,7 @@ export const transferActual = (sketch: TransferSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt(sketch.line, documentOf(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: bodyPointer

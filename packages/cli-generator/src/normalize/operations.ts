@@ -25,7 +25,7 @@ import {
 	plainAdvice,
 	pointerOrder
 } from "#model/diagnostic.ts"
-import type { Diagnostic, DiagnosticOperation, DiagnosticScope } from "#model/diagnostic.ts"
+import type { Advice, Diagnostic, DiagnosticOperation, DiagnosticScope } from "#model/diagnostic.ts"
 import type {
 	ContentSerialization,
 	Docs,
@@ -55,7 +55,13 @@ import {
 } from "#normalize/bodies.ts"
 import type { BodyNotReadable, BodySite } from "#normalize/bodies.ts"
 import { follow, nodeOption } from "#normalize/document-set.ts"
-import { authorChoiceCodes, normalizeParameter, ParameterOutcome } from "#normalize/parameters.ts"
+import {
+	authorChoiceCodes,
+	normalizeParameter,
+	operationOwner,
+	ParameterOutcome,
+	pathItemOwner
+} from "#normalize/parameters.ts"
 import type { ParameterNotReadable, ParameterSite } from "#normalize/parameters.ts"
 import { normalizeResponses } from "#normalize/responses.ts"
 import { normalizeSecurityPolicy } from "#normalize/security.ts"
@@ -91,7 +97,7 @@ type Level = "operation" | "pathItem"
 interface Rule {
 	readonly anchor: string
 	readonly element: string
-	readonly hint?: string
+	readonly advice: Advice
 	readonly message: string
 	readonly scope: "element" | "operation"
 	readonly severity: "notice" | "refusal"
@@ -99,6 +105,7 @@ interface Rule {
 
 const rules = {
 	"EXT-01/alias-unnamed": {
+		advice: plainAdvice,
 		anchor: "specification-extensions",
 		element: "Naming extension",
 		message: "The alias has no usable group and method name, so it names no command.",
@@ -108,7 +115,9 @@ const rules = {
 	"EXT-01/naming-invalid": {
 		anchor: "specification-extensions",
 		element: "Naming extension",
-		hint: "Give a group as a dotted string or an array of names, and a method as one string.",
+		advice: advised(
+			"Give a group as a dotted string or an array of names, and a method as one string."
+		),
 		message: "The naming extension value is not a shape this generator reads, so it is ignored.",
 		scope: "element",
 		severity: "notice"
@@ -116,7 +125,7 @@ const rules = {
 	"OPR-08/required-parameter-refused": {
 		anchor: "operation-parameters",
 		element: "Operation parameters",
-		hint: "Make the parameter optional, or change it to one this generator implements.",
+		advice: advised("Make the parameter optional, or change it to one this generator implements."),
 		message: "A required parameter is refused, so the operation cannot be called.",
 		scope: "operation",
 		severity: "refusal"
@@ -124,12 +133,13 @@ const rules = {
 	"OPR-09/required-body-refused": {
 		anchor: "operation-request-body",
 		element: "Operation request body",
-		hint: "Make the body optional, or offer a media type this generator implements.",
+		advice: advised("Make the body optional, or offer a media type this generator implements."),
 		message: "The required request body has no media type that can be sent.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"OPR-10/body-ignored": {
+		advice: plainAdvice,
 		anchor: "operation-request-body",
 		element: "Request body",
 		message: "OpenAPI 3.0 says a request body on this method SHALL be ignored, so no body is sent.",
@@ -139,7 +149,9 @@ const rules = {
 	"SEC-06/no-satisfiable-alternative": {
 		anchor: "operation-security",
 		element: "Operation security",
-		hint: "Declare an alternative this generator implements, or `{}` to allow no credential.",
+		advice: advised(
+			"Declare an alternative this generator implements, or `{}` to allow no credential."
+		),
 		message: "Every declared security alternative is refused, so the operation cannot be called.",
 		scope: "operation",
 		severity: "refusal"
@@ -508,7 +520,7 @@ const parameterOutcome = Effect.fnUntraced(function* parameterOutcome(
 		return yield* read({
 			nonStandard,
 			openapi,
-			operation: operationInfo(raw),
+			owner: operationOwner(operationInfo(raw)),
 			pointer: entry.pointer
 		})
 	}
@@ -518,7 +530,12 @@ const parameterOutcome = Effect.fnUntraced(function* parameterOutcome(
 		return cached
 	}
 
-	const outcome = yield* read({ nonStandard, openapi, pointer: entry.pointer })
+	const outcome = yield* read({
+		nonStandard,
+		openapi,
+		owner: pathItemOwner,
+		pointer: entry.pointer
+	})
 	shared.cache.set(entry.pointer, outcome)
 
 	return outcome
@@ -579,7 +596,7 @@ const diagnose = (
 	const rule: Rule = rules[code]
 
 	return makeDiagnostic({
-		advice: rule.hint === undefined ? plainAdvice : advised(rule.hint),
+		advice: rule.advice,
 		code,
 		document: shared.resolution.document,
 		element: rule.element,
@@ -615,7 +632,7 @@ const assembleBody = Effect.fnUntraced(function* assembleBody(
 	const site: Types.Mutable<BodySite> = {
 		nonStandard: switchesOf(shared.context.config),
 		openapi: shared.context.openapi,
-		operation,
+		owner: operationOwner(operation),
 		pointer
 	}
 

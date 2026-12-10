@@ -2,7 +2,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } from "effect"
 import { isHeaderName, isMediaRange } from "#model/brands.ts"
 import { advised, elementScope, makeDiagnostic, plainAdvice } from "#model/diagnostic.ts"
-import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
+import type { Advice, Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import { defaultRule, docsAt, schemaless, uncontracted, undiscriminated } from "#model/entities.ts"
 import type {
 	MediaAlternative,
@@ -37,7 +37,7 @@ interface NormalizedResponses {
 interface Rule {
 	readonly anchor: string
 	readonly element: string
-	readonly hint?: string
+	readonly advice: Advice
 	readonly message: string
 	readonly scope: "element" | "operation"
 	readonly severity: "notice" | "refusal"
@@ -45,6 +45,7 @@ interface Rule {
 
 const rules = {
 	"HDR-15/header-percent-encoding": {
+		advice: plainAdvice,
 		anchor: "appendix-d-serializing-headers-and-cookies",
 		element: "Response header percent-encoding",
 		message: headerPercentEncoding,
@@ -52,6 +53,7 @@ const rules = {
 		severity: "notice"
 	},
 	"MED-09/description-ignored": {
+		advice: plainAdvice,
 		anchor: "media-type-object",
 		element: "Media type description",
 		message: "The description of a media type is not used, so it is ignored here.",
@@ -59,6 +61,7 @@ const rules = {
 		severity: "notice"
 	},
 	"MED-10/encoding-ignored": {
+		advice: plainAdvice,
 		anchor: "media-type-encoding",
 		element: "Media type encoding",
 		message:
@@ -69,7 +72,7 @@ const rules = {
 	"MED-18/stream-event-twice": {
 		anchor: "special-considerations-for-server-sent-events",
 		element: "Event stream item union",
-		hint: "Name each event in one branch of the itemSchema union.",
+		advice: advised("Name each event in one branch of the itemSchema union."),
 		message:
 			"Two branches of an event stream's itemSchema name one event and differ in its data or its x-stream role; the operation is refused.",
 		scope: "operation",
@@ -78,7 +81,9 @@ const rules = {
 	"MED-18/stream-retry-not-json": {
 		anchor: "special-considerations-for-server-sent-events",
 		element: "Event stream role",
-		hint: "Give the event's data property contentMediaType application/json, or drop retryWhen.",
+		advice: advised(
+			"Give the event's data property contentMediaType application/json, or drop retryWhen."
+		),
 		message:
 			"An x-stream retryWhen points into an event's data, which its schema does not declare as JSON; the operation is refused.",
 		scope: "operation",
@@ -87,7 +92,9 @@ const rules = {
 	"MED-18/stream-role-invalid": {
 		anchor: "special-considerations-for-server-sent-events",
 		element: "Event stream role",
-		hint: 'Write {"role":"ready"}, {"role":"end"}, {"role":"error"} or {"role":"error","retryWhen":{"pointer":...,"equals":...}}.',
+		advice: advised(
+			'Write {"role":"ready"}, {"role":"end"}, {"role":"error"} or {"role":"error","retryWhen":{"pointer":...,"equals":...}}.'
+		),
 		message:
 			"An x-stream annotation is not one of its forms, so the stream's stopping point is unknown; the operation is refused.",
 		scope: "operation",
@@ -96,13 +103,14 @@ const rules = {
 	"MED-18/stream-role-unnamed": {
 		anchor: "special-considerations-for-server-sent-events",
 		element: "Event stream role",
-		hint: "Give the branch's event property a const event name.",
+		advice: advised("Give the branch's event property a const event name."),
 		message:
 			"An x-stream role sits on an itemSchema branch that names no event, so no event can take the role; the operation is refused.",
 		scope: "operation",
 		severity: "refusal"
 	},
 	"RSP-05/invalid-media-type": {
+		advice: plainAdvice,
 		anchor: "response-content",
 		element: "Response content key",
 		message: "A content key is not a media type or a media range; the alternative is refused.",
@@ -110,6 +118,7 @@ const rules = {
 		severity: "refusal"
 	},
 	"RSP-09/ignored-content-type": {
+		advice: plainAdvice,
 		anchor: "response-headers",
 		element: "Response header",
 		message: "A response header named Content-Type is ignored.",
@@ -117,6 +126,7 @@ const rules = {
 		severity: "notice"
 	},
 	"RSP-09/invalid-header-name": {
+		advice: plainAdvice,
 		anchor: "response-headers",
 		element: "Response header",
 		message: "A response header name is not an RFC 9110 token; the header is refused.",
@@ -126,7 +136,7 @@ const rules = {
 	"RSS-06/invalid-key": {
 		anchor: "responses-code",
 		element: "Response key",
-		hint: "Use a status code, a range from 1XX to 5XX with an uppercase X, or default.",
+		advice: advised("Use a status code, a range from 1XX to 5XX with an uppercase X, or default."),
 		message:
 			"A responses key is not a status code, a status range or default; the response is refused.",
 		scope: "element",
@@ -135,7 +145,7 @@ const rules = {
 	"RSS-10/status-out-of-range": {
 		anchor: "responses-code",
 		element: "Response key",
-		hint: "Status codes run from 100 to 599.",
+		advice: advised("Status codes run from 100 to 599."),
 		message: "A status code outside 100 to 599 is refused.",
 		scope: "element",
 		severity: "refusal"
@@ -447,7 +457,7 @@ const toDiagnostic = (
 	const { openapi } = resolution
 
 	return makeDiagnostic({
-		advice: rule.hint === undefined ? plainAdvice : advised(rule.hint),
+		advice: rule.advice,
 		code: finding.code,
 		document: finding.at.document,
 		element: rule.element,

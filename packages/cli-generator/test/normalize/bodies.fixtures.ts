@@ -23,6 +23,7 @@ import { scopeName } from "#model/diagnostic.ts"
 import { compositionKeyword, strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { hintDiscriminators, normalizeBody } from "#normalize/bodies.ts"
+import { pathItemOwner } from "#normalize/parameters.ts"
 import { branchComponent, hintOf, slotKey } from "#test/support/alternative.ts"
 import { statedDescription } from "#test/support/docs.ts"
 import {
@@ -564,6 +565,7 @@ export const actualOf = (sketch: BodySketch) =>
 		const document = documentOf(sketch)
 		const resolution = yield* resolvedAt(sketch.line, document, [])
 		const outcome = yield* normalizeBody(resolution, {
+			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: bodyPointer
@@ -903,6 +905,7 @@ export const discriminatorActual = (sketch: DiscriminatorSketch) =>
 		const resolution = yield* resolvedAt(sketch.line, discriminatorDocument(sketch), [])
 		const findings = yield* checkSpecText(resolution)
 		const outcome = yield* normalizeBody(resolution, {
+			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: bodyPointer
@@ -1039,6 +1042,7 @@ export const sharedActual = (sketch: SharedSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt("3.1", sharedDocument(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf["3.1"],
 			pointer: bodyPointer

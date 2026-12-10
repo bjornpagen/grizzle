@@ -13,7 +13,7 @@ import {
 import { isCookieName, isMediaType, isWireName, stripUnsafeText } from "#model/brands.ts"
 import type { MediaType, WireName } from "#model/brands.ts"
 import { advised, elementScope, makeDiagnostic, plainAdvice } from "#model/diagnostic.ts"
-import type { Diagnostic, DiagnosticOperation, DiagnosticScope } from "#model/diagnostic.ts"
+import type { Advice, Diagnostic, DiagnosticOperation, DiagnosticScope } from "#model/diagnostic.ts"
 import {
 	type Docs,
 	type PartStyle,
@@ -55,14 +55,31 @@ import {
 import type { Members, Reader, ReadIssues } from "#runtime/read.ts"
 
 /**
- * Where a parameter is read: its use site in the entry document, the operation it belongs to when
- * known, and the document's full `openapi` value. `nonStandard` carries the author config's opt-in
- * switches of the same name; absent is strict (design 6.1, D-OQ1).
+ * What a read site belongs to: one operation, or a path item whose parameters, and their `querystring` content, every
+ * operation of it shares, read once for all of them.
+ */
+export type SiteOwner =
+	| Readonly<{ _tag: "Operation"; operation: DiagnosticOperation }>
+	| Readonly<{ _tag: "PathItem" }>
+
+/** A site of a path item's shared parameters. */
+export const pathItemOwner: SiteOwner = { _tag: "PathItem" }
+
+/** A site of `operation`'s own. */
+export const operationOwner = (operation: DiagnosticOperation): SiteOwner => ({
+	_tag: "Operation",
+	operation
+})
+
+/**
+ * Where a parameter is read: its use site in the entry document, what it belongs to, and the document's full `openapi`
+ * value. `nonStandard` carries the author config's opt-in switches of the same name; absent is strict (design 6.1,
+ * D-OQ1).
  */
 export interface ParameterSite {
 	readonly nonStandard: NonStandard
 	readonly openapi: string
-	readonly operation?: DiagnosticOperation
+	readonly owner: SiteOwner
 	readonly pointer: string
 }
 
@@ -319,7 +336,7 @@ interface Finding {
 	readonly anchor: string
 	readonly code: string
 	readonly element: string
-	readonly hint?: string
+	readonly advice: Advice
 	readonly message: string
 	readonly severity: "notice" | "refusal"
 }
@@ -333,12 +350,13 @@ const refusal = (
 	element: string,
 	message: string,
 	hint: string
-): Finding => ({ anchor, code, element, hint, message, severity: "refusal" })
+): Finding => ({ advice: advised(hint), anchor, code, element, message, severity: "refusal" })
 
 /**
  * A refusal whose message is the whole story.
  */
 const plainRefusal = (code: string, anchor: string, element: string, message: string): Finding => ({
+	advice: plainAdvice,
 	anchor,
 	code,
 	element,
@@ -347,6 +365,7 @@ const plainRefusal = (code: string, anchor: string, element: string, message: st
 })
 
 const notice = (code: string, anchor: string, element: string, message: string): Finding => ({
+	advice: plainAdvice,
 	anchor,
 	code,
 	element,
@@ -1028,17 +1047,19 @@ interface Related {
 
 /**
  * A parameter's scope: an element by its name on the wire, of its operation or, for a path item's parameter read once
- * for every operation (a site of no operation), of the path item; by its element alone where its name keeps no safe
+ * for every operation, of the path item; by its element alone where its name keeps no safe
  * character.
  */
 const parameterScope = (site: ParameterSite, wire: string): DiagnosticScope => {
-	if (site.operation === undefined) {
-		return wire === "" ? elementScope : { _tag: "sharedWireElement", wire }
+	const { owner } = site
+	switch (owner._tag) {
+		case "PathItem":
+			return wire === "" ? elementScope : { _tag: "sharedWireElement", wire }
+		case "Operation":
+			return wire === ""
+				? { _tag: "operationElement", operation: owner.operation }
+				: { _tag: "wireElement", operation: owner.operation, wire }
 	}
-
-	return wire === ""
-		? { _tag: "operationElement", operation: site.operation }
-		: { _tag: "wireElement", operation: site.operation, wire }
 }
 
 const toDiagnostics = (
@@ -1052,7 +1073,7 @@ const toDiagnostics = (
 
 	return Effect.forEach(findings, (finding) =>
 		makeDiagnostic({
-			advice: finding.hint === undefined ? plainAdvice : advised(finding.hint),
+			advice: finding.advice,
 			code: finding.code,
 			document: resolution.document,
 			element: finding.element,

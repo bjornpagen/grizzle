@@ -6,7 +6,7 @@ import type { AuthorConfig } from "#model/author-config.ts"
 import { type DocumentUri, isDocumentUri, isSafeText, isServerTemplate } from "#model/brands.ts"
 import type { SafeText } from "#model/brands.ts"
 import { advised, documentScope, plainAdvice } from "#model/diagnostic.ts"
-import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
+import type { Advice, Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import type { RowId, Server, ServerLabel, ServerVariable } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
@@ -157,7 +157,7 @@ const rawServerOf = (entry: Json): Option.Option<RawServer> => {
 interface Refusal {
 	readonly code: string
 	readonly element: string
-	readonly hint?: string
+	readonly advice: Advice
 	readonly message: string
 	readonly row: RowId
 }
@@ -180,20 +180,21 @@ const refusal = (row: RowId, reason: string, fields: Omit<Refusal, "code" | "row
 const levelRefusals = {
 	invalidServer: refusal("SRV-01", "invalid-server", {
 		element: "Server",
-		hint: "Write servers as a list of objects with a url string.",
+		advice: advised("Write servers as a list of objects with a url string."),
 		message: "A servers value is not a list of Server Objects."
 	}),
 	undeclaredVariable: refusal("SRV-11", "undeclared-variable", {
 		element: "Server",
-		hint: "Declare the variable under variables, or remove it from the url.",
+		advice: advised("Declare the variable under variables, or remove it from the url."),
 		message: "A server URL uses a variable that the server does not declare."
 	}),
 	emptyOverride: refusal("SRV-16", "empty-override", {
 		element: "Servers",
-		hint: "Remove the empty servers list, or list the servers this level uses.",
+		advice: advised("Remove the empty servers list, or list the servers this level uses."),
 		message: "An empty servers list at the path item or operation has no defined meaning."
 	}),
 	invalidTemplate: refusal("SRV-19", "invalid-template", {
+		advice: plainAdvice,
 		element: "Server",
 		message: "A server url is not a valid server URL template."
 	})
@@ -203,50 +204,52 @@ const levelRefusals = {
 const refusals = {
 	insecureScheme: refusal("SRV-02", "insecure-scheme", {
 		element: "Accepted server",
-		hint: "Use https, or set allowInsecure in the author config for a local fixture.",
+		advice: advised("Use https, or set allowInsecure in the author config for a local fixture."),
 		message: "An accepted default must use https."
 	}),
 	notAnOrigin: refusal("SRV-02", "not-an-origin", {
 		element: "Accepted origin",
-		hint: "List the scheme and authority only, such as https://api.example.com.",
+		advice: advised("List the scheme and authority only, such as https://api.example.com."),
 		message: "An accepted origin has a path."
 	}),
 	unparseable: refusal("SRV-02", "unparseable", {
+		advice: plainAdvice,
 		element: "Accepted server",
 		message: "An accepted default does not parse as an absolute URL."
 	}),
 	unsupportedForm: refusal("SRV-02", "unsupported-form", {
 		element: "Accepted server",
-		hint: "Write a relative server URL with a leading slash.",
+		advice: advised("Write a relative server URL with a leading slash."),
 		message: "A relative server URL must start with a slash."
 	}),
 	unsupportedScheme: refusal("SRV-02", "unsupported-scheme", {
+		advice: plainAdvice,
 		element: "Accepted server",
 		message: "An accepted default must use https, or http with allowInsecure."
 	}),
 	userinfo: refusal("SRV-02", "userinfo", {
 		element: "Accepted server",
-		hint: "Remove the user and password from the server URL.",
+		advice: advised("Remove the user and password from the server URL."),
 		message: "An accepted default must not carry userinfo."
 	}),
 	valueLeavesAuthority: refusal("SRV-02", "value-leaves-authority", {
 		element: "Accepted server",
-		hint: "Keep path variable values to path text that stays under the server's origin.",
+		advice: advised("Keep path variable values to path text that stays under the server's origin."),
 		message: "A path variable value moves an accepted server to another origin."
 	}),
 	variableNeedsEnum: refusal("SRV-05", "variable-needs-enum", {
 		element: "Accepted server",
-		hint: "Give the variable an enum, or list the server's origins in acceptedOrigins.",
+		advice: advised("Give the variable an enum, or list the server's origins in acceptedOrigins."),
 		message: "A scheme or authority variable of an accepted server needs an enum."
 	}),
 	relativeNeedsRetrievalUri: refusal("SRV-17", "relative-needs-retrieval-uri", {
 		element: "Accepted server",
-		hint: "Set retrievalUri in the author config, or accept an absolute server.",
+		advice: advised("Set retrievalUri in the author config, or accept an absolute server."),
 		message: "A relative server URL needs retrievalUri to become a default."
 	}),
 	queryOrFragment: refusal("SRV-18", "query-or-fragment", {
 		element: "Accepted server",
-		hint: "Remove the query or fragment.",
+		advice: advised("Remove the query or fragment."),
 		message: "A server URL must not contain a query or a fragment."
 	})
 } as const
@@ -258,7 +261,7 @@ interface Site {
 
 /** A refusal of the author config's servers or origins, which refuses the document. */
 const diagnose = (context: ServersContext, found: Refusal, site: Site): Diagnostic => ({
-	advice: found.hint === undefined ? plainAdvice : advised(found.hint),
+	advice: found.advice,
 	code: found.code,
 	document: site.document,
 	element: found.element,

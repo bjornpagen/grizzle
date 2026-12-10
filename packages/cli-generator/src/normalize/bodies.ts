@@ -22,13 +22,7 @@ import {
 } from "#model/brands.ts"
 import type { HeaderName, MediaRange, WireName } from "#model/brands.ts"
 import { advised, elementScope, makeDiagnostic, plainAdvice, scopeName } from "#model/diagnostic.ts"
-import type {
-	Advice,
-	Diagnostic,
-	DiagnosticInput,
-	DiagnosticOperation,
-	DiagnosticScope
-} from "#model/diagnostic.ts"
+import type { Advice, Diagnostic, DiagnosticInput, DiagnosticScope } from "#model/diagnostic.ts"
 import type {
 	Body,
 	ContentEncoding,
@@ -93,7 +87,7 @@ import {
 	scalarChoiceCode,
 	scalarCover
 } from "#normalize/parameters.ts"
-import type { ScalarCover } from "#normalize/parameters.ts"
+import type { ScalarCover, SiteOwner } from "#normalize/parameters.ts"
 import { appliesDynamicKeyword, schemaKeyAt } from "#normalize/schemas.ts"
 import { keyOf } from "#resolve/canonical.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
@@ -103,14 +97,14 @@ import * as Read from "#runtime-src/runtime/read.ts"
 import { mediaEssence } from "#runtime-src/runtime/sequential.ts"
 
 /**
- * Where a request body is read: its use site in the entry document, the operation it belongs to
- * when known, and the document's full `openapi` value. `nonStandard` carries the author config's
- * opt-in switches of the same name; absent is strict (design 6.1, D-OQ1).
+ * Where a request body is read: its use site in the entry document, what it belongs to (an operation, or a path item
+ * whose `querystring` parameter's content it is), and the document's full `openapi` value. `nonStandard` carries the
+ * author config's opt-in switches of the same name; absent is strict (design 6.1, D-OQ1).
  */
 export interface BodySite {
 	readonly nonStandard: NonStandard
 	readonly openapi: string
-	readonly operation?: DiagnosticOperation
+	readonly owner: SiteOwner
 	readonly pointer: string
 }
 
@@ -1536,11 +1530,9 @@ const nestingOf = Effect.fnUntraced(function* nestingOf(
 	)
 })
 
-/**
- * A header schema keyword admits base64 when it is absent or lists it among its string values.
- */
-const admitsBase64 = (values: readonly string[] | undefined): boolean =>
-	values === undefined || Arr.some(values, isBase64)
+/** A stated `const` or `enum` of a header schema admits base64 when it lists it among its string values. */
+const admitsBase64 = (values: ReadonlyArray<unknown>): boolean =>
+	Arr.some(values, (value) => Predicate.isString(value) && isBase64(value))
 
 /**
  * ENC-39: the declared Content-Transfer-Encoding header `name` of a part sent base64 conflicts with
@@ -1555,20 +1547,14 @@ const transferConflict = (
 	const header = follow(ctx.resolution, childKey(input.actual, "headers", name))
 	const flat = flattenSchema(ctx.graph, childKey(header, "schema"))
 	const keyword = Arr.findFirst(flat.nodes, ({ at, keywords }) => {
-		const declared = {
-			const: pipe(
-				keywords.const,
-				UndefinedOr.map((value) => Arr.filter([value], Predicate.isString))
-			),
-			enum: pipe(
-				keywords.enum,
-				UndefinedOr.map((values) => Arr.filter(values, Predicate.isString))
-			)
-		}
+		const stated: ReadonlyArray<readonly ["const" | "enum", ReadonlyArray<unknown>]> = [
+			...(keywords.const === undefined ? [] : [["const", [keywords.const]] as const]),
+			...(keywords.enum === undefined ? [] : [["enum", keywords.enum] as const])
+		]
 
 		return Option.map(
-			Arr.findFirst(["const", "enum"] as const, (field) => !admitsBase64(declared[field])),
-			(field) => childKey(at, field)
+			Arr.findFirst(stated, ([, values]) => !admitsBase64(values)),
+			([field]) => childKey(at, field)
 		)
 	})
 
@@ -2325,7 +2311,7 @@ const styleRefusalOf = (
 	serialization: PartStyle
 ): Option.Option<RefusalText> =>
 	Option.map(formStyleRefusal(ctx.resolution, input.schema, serialization), (found) => ({
-		advice: found.hint === undefined ? plainAdvice : advised(found.hint),
+		advice: found.advice,
 		anchor: found.anchor,
 		at: input.actual,
 		code: found.code,
@@ -2689,21 +2675,21 @@ const underMediaSite = (
 
 /**
  * How a finding is reported: its advice, its severity, and its scope at the body's operation, a refused field's by
- * its wire name. A field stands in an operation's request body, so a body site of no operation reports none.
+ * its wire name. A field stands in an operation's request body, so a path item's body site reports none.
  */
 type Report = Pick<DiagnosticInput, "advice" | "scope" | "severity">
 
 /** The scope of an element of the body at `site`: its operation's element, or one outside every operation. */
 const elementAt = (site: BodySite): DiagnosticScope =>
-	site.operation === undefined
+	site.owner._tag === "PathItem"
 		? elementScope
-		: { _tag: "operationElement", operation: site.operation }
+		: { _tag: "operationElement", operation: site.owner.operation }
 
 /** The scope of a refused field of the body at `site`: its operation's, or a path item's shared content's. */
 const fieldScope = (site: BodySite, wire: string): DiagnosticScope =>
-	site.operation === undefined
+	site.owner._tag === "PathItem"
 		? { _tag: "sharedField", wire }
-		: { _tag: "field", operation: site.operation, wire }
+		: { _tag: "field", operation: site.owner.operation, wire }
 
 const reportOf = (site: BodySite) =>
 	Finding.$match({

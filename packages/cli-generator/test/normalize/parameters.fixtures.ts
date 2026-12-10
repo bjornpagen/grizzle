@@ -15,7 +15,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Cause, Effect, Exit, Option, Order, String as Str } from "effect"
 import { scopeName } from "#model/diagnostic.ts"
 import type { SpecLine } from "#model/spec-section.ts"
-import { normalizeParameter } from "#normalize/parameters.ts"
+import { normalizeParameter, pathItemOwner } from "#normalize/parameters.ts"
 import { wireText } from "#test/support/diagnostic.ts"
 import { statedDescription } from "#test/support/docs.ts"
 import {
@@ -1291,6 +1291,7 @@ export const actualOf = (sketch: ParameterSketch) =>
 		}
 		const single = yield* Effect.exit(
 			normalizeParameter(resolution, {
+				owner: pathItemOwner,
 				nonStandard: {
 					deepObjectBrackets: Option.getOrElse(sketch.brackets, () => false),
 					deepObjectScalars: Option.getOrElse(sketch.scalars, () => false)

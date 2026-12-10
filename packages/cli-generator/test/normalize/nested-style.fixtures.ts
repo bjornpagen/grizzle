@@ -6,6 +6,7 @@ import { Array as Arr, Effect, Option } from "effect"
 import { scopeName } from "#model/diagnostic.ts"
 import { nestedItemOf, nestedRulesOf, strict } from "#model/entities.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
+import { pathItemOwner } from "#normalize/parameters.ts"
 import { wireText } from "#test/support/diagnostic.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
@@ -203,6 +204,7 @@ export const nestedStyleActual = (sketch: NestedStyleSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt("3.2", documentOf(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf["3.2"],
 			pointer: "/paths/~1a/post/requestBody"

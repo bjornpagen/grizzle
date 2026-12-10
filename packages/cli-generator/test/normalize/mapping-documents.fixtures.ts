@@ -8,6 +8,7 @@ import { fixedDocumentUri } from "#model/brands.ts"
 import { compositionKeyword, strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { hintDiscriminators, normalizeBody } from "#normalize/bodies.ts"
+import { pathItemOwner } from "#normalize/parameters.ts"
 import { branchComponent, hintOf } from "#test/support/alternative.ts"
 import { documentAt, entryText, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
@@ -277,6 +278,7 @@ export const mappingActual = (sketch: MappingSketch) =>
 		const resolution = yield* resolvedAt(sketch.line, entryOf(sketch), members)
 		const findings = yield* checkSpecText(resolution)
 		const outcome = yield* normalizeBody(resolution, {
+			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: "/paths/~1a/post/requestBody"

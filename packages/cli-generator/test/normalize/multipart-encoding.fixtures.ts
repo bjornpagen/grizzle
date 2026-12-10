@@ -20,6 +20,7 @@ import { scopeName } from "#model/diagnostic.ts"
 import { nestedItemOf, nestedRulesOf, strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
+import { pathItemOwner } from "#normalize/parameters.ts"
 import { itemRuleOf } from "#test/support/alternative.ts"
 import { wireText } from "#test/support/diagnostic.ts"
 import { documentAt, entryUri, lineGen, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
@@ -907,6 +908,7 @@ export const actualOf = (sketch: MultipartSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt(sketch.line, documentOf(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf[sketch.line],
 			pointer: bodyPointer
@@ -1596,6 +1598,7 @@ export const positionalActual = (sketch: PositionalSketch) =>
 	Effect.gen(function* () {
 		const resolution = yield* resolvedAt("3.2", positionalDocument(sketch), [])
 		const outcome = yield* normalizeBody(resolution, {
+			owner: pathItemOwner,
 			nonStandard: strict,
 			openapi: openapiOf["3.2"],
 			pointer: bodyPointer

@@ -20,7 +20,7 @@ import {
 	makeDiagnostic,
 	plainAdvice
 } from "#model/diagnostic.ts"
-import type { Diagnostic } from "#model/diagnostic.ts"
+import type { Advice, Diagnostic, DiagnosticScope } from "#model/diagnostic.ts"
 import { flowUrlFields, oauthFlowKinds } from "#model/entities.ts"
 import type { OAuthMetadata, RowId, SecurityPolicy, SecurityScheme } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
@@ -79,34 +79,34 @@ interface PolicyNormalization {
 	readonly policy: SecurityPolicy
 }
 
-interface Finding {
+/** A rule's finding at a pointer, before it is placed in the document that holds what it judges. */
+interface RuleFinding {
+	readonly advice: Advice
 	readonly anchor: string
 	readonly code: string
-	/**
-	 * The document the finding points into when it is not the spec (an author config finding).
-	 */
-	readonly document?: DocumentUri
 	readonly element: string
-	readonly hint?: string
 	readonly message: string
 	readonly pointer: string
-	/**
-	 * Each related site, in the document it points into.
-	 */
-	readonly related?: readonly {
+	/** Each related site, in the document it points into; none when it concerns no other place. */
+	readonly related: readonly {
 		readonly document: DocumentUri
 		readonly pointer: string
 	}[]
-	/**
-	 * Element scope unless the finding refuses the whole document.
-	 */
-	readonly scope?: "document"
+}
+
+/**
+ * A finding placed in the document it points into (the entry, another of its set, or the author config), and what it
+ * refuses: the element it points at, or the whole document.
+ */
+interface Finding extends RuleFinding {
+	readonly document: DocumentUri
+	readonly scope: DiagnosticScope
 }
 
 /** What modelling one scheme gave: the scheme and its findings, or the findings alone where none is modelled. */
-type Built =
-	| Readonly<{ _tag: "Modelled"; findings: readonly Finding[]; scheme: SecurityScheme }>
-	| Readonly<{ _tag: "Unmodelled"; findings: readonly Finding[] }>
+type Built<F = Finding> =
+	| Readonly<{ _tag: "Modelled"; findings: readonly F[]; scheme: SecurityScheme }>
+	| Readonly<{ _tag: "Unmodelled"; findings: readonly F[] }>
 
 /** Whether a scheme of the list is modelled; none at an index past its end. */
 const modelled = (built: ReadonlyArray<Built>, index: number): boolean =>
@@ -256,43 +256,46 @@ const toDiagnostic = (resolution: Resolution, finding: Finding): Effect.Effect<D
 	const { openapi } = resolution
 
 	return makeDiagnostic({
-		advice: finding.hint === undefined ? plainAdvice : advised(finding.hint),
+		advice: finding.advice,
 		code: finding.code,
-		document: finding.document ?? resolution.document,
+		document: finding.document,
 		element: finding.element,
 		message: finding.message,
 		openapi,
 		pointer: finding.pointer,
-		related: finding.related ?? [],
-		scope: finding.scope === undefined ? elementScope : documentScope,
+		related: finding.related,
+		scope: finding.scope,
 		severity: "refusal",
 		specSection: specSectionUrl(resolution.line, finding.anchor)
 	})
 }
 
-const invalidScheme = (pointer: string): Built => ({
+const invalidScheme = (pointer: string): Built<RuleFinding> => ({
 	_tag: "Unmodelled",
 	findings: [
 		{
+			advice: plainAdvice,
 			anchor: "security-scheme-type",
 			code: "SSC-02/invalid-scheme",
 			element: "Security Scheme Object",
 			message: "The security scheme is malformed.",
-			pointer
+			pointer,
+			related: []
 		}
 	]
 })
 
-const acquisitionFindings = (fields: SchemeFields, pointer: string): readonly Finding[] => {
+const acquisitionFindings = (fields: SchemeFields, pointer: string): readonly RuleFinding[] => {
 	if (fields.type === "openIdConnect") {
 		return [
 			{
 				anchor: "security-scheme-open-id-connect-url",
 				code: "SSC-19/token-acquisition",
 				element: "Security Scheme Object",
-				hint: acquisitionHint(false),
+				advice: advised(acquisitionHint(false)),
 				message: "Token acquisition through OpenID Connect is refused.",
-				pointer
+				pointer,
+				related: []
 			}
 		]
 	}
@@ -301,16 +304,17 @@ const acquisitionFindings = (fields: SchemeFields, pointer: string): readonly Fi
 		return []
 	}
 
-	return Arr.map(Arr.filter(Record.keys(fields.flows), isFlowKind), (flow): Finding => {
+	return Arr.map(Arr.filter(Record.keys(fields.flows), isFlowKind), (flow): RuleFinding => {
 		const rule = flowRules[flow]
 
 		return {
 			anchor: rule.anchor,
 			code: `${rule.row}/token-acquisition`,
 			element: "OAuth Flow Object",
-			hint: acquisitionHint(rule.permanent),
+			advice: advised(acquisitionHint(rule.permanent)),
 			message: "Token acquisition through this OAuth flow is refused.",
-			pointer: childPointer(childPointer(pointer, "flows"), flow)
+			pointer: childPointer(childPointer(pointer, "flows"), flow),
+			related: []
 		}
 	})
 }
@@ -381,7 +385,7 @@ interface Modelled {
 /**
  * What a scheme node models as: its kind, or the findings that refuse it.
  */
-type Modelling = Result.Result<Modelled, readonly Finding[]>
+type Modelling = Result.Result<Modelled, readonly RuleFinding[]>
 
 /**
  * The refusal of a scheme node that is not a scheme normalize can model.
@@ -401,9 +405,12 @@ const apiKeyLocations = {
 						anchor: "security-scheme-name",
 						code: "SSC-14/invalid-cookie-name",
 						element: "Security Scheme Object",
-						hint: 'A cookie name must be an RFC 6265 token: no space, control, or any of ()<>@,;:\\"/[]?={}.',
+						advice: advised(
+							'A cookie name must be an RFC 6265 token: no space, control, or any of ()<>@,;:\\"/[]?={}.'
+						),
 						message: "The cookie apiKey name is not a valid cookie name.",
-						pointer
+						pointer,
+						related: []
 					}
 				]),
 	header: (name: string, pointer: string): Modelling =>
@@ -414,9 +421,12 @@ const apiKeyLocations = {
 						anchor: "security-scheme-name",
 						code: "SSC-12/invalid-header-name",
 						element: "Security Scheme Object",
-						hint: 'A header name must be an RFC 9110 token: no space, control, non-ASCII, or any of ()<>@,;:\\"/[]?={}.',
+						advice: advised(
+							'A header name must be an RFC 9110 token: no space, control, non-ASCII, or any of ()<>@,;:\\"/[]?={}.'
+						),
 						message: "The header apiKey name is not a valid header name.",
-						pointer
+						pointer,
+						related: []
 					}
 				]),
 	query: (name: string, pointer: string): Modelling =>
@@ -454,9 +464,10 @@ const httpOf = (fields: SchemeFields, pointer: string): Modelling =>
 						anchor: "security-scheme-scheme",
 						code: "SSC-17/unsupported-scheme",
 						element: "Security Scheme Object",
-						hint: "Only the basic and bearer http schemes are supported.",
+						advice: advised("Only the basic and bearer http schemes are supported."),
 						message: "The http authentication scheme is not supported.",
-						pointer
+						pointer,
+						related: []
 					}
 				]),
 			onSome: (scheme) => Result.succeed({ kind: { scheme, type: "http" }, row: httpRows[scheme] })
@@ -536,11 +547,11 @@ interface Site {
 /**
  * A scheme modelled from its node's members; a scheme with an empty name is malformed.
  */
-const modelFields = (name: string, site: Site, node: SchemeFields): Built => {
+const modelFields = (name: string, site: Site, node: SchemeFields): Built<RuleFinding> => {
 	const { pointer } = site
 
 	return Result.match(kindOf(node, site.line, pointer), {
-		onFailure: (findings): Built => ({ _tag: "Unmodelled", findings }),
+		onFailure: (findings): Built<RuleFinding> => ({ _tag: "Unmodelled", findings }),
 		onSuccess: (read) =>
 			Str.isEmpty(name)
 				? invalidScheme(pointer)
@@ -561,9 +572,13 @@ const modelFields = (name: string, site: Site, node: SchemeFields): Built => {
 }
 
 /** A scheme's findings, placed in the document that holds the scheme. */
-const inDocument = (document: DocumentUri, built: Built): Built => ({
+const inDocument = (document: DocumentUri, built: Built<RuleFinding>): Built => ({
 	...built,
-	findings: Arr.map(built.findings, (finding) => ({ ...finding, document }))
+	findings: Arr.map(built.findings, (finding): Finding => ({
+		...finding,
+		document,
+		scope: elementScope
+	}))
 })
 
 /**
@@ -694,10 +709,13 @@ const collision = (author: AuthorConfigSource, name: string): Finding => ({
 	code: "CFG-1/scheme-name-collision",
 	document: author.configDocument,
 	element: "Author config",
-	hint: "Rename the added scheme; the spec already declares a security scheme with this name.",
+	advice: advised(
+		"Rename the added scheme; the spec already declares a security scheme with this name."
+	),
 	message: "An added security scheme has the name of a declared one.",
 	pointer: formatPointer(["security", "add", "schemes", name]),
-	scope: "document"
+	related: [],
+	scope: documentScope
 })
 
 interface Added {
@@ -976,10 +994,10 @@ const effectiveList = (
 type Judged =
 	| Readonly<{
 			_tag: "Alternative"
-			findings: readonly Finding[]
+			findings: readonly RuleFinding[]
 			uses: readonly { readonly scheme: string; readonly scopes: readonly string[] }[]
 	  }>
-	| Readonly<{ _tag: "Refused"; findings: readonly Finding[] }>
+	| Readonly<{ _tag: "Refused"; findings: readonly RuleFinding[] }>
 
 interface Named {
 	readonly checkRefused: ReadonlySet<string>
@@ -997,12 +1015,13 @@ interface Named {
  * The refusal of a requirement name that names no usable scheme, or None when check already raised
  * the one diagnostic for it; either way its alternative is dropped.
  */
-const nameRefusal = (resolution: Resolution, named: Named): Option.Option<Finding> => {
+const nameRefusal = (resolution: Resolution, named: Named): Option.Option<RuleFinding> => {
 	const { name, resolved } = named
 	const pointer = childPointer(named.pointer, name)
 	const unusable = named.unusable.get(resolved)
 	if (unusable !== undefined) {
 		return Option.some({
+			advice: plainAdvice,
 			anchor: "security-requirements-name",
 			code: "SEC-02/unusable-scheme",
 			element: "Security Requirement Object",
@@ -1017,11 +1036,13 @@ const nameRefusal = (resolution: Resolution, named: Named): Option.Option<Findin
 	}
 
 	return Option.some({
+		advice: plainAdvice,
 		anchor: "security-requirements-name",
 		code: `${resolution.line === "3.2" ? "SEC-10" : "SEC-09"}/undeclared-scheme`,
 		element: "Security Requirement Object",
 		message: "The requirement names a security scheme that is not declared.",
-		pointer
+		pointer,
+		related: []
 	})
 }
 
@@ -1044,7 +1065,7 @@ const setsAuthorization = ({ kind }: SecurityScheme): boolean => {
 const conflictRefusal = (
 	schemes: ReadonlyMap<string, SecurityScheme>,
 	pointer: string
-): Finding | undefined => {
+): RuleFinding | undefined => {
 	const writers = Arr.filter([...schemes.values()], setsAuthorization)
 
 	return writers.length < 2
@@ -1053,7 +1074,9 @@ const conflictRefusal = (
 				anchor: "security-requirement-object",
 				code: "SEC-01/conflicting-authorization",
 				element: "Security Requirement Object",
-				hint: "Each of these schemes sets the Authorization header, so one request cannot carry both. Use another alternative.",
+				advice: advised(
+					"Each of these schemes sets the Authorization header, so one request cannot carry both. Use another alternative."
+				),
 				message: "The alternative requires two schemes that both set the Authorization header.",
 				pointer,
 				related: Arr.map(writers, (scheme) => ({
@@ -1075,7 +1098,7 @@ const judge = (
 	pointer: string,
 	supplied: boolean
 ): Judged => {
-	const findings: Finding[] = []
+	const findings: RuleFinding[] = []
 	let refused = false
 	const { declared: byName, unusable } = supplied ? lookup.author : lookup.spec
 	const used: { readonly scheme: string; readonly scopes: readonly string[] }[] = []
@@ -1167,11 +1190,13 @@ export const normalizeSecurityPolicy = Effect.fnUntraced(function* normalizeSecu
 				_tag: "Refused",
 				findings: [
 					{
+						advice: plainAdvice,
 						anchor: "security-requirement-object",
 						code: "SEC-01/invalid-requirement",
 						element: "Security Requirement Object",
 						message: "The security requirement is malformed.",
-						pointer
+						pointer,
+						related: []
 					}
 				]
 			}),
@@ -1182,10 +1207,11 @@ export const normalizeSecurityPolicy = Effect.fnUntraced(function* normalizeSecu
 	const diagnostics = yield* Effect.forEach(
 		Arr.flatMap(judged, (one) => one.findings),
 		(finding) =>
-			toDiagnostic(
-				resolution,
-				supplied === undefined ? finding : { ...finding, document: supplied.document }
-			)
+			toDiagnostic(resolution, {
+				...finding,
+				document: supplied === undefined ? resolution.document : supplied.document,
+				scope: elementScope
+			})
 	)
 	const policy: SecurityPolicy = {
 		alternatives: Arr.getSomes(
