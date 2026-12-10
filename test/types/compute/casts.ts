@@ -1,6 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
+import type { TermGap } from "#compiler/core/causes.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import {
 	Numeric,
@@ -160,8 +161,8 @@ const engineAdmits = (cell: CastCell): boolean => {
 	const reason = compiled.error.reason
 	if (
 		reason._tag === "UnsupportedOperation" &&
-		reason.capability.kind === "prose" &&
-		Str.startsWith("cast:")(reason.capability.sentence)
+		reason.capability.kind === "term" &&
+		castGaps.has(reason.capability.gap.kind)
 	) {
 		return false
 	}
@@ -169,6 +170,15 @@ const engineAdmits = (cell: CastCell): boolean => {
 		`the engine refuses the cast of ${cell.from.sql} into ${cell.to.sql} for no cast's reason: ${compiled.error.message}`
 	)
 }
+
+/** The term gaps of a cast PostgreSQL or grizzle has none of (core/causes.ts TermGap). */
+const castGaps: ReadonlySet<TermGap["kind"]> = new Set([
+	"castNone",
+	"castUnlike",
+	"castSubset",
+	"castBound",
+	"castLexical"
+])
 
 /** How a cell prints. */
 const castCellName = (cell: CastCell): string => `${cell.from.sql} into ${cell.to.sql}`

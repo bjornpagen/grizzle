@@ -21,6 +21,7 @@ import type { PatternSource, Patterns, RegexFlags } from "@bjornpagen/grizzle-te
 import { printSource } from "@bjornpagen/grizzle-text/regex/print"
 import { alphabetOf, anchoredAt, anyText, sourceFlags } from "@bjornpagen/grizzle-text/regex/source"
 import { codePoints, codePointsText } from "@bjornpagen/grizzle-text/text"
+import type { CharMapFault } from "#compiler/core/causes.ts"
 import { memberNode, type PatternAutomata, sameSet } from "#compiler/scalar/regex/patterns.ts"
 
 /**
@@ -39,27 +40,21 @@ import { memberNode, type PatternAutomata, sameSet } from "#compiler/scalar/rege
  */
 export type CharMap = ReadonlyMap<number, number>
 
-/** The map Text.translate's from and to state, or the refusal of a pair it does not admit, in words. */
-export const charMapOf = (from: string, to: string): Result.Result<CharMap, string> => {
+/** The map Text.translate's from and to state, or why it admits no map of the pair (CharMapFault). */
+export const charMapOf = (from: string, to: string): Result.Result<CharMap, CharMapFault> => {
 	const sources = codePoints(from)
 	const targets = codePoints(to)
 	if (sources.length !== targets.length) {
-		return Result.err(
-			`from and to of one length in characters, which replaces each character of from by one of to and deletes none: from holds ${sources.length} and to ${targets.length}`
-		)
+		return Result.err({ kind: "length", from: sources.length, to: targets.length })
 	}
 	const map = new Map<number, number>()
 	for (const [i, source] of sources.entries()) {
 		const target = targets[i]
 		if (target === undefined || !isAdmittedCodePoint(source) || !isAdmittedCodePoint(target)) {
-			return Result.err(
-				"from and to of text characters: no NUL and no unpaired surrogate, which no text holds"
-			)
+			return Result.err({ kind: "characters" })
 		}
 		if (map.has(source)) {
-			return Result.err(
-				`from holding each character once: ${JSON.stringify(codePointsText([source]))} is repeated, and PostgreSQL maps a repeated character by its first occurrence alone`
-			)
+			return Result.err({ kind: "repeated", character: codePointsText([source]) })
 		}
 		map.set(source, target)
 	}

@@ -479,7 +479,7 @@ const commonEnv = (
 	},
 	params,
 	fieldType: (desc, loc) => scalarTypeOf(desc, testEnv, loc),
-	closed: noClosedRelations("the compute suites read no closed relation"),
+	closed: noClosedRelations("domainPredicate"),
 	patterns: referencePatterns()
 })
 
@@ -496,7 +496,7 @@ export const typeWith = (
 	const { emit: _emitted, patterns, ...names } = commonEnv(vars, sink().emit, params)
 	const env: TypingEnv<Spelled> = {
 		...names,
-		functions: { kind: "none", why: "a unit typing declares no function" },
+		functions: { kind: "none", why: "host" },
 		held: [],
 		analysis: { kind: "analyzed", patterns }
 	}

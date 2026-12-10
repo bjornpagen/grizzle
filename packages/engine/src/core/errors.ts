@@ -1849,6 +1849,10 @@ export const undeclaredRelation = (at: SourceLoc, name: string): CompileReason =
 export const malformedDescription = (at: SourceLoc, what: string): CompileError =>
 	new CompileError(prose("MalformedDescription", at, what))
 
+/** The user's schema or program value, malformed at `at`: `what` is the rule it breaks, by its facts. */
+export const malformedBy = (at: SourceLoc, what: Malformation): CompileError =>
+	CompileError.make({ _tag: "MalformedDescription", at, what })
+
 /** What grizzle reads back, `artifact`, malformed at the path `at`: `what` is the rule it breaks. */
 export const malformedArtifact = (artifact: Artifact, at: Path, what: string): CompileError =>
 	new CompileError({ _tag: "MalformedArtifact", artifact, at, what })

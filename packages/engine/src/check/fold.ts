@@ -199,7 +199,7 @@ export const combineRule = (
 				leaf: () => Result.ok({ kind: "value", args: [], type: carrier, nonNull: "storage" }),
 				params: noParams,
 				fieldType: (desc, at) => scalarTypeOf(desc, bareEnv, at),
-				closed: noClosedRelations("a fold's combine reads its planes and its step alone"),
+				closed: noClosedRelations("foldCombine"),
 				patterns
 			}
 		)

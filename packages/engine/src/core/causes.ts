@@ -1700,7 +1700,8 @@ export const headingMismatchText = (m: HeadingMismatch): string => {
  *   declared order: a text has one declared digest, which every read binding it seeks by (ir/law.ts textDigestsOf);
  * - `selfComparison`: a comparison of `term` with itself (SelfComparison), whose result its type decides on every row,
  *   every term a value on every row (query/build/self-comparison.ts selfComparison, read where query/build/walk.ts
- *   spellExpr spells what its author wrote, so of none grizzle writes).
+ *   spellExpr spells what its author wrote, so of none grizzle writes);
+ * - `term`: a term's description malformed as its typing reads it (TermFault).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1740,6 +1741,7 @@ export type Malformation =
 			readonly term: string
 			readonly comparison: SelfComparison
 	  }
+	| { readonly kind: "term"; readonly fault: TermFault }
 
 /**
  * A comparison of a term with itself (Malformation selfComparison), each by what decides what its type gives of it
@@ -1810,6 +1812,8 @@ export const malformationText = (m: Malformation): string => {
 			return `one declared SHA-256 digest of each text field of ${m.relation}; ${m.text} has two, ${m.digests[0]} and ${m.digests[1]}: declare one, and key or read by it`
 		case "selfComparison":
 			return selfComparisonText(m.term, m.comparison)
+		case "term":
+			return termFaultText(m.fault)
 	}
 }
 
@@ -1828,13 +1832,15 @@ export type ConcatBound =
  *   `bound`, past `limit`, the bytes PostgreSQL builds a value of (scalar/compute/typing.ts resolveReference): a read
  *   never fails on a value, so it is resolved in a domain predicate, row check or generated field;
  * - `migration`: a change a migration's draft does not make (DraftRefusal);
- * - `lowering`: what a lowering does not emit (LoweringGap).
+ * - `lowering`: what a lowering does not emit (LoweringGap);
+ * - `term`: what a term's typing does not support (TermGap).
  */
 export type UnsupportedCapability =
 	| { readonly kind: "prose"; readonly sentence: string }
 	| { readonly kind: "unboundedResolve"; readonly limit: number; readonly bound: ConcatBound }
 	| { readonly kind: "migration"; readonly migration: DraftRefusal }
 	| { readonly kind: "lowering"; readonly gap: LoweringGap }
+	| { readonly kind: "term"; readonly gap: TermGap }
 
 /**
  * What a lowering does not emit (UnsupportedCapability `lowering`), by what it meets:
@@ -1991,6 +1997,515 @@ const loweringGapText = (g: LoweringGap): string => {
 }
 
 /**
+ * What a term is refused for wanting, as a refusal names it before the type it met (TermFault `wanted`):
+ * - `number`, `predicate`, `range`, `count`: a number, a predicate, a range term or an integer count;
+ * - `text`, `textOperand`, `numeric`, `query`: a text term, a text operand, a numeric term or a query's text, for `fn`;
+ * - `floatBits`, `sha256`, `epochDay`, `wallMillis`, `wallZone`, `epochDays`: the one operand floatBits, sha256,
+ *   Time.epochDay, Time.wall (its instant and its zone) and Time.dateOfEpochDay each read;
+ * - `searchPart`: a search document's part's text;
+ * - `keyField`, `argument`: a term of the key field `field`'s or the argument `arg`'s type `type`;
+ * - `variantValue`: the subject of a variant's `op`;
+ * - `within`: Num.within's subject;
+ * - `guard`: the subject of the constant guard spelled `guard` (Num.nonzero, Num.nonnegative, Num.positive).
+ */
+export type TermWant =
+	| { readonly kind: "number" }
+	| { readonly kind: "predicate" }
+	| { readonly kind: "range" }
+	| { readonly kind: "count" }
+	| { readonly kind: "text"; readonly fn: string }
+	| { readonly kind: "textOperand"; readonly fn: string }
+	| { readonly kind: "numeric"; readonly fn: string }
+	| { readonly kind: "query"; readonly fn: string }
+	| { readonly kind: "floatBits" }
+	| { readonly kind: "sha256" }
+	| { readonly kind: "epochDay" }
+	| { readonly kind: "wallMillis" }
+	| { readonly kind: "wallZone" }
+	| { readonly kind: "epochDays" }
+	| { readonly kind: "searchPart" }
+	| { readonly kind: "keyField"; readonly field: string; readonly type: string }
+	| { readonly kind: "argument"; readonly arg: string; readonly type: string }
+	| { readonly kind: "variantValue"; readonly op: string }
+	| { readonly kind: "within" }
+	| { readonly kind: "guard"; readonly guard: string }
+
+/** What a term is refused for wanting, as its refusal names it. */
+const termWantText = (w: TermWant): string => {
+	switch (w.kind) {
+		case "number":
+			return "a number"
+		case "predicate":
+			return "a predicate"
+		case "range":
+			return "a range term"
+		case "count":
+			return "an integer count"
+		case "text":
+			return `a text term for ${w.fn}`
+		case "textOperand":
+			return `a text operand for ${w.fn}`
+		case "numeric":
+			return `a numeric term for ${w.fn}`
+		case "query":
+			return `a query's text for ${w.fn}`
+		case "floatBits":
+			return "a float4 or float8 term for floatBits"
+		case "sha256":
+			return "a bytea or text term for sha256"
+		case "epochDay":
+			return "a date term for Time.epochDay"
+		case "wallMillis":
+			return "an int8 term of milliseconds since the Unix epoch for Time.wall"
+		case "wallZone":
+			return "a closed id of a zone roster, closed.zones(name, zones), for Time.wall's zone"
+		case "epochDays":
+			return "an int4 or int8 term of days after 1970-01-01 for Time.dateOfEpochDay"
+		case "searchPart":
+			return "a text term of a search document's part"
+		case "keyField":
+			return `a term of key field ${w.field}'s type ${w.type}`
+		case "argument":
+			return `a term of argument ${w.arg}'s type ${w.type}`
+		case "variantValue":
+			return `a variant's ${w.op} of a variant's value`
+		case "within":
+			return "Num.within over a number"
+		case "guard":
+			return `${w.guard} over a number`
+	}
+}
+
+/**
+ * What a term's description leaves out (TermFault `missing`): the argument `index` (from 1) of `fn`, an operand of
+ * `fn`, or the text of a search document's part.
+ */
+export type TermMissing =
+	| { readonly kind: "argument"; readonly index: number; readonly fn: string }
+	| { readonly kind: "operand"; readonly fn: string }
+	| { readonly kind: "searchPartText" }
+
+/** What a term's description leaves out, as its refusal names it. */
+const termMissingText = (m: TermMissing): string => {
+	switch (m.kind) {
+		case "argument":
+			return `argument ${m.index} for ${m.fn}`
+		case "operand":
+			return `an operand for ${m.fn}`
+		case "searchPartText":
+			return termWantText({ kind: "searchPart" })
+	}
+}
+
+/**
+ * Why Text.translate's from and to state no map (scalar/regex/translate.ts charMapOf): unlike lengths in characters,
+ * `from` and `to`; a NUL or an unpaired surrogate; or a character of from, `character`, repeated.
+ */
+export type CharMapFault =
+	| { readonly kind: "length"; readonly from: number; readonly to: number }
+	| { readonly kind: "characters" }
+	| { readonly kind: "repeated"; readonly character: string }
+
+/** Why translate's from and to state no map, as its refusal names it. */
+const charMapFaultText = (f: CharMapFault): string => {
+	switch (f.kind) {
+		case "length":
+			return `from and to of one length in characters, which replaces each character of from by one of to and deletes none: from holds ${f.from} and to ${f.to}`
+		case "characters":
+			return "from and to of text characters: no NUL and no unpaired surrogate, which no text holds"
+		case "repeated":
+			return `from holding each character once: ${JSON.stringify(f.character)} is repeated, and PostgreSQL maps a repeated character by its first occurrence alone`
+	}
+}
+
+/**
+ * A term's description malformed as its typing reads it (Malformation `term`, scalar/compute/typing.ts and lower.ts),
+ * each with the facts its sentence names; a type is its label (typeLabel):
+ * - `wanted`: a term that is not what `want` names, of `got`; `epochDaysExact`: Time.dateOfEpochDay's count an exact
+ *   integer, `got`;
+ * - `missing`: what the description leaves out (TermMissing);
+ * - `translateLiteral`: translate's `which` map not a text literal but a `got`; `translateMap`: its from and to, which
+ *   state no map (CharMapFault);
+ * - `unknownClosed`, `payloadField`: no closed relation named `relation`, or no payload field `field` of it;
+ * - `exactBesidePlain`, `unlikeOperands`: operands of two types, an exact value beside a plain one, or `against`
+ *   beside `term`; `retype`: a retype of `from` into `to`, another base carrier;
+ * - `leadingLiteral`, `literalWithoutTerm`: a literal where a term stands first, or meeting no term;
+ * - `exactDigits`, `searchDocumentType`: `fn`'s operands, not numeric, or its search document, untyped;
+ * - `searchConfiguration`, `emptySearchDocument`, `searchWeight`: textDocument's configuration, none of
+ *   `configurations`, its parts none, or a part's weight none of A, B, C or D;
+ * - `rosterSets`: `fn` over sets `a` and `b` of two rosters;
+ * - `keyTermCount`, `keyTerms`: a key read of more terms than its key's fields, or `count` key terms for `relation`'s
+ *   `read`, at and has one per key field, row one per key field but the last;
+ * - `undeclaredFunction`, `functionReturns`, `functionArguments`, `functionArgumentType`: a call of `fn`, no declared
+ *   function, one returning `returns`, one whose `declared` arguments the call misses (`missing`) or strays from
+ *   (`stray`), or one taking `type` at `arg`;
+ * - `variantSubject`, `armField`, `armValue`, `madeField`: a variant's `op` of several subjects, an arm `handle`'s field
+ *   `field` of no arm of `variant`, a value of an arm without a term per field, or a made value's field `field` of
+ *   `type` given `got`, outside its subset;
+ * - `casesArms`, `casesTerm`: a cases whose arms are not its subject's handles in order (`handles`, or a subject of
+ *   type `subject`, no closed id), or one of literal branches alone;
+ * - `finiteByType`: Num.isFinite over `type`, finite by its type; `withinBounds`: Num.within's bounds not two finite
+ *   literals;
+ * - `arity`: `got` arguments for `fn`, which takes `expected`; `widthBucketArity`: widthBucket's, which takes 4;
+ * - `bareLiteral`, `literalArgument`: `fn` given a bare literal, where it takes terms or parameters;
+ * - `payloadPattern`: matches's pattern read from `relation`.`field` of `type`, no str.pattern payload;
+ * - `instantInput`: an instant stated as a caller's `what` (ir/instant.ts instantInputText).
+ */
+export type TermFault =
+	| { readonly kind: "wanted"; readonly want: TermWant; readonly got: string }
+	| { readonly kind: "epochDaysExact"; readonly got: string }
+	| { readonly kind: "missing"; readonly missing: TermMissing }
+	| { readonly kind: "translateLiteral"; readonly which: string; readonly got: string }
+	| { readonly kind: "translateMap"; readonly map: CharMapFault }
+	| { readonly kind: "unknownClosed"; readonly relation: string }
+	| { readonly kind: "payloadField"; readonly relation: string; readonly field: string }
+	| { readonly kind: "exactBesidePlain" }
+	| { readonly kind: "unlikeOperands"; readonly against: string; readonly term: string }
+	| { readonly kind: "retype"; readonly from: string; readonly to: string }
+	| { readonly kind: "leadingLiteral" }
+	| { readonly kind: "literalWithoutTerm" }
+	| { readonly kind: "exactDigits"; readonly fn: string }
+	| { readonly kind: "searchDocumentType"; readonly fn: string }
+	| { readonly kind: "searchConfiguration"; readonly configurations: ReadonlyArray<string> }
+	| { readonly kind: "emptySearchDocument" }
+	| { readonly kind: "searchWeight" }
+	| { readonly kind: "rosterSets"; readonly fn: string; readonly a: string; readonly b: string }
+	| { readonly kind: "keyTermCount" }
+	| {
+			readonly kind: "keyTerms"
+			readonly count: number
+			readonly relation: string
+			readonly read: "at" | "has" | "row"
+	  }
+	| { readonly kind: "undeclaredFunction"; readonly fn: string }
+	| { readonly kind: "functionReturns"; readonly fn: string; readonly returns: string }
+	| {
+			readonly kind: "functionArguments"
+			readonly fn: string
+			readonly declared: ReadonlyArray<string>
+			readonly missing: ReadonlyArray<string>
+			readonly stray: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "functionArgumentType"
+			readonly fn: string
+			readonly arg: string
+			readonly type: string
+	  }
+	| { readonly kind: "variantSubject"; readonly op: string }
+	| {
+			readonly kind: "armField"
+			readonly field: string
+			readonly handle: string
+			readonly variant: string
+	  }
+	| { readonly kind: "armValue"; readonly handle: string }
+	| {
+			readonly kind: "madeField"
+			readonly field: string
+			readonly type: string
+			readonly got: string
+	  }
+	| {
+			readonly kind: "casesArms"
+			readonly subject:
+				| { readonly kind: "handles"; readonly handles: ReadonlyArray<string> }
+				| { readonly kind: "noClosedId"; readonly type: string }
+	  }
+	| { readonly kind: "casesTerm" }
+	| { readonly kind: "finiteByType"; readonly type: string }
+	| { readonly kind: "withinBounds" }
+	| { readonly kind: "arity"; readonly expected: number; readonly fn: string; readonly got: number }
+	| { readonly kind: "widthBucketArity" }
+	| { readonly kind: "bareLiteral"; readonly fn: string }
+	| { readonly kind: "literalArgument"; readonly fn: string }
+	| {
+			readonly kind: "payloadPattern"
+			readonly relation: string
+			readonly field: string
+			readonly type: string
+	  }
+	| { readonly kind: "instantInput"; readonly what: "literal" | "value a query carries" }
+
+/** A term's malformation, as its refusal names it. */
+const termFaultText = (f: TermFault): string => {
+	switch (f.kind) {
+		case "wanted":
+			return `${termWantText(f.want)}, not ${f.got}`
+		case "epochDaysExact":
+			return `${termWantText({ kind: "epochDays" })}, not ${f.got}: cast an exact integer into one, Type.cast(n, int8)`
+		case "missing":
+			return termMissingText(f.missing)
+		case "translateLiteral":
+			return `a text literal as translate's ${f.which}, which states its map when the schema compiles, not a ${f.got}`
+		case "translateMap":
+			return charMapFaultText(f.map)
+		case "unknownClosed":
+			return `a closed relation named ${JSON.stringify(f.relation)}`
+		case "payloadField":
+			return `a payload field of ${f.relation} named ${JSON.stringify(f.field)}`
+		case "exactBesidePlain":
+			return "operands of one type: an exact value beside a plain value of its family; Type.cast the exact one into the plain one's type"
+		case "unlikeOperands":
+			return `operands of one type: ${f.against} never meets ${f.term} without Type.base`
+		case "retype":
+			return `a retype within one base carrier: ${f.from} is of another than ${f.to}`
+		case "leadingLiteral":
+			return "a term here: a literal takes the type of the term it meets and never stands first"
+		case "literalWithoutTerm":
+			return "a literal that meets no term: an integer, a bigint, a Numeric, a Money, a boolean or a string"
+		case "exactDigits":
+			return `numeric operands of ${f.fn}, whose exact result has the digits they bound`
+		case "searchDocumentType":
+			return `${f.fn}'s search document, whose type is the configuration it is parsed under, which its typing states`
+		case "searchConfiguration":
+			return `a text search configuration of pg_catalog's as textDocument's first argument: ${f.configurations.join(", ")}`
+		case "emptySearchDocument":
+			return "a search document of at least one part, each a weight label and a text term"
+		case "searchWeight":
+			return "a weight label of a search document's part: A, B, C or D"
+		case "rosterSets":
+			return `sets of one roster for ${f.fn}: ${f.a} never meets ${f.b}`
+		case "keyTermCount":
+			return "a term per key field, and no more"
+		case "keyTerms":
+			return `${f.count} key terms for ${f.relation}.${f.read}, one per key field${f.read === "row" ? " but the last" : ""}`
+		case "undeclaredFunction":
+			return `a declared function of the schema; ${f.fn} is none`
+		case "functionReturns":
+			return `a declared function that returns a value as a term; ${f.fn} returns ${f.returns}`
+		case "functionArguments":
+			return `the arguments of function ${f.fn}, ${f.declared.length === 0 ? "none" : f.declared.join(", ")}; ${[...f.missing.map((a) => `${a} is missing`), ...f.stray.map((a) => `${a} is none of them`)].join(", ")}`
+		case "functionArgumentType":
+			return `a function of value arguments as a term; ${f.fn} takes ${f.type} at ${f.arg}`
+		case "variantSubject":
+			return `a variant's ${f.op} of one subject`
+		case "armField":
+			return `the field ${f.field} of an arm ${f.handle} of variant ${f.variant}`
+		case "armValue":
+			return `a value of an arm ${f.handle} of a variant, one term for each of its fields`
+		case "madeField":
+			return `a made value's field ${f.field} of ${f.type}, a value within its subset: ${f.got} is not, and a value of the subset comes from a value of that subset`
+		case "casesArms":
+			return `a cases over a closed id, one arm for each handle it takes, in its roster's order${f.subject.kind === "noClosedId" ? `: ${f.subject.type} is no closed id` : `: ${f.subject.handles.join(", ")}`}`
+		case "casesTerm":
+			return "a term in some branch of a cases, which its type is read from"
+		case "finiteByType":
+			return `Num.isFinite over a term that may be NaN or infinite, not ${f.type}, which is finite by its type`
+		case "withinBounds":
+			return "Num.within's bounds: two finite literals"
+		case "arity":
+			return `${f.expected} argument(s) for ${f.fn}, not ${f.got}`
+		case "widthBucketArity":
+			return "4 argument(s) for widthBucket"
+		case "bareLiteral":
+			return `${f.fn} takes terms or parameters, never a bare literal`
+		case "literalArgument":
+			return `${f.fn} takes a term or a parameter, never a literal`
+		case "payloadPattern":
+			return `a str.pattern payload as matches's pattern, whose values the schema admits as patterns: ${f.relation}.${f.field} is ${f.type}`
+		case "instantInput":
+			return `a ${f.what} of a caller's type; an instant is the database's alone, stamped by the insert that adds its row or read from a stored one, never a value a caller states`
+	}
+}
+
+/**
+ * Why a term reads no closed relation where it stands (scalar/compute/typing.ts ClosedRelations `none`): a fold's
+ * combine, a builder's typing over its operands, or a domain predicate.
+ */
+export type NoClosedWhy = "foldCombine" | "builder" | "domainPredicate"
+
+/** Why a term reads no closed relation where it stands, as a refusal of C.at, C.row or C.has there states it. */
+const noClosedWhyText: { readonly [W in NoClosedWhy]: string } = {
+	foldCombine: "a fold's combine reads its planes and its step alone",
+	builder: "a builder types its term over its operands, which hold any closed read already typed",
+	domainPredicate: "a domain predicate reads no closed relation of the schema"
+}
+
+/**
+ * Why a term calls no declared function where it stands (scalar/compute/typing.ts DeclaredFunctions `none`): the host
+ * evaluates it, or a builder types it over its operands.
+ */
+export type NoFunctionsWhy = "host" | "builder"
+
+/** Why a term calls no declared function where it stands, as a refusal of Fn.call there states it. */
+const noFunctionsWhyText: { readonly [W in NoFunctionsWhy]: string } = {
+	host: "PostgreSQL alone evaluates a declared function, and the host evaluates a check, a domain predicate and a generated field",
+	builder: "a builder types its term over its operands, which hold any call already built"
+}
+
+/**
+ * A query's operation whose result PostgreSQL allocates, refused where the patterns of its operands do not bound it
+ * within `limit` bytes (TermGap `allocation`), `bound` what they bound it at: a concatenation, a replace, a translate,
+ * a lower, whose bound is its lowercase's, a regex read `what`, or a text search query's text read by `fn`, which
+ * PostgreSQL refuses past `strings` bytes.
+ */
+export type Allocation =
+	| { readonly kind: "concat" }
+	| { readonly kind: "replace" }
+	| { readonly kind: "translate" }
+	| { readonly kind: "lower" }
+	| { readonly kind: "regex"; readonly what: string }
+	| { readonly kind: "textQuery"; readonly fn: string; readonly strings: number }
+
+/** An allocation's refusal, past `limit` at `bound`, as its sentence names it. */
+const allocationText = (a: Allocation, limit: number, bound: ConcatBound): string => {
+	const at = (none: string, bounded: (bytes: number) => string): string =>
+		bound.kind === "unbounded" ? none : bounded(bound.bytes)
+	switch (a.kind) {
+		case "concat":
+			return `concat in a query over texts whose patterns bound the concatenation within ${limit} bytes: it allocates its result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${at("an operand's pattern bounds no length", (b) => `the operands' patterns bound it at ${b} bytes`)}, so bound them, compare a text with the concatenation, which a query decides over texts of any length, or concatenate in a domain predicate, row check, generated field or fold`
+		case "replace":
+			return `replace in a query over texts whose patterns bound its result within ${limit} bytes: it allocates its result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${at("the subject's or the replacement's pattern bounds no length", (b) => `the operands' patterns bound it at ${b} bytes`)}, so bound them, or replace in a domain predicate, row check or generated field`
+		case "translate":
+			return `translate in a query over a text whose pattern bounds it within ${limit} bytes: PostgreSQL's translate allocates four bytes for every byte of its operand and refuses past 1 GB, and a read never fails on a value; ${at("the operand's pattern bounds no length", (b) => `the operand's pattern bounds it at ${b} bytes`)}, so bound it, or translate in a domain predicate, row check or generated field`
+		case "lower":
+			return `lower in a query over a text whose pattern bounds its lowercase within ${limit} bytes: lower allocates its result, up to three halves of its operand's bytes, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${at("the operand's pattern bounds no length", (b) => `the operand's lowercase may take ${b} bytes`)}, so bound it, or lower in a domain predicate, row check or generated field`
+		case "regex":
+			return `${a.what} in a query over a text whose pattern bounds it within ${limit} bytes: PostgreSQL's regex engine widens its subject to four bytes for every byte and refuses past 1 GB, and a read never fails on a value; ${at("the subject's pattern bounds no length", (b) => `the subject's pattern bounds it at ${b} bytes`)}, so bound it, or read it in a domain predicate, row check or generated field`
+		case "textQuery":
+			return `${a.fn} in a query over a text whose pattern bounds it within ${limit} bytes: PostgreSQL refuses a query whose operands pass ${a.strings} bytes, and a read never fails on a value; ${at("the query's pattern bounds no length", (b) => `the query's pattern bounds it at ${b} bytes`)}, so bound it by its type or by Logic.when(Num.within(Text.octetLength(q), 0, ${limit}), ...)`
+	}
+}
+
+/**
+ * What a term's typing does not support (UnsupportedCapability `term`, scalar/compute/typing.ts and lower.ts), each
+ * with the facts its sentence names; a type is its label (typeLabel):
+ * - `closedRead`: `read` (C.at, C.row, C.has) where no closed relation is read, `why`; `functionCall`: a call of the
+ *   declared function `fn` where none is called, `why`;
+ * - `storedOnly`: an operation over `type`, which is stored only;
+ * - `widening`, `conversion`: no widening, or no conversion, of `from` into `to`;
+ * - `noOperation`: `fn` over `carriers`, which PostgreSQL has none of that grizzle admits; `sign`: sign over `type`;
+ * - `netContainment`: `spelling` over `got`, no inet or cidr; `wallMicros`: Time.wall over the instant `instant`;
+ * - `textSearch`: `fn` over `got`, no search document; `setAlgebra`: `fn` over `type`, no set; `singleton`: a singleton
+ *   of `type`, no closed id; `rosterSet`: `relation`.row whose last key field `field` of `type` is no closed id;
+ * - `volatileTerm`: the volatile function `fn` as a term;
+ * - `lacks`: `fn` over `type`, which lacks `capability`;
+ * - `castNone`, `castUnlike`, `castSubset`, `castBound`, `castLexical`: a cast from `from` to `to` that PostgreSQL has
+ *   none of, between unlike types, narrowing a subset, into a computed bound `to` that no value of `from` proves, or
+ *   from a text into `to`, which has no lexical form (`repeat` the most digits a side);
+ * - `cosine`: cosine distance over another than a vector;
+ * - `allocation`: a query's allocation past `limit` at `bound` (Allocation);
+ * - `emptyPattern`, `unseenPattern`: a matches pattern of no value, or of a part `what` that can be any text;
+ * - `ownPackage`: a predicate `kind` its own package lowers, in a check;
+ * - `textFunctionQuery`, `textDocumentQuery`: charLength or utf16Length, or textDocument, in a query;
+ * - `floatCheck`: `fn` over `type`, float or money arithmetic, in a check; `checkOperation`: `fn` in a check.
+ */
+export type TermGap =
+	| {
+			readonly kind: "closedRead"
+			readonly read: "C.at" | "C.row" | "C.has"
+			readonly why: NoClosedWhy
+	  }
+	| { readonly kind: "functionCall"; readonly fn: string; readonly why: NoFunctionsWhy }
+	| { readonly kind: "storedOnly"; readonly type: string }
+	| { readonly kind: "widening"; readonly from: string; readonly to: string }
+	| { readonly kind: "conversion"; readonly from: string; readonly to: string }
+	| { readonly kind: "noOperation"; readonly fn: string; readonly carriers: ReadonlyArray<string> }
+	| { readonly kind: "sign"; readonly type: string }
+	| { readonly kind: "netContainment"; readonly spelling: string; readonly got: string }
+	| { readonly kind: "wallMicros"; readonly instant: string }
+	| { readonly kind: "textSearch"; readonly fn: string; readonly got: string }
+	| { readonly kind: "setAlgebra"; readonly fn: string; readonly type: string }
+	| { readonly kind: "singleton"; readonly type: string }
+	| {
+			readonly kind: "rosterSet"
+			readonly relation: string
+			readonly field: string
+			readonly type: string
+	  }
+	| { readonly kind: "volatileTerm"; readonly fn: string }
+	| {
+			readonly kind: "lacks"
+			readonly capability: "equality" | "ordering"
+			readonly type: string
+			readonly fn: string
+	  }
+	| { readonly kind: "castNone"; readonly from: string; readonly to: string }
+	| { readonly kind: "castUnlike"; readonly from: string; readonly to: string }
+	| { readonly kind: "castSubset"; readonly from: string; readonly to: string }
+	| { readonly kind: "castBound"; readonly from: string; readonly to: string }
+	| { readonly kind: "castLexical"; readonly to: string; readonly repeat: number }
+	| { readonly kind: "cosine" }
+	| {
+			readonly kind: "allocation"
+			readonly allocation: Allocation
+			readonly limit: number
+			readonly bound: ConcatBound
+	  }
+	| { readonly kind: "emptyPattern" }
+	| { readonly kind: "unseenPattern"; readonly what: string }
+	| { readonly kind: "ownPackage"; readonly predicate: string }
+	| { readonly kind: "textFunctionQuery"; readonly fn: "charLength" | "utf16Length" }
+	| { readonly kind: "textDocumentQuery" }
+	| { readonly kind: "floatCheck"; readonly fn: string; readonly type: string }
+	| { readonly kind: "checkOperation"; readonly fn: string }
+
+/** What a term's typing does not support, as its refusal names it. */
+const termGapText = (g: TermGap): string => {
+	switch (g.kind) {
+		case "closedRead":
+			return `${g.read} here: ${noClosedWhyText[g.why]}`
+		case "functionCall":
+			return `a call of declared function ${g.fn}: ${noFunctionsWhyText[g.why]}`
+		case "storedOnly":
+			return `storage: ${g.type} is stored only, read whole as a head or a written value, so no scalar operation, rule, selection or filter reads it`
+		case "widening":
+			return `no widening of ${g.from} into ${g.to}`
+		case "conversion":
+			return `no conversion of ${g.from} into ${g.to}`
+		case "noOperation":
+			return `${g.fn}: PostgreSQL has no ${g.fn} over ${g.carriers.join(", ")} that grizzle admits`
+		case "sign":
+			return `sign: PostgreSQL has no sign over ${g.type}`
+		case "netContainment":
+			return `netContainment: ${g.spelling} reads an inet or a cidr on each side, not ${g.got}`
+		case "wallMicros":
+			return `Time.wall over an instant's microseconds: it reads milliseconds since the Unix epoch, Type.cast(Num.div(Type.base(${g.instant}), 1000n), int8)`
+		case "textSearch":
+			return `textSearch: ${g.fn} reads a search document, not ${g.got}`
+		case "setAlgebra":
+			return `setAlgebra: ${g.type} has no ${g.fn}; it is a set over a roster's`
+		case "singleton":
+			return `setAlgebra: ${g.type} has no singleton; it is a closed id's`
+		case "rosterSet":
+			return `a set over a roster: ${g.relation}'s last key field ${g.field} is ${g.type}, no closed id`
+		case "volatileTerm":
+			return `an immutable or stable function as a term, a function of its operands; ${g.fn} is volatile, which a match calls as a source`
+		case "lacks":
+			return `${g.capability}: ${g.type} has no ${g.fn}`
+		case "castNone":
+			return `cast: PostgreSQL has no cast from ${g.from} to ${g.to} that grizzle admits`
+		case "castUnlike":
+			return `cast: ${g.from} and ${g.to} are different types with no cast between them`
+		case "castSubset":
+			return `cast: into ${g.to}, a closed id of a subset ${g.from} is not within: no cast narrows a subset, and a value of the subset comes from a value of that subset`
+		case "castBound":
+			return `cast: into ${g.to}, a computed numeric's bound, which no conversion rounds into: its operand's bounds prove no value of ${g.from} within it; cast into numeric, or into numeric(p, s) under a guard that proves the value fits`
+		case "castLexical":
+			return `cast: ${g.to} has no lexical form a text parses into; the forms are an integer type's, an exact integer's, numeric(p, s) with 0 <= s <= p and at most ${g.repeat} digits on either side of its point, float8's, bool's and date's; Text.parseNumeric(x) reads any decimal text into numeric exactly`
+		case "cosine":
+			return "vectorDistance: cosine distance is defined only over a vector"
+		case "allocation":
+			return allocationText(g.allocation, g.limit, g.bound)
+		case "emptyPattern":
+			return "a pattern of at least one value: the closed relation it reads holds no row, so the match could never be stated"
+		case "unseenPattern":
+			return `a pattern whose every value is seen when the schema compiles: matches's pattern is a text literal, a closed relation's str.pattern payload (C.at) or a Logic.cond of them, each value admitted inside PostgreSQL's regex compile space; a ${g.what} can be any text, so no measure bounds it`
+		case "ownPackage":
+			return `${g.predicate}: lowered by its own package, not the scalar catalogue`
+		case "textFunctionQuery":
+			return `${g.fn} in a query: it exists only in domain predicates and row checks, because queries have no text functions`
+		case "textDocumentQuery":
+			return "textDocument in a query: a search document is a generated field's, which PostgreSQL parses where it writes its row, and a query matches and ranks the document the field stores"
+		case "floatCheck":
+			return `${g.fn} over ${g.type} in a domain predicate or row check: float arithmetic renders through a scalar subquery and money arithmetic through money's STABLE cast to numeric, and a CHECK holds neither`
+		case "checkOperation":
+			return `${g.fn} in a domain predicate or row check: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, abs, sign, arithmetic, Logic.cond, Logic.when, casts, charLength, octetLength, utf16Length, range endpoints, greatest and the set algebra`
+	}
+}
+
+/**
  * What a backfill draws anew on a relation that may hold rows (DraftRefusal `backfill`): the counts and ends of the
  * family `family` (`family`), the place `relation`.`field` (`place`), or the column `table`.`column` a containment
  * carries from `source`.`value` (`carried`).
@@ -2127,6 +2642,8 @@ export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
 			return draftRefusalText(c.migration)
 		case "lowering":
 			return loweringGapText(c.gap)
+		case "term":
+			return termGapText(c.gap)
 		case "unboundedResolve":
 			return `resolveReference in a query over texts whose patterns bound the target within ${c.limit} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${c.bound.kind === "unbounded" ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${c.bound.bytes} bytes`}, so bound them, or resolve in a domain predicate, row check or generated field`
 	}

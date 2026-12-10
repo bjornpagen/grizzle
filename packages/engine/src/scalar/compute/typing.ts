@@ -16,14 +16,19 @@ import {
 	canonicalTextOf,
 	catchRefusal,
 	Refusal,
-	refuse,
 	refuseWith,
 	sameContent,
 	unwrap
 } from "#compiler/core/canonical.ts"
-import type { UnsupportedCapability } from "#compiler/core/causes.ts"
+import type {
+	NoClosedWhy,
+	NoFunctionsWhy,
+	TermFault,
+	TermGap,
+	UnsupportedCapability
+} from "#compiler/core/causes.ts"
 import { clockReadingRange, wallRange } from "#compiler/core/clock.ts"
-import { CompileError, type ProseTag, maxAllocSize, ruleRefused } from "#compiler/core/errors.ts"
+import { CompileError, maxAllocSize, ruleRefused } from "#compiler/core/errors.ts"
 import type { FunctionDigest } from "#compiler/core/fingerprint.ts"
 import { int4Max, int8Max, int8Min } from "#compiler/core/integers.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
@@ -58,7 +63,7 @@ import {
 	type Volatility,
 	withArgs
 } from "#compiler/ir/expr.ts"
-import { instantInputText, isInstantType } from "#compiler/ir/instant.ts"
+import { isInstantType } from "#compiler/ir/instant.ts"
 import { matchFlags, type PatternValue } from "#compiler/ir/pattern.ts"
 import type {
 	Exact,
@@ -406,7 +411,7 @@ export type ClosedRelations =
 			readonly kind: "schema"
 			readonly heading: (relation: string) => ClosedHeading | undefined
 	  }
-	| { readonly kind: "none"; readonly why: string }
+	| { readonly kind: "none"; readonly why: NoClosedWhy }
 
 /**
  * A part of a Text.matches pattern, in the order the pattern states it: a literal, a closed relation's payload
@@ -490,8 +495,8 @@ const partsUnder = <R extends Refs>(
  */
 const refinedPair = (a: ScalarType, b: ScalarType): boolean => !meets(a, b) && sameCarrier(a, b)
 
-/** No closed relation, for the reason `why`: "a domain predicate reads no closed relation of the schema". */
-export const noClosedRelations = (why: string): ClosedRelations =>
+/** No closed relation, for the reason `why` (NoClosedWhy), which a refusal of C.at, C.row or C.has there states. */
+export const noClosedRelations = (why: NoClosedWhy): ClosedRelations =>
 	Object.freeze({ kind: "none", why })
 
 /** The site a term is compiled at, which judges what the term holds there and refuses what it cannot hold. */
@@ -636,7 +641,7 @@ export interface TypingEnv<R extends Refs> {
  */
 export type DeclaredFunctions =
 	| { readonly kind: "schema"; readonly of: (name: string) => CallableFunction | undefined }
-	| { readonly kind: "none"; readonly why: string }
+	| { readonly kind: "none"; readonly why: NoFunctionsWhy }
 
 /**
  * A declared function as a call reads it (schema/function-own.ts OwnedFunction): its name, its Description, which
@@ -897,13 +902,14 @@ export interface TermTyping<R extends Refs> {
 
 /**
  * Internal control flow: the first refusal deep inside a lowering is thrown as a Refusal and caught at the boundary
- * (catchRefusal, core/canonical.ts).
+ * (catchRefusal, core/canonical.ts). A malformed term is refused by its facts (TermFault).
  */
-export const stop = (
-	reason: Extract<ProseTag, "MalformedDescription" | "UnsupportedOperation">,
-	loc: SourceLoc,
-	capability: string
-): never => refuse(reason, loc, capability)
+export const stopTerm = (loc: SourceLoc, fault: TermFault): never =>
+	refuseWith({ _tag: "MalformedDescription", at: loc, what: { kind: "term", fault } })
+
+/** What a term's typing does not support, refused at `loc` as stopTerm refuses a malformed term (TermGap). */
+export const stopGap = (loc: SourceLoc, gap: TermGap): never =>
+	refuseWith({ _tag: "UnsupportedOperation", at: loc, capability: { kind: "term", gap } })
 
 /**
  * Where a bare literal stands opposite a term: compared with it (a comparison, an IN list, BETWEEN bounds, a
@@ -1345,7 +1351,8 @@ const argOf = <R extends Refs>(
 	i: number,
 	at: SourceLoc
 ): ExprDesc<Located, R> =>
-	desc.args[i] ?? stop("MalformedDescription", at, `argument ${i + 1} for ${desc.fn}`)
+	desc.args[i] ??
+	stopTerm(at, { kind: "missing", missing: { kind: "argument", index: i + 1, fn: desc.fn } })
 
 /** A part of a concatenation an equation decides (concatEquation), and where its description states it. */
 interface ConcatPart<R extends Refs> {
@@ -1481,11 +1488,7 @@ const mapText = <R extends Refs>(
 ): string =>
 	desc.kind === "literal" && desc.type === undefined && typeof desc.value === "string"
 		? desc.value
-		: stop(
-				"MalformedDescription",
-				at,
-				`a text literal as translate's ${which}, which states its map when the schema compiles, not a ${desc.kind}`
-			)
+		: stopTerm(at, { kind: "translateLiteral", which, got: desc.kind })
 
 /** Whether Num.within guards a value of `carrier`: a number's, the numeric family (scalar/compute/tables.ts). */
 export const withinGuards = (carrier: Carrier): boolean => {
@@ -1834,8 +1837,10 @@ export const sameNode = (a: TypedNode, b: TypedNode): boolean => {
  * operand in a scalar subquery, which a CHECK cannot hold; and of money arithmetic there, whose exact form reads money
  * through numeric, a STABLE cast, where a CHECK is immutable.
  */
-const floatArithmeticText = (fn: string, t: ScalarType): string =>
-	`${fn} over ${typeLabel(t)} in a domain predicate or row check: float arithmetic renders through a scalar subquery and money arithmetic through money's STABLE cast to numeric, and a CHECK holds neither`
+const floatCheck = (fn: string, t: ScalarType): UnsupportedCapability => ({
+	kind: "term",
+	gap: { kind: "floatCheck", fn, type: typeLabel(t) }
+})
 
 /**
  * The closed relation `relation` a read `read` applies, or its refusal: UnsupportedOperation where the expression
@@ -1848,12 +1853,9 @@ export const closedHeadingOf = (
 	at: SourceLoc
 ): ClosedHeading => {
 	if (closed.kind === "none") {
-		return stop("UnsupportedOperation", at, `${read} here: ${closed.why}`)
+		return stopGap(at, { kind: "closedRead", read, why: closed.why })
 	}
-	return (
-		closed.heading(relation) ??
-		stop("MalformedDescription", at, `a closed relation named ${JSON.stringify(relation)}`)
-	)
+	return closed.heading(relation) ?? stopTerm(at, { kind: "unknownClosed", relation })
 }
 
 /**
@@ -1940,7 +1942,10 @@ class Typing<R extends Refs> {
 	 * nothing more is proved; a value of any other carrier is no number here.
 	 */
 	boundsOf(x: Typed, at: SourceLoc): Bounds {
-		return x.bounds ?? stop("MalformedDescription", at, `a number, not ${typeLabel(x.nominal)}`)
+		return (
+			x.bounds ??
+			stopTerm(at, { kind: "wanted", want: { kind: "number" }, got: typeLabel(x.nominal) })
+		)
 	}
 
 	/**
@@ -1968,11 +1973,7 @@ class Typing<R extends Refs> {
 	 */
 	exactBeside(first: Typed, other: Typed, at: SourceLoc): void {
 		if (mixesExact(first.nominal, other.nominal)) {
-			stop(
-				"MalformedDescription",
-				at,
-				"operands of one type: an exact value beside a plain value of its family; Type.cast the exact one into the plain one's type"
-			)
+			stopTerm(at, { kind: "exactBesidePlain" })
 		}
 	}
 
@@ -2194,7 +2195,7 @@ class Typing<R extends Refs> {
 		const { op } = how
 		if (!op.partial) {
 			if (op.totality.kind === "ieee") {
-				this.refusedAt("check", at, { kind: "prose", sentence: floatArithmeticText("cast", to) })
+				this.refusedAt("check", at, floatCheck("cast", to))
 			}
 			const type = provedType(to, bounds)
 			return this.emitAt(
@@ -2313,7 +2314,7 @@ class Typing<R extends Refs> {
 	 */
 	literal(value: LiteralDesc, type: ScalarType, at: SourceLoc): Typed {
 		if (isInstantType(type)) {
-			return stop("MalformedDescription", at, instantInputText("literal"))
+			return stopTerm(at, { kind: "instantInput", what: "literal" })
 		}
 		const admitted = admitLiteral(value, type, { kind: "shape" }, "stored")
 		if (!admitted.ok) {
@@ -2354,11 +2355,7 @@ class Typing<R extends Refs> {
 	reference(desc: LeafDesc<R>, at: SourceLoc): Typed {
 		const leaf = this.leafRead(desc, at)
 		return storedOnly(leaf.nominal)
-			? stop(
-					"UnsupportedOperation",
-					at,
-					`storage: ${typeLabel(leaf.nominal)} is stored only, read whole as a head or a written value, so no scalar operation, rule, selection or filter reads it`
-				)
+			? stopGap(at, { kind: "storedOnly", type: typeLabel(leaf.nominal) })
 			: leaf
 	}
 
@@ -2378,11 +2375,7 @@ class Typing<R extends Refs> {
 	/** A term: anything but an untyped literal, which takes the type of the term it meets. */
 	term(desc: ExprDesc<Located, R>, at: SourceLoc): Typed {
 		if (desc.kind === "literal" && desc.type === undefined) {
-			return stop(
-				"MalformedDescription",
-				at,
-				"a term here: a literal takes the type of the term it meets and never stands first"
-			)
+			return stopTerm(at, { kind: "leadingLiteral" })
 		}
 		return this.lower(desc, at)
 	}
@@ -2410,11 +2403,11 @@ class Typing<R extends Refs> {
 		}
 		const term = this.lower(desc, at)
 		if (!meets(against, term.nominal)) {
-			return stop(
-				"MalformedDescription",
-				at,
-				`operands of one type: ${typeLabel(against)} never meets ${typeLabel(term.nominal)} without Type.base`
-			)
+			return stopTerm(at, {
+				kind: "unlikeOperands",
+				against: typeLabel(against),
+				term: typeLabel(term.nominal)
+			})
 		}
 		return term
 	}
@@ -2429,11 +2422,7 @@ class Typing<R extends Refs> {
 		const arg = this.term(desc.arg, childLoc(at, "retype"))
 		const to = unwrap(this.env.fieldType(desc.to, childLoc(at, "retype", "to")))
 		if (!sameCarrier(arg.nominal, to)) {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a retype within one base carrier: ${typeLabel(arg.nominal)} is of another than ${typeLabel(to)}`
-			)
+			return stopTerm(at, { kind: "retype", from: typeLabel(arg.nominal), to: typeLabel(to) })
 		}
 		return this.restate(arg, to, arg.actual, new Map([...arg.facts, ...factsOfType(to)]))
 	}
@@ -2448,11 +2437,11 @@ class Typing<R extends Refs> {
 		}
 		const term = this.lower(desc, at)
 		if (!meets(against, term.nominal) && !refinedPair(against, term.nominal)) {
-			return stop(
-				"MalformedDescription",
-				at,
-				`operands of one type: ${typeLabel(against)} never meets ${typeLabel(term.nominal)} without Type.base`
-			)
+			return stopTerm(at, {
+				kind: "unlikeOperands",
+				against: typeLabel(against),
+				term: typeLabel(term.nominal)
+			})
 		}
 		return term
 	}
@@ -2494,11 +2483,7 @@ class Typing<R extends Refs> {
 		}
 		const how = wideningOf(x.nominal, to)
 		if (how === undefined) {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`no widening of ${typeLabel(x.nominal)} into ${typeLabel(to)}`
-			)
+			return stopGap(at, { kind: "widening", from: typeLabel(x.nominal), to: typeLabel(to) })
 		}
 		return this.castNode(x, to, how, at)
 	}
@@ -2513,11 +2498,7 @@ class Typing<R extends Refs> {
 			carriers.map((t) => baseOf(t).carrier)
 		)
 		if (op === undefined) {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`${fn}: PostgreSQL has no ${fn} over ${carriers.map(typeLabel).join(", ")} that grizzle admits`
-			)
+			return stopGap(at, { kind: "noOperation", fn, carriers: carriers.map(typeLabel) })
 		}
 		return op
 	}
@@ -2526,11 +2507,7 @@ class Typing<R extends Refs> {
 	commonOp(fn: CommonTypeFn, type: ScalarType, at: SourceLoc): CommonTypeOp {
 		const op = commonTypeOf(fn, baseOf(type).carrier)
 		if (op === undefined) {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`${fn}: PostgreSQL has no ${fn} over ${typeLabel(type)} that grizzle admits`
-			)
+			return stopGap(at, { kind: "noOperation", fn, carriers: [typeLabel(type)] })
 		}
 		return op
 	}
@@ -2542,14 +2519,7 @@ class Typing<R extends Refs> {
 	 */
 	resultType(op: FixedOp, bounds: Bounds | undefined): ScalarType {
 		const digits = (): number =>
-			(
-				bounds ??
-				stop(
-					"MalformedDescription",
-					this.env.loc,
-					`numeric operands of ${op.fn}, whose exact result has the digits they bound`
-				)
-			).digits
+			(bounds ?? stopTerm(this.env.loc, { kind: "exactDigits", fn: op.fn })).digits
 		if (op.totality.kind === "exact") {
 			return exactType(op.totality.yields === "integer" ? "exactInteger" : "exactMoney", digits())
 		}
@@ -2561,11 +2531,7 @@ class Typing<R extends Refs> {
 				: r === "text"
 					? wildcardText
 					: r === "tsvector"
-						? stop(
-								"MalformedDescription",
-								this.env.loc,
-								`${op.fn}'s search document, whose type is the configuration it is parsed under, which its typing states`
-							)
+						? stopTerm(this.env.loc, { kind: "searchDocumentType", fn: op.fn })
 						: plainType(r)
 	}
 
@@ -2701,18 +2667,18 @@ class Typing<R extends Refs> {
 	/** The first operand of a text operation, `a`, refused where it is no text term. */
 	textSubject(fn: string, a: Typed, at: SourceLoc): void {
 		if (baseOf(a.actual).carrier !== "text") {
-			stop("MalformedDescription", at, `a text term for ${fn}, not ${typeLabel(a.nominal)}`)
+			stopTerm(at, { kind: "wanted", want: { kind: "text", fn }, got: typeLabel(a.nominal) })
 		}
 	}
 
 	/** An operand of a text operation, `b`, refused where it is no text. */
 	textValue(fn: string, b: Typed, at: SourceLoc): Typed {
 		if (baseOf(b.actual).carrier !== "text") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a text operand for ${fn}, not ${typeLabel(b.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "textOperand", fn },
+				got: typeLabel(b.nominal)
+			})
 		}
 		return b
 	}
@@ -2740,8 +2706,13 @@ class Typing<R extends Refs> {
 		const bytes = concatBytes([a, b])
 		if (bytes === undefined || bytes > byteaMaxLength) {
 			this.refusedAt("query", at, {
-				kind: "prose",
-				sentence: `concat in a query over texts whose patterns bound the concatenation within ${byteaMaxLength} bytes: it allocates its result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${bytes} bytes`}, so bound them, compare a text with the concatenation, which a query decides over texts of any length, or concatenate in a domain predicate, row check, generated field or fold`
+				kind: "term",
+				gap: {
+					kind: "allocation",
+					allocation: { kind: "concat" },
+					limit: byteaMaxLength,
+					bound: bytes === undefined ? { kind: "unbounded" } : { kind: "bounded", bytes }
+				}
 			})
 		}
 		return this.restate(node, this.textWithinBytes(bytes, at), node.actual, node.facts)
@@ -2855,8 +2826,13 @@ class Typing<R extends Refs> {
 					: xBytes + Math.floor(xBytes / fromBytes) * Math.max(0, toBytes - fromBytes)
 		if (bytes === undefined || bytes > byteaMaxLength) {
 			this.refusedAt("query", at, {
-				kind: "prose",
-				sentence: `replace in a query over texts whose patterns bound its result within ${byteaMaxLength} bytes: it allocates its result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "the subject's or the replacement's pattern bounds no length" : `the operands' patterns bound it at ${bytes} bytes`}, so bound them, or replace in a domain predicate, row check or generated field`
+				kind: "term",
+				gap: {
+					kind: "allocation",
+					allocation: { kind: "replace" },
+					limit: byteaMaxLength,
+					bound: bytes === undefined ? { kind: "unbounded" } : { kind: "bounded", bytes }
+				}
 			})
 		}
 		return this.restate(node, this.textWithinBytes(bytes, at), node.actual, node.facts)
@@ -2980,11 +2956,11 @@ class Typing<R extends Refs> {
 		const a = this.term(part.desc, part.at)
 		return baseOf(a.actual).carrier === "text"
 			? a
-			: stop(
-					"MalformedDescription",
-					part.concat,
-					`a text term for concat, not ${typeLabel(a.nominal)}`
-				)
+			: stopTerm(part.concat, {
+					kind: "wanted",
+					want: { kind: "text", fn: "concat" },
+					got: typeLabel(a.nominal)
+				})
 	}
 
 	/**
@@ -2999,11 +2975,11 @@ class Typing<R extends Refs> {
 		const b = this.operand(part.desc, first.nominal, "operand", part.at)
 		return baseOf(b.actual).carrier === "text"
 			? b
-			: stop(
-					"MalformedDescription",
-					part.concat,
-					`a text operand for concat, not ${typeLabel(b.nominal)}`
-				)
+			: stopTerm(part.concat, {
+					kind: "wanted",
+					want: { kind: "textOperand", fn: "concat" },
+					got: typeLabel(b.nominal)
+				})
 	}
 
 	/**
@@ -3098,23 +3074,28 @@ class Typing<R extends Refs> {
 	): Typed {
 		const x = this.term(subjectDesc, childLoc(at, 0))
 		if (baseOf(x.actual).carrier !== "text") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a text term for translate, not ${typeLabel(x.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "text", fn: "translate" },
+				got: typeLabel(x.nominal)
+			})
 		}
 		const from = mapText("from", fromDesc, childLoc(at, 1))
 		const to = mapText("to", toDesc, childLoc(at, 2))
 		const map = charMapOf(from, to)
 		if (!map.ok) {
-			return stop("MalformedDescription", at, map.error)
+			return stopTerm(at, { kind: "translateMap", map: map.error })
 		}
 		const bytes = textBytes(x)
 		if (bytes === undefined || bytes > translateMaxBytes) {
 			this.refusedAt("query", at, {
-				kind: "prose",
-				sentence: `translate in a query over a text whose pattern bounds it within ${translateMaxBytes} bytes: PostgreSQL's translate allocates four bytes for every byte of its operand and refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "the operand's pattern bounds no length" : `the operand's pattern bounds it at ${bytes} bytes`}, so bound it, or translate in a domain predicate, row check or generated field`
+				kind: "term",
+				gap: {
+					kind: "allocation",
+					allocation: { kind: "translate" },
+					limit: translateMaxBytes,
+					bound: bytes === undefined ? { kind: "unbounded" } : { kind: "bounded", bytes }
+				}
 			})
 		}
 		const f = this.literal(from, wildcardText, childLoc(at, 1))
@@ -3133,11 +3114,11 @@ class Typing<R extends Refs> {
 	lowerAscii(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
 		const x = this.term(subjectDesc, childLoc(at, 0))
 		if (baseOf(x.actual).carrier !== "text") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a text term for lowerAscii, not ${typeLabel(x.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "text", fn: "lowerAscii" },
+				got: typeLabel(x.nominal)
+			})
 		}
 		const op = this.overload("lowerAscii", [x.actual], at)
 		const node = this.native(op, [x], wildcardText, undefined, at, spelling.lowerAscii)
@@ -3155,14 +3136,23 @@ class Typing<R extends Refs> {
 	lowercase(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
 		const x = this.term(subjectDesc, childLoc(at, 0))
 		if (baseOf(x.actual).carrier !== "text") {
-			return stop("MalformedDescription", at, `a text term for lower, not ${typeLabel(x.nominal)}`)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "text", fn: "lower" },
+				got: typeLabel(x.nominal)
+			})
 		}
 		const bytes = textBytes(x)
 		const most = bytes === undefined ? undefined : Math.floor((bytes * 3) / 2)
 		if (most === undefined || most > byteaMaxLength) {
 			this.refusedAt("query", at, {
-				kind: "prose",
-				sentence: `lower in a query over a text whose pattern bounds its lowercase within ${byteaMaxLength} bytes: lower allocates its result, up to three halves of its operand's bytes, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${most === undefined ? "the operand's pattern bounds no length" : `the operand's lowercase may take ${most} bytes`}, so bound it, or lower in a domain predicate, row check or generated field`
+				kind: "term",
+				gap: {
+					kind: "allocation",
+					allocation: { kind: "lower" },
+					limit: byteaMaxLength,
+					bound: most === undefined ? { kind: "unbounded" } : { kind: "bounded", bytes: most }
+				}
 			})
 		}
 		const op = this.overload("lowercase", [x.actual], at)
@@ -3177,11 +3167,11 @@ class Typing<R extends Refs> {
 	isXsdPattern(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
 		const x = this.term(subjectDesc, childLoc(at, 0))
 		if (baseOf(x.actual).carrier !== "text") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a text term for isXsdPattern, not ${typeLabel(x.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "text", fn: "isXsdPattern" },
+				got: typeLabel(x.nominal)
+			})
 		}
 		const op = this.overload("isXsdPattern", [x.actual], at)
 		return this.native(op, [x], plainType("bool"), undefined, at, spelling.isXsdPattern)
@@ -3244,11 +3234,11 @@ class Typing<R extends Refs> {
 	collapse(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
 		const x = this.term(subjectDesc, childLoc(at, 0))
 		if (baseOf(x.actual).carrier !== "text") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a text term for collapse, not ${typeLabel(x.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "text", fn: "collapse" },
+				got: typeLabel(x.nominal)
+			})
 		}
 		const text = textOf(x.nominal)
 		const op = this.overload("collapse", [x.actual], at)
@@ -3316,17 +3306,16 @@ class Typing<R extends Refs> {
 	 */
 	utf16Length(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
 		this.refusedAt("query", at, {
-			kind: "prose",
-			sentence:
-				"utf16Length in a query: it exists only in domain predicates and row checks, because queries have no text functions"
+			kind: "term",
+			gap: { kind: "textFunctionQuery", fn: "utf16Length" }
 		})
 		const x = this.term(subjectDesc, childLoc(at, 0))
 		if (baseOf(x.actual).carrier !== "text") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a text term for utf16Length, not ${typeLabel(x.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "text", fn: "utf16Length" },
+				got: typeLabel(x.nominal)
+			})
 		}
 		const op = this.overload("utf16Length", [x.actual], at)
 		const bounds = ofRange(0n, BigInt(maxAllocSize), String(maxAllocSize).length)
@@ -3374,11 +3363,11 @@ class Typing<R extends Refs> {
 		const x = this.term(subjectDesc, at)
 		const carrier = baseOf(x.actual).carrier
 		if (carrier !== "float4" && carrier !== "float8") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a float4 or float8 term for floatBits, not ${typeLabel(x.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "floatBits" },
+				got: typeLabel(x.nominal)
+			})
 		}
 		const type = plainType("int8")
 		return this.native(
@@ -3412,11 +3401,11 @@ class Typing<R extends Refs> {
 				: this.lower(bDesc, childLoc(at, 1))
 		for (const operand of [a, b]) {
 			if (!capsOf(operand.actual).includes("netContainment")) {
-				return stop(
-					"UnsupportedOperation",
-					at,
-					`netContainment: ${spelling[fn]} reads an inet or a cidr on each side, not ${typeLabel(operand.nominal)}`
-				)
+				return stopGap(at, {
+					kind: "netContainment",
+					spelling: spelling[fn],
+					got: typeLabel(operand.nominal)
+				})
 			}
 		}
 		const op = this.overload(fn, [a.actual, b.actual], at)
@@ -3434,11 +3423,7 @@ class Typing<R extends Refs> {
 		const x = this.whole(subjectDesc, childLoc(at, 0))
 		const carrier = baseOf(x.actual).carrier
 		if (carrier !== "bytes" && carrier !== "text") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a bytea or text term for sha256, not ${typeLabel(x.nominal)}`
-			)
+			return stopTerm(at, { kind: "wanted", want: { kind: "sha256" }, got: typeLabel(x.nominal) })
 		}
 		const op = this.overload("sha256", [x.actual], at)
 		return this.native(op, [x], plainType("sha256"), undefined, at, spelling.sha256)
@@ -3457,27 +3442,23 @@ class Typing<R extends Refs> {
 	wall(instantDesc: ExprDesc<Located, R>, zoneDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
 		const instant = this.term(instantDesc, childLoc(at, 0))
 		if (isInstantType(instant.nominal)) {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`Time.wall over an instant's microseconds: it reads milliseconds since the Unix epoch, Type.cast(Num.div(Type.base(${nodeText(instant.node)}), 1000n), int8)`
-			)
+			return stopGap(at, { kind: "wallMicros", instant: nodeText(instant.node) })
 		}
 		if (baseOf(instant.actual).carrier !== "int8") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`an int8 term of milliseconds since the Unix epoch for Time.wall, not ${typeLabel(instant.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "wallMillis" },
+				got: typeLabel(instant.nominal)
+			})
 		}
 		const zone = this.term(zoneDesc, childLoc(at, 1))
 		const roster = rosterOf(zone.actual)
 		if (baseOf(zone.actual).carrier !== "code" || roster?.order !== "zones") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a closed id of a zone roster, closed.zones(name, zones), for Time.wall's zone, not ${typeLabel(zone.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "wallZone" },
+				got: typeLabel(zone.nominal)
+			})
 		}
 		const op = this.overload("wall", [instant.actual, zone.actual], at)
 		const type = plainType("int8")
@@ -3500,11 +3481,7 @@ class Typing<R extends Refs> {
 	epochDay(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
 		const x = this.term(subjectDesc, childLoc(at, 0))
 		if (baseOf(x.actual).carrier !== "date") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a date term for Time.epochDay, not ${typeLabel(x.nominal)}`
-			)
+			return stopTerm(at, { kind: "wanted", want: { kind: "epochDay" }, got: typeLabel(x.nominal) })
 		}
 		const op = this.overload("epochDay", [x.actual], at)
 		const digits = String(
@@ -3530,11 +3507,9 @@ class Typing<R extends Refs> {
 		const n = this.term(daysDesc, childLoc(at, 0))
 		const carrier = baseOf(n.actual).carrier
 		if (carrier !== "int4" && carrier !== "int8") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`an int4 or int8 term of days after 1970-01-01 for Time.dateOfEpochDay, not ${typeLabel(n.nominal)}${carrier === "exactInteger" ? ": cast an exact integer into one, Type.cast(n, int8)" : ""}`
-			)
+			return carrier === "exactInteger"
+				? stopTerm(at, { kind: "epochDaysExact", got: typeLabel(n.nominal) })
+				: stopTerm(at, { kind: "wanted", want: { kind: "epochDays" }, got: typeLabel(n.nominal) })
 		}
 		const op = this.overload("dateOfEpochDay", [n.actual], at)
 		return this.native(op, [n], plainType("date"), undefined, at, spelling.dateOfEpochDay)
@@ -3550,28 +3525,19 @@ class Typing<R extends Refs> {
 	 * only through a match, which a check refuses.
 	 */
 	textDocument(args: ReadonlyArray<ExprDesc<Located, R>>, at: SourceLoc): Typed {
-		this.refusedAt("query", at, {
-			kind: "prose",
-			sentence:
-				"textDocument in a query: a search document is a generated field's, which PostgreSQL parses where it writes its row, and a query matches and ranks the document the field stores"
-		})
+		this.refusedAt("query", at, { kind: "term", gap: { kind: "textDocumentQuery" } })
 		const [configurationDesc, ...parts] = args
 		const configuration =
 			configurationDesc?.kind === "literal" &&
 			configurationDesc.type === undefined &&
 			isTextSearchConfiguration(configurationDesc.value)
 				? configurationDesc.value
-				: stop(
-						"MalformedDescription",
-						childLoc(at, 0),
-						`a text search configuration of pg_catalog's as textDocument's first argument: ${textSearchConfigurations.join(", ")}`
-					)
+				: stopTerm(childLoc(at, 0), {
+						kind: "searchConfiguration",
+						configurations: textSearchConfigurations
+					})
 		if (parts.length === 0 || parts.length % 2 !== 0) {
-			return stop(
-				"MalformedDescription",
-				at,
-				"a search document of at least one part, each a weight label and a text term"
-			)
+			return stopTerm(at, { kind: "emptySearchDocument" })
 		}
 		const type = searchType(configuration)
 		const part = (i: number): Typed => {
@@ -3584,21 +3550,17 @@ class Typing<R extends Refs> {
 				weightDesc.type === undefined &&
 				isTextSearchWeight(weightDesc.value)
 					? this.literal(weightDesc.value, wildcardText, weightAt)
-					: stop(
-							"MalformedDescription",
-							weightAt,
-							"a weight label of a search document's part: A, B, C or D"
-						)
+					: stopTerm(weightAt, { kind: "searchWeight" })
 			const text = this.term(
-				textDesc ?? stop("MalformedDescription", textAt, "a text term of a search document's part"),
+				textDesc ?? stopTerm(textAt, { kind: "missing", missing: { kind: "searchPartText" } }),
 				textAt
 			)
 			if (baseOf(text.actual).carrier !== "text") {
-				return stop(
-					"MalformedDescription",
-					textAt,
-					`a text term of a search document's part, not ${typeLabel(text.nominal)}`
-				)
+				return stopTerm(textAt, {
+					kind: "wanted",
+					want: { kind: "searchPart" },
+					got: typeLabel(text.nominal)
+				})
 			}
 			const op = this.overload("searchPart", [text.actual, weight.actual], at)
 			return this.native(op, [text, weight], type, undefined, at, "searchDocument")
@@ -3634,11 +3596,7 @@ class Typing<R extends Refs> {
 	): Typed {
 		const document = this.term(documentDesc, childLoc(at, 0))
 		if (baseOf(document.actual).carrier !== "tsvector") {
-			return stop(
-				"UnsupportedOperation",
-				childLoc(at, 0),
-				`textSearch: ${fn} reads a search document, not ${typeLabel(document.nominal)}`
-			)
+			return stopGap(childLoc(at, 0), { kind: "textSearch", fn, got: typeLabel(document.nominal) })
 		}
 		const queryAt = childLoc(at, 1)
 		const query =
@@ -3646,17 +3604,22 @@ class Typing<R extends Refs> {
 				? this.literal(queryDesc.value, wildcardText, queryAt)
 				: this.term(queryDesc, queryAt)
 		if (baseOf(query.actual).carrier !== "text") {
-			return stop(
-				"MalformedDescription",
-				queryAt,
-				`a query's text for ${fn}, not ${typeLabel(query.nominal)}`
-			)
+			return stopTerm(queryAt, {
+				kind: "wanted",
+				want: { kind: "query", fn },
+				got: typeLabel(query.nominal)
+			})
 		}
 		const bytes = textBytes(query)
 		if (bytes === undefined || bytes > textQueryMaxBytes) {
 			this.refusedAt("query", queryAt, {
-				kind: "prose",
-				sentence: `${fn} in a query over a text whose pattern bounds it within ${textQueryMaxBytes} bytes: PostgreSQL refuses a query whose operands pass ${textSearchStringMaxBytes} bytes, and a read never fails on a value; ${bytes === undefined ? "the query's pattern bounds no length" : `the query's pattern bounds it at ${bytes} bytes`}, so bound it by its type or by Logic.when(Num.within(Text.octetLength(q), 0, ${textQueryMaxBytes}), ...)`
+				kind: "term",
+				gap: {
+					kind: "allocation",
+					allocation: { kind: "textQuery", fn, strings: textSearchStringMaxBytes },
+					limit: textQueryMaxBytes,
+					bound: bytes === undefined ? { kind: "unbounded" } : { kind: "bounded", bytes }
+				}
 			})
 		}
 		const op = this.overload(fn, [document.actual, query.actual], at)
@@ -3684,11 +3647,7 @@ class Typing<R extends Refs> {
 	): { readonly set: Typed; readonly roster: { readonly handles: ReadonlyArray<string> } } {
 		const base = baseOf(x.nominal)
 		if (base.carrier !== "bits") {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`setAlgebra: ${typeLabel(x.nominal)} has no ${fn}; it is a set over a roster's`
-			)
+			return stopGap(at, { kind: "setAlgebra", fn, type: typeLabel(x.nominal) })
 		}
 		return { set: x, roster: base.roster }
 	}
@@ -3701,11 +3660,7 @@ class Typing<R extends Refs> {
 	singleton(id: Typed, at: SourceLoc): Typed {
 		const base = baseOf(id.nominal)
 		if (base.carrier !== "code") {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`setAlgebra: ${typeLabel(id.nominal)} has no singleton; it is a closed id's`
-			)
+			return stopGap(at, { kind: "singleton", type: typeLabel(id.nominal) })
 		}
 		const type: ScalarType = Object.freeze({
 			carrier: "bits",
@@ -3739,11 +3694,12 @@ class Typing<R extends Refs> {
 		}
 		const b = this.set(fn, this.term(second, childLoc(at, 1)), at).set
 		if (!meets(a.nominal, b.nominal)) {
-			return stop(
-				"MalformedDescription",
-				at,
-				`sets of one roster for ${fn}: ${typeLabel(a.nominal)} never meets ${typeLabel(b.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "rosterSets",
+				fn,
+				a: typeLabel(a.nominal),
+				b: typeLabel(b.nominal)
+			})
 		}
 		return [a, b]
 	}
@@ -3769,18 +3725,18 @@ class Typing<R extends Refs> {
 		const field = key[i]
 		const here = childLoc(at, i)
 		if (field === undefined) {
-			return stop("MalformedDescription", here, "a term per key field, and no more")
+			return stopTerm(here, { kind: "keyTermCount" })
 		}
 		if (d.kind === "literal" && d.type === undefined) {
 			return this.literal(d.value, field.type, here)
 		}
 		const term = this.lower(d, here)
 		if (!meets(field.type, term.nominal)) {
-			return stop(
-				"MalformedDescription",
-				here,
-				`a term of key field ${field.name}'s type ${typeLabel(field.type)}, not ${typeLabel(term.nominal)}`
-			)
+			return stopTerm(here, {
+				kind: "wanted",
+				want: { kind: "keyField", field: field.name, type: typeLabel(field.type) },
+				got: typeLabel(term.nominal)
+			})
 		}
 		return this.convert(term, field.type, here)
 	}
@@ -3797,11 +3753,12 @@ class Typing<R extends Refs> {
 		at: SourceLoc
 	): NonEmptyReadonlyArray<TypedNode> {
 		if (args.length !== heading.key.length) {
-			return stop(
-				"MalformedDescription",
-				at,
-				`${heading.key.length} key terms for ${relation}.${read === "C.at" ? "at" : "has"}, one per key field`
-			)
+			return stopTerm(at, {
+				kind: "keyTerms",
+				count: heading.key.length,
+				relation,
+				read: read === "C.at" ? "at" : "has"
+			})
 		}
 		return mapNonEmpty(args, (d, i) => this.keyTerm(d, i, heading.key, at).node)
 	}
@@ -3820,11 +3777,7 @@ class Typing<R extends Refs> {
 		const heading = this.closedHeading("C.at", desc.relation, here)
 		const payload = heading.payload.find((f) => f.name === desc.field)
 		if (payload === undefined) {
-			return stop(
-				"MalformedDescription",
-				here,
-				`a payload field of ${desc.relation} named ${JSON.stringify(desc.field)}`
-			)
+			return stopTerm(here, { kind: "payloadField", relation: desc.relation, field: desc.field })
 		}
 		const key = this.fullKey("C.at", desc.relation, desc.args, heading, here)
 		if (!this.heldKey(desc.relation, key, heading)) {
@@ -3911,54 +3864,39 @@ class Typing<R extends Refs> {
 		const here = childLoc(at, "call")
 		const functions = this.env.functions
 		if (functions.kind === "none") {
-			return stop(
-				"UnsupportedOperation",
-				here,
-				`a call of declared function ${desc.function}: ${functions.why}`
-			)
+			return stopGap(here, { kind: "functionCall", fn: desc.function, why: functions.why })
 		}
 		const fn = functions.of(desc.function)
 		if (fn === undefined) {
-			return stop(
-				"MalformedDescription",
-				here,
-				`a declared function of the schema; ${desc.function} is none`
-			)
+			return stopTerm(here, { kind: "undeclaredFunction", fn: desc.function })
 		}
 		const returns = fn.desc.returns
 		if (returns.kind !== "value") {
-			return stop(
-				"MalformedDescription",
-				here,
-				`a declared function that returns a value as a term; ${fn.name} returns ${functionTypeLabel(returns)}`
-			)
+			return stopTerm(here, {
+				kind: "functionReturns",
+				fn: fn.name,
+				returns: functionTypeLabel(returns)
+			})
 		}
 		if (fn.desc.volatility === "volatile") {
-			return stop(
-				"UnsupportedOperation",
-				here,
-				`an immutable or stable function as a term, a function of its operands; ${fn.name} is volatile, which a match calls as a source`
-			)
+			return stopGap(here, { kind: "volatileTerm", fn: fn.name })
 		}
 		const named = Object.keys(desc.args)
 		const declared = fn.desc.args.map((a) => a.name)
 		const stray = named.filter((a) => !declared.includes(a))
 		const missing = declared.filter((a) => !named.includes(a))
 		if (stray.length > 0 || missing.length > 0) {
-			return stop(
-				"MalformedDescription",
-				here,
-				`the arguments of function ${fn.name}, ${declared.length === 0 ? "none" : declared.join(", ")}; ${[...missing.map((a) => `${a} is missing`), ...stray.map((a) => `${a} is none of them`)].join(", ")}`
-			)
+			return stopTerm(here, { kind: "functionArguments", fn: fn.name, declared, missing, stray })
 		}
 		const args = fn.desc.args.map((a) => {
 			const where = childLoc(here, a.name)
 			if (a.type.kind !== "value") {
-				return stop(
-					"MalformedDescription",
-					where,
-					`a function of value arguments as a term; ${fn.name} takes ${functionTypeLabel(a.type)} at ${a.name}`
-				)
+				return stopTerm(where, {
+					kind: "functionArgumentType",
+					fn: fn.name,
+					arg: a.name,
+					type: functionTypeLabel(a.type)
+				})
 			}
 			const type = unwrap(this.env.fieldType(a.type.type, where))
 			const term = defined(desc.args[a.name], "an argument the call names, checked above")
@@ -3983,11 +3921,11 @@ class Typing<R extends Refs> {
 		}
 		const term = this.lower(d, at)
 		if (!meets(type, term.nominal)) {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a term of argument ${arg}'s type ${typeLabel(type)}, not ${typeLabel(term.nominal)}`
-			)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "argument", arg, type: typeLabel(type) },
+				got: typeLabel(term.nominal)
+			})
 		}
 		return this.convert(term, type, at)
 	}
@@ -4024,19 +3962,21 @@ class Typing<R extends Refs> {
 		const heading = this.closedHeading("C.row", desc.relation, here)
 		const open = heading.key[desc.args.length]
 		if (desc.args.length !== heading.key.length - 1 || open === undefined) {
-			return stop(
-				"MalformedDescription",
-				here,
-				`${heading.key.length - 1} key terms for ${desc.relation}.row, one per key field but the last`
-			)
+			return stopTerm(here, {
+				kind: "keyTerms",
+				count: heading.key.length - 1,
+				relation: desc.relation,
+				read: "row"
+			})
 		}
 		const roster = rosterOf(baseOf(open.type))
 		if (roster === undefined || baseOf(open.type).carrier !== "code") {
-			return stop(
-				"UnsupportedOperation",
-				here,
-				`a set over a roster: ${desc.relation}'s last key field ${open.name} is ${typeLabel(open.type)}, no closed id`
-			)
+			return stopGap(here, {
+				kind: "rosterSet",
+				relation: desc.relation,
+				field: open.name,
+				type: typeLabel(open.type)
+			})
 		}
 		const args = desc.args.map((d, i) => this.keyTerm(d, i, heading.key, here))
 		const type: ScalarType = Object.freeze({
@@ -4065,7 +4005,11 @@ class Typing<R extends Refs> {
 	predicate(desc: ExprDesc<Located, R>, at: SourceLoc): Typed {
 		const p = this.term(desc, at)
 		if (baseOf(p.actual).carrier !== "bool") {
-			return stop("MalformedDescription", at, `a predicate, not ${typeLabel(p.nominal)}`)
+			return stopTerm(at, {
+				kind: "wanted",
+				want: { kind: "predicate" },
+				got: typeLabel(p.nominal)
+			})
 		}
 		return p
 	}
@@ -4088,11 +4032,7 @@ class Typing<R extends Refs> {
 				case "text":
 					return wildcardText
 				case undefined:
-					return stop(
-						"MalformedDescription",
-						at,
-						"a literal that meets no term: an integer, a bigint, a Numeric, a Money, a boolean or a string"
-					)
+					return stopTerm(at, { kind: "literalWithoutTerm" })
 			}
 		})()
 		return this.literal(value, type, at)
@@ -4114,15 +4054,11 @@ class Typing<R extends Refs> {
 				: operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at))
 		const [first] = args
 		if (first === undefined) {
-			return stop("MalformedDescription", at, `an operand for ${fn}`)
+			return stopTerm(at, { kind: "missing", missing: { kind: "operand", fn } })
 		}
 		const capability = fn === "eq" || fn === "ne" || fn === "in" ? "equality" : "ordering"
 		if (!capsOf(first.actual).includes(capability)) {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`${capability}: ${typeLabel(first.nominal)} has no ${fn}`
-			)
+			return stopGap(at, { kind: "lacks", capability, type: typeLabel(first.nominal), fn })
 		}
 		const op = this.overload(fn, fn === "in" ? [first.actual] : args.map((a) => a.actual), at)
 		return this.native(op, args, plainType("bool"), undefined, at, fn)
@@ -4142,17 +4078,17 @@ class Typing<R extends Refs> {
 		const subjectOf = (): { readonly typed: Typed; readonly variant: VariantInfo } => {
 			const [arg, ...extra] = desc.args
 			if (arg === undefined || extra.length > 0) {
-				return stop("MalformedDescription", at, `a variant's ${op.kind} of one subject`)
+				return stopTerm(at, { kind: "variantSubject", op: op.kind })
 			}
 			const typed = this.term(arg, childLoc(at, op.kind))
 			const base = baseOf(typed.nominal)
 			return base.carrier === "variant"
 				? { typed, variant: base.variant }
-				: stop(
-						"MalformedDescription",
-						at,
-						`a variant's ${op.kind} of a variant's value, not ${typeLabel(typed.nominal)}`
-					)
+				: stopTerm(at, {
+						kind: "wanted",
+						want: { kind: "variantValue", op: op.kind },
+						got: typeLabel(typed.nominal)
+					})
 		}
 		switch (op.kind) {
 			case "tag": {
@@ -4197,11 +4133,12 @@ class Typing<R extends Refs> {
 				const { typed, variant } = subjectOf()
 				const field = armAt(variant, op.handle)?.fields.find((f) => f.name === op.field)
 				if (field === undefined) {
-					return stop(
-						"MalformedDescription",
-						at,
-						`the field ${op.field} of an arm ${op.handle} of variant ${variant.name}`
-					)
+					return stopTerm(at, {
+						kind: "armField",
+						field: op.field,
+						handle: op.handle,
+						variant: variant.name
+					})
 				}
 				return this.emitAt(
 					{
@@ -4224,11 +4161,7 @@ class Typing<R extends Refs> {
 				const base = baseOf(type)
 				const arm = base.carrier === "variant" ? armAt(base.variant, op.handle) : undefined
 				if (arm === undefined || arm.fields.length !== desc.args.length) {
-					return stop(
-						"MalformedDescription",
-						at,
-						`a value of an arm ${op.handle} of a variant, one term for each of its fields`
-					)
+					return stopTerm(at, { kind: "armValue", handle: op.handle })
 				}
 				const args = arm.fields.map((f, i) => {
 					const arg = defined(desc.args[i], `the field ${f.name} of a made value`)
@@ -4238,11 +4171,12 @@ class Typing<R extends Refs> {
 					}
 					const term = this.term(arg, fieldAt)
 					if (!subsetWithin(f.type, term.nominal)) {
-						return stop(
-							"MalformedDescription",
-							fieldAt,
-							`a made value's field ${f.name} of ${typeLabel(f.type)}, a value within its subset: ${typeLabel(term.nominal)} is not, and a value of the subset comes from a value of that subset`
-						)
+						return stopTerm(fieldAt, {
+							kind: "madeField",
+							field: f.name,
+							type: typeLabel(f.type),
+							got: typeLabel(term.nominal)
+						})
 					}
 					return this.convert(term, f.type, fieldAt).node
 				})
@@ -4291,20 +4225,18 @@ class Typing<R extends Refs> {
 		const handles = closedHandles(subject.nominal)
 		const stated = mapNonEmpty(desc.arms, (arm) => arm.handle)
 		if (handles === undefined || !sameOrder(handles, stated)) {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a cases over a closed id, one arm for each handle it takes, in its roster's order${handles === undefined ? `: ${typeLabel(subject.nominal)} is no closed id` : `: ${handles.join(", ")}`}`
-			)
+			return stopTerm(at, {
+				kind: "casesArms",
+				subject:
+					handles === undefined
+						? { kind: "noClosedId", type: typeLabel(subject.nominal) }
+						: { kind: "handles", handles }
+			})
 		}
 		const armLoc = (handle: string): SourceLoc => childLoc(at, "cases", handle)
 		const anchorArm = desc.arms.find((arm) => !isBareLiteral(arm.branch))
 		if (anchorArm === undefined) {
-			return stop(
-				"MalformedDescription",
-				at,
-				"a term in some branch of a cases, which its type is read from"
-			)
+			return stopTerm(at, { kind: "casesTerm" })
 		}
 		const anchor = this.term(anchorArm.branch, armLoc(anchorArm.handle))
 		const branches = mapNonEmpty(desc.arms, (arm): Typed => {
@@ -4403,11 +4335,7 @@ class Typing<R extends Refs> {
 		if (from.carrier !== to.carrier) {
 			const op = castOf(from.carrier, to.carrier)
 			if (op === undefined) {
-				return stop(
-					"UnsupportedOperation",
-					at,
-					`no conversion of ${typeLabel(from)} into ${typeLabel(to)}`
-				)
+				return stopGap(at, { kind: "conversion", from: typeLabel(from), to: typeLabel(to) })
 			}
 			return this.castNode(b, type, { kind: "registered", op }, at)
 		}
@@ -4596,7 +4524,7 @@ class Typing<R extends Refs> {
 			case "finite": {
 				const tests = constantGuardTests(guard.kind, v)
 				if (!tests.ok) {
-					return stop("MalformedDescription", at, tests.error)
+					return stopTerm(at, tests.error)
 				}
 				const [first, ...rest] = mapNonEmpty(tests.value, ([op, constant]) =>
 					this.comparison(op, [subject, compareTo(constant)], at)
@@ -4617,18 +4545,18 @@ class Typing<R extends Refs> {
 			}
 			case "within": {
 				if (!withinGuards(v.carrier)) {
-					return stop(
-						"MalformedDescription",
-						at,
-						`Num.within over a number, not ${typeLabel(subject.nominal)}`
-					)
+					return stopTerm(at, {
+						kind: "wanted",
+						want: { kind: "within" },
+						got: typeLabel(subject.nominal)
+					})
 				}
 				const lo = bounded(guard.low)
 				const hi = bounded(guard.high)
 				const low = lo.bounds === undefined ? undefined : pointOf(lo.bounds)
 				const high = hi.bounds === undefined ? undefined : pointOf(hi.bounds)
 				if (low === undefined || high === undefined) {
-					return stop("MalformedDescription", at, "Num.within's bounds: two finite literals")
+					return stopTerm(at, { kind: "withinBounds" })
 				}
 				return {
 					predicate: this.comparison("between", [subject, lo, hi], at),
@@ -4675,11 +4603,7 @@ class Typing<R extends Refs> {
 		if (from.carrier !== target.carrier) {
 			const op = castOf(from.carrier, target.carrier)
 			if (op === undefined) {
-				return stop(
-					"UnsupportedOperation",
-					at,
-					`cast: PostgreSQL has no cast from ${typeLabel(from)} to ${typeLabel(target)} that grizzle admits`
-				)
+				return stopGap(at, { kind: "castNone", from: typeLabel(from), to: typeLabel(target) })
 			}
 			value = this.castNode(
 				arg,
@@ -4688,18 +4612,10 @@ class Typing<R extends Refs> {
 				at
 			)
 		} else if (target.carrier !== "numeric" && !compatibleCore(from, target)) {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`cast: ${typeLabel(from)} and ${typeLabel(target)} are different types with no cast between them`
-			)
+			return stopGap(at, { kind: "castUnlike", from: typeLabel(from), to: typeLabel(target) })
 		}
 		if (!subsetWithin(to, arg.nominal)) {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`cast: into ${typeLabel(to)}, a closed id of a subset ${typeLabel(arg.nominal)} is not within: no cast narrows a subset, and a value of the subset comes from a value of that subset`
-			)
+			return stopGap(at, { kind: "castSubset", from: typeLabel(arg.nominal), to: typeLabel(to) })
 		}
 		if (numericTypmodOf(target) !== undefined) {
 			value = this.typmodCoercion(value, target, at)
@@ -4714,11 +4630,7 @@ class Typing<R extends Refs> {
 				arg.bounds.scale <= bound.scale
 			)
 		) {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`cast: into ${typeLabel(target)}, a computed numeric's bound, which no conversion rounds into: its operand's bounds prove no value of ${typeLabel(arg.actual)} within it; cast into numeric, or into numeric(p, s) under a guard that proves the value fits`
-			)
+			return stopGap(at, { kind: "castBound", from: typeLabel(arg.actual), to: typeLabel(target) })
 		}
 		if (isRefined(to) && !sameRefinement(arg.actual, to)) {
 			return this.domainCast(value, to, checkedKind(arg.node), at)
@@ -4741,11 +4653,7 @@ class Typing<R extends Refs> {
 		const target = baseOf(to)
 		const op = castOf("text", target.carrier)
 		if (op === undefined || lexicalTargetOf(target) === undefined) {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`cast: ${typeLabel(target)} has no lexical form a text parses into; the forms are an integer type's, an exact integer's, numeric(p, s) with 0 <= s <= p and at most ${regexMaxRepeat} digits on either side of its point, float8's, bool's and date's; Text.parseNumeric(x) reads any decimal text into numeric exactly`
-			)
+			return stopGap(at, { kind: "castLexical", to: typeLabel(target), repeat: regexMaxRepeat })
 		}
 		if (!op.partial) {
 			defect(
@@ -4821,24 +4729,17 @@ class Typing<R extends Refs> {
 		const { fn } = desc
 		const here = childLoc(at, fn)
 		if (!computeSpecs[fn].check) {
-			this.refusedAt("check", here, {
-				kind: "prose",
-				sentence: `${fn} in a domain predicate or row check: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, abs, sign, arithmetic, Logic.cond, Logic.when, casts, charLength, octetLength, utf16Length, range endpoints, greatest and the set algebra`
-			})
+			this.refusedAt("check", here, { kind: "term", gap: { kind: "checkOperation", fn } })
 		}
 		const expected = computeSpecs[fn].arity
 		if (expected !== "variadic" && desc.args.length !== expected) {
-			return stop(
-				"MalformedDescription",
-				here,
-				`${expected} argument(s) for ${fn}, not ${desc.args.length}`
-			)
+			return stopTerm(here, { kind: "arity", expected, fn, got: desc.args.length })
 		}
 		const args = desc.args
 		const arg = (i: number): ExprDesc<Located, R> => {
 			const a = args[i]
 			if (a === undefined) {
-				return stop("MalformedDescription", here, `argument ${i + 1} for ${fn}`)
+				return stopTerm(here, { kind: "missing", missing: { kind: "argument", index: i + 1, fn } })
 			}
 			return a
 		}
@@ -4952,11 +4853,7 @@ class Typing<R extends Refs> {
 				const a = this.term(arg(0), childLoc(here, 0))
 				const others = rest.map((d, i) => {
 					if (d.kind === "literal" && d.type === undefined) {
-						return stop(
-							"MalformedDescription",
-							childLoc(here, i + 1),
-							`${desc.fn} takes terms or parameters, never a bare literal`
-						)
+						return stopTerm(childLoc(here, i + 1), { kind: "bareLiteral", fn: desc.fn })
 					}
 					const x = this.operand(d, a.nominal, "compare", childLoc(here, i + 1))
 					this.exactBeside(a, x, childLoc(here, i + 1))
@@ -4965,11 +4862,12 @@ class Typing<R extends Refs> {
 				const all = [a, ...others]
 				const type = all.reduce((t, x) => commonType(t, x.nominal), a.nominal)
 				if (!capsOf(type).includes("ordering")) {
-					return stop(
-						"UnsupportedOperation",
-						here,
-						`ordering: ${typeLabel(type)} has no ${desc.fn}`
-					)
+					return stopGap(here, {
+						kind: "lacks",
+						capability: "ordering",
+						type: typeLabel(type),
+						fn: desc.fn
+					})
 				}
 				const converted = all.map((x) => this.convert(x, type, here))
 				const op = this.commonOp(desc.fn, type, here)
@@ -5034,18 +4932,17 @@ class Typing<R extends Refs> {
 			case "octetLength": {
 				if (desc.fn === "charLength") {
 					this.refusedAt("query", here, {
-						kind: "prose",
-						sentence:
-							"charLength in a query: it exists only in domain predicates and row checks, because queries have no text functions"
+						kind: "term",
+						gap: { kind: "textFunctionQuery", fn: "charLength" }
 					})
 				}
 				const a = this.term(arg(0), here)
 				if (baseOf(a.actual).carrier !== "text") {
-					return stop(
-						"MalformedDescription",
-						here,
-						`a text term for ${desc.fn}, not ${typeLabel(a.nominal)}`
-					)
+					return stopTerm(here, {
+						kind: "wanted",
+						want: { kind: "text", fn: desc.fn },
+						got: typeLabel(a.nominal)
+					})
 				}
 				const op = this.overload(desc.fn, [a.actual], here)
 				const bounds = ofRange(0n, BigInt(maxAllocSize), String(maxAllocSize).length)
@@ -5117,11 +5014,7 @@ class Typing<R extends Refs> {
 				const b = this.operand(arg(1), a.nominal, "compare", here)
 				const v = baseOf(a.nominal)
 				if (v.carrier !== "vector") {
-					return stop(
-						"UnsupportedOperation",
-						here,
-						"vectorDistance: cosine distance is defined only over a vector"
-					)
+					return stopGap(here, { kind: "cosine" })
 				}
 				const op = this.overload("cosineDistance", [v, v], here)
 				return this.native(
@@ -5153,17 +5046,13 @@ class Typing<R extends Refs> {
 		}
 		const op = castOf(from.carrier, "numeric")
 		return op === undefined
-			? stop(
-					"UnsupportedOperation",
-					at,
-					`cast: PostgreSQL has no cast from ${typeLabel(from)} to ${typeLabel(numericOwnLimits)} that grizzle admits`
-				)
+			? stopGap(at, { kind: "castNone", from: typeLabel(from), to: typeLabel(numericOwnLimits) })
 			: this.castNode(a, numericOwnLimits, { kind: "registered", op }, at)
 	}
 
 	requireNumeric(t: ScalarType, fn: string, at: SourceLoc): void {
 		if (baseOf(t).carrier !== "numeric") {
-			stop("MalformedDescription", at, `a numeric term for ${fn}, not ${typeLabel(t)}`)
+			stopTerm(at, { kind: "wanted", want: { kind: "numeric", fn }, got: typeLabel(t) })
 		}
 	}
 
@@ -5184,15 +5073,15 @@ class Typing<R extends Refs> {
 		const b0 = this.operand(right, a0.nominal, "arithmetic", at)
 		const va = baseOf(a0.nominal)
 		if (isFloat(va) || va.carrier === "money" || va.carrier === "exactMoney") {
-			this.refusedAt("check", at, { kind: "prose", sentence: floatArithmeticText(fn, va) })
+			this.refusedAt("check", at, floatCheck(fn, va))
 		}
 		const operation = `${spelling[fn]}(${nodeText(a0.node)}, ${nodeText(b0.node)})`
 		if (va.carrier === "date") {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				`${fn}: PostgreSQL has no ${fn} over ${typeLabel(a0.nominal)}, ${typeLabel(b0.nominal)} that grizzle admits`
-			)
+			return stopGap(at, {
+				kind: "noOperation",
+				fn,
+				carriers: [typeLabel(a0.nominal), typeLabel(b0.nominal)]
+			})
 		}
 		if (fn === "div" && exactFamily(va) === "exactInteger") {
 			const a = this.widenExact(a0, "exactInteger", at)
@@ -5317,7 +5206,7 @@ class Typing<R extends Refs> {
 			case "vector":
 			case "tsvector":
 			case "variant":
-				return stop("UnsupportedOperation", at, `sign: PostgreSQL has no sign over ${typeLabel(v)}`)
+				return stopGap(at, { kind: "sign", type: typeLabel(v) })
 		}
 	}
 
@@ -5365,7 +5254,7 @@ class Typing<R extends Refs> {
 		at: SourceLoc
 	): Typed {
 		if (right.kind === "literal" && right.type === undefined) {
-			return stop("MalformedDescription", at, `${fn} takes a term or a parameter, never a literal`)
+			return stopTerm(at, { kind: "literalArgument", fn })
 		}
 		const a0 = this.term(left, at)
 		const b0 = this.operand(right, a0.nominal, "arithmetic", at)
@@ -5391,7 +5280,7 @@ class Typing<R extends Refs> {
 	widthBucket(args: ReadonlyArray<ExprDesc<Located, R>>, at: SourceLoc): Typed {
 		const [x, low, high, count] = args
 		if (x === undefined || low === undefined || high === undefined || count === undefined) {
-			return stop("MalformedDescription", at, "4 argument(s) for widthBucket")
+			return stopTerm(at, { kind: "widthBucketArity" })
 		}
 		const nx = this.term(x, childLoc(at, "operand"))
 		const nl = this.term(low, childLoc(at, "low"))
@@ -5414,11 +5303,11 @@ class Typing<R extends Refs> {
 			if (c === "int2") {
 				nc = this.castNode(nc, int4, { kind: "registered", op: registeredCast("int2", "int4") }, at)
 			} else if (c !== "int4") {
-				return stop(
-					"MalformedDescription",
-					childLoc(at, "count"),
-					`an integer count, not ${typeLabel(nc.nominal)}`
-				)
+				return stopTerm(childLoc(at, "count"), {
+					kind: "wanted",
+					want: { kind: "count" },
+					got: typeLabel(nc.nominal)
+				})
 			}
 		}
 		const op = this.overload(
@@ -5444,7 +5333,7 @@ class Typing<R extends Refs> {
 		const s = this.term(desc, at)
 		const info = rangeOf(s.nominal)
 		if (info === undefined) {
-			return stop("MalformedDescription", at, `a range term, not ${typeLabel(s.nominal)}`)
+			return stopTerm(at, { kind: "wanted", want: { kind: "range" }, got: typeLabel(s.nominal) })
 		}
 		return { typed: s, range: info.range.endpoint }
 	}
@@ -5824,19 +5713,21 @@ const finiteTests = (
 export const constantGuardTests = (
 	guard: ConstantGuard,
 	value: ScalarType
-): Result.Result<NonEmptyReadonlyArray<readonly [CompareOp, LiteralDesc]>, string> => {
+): Result.Result<NonEmptyReadonlyArray<readonly [CompareOp, LiteralDesc]>, TermFault> => {
 	if (guard === "finite") {
 		const tests = finiteTests(value)
 		return tests === undefined
-			? Result.err(
-					`Num.isFinite over a term that may be NaN or infinite, not ${typeLabel(value)}, which is finite by its type`
-				)
+			? Result.err({ kind: "finiteByType", type: typeLabel(value) })
 			: Result.ok(tests)
 	}
 	const constant = zeroOf(value.carrier)
 	const op = guard === "nonzero" ? "ne" : guard === "nonnegative" ? "ge" : "gt"
 	return constant === undefined
-		? Result.err(`${constantGuardNames[guard]} over a number, not ${typeLabel(value)}`)
+		? Result.err({
+				kind: "wanted",
+				want: { kind: "guard", guard: constantGuardNames[guard] },
+				got: typeLabel(value)
+			})
 		: Result.ok([[op, constant]])
 }
 

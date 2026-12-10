@@ -359,7 +359,7 @@ class Translation {
 			held: [],
 			functions: () => undefined,
 			loc: SourceLoc("a computed head key", []),
-			closed: noClosedRelations("a generated term reads no closed relation"),
+			closed: noClosedRelations("domainPredicate"),
 			emit: (spec) => this.b.expr(spec),
 			leaf: (desc, loc) => {
 				const c =

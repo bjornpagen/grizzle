@@ -24,6 +24,7 @@ const DICTIONARY_MINTS = [
 	"test/types/schema/closed-subset.dictionary.ts",
 	"test/types/schema/signatures.dictionary.ts",
 	"test/unit/dev/old-names.dictionary.ts",
+	"test/unit/core/refusal-texts.dictionary.ts",
 	"test/unit/docs/error-reasons.dictionary.ts",
 	"test/types/schema/variant-subset.dictionary.ts",
 	"test/pg/served/absent-claims.dictionary.ts",

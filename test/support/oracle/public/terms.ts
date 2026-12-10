@@ -151,7 +151,7 @@ const loweredType = (desc: (name: (v: Var) => string) => ExprDesc): ScalarType =
 		held: [],
 		functions: () => undefined,
 		loc: SourceLoc("a generated scalar term", []),
-		closed: noClosedRelations("a generated term reads no closed relation"),
+		closed: noClosedRelations("domainPredicate"),
 		emit: exprEmitter("g"),
 		leaf: (leaf, loc) => {
 			const type = leaf.kind === "var" ? fields.get(leaf.var) : undefined

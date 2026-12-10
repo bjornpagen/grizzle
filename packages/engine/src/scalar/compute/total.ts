@@ -75,7 +75,7 @@ export const domainPredicateTable = (
 				: refuseLeaf("a domain predicate reads only its VALUE")(desc, at),
 		params: noParams,
 		fieldType: options.fieldType,
-		closed: noClosedRelations("a domain predicate reads no closed relation of the schema"),
+		closed: noClosedRelations("domainPredicate"),
 		patterns: options.patterns
 	}
 	return Result.flatMap(lowerPredicate(predicate, env), (root) => {

@@ -159,7 +159,7 @@ export const loweringInQueryModeRefusesAnUntypedLeafStandingFirstTypesTwoUntyped
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
 				original:
-					'\t\tif (desc.kind === "literal" && desc.type === undefined) {\n\t\t\treturn stop(\n\t\t\t\t"MalformedDescription",\n\t\t\t\tat,\n\t\t\t\t"a term here: a literal takes the type of the term it meets and never stands first"\n\t\t\t)\n\t\t}\n',
+					'\t\tif (desc.kind === "literal" && desc.type === undefined) {\n\t\t\treturn stopTerm(at, { kind: "leadingLiteral" })\n\t\t}\n',
 				replacement: "",
 				why: "An untyped literal standing first is lowered at its value's type, not refused; the untyped leaves property fails."
 			}

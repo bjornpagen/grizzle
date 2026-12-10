@@ -1,0 +1,70 @@
+/**
+ * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap),
+ * built from its facts, renders through its one renderer the sentence the refusal site wrote in words before the cause
+ * held its facts, byte for byte, so a refusal that moved from prose to facts says what it said. The arms are complete by
+ * their types (refusal-texts.fixtures.ts), so an arm added to a cause is a compile error there until it is listed, and
+ * this property then holds it to a sentence beside its facts.
+ *
+ * Oracle: the sentences the sites wrote, as main rendered them from the same facts (refusal-texts.fixtures.ts).
+ */
+import { assert } from "@bjornpagen/testing/assert"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect } from "effect"
+import { malformationText, unsupportedCapabilityText } from "#compiler/core/causes.ts"
+import { refusalArmWords } from "#test/unit/core/refusal-texts.dictionary.ts"
+import { armKey, type RefusalCause, refusalTexts } from "#test/unit/core/refusal-texts.fixtures.ts"
+
+/** A cause's sentence, as its renderer states it. */
+const rendered = (reason: RefusalCause): string =>
+	reason.kind === "malformation"
+		? malformationText(reason.what)
+		: unsupportedCapabilityText(reason.capability)
+
+/** Each arm of a closed cause renders, from each of its facts, the sentence its site wrote. */
+export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = property.exhaust(
+	refusalArmWords,
+	{
+		box: "every arm of TermFault and TermGap",
+		needs: {},
+		situations: [],
+		check: () => (arm) =>
+			Effect.sync(() => {
+				const key = `${arm.family}:${arm.kind}`
+				const texts = Arr.filter(refusalTexts, (t) => armKey(t.reason) === key)
+				assert.ok(texts.length > 0, `the arm ${key} has its facts beside its site's sentence`)
+				for (const text of texts) {
+					assert.equal(
+						rendered(text.reason),
+						text.sentence,
+						`the arm ${key} renders its site's sentence`
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the sentences the refusal sites wrote, as main rendered them from the same facts"
+		},
+		show: (arm) => `${arm.family} ${arm.kind}`,
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: `return \`a text term for \${w.fn}\``,
+				replacement: `return \`a text term of \${w.fn}\``,
+				why: "A want renders another sentence than its site wrote: a refusal of a text term reads differently."
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: `return \`\${f.count} key terms for \${f.relation}.\${f.read}, one per key field\${f.read === "row" ? " but the last" : ""}\``,
+				replacement: `return \`\${f.count} key terms for \${f.relation}.\${f.read}, one per key field\``,
+				why: 'A row read\'s key terms lose "but the last".'
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: 'bound.kind === "unbounded" ? none : bounded(bound.bytes)',
+				replacement: 'bound.kind === "bounded" ? none : bounded(0)',
+				why: "An allocation names the wrong bound: every query allocation's sentence swaps its two branches."
+			}
+		]
+	}
+)

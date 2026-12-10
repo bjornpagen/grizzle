@@ -460,7 +460,8 @@ export const computesTranslateAndLowerAsciiRefusesEachFaultPlantedInAValidTransl
 		kills: [
 			{
 				file: "packages/engine/src/scalar/regex/translate.ts",
-				original: `\t\tif (map.has(source)) {\n\t\t\treturn Result.err(\n\t\t\t\t\`from holding each character once: \${JSON.stringify(codePointsText([source]))} is repeated, and PostgreSQL maps a repeated character by its first occurrence alone\`\n\t\t\t)\n\t\t}\n`,
+				original:
+					'\t\tif (map.has(source)) {\n\t\t\treturn Result.err({ kind: "repeated", character: codePointsText([source]) })\n\t\t}\n',
 				replacement: "",
 				why: "A repeated character of from is admitted; the refusals' property fails."
 			}

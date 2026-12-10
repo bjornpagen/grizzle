@@ -4,6 +4,7 @@ import type { Source } from "@bjornpagen/testing/source"
 import { keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Record as Rec, Result, String as Str } from "effect"
+import type { TermFault, TermGap } from "#compiler/core/causes.ts"
 import { CompileError, type CompileReason, compileReasonText } from "#compiler/core/errors.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { toCalendarDate } from "#compiler/ir/date.ts"
@@ -2620,6 +2621,37 @@ const partialRefusals: Readonly<Record<string, ComputeRefusal>> = {
 		"a power's base proved nonnegative, and nonzero or its exponent nonnegative: guard it with Logic.when(Num.positive(x), (x) => …, otherwise)"
 }
 
+/** The term gaps of a cast PostgreSQL or grizzle has none of (core/causes.ts TermGap). */
+const castGaps: ReadonlyArray<TermGap["kind"]> = [
+	"castNone",
+	"castUnlike",
+	"castSubset",
+	"castBound",
+	"castLexical"
+]
+
+/** Whether `reason` refuses a term's typing for the gap `kind` (TermGap). */
+const termGap = (reason: CompileReason, kind: TermGap["kind"]): boolean =>
+	reason._tag === "UnsupportedOperation" &&
+	reason.capability.kind === "term" &&
+	reason.capability.gap.kind === kind
+
+/** Whether `reason` refuses a term as malformed for the fault `kind` (TermFault). */
+const termFault = (reason: CompileReason, kind: TermFault["kind"]): boolean =>
+	reason._tag === "MalformedDescription" &&
+	reason.what.kind === "term" &&
+	reason.what.fault.kind === kind
+
+/**
+ * Whether `reason` refuses an operation in a query that a check or a generated field states: a query's allocation past
+ * its bound, a text function or a search document in a query, or a resolveReference past its bound.
+ */
+const queryPlacement = (reason: CompileReason): boolean =>
+	termGap(reason, "allocation") ||
+	termGap(reason, "textFunctionQuery") ||
+	termGap(reason, "textDocumentQuery") ||
+	(reason._tag === "UnsupportedOperation" && reason.capability.kind === "unboundedResolve")
+
 /** The Refusal of an exact value beside a plain value of its family, which share no type (familyNotes). */
 const familyRefusal: ComputeRefusal =
 	"operands of one type: an exact value beside a plain value of its family; Type.cast the exact one into the plain one's type"
@@ -2637,7 +2669,7 @@ const claimOf = (reason: CompileReason): Claim => {
 	}
 	if (reason._tag === "MalformedDescription") {
 		const what = compileReasonText(reason)
-		return Str.startsWith(familyRefusal)(what)
+		return reason.what.kind === "term" && reason.what.fault.kind === "exactBesidePlain"
 			? { kind: "refusal", refusal: familyRefusal }
 			: Str.includes("a literal never stands first")(what)
 				? {
@@ -2648,7 +2680,7 @@ const claimOf = (reason: CompileReason): Claim => {
 	}
 	if (reason._tag === "UnsupportedOperation") {
 		const capability = compileReasonText(reason)
-		return Str.startsWith("cast:")(capability)
+		return reason.capability.kind === "term" && castGaps.includes(reason.capability.gap.kind)
 			? {
 					kind: "refusal",
 					refusal: "PostgreSQL has no cast between these types that grizzle admits"
@@ -3004,12 +3036,11 @@ const decidedBy = (thrown: unknown): DecidedNote | undefined => {
 		? engineDecides.literal
 		: Str.startsWith("an exact decimal literal")(text)
 			? engineDecides.digits
-			: Str.startsWith("a pattern whose every value is seen")(text)
+			: termGap(reason, "unseenPattern")
 				? engineDecides.pattern
-				: Str.startsWith("from and to of")(text) ||
-					  Str.startsWith("from holding each character once")(text)
+				: termFault(reason, "translateMap")
 					? engineDecides.literal
-					: Str.includes(" in a query")(text)
+					: queryPlacement(reason)
 						? engineDecides.placement
 						: Str.endsWith(
 									" match no admitted text value together, so no value is ever of their type"

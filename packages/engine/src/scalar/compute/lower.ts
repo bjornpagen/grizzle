@@ -99,7 +99,8 @@ import {
 	powerWeight,
 	type RecordedNode,
 	sameRefinement,
-	stop,
+	stopGap,
+	stopTerm,
 	tableNumber,
 	type TapeEntry,
 	type TermTyping,
@@ -265,7 +266,7 @@ const typingEnvOf = <R extends Refs>(env: LowerEnv<R>): TypingEnv<R> => ({
 			? { kind: "schema", of: env.functions }
 			: {
 					kind: "none",
-					why: "PostgreSQL alone evaluates a declared function, and the host evaluates a check, a domain predicate and a generated field"
+					why: "host"
 				},
 	held: env.mode === "query" ? env.held : [],
 	analysis: { kind: "analyzed", patterns: env.patterns }
@@ -686,11 +687,7 @@ class Lowering<R extends Refs> {
 	extension(entry: Extract<TapeEntry<R>, { readonly kind: "extension" }>): Lowered {
 		const env = this.env
 		if (env.mode !== "query") {
-			return stop(
-				"UnsupportedOperation",
-				entry.at,
-				`${entry.desc.kind}: lowered by its own package, not the scalar catalogue`
-			)
+			return stopGap(entry.at, { kind: "ownPackage", predicate: entry.desc.kind })
 		}
 		const at = childLoc(entry.at, entry.desc.kind)
 		return unwrap(
@@ -909,11 +906,12 @@ class Lowering<R extends Refs> {
 	regexReadable(what: string, subject: Typed, at: SourceLoc): void {
 		const bytes = textBytes(subject)
 		if (this.env.mode === "query" && (bytes === undefined || bytes > regexTextMaxBytes)) {
-			stop(
-				"UnsupportedOperation",
-				at,
-				`${what} in a query over a text whose pattern bounds it within ${regexTextMaxBytes} bytes: PostgreSQL's regex engine widens its subject to four bytes for every byte and refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "the subject's pattern bounds no length" : `the subject's pattern bounds it at ${bytes} bytes`}, so bound it, or read it in a domain predicate, row check or generated field`
-			)
+			stopGap(at, {
+				kind: "allocation",
+				allocation: { kind: "regex", what },
+				limit: regexTextMaxBytes,
+				bound: bytes === undefined ? { kind: "unbounded" } : { kind: "bounded", bytes }
+			})
 		}
 	}
 
@@ -924,11 +922,7 @@ class Lowering<R extends Refs> {
 	patternTable(reads: ReadonlyArray<PatternRead>, at: SourceLoc): PatternTable {
 		const admitted = reads.flatMap((read) => this.readAdmissions(read))
 		if (!isNonEmpty(admitted)) {
-			return stop(
-				"UnsupportedOperation",
-				at,
-				"a pattern of at least one value: the closed relation it reads holds no row, so the match could never be stated"
-			)
+			return stopGap(at, { kind: "emptyPattern" })
 		}
 		return patternTableOf(mapNonEmpty(admitted, (a) => unwrap(matchValueAt(a, at))))
 	}
@@ -946,11 +940,7 @@ class Lowering<R extends Refs> {
 			case "closedAt":
 				return this.payloadAdmissions(read.relation, read.field, read.at)
 			case "other":
-				return stop(
-					"UnsupportedOperation",
-					read.at,
-					`a pattern whose every value is seen when the schema compiles: matches's pattern is a text literal, a closed relation's str.pattern payload (C.at) or a Logic.cond of them, each value admitted inside PostgreSQL's regex compile space; a ${read.what} can be any text, so no measure bounds it`
-				)
+				return stopGap(read.at, { kind: "unseenPattern", what: read.what })
 		}
 	}
 
@@ -963,18 +953,15 @@ class Lowering<R extends Refs> {
 		const heading = closedHeadingOf(closed, "C.at", relation, at)
 		const payload = heading.payload.find((f) => f.name === field)
 		if (payload === undefined) {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a payload field of ${relation} named ${JSON.stringify(field)}`
-			)
+			return stopTerm(at, { kind: "payloadField", relation, field })
 		}
 		if (payload.patterns.kind === "other") {
-			return stop(
-				"MalformedDescription",
-				at,
-				`a str.pattern payload as matches's pattern, whose values the schema admits as patterns: ${relation}.${field} is ${typeLabel(payload.type)}`
-			)
+			return stopTerm(at, {
+				kind: "payloadPattern",
+				relation,
+				field,
+				type: typeLabel(payload.type)
+			})
 		}
 		return payload.patterns.admitted
 	}

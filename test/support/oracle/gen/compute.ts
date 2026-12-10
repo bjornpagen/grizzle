@@ -883,7 +883,7 @@ const lowerEnv = (heading: Heading, hooks: LowerHooks): LowerEnv => ({
 	},
 	patterns: new AnalyzedPatterns(),
 	extension: noExtension,
-	closed: noClosedRelations("a generated term reads no closed relation")
+	closed: noClosedRelations("domainPredicate")
 })
 
 /** A column of the probed float alone, for provesNarrowing: no relation holds it, and no parameter is named. */

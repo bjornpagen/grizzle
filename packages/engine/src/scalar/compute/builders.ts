@@ -7,6 +7,7 @@ import { orThrow } from "#compiler/core/canonical.ts"
 import { bitsColumn, type Column, codeColumn, hostColumn } from "#compiler/core/decoder.ts"
 import {
 	CompileError,
+	malformedBy,
 	malformedDescription,
 	prose,
 	resourceBound,
@@ -445,12 +446,10 @@ class Call {
 	env(): TypingEnv<Spelled> {
 		return {
 			loc: this.loc,
-			closed: noClosedRelations(
-				"a builder types its term over its operands, which hold any closed read already typed"
-			),
+			closed: noClosedRelations("builder"),
 			functions: {
 				kind: "none",
-				why: "a builder types its term over its operands, which hold any call already built"
+				why: "builder"
 			},
 			leaf: (desc) => {
 				const index =
@@ -813,7 +812,7 @@ const factGuard =
 		}
 		const tests = constantGuardTests(kind, baseOf(s.type))
 		if (!tests.ok) {
-			return malformed(call.loc, tests.error)
+			throw malformedBy(call.loc, { kind: "term", fault: tests.error })
 		}
 		const value: OpenExpr = { kind: "base", arg: s.real }
 		const valuePh: ExprDesc = { kind: "base", arg: s.ph }
