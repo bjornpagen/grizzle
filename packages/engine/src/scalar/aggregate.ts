@@ -1,5 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type CompileError, resourceBound, unsupported } from "#compiler/core/errors.ts"
+import type { TermGap } from "#compiler/core/causes.ts"
+import { type CompileError, resourceBound, unsupportedBy } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { int8Digits, int8ExactDigits } from "#compiler/ir/carriers.ts"
 import { type CatalogOpId, OpId as opId } from "#compiler/ir/expr.ts"
@@ -202,14 +203,18 @@ const resultOf = (
 	if (entry.kind === "exact") {
 		const digits = familyDigits(arg)
 		if (digits === undefined) {
-			return Result.err(unsupported(loc, `an exact sum over ${typeLabel(arg)}`))
+			return Result.err(
+				unsupportedBy(loc, { kind: "term", gap: { kind: "exactSum", type: typeLabel(arg) } })
+			)
 		}
 		const total = digits + rowDigits
 		return withinNumeric(exactType(entry.carrier, total), total, loc)
 	}
 	const b = exactNumericBound(arg)
 	if (b === undefined) {
-		return Result.err(unsupported(loc, `a numeric aggregate over ${typeLabel(arg)}`))
+		return Result.err(
+			unsupportedBy(loc, { kind: "term", gap: { kind: "numericAggregate", type: typeLabel(arg) } })
+		)
 	}
 	const made = entry.bound(b)
 	const bound = { digits: resultDigits(made.digits, [b.digits]), scale: made.scale }
@@ -332,8 +337,8 @@ const minMaxCarriers: ReadonlyArray<Carrier> = [
 	"exactMoney"
 ]
 
-const refusedAggregate = (loc: SourceLoc, capability: string): Result.Result<never, CompileError> =>
-	Result.err(unsupported(loc, capability))
+const refusedAggregate = (loc: SourceLoc, gap: TermGap): Result.Result<never, CompileError> =>
+	Result.err(unsupportedBy(loc, { kind: "term", gap }))
 
 /**
  * Native aggregate result typing and conditional aggregates.
@@ -422,16 +427,14 @@ export const unaryOverload = (
 		const table = name === "sum" ? sumOverloads : avgOverloads
 		const entry = table[c]
 		if (entry === undefined && name === "mean" && c === "money") {
-			return refusedAggregate(
-				loc,
-				"avg: PostgreSQL does not define AVG(money); an explicit cast to numeric expresses a numeric mean"
-			)
+			return refusedAggregate(loc, { kind: "avgMoney" })
 		}
 		if (entry === undefined) {
-			return refusedAggregate(
-				loc,
-				`${name === "sum" ? "sum" : "avg"}: ${typeLabel(arg)} has no native ${name === "sum" ? "SUM" : "AVG"}`
-			)
+			return refusedAggregate(loc, {
+				kind: "nativeAggregate",
+				fn: name === "sum" ? "sum" : "avg",
+				type: typeLabel(arg)
+			})
 		}
 		const sql = name === "sum" ? "sum" : "avg"
 		return Result.map(resultOf(entry, value, loc), (result) => ({
@@ -455,7 +458,7 @@ export const unaryOverload = (
 		})
 	}
 	if (!minMaxCarriers.includes(c) || !baseOf(arg).caps.includes("minMax")) {
-		return refusedAggregate(loc, `minMax: PostgreSQL has no ${name} over ${typeLabel(arg)}`)
+		return refusedAggregate(loc, { kind: "minMax", fn: name, type: typeLabel(arg) })
 	}
 	const float = floatCarrierOf(value)
 	return Result.ok({

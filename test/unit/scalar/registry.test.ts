@@ -522,8 +522,10 @@ export const describeFieldReadsEveryDescriptorABuilderMadeAndAWrittenFieldAsItsV
 			},
 			{
 				file: "packages/engine/src/scalar/registry.ts",
-				original: '\t\treturn Result.err(malformedDescription(loc, "a field descriptor"))',
-				replacement: '\t\tthrow malformedDescription(loc, "a field descriptor")',
+				original:
+					'\t\treturn Result.err(malformedBy(loc, { kind: "builder", fault: { kind: "undescribedField" } }))',
+				replacement:
+					'\t\tthrow malformedBy(loc, { kind: "builder", fault: { kind: "undescribedField" } })',
 				why: "describeField throws at a value that is no record instead of refusing it; the describeField admission property fails."
 			}
 		]

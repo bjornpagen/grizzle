@@ -1,5 +1,5 @@
 import type { Column } from "#compiler/core/decoder.ts"
-import { malformedDescription } from "#compiler/core/errors.ts"
+import { malformedBy, malformedDescription } from "#compiler/core/errors.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import type { PgScalarName } from "#compiler/ir/desc.ts"
 import { bareEnv, type Descriptor, defineField, type SqlTag } from "#compiler/scalar/registry.ts"
@@ -64,10 +64,10 @@ export const admitNumericTypmod = (
 	extra: ReadonlyArray<unknown>
 ): NumericTypmod => {
 	if (scale === undefined || extra.length > 0) {
-		throw malformedDescription(
-			captureLoc("numeric", []),
-			"numeric(p, s): its precision and its scale, both declared"
-		)
+		throw malformedBy(captureLoc("numeric", []), {
+			kind: "declaration",
+			fault: { kind: "numericTypmod" }
+		})
 	}
 	const typmod = checkNumericTypmod(precision, scale)
 	if (!typmod.ok) {

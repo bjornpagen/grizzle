@@ -1,7 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { orThrow } from "#compiler/core/canonical.ts"
 import { type Column, convertColumn } from "#compiler/core/decoder.ts"
-import { malformedDescription } from "#compiler/core/errors.ts"
+import { malformedBy } from "#compiler/core/errors.ts"
 import { int4Max, int8Max } from "#compiler/core/integers.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { dayNumber, lastCalendarDate } from "#compiler/ir/date.ts"
@@ -26,27 +26,27 @@ const widthOf = <W>(carrier: RangeCarrier, width: W): W & (number | bigint) => {
 		case "rangeDate": {
 			const most = dayNumber(lastCalendarDate)
 			if (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > most) {
-				throw malformedDescription(
-					captureLoc("range width", []),
-					`a range width over date: a JavaScript integer count of days 1-${most}`
-				)
+				throw malformedBy(captureLoc("range width", []), {
+					kind: "declaration",
+					fault: { kind: "rangeWidth", over: "date", most: String(most) }
+				})
 			}
 			return width
 		}
 		case "range4":
 			if (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > int4Max) {
-				throw malformedDescription(
-					captureLoc("range width", []),
-					`a range width over int4: a JavaScript integer 1-${int4Max}`
-				)
+				throw malformedBy(captureLoc("range width", []), {
+					kind: "declaration",
+					fault: { kind: "rangeWidth", over: "int4", most: String(int4Max) }
+				})
 			}
 			return width
 		case "range8":
 			if (typeof width !== "bigint" || width < 1n || width > int8Max) {
-				throw malformedDescription(
-					captureLoc("range width", []),
-					`a range width over int8: a bigint 1-${int8Max}`
-				)
+				throw malformedBy(captureLoc("range width", []), {
+					kind: "declaration",
+					fault: { kind: "rangeWidth", over: "int8", most: String(int8Max) }
+				})
 			}
 			return width
 	}
@@ -74,7 +74,10 @@ export const rangeColumn = <A>(carrier: RangeCarrier): Column<RangeValue<A>> =>
  */
 const rangeEndpoint = <A>(endpoint: unknown, label: string, extra: ReadonlyArray<unknown>) => {
 	if (extra.length > 0) {
-		throw malformedDescription(captureLoc(label, []), `${label}: its arguments alone`)
+		throw malformedBy(captureLoc(label, []), {
+			kind: "declaration",
+			fault: { kind: "extraArguments", label }
+		})
 	}
 	const described = describeFieldOrThrow(endpoint, SourceLoc("range endpoint", []))
 	const loc = captureLoc(`${label}(${described.sql})`, [])

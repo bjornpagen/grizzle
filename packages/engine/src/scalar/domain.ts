@@ -1,7 +1,7 @@
 import { admitHostKey } from "#compiler/core/brand.ts"
 import { orThrow } from "#compiler/core/canonical.ts"
 import { hostColumn } from "#compiler/core/decoder.ts"
-import { malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
+import { malformedBy, malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
 import { admitDeclaredName } from "#compiler/core/identity.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { type Built, builtMark } from "#compiler/core/phantom.ts"
@@ -40,20 +40,20 @@ const scalarTerm = (expr: OpenExpr, t: ScalarType, carrier: TermCarrier): Scalar
 
 const buildPredicate = (predicate: unknown, base: Described, name: string): ExprDesc => {
 	if (typeof predicate !== "function") {
-		throw malformedDescription(
-			captureLoc(`domain ${name} predicate`, []),
-			"a predicate callback (v) => predicate over the value"
-		)
+		throw malformedBy(captureLoc(`domain ${name} predicate`, []), {
+			kind: "declaration",
+			fault: { kind: "predicateCallback" }
+		})
 	}
 	const built: unknown = Reflect.apply(predicate, undefined, [
 		scalarTerm({ kind: "value" }, base.scalar, base)
 	])
 	const expr = heldPredicate(built)
 	if (expr === undefined) {
-		throw malformedDescription(
-			captureLoc(`domain ${name} predicate`, []),
-			"a predicate built from Logic's comparisons over the value, or a boolean term"
-		)
+		throw malformedBy(captureLoc(`domain ${name} predicate`, []), {
+			kind: "declaration",
+			fault: { kind: "predicateBuilt" }
+		})
 	}
 	const owned = orThrow(decodeDesc("expr", expr))
 	return owned
@@ -75,17 +75,14 @@ const declaredFacts = (
 	const loc = captureLoc(`domain ${domain} proves`, [])
 	const proves = hasProperties(declared) ? declared["proves"] : undefined
 	if (!isList(proves)) {
-		throw malformedDescription(loc, "{ proves: [...] }, the facts the predicate proves")
+		throw malformedBy(loc, { kind: "declaration", fault: { kind: "provesObject" } })
 	}
 	const facts = factNames.filter((f) => proves.includes(f))
 	if (facts.length !== proves.length) {
-		throw malformedDescription(
-			loc,
-			"distinct facts the predicate proves: nonzero, nonnegative or finite, each once"
-		)
+		throw malformedBy(loc, { kind: "declaration", fault: { kind: "provesDistinct" } })
 	}
 	if (predicate === undefined && facts.length > 0) {
-		throw malformedDescription(loc, "a predicate that proves the declared facts")
+		throw malformedBy(loc, { kind: "declaration", fault: { kind: "provesDeclared" } })
 	}
 	return facts
 }
@@ -273,19 +270,16 @@ export const domainParts = (
 ): DomainParts => {
 	const nameLoc = captureLoc("domain name", [])
 	if (typeof name !== "string") {
-		throw malformedDescription(
-			nameLoc,
-			"a domain name: a declared name, the domain's identity; a name given as a string"
-		)
+		throw malformedBy(nameLoc, { kind: "declaration", fault: { kind: "domainName" } })
 	}
 	const declared = orThrow(admitDeclaredName(name, `domain name ${JSON.stringify(name)}`, nameLoc))
 	const domain = declared
 	const [predicate, declaration, ...extra] = rest
 	if (extra.length > 0) {
-		throw malformedDescription(
-			captureLoc(`domain ${domain}`, []),
-			"domain(key, name, base), domain(key, name, base, predicate) or domain(key, name, base, predicate, { proves })"
-		)
+		throw malformedBy(captureLoc(`domain ${domain}`, []), {
+			kind: "declaration",
+			fault: { kind: "domainArity" }
+		})
 	}
 	const described = describeFieldOrThrow(base, SourceLoc(`domain ${domain} base`, []))
 	const loc = captureLoc(`domain ${domain}`, [])

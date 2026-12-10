@@ -6,9 +6,9 @@ import { orThrow } from "#compiler/core/canonical.ts"
 import type { Columned } from "#compiler/core/decoder.ts"
 import {
 	type CompileError,
-	malformedDescription,
+	malformedBy,
 	ruleRefused,
-	unsupported
+	unsupportedBy
 } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import {
@@ -125,24 +125,9 @@ export const storedOnly = (t: ScalarType): boolean => capsOf(t).every((c) => c =
  */
 export const searchedOnly = (t: ScalarType): boolean => capsOf(t).includes("textSearch")
 
-/**
- * A capability diagnostic: UnsupportedOperation, its capability naming the
- * registry capability first, then what lacks it and why.
- */
-const capabilityError = (loc: SourceLoc, capability: Capability, detail: string): CompileError =>
-	unsupported(loc, `${capability}: ${detail}`)
-
-/** Why a type is not a range endpoint: int4, int8, date and domains over them, an instant never, only. */
-const rangeEndpointDetail = (t: ScalarType): string => {
-	if (isInstantType(t)) {
-		return "is an instant, the database's alone, stamped by an insert or read from a stored row, where a range's ends are values a caller states; ranges are over int4, int8, date and domains over them"
-	}
-	const base = baseOf(t)
-	if (base.carrier === "money") {
-		return "is money, for which no range is admitted"
-	}
-	return "is not an admitted range endpoint; ranges are over int4, int8, date and domains over them"
-}
+/** Why a type is not a range endpoint (TermGap rangeEndpoint): an instant, money, or another type than int4, int8, date and domains over them. */
+const rangeEndpointOf = (t: ScalarType): "instant" | "money" | "other" =>
+	isInstantType(t) ? "instant" : baseOf(t).carrier === "money" ? "money" : "other"
 
 /** The PostgreSQL type names of descriptors, the `sql` member of each. */
 export const carrierSql = {
@@ -543,21 +528,24 @@ export const refusedField = (
 		return Result.err(ruleRefused(loc, mintedRefusal))
 	}
 	if (!hasProperties(value)) {
-		return Result.err(malformedDescription(loc, "a field descriptor"))
+		return Result.err(malformedBy(loc, { kind: "builder", fault: { kind: "undescribedField" } }))
 	}
 	/**
 	 * Testing for the brand reads the caller's value, which can run its code (`in` runs a proxy's `has` trap) and throw:
 	 * it is read once through hostRead, so a value whose reading throws is refused, never escaping as a defect.
 	 */
 	const branded = hostRead(
-		() =>
-			malformedDescription(
-				loc,
-				"a field descriptor a builder made, whose properties can be read: no refusing proxy"
-			),
+		() => malformedBy(loc, { kind: "declaration", fault: { kind: "unreadableField" } }),
 		() => Result.ok(brandedOf(value))
 	)
-	return Result.flatMap(branded, (b) => Result.err(malformedDescription(loc, brandedText(b))))
+	return Result.flatMap(branded, (b) =>
+		Result.err(
+			malformedBy(loc, {
+				kind: "declaration",
+				fault: b.kind === "copy" ? { kind: "descriptorCopy" } : { kind: "unbrandedDescriptor" }
+			})
+		)
+	)
 }
 
 /**
@@ -571,14 +559,6 @@ const brandedOf = (value: unknown): Branded =>
 	isDescriptorCopy(value) ? { kind: "copy" } : { kind: "unbranded" }
 
 /** The refusal's text of a value no builder registered as a descriptor, by what it is (Branded). */
-const brandedText = (b: Branded): string => {
-	switch (b.kind) {
-		case "copy":
-			return "a field descriptor a builder made: a copy of one (an object spread) is none, because a descriptor's host type is its builder's"
-		case "unbranded":
-			return "a field descriptor a builder made: one of public/fields.ts's, or a str.regex, str.and or str.bytes text"
-	}
-}
 
 /** The throwing form, for builders. */
 export const describeFieldOrThrow = (value: unknown, loc: SourceLoc): Described => {
@@ -852,10 +832,10 @@ const variantAt = (
 		)
 	) {
 		return Result.err(
-			malformedDescription(
-				loc,
-				`a variant's arms, each of a handle of ${roster.value.closed}, each once in its order (${roster.value.handles.join(", ")})`
-			)
+			malformedBy(loc, {
+				kind: "declaration",
+				fault: { kind: "variantArms", closed: roster.value.closed, handles: roster.value.handles }
+			})
 		)
 	}
 	const arms: Array<VariantArm> = []
@@ -874,7 +854,7 @@ const variantAt = (
 			}
 			if (seen.has(field.name) || !parseDeclaredName(field.name).ok) {
 				return Result.err(
-					malformedDescription(armLoc, "an arm's fields, each named once by a declared name")
+					malformedBy(armLoc, { kind: "declaration", fault: { kind: "armFields" } })
 				)
 			}
 			seen.add(field.name)
@@ -993,7 +973,9 @@ const rosterAt = (
 	const name = parseDerivedName(closed)
 	const roster = name.ok ? env.roster(name.value) : undefined
 	return roster === undefined
-		? Result.err(malformedDescription(loc, `a closed relation named ${JSON.stringify(closed)}`))
+		? Result.err(
+				malformedBy(loc, { kind: "term", fault: { kind: "unknownClosed", relation: closed } })
+			)
 		: Result.ok(roster)
 }
 
@@ -1013,10 +995,10 @@ const subsetIn = (
 	return isRosterSubset(roster, only)
 		? Result.ok(only)
 		: Result.err(
-				malformedDescription(
-					loc,
-					`a closed id's subset of handles of ${roster.closed}, each once in its order, short of every handle`
-				)
+				malformedBy(loc, {
+					kind: "declaration",
+					fault: { kind: "subset", subset: { kind: "order", closed: roster.closed } }
+				})
 			)
 }
 
@@ -1124,11 +1106,14 @@ export const rangeType = (
 ): Result.Result<PlainRange, CompileError> => {
 	if (!isRangeEndpointType(endpoint) || isInstantType(endpoint)) {
 		return Result.err(
-			capabilityError(
-				loc,
-				"rangeEndpoint",
-				`${typeLabel(endpoint)} ${rangeEndpointDetail(endpoint)}`
-			)
+			unsupportedBy(loc, {
+				kind: "term",
+				gap: {
+					kind: "rangeEndpoint",
+					type: typeLabel(endpoint),
+					endpoint: rangeEndpointOf(endpoint)
+				}
+			})
 		)
 	}
 	const carrier = rangeCarrierOver[endpoint.carrier]

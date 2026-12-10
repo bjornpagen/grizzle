@@ -1,8 +1,9 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { orThrow } from "#compiler/core/canonical.ts"
+import type { ClosedSubsetFault } from "#compiler/core/causes.ts"
 import { heldCodeColumn } from "#compiler/core/decoder.ts"
-import { type CompileError, malformedDescription, ruleRefused } from "#compiler/core/errors.ts"
+import { type CompileError, malformedBy, ruleRefused } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import { type HeldName, parseDerivedName } from "#compiler/core/identity.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -36,38 +37,29 @@ export interface ClosedRoster extends RosterHandles {
 const readRoster = (closed: unknown, label: string): Result.Result<ClosedRoster, CompileError> => {
 	if (!isRecord(closed) || closed["kind"] !== "closed") {
 		return Result.err(
-			malformedDescription(
-				captureLoc(label, []),
-				"a closed relation, built by closed.ordered(name, handles) or closed.unordered(name, handles)"
-			)
+			malformedBy(captureLoc(label, []), { kind: "declaration", fault: { kind: "closedRelation" } })
 		)
 	}
 	const { name, handles, order } = closed
 	const stated = rosterOrders.find((o) => o === order)
 	if (stated === undefined) {
 		return Result.err(
-			malformedDescription(
-				captureLoc(label, []),
-				`a closed relation of a roster order, one of ${rosterOrders.join(", ")}`
-			)
+			malformedBy(captureLoc(label, []), {
+				kind: "declaration",
+				fault: { kind: "rosterOrder", orders: rosterOrders }
+			})
 		)
 	}
 	const closedName =
 		typeof name === "string" && isValidText(name) ? parseDerivedName(name) : undefined
 	if (closedName === undefined || !closedName.ok) {
 		return Result.err(
-			malformedDescription(
-				captureLoc(label, []),
-				"a closed relation whose name is nonempty ASCII letters, digits and underscores, not starting with an underscore"
-			)
+			malformedBy(captureLoc(label, []), { kind: "declaration", fault: { kind: "closedName" } })
 		)
 	}
 	if (!isList(handles)) {
 		return Result.err(
-			malformedDescription(
-				captureLoc(label, []),
-				"a closed relation with a roster of handles, a list"
-			)
+			malformedBy(captureLoc(label, []), { kind: "declaration", fault: { kind: "rosterList" } })
 		)
 	}
 	const seen = new Set<string>()
@@ -75,23 +67,23 @@ const readRoster = (closed: unknown, label: string): Result.Result<ClosedRoster,
 	for (const handle of roster) {
 		if (typeof handle !== "string" || handle.length === 0 || !isValidText(handle)) {
 			return Result.err(
-				malformedDescription(
-					captureLoc(label, []),
-					"roster handles that are nonempty storable strings"
-				)
+				malformedBy(captureLoc(label, []), {
+					kind: "declaration",
+					fault: { kind: "rosterHandles" }
+				})
 			)
 		}
 		if (seen.has(handle)) {
 			return Result.err(
-				malformedDescription(captureLoc(label, []), "roster handles without repeats")
+				malformedBy(captureLoc(label, []), {
+					kind: "declaration",
+					fault: { kind: "rosterRepeats" }
+				})
 			)
 		}
 		if (stated === "zones" && !isZoneName(handle)) {
 			return Result.err(
-				malformedDescription(
-					captureLoc(label, []),
-					"a zone roster's handles, each a time zone's IANA name in its Area/Location form"
-				)
+				malformedBy(captureLoc(label, []), { kind: "declaration", fault: { kind: "zoneHandles" } })
 			)
 		}
 		seen.add(handle)
@@ -125,8 +117,11 @@ export interface ClosedIdParts extends RosterParts {
 	readonly loc: SourceLoc
 }
 
-const subsetRefused = (what: string): CompileError =>
-	malformedDescription(captureLoc("closedId", []), what)
+const subsetRefused = (subset: ClosedSubsetFault): CompileError =>
+	malformedBy(captureLoc("closedId", []), {
+		kind: "declaration",
+		fault: { kind: "subset", subset }
+	})
 
 /**
  * The handles of `roster` a closed id's subset states, read once: none where the caller states none, and otherwise
@@ -142,21 +137,19 @@ const readSubset = (
 		return Result.ok(undefined)
 	}
 	if (!isRecord(subset) || Object.keys(subset).length !== 1) {
-		return Result.err(
-			subsetRefused("a closed id's subset as { only: handles } or { except: handles }")
-		)
+		return Result.err(subsetRefused({ kind: "shape" }))
 	}
 	const only = subset["only"]
 	const except = subset["except"]
 	const listed = only === undefined ? except : only
 	if (!isList(listed) || listed.length === 0) {
-		return Result.err(subsetRefused("a closed id's subset of a nonempty list of handles"))
+		return Result.err(subsetRefused({ kind: "empty" }))
 	}
 	const live = new Set<string>(roster.handles)
 	const named = new Set<string>()
 	for (const handle of listed) {
 		if (typeof handle !== "string" || !live.has(handle)) {
-			return Result.err(subsetRefused(`a closed id's subset of handles of ${roster.closed}`))
+			return Result.err(subsetRefused({ kind: "handles", closed: roster.closed }))
 		}
 		if (named.has(handle)) {
 			return Result.err(
@@ -192,12 +185,12 @@ const subsetOf = (
 	rest: ReadonlyArray<unknown>
 ): NonEmptyReadonlyArray<string> | undefined => {
 	if (rest.length > 1) {
-		throw subsetRefused("closedId(roster) or closedId(roster, { only } or { except })")
+		throw subsetRefused({ kind: "arity" })
 	}
 	const [subset] = rest
 	const read = orThrow(
 		hostRead(
-			() => subsetRefused("a closed id's subset whose properties can be read: no refusing proxy"),
+			() => subsetRefused({ kind: "unreadable" }),
 			() => readSubset(roster, subset)
 		)
 	)
@@ -214,10 +207,10 @@ export const lookAlikeRoster = (closed: unknown, label: string): RosterParts => 
 	const roster = orThrow(
 		hostRead(
 			() =>
-				malformedDescription(
-					captureLoc(label, []),
-					"a closed relation whose properties can be read: no refusing proxy"
-				),
+				malformedBy(captureLoc(label, []), {
+					kind: "declaration",
+					fault: { kind: "unreadableClosed" }
+				}),
 			() => readRoster(closed, label)
 		)
 	)

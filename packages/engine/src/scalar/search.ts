@@ -1,6 +1,6 @@
 import type { Brand } from "effect"
 import { type Column, convertColumn } from "#compiler/core/decoder.ts"
-import { malformedDescription } from "#compiler/core/errors.ts"
+import { malformedBy } from "#compiler/core/errors.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import type { Built, Phantom } from "#compiler/core/phantom.ts"
 import {
@@ -41,10 +41,10 @@ export const searchDescriptor = <C extends TextSearchConfiguration>(
 	configuration: C
 ): SearchDescriptor<C> => {
 	if (!isTextSearchConfiguration(configuration)) {
-		throw malformedDescription(
-			captureLoc("searchDocument", []),
-			`a text search configuration of pg_catalog's: ${textSearchConfigurations.join(", ")}`
-		)
+		throw malformedBy(captureLoc("searchDocument", []), {
+			kind: "declaration",
+			fault: { kind: "searchConfiguration", configurations: textSearchConfigurations }
+		})
 	}
 	return defineField(
 		{},

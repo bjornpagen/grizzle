@@ -1702,7 +1702,8 @@ export const headingMismatchText = (m: HeadingMismatch): string => {
  *   every term a value on every row (query/build/self-comparison.ts selfComparison, read where query/build/walk.ts
  *   spellExpr spells what its author wrote, so of none grizzle writes);
  * - `term`: a term's description malformed as its typing reads it (TermFault);
- * - `builder`: a public scalar builder's call malformed (BuilderFault).
+ * - `builder`: a public scalar builder's call malformed (BuilderFault);
+ * - `declaration`: a scalar declaration malformed (DeclarationFault).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1744,6 +1745,7 @@ export type Malformation =
 	  }
 	| { readonly kind: "term"; readonly fault: TermFault }
 	| { readonly kind: "builder"; readonly fault: BuilderFault }
+	| { readonly kind: "declaration"; readonly fault: DeclarationFault }
 
 /**
  * A comparison of a term with itself (Malformation selfComparison), each by what decides what its type gives of it
@@ -1818,6 +1820,8 @@ export const malformationText = (m: Malformation): string => {
 			return termFaultText(m.fault)
 		case "builder":
 			return builderFaultText(m.fault)
+		case "declaration":
+			return declarationFaultText(m.fault)
 	}
 }
 
@@ -2413,7 +2417,10 @@ const allocationText = (a: Allocation, limit: number, bound: ConcatBound): strin
  *   `neverMatches`: the XML Schema pattern `source`, which matches no text;
  * - `ownPackage`: a predicate `kind` its own package lowers, in a check;
  * - `textFunctionQuery`, `textDocumentQuery`: charLength or utf16Length, or textDocument, in a query;
- * - `floatCheck`: `fn` over `type`, float or money arithmetic, in a check; `checkOperation`: `fn` in a check.
+ * - `floatCheck`: `fn` over `type`, float or money arithmetic, in a check; `checkOperation`: `fn` in a check;
+ * - `exactSum`, `numericAggregate`, `avgMoney`, `nativeAggregate`, `minMax`: an aggregate over `type` grizzle or
+ *   PostgreSQL has none of (scalar/aggregate.ts);
+ * - `rangeEndpoint`: a range over `type`, an instant, money or another type no range admits (scalar/registry.ts).
  */
 export type TermGap =
 	| {
@@ -2465,6 +2472,24 @@ export type TermGap =
 	| { readonly kind: "textDocumentQuery" }
 	| { readonly kind: "floatCheck"; readonly fn: string; readonly type: string }
 	| { readonly kind: "checkOperation"; readonly fn: string }
+	| { readonly kind: "exactSum"; readonly type: string }
+	| { readonly kind: "numericAggregate"; readonly type: string }
+	| { readonly kind: "avgMoney" }
+	| { readonly kind: "nativeAggregate"; readonly fn: "sum" | "avg"; readonly type: string }
+	| { readonly kind: "minMax"; readonly fn: string; readonly type: string }
+	| {
+			readonly kind: "rangeEndpoint"
+			readonly type: string
+			readonly endpoint: "instant" | "money" | "other"
+	  }
+
+/** Why a type is no range endpoint, as its refusal names it after the type. */
+const rangeEndpointText: { readonly [E in "instant" | "money" | "other"]: string } = {
+	instant:
+		"is an instant, the database's alone, stamped by an insert or read from a stored row, where a range's ends are values a caller states; ranges are over int4, int8, date and domains over them",
+	money: "is money, for which no range is admitted",
+	other: "is not an admitted range endpoint; ranges are over int4, int8, date and domains over them"
+}
 
 /** What a term's typing does not support, as its refusal names it. */
 const termGapText = (g: TermGap): string => {
@@ -2527,6 +2552,18 @@ const termGapText = (g: TermGap): string => {
 			return "textDocument in a query: a search document is a generated field's, which PostgreSQL parses where it writes its row, and a query matches and ranks the document the field stores"
 		case "floatCheck":
 			return `${g.fn} over ${g.type} in a domain predicate or row check: float arithmetic renders through a scalar subquery and money arithmetic through money's STABLE cast to numeric, and a CHECK holds neither`
+		case "exactSum":
+			return `an exact sum over ${g.type}`
+		case "numericAggregate":
+			return `a numeric aggregate over ${g.type}`
+		case "avgMoney":
+			return "avg: PostgreSQL does not define AVG(money); an explicit cast to numeric expresses a numeric mean"
+		case "nativeAggregate":
+			return `${g.fn}: ${g.type} has no native ${g.fn === "sum" ? "SUM" : "AVG"}`
+		case "minMax":
+			return `minMax: PostgreSQL has no ${g.fn} over ${g.type}`
+		case "rangeEndpoint":
+			return `rangeEndpoint: ${g.type} ${rangeEndpointText[g.endpoint]}`
 		case "checkOperation":
 			return `${g.fn} in a domain predicate or row check: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, abs, sign, arithmetic, Logic.cond, Logic.when, casts, charLength, octetLength, utf16Length, range endpoints, greatest and the set algebra`
 	}
@@ -2769,6 +2806,155 @@ const builderFaultText = (f: BuilderFault): string => {
 			return `a field of ${f.relation}; ${f.field} is none`
 		case "termCopy":
 			return "a term or predicate a builder made: a copy of one (an object spread) is neither, because a term's phantom types are its builder's"
+	}
+}
+
+/**
+ * A scalar declaration malformed (Malformation `declaration`, scalar/closed-id.ts, domain.ts, registry.ts, range.ts,
+ * vector.ts, pg.ts and search.ts), each with the facts its sentence names:
+ * - `closedRelation`, `rosterOrder`, `closedName`, `rosterList`, `rosterHandles`, `rosterRepeats`, `zoneHandles`,
+ *   `unreadableClosed`: no closed relation, one of no order of `orders`, of a name no derived name spells, of no list
+ *   of handles, of handles not storable or repeated, a zone roster's handles no IANA names, or one a refusing proxy
+ *   hides;
+ * - `subset`: a closed id's subset malformed (ClosedSubsetFault);
+ * - `predicateCallback`, `predicateBuilt`, `provesObject`, `provesDistinct`, `provesDeclared`, `domainName`,
+ *   `domainArity`: a domain's predicate no callback or none built from Logic, its proves no object, of repeated facts or
+ *   unproved, its name no declared name, or its call of another arity;
+ * - `unreadableField`, `descriptorCopy`, `unbrandedDescriptor`: a field descriptor a refusing proxy hides, a copy of
+ *   one, or none a builder made;
+ * - `variantArms`, `armFields`: a variant's arms not each a handle of `closed` once in order (`handles`), or an arm's
+ *   fields not each named once;
+ * - `rangeWidth`: a range width over `over` out of its range up to `most`; `extraArguments`: `label` given more than
+ *   its arguments;
+ * - `vectorArguments`, `vectorDimensions`: vector(n) given more than its dimensions, or dimensions out of 1 to `most`;
+ * - `numericTypmod`: numeric(p, s) without both;
+ * - `searchConfiguration`: no text search configuration of `configurations`.
+ */
+export type DeclarationFault =
+	| { readonly kind: "closedRelation" }
+	| { readonly kind: "rosterOrder"; readonly orders: ReadonlyArray<string> }
+	| { readonly kind: "closedName" }
+	| { readonly kind: "rosterList" }
+	| { readonly kind: "rosterHandles" }
+	| { readonly kind: "rosterRepeats" }
+	| { readonly kind: "zoneHandles" }
+	| { readonly kind: "unreadableClosed" }
+	| { readonly kind: "subset"; readonly subset: ClosedSubsetFault }
+	| { readonly kind: "predicateCallback" }
+	| { readonly kind: "predicateBuilt" }
+	| { readonly kind: "provesObject" }
+	| { readonly kind: "provesDistinct" }
+	| { readonly kind: "provesDeclared" }
+	| { readonly kind: "domainName" }
+	| { readonly kind: "domainArity" }
+	| { readonly kind: "unreadableField" }
+	| { readonly kind: "descriptorCopy" }
+	| { readonly kind: "unbrandedDescriptor" }
+	| {
+			readonly kind: "variantArms"
+			readonly closed: string
+			readonly handles: ReadonlyArray<string>
+	  }
+	| { readonly kind: "armFields" }
+	| { readonly kind: "rangeWidth"; readonly over: "date" | "int4" | "int8"; readonly most: string }
+	| { readonly kind: "extraArguments"; readonly label: string }
+	| { readonly kind: "vectorArguments" }
+	| { readonly kind: "vectorDimensions"; readonly most: number }
+	| { readonly kind: "numericTypmod" }
+	| { readonly kind: "searchConfiguration"; readonly configurations: ReadonlyArray<string> }
+
+/**
+ * A closed id's subset malformed (DeclarationFault `subset`, scalar/closed-id.ts and registry.ts): no subset object,
+ * one of no nonempty list, a handle of no roster `closed`, the handles of `closed` not once each in order or every one
+ * (`order`), a call of more arguments, or one a refusing proxy hides.
+ */
+export type ClosedSubsetFault =
+	| { readonly kind: "shape" }
+	| { readonly kind: "empty" }
+	| { readonly kind: "handles"; readonly closed: string }
+	| { readonly kind: "order"; readonly closed: string }
+	| { readonly kind: "arity" }
+	| { readonly kind: "unreadable" }
+
+/** A closed id's malformed subset, as its refusal names it. */
+const closedSubsetFaultText = (f: ClosedSubsetFault): string => {
+	switch (f.kind) {
+		case "shape":
+			return "a closed id's subset as { only: handles } or { except: handles }"
+		case "empty":
+			return "a closed id's subset of a nonempty list of handles"
+		case "handles":
+			return `a closed id's subset of handles of ${f.closed}`
+		case "order":
+			return `a closed id's subset of handles of ${f.closed}, each once in its order, short of every handle`
+		case "arity":
+			return "closedId(roster) or closedId(roster, { only } or { except })"
+		case "unreadable":
+			return "a closed id's subset whose properties can be read: no refusing proxy"
+	}
+}
+
+/** A malformed scalar declaration, as its refusal names it. */
+const declarationFaultText = (f: DeclarationFault): string => {
+	switch (f.kind) {
+		case "closedRelation":
+			return "a closed relation, built by closed.ordered(name, handles) or closed.unordered(name, handles)"
+		case "rosterOrder":
+			return `a closed relation of a roster order, one of ${f.orders.join(", ")}`
+		case "closedName":
+			return "a closed relation whose name is nonempty ASCII letters, digits and underscores, not starting with an underscore"
+		case "rosterList":
+			return "a closed relation with a roster of handles, a list"
+		case "rosterHandles":
+			return "roster handles that are nonempty storable strings"
+		case "rosterRepeats":
+			return "roster handles without repeats"
+		case "zoneHandles":
+			return "a zone roster's handles, each a time zone's IANA name in its Area/Location form"
+		case "unreadableClosed":
+			return "a closed relation whose properties can be read: no refusing proxy"
+		case "subset":
+			return closedSubsetFaultText(f.subset)
+		case "predicateCallback":
+			return "a predicate callback (v) => predicate over the value"
+		case "predicateBuilt":
+			return "a predicate built from Logic's comparisons over the value, or a boolean term"
+		case "provesObject":
+			return "{ proves: [...] }, the facts the predicate proves"
+		case "provesDistinct":
+			return "distinct facts the predicate proves: nonzero, nonnegative or finite, each once"
+		case "provesDeclared":
+			return "a predicate that proves the declared facts"
+		case "domainName":
+			return "a domain name: a declared name, the domain's identity; a name given as a string"
+		case "domainArity":
+			return "domain(key, name, base), domain(key, name, base, predicate) or domain(key, name, base, predicate, { proves })"
+		case "unreadableField":
+			return "a field descriptor a builder made, whose properties can be read: no refusing proxy"
+		case "descriptorCopy":
+			return "a field descriptor a builder made: a copy of one (an object spread) is none, because a descriptor's host type is its builder's"
+		case "unbrandedDescriptor":
+			return "a field descriptor a builder made: one of public/fields.ts's, or a str.regex, str.and or str.bytes text"
+		case "variantArms":
+			return `a variant's arms, each of a handle of ${f.closed}, each once in its order (${f.handles.join(", ")})`
+		case "armFields":
+			return "an arm's fields, each named once by a declared name"
+		case "rangeWidth":
+			return f.over === "date"
+				? `a range width over date: a JavaScript integer count of days 1-${f.most}`
+				: f.over === "int4"
+					? `a range width over int4: a JavaScript integer 1-${f.most}`
+					: `a range width over int8: a bigint 1-${f.most}`
+		case "extraArguments":
+			return `${f.label}: its arguments alone`
+		case "vectorArguments":
+			return "vector(n): the dimensions alone"
+		case "vectorDimensions":
+			return `vector dimensions: an integer 1-${f.most}`
+		case "numericTypmod":
+			return "numeric(p, s): its precision and its scale, both declared"
+		case "searchConfiguration":
+			return `a text search configuration of pg_catalog's: ${f.configurations.join(", ")}`
 	}
 }
 

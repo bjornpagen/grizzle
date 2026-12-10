@@ -3,6 +3,7 @@
 import { Array as Arr, Record as Rec } from "effect"
 import type {
 	BuilderFault,
+	DeclarationFault,
 	TermFault,
 	TermGap,
 	Malformation,
@@ -25,6 +26,7 @@ type RefusalArm =
 	| { readonly family: "term"; readonly kind: TermFault["kind"] }
 	| { readonly family: "termGap"; readonly kind: TermGap["kind"] }
 	| { readonly family: "builder"; readonly kind: BuilderFault["kind"] }
+	| { readonly family: "declaration"; readonly kind: DeclarationFault["kind"] }
 
 /** Every arm of TermFault (MalformedDescription term), complete by its type. */
 const termFaultKinds: { readonly [K in TermFault["kind"]]: K } = {
@@ -101,7 +103,13 @@ const termGapKinds: { readonly [K in TermGap["kind"]]: K } = {
 	textFunctionQuery: "textFunctionQuery",
 	textDocumentQuery: "textDocumentQuery",
 	floatCheck: "floatCheck",
-	checkOperation: "checkOperation"
+	checkOperation: "checkOperation",
+	exactSum: "exactSum",
+	numericAggregate: "numericAggregate",
+	avgMoney: "avgMoney",
+	nativeAggregate: "nativeAggregate",
+	minMax: "minMax",
+	rangeEndpoint: "rangeEndpoint"
 }
 
 /** Every arm of BuilderFault (MalformedDescription builder), complete by its type. */
@@ -154,11 +162,46 @@ const builderFaultKinds: { readonly [K in BuilderFault["kind"]]: K } = {
 	closedField: "closedField"
 }
 
+/** Every arm of DeclarationFault (MalformedDescription declaration), complete by its type. */
+const declarationFaultKinds: { readonly [K in DeclarationFault["kind"]]: K } = {
+	closedRelation: "closedRelation",
+	rosterOrder: "rosterOrder",
+	closedName: "closedName",
+	rosterList: "rosterList",
+	rosterHandles: "rosterHandles",
+	rosterRepeats: "rosterRepeats",
+	zoneHandles: "zoneHandles",
+	unreadableClosed: "unreadableClosed",
+	subset: "subset",
+	predicateCallback: "predicateCallback",
+	predicateBuilt: "predicateBuilt",
+	provesObject: "provesObject",
+	provesDistinct: "provesDistinct",
+	provesDeclared: "provesDeclared",
+	domainName: "domainName",
+	domainArity: "domainArity",
+	unreadableField: "unreadableField",
+	descriptorCopy: "descriptorCopy",
+	unbrandedDescriptor: "unbrandedDescriptor",
+	variantArms: "variantArms",
+	armFields: "armFields",
+	rangeWidth: "rangeWidth",
+	extraArguments: "extraArguments",
+	vectorArguments: "vectorArguments",
+	vectorDimensions: "vectorDimensions",
+	numericTypmod: "numericTypmod",
+	searchConfiguration: "searchConfiguration"
+}
+
 /** Every arm of the closed causes whose sites wrote a sentence, each of its family. */
 export const refusalArms: ReadonlyArray<RefusalArm> = [
 	...Arr.map(Rec.values(termFaultKinds), (kind): RefusalArm => ({ family: "term", kind })),
 	...Arr.map(Rec.values(termGapKinds), (kind): RefusalArm => ({ family: "termGap", kind })),
-	...Arr.map(Rec.values(builderFaultKinds), (kind): RefusalArm => ({ family: "builder", kind }))
+	...Arr.map(Rec.values(builderFaultKinds), (kind): RefusalArm => ({ family: "builder", kind })),
+	...Arr.map(Rec.values(declarationFaultKinds), (kind): RefusalArm => ({
+		family: "declaration",
+		kind
+	}))
 ]
 
 /** The arm a cause is, by its family and its kind: the key refusalTexts' entries are found by. */
@@ -174,6 +217,9 @@ export const armKey = (reason: RefusalCause): string => {
 	}
 	if (what.kind === "builder") {
 		return `builder:${what.fault.kind}`
+	}
+	if (what.kind === "declaration") {
+		return `declaration:${what.fault.kind}`
 	}
 	return what.kind
 }
@@ -1526,5 +1572,311 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 			what: { kind: "builder", fault: { kind: "whenBranch", fn: "whenHolds" } }
 		},
 		sentence: "a function of the guarded subject as whenHolds's branch"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "term", gap: { kind: "exactSum", type: "text" } }
+		},
+		sentence: "an exact sum over text"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "term", gap: { kind: "numericAggregate", type: "text" } }
+		},
+		sentence: "a numeric aggregate over text"
+	},
+	{
+		reason: { kind: "capability", capability: { kind: "term", gap: { kind: "avgMoney" } } },
+		sentence:
+			"avg: PostgreSQL does not define AVG(money); an explicit cast to numeric expresses a numeric mean"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "term", gap: { kind: "nativeAggregate", fn: "sum", type: "text" } }
+		},
+		sentence: "sum: text has no native SUM"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "term", gap: { kind: "nativeAggregate", fn: "avg", type: "text" } }
+		},
+		sentence: "avg: text has no native AVG"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "term", gap: { kind: "minMax", fn: "max", type: "bool" } }
+		},
+		sentence: "minMax: PostgreSQL has no max over bool"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "closedRelation" } }
+		},
+		sentence:
+			"a closed relation, built by closed.ordered(name, handles) or closed.unordered(name, handles)"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "declaration",
+				fault: { kind: "rosterOrder", orders: ["ordered", "unordered"] }
+			}
+		},
+		sentence: "a closed relation of a roster order, one of ordered, unordered"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "declaration", fault: { kind: "closedName" } } },
+		sentence:
+			"a closed relation whose name is nonempty ASCII letters, digits and underscores, not starting with an underscore"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "declaration", fault: { kind: "rosterList" } } },
+		sentence: "a closed relation with a roster of handles, a list"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "rosterHandles" } }
+		},
+		sentence: "roster handles that are nonempty storable strings"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "rosterRepeats" } }
+		},
+		sentence: "roster handles without repeats"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "declaration", fault: { kind: "zoneHandles" } } },
+		sentence: "a zone roster's handles, each a time zone's IANA name in its Area/Location form"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "unreadableClosed" } }
+		},
+		sentence: "a closed relation whose properties can be read: no refusing proxy"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "predicateCallback" } }
+		},
+		sentence: "a predicate callback (v) => predicate over the value"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "predicateBuilt" } }
+		},
+		sentence: "a predicate built from Logic's comparisons over the value, or a boolean term"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "provesObject" } }
+		},
+		sentence: "{ proves: [...] }, the facts the predicate proves"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "provesDistinct" } }
+		},
+		sentence: "distinct facts the predicate proves: nonzero, nonnegative or finite, each once"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "provesDeclared" } }
+		},
+		sentence: "a predicate that proves the declared facts"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "declaration", fault: { kind: "domainName" } } },
+		sentence: "a domain name: a declared name, the domain's identity; a name given as a string"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "declaration", fault: { kind: "domainArity" } } },
+		sentence:
+			"domain(key, name, base), domain(key, name, base, predicate) or domain(key, name, base, predicate, { proves })"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "numericTypmod" } }
+		},
+		sentence: "numeric(p, s): its precision and its scale, both declared"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "rangeWidth", over: "date", most: "3652059" } }
+		},
+		sentence: "a range width over date: a JavaScript integer count of days 1-3652059"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "rangeWidth", over: "int4", most: "2147483647" } }
+		},
+		sentence: "a range width over int4: a JavaScript integer 1-2147483647"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "declaration",
+				fault: { kind: "rangeWidth", over: "int8", most: "9223372036854775807" }
+			}
+		},
+		sentence: "a range width over int8: a bigint 1-9223372036854775807"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "extraArguments", label: "range4" } }
+		},
+		sentence: "range4: its arguments alone"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "unreadableField" } }
+		},
+		sentence: "a field descriptor a builder made, whose properties can be read: no refusing proxy"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "declaration",
+				fault: { kind: "variantArms", closed: "C", handles: ["a", "b"] }
+			}
+		},
+		sentence: "a variant's arms, each of a handle of C, each once in its order (a, b)"
+	},
+	{
+		reason: { kind: "malformation", what: { kind: "declaration", fault: { kind: "armFields" } } },
+		sentence: "an arm's fields, each named once by a declared name"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "declaration",
+				fault: { kind: "subset", subset: { kind: "order", closed: "C" } }
+			}
+		},
+		sentence: "a closed id's subset of handles of C, each once in its order, short of every handle"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "declaration",
+				fault: { kind: "searchConfiguration", configurations: ["simple"] }
+			}
+		},
+		sentence: "a text search configuration of pg_catalog's: simple"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "vectorArguments" } }
+		},
+		sentence: "vector(n): the dimensions alone"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "vectorDimensions", most: 16000 } }
+		},
+		sentence: "vector dimensions: an integer 1-16000"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "subset", subset: { kind: "shape" } } }
+		},
+		sentence: "a closed id's subset as { only: handles } or { except: handles }"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "subset", subset: { kind: "empty" } } }
+		},
+		sentence: "a closed id's subset of a nonempty list of handles"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: {
+				kind: "declaration",
+				fault: { kind: "subset", subset: { kind: "handles", closed: "C" } }
+			}
+		},
+		sentence: "a closed id's subset of handles of C"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "subset", subset: { kind: "arity" } } }
+		},
+		sentence: "closedId(roster) or closedId(roster, { only } or { except })"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "subset", subset: { kind: "unreadable" } } }
+		},
+		sentence: "a closed id's subset whose properties can be read: no refusing proxy"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "descriptorCopy" } }
+		},
+		sentence:
+			"a field descriptor a builder made: a copy of one (an object spread) is none, because a descriptor's host type is its builder's"
+	},
+	{
+		reason: {
+			kind: "malformation",
+			what: { kind: "declaration", fault: { kind: "unbrandedDescriptor" } }
+		},
+		sentence:
+			"a field descriptor a builder made: one of public/fields.ts's, or a str.regex, str.and or str.bytes text"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "term", gap: { kind: "rangeEndpoint", type: "T", endpoint: "instant" } }
+		},
+		sentence:
+			"rangeEndpoint: T is an instant, the database's alone, stamped by an insert or read from a stored row, where a range's ends are values a caller states; ranges are over int4, int8, date and domains over them"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "term", gap: { kind: "rangeEndpoint", type: "T", endpoint: "money" } }
+		},
+		sentence: "rangeEndpoint: T is money, for which no range is admitted"
+	},
+	{
+		reason: {
+			kind: "capability",
+			capability: { kind: "term", gap: { kind: "rangeEndpoint", type: "T", endpoint: "other" } }
+		},
+		sentence:
+			"rangeEndpoint: T is not an admitted range endpoint; ranges are over int4, int8, date and domains over them"
 	}
 ]

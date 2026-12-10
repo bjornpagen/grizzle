@@ -1,5 +1,5 @@
 import type { Column } from "#compiler/core/decoder.ts"
-import { malformedDescription } from "#compiler/core/errors.ts"
+import { malformedBy } from "#compiler/core/errors.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
 import { bareEnv, carrierSql, type Descriptor, defineField } from "#compiler/scalar/registry.ts"
@@ -18,7 +18,10 @@ interface VectorDescriptor<N extends number = number> extends Descriptor<"vector
  */
 export const admitVectorDimensions = (dimensions: unknown, extra: ReadonlyArray<unknown>): void => {
 	if (extra.length > 0) {
-		throw malformedDescription(captureLoc("vector", []), "vector(n): the dimensions alone")
+		throw malformedBy(captureLoc("vector", []), {
+			kind: "declaration",
+			fault: { kind: "vectorArguments" }
+		})
 	}
 	if (
 		typeof dimensions !== "number" ||
@@ -26,10 +29,10 @@ export const admitVectorDimensions = (dimensions: unknown, extra: ReadonlyArray<
 		dimensions < 1 ||
 		dimensions > vectorMaxDimensions
 	) {
-		throw malformedDescription(
-			captureLoc("vector dimensions", []),
-			`vector dimensions: an integer 1-${vectorMaxDimensions}`
-		)
+		throw malformedBy(captureLoc("vector dimensions", []), {
+			kind: "declaration",
+			fault: { kind: "vectorDimensions", most: vectorMaxDimensions }
+		})
 	}
 }
 

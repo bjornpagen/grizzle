@@ -1,5 +1,5 @@
 /**
- * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap, BuilderFault),
+ * A refusal's cause renders the sentence its site wrote: each arm of a closed cause (core/causes.ts TermFault, TermGap, BuilderFault, DeclarationFault),
  * built from its facts, renders through its one renderer the sentence the refusal site wrote in words before the cause
  * held its facts, byte for byte, so a refusal that moved from prose to facts says what it said. The arms are complete by
  * their types (refusal-texts.fixtures.ts), so an arm added to a cause is a compile error there until it is listed, and
@@ -24,7 +24,7 @@ const rendered = (reason: RefusalCause): string =>
 export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = property.exhaust(
 	refusalArmWords,
 	{
-		box: "every arm of TermFault, TermGap and BuilderFault",
+		box: "every arm of TermFault, TermGap, BuilderFault and DeclarationFault",
 		needs: {},
 		situations: [],
 		check: () => (arm) =>
@@ -70,6 +70,12 @@ export const eachArmOfAClosedCauseRendersFromItsFactsTheSentenceItsSiteWrote = p
 				original: `return \`\${f.count} operand\${f.count === "one" ? "" : "s"} for \${f.fn}\``,
 				replacement: `return \`\${f.count} operand for \${f.fn}\``,
 				why: "A builder's count of operands loses its plural: two operands read as two operand."
+			},
+			{
+				file: "packages/engine/src/core/causes.ts",
+				original: `return \`a closed id's subset of handles of \${f.closed}, each once in its order, short of every handle\``,
+				replacement: `return \`a closed id's subset of handles of \${f.closed}, each once in its order\``,
+				why: 'A closed id\'s subset loses "short of every handle": the order refusal reads as a looser rule.'
 			}
 		]
 	}
