@@ -29,7 +29,7 @@ export const armsAt = (name: string) => {
 		"child",
 		"number"
 	])
-	const base = schema(name, [Made, Assignment], [])
+	const base = schema(name, [Made, Provenance, Assignment], [])
 	const history = query(base).rule((r) => {
 		const { child, number, madeBy } = v(Assignment, "assignment")
 		return r
