@@ -320,15 +320,10 @@ const getBits = (src: string, i0: number): number | undefined => {
 /**
  * getv4 (inet_net_pton.c): the IPv4 octets an IPv6 text embeds, read from `i` to its end into `dst` at `at0`, each
  * decimal of no leading zero and at most 255, at most four, then an optional `/` and mask length (getBits). Its answer
- * is whether it read them, and the mask length it read, if any; it writes each octet as it reads it, as the C does.
+ * is what it read (V4Tail); it writes each octet as it reads it, as the C does.
  */
-const getV4 = (
-	src: string,
-	i0: number,
-	dst: Uint8Array,
-	at0: number
-): { readonly read: boolean; readonly bits: number | undefined } => {
-	const no = { read: false, bits: undefined }
+const getV4 = (src: string, i0: number, dst: Uint8Array, at0: number): V4Tail => {
+	const no: V4Tail = { kind: "refused" }
 	let d = at0
 	let val = 0
 	let n = 0
@@ -351,7 +346,7 @@ const getV4 = (
 			dst[d++] = val
 			if (ch === 0x2f) {
 				const bits = getBits(src, i + 1)
-				return bits === undefined ? no : { read: true, bits }
+				return bits === undefined ? no : { kind: "masked", bits }
 			}
 			val = 0
 			n = 0
@@ -363,8 +358,14 @@ const getV4 = (
 		return no
 	}
 	dst[d] = val
-	return { read: true, bits: undefined }
+	return { kind: "octets" }
 }
+
+/** What getV4 read of an IPv6 text's IPv4 tail: nothing it admits, its octets alone, or its octets and a mask length. */
+type V4Tail =
+	| { readonly kind: "refused" }
+	| { readonly kind: "octets" }
+	| { readonly kind: "masked"; readonly bits: number }
 
 /**
  * inet_cidr_pton_ipv6 (inet_net_pton.c), inet_in's and cidr_in's IPv6 parse alike: up to eight words of one to four
@@ -426,8 +427,8 @@ const ptonIpv6 = (src: string): Parsed | undefined => {
 		}
 		if (ch === 0x2e && tp + 4 <= endp) {
 			const v4 = getV4(src, curtok, tmp, tp)
-			if (v4.read) {
-				if (v4.bits !== undefined) {
+			if (v4.kind !== "refused") {
+				if (v4.kind === "masked") {
 					bits = v4.bits
 				}
 				tp += 4
