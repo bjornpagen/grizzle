@@ -168,9 +168,8 @@ export const eventStream = property.explore(controlSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sse.ts",
-			original:
-				'const admitted = (data: EventData, text: string): boolean =>\n\ttypeof data === "string" ||',
-			replacement: "const admitted = (data: EventData, text: string): boolean =>\n\ttrue ||",
+			original: "onSome: (value) => Result.isSuccess(data.json(value))",
+			replacement: "onSome: () => true",
 			why: "admitted answers true for every data, so data its row's schema refuses is printed instead of failing the stream; the property fails."
 		},
 		{
