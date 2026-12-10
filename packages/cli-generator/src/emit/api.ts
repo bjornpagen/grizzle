@@ -60,7 +60,13 @@ import {
 	UnsupportedParameter
 } from "#emit/reasons.ts"
 import { defsKeyOf } from "#model/defs-ref.ts"
-import { responseKeyText, streamRoleOf } from "#model/entities.ts"
+import {
+	bodyAlternatives,
+	nestedItemOf,
+	nestedRulesOf,
+	responseKeyText,
+	streamRoleOf
+} from "#model/entities.ts"
 import type {
 	Api,
 	EncodingRule,
@@ -71,6 +77,7 @@ import type {
 	Parameter,
 	SecurityScheme,
 	Server,
+	ServerVariable,
 	TokenSchemeKind
 } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
@@ -241,12 +248,15 @@ export type BodySelection =
 	  }
 
 export const bodySelection = (operation: Operation): BodySelection => {
-	const { body } = operation
-	if (body === undefined || !Arr.isReadonlyArrayNonEmpty(body.alternatives)) {
+	if (
+		operation.body._tag === "NoBody" ||
+		!Arr.isReadonlyArrayNonEmpty(operation.body.body.alternatives)
+	) {
 		return { _tag: "None" }
 	}
 
-	const { alternatives, required } = body
+	const { alternatives } = operation.body.body
+	const required = operation.body._tag === "RequiredBody"
 	const [only, ...more] = alternatives
 
 	return more.length === 0 && !isRange(only.mediaType)
@@ -258,7 +268,7 @@ const mediaTypes = (alternatives: readonly MediaAlternative[]) =>
 	Arr.map(alternatives, (alternative) => alternative.mediaType)
 
 const refusedFieldsOf = (alternative: MediaAlternative): readonly string[] =>
-	alternative.refusedFields ?? []
+	alternative.refusedFields
 
 /**
  * The `refused` entry of an operation's media declaration: each request key with refused fields,
@@ -384,9 +394,9 @@ const eventTableOf = (
 			Effect.map(
 				Effect.forEach(
 					Arr.flatMap(response.alternatives, (alternative) =>
-						alternative.events === undefined
+						alternative.events._tag === "Uncontracted"
 							? []
-							: [[alternative.mediaType, alternative.events] as const]
+							: [[alternative.mediaType, alternative.events.contract] as const]
 					),
 					([mediaType, events]) =>
 						Effect.map(
@@ -405,7 +415,7 @@ const eventTableOf = (
 const contractsOf = (operation: Operation): ReadonlyArray<EventContract> =>
 	Arr.flatMap(operation.responses, (response) =>
 		Arr.flatMap(response.alternatives, (alternative) =>
-			alternative.events === undefined ? [] : [alternative.events]
+			alternative.events._tag === "Uncontracted" ? [] : [alternative.events.contract]
 		)
 	)
 
@@ -505,7 +515,7 @@ const allOfNodes = (defs: JsonObject, key: string): readonly JsonObject[] => {
 
 /** The `allOf` nodes of a body alternative's schema (`allOfNodes`); none when it has no schema. */
 const bodyNodes = (defs: JsonObject, alternative: MediaAlternative): readonly JsonObject[] =>
-	alternative.schema === undefined ? [] : allOfNodes(defs, alternative.schema.key)
+	alternative.schema._tag === "Schemaless" ? [] : allOfNodes(defs, alternative.schema.key)
 
 /**
  * The properties and `required` names of an object root (a multipart or form body, a form
@@ -836,8 +846,9 @@ interface NestedPositions {
  */
 type PartTransfer = "base64" | "verbatim"
 
-/** The transfer of the part `rule` encodes: its `contentEncoding` where stated, else verbatim. */
-const transferOf = (rule: EncodingRule): PartTransfer => rule.contentEncoding ?? "verbatim"
+/** The transfer of the part `rule` encodes: base64 where its `contentEncoding` says so, else verbatim. */
+const transferOf = (rule: EncodingRule): PartTransfer =>
+	rule.contentEncoding === "base64" ? "base64" : "verbatim"
 
 /**
  * A part that travels as a `Serialize.ChosenPart` beside `fields` (ENC-10, ENC-03), because it
@@ -982,8 +993,8 @@ const alternativeProblem = (alternative: MediaAlternative): Option.Option<string
 	}
 
 	const positional =
-		alternative.itemSchema !== undefined ||
-		alternative.itemEncoding !== undefined ||
+		alternative.itemSchema._tag === "Schema" ||
+		alternative.later._tag === "ItemRule" ||
 		alternative.prefixEncoding.length > 0 ||
 		Arr.some(alternative.encoding, (rule) => rule.target.kind === "position")
 
@@ -1001,7 +1012,7 @@ const nestedKind = (contentType: readonly string[]): NestedParts["kind"] | undef
 	return named === "multipart/form-data" ? "form-data" : undefined
 }
 
-type NestedRule = NonNullable<EncodingRule["nested"]>[number]
+type NestedRule = ReturnType<typeof nestedRulesOf>[number]
 
 /**
  * The one concrete type a nested rule gives its nested part, or the reason the writer cannot send
@@ -1022,8 +1033,8 @@ const nestedType = (rule: NestedRule, subject: string): Result.Result<string, st
 
 /** Whether a part's rule nests by position: a nested `prefixEncoding` or `itemEncoding`. */
 const nestsByPosition = (rule: EncodingRule): boolean =>
-	rule.nestedItem !== undefined ||
-	Arr.some(rule.nested ?? [], (nested) => nested.target.kind === "position")
+	Option.isSome(nestedItemOf(rule)) ||
+	Arr.some(nestedRulesOf(rule), (nested) => nested.target.kind === "position")
 
 /**
  * A part nested by position (design 6.3, HT:B16, ENC-08, ENC-09): its Encoding `contentType` is one
@@ -1044,11 +1055,11 @@ const positionalPartOf = (
 		return Result.fail(`nested parts by position in multipart part ${pointer}`)
 	}
 
-	if (rule.headers.length > 0 || rule.contentEncoding !== undefined) {
+	if (rule.headers.length > 0 || rule.contentEncoding === "base64") {
 		return Result.fail(`part headers of multipart part ${pointer}, which nests parts`)
 	}
 
-	const nested = rule.nested ?? []
+	const nested = nestedRulesOf(rule)
 	if (Arr.some(nested, (candidate) => candidate.target.kind === "property")) {
 		return Result.fail(`nested parts by name and by position in multipart part ${pointer}`)
 	}
@@ -1063,13 +1074,14 @@ const positionalPartOf = (
 		positions.push(type.success)
 	}
 
-	const item: Result.Result<LaterParts, string> =
-		rule.nestedItem === undefined
-			? Result.succeed({ kind: "closed" })
-			: Result.map(
-					nestedType(rule.nestedItem, `the nested items of multipart part ${pointer}`),
-					(itemType) => ({ contentType: itemType, kind: "repeated" })
-				)
+	const item: Result.Result<LaterParts, string> = Option.match(nestedItemOf(rule), {
+		onNone: () => Result.succeed({ kind: "closed" }),
+		onSome: (nestedItem) =>
+			Result.map(
+				nestedType(nestedItem, `the nested items of multipart part ${pointer}`),
+				(itemType): LaterParts => ({ contentType: itemType, kind: "repeated" })
+			)
+	})
 	if (Result.isFailure(item)) {
 		return Result.fail(item.failure)
 	}
@@ -1129,7 +1141,7 @@ const partOf = (
 		return positionalPartOf(flag, name, rule, order)
 	}
 
-	if (rule.nested !== undefined) {
+	if (rule.nesting._tag !== "Flat") {
 		return Result.fail(`nested parts in multipart part ${pointer}`)
 	}
 
@@ -1206,7 +1218,9 @@ const nestedPartOf = (
 ): Result.Result<OrderedPart, string> => {
 	const pointer = formatPointer([name])
 	const found = Option.flatMap(ruleNamed(context.alternative.encoding, name), ([rule, order]) =>
-		rule.nested === undefined ? Option.none() : Option.some({ nested: rule.nested, order, rule })
+		rule.nesting._tag === "Flat"
+			? Option.none()
+			: Option.some({ nested: rule.nesting.rules, order, rule })
 	)
 	if (Option.isNone(found)) {
 		return Result.fail(`an encoding for nested multipart part ${pointer}`)
@@ -1219,7 +1233,7 @@ const nestedPartOf = (
 		return Result.fail(`nested parts in multipart part ${pointer}`)
 	}
 
-	if (rule.headers.length > 0 || rule.contentEncoding !== undefined) {
+	if (rule.headers.length > 0 || rule.contentEncoding === "base64") {
 		return Result.fail(`part headers of multipart part ${pointer}, which nests parts`)
 	}
 
@@ -1346,7 +1360,7 @@ interface MixedPlan {
  */
 const positionRule = (rule: EncodingRule, index: number): Result.Result<PositionRule, string> => {
 	const at = `positional part ${index + 1}`
-	if (rule.nested !== undefined && rule.headers.length === 0) {
+	if (rule.nesting._tag !== "Flat" && rule.headers.length === 0) {
 		return Result.fail(`nested parts in ${at}`)
 	}
 
@@ -1400,11 +1414,11 @@ export const mixedParts = (
 	}
 
 	const bounds = partBounds(bodyNodes(defs, alternative))
-	if (alternative.itemEncoding === undefined) {
+	if (alternative.later._tag === "DefaultRule") {
 		return Result.succeed({ bounds, item: { kind: "closed" }, prefix })
 	}
 
-	return Result.map(positionRule(alternative.itemEncoding, prefix.length), (rule) => ({
+	return Result.map(positionRule(alternative.later.rule, prefix.length), (rule) => ({
 		bounds,
 		item: { kind: "repeated", rule },
 		prefix
@@ -1445,23 +1459,18 @@ const formEncoding = (alternative: Pick<MediaAlternative, "encoding">, name: str
 	Option.match(ruleNamed(alternative.encoding, name), {
 		onNone: () => byContentType,
 		onSome: ([rule]) => {
-			const { serialization } = rule
-			if (
-				serialization === undefined ||
-				(serialization.style === undefined &&
-					serialization.explode === undefined &&
-					serialization.allowReserved === undefined)
-			) {
+			const { sending } = rule
+			if (sending._tag === "ByType") {
 				return byContentType
 			}
 
-			const style = serialization.style ?? "form"
+			const { allowReserved, explode, style } = sending.style
 
 			return obj([
 				["_tag", str("Styled")],
-				["allowReserved", bool(serialization.allowReserved ?? false)],
+				["allowReserved", bool(allowReserved)],
 				brackets(rule.nonStandard),
-				["explode", bool(serialization.explode ?? style === "form")],
+				["explode", bool(explode)],
 				scalars(rule.nonStandard),
 				["style", str(style)]
 			])
@@ -1880,8 +1889,8 @@ const bodyParts = (
 	})
 
 /** A server variable's entry (`runtime/base-url.ts` `ServerVariable`): open, or enumerated by its `enum`. */
-const serverVariable = (variable: Server["variables"][number]): Expr =>
-	variable.enum === undefined
+const serverVariable = (variable: ServerVariable): Expr =>
+	variable._tag === "Open"
 		? obj([
 				["_tag", str("Open")],
 				["default", str(variable.default)]
@@ -1889,7 +1898,7 @@ const serverVariable = (variable: Server["variables"][number]): Expr =>
 		: obj([
 				["_tag", str("Enumerated")],
 				["default", str(variable.default)],
-				["enum", strings(variable.enum)]
+				["enum", strings(variable.values)]
 			])
 
 /** A server's entry (`runtime/base-url.ts` `ServerEntry`): named where the document names it, else unnamed. */
@@ -1904,9 +1913,9 @@ const serverEntry = (server: Server): Expr => {
 		]
 	]
 
-	return server.name === undefined
+	return server.label._tag === "Template"
 		? obj([["_tag", str("Unnamed")], ...fields])
-		: obj([["_tag", str("Named")], ["name", str(server.name)], ...fields])
+		: obj([["_tag", str("Named")], ["name", str(server.label.name)], ...fields])
 }
 
 /**
@@ -1982,22 +1991,21 @@ const sensitiveHeadersOf = (
 		operation.parameters,
 		Arr.filter(
 			(parameter) =>
-				parameter.location === "header" &&
-				marked(parameter.sensitive === true, parameter.schema.key)
+				parameter.location === "header" && marked(parameter.sensitive, parameter.schema.key)
 		),
 		Arr.map((parameter) => parameter.wireName)
 	)
 	const parts = pipe(
-		operation.body?.alternatives ?? [],
+		bodyAlternatives(operation),
 		Arr.filter((alternative) => alternative.codec === "multipart"),
 		Arr.flatMap((alternative) => alternative.encoding),
 		Arr.flatMap((rule): readonly NestedRule[] => [
 			rule,
-			...(rule.nested ?? []),
-			...(rule.nestedItem === undefined ? [] : [rule.nestedItem])
+			...nestedRulesOf(rule),
+			...Option.toArray(nestedItemOf(rule))
 		]),
 		Arr.flatMap((rule) => rule.headers),
-		Arr.filter((header) => marked(header.sensitive === true, header.schema.key)),
+		Arr.filter((header) => marked(header.sensitive, header.schema.key)),
 		Arr.map((header) => header.name)
 	)
 
@@ -2081,7 +2089,7 @@ const commandStatements = (
 						requestType
 					)
 				}
-		const requested = operation.body?.alternatives ?? []
+		const requested = bodyAlternatives(operation)
 		const media = obj([
 			["refused", refusedEntry(requested)],
 			["request", strings(mediaTypes(requested))],
@@ -2101,7 +2109,11 @@ const commandStatements = (
 			["deprecated", bool(operation.deprecated)],
 			[
 				"displayName",
-				str(operation.operationId ?? `${operation.key.method} ${operation.key.path}`)
+				str(
+					operation.name._tag === "OperationId"
+						? operation.name.operationId
+						: `${operation.key.method} ${operation.key.path}`
+				)
 			],
 			["events", eventTable.length === 0 ? obj([]) : ident(eventsName)],
 			["media", ident(mediaName)],

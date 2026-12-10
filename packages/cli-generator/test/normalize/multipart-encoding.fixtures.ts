@@ -16,9 +16,10 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { Digest } from "effect/crypto"
-import { strict } from "#model/entities.ts"
+import { nestedItemOf, nestedRulesOf, strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
+import { itemRuleOf } from "#test/support/alternative.ts"
 import { documentAt, entryUri, lineGen, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 import { diagnoseDocument } from "#validate/index.ts"
 
@@ -916,14 +917,17 @@ export const actualOf = (sketch: MultipartSketch) =>
 								target:
 									rule.target.kind === "property" ? rule.target.name : `#${rule.target.index}`,
 								contentType: Arr.map(rule.contentType, String),
-								contentEncoding: Option.fromUndefinedOr(rule.contentEncoding),
+								contentEncoding:
+									rule.contentEncoding === "base64"
+										? Option.some(rule.contentEncoding)
+										: Option.none(),
 								rows: Arr.map(rule.rows, String),
 								headers: Arr.map(
 									rule.headers,
 									(header) => [String(header.name), header.required] as const
 								)
 							})),
-							refusedFields: Arr.map(found.refusedFields ?? [], String)
+							refusedFields: Arr.map(found.refusedFields, String)
 						}))
 					: Option.none(),
 			findings: Arr.map(outcome.diagnostics, (each): Located => [
@@ -1620,15 +1624,15 @@ export const positionalActual = (sketch: PositionalSketch) =>
 							kind: "kept",
 							rows: Arr.map(found.rows, String),
 							prefix: Arr.map(found.prefixEncoding, positioned),
-							item: Option.map(Option.fromUndefinedOr(found.itemEncoding), positioned),
+							item: Option.map(itemRuleOf(found.later), positioned),
 							nested: Option.map(Arr.head(found.encoding), (rule) => ({
 								rows: Arr.map(rule.rows, String),
 								nested: Arr.map(
-									rule.nested ?? [],
+									nestedRulesOf(rule),
 									(each) => [target(each), Arr.map(each.contentType, String)] as const
 								),
 								item: Option.map(
-									Option.fromUndefinedOr(rule.nestedItem),
+									nestedItemOf(rule),
 									(each) => [target(each), Arr.map(each.contentType, String)] as const
 								)
 							}))

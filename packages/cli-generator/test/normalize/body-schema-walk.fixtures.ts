@@ -133,7 +133,7 @@ export const walkActual = (sketch: WalkSketch) =>
 							targets: Arr.map(found.encoding, (rule) =>
 								rule.target.kind === "property" ? rule.target.name : `#${rule.target.index}`
 							),
-							refusedFields: Arr.map(found.refusedFields ?? [], String)
+							refusedFields: Arr.map(found.refusedFields, String)
 						}))
 					: Option.none(),
 			findings: Arr.map(outcome.diagnostics, (each): Placed => [

@@ -912,7 +912,7 @@ export const actualOf = (sketch: ServersSketch) =>
 			servers: Arr.map(result.servers, (server) => ({
 				accepted: server.accepted,
 				level: server.level,
-				name: Option.fromUndefinedOr(server.name),
+				name: server.label._tag === "Named" ? Option.some(server.label.name) : Option.none(),
 				pointer: String(server.origin.pointer),
 				origins: Arr.map(server.origins, String),
 				rows: Arr.map(server.rows, String),
@@ -920,7 +920,7 @@ export const actualOf = (sketch: ServersSketch) =>
 				variables: Arr.map(server.variables, (variable) => ({
 					name: variable.name,
 					default: variable.default,
-					enum: Option.fromUndefinedOr(variable.enum)
+					enum: variable._tag === "Enumerated" ? Option.some(variable.values) : Option.none()
 				}))
 			})),
 			diagnostics: Arr.map(result.diagnostics, located),

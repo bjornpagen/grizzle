@@ -5,9 +5,10 @@ import { constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record } from "effect"
 import { checkSpecText } from "#check/index.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
-import { strict } from "#model/entities.ts"
+import { compositionKeyword, strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { hintDiscriminators, normalizeBody } from "#normalize/bodies.ts"
+import { branchComponent, hintOf } from "#test/support/alternative.ts"
 import { documentAt, entryText, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
 /** A document of the set: the entry, or `pets.json` beside it. */
@@ -284,17 +285,17 @@ export const mappingActual = (sketch: MappingSketch) =>
 			outcome._tag === "Implemented"
 				? Option.flatMap(
 						Arr.head(hintDiscriminators(resolution, outcome.body, findings).alternatives),
-						(found) => Option.fromUndefinedOr(found.discriminator)
+						hintOf
 					)
 				: Option.none()
 		const model: MappingModel = {
 			codes: Arr.map(findings, (each) => [each.code, each.document] as const),
 			hint: Option.map(hint, (found) => ({
-				keyword: found.keyword,
+				keyword: compositionKeyword(found),
 				propertyName: found.propertyName,
 				branches: Arr.map(
 					found.branches,
-					(each) => [Option.fromUndefinedOr(each.component), each.index, each.labels] as const
+					(each) => [branchComponent(each), each.index, each.labels] as const
 				)
 			}))
 		}

@@ -239,9 +239,8 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original:
-				"node.allowReserved === undefined && node.explode === undefined && node.style === undefined",
-			replacement: "false",
+			original: "Arr.some(styleKeyRows, ([key]) => states(node, key))",
+			replacement: "true",
 			why: "Every multipart part is taken to have an Encoding style, so a part's typing from its content type is lost and a schema-driven XML part is not refused; the property fails (CATCH's evidence, mutant 7c01739c69)."
 		},
 		{
@@ -304,8 +303,8 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/parameters.ts",
-			original: 'node.in === "path" && node.required !== true',
-			replacement: "node.required !== true",
+			original: 'node.in === "path" && !node.required',
+			replacement: "!node.required",
 			why: "Every optional parameter is refused as a path parameter that is not required; the property fails (CATCH's evidence, mutant ae15199854)."
 		},
 		{

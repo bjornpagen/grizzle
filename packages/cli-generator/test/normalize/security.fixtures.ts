@@ -442,10 +442,34 @@ const flowRows: Readonly<Record<FlowKind, string>> = {
 }
 
 /** A flow as help records it: its URLs and its scopes, sanitized. */
-const flowHelp = (flow: Flow): Json => ({
-	...flowUrls(flow),
-	scopes: Arr.map(flow.scopes, ([name, description]) => ({ description: shown(description), name }))
-})
+/** The flow kinds in the order the model lists a scheme's flows. */
+const FLOW_ORDER: ReadonlyArray<FlowKind> = [
+	"authorizationCode",
+	"clientCredentials",
+	"deviceAuthorization",
+	"implicit",
+	"password"
+]
+
+/** The URL members in the order the model lists a flow's URLs. */
+const URL_ORDER = ["authorizationUrl", "deviceAuthorizationUrl", "tokenUrl", "refreshUrl"] as const
+
+const flowHelp = (flow: Flow): Json => {
+	const urls = flowUrls(flow)
+
+	return {
+		kind: flow.kind,
+		scopes: Arr.map(flow.scopes, ([name, description]) => ({
+			description: shown(description),
+			name
+		})),
+		urls: Arr.flatMap(URL_ORDER, (field) => {
+			const url = urls[field]
+
+			return url === undefined ? [] : [{ field, url }]
+		})
+	}
+}
 
 /** The kind a usable scheme records, or none when the scheme cannot be used. */
 const kindModel = (kind: Kind, line: SpecLine): Option.Option<Json> => {
@@ -462,15 +486,20 @@ const kindModel = (kind: Kind, line: SpecLine): Option.Option<Json> => {
 			return Option.some({ type: "mutualTls" })
 		case "oauth2":
 			return Option.some({
-				flows: Rec.fromEntries(
-					Arr.map(kind.flows, (flow): readonly [string, Json] => [flow.kind, flowHelp(flow)])
+				flows: Arr.map(
+					Arr.sort(
+						kind.flows,
+						Order.mapInput(Order.Number, (flow: Flow) => FLOW_ORDER.indexOf(flow.kind))
+					),
+					flowHelp
 				),
-				...(line === "3.2"
-					? Option.match(kind.metadata, {
-							onNone: () => ({}),
-							onSome: (url) => ({ oauth2MetadataUrl: shown(url) })
-						})
-					: {}),
+				metadata:
+					line === "3.2"
+						? Option.match(kind.metadata, {
+								onNone: (): Json => ({ _tag: "FlowsOnly" }),
+								onSome: (url): Json => ({ _tag: "Published", url: shown(url) })
+							})
+						: { _tag: "FlowsOnly" },
 				type: "oauth2Token"
 			})
 		case "openIdConnect":

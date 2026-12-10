@@ -3,12 +3,19 @@ import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } fr
 import { isHeaderName, isMediaRange } from "#model/brands.ts"
 import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
-import type { MediaAlternative, ResponseCase, RowId, StatusClass } from "#model/entities.ts"
+import { defaultRule, docsAt, schemaless, uncontracted, undiscriminated } from "#model/entities.ts"
+import type {
+	MediaAlternative,
+	ResponseCase,
+	RowId,
+	SchemaSlot,
+	StatusClass
+} from "#model/entities.ts"
 import { isSpecificationExtension } from "#model/extension.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import { encodingFields } from "#normalize/bodies.ts"
-import { docsAt, docsOfUse, useSiteOf } from "#normalize/docs.ts"
+import { docsOfUse, useSiteOf } from "#normalize/docs.ts"
 import type { UseSite } from "#normalize/docs.ts"
 import { childKey, follow, memberNamesAt, objectIn, originOf } from "#normalize/document-set.ts"
 import { readEventContract } from "#normalize/event-stream.ts"
@@ -293,19 +300,23 @@ const alternativeOf = Effect.fnUntraced(function* alternativeOf(
 			? [{ at: home, code: "MED-09/description-ignored" } as const]
 			: [])
 	]
+	const slotOf = (field: "itemSchema" | "schema"): SchemaSlot =>
+		Record.has(media, field)
+			? { _tag: "Schema", key: schemaKeyAt(resolution, childKey(home, field)) }
+			: schemaless
 	const plain: MediaAlternative = {
 		codec: codecOf(mediaType),
+		discriminator: undiscriminated,
 		encoding: [],
+		events: uncontracted,
+		later: defaultRule,
+		itemSchema: slotOf("itemSchema"),
 		mediaType,
 		origin: yield* originOf(home),
 		prefixEncoding: [],
+		refusedFields: [],
 		rows: ["RSP-05"],
-		...(Record.has(media, "itemSchema")
-			? { itemSchema: { key: schemaKeyAt(resolution, childKey(home, "itemSchema")) } }
-			: {}),
-		...(Record.has(media, "schema")
-			? { schema: { key: schemaKeyAt(resolution, childKey(home, "schema")) } }
-			: {})
+		schema: slotOf("schema")
 	}
 	const contract =
 		plain.codec === "sse" && Record.has(media, "itemSchema")
@@ -320,7 +331,10 @@ const alternativeOf = Effect.fnUntraced(function* alternativeOf(
 		value: contract.success.pipe(
 			Option.match({
 				onNone: () => plain,
-				onSome: (events) => ({ ...plain, events })
+				onSome: (read): MediaAlternative => ({
+					...plain,
+					events: { _tag: "Contracted", contract: read }
+				})
 			}),
 			Option.some
 		)

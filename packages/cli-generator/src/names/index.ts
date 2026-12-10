@@ -13,7 +13,8 @@ import type { AuthorConfig } from "#model/author-config.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { makeDiagnostic, sortDiagnostics } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
-import type { Api, NamingHint, Operation, SecurityScheme } from "#model/entities.ts"
+import { firstGroup } from "#model/entities.ts"
+import type { Api, NamingKey, Operation, SecurityScheme } from "#model/entities.ts"
 import { escapeToken } from "#model/pointer.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import {
@@ -193,11 +194,11 @@ const identifierOf = (name: string, casing: "camel" | "pascal") =>
 	Result.getOrThrow(foldIdentifier(name, casing))
 
 const operationOf = (operation: Operation) =>
-	operation.operationId === undefined
+	operation.name._tag === "Route"
 		? { method: operation.key.method, path: operation.key.path }
 		: {
 				method: operation.key.method,
-				operationId: operation.operationId,
+				operationId: operation.name.operationId,
 				path: operation.key.path
 			}
 
@@ -452,18 +453,16 @@ interface Chains {
 
 const groupKeys = { "x-fern": "x-fern-sdk-group-name", "x-forge": "x-forge-group-name" } as const
 
-const extensionGroup = (
-	hint: NamingHint | undefined,
-	source: keyof typeof groupKeys,
-	chains: Chains
-): GroupChoice | undefined =>
-	hint?.group === undefined
-		? undefined
-		: {
-				chain: chains.extension(hint.group),
-				pointer: `${hint.pointer}/${groupKeys[source]}`,
-				source
-			}
+/** The group the first group key of `keys` names, Forge's before Fern's, if they hold one. */
+const extensionGroup = (keys: ReadonlyArray<NamingKey>, chains: Chains): GroupChoice | undefined =>
+	firstGroup(keys).pipe(
+		Option.map((key) => ({
+			chain: chains.extension(key.group),
+			pointer: `${key.pointer}/${groupKeys[key.source]}`,
+			source: key.source
+		})),
+		Option.getOrUndefined
+	)
 
 /**
  * The primary command's group, per design 4.4: the author config, else Forge, else Fern, else the
@@ -475,10 +474,7 @@ const primaryGroup = (operation: Operation, site: OverrideSite, chains: Chains):
 		return { chain: chains.tag(configured), pointer: operation.origin.pointer, source: "config" }
 	}
 
-	const { naming } = operation
-	const extension =
-		extensionGroup(naming?.forge, "x-forge", chains) ??
-		extensionGroup(naming?.fern, "x-fern", chains)
+	const extension = extensionGroup(operation.naming.keys, chains)
 	if (extension !== undefined) {
 		return extension
 	}
@@ -539,15 +535,12 @@ const aliasesOf = (
 		})
 	}
 
-	return Arr.map(operation.naming?.aliases ?? [], (alias) => {
+	return Arr.map(operation.naming.aliases, (alias) => {
 		const namePointer = `${operation.origin.pointer}/x-forge-aliases/${alias.index}`
 
 		return {
 			alias: { index: alias.index, kind: "alias" },
-			choice:
-				extensionGroup(alias.forge, "x-forge", chains) ??
-				extensionGroup(alias.fern, "x-fern", chains) ??
-				rootChoice(namePointer),
+			choice: extensionGroup(alias.keys, chains) ?? rootChoice(namePointer),
 			commandHint: undefined,
 			groupHint: undefined,
 			namePointer,

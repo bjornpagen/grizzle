@@ -19,17 +19,20 @@ import type { MethodToken, PathTemplate, SafeText } from "#model/brands.ts"
 import { isRefusal, makeDiagnostic, pointerOrder } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import type {
-	Body,
 	ContentSerialization,
 	Docs,
 	Naming,
+	AliasName,
 	NamingAlias,
-	NamingHint,
+	NamingKey,
 	NonStandard,
 	Operation,
+	OperationName,
 	Parameter,
+	RequestBody,
 	RowId
 } from "#model/entities.ts"
+import { docsAt, firstGroup, firstMethod, noBody, unnamed } from "#model/entities.ts"
 import { isArray, isObject, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { childPointer, formatPointer } from "#model/pointer.ts"
@@ -43,7 +46,6 @@ import {
 	normalizeBody
 } from "#normalize/bodies.ts"
 import type { BodyNotReadable, BodySite } from "#normalize/bodies.ts"
-import { docsAt } from "#normalize/docs.ts"
 import { follow, nodeOption } from "#normalize/document-set.ts"
 import { authorChoiceCodes, normalizeParameter, ParameterOutcome } from "#normalize/parameters.ts"
 import type { ParameterNotReadable, ParameterSite } from "#normalize/parameters.ts"
@@ -530,7 +532,11 @@ const assembleParameters = Effect.fnUntraced(function* assembleParameters(
  * is refused, required or not.
  */
 type BodyResult =
-	| { readonly kind: "sent"; readonly body: Body; readonly diagnostics: readonly Diagnostic[] }
+	| {
+			readonly kind: "sent"
+			readonly body: Exclude<RequestBody, Readonly<{ _tag: "NoBody" }>>
+			readonly diagnostics: readonly Diagnostic[]
+	  }
 	| {
 			readonly kind: "unsent"
 			readonly diagnostics: readonly Diagnostic[]
@@ -603,7 +609,13 @@ const assembleBody = Effect.fnUntraced(function* assembleBody(
 
 	const hinted = hintDiscriminators(shared.resolution, outcome.body, shared.checkFindings)
 
-	return { body: hinted, diagnostics: outcome.diagnostics, kind: "sent" }
+	return {
+		body: outcome.required
+			? { _tag: "RequiredBody", body: hinted }
+			: { _tag: "OptionalBody", body: hinted },
+		diagnostics: outcome.diagnostics,
+		kind: "sent"
+	}
 })
 
 /**
@@ -685,12 +697,12 @@ const namesOf = <A>(reads: ReadonlyArray<NamingRead<A>>): ReadonlyArray<A> =>
 	Arr.flatMap(reads, (read) => (read.kind === "named" ? [read.value] : []))
 
 /**
- * The keys each source names a group and a method by (design 4.4 Naming extensions).
+ * The keys each source names a group and a method by (design 4.4 Naming extensions), Forge's first.
  */
-const namingKeys = {
-	fern: { group: "x-fern-sdk-group-name", method: "x-fern-sdk-method-name" },
-	forge: { group: "x-forge-group-name", method: "x-forge-method-name" }
-} as const
+const namingKeys = [
+	{ group: "x-forge-group-name", method: "x-forge-method-name", source: "x-forge" },
+	{ group: "x-fern-sdk-group-name", method: "x-fern-sdk-method-name", source: "x-fern" }
+] as const
 
 const aliasesKey = "x-forge-aliases"
 
@@ -719,86 +731,87 @@ const methodName: Read.Reader<string> = Read.refine(
 
 const invalid = (pointer: string): NamingNotice => ({ code: "EXT-01/naming-invalid", pointer })
 
+/** The usable naming keys of the object at `pointer`, beside the notices of the keys it holds with unusable values. */
+interface KeysRead {
+	readonly keys: ReadonlyArray<NamingKey>
+	readonly notices: readonly NamingNotice[]
+}
+
 /**
- * One source's hint from the object at `pointer`; a present key with an unusable value is dropped
+ * The naming keys of the object at `pointer`, Forge's before Fern's; a present key with an unusable value is dropped
  * with a notice at that key.
  */
-const hintOf = (
-	holder: JsonObject,
-	pointer: JsonPointer,
-	source: keyof typeof namingKeys
-): NamingRead<NamingHint> => {
-	const keys = namingKeys[source]
-	const read = <A>(key: string, reader: Read.Reader<A>): NamingRead<A> =>
-		Option.match(Record.get(holder, key), {
-			onNone: (): NamingRead<A> => ({ kind: "unnamed", notices: [] }),
-			onSome: (value) =>
-				Result.match(reader(value), {
-					onFailure: (): NamingRead<A> => ({
-						kind: "unnamed",
-						notices: [invalid(childPointer(pointer, key))]
-					}),
-					onSuccess: (parsed): NamingRead<A> => ({ kind: "named", notices: [], value: parsed })
+const keysOf = (holder: JsonObject, pointer: JsonPointer): KeysRead => {
+	const reads = Arr.flatMap(namingKeys, ({ group, method, source }) => [
+		Option.map(Record.get(holder, group), (value) =>
+			Result.match(groupSegments(value), {
+				onFailure: (): KeysRead => ({ keys: [], notices: [invalid(childPointer(pointer, group))] }),
+				onSuccess: (segments): KeysRead => ({
+					keys: [{ _tag: "Group", group: segments, pointer, source }],
+					notices: []
 				})
-		})
-	const group = read(keys.group, groupSegments)
-	const method = read(keys.method, methodName)
-	const notices = [...group.notices, ...method.notices]
-	if (group.kind === "unnamed" && method.kind === "unnamed") {
-		return { kind: "unnamed", notices }
-	}
+			})
+		),
+		Option.map(Record.get(holder, method), (value) =>
+			Result.match(methodName(value), {
+				onFailure: (): KeysRead => ({
+					keys: [],
+					notices: [invalid(childPointer(pointer, method))]
+				}),
+				onSuccess: (name): KeysRead => ({
+					keys: [{ _tag: "Method", method: name, pointer, source }],
+					notices: []
+				})
+			})
+		)
+	])
+	const read = Arr.flatMap(reads, Option.toArray)
 
 	return {
-		kind: "named",
-		notices,
-		value: {
-			...(group.kind === "named" ? { group: group.value } : {}),
-			...(method.kind === "named" ? { method: method.value } : {}),
-			pointer
-		}
+		keys: Arr.flatMap(read, (one) => one.keys),
+		notices: Arr.flatMap(read, (one) => one.notices)
 	}
 }
 
 /**
- * An alias names a command by its own keys only: it is usable when its Forge keys, else its Fern
- * keys, give both a group and a method, or else when it has its own `operationId`. It never takes
- * the operation's `operationId`. An `x-forge-aliases` inside it is not read.
+ * An alias names a command by its own keys only: it is usable when its keys give both a group and a method, or else
+ * when it has its own `operationId`. It never takes the operation's `operationId`. An `x-forge-aliases` inside it is
+ * not read.
  */
 const aliasOf = (element: Json, pointer: JsonPointer, index: number): NamingRead<NamingAlias> => {
 	if (!isObject(element)) {
 		return { kind: "unnamed", notices: [invalid(pointer)] }
 	}
 
-	const forge = hintOf(element, pointer, "forge")
-	const fern = hintOf(element, pointer, "fern")
-	const hints = namesOf([forge, fern])
-	const named =
-		Arr.some(hints, (hint) => hint.group !== undefined) &&
-		Arr.some(hints, (hint) => hint.method !== undefined)
+	const { keys, notices: keyNotices } = keysOf(element, pointer)
 	const rawId = Record.get(element, "operationId")
 	const operationId = Option.flatMap(rawId, (value) => Result.getSuccess(methodName(value)))
 	const notices = [
-		...forge.notices,
-		...fern.notices,
+		...keyNotices,
 		...(Option.isSome(rawId) && Option.isNone(operationId)
 			? [invalid(childPointer(pointer, "operationId"))]
 			: [])
 	]
+	const name = Option.match(firstMethod(keys), {
+		onNone: () =>
+			Option.map(operationId, (id): AliasName => ({ _tag: "OperationId", operationId: id })),
+		onSome: (key) =>
+			Option.isSome(firstGroup(keys)) || Option.isSome(operationId)
+				? Option.some<AliasName>({ _tag: "Method", method: key.method, source: key.source })
+				: Option.none()
+	})
 
-	if (!named && Option.isNone(operationId)) {
-		return { kind: "unnamed", notices: [...notices, { code: "EXT-01/alias-unnamed", pointer }] }
-	}
-
-	return {
-		kind: "named",
-		notices,
-		value: {
-			...(fern.kind === "named" ? { fern: fern.value } : {}),
-			...(forge.kind === "named" ? { forge: forge.value } : {}),
-			index,
-			...(Option.isSome(operationId) ? { operationId: operationId.value } : {})
-		}
-	}
+	return Option.match(name, {
+		onNone: (): NamingRead<NamingAlias> => ({
+			kind: "unnamed",
+			notices: [...notices, { code: "EXT-01/alias-unnamed", pointer }]
+		}),
+		onSome: (aliasName): NamingRead<NamingAlias> => ({
+			kind: "named",
+			notices,
+			value: { index, keys, name: aliasName }
+		})
+	})
 }
 
 /**
@@ -835,22 +848,17 @@ const aliasesOf = (
  * are read; every extension stays recorded as EXT-01 by `collectInformational`.
  */
 const namingOf = (raw: RawOperation): NamingRead<Naming> => {
-	const forge = hintOf(raw.node, raw.pointer, "forge")
-	const fern = hintOf(raw.node, raw.pointer, "fern")
+	const own = keysOf(raw.node, raw.pointer)
 	const aliases = aliasesOf(raw.node, raw.tokens)
-	const notices = [...forge.notices, ...fern.notices, ...aliases.notices]
-	if (aliases.kind === "unnamed" && fern.kind === "unnamed" && forge.kind === "unnamed") {
+	const notices = [...own.notices, ...aliases.notices]
+	if (aliases.kind === "unnamed" && own.keys.length === 0) {
 		return { kind: "unnamed", notices }
 	}
 
 	return {
 		kind: "named",
 		notices,
-		value: {
-			...(aliases.kind === "named" ? { aliases: aliases.value } : {}),
-			...(fern.kind === "named" ? { fern: fern.value } : {}),
-			...(forge.kind === "named" ? { forge: forge.value } : {})
-		}
+		value: { aliases: aliases.kind === "named" ? aliases.value : [], keys: own.keys }
 	}
 }
 
@@ -946,12 +954,15 @@ const assembleOne = Effect.fnUntraced(function* assembleOne(
 		isNonEmptyText
 	)
 	const operation: Operation = {
-		...(body.kind === "sent" ? { body: body.body } : {}),
+		body: body.kind === "sent" ? body.body : noBody,
 		deprecated: raw.fields.deprecated,
 		docs: raw.fields.docs,
 		key: { method: raw.method, path: raw.path },
-		...(naming.kind === "named" ? { naming: naming.value } : {}),
-		...(Option.isSome(operationId) ? { operationId: operationId.value } : {}),
+		name: Option.match(operationId, {
+			onNone: (): OperationName => ({ _tag: "Route" }),
+			onSome: (id): OperationName => ({ _tag: "OperationId", operationId: id })
+		}),
+		naming: naming.kind === "named" ? naming.value : unnamed,
 		origin: { document: resolution.document, pointer: raw.site },
 		parameters: parameters.parameters,
 		responses: responses.responses,

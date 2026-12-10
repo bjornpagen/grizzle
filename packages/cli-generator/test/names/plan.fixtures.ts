@@ -31,8 +31,17 @@ import {
 	isWireName,
 	stripUnsafeText
 } from "#model/brands.ts"
-import { strict } from "#model/entities.ts"
-import type { Api, Body, Operation, Origin, Parameter, ResponseCase } from "#model/entities.ts"
+import { bodyAlternatives, noBody, strict, unnamed } from "#model/entities.ts"
+import type {
+	Api,
+	Body,
+	Operation,
+	OperationName,
+	Origin,
+	Parameter,
+	RequestBody,
+	ResponseCase
+} from "#model/entities.ts"
 import { formatPointer } from "#model/pointer.ts"
 import { fixedNamespaces, groupModuleNames, rootModuleNames } from "#names/domain.ts"
 import { foldIdentifier, isSafeFileSegment, isSafeIdentifier } from "#names/fold.ts"
@@ -40,6 +49,7 @@ import { planNames } from "#names/index.ts"
 import type { NamePlan, PlannedCommand } from "#names/index.ts"
 import { apiNameList, isChildOf } from "#names/plan.ts"
 import { reservedFlagNames, reservedIdentifiers } from "#names/reserved.ts"
+import { plainAlternative, schemaAt } from "#test/support/alternative.ts"
 import { branded } from "#test/support/brands.ts"
 
 const document = "file:///spec/openapi.json"
@@ -125,6 +135,7 @@ const parameterOf = (
 	required: parameter.location === "path",
 	rows: [],
 	schema: { key: parameter.boolean ? "boolean" : "string" },
+	sensitive: false,
 	serialization: {
 		allowReserved: false,
 		explode: parameter.location === "query",
@@ -151,18 +162,16 @@ const bodyOf = (
 	return {
 		alternatives: [
 			{
+				...plainAlternative,
 				codec: body.codec,
-				encoding: [],
 				mediaType: fixedMediaRange(media),
 				origin: origin([...home, "requestBody", "content", media]),
-				prefixEncoding: [],
 				rows: [],
-				schema: { key: body.schema }
+				schema: schemaAt(body.schema)
 			}
 		],
 		docs: { _tag: "Undocumented" },
 		origin: origin([...home, "requestBody"]),
-		required: true,
 		rows: []
 	}
 }
@@ -171,11 +180,14 @@ const bodyOf = (
 const streamOf = (home: ReadonlyArray<string>): ResponseCase => ({
 	alternatives: [
 		{
+			...plainAlternative,
 			codec: "sse",
-			encoding: [],
 			events: {
-				events: [{ _tag: "Item", data: "text", name: "tick" }],
-				otherwise: { _tag: "Closed" }
+				_tag: "Contracted",
+				contract: {
+					events: [{ _tag: "Item", data: "text", name: "tick" }],
+					otherwise: { _tag: "Closed" }
+				}
 			},
 			mediaType: fixedMediaRange("text/event-stream"),
 			origin: origin([...home, "responses", "200", "content", "text/event-stream"]),
@@ -196,6 +208,7 @@ const operationOf = (op: OperationSketch): Operation => {
 		deprecated: false,
 		docs: { _tag: "Undocumented" },
 		key: { method: branded(isMethodToken, op.method), path: branded(isPathTemplate, op.path) },
+		naming: unnamed,
 		origin: origin(home),
 		parameters: Arr.map(op.parameters, (parameter, index) => parameterOf(home, parameter, index)),
 		responses: op.stream ? [streamOf(home)] : [],
@@ -203,13 +216,13 @@ const operationOf = (op: OperationSketch): Operation => {
 		security: { alternatives: [], declared: false, origin: origin(home), rows: [] },
 		servers: [],
 		tags: Arr.map(op.tags, stripUnsafeText),
-		...Option.match(op.operationId, {
-			onNone: () => ({}),
-			onSome: (operationId) => ({ operationId })
+		name: Option.match(op.operationId, {
+			onNone: (): OperationName => ({ _tag: "Route" }),
+			onSome: (operationId): OperationName => ({ _tag: "OperationId", operationId })
 		}),
-		...Option.match(op.body, {
-			onNone: () => ({}),
-			onSome: (body) => ({ body: bodyOf(home, body) })
+		body: Option.match(op.body, {
+			onNone: () => noBody,
+			onSome: (body): RequestBody => ({ _tag: "RequiredBody", body: bodyOf(home, body) })
 		})
 	}
 }
@@ -314,7 +327,7 @@ const rosterOf = (id: string, command: PlannedCommand): ReadonlyArray<string> =>
 		`${id}Events`,
 		`${capitalized}Input`,
 		`${capitalized}Bodies`,
-		...(Arr.some(command.operation.body?.alternatives ?? [], (a) => a.codec === "multipart")
+		...(Arr.some(bodyAlternatives(command.operation), (a) => a.codec === "multipart")
 			? [`${capitalized}Form`]
 			: [])
 	]
@@ -345,12 +358,14 @@ const duplicates = (values: ReadonlyArray<string>): ReadonlyArray<string> =>
 
 const imports = (commands: ReadonlyArray<PlannedCommand>, plan: NamePlan): ReadonlyArray<string> =>
 	Arr.flatMap(commands, (command) =>
-		Arr.flatMap(command.operation.body?.alternatives ?? [], (alternative) =>
+		Arr.flatMap(bodyAlternatives(command.operation), (alternative) =>
 			alternative.codec === "binary"
 				? []
 				: Option.match(
 						Option.fromUndefinedOr(
-							alternative.schema === undefined ? undefined : plan.domain.get(alternative.schema.key)
+							alternative.schema._tag === "Schemaless"
+								? undefined
+								: plan.domain.get(alternative.schema.key)
 						),
 						{ onNone: () => [], onSome: (name) => [String(name)] }
 					)
@@ -723,17 +738,17 @@ export const featuresOf = (plan: NamePlan): ReadonlyArray<Feature> => {
 		...when(
 			Arr.some(plan.groups, (g) =>
 				Arr.some(g.commands, (command) =>
-					Arr.some(command.operation.body?.alternatives ?? [], (a) => a.codec === "multipart")
+					Arr.some(bodyAlternatives(command.operation), (a) => a.codec === "multipart")
 				)
 			),
 			"a multipart body's schema import"
 		),
 		...when(
 			Arr.some(commands, (command) =>
-				Arr.some(command.operation.body?.alternatives ?? [], (a) =>
+				Arr.some(bodyAlternatives(command.operation), (a) =>
 					Option.exists(
 						Option.fromUndefinedOr(
-							a.schema === undefined ? undefined : plan.domain.get(a.schema.key)
+							a.schema._tag === "Schemaless" ? undefined : plan.domain.get(a.schema.key)
 						),
 						(name) => name === "Root" || Arr.some(plan.groups, (g) => name === `${g.namespace}Cli`)
 					)

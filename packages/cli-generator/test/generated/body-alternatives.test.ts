@@ -109,9 +109,9 @@ export const bodyAlternatives = property.explore(cases, {
 			why: "A part option flag's presence is read as an Option whatever its cardinality, as before cligen.1 #2, so the messages CLI, whose file part's list header flag repeats, fails tsc; the property fails."
 		},
 		{
-			file: "packages/cli-generator/src/emit/api.ts",
-			original: '\t\t\t\t["explode", bool(serialization.explode ?? style === "form")],',
-			replacement: '\t\t\t\t["explode", bool(serialization.explode ?? false)],',
+			file: "packages/cli-generator/src/normalize/bodies.ts",
+			original: 'explode: Option.getOrElse(read.explode, () => style === "form"),',
+			replacement: "explode: Option.getOrElse(read.explode, () => false),",
 			why: "A form property whose Encoding states style form and no explode is joined with commas where form explodes by default, so the ids of a message as a form leave as one pair; the property fails at ids repeated."
 		}
 	]

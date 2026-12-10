@@ -7,12 +7,14 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { element, finite, type FiniteSpace } from "@bjornpagen/testing/gen"
 import { Array as Arr, Result, String as Str } from "effect"
+import { fixedMediaRange } from "#model/brands.ts"
 import { defsRef } from "#model/defs-ref.ts"
 import { strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { flattenBody } from "#names/flatten.ts"
 import { parameterInput } from "#names/parameter-input.ts"
 import type { ParameterInput } from "#names/parameter-input.ts"
+import { plainAlternative, schemaAt } from "#test/support/alternative.ts"
 
 /** Where a schema's decisive keyword sits: on the schema, past one `$ref`, past two, or in an `allOf` member. */
 type Placement = "own" | "one hop" | "two hops" | "allOf"
@@ -118,14 +120,26 @@ const parameterRead = (c: StoreCase): ReadonlyArray<string> => [
 /** The body's flags as `<name> <kind>`, the whole-body flags left out. */
 const bodyRead = (c: StoreCase): ReadonlyArray<string> => {
 	const codec = c.reading === "password part" ? "multipart" : "json"
-	return Result.match(flattenBody(bodyStore(c), { codec, schema: { key: "Root" } }, lineOf(c)), {
-		onFailure: (failure) => [failure._tag],
-		onSuccess: (body) =>
-			Arr.filter(
-				Arr.map(body.flags, (flag) => `${flag.name} ${flag.kind}`),
-				(flag) => !Str.startsWith("body")(flag)
-			)
-	})
+	return Result.match(
+		flattenBody(
+			bodyStore(c),
+			{
+				...plainAlternative,
+				codec,
+				mediaType: fixedMediaRange(codec === "json" ? "application/json" : "multipart/form-data"),
+				schema: schemaAt("Root")
+			},
+			lineOf(c)
+		),
+		{
+			onFailure: (failure) => [failure._tag],
+			onSuccess: (body) =>
+				Arr.filter(
+					Arr.map(body.flags, (flag) => `${flag.name} ${flag.kind}`),
+					(flag) => !Str.startsWith("body")(flag)
+				)
+		}
+	)
 }
 
 /** What a case reads: the body's flags as `<name> <kind>`, or the parameter's input. */

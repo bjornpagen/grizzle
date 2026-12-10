@@ -489,11 +489,7 @@ type RuleModel = Readonly<{
 	target: string
 	contentType: ReadonlyArray<string>
 	serialization: Option.Option<
-		Readonly<{
-			style: Option.Option<string>
-			explode: Option.Option<boolean>
-			allowReserved: Option.Option<boolean>
-		}>
+		Readonly<{ style: string; explode: boolean; allowReserved: boolean }>
 	>
 	rows: ReadonlyArray<string>
 	nonStandard: Option.Option<string>
@@ -610,11 +606,7 @@ const ruleOf = (
 			rule: Option.some({
 				target: property.name,
 				contentType: [],
-				serialization: Option.some({
-					style: entry.style,
-					explode: entry.explode,
-					allowReserved: entry.allowReserved
-				}),
+				serialization: Option.some(effectiveStyle(entry)),
 				rows: Arr.sort(
 					Arr.dedupe([
 						"ENC-01",
@@ -745,6 +737,23 @@ export const expectedOf = (sketch: FormSketch): FormModel => {
 		: { alternative: Option.some({ rules, refusedFields }), findings: placed }
 }
 
+/** An entry's style keys as the model holds them: each as the entry states it, else the query default. */
+const effectiveStyle = (
+	entry: Readonly<{
+		allowReserved: Option.Option<boolean>
+		explode: Option.Option<boolean>
+		style: Option.Option<string>
+	}>
+): Readonly<{ style: string; explode: boolean; allowReserved: boolean }> => {
+	const style = Option.getOrElse(entry.style, () => "form")
+
+	return {
+		style,
+		explode: Option.getOrElse(entry.explode, () => style === "form"),
+		allowReserved: Option.getOrElse(entry.allowReserved, () => false)
+	}
+}
+
 /** The form alternative as normalizeBody gives it. */
 export const actualOf = (sketch: FormSketch) =>
 	Effect.gen(function* () {
@@ -762,17 +771,14 @@ export const actualOf = (sketch: FormSketch) =>
 								target:
 									rule.target.kind === "property" ? rule.target.name : `#${rule.target.index}`,
 								contentType: Arr.map(rule.contentType, String),
-								serialization: Option.map(Option.fromUndefinedOr(rule.serialization), (each) => ({
-									style: Option.fromUndefinedOr(each.style),
-									explode: Option.fromUndefinedOr(each.explode),
-									allowReserved: Option.fromUndefinedOr(each.allowReserved)
-								})),
+								serialization:
+									rule.sending._tag === "ByStyle" ? Option.some(rule.sending.style) : Option.none(),
 								rows: Arr.map(rule.rows, String),
 								nonStandard: rule.nonStandard.deepObjectBrackets
 									? Option.some("deepObjectBrackets")
 									: Option.none()
 							})),
-							refusedFields: Arr.map(found.refusedFields ?? [], String)
+							refusedFields: Arr.map(found.refusedFields, String)
 						}))
 					: Option.none(),
 			findings: Arr.map(outcome.diagnostics, (each): Located => [

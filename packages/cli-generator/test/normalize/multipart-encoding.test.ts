@@ -193,15 +193,16 @@ export const positionalEncoding = property.explore(positionalSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "\tnode.encoding !== undefined ||\n\tnode.prefixEncoding !== undefined ||",
+			original:
+				'states(node, "encoding") || states(node, "prefixEncoding") || states(node, "itemEncoding")',
 			replacement:
-				"\tRecord.keys(node.encoding ?? {}).length > 0 ||\n\t(node.prefixEncoding ?? []).length > 0 ||",
+				'Record.keys(node.encoding).length > 0 || node.prefixEncoding.length > 0 || states(node, "itemEncoding")',
 			why: "Nesting is read by key count, as it was, so a nested part's empty `encoding` is kept rather than refused as a second level; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "\t\tbyName === undefined\n\t\t\t? []",
-			replacement: "\t\tbyName === undefined || Record.keys(byName).length === 0\n\t\t\t? []",
+			original: 'const properties = states(node, "encoding")',
+			replacement: 'const properties = states(node, "encoding") && Record.keys(byName).length > 0',
 			why: "An empty `encoding` gives a nesting part no default rules by name, as it did, so its property has no nested rule; the property fails."
 		}
 	]

@@ -16,20 +16,22 @@ import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
 import {
 	type Docs,
+	type PartStyle,
 	type NonStandard,
 	type Origin,
 	type Parameter,
 	type RowId,
 	strict,
 	type StyleName,
-	styleNames
+	styleNames,
+	undocumented
 } from "#model/entities.ts"
 import { isArray } from "#model/json-tree.ts"
 import { firstLocated, flattenSchema } from "#model/schema-graph.ts"
 import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
-import { describedAt, docsOfUse, undocumented, useSiteOf } from "#normalize/docs.ts"
+import { describedAt, docsOfUse, useSiteOf } from "#normalize/docs.ts"
 import type { UseSite } from "#normalize/docs.ts"
 import { childKey, follow, nodeOption, originOf, schemaGraphOf } from "#normalize/document-set.ts"
 import { appliesDynamicKeyword, schemaKeyAt } from "#normalize/schemas.ts"
@@ -96,8 +98,23 @@ export class ParameterNotReadable extends Data.TaggedError("ParameterNotReadable
 /**
  * Whether a value is one of the {@link styleNames}.
  */
-export const isStyleName = (value: unknown): value is StyleName =>
+const isStyleName = (value: unknown): value is StyleName =>
 	Arr.some(styleNames, (name) => name === value)
+
+/** A member holding one of the {@link styleNames}. */
+export const styleName: Reader<StyleName> = refine(string, isStyleName, "a style name")
+
+/**
+ * A member of `object` read by `reader`, or `absent` where the object leaves it out, whose absence means the same (a
+ * mark's `false`, an empty list or map); a member of another type makes the object unreadable.
+ */
+export const memberOr = <A>(
+	object: Members,
+	name: string,
+	reader: Reader<A>,
+	absent: () => A
+): Result.Result<A, ReadIssues> =>
+	Result.map(optionalMember(object, name, reader), Option.getOrElse(absent))
 
 /**
  * The five places a Parameter Object's `in` names.
@@ -109,23 +126,43 @@ type Location = (typeof locations)[number]
 const isLocation = (value: unknown): value is Location =>
 	Arr.some(locations, (location) => location === value)
 
+const defaultStyle = (location: Location): StyleName =>
+	location === "path" || location === "header" ? "simple" : "form"
+
+/** The members of a Parameter or Header Object whose presence a rule reads (STY-45, PRM-02, HDR-01). */
+type HeaderKey = "allowReserved" | "content" | "explode" | "schema" | "style"
+
+const headerKeys: ReadonlyArray<HeaderKey> = [
+	"allowReserved",
+	"content",
+	"explode",
+	"schema",
+	"style"
+]
+
 /**
- * A Header Object as normalization reads it (HDR-01: a Parameter Object without `name` and `in`):
- * each field the object lacks is `undefined`. Only `x-sensitive: true` makes it `sensitive`; any
- * other mark is read as none, so a malformed mark never refuses.
+ * A Header Object as normalization reads it (HDR-01: a Parameter Object without `name` and `in`). Only
+ * `x-sensitive: true` makes it `sensitive`; any other mark is read as none, so a malformed mark never refuses.
  */
 interface HeaderNode {
-	readonly allowEmptyValue: boolean | undefined
-	readonly allowReserved: boolean | undefined
-	readonly content: Members | undefined
-	readonly deprecated: boolean | undefined
+	readonly allowEmptyValue: boolean
+	/** The `content` map, empty where the object states none. */
+	readonly content: Members
+	readonly deprecated: boolean
 	readonly docs: Docs
-	readonly explode: boolean | undefined
-	readonly required: boolean | undefined
-	readonly schema: unknown
+	readonly required: boolean
 	readonly sensitive: boolean
-	readonly style: StyleName | undefined
+	/** The {@link HeaderKey}s the object states, in key order. */
+	readonly stated: ReadonlyArray<HeaderKey>
+	/**
+	 * The style keys, each the value the object gives, else the location's default: its table style, exploded for
+	 * `form` and `cookie`, not reserved.
+	 */
+	readonly style: PartStyle
 }
+
+/** Whether a Parameter or Header Object states `key`. */
+const holds = (node: HeaderNode, key: HeaderKey): boolean => Arr.contains(node.stated, key)
 
 /**
  * A Parameter Object as normalization reads it: a Header Object's fields, with its `name` and `in`.
@@ -136,52 +173,60 @@ interface ParameterNode extends HeaderNode {
 }
 
 /**
- * A Header Object's fields, read from its members: a field of another type makes the object
+ * A Header Object's fields at `location`, read from its members: a field of another type makes the object
  * unreadable, and a member it does not name is not read.
  */
-const headerFields = (header: Members): Result.Result<HeaderNode, ReadIssues> =>
+const headerFields = (header: Members, location: Location): Result.Result<HeaderNode, ReadIssues> =>
 	Result.map(
 		struct(
 			header,
 			{
-				allowEmptyValue: optionalMember(header, "allowEmptyValue", boolean),
-				allowReserved: optionalMember(header, "allowReserved", boolean),
-				content: optionalMember(header, "content", members),
-				deprecated: optionalMember(header, "deprecated", boolean),
+				allowEmptyValue: memberOr(header, "allowEmptyValue", boolean, () => false),
+				allowReserved: memberOr(header, "allowReserved", boolean, () => false),
+				content: memberOr(header, "content", members, (): Members => ({})),
+				deprecated: memberOr(header, "deprecated", boolean, () => false),
 				description: optionalMember(header, "description", string),
 				explode: optionalMember(header, "explode", boolean),
-				required: optionalMember(header, "required", boolean),
-				schema: optionalMember(header, "schema", anything),
-				style: optionalMember(header, "style", refine(string, isStyleName, "a style name")),
+				required: memberOr(header, "required", boolean, () => false),
+				style: memberOr(header, "style", styleName, () => defaultStyle(location)),
 				"x-sensitive": optionalMember(header, "x-sensitive", anything)
 			},
 			anything
 		),
 		(read) => ({
-			allowEmptyValue: Option.getOrUndefined(read.allowEmptyValue),
-			allowReserved: Option.getOrUndefined(read.allowReserved),
-			content: Option.getOrUndefined(read.content),
-			deprecated: Option.getOrUndefined(read.deprecated),
+			allowEmptyValue: read.allowEmptyValue,
+			content: read.content,
+			deprecated: read.deprecated,
 			docs: Option.match(read.description, { onNone: () => undocumented, onSome: describedAt }),
-			explode: Option.getOrUndefined(read.explode),
-			required: Option.getOrUndefined(read.required),
-			schema: Option.getOrUndefined(read.schema),
+			required: read.required,
 			sensitive: Option.exists(read["x-sensitive"], (mark) => mark === true),
-			style: Option.getOrUndefined(read.style)
+			stated: Arr.filter(headerKeys, (key) => Record.has(header, key)),
+			style: {
+				allowReserved: read.allowReserved,
+				explode: Option.getOrElse(
+					read.explode,
+					() => read.style === "form" || read.style === "cookie"
+				),
+				style: read.style
+			}
 		})
 	)
 
-const readHeader: Reader<HeaderNode> = (value) => Result.flatMap(members(value), headerFields)
+const readHeader: Reader<HeaderNode> = (value) =>
+	Result.flatMap(members(value), (header) => headerFields(header, "header"))
 
 const readParameter: Reader<ParameterNode> = (value) =>
 	Result.flatMap(members(value), (parameter) =>
-		Result.map(
+		Result.flatMap(
 			Result.all({
-				fields: headerFields(parameter),
 				in: member(parameter, "in", refine(string, isLocation, "a parameter location")),
 				name: member(parameter, "name", string)
 			}),
-			({ fields, ...named }): ParameterNode => ({ ...fields, ...named })
+			(named) =>
+				Result.map(headerFields(parameter, named.in), (fields): ParameterNode => ({
+					...fields,
+					...named
+				}))
 		)
 	)
 
@@ -265,9 +310,6 @@ const fixedStyles: Readonly<Record<Exclude<Location, "cookie">, readonly StyleNa
 
 const stylesOf = (location: Location, line: SpecLine): readonly StyleName[] =>
 	location === "cookie" ? cookieStyles[line] : fixedStyles[location]
-
-const defaultStyle = (location: Location): StyleName =>
-	location === "path" || location === "header" ? "simple" : "form"
 
 /**
  * One diagnostic a parameter rule produces, before it is placed at a site. Form Encoding entries
@@ -637,7 +679,7 @@ const decideContent = (
 	}
 
 	return Result.succeed({
-		findings: node.allowEmptyValue === true ? [allowEmptyValueIgnored] : [],
+		findings: node.allowEmptyValue ? [allowEmptyValueIgnored] : [],
 		plan: {
 			kind: "content",
 			mediaType,
@@ -664,7 +706,7 @@ const styleNotices = (
 	honored: boolean
 ): readonly Finding[] => {
 	const findings: Finding[] = []
-	if (node.allowEmptyValue === true && node.in !== "query") {
+	if (node.allowEmptyValue && node.in !== "query") {
 		findings.push(allowEmptyValueIgnored)
 	}
 
@@ -672,7 +714,7 @@ const styleNotices = (
 		findings.push(headerEncoding)
 	}
 
-	if (node.allowReserved === true && !honored) {
+	if (node.style.allowReserved && !honored) {
 		findings.push(allowReservedIgnored)
 	}
 
@@ -767,14 +809,13 @@ const decideStyle = (
 	traits: Traits
 ): Result.Result<Built, Finding> => {
 	const location = node.in
-	const style = node.style ?? defaultStyle(location)
-	const explode = node.explode ?? (style === "form" || style === "cookie")
+	const { explode, style } = node.style
 	if (!Arr.contains(stylesOf(location, line), style)) {
 		return Result.fail(styleLocation)
 	}
 
 	const honored = honorsAllowReserved(node, style, line)
-	const allowReserved = honored && node.allowReserved === true
+	const allowReserved = honored && node.style.allowReserved
 	if (location === "cookie") {
 		const findings = styleNotices(node, line, honored)
 
@@ -788,7 +829,7 @@ const decideStyle = (
 
 	const deepRow =
 		style === "deepObject"
-			? Option.some(deepObjectRow(line, node.explode === true, allowReserved))
+			? Option.some(deepObjectRow(line, explode, allowReserved))
 			: Option.none()
 	const found = Option.orElse(deepRow, () =>
 		HashMap.get(rowOf, [location, style, explode, allowReserved])
@@ -829,7 +870,7 @@ const decideStyle = (
 	return Result.succeed({
 		findings: [
 			...styleNotices(node, line, honored),
-			...(Option.isSome(deepRow) && line !== "3.2" && node.explode !== true
+			...(Option.isSome(deepRow) && line !== "3.2" && !node.style.explode
 				? [deepObjectExplode(deepRow.value)]
 				: []),
 			...(marks.value.nested ? [bracketAuthorChoice] : []),
@@ -907,10 +948,7 @@ type Media =
  * STY-45: a querystring is content only.
  */
 const usesSchemaFields = (node: ParameterNode): boolean =>
-	node.schema !== undefined ||
-	node.style !== undefined ||
-	node.explode !== undefined ||
-	node.allowReserved !== undefined
+	Arr.some(["schema", "style", "explode", "allowReserved"] as const, (key) => holds(node, key))
 
 /**
  * The serialization rules: a content parameter's by its one entry, any other's by its style.
@@ -953,19 +991,16 @@ const contractReason = (
 	/**
 	 * A querystring with schema is refused as STY-45, not stopped here.
 	 */
-	const both = node.schema !== undefined && node.content !== undefined
-	if (
-		(node.schema === undefined && node.content === undefined) ||
-		(both && node.in !== "querystring")
-	) {
+	const both = holds(node, "schema") && holds(node, "content")
+	if ((!holds(node, "schema") && !holds(node, "content")) || (both && node.in !== "querystring")) {
 		return "schema-xor-content"
 	}
 
-	if (node.content !== undefined && Record.keys(node.content).length !== 1) {
+	if (holds(node, "content") && Record.keys(node.content).length !== 1) {
 		return "content-entry-count"
 	}
 
-	return node.in === "path" && node.required !== true ? "path-not-required" : undefined
+	return node.in === "path" && !node.required ? "path-not-required" : undefined
 }
 
 /**
@@ -1069,7 +1104,7 @@ const compound = (types: readonly string[]): boolean =>
  */
 const carriesMultiple = (resolution: Resolution, source: Source): boolean =>
 	source.node.in === "cookie" &&
-	source.node.schema !== undefined &&
+	holds(source.node, "schema") &&
 	compound(flatAt(resolution, childKey(source.target, "schema")).types)
 
 /**
@@ -1101,7 +1136,7 @@ export const isNested = (
  */
 const nestsDeeply = (resolution: Resolution, source: Source): boolean => {
 	const { node, target } = source
-	if (node.in !== "query" || node.style !== "deepObject" || node.schema === undefined) {
+	if (node.in !== "query" || node.style.style !== "deepObject" || !holds(node, "schema")) {
 		return false
 	}
 
@@ -1206,7 +1241,7 @@ const valueTraits = (
  * A parameter's own schema site, or `undefined` for a `content` parameter.
  */
 const schemaOf = (source: Source): CanonicalKey | undefined =>
-	source.node.schema === undefined ? undefined : childKey(source.target, "schema")
+	holds(source.node, "schema") ? childKey(source.target, "schema") : undefined
 
 /**
  * Whether a styled parameter's value is an object (design 6.1): its schema admits only objects, by
@@ -1214,7 +1249,7 @@ const schemaOf = (source: Source): CanonicalKey | undefined =>
  * reads it to take the value as JSON.
  */
 const objectValued = (resolution: Resolution, source: Source): boolean =>
-	source.node.schema !== undefined &&
+	holds(source.node, "schema") &&
 	objectOnly(resolution, childKey(source.target, "schema"), walkOf(false))
 
 /**
@@ -1254,11 +1289,20 @@ const scalarTypes: ReadonlySet<string> = new Set(["boolean", "integer", "number"
  */
 interface OwnBranches {
 	readonly kinds: readonly Branch[]
-	readonly object?: readonly CanonicalKey[]
+	readonly object: ObjectBranch
 	readonly union: readonly CanonicalKey[]
 }
 
-const settled = (kinds: readonly Branch[]): OwnBranches => ({ kinds, union: [] })
+/** Whether a schema has an object branch, and its members' sites where it has. */
+type ObjectBranch =
+	| Readonly<{ _tag: "Object"; members: readonly CanonicalKey[] }>
+	| Readonly<{ _tag: "NoObject" }>
+
+const settled = (kinds: readonly Branch[]): OwnBranches => ({
+	kinds,
+	object: { _tag: "NoObject" },
+	union: []
+})
 
 /**
  * The branches of a `type` list, `null` among them (`other`), the object branch's members read
@@ -1281,7 +1325,9 @@ const typedBranches = (flat: FlattenedSchema<CanonicalKey>): OwnBranches => {
 
 	const objects = types.length === 0 || Arr.contains(types, "object")
 
-	return objects ? { kinds, object: memberSites(flat), union: [] } : settled(kinds)
+	return objects
+		? { kinds, object: { _tag: "Object", members: memberSites(flat) }, union: [] }
+		: settled(kinds)
 }
 
 /**
@@ -1305,7 +1351,9 @@ const ownBranches = (flat: FlattenedSchema<CanonicalKey>): OwnBranches => {
 			constant !== undefined ||
 			declaresProperties(flat)
 
-		return constrained ? settled(["other"]) : { kinds: [], union: alternatives }
+		return constrained
+			? settled(["other"])
+			: { kinds: [], object: { _tag: "NoObject" }, union: alternatives }
 	}
 
 	const values: readonly unknown[] | undefined =
@@ -1383,8 +1431,8 @@ const branchesOf = (
 		}
 	}
 
-	if (own.object !== undefined) {
-		const nestings = Arr.map(own.object, (site): Branch => {
+	if (own.object._tag === "Object") {
+		const nestings = Arr.map(own.object.members, (site): Branch => {
 			const nesting = memberNesting(flatAt(resolution, site))
 
 			return nesting === "union" ? unionMember(branchesOf(resolution, site, walk)) : nesting
@@ -1432,7 +1480,7 @@ export const scalarCover = (
  */
 const scalarsOf = (resolution: Resolution, site: ParameterSite, source: Source): ScalarCover => {
 	const { node, target } = source
-	if (node.in !== "query" || node.style !== "deepObject" || node.schema === undefined) {
+	if (node.in !== "query" || node.style.style !== "deepObject" || !holds(node, "schema")) {
 		return "strict"
 	}
 
@@ -1445,24 +1493,19 @@ const scalarsOf = (resolution: Resolution, site: ParameterSite, source: Source):
  * STY-18/20/22/24 explode not applicable, STY-17/21 a delimited style over a primitive, and PRM-27
  * a deepObject over a schema that admits non-objects; and a style the query table does not hold, as a query parameter's
  * (STY-40), which official-schema validation refuses first in the entry document but not in another member of the set.
- * `given` holds the entry's explicit fields; the query defaults fill the rest. `schema` is the property's schema site,
+ * `given` holds the entry's style keys, the query defaults where it states none. `schema` is the property's schema site,
  * through `$ref`. `None` means the table sends the entry as it states it.
  */
 export const formStyleRefusal = (
 	resolution: Resolution,
 	schema: CanonicalKey | undefined,
-	given: {
-		readonly allowReserved?: boolean
-		readonly explode?: boolean
-		readonly style?: StyleName
-	}
+	given: PartStyle
 ): Option.Option<Finding> => {
-	const style = given.style ?? "form"
-	const allowReserved = given.allowReserved === true
+	const { allowReserved, explode, style } = given
 	const found =
 		style === "deepObject"
-			? Option.some(deepObjectRow(resolution.line, given.explode === true, allowReserved))
-			: HashMap.get(rowOf, ["query", style, given.explode ?? style === "form", allowReserved])
+			? Option.some(deepObjectRow(resolution.line, explode, allowReserved))
+			: HashMap.get(rowOf, ["query", style, explode, allowReserved])
 	if (Option.isNone(found) || !Arr.contains(stylesOf("query", resolution.line), style)) {
 		return Option.some(styleLocation)
 	}
@@ -1471,7 +1514,7 @@ export const formStyleRefusal = (
 }
 
 const mediaOf = (resolution: Resolution, source: Source): Media =>
-	Option.match(Arr.head(Record.keys(source.node.content ?? {})), {
+	Option.match(Arr.head(Record.keys(source.node.content)), {
 		onNone: (): Media => ({ kind: "style" }),
 		onSome: (mediaType) =>
 			mediaContent(resolution, mediaType, childKey(source.target, "content", mediaType))
@@ -1494,7 +1537,7 @@ const serializationOf = (
 		}
 	}
 
-	const honored = node.in === "query" && node.allowEmptyValue === true
+	const honored = node.in === "query" && node.allowEmptyValue
 
 	return {
 		allowReserved: plan.allowReserved,
@@ -1513,7 +1556,7 @@ const parameterRows = (node: ParameterNode, plan: ContentPlan | StylePlan): read
 		return ["PRM-01", "PRM-15"]
 	}
 
-	return node.in === "query" && node.allowEmptyValue === true ? ["PRM-01", "PRM-08"] : ["PRM-01"]
+	return node.in === "query" && node.allowEmptyValue ? ["PRM-01", "PRM-08"] : ["PRM-01"]
 }
 
 /**
@@ -1531,7 +1574,7 @@ const build = Effect.fnUntraced(function* build(
 	site: ParameterSite,
 	source: Source,
 	named: Named,
-	mark: SensitiveMark
+	sensitive: boolean
 ): Effect.fn.Return<Parameter> {
 	const { node, target, useSite } = source
 	const { plan, wireName } = named
@@ -1539,14 +1582,14 @@ const build = Effect.fnUntraced(function* build(
 	const objectValue = plan.kind === "style" && objectValued(resolution, source)
 
 	return {
-		deprecated: node.deprecated ?? false,
+		deprecated: node.deprecated,
 		docs: docsOfUse(useSite, node.docs),
 		location: node.in,
 		origin,
-		required: node.required ?? false,
+		required: node.required,
 		rows: sorted(parameterRows(node, plan)),
 		schema: { key: planSchemaKey(resolution, target, plan) },
-		...mark,
+		sensitive,
 		serialization: serializationOf(node, plan, origin, objectValue),
 		wireName
 	}
@@ -1557,11 +1600,11 @@ const build = Effect.fnUntraced(function* build(
  */
 const schemaSitesOf = (resolution: Resolution, source: Source): readonly CanonicalKey[] => {
 	const { node, target } = source
-	if (node.schema !== undefined) {
+	if (holds(node, "schema")) {
 		return [childKey(target, "schema")]
 	}
 
-	const [mediaType] = Record.keys(node.content ?? {})
+	const [mediaType] = Record.keys(node.content)
 
 	return mediaType === undefined
 		? []
@@ -1619,21 +1662,17 @@ const schemaMarked = (resolution: Resolution, key: CanonicalKey, seen: Set<strin
 	)
 }
 
-interface SensitiveMark {
-	readonly sensitive?: true
-}
-
 /**
- * The `sensitive` mark of a Parameter or Header Object: present when `x-sensitive: true` sits on
- * the object itself or anywhere `schemaMarked` walks its schema.
+ * Whether a Parameter or Header Object is sensitive: `x-sensitive: true` sits on the object itself
+ * or anywhere `schemaMarked` walks its schema.
  */
-const sensitiveOf = (resolution: Resolution, source: Source): SensitiveMark => {
+const sensitiveOf = (resolution: Resolution, source: Source): boolean => {
 	const seen = new Set<string>()
-	const marked =
+
+	return (
 		source.node.sensitive ||
 		Arr.some(schemaSitesOf(resolution, source), (at) => schemaMarked(resolution, at, seen))
-
-	return marked ? { sensitive: true } : {}
+	)
 }
 
 /**
@@ -1651,7 +1690,7 @@ export const normalizeParameter = Effect.fnUntraced(function* normalizeParameter
 		return yield* new ParameterNotReadable({ pointer: site.pointer, reason })
 	}
 
-	const deepObject = source.node.in === "query" && source.node.style === "deepObject"
+	const deepObject = source.node.in === "query" && source.node.style.style === "deepObject"
 	const values = valueTraits(resolution, schemaOf(source), deepObject)
 	const decision = decide(source.node, resolution.line, mediaOf(resolution, source), {
 		brackets: site.nonStandard.deepObjectBrackets,
@@ -1674,12 +1713,12 @@ export const normalizeParameter = Effect.fnUntraced(function* normalizeParameter
 
 		return ParameterOutcome.Refused({
 			diagnostics: refused,
-			required: source.node.required ?? false
+			required: source.node.required
 		})
 	}
 
 	if (Arr.some(schemaSitesOf(resolution, source), (at) => appliesDynamicKeyword(resolution, at))) {
-		return ParameterOutcome.Refused({ diagnostics: [], required: source.node.required ?? false })
+		return ParameterOutcome.Refused({ diagnostics: [], required: source.node.required })
 	}
 
 	const implemented = yield* diagnostics(decision.findings)
@@ -1701,7 +1740,7 @@ export const normalizeParameter = Effect.fnUntraced(function* normalizeParameter
 export type PartHeaderOutcome = Data.TaggedEnum<{
 	Typed: {
 		readonly schema: { readonly key: string }
-		readonly sensitive?: true
+		readonly sensitive: boolean
 		readonly serialization: ReturnType<typeof serializationOf>
 	}
 	Unsupported: { readonly reason: string }
@@ -1735,11 +1774,11 @@ export const partHeader = (
 	}
 
 	const node: ParameterNode = { ...decoded.value, in: "header", name }
-	if ((node.schema === undefined) === (node.content === undefined)) {
+	if (holds(node, "schema") === holds(node, "content")) {
 		return unsupported("The header needs exactly one of schema and content.")
 	}
 
-	if (node.content !== undefined && Record.keys(node.content).length !== 1) {
+	if (holds(node, "content") && Record.keys(node.content).length !== 1) {
 		return unsupported("The header's content needs exactly one media type.")
 	}
 
@@ -1765,7 +1804,7 @@ export const partHeader = (
 
 	return PartHeaderOutcome.Typed({
 		schema: { key: planSchemaKey(resolution, target, plan) },
-		...sensitiveOf(resolution, source),
+		sensitive: sensitiveOf(resolution, source),
 		serialization: serializationOf(node, plan, origin, objectValue)
 	})
 }

@@ -44,6 +44,7 @@ import { Headers, HttpClient, HttpClientRequest, HttpClientResponse, UrlParams }
 import { operationHelp } from "#emit/help.ts"
 import { fixedDocumentUri, isHeaderName, isMethodToken, isPathTemplate } from "#model/brands.ts"
 import type { Operation, Origin, SecurityScheme } from "#model/entities.ts"
+import { noBody, unnamed } from "#model/entities.ts"
 import { formatPointer } from "#model/pointer.ts"
 import { UsageError } from "#runtime-src/domain/errors.ts"
 import * as Auth from "#runtime-src/runtime/auth.ts"
@@ -2117,9 +2118,12 @@ export const actualAuth = (drawn: AuthHelp): string => {
 		source: "spec"
 	}))
 	const operation: Operation = {
+		body: noBody,
 		deprecated: false,
 		docs: { _tag: "Undocumented" },
 		key: { method: branded(isMethodToken, "GET"), path: branded(isPathTemplate, "/x") },
+		name: { _tag: "Route" },
+		naming: unnamed,
 		origin,
 		parameters: [],
 		responses: [],

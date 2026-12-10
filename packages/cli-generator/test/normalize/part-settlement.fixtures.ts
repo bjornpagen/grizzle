@@ -224,7 +224,7 @@ export const settlementActual = (sketch: SettlementSketch) =>
 			onSome: (found) => ({
 				kept: true,
 				rules: targetsOf(found.encoding),
-				refusedFields: Arr.map(found.refusedFields ?? [], String),
+				refusedFields: Arr.map(found.refusedFields, String),
 				findings: locatedOf(outcome.diagnostics)
 			})
 		})

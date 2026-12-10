@@ -5,6 +5,7 @@ import type { DocumentUri } from "#model/brands.ts"
 import { isRefusal, pointerOrder } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import type { Sha256Hex } from "#model/digest.ts"
+import { bodyAlternatives } from "#model/entities.ts"
 import type { Api, Operation, SecurityScheme } from "#model/entities.ts"
 import type { NonStandardChoice, NonStandardUse } from "#model/non-standard.ts"
 import { markedUses, nonStandardUses } from "#model/non-standard.ts"
@@ -146,7 +147,7 @@ export const nonStandardEntries = (
 ): GenerationReport["nonStandard"] => {
 	const marked = Arr.flatMap(api.operations, (operation) => [
 		...Arr.flatMap(operation.parameters, ({ serialization }) => nonStandardUses(serialization)),
-		...Arr.flatMap(operation.body?.alternatives ?? [], (alternative) =>
+		...Arr.flatMap(bodyAlternatives(operation), (alternative) =>
 			Arr.flatMap(alternative.encoding, markedUses)
 		)
 	])
@@ -169,9 +170,9 @@ export const skippedEntries = (
 	documents: readonly string[]
 ): GenerationReport["skipped"] =>
 	Arr.sort(
-		Arr.map(operations, ({ operationId, origin }): SkippedOperation => ({
+		Arr.map(operations, ({ name, origin }): SkippedOperation => ({
 			document: origin.document,
-			...(operationId === undefined ? {} : { operationId }),
+			...(name._tag === "Route" ? {} : { operationId: name.operationId }),
 			pointer: origin.pointer,
 			reason: "config-skip"
 		})),

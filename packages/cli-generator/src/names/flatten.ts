@@ -13,6 +13,7 @@ import {
 } from "effect"
 import { admitsEverything } from "#model/annotation.ts"
 import { defsKeyOf, defsRef } from "#model/defs-ref.ts"
+import { nestedItemOf, nestedRulesOf } from "#model/entities.ts"
 import type { MediaAlternative } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
@@ -486,9 +487,7 @@ interface Ctx {
 const base64PartsOf = (encoding: MediaAlternative["encoding"]): ReadonlySet<string> =>
 	new Set(
 		Arr.flatMap(encoding, (rule) =>
-			rule.contentEncoding !== undefined && rule.target.kind === "property"
-				? [rule.target.name]
-				: []
+			rule.contentEncoding === "base64" && rule.target.kind === "property" ? [rule.target.name] : []
 		)
 	)
 
@@ -497,7 +496,7 @@ const nestedPartsOf = (encoding: MediaAlternative["encoding"]): ReadonlySet<stri
 	new Set(
 		Arr.flatMap(encoding, (rule) =>
 			rule.target.kind === "property" &&
-			Arr.some(rule.nested ?? [], (nested) => nested.target.kind === "property")
+			Arr.some(nestedRulesOf(rule), (nested) => nested.target.kind === "property")
 				? [rule.target.name]
 				: []
 		)
@@ -508,8 +507,8 @@ const positionalPartsOf = (encoding: MediaAlternative["encoding"]): ReadonlySet<
 	new Set(
 		Arr.flatMap(encoding, (rule) =>
 			rule.target.kind === "property" &&
-			(rule.nestedItem !== undefined ||
-				Arr.some(rule.nested ?? [], (nested) => nested.target.kind === "position"))
+			(Option.isSome(nestedItemOf(rule)) ||
+				Arr.some(nestedRulesOf(rule), (nested) => nested.target.kind === "position"))
 				? [rule.target.name]
 				: []
 		)
@@ -1391,8 +1390,7 @@ const wholeBody = (kind: "body" | "body-file" | "part", facts: FieldFacts): Body
 	schemaPointer: ""
 })
 
-type Positional = Pick<MediaAlternative, "codec" | "mediaType"> &
-	Partial<Pick<MediaAlternative, "itemEncoding" | "prefixEncoding">>
+type Positional = Pick<MediaAlternative, "codec" | "later" | "mediaType" | "prefixEncoding">
 
 /**
  * Whether an alternative is a 3.2 positional `multipart/mixed` body (design 6.3, HT:B15): normalize
@@ -1402,7 +1400,7 @@ export const isPositionalBody = (alternative: Positional): boolean =>
 	alternative.codec === "multipart" &&
 	Str.toLowerCase(Str.trim(Arr.headNonEmpty(Str.split(";")(alternative.mediaType)))) ===
 		"multipart/mixed" &&
-	(alternative.itemEncoding !== undefined || (alternative.prefixEncoding ?? []).length > 0)
+	(alternative.later._tag === "ItemRule" || alternative.prefixEncoding.length > 0)
 
 const flagOrder = Order.combine(
 	Order.mapInput(Order.String, (flag: BodyFlag) => flag.name),
@@ -1435,20 +1433,17 @@ const flagOrder = Order.combine(
  */
 export const flattenBody = (
 	defs: JsonObject,
-	alternative: Pick<MediaAlternative, "codec" | "schema"> &
-		Partial<
-			Pick<
-				MediaAlternative,
-				"encoding" | "itemEncoding" | "mediaType" | "prefixEncoding" | "refusedFields"
-			>
-		>,
+	alternative: Pick<
+		MediaAlternative,
+		"codec" | "encoding" | "later" | "mediaType" | "prefixEncoding" | "refusedFields" | "schema"
+	>,
 	line: SpecLine
 ): Result.Result<FlattenedBody, UnresolvedBodyRef> => {
-	const { codec, mediaType } = alternative
+	const { codec, schema } = alternative
 	const graph = storeGraph(defs, line)
-	const key = alternative.schema?.key
-	const facts = key === undefined ? trueFacts : factsAt(graph, storeSite(key), false)
-	if (mediaType !== undefined && isPositionalBody({ ...alternative, mediaType })) {
+	const facts =
+		schema._tag === "Schemaless" ? trueFacts : factsAt(graph, storeSite(schema.key), false)
+	if (isPositionalBody(alternative)) {
 		return Result.succeed({
 			constants: [],
 			flags: [wholeBody("part", facts)],
@@ -1477,18 +1472,12 @@ export const flattenBody = (
 
 	const multipart = codec === "multipart"
 	const whole = multipart ? [] : [wholeBody("body", facts), wholeBody("body-file", facts)]
-	if ((codec !== "json" && codec !== "form" && !multipart) || key === undefined) {
+	if ((codec !== "json" && codec !== "form" && !multipart) || schema._tag === "Schemaless") {
 		return Result.succeed({ constants: [], flags: whole, passwordArrays: [], skipped: [] })
 	}
 
-	const ctx = newCtx(
-		defs,
-		graph,
-		codec,
-		alternative.encoding ?? [],
-		alternative.refusedFields ?? [],
-		line
-	)
+	const { key } = schema
+	const ctx = newCtx(defs, graph, codec, alternative.encoding, alternative.refusedFields, line)
 	const root = defs[key]
 	if (root === undefined) {
 		return Result.fail(new UnresolvedBodyRef({ ref: defsRef(key) }))

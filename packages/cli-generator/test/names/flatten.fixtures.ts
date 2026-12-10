@@ -25,11 +25,13 @@ import { Array as Arr, Option, Order, Record, Result, String as Str } from "effe
 import { fixedDocumentUri, fixedMediaRange, isWireName } from "#model/brands.ts"
 import type { WireName } from "#model/brands.ts"
 import { defsRef } from "#model/defs-ref.ts"
+import { byType, unnested } from "#model/entities.ts"
 import type { EncodingRule } from "#model/entities.ts"
 import { formatPointer } from "#model/pointer.ts"
 import { flattenBody } from "#names/flatten.ts"
 import { foldKebab } from "#names/fold.ts"
 import { reservedFlagNames } from "#names/reserved.ts"
+import { plainAlternative, schemaAt } from "#test/support/alternative.ts"
 
 type Line = "3.0" | "3.1" | "3.2"
 
@@ -137,13 +139,26 @@ const defsOf = (c: BodyCase): Readonly<Record<string, Json>> =>
 		...Arr.map(c.defs, ([key, node]) => [key, jsonOf(node)] as const)
 	])
 
+/** A media type of each codec, which no positional body has. */
+const mediaOf: Readonly<Record<Codec, string>> = {
+	binary: "application/octet-stream",
+	form: "application/x-www-form-urlencoded",
+	json: "application/json",
+	multipart: "multipart/form-data",
+	text: "text/plain",
+	xml: "application/xml"
+}
+
 /** A rule naming one property: base64 transfer encoding for a multipart part, the scalar switch for a form field. */
 const ruleOf = (name: WireName, kind: "base64" | "scalars"): EncodingRule => ({
 	contentType: [fixedMediaRange("text/plain")],
 	headers: [],
-	...(kind === "base64"
-		? { contentEncoding: "base64" as const }
-		: { serialization: { explode: true, style: "deepObject" as const } }),
+	contentEncoding: kind === "base64" ? "base64" : "identity",
+	nesting: unnested,
+	sending:
+		kind === "base64"
+			? byType
+			: { _tag: "ByStyle", style: { allowReserved: false, explode: true, style: "deepObject" } },
 	nonStandard: { deepObjectBrackets: false, deepObjectScalars: kind === "scalars" },
 	origin: {
 		document: fixedDocumentUri("file:///spec.json"),
@@ -177,7 +192,14 @@ export const actualOf = (c: BodyCase): Result.Result<Flattened, string> => {
 	return Result.mapBoth(
 		flattenBody(
 			defsOf(c),
-			{ codec: c.codec, schema: { key: "Root" }, encoding, refusedFields: c.refused },
+			{
+				...plainAlternative,
+				codec: c.codec,
+				encoding,
+				mediaType: fixedMediaRange(mediaOf[c.codec]),
+				refusedFields: c.refused,
+				schema: schemaAt("Root")
+			},
 			c.line
 		),
 		{

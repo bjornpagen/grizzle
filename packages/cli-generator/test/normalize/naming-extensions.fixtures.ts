@@ -12,6 +12,8 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { pointerOrder } from "#model/diagnostic.ts"
+import { firstGroup, firstMethod } from "#model/entities.ts"
+import type { NamingKey } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { documentAt, lineGen, normalizedAt } from "#test/support/normalizing.ts"
 
@@ -308,7 +310,7 @@ type AliasModel = Readonly<{
 	fern: Option.Option<HintModel>
 	forge: Option.Option<HintModel>
 	index: number
-	operationId: Option.Option<string>
+	name: readonly ["method" | "operationId", string]
 }>
 
 /** One alias at its index: usable when its own hints give a group and a method, or when it has its own operationId. */
@@ -334,9 +336,14 @@ const aliasOf = (value: AliasSketch, index: number): Read<AliasModel> => {
 	if (!named && Option.isNone(operationId)) {
 		return { notices: [...notices, ["EXT-01/alias-unnamed", pointer]], value: Option.none() }
 	}
+	const method = Arr.findFirst(hints, (each) => each.method)
+	const name = Option.match(method, {
+		onNone: () => ["operationId", Option.getOrElse(operationId, () => "")] as const,
+		onSome: (text) => ["method", text] as const
+	})
 	return {
 		notices,
-		value: Option.some({ fern: fern.value, forge: forge.value, index, operationId })
+		value: Option.some({ fern: fern.value, forge: forge.value, index, name })
 	}
 }
 
@@ -386,14 +393,18 @@ export const expectedOf = (sketch: NamingSketch): NamingModel => {
 }
 
 /** A hint as the operation entity holds it. */
-type HintEntity = Readonly<{ group?: ReadonlyArray<string>; method?: string; pointer: string }>
 
-const hintModel = (value: HintEntity | undefined): Option.Option<HintModel> =>
-	Option.map(Option.fromUndefinedOr(value), (each) => ({
-		group: Option.fromUndefinedOr(each.group),
-		method: Option.fromUndefinedOr(each.method),
-		pointer: each.pointer
+const hintModel = (
+	keys: ReadonlyArray<NamingKey>,
+	source: NamingKey["source"]
+): Option.Option<HintModel> => {
+	const own = Arr.filter(keys, (key) => key.source === source)
+	return Option.map(Arr.head(own), (first) => ({
+		group: Option.map(firstGroup(own), (key) => key.group),
+		method: Option.map(firstMethod(own), (key) => key.method),
+		pointer: first.pointer
 	}))
+}
 
 /** The operation's naming and EXT-01 notices as normalize gives them. */
 export const actualOf = (sketch: NamingSketch) =>
@@ -402,18 +413,29 @@ export const actualOf = (sketch: NamingSketch) =>
 		const operation = Arr.head(api.operations)
 		const model: NamingModel = {
 			naming: Option.flatMap(operation, (found) =>
-				Option.map(Option.fromUndefinedOr(found.naming), (naming) => ({
-					aliases: Option.map(Option.fromUndefinedOr(naming.aliases), (list) =>
-						Arr.map(list, (each) => ({
-							fern: hintModel(each.fern),
-							forge: hintModel(each.forge),
-							index: each.index,
-							operationId: Option.fromUndefinedOr(each.operationId)
-						}))
+				Option.map(
+					Option.liftPredicate(
+						found.naming,
+						(naming) => naming.aliases.length > 0 || naming.keys.length > 0
 					),
-					fern: hintModel(naming.fern),
-					forge: hintModel(naming.forge)
-				}))
+					(naming) => ({
+						aliases: Option.map(
+							Option.liftPredicate(naming.aliases, Arr.isReadonlyArrayNonEmpty),
+							(list) =>
+								Arr.map(list, (each) => ({
+									fern: hintModel(each.keys, "x-fern"),
+									forge: hintModel(each.keys, "x-forge"),
+									index: each.index,
+									name:
+										each.name._tag === "Method"
+											? (["method", each.name.method] as const)
+											: (["operationId", each.name.operationId] as const)
+								}))
+						),
+						fern: hintModel(naming.keys, "x-fern"),
+						forge: hintModel(naming.keys, "x-forge")
+					})
+				)
 			),
 			notices: Arr.map(
 				Arr.filter(diagnostics, (each) => each.row === "EXT-01"),
@@ -482,12 +504,12 @@ export const namingFeatures = (
 			"fern and forge together"
 		],
 		[Arr.some(methods, (each) => each.kind === "other"), "method of another shape"],
-		[Arr.some(usable, (each) => Option.isNone(each.operationId)), "usable alias by its own keys"],
+		[Arr.some(usable, (each) => each.name[0] === "method"), "usable alias by its own keys"],
 		[
 			Arr.some(
 				usable,
 				(each) =>
-					Option.isSome(each.operationId) && Option.isNone(each.forge) && Option.isNone(each.fern)
+					each.name[0] === "operationId" && Option.isNone(each.forge) && Option.isNone(each.fern)
 			),
 			"alias by its operationId alone"
 		],

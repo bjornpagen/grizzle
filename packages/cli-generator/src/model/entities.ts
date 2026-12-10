@@ -1,5 +1,5 @@
 import { regex } from "arkregex"
-import type { Array as Arr } from "effect"
+import { Array as Arr, Option, Predicate } from "effect"
 import type {
 	CookieName,
 	DocumentUri,
@@ -12,6 +12,7 @@ import type {
 	ServerTemplate,
 	WireName
 } from "#model/brands.ts"
+import { stripUnsafeText } from "#model/brands.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import type { NonStandardChoice } from "#model/non-standard.ts"
 import type { JsonPointer } from "#model/pointer.ts"
@@ -52,8 +53,86 @@ export const docsProse = (docs: Docs): ReadonlyArray<SafeText> => {
 	}
 }
 
+/** One key of help text an object states, and its text, made safe. */
+type Statement = Readonly<{ key: "description" | "summary"; text: SafeText }>
+
+const docsKeys = ["description", "summary"] as const
+
+/** The help text of an element the document gives none. */
+export const undocumented: Docs = { _tag: "Undocumented" }
+
+/** The keys `docs` states, description first. */
+const statementsOf = (docs: Docs): ReadonlyArray<Statement> => {
+	switch (docs._tag) {
+		case "Undocumented":
+			return []
+		case "Described":
+			return [{ key: "description", text: docs.description }]
+		case "Summarized":
+			return [{ key: "summary", text: docs.summary }]
+		case "DescribedAndSummarized":
+			return [
+				{ key: "description", text: docs.description },
+				{ key: "summary", text: docs.summary }
+			]
+	}
+}
+
+/** The text `docs` states under `key`, if it states one. */
+const textOf = (docs: Docs, key: Statement["key"]): Option.Option<SafeText> =>
+	Option.map(
+		Arr.findFirst(statementsOf(docs), (statement) => statement.key === key),
+		(statement) => statement.text
+	)
+
+/** `docs` with `statement` stated, over what it stated under the same key. */
+const stating = (docs: Docs, statement: Statement): Docs => {
+	const said = (key: Statement["key"]) =>
+		statement.key === key ? Option.some(statement.text) : textOf(docs, key)
+
+	return Option.match(said("description"), {
+		onNone: () =>
+			Option.match(said("summary"), {
+				onNone: () => undocumented,
+				onSome: (summary): Docs => ({ _tag: "Summarized", summary })
+			}),
+		onSome: (description) =>
+			Option.match(said("summary"), {
+				onNone: (): Docs => ({ _tag: "Described", description }),
+				onSome: (summary): Docs => ({ _tag: "DescribedAndSummarized", description, summary })
+			})
+	})
+}
+
+/** The help text an object gives: each of `description` and `summary` it holds as a string, made safe. */
+export const docsAt = (object: Readonly<Record<string, unknown>>): Docs =>
+	Arr.reduce(
+		Arr.flatMap(docsKeys, (key): ReadonlyArray<Statement> => {
+			const text = object[key]
+
+			return Predicate.isString(text) ? [{ key, text: stripUnsafeText(text) }] : []
+		}),
+		undocumented,
+		stating
+	)
+
+/** A use site's help text over its target's: each key the use site states, else the target's. */
+export const nearer = (near: Docs, far: Docs): Docs => Arr.reduce(statementsOf(near), far, stating)
+
 /** A reference into the one `SchemaStore` by its `$defs` key. */
 type SchemaRef = Readonly<{ key: string }>
+
+/** The schema an alternative's codec reads, by its store key, or none: its value is not checked. */
+export type SchemaSlot =
+	| Readonly<{ _tag: "Schema"; key: string }>
+	| Readonly<{ _tag: "Schemaless" }>
+
+/** An alternative whose codec reads no schema. */
+export const schemaless: SchemaSlot = { _tag: "Schemaless" }
+
+/** The store keys a slot names: its schema's, or none. */
+export const slotKeys = (slot: SchemaSlot): ReadonlyArray<string> =>
+	slot._tag === "Schema" ? [slot.key] : []
 
 type Rows = ReadonlyArray<RowId>
 
@@ -123,15 +202,15 @@ export type Serialization = StyleSerialization | ContentSerialization
 
 /**
  * A part header of an Encoding Object: a Header Object by name, typed and serialized as a header parameter is
- * (HDR-01, ENC-03), with its `required` and `deprecated` marks and, when the Header Object or its schema carries
- * `x-sensitive: true`, `sensitive`.
+ * (HDR-01, ENC-03), with its `required` and `deprecated` marks and `sensitive`, whether the Header Object or its
+ * schema carries `x-sensitive: true`.
  */
 type PartHeader = Readonly<{
 	deprecated: boolean
 	name: HeaderName
 	required: boolean
 	schema: SchemaRef
-	sensitive?: true
+	sensitive: boolean
 	serialization: Serialization
 }>
 
@@ -140,8 +219,37 @@ type EncodingTarget =
 	| Readonly<{ kind: "property"; name: WireName }>
 	| Readonly<{ index: number; kind: "position" }>
 
-/** The style keys an Encoding Object states, each only where it states it. */
-type ExplicitStyle = Readonly<{ allowReserved?: boolean; explode?: boolean; style?: StyleName }>
+/**
+ * The style keys of an entry sent by its style, each the value the Encoding Object gives, else its default: `form`,
+ * exploded for `form`, not reserved.
+ */
+export type PartStyle = Readonly<{ allowReserved: boolean; explode: boolean; style: StyleName }>
+
+/** The style of an Encoding Object that states no style key. */
+export const formStyle: PartStyle = { allowReserved: false, explode: true, style: "form" }
+
+/**
+ * How an entry's value is sent (ENC-12, ENC-13): by its type, its `contentType` or the table's, or by the style keys its
+ * Encoding Object states, which apply to a form-urlencoded entry alone.
+ */
+export type PartSending =
+	| Readonly<{ _tag: "ByType" }>
+	| Readonly<{ _tag: "ByStyle"; style: PartStyle }>
+
+/** An entry sent by its type. */
+export const byType: PartSending = { _tag: "ByType" }
+
+/**
+ * The positions of an array body after its `prefixEncoding`: each by its default part rule, as an Encoding Object
+ * with no `itemEncoding` leaves them, or each by the `itemEncoding`'s rule, `R` the stage the rule is read to
+ * (normalize reads an Encoding Object, then a part, then a rule).
+ */
+export type LaterPositions<R = EncodingRule> =
+	| Readonly<{ _tag: "DefaultRule" }>
+	| Readonly<{ _tag: "ItemRule"; rule: R }>
+
+/** Later positions each by its default part rule. */
+export const defaultRule: LaterPositions<never> = { _tag: "DefaultRule" }
 
 /** A rule of a part's one nested level (design 6.3, HT:B16). */
 type NestedEncodingRule = Readonly<{
@@ -150,48 +258,101 @@ type NestedEncodingRule = Readonly<{
 	target: EncodingTarget
 }>
 
+/** A part's transfer encoding: base64, the one the runtime supports, or none, the part sent as is. */
+export type ContentEncoding = "base64" | "identity"
+
+/**
+ * Whether a part nests (design 6.3, HT:B16): `Flat`; `Nests`, its one nested level's rules, by name and by position,
+ * every later nested position by its default part rule; or `NestsWithItems`, those rules and the nested
+ * `itemEncoding`'s, the rule of every nested position after the nested `prefixEncoding` (ENC-09).
+ */
+export type Nesting =
+	| Readonly<{ _tag: "Flat" }>
+	| Readonly<{ _tag: "Nests"; rules: ReadonlyArray<NestedEncodingRule> }>
+	| Readonly<{
+			_tag: "NestsWithItems"
+			item: NestedEncodingRule
+			rules: ReadonlyArray<NestedEncodingRule>
+	  }>
+
+/** A part that nests nothing. */
+export const unnested: Nesting = { _tag: "Flat" }
+
+/** The nested rules of a part, by name and by position; none when it does not nest. */
+export const nestedRulesOf = (
+	rule: Readonly<{ nesting: Nesting }>
+): ReadonlyArray<NestedEncodingRule> => (rule.nesting._tag === "Flat" ? [] : rule.nesting.rules)
+
+/** The nested item rule of a part, if it nests one. */
+export const nestedItemOf = (
+	rule: Readonly<{ nesting: Nesting }>
+): Option.Option<NestedEncodingRule> =>
+	rule.nesting._tag === "NestsWithItems" ? Option.some(rule.nesting.item) : Option.none()
+
 /**
  * A per-property or per-position encoding rule of a media alternative (design 2.2). `contentEncoding` is the part's
- * transfer encoding: base64, the one the runtime supports, from 3.0 `format: byte` (ENC-38) or 3.1+
- * `contentEncoding` (ENC-37); absent, the part is sent as is. `nested` holds the one nested level's rules, by name
- * and by position, and is present whenever the part nests; `nestedItem` is the nested `itemEncoding`, the rule of
- * every nested position after the nested `prefixEncoding` (ENC-09). `serialization` is a form-urlencoded entry's style
- * fields as it states them, its style always a query style (normalize refuses any other); a multipart part sent by its
- * style holds none, its pairs sent under the `text/plain` its `contentType` names (ENC-40).
+ * transfer encoding, base64 from 3.0 `format: byte` (ENC-38) or 3.1+ `contentEncoding` (ENC-37), else identity.
+ * `nesting` says whether the part nests and holds its nested level's rules. `sending` is `ByStyle` for a
+ * form-urlencoded entry whose Encoding Object states a style key, its style always a query style (normalize refuses
+ * any other); every other entry, and every multipart part, is sent `ByType`, a part sent by its style sending its pairs
+ * under the `text/plain` its `contentType` names (ENC-40).
  */
 export type EncodingRule = Readonly<{
-	contentEncoding?: "base64"
+	contentEncoding: ContentEncoding
 	contentType: ReadonlyArray<MediaRange>
 	headers: ReadonlyArray<PartHeader>
-	nested?: ReadonlyArray<NestedEncodingRule>
-	nestedItem?: NestedEncodingRule
+	nesting: Nesting
 	nonStandard: NonStandard
 	origin: Origin
 	rows: Rows
-	serialization?: ExplicitStyle
+	sending: PartSending
 	target: EncodingTarget
 }>
 
+/** What a branch's `$ref` chain ends at: an entry component by name, or a schema of no component. */
+type BranchTarget = Readonly<{ _tag: "Component"; name: string }> | Readonly<{ _tag: "Anonymous" }>
+
 /**
- * One branch of a discriminated body: its composition `index`, the entry component it names when its `$ref` chain
- * ends at one, and the discriminator values that select it, in mapping order.
+ * One branch of a discriminated body: its composition `index`, what its `$ref` chain ends at, and the discriminator
+ * values that select it, in mapping order.
  */
 type DiscriminatorBranch = Readonly<{
-	component?: string
 	index: number
 	labels: ReadonlyArray<string>
+	target: BranchTarget
 }>
 
 /**
- * The usable discriminator of a request body's root schema, a hint that never changes validation (design D-OQ9,
- * DSC-06). `keyword` is the composition its branches come from; for `allOf`, the branches are the entry components
- * whose own `allOf` references the schema (DSC-11).
+ * The discriminator of a request body alternative's root schema, a hint that never changes validation (design D-OQ9,
+ * DSC-06): `Undiscriminated`, no usable discriminator selects a branch, or the composition its branches come from,
+ * `AllOf`, `AnyOf` or `OneOf`, with its branches and the property whose value selects one. For `AllOf`, the branches
+ * are the entry components whose own `allOf` references the schema (DSC-11).
  */
-export type DiscriminatorHint = Readonly<{
-	branches: ReadonlyArray<DiscriminatorBranch>
-	keyword: "allOf" | "anyOf" | "oneOf"
-	propertyName: string
-}>
+export type DiscriminatorHint =
+	| Readonly<{ _tag: "Undiscriminated" }>
+	| Readonly<{
+			_tag: "AllOf" | "AnyOf" | "OneOf"
+			branches: Arr.NonEmptyReadonlyArray<DiscriminatorBranch>
+			propertyName: string
+	  }>
+
+/** A discriminated alternative's hint: every arm but `Undiscriminated`. */
+export type Discriminated = Exclude<DiscriminatorHint, Readonly<{ _tag: "Undiscriminated" }>>
+
+/** The composition keyword a discriminated alternative's branches come from, as the document writes it. */
+export const compositionKeyword = (hint: Discriminated): "allOf" | "anyOf" | "oneOf" => {
+	switch (hint._tag) {
+		case "AllOf":
+			return "allOf"
+		case "AnyOf":
+			return "anyOf"
+		case "OneOf":
+			return "oneOf"
+	}
+}
+
+/** An alternative no usable discriminator selects a branch of. */
+export const undiscriminated: DiscriminatorHint = { _tag: "Undiscriminated" }
 
 /**
  * How JSON event data reads: `json`, one JSON text, printed compacted; or `{ json }`, one JSON text its
@@ -256,6 +417,14 @@ export type EventContract = Readonly<{
 	otherwise: EventOtherwise
 }>
 
+/** Whether an alternative reads its events by a contract: `Contracted`, or `Uncontracted`, its events printed whole. */
+type EventReading =
+	| Readonly<{ _tag: "Uncontracted" }>
+	| Readonly<{ _tag: "Contracted"; contract: EventContract }>
+
+/** An alternative whose events no contract reads. */
+export const uncontracted: EventReading = { _tag: "Uncontracted" }
+
 /** How a media alternative's bytes are read and written, derived from its media type. */
 type Codec =
 	| "binary"
@@ -269,24 +438,25 @@ type Codec =
 	| "xml"
 
 /**
- * One media type a body or response offers; `codec` is derived from the media type. `discriminator` and
- * `refusedFields` are set on a request body alternative only; `events`, on a `text/event-stream` response alternative
- * whose `itemSchema` names events or JSON data only. `refusedFields` names the alternative's properties refused at
- * `field` scope, in property order (design 8.5); absent, none is refused.
+ * One media type a body or response offers; `codec` is derived from the media type. `discriminator` is hinted and
+ * `refusedFields` nonempty on a request body alternative only; `events` contracted on a `text/event-stream` response
+ * alternative whose `itemSchema` names events or JSON data only. `refusedFields` names the alternative's properties
+ * refused at `field` scope, in property order (design 8.5). `later` is the rule of every position after
+ * `prefixEncoding`, where one is given.
  */
 export type MediaAlternative = Readonly<{
 	codec: Codec
-	discriminator?: DiscriminatorHint
+	discriminator: DiscriminatorHint
 	encoding: ReadonlyArray<EncodingRule>
-	events?: EventContract
-	itemEncoding?: EncodingRule
-	itemSchema?: SchemaRef
+	events: EventReading
+	later: LaterPositions
+	itemSchema: SchemaSlot
 	mediaType: MediaType | MediaRange
 	origin: Origin
 	prefixEncoding: ReadonlyArray<EncodingRule>
-	refusedFields?: ReadonlyArray<WireName>
+	refusedFields: ReadonlyArray<WireName>
 	rows: Rows
-	schema?: SchemaRef
+	schema: SchemaSlot
 }>
 
 /** A request body; alternatives keep document order. */
@@ -294,14 +464,12 @@ export type Body = Readonly<{
 	alternatives: ReadonlyArray<MediaAlternative>
 	docs: Docs
 	origin: Origin
-	required: boolean
 	rows: Rows
 }>
 
 /**
- * An operation parameter after path-item merge. `sensitive` is present when the Parameter Object or its schema
- * carries `x-sensitive: true`; output redacts such a header's value (`format: password` is read from its schema, not
- * here).
+ * An operation parameter after path-item merge. `sensitive` says whether the Parameter Object or its schema carries
+ * `x-sensitive: true`; output redacts such a header's value (`format: password` is read from its schema, not here).
  */
 export type Parameter = Readonly<{
 	deprecated: boolean
@@ -311,7 +479,7 @@ export type Parameter = Readonly<{
 	required: boolean
 	rows: Rows
 	schema: SchemaRef
-	sensitive?: true
+	sensitive: boolean
 	serialization: Serialization
 	wireName: WireName
 }>
@@ -353,35 +521,40 @@ export type ResponseCase = Readonly<{
 export type Server = Readonly<{
 	accepted: boolean
 	level: "operation" | "pathItem" | "root"
-	name?: SafeText
+	label: ServerLabel
 	origin: Origin
 	origins: ReadonlyArray<DocumentUri>
 	rows: Rows
 	template: ServerTemplate
-	variables: ReadonlyArray<
-		Readonly<{ default: string; enum?: ReadonlyArray<string>; name: string }>
-	>
+	variables: ReadonlyArray<ServerVariable>
 }>
+
+/** What labels a server for the operator: the 3.2 `name` the document gives it, or else its URL template. */
+export type ServerLabel =
+	| Readonly<{ _tag: "Named"; name: SafeText }>
+	| Readonly<{ _tag: "Template" }>
+
+/** A server variable: `Open`, any value, or `Enumerated`, one of the values its `enum` lists; `default` either way. */
+export type ServerVariable =
+	| Readonly<{ _tag: "Open"; default: string; name: string }>
+	| Readonly<{ _tag: "Enumerated"; default: string; name: string; values: ReadonlyArray<string> }>
+
+/** The URL members of an OAuth Flow Object help shows, in the fixed order it shows them. */
+export const flowUrlFields = [
+	"authorizationUrl",
+	"deviceAuthorizationUrl",
+	"tokenUrl",
+	"refreshUrl"
+] as const
 
 /**
- * One OAuth flow as help text: its URLs when the spec gives them and its scopes by name. No URL here ever becomes a
- * request target (design 9 I3).
+ * One OAuth flow as help text: its kind, the URLs the spec gives it, by member in `flowUrlFields` order, and its scopes
+ * by name. No URL here ever becomes a request target (design 9 I3).
  */
 type OAuthFlow = Readonly<{
-	authorizationUrl?: SafeText
-	deviceAuthorizationUrl?: SafeText
-	refreshUrl?: SafeText
+	kind: (typeof oauthFlowKinds)[number]
 	scopes: ReadonlyArray<Readonly<{ description: SafeText; name: SafeText }>>
-	tokenUrl?: SafeText
-}>
-
-/** The flows of an `oauth2` scheme by flow kind, recorded for help only. */
-type OAuthFlows = Readonly<{
-	authorizationCode?: OAuthFlow
-	clientCredentials?: OAuthFlow
-	deviceAuthorization?: OAuthFlow
-	implicit?: OAuthFlow
-	password?: OAuthFlow
+	urls: ReadonlyArray<Readonly<{ field: (typeof flowUrlFields)[number]; url: SafeText }>>
 }>
 
 /** Every OAuth flow kind in one fixed order, so a scheme's flows never print in the spec's key order. */
@@ -391,7 +564,18 @@ export const oauthFlowKinds = [
 	"deviceAuthorization",
 	"implicit",
 	"password"
-] as const satisfies readonly (keyof OAuthFlows)[]
+] as const
+
+/** The flows an `oauth2` scheme declares, each kind once, in `oauthFlowKinds` order, recorded for help only. */
+type OAuthFlows = ReadonlyArray<OAuthFlow>
+
+/**
+ * Where an `oauth2` scheme's authorization server is described: by its flows alone, or also by the 3.2
+ * `oauth2MetadataUrl` it publishes (RFC 8414), shown in help and never fetched (design 9 I3).
+ */
+export type OAuthMetadata =
+	| Readonly<{ _tag: "FlowsOnly" }>
+	| Readonly<{ _tag: "Published"; url: SafeText }>
 
 /** What a security scheme is: the credential it sends and where it sends it. */
 type SchemeKind =
@@ -401,8 +585,7 @@ type SchemeKind =
 	| Readonly<{ scheme: "basic" | "bearer"; type: "http" }>
 	| Readonly<{
 			flows: OAuthFlows
-			/** The 3.2 metadata URL, shown in help and never fetched (design 9 I3). */
-			oauth2MetadataUrl?: SafeText
+			metadata: OAuthMetadata
 			type: "oauth2Token"
 	  }>
 	| Readonly<{ openIdConnectUrl: SafeText; type: "oidcToken" }>
@@ -446,47 +629,100 @@ type SchemaStore = Readonly<{
 /** An element that is read and counted but never affects requests. */
 export type Informational = Readonly<{ origin: Origin; reason: SafeText; row: RowId }>
 
-/**
- * One naming extension source of an operation or alias (design 4.4): a group as its segments, top level first, and a
- * method name, both unfolded, at least one of them, as `hintOf` reads them. `pointer` is the object that holds the
- * keys, so a key's own pointer is `pointer` plus the key.
- */
-export type NamingHint = Readonly<{
-	group?: Arr.NonEmptyReadonlyArray<string>
-	method?: string
-	pointer: JsonPointer
-}>
+/** The extension that states a naming key (design 4.4): Forge's or Fern's. */
+type NamingSource = "x-fern" | "x-forge"
 
 /**
- * One usable entry of `x-forge-aliases`: its own Forge and Fern hints, never the operation's, its own `operationId`
- * (never the operation's), and its index in the array.
+ * One usable naming key of an operation or alias (design 4.4), as `keysOf` reads them: a group as its segments, top
+ * level first, or a method name, both unfolded, with the extension that states it. `pointer` is the object that holds
+ * the key, so the key's own pointer is `pointer` plus the key's name.
+ */
+export type NamingKey =
+	| Readonly<{
+			_tag: "Group"
+			group: Arr.NonEmptyReadonlyArray<string>
+			pointer: JsonPointer
+			source: NamingSource
+	  }>
+	| Readonly<{ _tag: "Method"; method: string; pointer: JsonPointer; source: NamingSource }>
+
+/** The first group key of `keys`, Forge's before Fern's, if they hold one. */
+export const firstGroup = (
+	keys: ReadonlyArray<NamingKey>
+): Option.Option<Extract<NamingKey, Readonly<{ _tag: "Group" }>>> =>
+	Arr.findFirst(
+		keys,
+		(key): key is Extract<NamingKey, Readonly<{ _tag: "Group" }>> => key._tag === "Group"
+	)
+
+/** The first method key of `keys`, Forge's before Fern's, if they hold one. */
+export const firstMethod = (
+	keys: ReadonlyArray<NamingKey>
+): Option.Option<Extract<NamingKey, Readonly<{ _tag: "Method" }>>> =>
+	Arr.findFirst(
+		keys,
+		(key): key is Extract<NamingKey, Readonly<{ _tag: "Method" }>> => key._tag === "Method"
+	)
+
+/** What names an alias's command: the first method key of its own, else its own `operationId`. */
+export type AliasName =
+	| Readonly<{ _tag: "Method"; method: string; source: NamingSource }>
+	| Readonly<{ _tag: "OperationId"; operationId: string }>
+
+/**
+ * One usable entry of `x-forge-aliases`: its own naming keys, never the operation's, Forge's before Fern's, what names
+ * its command, and its index in the array.
  */
 export type NamingAlias = Readonly<{
-	fern?: NamingHint
-	forge?: NamingHint
 	index: number
-	operationId?: string
+	keys: ReadonlyArray<NamingKey>
+	name: AliasName
 }>
 
 /**
- * The naming extensions an operation carries (design 4.4, D-NAME4), at least one of them, as `namingOf` reads them:
- * its own Forge and Fern hints name its primary command, and each alias names one more command for it. Absent when
- * the operation has no usable naming extension.
+ * The naming extensions an operation carries (design 4.4, D-NAME4), as `namingOf` reads them: its own naming keys,
+ * Forge's before Fern's, name its primary command, and each alias names one more command for it; both are empty when
+ * it carries no usable naming extension.
  */
 export type Naming = Readonly<{
-	aliases?: Arr.NonEmptyReadonlyArray<NamingAlias>
-	fern?: NamingHint
-	forge?: NamingHint
+	aliases: ReadonlyArray<NamingAlias>
+	keys: ReadonlyArray<NamingKey>
 }>
+
+/** The naming of an operation that carries no usable naming extension. */
+export const unnamed: Naming = { aliases: [], keys: [] }
+
+/** What labels an operation: its `operationId`, or else its route, its method and path. */
+export type OperationName =
+	| Readonly<{ _tag: "OperationId"; operationId: string }>
+	| Readonly<{ _tag: "Route" }>
+
+/**
+ * An operation's request body: `NoBody`, it reads none; `OptionalBody`, a body the operator may leave out; or
+ * `RequiredBody`, a body its Request Body Object marks `required`.
+ */
+export type RequestBody =
+	| Readonly<{ _tag: "NoBody" }>
+	| Readonly<{ _tag: "OptionalBody"; body: Body }>
+	| Readonly<{ _tag: "RequiredBody"; body: Body }>
+
+/** An operation that reads no request body. */
+export const noBody: RequestBody = { _tag: "NoBody" }
+
+/** The media alternatives of an operation's request body; none when it reads no body. */
+export const bodyAlternatives = (
+	operation: Readonly<{ body: RequestBody }>
+): ReadonlyArray<MediaAlternative> =>
+	operation.body._tag === "NoBody" ? [] : operation.body.body.alternatives
 
 /** One operation, keyed by method token and path template. */
 export type Operation = Readonly<{
-	body?: Body
+	body: RequestBody
 	deprecated: boolean
 	docs: Docs
 	key: Readonly<{ method: MethodToken; path: PathTemplate }>
-	naming?: Naming
-	operationId?: string
+	name: OperationName
+	naming: Naming
 	origin: Origin
 	parameters: ReadonlyArray<Parameter>
 	responses: ReadonlyArray<ResponseCase>

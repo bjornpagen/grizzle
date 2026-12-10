@@ -22,6 +22,7 @@ import {
 } from "effect"
 import type { SpecLine } from "#model/spec-section.ts"
 import { dispatchOrder, normalizeResponses, precedenceOrder } from "#normalize/responses.ts"
+import { slotKey } from "#test/support/alternative.ts"
 import { statedDescription } from "#test/support/docs.ts"
 import { documentAt, entryText, lineGen, resolvedAt, token } from "#test/support/normalizing.ts"
 
@@ -676,8 +677,8 @@ export const actualOf = (sketch: ResponsesSketch) =>
 						[
 							String(each.mediaType),
 							each.codec,
-							Option.map(Option.fromUndefinedOr(each.schema), (schema) => schema.key),
-							Option.map(Option.fromUndefinedOr(each.itemSchema), (schema) => schema.key)
+							slotKey(each.schema),
+							slotKey(each.itemSchema)
 						] as const
 				),
 				dispatched: Arr.map(dispatchOrder(one.alternatives), (each) => String(each.mediaType))

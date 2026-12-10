@@ -4,14 +4,8 @@ import { Array as Arr, JsonPointer, Option, Predicate, Record, String as Str } f
 import { type SafeText, stripUnsafeText } from "#model/brands.ts"
 import { isRefusal } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
-import { oauthFlowKinds, responseKeyText } from "#model/entities.ts"
-import type {
-	DiscriminatorHint,
-	Docs,
-	Operation,
-	Parameter,
-	SecurityScheme
-} from "#model/entities.ts"
+import { bodyAlternatives, compositionKeyword, responseKeyText } from "#model/entities.ts"
+import type { Discriminated, Docs, Operation, Parameter, SecurityScheme } from "#model/entities.ts"
 import type { NonStandardChoice, NonStandardUse } from "#model/non-standard.ts"
 import { markedUses, nonStandardUses } from "#model/non-standard.ts"
 
@@ -210,7 +204,7 @@ const propertyOf = (pointer: string): string =>
 const bodyMarked = (operation: Operation, pointer: string): readonly NonStandardUse[] => {
 	const name = propertyOf(pointer)
 
-	return Arr.flatMap(operation.body?.alternatives ?? [], (alternative) =>
+	return Arr.flatMap(bodyAlternatives(operation), (alternative) =>
 		Arr.flatMap(alternative.encoding, (rule) =>
 			rule.target.kind === "property" && rule.target.name === name ? markedUses(rule) : []
 		)
@@ -278,16 +272,16 @@ const mediaTypes = (alternatives: readonly { readonly mediaType: string }[]): st
 	)
 
 const requestLine = (operation: Operation): string => {
-	const { body, key, operationId } = operation
+	const { body, key, name } = operation
 	const parts = [`${key.method} ${line(key.path)}`]
-	if (body !== undefined) {
-		const types = mediaTypes(body.alternatives)
-		const required = body.required ? " (required)" : ""
+	if (body._tag !== "NoBody") {
+		const types = mediaTypes(body.body.alternatives)
+		const required = body._tag === "RequiredBody" ? " (required)" : ""
 		parts.push(`body${types === "" ? "" : ` ${types}`}${required}`)
 	}
 
-	if (operationId !== undefined) {
-		parts.push(`operationId ${line(operationId)}`)
+	if (name._tag === "OperationId") {
+		parts.push(`operationId ${line(name.operationId)}`)
 	}
 
 	return Arr.join(parts, ", ")
@@ -297,11 +291,8 @@ const requestLine = (operation: Operation): string => {
  * One branch of a discriminated body: the JSON-quoted values that select it, then its component;
  * a branch no value selects names its place in the composition.
  */
-const branchText = (
-	hint: DiscriminatorHint,
-	branch: DiscriminatorHint["branches"][number]
-): string => {
-	const place = `${hint.keyword}/${branch.index}`
+const branchText = (hint: Discriminated, branch: Discriminated["branches"][number]): string => {
+	const place = `${compositionKeyword(hint)}/${branch.index}`
 	if (branch.labels.length === 0) {
 		return `${place} (inline, no ${line(hint.propertyName)} value)`
 	}
@@ -311,22 +302,23 @@ const branchText = (
 		" | "
 	)
 
-	return `${values} (${branch.component === undefined ? place : line(branch.component)})`
+	return `${values} (${branch.target._tag === "Anonymous" ? place : line(branch.target.name)})`
 }
 
 /**
  * The VARIANTS line: each hinted body alternative's branches by discriminator value (D-OQ9).
  */
 const variantsLine = (operation: Operation): string | undefined => {
-	const hinted = Arr.flatMap(operation.body?.alternatives ?? [], ({ discriminator, mediaType }) => {
-		if (discriminator === undefined) {
+	const hinted = Arr.flatMap(bodyAlternatives(operation), (alternative) => {
+		const { discriminator, mediaType } = alternative
+		if (discriminator._tag === "Undiscriminated") {
 			return []
 		}
 
 		const branches = Arr.map(discriminator.branches, (branch) => branchText(discriminator, branch))
 
 		return [
-			`${mediaType} ${discriminator.keyword} by ${line(discriminator.propertyName)}: ${Arr.join(branches, ", ")}`
+			`${mediaType} ${compositionKeyword(discriminator)} by ${line(discriminator.propertyName)}: ${Arr.join(branches, ", ")}`
 		]
 	})
 
@@ -379,25 +371,16 @@ interface UseLookup {
 
 type Use = Operation["security"]["alternatives"][number]["uses"][number]
 
-type Flows = Extract<SecurityScheme["kind"], { readonly type: "oauth2Token" }>["flows"]
-
 const acquisition = "token acquisition is not supported; supply an access token"
-
-/**
- * The URL fields a flow line shows, in a fixed order.
- */
-const flowUrls = ["authorizationUrl", "deviceAuthorizationUrl", "tokenUrl", "refreshUrl"] as const
 
 /**
  * One flow: its URLs when the spec gives them, then its scope names and descriptions (OAF-01,
  * OAF-12).
  */
-const flowText = (kind: string, flow: NonNullable<Flows[keyof Flows]>): string => {
-	const urls = Arr.flatMap(flowUrls, (field) => {
-		const url = flow[field]
-
-		return url === undefined ? [] : [`${field} ${line(url)}`]
-	})
+const flowText = (
+	flow: Extract<SecurityScheme["kind"], { readonly type: "oauth2Token" }>["flows"][number]
+): string => {
+	const urls = Arr.map(flow.urls, ({ field, url }) => `${field} ${line(url)}`)
 	const scopes =
 		flow.scopes.length === 0
 			? "none"
@@ -408,7 +391,7 @@ const flowText = (kind: string, flow: NonNullable<Flows[keyof Flows]>): string =
 					", "
 				)
 
-	return `${kind} flow ${Arr.join([...urls, `scopes ${scopes}`], ", ")}`
+	return `${flow.kind} flow ${Arr.join([...urls, `scopes ${scopes}`], ", ")}`
 }
 
 /**
@@ -418,15 +401,11 @@ const flowText = (kind: string, flow: NonNullable<Flows[keyof Flows]>): string =
 const kindDetails = (scheme: SecurityScheme): readonly string[] => {
 	const { kind } = scheme
 	if (kind.type === "oauth2Token") {
-		const flows = Arr.flatMap(oauthFlowKinds, (flowKind) => {
-			const flow = kind.flows[flowKind]
-
-			return flow === undefined ? [] : [flowText(flowKind, flow)]
-		})
+		const flows = Arr.map(kind.flows, flowText)
 		const metadata =
-			kind.oauth2MetadataUrl === undefined
+			kind.metadata._tag === "FlowsOnly"
 				? []
-				: [`oauth2MetadataUrl ${line(kind.oauth2MetadataUrl)} (never fetched)`]
+				: [`oauth2MetadataUrl ${line(kind.metadata.url)} (never fetched)`]
 
 		return [...flows, ...metadata, acquisition]
 	}

@@ -3,7 +3,7 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { boolean, constant, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option } from "effect"
-import { strict } from "#model/entities.ts"
+import { nestedItemOf, nestedRulesOf, strict } from "#model/entities.ts"
 import { normalizeBody } from "#normalize/bodies.ts"
 import { documentAt, openapiOf, resolvedAt } from "#test/support/normalizing.ts"
 
@@ -213,7 +213,9 @@ export const nestedStyleActual = (sketch: NestedStyleSketch) =>
 								Arr.findFirst(found.encoding, (rule) => rule.target.kind === "property"),
 								(rule) => {
 									const nested =
-										sketch.nesting === "item" ? rule.nestedItem : (rule.nested ?? [])[0]
+										sketch.nesting === "item"
+											? Option.getOrUndefined(nestedItemOf(rule))
+											: nestedRulesOf(rule)[0]
 									return [
 										nested === undefined
 											? "none"
@@ -224,7 +226,7 @@ export const nestedStyleActual = (sketch: NestedStyleSketch) =>
 									] as const
 								}
 							),
-							refusedFields: Arr.map(found.refusedFields ?? [], String)
+							refusedFields: Arr.map(found.refusedFields, String)
 						}))
 					: Option.none(),
 			findings: Arr.map(outcome.diagnostics, (each): Located => [

@@ -144,8 +144,8 @@ export const parameterRules = property.explore(parameterSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/parameters.ts",
-			original: "\tconst both = node.schema !== undefined && node.content !== undefined",
-			replacement: "\tconst both = node.schema !== undefined && node.content === undefined",
+			original: 'const both = holds(node, "schema") && holds(node, "content")',
+			replacement: 'const both = holds(node, "schema") && !holds(node, "content")',
 			why: "A parameter with a schema and no content is read as carrying both, so every schema parameter is unreadable; the property fails (CATCH's evidence, mutant 7ededcb814)."
 		},
 		{
@@ -163,8 +163,8 @@ export const parameterRules = property.explore(parameterSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/parameters.ts",
-			original: "node.allowReserved === true && !honored",
-			replacement: "node.allowReserved === true",
+			original: "node.style.allowReserved && !honored",
+			replacement: "node.style.allowReserved",
 			why: "allowReserved is noticed as ignored even where the line honors it, so a query parameter's allowReserved draws a notice; the property fails (CATCH's evidence, mutant b8d6872fd5)."
 		},
 		{
@@ -181,7 +181,7 @@ export const parameterRules = property.explore(parameterSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/parameters.ts",
-			original: '\tconst honored = node.in === "query" && node.allowEmptyValue === true\n',
+			original: '\tconst honored = node.in === "query" && node.allowEmptyValue\n',
 			replacement: '\tconst honored = node.in === "query"\n',
 			why: "allowEmptyValue is read as honored on every query parameter, so a query parameter without it records PRM-08; the property fails (CATCH's evidence, mutant d1964e8add)."
 		},

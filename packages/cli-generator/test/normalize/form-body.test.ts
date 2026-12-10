@@ -101,7 +101,7 @@ export const formEncoding = property.explore(formSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "node.contentType === undefined ? [] : [contentTypeIgnored(actual)]",
+			original: 'node.contentType._tag === "ByTable" ? [] : [contentTypeIgnored(actual)]',
 			replacement: "[]",
 			why: "A contentType beside style fields is ignored without its notice; the property fails (CATCH's evidence, mutant ce61311706)."
 		},

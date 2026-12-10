@@ -15,6 +15,8 @@ import {
 import type { DocumentUri } from "#model/brands.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { makeDiagnostic } from "#model/diagnostic.ts"
+import { docsAt, nearer, undocumented } from "#model/entities.ts"
+import type { Docs } from "#model/entities.ts"
 import { isObject, isArray, nodeAt, stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { methodMembers } from "#model/path-item.ts"
@@ -67,19 +69,9 @@ export type ReferenceKind =
 	| "schema"
 	| "securityScheme"
 
-/**
- * Use-site documentation overrides (3.1 and 3.2 `summary` and `description`).
- */
-interface Docs {
-	readonly description?: string
-	readonly summary?: string
-}
-
-/**
- * A non-schema use site resolved across its chain: `target` is the chain's end and `via` the intermediate Reference
- * Objects in order; `summary` and `description` are the use-site overrides, nearest first.
- */
-interface ChainReference extends Docs {
+interface ChainReference {
+	/** The use-site overrides of `summary` and `description`, nearest first. */
+	readonly docs: Docs
 	readonly kind: Exclude<ReferenceKind, "schema">
 	readonly site: CanonicalKey
 	readonly target: CanonicalKey
@@ -91,12 +83,14 @@ interface ChainReference extends Docs {
  * OpenAPI document, which is no schema (D-AD12), so nothing is lifted and normalization refuses the site (REF-02,
  * SCH-03). A schema site has no use-site overrides.
  */
-type SchemaReference = Docs &
-	Readonly<{ kind: "schema"; site: CanonicalKey; target: CanonicalKey }> &
+type SchemaReference = Readonly<{ kind: "schema"; site: CanonicalKey; target: CanonicalKey }> &
 	(Readonly<{ defsKey: string; lift: "defs" }> | Readonly<{ lift: "documentRoot" }>)
 
 /** One resolved use site: a non-schema chain, or a schema reference. */
 export type ResolvedReference = ChainReference | SchemaReference
+
+/** The use-site overrides a Reference Object states: its `summary` and `description`, made safe. */
+const docsOfNode = (node: Json): Docs => (isObject(node) ? docsAt(node) : undocumented)
 
 /**
  * A resolved use site as the resolver holds it: the reference, its site, and the node its chain ends at, as places of
@@ -580,23 +574,6 @@ const nextStep = (line: SpecLine, step: Step, token: string): Step => {
 			return step
 	}
 }
-
-const docsFrom = (summary: string | undefined, description: string | undefined): Docs => {
-	if (summary === undefined) {
-		return description === undefined ? {} : { description }
-	}
-
-	return description === undefined ? { summary } : { description, summary }
-}
-
-const docsOf = (node: Json): Docs =>
-	docsFrom(stringMember(node, "summary"), stringMember(node, "description"))
-
-/**
- * Keeps the nearer override of each docs field.
- */
-const nearest = (near: Docs, far: Docs): Docs =>
-	docsFrom(near.summary ?? far.summary, near.description ?? far.description)
 
 interface Edge {
 	readonly site: Place
@@ -1393,7 +1370,7 @@ class Resolver {
 		const onChain = new Set([keyOf(siteKey)])
 		const via: CanonicalKey[] = []
 		const overrides = site.member.line !== "3.0" && site.kind !== "pathItem"
-		let docs = overrides ? docsOf(site.node) : {}
+		let docs = overrides ? docsOfNode(site.node) : undocumented
 		let { member, ref } = site
 		for (;;) {
 			const outcome = this.lookup(ref, member.base, false, member.line)
@@ -1412,7 +1389,7 @@ class Resolver {
 			}
 
 			if (overrides) {
-				docs = nearest(docs, docsOf(found.node))
+				docs = nearer(docs, docsOfNode(found.node))
 			}
 
 			const known = this.references.get(keyOf(hop))
@@ -1426,7 +1403,7 @@ class Resolver {
 					site,
 					known.target,
 					[...via, hop, ...known.reference.via],
-					nearest(docs, known.reference)
+					nearer(docs, known.reference.docs)
 				)
 
 				return settled
@@ -1448,7 +1425,7 @@ class Resolver {
 	settle(site: ChainSite, target: Located, via: readonly CanonicalKey[], docs: Docs): void {
 		const siteKey = keyAt(site)
 		this.references.set(keyOf(siteKey), {
-			reference: { ...docs, kind: site.kind, site: siteKey, target: keyAt(target), via },
+			reference: { docs, kind: site.kind, site: siteKey, target: keyAt(target), via },
 			site,
 			target
 		})

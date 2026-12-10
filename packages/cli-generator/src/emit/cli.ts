@@ -65,7 +65,7 @@ import {
 import type { AuthorConfig } from "#model/author-config.ts"
 import { stripUnsafeText } from "#model/brands.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
-import { docsProse } from "#model/entities.ts"
+import { bodyAlternatives, docsProse } from "#model/entities.ts"
 import type { Api, MediaAlternative, Operation, Parameter, ResponseCase } from "#model/entities.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
@@ -454,7 +454,8 @@ const partEncoding = (
 					(rule) =>
 						rule.target.kind === "property" && formatPointer([rule.target.name]) === source.wireName
 				),
-				(rule) => Option.fromUndefinedOr(rule.contentEncoding)
+				(rule) =>
+					rule.contentEncoding === "base64" ? Option.some(rule.contentEncoding) : Option.none()
 			)
 		: Option.none()
 
@@ -806,7 +807,7 @@ const bodySchemaOf = (
 	context: CommandContext
 ): Effect.Effect<BodySchema, CliEmitError> => {
 	const { schema } = alternative
-	if (schema === undefined) {
+	if (schema._tag === "Schemaless") {
 		return Effect.succeed({ _tag: "Undeclared" })
 	}
 
@@ -1048,11 +1049,13 @@ const formAssertion = (
 	context: CommandContext
 ) =>
 	Effect.gen(function* assertion() {
-		const { body } = command.operation
-		const key = alternative.schema?.key
-		if (body === undefined || key === undefined) {
+		const { body: requestBody } = command.operation
+		const { schema } = alternative
+		if (requestBody._tag === "NoBody" || schema._tag === "Schemaless") {
 			return { steps: [] }
 		}
+
+		const { key } = schema
 
 		const schemaName = context.domain.get(key)
 		if (schemaName === undefined) {
@@ -1089,7 +1092,7 @@ const formAssertion = (
 			...(nested.length === 0 ? [] : ([["nested", obj(nested)]] as const)),
 			...(positional.length === 0 ? [] : ([["positional", obj(positional)]] as const)),
 			["repeated", repeatedNames(leaves)],
-			["required", bool(body.required)],
+			["required", bool(requestBody._tag === "RequiredBody")],
 			["schema", domainReader(schemaName)]
 		])
 
@@ -1501,7 +1504,7 @@ const partsHelp = (
 ): Option.Option<HelpFlag["source"]> =>
 	Option.flatMap(
 		Arr.findFirst(
-			command.operation.body?.alternatives ?? [],
+			bodyAlternatives(command.operation),
 			(candidate) => isPositionalBody(candidate) && sourceMedia(flag).includes(candidate.mediaType)
 		),
 		(alternative) =>
@@ -1748,7 +1751,8 @@ const followsOf = (operation: Operation): boolean =>
 		Arr.some(
 			response.alternatives,
 			({ events }) =>
-				events !== undefined && Arr.some(events.events, (event) => event._tag === "Ready")
+				events._tag === "Contracted" &&
+				Arr.some(events.contract.events, (event) => event._tag === "Ready")
 		)
 	)
 

@@ -49,17 +49,22 @@ import type { Diagnostic } from "#model/diagnostic.ts"
 import type {
 	Body,
 	EncodingRule,
+	OAuthMetadata,
+	OperationName,
 	MediaAlternative,
 	NonStandard,
 	Operation,
 	Parameter,
+	RequestBody,
 	ResponseCase,
 	RowId,
 	SecurityPolicy,
 	SecurityScheme,
 	StyleSerialization
 } from "#model/entities.ts"
+import { noBody, bodyAlternatives, unnamed, unnested, byType } from "#model/entities.ts"
 import { isJsonPointer } from "#model/pointer.ts"
+import { plainAlternative } from "#test/support/alternative.ts"
 import { branded } from "#test/support/brands.ts"
 import { statedDescription, docsFrom, statedSummary } from "#test/support/docs.ts"
 
@@ -156,32 +161,26 @@ const schemeKindGen: Gen<SchemeKind> = oneOf<SchemeKind>([
 	(s) => ({ in: "query", name: branded(isWireName, s.draw(wireName)), type: "apiKey" }),
 	(s) => ({ scheme: s.draw(element<"basic" | "bearer">(["basic", "bearer"])), type: "http" }),
 	(s) => ({
-		flows: Record.fromEntries(
-			Arr.map(
-				s.draw(subarray(FLOW_KINDS)),
-				(flow) =>
-					[
-						flow,
-						{
-							...Record.fromEntries(
-								Arr.map(
-									s.draw(subarray(["authorizationUrl", "tokenUrl", "refreshUrl"] as const)),
-									(url) => [url, s.draw(safeText)] as const
-								)
-							),
-							scopes: s.draw(
-								array((t) => ({ description: t.draw(safeText), name: t.draw(safeText) }), {
-									min: 0,
-									max: 2
-								})
-							)
-						}
-					] as const
+		flows: Arr.map(s.draw(subarray(FLOW_KINDS)), (kind) => {
+			const urls = Arr.map(
+				s.draw(subarray(["authorizationUrl", "tokenUrl", "refreshUrl"] as const)),
+				(field) => ({ field, url: s.draw(safeText) })
 			)
-		),
-		...Option.match(s.draw(option(safeText)), {
-			onNone: () => ({}),
-			onSome: (oauth2MetadataUrl) => ({ oauth2MetadataUrl })
+
+			return {
+				kind,
+				scopes: s.draw(
+					array((t) => ({ description: t.draw(safeText), name: t.draw(safeText) }), {
+						min: 0,
+						max: 2
+					})
+				),
+				urls
+			}
+		}),
+		metadata: Option.match(s.draw(option(safeText)), {
+			onNone: (): OAuthMetadata => ({ _tag: "FlowsOnly" }),
+			onSome: (url): OAuthMetadata => ({ _tag: "Published", url })
 		}),
 		type: "oauth2Token"
 	}),
@@ -241,6 +240,7 @@ const parameterGen =
 		required: location === "path" || s.draw(boolean),
 		rows: [],
 		schema: { key: "s" },
+		sensitive: false,
 		serialization: {
 			allowReserved: false,
 			explode: s.draw(boolean),
@@ -354,12 +354,16 @@ const alternativeGen =
 	(codec: MediaAlternative["codec"]) =>
 	(mediaType: string): Gen<MediaAlternative> =>
 	(s) => ({
+		...plainAlternative,
 		codec,
 		encoding: Arr.map(s.draw(subarray(PROPERTIES)), (name): EncodingRule => ({
 			contentType: [],
 			headers: [],
 			origin,
 			rows: [],
+			sending: byType,
+			contentEncoding: "identity",
+			nesting: unnested,
 			target: { kind: "property", name: branded(isWireName, name) },
 			...s.draw(marksGen)
 		})),
@@ -375,21 +379,24 @@ const alternativeGen =
 							(u) => ({
 								index: u.draw(int(0, 3)),
 								labels: u.draw(array(textGen, { min: 0, max: 2 })),
-								...Option.match(u.draw(option(textGen)), {
-									onNone: () => ({}),
-									onSome: (component) => ({ component })
+								target: Option.match(u.draw(option(textGen)), {
+									onNone: () => ({ _tag: "Anonymous" as const }),
+									onSome: (name) => ({ _tag: "Component" as const, name })
 								})
 							}),
 							{ min: 1, max: 3 }
 						)
 					),
-					keyword: t.draw(element<"allOf" | "anyOf" | "oneOf">(["allOf", "anyOf", "oneOf"])),
+					_tag: t.draw(element<"AllOf" | "AnyOf" | "OneOf">(["AllOf", "AnyOf", "OneOf"])),
 					propertyName: t.draw(textGen)
 				}))
 			),
 			{
 				onNone: () => ({}),
-				onSome: (discriminator) => (codec === "json" ? { discriminator } : {})
+				onSome: (hint) =>
+					codec === "json" && Arr.isReadonlyArrayNonEmpty(hint.branches)
+						? { discriminator: { ...hint, branches: hint.branches } }
+						: {}
 			}
 		)
 	})
@@ -400,7 +407,6 @@ const bodyGen: Gen<Body> = (s) => ({
 	),
 	docs: { _tag: "Undocumented" },
 	origin,
-	required: s.draw(boolean),
 	rows: []
 })
 
@@ -564,13 +570,15 @@ export const helpInputGen: Gen<HelpInput> = (s) => {
 			security: s.draw(securityGen(schemes)),
 			servers: [],
 			tags: [],
-			...Option.match(s.draw(option(bodyGen)), {
-				onNone: () => ({}),
-				onSome: (body) => ({ body })
+			body: Option.match(s.draw(option(bodyGen)), {
+				onNone: () => noBody,
+				onSome: (body): RequestBody =>
+					s.draw(boolean) ? { _tag: "RequiredBody", body } : { _tag: "OptionalBody", body }
 			}),
-			...Option.match(s.draw(option(textGen)), {
-				onNone: () => ({}),
-				onSome: (operationId) => ({ operationId })
+			naming: unnamed,
+			name: Option.match(s.draw(option(textGen)), {
+				onNone: (): OperationName => ({ _tag: "Route" }),
+				onSome: (operationId): OperationName => ({ _tag: "OperationId", operationId })
 			})
 		},
 		schemes
@@ -612,7 +620,7 @@ const choicesOf = (operation: Operation, flag: HelpFlag): ReadonlyArray<Choice> 
 		return []
 	}
 	const name = propertyOf(source.pointer)
-	const rules = Arr.flatMap(operation.body?.alternatives ?? [], (alternative) =>
+	const rules = Arr.flatMap(bodyAlternatives(operation), (alternative) =>
 		Arr.filter(
 			alternative.encoding,
 			(rule) => rule.target.kind === "property" && rule.target.name === name
@@ -790,8 +798,8 @@ export const sectionsOf = (input: HelpInput): ReadonlyArray<string> => {
 	return [
 		"REQUEST",
 		...(Arr.some(
-			operation.body?.alternatives ?? [],
-			(alternative) => alternative.discriminator !== undefined
+			bodyAlternatives(operation),
+			(alternative) => alternative.discriminator._tag !== "Undiscriminated"
 		)
 			? ["VARIANTS"]
 			: []),
@@ -892,10 +900,8 @@ type OAuthKind = Extract<SchemeKind, { type: "oauth2Token" }>
 
 /** Each flow an oauth2 scheme declares that its AUTH text does not name. */
 const flowFindings = (flows: OAuthKind["flows"], text: string, at: string): ReadonlyArray<string> =>
-	Arr.flatMap(FLOW_KINDS, (flow) =>
-		flows[flow] === undefined || Str.includes(`${flow} flow`)(text)
-			? []
-			: [`${at}: its ${flow} flow`]
+	Arr.flatMap(flows, ({ kind }) =>
+		Str.includes(`${kind} flow`)(text) ? [] : [`${at}: its ${kind} flow`]
 	)
 
 const authFindings = (input: HelpInput, text: string): ReadonlyArray<string> => {
@@ -925,15 +931,17 @@ const requestFindings = (operation: Operation, text: string): ReadonlyArray<stri
 	...(Str.startsWith(`${operation.key.method} ${line(operation.key.path)}`)(text)
 		? []
 		: ["REQUEST: the method and path"]),
-	...(Str.includes(", body")(text) === (operation.body !== undefined) ? [] : ["REQUEST: the body"]),
-	...(Str.includes("(required)")(text) === (operation.body?.required === true)
+	...(Str.includes(", body")(text) === (operation.body._tag !== "NoBody")
+		? []
+		: ["REQUEST: the body"]),
+	...(Str.includes("(required)")(text) === (operation.body._tag === "RequiredBody")
 		? []
 		: ["REQUEST: the required mark"]),
-	...Arr.flatMap(operation.body?.alternatives ?? [], (alternative) =>
+	...Arr.flatMap(bodyAlternatives(operation), (alternative) =>
 		Str.includes(alternative.mediaType)(text) ? [] : ["REQUEST: a body media type"]
 	),
-	...(operation.operationId === undefined ||
-	Str.includes(`operationId ${line(operation.operationId)}`)(text)
+	...(operation.name._tag === "Route" ||
+	Str.includes(`operationId ${line(operation.name.operationId)}`)(text)
 		? []
 		: ["REQUEST: the operation id"])
 ]
@@ -1205,7 +1213,8 @@ export const featuresOf = (input: HelpInput): ReadonlyArray<Feature> => {
 			Arr.some(
 				input.flags,
 				(flag) => flag.source._tag === "Parameter" && hostile.test(flag.source.parameter.wireName)
-			) || hostile.test(operation.operationId ?? ""),
+			) ||
+				(operation.name._tag === "OperationId" && hostile.test(operation.name.operationId)),
 			"hostile text"
 		)
 	]

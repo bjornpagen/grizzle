@@ -15,8 +15,8 @@ import { isCookieName, isHeaderName, isWireName, stripUnsafeText } from "#model/
 import type { DocumentUri } from "#model/brands.ts"
 import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
-import type { SecurityPolicy, SecurityScheme } from "#model/entities.ts"
-import type { RowId } from "#model/entities.ts"
+import { flowUrlFields, oauthFlowKinds } from "#model/entities.ts"
+import type { OAuthMetadata, RowId, SecurityPolicy, SecurityScheme } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import { childPointer, formatPointer, parsePointerResult, rootPointer } from "#model/pointer.ts"
 import type { JsonPointer } from "#model/pointer.ts"
@@ -49,11 +49,8 @@ export interface SchemeNormalization {
 	 * schemes applies it where the spec declares no security.
 	 */
 	readonly supplied:
-		| {
-				readonly document: DocumentUri
-				readonly requirement: readonly Requirement[]
-		  }
-		| undefined
+		| Readonly<{ _tag: "Supplied"; document: DocumentUri; requirement: readonly Requirement[] }>
+		| Readonly<{ _tag: "Unsupplied" }>
 	readonly unusable: ReadonlyMap<string, UnusableScheme>
 }
 
@@ -100,10 +97,14 @@ interface Finding {
 	readonly scope?: "document"
 }
 
-interface Built {
-	readonly findings: readonly Finding[]
-	readonly scheme?: SecurityScheme
-}
+/** What modelling one scheme gave: the scheme and its findings, or the findings alone where none is modelled. */
+type Built =
+	| Readonly<{ _tag: "Modelled"; findings: readonly Finding[]; scheme: SecurityScheme }>
+	| Readonly<{ _tag: "Unmodelled"; findings: readonly Finding[] }>
+
+/** Whether a scheme of the list is modelled; none at an index past its end. */
+const modelled = (built: ReadonlyArray<Built>, index: number): boolean =>
+	built[index]?._tag === "Modelled"
 
 /**
  * The text members of a Security Scheme Object that normalize reads.
@@ -146,7 +147,7 @@ const statedTexts = <K extends string>(
 				)
 			)
 		),
-		(stated) => new Map(Arr.getSomes(stated))
+		(texts) => new Map(Arr.getSomes(texts))
 	)
 
 /**
@@ -264,6 +265,7 @@ const toDiagnostic = (resolution: Resolution, finding: Finding): Effect.Effect<D
 }
 
 const invalidScheme = (pointer: string): Built => ({
+	_tag: "Unmodelled",
 	findings: [
 		{
 			anchor: "security-scheme-type",
@@ -311,7 +313,7 @@ type SchemeKind = SecurityScheme["kind"]
 
 type OAuthFlows = Extract<SchemeKind, { readonly type: "oauth2Token" }>["flows"]
 
-type OAuthFlow = NonNullable<OAuthFlows[FlowKind]>
+type OAuthFlow = OAuthFlows[number]
 
 /**
  * One flow of `kind`'s help-only data, sanitized: the URLs it states that the flow reads (`flowUrls`), each under its
@@ -333,24 +335,18 @@ const flowHelp = (kind: FlowKind): Read.Reader<OAuthFlow> => {
 				}),
 				Read.anything
 			)(value),
-			(read): OAuthFlow => {
-				const stated = (name: FlowUrl) => {
-					const url = read.urls.get(name)
+			(read): OAuthFlow => ({
+				kind,
+				scopes: Arr.map(Record.toEntries(read.scopes), ([name, description]) => ({
+					description: stripUnsafeText(description),
+					name: stripUnsafeText(name)
+				})),
+				urls: Arr.flatMap(flowUrlFields, (field) => {
+					const url = read.urls.get(field)
 
-					return url === undefined ? {} : Record.singleton(name, stripUnsafeText(url))
-				}
-
-				return {
-					...stated("authorizationUrl"),
-					...stated("deviceAuthorizationUrl"),
-					...stated("refreshUrl"),
-					scopes: Arr.map(Record.toEntries(read.scopes), ([name, description]) => ({
-						description: stripUnsafeText(description),
-						name: stripUnsafeText(name)
-					})),
-					...stated("tokenUrl")
-				}
-			}
+					return url === undefined ? [] : [{ field, url: stripUnsafeText(url) }]
+				})
+			})
 		)
 }
 
@@ -359,21 +355,13 @@ const flowHelp = (kind: FlowKind): Read.Reader<OAuthFlow> => {
  * malformed. Unknown flow names carry nothing a help line needs and are skipped.
  */
 const flowsOf = (flows: Read.Members): Option.Option<OAuthFlows> =>
-	Option.map(
-		Option.all(
-			Arr.flatMap(Record.keys(flowRules), (kind) =>
-				Record.get(flows, kind).pipe(
-					Option.map((json) =>
-						flowHelp(kind)(json).pipe(
-							Result.getSuccess,
-							Option.map((flow) => [kind, flow] as const)
-						)
-					),
-					Option.toArray
-				)
+	Option.all(
+		Arr.flatMap(oauthFlowKinds, (kind) =>
+			Record.get(flows, kind).pipe(
+				Option.map((json) => Result.getSuccess(flowHelp(kind)(json))),
+				Option.toArray
 			)
-		),
-		(known) => Record.fromEntries(known)
+		)
 	)
 
 /**
@@ -500,8 +488,8 @@ const kindOf = (fields: SchemeFields, line: SpecLine, pointer: string): Modellin
 		const metadata = Option.fromUndefinedOr(fields.texts.get("oauth2MetadataUrl")).pipe(
 			Option.filter(() => line === "3.2"),
 			Option.match({
-				onNone: () => ({}),
-				onSome: (url) => ({ oauth2MetadataUrl: stripUnsafeText(url) })
+				onNone: (): OAuthMetadata => ({ _tag: "FlowsOnly" }),
+				onSome: (url): OAuthMetadata => ({ _tag: "Published", url: stripUnsafeText(url) })
 			})
 		)
 
@@ -509,7 +497,7 @@ const kindOf = (fields: SchemeFields, line: SpecLine, pointer: string): Modellin
 			Option.match({
 				onNone: () => malformed(pointer),
 				onSome: (flows) =>
-					Result.succeed({ kind: { flows, ...metadata, type: "oauth2Token" }, row: "SSC-18" })
+					Result.succeed({ kind: { flows, metadata, type: "oauth2Token" }, row: "SSC-18" })
 			})
 		)
 	}
@@ -546,19 +534,20 @@ const modelFields = (name: string, site: Site, node: SchemeFields): Built => {
 	const { pointer } = site
 
 	return Result.match(kindOf(node, site.line, pointer), {
-		onFailure: (findings): Built => ({ findings }),
-		onSuccess: (modelled) =>
+		onFailure: (findings): Built => ({ _tag: "Unmodelled", findings }),
+		onSuccess: (read) =>
 			Str.isEmpty(name)
 				? invalidScheme(pointer)
 				: {
+						_tag: "Modelled",
 						findings: acquisitionFindings(node, pointer),
 						scheme: {
 							credentialSources: node.type === "mutualTLS" ? ["env"] : ["file", "env", "prompt"],
 							deprecated: node.deprecated,
-							kind: modelled.kind,
+							kind: read.kind,
 							name,
 							origin: { document: site.document, pointer },
-							rows: ["SSC-01", modelled.row],
+							rows: ["SSC-01", read.row],
 							source: site.source
 						}
 					}
@@ -623,7 +612,7 @@ const componentToken = (key: CanonicalKey): string | undefined => {
  */
 const requirementNames = (
 	resolution: Resolution,
-	author: AuthorConfigSource | undefined
+	author: AuthorConfigSource
 ): readonly string[] => {
 	const namesOf = (owner: Json): readonly string[] =>
 		Arr.flatMap(Arr.filter(listAt(owner, "security"), isObject), Record.keys)
@@ -632,7 +621,7 @@ const requirementNames = (
 	return [
 		...namesOf(resolution.value),
 		...Arr.flatMap(operations, (operation) => namesOf(operation.node)),
-		...Arr.flatMap(author?.config.security?.add?.requirement ?? [], Record.keys)
+		...Arr.flatMap(author.config.security?.add?.requirement ?? [], Record.keys)
 	]
 }
 
@@ -716,17 +705,13 @@ interface Added {
  */
 const addedSchemes = (
 	declared: ReadonlySet<string>,
-	author: AuthorConfigSource | undefined,
+	author: AuthorConfigSource,
 	line: SpecLine
 ): Added => {
-	const entries = Record.toEntries(author?.config.security?.add?.schemes ?? {})
-	const built = Arr.map(entries, ([name, node]): Built => {
-		if (author === undefined) {
-			return { findings: [] }
-		}
-
-		return declared.has(name)
-			? { findings: [collision(author, name)] }
+	const entries = Record.toEntries(author.config.security?.add?.schemes ?? {})
+	const built = Arr.map(entries, ([name, node]): Built =>
+		declared.has(name)
+			? { _tag: "Unmodelled", findings: [collision(author, name)] }
 			: modelScheme(
 					name,
 					{
@@ -737,7 +722,7 @@ const addedSchemes = (
 					},
 					addedFields(node)
 				)
-	})
+	)
 
 	return { built, names: Arr.map(entries, ([name]) => name) }
 }
@@ -765,7 +750,7 @@ const unresolvedCodes: ReadonlySet<string> = new Set([
  */
 export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSecuritySchemes(
 	resolution: Resolution,
-	author: AuthorConfigSource | undefined,
+	author: AuthorConfigSource,
 	checkFindings: readonly Diagnostic[]
 ): Effect.fn.Return<SchemeNormalization> {
 	const schemes = { document: resolution.document, pointer: "/components/securitySchemes" }
@@ -786,12 +771,12 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 		const pointer = formatPointer(["components", "securitySchemes", name])
 
 		return refused.has(pointer)
-			? { findings: [] }
+			? { _tag: "Unmodelled", findings: [] }
 			: buildScheme(resolution, name, resolution.document, pointer)
 	})
 	const uris = reachedSchemes(
 		resolution,
-		new Set([...names, ...Record.keys(author?.config.security?.add?.schemes ?? {})]),
+		new Set([...names, ...Record.keys(author.config.security?.add?.schemes ?? {})]),
 		requirementNames(resolution, author)
 	)
 	const reached = Arr.map(uris.reached, (scheme) =>
@@ -804,11 +789,11 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 		(finding) => toDiagnostic(resolution, finding)
 	)
 
-	const requirement = author?.config.security?.add?.requirement
-	const supplied =
-		author === undefined || requirement === undefined
-			? undefined
-			: { document: author.configDocument, requirement }
+	const requirement = author.config.security?.add?.requirement
+	const supplied: SchemeNormalization["supplied"] =
+		requirement === undefined
+			? { _tag: "Unsupplied" }
+			: { _tag: "Supplied", document: author.configDocument, requirement }
 
 	return {
 		byUri: uris.byUri,
@@ -822,11 +807,11 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 			)
 		),
 		diagnostics,
-		schemes: Arr.getSomes(Arr.map(all, (one) => Option.fromUndefinedOr(one.scheme))),
+		schemes: Arr.flatMap(all, (one) => (one._tag === "Modelled" ? [one.scheme] : [])),
 		supplied,
 		unusable: new Map([
 			...Arr.flatMap(names, (name, index): readonly (readonly [string, UnusableScheme])[] =>
-				built[index]?.scheme === undefined
+				!modelled(built, index)
 					? [
 							[
 								name,
@@ -844,7 +829,7 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 			...Arr.flatMap(
 				uris.reached,
 				(scheme, index): readonly (readonly [string, UnusableScheme])[] =>
-					reached[index]?.scheme === undefined
+					!modelled(reached, index)
 						? [
 								[
 									scheme.name,
@@ -857,7 +842,7 @@ export const normalizeSecuritySchemes = Effect.fnUntraced(function* normalizeSec
 						: []
 			),
 			...Arr.flatMap(extra.names, (name, index): readonly (readonly [string, UnusableScheme])[] =>
-				author !== undefined && !names.includes(name) && extra.built[index]?.scheme === undefined
+				!names.includes(name) && !modelled(extra.built, index)
 					? [
 							[
 								name,
@@ -981,10 +966,14 @@ const effectiveList = (
 	return undefined
 }
 
-interface Judged {
-	readonly findings: readonly Finding[]
-	readonly use?: readonly { readonly scheme: string; readonly scopes: readonly string[] }[]
-}
+/** A requirement judged: an alternative of its uses, or refused, with its findings either way. */
+type Judged =
+	| Readonly<{
+			_tag: "Alternative"
+			findings: readonly Finding[]
+			uses: readonly { readonly scheme: string; readonly scopes: readonly string[] }[]
+	  }>
+	| Readonly<{ _tag: "Refused"; findings: readonly Finding[] }>
 
 interface Named {
 	readonly checkRefused: ReadonlySet<string>
@@ -1116,7 +1105,9 @@ const judge = (
 		findings.push(conflict)
 	}
 
-	return findings.length > 0 || refused ? { findings } : { findings, use: used }
+	return findings.length > 0 || refused
+		? { _tag: "Refused", findings }
+		: { _tag: "Alternative", findings, uses: used }
 }
 
 /**
@@ -1138,7 +1129,7 @@ export const normalizeSecurityPolicy = Effect.fnUntraced(function* normalizeSecu
 	 * `security.add` applies as if declared, only where the spec declares no security (D-OQ10).
 	 */
 	const supplied =
-		spec === undefined && schemes.supplied !== undefined
+		spec === undefined && schemes.supplied._tag === "Supplied"
 			? {
 					document: schemes.supplied.document,
 					list: Arr.map(
@@ -1167,6 +1158,7 @@ export const normalizeSecurityPolicy = Effect.fnUntraced(function* normalizeSecu
 
 		return Result.match(requirement, {
 			onFailure: (): Judged => ({
+				_tag: "Refused",
 				findings: [
 					{
 						anchor: "security-requirement-object",
@@ -1191,7 +1183,9 @@ export const normalizeSecurityPolicy = Effect.fnUntraced(function* normalizeSecu
 	)
 	const policy: SecurityPolicy = {
 		alternatives: Arr.getSomes(
-			Arr.map(judged, (one) => Option.map(Option.fromUndefinedOr(one.use), (uses) => ({ uses })))
+			Arr.map(judged, (one) =>
+				one._tag === "Alternative" ? Option.some({ uses: one.uses }) : Option.none()
+			)
 		),
 		declared: effective !== undefined,
 		origin: { document: effective?.document ?? resolution.document, pointer: source.pointer },

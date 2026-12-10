@@ -6,7 +6,7 @@ import type { AuthorConfig } from "#model/author-config.ts"
 import { type DocumentUri, isDocumentUri, isSafeText, isServerTemplate } from "#model/brands.ts"
 import type { SafeText } from "#model/brands.ts"
 import type { Diagnostic, DiagnosticOperation } from "#model/diagnostic.ts"
-import type { RowId, Server } from "#model/entities.ts"
+import type { RowId, Server, ServerLabel, ServerVariable } from "#model/entities.ts"
 import { isArray, isObject } from "#model/json-tree.ts"
 import { formatPointer } from "#model/pointer.ts"
 import type { JsonPointer } from "#model/pointer.ts"
@@ -338,20 +338,35 @@ const fill = (template: string, valueOf: (name: string) => string): string =>
 const originSpan = (template: string): Option.Option<string> =>
 	Option.map(Str.match(authoritySpan)(template), (found) => found[0])
 
+/** What a server URL is read against: the author config's retrievalUri, or nothing, the URL standing alone. */
+type Base = Readonly<{ _tag: "Retrieval"; uri: string }> | Readonly<{ _tag: "Alone" }>
+
+const alone: Base = { _tag: "Alone" }
+
+/** The base of the author config's retrievalUri, where it gives one. */
+const baseOf = (context: ServersContext): Base =>
+	context.config.retrievalUri === undefined
+		? alone
+		: { _tag: "Retrieval", uri: context.config.retrievalUri }
+
+/** A URL text parsed against its base. */
+const urlAt = (text: string, base: Base) =>
+	base._tag === "Retrieval" ? Url.fromString(text, base.uri) : Url.fromString(text)
+
 /**
  * Judges one concrete origin text against the baked-default rules and returns its origin as the
  * URL parser reads it.
  */
 const judge = (
 	text: string,
-	base: string | undefined,
+	base: Base,
 	allowInsecure: boolean
 ): Result.Result<DocumentUri, Refusal> => {
 	if (queryOrFragment.test(text)) {
 		return Result.fail(refusals.queryOrFragment)
 	}
 
-	const url = Url.fromString(text, base)
+	const url = urlAt(text, base)
 
 	if (Result.isFailure(url)) {
 		return Result.fail(refusals.unparseable)
@@ -419,7 +434,7 @@ const judgePathValues = (
 	raw: RawServer,
 	spanNames: readonly string[],
 	origins: readonly DocumentUri[],
-	base: string | undefined
+	base: Base
 ): Option.Option<Refusal> => {
 	const { variables } = raw
 	const defaults = (name: string) => variables[name]?.default ?? ""
@@ -430,7 +445,7 @@ const judgePathValues = (
 				return Option.some(refusals.queryOrFragment)
 			}
 
-			const url = Url.fromString(
+			const url = urlAt(
 				fill(raw.url, (each) => (each === name ? value : defaults(each))),
 				base
 			)
@@ -472,11 +487,11 @@ const expandOrigins = (
 
 	const verdicts = Arr.map(assignments(names, variables), (assignment) =>
 		Option.match(span, {
-			onNone: () => judge(retrievalUri ?? "", undefined, allowInsecure),
+			onNone: () => judge(retrievalUri ?? "", alone, allowInsecure),
 			onSome: (text) =>
 				judge(
 					fill(text, (name) => assignment.get(name) ?? ""),
-					retrievalUri,
+					baseOf(context),
 					allowInsecure
 				)
 		})
@@ -489,7 +504,7 @@ const expandOrigins = (
 
 	const origins = sortOrigins(Arr.getSuccesses(verdicts))
 
-	return Option.match(judgePathValues(raw, names, origins, retrievalUri), {
+	return Option.match(judgePathValues(raw, names, origins, baseOf(context)), {
 		onNone: () => Result.succeed(origins),
 		onSome: Result.fail
 	})
@@ -593,7 +608,10 @@ const build = (
 	const server: Server = {
 		accepted: Option.exists(acceptance, ({ expansion }) => Result.isSuccess(expansion)),
 		level,
-		...(Option.isSome(name) ? { name: name.value } : {}),
+		label: Option.match(name, {
+			onNone: (): ServerLabel => ({ _tag: "Template" }),
+			onSome: (named): ServerLabel => ({ _tag: "Named", name: named })
+		}),
 		origin: { document: context.document, pointer },
 		origins: Option.match(acceptance, {
 			onNone: () => [],
@@ -602,12 +620,17 @@ const build = (
 		rows: rowsOf(raw, level, implicit),
 		template: url,
 		variables: Arr.sort(
-			Arr.map(Record.toEntries(variables), ([variable, declared]) => {
+			Arr.map(Record.toEntries(variables), ([variable, declared]): ServerVariable => {
 				switch (declared.kind) {
 					case "free":
-						return { default: declared.default, name: variable }
+						return { _tag: "Open", default: declared.default, name: variable }
 					case "enumerated":
-						return { default: declared.default, enum: declared.values, name: variable }
+						return {
+							_tag: "Enumerated",
+							default: declared.default,
+							name: variable,
+							values: declared.values
+						}
 				}
 			}),
 			Order.mapInput(Order.String, (variable: { readonly name: string }) => variable.name)
@@ -739,7 +762,7 @@ const acceptedOrigin = (
 	context: ServersContext
 ): Result.Result<DocumentUri, Diagnostic> => {
 	const site = configSite(context, formatPointer(["acceptedOrigins", String(index)]))
-	const verdict = judge(entry, undefined, context.config.allowInsecure === true)
+	const verdict = judge(entry, alone, context.config.allowInsecure === true)
 
 	if (Result.isFailure(verdict)) {
 		return Result.fail(diagnose(context, verdict.failure, site))

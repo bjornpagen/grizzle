@@ -19,6 +19,7 @@ import { childPointer, formatPointer } from "#model/pointer.ts"
 import { normalizeResponses } from "#normalize/responses.ts"
 import { normalizeSchemas } from "#normalize/schemas.ts"
 import { resolve } from "#resolve/index.ts"
+import { contractOf } from "#test/support/alternative.ts"
 
 /** How a branch is written: inline in the union, behind a `$ref` to a component, or through an `allOf` member. */
 type Placement = "inline" | "reference" | "composed"
@@ -524,7 +525,7 @@ export const actualOf = (schema: ItemSchema) =>
 		const alternative = Arr.head(
 			Arr.flatMap(normalized.responses, (response) => response.alternatives)
 		)
-		const contract = Option.flatMap(alternative, (found) => Option.fromUndefinedOr(found.events))
+		const contract = Option.flatMap(alternative, contractOf)
 		const read: Expected = { kind: "contract", contract }
 		return read
 	})

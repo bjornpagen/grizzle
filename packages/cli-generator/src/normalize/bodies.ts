@@ -25,21 +25,38 @@ import { makeDiagnostic } from "#model/diagnostic.ts"
 import type { Diagnostic, DiagnosticInput, DiagnosticOperation } from "#model/diagnostic.ts"
 import type {
 	Body,
+	ContentEncoding,
 	DiscriminatorHint,
 	Docs,
 	EncodingRule,
+	LaterPositions,
+	MediaAlternative,
+	Nesting as RuleNesting,
 	NonStandard,
 	Origin,
+	PartSending,
+	PartStyle,
 	RowId,
+	SchemaSlot,
 	StyleName
 } from "#model/entities.ts"
-import { strict } from "#model/entities.ts"
+import {
+	byType,
+	defaultRule,
+	formStyle,
+	schemaless,
+	strict,
+	uncontracted,
+	undocumented,
+	undiscriminated,
+	unnested
+} from "#model/entities.ts"
 import { childPointer, isPointerWithin } from "#model/pointer.ts"
 import { firstLocated, flattenSchema, Stop } from "#model/schema-graph.ts"
 import type { FlattenedSchema, SchemaGraph } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
-import { describedAt, docsOfUse, undocumented, useSiteOf } from "#normalize/docs.ts"
+import { describedAt, docsOfUse, useSiteOf } from "#normalize/docs.ts"
 import type { UseSite } from "#normalize/docs.ts"
 import {
 	childKey,
@@ -55,8 +72,9 @@ import {
 	bracketChoiceCode,
 	deepObjectExplodeText,
 	formStyleRefusal,
+	memberOr,
+	styleName,
 	isNested,
-	isStyleName,
 	partHeader,
 	PartHeaderOutcome,
 	scalarChoiceCode,
@@ -89,7 +107,11 @@ export interface BodySite {
  * refusal to operation scope.
  */
 type BodyOutcome = Data.TaggedEnum<{
-	Implemented: { readonly body: Body; readonly diagnostics: readonly Diagnostic[] }
+	Implemented: {
+		readonly body: Body
+		readonly diagnostics: readonly Diagnostic[]
+		readonly required: boolean
+	}
 	Refused: { readonly diagnostics: readonly Diagnostic[]; readonly required: boolean }
 }>
 
@@ -108,29 +130,59 @@ export class BodyNotReadable extends Data.TaggedError("BodyNotReadable")<{
 }> {}
 
 /**
- * An optional member of a node read by `reader`, as the node types below hold it: `undefined` when
- * the member is absent.
+ * The members of an Encoding Object whose presence a rule reads: the style keys (ENC-04 to ENC-06, ENC-12), the
+ * nested `encoding`, `prefixEncoding` and `itemEncoding` (ENC-07 to ENC-09) and `headers` (ENC-11).
  */
-const optional = <A>(
-	object: Read.Members,
-	name: string,
-	reader: Read.Reader<A>
-): Result.Result<A | undefined, Read.ReadIssues> =>
-	Result.map(Read.optionalMember(object, name, reader), Option.getOrUndefined)
+type EncodingKey =
+	| "allowReserved"
+	| "encoding"
+	| "explode"
+	| "headers"
+	| "itemEncoding"
+	| "prefixEncoding"
+	| "style"
+
+/** A part's media type: the media ranges its `contentType` declares, or the ENC-17 to ENC-26 table's type for its schema. */
+type PartType = Readonly<{ _tag: "Declared"; text: string }> | Readonly<{ _tag: "ByTable" }>
 
 interface EncodingNode {
-	readonly allowReserved: boolean | undefined
-	readonly contentType: string | undefined
-	readonly encoding: Readonly<Record<string, EncodingNode>> | undefined
-	readonly explode: boolean | undefined
+	readonly contentType: PartType
+	/** The nested `encoding` by name, empty where the object states none. */
+	readonly encoding: Readonly<Record<string, EncodingNode>>
 	/**
-	 * Each part header by name; headersOf reads what it declares from the document.
+	 * Each part header by name, empty where the object states none; headersOf reads what it declares from the document.
 	 */
-	readonly headers: Readonly<Record<string, Read.Members>> | undefined
-	readonly itemEncoding: EncodingNode | undefined
-	readonly prefixEncoding: ReadonlyArray<EncodingNode> | undefined
-	readonly style: StyleName | undefined
+	readonly headers: Readonly<Record<string, Read.Members>>
+	readonly later: LaterPositions<EncodingNode>
+	/** The nested `prefixEncoding`, empty where the object states none. */
+	readonly prefixEncoding: ReadonlyArray<EncodingNode>
+	/** The {@link EncodingKey}s the object states, in key order. */
+	readonly stated: ReadonlyArray<EncodingKey>
+	/** The style keys, each the value the object gives, else its default: `form`, exploded for `form`, not reserved. */
+	readonly style: PartStyle
 }
+
+/** Whether an Encoding Object states `key`. */
+const states = (
+	node: Readonly<{ stated: ReadonlyArray<EncodingKey> }>,
+	key: EncodingKey
+): boolean => Arr.contains(node.stated, key)
+
+/** The {@link EncodingKey}s an object holds, in key order. */
+const statedKeys = (
+	object: Read.Members,
+	keys: ReadonlyArray<EncodingKey>
+): ReadonlyArray<EncodingKey> => Arr.filter(keys, (key) => Record.has(object, key))
+
+const encodingKeys: ReadonlyArray<EncodingKey> = [
+	"allowReserved",
+	"encoding",
+	"explode",
+	"headers",
+	"itemEncoding",
+	"prefixEncoding",
+	"style"
+]
 
 /**
  * An Encoding Object, each member it does not name ignored. Encoding Objects nest, so the reader
@@ -138,19 +190,48 @@ interface EncodingNode {
  */
 const encodingObject: Read.Reader<EncodingNode> = (value) =>
 	Result.flatMap(Read.members(value), (object) =>
-		Read.struct(
-			object,
-			{
-				allowReserved: optional(object, "allowReserved", Read.boolean),
-				contentType: optional(object, "contentType", Read.string),
-				encoding: optional(object, "encoding", Read.record(Read.string, encodingObject)),
-				explode: optional(object, "explode", Read.boolean),
-				headers: optional(object, "headers", Read.record(Read.string, Read.members)),
-				itemEncoding: optional(object, "itemEncoding", encodingObject),
-				prefixEncoding: optional(object, "prefixEncoding", Read.array(encodingObject)),
-				style: optional(object, "style", Read.refine(Read.string, isStyleName, "a style name"))
-			},
-			Read.anything
+		Result.map(
+			Read.struct(
+				object,
+				{
+					allowReserved: Read.optionalMember(object, "allowReserved", Read.boolean),
+					contentType: Read.optionalMember(object, "contentType", Read.string),
+					encoding: Read.optionalMember(
+						object,
+						"encoding",
+						Read.record(Read.string, encodingObject)
+					),
+					explode: Read.optionalMember(object, "explode", Read.boolean),
+					headers: Read.optionalMember(object, "headers", Read.record(Read.string, Read.members)),
+					itemEncoding: Read.optionalMember(object, "itemEncoding", encodingObject),
+					prefixEncoding: Read.optionalMember(object, "prefixEncoding", Read.array(encodingObject)),
+					style: Read.optionalMember(object, "style", styleName)
+				},
+				Read.anything
+			),
+			(read): EncodingNode => {
+				const style = Option.getOrElse(read.style, (): StyleName => "form")
+
+				return {
+					contentType: Option.match(read.contentType, {
+						onNone: (): PartType => ({ _tag: "ByTable" }),
+						onSome: (text): PartType => ({ _tag: "Declared", text })
+					}),
+					encoding: Option.getOrElse(read.encoding, () => ({})),
+					headers: Option.getOrElse(read.headers, () => ({})),
+					later: Option.match(read.itemEncoding, {
+						onNone: (): LaterPositions<EncodingNode> => defaultRule,
+						onSome: (rule): LaterPositions<EncodingNode> => ({ _tag: "ItemRule", rule })
+					}),
+					prefixEncoding: Option.getOrElse(read.prefixEncoding, () => []),
+					stated: statedKeys(object, encodingKeys),
+					style: {
+						allowReserved: Option.getOrElse(read.allowReserved, () => false),
+						explode: Option.getOrElse(read.explode, () => style === "form"),
+						style
+					}
+				}
+			}
 		)
 	)
 
@@ -158,14 +239,13 @@ const encodingObject: Read.Reader<EncodingNode> = (value) =>
  * The Encoding Object of a part that declares none.
  */
 const noEncoding: EncodingNode = {
-	allowReserved: undefined,
-	contentType: undefined,
-	encoding: undefined,
-	explode: undefined,
-	headers: undefined,
-	itemEncoding: undefined,
-	prefixEncoding: undefined,
-	style: undefined
+	contentType: { _tag: "ByTable" },
+	encoding: {},
+	headers: {},
+	later: defaultRule,
+	prefixEncoding: [],
+	stated: [],
+	style: formStyle
 }
 
 interface RequestBodyNode {
@@ -195,28 +275,65 @@ const requestBodyObject: Read.Reader<RequestBodyNode> = (value) =>
 		)
 	)
 
+/** The members of a Media Type Object whose presence a rule reads (MED-06 to MED-08, the 3.2 positional and schemaless rules). */
+type MediaKey =
+	| "description"
+	| "encoding"
+	| "itemEncoding"
+	| "itemSchema"
+	| "prefixEncoding"
+	| "schema"
+
 interface MediaNode {
-	readonly description: string | undefined
-	readonly encoding: Readonly<Record<string, EncodingNode>> | undefined
-	readonly itemEncoding: EncodingNode | undefined
-	readonly itemSchema: unknown
-	readonly prefixEncoding: ReadonlyArray<EncodingNode> | undefined
-	readonly schema: unknown
+	/** The `encoding` by name, empty where the object states none. */
+	readonly encoding: Readonly<Record<string, EncodingNode>>
+	readonly later: LaterPositions<EncodingNode>
+	/** The `prefixEncoding`, empty where the object states none. */
+	readonly prefixEncoding: ReadonlyArray<EncodingNode>
+	/** The {@link MediaKey}s the object states, in key order. */
+	readonly stated: ReadonlyArray<MediaKey>
 }
+
+const mediaKeys: ReadonlyArray<MediaKey> = [
+	"description",
+	"encoding",
+	"itemEncoding",
+	"itemSchema",
+	"prefixEncoding",
+	"schema"
+]
+
+/** Whether a Media Type Object states `key`. */
+const mediaStates = (node: MediaNode, key: MediaKey): boolean => Arr.contains(node.stated, key)
 
 const mediaTypeObject: Read.Reader<MediaNode> = (value) =>
 	Result.flatMap(Read.members(value), (object) =>
-		Read.struct(
-			object,
-			{
-				description: optional(object, "description", Read.string),
-				encoding: optional(object, "encoding", Read.record(Read.string, encodingObject)),
-				itemEncoding: optional(object, "itemEncoding", encodingObject),
-				itemSchema: optional(object, "itemSchema", Read.anything),
-				prefixEncoding: optional(object, "prefixEncoding", Read.array(encodingObject)),
-				schema: optional(object, "schema", Read.anything)
-			},
-			Read.anything
+		Result.map(
+			Read.struct(
+				object,
+				{
+					description: Read.optionalMember(object, "description", Read.string),
+					encoding: Read.optionalMember(
+						object,
+						"encoding",
+						Read.record(Read.string, encodingObject)
+					),
+					itemEncoding: Read.optionalMember(object, "itemEncoding", encodingObject),
+					itemSchema: Read.optionalMember(object, "itemSchema", Read.anything),
+					prefixEncoding: Read.optionalMember(object, "prefixEncoding", Read.array(encodingObject)),
+					schema: Read.optionalMember(object, "schema", Read.anything)
+				},
+				Read.anything
+			),
+			(read): MediaNode => ({
+				encoding: Option.getOrElse(read.encoding, () => ({})),
+				later: Option.match(read.itemEncoding, {
+					onNone: (): LaterPositions<EncodingNode> => defaultRule,
+					onSome: (rule): LaterPositions<EncodingNode> => ({ _tag: "ItemRule", rule })
+				}),
+				prefixEncoding: Option.getOrElse(read.prefixEncoding, () => []),
+				stated: Arr.filter(mediaKeys, (key) => Record.has(object, key))
+			})
 		)
 	)
 
@@ -687,18 +804,12 @@ type Target =
 
 type PropertyTarget = Extract<Target, { readonly kind: "property" }>
 
-interface PlainSerialization {
-	readonly allowReserved?: boolean
-	readonly explode?: boolean
-	readonly style?: StyleName
-}
-
 interface PlainHeader {
 	readonly deprecated: boolean
 	readonly name: HeaderName
 	readonly required: boolean
 	readonly schema: { readonly key: string }
-	readonly sensitive?: true
+	readonly sensitive: boolean
 	readonly serialization: Extract<PartHeaderOutcome, { readonly _tag: "Typed" }>["serialization"]
 }
 
@@ -714,13 +825,12 @@ interface PlainNested {
 }
 
 interface PlainRule extends PlainNested {
-	readonly contentEncoding?: "base64"
-	readonly nested?: readonly PlainNested[]
-	readonly nestedItem?: PlainNested
+	readonly contentEncoding: ContentEncoding
+	readonly nesting: RuleNesting
 	readonly nonStandard: NonStandard
 	readonly origin: Origin
 	readonly rows: ReadonlyArray<RowId>
-	readonly serialization?: PlainSerialization
+	readonly sending: PartSending
 }
 
 /**
@@ -729,7 +839,7 @@ interface PlainRule extends PlainNested {
  */
 interface PartInput {
 	readonly actual: CanonicalKey
-	readonly node: EncodingNode | undefined
+	readonly node: EncodingNode
 	readonly schema: CanonicalKey | undefined
 	readonly target: Target
 }
@@ -775,22 +885,19 @@ const contentTypes = (text: string): Option.Option<ReadonlyArray<MediaRange>> =>
 	return Arr.every(parts, isMediaRange) ? Option.some(parts) : Option.none()
 }
 
-/**
- * The style fields an Encoding Object gives, none when it gives none.
- */
-const explicitStyle = (node: EncodingNode): Option.Option<PlainSerialization> =>
-	node.allowReserved === undefined && node.explode === undefined && node.style === undefined
-		? Option.none()
-		: Option.some({
-				...(node.allowReserved === undefined ? {} : { allowReserved: node.allowReserved }),
-				...(node.explode === undefined ? {} : { explode: node.explode }),
-				...(node.style === undefined ? {} : { style: node.style })
-			})
+/** The style keys of an Encoding Object, each with the row that reads its presence (ENC-04 to ENC-06). */
+const styleKeyRows = [
+	["style", "ENC-04"],
+	["explode", "ENC-05"],
+	["allowReserved", "ENC-06"]
+] as const satisfies ReadonlyArray<readonly [EncodingKey, RowId]>
 
-const styleRows = (style: PlainSerialization): ReadonlyArray<RowId> => [
-	...(style.style === undefined ? [] : (["ENC-04"] as const)),
-	...(style.explode === undefined ? [] : (["ENC-05"] as const)),
-	...(style.allowReserved === undefined ? [] : (["ENC-06"] as const)),
+/** Whether an Encoding Object states a style key, so its style fields apply where its part honors them (ENC-12). */
+const statesStyle = (node: EncodingNode): boolean =>
+	Arr.some(styleKeyRows, ([key]) => states(node, key))
+
+const styleRows = (node: EncodingNode): ReadonlyArray<RowId> => [
+	...Arr.flatMap(styleKeyRows, ([key, row]) => (states(node, key) ? [row] : [])),
 	"ENC-13"
 ]
 
@@ -801,12 +908,8 @@ const styleRows = (style: PlainSerialization): ReadonlyArray<RowId> => [
  * multipart. Other styles and an unexploded `form` join values into one part, which the writer has
  * no input for.
  */
-const sendsFormPairs = (serialization: {
-	readonly explode?: boolean | undefined
-	readonly style?: string | undefined
-}): boolean =>
-	(serialization.style === undefined || serialization.style === "form") &&
-	serialization.explode !== false
+const sendsFormPairs = (serialization: PartStyle): boolean =>
+	serialization.style === "form" && serialization.explode
 
 const unsupportedStyle = (input: PartInput, message: string): RefusalText =>
 	refusal(
@@ -897,7 +1000,7 @@ interface ContentTyping {
  * How a part is sent: by the style fields it gives where they apply (ENC-12, ENC-13), or by its type.
  */
 type PartTyping = Data.TaggedEnum<{
-	Styled: { readonly rows: ReadonlyArray<RowId>; readonly serialization: PlainSerialization }
+	Styled: { readonly rows: ReadonlyArray<RowId>; readonly serialization: PartStyle }
 	Typed: ContentTyping
 }>
 
@@ -914,7 +1017,7 @@ const contentTyping = (
 	facts: Facts,
 	byName: boolean
 ): Result.Result<ContentTyping, RefusalText> => {
-	if (node.contentType === undefined) {
+	if (node.contentType._tag === "ByTable") {
 		const fallback = defaultFor(line, facts, byName)
 
 		return Result.succeed<ContentTyping>({
@@ -923,7 +1026,7 @@ const contentTyping = (
 		})
 	}
 
-	return Option.match(contentTypes(node.contentType), {
+	return Option.match(contentTypes(node.contentType.text), {
 		onNone: () => Result.fail(invalidContentType(input)),
 		onSome: (contentType) =>
 			Result.succeed<ContentTyping>({ contentType, rows: ["ENC-01", "ENC-02"] })
@@ -958,18 +1061,15 @@ const typingOf = (
 	honorsStyle: boolean,
 	typed: () => Result.Result<ContentTyping, RefusalText>
 ): Step<PartTyping> => {
-	const given = explicitStyle(node)
-	if (Option.isSome(given) && honorsStyle) {
+	const given = statesStyle(node)
+	if (given && honorsStyle) {
 		return Step.Kept({
-			findings: node.contentType === undefined ? [] : [contentTypeIgnored(actual)],
-			value: PartTyping.Styled({
-				rows: ["ENC-01", ...styleRows(given.value)],
-				serialization: given.value
-			})
+			findings: node.contentType._tag === "ByTable" ? [] : [contentTypeIgnored(actual)],
+			value: PartTyping.Styled({ rows: ["ENC-01", ...styleRows(node)], serialization: node.style })
 		})
 	}
 
-	const findings = Option.isSome(given) ? [styleIgnored(actual)] : []
+	const findings = given ? [styleIgnored(actual)] : []
 
 	return Result.match(typed(), {
 		onFailure: (cause) => Step.Refused({ cause, findings }),
@@ -1019,7 +1119,7 @@ const headersOf = Effect.fnUntraced(function* headersOf(
 	const findings: Finding[] = []
 	const kept: PlainHeader[] = []
 	let declares = false
-	for (const name of Record.keys(node.headers ?? {})) {
+	for (const name of Record.keys(node.headers)) {
 		const at = childKey(input.actual, "headers", name)
 		const folded = Str.toLowerCase(name)
 		if (folded === "content-type") {
@@ -1092,9 +1192,10 @@ const headersOf = Effect.fnUntraced(function* headersOf(
 			name,
 			required: marks.required,
 			schema: typed.schema,
+			sensitive: typed.sensitive,
 			serialization: typed.serialization
 		}
-		kept.push(typed.sensitive === true ? { ...header, sensitive: true } : header)
+		kept.push(header)
 	}
 
 	return Step.Kept({ findings, value: { declares, headers: kept } })
@@ -1128,7 +1229,7 @@ const positionalEntries = (
 	actual: CanonicalKey,
 	members: Members
 ): readonly PartInput[] =>
-	Arr.map(node.prefixEncoding ?? [], (child, index): PartInput => ({
+	Arr.map(node.prefixEncoding, (child, index): PartInput => ({
 		actual: childKey(actual, "prefixEncoding", String(index)),
 		node: child,
 		schema: members.prefixItems[index],
@@ -1146,22 +1247,21 @@ const nestedEntries = (
 	members: Members
 ): Result.Result<ReadonlyArray<PartInput>, RefusalText> => {
 	const byName = node.encoding
-	const properties =
-		byName === undefined
-			? []
-			: Arr.map(Arr.fromIterable(members.properties), ([name, schema]) => {
-					const explicit = Option.getOrUndefined(Record.get(byName, name))
-					const at = explicit === undefined ? schema : childKey(actual, "encoding", name)
+	const properties = states(node, "encoding")
+		? Arr.map(Arr.fromIterable(members.properties), ([name, schema]) => {
+				const explicit = Record.get(byName, name)
+				const at = Option.isNone(explicit) ? schema : childKey(actual, "encoding", name)
 
-					return Result.map(namedTarget(name, at), (target): PartInput => ({
-						actual: at,
-						node: explicit,
-						schema,
-						target
-					}))
-				})
+				return Result.map(namedTarget(name, at), (target): PartInput => ({
+					actual: at,
+					node: Option.getOrElse(explicit, () => noEncoding),
+					schema,
+					target
+				}))
+			})
+		: []
 	const undeclared = Arr.map(
-		Arr.filter(Record.toEntries(byName ?? {}), ([name]) => !members.properties.has(name)),
+		Arr.filter(Record.toEntries(byName), ([name]) => !members.properties.has(name)),
 		([name, child]) => {
 			const at = childKey(actual, "encoding", name)
 
@@ -1184,23 +1284,20 @@ const nestedEntries = (
  * The rule of every position after a prefix (`itemEncoding`, ENC-09): those positions are ruled by `rule`, or take no
  * rule of their own.
  */
-type ItemRule<R> = { readonly kind: "ruled"; readonly rule: R } | { readonly kind: "unruled" }
-
-const unruled: ItemRule<never> = { kind: "unruled" }
 
 interface Nesting {
 	/**
 	 * The nested `itemEncoding`'s rule, after the nested positions (ENC-09).
 	 */
-	readonly item: ItemRule<PlainNested>
+	readonly item: LaterPositions<PlainNested>
 	readonly nested: readonly PlainNested[]
 	readonly rows: ReadonlyArray<RowId>
 }
 
 const nestedRows = (node: EncodingNode): ReadonlyArray<RowId> => [
-	...(node.encoding === undefined ? [] : (["ENC-07"] as const)),
-	...(node.prefixEncoding === undefined ? [] : (["ENC-08"] as const)),
-	...(node.itemEncoding === undefined ? [] : (["ENC-09"] as const))
+	...(states(node, "encoding") ? (["ENC-07"] as const) : []),
+	...(states(node, "prefixEncoding") ? (["ENC-08"] as const) : []),
+	...(states(node, "itemEncoding") ? (["ENC-09"] as const) : [])
 ]
 
 /**
@@ -1208,9 +1305,7 @@ const nestedRows = (node: EncodingNode): ReadonlyArray<RowId> => [
  * `itemEncoding`, empty or not.
  */
 const nests = (node: EncodingNode): boolean =>
-	node.encoding !== undefined ||
-	node.prefixEncoding !== undefined ||
-	node.itemEncoding !== undefined
+	states(node, "encoding") || states(node, "prefixEncoding") || states(node, "itemEncoding")
 
 const transferAnchor = (line: SpecLine): string =>
 	line === "3.2"
@@ -1321,7 +1416,7 @@ const buildNestedRule = Effect.fnUntraced(function* buildNestedRule(
 	styled: boolean,
 	input: PartInput
 ): Effect.fn.Return<Step<Result.Result<PlainNested, RefusalText>>> {
-	const node = input.node ?? noEncoding
+	const { node } = input
 	const flat = flatOf(ctx.graph, input.schema)
 	const facts = factsOf(ctx.line, ctx.graph, flat)
 	const typing = typingOf(node, input.actual, styled, () =>
@@ -1406,24 +1501,26 @@ const nestingOf = Effect.fnUntraced(function* nestingOf(
 		return nested
 	}
 
-	const noItem: Result.Result<ItemRule<PlainNested>, RefusalText> = Result.succeed(unruled)
-	const item = yield* Option.match(Option.fromUndefinedOr(node.itemEncoding), {
-		onNone: () => Effect.succeed(Step.Kept({ findings: [], value: noItem })),
-		onSome: (itemNode) =>
-			Effect.map(
-				buildNestedRule(ctx, styled, {
-					actual: childKey(actual, "itemEncoding"),
-					node: itemNode,
-					schema: members.items,
-					target: { index: (node.prefixEncoding ?? []).length, kind: "position" }
-				}),
-				(step) =>
-					mapStep(
-						step,
-						Result.map((rule): ItemRule<PlainNested> => ({ kind: "ruled", rule }))
-					)
-			)
-	})
+	const noItem: Result.Result<LaterPositions<PlainNested>, RefusalText> = Result.succeed(
+		defaultRule
+	)
+	const { later } = node
+	const item =
+		later._tag === "DefaultRule"
+			? Step.Kept({ findings: [], value: noItem })
+			: yield* Effect.map(
+					buildNestedRule(ctx, styled, {
+						actual: childKey(actual, "itemEncoding"),
+						node: later.rule,
+						schema: members.items,
+						target: { index: node.prefixEncoding.length, kind: "position" }
+					}),
+					(step) =>
+						mapStep(
+							step,
+							Result.map((rule): LaterPositions<PlainNested> => ({ _tag: "ItemRule", rule }))
+						)
+				)
 
 	return mapStep(after(nested.findings, item), (built) =>
 		Result.map(
@@ -1545,7 +1642,7 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 	kind: MultipartKind,
 	input: PartInput
 ): Effect.fn.Return<Step<BuiltRule>> {
-	const node = input.node ?? noEncoding
+	const { node } = input
 	const flat = flatOf(ctx.graph, input.schema)
 	const facts = factsOf(ctx.line, ctx.graph, flat)
 	const formData = kind === "formData"
@@ -1601,35 +1698,27 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 			...(headers.value.declares ? (["ENC-03"] as const) : []),
 			...(base64 ? [transfer.row] : transfer.rows)
 		]),
+		sending: byType,
 		target: input.target,
-		...(base64 ? { contentEncoding: "base64" as const } : {}),
-		...(nested.length > 0 || item.kind === "ruled" ? { nested } : {}),
-		...(item.kind === "ruled" ? { nestedItem: item.rule } : {})
+		contentEncoding: base64 ? "base64" : "identity",
+		nesting:
+			item._tag === "ItemRule"
+				? { _tag: "NestsWithItems", item: item.rule, rules: nested }
+				: nested.length > 0
+					? { _tag: "Nests", rules: nested }
+					: unnested
 	}
 
 	return Step.Kept({ findings: nesting.findings, value: BuiltRule.Usable({ rule }) })
 })
 
-interface PlainAlternative {
-	readonly codec: Codec
-	readonly encoding: readonly PlainRule[]
-	itemEncoding?: PlainRule
-	itemSchema?: { readonly key: string }
-	readonly mediaType: MediaRange
-	readonly origin: Origin
-	readonly prefixEncoding: readonly PlainRule[]
-	refusedFields?: ReadonlyArray<WireName>
-	readonly rows: ReadonlyArray<RowId>
-	schema?: { readonly key: string }
-}
-
-interface AlternativeResult {
-	readonly alternative: PlainAlternative | undefined
-	readonly findings: readonly Finding[]
-}
+/** What normalizing one media type of a body gave: its alternative, or none, and the findings either way. */
+type AlternativeResult =
+	| Readonly<{ _tag: "Kept"; alternative: MediaAlternative; findings: readonly Finding[] }>
+	| Readonly<{ _tag: "Stopped"; findings: readonly Finding[] }>
 
 const stopAlternative = (findings: readonly Finding[]): AlternativeResult => ({
-	alternative: undefined,
+	_tag: "Stopped",
 	findings
 })
 
@@ -1741,7 +1830,7 @@ const schemaSitesOf = (codec: Codec, media: Media): ReadonlyArray<SchemaSite> =>
 	codec === "xml"
 		? []
 		: Arr.flatMap(["schema", "itemSchema"] as const, (field): ReadonlyArray<SchemaSite> =>
-				media.node[field] === undefined ? [] : [{ at: childKey(media.home, field), field }]
+				mediaStates(media.node, field) ? [{ at: childKey(media.home, field), field }] : []
 			)
 
 /** Whether the codec reads the alternative's `field`. */
@@ -1761,9 +1850,9 @@ const alternativeRows = (
 		"MED-01",
 		...(schema ? (["MED-02"] as const) : []),
 		...(itemSchema ? (["MED-03"] as const) : []),
-		...(node.encoding === undefined ? [] : (["MED-06"] as const)),
-		...(node.prefixEncoding === undefined ? [] : (["MED-07"] as const)),
-		...(node.itemEncoding === undefined ? [] : (["MED-08"] as const)),
+		...(mediaStates(node, "encoding") ? (["MED-06"] as const) : []),
+		...(mediaStates(node, "prefixEncoding") ? (["MED-07"] as const) : []),
+		...(mediaStates(node, "itemEncoding") ? (["MED-08"] as const) : []),
 		...(schema || itemSchema ? [] : ([line === "3.0" ? "RQB-10" : "RQB-09"] as const)),
 		...(codec === "form" ? ([line === "3.2" ? "ENC-28" : "ENC-27", "ENC-29"] as const) : [])
 	])
@@ -1778,7 +1867,7 @@ type Parts = Data.TaggedEnum<{
 	Kept: {
 		readonly encoding: readonly PlainRule[]
 		readonly findings: readonly Finding[]
-		readonly item: ItemRule<PlainRule>
+		readonly item: LaterPositions<PlainRule>
 		readonly prefixEncoding: readonly PlainRule[]
 		/**
 		 * The properties refused at `field` scope, in property order (design 8.5).
@@ -1821,8 +1910,8 @@ const extraFields = (flat: FlattenedSchema<CanonicalKey>): readonly Finding[] =>
  */
 const partsBlocker = (line: SpecLine, media: Media): Option.Option<RefusalText> => {
 	const { home, node } = media
-	const positional = node.prefixEncoding !== undefined || node.itemEncoding !== undefined
-	if (node.schema === undefined && line !== "3.2") {
+	const positional = mediaStates(node, "prefixEncoding") || mediaStates(node, "itemEncoding")
+	if (!mediaStates(node, "schema") && line !== "3.2") {
 		return Option.some(
 			plainRefusal(
 				"ENC-33/missing-schema",
@@ -1834,7 +1923,7 @@ const partsBlocker = (line: SpecLine, media: Media): Option.Option<RefusalText> 
 		)
 	}
 
-	return line === "3.2" && node.encoding !== undefined && positional
+	return line === "3.2" && mediaStates(node, "encoding") && positional
 		? Option.some(
 				plainRefusal(
 					"MED-13/encoding-with-positional",
@@ -1857,7 +1946,7 @@ const unknownKeys = (
 ): Result.Result<readonly Finding[], RefusalText> => {
 	const declared = members.properties
 	const findings: Finding[] = []
-	for (const name of Record.keys(media.node.encoding ?? {})) {
+	for (const name of Record.keys(media.node.encoding)) {
 		const actual = childKey(media.home, "encoding", name)
 		if (!declared.has(name) && line !== "3.2") {
 			return Result.fail(
@@ -1894,16 +1983,16 @@ const propertyInputs = (
 	media: Media,
 	members: Members
 ): Result.Result<ReadonlyArray<NamedInput>, RefusalText> => {
-	const byName = media.node.encoding ?? {}
+	const byName = media.node.encoding
 
 	return Result.all(
 		Arr.map(Arr.fromIterable(members.properties), ([name, schema]) => {
-			const explicit = Option.getOrUndefined(Record.get(byName, name))
-			const actual = explicit === undefined ? schema : childKey(media.home, "encoding", name)
+			const explicit = Record.get(byName, name)
+			const actual = Option.isNone(explicit) ? schema : childKey(media.home, "encoding", name)
 
 			return Result.map(namedTarget(name, actual), (target): NamedInput => ({
 				actual,
-				node: explicit,
+				node: Option.getOrElse(explicit, () => noEncoding),
 				schema,
 				target
 			}))
@@ -1916,7 +2005,7 @@ const propertyInputs = (
  * item rule, which applies after the positions.
  */
 interface PartInputs {
-	readonly item: ItemRule<PartInput>
+	readonly item: LaterPositions<PartInput>
 	readonly prefix: readonly PartInput[]
 	readonly properties: readonly NamedInput[]
 }
@@ -1934,8 +2023,8 @@ const partInputs = (
 	kind: MultipartKind
 ): Result.Result<PartInputs, RefusalText> => {
 	const { home, node } = media
-	const prefix = line === "3.2" ? (node.prefixEncoding ?? []) : []
-	const item = line === "3.2" ? node.itemEncoding : undefined
+	const prefix = line === "3.2" ? node.prefixEncoding : []
+	const later: LaterPositions<EncodingNode> = line === "3.2" ? node.later : defaultRule
 	const positional = line === "3.2" && kind === "mixed"
 	const count = positional ? Math.max(prefix.length, members.prefixItems.length) : prefix.length
 	const positions = Array.from({ length: count }, (_, index): PartInput => {
@@ -1947,26 +2036,26 @@ const partInputs = (
 				entry === undefined && schema !== undefined
 					? schema
 					: childKey(home, "prefixEncoding", String(index)),
-			node: entry,
+			node: entry ?? noEncoding,
 			schema,
 			target: { index, kind: "position" }
 		}
 	})
-	const itemSchema = node.itemSchema === undefined ? members.items : childKey(home, "itemSchema")
+	const itemSchema = mediaStates(node, "itemSchema") ? childKey(home, "itemSchema") : members.items
 	const defaulted = positional && itemSchema !== undefined
 
 	return Result.map(propertyInputs(media, members), (properties) => ({
 		item:
-			item === undefined && !defaulted
-				? unruled
+			later._tag === "DefaultRule" && !defaulted
+				? defaultRule
 				: {
-						kind: "ruled",
+						_tag: "ItemRule",
 						rule: {
 							actual:
-								item === undefined && itemSchema !== undefined
+								later._tag === "DefaultRule" && itemSchema !== undefined
 									? itemSchema
 									: childKey(home, "itemEncoding"),
-							node: item,
+							node: later._tag === "DefaultRule" ? noEncoding : later.rule,
 							schema: itemSchema,
 							target: { index: count, kind: "position" }
 						}
@@ -2099,7 +2188,7 @@ const multipartParts = Effect.fnUntraced(function* multipartParts(
 	}
 
 	const schema = childKey(home, "schema")
-	const flat = flatOf(ctx.graph, media.node.schema === undefined ? undefined : schema)
+	const flat = flatOf(ctx.graph, mediaStates(media.node, "schema") ? schema : undefined)
 	const members = membersOf(flat)
 	if (kind === "formData" && isArrayBody(flat, members)) {
 		return dropped(home, [], arrayFormData(home))
@@ -2127,7 +2216,7 @@ const multipartParts = Effect.fnUntraced(function* multipartParts(
 		Effect.map(buildRule(ctx, kind, input), (step) => propertyOutcome(input, step))
 	)
 	const positions = yield* Effect.forEach(prefix, positionOf)
-	const items = yield* Effect.forEach(item.kind === "ruled" ? [item.rule] : [], positionOf)
+	const items = yield* Effect.forEach(item._tag === "ItemRule" ? [item.rule] : [], positionOf)
 	const settled = settleParts(home, requirementOf(flat), [...named, ...positions, ...items])
 	if (Result.isFailure(settled)) {
 		return droppedParts([...before, ...settled.failure])
@@ -2137,8 +2226,8 @@ const multipartParts = Effect.fnUntraced(function* multipartParts(
 		encoding: acceptedRules(named),
 		findings: [...before, ...settled.success.findings],
 		item: Option.match(Arr.head(acceptedRules(items)), {
-			onNone: (): ItemRule<PlainRule> => unruled,
-			onSome: (rule): ItemRule<PlainRule> => ({ kind: "ruled", rule })
+			onNone: (): LaterPositions<PlainRule> => defaultRule,
+			onSome: (rule): LaterPositions<PlainRule> => ({ _tag: "ItemRule", rule })
 		}),
 		prefixEncoding: acceptedRules(positions),
 		refusedFields: settled.success.refusedFields
@@ -2158,48 +2247,17 @@ const multipartOnly = (code: string, anchor: string, field: string, at: Canonica
  * Fields a form value has no use for, in pointer order: part headers (ENC-11) and nested encoding
  * (ENC-07 to ENC-09).
  */
-const formIgnored = (node: EncodingNode, actual: CanonicalKey): readonly Finding[] => [
-	...(node.encoding === undefined
-		? []
-		: [
-				multipartOnly(
-					"ENC-07/nested-encoding-ignored",
-					"encoding-encoding",
-					"encoding",
-					childKey(actual, "encoding")
-				)
-			]),
-	...(node.headers === undefined
-		? []
-		: [
-				multipartOnly(
-					"ENC-11/headers-ignored",
-					"encoding-headers",
-					"headers",
-					childKey(actual, "headers")
-				)
-			]),
-	...(node.itemEncoding === undefined
-		? []
-		: [
-				multipartOnly(
-					"ENC-09/item-encoding-ignored",
-					"encoding-item-encoding",
-					"itemEncoding",
-					childKey(actual, "itemEncoding")
-				)
-			]),
-	...(node.prefixEncoding === undefined
-		? []
-		: [
-				multipartOnly(
-					"ENC-08/prefix-encoding-ignored",
-					"encoding-prefix-encoding",
-					"prefixEncoding",
-					childKey(actual, "prefixEncoding")
-				)
-			])
-]
+const formIgnored = (node: EncodingNode, actual: CanonicalKey): readonly Finding[] =>
+	Arr.flatMap(
+		[
+			["encoding", "ENC-07/nested-encoding-ignored", "encoding-encoding"],
+			["headers", "ENC-11/headers-ignored", "encoding-headers"],
+			["itemEncoding", "ENC-09/item-encoding-ignored", "encoding-item-encoding"],
+			["prefixEncoding", "ENC-08/prefix-encoding-ignored", "encoding-prefix-encoding"]
+		] as const,
+		([key, code, anchor]) =>
+			states(node, key) ? [multipartOnly(code, anchor, key, childKey(actual, key))] : []
+	)
 
 const formContentTypeRefusal = (input: PartInput, expected: string): RefusalText =>
 	refusal(
@@ -2245,11 +2303,7 @@ const scalarChoice = (input: PartInput): Finding =>
  * The scalar switch's decision for a form deepObject entry, by the query parameter rule (design
  * 6.1 Scalar switch); `Strict` for any other style.
  */
-const scalarCoverOf = (
-	ctx: Context,
-	input: PartInput,
-	serialization: PlainSerialization
-): ScalarCover =>
+const scalarCoverOf = (ctx: Context, input: PartInput, serialization: PartStyle): ScalarCover =>
 	serialization.style !== "deepObject" || input.schema === undefined
 		? "strict"
 		: scalarCover(ctx.resolution, input.schema, ctx.site.nonStandard)
@@ -2261,7 +2315,7 @@ const scalarCoverOf = (
 const styleRefusalOf = (
 	ctx: Context,
 	input: PartInput,
-	serialization: PlainSerialization
+	serialization: PartStyle
 ): Option.Option<RefusalText> =>
 	Option.map(formStyleRefusal(ctx.resolution, input.schema, serialization), (found) => ({
 		anchor: found.anchor,
@@ -2279,10 +2333,10 @@ const styleRefusalOf = (
  */
 const deepObjectExplode = (
 	line: SpecLine,
-	serialization: PlainSerialization,
+	serialization: PartStyle,
 	actual: CanonicalKey
 ): readonly Finding[] =>
-	line !== "3.2" && serialization.style === "deepObject" && serialization.explode !== true
+	line !== "3.2" && serialization.style === "deepObject" && !serialization.explode
 		? [
 				notice(
 					"ENC-12/explode-no-effect",
@@ -2303,7 +2357,7 @@ type DeepObjectAction = "mark" | "none" | "refuse"
 const deepObjectOf = (
 	ctx: Context,
 	flat: FlattenedSchema<CanonicalKey>,
-	serialization: PlainSerialization
+	serialization: PartStyle
 ): DeepObjectAction => {
 	if (serialization.style !== "deepObject" || !isNested(ctx.graph, flat)) {
 		return "none"
@@ -2320,7 +2374,7 @@ const deepObjectOf = (
 const coveredDeepObject = (
 	ctx: Context,
 	flat: FlattenedSchema<CanonicalKey>,
-	serialization: PlainSerialization,
+	serialization: PartStyle,
 	cover: ScalarCover
 ): DeepObjectAction => {
 	switch (cover) {
@@ -2350,7 +2404,7 @@ const formContentTyping = (
 	facts: Facts
 ): Result.Result<ContentTyping, RefusalText> =>
 	Result.flatMap(contentTyping(line, input, node, facts, true), (typed) => {
-		if (node.contentType === undefined) {
+		if (node.contentType._tag === "ByTable") {
 			return Result.succeed(typed)
 		}
 
@@ -2373,7 +2427,7 @@ const formRule = Effect.fnUntraced(function* formRule(
 	ctx: Context,
 	input: NamedInput
 ): Effect.fn.Return<Step<PlainRule>> {
-	const node = input.node ?? noEncoding
+	const { node } = input
 	const flat = flatOf(ctx.graph, input.schema)
 	const facts = factsOf(ctx.line, ctx.graph, flat)
 	const typing = typingOf(node, input.actual, true, () =>
@@ -2391,11 +2445,14 @@ const formRule = Effect.fnUntraced(function* formRule(
 		return Step.Kept({
 			findings: [...typing.findings, ...ignored],
 			value: {
+				contentEncoding: "identity",
 				contentType,
 				headers: [],
+				nesting: unnested,
 				nonStandard: strict,
 				origin: yield* originOf(input.actual),
 				rows: sorted([...rows, ...lineRows]),
+				sending: byType,
 				target: input.target
 			}
 		})
@@ -2430,13 +2487,15 @@ const formRule = Effect.fnUntraced(function* formRule(
 			...ignored
 		],
 		value: {
+			contentEncoding: "identity",
 			contentType: [],
 			headers: [],
+			nesting: unnested,
 			nonStandard: { deepObjectBrackets: marked, deepObjectScalars: covered },
 			origin: yield* originOf(input.actual),
 			rows: sorted([...rows, "ENC-12", ...lineRows]),
-			target: input.target,
-			serialization
+			sending: { _tag: "ByStyle", style: serialization },
+			target: input.target
 		}
 	})
 })
@@ -2444,28 +2503,17 @@ const formRule = Effect.fnUntraced(function* formRule(
 /**
  * Positional encoding applies to multipart only (MED-07, MED-08), so a form alternative ignores it.
  */
-const formPositional = (media: Media): readonly Finding[] => [
-	...(media.node.itemEncoding === undefined
-		? []
-		: [
-				multipartOnly(
-					"MED-08/item-encoding-ignored",
-					"media-type-item-encoding",
-					"itemEncoding",
-					childKey(media.home, "itemEncoding")
-				)
-			]),
-	...(media.node.prefixEncoding === undefined
-		? []
-		: [
-				multipartOnly(
-					"MED-07/prefix-encoding-ignored",
-					"media-type-prefix-encoding",
-					"prefixEncoding",
-					childKey(media.home, "prefixEncoding")
-				)
-			])
-]
+const formPositional = (media: Media): readonly Finding[] =>
+	Arr.flatMap(
+		[
+			["itemEncoding", "MED-08/item-encoding-ignored", "media-type-item-encoding"],
+			["prefixEncoding", "MED-07/prefix-encoding-ignored", "media-type-prefix-encoding"]
+		] as const,
+		([key, code, anchor]) =>
+			mediaStates(media.node, key)
+				? [multipartOnly(code, anchor, key, childKey(media.home, key))]
+				: []
+	)
 
 /**
  * A form property's rule: every refusal of it is one its property can carry at `field` scope.
@@ -2490,7 +2538,7 @@ const formParts = Effect.fnUntraced(function* formParts(
 	const { home } = media
 	const flat = flatOf(
 		ctx.graph,
-		media.node.schema === undefined ? undefined : childKey(home, "schema")
+		mediaStates(media.node, "schema") ? childKey(home, "schema") : undefined
 	)
 	const members = membersOf(flat)
 	const keys = unknownKeys(ctx.line, media, members)
@@ -2515,7 +2563,7 @@ const formParts = Effect.fnUntraced(function* formParts(
 	return Parts.Kept({
 		encoding: acceptedRules(outcomes),
 		findings: [...before, ...settled.success.findings],
-		item: unruled,
+		item: defaultRule,
 		prefixEncoding: [],
 		refusedFields: settled.success.refusedFields
 	})
@@ -2529,12 +2577,12 @@ export const encodingFields = ["encoding", "itemEncoding", "prefixEncoding"] as 
 
 const ignoredParts = (line: SpecLine, media: Media): Parts => {
 	const { home, node } = media
-	const present = Arr.some(encodingFields, (field) => node[field] !== undefined)
+	const present = Arr.some(encodingFields, (field) => mediaStates(node, field))
 
 	return Parts.Kept({
 		encoding: [],
 		findings: present ? [encodingIgnored(line, home)] : [],
-		item: unruled,
+		item: defaultRule,
 		prefixEncoding: [],
 		refusedFields: []
 	})
@@ -2579,29 +2627,32 @@ const normalizeAlternative = Effect.fnUntraced(function* normalizeAlternative(
 		return stopAlternative(parts.findings)
 	}
 
-	const result: PlainAlternative = {
+	const slotOf = (field: SchemaSite["field"]): SchemaSlot =>
+		Option.match(
+			Arr.findFirst(sites, (site) => site.field === field),
+			{
+				onNone: () => schemaless,
+				onSome: (site): SchemaSlot => ({ _tag: "Schema", key: schemaKeyAt(resolution, site.at) })
+			}
+		)
+	const result: MediaAlternative = {
 		codec,
+		discriminator: undiscriminated,
 		encoding: parts.encoding,
+		events: uncontracted,
+		later: parts.item,
+		itemSchema: slotOf("itemSchema"),
 		mediaType: key,
 		origin: yield* originOf(home),
 		prefixEncoding: parts.prefixEncoding,
-		rows: alternativeRows(line, codec, node, sites)
+		refusedFields: parts.refusedFields,
+		rows: alternativeRows(line, codec, node, sites),
+		schema: slotOf("schema")
 	}
-	for (const site of sites) {
-		result[site.field] = { key: schemaKeyAt(resolution, site.at) }
-	}
-
-	if (parts.item.kind === "ruled") {
-		result.itemEncoding = parts.item.rule
-	}
-
-	if (parts.refusedFields.length > 0) {
-		result.refusedFields = parts.refusedFields
-	}
-
-	const described = line === "3.2" && node.description !== undefined
+	const described = line === "3.2" && mediaStates(node, "description")
 
 	return {
+		_tag: "Kept",
 		alternative: result,
 		findings: described ? [...parts.findings, descriptionIgnored(home)] : parts.findings
 	}
@@ -2726,12 +2777,12 @@ const emptyContent = (line: SpecLine, at: CanonicalKey): Finding =>
  * `propertyName` is never empty.
  */
 interface Discriminated {
-	readonly anyOf: ReadonlyArray<unknown> | undefined
+	readonly anyOf: ReadonlyArray<unknown>
 	readonly discriminator: {
-		readonly mapping: Readonly<Record<string, string>> | undefined
+		readonly mapping: Readonly<Record<string, string>>
 		readonly propertyName: string
 	}
-	readonly oneOf: ReadonlyArray<unknown> | undefined
+	readonly oneOf: ReadonlyArray<unknown>
 }
 
 const discriminatorObject: Read.Reader<Discriminated["discriminator"]> = (value) =>
@@ -2739,7 +2790,12 @@ const discriminatorObject: Read.Reader<Discriminated["discriminator"]> = (value)
 		Read.struct(
 			object,
 			{
-				mapping: optional(object, "mapping", Read.record(Read.string, Read.string)),
+				mapping: memberOr(
+					object,
+					"mapping",
+					Read.record(Read.string, Read.string),
+					(): Readonly<Record<string, string>> => ({})
+				),
 				propertyName: Read.member(
 					object,
 					"propertyName",
@@ -2755,15 +2811,28 @@ const discriminated: Read.Reader<Discriminated> = (value) =>
 		Read.struct(
 			object,
 			{
-				anyOf: optional(object, "anyOf", Read.array(Read.anything)),
+				anyOf: memberOr(
+					object,
+					"anyOf",
+					Read.array(Read.anything),
+					(): ReadonlyArray<unknown> => []
+				),
 				discriminator: Read.member(object, "discriminator", discriminatorObject),
-				oneOf: optional(object, "oneOf", Read.array(Read.anything))
+				oneOf: memberOr(
+					object,
+					"oneOf",
+					Read.array(Read.anything),
+					(): ReadonlyArray<unknown> => []
+				)
 			},
 			Read.anything
 		)
 	)
 
-type Branch = DiscriminatorHint["branches"][number]
+type Branch = Extract<DiscriminatorHint, Readonly<{ branches: unknown }>>["branches"][number]
+
+/** The hint's tag for each composition keyword a discriminator's branches come from. */
+const compositionTag = { allOf: "AllOf", anyOf: "AnyOf", oneOf: "OneOf" } as const
 
 /**
  * Whether an element-scope refusal of check names the Discriminator Object of `root`: DSC-03,
@@ -2818,8 +2887,8 @@ interface Listed {
 const listedComposition = (node: Discriminated): Option.Option<Listed> =>
 	Arr.findFirst(
 		[
-			{ keyword: "oneOf", members: node.oneOf ?? [] },
-			{ keyword: "anyOf", members: node.anyOf ?? [] }
+			{ keyword: "oneOf", members: node.oneOf },
+			{ keyword: "anyOf", members: node.anyOf }
 		] satisfies ReadonlyArray<Listed>,
 		({ members }) => members.length > 0
 	)
@@ -2832,14 +2901,14 @@ const hintAt = (
 	resolution: Resolution,
 	site: CanonicalKey,
 	checkFindings: readonly Diagnostic[]
-): DiscriminatorHint | undefined => {
+): DiscriminatorHint => {
 	const root = settle(resolution, site)
 	const node = nodeOption(resolution, root).pipe(
 		Option.flatMap((json) => Result.getSuccess(discriminated(json))),
 		Option.getOrUndefined
 	)
 	if (node === undefined || discriminatorRefused(checkFindings, root)) {
-		return undefined
+		return undiscriminated
 	}
 
 	const listed = listedComposition(node)
@@ -2849,7 +2918,7 @@ const hintAt = (
 			Arr.map(members, (_, index) => settle(resolution, childKey(root, keyword, String(index))))
 	})
 	const labelled = Arr.groupBy(
-		Arr.flatMap(Record.toEntries(node.discriminator.mapping ?? {}), ([label, value]) =>
+		Arr.flatMap(Record.toEntries(node.discriminator.mapping), ([label, value]) =>
 			Option.match(mappingTarget(resolution, root.document, value), {
 				onNone: () => [],
 				onSome: (key) => [{ at: keyOf(settle(resolution, key)), label }]
@@ -2863,17 +2932,24 @@ const hintAt = (
 		const labels = Arr.map(labelled[key] ?? [], ({ label }) => label)
 
 		return component === undefined
-			? { index, labels }
-			: { component, index, labels: labels.length === 0 ? [component] : labels }
+			? { index, labels, target: { _tag: "Anonymous" } }
+			: {
+					index,
+					labels: labels.length === 0 ? [component] : labels,
+					target: { _tag: "Component", name: component }
+				}
 	})
 
-	return branches.length === 0
-		? undefined
-		: {
+	return Arr.isReadonlyArrayNonEmpty(branches)
+		? {
+				_tag: Option.match(listed, {
+					onNone: () => "AllOf" as const,
+					onSome: ({ keyword }) => compositionTag[keyword]
+				}),
 				branches,
-				keyword: Option.match(listed, { onNone: () => "allOf", onSome: ({ keyword }) => keyword }),
 				propertyName: node.discriminator.propertyName
 			}
+		: undiscriminated
 }
 
 /**
@@ -2889,25 +2965,17 @@ export const hintDiscriminators = (
 	resolution: Resolution,
 	body: Body,
 	checkFindings: readonly Diagnostic[]
-): Body => {
-	const hints = Arr.map(body.alternatives, (alternative) =>
-		alternative.schema === undefined
-			? undefined
-			: hintAt(resolution, childKey(alternative.origin, "schema"), checkFindings)
+): Body => ({
+	...body,
+	alternatives: Arr.map(body.alternatives, (alternative) =>
+		alternative.schema._tag === "Schemaless"
+			? alternative
+			: {
+					...alternative,
+					discriminator: hintAt(resolution, childKey(alternative.origin, "schema"), checkFindings)
+				}
 	)
-	if (Arr.every(hints, (found) => found === undefined)) {
-		return body
-	}
-
-	return {
-		...body,
-		alternatives: Arr.map(body.alternatives, (alternative, index) => {
-			const found = hints[index]
-
-			return found === undefined ? alternative : { ...alternative, discriminator: found }
-		})
-	}
-}
+})
 
 /**
  * Normalizes one Request Body Object into a `Body` whose alternatives are the media types that
@@ -2954,7 +3022,9 @@ export const normalizeBody = Effect.fnUntraced(function* normalizeBody(
 	)
 	const diagnostics = placed.flat()
 	const alternatives = Arr.getSomes(
-		Arr.map(results, (result) => Option.fromUndefinedOr(result.alternative))
+		Arr.map(results, (result) =>
+			result._tag === "Kept" ? Option.some(result.alternative) : Option.none()
+		)
 	)
 	if (alternatives.length === 0) {
 		return BodyOutcome.Refused({ diagnostics, required })
@@ -2964,11 +3034,10 @@ export const normalizeBody = Effect.fnUntraced(function* normalizeBody(
 		alternatives,
 		docs: docsOfUse(useSite, node.docs),
 		origin: yield* originOf(use),
-		required,
 		rows: ["RQB-01", "RQB-03", "RQB-04"]
 	}
 
-	return BodyOutcome.Implemented({ body, diagnostics })
+	return BodyOutcome.Implemented({ body, diagnostics, required })
 })
 
 /**

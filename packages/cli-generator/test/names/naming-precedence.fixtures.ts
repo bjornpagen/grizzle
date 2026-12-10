@@ -19,7 +19,17 @@ import {
 import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } from "effect"
 import { decodeAuthorConfig } from "#model/author-config.ts"
 import { fixedDocumentUri, isMethodToken, isPathTemplate, stripUnsafeText } from "#model/brands.ts"
-import type { Api, Naming, NamingAlias, NamingHint, Operation, Origin } from "#model/entities.ts"
+import type {
+	AliasName,
+	Api,
+	Naming,
+	NamingAlias,
+	NamingKey,
+	Operation,
+	OperationName,
+	Origin
+} from "#model/entities.ts"
+import { noBody, firstMethod } from "#model/entities.ts"
 import { formatPointer, rootPointer } from "#model/pointer.ts"
 import type { JsonPointer } from "#model/pointer.ts"
 import { foldKebab, words } from "#names/fold.ts"
@@ -78,60 +88,73 @@ const homeOf = (op: OperationSketch): JsonPointer => formatPointer(homeTokens(op
 
 const origin = (pointer: JsonPointer): Origin => ({ document, pointer })
 
-const hintOf = (hint: Hint, pointer: JsonPointer): NamingHint => ({
-	...hintGroup(hint).pipe(
-		Option.filter(Arr.isReadonlyArrayNonEmpty),
-		Option.match({
-			onNone: () => ({}),
-			onSome: (group) => ({ group })
+/** The naming keys of the drawn hints at `pointer`, Forge's before Fern's. */
+const keysOf = (
+	hints: ReadonlyArray<readonly [Option.Option<Hint>, NamingKey["source"]]>,
+	pointer: JsonPointer
+): ReadonlyArray<NamingKey> =>
+	Arr.flatMap(hints, ([drawn, source]) =>
+		Option.match(drawn, {
+			onNone: () => [],
+			onSome: (hint): ReadonlyArray<NamingKey> => [
+				...Option.match(hintGroup(hint).pipe(Option.filter(Arr.isReadonlyArrayNonEmpty)), {
+					onNone: () => [],
+					onSome: (group): ReadonlyArray<NamingKey> => [{ _tag: "Group", group, pointer, source }]
+				}),
+				...Option.match(hintMethod(hint), {
+					onNone: () => [],
+					onSome: (method): ReadonlyArray<NamingKey> => [
+						{ _tag: "Method", method, pointer, source }
+					]
+				})
+			]
 		})
-	),
-	...Option.match(hintMethod(hint), {
-		onNone: () => ({}),
-		onSome: (method) => ({ method })
-	}),
-	pointer
-})
+	)
 
 const aliasOf =
 	(op: OperationSketch) =>
 	(alias: AliasSketch, index: number): NamingAlias => {
 		const pointer = formatPointer([...homeTokens(op), "x-forge-aliases", String(index)])
+		const keys = keysOf(
+			[
+				[alias.forge, "x-forge"],
+				[alias.fern, "x-fern"]
+			],
+			pointer
+		)
 		return {
-			...Option.match(alias.fern, {
-				onNone: () => ({}),
-				onSome: (hint) => ({ fern: hintOf(hint, pointer) })
-			}),
-			...Option.match(alias.forge, {
-				onNone: () => ({}),
-				onSome: (hint) => ({ forge: hintOf(hint, pointer) })
-			}),
 			index,
-			...Option.match(alias.operationId, {
-				onNone: () => ({}),
-				onSome: (operationId) => ({ operationId })
+			keys,
+			name: Option.match(firstMethod(keys), {
+				onNone: (): AliasName => ({
+					_tag: "OperationId",
+					operationId: Option.getOrElse(alias.operationId, () => "")
+				}),
+				onSome: (key): AliasName => ({ _tag: "Method", method: key.method, source: key.source })
 			})
 		}
 	}
 
-const namingOf = (op: OperationSketch): Option.Option<Naming> => {
+const namingOf = (op: OperationSketch): Naming => {
 	const home = homeOf(op)
-	const forge = Option.map(op.forge, (hint) => hintOf(hint, home))
-	const fern = Option.map(op.fern, (hint) => hintOf(hint, home))
-	const aliases = Option.flatMap(op.aliases, (list) => {
-		const read = Arr.map(list, aliasOf(op))
-		return Arr.isReadonlyArrayNonEmpty(read) ? Option.some(read) : Option.none()
-	})
-	return Option.isNone(forge) && Option.isNone(fern) && Option.isNone(aliases)
-		? Option.none()
-		: Option.some({
-				...(Option.isSome(aliases) ? { aliases: aliases.value } : {}),
-				...(Option.isSome(fern) ? { fern: fern.value } : {}),
-				...(Option.isSome(forge) ? { forge: forge.value } : {})
-			})
+
+	return {
+		aliases: Option.match(op.aliases, {
+			onNone: () => [],
+			onSome: (list) => Arr.map(list, aliasOf(op))
+		}),
+		keys: keysOf(
+			[
+				[op.forge, "x-forge"],
+				[op.fern, "x-fern"]
+			],
+			home
+		)
+	}
 }
 
 const operationOf = (op: OperationSketch): Operation => ({
+	body: noBody,
 	deprecated: false,
 	docs: { _tag: "Undocumented" },
 	key: { method: branded(isMethodToken, "GET"), path: branded(isPathTemplate, pathOf(op)) },
@@ -142,14 +165,11 @@ const operationOf = (op: OperationSketch): Operation => ({
 	security: { alternatives: [], declared: false, origin: origin(homeOf(op)), rows: [] },
 	servers: [],
 	tags: Arr.map(op.tags, stripUnsafeText),
-	...Option.match(namingOf(op), {
-		onNone: () => ({}),
-		onSome: (naming) => ({ naming })
+	name: Option.match(op.operationId, {
+		onNone: (): OperationName => ({ _tag: "Route" }),
+		onSome: (operationId): OperationName => ({ _tag: "OperationId", operationId })
 	}),
-	...Option.match(op.operationId, {
-		onNone: () => ({}),
-		onSome: (operationId) => ({ operationId })
-	})
+	naming: namingOf(op)
 })
 
 const overrideJson = (op: OperationSketch): Option.Option<Json> => {

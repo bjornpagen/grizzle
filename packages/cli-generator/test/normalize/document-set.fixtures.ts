@@ -177,7 +177,8 @@ const meaningOf = (api: Api): Json => {
 		}
 		const keys = Rec.keys(value)
 		const key = Option.filter(Rec.get(value, "key"), Predicate.isString)
-		if (keys.length === 1 && Option.isSome(key)) {
+		const slot = keys.length === 2 && Option.contains(Rec.get(value, "_tag"), "Schema")
+		if ((keys.length === 1 || slot) && Option.isSome(key)) {
 			return Option.match(Rec.get(store, key.value), {
 				onNone: () => ({ missing: key.value }),
 				onSome: strip

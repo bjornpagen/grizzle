@@ -23,6 +23,7 @@ import type { DocumentUri } from "#model/brands.ts"
 import { isDocumentRefusal, isRefusal, makeDiagnostic, sortDiagnostics } from "#model/diagnostic.ts"
 import type { Diagnostic } from "#model/diagnostic.ts"
 import { sha256Hex } from "#model/digest.ts"
+import { bodyAlternatives, slotKeys } from "#model/entities.ts"
 import type { Api, Operation } from "#model/entities.ts"
 import { declaredOpenapi, specSectionUrl } from "#model/spec-section.ts"
 import { planNames } from "#names/index.ts"
@@ -362,9 +363,9 @@ const requestRoots = (api: Api): readonly string[] =>
 				parameter.schema.key,
 				...(parameter.serialization.kind === "content" ? [parameter.serialization.schema.key] : [])
 			]),
-			...Arr.flatMap(operation.body?.alternatives ?? [], (alternative) => [
-				...(alternative.schema === undefined ? [] : [alternative.schema.key]),
-				...(alternative.itemSchema === undefined ? [] : [alternative.itemSchema.key])
+			...Arr.flatMap(bodyAlternatives(operation), (alternative) => [
+				...slotKeys(alternative.schema),
+				...slotKeys(alternative.itemSchema)
 			])
 		])
 	)
@@ -378,8 +379,9 @@ const eventRoots = (api: Api): readonly string[] =>
 		Arr.flatMap(api.operations, (operation) =>
 			Arr.flatMap(operation.responses, (response) =>
 				Arr.flatMap(response.alternatives, (alternative) =>
-					Arr.flatMap(alternative.events?.events ?? [], (event) =>
-						typeof event.data === "string" ? [] : [event.data.json]
+					Arr.flatMap(
+						alternative.events._tag === "Contracted" ? alternative.events.contract.events : [],
+						(event) => (typeof event.data === "string" ? [] : [event.data.json])
 					)
 				)
 			)
@@ -478,9 +480,9 @@ const emitRefusal = (
 				? `The commands ${Arr.join(names, ", ")} are not generated: they need ${needs}.`
 				: `The command is not generated: it needs ${needs}.`
 		const key =
-			operation.operationId === undefined
+			operation.name._tag === "Route"
 				? { method, path }
-				: { method, operationId: operation.operationId, path }
+				: { method, operationId: operation.name.operationId, path }
 
 		return yield* makeDiagnostic({
 			code: `EMT-1/${refusal.reason}`,

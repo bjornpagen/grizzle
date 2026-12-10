@@ -12,6 +12,7 @@ import type {
 	SecurityScheme,
 	TokenSchemeKind
 } from "#model/entities.ts"
+import { bodyAlternatives, firstMethod } from "#model/entities.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { escapeToken, formatPointer } from "#model/pointer.ts"
 import type { SpecLine } from "#model/spec-section.ts"
@@ -350,8 +351,8 @@ const overrideAt = (record: Readonly<Record<string, OperationOverride>>, key: st
 	Option.getOrElse(Record.get(record, key), () => noOverride)
 
 export const overrideSite = (config: AuthorConfig, operation: Operation): OverrideSite => {
-	if (operation.operationId !== undefined) {
-		const id = operation.operationId
+	if (operation.name._tag === "OperationId") {
+		const id = operation.name.operationId
 
 		return {
 			configKey: `naming.operations[${jsonText(id)}]`,
@@ -420,13 +421,13 @@ const foldedDefault = (
 	operation: Operation,
 	groupLabels: readonly string[]
 ): Result.Result<SourcedName, EmptyFold> => {
-	if (operation.operationId === undefined) {
+	if (operation.name._tag === "Route") {
 		const route = Str.replaceAll(expression, " by $1 ")(operation.key.path)
 
 		return sourced(foldKebab(`${operation.key.method} ${route}`), "route")
 	}
 
-	return sourced(foldOperationId(operation.operationId, groupLabels), "operationId")
+	return sourced(foldOperationId(operation.name.operationId, groupLabels), "operationId")
 }
 
 /**
@@ -446,13 +447,11 @@ export const commandName = (
 	groupLabels: readonly string[]
 ): Result.Result<SourcedName, EmptyFold> => {
 	if (namer._tag === "Alias") {
-		const { alias } = namer
-		const method = alias.forge?.method ?? alias.fern?.method
-		if (method !== undefined) {
-			return sourced(foldKebab(method), alias.forge?.method === undefined ? "x-fern" : "x-forge")
-		}
+		const { name } = namer.alias
 
-		return sourced(foldOperationId(alias.operationId ?? "", groupLabels), "operationId")
+		return name._tag === "Method"
+			? sourced(foldKebab(name.method), name.source)
+			: sourced(foldOperationId(name.operationId, groupLabels), "operationId")
 	}
 
 	if (namer._tag === "ConfigAlias") {
@@ -468,16 +467,10 @@ export const commandName = (
 		return sourced(foldKebab(override.command), "config")
 	}
 
-	const { naming } = operation
-	if (naming?.forge?.method !== undefined) {
-		return sourced(foldKebab(naming.forge.method), "x-forge")
-	}
-
-	if (naming?.fern?.method !== undefined) {
-		return sourced(foldKebab(naming.fern.method), "x-fern")
-	}
-
-	return foldedDefault(operation, groupLabels)
+	return Option.match(firstMethod(operation.naming.keys), {
+		onNone: () => foldedDefault(operation, groupLabels),
+		onSome: (key) => sourced(foldKebab(key.method), key.source)
+	})
 }
 
 /**
@@ -595,7 +588,7 @@ export const reservedEnvNames = (
 export const partKeysOf = (operation: Operation): ReadonlyMap<string, string> => {
 	const taken = new Set(["fields"])
 	const keys = new Map<string, string>()
-	for (const alternative of operation.body?.alternatives ?? []) {
+	for (const alternative of bodyAlternatives(operation)) {
 		for (const { contentType, headers, target } of alternative.encoding) {
 			if (
 				alternative.codec !== "multipart" ||
@@ -635,7 +628,7 @@ export const apiNamesOf = (
 ): Option.Option<ApiNames> => {
 	const capitalized = Str.capitalize(identifier)
 	const forms = Arr.filter(
-		operation.body?.alternatives ?? [],
+		bodyAlternatives(operation),
 		(alternative) => alternative.codec === "multipart" && !isPositionalBody(alternative)
 	)
 	const formNames = Option.all(
@@ -1258,7 +1251,7 @@ const draftContentTypes = (
 	const { operation, site } = subject
 	const drafted = new Map<string, DraftedOption>()
 	for (const { flag, readings } of parts) {
-		for (const alternative of operation.body?.alternatives ?? []) {
+		for (const alternative of bodyAlternatives(operation)) {
 			if (
 				alternative.codec !== "multipart" ||
 				Option.isNone(readingOf(readings, alternative.mediaType))
@@ -1278,7 +1271,11 @@ const draftContentTypes = (
 
 			const rule = found.value
 			const choices = rule.contentType
-			if (rule.nested !== undefined || choices.length < 2 || Arr.some(choices, Str.includes("*"))) {
+			if (
+				rule.nesting._tag !== "Flat" ||
+				choices.length < 2 ||
+				Arr.some(choices, Str.includes("*"))
+			) {
 				continue
 			}
 
@@ -1352,7 +1349,7 @@ const draftPartHeaders = (
 	const { operation, site } = subject
 	const drafted = new Map<string, DraftedHeader>()
 	for (const { flag, readings } of parts) {
-		for (const alternative of operation.body?.alternatives ?? []) {
+		for (const alternative of bodyAlternatives(operation)) {
 			if (
 				alternative.codec !== "multipart" ||
 				Option.isNone(readingOf(readings, alternative.mediaType))
@@ -1366,7 +1363,7 @@ const draftPartHeaders = (
 					candidate.target.kind === "property" &&
 					formatPointer([candidate.target.name]) === flag.pointer
 			)
-			if (Option.isNone(found) || found.value.nested !== undefined) {
+			if (Option.isNone(found) || found.value.nesting._tag !== "Flat") {
 				continue
 			}
 
@@ -1458,7 +1455,7 @@ const draftBody = (
 		const merged = new Map<string, Merged>()
 		const fields = new Set<string>()
 		const passwordArrays = new Set<string>()
-		for (const alternative of operation.body?.alternatives ?? []) {
+		for (const alternative of bodyAlternatives(operation)) {
 			const { pointer } = alternative.origin
 			const flattened = flattenBody(context.defs, alternative, context.line)
 			if (Result.isFailure(flattened)) {
@@ -1565,7 +1562,9 @@ const draftBody = (
 				_tag: "Body",
 				kind: flag.kind,
 				pointer: isWholeBody(flag.kind)
-					? (operation.body?.origin.pointer ?? pointer)
+					? operation.body._tag !== "NoBody"
+						? operation.body.body.origin.pointer
+						: pointer
 					: flag.schemaPointer,
 				readings,
 				repeated: flag.repeated,

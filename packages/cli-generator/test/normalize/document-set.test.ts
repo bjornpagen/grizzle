@@ -67,8 +67,8 @@ export const documentSet = property.explore(setSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/parameters.ts",
-			original: "node.schema !== undefined && node.content !== undefined",
-			replacement: "node.schema !== undefined",
+			original: 'const both = holds(node, "schema") && holds(node, "content")',
+			replacement: 'const both = holds(node, "schema")',
 			why: "A parameter with a schema is read as carrying both schema and content, so it is unreadable and normalization fails; the property fails (CATCH's evidence, mutant 82b625ad9d)."
 		},
 		{

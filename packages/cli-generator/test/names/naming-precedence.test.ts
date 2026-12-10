@@ -57,9 +57,9 @@ export const namingPrecedence = property.explore(precedenceSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/plan.ts",
-			original:
-				'if (naming?.forge?.method !== undefined) {\n\t\treturn sourced(foldKebab(naming.forge.method), "x-forge")\n\t}',
-			replacement: "{}",
+			original: "return Option.match(firstMethod(operation.naming.keys), {",
+			replacement:
+				'return Option.match(firstMethod(Arr.filter(operation.naming.keys, (key) => key.source !== "x-forge")), {',
 			why: "x-forge-method-name names no command, so an operation with one is named by Fern or its operationId instead; the property fails (CATCH's evidence, mutant 79ad791529)."
 		}
 	]

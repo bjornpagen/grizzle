@@ -19,9 +19,10 @@ import { Digest } from "effect/crypto"
 import { checkSpecText } from "#check/index.ts"
 import { generate } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
-import { strict } from "#model/entities.ts"
+import { compositionKeyword, strict } from "#model/entities.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { hintDiscriminators, normalizeBody } from "#normalize/bodies.ts"
+import { branchComponent, hintOf, slotKey } from "#test/support/alternative.ts"
 import { statedDescription } from "#test/support/docs.ts"
 import {
 	configUri,
@@ -572,12 +573,12 @@ export const actualOf = (sketch: BodySketch) =>
 				outcome._tag === "Implemented"
 					? {
 							kind: "implemented",
-							required: outcome.body.required,
+							required: outcome.required,
 							description: Option.map(statedDescription(outcome.body.docs), String),
 							alternatives: Arr.map(outcome.body.alternatives, (each): AlternativeModel => [
 								String(each.mediaType),
 								each.codec,
-								Option.map(Option.fromUndefinedOr(each.schema), (schema) => schema.key),
+								slotKey(each.schema),
 								Arr.map(each.rows, String)
 							])
 						}
@@ -909,17 +910,17 @@ export const discriminatorActual = (sketch: DiscriminatorSketch) =>
 			outcome._tag === "Implemented"
 				? Option.flatMap(
 						Arr.head(hintDiscriminators(resolution, outcome.body, findings).alternatives),
-						(found) => Option.fromUndefinedOr(found.discriminator)
+						hintOf
 					)
 				: Option.none()
 		const model: DiscriminatorModel = {
 			codes: Arr.map(findings, (each) => each.code),
 			hint: Option.map(hint, (found) => ({
-				keyword: found.keyword,
+				keyword: compositionKeyword(found),
 				propertyName: found.propertyName,
 				branches: Arr.map(
 					found.branches,
-					(each) => [Option.fromUndefinedOr(each.component), each.index, each.labels] as const
+					(each) => [branchComponent(each), each.index, each.labels] as const
 				)
 			}))
 		}
