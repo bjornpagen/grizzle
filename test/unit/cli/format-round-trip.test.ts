@@ -188,14 +188,14 @@ export const aGeneratedSnapshotReadsBackAsItWasWrittenAndASecondGenerateOverItDr
 				{
 					file: "packages/engine/src/ir/format-codec.ts",
 					original:
-						'\t[decimalTag]: (payload) => parsed(DecimalText.parse(payload), "an exact decimal"),\n',
+						'\t[decimalTag]: (payload) => parsed(payload, (t) => DecimalText.parse(t), "an exact decimal"),\n',
 					replacement: "",
 					why: "A decimal's tag has no reviver, so snapshot.json holding a law's numeric literal is refused as no snapshot the generator wrote, and every generate after the first refuses (metis, m.eq(m.multiplier, Numeric.of(\"1.5\")))."
 				},
 				{
 					file: "packages/engine/src/ir/format-codec.ts",
 					original:
-						'\t[moneyTag]: (payload) => parsed(MoneyText.parse(payload), "a money amount"),\n',
+						'\t[moneyTag]: (payload) => parsed(payload, (t) => MoneyText.parse(t), "a money amount"),\n',
 					replacement: "",
 					why: "A money amount's tag has no reviver, so a snapshot holding a money literal reads as no snapshot."
 				}

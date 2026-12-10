@@ -19,11 +19,17 @@ import { trusted } from "#compiler/core/trusted.ts"
 import { MoneyText, moneyTag, VectorText, vectorTag } from "#compiler/ir/carriers.ts"
 import { DecimalText, decimalTag } from "#compiler/ir/decimal.ts"
 
-/** A payload its carrier parsed, or the refusal of a text no encoding of `what` wrote. */
-const parsed = <A>(value: A | undefined, what: string): Result.Result<A, CompileError> =>
-	value === undefined
+/** A payload its carrier's `parse` reads, or the refusal of a text no encoding of `what` wrote. */
+const parsed = <A>(
+	payload: string,
+	parse: (payload: string) => A | undefined,
+	what: string
+): Result.Result<A, CompileError> => {
+	const value = parse(payload)
+	return value === undefined
 		? Result.err(malformedArtifact("canonical", [], `the canonical text of ${what}`))
 		: Result.ok(value)
+}
 
 /**
  * The reviver of every carrier tag the canonical form writes: a decimal's (DecimalText, scalar/values' Numeric), a
@@ -31,9 +37,9 @@ const parsed = <A>(value: A | undefined, what: string): Result.Result<A, Compile
  * carrier of its one text, which encodes as the value it was written from.
  */
 const formatRevivers: Revivers = {
-	[decimalTag]: (payload) => parsed(DecimalText.parse(payload), "an exact decimal"),
-	[moneyTag]: (payload) => parsed(MoneyText.parse(payload), "a money amount"),
-	[vectorTag]: (payload) => parsed(VectorText.parse(payload), "a vector")
+	[decimalTag]: (payload) => parsed(payload, (t) => DecimalText.parse(t), "an exact decimal"),
+	[moneyTag]: (payload) => parsed(payload, (t) => MoneyText.parse(t), "a money amount"),
+	[vectorTag]: (payload) => parsed(payload, (t) => VectorText.parse(t), "a vector")
 }
 
 /** A written file's text read back: its JSON parsed, every canonical tag revived. */
