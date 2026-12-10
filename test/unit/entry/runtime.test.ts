@@ -22,6 +22,8 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { rulesOf, zoneOf, zonesOf } from "#test/unit/entry/dsl.fixtures.ts"
 import {
+	decodeOnlyZoneGen,
+	decodeSites,
 	probedRuntimeProgram,
 	runtimeProgramGen,
 	runtimeZoneGen,
@@ -146,6 +148,51 @@ export const eachRuntimeZoneAllowsByValueOnlyRuntimeZones = property.exhaust(
 				replacement:
 					'"laws",\n\t\t\t\t\t"reader",\n\t\t\t\t\t"runtime",\n\t\t\t\t\t"scalar",\n\t\t\t\t\t"values"\n\t\t\t\t],\n\t\t\t\t"allowTypeOnly": ["types", "write"]',
 				why: "decode allows the law model by value again, as it did: the decode sites the runtime loads may import laws/ in one step."
+			}
+		]
+	}
+)
+
+/**
+ * The reader and the shell's decode facade are the decode sites' alone: no rule but a decode site's allows either by
+ * value, so a module of any other zone that reaches scalarReader, a delivery or sameBytes, directly or through a facade
+ * that re-exports it, is a boundary violation fallow refuses.
+ */
+export const onlyTheDecodeSitesImportTheReaderOrTheShellsDecodeFacadeByValue = property.exhaust(
+	finite(decodeOnlyZoneGen),
+	{
+		box: "the reader and the shell's decode facade (decodeOnlyZones)",
+		needs: { checkout: Checkout.dir },
+		situations: [],
+		check: (resources) => (zone) =>
+			Effect.gen(function* () {
+				const checkout = yield* resources.checkout
+				const rules = yield* rulesOf(checkout)
+				assert.deepEqual(
+					Arr.map(
+						Arr.filter(
+							rules,
+							(r) => Arr.contains(r.allow, zone) && !Arr.contains(decodeSites, r.from)
+						),
+						(r) => r.from
+					),
+					[],
+					`a zone outside the decode sites allows ${zone} by value`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "plan/decode.ts's doc: the shell's readers alone reach a reader (runtime.fixtures.ts decodeSites)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: ".fallowrc.json",
+				original:
+					'"live-wire",\n\t\t\t\t\t"runtime",\n\t\t\t\t\t"scalar",\n\t\t\t\t\t"served",\n\t\t\t\t\t"values"\n\t\t\t\t]\n\t\t\t},\n\t\t\t{\n\t\t\t\t// The OpenAPI facade',
+				replacement:
+					'"live-wire",\n\t\t\t\t\t"reader",\n\t\t\t\t\t"runtime",\n\t\t\t\t\t"scalar",\n\t\t\t\t\t"served",\n\t\t\t\t\t"values"\n\t\t\t\t]\n\t\t\t},\n\t\t\t{\n\t\t\t\t// The OpenAPI facade',
+				why: "The runtime facade allows the reader by value again, as it did: plan/runtime.ts may re-export scalarReader, and every runtime module may reach it through it."
 			}
 		]
 	}

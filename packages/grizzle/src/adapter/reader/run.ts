@@ -35,6 +35,7 @@ import type {
 	ParamId,
 	Row
 } from "#compiler/plan/common.ts"
+import { scalarReader } from "#compiler/plan/decode.ts"
 import type {
 	CarrierHost,
 	GroupMerge,
@@ -53,8 +54,7 @@ import {
 	defined,
 	mergeHeadingGroups,
 	mergeOrder,
-	rowCell,
-	scalarReader
+	rowCell
 } from "#compiler/plan/runtime.ts"
 import type { ServedRiddenSource, ServedSource } from "#compiler/plan/serve.ts"
 

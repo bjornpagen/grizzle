@@ -95,12 +95,17 @@
 				"patterns": ["packages/engine/src/codec/read.ts"]
 			},
 			{
-				// The engine's decode sites: a family's read, a write's returned rows and a refusal's witness, and the shell's
-				// decode facade. Nothing else reaches the reader.
+				// The shell's decode facade (plan/decode.ts): the reader, each statement's delivery and the bytes equality a
+				// reader's digest defers to, which the shell's decode sites (adapter-decode) alone import by value.
+				"name": "plan-decode",
+				"patterns": ["packages/engine/src/plan/decode.ts"]
+			},
+			{
+				// The engine's decode sites: a family's read, a write's returned rows and a refusal's witness. Nothing else
+				// of the engine reaches the reader.
 				"name": "decode",
 				"patterns": [
 					"packages/engine/src/codec/row.ts",
-					"packages/engine/src/plan/decode.ts",
 					"packages/engine/src/write/family/decode.ts",
 					"packages/engine/src/runtime/write/outcome.ts"
 				]
@@ -865,6 +870,10 @@
 					"values"
 				],
 				"allowTypeOnly": ["types", "write"]
+			},
+			{
+				"from": "plan-decode",
+				"allow": ["codec", "dsl-scalar", "reader", "values"]
 			},
 			{
 				"from": "committed-install",
@@ -2042,13 +2051,13 @@
 					"browser-core",
 					"codec",
 					"core",
-					"decode",
 					"dsl-core",
 					"dsl-ir",
 					"dsl-runtime",
 					"dsl-scalar",
 					"grizzle-text",
 					"ir",
+					"plan-decode",
 					"plan-runtime",
 					"reader",
 					"runtime",
@@ -2152,7 +2161,6 @@
 					"live-model",
 					"live-served",
 					"live-wire",
-					"reader",
 					"runtime",
 					"scalar",
 					"served",
@@ -2255,7 +2263,6 @@
 					"committed-program",
 					"core",
 					"credential",
-					"decode",
 					"dsl-adapter",
 					"dsl-core",
 					"dsl-ir",
@@ -2308,7 +2315,6 @@
 					"committed-program",
 					"core",
 					"credential",
-					"decode",
 					"deploy",
 					"dsl-adapter",
 					"dsl-core",

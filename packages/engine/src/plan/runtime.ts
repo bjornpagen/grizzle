@@ -7,9 +7,7 @@
 export { wellFormed } from "#compiler/core/text.ts"
 export { clockInstantName } from "#compiler/ir/clock.ts"
 export { statedInstant } from "#compiler/core/clock.ts"
-export { assembled, cellKindOf, deliveryOf } from "#compiler/codec/delivery.ts"
 export { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
-export { scalarReader } from "#compiler/codec/read.ts"
 export {
 	columnLiteral,
 	normalArray,
@@ -157,7 +155,6 @@ export {
 	statementRelations
 } from "#compiler/runtime/write/witness.ts"
 export { ServedPatterns } from "#compiler/scalar/regex/matcher.ts"
-export { sameBytes } from "#compiler/scalar/values/bytes.ts"
 export { compareFacts, compareValues } from "#compiler/scalar/values/identity.ts"
 export { servedFile } from "#compiler/served/json.ts"
 export { carried } from "#compiler/served/read.ts"

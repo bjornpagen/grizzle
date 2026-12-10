@@ -76,7 +76,8 @@ import {
 	type PageTemplate
 } from "#compiler/lower/shapes/page/compile.ts"
 import type { Row as DeliveredRow } from "#compiler/plan/common.ts"
-import { columnPosition, rowCell, scalarReader } from "#compiler/plan/runtime.ts"
+import { scalarReader } from "#compiler/plan/decode.ts"
+import { columnPosition, rowCell } from "#compiler/plan/runtime.ts"
 import { keyColumns, statementOutput } from "#compiler/runtime/lower/tree.ts"
 import { mergeHeadingGroups } from "#compiler/runtime/lower/union.ts"
 import { hasCapability } from "#compiler/scalar/registry.ts"

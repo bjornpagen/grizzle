@@ -7,7 +7,7 @@ import {
 } from "#adapter/reader/execution.ts"
 import { type GroupOrder, groupOrder } from "#adapter/reader/run.ts"
 import type { Carrier, Cell, Codebook, Layout, CallerParamDecl } from "#compiler/plan/common.ts"
-import type { ScalarReader } from "#compiler/plan/decode.ts"
+import { scalarReader, type ScalarReader } from "#compiler/plan/decode.ts"
 import type {
 	CarrierHost,
 	Heading,
@@ -24,8 +24,7 @@ import {
 	compareFacts,
 	defined,
 	rowCell,
-	scalarCodec,
-	scalarReader
+	scalarCodec
 } from "#compiler/plan/runtime.ts"
 import type { ServedPage, ServedPageProgram, ServedPageRequest } from "#compiler/plan/serve.ts"
 

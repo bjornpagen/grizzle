@@ -16,7 +16,14 @@ import type {
 	Param,
 	Row
 } from "#compiler/plan/common.ts"
-import type { Delivery } from "#compiler/plan/decode.ts"
+import {
+	assembled,
+	cellKindOf,
+	type Delivery,
+	deliveryOf,
+	sameBytes,
+	scalarReader
+} from "#compiler/plan/decode.ts"
 import type {
 	DeclaredParamSlot,
 	FusedTexts,
@@ -25,12 +32,9 @@ import type {
 	TaggedPart
 } from "#compiler/plan/read.ts"
 import {
-	assembled,
 	carried,
-	cellKindOf,
 	columnPosition,
 	defect,
-	deliveryOf,
 	partIndex,
 	fusedTexts,
 	keyColumns,
@@ -40,8 +44,6 @@ import {
 	TextsMap,
 	textsId,
 	rowText,
-	sameBytes,
-	scalarReader,
 	statementOutput
 } from "#compiler/plan/runtime.ts"
 import type {
