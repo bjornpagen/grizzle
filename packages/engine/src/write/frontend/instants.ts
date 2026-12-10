@@ -209,30 +209,38 @@ export const stampsOf = (
 }
 
 /**
- * Refuses a stratum realized one statement after another, `actions` its actions with their statements' count, that
- * stamps one clock in more than one statement: by two actions, or by an action of several statements. Each statement
- * would read the clock's head anew, the stamp of an earlier one among it, so its rows would not share their child's
- * instant. A stratum one statement realizes stamps every clock once (write/schedule/plan.ts realizationOf).
+ * One statement of a stratum that stamps: an insert statement of `relation`, with the `stamps` it writes, its action's
+ * (write/schedule/plan.ts WriteOpStep `insert`). Every other statement of an action stamps nothing: a precheck or a
+ * put's admission reads the action's rows before its insert, and a put or a delete states every instant (`stampsOf`).
  */
-export const refuseStampedStatements = (
-	actions: ReadonlyArray<{
-		readonly relation: RelationInfo
-		readonly stamps: ReadonlyArray<Stamped>
-		readonly statements: number
-		readonly loc: SourceLoc
-	}>
-): void => {
-	const stamping = new Map<string, number>()
-	for (const a of actions) {
-		const heads = headStamped(a.stamps)
-		const clocks = new Set(heads.map(clockText))
-		for (const clock of clocks) {
-			const statements = (stamping.get(clock) ?? 0) + a.statements
-			const first = heads.find((s) => clockText(s) === clock)
-			if (statements > 1 && first !== undefined) {
+export interface StampingInsert {
+	readonly relation: RelationInfo
+	readonly stamps: ReadonlyArray<Stamped>
+	readonly loc: SourceLoc
+}
+
+/**
+ * Refuses a stratum realized one statement after another, `inserts` its insert statements, that stamps one clock in
+ * more than one statement. Each statement would read the clock's head anew, the stamp of an earlier one among it, so
+ * its rows would not share their child's instant. A stratum one statement realizes stamps every clock once
+ * (write/schedule/plan.ts realizationOf).
+ */
+export const refuseStampedStatements = (inserts: ReadonlyArray<StampingInsert>): void => {
+	const stamped = new Set<string>()
+	for (const a of inserts) {
+		/** Each clock the statement stamps, at its first head. */
+		const clocks = new Map(
+			headStamped(a.stamps)
+				.toReversed()
+				.map((s) => [clockText(s), s] as const)
+		)
+		for (const [clock, first] of clocks) {
+			if (stamped.has(clock)) {
 				return refusedApart(a.loc, a.relation.name, first, "statements")
 			}
-			stamping.set(clock, statements)
+		}
+		for (const clock of clocks.keys()) {
+			stamped.add(clock)
 		}
 	}
 }

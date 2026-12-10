@@ -1855,12 +1855,19 @@ export const planWrite = (
 		const familyStep = familyStepsOf(s, checks, supply, sources)
 		if (realization.kind === "sequential") {
 			refuseStampedStatements(
-				drafted.map((d) => ({
-					relation: d.action.info.relation,
-					stamps: d.action.info.stamps,
-					statements: d.steps.length,
-					loc: childLoc(SourceLoc("ChangeSet", []), "writes", d.action.info.relation.name)
-				}))
+				drafted.flatMap((d) =>
+					d.steps.flatMap((step) =>
+						step.op === "insert"
+							? [
+									{
+										relation: d.action.info.relation,
+										stamps: step.stamps,
+										loc: childLoc(SourceLoc("ChangeSet", []), "writes", d.action.info.relation.name)
+									}
+								]
+							: []
+					)
+				)
 			)
 		}
 		switch (realization.kind) {
