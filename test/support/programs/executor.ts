@@ -12,4 +12,10 @@ export type { RoleContext } from "#adapter/served/role.ts"
 export { type InstalledParams, noServedTypes } from "#compiler/physical/ddl/domains.ts"
 export type { PlanBasis } from "#compiler/physical/install/plan.ts"
 export { compileParsed, servableEntry } from "#compiler/plan/change.ts"
-export { baseArtifacts, type ParamSource, unserved } from "#compiler/plan/common.ts"
+export {
+	baseArtifacts,
+	type NamedRole,
+	type ParamSource,
+	roleArtifacts,
+	unserved
+} from "#compiler/plan/common.ts"

@@ -16,11 +16,13 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * baseArtifacts (a planned source, a recorded one, `unserved` written out, the `unserved` constant, and a source of any
  * kind), by every door a compiled program passes on its way to a run (a role's artifacts, a login's, a bench
  * gate's compiled query's, and runWrite over runtimeEntry over servableEntry over compileParsed over the artifacts, as a
- * role's compile of a ChangeSet passes it, adapter/served/forms.ts writeEntry); and an entry's parts
- * passed to runWrite, unminted and minted by loadedEntry.
+ * role's compile of a ChangeSet passes it, adapter/served/forms.ts writeEntry), each door handed the artifacts it holds
+ * over the source: a role's door (RoleContext, a login's ServableRole) the role's, read through its views
+ * (program/schema.ts roleArtifacts), the others reality's; reality's artifacts handed to each door that holds a role's;
+ * and an entry's parts passed to runWrite, unminted and minted by loadedEntry.
  *
- * The oracle: a probe compiles exactly when its source is one an installation stands behind, and an entry exactly when
- * a door minted it. Each refused probe stands under a `refused` directive: the domain is that it does not compile,
+ * The oracle: a probe compiles exactly when its source is one an installation stands behind, reality's artifacts never
+ * stand in for a role's, and an entry compiles exactly when a door minted it. Each refused probe stands under a `refused` directive: the domain is that it does not compile,
  * whichever diagnostic the checker elaborates it to.
  */
 
@@ -43,36 +45,54 @@ const sources: Arr.NonEmptyReadonlyArray<Source> = [
 	{ name: "a source of any kind", text: "anySource", installed: false }
 ]
 
-/** A door a compiled program passes on its way to a run: the probe that hands it the artifacts over `source`. */
+/** Reality's artifacts over `source` (program/schema.ts RealityArtifacts). */
+const realityOver = (source: string): string => `value(baseArtifacts(basis, ${source}))`
+
+/** A role's artifacts over `source`, reality's read through the role's views (program/schema.ts roleArtifacts). */
+const roleOver = (source: string): string => `value(roleArtifacts(named, ${realityOver(source)}))`
+
+/**
+ * A door a compiled program passes on its way to a run: the probe that hands it `artifacts`, and the artifacts it
+ * takes over a source, a role's where it holds a role's (RoleContext, ServableRole), else reality's.
+ */
 interface Door {
 	readonly name: string
-	readonly probe: (source: string, index: number) => string
+	readonly over: (source: string) => string
+	readonly probe: (artifacts: string, index: number) => string
 }
 
-const artifactsOver = (source: string): string => `value(baseArtifacts(basis, ${source}))`
+const roleDoor: Door = {
+	name: "a role's artifacts",
+	over: roleOver,
+	probe: (artifacts, i) =>
+		`export const role${i}: RoleContext = { ...role, artifacts: ${artifacts} }`
+}
 
-const doors: Arr.NonEmptyReadonlyArray<Door> = [
-	{
-		name: "a role's artifacts",
-		probe: (source, i) =>
-			`export const role${i}: RoleContext = { ...role, artifacts: ${artifactsOver(source)} }`
-	},
-	{
-		name: "a bench gate's compiled query",
-		probe: (source, i) =>
-			`export const bench${i}: Compiled = { ...benchCompiled, artifacts: ${artifactsOver(source)} }`
-	},
-	{
-		name: "a login's artifacts",
-		probe: (source, i) =>
-			`export const login${i} = plannedLoginRoles(loginArgs[0], new Map([["role", { ...loginRole, artifacts: ${artifactsOver(source)} }]]), loginArgs[2], loginArgs[3])`
-	},
-	{
-		name: "runWrite over runtimeEntry",
-		probe: (source, i) =>
-			`export const run${i} = runWrite(runArgs[0], runArgs[1], success(runtimeEntry(servableEntry(value(compileParsed(${artifactsOver(source)}, ...parsedRest))), ...entryRest)), runArgs[3], runArgs[4])`
-	}
-]
+const benchDoor: Door = {
+	name: "a bench gate's compiled query",
+	over: realityOver,
+	probe: (artifacts, i) =>
+		`export const bench${i}: Compiled = { ...benchCompiled, artifacts: ${artifacts} }`
+}
+
+const loginDoor: Door = {
+	name: "a login's artifacts",
+	over: roleOver,
+	probe: (artifacts, i) =>
+		`export const login${i} = plannedLoginRoles(loginArgs[0], new Map([["role", { ...loginRole, artifacts: ${artifacts} }]]), loginArgs[2], loginArgs[3])`
+}
+
+const runDoor: Door = {
+	name: "runWrite over runtimeEntry",
+	over: realityOver,
+	probe: (artifacts, i) =>
+		`export const run${i} = runWrite(runArgs[0], runArgs[1], success(runtimeEntry(servableEntry(value(compileParsed(${artifacts}, ...parsedRest))), ...entryRest)), runArgs[3], runArgs[4])`
+}
+
+const doors: Arr.NonEmptyReadonlyArray<Door> = [roleDoor, benchDoor, loginDoor, runDoor]
+
+/** The doors that hold a role's artifacts, which reality's never stand in for. */
+const roleDoors: Arr.NonEmptyReadonlyArray<Door> = [roleDoor, loginDoor]
 
 /** One probe of the box: a source through a door. */
 interface Probe {
@@ -90,17 +110,22 @@ const probeBlock = (p: Probe, index: number): ReadonlyArray<string> => [
 	...(p.source.installed
 		? []
 		: [`// @ts-expect-error -- refused: ${p.source.name} reaches ${p.door.name}`]),
-	p.door.probe(p.source.text, index)
+	p.door.probe(p.door.over(p.source.text), index)
 ]
 
-/** A cell of the box: a probe, or an entry's parts reaching runWrite, minted by a served file's load or by no door. */
+/**
+ * A cell of the box: a probe; reality's artifacts over a planned source handed to a door that holds a role's; or an
+ * entry's parts reaching runWrite, minted by a served file's load or by no door.
+ */
 type BoundaryCell =
 	| Readonly<{ kind: "probe"; probe: Probe }>
+	| Readonly<{ kind: "reality"; door: Door }>
 	| Readonly<{ kind: "entry"; minted: boolean }>
 
 /** The cells of boundaryBox, minted as a dictionary in its door (test/types/executor/boundary.dictionary.ts). */
 export const boundaryBoxItems: Arr.NonEmptyReadonlyArray<BoundaryCell> = [
 	...Arr.map(probes, (probe): BoundaryCell => ({ kind: "probe", probe })),
+	...Arr.map(roleDoors, (door): BoundaryCell => ({ kind: "reality", door })),
 	{ kind: "entry", minted: false },
 	{ kind: "entry", minted: true }
 ]
@@ -110,6 +135,12 @@ const cellLines = (cell: BoundaryCell, index: number): ReadonlyArray<string> => 
 	switch (cell.kind) {
 		case "probe":
 			return probeBlock(cell.probe, index)
+		case "reality":
+			return [
+				`// reality's artifacts over a planned source, through ${cell.door.name}`,
+				`// @ts-expect-error -- refused: reality's artifacts stand in for a role's at ${cell.door.name}`,
+				cell.door.probe(realityOver(sources[0].text), index)
+			]
 		case "entry":
 			return cell.minted
 				? [
@@ -130,6 +161,7 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/executo
 /** What every probe hands its door, the batch's own. */
 const boundaryHeader: ReadonlyArray<string> = [
 	"export declare const basis: PlanBasis",
+	"export declare const named: NamedRole",
 	"export declare const recordedParams: InstalledParams",
 	"export declare const anySource: ParamSource",
 	"export declare const role: RoleContext",

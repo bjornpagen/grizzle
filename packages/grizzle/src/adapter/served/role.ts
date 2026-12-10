@@ -5,8 +5,9 @@ import type {
 	ClockSource,
 	CompileError,
 	Engine,
-	InstalledArtifacts,
+	InstalledSource,
 	ParsedRole,
+	RoleArtifacts,
 	RoleDesc
 } from "#compiler/plan/common.ts"
 import type {
@@ -30,11 +31,11 @@ export interface RoleContext {
 	readonly declared: string
 	/** The role's Description. */
 	readonly role: RoleDesc
-	/** The role's artifacts, its base's read through its views: the installation's codes and names every decoder of the
-	 * role reads, and what every program of the layer's workloads compiles against. An installation stands behind them
-	 * (InstalledArtifacts): every program compiled through the role is one that runs, so none casts a parameter to a type
-	 * its installation lacks. */
-	readonly artifacts: InstalledArtifacts
+	/** The role's artifacts, its base's read through its views (engine program/schema.ts roleArtifacts), never reality's:
+	 * the installation's codes and names every decoder of the role reads, and what every program of the layer's workloads
+	 * compiles against. An installation stands behind them (InstalledSource): every program compiled through the role is
+	 * one that runs, so none casts a parameter to a type its installation lacks. */
+	readonly artifacts: RoleArtifacts<InstalledSource>
 	/**
 	 * How a query is compiled for one request: against the role and its artifacts (program/template.ts templateFor), with
 	 * those artifacts. Every read, page and explain a Db runs that no one
@@ -86,8 +87,8 @@ export interface RoleBorrows {
 	readonly names: ExtractNames
 }
 
-/** A query's template compiled for one request, with the artifacts it was compiled against, which its page reads. */
+/** A query's template compiled for one request, with the role's artifacts it was compiled against, which its page reads. */
 export interface ProgramTemplate {
 	readonly compiled: CompiledTemplate
-	readonly artifacts: InstalledArtifacts
+	readonly artifacts: RoleArtifacts<InstalledSource>
 }
