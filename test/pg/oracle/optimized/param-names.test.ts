@@ -62,8 +62,8 @@ export const paramNames = differentialProperty(namedSpace, Function.identity, {
 	kills: [
 		{
 			file: "packages/engine/src/lower/conservative/expr/share.ts",
-			original: "\t\t\t\t\t(!this.#raisesAsPlanned(split) || this.#raisesAsPlanned(unsplit))\n",
-			replacement: "\t\t\t\t\ttrue\n",
+			original: "\t\t\t\tif (!this.#raisesAsPlanned(split) || this.#raisesAsPlanned(unsplit)) {\n",
+			replacement: "\t\t\t\tif (true) {\n",
 			why: "The sharing rewrite takes a split that makes an operation over constants that raises (lower/conservative/expr/share.ts #raisesAsPlanned), as before e0596ebe6: the planner folds (0::numeric) % (0::numeric) in a CASE arm no row reaches, and the conservative statement raises 22012."
 		},
 		{

@@ -1,4 +1,4 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { canonicalEquals, canonicalTextOf } from "#compiler/core/canonical.ts"
 import { ExprId } from "#compiler/core/ids.ts"
 import {
@@ -42,7 +42,13 @@ import { plainType } from "#compiler/scalar/native.ts"
  *   of equalities of `s` to a literal, which lowerScalar prints as one simple CASE over `s` (equalityChain), or, for a
  *   boolean, the conditional on `s` itself. A test of `s = v` holds at every value of v's class under `=`, so the chain
  *   has one arm per class, and a split is taken only where every value of a class gives one arm: a float's -0 and 0,
- *   which `=` holds equal, give two where `e` tells them apart, `greatest(s, s)` among them, and no split takes them;
+ *   which `=` holds equal, give two where `e` tells them apart, `greatest(s, s)` among them, and no split takes them.
+ *   A split is measured with its arms as substituted and folded, before any of them is rewritten, and only the split
+ *   taken has its arms rewritten (#rewrite): the rewrite explores no arm of a split it refuses, the arms it rewrites
+ *   print no more text than the split they stand in, and its work is polynomial in the term, each subterm measured
+ *   split at each value of each candidate once, where rewriting every candidate's
+ *   arms to measure it explored every combination of the values of nested candidates (pantry's Node.state: 25 values
+ *   of one closed read by 333 of the read under it, 3 million substitutions and the heap's 4 GB);
  * - arm factoring: `cond(c, C[a], C[b])` is `C[cond(c, a, b)]` where the two arms differ at one pair of subterms
  *   (anti-unification), and where one arm is the other with a subterm of known values at one of its values, as
  *   `lexical` is `sw(preserve)` of `sw(x) = CASE x WHEN collapse THEN … WHEN replace THEN … ELSE lexical END`.
@@ -822,21 +828,19 @@ class Sharing {
 	}
 
 	/**
-	 * `e` split on `s` (the module's first rewrite), `s` itself rewritten where it is evaluated, each arm rewritten where
-	 * its value holds; undefined where `s`'s values are unknown, its carrier has no equality, or two of its values that
-	 * `=` holds equal give two arms.
+	 * `e` split on `s` (the module's first rewrite), `s` and each arm as `made` makes it where its facts hold, `s` where it is
+	 * evaluated and each arm where its value holds: as it is, the split measured, or rewritten, the split taken (#rewrite);
+	 * undefined where `s`'s values are unknown, its carrier has no equality, or two of its values that `=` holds equal give
+	 * two arms.
 	 */
-	#split(e: ScalarExpr, s: ScalarExpr, facts: Facts): ScalarExpr | undefined {
-		const subject = this.#rewrite(s, facts)
+	#split(e: ScalarExpr, s: ScalarExpr, facts: Facts, made: Made): ScalarExpr | undefined {
+		const subject = made(s, facts)
 		if (isBoolean(s)) {
-			const holds = this.#rewrite(
+			const holds = made(
 				this.#substituted(e, new Map([[s, this.#truth(true, s)]])),
 				this.#withTruths(facts, s)
 			)
-			const fails = this.#rewrite(
-				this.#substituted(e, new Map([[s, this.#truth(false, s)]])),
-				facts
-			)
+			const fails = made(this.#substituted(e, new Map([[s, this.#truth(false, s)]])), facts)
 			return this.#cond(subject, holds, fails, e, facts)
 		}
 		const values = this.#valuesOf(s)
@@ -850,7 +854,7 @@ class Sharing {
 		>()
 		for (const v of values) {
 			const literal = this.#literal(v, s)
-			const arm = this.#rewrite(this.#substituted(e, new Map([[s, literal]])), facts)
+			const arm = made(this.#substituted(e, new Map([[s, literal]])), facts)
 			const key = nativeEqualityKey(v)
 			const held = classes.get(key)
 			if (held === undefined) {
@@ -1146,9 +1150,10 @@ class Sharing {
 
 	/**
 	 * `e` rewritten where `facts` hold: split on its first subterm a split may take (#split), by the most occurrences,
-	 * then the largest, then the first met, whose split does not make the text longer than `e`'s with its arguments
-	 * rewritten and holds no subterm PostgreSQL raises at as it plans where that does not (#raisesAsPlanned); and that
-	 * otherwise. A subterm that is the subject of a chain `e` already is never split again.
+	 * then the largest, then the first met, whose split, its arms as they are, does not make the text longer than `e`'s
+	 * with its arguments rewritten, and whose split with its arms rewritten holds no subterm PostgreSQL raises at as it
+	 * plans where that does not (#raisesAsPlanned); and that otherwise. A subterm that is the subject of a chain `e`
+	 * already is never split again.
 	 */
 	#rewrite(e: ScalarExpr, facts: Facts): ScalarExpr {
 		const memo = this.#rewritten.getOrInsertComputed(facts, () => new Map())
@@ -1180,12 +1185,15 @@ class Sharing {
 		let chosen = unsplit
 		if (limit !== undefined) {
 			for (const { s } of candidates) {
-				const split = this.#split(e, s, facts)
-				if (
-					split !== undefined &&
-					fits(this.#scope.size(split), limit) &&
-					(!this.#raisesAsPlanned(split) || this.#raisesAsPlanned(unsplit))
-				) {
+				const measured = this.#split(e, s, facts, asItIs)
+				if (measured === undefined || !fits(this.#scope.size(measured), limit)) {
+					continue
+				}
+				const split = defined(
+					this.#split(e, s, facts, (x, at) => this.#rewrite(x, at)),
+					"a split whose arms as they are give one arm per class gives one rewritten"
+				)
+				if (!this.#raisesAsPlanned(split) || this.#raisesAsPlanned(unsplit)) {
 					chosen = split
 					break
 				}
@@ -1195,6 +1203,12 @@ class Sharing {
 		return chosen
 	}
 }
+
+/** What a split makes of each of its parts where `facts` hold: the part as it is, or rewritten (Sharing #split). */
+type Made = (part: ScalarExpr, facts: Facts) => ScalarExpr
+
+/** Each part of a split as it is: the split its text is measured as. */
+const asItIs: Made = (part) => part
 
 /** Whether a rewrite's text, of `size` where the site prints it, is no longer than the `limit` it replaces. */
 const fits = (size: number | undefined, limit: number): boolean =>

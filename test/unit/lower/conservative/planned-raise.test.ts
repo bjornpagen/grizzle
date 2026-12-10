@@ -164,8 +164,9 @@ export const theSharingRewriteMakesNoOperationOverConstantsThatRaisesAsPostgreSQ
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/expr/share.ts",
-				original: "\t\t\t\t\t(!this.#raisesAsPlanned(split) || this.#raisesAsPlanned(unsplit))\n",
-				replacement: "\t\t\t\t\ttrue\n",
+				original:
+					"\t\t\t\tif (!this.#raisesAsPlanned(split) || this.#raisesAsPlanned(unsplit)) {\n",
+				replacement: "\t\t\t\tif (true) {\n",
 				why: "A split is taken whatever constant it makes, as it was: the remainder alone over a zero ELSE constant is split into `CASE WHEN p THEN x % x ELSE 0 % 0 END`, an operation over constants that raises, and the search fails."
 			}
 		]
