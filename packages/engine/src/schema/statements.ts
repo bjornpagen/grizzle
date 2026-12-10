@@ -2,6 +2,7 @@ import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text
 import { orThrow } from "#compiler/core/canonical.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
+import { type MonoidName, monoidNames } from "#compiler/core/writings.ts"
 import {
 	isDrawnType,
 	builtNode,
@@ -11,8 +12,6 @@ import {
 	everyFact,
 	type ExprDesc,
 	type FieldDesc,
-	type MonoidName,
-	monoidNames,
 	type SideDesc,
 	type SlotsDesc,
 	sideOver,

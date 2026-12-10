@@ -9,7 +9,7 @@ import { memberCalls, type OnceCalls, type WrittenOutcome } from "#adapter/db/ha
 import type { OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import type { LoadedMember } from "#adapter/served/load.ts"
-import type { MonoidName } from "#compiler/ir/desc.ts"
+import type { MonoidName } from "#compiler/core/writings.ts"
 import type { Law } from "#compiler/public/changeset.ts"
 import type { AnyLogin, AnyLoginRole } from "#compiler/public/schema.ts"
 import type { AnyRelation } from "#compiler/types/schema/relation.ts"

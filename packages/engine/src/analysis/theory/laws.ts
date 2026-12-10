@@ -80,6 +80,7 @@ import type { Identifier } from "#compiler/core/ids.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
+import type { MonoidName } from "#compiler/core/writings.ts"
 import {
 	connectiveExpr,
 	type ExprDesc,
@@ -90,7 +91,6 @@ import {
 	fieldTermsOf,
 	type InferredExpr,
 	type InferredQuery,
-	type MonoidName,
 	type QueryDesc,
 	type SelectionDesc,
 	seriesPair,

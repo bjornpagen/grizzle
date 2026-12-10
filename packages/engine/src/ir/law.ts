@@ -21,6 +21,7 @@ import {
 	type NonEmptyCanonicalSet,
 	nonEmptyNameSet
 } from "#compiler/core/set.ts"
+import type { WritingKind } from "#compiler/core/writings.ts"
 import type { CellSide } from "#compiler/ir/cells.ts"
 import {
 	descIdentity,
@@ -95,14 +96,14 @@ export interface LawField extends HeadingColumn {
  * generated-field rule holds it to, so no later pass looks a read's name up again.
  */
 export type FieldWriting =
-	| { readonly kind: "caller" | "drawn" | "instant" }
+	| { readonly kind: Extract<WritingKind, "caller" | "drawn" | "instant"> }
 	| GenerationWriting
-	| { readonly kind: "place"; readonly order: PlaceOrderDesc }
-	| { readonly kind: "accumulated"; readonly start: TypedLiteral }
+	| { readonly kind: Extract<WritingKind, "place">; readonly order: PlaceOrderDesc }
+	| { readonly kind: Extract<WritingKind, "accumulated">; readonly start: TypedLiteral }
 
 /** A generated or key-generated field's writing (FieldWriting): its generation and the fields it reads. */
 export interface GenerationWriting {
-	readonly kind: "generated" | "keyGenerated"
+	readonly kind: Extract<WritingKind, "generated" | "keyGenerated">
 	readonly desc: ExprDesc
 	readonly expr: ScalarExpr
 	readonly reads: ReadonlyArray<LawField>

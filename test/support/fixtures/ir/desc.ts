@@ -1,3 +1,7 @@
+import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
+import { Array as Arr, Record as Rec } from "effect"
+import type { CompileError } from "#compiler/core/errors.ts"
 /**
  * Description-boundary vocabulary for the IR fixtures (packages/engine/src/ir/desc.ts).
  *
@@ -7,10 +11,7 @@
  * side's field term is its field's name and a pred term is pred(field), mirrors is its two containments, and a
  * relation used in key position stands for its primary key.
  */
-import type * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
-import { Array as Arr, Record as Rec } from "effect"
-import type { CompileError } from "#compiler/core/errors.ts"
+import type { MonoidName } from "#compiler/core/writings.ts"
 import {
 	type AttachDesc as AttachOf,
 	type BindingsDesc as BindingsOf,
@@ -27,7 +28,6 @@ import {
 	type HeadTermDesc as HeadTermOf,
 	type LiteralDesc,
 	type MatchDesc as MatchOf,
-	type MonoidName,
 	type MemberDesc as MemberOf,
 	type PgScalarName,
 	type QueryDesc as QueryOf,

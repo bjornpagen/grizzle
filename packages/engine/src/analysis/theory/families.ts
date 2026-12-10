@@ -26,9 +26,9 @@ import {
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
+import type { MonoidName } from "#compiler/core/writings.ts"
 import {
 	type ExprDesc,
-	type MonoidName,
 	type SideDesc,
 	type StatementDesc,
 	type TermDesc,

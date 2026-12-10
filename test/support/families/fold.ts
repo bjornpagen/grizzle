@@ -21,7 +21,7 @@
  * accumulator unconstrained at slot 0 is the first-slot pin's drop.
  */
 import { Array as Arr } from "effect"
-import type { MonoidName } from "#compiler/ir/desc.ts"
+import type { MonoidName } from "#compiler/core/writings.ts"
 import type { Moment, Timing } from "#test/support/families/mutate.ts"
 import { type Shape, successorOf } from "#test/support/families/theorem.ts"
 

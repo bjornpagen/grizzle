@@ -5,8 +5,9 @@ import type { RowDecoder } from "#compiler/core/decoder.ts"
 import type { ConstraintName, GeneratedLawId, LawId } from "#compiler/core/ids.ts"
 import type { Built, Delivering, delta, Phantom, phantom } from "#compiler/core/phantom.ts"
 import type { closedChangeRefusals, Refused } from "#compiler/core/refusals.ts"
+import type { MonoidName } from "#compiler/core/writings.ts"
 import type { CalendarDate } from "#compiler/ir/date.ts"
-import type { MonoidName, SideDesc, SlotsDesc } from "#compiler/ir/desc.ts"
+import type { SideDesc, SlotsDesc } from "#compiler/ir/desc.ts"
 
 /** One side of a law as an outcome names it: its statement's side, as its Description states it (ir/desc.ts). */
 export type { SideDesc as LawSide } from "#compiler/ir/desc.ts"

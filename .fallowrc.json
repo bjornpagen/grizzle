@@ -381,7 +381,7 @@
 				// the compiler's. test/unit/entry/dsl.test.ts holds a program over the entry to these zones.
 				"name": "dsl-core",
 				"patterns": [
-					"packages/engine/src/core/{allen,clock,decoder,field-name,fingerprint,function,hex,identity,ids,lazy,page,phantom,set,sha256,stems,wire}.ts"
+					"packages/engine/src/core/{allen,clock,decoder,field-name,fingerprint,function,hex,identity,ids,lazy,page,phantom,set,sha256,stems,wire,writings}.ts"
 				]
 			},
 			{

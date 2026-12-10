@@ -27,7 +27,7 @@ import {
 	type Comparator,
 	mapInput
 } from "#compiler/core/order.ts"
-import type { MonoidName } from "#compiler/ir/desc.ts"
+import type { MonoidName } from "#compiler/core/writings.ts"
 import type { ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
 import {
 	type LawField,

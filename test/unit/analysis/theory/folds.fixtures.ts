@@ -2,7 +2,7 @@
 
 import { array, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Number as Num } from "effect"
-import type { MonoidName } from "#compiler/ir/desc.ts"
+import type { MonoidName } from "#compiler/core/writings.ts"
 import { f, on, onWhere, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import {
 	accumulatedOf,

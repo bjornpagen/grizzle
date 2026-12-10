@@ -6,13 +6,9 @@ import { Array as Arr, Record as Rec } from "effect"
 import { ownSpelling } from "#compiler/analysis/theory/spelling.ts"
 import { identifierOf, identity, type Identity } from "#compiler/core/identity.ts"
 import type { ColumnIdent } from "#compiler/core/ids.ts"
+import { type MonoidName, monoidNames } from "#compiler/core/writings.ts"
 import { fieldWriting } from "#compiler/deploy/snapshot/build.ts"
-import {
-	type FieldDesc,
-	type LiteralDesc,
-	type MonoidName,
-	monoidNames
-} from "#compiler/ir/desc.ts"
+import { type FieldDesc, type LiteralDesc } from "#compiler/ir/desc.ts"
 import type { LawField } from "#compiler/ir/law.ts"
 import { type FillSpelling, fillersOf, ownFill } from "#compiler/laws/model/fillers.ts"
 import { type LawModel, lawColumnStatement } from "#compiler/laws/model/model.ts"

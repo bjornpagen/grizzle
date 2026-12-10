@@ -110,10 +110,10 @@ import type {
 	StatementsWithin
 } from "#compiler/types/schema/schema.ts"
 
+import type { MonoidName } from "#compiler/core/writings.ts"
 import {
 	declaredNaming,
 	derivedRosterNaming,
-	type MonoidName,
 	type RelationNaming,
 	type RosterNaming
 } from "#compiler/ir/desc.ts"

@@ -1,5 +1,5 @@
 import type { Delivering } from "#compiler/core/phantom.ts"
-import type { MonoidName } from "#compiler/ir/desc.ts"
+import type { MonoidName } from "#compiler/core/writings.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 import type { ScalarHelpers } from "#compiler/types/compute/compute.ts"
 import type { Scalar } from "#compiler/types/compute/scalar.ts"

@@ -19,10 +19,10 @@ import type {
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
+import type { MonoidName } from "#compiler/core/writings.ts"
 import {
 	descText,
 	expandSeries,
-	type MonoidName,
 	type RoleDesc,
 	type FieldDecl,
 	type FieldDesc,

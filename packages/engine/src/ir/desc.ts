@@ -40,6 +40,7 @@ import { compareStrings, type Direction, directions } from "#compiler/core/order
 import { deepFreeze, isList, isPlainRecord, isRecord, mapRecord } from "#compiler/core/record.ts"
 import { type CanonicalSet, tupleKeyedSet } from "#compiler/core/set.ts"
 import { isValidText } from "#compiler/core/text.ts"
+import { type MonoidName, monoidNames, type WritingKind } from "#compiler/core/writings.ts"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
 import type { MoneyValue, VectorText } from "#compiler/ir/carriers.ts"
 import type { ClockBinding } from "#compiler/ir/clock.ts"
@@ -1601,10 +1602,6 @@ export const candidateKeyFields = (side: SideDesc): NonEmptyReadonlyArray<string
 	return fields === undefined ? undefined : mapNonEmpty(fields, (t) => t.field)
 }
 
-/** The closed set of monoids a fold combines by: one vocabulary, which the fold's description and the IR read. */
-export const monoidNames = ["count", "sum", "or", "twos", "max", "concat"] as const
-export type MonoidName = (typeof monoidNames)[number]
-
 /** fin(O, n): the slots of O's drawn count n, a family's second argument and never a side. */
 export interface SlotsDesc {
 	readonly owner: string
@@ -1780,20 +1777,20 @@ export type ContainedDesc<L = Located> = Extract<StatementDesc<L>, { readonly ki
  *   adds the place numbers the rows it finds stored (PlaceOrderDesc, ir/instant.ts PlaceHead).
  */
 export type Writing<L = Located> =
-	| { readonly kind: "caller" }
-	| { readonly kind: "instant" }
+	| { readonly kind: Extract<WritingKind, "caller"> }
+	| { readonly kind: Extract<WritingKind, "instant"> }
 	| {
-			readonly kind: "generated"
+			readonly kind: Extract<WritingKind, "generated">
 			/** A row-local expression over the relation's own fields and closed reads, of the field's declared type. */
 			readonly expr: ExprDesc<L>
 	  }
-	| { readonly kind: "drawn" }
+	| { readonly kind: Extract<WritingKind, "drawn"> }
 	| {
-			readonly kind: "accumulated"
+			readonly kind: Extract<WritingKind, "accumulated">
 			/** The field's value at its axis's base: slot 0, the empty family, or a tree's root. */
 			readonly start: LiteralDesc
 	  }
-	| { readonly kind: "place"; readonly order: PlaceOrderDesc }
+	| { readonly kind: Extract<WritingKind, "place">; readonly order: PlaceOrderDesc }
 
 /**
  * How a migration that adds a place to a table holding rows numbers them (ir/instant.ts PlaceOrder), the one thing a

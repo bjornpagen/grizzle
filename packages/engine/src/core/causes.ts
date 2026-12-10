@@ -3,6 +3,7 @@ import type { AllenRelation } from "#compiler/core/allen.ts"
 import type { CompileReason } from "#compiler/core/errors.ts"
 import type { EntryRole } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import type { MonoidName, WritingKind } from "#compiler/core/writings.ts"
 
 /** The list of a recursive definition an arm belongs to. */
 export type RecursionArm = "base" | "rec"
@@ -708,7 +709,7 @@ export type GeneratedRule =
 	| {
 			readonly kind: "keyReadsUnwritten"
 			readonly read: string
-			readonly writing: "drawn" | "accumulated" | "place" | "instant"
+			readonly writing: Extract<WritingKind, "drawn" | "accumulated" | "place" | "instant">
 	  }
 
 /** What each input beyond a row is, in a generated field's refusal. */
@@ -1112,17 +1113,8 @@ export const staleDerivedReadText = (read: {
 	return `${how}${carried}; ${staleCauseText(read.member, read.reader, read.cause)}`
 }
 
-/** A monoid a fold combines by (ir/desc.ts MonoidName), as a fold's refusal names it. */
-type FoldMonoid = "count" | "sum" | "or" | "twos" | "max" | "concat"
-
-/** How a field is written other than accumulated (ir/desc.ts Writing), as a fold's refusal names an accumulator's. */
-export type UnaccumulatedWriting =
-	| "caller"
-	| "instant"
-	| "generated"
-	| "keyGenerated"
-	| "drawn"
-	| "place"
+/** How a field is written other than accumulated (WritingKind), as a fold's refusal names an accumulator's. */
+export type UnaccumulatedWriting = Exclude<WritingKind, "accumulated">
 
 /**
  * A running value a fold's side names (analysis/theory/families.ts RunningValue): a field of `relation` holding the
@@ -1149,17 +1141,17 @@ export type RunningValueName =
  * - `unalike`: a plane whose `before`, `after` and `end` name its running value and its digest unalike.
  */
 export type FoldRule =
-	| { readonly kind: "stepNamed"; readonly monoid: FoldMonoid; readonly value: string }
-	| { readonly kind: "stepUnnamed"; readonly monoid: FoldMonoid }
+	| { readonly kind: "stepNamed"; readonly monoid: MonoidName; readonly value: string }
+	| { readonly kind: "stepUnnamed"; readonly monoid: MonoidName }
 	| {
 			readonly kind: "pairs"
-			readonly monoid: FoldMonoid
+			readonly monoid: MonoidName
 			readonly planes: number
 			readonly pairs: number
 	  }
 	| {
 			readonly kind: "endCarrier"
-			readonly monoid: FoldMonoid
+			readonly monoid: MonoidName
 			readonly end: string
 			readonly type: string
 	  }

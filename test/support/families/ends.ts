@@ -5,7 +5,7 @@
  *
  * The space is grizzle's own rosters, so a monoid or a carrier src adds is a cell here without an edit:
  *
- * - every monoid of the closed set (ir/desc.ts monoidNames), each over every plane its admission accepts
+ * - every monoid of the closed set (core/writings.ts monoidNames), each over every plane its admission accepts
  *   (ir/monoid.ts admits), from the plane kinds a monoid branches on: the integer types, natural apart from bigint,
  *   numeric(8, 2), money, a closed id, text, and a set over a roster of every width from one code to nine, so widths
  *   that fill a whole byte and widths that pad the last one;
@@ -27,7 +27,7 @@ import { constant, element, type Gen, int, string, weighted } from "@bjornpagen/
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { int2Min, int4Min, int8Min } from "#compiler/core/integers.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { type MonoidName, monoidNames } from "#compiler/ir/desc.ts"
+import { type MonoidName, monoidNames } from "#compiler/core/writings.ts"
 import { monoidSpecs } from "#compiler/ir/monoid.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { Law } from "#compiler/public/changeset.ts"
