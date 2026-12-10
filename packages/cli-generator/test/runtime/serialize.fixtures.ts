@@ -35,7 +35,7 @@ import {
 import type { HttpBody } from "effect/http"
 import type { UsageError } from "#runtime-src/domain/errors.ts"
 import { JsonNull, JsonNumber, jsonNull } from "#runtime-src/runtime/input.ts"
-import type { Json, Nested, Scalar } from "#runtime-src/runtime/serialize.ts"
+import type { Expansion, Json, Nested, Scalar } from "#runtime-src/runtime/serialize.ts"
 
 /** A model's reading: the value, or a refusal (a value the serializer cannot send and must refuse with a `UsageError`). */
 export type Read<A> = Result.Result<A, "refused">
@@ -64,7 +64,7 @@ export type Expanded = Readonly<{ outcome: Outcome; message: Option.Option<strin
 
 /** An expansion run to its outcome: a `UsageError` a refusal, `undefined` nothing sent. A defect stays a defect. */
 export const expanded = (
-	expansion: Effect.Effect<string | undefined, UsageError>
+	expansion: Effect.Effect<Expansion, UsageError>
 ): Effect.Effect<Expanded> =>
 	Effect.match(expansion, {
 		onFailure: (error): Expanded => ({
@@ -72,7 +72,7 @@ export const expanded = (
 			message: Option.some(error.message)
 		}),
 		onSuccess: (text): Expanded => ({
-			outcome: text === undefined ? { kind: "none" } : { kind: "sent", text },
+			outcome: text._tag === "Unsent" ? { kind: "none" } : { kind: "sent", text: text.text },
 			message: Option.none()
 		})
 	})

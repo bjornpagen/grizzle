@@ -138,14 +138,17 @@ export const pathExpansion = property.explore(pathSpace, {
 				pathStyles[parameter.style](parameter.name, parameter.value, parameter)
 			)
 			for (const [parameter, built] of Arr.zip(path.parameters, parameters)) {
-				const alone = yield* expanded(built.expand)
+				const alone = yield* built.expand.pipe(Effect.map(Serialize.sentText), expanded)
 				assert.deepEqual(
 					alone.outcome,
 					pathParameterModel(parameter).pipe(Result.map(Option.some), outcomeOf)
 				)
 				keepsSecret(alone)
 			}
-			const whole = yield* expanded(Serialize.path(template, parameters).expand)
+			const whole = yield* Serialize.path(template, parameters).expand.pipe(
+				Effect.map(Serialize.sentText),
+				expanded
+			)
 			assert.deepEqual(
 				whole.outcome,
 				pathModel(template, path.parameters).pipe(Result.map(Option.some), outcomeOf)
@@ -323,7 +326,7 @@ export const headerExpansion = property.explore(headerSpace, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
-				"\n\t\tif (text === undefined) {\n\t\t\treturn text\n\t\t}\n\n\t\tif (Arr.some(headerTexts(text), unsafeHeaderText)) {",
+				"\n\t\tif (text === undefined) {\n\t\t\treturn unsent\n\t\t}\n\n\t\tif (Arr.some(headerTexts(text), unsafeHeaderText)) {",
 			replacement: "\n\t\t{}\n\n\t\tif (Arr.some(headerTexts(text), unsafeHeaderText)) {",
 			why: "A header with no value runs on into the text checks and fails instead of sending nothing; the property fails (CATCH's evidence, mutant 21a3a45aa0)."
 		},
@@ -392,7 +395,7 @@ export const cookieExpansion = property.explore(cookieSpace, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original:
-				'\n\t\tif (text === undefined) {\n\t\t\treturn text\n\t\t}\n\n\t\tif (options.style === "cookie") {',
+				'\n\t\tif (text === undefined) {\n\t\t\treturn unsent\n\t\t}\n\n\t\tif (options.style === "cookie") {',
 			replacement: '\n\t\t{}\n\n\t\tif (options.style === "cookie") {',
 			why: "A cookie with no value runs on into the text checks and fails instead of sending nothing; the property fails (CATCH's evidence, mutant 312665f5bd)."
 		},
@@ -457,8 +460,8 @@ export const contentParameters = property.explore(contentSpace, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
-			original: "): Effect.Effect<undefined, UsageError> =>\n\toptions.required ? refuse(",
-			replacement: "): Effect.Effect<undefined, UsageError> =>\n\t!options.required ? refuse(",
+			original: "): Effect.Effect<Expansion, UsageError> =>\n\toptions.required\n",
+			replacement: "): Effect.Effect<Expansion, UsageError> =>\n\t!options.required\n",
 			why: "An absent content value is refused when optional and sends nothing when required; the property fails (CATCH's evidence, mutant 2840e0a0e8)."
 		},
 		{

@@ -385,7 +385,7 @@ export const deepObjectSent = (name: string, text: string) =>
 					scalars: false
 				}).expand,
 				(query) => {
-					sent.push(query ?? "")
+					sent.push(query._tag === "Sent" ? query.text : "")
 				}
 			)
 		)

@@ -532,12 +532,29 @@ export interface QueryOptions {
 }
 
 /**
+ * What a parameter's expansion sends: nothing (`Unsent`), or its text (`Sent`), a query parameter's pairs, a header's
+ * value or a cookie's pairs.
+ */
+export type Expansion =
+	| { readonly _tag: "Unsent" }
+	| { readonly _tag: "Sent"; readonly text: string }
+
+/** An expansion that sends nothing. */
+export const unsent: Expansion = { _tag: "Unsent" }
+
+/** An expansion that sends `text`. */
+export const sentText = (text: string): Expansion => ({ _tag: "Sent", text })
+
+/** The texts of the expansions that send one, in order. */
+const sentTexts = (expansions: readonly Expansion[]): readonly string[] =>
+	Arr.flatMap(expansions, (expansion) => (expansion._tag === "Sent" ? [expansion.text] : []))
+
+/**
  * A query parameter: plain data plus its expansion, which fails with `UsageError` instead of
- * throwing. The expansion is the encoded pairs joined by `&`, or `undefined` when the parameter
- * sends nothing.
+ * throwing. The expansion is the encoded pairs joined by `&`, or nothing.
  */
 export interface QueryParameter {
-	readonly expand: Effect.Effect<string | undefined, UsageError>
+	readonly expand: Effect.Effect<Expansion, UsageError>
 	readonly name: string
 	readonly style: QueryStyle | "content" | "querystring"
 }
@@ -758,8 +775,10 @@ const deepObjectTakes = (text: Text, scalars: boolean) =>
 const absentValue = (
 	name: string,
 	options: { readonly required: boolean }
-): Effect.Effect<undefined, UsageError> =>
-	options.required ? refuse(`parameter ${name} is required and has no value`) : Effect.undefined
+): Effect.Effect<Expansion, UsageError> =>
+	options.required
+		? refuse(`parameter ${name} is required and has no value`)
+		: Effect.succeed(unsent)
 
 const queryStyled =
 	(style: QueryStyle) =>
@@ -772,7 +791,9 @@ const queryStyled =
 			if (bracketed(style, value, options.brackets, options.scalars)) {
 				const pairs = yield* bracketPairs(name, value, queryCodec(options.allowReserved))
 
-				return pairs === undefined ? yield* absentValue(name, options) : Arr.join(pairs, "&")
+				return pairs === undefined
+					? yield* absentValue(name, options)
+					: sentText(Arr.join(pairs, "&"))
 			}
 
 			if (!isFlat(value)) {
@@ -791,9 +812,11 @@ const queryStyled =
 
 			yield* checkQueryDelimiter(name, style, text, options)
 
-			return Arr.join(
-				composePairs(style, name, text, options.explode, queryCodec(options.allowReserved)),
-				"&"
+			return sentText(
+				Arr.join(
+					composePairs(style, name, text, options.explode, queryCodec(options.allowReserved)),
+					"&"
+				)
 			)
 		}),
 		name,
@@ -832,10 +855,10 @@ export interface HeaderOptions {
 
 /**
  * A header parameter: plain data plus its expansion, which fails with `UsageError` instead of
- * throwing. The expansion is the value text, or `undefined` when the header sends nothing.
+ * throwing. The expansion is the value text, or nothing.
  */
 export interface HeaderParameter {
-	readonly expand: Effect.Effect<string | undefined, UsageError>
+	readonly expand: Effect.Effect<Expansion, UsageError>
 	readonly name: string
 	readonly style: "content" | "simple"
 }
@@ -898,7 +921,7 @@ export const header = (name: string, value: Nested, options: HeaderOptions): Hea
 		const text = yield* toText(name, flatValue, options.required)
 
 		if (text === undefined) {
-			return text
+			return unsent
 		}
 
 		if (Arr.some(headerTexts(text), unsafeHeaderText)) {
@@ -909,7 +932,7 @@ export const header = (name: string, value: Nested, options: HeaderOptions): Hea
 			return yield* refuse(`header ${name} holds a character its simple expansion leaves ambiguous`)
 		}
 
-		return compose("simple", name, text, options.explode, (raw) => raw)
+		return sentText(compose("simple", name, text, options.explode, (raw) => raw))
 	}),
 	name,
 	style: "simple"
@@ -928,11 +951,10 @@ export interface CookieOptions {
 
 /**
  * A cookie parameter: plain data plus its expansion, which fails with `UsageError` instead of
- * throwing. The expansion is the pairs for one `Cookie` header joined by `; `, or `undefined` when
- * the parameter sends nothing.
+ * throwing. The expansion is the pairs for one `Cookie` header joined by `; `, or nothing.
  */
 export interface CookieParameter {
-	readonly expand: Effect.Effect<string | undefined, UsageError>
+	readonly expand: Effect.Effect<Expansion, UsageError>
 	readonly name: string
 	readonly style: "content" | "cookie" | "form"
 }
@@ -995,7 +1017,7 @@ export const cookie = (name: string, value: Nested, options: CookieOptions): Coo
 		const text = yield* toText(name, flatValue, options.required)
 
 		if (text === undefined) {
-			return text
+			return unsent
 		}
 
 		if (options.style === "cookie") {
@@ -1009,7 +1031,7 @@ export const cookie = (name: string, value: Nested, options: CookieOptions): Coo
 				return yield* refuse(`parameter ${name} holds a character outside RFC 6265 cookie-octet`)
 			}
 
-			return composeCookie(name, text, options.explode)
+			return sentText(composeCookie(name, text, options.explode))
 		}
 
 		if (text.kind !== "primitive") {
@@ -1018,10 +1040,12 @@ export const cookie = (name: string, value: Nested, options: CookieOptions): Coo
 			)
 		}
 
-		return composeCookie(
-			name,
-			encodeText(text, encoder(options.line === "3.2" && options.allowReserved, cookieReserved)),
-			options.explode
+		return sentText(
+			composeCookie(
+				name,
+				encodeText(text, encoder(options.line === "3.2" && options.allowReserved, cookieReserved)),
+				options.explode
+			)
 		)
 	}),
 	name,
@@ -1348,9 +1372,9 @@ const headerLines = (headers: readonly HeaderParameter[] | undefined) =>
 	Effect.gen(function* lines() {
 		const written: HeaderLine[] = []
 		for (const parameter of headers ?? []) {
-			const text = yield* parameter.expand
-			if (text !== undefined) {
-				written.push([parameter.name, text])
+			const expansion = yield* parameter.expand
+			if (expansion._tag === "Sent") {
+				written.push([parameter.name, expansion.text])
 			}
 		}
 
@@ -2281,14 +2305,18 @@ export const querystring = (
 		}
 
 		if (isFormMedia(mediaType)) {
-			return isJsonObject(value)
-				? yield* urlEncode(value, { properties: options.properties ?? [] })
-				: yield* refuse(`parameter ${name} must be an object under form-urlencoded content`)
+			if (!isJsonObject(value)) {
+				return yield* refuse(`parameter ${name} must be an object under form-urlencoded content`)
+			}
+
+			const pairs = yield* urlEncode(value, { properties: options.properties ?? [] })
+
+			return sentText(pairs)
 		}
 
 		const text = yield* contentText(name, mediaType, value)
 
-		return encodeUnreserved(text)
+		return sentText(encodeUnreserved(text))
 	}),
 	name,
 	style: "querystring"
@@ -2315,7 +2343,7 @@ export const queryContent = (
 
 		const text = yield* contentText(name, mediaType, value)
 
-		return `${encodeUnreserved(name)}=${encodeUnreserved(text)}`
+		return sentText(`${encodeUnreserved(name)}=${encodeUnreserved(text)}`)
 	}),
 	name,
 	style: "content"
@@ -2344,7 +2372,7 @@ export const headerContent = (
 
 		return unsafeHeaderText(text)
 			? yield* refuse(`header ${name} holds a value no header line can carry unchanged`)
-			: text
+			: sentText(text)
 	}),
 	name,
 	style: "content"
@@ -2373,7 +2401,7 @@ export const cookieContent = (
 		const text = yield* contentText(name, mediaType, value)
 
 		return cookieOctets.test(text)
-			? cookieAssignment(name, text)
+			? sentText(cookieAssignment(name, text))
 			: yield* refuse(`parameter ${name} holds a character outside RFC 6265 cookie-octet`)
 	}),
 	name,
@@ -2407,7 +2435,7 @@ export const request = (method: string, descriptors: RequestParts): Request =>
 	Effect.gen(function* requestEvaluation() {
 		const expandedPath = yield* descriptors.path.expand
 		const pairs = yield* Effect.forEach(descriptors.query, (parameter) => parameter.expand)
-		const query = Arr.join(Arr.filter(pairs, Predicate.isNotUndefined), "&")
+		const query = Arr.join(sentTexts(pairs), "&")
 		const names = Arr.map(descriptors.headers, (parameter) => Str.toLowerCase(parameter.name))
 
 		if (new Set(names).size !== names.length) {
@@ -2424,7 +2452,7 @@ export const request = (method: string, descriptors: RequestParts): Request =>
 			Effect.map(parameter.expand, (text) => [parameter.name, text] as const)
 		)
 		const cookiePairs = yield* Effect.forEach(cookies, (parameter) => parameter.expand)
-		const cookieHeader = Arr.join(Arr.filter(cookiePairs, Predicate.isNotUndefined), "; ")
+		const cookieHeader = Arr.join(sentTexts(cookiePairs), "; ")
 		const url = query === "" ? expandedPath : `${expandedPath}?${query}`
 		let built = HttpClientRequest.setUrl(
 			HttpClientRequest.makeWith(
@@ -2438,9 +2466,9 @@ export const request = (method: string, descriptors: RequestParts): Request =>
 			url
 		)
 
-		for (const [name, text] of values) {
-			if (text !== undefined) {
-				built = HttpClientRequest.setHeader(built, name, text)
+		for (const [name, expansion] of values) {
+			if (expansion._tag === "Sent") {
+				built = HttpClientRequest.setHeader(built, name, expansion.text)
 			}
 		}
 
