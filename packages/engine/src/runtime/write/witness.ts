@@ -673,9 +673,10 @@ const actionSlotFacts = (
 }
 
 /**
- * The facts the statement of a stratum's actions states (StatementFacts): `every` row it writes, each action's member
- * slot's facts, where each reads an enumerated or a streamed member; where one reads a described member, whose rows
- * only PostgreSQL computes, `some`, the facts the ChangeSet states for their relations at the stratum.
+ * The facts the statement of a stratum's actions states (StatementFacts): each action's own, its member slot's facts
+ * where it reads an enumerated or a streamed member, and none where it reads a described one, whose rows only
+ * PostgreSQL computes; `every` row it writes where no action is described, and `some` where one is. No action reads
+ * another statement's facts, which that statement writes.
  */
 const actionsFacts = (
 	w: Witnessing,
@@ -683,26 +684,16 @@ const actionsFacts = (
 	at: Extract<StatementAt, { readonly kind: "actions" }>
 ): StatementFacts => {
 	const actions = actionsAt(w, at)
-	const slots: Array<ParamId> = []
-	for (const action of actions) {
-		switch (action.source.kind) {
-			case "described":
-				return {
-					rows: "some",
-					facts: relationsFacts(
-						w,
-						stated,
-						at.stratum,
-						actions.map((a) => a.relation)
-					)
-				}
-			case "slot":
-				slots.push(action.source.slot)
-		}
-	}
 	return {
-		rows: "every",
-		facts: slots.flatMap((slot) => actionSlotFacts(w, stated, at.stratum, slot))
+		rows: actions.some((action) => action.source.kind === "described") ? "some" : "every",
+		facts: actions.flatMap((action) => {
+			switch (action.source.kind) {
+				case "described":
+					return []
+				case "slot":
+					return actionSlotFacts(w, stated, at.stratum, action.source.slot)
+			}
+		})
 	}
 }
 
@@ -977,12 +968,9 @@ const levels = (t: ScalarType): ReadonlyArray<ScalarType> => {
 /** A containment into a closed relation, as its CHECK judges a row: held when its guard holds and no row of the
  * target's side meets the row at every pair. */
 const closedContainment = (
-	judge: Judge,
-	relation: WitnessTable,
 	test: Extract<CheckTest, { readonly kind: "closed" }>,
-	row: JudgedRow
+	reading: RowReading
 ): Verdict => {
-	const reading = judge.reading(relation, row)
 	for (const g of test.guard) {
 		const guard = checked(reading.evaluate(g))
 		if (guard !== "holds") {
@@ -1033,13 +1021,11 @@ const endpointsOf = (value: unknown): ReadonlyArray<unknown> =>
  * field's) or a closed read it does not hold, refuses nothing here: a refusal by a CHECK proves every row PostgreSQL
  * reached held its NOT NULLs, the refused row among them, so its CHECK verdict is the CHECK's own.
  */
-const refusedByNotNull = (judge: Judge, relation: WitnessTable, row: JudgedRow): boolean => {
-	const reading = judge.reading(relation, row)
-	return relation.fields.some(
+const refusedByNotNull = (relation: WitnessTable, reading: RowReading): boolean =>
+	relation.fields.some(
 		(field) =>
 			judgedGeneration(field) !== undefined && reading.generated(field.name).kind === "null"
 	)
-}
 
 /** The verdict of the first of `verdicts` that decides: a break, else a hold, else unjudged. */
 const firstBreak = (verdicts: ReadonlyArray<Verdict>): Verdict =>
@@ -1056,7 +1042,7 @@ const firstBreak = (verdicts: ReadonlyArray<Verdict>): Verdict =>
 interface LawCheck {
 	readonly name: ConstraintName
 	readonly laws: NonEmptyReadonlyArray<ConstraintLawOf>
-	readonly verdict: (row: JudgedRow) => Verdict
+	readonly verdict: (reading: RowReading) => Verdict
 }
 
 /**
@@ -1068,23 +1054,19 @@ const lawChecks = (judge: Judge, relation: WitnessTable): ReadonlyArray<LawCheck
 	relation.checks.map(({ name, laws, test }): LawCheck => ({
 		name,
 		laws,
-		verdict: verdictOf(judge, relation, test)
+		verdict: verdictOf(judge, test)
 	}))
 
-/** How a law CHECK of `relation`'s table judges one of its stated rows (`CheckTest`). */
-const verdictOf = (
-	judge: Judge,
-	relation: WitnessTable,
-	test: CheckTest
-): ((row: JudgedRow) => Verdict) => {
+/** How a law CHECK of a table judges one of its stated rows, read once (`CheckTest`). */
+const verdictOf = (judge: Judge, test: CheckTest): ((reading: RowReading) => Verdict) => {
 	switch (test.kind) {
 		case "row":
-			return (row) => checked(judge.reading(relation, row).evaluate(test.predicate))
+			return (reading) => checked(reading.evaluate(test.predicate))
 		case "closed":
-			return (row) => closedContainment(judge, relation, test, row)
+			return (reading) => closedContainment(test, reading)
 		case "endpoint":
-			return (row) => {
-				const value = judge.reading(relation, row).field(test.field)
+			return (reading) => {
+				const value = reading.field(test.field)
 				return value.kind === "value"
 					? firstBreak(
 							endpointsOf(value.value).map((endpoint) =>
@@ -1100,12 +1082,8 @@ const verdictOf = (
  * A law CHECK's verdict on a stated row, as PostgreSQL meets it: a row whose generated field's NOT NULL refuses it
  * never reaches its CHECKs (refusedByNotNull).
  */
-const checkVerdict = (
-	judge: Judge,
-	relation: WitnessTable,
-	check: LawCheck,
-	row: JudgedRow
-): Verdict => (refusedByNotNull(judge, relation, row) ? "holds" : check.verdict(row))
+const checkVerdict = (relation: WitnessTable, check: LawCheck, reading: RowReading): Verdict =>
+	refusedByNotNull(relation, reading) ? "holds" : check.verdict(reading)
 
 /**
  * The laws a refused row names, `refusing` the CHECK PostgreSQL reported among its table's law CHECKs `checks`:
@@ -1115,15 +1093,14 @@ const checkVerdict = (
  * unjudged, which the row may break too.
  */
 const refusedLaws = (
-	judge: Judge,
 	relation: WitnessTable,
 	refusing: LawCheck,
 	checks: ReadonlyArray<LawCheck>,
-	row: JudgedRow
+	reading: RowReading
 ): RefusedLaws => {
 	const judged = checks.map((check) => ({
 		check,
-		verdict: checkVerdict(judge, relation, check, row)
+		verdict: checkVerdict(relation, check, reading)
 	}))
 	return judged.some((j) => j.verdict === "unjudged")
 		? refusedFirst
@@ -1215,7 +1192,7 @@ const unbroken = (verdict: Exclude<Verdict, "breaks">): RowJudgement =>
  * breaks it (`none`).
  */
 interface RefuserJudge {
-	readonly row: (relation: WitnessTable, row: JudgedRow) => RowJudgement
+	readonly row: (relation: WitnessTable, reading: RowReading) => RowJudgement
 	readonly none: RefusedLaws
 }
 
@@ -1231,7 +1208,7 @@ const domainRow = (
 	judge: Judge,
 	relation: WitnessTable,
 	refuser: Extract<Refuser, { readonly kind: "domain" }>,
-	row: JudgedRow
+	reading: RowReading
 ): RowJudgement => {
 	const typed = new Map(
 		refuser.uses.flatMap((use, order) =>
@@ -1247,7 +1224,7 @@ const domainRow = (
 			if (!levelStates(level, at.use.law.described)) {
 				return []
 			}
-			const value = judge.reading(relation, row).field(field.name)
+			const value = reading.field(field.name)
 			const verdict: Verdict =
 				value.kind === "value"
 					? breaksLevel(judge, value.value, level)
@@ -1284,7 +1261,7 @@ const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
 	switch (refuser.kind) {
 		case "generated":
 			return {
-				row: (relation, row) => {
+				row: (relation, reading) => {
 					const field = relation.fields.find((f) => f.column === refuser.column)
 					if (
 						relation.ident !== refuser.table ||
@@ -1293,7 +1270,7 @@ const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
 					) {
 						return holds
 					}
-					switch (judge.reading(relation, row).generated(field.name).kind) {
+					switch (reading.generated(field.name).kind) {
 						case "null":
 							return { kind: "breaks", laws: refusedByObject }
 						case "value":
@@ -1306,7 +1283,7 @@ const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
 			}
 		case "domain":
 			return {
-				row: (relation, row) => domainRow(judge, relation, refuser, row),
+				row: (relation, reading) => domainRow(judge, relation, refuser, reading),
 				none: refusedByObject
 			}
 		case "constraint": {
@@ -1317,15 +1294,15 @@ const refuserJudge = (w: Witnessing, refuser: Refuser): RefuserJudge => {
 				return { row: () => unjudged, none: refusedByObject }
 			}
 			return {
-				row: (relation, row) => {
+				row: (relation, reading) => {
 					if (relation.ident !== refuser.owner) {
 						return holds
 					}
-					const verdict = checkVerdict(judge, relation, refusing, row)
+					const verdict = checkVerdict(relation, refusing, reading)
 					return verdict === "breaks"
 						? {
 								kind: "breaks",
-								laws: refusedLaws(judge, relation, refusing, checks, row)
+								laws: refusedLaws(relation, refusing, checks, reading)
 							}
 						: unbroken(verdict)
 				},
@@ -1395,7 +1372,10 @@ export const hostJudgement = (
 		}
 	}
 	const judging = refuserJudge(w, refuser)
-	const judged = facts.map((fact) => ({ fact, judged: judging.row(fact.relation, fact.row) }))
+	const judged = facts.map((fact) => ({
+		fact,
+		judged: judging.row(fact.relation, w.judge.reading(fact.relation, fact.row))
+	}))
 	for (const { fact, judged: j } of judged) {
 		if (fact.row.kind === "known" && j.kind === "breaks") {
 			return { witness: fact.witness, laws: j.laws }
@@ -1445,9 +1425,10 @@ export const aboveJudgement = (
 		if (fact.relation.ident !== owner) {
 			continue
 		}
+		const reading = w.judge.reading(fact.relation, fact.row)
 		const verdicts = checks.map((check) => ({
 			check,
-			verdict: checkVerdict(w.judge, fact.relation, check, fact.row)
+			verdict: checkVerdict(fact.relation, check, reading)
 		}))
 		if (verdicts.every((v) => v.verdict === "holds")) {
 			continue

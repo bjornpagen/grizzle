@@ -76,17 +76,15 @@ export const aRefusalByACheckOverAGeneratedFieldNamesTheFirstRowThatBreaksItAndE
 		kills: [
 			{
 				file: "packages/engine/src/runtime/write/witness.ts",
-				original: '\t\tif (source.kind !== "value") {',
-				replacement:
-					'\t\tif (source.kind !== "value" || relation.fields.some((f) => f.name === pair.source.name && f.writing.kind === "generated")) {',
-				why: "A containment's generated source is read as the stated fields hold it, which hold none of it, so the CHECK is unjudged and the refusal names no row."
+				original: "\t\tconst source = reading.field(pair.source.name)\n",
+				replacement: "\t\tconst source = nullEvaluated\n",
+				why: "A containment's source, a generated one among them, is read as holding nothing, so the CHECK is unjudged and the refusal names no row."
 			},
 			{
 				file: "packages/engine/src/runtime/write/witness.ts",
-				original: "\t\t\t\tconst value = judge.reading(relation, row).field(test.field)",
-				replacement:
-					'\t\t\t\tconst value = relation.fields.some((f) => f.name === test.field && f.writing.kind === "generated") ? nullEvaluated : judge.reading(relation, row).field(test.field)',
-				why: "An endpoint CHECK's generated range field is read as the stated fields hold it, which hold none of it, so the CHECK is unjudged and the refusal names no row."
+				original: "\t\t\t\tconst value = reading.field(test.field)\n",
+				replacement: "\t\t\t\tconst value = nullEvaluated\n",
+				why: "An endpoint CHECK's range field, a generated one among them, is read as holding nothing, so the CHECK is unjudged and the refusal names no row."
 			}
 		]
 	})
