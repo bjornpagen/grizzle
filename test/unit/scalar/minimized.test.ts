@@ -104,8 +104,9 @@ export const aCompileMinimizesEachDistinctPatternItsProofsCompareOnceHoweverMany
 		kills: [
 			{
 				file: "packages/engine/src/scalar/regex/patterns.ts",
-				original: "\t\tthis.#outcome ??= minimalDfa(this.#automaton(), regexDfaLimits)\n",
-				replacement: "\t\tthis.#outcome = minimalDfa(this.#automaton(), regexDfaLimits)\n",
+				original:
+					"\t\treturn this.#outcome.read(() => minimalDfa(this.#automaton(), regexDfaLimits))\n",
+				replacement: "\t\treturn minimalDfa(this.#automaton(), regexDfaLimits)\n",
 				why: "Each proof minimizes its members again, where it read the compile's table: the minimizations are the member places, a pattern compared twice minimized twice, and the search fails."
 			}
 		]

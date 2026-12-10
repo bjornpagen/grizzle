@@ -15,6 +15,7 @@ import {
 	type RegexFlags
 } from "@bjornpagen/grizzle-text/regex/parse"
 import { entry } from "@bjornpagen/grizzle-text/regex/table"
+import { Lazy } from "#compiler/core/lazy.ts"
 import type { ExprTable } from "#compiler/ir/expr.ts"
 import {
 	admitParsed,
@@ -55,11 +56,11 @@ export interface ParsedPattern {
 class PatternEntry {
 	readonly #pattern: PatternSource
 	readonly #parse: Result.Result<RegexNode, RegexDiagnostic>
-	#admission: Result.Result<RegexNode, PatternRefusal> | undefined
-	#nfa: Nfa | undefined
-	#parsed: ParsedPattern | undefined
-	#outcome: DfaOutcome | undefined
-	#value: Result.Result<PatternValue, PatternRefusal> | undefined
+	readonly #admission = new Lazy<Result.Result<RegexNode, PatternRefusal>>()
+	readonly #nfa = new Lazy<Nfa>()
+	readonly #parsed = new Lazy<ParsedPattern>()
+	readonly #outcome = new Lazy<DfaOutcome>()
+	readonly #value = new Lazy<Result.Result<PatternValue, PatternRefusal>>()
 
 	constructor(pattern: PatternSource) {
 		this.#pattern = pattern
@@ -68,8 +69,7 @@ class PatternEntry {
 
 	/** The pattern's admission: its IR, or why PostgreSQL's regex compiler or the grammar refuses it. */
 	admission(): Result.Result<RegexNode, PatternRefusal> {
-		this.#admission ??= admitParsed(this.#parse)
-		return this.#admission
+		return this.#admission.read(() => admitParsed(this.#parse))
 	}
 
 	/**
@@ -87,26 +87,22 @@ class PatternEntry {
 	}
 
 	#automaton(): Nfa {
-		this.#nfa ??= buildNfa(this.#ir())
-		return this.#nfa
+		return this.#nfa.read(() => buildNfa(this.#ir()))
 	}
 
 	parsed(): ParsedPattern {
-		this.#parsed ??= { node: this.#ir(), matcher: Matcher.of(this.#automaton()) }
-		return this.#parsed
+		return this.#parsed.read(() => ({ node: this.#ir(), matcher: Matcher.of(this.#automaton()) }))
 	}
 
 	outcome(): DfaOutcome {
-		this.#outcome ??= minimalDfa(this.#automaton(), regexDfaLimits)
-		return this.#outcome
+		return this.#outcome.read(() => minimalDfa(this.#automaton(), regexDfaLimits))
 	}
 
 	/** The pattern value of a Text.matches pattern, its spelling the source, or why its admission refuses it. */
 	value(): Result.Result<PatternValue, PatternRefusal> {
-		this.#value ??= Result.map(this.admission(), (ir) =>
-			patternValueOf(this.#pattern.source, ir, this.outcome())
+		return this.#value.read(() =>
+			Result.map(this.admission(), (ir) => patternValueOf(this.#pattern.source, ir, this.outcome()))
 		)
-		return this.#value
 	}
 }
 
