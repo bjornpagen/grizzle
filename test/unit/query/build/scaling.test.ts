@@ -16,7 +16,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	asTheOldPath,
@@ -89,7 +89,16 @@ export const aQueryBuilderStepReadsOnlyWhatItAddsGivesTheDescriptionTheWholeDeco
 			kind: "second-implementation",
 			name: "the whole decode of a plain copy (decodeDesc)"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/query/build/scaling.test.ts#aQueryBuilderStepReadsOnlyWhatItAddsGivesTheDescriptionTheWholeDecodeGivesOverGeneratedChains:-:0.0"
+				),
+				reason:
+					"the one-arm query alone, ordered and taken by 1: its variables' locations hold the stacks the builder captured, which a plain copy holds as no site member, as JSON does (42a57d77 made a site member holding undefined unrepresentable, and sitesRead wrote one, so the decode refused it as MalformedDescription)",
+				since: "2026-12-10"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/core/record.ts",
