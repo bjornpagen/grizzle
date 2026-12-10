@@ -285,6 +285,16 @@ const heldAlike = (
 	return respelled === undefined ? undefined : heldIn(relations, respelled)
 }
 
+/** Whether a previous record and a target's are one installed holder: of one kind, a stored relation's table or a
+ * roster's domain, in one level's schema (levelSchemaOf). A relation moved to another level is a new table there, and
+ * the one it leaves ends: its drop is declared, never carried as a rename. */
+const sameHolder = (
+	previous: Pick<InstallationState, "levels">,
+	was: DeclaredRelation,
+	target: Pick<InstallationState, "levels">,
+	now: DeclaredRelation
+): boolean => was.kind === now.kind && levelSchemaOf(previous, was) === levelSchemaOf(target, now)
+
 /** Whether grizzle draws a field's values again, so its drop loses nothing its caller wrote: a generated, drawn or
  * accumulated field. A caller's field holds the caller's values, and an instant the database's clock at each row's
  * write. */
@@ -374,7 +384,7 @@ export const applyDeclarations = (
 		if (now === undefined) {
 			return refuse(r.from, { kind: "renameUndeclared", from: r.from, to: r.to })
 		}
-		if (was.kind !== now.kind) {
+		if (!sameHolder(previous, was, target, now)) {
 			return refuse(r.from, { kind: "renameAcross", from: r.from, to: r.to })
 		}
 		renamed.set(r.from.relation, r.to.relation)
@@ -391,6 +401,19 @@ export const applyDeclarations = (
 	/** Whether a previous relation's name is taken by a rename of another. */
 	const taken = (name: string, r: SnapshotRelation): boolean =>
 		!renamed.has(name) && takenIdents.has(r.ident)
+	/** The target's record of the stored relation or roster the previous relation `name` continues as: under its
+	 * declared rename or a name alike its own, of its kind, in its level's schema (sameHolder), its name taken by no
+	 * rename of another; none where it ends, so its drop is declared. */
+	const continued = (name: string): DeclaredRelation | undefined => {
+		const was = heldIn(before, name)
+		const now = heldAlike(after, targetName(name))
+		return was === undefined ||
+			now === undefined ||
+			!sameHolder(previous, was, target, now) ||
+			taken(name, was)
+			? undefined
+			: now
+	}
 	/** The field renames, by the previous relation's name, previous field to target field. */
 	const fields = new Map<string, Map<string, string>>()
 	/** The columns the field renames take, by the previous relation's name. */
@@ -409,7 +432,7 @@ export const applyDeclarations = (
 		if (into === undefined) {
 			return refuse(from, { kind: "renameUndeclared", from, to })
 		}
-		if (!alike(targetName(from.relation), to.relation)) {
+		if (!alike(targetName(from.relation), to.relation) || continued(from.relation) === undefined) {
 			return refuse(from, { kind: "renameAcross", from, to })
 		}
 		const of = fields.getOrInsertComputed(from.relation, () => new Map<string, string>())
@@ -431,7 +454,7 @@ export const applyDeclarations = (
 		relation: string,
 		field: { readonly name: string; readonly column: string }
 	): boolean => {
-		const now = heldAlike(after, targetName(relation))
+		const now = continued(relation)
 		const again =
 			now?.kind === "relation" ? now.fields.find((x) => alike(x.name, field.name)) : undefined
 		return (
@@ -507,8 +530,8 @@ export const applyDeclarations = (
 			continue
 		}
 		const relation = declared(name)
-		const now = heldAlike(after, targetName(name))
-		if (now?.kind !== was.kind || taken(name, was)) {
+		const now = continued(name)
+		if (now === undefined) {
 			if (!dropped({ kind: "relation", relation })) {
 				undeclared({ kind: "relation", relation })
 			}
@@ -556,18 +579,14 @@ export const applyDeclarations = (
 	const misdropped = (d: Named): "dropUnheld" | "dropKept" | undefined => {
 		switch (d.kind) {
 			case "relation": {
-				const was = heldIn(before, d.relation)
-				if (was === undefined) {
+				if (heldIn(before, d.relation) === undefined) {
 					return "dropUnheld"
 				}
-				return !renamed.has(d.relation) &&
-					(heldAlike(after, d.relation)?.kind !== was.kind || taken(d.relation, was))
-					? undefined
-					: "dropKept"
+				return continued(d.relation) === undefined ? undefined : "dropKept"
 			}
 			case "field": {
 				const was = heldIn(before, d.relation)
-				const now = heldAlike(after, targetName(d.relation))
+				const now = continued(d.relation)
 				const f = was?.kind === "relation" ? was.fields.find((x) => x.name === d.field) : undefined
 				if (f === undefined) {
 					return "dropUnheld"
@@ -581,7 +600,7 @@ export const applyDeclarations = (
 			}
 			case "handle": {
 				const was = heldIn(before, d.roster)
-				const now = heldAlike(after, targetName(d.roster))
+				const now = continued(d.roster)
 				const code =
 					was?.kind === "closed"
 						? was.codes.findIndex((c) => c.kind === "live" && c.handle === d.handle)
@@ -622,7 +641,13 @@ export const applyDeclarations = (
 			anew.getOrInsertComputed(d.relation, () => new Set<string>()).add(d.field)
 		}
 	}
-	const names = previousNames(previous, after, renamed, fields, anew, handles, handlesAway)
+	/** Each previous stored relation and roster that ends here: none of the target continues it. */
+	const ends = new Set(
+		Object.keys(before).filter(
+			(name) => heldIn(before, name) !== undefined && continued(name) === undefined
+		)
+	)
+	const names = previousNames(previous, after, renamed, ends, fields, anew, handles, handlesAway)
 	/** Each roster the target holds under another name than the previous snapshot does, by its previous name: a declared
 	 * rename's, or an alike spelling's (previousNames), whose domain is the one the previous snapshot holds. */
 	const rosters = new Map(
@@ -683,6 +708,7 @@ const previousNames = (
 	previous: InstallationState,
 	after: Readonly<Record<string, SnapshotRelation>>,
 	renamed: ReadonlyMap<string, string>,
+	ends: ReadonlySet<string>,
 	fields: ReadonlyMap<string, ReadonlyMap<string, string>>,
 	anew: ReadonlyMap<string, ReadonlySet<string>>,
 	handles: ReadonlyMap<string, ReadonlyMap<string, string>>,
@@ -711,7 +737,9 @@ const previousNames = (
 	)
 	const relation = (t: string): string | undefined =>
 		renamedFrom.get(t) ??
-		(after[t] === undefined ? t : held.first(t, (p) => before[p] !== undefined && !renamed.has(p)))
+		(after[t] === undefined
+			? t
+			: held.first(t, (p) => before[p] !== undefined && !renamed.has(p) && !ends.has(p)))
 	const field = (t: string, f: string): string | undefined => {
 		const p = relation(t)
 		const was = p === undefined ? undefined : before[p]

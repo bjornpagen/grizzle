@@ -17,7 +17,11 @@ import {
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { codebookOf, historyOf, rosterFates } from "#compiler/deploy/snapshot/build.ts"
 import { installedState, emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
-import type { DeploySnapshot, PriorSnapshot } from "#compiler/deploy/snapshot/types.ts"
+import {
+	type DeploySnapshot,
+	levelSchemaOf,
+	type PriorSnapshot
+} from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, reorderRefusal } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -1146,5 +1150,158 @@ export const canonicalDeclarations = (op: CanonicalOp): Declarations => {
 		case "kept":
 		case "respelled":
 			return { writes: [], renames: [], drops: [] }
+	}
+}
+
+/**
+ * A stored relation's or a roster's move between the root and the level above it, B at `from` before and at the other
+ * level after, and the draft's declaration of it: none, B's drop, or B's rename to C (docs/schema.md "Levels":
+ * a relation moved to another level is a new table there, the old one dropped as any stored relation).
+ */
+interface LevelMove {
+	readonly holder: "relation" | "roster"
+	readonly from: Level
+	readonly declared: "none" | "drop" | "rename"
+}
+
+export type LevelMoveFeature = `${LevelMove["holder"]} ${LevelMove["declared"]}` | `from ${Level}`
+
+export const levelMoveGen: Gen<LevelMove> = (source) => ({
+	holder: source.draw(element(["relation", "roster"] as const)),
+	from: source.draw(element(["root", "above"] as const)),
+	declared: source.draw(element(["none", "drop", "rename"] as const))
+})
+
+export const levelMoveFeatures: Arr.NonEmptyReadonlyArray<LevelMoveFeature> = [
+	"relation none",
+	"relation drop",
+	"relation rename",
+	"roster none",
+	"roster drop",
+	"roster rename",
+	"from root",
+	"from above"
+]
+
+/** The schema of a level move at one side: the root Movers holding A, the level Movers_1 above it, and the moving
+ * holder at its side's level, named B, or C after a declared rename. */
+const levelMoveDesc = (move: LevelMove, at: "start" | "target"): SchemaDesc => {
+	const name = at === "target" && move.declared === "rename" ? "C" : "B"
+	const level: Level = (at === "start") === (move.from === "root") ? "root" : "above"
+	const holder =
+		move.holder === "relation"
+			? relation(name, { id: f.id }, ["id"])
+			: closed.ordered(name, ["x", "y"])
+	const root: SchemaDesc = {
+		name: "Movers",
+		relations: [relation("A", { id: f.id }, ["id"]), ...(level === "root" ? [holder] : [])],
+		statements: [],
+		bases: []
+	}
+	return {
+		name: "Movers_1",
+		relations: level === "above" ? [holder] : [],
+		statements: [],
+		bases: [root]
+	}
+}
+
+/** The installed holder of the relation record `name` of a snapshot: its table's or domain's schema-qualified name. */
+const holderAt = (snapshot: DeploySnapshot, name: string) => {
+	const r = snapshot.theory.relations[name]
+	if (r === undefined || r.kind === "derived") {
+		return assert.fail(`the snapshot records ${name} as a stored relation or a roster`)
+	}
+	return nameKey({ schema: levelSchemaOf(snapshot, r), name: r.ident })
+}
+
+/**
+ * A level move's draft against the rule: undeclared, refused as UndeclaredDrop naming B; renamed, refused as a rename
+ * across (renameAcross); dropped, drafted with B's table or domain dropped at the level it leaves and created anew at
+ * the level it moves to, never renamed, so no draft carries a move of B's rows it does not declare.
+ */
+export const judgeLevelMove = (move: LevelMove, note: (f: LevelMoveFeature) => void): void => {
+	note(`${move.holder} ${move.declared}`)
+	note(`from ${move.from}`)
+	const at = Formatter.format(move)
+	const first = draft(
+		emptySnapshot({ schemaName: "Movers", schema: "movers" }),
+		{ desc: levelMoveDesc(move, "start"), logins: [] },
+		{ writes: [], renames: [], drops: [] }
+	)
+	if (Result.isFailure(first)) {
+		return assert.fail(`${at}: the starting draft: ${first.failure.message}`)
+	}
+	const previous = first.success.snapshot
+	const b: Named = { kind: "relation", relation: parsedName("B") }
+	const c: Named = { kind: "relation", relation: parsedName("C") }
+	const drafted = draft(
+		previous,
+		{ desc: levelMoveDesc(move, "target"), logins: [] },
+		{
+			writes: [],
+			renames:
+				move.declared === "rename"
+					? [defined(renameOf(b, c), "a rename of a relation to a relation")]
+					: [],
+			drops: move.declared === "drop" ? [b] : []
+		}
+	)
+	switch (move.declared) {
+		case "none": {
+			const reason = Result.isFailure(drafted) ? drafted.failure.reason : undefined
+			assert.ok(reason?._tag === "UndeclaredDrop", `${at}: refused as an undeclared drop`)
+			assert.deepEqual(reason.dropped, b, `${at}: naming B`)
+			return
+		}
+		case "rename": {
+			const reason = Result.isFailure(drafted) ? drafted.failure.reason : undefined
+			assert.ok(reason?._tag === "Misdeclared", `${at}: refused as misdeclared`)
+			assert.deepEqual(
+				reason.misdeclared,
+				{ kind: "renameAcross", from: b, to: c },
+				`${at}: a rename across levels`
+			)
+			return
+		}
+		case "drop": {
+			if (Result.isFailure(drafted)) {
+				return assert.fail(`${at}: a declared drop drafts: ${drafted.failure.message}`)
+			}
+			const statements = statementsOf(drafted.success.plan.steps)
+			const was = holderAt(previous, "B")
+			const now = holderAt(drafted.success.snapshot, "B")
+			assert.ok(was !== now, `${at}: B stands at another level's schema`)
+			assert.ok(
+				Arr.some(
+					statements,
+					(s) =>
+						s.kind === "drop" &&
+						(s.object === "TABLE" || s.object === "DOMAIN") &&
+						nameKey(s.name) === was
+				),
+				`${at}: B's holder is dropped at the level it leaves`
+			)
+			assert.ok(
+				Arr.some(
+					statements,
+					(s) =>
+						(s.kind === "createTable" && nameKey(s.table) === now) ||
+						(s.kind === "createDomain" && nameKey(s.name) === now)
+				),
+				`${at}: B's holder is created at the level it moves to`
+			)
+			assert.ok(
+				!Arr.some(
+					statements,
+					(s) =>
+						s.kind === "rename" &&
+						(s.object === "TABLE" || s.object === "DOMAIN") &&
+						nameKey(s.name) === was
+				),
+				`${at}: B's holder is never renamed`
+			)
+			return
+		}
 	}
 }

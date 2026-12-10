@@ -44,6 +44,10 @@ import {
 	goneDesc,
 	type GoneFeature,
 	judge,
+	judgeLevelMove,
+	type LevelMoveFeature,
+	levelMoveFeatures,
+	levelMoveGen,
 	respelledDesc,
 	type RespelledFeature,
 	respellingSpace,
@@ -411,3 +415,44 @@ export const aDraftOverASnapshotRecordingAnAnonymousCanonicalRelationKeepsRename
 			]
 		}
 	)
+
+/**
+ * A stored relation or a roster moved between the root and the level above it, under the one name, is a new holder at
+ * the level it moves to, and the one it leaves ends (docs/schema.md "Levels"): with no declaration the draft
+ * is refused as UndeclaredDrop naming it, a rename across levels as Misdeclared renameAcross, and with its drop declared
+ * the draft drops it at the level it leaves and creates it at the other. Where the draft read a relation kept by its
+ * name and kind alone, it dropped the old level's table with its rows and created the new one empty, with no
+ * declaration (neon-cutover mig-declared#own-1). The box, exhausted: a relation or a roster, moved down from the level
+ * above or up from the root, undeclared, dropped or renamed.
+ */
+export const aStoredRelationOrRosterMovedToAnotherLevelIsANewHolderThereItsMoveRefusedUnlessItsDropIsDeclared =
+	property.exhaust(finite(levelMoveGen), {
+		needs: {},
+		situations: levelMoveFeatures satisfies ReadonlyArray<Reached<LevelMoveFeature>>,
+		check: (_, c: Case<LevelMoveFeature>) => (move) =>
+			Effect.sync(() => judgeLevelMove(move, (feature) => c.note(feature))),
+		oracle: {
+			kind: "specification",
+			name: 'docs/schema.md "Levels": a relation moved to another level is a new table there, the old one dropped as any stored relation'
+		},
+		box: "a relation or a roster moved down from the level above or up from the root, its move undeclared, its drop declared, or renamed across levels",
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/deploy/renames.test.ts#aStoredRelationOrRosterMovedToAnotherLevelIsANewHolderThereItsMoveRefusedUnlessItsDropIsDeclared@small-stack:-:0.0.0"
+				),
+				reason:
+					"neon-cutover mig-declared#own-1, red at main 823cc5e3: relation B moved from the root to the level above with no declaration drafted DROP TABLE of the root's b and CREATE TABLE of the level's b, every row lost, with no --drop",
+				since: "2026-12-10"
+			}
+		],
+		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original:
+					"was.kind === now.kind && levelSchemaOf(previous, was) === levelSchemaOf(target, now)",
+				replacement: "was.kind === now.kind",
+				why: "A relation or a roster is kept by its name and kind alone, whatever level it moves to: its move drops the old level's table or domain with its rows and creates the new one empty, with no declaration, and a rename across levels renames it within the old level's schema, the diff then dropping it there."
+			}
+		]
+	})
