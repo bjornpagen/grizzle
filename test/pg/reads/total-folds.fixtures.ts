@@ -28,7 +28,9 @@ const parents = query(TotalFolds).rule((r) => {
  * Each read: every parent, its child one fold of C's rows at the parent's k, stated one: a count; a count of the rows
  * whose x is at least 1; a sum of an integer, of a float and of an amount; a count beside a sum; a count beside the
  * parent's k, a parent variable among the fold's terms; a count of C's rows beside None's, an input proved empty, and
- * one under a filter beside the parent's k, whose region the simplifier empties beneath the filter; and,
+ * one under a filter beside the parent's k, whose region the simplifier empties beneath the filter; a count beside
+ * the parent's k under a filter fixing that k (equal to 2) or bounding it (at least 2), the fold's key restricted where
+ * a parent fails it, so its child is the count 0 at its own k, never no row and never another parent's; and,
  * stated an array, two rules, each a count beside its own arm's literal, the second's beside None's.
  */
 const readsOf = {
@@ -119,6 +121,24 @@ const readsOf = {
 			}),
 		"one"
 	),
+	keyFixed: parents.attach(
+		"n",
+		(p) =>
+			query(TotalFolds).rule((r) => {
+				const { i, x, f, m } = v(C, "c")
+				return r.match(C, { k: p.k, i, x, f, m }).where(r.eq(p.k, 2)).find({ k: p.k, n: r.count() })
+			}),
+		"one"
+	),
+	keyBounded: parents.attach(
+		"n",
+		(p) =>
+			query(TotalFolds).rule((r) => {
+				const { i, x, f, m } = v(C, "c")
+				return r.match(C, { k: p.k, i, x, f, m }).where(r.ge(p.k, 2)).find({ k: p.k, n: r.count() })
+			}),
+		"one"
+	),
 	united: parents.attach(
 		"n",
 		(p) =>
@@ -204,6 +224,8 @@ export const expected = (read: Read, facts: Facts): ReadonlyArray<readonly [numb
 			keyed: { k: String(k), n: counted(rows) },
 			emptied: { n: "0" },
 			emptiedFiltered: { k: String(k), n: "0" },
+			keyFixed: { k: String(k), n: counted(k === 2 ? rows : []) },
+			keyBounded: { k: String(k), n: counted(k >= 2 ? rows : []) },
 			united: { "1": counted(rows), "2": "0" }
 		}
 		return [k, children[read]] as const

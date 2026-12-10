@@ -3,7 +3,8 @@
  * one row at every parent, delivered as the bare child, its identity where the parent has no child row: a count 0, a
  * sum of integers 0, of amounts 0 minor units and of floats -0, IEEE 754's sum of none. Each read's child folds C at
  * the parent's k: a count, a count under a filter, a sum of each, a count beside a sum, a count beside the parent's k,
- * a count beside a closed relation of no row, an input proved empty, and one under a filter beside the parent's k; and,
+ * a count beside a closed relation of no row, an input proved empty, and one under a filter beside the parent's k; a
+ * count beside the parent's k under a filter on that k (equal to 2, at least 2), which a parent fails, its count 0; and,
  * stated an array, a union of two such counts, each beside its arm's literal, whose arm over the empty input is still
  * one row.
  *
