@@ -10,8 +10,11 @@ import {
 	fixedShebang,
 	applied,
 	fn,
+	importedOnly,
+	inferred,
 	newExpr,
 	obj,
+	param,
 	path,
 	piped,
 	printModule,
@@ -19,7 +22,8 @@ import {
 	typeKeyword,
 	typeName,
 	typeReadonlyArray,
-	typeRef
+	typeRef,
+	typedParam
 } from "#emit/printer.ts"
 import type { Expr, Import, Module, Param, PrinterError, Statement } from "#emit/printer.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
@@ -57,10 +61,8 @@ const namespace = (from: string, name: string): Import => ({
 	typeOnly: false
 })
 
-const stringParam = (name: string): Param => ({
-	name: fixedIdentifier(name),
-	type: typeKeyword("string")
-})
+const stringParam = (name: string): Param =>
+	typedParam(fixedIdentifier(name), typeKeyword("string"))
 
 /** `Effect.transposeOption` of `f` over the Option `held`: the effect of its value where present, of none where absent. */
 const eachPresent = (held: Expr, f: Expr): Expr =>
@@ -71,8 +73,11 @@ const declaration =
 	(exported: boolean) =>
 	(name: string, value: Expr): Statement => ({
 		_tag: "Const",
+		asConst: false,
+		docs: [],
 		exported,
 		name: fixedIdentifier(name),
+		type: inferred,
 		value
 	})
 
@@ -119,9 +124,10 @@ const mainModule = (config: AuthorConfig, root: RootShape): Module => {
 		case "lazy": {
 			const args = fn(
 				"Stdio.Stdio.use",
-				arrow([{ name: fixedIdentifier("stdio") }], path("stdio.args"))
+				arrow([param(fixedIdentifier("stdio"))], path("stdio.args"))
 			)
 			return {
+				start: importedOnly,
 				imports: imported(["Effect", "Stdio"]),
 				statements: [
 					exportedConstant(
@@ -131,7 +137,7 @@ const mainModule = (config: AuthorConfig, root: RootShape): Module => {
 							fn(
 								"Effect.flatMap",
 								arrow(
-									[{ name: fixedIdentifier("command") }],
+									[param(fixedIdentifier("command"))],
 									piped(runOf(path("command")), [formatted(path("command"))])
 								)
 							),
@@ -144,6 +150,7 @@ const mainModule = (config: AuthorConfig, root: RootShape): Module => {
 		}
 		case "whole":
 			return {
+				start: importedOnly,
 				imports: imported(["Effect"]),
 				statements: [
 					exportedConstant(
@@ -174,10 +181,7 @@ const clientCertificateStatements = (): readonly Statement[] => {
 	const unreadable = arrow(
 		[
 			stringParam("name"),
-			{
-				name: fixedIdentifier("parts"),
-				type: typeReadonlyArray(typeKeyword("string"))
-			}
+			typedParam(fixedIdentifier("parts"), typeReadonlyArray(typeKeyword("string")))
 		],
 		newExpr(path("UsageError"), [
 			obj([
@@ -197,7 +201,7 @@ const clientCertificateStatements = (): readonly Statement[] => {
 		path("Stream.mkString")
 	])
 	const regularOnly = arrow(
-		[{ name: fixedIdentifier("info") }],
+		[param(fixedIdentifier("info"))],
 		piped(fn("Match.value", path("info")), [
 			fn("Match.when", obj([["type", str("File")]]), arrow([], whole)),
 			fn("Match.orElse", arrow([], fn("Effect.fail", fileNamed([str(" is not a regular file")]))))
@@ -208,7 +212,7 @@ const clientCertificateStatements = (): readonly Statement[] => {
 		fn(
 			"FileSystem.FileSystem.use",
 			arrow(
-				[{ name: fixedIdentifier("fs") }],
+				[param(fixedIdentifier("fs"))],
 				piped(fn("Effect.mapError", fn("fs.stat", path("path")), cannotRead), [
 					fn("Effect.flatMap", regularOnly)
 				])
@@ -217,10 +221,10 @@ const clientCertificateStatements = (): readonly Statement[] => {
 	)
 	const certificateInit = arrow(
 		[
-			{
-				name: fixedIdentifier("scheme"),
-				type: typeRef(fixedIdentifier("Auth"), [fixedMemberName("MutualTlsScheme")])
-			}
+			typedParam(
+				fixedIdentifier("scheme"),
+				typeRef(fixedIdentifier("Auth"), [fixedMemberName("MutualTlsScheme")])
+			)
 		],
 		piped(fn("Auth.clientCertificatePaths", path("scheme")), [
 			fn(
@@ -237,11 +241,11 @@ const clientCertificateStatements = (): readonly Statement[] => {
 			fn(
 				"Effect.flatMap",
 				arrow(
-					[{ name: fixedIdentifier("paths") }],
+					[param(fixedIdentifier("paths"))],
 					eachPresent(
 						path("paths"),
 						arrow(
-							[{ name: fixedIdentifier("configured") }],
+							[param(fixedIdentifier("configured"))],
 							fn(
 								"Auth.readCertificate",
 								path("scheme"),
@@ -255,7 +259,7 @@ const clientCertificateStatements = (): readonly Statement[] => {
 		])
 	)
 	const perScheme = arrow(
-		[{ name: fixedIdentifier("scheme") }],
+		[param(fixedIdentifier("scheme"))],
 		piped(fn("Match.value", path("scheme")), [
 			fn("Match.when", obj([["kind", str("mutualTLS")]]), path("certificateInit")),
 			fn("Match.orElse", arrow([], path("Effect.succeedNone")))
@@ -270,17 +274,17 @@ const clientCertificateStatements = (): readonly Statement[] => {
 		fn(
 			"Effect.map",
 			path("certificateInits"),
-			arrow([{ name: fixedIdentifier("all") }], fn("Option.firstSomeOf", path("all")))
+			arrow([param(fixedIdentifier("all"))], fn("Option.firstSomeOf", path("all")))
 		),
 		[
 			fn(
 				"Effect.flatMap",
 				arrow(
-					[{ name: fixedIdentifier("tls") }],
+					[param(fixedIdentifier("tls"))],
 					eachPresent(
 						path("tls"),
 						arrow(
-							[{ name: fixedIdentifier("connect") }],
+							[param(fixedIdentifier("connect"))],
 							fn(
 								"pathClients",
 								obj([["connect", path("connect")]]),
@@ -342,7 +346,7 @@ const transportParts = (config: AuthorConfig, transport: Transport): TransportPa
 						fn(
 							"Effect.map",
 							arrow(
-								[{ name: fixedIdentifier("clients") }],
+								[param(fixedIdentifier("clients"))],
 								fn("Client.plainClients", path("clients.plain"))
 							)
 						)
@@ -368,7 +372,7 @@ const transportParts = (config: AuthorConfig, transport: Transport): TransportPa
 						fn(
 							"Effect.map",
 							arrow(
-								[{ name: fixedIdentifier("clients") }],
+								[param(fixedIdentifier("clients"))],
 								fn(
 									"Option.match",
 									path("clients.certified"),
@@ -377,7 +381,7 @@ const transportParts = (config: AuthorConfig, transport: Transport): TransportPa
 										[
 											"onSome",
 											arrow(
-												[{ name: fixedIdentifier("certified") }],
+												[param(fixedIdentifier("certified"))],
 												fn("Client.certifiedClients", path("certified"), path("clients.plain"))
 											)
 										]
@@ -430,22 +434,19 @@ const binModule = (config: AuthorConfig, transport: Transport): Module => {
 	const pool = (constructor: string) =>
 		arrow(
 			[
-				{
-					name: fixedIdentifier("options"),
-					type: typeRef(fixedIdentifier(constructor), [fixedMemberName("Options")])
-				}
+				typedParam(
+					fixedIdentifier("options"),
+					typeRef(fixedIdentifier(constructor), [fixedMemberName("Options")])
+				)
 			],
 			fn(
 				"Effect.acquireRelease",
 				fn("Effect.sync", arrow([], newExpr(path(constructor), [path("options")]))),
-				arrow(
-					[{ name: fixedIdentifier("pool") }],
-					fn("Effect.promise", arrow([], fn("pool.close")))
-				)
+				arrow([param(fixedIdentifier("pool"))], fn("Effect.promise", arrow([], fn("pool.close"))))
 			)
 		)
 	const clientOver = arrow(
-		[{ name: fixedIdentifier("dispatcher"), type: typeName(fixedIdentifier("Dispatcher")) }],
+		[typedParam(fixedIdentifier("dispatcher"), typeName(fixedIdentifier("Dispatcher")))],
 		fn(
 			"Effect.provideService",
 			path("NodeHttpClient.makeUndici"),
@@ -455,14 +456,14 @@ const binModule = (config: AuthorConfig, transport: Transport): Module => {
 	)
 	const pathClients = arrow(
 		[
-			{
-				name: fixedIdentifier("directOptions"),
-				type: typeRef(fixedIdentifier("Agent"), [fixedMemberName("Options")])
-			},
-			{
-				name: fixedIdentifier("environmentOptions"),
-				type: typeRef(fixedIdentifier("EnvHttpProxyAgent"), [fixedMemberName("Options")])
-			}
+			typedParam(
+				fixedIdentifier("directOptions"),
+				typeRef(fixedIdentifier("Agent"), [fixedMemberName("Options")])
+			),
+			typedParam(
+				fixedIdentifier("environmentOptions"),
+				typeRef(fixedIdentifier("EnvHttpProxyAgent"), [fixedMemberName("Options")])
+			)
 		],
 		fn(
 			"Effect.all",
@@ -519,7 +520,7 @@ const binModule = (config: AuthorConfig, transport: Transport): Module => {
 			namespace("./runtime/output.ts", "Output"),
 			namespace("./runtime/redact.ts", "Redact")
 		],
-		shebang: fixedShebang("/usr/bin/env node"),
+		start: { kind: "program", shebang: fixedShebang("/usr/bin/env node") },
 		statements: [
 			constant("direct", pool("Agent")),
 			constant("environment", pool("EnvHttpProxyAgent")),

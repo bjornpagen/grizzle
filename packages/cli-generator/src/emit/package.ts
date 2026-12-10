@@ -1,6 +1,11 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Record } from "effect"
-import { type PackageManifest, printJson, printPackageJson } from "#emit/printer.ts"
+import {
+	type PackageKey,
+	type PackageManifest,
+	printJson,
+	printPackageJson
+} from "#emit/printer.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import generatorManifest from "#package.json" with { type: "json" }
 
@@ -65,21 +70,24 @@ const buildOptions = {
  * memory.
  */
 export const emitPackageFiles = (config: AuthorConfig): readonly EmittedFile[] => {
-	const manifest: PackageManifest = {
-		bin: { [config.binName]: "dist/src/bin.js" },
-		dependencies: catalogOf(cataloged.dependencies),
-		devDependencies: catalogOf(cataloged.devDependencies),
-		engines: { node: generatorManifest.engines.node },
-		files: ["dist", "README.md"],
-		name: config.package.name,
-		scripts: {
-			build: "tsc -p tsconfig.build.json --checkers 1",
-			typecheck: "tsc --noEmit --checkers 1"
-		},
-		type: "module",
-		imports: { "#*.ts": { types: "./src/*.ts", default: "./dist/src/*.js" } },
-		version: config.package.version
-	}
+	const manifest: PackageManifest = new Map<PackageKey, Json>([
+		["bin", { [config.binName]: "dist/src/bin.js" }],
+		["dependencies", catalogOf(cataloged.dependencies)],
+		["devDependencies", catalogOf(cataloged.devDependencies)],
+		["engines", { node: generatorManifest.engines.node }],
+		["files", ["dist", "README.md"]],
+		["name", config.package.name],
+		[
+			"scripts",
+			{
+				build: "tsc -p tsconfig.build.json --checkers 1",
+				typecheck: "tsc --noEmit --checkers 1"
+			}
+		],
+		["type", "module"],
+		["imports", { "#*.ts": { types: "./src/*.ts", default: "./dist/src/*.js" } }],
+		["version", config.package.version]
+	])
 	const tsconfig: Json = {
 		compilerOptions,
 		exclude: ["node_modules", "dist"],

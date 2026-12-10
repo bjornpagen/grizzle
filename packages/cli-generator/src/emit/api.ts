@@ -16,6 +16,10 @@ import { isJsDocText } from "#emit/escape.ts"
 import type { JsDocText } from "#emit/escape.ts"
 import type { EmittedFile } from "#emit/package.ts"
 import {
+	declared,
+	importedOnly,
+	inferred,
+	typedParam,
 	arr,
 	arrow,
 	bool,
@@ -507,8 +511,8 @@ const objectSchemas = (nodes: readonly JsonObject[]): ObjectSchemas => {
 	const properties = new Map<string, Json>()
 	const required = new Set<string>()
 	for (const node of nodes) {
-		const declared = own(node, "properties")
-		for (const [name, schema] of isNode(declared) ? Record.toEntries(declared) : []) {
+		const stated = own(node, "properties")
+		for (const [name, schema] of isNode(stated) ? Record.toEntries(stated) : []) {
 			properties.getOrInsert(name, schema)
 		}
 
@@ -1629,11 +1633,12 @@ const encoderOf = (
 						typeArgument = typeLiteral(contentType.mediaType)
 					} else {
 						const alias = yield* contentTypeAliasOf(names, name)
+						const aliasDoc = yield* docText(
+							"The content types the operator may choose for one multipart part."
+						)
 						aliases.push({
 							_tag: "TypeAlias",
-							doc: yield* docText(
-								"The content types the operator may choose for one multipart part."
-							),
+							docs: [aliasDoc],
 							name: alias,
 							type: typeUnion(Arr.map(contentType.choices, (choice) => typeLiteral(choice)))
 						})
@@ -1684,7 +1689,7 @@ const encoderOf = (
 				...aliases,
 				{
 					_tag: "Interface",
-					doc,
+					docs: [doc],
 					fields: [{ key: "fields", optional: false, type: fields }, ...keyed],
 					name
 				}
@@ -1718,9 +1723,9 @@ const chosenParts = (context: EncoderContext, alternatives: readonly MediaAltern
 			const encoder = found.value
 			const { mediaType } = alternative
 			const sent = isRange(mediaType) ? typeKeyword("string") : typeLiteral(mediaType)
-			const params: Param[] = [{ name: fixedIdentifier("body"), type: encoder.type }]
+			const params: Param[] = [typedParam(fixedIdentifier("body"), encoder.type)]
 			if (encoder.typed) {
-				params.push({ name: fixedIdentifier("contentType"), type: sent })
+				params.push(typedParam(fixedIdentifier("contentType"), sent))
 			}
 
 			for (const declaration of encoder.declarations) {
@@ -1740,7 +1745,10 @@ const chosenParts = (context: EncoderContext, alternatives: readonly MediaAltern
 		const value = member(ident(fixedIdentifier("input")), fixedMemberName("body"))
 
 		return {
-			declarations: [...declarations, { _tag: "Interface", fields, name: context.names.bodies }],
+			declarations: [
+				...declarations,
+				{ _tag: "Interface", docs: [], fields, name: context.names.bodies }
+			],
 			entry: ["body", fn("alternatives", [value, obj(table)])],
 			fields: [
 				{
@@ -2018,10 +2026,11 @@ const commandStatements = (
 			Extract<Statement, { readonly _tag: "Const" }>,
 			"type" | "value"
 		> = fields.length === 0
-			? { type: requestType, value: built }
+			? { type: declared(requestType), value: built }
 			: {
+					type: inferred,
 					value: typedArrow(
-						[{ name: fixedIdentifier("input"), type: typeName(inputName) }],
+						[typedParam(fixedIdentifier("input"), typeName(inputName))],
 						built,
 						requestType
 					)
@@ -2086,7 +2095,9 @@ const commandStatements = (
 
 		const declarations: readonly Statement[] = [
 			...body.declarations,
-			...(fields.length === 0 ? [] : [{ _tag: "Interface", fields, name: inputName } as const])
+			...(fields.length === 0
+				? []
+				: [{ _tag: "Interface", docs: [], fields, name: inputName } as const])
 		]
 		const builderDoc = yield* docText(`Request builder for ${path}, not an HttpApi definition.`)
 		const requirement = yield* requirementOf(operation, context.schemes)
@@ -2096,23 +2107,28 @@ const commandStatements = (
 			...declarations,
 			{
 				_tag: "Const",
-				doc: builderDoc,
+				asConst: false,
+				docs: [builderDoc],
 				exported: true,
 				name,
 				...builder
 			},
 			{
 				_tag: "Const",
+				asConst: false,
+				docs: [],
 				exported: false,
 				name: mediaName,
-				type: typeName(fixedIdentifier("MediaDeclaration")),
+				type: declared(typeName(fixedIdentifier("MediaDeclaration"))),
 				value: media
 			},
 			{
 				_tag: "Const",
+				asConst: false,
+				docs: [],
 				exported: false,
 				name: securityName,
-				type: typeName(fixedIdentifier("SecurityRequirement")),
+				type: declared(typeName(fixedIdentifier("SecurityRequirement"))),
 				value: requirement
 			},
 			...(eventTable.length === 0
@@ -2120,17 +2136,21 @@ const commandStatements = (
 				: [
 						{
 							_tag: "Const",
+							asConst: false,
+							docs: [],
 							exported: false,
 							name: eventsName,
-							type: typeName(fixedIdentifier("EventTable")),
+							type: declared(typeName(fixedIdentifier("EventTable"))),
 							value: obj(eventTable)
 						} as const
 					]),
 			{
 				_tag: "Const",
+				asConst: false,
+				docs: [],
 				exported: true,
 				name: metaName,
-				type: typeName(fixedIdentifier("OperationMeta")),
+				type: declared(typeName(fixedIdentifier("OperationMeta"))),
 				value: obj(meta)
 			}
 		]
@@ -2180,6 +2200,7 @@ const moduleFile = (
 		const commands = Arr.map(primaries, (primary) => primary.command)
 
 		const content = yield* printModule({
+			start: importedOnly,
 			imports: [
 				...groupImports,
 				...(Arr.some(commands, (command) => hasEventTable(command.operation))
@@ -2284,6 +2305,7 @@ const securityFile = (api: Api, plan: NamePlan) =>
 			)
 		)
 		const content = yield* printModule({
+			start: importedOnly,
 			imports: [
 				{
 					_tag: "Named",
@@ -2295,9 +2317,11 @@ const securityFile = (api: Api, plan: NamePlan) =>
 			statements: [
 				{
 					_tag: "Const",
+					asConst: false,
+					docs: [],
 					exported: true,
 					name: fixedIdentifier("security"),
-					type: typeName(fixedIdentifier("SecurityTable")),
+					type: declared(typeName(fixedIdentifier("SecurityTable"))),
 					value: obj([["schemes", obj(schemes)]])
 				}
 			]
@@ -2308,6 +2332,7 @@ const securityFile = (api: Api, plan: NamePlan) =>
 
 const serversFile = (api: Api, bound: ApiEmitInput["boundOrigins"]) =>
 	printModule({
+		start: importedOnly,
 		imports: [
 			{
 				_tag: "Named",
@@ -2319,9 +2344,11 @@ const serversFile = (api: Api, bound: ApiEmitInput["boundOrigins"]) =>
 		statements: [
 			{
 				_tag: "Const",
+				asConst: false,
+				docs: [],
 				exported: true,
 				name: fixedIdentifier("servers"),
-				type: typeName(fixedIdentifier("ServersTable")),
+				type: declared(typeName(fixedIdentifier("ServersTable"))),
 				value: serversTable(api.servers, bound)
 			}
 		]

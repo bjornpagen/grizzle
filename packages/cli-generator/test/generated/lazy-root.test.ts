@@ -88,8 +88,8 @@ export const lazyLoading = property.exhaust(theBuild, {
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/printer.ts",
-			original: `\t\tDynamicImport: (entry) => \`import(\${stringLiteral(entry.from)})\`,`,
-			replacement: `\t\tDynamicImport: (entry) => \`import(\${stringLiteral(entry.from)} + "")\`,`,
+			original: `\t\tDynamicImport: (entry) => Option.some(\`import(\${stringLiteral(entry.from)})\`),`,
+			replacement: `\t\tDynamicImport: (entry) => Option.some(\`import(\${stringLiteral(entry.from)} + "")\`),`,
 			why: "A group's import() takes an expression, not a literal, which the build does not rewrite, so the built root imports ./<group>.ts, a module dist never holds; the property fails."
 		}
 	]

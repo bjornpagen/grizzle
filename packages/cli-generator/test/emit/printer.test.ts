@@ -242,9 +242,8 @@ export const printedModule = property.explore(moduleSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/emit/printer.ts",
-			original:
-				"Option.orElse(firstLine(choice.test), () => Option.fromUndefinedOr(flat(choice.test)))",
-			replacement: "Option.fromUndefinedOr(flat(choice.test))",
+			original: "Option.orElse(firstLine(choice.test), () => flat(choice.test))",
+			replacement: "flat(choice.test)",
 			why: "A conditional is measured by the whole of its test, so one whose test breaks in an argument list on the key's line moves below the key, where the formatter keeps it beside; the property fails."
 		},
 		{

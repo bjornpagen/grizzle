@@ -80,15 +80,30 @@ export type TypeExpr =
 	| { readonly _tag: "TypeReadonlyArray"; readonly element: TypeExpr }
 	| { readonly _tag: "TypeUnion"; readonly members: readonly TypeExpr[] }
 
-export interface Param {
-	readonly name: Identifier
-	readonly type?: TypeExpr
-}
-
-/** An arrow function's return type: inferred from its body, or declared. */
-type ArrowReturns =
+/** A type stated at a binding or an arrow's return (`declared`), or left for TypeScript to infer (`inferred`). */
+export type Annotation =
 	| { readonly kind: "declared"; readonly type: TypeExpr }
 	| { readonly kind: "inferred" }
+
+/** The annotation that states no type: TypeScript infers it. */
+export const inferred: Annotation = { kind: "inferred" }
+
+/** The annotation that states `type`. */
+export const declared = (type: TypeExpr): Annotation => ({ kind: "declared", type })
+
+export interface Param {
+	readonly name: Identifier
+	readonly type: Annotation
+}
+
+/** A parameter whose type TypeScript infers: `name`. */
+export const param = (name: Identifier): Param => ({ name, type: inferred })
+
+/** A parameter of a stated type: `name: type`. */
+export const typedParam = (name: Identifier, type: TypeExpr): Param => ({
+	name,
+	type: declared(type)
+})
 
 export type Expr =
 	| { readonly _tag: "String"; readonly value: string }
@@ -103,7 +118,7 @@ export type Expr =
 	| {
 			readonly _tag: "Arrow"
 			readonly params: readonly Param[]
-			readonly returns: ArrowReturns
+			readonly returns: Annotation
 			readonly body: Expr
 	  }
 	| { readonly _tag: "New"; readonly callee: Expr; readonly args: readonly Expr[] }
@@ -127,22 +142,22 @@ export type Statement =
 			readonly _tag: "Const"
 			readonly exported: boolean
 			readonly name: Identifier
-			readonly type?: TypeExpr
+			readonly type: Annotation
 			readonly value: Expr
-			readonly asConst?: boolean
-			readonly doc?: JsDocText
+			readonly asConst: boolean
+			readonly docs: readonly JsDocText[]
 	  }
 	| {
 			readonly _tag: "Interface"
 			readonly name: Identifier
 			readonly fields: readonly Field[]
-			readonly doc?: JsDocText
+			readonly docs: readonly JsDocText[]
 	  }
 	| {
 			readonly _tag: "TypeAlias"
 			readonly name: Identifier
 			readonly type: TypeExpr
-			readonly doc?: JsDocText
+			readonly docs: readonly JsDocText[]
 	  }
 	| { readonly _tag: "Expression"; readonly value: Expr }
 
@@ -171,8 +186,19 @@ export type Import =
 			readonly from: ModuleSpecifier
 	  }
 
+/**
+ * How a module is started: run as a program by the interpreter its shebang line names (`program`), or only imported
+ * (`imported`), with no shebang line.
+ */
+export type Start =
+	| { readonly kind: "program"; readonly shebang: Shebang }
+	| { readonly kind: "imported" }
+
+/** The start of a module only imported: no shebang line. */
+export const importedOnly: Start = { kind: "imported" }
+
 export interface Module {
-	readonly shebang?: Shebang
+	readonly start: Start
 	readonly imports: readonly Import[]
 	readonly statements: readonly Statement[]
 }
@@ -336,7 +362,7 @@ export const arrow = (params: readonly Param[], body: Expr): Expr => ({
 	_tag: "Arrow",
 	body,
 	params,
-	returns: { kind: "inferred" }
+	returns: inferred
 })
 
 /**
@@ -346,7 +372,7 @@ export const typedArrow = (params: readonly Param[], body: Expr, returns: TypeEx
 	_tag: "Arrow",
 	body,
 	params,
-	returns: { kind: "declared", type: returns }
+	returns: declared(returns)
 })
 
 export const newExpr = (callee: Expr, args: readonly Expr[]): Expr => ({
@@ -517,22 +543,24 @@ const fits = (text: string, place: Place): boolean =>
 /**
  * Whether a form has a flat text and that text fits at `place`.
  */
-const fitsFlat = (text: string | undefined, place: Place): boolean =>
-	text !== undefined && fits(text, place)
+const fitsFlat = (expr: Expr, place: Place): boolean =>
+	Option.exists(flat(expr), (text) => fits(text, place))
 
-const isDefined = (text: string | undefined): text is string => text !== undefined
+/** Items on one line between `open` and `close`, or the two trimmed and joined where there are none. */
+const listText = (items: readonly string[], open: string, close: string): string =>
+	items.length === 0
+		? `${Str.trim(open)}${Str.trim(close)}`
+		: `${open}${Arr.join(items, ", ")}${close}`
 
-const flatList = (
-	items: readonly (string | undefined)[],
-	open: string,
-	close: string
-): string | undefined => {
-	if (items.length === 0) {
-		return `${Str.trim(open)}${Str.trim(close)}`
-	}
+/** The flat texts of `items` on one line between `open` and `close`, when every item has one. */
+const flatList = (items: readonly Expr[], open: string, close: string): Option.Option<string> =>
+	Option.map(Option.all(Arr.map(items, flat)), (texts) => listText(texts, open, close))
 
-	return Arr.every(items, isDefined) ? `${open}${Arr.join(items, ", ")}${close}` : undefined
-}
+/** Two flat texts joined by `separator`. */
+const joined =
+	(separator: string) =>
+	(left: string, right: string): string =>
+		`${left}${separator}${right}`
 
 const byKey = Order.mapInput(Order.String, (entry: Entry) => entry[0])
 
@@ -564,17 +592,19 @@ const typeText = (type: TypeExpr): string =>
 		TypeUnion: (union) => Arr.join(Arr.map(union.members, typeText), " | ")
 	})
 
-const paramText = (param: Param): string =>
-	param.type === undefined ? param.name : `${param.name}: ${typeText(param.type)}`
-
-const returnsText = (expr: ArrowExpr): string => {
-	switch (expr.returns.kind) {
+/** The text after a binding or a parameter list that states its annotation: `: Type`, or nothing when inferred. */
+const annotationText = (annotation: Annotation): string => {
+	switch (annotation.kind) {
 		case "inferred":
 			return ""
 		case "declared":
-			return `: ${typeText(expr.returns.type)}`
+			return `: ${typeText(annotation.type)}`
 	}
 }
+
+const paramText = (parameter: Param): string => `${parameter.name}${annotationText(parameter.type)}`
+
+const returnsText = (expr: ArrowExpr): string => annotationText(expr.returns)
 
 const arrowHead = (expr: ArrowExpr): string =>
 	`(${Arr.join(Arr.map(expr.params, paramText), ", ")})${returnsText(expr)} =>`
@@ -673,9 +703,6 @@ const movesWhenLong = (expr: Expr): boolean =>
 	isPath(expr) ||
 	isPoorChain(expr)
 
-const flatPair = (left: string | undefined, separator: string, right: string | undefined) =>
-	left === undefined || right === undefined ? undefined : `${left}${separator}${right}`
-
 /**
  * Arguments the formatter breaks one per line whatever their width, its function-composition rule (measured): two or
  * more of them, of which two are arrow functions or one is a call that takes an arrow function. A `new` expression
@@ -692,47 +719,49 @@ const isComposition = (args: readonly Expr[]): boolean =>
 /**
  * An argument list printed on one line, which composition arguments never are.
  */
-const flatArgs = (args: readonly Expr[]): string | undefined =>
-	isComposition(args) ? undefined : flatList(Arr.map(args, flat), "(", ")")
+const flatArgs = (args: readonly Expr[]): Option.Option<string> =>
+	isComposition(args) ? Option.none() : flatList(args, "(", ")")
 
-const flat = (expr: Expr): string | undefined =>
+/** The text of the flat form of `expr`, on one line, when it has one. */
+const flat = (expr: Expr): Option.Option<string> =>
 	Match.valueTags(expr, {
 		Array: (list) =>
-			alwaysBroken(list.elements) ? undefined : flatList(Arr.map(list.elements, flat), "[", "]"),
-		Arrow: (lambda) => {
-			const body = flat(lambda.body)
-
-			return flatPair(
-				arrowHead(lambda),
-				" ",
-				body !== undefined && lambda.body._tag === "Object" ? `(${body})` : body
-			)
-		},
-		Boolean: (literal) => String(literal.value),
-		Call: (invocation) => flatPair(flat(invocation.callee), "", flatArgs(invocation.args)),
-		Conditional: (choice) =>
-			flatPair(
-				flatPair(flat(choice.test), " ? ", flat(choice.consequent)),
-				" : ",
-				flat(choice.alternate)
+			alwaysBroken(list.elements) ? Option.none() : flatList(list.elements, "[", "]"),
+		Arrow: (lambda) =>
+			Option.map(flat(lambda.body), (body) =>
+				joined(" ")(arrowHead(lambda), lambda.body._tag === "Object" ? `(${body})` : body)
 			),
-		DynamicImport: (entry) => `import(${stringLiteral(entry.from)})`,
-		Identifier: (name) => name.name,
-		Member: (access) => flatPair(flat(access.object), ".", access.name),
+		Boolean: (literal) => Option.some(String(literal.value)),
+		Call: (invocation) =>
+			Option.zipWith(flat(invocation.callee), flatArgs(invocation.args), joined("")),
+		Conditional: (choice) =>
+			flat(choice.test).pipe(
+				Option.zipWith(flat(choice.consequent), joined(" ? ")),
+				Option.zipWith(flat(choice.alternate), joined(" : "))
+			),
+		DynamicImport: (entry) => Option.some(`import(${stringLiteral(entry.from)})`),
+		Identifier: (name) => Option.some(name.name),
+		Member: (access) =>
+			Option.map(flat(access.object), (object) => joined(".")(object, access.name)),
 		New: (construct) =>
-			flatPair(`new ${flat(construct.callee) ?? ""}`, "", flatArgs(construct.args)),
-		Number: (literal) => numberText(literal.value),
-		Object: (literal) => {
-			const entries = Arr.map(sortEntries(literal.entries), ([key, value]) =>
-				flatPair(keyText(key), ": ", flat(value))
-			)
-
-			return flatList(entries, "{ ", " }")
-		},
-		Plus: (sum) => flatPair(flat(sum.left), " + ", flat(sum.right)),
-		String: (literal) => stringLiteral(literal.value),
-		Undefined: () => "undefined"
+			Option.map(flatArgs(construct.args), (args) => `new ${flatText(construct.callee)}${args}`),
+		Number: (literal) => Option.some(numberText(literal.value)),
+		Object: (literal) =>
+			Option.map(
+				Option.all(
+					Arr.map(sortEntries(literal.entries), ([key, value]) =>
+						Option.map(flat(value), (text) => joined(": ")(keyText(key), text))
+					)
+				),
+				(entries) => listText(entries, "{ ", " }")
+			),
+		Plus: (sum) => Option.zipWith(flat(sum.left), flat(sum.right), joined(" + ")),
+		String: (literal) => Option.some(stringLiteral(literal.value)),
+		Undefined: () => Option.some("undefined")
 	})
+
+/** The flat text of `expr`, or nothing where it has none. */
+const flatText = (expr: Expr): string => Option.getOrElse(flat(expr), () => "")
 
 const block = (open: string, lines: readonly string[], indent: number, close: string): string =>
 	Arr.join([open, ...lines, `${pad(indent)}${close}`], "\n")
@@ -802,21 +831,20 @@ const firstLine = (expr: Expr): Option.Option<string> =>
 			}
 
 			return invocation.args.length > 0
-				? Option.map(Option.fromUndefinedOr(flat(callee)), (text) => `${text}(`)
+				? Option.map(flat(callee), (text) => `${text}(`)
 				: Option.none()
 		},
-		Conditional: (choice) =>
-			Option.orElse(firstLine(choice.test), () => Option.fromUndefinedOr(flat(choice.test))),
+		Conditional: (choice) => Option.orElse(firstLine(choice.test), () => flat(choice.test)),
 		DynamicImport: () => Option.none(),
 		Identifier: () => Option.none(),
 		Member: () => Option.none(),
 		New: (construct) =>
 			construct.args.length > 0
-				? Option.map(Option.fromUndefinedOr(flat(construct.callee)), (text) => `new ${text}(`)
+				? Option.map(flat(construct.callee), (text) => `new ${text}(`)
 				: Option.none(),
 		Number: () => Option.none(),
 		Object: (literal) => (literal.entries.length > 0 ? Option.some("{") : Option.none()),
-		Plus: (sum) => Option.map(Option.fromUndefinedOr(flat(sum.left)), (text) => `${text} +`),
+		Plus: (sum) => Option.map(flat(sum.left), (text) => `${text} +`),
 		String: () => Option.none(),
 		Undefined: () => Option.none()
 	})
@@ -832,7 +860,7 @@ const movesBelow = (expr: Expr, place: Place): boolean => {
 	}
 
 	return isUnbreakable(expr)
-		? !fitsFlat(flat(expr), place)
+		? !fitsFlat(expr, place)
 		: Option.exists(firstLine(expr), (head) => !fits(head, { ...place, tail: 0 }))
 }
 
@@ -870,7 +898,7 @@ const renderArray = (elements: readonly Expr[], indent: number, render: Render):
 	const place = { column: inner, indent: inner, tail: 1 }
 	const lines = isNumberList(elements)
 		? fillLines(
-				Arr.map(elements, (element) => `${flat(element) ?? ""},`),
+				Arr.map(elements, (element) => `${flatText(element)},`),
 				inner
 			)
 		: Arr.map(elements, (element) => `${pad(inner)}${render(element, place)},`)
@@ -931,7 +959,7 @@ const renderHugged = (expr: Expr, indent: number, render: Render): string => {
 	}
 
 	if (expr._tag !== "Arrow") {
-		return flat(expr) ?? ""
+		return flatText(expr)
 	}
 
 	if (expr.body._tag === "Object") {
@@ -957,17 +985,16 @@ const huggedFits = (hugged: string, place: Place): boolean =>
 	})
 
 const renderArgs = (args: readonly Expr[], place: Place, render: Render): string => {
-	const flats = Arr.map(args, flat)
-	const flatText = flatArgs(args)
-	if (flatText !== undefined && (args.length === 0 || fits(flatText, place))) {
-		return flatText
+	const flatLine = Option.filter(flatArgs(args), (text) => args.length === 0 || fits(text, place))
+	if (Option.isSome(flatLine)) {
+		return flatLine.value
 	}
 
 	const last = args.at(-1)
-	const leading = flats.slice(0, -1)
-	if (last !== undefined && !isComposition(args) && canHug(args) && Arr.every(leading, isDefined)) {
+	const leading = Option.all(Arr.map(args.slice(0, -1), flat))
+	if (last !== undefined && !isComposition(args) && canHug(args) && Option.isSome(leading)) {
 		const prefix = `(${Arr.join(
-			Arr.map(leading, (text) => `${text}, `),
+			Arr.map(leading.value, (text) => `${text}, `),
 			""
 		)}`
 		const hugged = `${prefix}${renderHugged(last, place.indent, render)})`
@@ -1018,14 +1045,16 @@ const headLineTail = (expr: ArrowExpr, place: Place): number => {
  */
 const renderBrokenHead = (expr: ArrowExpr, place: Place, render: Render): string => {
 	const inner = place.indent + 2
-	const params = Arr.map(expr.params, (param) => `${pad(inner)}${paramText(param)},`)
+	const params = Arr.map(expr.params, (parameter) => `${pad(inner)}${paramText(parameter)},`)
 	const close = `)${returnsText(expr)} =>`
 	const head = block("(", params, place.indent, close)
 	const column = place.indent + textWidth(close) + 1
-	const body = flat(expr.body)
-	const flatBody = expr.body._tag === "Object" ? flatPair("(", "", flatPair(body, "", ")")) : body
-	if (flatBody !== undefined && fits(flatBody, { ...place, column })) {
-		return `${head} ${flatBody}`
+	const flatBody = flat(expr.body).pipe(
+		Option.map((body) => (expr.body._tag === "Object" ? `(${body})` : body)),
+		Option.filter((body) => fits(body, { ...place, column }))
+	)
+	if (Option.isSome(flatBody)) {
+		return `${head} ${flatBody.value}`
 	}
 
 	if (expr.body._tag === "Object") {
@@ -1081,11 +1110,12 @@ const renderConditional = (expr: ConditionalExpr, place: Place, render: Render):
 
 const render: Render = (expr, place) => {
 	const text = flat(expr)
-	if (text !== undefined && fits(text, place)) {
-		return text
+	const fitting = Option.filter(text, (line) => fits(line, place))
+	if (Option.isSome(fitting)) {
+		return fitting.value
 	}
 
-	const leaf = () => text ?? ""
+	const leaf = () => Option.getOrElse(text, () => "")
 
 	return Match.valueTags(expr, {
 		Array: (list) => renderArray(list.elements, place.indent, render),
@@ -1107,14 +1137,14 @@ const render: Render = (expr, place) => {
 			return `${render(access.object, { ...place, tail })}.${access.name}`
 		},
 		New: (construct) => {
-			const head = `new ${flat(construct.callee) ?? ""}`
+			const head = `new ${flatText(construct.callee)}`
 			const column = place.column + textWidth(head)
 
 			return `${head}${renderArgs(construct.args, { ...place, column }, render)}`
 		},
 		Number: leaf,
 		Object: (literal) => renderObject(literal.entries, place.indent, render),
-		Plus: (sum) => `${flat(sum.left) ?? ""} +\n${pad(place.indent + 2)}${flat(sum.right) ?? ""}`,
+		Plus: (sum) => `${flatText(sum.left)} +\n${pad(place.indent + 2)}${flatText(sum.right)}`,
 		String: leaf,
 		Undefined: leaf
 	})
@@ -1187,7 +1217,7 @@ const checkChain = (callee: Expr): Issue => {
 	const { groups, root } = chainOf(callee, 1)
 	const head = isPath(root) ? pathHead(root) : undefined
 	if (head === undefined || groups > 2 || (groups === 2 && !capitalized.test(head))) {
-		return issue(new UnsupportedChain(), flat(callee) ?? "")
+		return issue(new UnsupportedChain(), flatText(callee))
 	}
 
 	return clean
@@ -1261,8 +1291,9 @@ const check = (expr: Expr, role: Role): Issue => {
 	})
 }
 
-const withDoc = (doc: JsDocText | undefined, text: string): string =>
-	doc === undefined ? text : `${jsDoc(doc)}\n${text}`
+/** A declaration's text after its JSDoc comments, each a block of its own, as TypeScript's AST holds them. */
+const withDocs = (docs: readonly JsDocText[], text: string): string =>
+	Arr.join([...Arr.map(docs, jsDoc), text], "\n")
 
 /**
  * A type query, alone or as a readonly array's element: as a type argument, the formatter breaks the argument list
@@ -1292,8 +1323,8 @@ const breaksWhenWide = (type: TypeExpr): boolean =>
 				: union.members.length > 1 || Arr.some(union.members, breaksWhenWide)
 	})
 
-const unbreakable = (line: string, type: TypeExpr | undefined, subject: string): Issue =>
-	type !== undefined && breaksWhenWide(type) && textWidth(line) > lineWidth
+const unbreakable = (line: string, type: TypeExpr, subject: string): Issue =>
+	breaksWhenWide(type) && textWidth(line) > lineWidth
 		? issue(new UnbreakableLine(), subject)
 		: clean
 
@@ -1366,11 +1397,11 @@ const succeedUnless = (failure: Issue, text: () => string): Effect.Effect<string
  */
 const constBody = (statement: Extract<Statement, { readonly _tag: "Const" }>, head: string) => {
 	const { value } = statement
-	const asConst = statement.asConst === true
+	const { asConst } = statement
 	const tail = asConst ? " as const;" : ";"
 	const place = { column: textWidth(head) + 1, indent: 0, tail: tail.length }
 	const literal = value._tag === "Number" || value._tag === "Boolean"
-	const moves = movesBelow(value, place) || (asConst && literal && !fitsFlat(flat(value), place))
+	const moves = movesBelow(value, place) || (asConst && literal && !fitsFlat(value, place))
 
 	return moves
 		? `${head}\n  ${render(value, { column: 2, indent: 2, tail: tail.length })}${tail}`
@@ -1378,13 +1409,20 @@ const constBody = (statement: Extract<Statement, { readonly _tag: "Const" }>, he
 }
 
 const printConst = (statement: Extract<Statement, { readonly _tag: "Const" }>) => {
-	const type = statement.type === undefined ? "" : `: ${typeText(statement.type)}`
-	const head = `${statement.exported ? "export " : ""}const ${statement.name}${type} =`
+	const head = `${statement.exported ? "export " : ""}const ${statement.name}${annotationText(statement.type)} =`
+	const annotation = statement.type
 	const failure = check(statement.value, "value").pipe(
-		Result.flatMap(() => unbreakable(head, statement.type, statement.name))
+		Result.flatMap(() => {
+			switch (annotation.kind) {
+				case "inferred":
+					return clean
+				case "declared":
+					return unbreakable(head, annotation.type, statement.name)
+			}
+		})
 	)
 
-	return succeedUnless(failure, () => withDoc(statement.doc, constBody(statement, head)))
+	return succeedUnless(failure, () => withDocs(statement.docs, constBody(statement, head)))
 }
 
 const byFieldKey = Order.mapInput(Order.String, (field: Field) => field.key)
@@ -1408,7 +1446,7 @@ const printInterface = (statement: Extract<Statement, { readonly _tag: "Interfac
 	const lines = Arr.map(layouts, (layout) => layout.text)
 	const text = lines.length === 0 ? `${head}}` : Arr.join([head, ...lines, "}"], "\n")
 
-	return succeedUnless(failure, () => withDoc(statement.doc, text))
+	return succeedUnless(failure, () => withDocs(statement.docs, text))
 }
 
 /**
@@ -1482,7 +1520,7 @@ const printTypeAlias = (alias: Extract<Statement, { readonly _tag: "TypeAlias" }
 				})
 			)
 
-	return succeedUnless(layout.failure, () => withDoc(alias.doc, layout.text))
+	return succeedUnless(layout.failure, () => withDocs(alias.docs, layout.text))
 }
 
 const printStatement = (statement: Statement): Effect.Effect<string, PrinterError> =>
@@ -1595,6 +1633,16 @@ const importLine = (entry: ImportStatement): string => {
 	)
 }
 
+/** The lines a module's start puts before its imports: a program's shebang line, and none for an imported module. */
+const startLines = (start: Start): readonly string[] => {
+	switch (start.kind) {
+		case "imported":
+			return []
+		case "program":
+			return [`#!${start.shebang}`]
+	}
+}
+
 /**
  * Prints a module in the `docs/printer.md` layout, after its shebang line when it has one. Fails
  * with a `PrinterError` when the module holds a construct outside the printer's syntax subset.
@@ -1604,7 +1652,7 @@ export const printModule = (module: Module): Effect.Effect<string, PrinterError>
 		const statements = Arr.map(printed, guardTemplateCurly)
 		const imports = Arr.map(mergeImports(module.imports), importLine)
 		const blocks = [
-			...(module.shebang === undefined ? [] : [`#!${module.shebang}`]),
+			...startLines(module.start),
 			...(imports.length === 0 ? [] : [Arr.join(imports, "\n")]),
 			...statements
 		]
@@ -1639,22 +1687,18 @@ const jsonAlwaysBroken = (values: readonly Json[]): boolean =>
 const jsonScalarText = (value: boolean | number | string | null): string =>
 	Predicate.isNumber(value) ? numberText(value) : jsonText(value)
 
-const jsonFlat = (value: Json): string | undefined => {
+const jsonFlat = (value: Json): Option.Option<string> => {
 	if (isJsonScalar(value)) {
-		return jsonScalarText(value)
+		return Option.some(jsonScalarText(value))
 	}
 
 	if (isJsonArray(value)) {
 		return jsonAlwaysBroken(value)
-			? undefined
-			: flatList(
-					Arr.map(value, (item) => jsonFlat(item)),
-					"[",
-					"]"
-				)
+			? Option.none()
+			: Option.map(Option.all(Arr.map(value, jsonFlat)), (items) => listText(items, "[", "]"))
 	}
 
-	return Record.isEmptyReadonlyRecord(value) ? "{}" : undefined
+	return Record.isEmptyReadonlyRecord(value) ? Option.some("{}") : Option.none()
 }
 
 type RenderJson = (value: Json, place: Place) => string
@@ -1708,9 +1752,9 @@ const renderJson: RenderJson = (value, place) => {
 		return jsonScalarText(value)
 	}
 
-	const text = jsonFlat(value)
-	if (text !== undefined && (text.length === 2 || fits(text, place))) {
-		return text
+	const text = Option.filter(jsonFlat(value), (line) => line.length === 2 || fits(line, place))
+	if (Option.isSome(text)) {
+		return text.value
 	}
 
 	const inner = place.indent + 2
@@ -1746,8 +1790,11 @@ const packageKeys = [
 	"packageManager"
 ] as const
 
-/** A package manifest: a value for some of the documented top-level keys, and no other key. */
-export type PackageManifest = { readonly [Key in (typeof packageKeys)[number]]?: Json }
+/** A documented top-level key of a package manifest. */
+export type PackageKey = (typeof packageKeys)[number]
+
+/** A package manifest: the documented top-level keys it states, each with its value, and no other key. */
+export type PackageManifest = ReadonlyMap<PackageKey, Json>
 
 /**
  * The maps the formatter sorts by key inside `package.json` (measured): the dependency maps, `bin` and `engines`.
@@ -1771,7 +1818,7 @@ const sortedMap = (value: Json): Json =>
 const orderedManifest = (manifest: PackageManifest): JsonObject =>
 	Record.fromEntries(
 		Arr.flatMap(packageKeys, (key) =>
-			Option.match(Option.fromUndefinedOr(manifest[key]), {
+			Option.match(Option.fromUndefinedOr(manifest.get(key)), {
 				onNone: () => [],
 				onSome: (value) => [[key, sortedKeys.has(key) ? sortedMap(value) : value] as const]
 			})

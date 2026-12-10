@@ -2,6 +2,9 @@ import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Data, Effect, Option, Order, Predicate, Record, Result } from "effect"
 import type { EmittedFile } from "#emit/package.ts"
 import {
+	importedOnly,
+	inferred,
+	param,
 	arr,
 	arrow,
 	bool,
@@ -768,7 +771,7 @@ const exprOf = (reading: Reading, closing: ReadonlySet<Reading>, place: Place): 
 		case "Struct":
 			return readCall("object", [
 				arrow(
-					Arr.isReadonlyArrayNonEmpty(reading.members) ? [{ name: objectName }] : [],
+					Arr.isReadonlyArrayNonEmpty(reading.members) ? [param(objectName)] : [],
 					obj(
 						Arr.map(reading.members, (declared) => [
 							declared.name,
@@ -810,8 +813,8 @@ const exprOf = (reading: Reading, closing: ReadonlySet<Reading>, place: Place): 
  * the compiler proves every type the module states, and its reader.
  */
 const statementsOf = (name: Identifier, value: Expr): ReadonlyArray<Statement> => [
-	{ _tag: "TypeAlias", name, type: readType("TypeOf", [typeQuery(name)]) },
-	{ _tag: "Const", exported: true, name, value }
+	{ _tag: "TypeAlias", docs: [], name, type: readType("TypeOf", [typeQuery(name)]) },
+	{ _tag: "Const", asConst: false, docs: [], exported: true, name, type: inferred, value }
 ]
 
 /** A definition of the copy: its key, its export name and its schema. */
@@ -907,6 +910,7 @@ export const emitDomainSchemas = (
 		)
 		const module: Module = {
 			imports: [domainImport],
+			start: importedOnly,
 			statements: Arr.flatMap(readings, ({ name, reading }) =>
 				statementsOf(name, exprOf(reading, closing, "top"))
 			)

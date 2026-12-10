@@ -23,6 +23,10 @@ import { type CommandProse, operationHelp } from "#emit/help.ts"
 import type { HelpBodyField, HelpFlag, HelpPartOption } from "#emit/help.ts"
 import type { EmittedFile } from "#emit/package.ts"
 import {
+	importedOnly,
+	inferred,
+	param,
+	typedParam,
 	applied,
 	arr,
 	arrow,
@@ -351,7 +355,7 @@ const positionalEntry = (positional: PlannedPositional, last: boolean) =>
  */
 const asJsonNumber = fn(
 	"Flag.map",
-	arrow([{ name: fixedIdentifier("text") }], newExpr(path("Input.JsonNumber"), [path("text")]))
+	arrow([param(fixedIdentifier("text"))], newExpr(path("Input.JsonNumber"), [path("text")]))
 )
 
 /** A flag's or argument's constructor and the steps before its presence wrapper. */
@@ -862,7 +866,7 @@ const mergedBody = (
 					source.wireName,
 					given(
 						arrow(
-							[{ name: fixedIdentifier("path") }],
+							[param(fixedIdentifier("path"))],
 							fn(
 								"Input.overriddenField",
 								newExpr(path("Input.SecretField"), [
@@ -891,7 +895,7 @@ const mergedBody = (
 				source.wireName,
 				given(
 					arrow(
-						[{ name: fixedIdentifier("path") }],
+						[param(fixedIdentifier("path"))],
 						fn(
 							"Input.overriddenField",
 							newExpr(path("Input.FileField"), [
@@ -965,11 +969,11 @@ const flagValues = (flag: PlannedFlag, name: string): Expr => {
 
 	return applied(value, listed, "Effect.forEach", [
 		arrow(
-			[{ name: fixedIdentifier("source") }],
+			[param(fixedIdentifier("source"))],
 			fn(
 				"Effect.map",
 				fn("Multipart.fileBody", str(flag.name), source),
-				arrow([{ name: fixedIdentifier("bytes") }], file)
+				arrow([param(fixedIdentifier("bytes"))], file)
 			)
 		)
 	])
@@ -1291,7 +1295,7 @@ const positionalBody = (
 				"Effect.forEach",
 				sources,
 				arrow(
-					[{ name: fixedIdentifier("source") }],
+					[param(fixedIdentifier("source"))],
 					fn("Multipart.fileBody", str(flag.value.name), source)
 				)
 			),
@@ -1952,7 +1956,7 @@ const operationParts = (
 			onSome: (plan) =>
 				piped(plan.head, [
 					...plan.steps,
-					fn("Effect.flatMap", arrow([{ name: fixedIdentifier(plan.parameter) }], built)),
+					fn("Effect.flatMap", arrow([param(fixedIdentifier(plan.parameter))], built)),
 					send,
 					...stopPoint
 				])
@@ -1968,7 +1972,7 @@ const operationParts = (
 
 		return {
 			config,
-			handler: arrow(config.length === 0 ? [] : [{ name: fixedIdentifier("flags") }], handled),
+			handler: arrow(config.length === 0 ? [] : [param(fixedIdentifier("flags"))], handled),
 			steps: [recording, ...annotationsOf(command, meta, context)]
 		}
 	})
@@ -2006,8 +2010,11 @@ const operationOutcome = (
 /** A command of an emitted operation: its `Command.make` under its own name, from the operation's parts. */
 const commandStatement = (command: PlannedCommand, parts: OperationParts): Statement => ({
 	_tag: "Const",
+	asConst: false,
+	docs: [],
 	exported: true,
 	name: command.identifier,
+	type: inferred,
 	value: piped(fn("Command.make", str(command.name), obj(parts.config), parts.handler), parts.steps)
 })
 
@@ -2055,7 +2062,7 @@ const freeNames = (expr: Expr, bound: ReadonlySet<string>, into: Set<string>): v
 		case "Arrow": {
 			freeNames(
 				expr.body,
-				new Set([...bound, ...Arr.map(expr.params, (param) => param.name)]),
+				new Set([...bound, ...Arr.map(expr.params, (parameter) => parameter.name)]),
 				into
 			)
 			return
@@ -2340,8 +2347,11 @@ const groupFile = (
 			...statements,
 			{
 				_tag: "Const",
+				asConst: false,
+				docs: [],
 				exported: true,
 				name: fixedIdentifier("group"),
+				type: inferred,
 				value: piped(fn("Command.make", str(headerOf(group).name)), [
 					fn("Command.withSubcommands", arr(subcommands))
 				])
@@ -2350,7 +2360,7 @@ const groupFile = (
 		yield* checkDistinct(declaredNames(all))
 
 		const imports = yield* moduleImports(all, [...namespaces, ...modules])
-		const content = yield* printModule({ imports, statements: all })
+		const content = yield* printModule({ imports, start: importedOnly, statements: all })
 
 		return { content, path: `src/cli/${group.segment}.ts` }
 	})
@@ -2443,8 +2453,11 @@ const rootFile = (
 				: [
 						{
 							_tag: "Const",
+							asConst: false,
+							docs: [],
 							exported: false,
 							name: fixedIdentifier("credentialFiles"),
+							type: inferred,
 							value: arr(
 								Arr.map(plan.credentials, (credential) =>
 									fn("Auth.credentialFileSetting", str(credential.scheme))
@@ -2476,17 +2489,28 @@ const rootFile = (
 			switch (shape) {
 				case "lazy":
 					return [
-						{ _tag: "Const", exported: true, name: fixedIdentifier("table"), value: arr(entries) },
 						{
 							_tag: "Const",
+							asConst: false,
+							docs: [],
+							exported: true,
+							name: fixedIdentifier("table"),
+							type: inferred,
+							value: arr(entries)
+						},
+						{
+							_tag: "Const",
+							asConst: false,
+							docs: [],
 							exported: true,
 							name: fixedIdentifier("root"),
+							type: inferred,
 							value: arrow(
-								[{ name: fixedIdentifier("args"), type: typeReadonlyArray(typeKeyword("string")) }],
+								[typedParam(fixedIdentifier("args"), typeReadonlyArray(typeKeyword("string")))],
 								fn(
 									"Groups.root",
 									path("table"),
-									arrow([{ name: fixedIdentifier("groups") }], header(subcommands)),
+									arrow([param(fixedIdentifier("groups"))], header(subcommands)),
 									path("args")
 								)
 							)
@@ -2496,8 +2520,11 @@ const rootFile = (
 					return [
 						{
 							_tag: "Const",
+							asConst: false,
+							docs: [],
 							exported: true,
 							name: fixedIdentifier("root"),
+							type: inferred,
 							value: header(arr(others))
 						}
 					]
@@ -2509,8 +2536,11 @@ const rootFile = (
 			...rootDeclarations(),
 			{
 				_tag: "Const",
+				asConst: false,
+				docs: [],
 				exported: true,
 				name: fixedIdentifier("services"),
+				type: inferred,
 				value: fn(
 					"Layer.mergeAll",
 					fn("BaseUrl.layer", path("servers"), prefix),
@@ -2523,7 +2553,7 @@ const rootFile = (
 		yield* checkDistinct([...declaredNames(all), ...author.names, ...rootParameters])
 
 		const imports = yield* moduleImports(all, [...namespaces, ...rootBindings, ...author.bindings])
-		const content = yield* printModule({ imports, statements: all })
+		const content = yield* printModule({ imports, start: importedOnly, statements: all })
 		const printed: EmittedFile = { content, path: "src/cli/root.ts" }
 
 		return { file: printed, shape }

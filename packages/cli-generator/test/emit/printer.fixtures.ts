@@ -93,15 +93,19 @@ import {
 	bool,
 	call,
 	conditional,
+	declared,
 	dynamicImport,
 	fixedMemberName,
 	fixedModuleSpecifier,
 	fixedShebang,
 	ident,
+	importedOnly,
+	inferred,
 	member,
 	newExpr,
 	num,
 	obj,
+	param,
 	plus,
 	PrinterError,
 	regExp,
@@ -116,16 +120,20 @@ import {
 	typeReadonlyArray,
 	typeRef,
 	typeUnion,
+	typedParam,
 	undef
 } from "#emit/printer.ts"
 import type {
+	Annotation,
 	Expr,
 	Field,
 	Import,
 	MemberName,
 	Module,
+	PackageKey,
 	PackageManifest,
 	Param,
+	Start,
 	Statement,
 	TypeExpr
 } from "#emit/printer.ts"
@@ -544,8 +552,8 @@ const paramGen =
 	(name: Identifier): Gen<Param> =>
 	(s) =>
 		Option.match(s.draw(option(narrowType(1))), {
-			onNone: (): Param => ({ name }),
-			onSome: (type): Param => ({ name, type })
+			onNone: (): Param => param(name),
+			onSome: (type): Param => typedParam(name, type)
 		})
 
 const arrowGen =
@@ -608,12 +616,15 @@ const constantValue = (depth: number): Gen<Expr> =>
 		arrayGen(depth)
 	])
 
-/** Present fields of a statement, absent ones left out rather than undefined. */
-const present = <K extends string, A>(key: K, value: Option.Option<A>) =>
-	Option.match(value, {
-		onNone: () => ({}),
-		onSome: (inner) => Record.singleton(key, inner)
-	})
+/** A program's shebang line, or none for a module only imported. */
+const shebangOf = (start: Start): Option.Option<string> => {
+	switch (start.kind) {
+		case "imported":
+			return Option.none()
+		case "program":
+			return Option.some(start.shebang)
+	}
+}
 
 const constGen: Gen<Statement> = (s) => {
 	const short = s.draw(boolean)
@@ -621,14 +632,16 @@ const constGen: Gen<Statement> = (s) => {
 	const type = s.draw(option(annotationType))
 	const literal = s.draw(boolean)
 	const value = s.draw(literal ? constantValue(2) : exprGen(3, "value"))
+	const exported = s.draw(boolean)
+	const docs = Option.toArray(s.draw(option(docText)))
 	const statement: ConstStatement = {
 		_tag: "Const",
-		exported: s.draw(boolean),
+		asConst: literal && s.draw(boolean),
+		docs,
+		exported,
 		name,
-		value,
-		...present("type", type),
-		...present("doc", s.draw(option(docText))),
-		...(literal && s.draw(boolean) ? { asConst: true } : {})
+		type: Option.match(type, { onNone: () => inferred, onSome: declared }),
+		value
 	}
 	return statement
 }
@@ -645,25 +658,21 @@ const fieldGen =
 		)
 	})
 
-const interfaceGen: Gen<Statement> = (s) => ({
-	_tag: "Interface",
-	name: s.draw(anyName),
-	fields: s.draw(uniqueArray(keyGen, fieldGen, { min: 0, max: 5 })),
-	...present("doc", s.draw(option(docText)))
-})
+const interfaceGen: Gen<Statement> = (s) => {
+	const name = s.draw(anyName)
+	const fields = s.draw(uniqueArray(keyGen, fieldGen, { min: 0, max: 5 }))
+	return { _tag: "Interface", docs: Option.toArray(s.draw(option(docText))), fields, name }
+}
 
 const typeAliasGen: Gen<Statement> = (s) => {
 	const short = s.draw(boolean)
-	return {
-		_tag: "TypeAlias",
-		name: short ? s.draw(shortName) : fixedIdentifier(s.draw(longName)),
-		type: s.draw(
-			short
-				? oneOf([narrowType(1), smallWideType, longUnion, queryType, queriedType])
-				: oneOf([narrowType(1), longUnion, queryType, queriedType])
-		),
-		...present("doc", s.draw(option(docText)))
-	}
+	const name = short ? s.draw(shortName) : fixedIdentifier(s.draw(longName))
+	const type = s.draw(
+		short
+			? oneOf([narrowType(1), smallWideType, longUnion, queryType, queriedType])
+			: oneOf([narrowType(1), longUnion, queryType, queriedType])
+	)
+	return { _tag: "TypeAlias", docs: Option.toArray(s.draw(option(docText))), name, type }
 }
 
 const expressionGen: Gen<Statement> = (s) => ({ _tag: "Expression", value: s.draw(callGen(3)) })
@@ -681,11 +690,15 @@ const SHEBANGS: Arr.NonEmptyReadonlyArray<string> = [
 	"/bin/sh"
 ]
 
-const moduleGen: Gen<Module> = (s) => ({
-	imports: s.draw(array(importGen, { min: 0, max: 6 })),
-	statements: s.draw(array(statementGen, { min: 0, max: 5 })),
-	...present("shebang", s.draw(option(map(element(SHEBANGS), (line) => fixedShebang(line)))))
-})
+const moduleGen: Gen<Module> = (s) => {
+	const imports = s.draw(array(importGen, { min: 0, max: 6 }))
+	const statements = s.draw(array(statementGen, { min: 0, max: 5 }))
+	const start = Option.match(s.draw(option(map(element(SHEBANGS), (line) => fixedShebang(line)))), {
+		onNone: (): Start => importedOnly,
+		onSome: (shebang): Start => ({ kind: "program", shebang })
+	})
+	return { imports, start, statements }
+}
 
 /**
  * A drawn module with one more const, whose value is an array of two to four objects of two or more entries each:
@@ -699,8 +712,11 @@ const brokenArrayModule: Gen<Module> = (s) => {
 	)
 	const statement: ConstStatement = {
 		_tag: "Const",
+		asConst: false,
+		docs: [],
 		exported: s.draw(boolean),
 		name: s.draw(shortName),
+		type: inferred,
 		value: arr(objects)
 	}
 	return { ...base, statements: [...base.statements, statement] }
@@ -834,8 +850,8 @@ const readParam = (node: Node): Read<Param> => {
 	}
 	const name = fixedIdentifier(node.name.text)
 	return node.type === undefined
-		? Result.succeed({ name })
-		: Result.map(readType(node.type), (type): Param => ({ name, type }))
+		? Result.succeed(param(name))
+		: Result.map(readType(node.type), (type): Param => typedParam(name, type))
 }
 
 const readCall = (node: Expression): Read<Expr> => {
@@ -957,12 +973,17 @@ const isExported = (modifiers: ReadonlyArray<Node> | undefined): boolean =>
 
 const whitespace = regex("\\s+", "u")
 
-/** A statement's JSDoc text, its lines joined by single spaces. */
-const docOf = (node: Node): Option.Option<JsDocText> =>
-	Option.flatMap(Arr.findLast(node.jsDoc ?? [], isJSDoc), (doc) =>
-		Option.liftPredicate(isJsDocText)(
-			Arr.join(Str.split(Str.trim(getTextOfJSDocComment(doc.comment) ?? ""), whitespace), " ")
-		)
+/** A statement's JSDoc comments' texts, each's lines joined by single spaces. */
+const docsOf = (node: Node): readonly JsDocText[] =>
+	Arr.flatMap(node.jsDoc ?? [], (doc) =>
+		isJSDoc(doc)
+			? Arr.filter(
+					[
+						Arr.join(Str.split(Str.trim(getTextOfJSDocComment(doc.comment) ?? ""), whitespace), " ")
+					],
+					isJsDocText
+				)
+			: []
 	)
 
 /** A name an import statement binds, and the export it binds (`*` for a namespace). */
@@ -1066,15 +1087,15 @@ const readConst = (node: TsStatement): Read<Statement> => {
 			Option.getOrElse(() => initializer),
 			readExpr
 		)
-		const type = annotation === undefined ? Option.none() : Option.some(yield* readType(annotation))
+		const type = annotation === undefined ? inferred : declared(yield* readType(annotation))
 		const statement: ConstStatement = {
 			_tag: "Const",
+			asConst: Option.isSome(asserted),
+			docs: docsOf(node),
 			exported: isExported(node.modifiers),
 			name,
-			value,
-			...present("type", type),
-			...present("doc", docOf(node)),
-			...(Option.isSome(asserted) ? { asConst: true } : {})
+			type,
+			value
 		}
 		return statement
 	})
@@ -1088,9 +1109,9 @@ const readStatement = (node: TsStatement): Read<Statement> => {
 			node.heritageClauses === undefined
 			? Result.map(readAll(node.members, readField), (fields): Statement => ({
 					_tag: "Interface",
-					name,
+					docs: docsOf(node),
 					fields,
-					...present("doc", docOf(node))
+					name
 				}))
 			: unread("interface", node)
 	}
@@ -1099,9 +1120,9 @@ const readStatement = (node: TsStatement): Read<Statement> => {
 		return isExported(node.modifiers) && node.typeParameters === undefined
 			? Result.map(readType(node.type), (type): Statement => ({
 					_tag: "TypeAlias",
+					docs: docsOf(node),
 					name,
-					type,
-					...present("doc", docOf(node))
+					type
 				}))
 			: unread("type alias", node)
 	}
@@ -1188,8 +1209,14 @@ const byEntryKey = Order.mapInput(Order.String, (entry: Entry) => entry[0])
 
 const byFieldKey = Order.mapInput(Order.String, (field: Field) => field.key)
 
-const canonicalParam = (param: Param): Param =>
-	param.type === undefined ? param : { name: param.name, type: canonicalType(param.type) }
+/** An annotation as the printer means it: a declared type canonical. */
+const canonicalAnnotation = (annotation: Annotation): Annotation =>
+	annotation.kind === "declared" ? declared(canonicalType(annotation.type)) : annotation
+
+const canonicalParam = (param: Param): Param => ({
+	name: param.name,
+	type: canonicalAnnotation(param.type)
+})
 
 /** An expression as the printer means it: object entries in key order, unions flattened. */
 const canonicalExpr = (expr: Expr): Expr =>
@@ -1198,10 +1225,7 @@ const canonicalExpr = (expr: Expr): Expr =>
 		Arrow: (fn): Expr => ({
 			_tag: "Arrow",
 			params: Arr.map(fn.params, canonicalParam),
-			returns:
-				fn.returns.kind === "declared"
-					? { kind: "declared", type: canonicalType(fn.returns.type) }
-					: fn.returns,
+			returns: canonicalAnnotation(fn.returns),
 			body: canonicalExpr(fn.body)
 		}),
 		Boolean: (literal): Expr => literal,
@@ -1235,8 +1259,8 @@ const canonicalStatement = (statement: Statement): Statement =>
 	Match.valueTags(statement, {
 		Const: (constant): Statement => ({
 			...constant,
-			value: canonicalExpr(constant.value),
-			...(constant.type === undefined ? {} : { type: canonicalType(constant.type) })
+			type: canonicalAnnotation(constant.type),
+			value: canonicalExpr(constant.value)
 		}),
 		Expression: (expression): Statement => ({
 			...expression,
@@ -1254,7 +1278,7 @@ const canonicalStatement = (statement: Statement): Statement =>
 
 /** The module the printed text must read back as. */
 export const canonicalModule = (module: Module): Reading => ({
-	shebang: Option.fromUndefinedOr(module.shebang),
+	shebang: shebangOf(module.start),
 	bindings: bindingSet(
 		Arr.flatMap(module.imports, (entry): ReadonlyArray<Binding> => {
 			switch (entry._tag) {
@@ -1357,10 +1381,11 @@ export const layoutFindings = (text: string, module: Module): ReadonlyArray<stri
 	const blocks = blocksOf(text)
 	const statementBlocks = Arr.drop(
 		blocks,
-		(module.shebang === undefined ? 0 : 1) + (Arr.isReadonlyArrayNonEmpty(module.imports) ? 1 : 0)
+		(Option.isNone(shebangOf(module.start)) ? 0 : 1) +
+			(Arr.isReadonlyArrayNonEmpty(module.imports) ? 1 : 0)
 	)
 	const expectedBlocks =
-		(module.shebang === undefined ? 0 : 1) +
+		(Option.isNone(shebangOf(module.start)) ? 0 : 1) +
 		(Arr.isReadonlyArrayNonEmpty(module.imports) ? 1 : 0) +
 		module.statements.length
 	return [
@@ -1373,7 +1398,10 @@ export const layoutFindings = (text: string, module: Module): ReadonlyArray<stri
 		...(Arr.some(blocks, (block) => block === "" || Str.startsWith("\n")(block))
 			? ["more than one blank line between blocks"]
 			: []),
-		...(module.shebang === undefined || Option.contains(Arr.head(blocks), `#!${module.shebang}`)
+		...(Option.match(shebangOf(module.start), {
+			onNone: () => true,
+			onSome: (shebang) => Option.contains(Arr.head(blocks), `#!${shebang}`)
+		})
 			? []
 			: ["the shebang is not the first block alone"]),
 		...Arr.getSomes(
@@ -1587,7 +1615,7 @@ export const moduleFeatures = (module: Module): ReadonlyArray<Feature> => {
 	const keys = keysOf(module)
 	const froms = Arr.map(module.imports, (entry) => entry.from)
 	return [
-		...when(module.shebang !== undefined, "a shebang"),
+		...when(Option.isSome(shebangOf(module.start)), "a shebang"),
 		...when(
 			Arr.some(module.imports, (entry) => entry.typeOnly),
 			"a type-only import"
@@ -1862,8 +1890,11 @@ const inValue =
 	(fault: Expr): Gen<Statement> =>
 	(s) => ({
 		_tag: "Const",
+		asConst: false,
+		docs: [],
 		exported: true,
 		name: s.draw(shortName),
+		type: inferred,
 		value: s.draw(
 			oneOf([
 				() => fault,
@@ -1883,8 +1914,11 @@ const anywhere = (fault: Expr): Gen<Statement> =>
 		inValue(fault),
 		(s) => ({
 			_tag: "Const",
+			asConst: false,
+			docs: [],
 			exported: false,
 			name: s.draw(shortName),
+			type: inferred,
 			value: call(s.draw(calleePath), [s.draw(valid), fault])
 		})
 	])
@@ -1918,6 +1952,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const field: Gen<Field> = (t) => ({ key, optional: t.draw(boolean), type: t.draw(simpleType) })
 		return planted("a repeated field key", "DuplicateKey", Option.some(key), {
 			_tag: "Interface",
+			docs: [],
 			name: s.draw(shortName),
 			fields: [s.draw(field), s.draw(field)]
 		})
@@ -2016,8 +2051,11 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const fault = plus(s.draw(callGen(1)), s.draw(plusOperand))
 		return planted("a plus of a call", "UnsupportedPlus", Option.some("argument"), {
 			_tag: "Const",
+			asConst: false,
+			docs: [],
 			exported: true,
 			name: s.draw(shortName),
+			type: inferred,
 			value: call(s.draw(calleePath), [fault])
 		})
 	},
@@ -2034,9 +2072,11 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const name = fixedIdentifier(s.draw(overlongName))
 		return planted("a const head past column 100", "UnbreakableLine", Option.some(name), {
 			_tag: "Const",
+			asConst: false,
+			docs: [],
 			exported: s.draw(boolean),
 			name,
-			type: s.draw(twoArgs),
+			type: declared(s.draw(twoArgs)),
 			value: s.draw(valid)
 		})
 	},
@@ -2044,6 +2084,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const name = s.draw(shortName)
 		return planted("a field past column 100", "UnbreakableLine", Option.some(name), {
 			_tag: "Interface",
+			docs: [],
 			name,
 			fields: [{ key: s.draw(overlongName), optional: s.draw(boolean), type: s.draw(twoArgs) }]
 		})
@@ -2052,6 +2093,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		const name = fixedIdentifier(s.draw(overlongName))
 		return planted("a type alias past column 100", "UnbreakableLine", Option.some(name), {
 			_tag: "TypeAlias",
+			docs: [],
 			name,
 			type: s.draw(twoArgs)
 		})
@@ -2065,6 +2107,7 @@ const FAULTS: Arr.NonEmptyReadonlyArray<Gen<Planted>> = [
 		)
 		return planted("a union member past column 100", "UnbreakableLine", Option.some(name), {
 			_tag: "Interface",
+			docs: [],
 			name,
 			fields: [{ key: "a", optional: false, type: typeUnion([wide, s.draw(simpleType)]) }]
 		})
@@ -2238,7 +2281,7 @@ export const jsonGen = (depth: number): Gen<Json> =>
 			])
 
 /** The top-level keys of a manifest, in the order docs/printer.md gives them. */
-const PACKAGE_KEYS: Arr.NonEmptyReadonlyArray<keyof PackageManifest> = [
+const PACKAGE_KEYS: Arr.NonEmptyReadonlyArray<PackageKey> = [
 	"name",
 	"version",
 	"private",
@@ -2311,7 +2354,7 @@ const packageValue = (key: string): Gen<Json> =>
 
 /** A manifest of documented keys in a drawn order, each with a value of its kind. */
 export const manifestGen: Gen<PackageManifest> = (s) =>
-	Record.fromEntries(
+	new Map(
 		Arr.map(
 			s.draw(shuffled(PACKAGE_KEYS, { min: 0, max: PACKAGE_KEYS.length })),
 			(key) => [key, s.draw(packageValue(key))] as const
@@ -2324,7 +2367,7 @@ export const manifestTree = (manifest: PackageManifest): Tree => ({
 	members: Arr.getSomes(
 		Arr.map(PACKAGE_KEYS, (key) =>
 			Option.map(
-				Option.fromUndefinedOr(manifest[key]),
+				Option.fromUndefinedOr(manifest.get(key)),
 				(value) =>
 					[
 						key,
@@ -2448,10 +2491,7 @@ const unsorted = (keys: ReadonlyArray<string>): boolean =>
 	Arr.some(Arr.zip(keys, Arr.drop(keys, 1)), ([before, after]) => Order.String(before, after) > 0)
 
 export const manifestFeatures = (manifest: PackageManifest): ReadonlyArray<ManifestFeature> => {
-	const entries = Arr.filter(
-		Record.toEntries<string, Json | undefined>(manifest),
-		(entry): entry is [string, Json] => entry[1] !== undefined
-	)
+	const entries = Arr.fromIterable(manifest)
 	const keys = Arr.map(entries, ([key]) => key)
 	const maps = Arr.getSomes(
 		Arr.map(entries, ([key, value]) =>
