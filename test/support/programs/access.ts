@@ -3,6 +3,7 @@
  * (test/support/prelude.ts): the program imports these alone, each through this module.
  */
 export type { Effect, Layer } from "effect"
+export { Result } from "effect"
 export type { DbOf } from "#adapter/types/db.ts"
 export type { ConnectionPassword, DbConfigShape, Verify } from "#adapter/types/layer.ts"
 export {

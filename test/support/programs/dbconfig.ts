@@ -3,7 +3,7 @@
  * (test/support/prelude.ts): the program imports these alone, each through this module, but for the driver and the
  * socket module it reads as a caller does.
  */
-export { Effect, Redacted } from "effect"
+export { Effect, Redacted, Result } from "effect"
 export type {
 	DbConfigShape,
 	ClosingPool,

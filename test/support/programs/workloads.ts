@@ -3,6 +3,7 @@
  * (test/support/prelude.ts): the program imports these alone, each through this module.
  */
 export type { Effect } from "effect"
+export { Result } from "effect"
 export type { DbOf } from "#adapter/types/db.ts"
 export { workload } from "#compiler/public/workload.ts"
 export type { Workload } from "#compiler/public/workload.ts"

@@ -1251,7 +1251,7 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 				`export type k${i}_${r.name} = Expect<Equals<(typeof R${i}_${r.name})["statements"][number], ${keptUnion(spec.level, kept)}>>`
 		),
 		`export const L${i} = login(${spec.level}, "l${i}", [${Arr.join(roleIds, ", ")}])`,
-		`export const S${i} = served<typeof L${i}>(file, "l${i}")`,
+		`export const S${i} = Result.getOrThrow(served<typeof L${i}>(file, "l${i}"))`,
 		...opens,
 		...(Arr.some(verdict.reads, (x) => x)
 			? [
