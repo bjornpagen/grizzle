@@ -773,7 +773,7 @@ export const relationBuilder = <
 	fields: Fields,
 	primaryKey: PrimaryKey,
 	extra: ReadonlyArray<unknown>
-): Relation<Name, Fields, readonly [...PrimaryKey]> =>
+): Relation<Name, Fields, PrimaryKey> =>
 	namedRelationBuilder(name, declaredNaming, fields, primaryKey, extra)
 
 /**
@@ -791,7 +791,7 @@ export const namedRelationBuilder = <
 	fields: Fields,
 	primaryKey: PrimaryKey,
 	extra: ReadonlyArray<unknown>
-): Relation<Name, Fields, readonly [...PrimaryKey]> => {
+): Relation<Name, Fields, PrimaryKey> => {
 	/** Admission first: a JavaScript caller's malformed argument is MalformedDescription before anything is copied. */
 	const desc = admitRelation(name, naming, fields, primaryKey, extra)
 	const copied = frozenCopy(fields)
@@ -825,7 +825,7 @@ export const generatedRelation = <
 	primaryKey: PrimaryKey,
 	generate: RowCallback<G>["run"],
 	extra: ReadonlyArray<unknown>
-): Relation<Name, Written & G, readonly [...PrimaryKey]> =>
+): Relation<Name, Written & G, PrimaryKey> =>
 	namedGeneratedRelation(name, declaredNaming, written, primaryKey, generate, extra)
 
 /**
@@ -846,7 +846,7 @@ export const namedGeneratedRelation = <
 	primaryKey: PrimaryKey,
 	generate: RowCallback<G>["run"],
 	extra: ReadonlyArray<unknown>
-): Relation<Name, Written & G, readonly [...PrimaryKey]> => {
+): Relation<Name, Written & G, PrimaryKey> => {
 	const admitted = admitGenerated(name, naming, written, primaryKey, generate, extra)
 	const copied = frozenCopy({ ...written, ...admitted.generated })
 	return ownValue({
@@ -1230,7 +1230,7 @@ export const closedRelation = <
 	key: Key,
 	rows: ReadonlyArray<FactOfFields<Fields>>,
 	extra: ReadonlyArray<unknown>
-): ClosedRelation<Name, Fields, readonly [...Key]> => {
+): ClosedRelation<Name, Fields, Key> => {
 	const label = `closed.relation ${name}`
 	const admitted = admitClosedRelation(name, fields, key, rows, extra)
 	const copied = frozenCopy(fields)
@@ -1251,7 +1251,7 @@ export const closedRelation = <
 			),
 			fact: record<[Fields]>(copied),
 			heading: copied,
-			at: <const P extends PayloadFieldOf<Fields, readonly [...Key]>>(
+			at: <const P extends PayloadFieldOf<Fields, Key>>(
 				field: P,
 				...args: ReadonlyArray<unknown>
 			): Minted<Fields, unknown>[P] => {
@@ -1261,9 +1261,8 @@ export const closedRelation = <
 				]
 			},
 			row: (...args: ReadonlyArray<unknown>) => closedRowTerm(typing, args),
-			has: <const A extends KeyTerms<Fields, readonly [...Key]>>(
-				...args: A & ParameterlessKey<A>
-			) => closedHasGuard(typing, args)
+			has: <const A extends KeyTerms<Fields, Key>>(...args: A & ParameterlessKey<A>) =>
+				closedHasGuard(typing, args)
 		},
 		desc: admitted.desc,
 		content: undefined

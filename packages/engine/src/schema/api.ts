@@ -202,13 +202,16 @@ import type {
  * a JavaScript caller's arguments through its admission core, records the Description, and owns the literal of its
  * arguments, frozen copies (protocol.ts ownValue), so the value has its public type by construction; its type
  * parameters are as wide as that value allows, and a view here narrows them to what the public signature states and
- * calls the builder with them. A list a builder copies is typed `readonly [...T]`, which is T itself for every list a
- * call writes. A JavaScript caller's extra argument is refused; the types admit none. The public barrel
+ * calls the builder with them. A list a builder copies is typed `readonly [...T]` where its value holds it, which is T
+ * itself for every list a call writes. A JavaScript caller's extra argument is refused; the types admit none. The public barrel
  * public/schema.ts exports these; test/unit/schema pins the runtime behavior and test/types/schema the signatures.
  *
  * The third argument is the primary key: a required, nonempty list of the relation's own field names, each once, in
- * the order written. The value holds a frozen copy of it, `readonly [...PrimaryKey]`, which is PrimaryKey itself for
- * every key a call writes.
+ * the order written. The value's type is over the key as the call types it, Relation<Name, Fields, PrimaryKey>, and holds
+ * a frozen copy of it, `readonly [...PrimaryKey]` (types/schema/relation.ts Relation), which is PrimaryKey itself for
+ * every key a call writes; closed.relation's key alike. A view's result never spreads a parameter bounded by a nonempty
+ * tuple: `readonly [...Key]` is a list of no length at an argument typed any, which the bound does not hold, and
+ * ReturnType, which reads a builder's result at its bounds and relates it at arguments typed any, would read `any`.
  *
  * Each of relation, relation.generated and closed.unordered is one view of its builder under a naming (ir/desc.ts
  * RelationNaming, RosterNaming), the root's declared and derivedName's or derivedRoster's derived, so a derived name's
@@ -225,7 +228,7 @@ const ordinaryRelationNamed =
 		fields: Fields & NamedIds<Fields>,
 		primaryKey: PrimaryKey & DistinctFields<PrimaryKey>,
 		...extra: readonly []
-	): Relation<Name, Fields, readonly [...PrimaryKey]> =>
+	): Relation<Name, Fields, PrimaryKey> =>
 		namedRelationBuilder<Name, Fields, PrimaryKey>(name, naming, fields, primaryKey, extra)
 
 const ordinaryRelation = ordinaryRelationNamed(declaredNaming)
@@ -286,7 +289,7 @@ const generatedNamed =
 			row: GenerationRow<Relation<Name, Written, ReadonlyArray<keyof Written & string>>>
 		) => G & GeneratedApart<Written, G>,
 		...extra: readonly []
-	): Relation<Name, Simplify<Written & G>, readonly [...PrimaryKey]> =>
+	): Relation<Name, Simplify<Written & G>, PrimaryKey> =>
 		namedGeneratedRelation<Name, Written, PrimaryKey, G>(
 			name,
 			naming,
@@ -388,7 +391,7 @@ const closedRelation = <
 	key: KeyFields & DistinctFields<KeyFields>,
 	rows: Rows & DistinctRows<Name, Rows, KeyFields>,
 	...extra: readonly []
-): ClosedRelation<Name, Fields, readonly [...KeyFields]> =>
+): ClosedRelation<Name, Fields, KeyFields> =>
 	closedRelationBuilder<Name, Fields, KeyFields>(name, fields, key, rows, extra)
 
 /**
@@ -871,6 +874,16 @@ export const mirrors = <
 ): Mirrors<L, R> => mirrorsBuilder<L, R>(left, right, extra)
 
 /**
+ * The fields a count over Owner may name: Fields, those its owner's heading states, where Owner states more than Bound,
+ * the builder's own bound for it; every name where it states no more (an argument typed any, or the bound itself), whose
+ * heading states no field, so the count's bound is never the empty type. ReturnType reads a builder's result at its
+ * bounds and relates it at arguments typed any, and reads `any` for a builder whose count is bounded by the empty type
+ * there. The count stays bounded, never checked apart from its bound, so a refused count's argument takes the bound's
+ * fields and nothing it feeds is refused for it.
+ */
+type CountOf<Owner, Bound, Fields extends string> = Bound extends Owner ? string : Fields
+
+/**
  * fin(O, n): a family's slots, those of O's drawn count n, O an ordinary relation: a family's second argument. A closed
  * relation's count numbers the slots of its key, slots(C, n), and no family's.
  */
@@ -879,7 +892,7 @@ export const fin = <
 	ON extends string,
 	OC,
 	K,
-	const N extends ([K] extends ["closedRelation"] ? string : CountFieldIn<OC>)
+	const N extends ([K] extends ["closedRelation"] ? string : CountOf<OC, unknown, CountFieldIn<OC>>)
 >(
 	owner: O &
 		ShowingKind<ON, OC, K> &
@@ -894,7 +907,10 @@ export const fin = <
  * slots(C, n): a closed relation's slots, those of C's natural field n, which a closed relation's slot field reads
  * (slot). Never a family's.
  */
-export const slots = <C extends AnyClosedRelation, const N extends NaturalFieldOf<C>>(
+export const slots = <
+	C extends AnyClosedRelation,
+	const N extends CountOf<C, AnyClosedRelation, NaturalFieldOf<C>>
+>(
 	owner: C,
 	count: N,
 	...extra: readonly []

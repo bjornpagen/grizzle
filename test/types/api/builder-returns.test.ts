@@ -12,13 +12,44 @@ import { builderReturnsProgram } from "#test/types/api/builder-returns.ts"
 
 /** Every generic builder of the schema barrel returns its own type to a caller's ReturnType, never `any`. */
 export const builderReturns = boxAgreement(finite(word(builderReturnsBox)), {
-	box: "every generic builder of public/schema.ts whose type params its parameters bound alone, its members among them (closed.ordered, unit.sealed, context.*)",
+	box: "every generic builder of public/schema.ts whose result at its type params' bounds holds its result at arguments typed any, its members among them (relation.generated, closed.relation, closed.ordered, unit.sealed, context.*)",
 	situations: [],
 	notes: () => [],
 	program: builderReturnsProgram,
 	oracle: { kind: "specification", name: "each builder's own value type, no any" },
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original: "\t): Relation<Name, Fields, PrimaryKey> =>",
+			replacement: "\t): Relation<Name, Fields, readonly [...PrimaryKey]> =>",
+			why: "relation's result spreads its key, its old signature: readonly [...PrimaryKey] with PrimaryKey bounded by a nonempty tuple is a list of no length at an argument typed any, which its bound does not hold, so ReturnType<typeof relation> is any and its cell fails."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original: "\t): Relation<Name, Simplify<Written & G>, PrimaryKey> =>",
+			replacement: "\t): Relation<Name, Simplify<Written & G>, readonly [...PrimaryKey]> =>",
+			why: "relation.generated's result spreads its key, its old signature, so ReturnType<typeof relation.generated> is any and its cell fails."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original: "): ClosedRelation<Name, Fields, KeyFields> =>",
+			replacement: "): ClosedRelation<Name, Fields, readonly [...KeyFields]> =>",
+			why: "closed.relation's result spreads its key, its old signature, so ReturnType<typeof closed.relation> is any and its cell fails."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original:
+				'\tconst N extends ([K] extends ["closedRelation"] ? string : CountOf<OC, unknown, CountFieldIn<OC>>)',
+			replacement: '\tconst N extends ([K] extends ["closedRelation"] ? string : CountFieldIn<OC>)',
+			why: "fin's count, its old bound: the owner's drawn fields, none where the owner's type states no heading, so ReturnType<typeof fin> is any and its cell fails."
+		},
+		{
+			file: "packages/engine/src/schema/api.ts",
+			original: "\tconst N extends CountOf<C, AnyClosedRelation, NaturalFieldOf<C>>",
+			replacement: "\tconst N extends NaturalFieldOf<C>",
+			why: "slots's count, its old bound: NaturalFieldOf<C>, none at an owner typed any or at AnyClosedRelation, so ReturnType<typeof slots> is any and its cell fails."
+		},
 		{
 			file: "packages/engine/src/schema/api.ts",
 			original:

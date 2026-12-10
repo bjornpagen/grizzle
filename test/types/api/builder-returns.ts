@@ -7,12 +7,22 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * `ReturnType<typeof builder>`, is its value's type over its parameters' bounds, never `any`. A builder's last
  * parameter, which refuses a JavaScript caller's argument past its own, is an empty tuple (`...extra: readonly []`),
  * which admits no argument and keeps the builder's type params bound by their constraints; a rest of a list of
- * `never` erases them to `any`, so a caller's ReturnType of it reads `any`, and every check over it passes. Each
- * builder is a cell; the oracle: its ReturnType is no `any`. The builders whose type params are bound by one another
- * or by a conditional over their arguments (relation, relation.generated, closed.relation, derived, schema,
- * schema.extend, fin, slots) read `any` for that cause, docs/open-work.md BUILDER-RETURN-ANY, and are no cells.
+ * `never` erases them to `any`, so a caller's ReturnType of it reads `any`, and every check over it passes. ReturnType
+ * reads a builder's result at its type params' bounds and relates the builder to a function of that result at
+ * arguments typed any, so a builder whose result there is no instance of its result at the bounds reads `any` too: a
+ * result over `readonly [...Key]` with Key bounded by a nonempty tuple, a list of no length at any (relation,
+ * relation.generated and closed.relation type their value over the key as the call types it, the frozen copy being
+ * their value's member), and a count bounded by its owner's fields, which are none at an owner typed any or at the
+ * builder's bound for it (fin and slots bound it by every name there, schema/api.ts CountOf). Each builder is a cell;
+ * the oracle: its ReturnType is no `any`. derived, schema and schema.extend read `any` for a result whose conditional
+ * reads one branch at the bound and another at any, docs/open-work.md BUILDER-RETURN-ANY, and are no cells.
  */
 const builders = [
+	"relation",
+	"relation.generated",
+	"closed.relation",
+	"fin",
+	"slots",
 	"closed.ordered",
 	"key",
 	"mutable",

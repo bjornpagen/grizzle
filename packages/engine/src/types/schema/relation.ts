@@ -229,6 +229,11 @@ export interface AnyRelation {
  * host type, a generated field's included. A roster's fact is its handle under `id`, a closed relation's its row. Each
  * carries its heading too, the record of carriers v mints its variables over: a relation's and a closed relation's
  * fields, a roster's id carrier.
+ *
+ * A relation's and a closed relation's key parameter is the key as its builder's call types it, and the value holds a
+ * frozen copy of it, `readonly [...Key]`, the key itself for every key a call writes: the type a builder returns is over
+ * its own parameter, never a spread of it, so its result at its bounds holds its result at any argument (ReturnType
+ * reads both).
  */
 export interface Relation<
 	Name extends string,
@@ -239,7 +244,7 @@ export interface Relation<
 	readonly kind: "relation"
 	readonly name: Name
 	readonly fields: Fields
-	readonly primaryKey: PrimaryKey
+	readonly primaryKey: readonly [...PrimaryKey]
 	readonly fact: RowDecoder<FactOfFields<Fields>>
 	readonly heading: Fields
 }
@@ -397,7 +402,7 @@ export interface ClosedRelation<
 	readonly kind: "closedRelation"
 	readonly name: Name
 	readonly fields: Fields
-	readonly key: Key
+	readonly key: readonly [...Key]
 	readonly rows: ReadonlyArray<FactOfFields<Fields>>
 	readonly fact: RowDecoder<FactOfFields<Fields>>
 	readonly heading: Fields

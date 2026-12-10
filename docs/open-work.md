@@ -500,18 +500,17 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Open soundness questions (no failing case)
 
-- **BUILDER-RETURN-ANY.** `ReturnType<typeof b>` reads `any` for `relation`, `relation.generated`,
-  `closed.relation`, `derived`, `schema`, `schema.extend`, `fin` and `slots`. Cause, measured: lib's
-  `ReturnType<T> = T extends (...args: any) => infer R ? R : any` takes its false branch, `any`, because the `infer R`
-  match fails for a generic signature with a type param inside a type-alias application in a parameter or a
-  constraint (`slots`'s `N extends NaturalFieldOf<C>`; `count: N & NaturalFieldOf<C>` fails as well, with N a plain
-  string), while the same signature matches `(...args: any) => any`. A signature whose params appear bare (`mutable`'s
-  `target: R`) matches. The rest of a list of `never` failed the match the same way (cut over to `readonly []`). A
-  typed call is exact; only a caller typing a value by the builder's ReturnType reads `any`. The other generic
-  builders hold it (test/types/api/builder-returns.test.ts). Fix: restate each such builder so the match holds: the
-  check carried by a parameter whose type is not an alias over another param (a refusal intersected on the result, a
-  branded overload), each candidate checked against the refusal texts the type tests pin, and its cell added to
-  builder-returns.
+- **BUILDER-RETURN-ANY.** `ReturnType<typeof b>` reads `any` for `derived`, `schema` and `schema.extend`. Cause,
+  measured: lib's `ReturnType<T> = T extends (...args: any) => infer R ? R : any` infers R as the builder's result at
+  its type params' bounds, then relates the builder to `(...args: any) => R` at arguments typed any, and takes its false
+  branch, `any`, where the result at any is no instance of the result at the bounds. Here a conditional over a param
+  reads one branch at the bound and another at any: `schema`'s and `schema.extend`'s laws, `LawNameAt<Statements[number]>`,
+  are none at `Statement` and any at any; `derived`'s `RuleReadOf<Q>` is `true` at `DefinitionQuery`, whose phantom
+  states no arms, and every arm's refusal at any. A typed call is exact; only a caller typing a value by the builder's
+  ReturnType reads `any`. The other generic builders hold it (test/types/api/builder-returns.test.ts). Fix: bound each
+  such param so its result at the bound holds every instance's (the statements by `Statement & LawNamed<string>`, so
+  the laws at the bound are every name; a definition whose arms its type does not state read as refused by every arm's
+  refusal), and add the cell to builder-returns.
 - **GATE-SOME.** `analysis/isolation/borrows.ts` `gateOf` passes a write after an unowned fact where it reads any one
   gated carrier (`some`). Unreachable today: a fill's rows come from absence only through an ungrouped aggregate's 0,
   an outer join's NULL or a scalar subquery's NULL, and the grammar has none of them. If it ever gains one, the gate
