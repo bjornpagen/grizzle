@@ -2006,7 +2006,7 @@ export interface RenameConstraint {
  * A CHECK of a domain, by what it holds of a present VALUE: a predicate over it (`check`); or its octet_length, exactly
  * or at most `bytes` (`octets`), a bound stated as data, which the lock count reads as the most bytes a value of the
  * domain stores (deploy/locks/demand.ts) and whose predicate sql/build.ts domainPredicate derives. Each prints as
- * CHECK (VALUE IS NULL OR (<predicate>) IS TRUE), so the domain admits NULL.
+ * CHECK (VALUE IS NOT DISTINCT FROM NULL OR (<predicate>) IS TRUE), so the domain admits NULL.
  */
 export type DomainConstraint =
 	| { readonly kind: "check"; readonly name: string; readonly predicate: Expr }
@@ -2887,7 +2887,7 @@ export interface LibraryConstant extends PlainConstant {
  * IMMUTABLE call of no argument where it plans a stored generation, an index's expression or predicate, or a default
  * it stores (a generated set field whose term reads no column is the call of a row function of no parameter), and
  * every check it meets there admits NULL. A domain grizzle creates carries no NOT NULL and holds each of its CHECKs as
- * `VALUE IS NULL OR (<predicate>) IS TRUE` (CreateDomain, DomainConstraint), so NULL passes it before its predicate
+ * `VALUE IS NOT DISTINCT FROM NULL OR (<predicate>) IS TRUE` (CreateDomain, DomainConstraint), so NULL passes it before its predicate
  * reads any other constant; a strict operator or function over NULL returns NULL without raising; and the replay
  * writes no row, so no table's CHECK or NOT NULL is evaluated. Where the constant's value read back, as an empty bit
  * string, a domain's CHECK over a constant of another width raised (22026). The language's clauses are the constant's

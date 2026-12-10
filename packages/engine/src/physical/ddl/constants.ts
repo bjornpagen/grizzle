@@ -1305,11 +1305,11 @@ const setRosters = (b: InstallBuilder): ReadonlySet<HeldName> =>
  * - its live-codes constant, `<roster>__live__<digest>() RETURNS bit varying RETURN X'<hex>'::bit varying`, the set of
  *   its live codes at the width of a set over it (ir/codes.ts liveHex), n every code the roster has minted rounded up
  *   to whole bytes (RosterCodec.width), a hole's bit and every padding bit 0;
- * - its domain, `CREATE DOMAIN <roster> AS smallint CONSTRAINT check CHECK (VALUE IS NULL OR (CASE WHEN VALUE >= 0 AND
+ * - its domain, `CREATE DOMAIN <roster> AS smallint CONSTRAINT check CHECK (VALUE IS NOT DISTINCT FROM NULL OR (CASE WHEN VALUE >= 0 AND
  *   VALUE < n THEN get_bit(L(), VALUE::integer) = 1 ELSE false END) IS TRUE)`, which admits exactly the live codes: a
  *   code past either end is refused before any bit is read, and a hole's bit is 0;
  * - for a roster some set is typed over (`setRosters`), its bits domain, `CREATE DOMAIN <roster>__bits__<n> AS bit(n)
- *   CONSTRAINT check CHECK (VALUE IS NULL OR ((VALUE & L()) = VALUE) IS TRUE)`, which admits only the live codes' bits,
+ *   CONSTRAINT check CHECK (VALUE IS NOT DISTINCT FROM NULL OR ((VALUE & L()) = VALUE) IS TRUE)`, which admits only the live codes' bits,
  *   so a set that sets a hole's or a padding bit is refused.
  *
  * Both CHECKs read the live-codes constant alone, named by the live codes (rosterConstants), so a handle's rename,

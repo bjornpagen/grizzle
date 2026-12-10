@@ -297,7 +297,7 @@ export const fileNameDomainDdl = (schema: string): CreateDomain => ({
  * every column NOT NULL with a primary key, like every table:
  *
  *   CREATE DOMAIN "<schema>"."__ledger_file_name" AS text COLLATE pg_catalog.pg_c_utf8
- *     CONSTRAINT "check" CHECK (VALUE IS NULL OR (octet_length(VALUE) <= 255) IS TRUE)
+ *     CONSTRAINT "check" CHECK (VALUE IS NOT DISTINCT FROM NULL OR (octet_length(VALUE) <= 255) IS TRUE)
  *   CREATE TABLE "<schema>"."<ledger>" (
  *     "folder" "<schema>"."__ledger_file_name" NOT NULL,     -- <timestamp>_<name>
  *     "source" "<schema>"."__sha256" NOT NULL,               -- the folder's source snapshot fingerprint

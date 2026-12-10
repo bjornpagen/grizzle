@@ -2906,7 +2906,7 @@ export interface StatementAudit {
  *   dollar bodies and comments: NULL (other than a column constraint's NOT NULL in table DDL), IS [NOT] NULL, ISNULL,
  *   NOTNULL, IS UNKNOWN, outer joins, SELECT * and RETURNING *, SKIP LOCKED, an uncast parameter,
  *   an untyped literal outside the positions SQL syntax requires a bare string, a table CHECK not of the form
- *   CHECK ((...) IS TRUE), a domain CHECK not of the form CHECK (VALUE IS NULL OR (...) IS TRUE), whose VALUE IS NULL
+ *   CHECK ((...) IS TRUE), a domain CHECK not of the form CHECK (VALUE IS NOT DISTINCT FROM NULL OR (...) IS TRUE), whose VALUE IS NOT DISTINCT FROM NULL
  *   is the one null test admitted, a CASE expression without ELSE, and a COLLATE naming any collation but
  *   pg_catalog.pg_c_utf8, but pg_catalog."C" as the one argument of a text's ASCII case fold,
  *   `pg_catalog.lower(x COLLATE pg_catalog."C") COLLATE pg_catalog.pg_c_utf8`. NULLIF, a closed read's absence that IS TRUE or NOT NULL around it refuses, and COALESCE, the
@@ -3256,37 +3256,48 @@ const notNullPredecessors: ReadonlySet<string> = new Set([
 ])
 
 /**
- * Whether the CHECK at `i` is a domain's, `CHECK (VALUE IS NULL OR (<predicate>) IS TRUE)`: NULL is a value of every
- * domain, which a column's NOT NULL refuses, and a present value is admitted only where the predicate is true.
+ * Whether the CHECK at `i` is a domain's, `CHECK (VALUE IS NOT DISTINCT FROM NULL OR (<predicate>) IS TRUE)`: NULL is a
+ * value of every domain, which a column's NOT NULL refuses, and a present value is admitted only where the predicate is
+ * true. The null test is of the datum itself (sql/print.ts printDomainCheck): over a variant's composite `VALUE IS NULL`
+ * is a row test, true of a present record of every attribute NULL.
  */
 const isDomainCheck = (tokens: ReadonlyArray<Token>, i: number): boolean => {
 	const outerClose = isPunct(tokens[i + 1], "(") ? matchingParen(tokens, i + 1) : Option.none()
-	const innerClose = isPunct(tokens[i + 6], "(") ? matchingParen(tokens, i + 6) : Option.none()
+	const innerClose = isPunct(tokens[i + 9], "(") ? matchingParen(tokens, i + 9) : Option.none()
 	return (
 		Option.isSome(outerClose) &&
 		Option.isSome(innerClose) &&
 		isWord(tokens[i + 2], "VALUE") &&
 		isWord(tokens[i + 3], "IS") &&
-		isWord(tokens[i + 4], "NULL") &&
-		isWord(tokens[i + 5], "OR") &&
+		isWord(tokens[i + 4], "NOT") &&
+		isWord(tokens[i + 5], "DISTINCT") &&
+		isWord(tokens[i + 6], "FROM") &&
+		isWord(tokens[i + 7], "NULL") &&
+		isWord(tokens[i + 8], "OR") &&
 		isWord(tokens[innerClose.value + 1], "IS") &&
 		isWord(tokens[innerClose.value + 2], "TRUE") &&
 		innerClose.value + 3 === outerClose.value
 	)
 }
 
-/** Whether NULL at `i` is a domain CHECK's own null test, the `VALUE IS NULL` that opens it (`isDomainCheck`). */
+/**
+ * Whether NULL at `i` is a domain CHECK's own null test, the `VALUE IS NOT DISTINCT FROM NULL` that opens it
+ * (`isDomainCheck`).
+ */
 const isDomainNullTest = (
 	tokens: ReadonlyArray<Token>,
 	i: number,
 	shape: StatementShape
 ): boolean =>
 	shape === "domain" &&
-	isWord(tokens[i - 1], "IS") &&
-	isWord(tokens[i - 2], "VALUE") &&
-	isPunct(tokens[i - 3], "(") &&
-	isWord(tokens[i - 4], "CHECK") &&
-	isDomainCheck(tokens, i - 4)
+	isWord(tokens[i - 1], "FROM") &&
+	isWord(tokens[i - 2], "DISTINCT") &&
+	isWord(tokens[i - 3], "NOT") &&
+	isWord(tokens[i - 4], "IS") &&
+	isWord(tokens[i - 5], "VALUE") &&
+	isPunct(tokens[i - 6], "(") &&
+	isWord(tokens[i - 7], "CHECK") &&
+	isDomainCheck(tokens, i - 7)
 
 /**
  * Whether NULL at `i` ends a column constraint NOT NULL: in table DDL, at the column-definition level (inside the
@@ -3674,9 +3685,9 @@ class TextAuditor {
 	 * NOT NULL is a column constraint in table DDL; anywhere else, IS NOT NULL and DROP NOT NULL included,
 	 * NULL is a NULL.
 	 *
-	 * A table's CHECK ((<predicate>) IS TRUE) and a domain's CHECK (VALUE IS NULL OR (<predicate>) IS TRUE), and
-	 * nothing else: a table refuses a row its predicate leaves unknown, and a domain admits NULL, which a column's NOT
-	 * NULL refuses, so its VALUE IS NULL is the one null test the audit admits. A policy's WITH CHECK (<predicate>)
+	 * A table's CHECK ((<predicate>) IS TRUE) and a domain's CHECK (VALUE IS NOT DISTINCT FROM NULL OR (<predicate>) IS
+	 * TRUE), and nothing else: a table refuses a row its predicate leaves unknown, and a domain admits NULL, which a
+	 * column's NOT NULL refuses, so its VALUE IS NOT DISTINCT FROM NULL is the one null test the audit admits. A policy's WITH CHECK (<predicate>)
 	 * is no constraint: row security admits a row only when the predicate is true, so NULL refuses it already, and an
 	 * IS TRUE around the predicate would only hide it from the planner's index quals.
 	 *
@@ -3765,7 +3776,7 @@ class TextAuditor {
 						this.report(
 							"domainCheckRefusingNull",
 							t.start,
-							"a domain CHECK not of the form CHECK (VALUE IS NULL OR (...) IS TRUE)"
+							"a domain CHECK not of the form CHECK (VALUE IS NOT DISTINCT FROM NULL OR (...) IS TRUE)"
 						)
 					}
 					return cases

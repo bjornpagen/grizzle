@@ -247,7 +247,7 @@ const statementTextLoc = SourceLoc("SQL statement text", [])
  * One AST prints to one text, byte for byte, in every process: the printer reads nothing but its input and uses no
  * locale-sensitive formatting. It quotes every identifier, prints every parameter as `$n::type` and
  * every literal typed, wraps a table's CHECK as `CHECK ((<predicate>) IS TRUE)` and a domain's as
- * `CHECK (VALUE IS NULL OR (<predicate>) IS TRUE)`, and parenthesizes by PostgreSQL's operator precedence so the
+ * `CHECK (VALUE IS NOT DISTINCT FROM NULL OR (<predicate>) IS TRUE)`, and parenthesizes by PostgreSQL's operator precedence so the
  * printed text parses back to the tree it came from.
  *
  * Layout. The insert protocol (write/insert/protocol.ts) is the reference, and the printer reproduces its layout:
@@ -1077,13 +1077,17 @@ export const printExpr = (e: Expr): string => spelledText(exprText(e))
 const printCheck = (predicate: Expr): string => `CHECK ((${exprText(predicate)}) IS TRUE)`
 
 /**
- * A domain's CHECK, `CHECK (VALUE IS NULL OR (<predicate>) IS TRUE)`: NULL is a value of every domain, as of every
- * type, and a column's NOT NULL refuses it, so an expression of the domain's type that reads NULL (a closed read at an
- * absent key, a law column outside its selection) is cast to the domain as NULL, and a present value is admitted only
- * where the predicate is true.
+ * A domain's CHECK, `CHECK (VALUE IS NOT DISTINCT FROM NULL OR (<predicate>) IS TRUE)`: NULL is a value of every
+ * domain, as of every type, and a column's NOT NULL refuses it, so an expression of the domain's type that reads NULL (a
+ * closed read at an absent key, a law column outside its selection) is cast to the domain as NULL, and a present value
+ * is admitted only where the predicate is true. The test is of the value itself being NULL, which PostgreSQL parses
+ * this spelling as (a NullTest that is no row test) whatever the domain's base: over a composite, a variant's, `VALUE
+ * IS NULL` is a row test, true of a present record whose every attribute is NULL, `ROW(NULL, …)`, which would pass the
+ * CHECK unread and NOT NULL alike, a variant value of no arm. Over every other base the two spellings are one test, and
+ * PostgreSQL deparses this one as `VALUE IS NULL` there (verified on 19.0, 2026-12-09).
  */
 const printDomainCheck = (constraint: DomainConstraint): string =>
-	`CONSTRAINT ${quoteIdent(constraint.name)} CHECK (VALUE IS NULL OR (${exprText(domainPredicate(constraint))}) IS TRUE)`
+	`CONSTRAINT ${quoteIdent(constraint.name)} CHECK (VALUE IS NOT DISTINCT FROM NULL OR (${exprText(domainPredicate(constraint))}) IS TRUE)`
 
 const printTarget = (target: Target): string =>
 	target.alias === undefined

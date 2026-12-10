@@ -3,7 +3,7 @@
  * each at its base type>)`, and its domain over the composite, whose one CHECK holds the arm its tag's code names whole,
  * each of its fields judged by its own type, and every other arm's attributes absent:
  *
- *   CHECK (VALUE IS NULL OR (CASE (VALUE)."tag" WHEN <code> THEN num_nulls(<the arm's attributes, each cast to its
+ *   CHECK (VALUE IS NOT DISTINCT FROM NULL OR (CASE (VALUE)."tag" WHEN <code> THEN num_nulls(<the arm's attributes, each cast to its
  *     field's type>) = 0 AND num_nonnulls(<every other arm's attributes>) = 0 WHEN … ELSE false END) IS TRUE)
  *
  * Every column, cast and parameter of the variant is typed by the domain, so a value of it is a sum value wherever it

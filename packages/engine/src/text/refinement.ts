@@ -406,7 +406,7 @@ const memberBytes = literalBytes("")
 
 /**
  * The UTF-8 bytes a check's predicate over VALUE prints in (checkSpelling), what choose compares two equivalent checks
- * by. Every CHECK prints its predicate in one place whatever its form, alone inside `CHECK (VALUE IS NULL OR (...) IS
+ * by. Every CHECK prints its predicate in one place whatever its form, alone inside `CHECK (VALUE IS NOT DISTINCT FROM NULL OR (...) IS
  * TRUE)` or as a term of a domain's conjunction, so the predicates' bytes order the statements as the statements' own
  * bytes do.
  */

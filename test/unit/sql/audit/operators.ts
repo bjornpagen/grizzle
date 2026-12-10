@@ -2525,13 +2525,16 @@ const textBreakEntries = textBreakTable([
 			const tokens = tokensOf(text)
 			return Arr.flatMap(tokens, (t, i) => {
 				const value = tokens[i + 2]
-				const inner = tokens[i + 6]
+				const inner = tokens[i + 9]
 				return word(t) === "CHECK" &&
 					isPunct(tokens[i + 1], "(") &&
 					word(value) === "VALUE" &&
 					word(tokens[i + 3]) === "IS" &&
-					word(tokens[i + 4]) === "NULL" &&
-					word(tokens[i + 5]) === "OR" &&
+					word(tokens[i + 4]) === "NOT" &&
+					word(tokens[i + 5]) === "DISTINCT" &&
+					word(tokens[i + 6]) === "FROM" &&
+					word(tokens[i + 7]) === "NULL" &&
+					word(tokens[i + 8]) === "OR" &&
 					value !== undefined &&
 					inner !== undefined &&
 					isPunct(inner, "(")

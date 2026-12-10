@@ -756,7 +756,7 @@ const theoryTable = (
  *
  * A text refinement that is neither a tautology nor wrapped in a domain is a structural domain shared by every field
  * whose pattern recognizes the same values: `CREATE DOMAIN <schema>.<domain> AS text COLLATE pg_catalog.pg_c_utf8
- * CONSTRAINT <check> CHECK (VALUE IS NULL OR (<membership>) IS TRUE)`. A closed relation's refined text payload counts
+ * CONSTRAINT <check> CHECK (VALUE IS NOT DISTINCT FROM NULL OR (<membership>) IS TRUE)`. A closed relation's refined text payload counts
  * as a use, which the closed facts' validation casts to its domain. A context field an installed role reads has the
  * domain of its refined type, since Db.open's admission validates each claim against it. The domains a stored column
  * carries come first, in the order of their first use in canonical order, each CHECK spelled from that first use, so
@@ -960,7 +960,7 @@ const addDomain = (
  * declared domain, a closed id's roster domain, or the unrefined base type, `text COLLATE pg_catalog.pg_c_utf8` for a
  * text base. Its CHECK is the law model's (`DomainCheck`): `check`, the pattern test and the predicate as one
  * conjunction, or none for a brand-only domain over an unrefined base. No domain carries NOT NULL; every column does.
- * The CHECK's wrapper, `VALUE IS NULL OR (...) IS TRUE`, is the printer's, so the domain admits NULL. */
+ * The CHECK's wrapper, `VALUE IS NOT DISTINCT FROM NULL OR (...) IS TRUE`, is the printer's, so the domain admits NULL. */
 export const addDomains = (b: InstallBuilder): ReadonlyArray<ObjectName> => {
 	const byName = b.model.domains
 	const added = new Map<string, ObjectName>()

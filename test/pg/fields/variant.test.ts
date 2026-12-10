@@ -70,7 +70,8 @@ export const aVariantRoundTrips = property.explore(space, {
 	situations: [
 		"the two zeros of a double are two members",
 		"a point out of its arm's check refused",
-		"a value of no whole arm refused to a direct writer"
+		"a value of no whole arm refused to a direct writer",
+		"a record of no tag refused to a direct writer"
 	] satisfies ReadonlyArray<Reached<VariantFeature>>,
 	check:
 		({ fixture }, c: Case<VariantFeature>) =>
@@ -159,6 +160,19 @@ export const aVariantRoundTrips = property.explore(space, {
 							"a value of the flag arm without its field, written by SQL alone, is refused by the variant's domain (23514)"
 						)
 						c.note("a value of no whole arm refused to a direct writer")
+						const tagless = yield* Effect.result(
+							owner.query(
+								`INSERT INTO ${printObjectName(table)} (${quoteIdent(o.installed.names.column("Cell", "id"))}, ${quoteIdent(o.installed.names.column("Cell", "value"))}) VALUES (${cells.length + 2}, ROW(NULL::int2${Str.repeat(valueAttributes - 1)(", NULL")})::${composite}::${domain})`,
+								[]
+							)
+						)
+						assert.ok(
+							Result.isFailure(tagless) &&
+								tagless.failure.reason._tag === "ServerError" &&
+								tagless.failure.reason.fields.code === sqlstates.checkViolation,
+							"a present record of every attribute NULL, no arm at all, written by SQL alone, is refused by the variant's domain (23514), which a row test of VALUE IS NULL would admit"
+						)
+						c.note("a record of no tag refused to a direct writer")
 						const members = distinctMembers(d.bag)
 						const bagged = yield* writeAnswerOf(
 							db.workload.bag.once({
@@ -240,6 +254,12 @@ export const aVariantRoundTrips = property.explore(space, {
 			original: "\t\t\t\t...armCheckOf(names, variant, arm.handle)\n",
 			replacement: "",
 			why: "An arm check left out of the variant's domain: a point whose x passes its y is stored, where its arm's check refuses it."
+		},
+		{
+			file: "packages/engine/src/sql/print.ts",
+			original: `\t\`CONSTRAINT \${quoteIdent(constraint.name)} CHECK (VALUE IS NOT DISTINCT FROM NULL OR (\${exprText(domainPredicate(constraint))}) IS TRUE)\`\n`,
+			replacement: `\t\`CONSTRAINT \${quoteIdent(constraint.name)} CHECK (VALUE IS NULL OR (\${exprText(domainPredicate(constraint))}) IS TRUE)\`\n`,
+			why: "A domain's CHECK admits what VALUE IS NULL holds of, which over a variant's composite is a row test: a direct writer's record of every attribute NULL, a value of no arm, is stored, where the datum's own null test refuses it (23514)."
 		},
 		{
 			file: "packages/engine/src/lower/conservative/call/index.ts",

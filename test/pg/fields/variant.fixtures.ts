@@ -339,6 +339,7 @@ export type VariantFeature =
 	| "the two zeros of a double are two members"
 	| "a point out of its arm's check refused"
 	| "a value of no whole arm refused to a direct writer"
+	| "a record of no tag refused to a direct writer"
 	| "two cells of the two zeros grouped apart"
 	| "two cells of NaN grouped as one"
 	| "a NaN and its negation one image"
