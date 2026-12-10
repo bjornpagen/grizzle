@@ -9,6 +9,7 @@ import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { FieldName } from "#compiler/core/field-name.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import {
+	asChecked,
 	assembledDag,
 	CanonicalDigests,
 	LabelSupply,
@@ -448,7 +449,7 @@ export const noForms: CanonicalForms = Object.freeze({
 const storedForms = (rows: DerivedRows): ((node: RelNode) => StoredForm | undefined) => {
 	const shapes = nodeShapes(unnarrowed)
 	const scopes = nodeScopes()
-	const forms = new CanonicalDigests()
+	const forms = new CanonicalDigests(asChecked)
 	return (node) => {
 		if (
 			node.kind === "Base" ||

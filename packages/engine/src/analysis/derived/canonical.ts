@@ -3,7 +3,7 @@
  * installation infers its storage. A relation is a relation whether or not its author named it: every derived
  * relation's definition and every query a definition imports under an empty bind map, at any depth, is one, and its
  * identity is its canonical form, the digest of the rows form of the closed import the checker builds of it
- * (check/index.ts checkClosedImport; ir/dag.ts CanonicalDigests), alpha-equivalent and free of every key a relation
+ * (check/index.ts checkClosedImport; ir/dag.ts CanonicalDigests), each merge's projection read as stated, alpha-equivalent and free of every key a relation
  * claims, so two sub-queries built alike, one named and one not, or neither, are one canonical relation and hold one
  * table where it is stored, and a key added to a relation it reads re-indexes its table and never fills it again. Its
  * definition is that very node, checked once: the relation its readers import is the relation the installation stores.
@@ -25,6 +25,8 @@ import type { DagDigest } from "#compiler/ir/dag.ts"
  * depth, whose writes in a statement's own transaction keep its table from serving that statement.
  */
 export interface CanonicalRelation {
+	/** Its form's digest, each merge's projection read as its check stated it (ir/dag.ts CanonicalDigests), what its
+	 * name and its table's name digest. */
 	readonly digest: DagDigest
 	/** Its form's root's form shape (ir/derived.ts formShape), by which a reader's node is digested only where it may
 	 * be it. */

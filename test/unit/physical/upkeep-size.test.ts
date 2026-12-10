@@ -189,13 +189,15 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\t\tforms: formsOf(this.#stored().filter((c) => imported.has(c.digest)))",
+				original:
+					"\t\t\tforms: formsOf([...this.#checkedForms()].filter(([, c]) => imported.has(c.digest)))",
 				replacement: "\t\t\tforms: noForms",
 				why: "No statement of a definition stated whole reads a stored import by its table, as before: D's fill and record over four imported levels of fan two hold 646 nodes and its refill 665, reading N in place of the top, where over one named derivation they hold 32 and 51; the property fails."
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
-				original: "\t\t\tforms: formsOf(this.#stored().filter((c) => imported.has(c.digest)))",
+				original:
+					"\t\t\tforms: formsOf([...this.#checkedForms()].filter(([, c]) => imported.has(c.digest)))",
 				replacement: "\t\t\tforms: this.#storedForms()",
 				why: "Every stored form is read by its table, the definition's own among them: D's fill reads D's own table, 10 nodes, which nothing filled before it; the property fails."
 			}

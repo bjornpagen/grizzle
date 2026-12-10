@@ -66,7 +66,7 @@ import { type LawId, StoredRelationName } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { childLoc, labeledChildLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
-import { CanonicalDigests, type DagDigest, nodeShapes } from "#compiler/ir/dag.ts"
+import { asChecked, CanonicalDigests, type DagDigest, nodeShapes } from "#compiler/ir/dag.ts"
 import {
 	type CanonicalForms,
 	carriedRestrictions,
@@ -1353,8 +1353,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			 * session of its own, this block's as the session above is. */
 			const columnType = knownColumns(this)
 			/** The canonical forms of the definitions and their closed imports (ir/dag.ts CanonicalDigests), each closed
-			 * sub-query digested once for the schema however many forms read it. */
-			const digests = new CanonicalDigests()
+			 * sub-query digested once for the schema however many forms read it, each merge's projection as its check
+			 * stated it (check/session.ts CheckSession statedReading): what names its relation. */
+			const digests = new CanonicalDigests(session.statedReading())
 			const shapes = nodeShapes(unnarrowed)
 			/** The analyses of the canonical relations' definitions (logical/annotate.ts SharedAnalyses), under the evidence a
 			 * view's keys give: each closed import of the session annotated once, however many definitions read it. */
@@ -1366,7 +1367,10 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				const root = checked.dag.root
 				return {
 					checked,
-					form: { digest: unwrap(digests.of(root)), shape: formShape(shapes, root) }
+					form: {
+						digest: unwrap(digests.of(root)),
+						shape: formShape(shapes, root)
+					}
 				}
 			}
 			/** Each derived relation's definition and form, read once, where its level's turn or its naming first needs it. */
@@ -1763,7 +1767,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		)
 		return {
 			...this.rows(noneWritten),
-			forms: formsOf(this.#stored().filter((c) => imported.has(c.digest)))
+			forms: formsOf([...this.#checkedForms()].filter(([, c]) => imported.has(c.digest)))
 		}
 	}
 
@@ -1774,7 +1778,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 
 	/** The stored canonical relations as the lowering reads them in place of their forms (ir/derived.ts CanonicalForms),
 	 * gathered once. */
-	readonly #storedForms = once(() => formsOf(this.#stored()))
+	readonly #storedForms = once(() => formsOf([...this.#checkedForms()]))
 
 	/** How a statement of a write that writes the relations `written` reads this schema's derived relations
 	 * (ir/derived.ts DerivedRows): `serves`, and `definition` where a table does not. */
@@ -1857,11 +1861,25 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		return c !== undefined && this.#tables.has(c.digest) ? c.subject.name : undefined
 	}
 
-	/** The canonical relation of the form `digest` (analysis/derived/canonical.ts), a definition's or an import's, a served
-	 * program's among them; none for a form its admission made nothing of. */
-	formOf(digest: DagDigest): CanonicalRelation | undefined {
-		return this.canonical.get(digest)
+	/** The stored canonical relation whose definition as checked has the form `checked` (`#checkedForms`), a
+	 * definition's or an import's, a served program's among them; none for a form no stored relation has. */
+	formOf(checked: DagDigest): CanonicalRelation | undefined {
+		return this.#checkedForms().get(checked)
 	}
+
+	/**
+	 * Each stored canonical relation by the form of its definition as checked (ir/dag.ts CanonicalDigests, `asChecked`),
+	 * its merges settled: what the lowering finds it by in a served statement's DAG, which exists only as checked
+	 * (ir/derived.ts storedForms, analysis/derived/served.ts), within the one compile and never a name, which reads its
+	 * merges as stated (CanonicalRelation `digest`). Digested once, where a read first needs it, every stored relation
+	 * by one digest's walk.
+	 */
+	readonly #checkedForms = once(() => {
+		const digests = new CanonicalDigests(asChecked)
+		return new Map(
+			this.#stored().map((c) => [unwrap(digests.of(c.definition.checked.dag.root)), c] as const)
+		)
+	})
 
 	/** A relation of this schema a role over it holds whole, with its handles: the role reads the base's own. */
 	#baseRelation(name: string, loc: SourceLoc): BaseRelation {
@@ -2549,16 +2567,19 @@ const roleDefinitions = (
 		})
 }
 
-/** The stored canonical relations `relations` as the lowering reads them in place of their forms (ir/derived.ts
- * CanonicalForms): each form's digest with its relation's name and how a Base over its table reads it, and its shape. */
-const formsOf = (relations: ReadonlyArray<CanonicalRelation>): CanonicalForms => ({
+/** The stored canonical relations `relations`, each by the form of its definition as checked (CheckedSchema
+ * `#checkedForms`), as the lowering reads them in place of their forms (ir/derived.ts CanonicalForms): each form with
+ * its relation's name and how a Base over its table reads it, and its shape. */
+const formsOf = (
+	relations: ReadonlyArray<readonly [DagDigest, CanonicalRelation]>
+): CanonicalForms => ({
 	stored: new Map(
-		relations.map((c): readonly [string, StoredForm] => [
-			c.digest,
+		relations.map(([form, c]): readonly [string, StoredForm] => [
+			form,
 			{ relation: c.subject.name, read: c.definition.read }
 		])
 	),
-	shapes: new Set(relations.map((c) => c.shape))
+	shapes: new Set(relations.map(([, c]) => c.shape))
 })
 
 /** The checker's reading of an owned schema, every relation and statement of it, serving no program's closed import

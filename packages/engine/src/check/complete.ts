@@ -1,10 +1,11 @@
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { canonicalMerges, mergeReads, type StatedMerge } from "#compiler/check/merge.ts"
 import { completedOrders, orderReads, type StatedOrder } from "#compiler/check/order.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { DagBuilder } from "#compiler/ir/builder.ts"
 import { relNode, topoOrder } from "#compiler/ir/dag.ts"
-import { metaSpecOf, type RelNode, type RootedDag } from "#compiler/ir/rel.ts"
+import { metaSpecOf, type NodeOf, type RelNode, type RootedDag } from "#compiler/ir/rel.ts"
 import {
 	analyzeLogical,
 	keptNodes,
@@ -13,6 +14,19 @@ import {
 	type SharedAnalyses,
 	withLogicalMeta
 } from "#compiler/logical/annotate.ts"
+
+/** A checked DAG completed (completeStated), with how a canonical relation's name reads it. */
+export interface Completed {
+	readonly dag: RootedDag
+	/**
+	 * Each projection of `dag` a stated merge restated (merge.ts canonicalMerges), by itself, read as its check stated
+	 * it: the outputs the checker built, over its inputs as completed. A canonical zero is a spelling of a value its
+	 * stated term already is under PostgreSQL's equality, never a row, so a canonical relation's name reads it so
+	 * (check/session.ts CheckSession statedReading), and no change to how a merge settles a term renames a relation. A
+	 * completed order is no such spelling: it decides the rows a take keeps, and stays in the name.
+	 */
+	readonly stated: ReadonlyMap<RelNode, RelNode>
+}
 
 /**
  * A checked DAG completed: what the checker states as it builds a node and settles only under the logical analysis of
@@ -41,9 +55,9 @@ export const completeStated = (
 	merges: ReadonlyMap<RelNode, StatedMerge>,
 	kept: ReadonlySet<RelNode>,
 	evidence: LogicalEnv | SharedAnalyses
-): Result.Result<RootedDag, CompileError> => {
+): Result.Result<Completed, CompileError> => {
 	if (orders.size === 0 && merges.size === 0) {
-		return Result.ok(dag)
+		return Result.ok({ dag, stated: new Map() })
 	}
 	const analysis = analyzeLogical(
 		dag,
@@ -62,14 +76,44 @@ export const completeStated = (
 		return Result.err(completed.error)
 	}
 	const merged = canonicalMerges(analysis.value, reachable, merges, b)
-	return Result.ok(
-		withLogicalMeta(
-			dag,
-			analysis.value,
-			(node) => completed.value.get(node) ?? merged.get(node) ?? chosenIn(analysis.value, node),
-			kept
+	const out = withLogicalMeta(
+		dag,
+		analysis.value,
+		(node) => completed.value.get(node) ?? merged.get(node) ?? chosenIn(analysis.value, node),
+		kept
+	)
+	/** Each stated projection a merge restated, by the label it keeps through its restatement. */
+	const settled = new Map(
+		[...merged.keys()].map(
+			(node) =>
+				[node.id, defined(merges.get(node), "a restated projection's merge").projection] as const
 		)
 	)
+	return Result.ok({
+		dag: out,
+		stated: new Map(
+			topoOrder(out).flatMap((node) => {
+				const projection = settled.get(node.id)
+				return projection === undefined ? [] : [[node, statedOutputs(node, projection)] as const]
+			})
+		)
+	})
+}
+
+/** `node`, a projection a merge restated, with the outputs `projection`, its stated self, gave: its inputs, its heading
+ * and its metadata its own. */
+const statedOutputs = (node: RelNode, projection: NodeOf<"ProjectSet">): RelNode => {
+	if (node.kind !== "ProjectSet") {
+		return defect(`a merge restates a projection, not a ${node.kind}`)
+	}
+	return relNode(node.id, {
+		kind: "ProjectSet",
+		input: node.input,
+		out: projection.out,
+		heading: node.heading,
+		loc: node.loc,
+		meta: metaSpecOf(node.meta)
+	})
 }
 
 /** `node`, a union with the telling columns `analysis` chose for it where it held none; else `node` itself. */

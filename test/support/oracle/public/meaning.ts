@@ -1322,7 +1322,7 @@ const completedOf = (
 	if (!completed.ok) {
 		throw new Error(`the program's meaning does not complete: ${completed.error.message}`)
 	}
-	return { dag: completed.value, root: completed.value.root }
+	return { dag: completed.value.dag, root: completed.value.dag.root }
 }
 
 const meaningOf = (

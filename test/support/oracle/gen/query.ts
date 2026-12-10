@@ -3230,7 +3230,7 @@ export const resolveQuery =
 		if (!completed.ok) {
 			throw new Error(`could not complete a generated order: ${completed.error.message}`)
 		}
-		const dag = normalQuery(completed.value)
+		const dag = normalQuery(completed.value.dag)
 		const read = new Set<string>(Arr.flatMap(dag.roots, (root) => root.meta.paramDeps))
 		const params: Record<string, GenParam> = {}
 		for (const [id, p] of Rec.toEntries(r.params)) {

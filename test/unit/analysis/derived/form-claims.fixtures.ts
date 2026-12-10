@@ -2,7 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { unwrap } from "#compiler/core/canonical.ts"
-import { CanonicalDigests, edgeValues, relNode } from "#compiler/ir/dag.ts"
+import { asChecked, CanonicalDigests, edgeValues, relNode } from "#compiler/ir/dag.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import type { MetaSpec, RelNode } from "#compiler/ir/rel.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -110,8 +110,8 @@ export const formsOf = (
 	const top = topOf(c.definition, c.keyed)
 	return {
 		named: top.digest,
-		checked: unwrap(new CanonicalDigests().of(top.definition.root)),
-		restated: unwrap(new CanonicalDigests().of(restated(top.definition.root, c.claims)))
+		checked: unwrap(new CanonicalDigests(asChecked).of(top.definition.root)),
+		restated: unwrap(new CanonicalDigests(asChecked).of(restated(top.definition.root, c.claims)))
 	}
 }
 

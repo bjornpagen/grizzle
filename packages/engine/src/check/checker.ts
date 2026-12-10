@@ -1594,7 +1594,7 @@ export class Checker {
 		const out = this.stage(desc.stage, this.ownScope(role))
 		const order = rootOrder(out.order, role, loc)
 		const root = order === undefined ? out.node : this.#orderedResult(out.node, order)
-		const completed: LogicalQuery["dag"] = unwrap(
+		const completed = unwrap(
 			completeStated(
 				rooted([root]),
 				this.b,
@@ -1604,7 +1604,8 @@ export class Checker {
 				this.options.session.analyses
 			)
 		)
-		return completed
+		this.options.session.completed(completed.stated)
+		return completed.dag
 	}
 
 	/**
@@ -3348,19 +3349,18 @@ export class Checker {
 		const merges = this.#merges
 		this.#stated = outer.stated
 		this.#merges = outer.merges
-		const node =
-			stated.size === 0 && merges.size === 0
-				? built
-				: unwrap(
-						completeStated(
-							rooted([built]),
-							this.b,
-							stated,
-							merges,
-							this.#importRoots,
-							this.options.session.analyses
-						)
-					).root
+		const completion = unwrap(
+			completeStated(
+				rooted([built]),
+				this.b,
+				stated,
+				merges,
+				this.#importRoots,
+				this.options.session.analyses
+			)
+		)
+		this.options.session.completed(completion.stated)
+		const node = completion.dag.root
 		const nodes = this.#ownNodes(built)
 		const held = new Set(nodes)
 		const standIns =

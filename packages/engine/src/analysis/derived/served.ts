@@ -11,7 +11,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
-import { CanonicalDigests, nodeScopes, topoOrder } from "#compiler/ir/dag.ts"
+import { asChecked, CanonicalDigests, nodeScopes, topoOrder } from "#compiler/ir/dag.ts"
 import { type DerivedRows, tableServes } from "#compiler/ir/derived.ts"
 import type { RelDag } from "#compiler/ir/rel.ts"
 
@@ -46,7 +46,7 @@ export const servedDerivations = (s: ServedCompile): void => {
 		topoOrder(s.served).flatMap((node) => (node.kind === "Base" ? [] : [node.id]))
 	)
 	const scopes = nodeScopes()
-	const digests = new CanonicalDigests()
+	const digests = new CanonicalDigests(asChecked)
 	for (const node of topoOrder(s.checked)) {
 		if (
 			!s.imports.has(node.id) ||
@@ -60,7 +60,7 @@ export const servedDerivations = (s: ServedCompile): void => {
 		}
 		const digest = digests.of(node)
 		const relation = digest.ok ? s.schema.formOf(digest.value) : undefined
-		if (relation?.holding.kind === "stored" && tableServes(s.rows, relation.subject.name)) {
+		if (relation !== undefined && tableServes(s.rows, relation.subject.name)) {
 			defect(
 				`${s.member} computes ${relation.subject.name}, whose table serves its statement, in its place`
 			)

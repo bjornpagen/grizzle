@@ -155,6 +155,8 @@ export class CheckSession {
 	readonly #places = new WeakMap<object, number>()
 	#placed = 0
 	readonly #closed = new WeakMap<RelNode, ClosedImportKey>()
+	/** Each node the checks' completions restated, read as its check stated it (complete.ts Completed `stated`). */
+	readonly #stated = new WeakMap<RelNode, RelNode>()
 	readonly #imports = new WeakMap<
 		SchemaReading,
 		Map<ClosedReading, Map<ClosedImportKey, ClosedImport>>
@@ -225,5 +227,22 @@ export class CheckSession {
 	closedRoots(): (node: RelNode) => boolean {
 		const closed = this.#closed
 		return (node) => closed.has(node)
+	}
+
+	/** Records each node a completion of the checks restated, read as stated (complete.ts Completed `stated`). */
+	completed(stated: ReadonlyMap<RelNode, RelNode>): void {
+		for (const [node, read] of stated) {
+			this.#stated.set(node, read)
+		}
+	}
+
+	/**
+	 * Each node of the checks' DAGs as a canonical relation's name reads it (ir/dag.ts CanonicalDigests): a projection a
+	 * completion's merge restated with the outputs its check stated (`completed`); every other node as checked. Like
+	 * `closedRoots`, it holds the session's table alone.
+	 */
+	statedReading(): (node: RelNode) => RelNode {
+		const stated = this.#stated
+		return (node) => stated.get(node) ?? node
 	}
 }
