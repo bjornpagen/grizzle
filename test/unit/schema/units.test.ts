@@ -236,7 +236,7 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 			},
 			{
 				file: "packages/engine/src/ir/desc.ts",
-				original: 'desc.kind === "domain" && !isInstantDesc(desc) && isIntegerDesc(desc.base)',
+				original: 'desc.kind === "domain" && !isInstantDesc(desc) && countsFromZero(desc)',
 				replacement: 'desc.kind === "domain" && !isInstantDesc(desc)',
 				why: "A drawn type any domain but instant (ir/desc.ts isDrawnType), so a series keyed by a domain over a uuid is admitted."
 			},

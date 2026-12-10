@@ -4100,19 +4100,27 @@ const writingShape: S.Shape<Writing> = S.tagged<Writing>()("kind", {
 
 /**
  * Whether grizzle draws values of a type, by its descriptor: a domain over an integer, int2, int4 or int8, at its last
- * level, natural's among them, but instant, the database's clock's. A drawn value is exact, counted from 0, and enters
- * its column as every value does: the column's carrier and the domain's CHECK refuse one they do not hold. It is the
- * one rule over the types grizzle draws: drawn(type)'s (schema/relation.ts drawnField) and a
- * series' key's (schema/statements.ts admitSeries, schema/own.ts), and a decoded field's (writingTypeHolds).
+ * level, natural's among them, but instant, the database's clock's, whose every level holds 0 and each number below
+ * any it holds (countsFromZero). A drawn value is exact and counted from 0, a fresh owner's count and a first member's
+ * place 0, the next one past the last, so a type that left out 0, or a number below one it holds, would be refused by
+ * its own CHECK at a write every family makes: a schema no write fills. Its bound above is its own, the column's
+ * carrier and the domain's CHECK refusing a count past it. It is the one rule over the types grizzle draws:
+ * drawn(type)'s (schema/relation.ts drawnField) and a series' key's (schema/statements.ts admitSeries, schema/own.ts),
+ * and a decoded field's (writingTypeHolds).
  */
 export const isDrawnType = (desc: FieldDesc): boolean =>
-	desc.kind === "domain" && !isInstantDesc(desc) && isIntegerDesc(desc.base)
+	desc.kind === "domain" && !isInstantDesc(desc) && countsFromZero(desc)
 
-/** Whether a descriptor is of an integer at its last level: smallint, integer or bigint, through every domain over it. */
-const isIntegerDesc = (desc: FieldDesc): boolean => {
+/**
+ * Whether a descriptor is of an integer at its last level, smallint, integer or bigint, through every domain over it,
+ * each domain's predicate holding 0 and each number below any it holds (holdsFromZero).
+ */
+const countsFromZero = (desc: FieldDesc): boolean => {
 	switch (desc.kind) {
 		case "domain":
-			return isIntegerDesc(desc.base)
+			return (
+				(desc.predicate === undefined || holdsFromZero(desc.predicate)) && countsFromZero(desc.base)
+			)
 		case "pg":
 			return desc.type === "int2" || desc.type === "int4" || desc.type === "int8"
 		case "numeric":
@@ -4131,6 +4139,129 @@ const isIntegerDesc = (desc: FieldDesc): boolean => {
 		case "variant":
 			return false
 	}
+}
+
+/** An integer literal's value, as a domain predicate over an integer states one; undefined for any other term. */
+const integerLiteral = (e: ExprDesc): bigint | undefined =>
+	e.kind === "literal" &&
+	(typeof e.value === "bigint" || (typeof e.value === "number" && Number.isInteger(e.value)))
+		? BigInt(e.value)
+		: undefined
+
+/** `op` with its operands swapped: `l op v` is `v (mirrored op) l`. */
+const mirroredOp = (op: CompareOp): CompareOp => {
+	switch (op) {
+		case "eq":
+		case "ne":
+			return op
+		case "lt":
+			return "gt"
+		case "le":
+			return "ge"
+		case "gt":
+			return "lt"
+		case "ge":
+			return "le"
+	}
+}
+
+/** An end of an interval of integers: unbounded on its side, or the integer `at`, which the interval holds. */
+type Bound = { readonly kind: "unbounded" } | { readonly kind: "at"; readonly at: bigint }
+
+const unbounded: Bound = { kind: "unbounded" }
+
+const boundAt = (at: bigint): Bound => ({ kind: "at", at })
+
+/**
+ * The integers a domain's predicate holds, where it states them as an interval less some points: from `low` to `high`,
+ * but the points `excluded`.
+ */
+interface HeldIntegers {
+	readonly low: Bound
+	readonly high: Bound
+	readonly excluded: ReadonlyArray<bigint>
+}
+
+/** Of two ends of one side, the one that bounds it more, `tighter(a, b)` holding where the integer a does. */
+const tighterEnd = (a: Bound, b: Bound, tighter: (a: bigint, b: bigint) => boolean): Bound =>
+	a.kind === "unbounded" ? b : b.kind === "unbounded" || tighter(a.at, b.at) ? a : b
+
+/** The integers both `a` and `b` hold. */
+const bothHeld = (a: HeldIntegers, b: HeldIntegers): HeldIntegers => ({
+	low: tighterEnd(a.low, b.low, (x, y) => x > y),
+	high: tighterEnd(a.high, b.high, (x, y) => x < y),
+	excluded: [...a.excluded, ...b.excluded]
+})
+
+/** The integers `VALUE op c` holds. */
+const comparisonHeld = (op: CompareOp, c: bigint): HeldIntegers => {
+	switch (op) {
+		case "ge":
+			return { low: boundAt(c), high: unbounded, excluded: [] }
+		case "gt":
+			return { low: boundAt(c + 1n), high: unbounded, excluded: [] }
+		case "le":
+			return { low: unbounded, high: boundAt(c), excluded: [] }
+		case "lt":
+			return { low: unbounded, high: boundAt(c - 1n), excluded: [] }
+		case "eq":
+			return { low: boundAt(c), high: boundAt(c), excluded: [] }
+		case "ne":
+			return { low: unbounded, high: unbounded, excluded: [c] }
+	}
+}
+
+/**
+ * The integers a domain's predicate holds (HeldIntegers), where it is a conjunction of comparisons of VALUE with
+ * integer literals and BETWEENs of VALUE and two; undefined for any other predicate, which states no such set.
+ */
+const heldIntegers = (e: ExprDesc): HeldIntegers | undefined => {
+	if (e.kind === "and") {
+		const [first, ...rest] = e.args.map(heldIntegers)
+		return rest.reduce<HeldIntegers | undefined>(
+			(held, next) => (held === undefined || next === undefined ? undefined : bothHeld(held, next)),
+			first
+		)
+	}
+	if (e.kind === "compare") {
+		const right = integerLiteral(e.right)
+		const left = integerLiteral(e.left)
+		return e.left.kind === "value" && right !== undefined
+			? comparisonHeld(e.op, right)
+			: e.right.kind === "value" && left !== undefined
+				? comparisonHeld(mirroredOp(e.op), left)
+				: undefined
+	}
+	if (e.kind === "between") {
+		const low = integerLiteral(e.low)
+		const high = integerLiteral(e.high)
+		return e.arg.kind === "value" && low !== undefined && high !== undefined
+			? { low: boundAt(low), high: boundAt(high), excluded: [] }
+			: undefined
+	}
+	return undefined
+}
+
+/**
+ * Whether a domain's predicate holds 0 and, of the integers from 0, each number below any it holds: it states its
+ * integers (heldIntegers), their interval holds 0, and no point it leaves out lies between 0 and the greatest it
+ * holds, the interval's top less the points left out just under it. Any other predicate proves no such set, so a type
+ * of it is no drawn type: `VALUE <> 3`, which would refuse a family's fourth member, or a call.
+ */
+const holdsFromZero = (e: ExprDesc): boolean => {
+	const held = heldIntegers(e)
+	if (held === undefined || (held.low.kind === "at" && held.low.at > 0n)) {
+		return false
+	}
+	let top = held.high
+	while (top.kind === "at" && held.excluded.includes(top.at)) {
+		top = boundAt(top.at - 1n)
+	}
+	const greatest = top
+	return (
+		(greatest.kind === "unbounded" || greatest.at >= 0n) &&
+		held.excluded.every((x) => x < 0n || (greatest.kind === "at" && x > greatest.at))
+	)
 }
 
 /**
