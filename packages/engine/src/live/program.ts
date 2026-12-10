@@ -304,14 +304,14 @@ type RecordsByKey<X> = ByKeys<X> extends true ? DeliveredBy<ProgramByKey<X>> : R
 
 /**
  * What a program delivers (Delivering), read by key as the inference reads it: the records it states, and unknown where
- * it states none.
+ * it states none. A by-key program's records are read off its one phantom member, never by matching the program whole
+ * against Delivering, whose cost at each served call grows with the schema: quadratic in a program that adds relations
+ * and rules together, a second difference of 3,200 instantiations at 20, 40 and 60 (query/budget/scaling.test.ts).
  */
 type DeliveredBy<P> =
 	ByKeys<P> extends true
 		? DeliversKey extends keyof P
-			? [P] extends [Delivering<infer A>]
-				? A
-				: unknown
+			? Exclude<P[DeliversKey & keyof P], undefined>
 			: unknown
 		: [P] extends [Delivering<infer A>]
 			? A

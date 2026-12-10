@@ -34,6 +34,13 @@ export const scaling = growthGate(queryDimensions, {
 		},
 		{
 			file: "packages/engine/src/live/program.ts",
+			original: "\t\t\t? Exclude<P[DeliversKey & keyof P], undefined>\n\t\t\t: unknown",
+			replacement:
+				"\t\t\t? [P] extends [Delivering<infer A>]\n\t\t\t\t? A\n\t\t\t\t: unknown\n\t\t\t: unknown",
+			why: "A by-key program's records are inferred by matching the program whole against Delivering rather than read off its phantom member: a second difference of 3,200."
+		},
+		{
+			file: "packages/engine/src/live/program.ts",
 			original: "\t? ListOf<ServedRow<X>>",
 			replacement: "\t? KeyedList<ServedRow<X>>",
 			why: "A read's value named by its class directly rather than through the alias over its row: each once call instantiates its program whole, its schema with it, a second difference of 1,600."
