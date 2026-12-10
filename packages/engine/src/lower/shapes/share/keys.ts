@@ -192,6 +192,13 @@ interface Candidate {
 /** The key set of a node every row of which a statement reads. */
 export const whole: { readonly kind: "whole" } = { kind: "whole" }
 
+/** The columns a read of a node's keys is aimed at: every column, or those a first reading found every read restricts. */
+type Wanted = ReadonlySet<FieldName> | "every"
+
+/** Whether a read aimed at `wanted` reads its keys at `column`. */
+const wants = (wanted: Wanted, column: FieldName): boolean =>
+	wanted === "every" || wanted.has(column)
+
 /**
  * A page's rows read once per window row, at the key of the window's driver (lower/shapes/page/driver.ts): `reader`, the
  * node over `rows` (its lowest attachment, or its ordered result), reads them at the `key` columns, each fixed to the
@@ -334,7 +341,7 @@ export class KeyAnalysis {
 		const readers = this.#keyedReaders(node)
 		let found: KeyRestriction = whole
 		if (isNonEmpty(readers)) {
-			const reached = unionOf(readers.map((reader) => this.#readAt(reader, node, undefined)))
+			const reached = unionOf(readers.map((reader) => this.#readAt(reader, node, "every")))
 			found =
 				reached.kind === "keys"
 					? unionOf(readers.map((reader) => this.#readAt(reader, node, new Set(reached.columns))))
@@ -409,7 +416,7 @@ export class KeyAnalysis {
 	 */
 	readsAtValues(copies: ReadonlyArray<RelNode>): "values" | "rows" | undefined {
 		const reads = copies.flatMap((c) =>
-			this.#keyedReaders(c).map((reader) => computedAt(c, this.#readAt(reader, c, undefined)))
+			this.#keyedReaders(c).map((reader) => computedAt(c, this.#readAt(reader, c, "every")))
 		)
 		if (!reads.every((read) => read.kind === "keys" && read.sources.every(atValues))) {
 			return undefined
@@ -434,11 +441,7 @@ export class KeyAnalysis {
 	 * through the inputs below it holding its rows (keysPast), whole where none holds them: every read of every node's,
 	 * so no key set reads a node computed over the node it keys.
 	 */
-	#readAt(
-		reader: RelNode,
-		node: RelNode,
-		wanted: ReadonlySet<FieldName> | undefined
-	): KeyRestriction {
+	#readAt(reader: RelNode, node: RelNode, wanted: Wanted): KeyRestriction {
 		const over = this.#over(node)
 		return eachArm(this.#readBy(reader, node, wanted), (keys) =>
 			keySetReads(keys).some((n) => over.has(n)) ? keysPast(keys, (n) => over.has(n)) : keys
@@ -449,23 +452,19 @@ export class KeyAnalysis {
 	 * The keys `reader` reads `node` at (KeyAnalysis), whole where it keeps none, read at each arm of the reader's own
 	 * (#readUnder) and united.
 	 */
-	#readBy(
-		reader: RelNode,
-		node: RelNode,
-		wanted: ReadonlySet<FieldName> | undefined
-	): KeyRestriction {
+	#readBy(reader: RelNode, node: RelNode, wanted: Wanted): KeyRestriction {
 		return perArm(this.keysOf(reader), (above) => this.#readUnder(reader, node, wanted, above))
 	}
 
 	/**
 	 * The keys `reader` reads `node` at where its own readers read it at `above`, one arm of its key set (#readBy); a
-	 * region's crossing to the `wanted` columns alone where given, the columns every read restricts, so no occurrence
+	 * region's crossing to the `wanted` columns alone where not every one, the columns every read restricts, so no occurrence
 	 * joins in for a column the union drops; a mark join's left at them but its mark, which the join makes.
 	 */
 	#readUnder(
 		reader: RelNode,
 		node: RelNode,
-		wanted: ReadonlySet<FieldName> | undefined,
+		wanted: Wanted,
 		above: ArmRestriction
 	): KeyRestriction {
 		switch (reader.kind) {
@@ -546,7 +545,7 @@ export class KeyAnalysis {
 	 * The keys of a node read per row of `left` by `reader` at its pairs `on`: an existence test's right side, a left
 	 * row's verdict reading it at that row's values of the pairs its condition equates (logical/join-condition.ts
 	 * pairsOf), a theta conjunct keying none, or an attachment's child, a parent row's attachment reading it at the
-	 * correlated values; the pairs of the `wanted` right columns alone where given. Each pair's right column is keyed at
+	 * correlated values; the pairs of the `wanted` right columns alone. Each pair's right column is keyed at
 	 * its left column's value, seeded by whichever rows bind it: a correlated `left`'s outer rows (#atFixedLeft);
 	 * `reader`'s own keys, `left` read at them, where a lookup reads `left`; `reader`'s keys alone at the pairs whose
 	 * left column is one of them, where no lookup reads `left` and its values leave those columns free (valuesBind), as
@@ -561,10 +560,10 @@ export class KeyAnalysis {
 		reader: RelNode,
 		left: RelNode,
 		on: ReadonlyArray<Pair>,
-		wanted: ReadonlySet<FieldName> | undefined,
+		wanted: Wanted,
 		above: ArmRestriction
 	): KeyRestriction {
-		const pairs = on.filter((p) => wanted === undefined || wanted.has(p.right))
+		const pairs = on.filter((p) => wants(wanted, p.right))
 		if (!isNonEmpty(pairs)) {
 			return whole
 		}
@@ -647,7 +646,7 @@ export class KeyAnalysis {
 
 	/**
 	 * A region's read of a node at occurrence `o`: the fewest of the region's occurrences that join what the statement
-	 * fixes there to the variables `o` binds (of its `wanted` columns, where given), by a breadth-first reach over the
+	 * fixes there to the variables `o` binds (of its `wanted` columns), by a breadth-first reach over the
 	 * region's variable classes from its seeds, each occurrence reached kept only where a path to one of those variables
 	 * passes it; the columns of the node whose variables it reaches are its keys, whole where it reaches none. A stored
 	 * relation a constant of the statement's holds at no key and no unit seeds the reach only where the tighter seeds
@@ -670,7 +669,7 @@ export class KeyAnalysis {
 	#crossing(
 		region: NodeOf<"MatchRegion">,
 		o: Occurrence,
-		wanted: ReadonlySet<FieldName> | undefined,
+		wanted: Wanted,
 		given: ArmRestriction
 	): KeyRestriction {
 		const classOf = regionVarClasses(region)
@@ -829,7 +828,7 @@ export class KeyAnalysis {
 		/** The read's own columns it fixes: at a value of the statement's, or at an outer row's column. */
 		const own: Array<{ readonly column: FieldName; readonly slot: string }> = []
 		for (const c of o.constants) {
-			if (wanted !== undefined && !wanted.has(c.column)) {
+			if (!wants(wanted, c.column)) {
 				continue
 			}
 			const at = `const:${c.column}`
@@ -853,7 +852,7 @@ export class KeyAnalysis {
 		 * variables and the statement's values hold the read's own source at no key and no unit, else a step read at the
 		 * slots an atom before it binds, its constants beside them.
 		 */
-		const loose: Array<{ readonly seed: Candidate; readonly step: Candidate | undefined }> = []
+		const loose: Array<{ readonly seed: Candidate; readonly steps: ReadonlyArray<Candidate> }> = []
 		/**
 		 * Each other occurrence as the atoms the key source reads for it: its source where it reads no outer row, or a
 		 * correlated one decorrelated (#decorrelated); a seed where what the statement fixes restricts it, its rows at every
@@ -874,9 +873,9 @@ export class KeyAnalysis {
 						q.constants.some((c) => statementValue(c.expr)) ||
 						atom.bindings.some((b) => fixed.some((f) => f.slot === b.slot))
 					/** A source no index reads at keys (#lookup), a fold, a union or a computed node among them, is no step. */
-					const step = this.#lookups.readByLookup(q.source)
-						? { slots, seeds: [], steps: [atom] }
-						: undefined
+					const steps: ReadonlyArray<Candidate> = this.#lookups.readByLookup(q.source)
+						? [{ slots, seeds: [], steps: [atom] }]
+						: []
 					if (valuesBind(q.source, columns, this.#fixed) || (held && unitAtValues(region, q))) {
 						if (over.has(q.source)) {
 							tighterOver = true
@@ -888,9 +887,9 @@ export class KeyAnalysis {
 						return []
 					}
 					if (held || restrictedByValues(q.source)) {
-						loose.push({ seed: { slots, seeds: [atom], steps: [] }, step })
+						loose.push({ seed: { slots, seeds: [atom], steps: [] }, steps })
 					}
-					return step === undefined ? [] : [step]
+					return steps
 				}
 				const decorrelated = this.#decorrelated(q, slot, (id, column) => {
 					if (id === region.id) {
@@ -918,10 +917,10 @@ export class KeyAnalysis {
 		const parent = new Map<number, number>()
 		const together = new Map<number, ReadonlyArray<number>>()
 		/**
-		 * A candidate's atoms reached, its seeds first, then its steps, the first from `via` where it has no seed, all kept
-		 * where one is.
+		 * A candidate's atoms reached, its seeds first, then its steps, the first from the atom `via` where it is taken
+		 * from one (a seed is taken from none), all kept where one is.
 		 */
-		const take = (c: Candidate, via: number | undefined): void => {
+		const take = (c: Candidate, via: number | "seed"): void => {
 			const at = [
 				...c.seeds.map((atom) => reach({ seed: true, atom })),
 				...c.steps.map((atom) => reach({ seed: false, atom }))
@@ -930,17 +929,17 @@ export class KeyAnalysis {
 				together.set(i, at)
 			}
 			const [first] = at
-			if (via !== undefined && first !== undefined) {
+			if (via !== "seed" && first !== undefined) {
 				parent.set(first, via)
 			}
 		}
 		for (const c of pending) {
 			if (c.seeds.length > 0) {
 				pending.delete(c)
-				take(c, undefined)
+				take(c, "seed")
 			}
 		}
-		const aimed = o.bindings.filter((b) => wanted === undefined || wanted.has(b.column))
+		const aimed = o.bindings.filter((b) => wants(wanted, b.column))
 		const targets = new Set(aimed.map((b) => slot(b.var)))
 		const done = (): boolean => [...targets].every((t) => reached.has(t))
 		/** Each pending candidate an atom reached taken, from the first atom that reached it, until the targets are reached. */
@@ -964,8 +963,8 @@ export class KeyAnalysis {
 		grow()
 		if (!done() && !tighterOver && !unitAtValues(region, o)) {
 			for (const l of loose) {
-				if (l.step === undefined || pending.delete(l.step)) {
-					take(l.seed, undefined)
+				if (l.steps.every((step) => pending.delete(step))) {
+					take(l.seed, "seed")
 				}
 			}
 			grow()
@@ -982,18 +981,23 @@ export class KeyAnalysis {
 		}
 		/** The atoms on the paths from the seeds to the keys: the minimal crossing. */
 		const kept = new Set<number>()
-		const keep = (from: number | undefined): void => {
-			for (let at = from; at !== undefined && at >= 0 && !kept.has(at); at = parent.get(at)) {
+		/** The atoms on the paths up from the atom `from` holds at `key`, where it holds one. */
+		const keep = <K>(from: ReadonlyMap<K, number>, key: K): void => {
+			for (
+				let at = from.get(key);
+				at !== undefined && at >= 0 && !kept.has(at);
+				at = parent.get(at)
+			) {
 				for (const i of together.get(at) ?? [at]) {
 					kept.add(i)
 					if (i !== at) {
-						keep(parent.get(i))
+						keep(parent, i)
 					}
 				}
 			}
 		}
 		for (const k of keys) {
-			keep(reached.get(k.slot))
+			keep(reached, k.slot)
 		}
 		const used = atoms.filter((_, i) => kept.has(i))
 		const bound = new Set(used.flatMap((a) => a.atom.bindings.map((b) => b.slot)))
@@ -1570,13 +1574,24 @@ const columnsWithin = (at: ColumnsAt): ReadonlyArray<ColumnsAt> => {
 	return []
 }
 
-/** Where a read's columns followed down (keysPast) first reach a node read past: any, and one the values restrict. */
-interface Stops {
-	readonly any: ColumnsAt | undefined
-	readonly restricted: ColumnsAt | undefined
-}
+/**
+ * Where a read's columns followed down (keysPast) first reach a node read past: none; one (`any`), the values
+ * restricting none reached; or one, and the first the values restrict (`restricted`).
+ */
+type Stops =
+	| { readonly kind: "none" }
+	| { readonly kind: "any"; readonly any: ColumnsAt }
+	| { readonly kind: "restricted"; readonly any: ColumnsAt; readonly restricted: ColumnsAt }
 
-const noStops: Stops = { any: undefined, restricted: undefined }
+const noStops: Stops = { kind: "none" }
+
+/** The stops of a read whose earlier columns stopped at `found`, its next ones at `below`. */
+const nextStops = (found: Stops, below: Stops): Stops =>
+	found.kind === "none"
+		? below
+		: below.kind === "restricted" && found.kind === "any"
+			? { kind: "restricted", any: found.any, restricted: below.restricted }
+			: found
 
 /**
  * The slots a key source reads of the values its atoms bind: each key's, each a value of the statement's fixes, and
@@ -1628,20 +1643,19 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): ArmRe
 			if (!blocked(at.node)) {
 				const heading = new Set(at.node.heading.map((h) => h.name))
 				return outerOf(at.node).length === 0 && at.columns.every((c) => heading.has(c))
-					? { any: at, restricted: restrictedByValues(at.node) ? at : undefined }
+					? restrictedByValues(at.node)
+						? { kind: "restricted", any: at, restricted: at }
+						: { kind: "any", any: at }
 					: noStops
 			}
-			let any: ColumnsAt | undefined
-			let restricted: ColumnsAt | undefined
+			let reached: Stops = noStops
 			for (const next of columnsWithin(at)) {
-				const below = stops(next)
-				any ??= below.any
-				restricted ??= below.restricted
-				if (restricted !== undefined) {
+				reached = nextStops(reached, stops(next))
+				if (reached.kind === "restricted") {
 					break
 				}
 			}
-			return { any, restricted }
+			return reached
 		})()
 		seen.set(key, found)
 		return found
@@ -1658,10 +1672,11 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): ArmRe
 					node: a.node,
 					columns: [...bindings.map((b) => b.column), ...a.constants.map((c) => c.column)]
 				})
-				const to = (restrictedByValues(a.node) ? found.restricted : undefined) ?? found.any
-				if (to === undefined) {
+				if (found.kind === "none") {
 					return undefined
 				}
+				const to =
+					found.kind === "restricted" && restrictedByValues(a.node) ? found.restricted : found.any
 				const column = (k: number): FieldName => defined(to.columns[k], "a read's column, followed")
 				return {
 					...a,
@@ -2363,7 +2378,7 @@ export const keyedOrder = (
 		readonly keys: KeyRestriction
 		readonly height: number
 	}>
-): ReadonlyArray<{ readonly keys: Keyed | undefined; readonly height: number }> => {
+): ReadonlyArray<{ readonly keys: KeyRestriction; readonly height: number }> => {
 	const owner = new Map<RelNode, number>()
 	for (const [i, c] of candidates.entries()) {
 		for (const copy of c.copies) {
@@ -2439,7 +2454,7 @@ export const keyedOrder = (
 		heights.set(i, h)
 		return h
 	}
-	return candidates.map((_, i) => ({ keys: keyed.get(i), height: heightOf(i) }))
+	return candidates.map((_, i) => ({ keys: keyed.get(i) ?? whole, height: heightOf(i) }))
 }
 
 /**
@@ -2462,7 +2477,7 @@ export const keyPlan = (statement: {
 	readonly inputs: (node: RelNode) => ReadonlyArray<RelNode>
 	readonly height: (node: RelNode) => number
 }): {
-	readonly once: ReadonlyArray<Keyed | undefined>
+	readonly once: ReadonlyArray<KeyRestriction>
 	readonly atValues: ReadonlyArray<boolean>
 	readonly inPlace: ReadonlyMap<RelNode, Keyed>
 } => {
@@ -2555,15 +2570,18 @@ export const keyPlan = (statement: {
 	]
 	const order = keyedOrder(statement.inputs, candidates)
 	return {
-		once: statement.once.map((_, i) => order[i]?.keys),
+		once: statement.once.map((_, i) => defined(order[i], "a sub-query's order").keys),
 		atValues: statement.once.map((copies, i) => {
 			const at = copies.length > 0 ? analysis.readsAtValues(copies) : undefined
-			return at === "rows" || (at === "values" && order[i]?.keys?.kind !== "keys")
+			return (
+				at === "rows" ||
+				(at === "values" && defined(order[i], "a sub-query's order").keys.kind !== "keys")
+			)
 		}),
 		inPlace: new Map(
 			inPlace.flatMap((node, i) => {
-				const at = order[statement.once.length + i]?.keys
-				return at === undefined ? [] : [[node, at] as const]
+				const at = defined(order[statement.once.length + i], "a node's order").keys
+				return at.kind === "whole" ? [] : [[node, at] as const]
 			})
 		)
 	}

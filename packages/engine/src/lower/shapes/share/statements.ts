@@ -58,6 +58,16 @@ import { col, type DefinedCte, keyedSet, select, target } from "#compiler/sql/bu
 import { carrierReading } from "#compiler/sql/carriers.ts"
 import type { CarrierName } from "#compiler/sql/naming.ts"
 
+/** The carrier a statement fills: a share's, by its key, or none. */
+type Fill = { readonly kind: "share"; readonly key: string } | { readonly kind: "none" }
+
+const fillsNone: Fill = { kind: "none" }
+
+const fillOf = (key: string): Fill => ({ kind: "share", key })
+
+/** Whether a statement that fills `fill` fills the carrier of the share key `key`. */
+const fills = (fill: Fill, key: string): boolean => fill.kind === "share" && fill.key === key
+
 /**
  * What the share planning knows of one DAG: each node's share key, computed only for the nodes that may be shared, and
  * whether a node may be shared at all.
@@ -108,8 +118,8 @@ export class ShareIndex {
 	readonly #labels: ReadonlyMap<NodeId, RelNode>
 	/** The DAG's share keys, each node's block digested once for every key that reaches it. */
 	readonly #shareKeys: ShareKeys
-	/** Each node's share key or its absence, by label, computed on its first read. */
-	readonly #keys = new Map<NodeId, { readonly key: string | undefined }>()
+	/** Each eligible node's share key, by label, computed on its first read. */
+	readonly #keys = new Map<NodeId, string>()
 	/** Whether each node may be shared, by label, decided on its first read. */
 	readonly #eligible = new Map<NodeId, boolean>()
 	/** Whether each node is a set the statement can read under any alias, by label, decided on its first read. */
@@ -175,13 +185,9 @@ export class ShareIndex {
 	 * free variables, read laterally by no expression and off every recursion's feedback (cte-policy rules 3 to 6).
 	 */
 	key(node: RelNode): string | undefined {
-		const known = this.#keys.get(node.id)
-		if (known !== undefined) {
-			return known.key
-		}
-		const key = this.eligible(node) ? this.#shareKey(node) : undefined
-		this.#keys.set(node.id, { key })
-		return key
+		return this.eligible(node)
+			? this.#keys.getOrInsertComputed(node.id, () => this.#shareKey(node))
+			: undefined
 	}
 
 	/** Whether the node may be shared at all (`key`), which decides whether it has a key, without digesting it. */
@@ -441,7 +447,7 @@ export const chooseShares = (
 		 */
 		const units: Array<{
 			readonly root: RelNode
-			readonly own: string | undefined
+			readonly own: Fill
 			readonly read: () => ReadonlyArray<RelNode>
 			nodes: ReadonlyArray<RelNode>
 		}> = []
@@ -450,12 +456,12 @@ export const chooseShares = (
 		/** A read of a call's field whose evaluation the statement holds, which reads that part, not its arguments. */
 		const opaque = (node: RelNode): boolean => held(node) !== undefined
 		/** The nodes a statement reads, a root's none once a key carries the root itself. */
-		const readOf = (root: RelNode, own: string | undefined): ReadonlyArray<RelNode> =>
-			own === undefined && carried(root) ? [] : reach(index, root, carried, opaque)
+		const readOf = (root: RelNode, own: Fill): ReadonlyArray<RelNode> =>
+			own.kind === "none" && carried(root) ? [] : reach(index, root, carried, opaque)
 		/** A statement entered at `round`: each node it reads that may be shared, read by it, seen first then if never. */
 		const enter = (
 			root: RelNode,
-			own: string | undefined,
+			own: Fill,
 			round: number,
 			read: () => ReadonlyArray<RelNode>
 		): void => {
@@ -478,7 +484,7 @@ export const chooseShares = (
 		const reread = (u: number): void => {
 			const unit = defined(units[u], "a statement")
 			const now = unit.nodes.filter(
-				(n) => (n !== unit.root || unit.own === undefined) && carried(n)
+				(n) => (n !== unit.root || unit.own.kind === "none") && carried(n)
 			)
 			if (!isNonEmpty(now)) {
 				return
@@ -493,7 +499,7 @@ export const chooseShares = (
 			unit.nodes = nodes
 		}
 		for (const root of roots) {
-			enter(root, undefined, 0, () => readOf(root, undefined))
+			enter(root, fillsNone, 0, () => readOf(root, fillsNone))
 		}
 		/**
 		 * Each evaluation the statement holds, a statement of its own (write/program/compile.ts heldParts): the nodes its
@@ -507,7 +513,7 @@ export const chooseShares = (
 					continue
 				}
 				evaluations.set(key, node)
-				enter(node, undefined, 0, () =>
+				enter(node, fillsNone, 0, () =>
 					index
 						.inputs(node)
 						.flatMap((argument) =>
@@ -533,7 +539,8 @@ export const chooseShares = (
 			for (const u of units.keys()) {
 				reread(u)
 			}
-			enter(node, winner.key, round + 1, () => readOf(node, winner.key))
+			const own = fillOf(winner.key)
+			enter(node, own, round + 1, () => readOf(node, own))
 		}
 		/** Each carried key's copies: the nodes of its key the statements read before it was carried. */
 		const roundOf = new Map(chosen.map((c, i) => [c.key, i] as const))
@@ -632,7 +639,7 @@ const keyedShares = (
 	)
 	return shares.flatMap((share, i): ReadonlyArray<CarriedShare> => {
 		const at = defined(order[i], "a share's order")
-		return at.keys === undefined
+		return at.keys.kind === "whole"
 			? i < whole.length
 				? [{ ...share, height: at.height }]
 				: []
@@ -922,8 +929,8 @@ const statementKeys = (
 	return {
 		keyed: new Map(
 			keys.flatMap(([key], i) => {
-				const at = plan.once[i]
-				return at === undefined ? [] : [[key, at] as const]
+				const at = defined(plan.once[i], "a share's keys")
+				return at.kind === "whole" ? [] : [[key, at] as const]
 			})
 		),
 		inline: plan.inPlace
@@ -1037,25 +1044,25 @@ export class StatementSharing {
 	 * The carrier source a node reads, when one holds it, in a statement filling the carrier of the share key `filling`
 	 * (whose own copies are lowered, not read from the carrier) or filling none.
 	 */
-	#carrierIn(node: RelNode, filling: string | undefined): SharedSource | undefined {
+	#carrierIn(node: RelNode, filling: Fill): SharedSource | undefined {
 		const entry = this.#carried.get(node.id)
-		return entry === undefined || entry.key === filling ? undefined : entry.source
+		return entry === undefined || fills(filling, entry.key) ? undefined : entry.source
 	}
 
 	/** The dispatch of a statement that fills no carrier. */
-	readonly dispatch: NodeDispatch = (node, cx, env) => this.#root(node, cx, env, undefined)
+	readonly dispatch: NodeDispatch = (node, cx, env) => this.#root(node, cx, env, fillsNone)
 
 	/** The dispatch of the statement that fills `share`'s carrier: its own copies are lowered, not read from the carrier. */
 	filling(share: CarriedShare): NodeDispatch {
 		return (node, cx, env) => {
 			const restriction = share.restriction
 			return node === share.node && restriction.kind !== "whole"
-				? this.#statement(node, cx, share.key, restriction, (_, scope) =>
+				? this.#statement(node, cx, fillOf(share.key), restriction, (_, scope) =>
 						this.#keyed.body(node, restriction, scope, (within) =>
 							this.#inner(node, within, emptyEnv)
 						)
 					)
-				: this.#root(node, cx, env, share.key)
+				: this.#root(node, cx, env, fillOf(share.key))
 		}
 	}
 
@@ -1064,11 +1071,7 @@ export class StatementSharing {
 	 * of a carrier and every share part is (write/carriers/carriers.ts memberRows), so a reader that must read a set, a
 	 * call's rows argument among them, reads it as it would its copy.
 	 */
-	#readCarrier(
-		node: RelNode,
-		cx: LowerContext,
-		filling: string | undefined
-	): OperandSelect | undefined {
+	#readCarrier(node: RelNode, cx: LowerContext, filling: Fill): OperandSelect | undefined {
 		const carrier = this.#carrierIn(node, filling)
 		if (carrier === undefined) {
 			return undefined
@@ -1085,7 +1088,7 @@ export class StatementSharing {
 	}
 
 	/** The root of a statement: its CTEs planned, and the node lowered in the statement's scope. */
-	#root(node: RelNode, cx: LowerContext, env: Env, filling: string | undefined): OperandSelect {
+	#root(node: RelNode, cx: LowerContext, env: Env, filling: Fill): OperandSelect {
 		const carried = this.#readCarrier(node, cx, filling)
 		if (carried !== undefined) {
 			return carried
@@ -1102,7 +1105,7 @@ export class StatementSharing {
 	 * argument was a statement of its own and computed its copy again. A copy a carrier holds is read from it.
 	 */
 	evaluation(read: NodeOf<"Call">, cx: LowerContext): Select {
-		return this.#statement(read, cx, undefined, wholeKeys, (root) =>
+		return this.#statement(read, cx, fillsNone, wholeKeys, (root) =>
 			evaluationQuery(read, root, emptyEnv)
 		)
 	}
@@ -1116,7 +1119,7 @@ export class StatementSharing {
 	#statement<Q extends OperandSelect>(
 		node: RelNode,
 		cx: LowerContext,
-		filling: string | undefined,
+		filling: Fill,
 		rootKeys: KeyRestriction,
 		lower: (root: LowerContext, scope: StatementScope) => Q
 	): Q {
@@ -1137,7 +1140,7 @@ export class StatementSharing {
 		 */
 		const computedOnce = (n: RelNode): ComputedAt => {
 			const entry = this.#carried.get(n.id)
-			if (entry !== undefined && entry.key !== filling) {
+			if (entry !== undefined && !fills(filling, entry.key)) {
 				return entry.at
 			}
 			const key = materialize.get(n.id)

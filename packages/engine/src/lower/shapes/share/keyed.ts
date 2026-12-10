@@ -187,8 +187,8 @@ export const queryKeys = (
 	return {
 		once: new Map(
 			once.flatMap((copies, i) => {
-				const keys = plan.once[i]
-				return keys === undefined ? [] : copies.map((node) => [node.id, keys] as const)
+				const keys = defined(plan.once[i], "a sub-query's keys")
+				return keys.kind === "whole" ? [] : copies.map((node) => [node.id, keys] as const)
 			})
 		),
 		atValues: new Set(

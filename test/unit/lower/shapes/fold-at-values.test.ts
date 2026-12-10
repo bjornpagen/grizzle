@@ -79,9 +79,9 @@ export const aFoldEveryReaderReadsAtAValueOfAGroupingColumnIsReadInlineAtEachNev
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original:
-					'\t\t\treturn at === "rows" || (at === "values" && order[i]?.keys?.kind !== "keys")\n',
+					'\t\t\t\t(at === "values" && defined(order[i], "a sub-query\'s order").keys.kind !== "keys")\n',
 				replacement:
-					'\t\t\treturn at === "rows" || (at === "values" && order[i]?.keys === undefined)\n',
+					'\t\t\t\t(at === "values" && defined(order[i], "a sub-query\'s order").keys.kind === "whole")\n',
 				why: "Reads at values no key set over one set of columns holds are MATERIALIZED at their arms (keyPlan atValues): the two rules' values, the state's and the hub's, are an arm each, so the fold is one CTE computed at each arm, each rule reading the union beside at its value again, where inline each rule reads Supports at its own."
 			}
 		]
