@@ -268,8 +268,8 @@ type Holds = "many" | "few"
  * the value and drops it from every index order past it (pathkeys.c pathkey_is_redundant), and keeps a vector's, whose
  * `=` merges nothing, so an order past a bound vector is no order of the index (`orderedIndex`).
  * Every stored column states its PostgreSQL types (`types`), a field's, a law column's and a bookkeeping table's alike,
- * so the binding reads each cast of it and fixes it at a value by its types (`relabeled`, `bindsAtValue`); a computed
- * key's column (`withComputedKeys`), which no column of the table stores, states none.
+ * so the binding reads each cast of it and fixes it at a value by its types (`relabeled`, `bindsAtValue`). A computed
+ * key, which no column of the table stores, is none of them: its table holds it apart (BindTable `computed`).
  */
 export type BindColumn =
 	| {
@@ -316,13 +316,6 @@ export type BindColumn =
 			readonly types: ColumnPgTypes
 			readonly cosine: IndexOpclass
 	  }
-	| {
-			/** A computed key (`withComputedKeys`), which no column of the table stores, so of no stored types. */
-			readonly kind: "scalar"
-			readonly column: ComputedKey
-			readonly holds: Holds
-			readonly fixesOrder: boolean
-	  }
 
 /**
  * The PostgreSQL types of a stored column (BindColumn `types`), what a cast of it is read against (`relabeled`): its
@@ -337,14 +330,37 @@ export interface ColumnPgTypes {
 	readonly identity: boolean
 }
 
-/** A column a B-tree holds (BindColumn). */
-type BTreeColumn = Extract<BindColumn, { readonly holds: Holds }>
+/**
+ * A key a B-tree holds, by the name a binding binds it by: a stored column (BindColumn), or a computed key its table
+ * holds (BindTable `computed`), of many values, whose `=` fixes the order past it, as a scalar's.
+ */
+type BTreeColumn =
+	| Extract<BindColumn, { readonly holds: Holds }>
+	| {
+			readonly kind: "computed"
+			readonly column: ComputedKey
+			readonly holds: "many"
+			readonly fixesOrder: true
+	  }
 
-/** `table`'s column `column` where a B-tree holds it: what an equality binds and a range ranges. */
+/** `table`'s key `column` where a B-tree holds it (BTreeColumn): what an equality binds and a range ranges. */
 const btreeColumn = (table: BindTable, column: string): BTreeColumn | undefined => {
 	const c = table.columns.get(column)
-	return c !== undefined && "holds" in c ? c : undefined
+	if (c !== undefined) {
+		return "holds" in c ? c : undefined
+	}
+	const k = table.computed.get(column)
+	return k === undefined
+		? undefined
+		: { kind: "computed", column: k.key, holds: "many", fixesOrder: true }
 }
+
+/**
+ * What an index key of `table` named `column` holds: a stored column's installed column (BindColumn `column`), or a
+ * computed key's expression (BindTable `computed`); none for a name it holds neither by.
+ */
+const keyColumnOf = (table: BindTable, column: string): IndexColumn | ComputedKey | undefined =>
+	table.columns.get(column)?.column ?? table.computed.get(column)?.key
 
 /**
  * A stored table as the binding reads it: its relation, as the installation plans its indexes; each installed column an
@@ -352,15 +368,28 @@ const btreeColumn = (table: BindTable, column: string): BTreeColumn | undefined 
  * read binding one whole reaching one row; each text column whose digest column holds its SHA-256 (DigestColumn), by
  * the text's installed name; and each named type of fixed-width base its fields are declared by, by its name, with the
  * family of its values' datum, its base's, as coverage reads it (physical/indexes/coverage.ts IndexedTable `types`), by
- * which a computed key's cast to one is a value a bound sizes (`keyTyping`).
+ * which a computed key's cast to one is a value a bound sizes (`keyTyping`). Apart from its columns, each computed key a
+ * read's conjuncts bind or range that an index holds (`withComputedKeys`), by the name its bindings bind it by
+ * (`computedName`), which no column bears (HeldComputedKey): none in the catalog's table, which no read has bound.
  */
 export interface BindTable {
 	readonly relation: string
 	readonly columns: ReadonlyMap<string, BindColumn>
+	readonly computed: ReadonlyMap<string, HeldComputedKey>
 	readonly keys: ReadonlyArray<ReadonlyArray<string>>
 	readonly hashRow: HashRow
 	readonly digests: ReadonlyMap<string, DigestColumn>
 	readonly namedFamilies: ReadonlyMap<string, string>
+}
+
+/**
+ * A computed key a table holds for its read (BindTable `computed`): the key its index request asks (requests.ts
+ * ComputedKey), and the names of the columns it reads, in their first occurrence's order (ComputedSide `names`), which
+ * a probe binding it delivers (sql/ast.ts ProbedKey).
+ */
+export interface HeldComputedKey {
+	readonly key: ComputedKey
+	readonly names: NonEmptyReadonlyArray<string>
 }
 
 /**
@@ -926,12 +955,12 @@ const comparedSideOf = (
 ): { readonly side: ComputedSide; readonly bound: boolean } | undefined => {
 	const b = bindingOf(c, alias, table)
 	if (b !== undefined) {
-		return b.computed === undefined ? undefined : { side: b.computed, bound: scanBinds(scope, b) }
+		return b.kind === "computed" ? { side: b.computed, bound: scanBinds(scope, b) } : undefined
 	}
 	const r = rangeSideOf(c, alias, table)
-	return r?.key.computed === undefined
-		? undefined
-		: { side: r.key.computed, bound: scope.before(r.value) }
+	return r?.key.kind === "computed"
+		? { side: r.key.computed, bound: scope.before(r.value) }
+		: undefined
 }
 
 /**
@@ -980,7 +1009,7 @@ const withComputedKeys = (
 ): BindTable => {
 	const digested = new Transform(digestedHooks(catalog.installed))
 	const typing = keyTyping(table)
-	const candidatesOf = (c: Expr): ReadonlyArray<readonly [string, ComputedKey, boolean]> => {
+	const candidatesOf = (c: Expr): ReadonlyArray<readonly [string, HeldComputedKey, boolean]> => {
 		const compared = comparedSideOf(c, alias, table, scope)
 		if (compared === undefined) {
 			return []
@@ -1004,21 +1033,19 @@ const withComputedKeys = (
 			return read?.kind === "search" ? undefined : read?.column
 		})
 		const [r0, ...rs] = reads
-		return r0 === undefined ||
-			r0.kind === "computed" ||
-			rs.some((r) => r === undefined || r.kind === "computed")
+		return r0 === undefined || rs.some((r) => r === undefined)
 			? []
 			: [
 					[
 						computedName(side),
 						{
-							kind: "computed",
-							expr: side.expr,
-							text: printExpr(digested.expr(side.expr)),
-							reads: [
-								r0,
-								...rs.flatMap((r) => (r === undefined || r.kind === "computed" ? [] : [r]))
-							]
+							key: {
+								kind: "computed",
+								expr: side.expr,
+								text: printExpr(digested.expr(side.expr)),
+								reads: [r0, ...rs.flatMap((r) => (r === undefined ? [] : [r]))]
+							},
+							names: side.names
 						},
 						compared.bound
 					] as const
@@ -1026,8 +1053,8 @@ const withComputedKeys = (
 	}
 	const own = conjuncts.flatMap(candidatesOf)
 	const armed = conjuncts.flatMap((c) => armsOf(c).flat()).flatMap(candidatesOf)
-	const tier = (of: ReadonlyArray<readonly [string, ComputedKey, boolean]>, bound: boolean) =>
-		of.filter(([, , b]) => b === bound).map(([, key]) => key)
+	const tier = (of: ReadonlyArray<readonly [string, HeldComputedKey, boolean]>, bound: boolean) =>
+		of.filter(([, , b]) => b === bound).map(([, held]) => held.key)
 	const kept = new Set(
 		boundComputedKeys(
 			[tier(own, true), tier(own, false), tier(armed, true), tier(armed, false)],
@@ -1035,20 +1062,15 @@ const withComputedKeys = (
 		)
 	)
 	const added = [...own, ...armed].flatMap(
-		([name, key]): ReadonlyArray<readonly [string, BindColumn]> =>
-			kept.has(key)
-				? [[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]
-				: []
+		([name, held]): ReadonlyArray<readonly [string, HeldComputedKey]> =>
+			kept.has(held.key) ? [[name, held] as const] : []
 	)
-	return added.length === 0 ? table : { ...table, columns: new Map([...table.columns, ...added]) }
+	return added.length === 0 ? table : { ...table, computed: new Map([...table.computed, ...added]) }
 }
 
-/** The column of `table` a partial index's predicate reads by `name`: a field or a law column it holds, never a computed
- * key's, which no column of the table stores (`withComputedKeys`). */
-const predicateColumn = (table: BindTable, name: string): IndexColumn | undefined => {
-	const read = table.columns.get(name)?.column
-	return read === undefined || read.kind === "computed" ? undefined : read
-}
+/** The column of `table` a partial index's predicate reads by `name`: a field or a law column it holds. */
+const predicateColumn = (table: BindTable, name: string): IndexColumn | undefined =>
+	table.columns.get(name)?.column
 
 /**
  * Every equality `e` may hold at its top once PostgreSQL has normalized it, each an `=`: each `=` and `<>` it holds
@@ -1205,23 +1227,10 @@ const predicateOf = (
  * key the table holds under that name (`withComputedKeys`), its expression and the columns it reads.
  */
 const probedKeyOf = (table: BindTable, column: string): ProbedKey => {
-	const held = table.columns.get(column)?.column
-	if (held?.kind !== "computed") {
-		return { kind: "column", column }
-	}
-	const names: Array<string> = []
-	visitExpr(held.expr, {
-		...inertVisitor,
-		expr: (x) => {
-			if (x.kind === "column" && !names.includes(x.column)) {
-				names.push(x.column)
-			}
-		}
-	})
-	const [n0, ...ns] = names
-	return n0 === undefined
-		? defect(`the computed key ${held.text} of ${table.relation}, which reads a column`)
-		: { kind: "computed", expr: held.expr, columns: [n0, ...ns] }
+	const held = table.computed.get(column)
+	return held === undefined
+		? { kind: "column", column }
+		: { kind: "computed", expr: held.key.expr, columns: held.names }
 }
 
 /** A column reference an expression holds, by its qualifier and its column. */
@@ -1516,13 +1525,12 @@ type Equality = Extract<Binding, { readonly op: "=" }>
 const valuesOf = (b: Binding): NonEmptyReadonlyArray<Expr> => (b.op === "in" ? b.list : [b.value])
 
 /**
- * A key of `alias` a side of a conjunct is (`keyOf`): the name a binding binds it by (`column`), and the computed key it
- * is (`computed`), none for a column, whose name is its own.
+ * A key of `alias` a side of a conjunct is (`keyOf`), by the name a binding binds it by (`column`): a column, whose name
+ * is its own, or a computed key (`computed`), by its name (`computedName`).
  */
-interface SideKey {
-	readonly column: string
-	readonly computed: ComputedSide | undefined
-}
+type SideKey =
+	| { readonly kind: "column"; readonly column: string }
+	| { readonly kind: "computed"; readonly column: string; readonly computed: ComputedSide }
 
 /**
  * The key of `alias`, read in `table`, a side of a conjunct over it is (SideKey), as a binding binds it, a range ranges
@@ -1541,10 +1549,12 @@ const keyOf = (
 ): SideKey | undefined => {
 	const ref = relabeled(e, alias, table)?.ref
 	if (ref !== undefined) {
-		return { column: ref.column, computed: undefined }
+		return { kind: "column", column: ref.column }
 	}
 	const side = keys === "keys" && schema === undefined ? computedSideOf(e, alias) : undefined
-	return side === undefined ? undefined : { column: computedName(side), computed: side }
+	return side === undefined
+		? undefined
+		: { kind: "computed", column: computedName(side), computed: side }
 }
 
 /**
@@ -1695,8 +1705,7 @@ const answered = (access: OneAccess): ReadonlyArray<Expr> =>
 const indexHeld = (e: Expr, alias: string, table: BindTable): boolean => {
 	const key = keyOf(e, alias, table, undefined, "keys")
 	return (
-		key !== undefined &&
-		(key.computed === undefined || btreeColumn(table, key.column) !== undefined)
+		key !== undefined && (key.kind === "column" || btreeColumn(table, key.column) !== undefined)
 	)
 }
 
@@ -1888,10 +1897,10 @@ const requestOf = (
 	use: AccessUse
 ): AccessIndexRequest => {
 	const key = (c: string): IndexKey => {
-		const column = table.columns.get(c)
+		const column = keyColumnOf(table, c)
 		return column === undefined
 			? defect(`a bound column of ${table.relation} a B-tree holds; ${c} is none`)
-			: { column: column.column, dir: "asc", opclass: defaultOpclass }
+			: { column, dir: "asc", opclass: defaultOpclass }
 	}
 	return {
 		relation: table.relation,
@@ -2040,7 +2049,7 @@ interface OrderedIndex {
  * seek's h + M.
  */
 const walksFrom = (index: OrderedIndex, ranged: RangedKey | undefined): boolean =>
-	ranged === undefined || (ranged.term === "column" && ranged.column === index.boundary)
+	ranged === undefined || (ranged.kind !== "suffix" && ranged.column === index.boundary)
 
 /** The request of an ordered read of `table` through `index`, a B-tree's, its fixed columns ascending, then its order. */
 const orderedRequest = (
@@ -2107,13 +2116,11 @@ const rangeOperators: ReadonlySet<string> = new Set(["<", "<=", ">", ">="])
 
 /**
  * A key a range of a read ranges: a key a binding binds (SideKey, `keyOf`), a column of it or a computed key of it,
- * which only a table that holds the key as a column of its own ranges (`withComputedKeys`); or the suffix key of a text
- * column of it (sql/suffix.ts suffixKeyOf), by the column's name, no computed key, which a judged read's suffix test
- * states as a range (sql/suffix.ts seekingSuffixes).
+ * which only a table that holds the key (BindTable `computed`) ranges (`withComputedKeys`); or the suffix key of a text
+ * column of it (sql/suffix.ts suffixKeyOf), by the column's name, which a judged read's suffix test states as a range
+ * (sql/suffix.ts seekingSuffixes).
  */
-interface RangedKey extends SideKey {
-	readonly term: "column" | "suffix"
-}
+type RangedKey = SideKey | { readonly kind: "suffix"; readonly column: string }
 
 /**
  * The key of `alias`, read in `table`, a side of a range is (RangedKey): the key a binding of the side binds (`keyOf`),
@@ -2126,21 +2133,22 @@ interface RangedKey extends SideKey {
 const rangedKeyOf = (e: Expr, alias: string, table: BindTable): RangedKey | undefined => {
 	const bound = keyOf(e, alias, table, undefined, "keys")
 	if (bound !== undefined) {
-		return bound.computed === undefined ||
+		return bound.kind === "column" ||
 			computedKeyType(bound.computed.expr, keyTyping(table)) !== undefined
-			? { ...bound, term: "column" }
+			? bound
 			: undefined
 	}
 	const text = suffixKeyText(e)
 	const of = text === undefined ? undefined : columnOf(text)
-	return of?.table === alias
-		? { column: of.column, computed: undefined, term: "suffix" }
-		: undefined
+	return of?.table === alias ? { kind: "suffix", column: of.column } : undefined
 }
+
+/** Whether a ranged key is its column's suffix key (RangedKey `suffix`), else the key a binding binds: a request's term. */
+const termOfRanged = (key: RangedKey): KeyTerm => (key.kind === "suffix" ? "suffix" : "column")
 
 /** Whether two ranged keys are one key. */
 const sameRanged = (a: RangedKey, b: RangedKey): boolean =>
-	a.column === b.column && a.term === b.term
+	a.column === b.column && termOfRanged(a) === termOfRanged(b)
 
 /**
  * A range of a key of `alias`, read in `table`, a conjunct states (`rangedKeyOf`): an ordering comparison of it with a
@@ -2241,7 +2249,7 @@ const rangedOf = (
 			}
 			const column = btreeColumn(table, r.key.column)
 			const ranging =
-				r.key.term === "column"
+				r.key.kind !== "suffix"
 					? column !== undefined && !equal.has(r.key.column)
 					: column?.kind === "text"
 			return ranging ? [{ conjunct: c, ...r }] : []
@@ -2249,7 +2257,7 @@ const rangedOf = (
 	const stated = rangesIn(conjuncts)
 	/** A bound of a range, by its key, its side, whether it is strict and its value's text: one a conjunct states once. */
 	const boundText = (r: (typeof stated)[number]): string =>
-		`${r.key.term} ${r.key.column} ${r.side} ${r.strict} ${exprText(r.value)}`
+		`${termOfRanged(r.key)} ${r.key.column} ${r.side} ${r.strict} ${exprText(r.value)}`
 	const statedBounds = new Set(stated.map(boundText))
 	const ranges = [...stated, ...rangesIn(offered).filter((o) => !statedBounds.has(boundText(o)))]
 	const ranged = ranges
@@ -2262,7 +2270,8 @@ const rangedOf = (
 		.filter((r) => many || holds(r.key.column) === "many")
 		.toSorted((x, y) =>
 			x.both === y.both
-				? compareStrings(x.key.column, y.key.column) || compareStrings(x.key.term, y.key.term)
+				? compareStrings(x.key.column, y.key.column) ||
+					compareStrings(termOfRanged(x.key), termOfRanged(y.key))
 				: x.both
 					? -1
 					: 1
@@ -2278,7 +2287,7 @@ const rangedOf = (
 				conjuncts: [c0, ...cs],
 				use:
 					ranged.both &&
-					ranged.key.term === "column" &&
+					ranged.key.kind !== "suffix" &&
 					table.columns.get(ranged.key.column)?.kind === "text"
 						? "prefix search"
 						: "range"
@@ -2709,7 +2718,7 @@ const walkBounds = (
 ): ReadonlyArray<Expr> => {
 	const fixed = fixedBy(enclosing)
 	const bounds = (key: RangedKey | undefined, value: Expr): boolean =>
-		key?.term === "column" && key.column === walk.boundary && fixed(value)
+		key !== undefined && key.kind !== "suffix" && key.column === walk.boundary && fixed(value)
 	return conjuncts.filter(ownRead(written, enclosing)).filter((c) => {
 		if (c.kind === "rowCompare") {
 			const [[left, right]] = c.pairs
@@ -2754,7 +2763,7 @@ const pointedOf = (
 ): Pointed | undefined => {
 	switch (access.kind) {
 		case "range":
-			return access.key.term === "column"
+			return access.key.kind !== "suffix"
 				? {
 						column: access.key.column,
 						bounds: access.conjuncts,
@@ -2948,17 +2957,20 @@ const orderedOf = (
 	}
 }
 
-/** A key of a read's request by its column's name: the column itself or its suffix key (RangedKey `term`). */
+/** Whether a key of a read's request is its column itself or the column's suffix key (RangedKey `suffix`). */
+type KeyTerm = "column" | "suffix"
+
+/** A key of a read's request by its column's name: the column itself or its suffix key (KeyTerm). */
 interface NamedKey {
 	readonly column: string
-	readonly term: RangedKey["term"]
+	readonly term: KeyTerm
 	readonly dir: Direction
 	readonly opclass: IndexOpclass
 }
 
 /**
  * A request of a read of `table` by `method` at `keys`, its installed columns in key order, each the column itself or
- * its suffix key (RangedKey `term`), those it binds by equality, then those past them (AccessKeys).
+ * its suffix key (KeyTerm), those it binds by equality, then those past them (AccessKeys).
  */
 const keyedRequest = (
 	table: BindTable,
@@ -2967,11 +2979,11 @@ const keyedRequest = (
 	use: AccessUse
 ): AccessIndexRequest => {
 	const key = (k: NamedKey): IndexKey => {
-		const column = table.columns.get(k.column)
-		if (column === undefined) {
+		const installed =
+			k.term === "column" ? keyColumnOf(table, k.column) : table.columns.get(k.column)?.column
+		if (installed === undefined) {
 			return defect(`a key column of ${table.relation} an index serves; ${k.column} is none`)
 		}
-		const installed = column.column
 		return {
 			column:
 				k.term === "column"
@@ -3094,7 +3106,14 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 					"btree",
 					{
 						equality: ascending(columnsOf(access.eq)),
-						ordered: [{ ...access.key, dir: "asc", opclass: defaultOpclass }]
+						ordered: [
+							{
+								column: access.key.column,
+								term: termOfRanged(access.key),
+								dir: "asc",
+								opclass: defaultOpclass
+							}
+						]
 					},
 					access.use
 				),
@@ -8050,9 +8069,7 @@ class Binder {
 		if (allen !== undefined) {
 			return {
 				kind: "allen",
-				eq: bindings.filter(
-					(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"
-				),
+				eq: bindings.filter((b) => b.op === "=" && !table.computed.has(b.column)),
 				column: allen.column,
 				conjunct: allen.conjunct,
 				rechecks: conjuncts.filter(

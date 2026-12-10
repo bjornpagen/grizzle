@@ -87,6 +87,7 @@ const rTable: BindTable = {
 	keys: [["k"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
+	computed: new Map(),
 	namedFamilies: new Map([[dDomain.name, "int4"]])
 }
 

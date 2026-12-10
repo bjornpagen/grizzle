@@ -80,7 +80,7 @@ export const aRangesEqualityIsBoundAsAnEquality = property.exhaust(
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\t\t\teq: bindings.filter(\n\t\t\t\t\t(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"\n\t\t\t\t),\n',
+					'\t\t\t\teq: bindings.filter((b) => b.op === "=" && !table.computed.has(b.column)),\n',
 				replacement: '\t\t\t\teq: bindings.filter((b) => b.op === "="),\n',
 				why: "A computed key's equality joined a range's Allen relation's GiST request again: the read beside it asks a GiST key of the computed key, an expression, where a GiST index the plan creates keys columns alone: the served oracle's draws' internal error."
 			}

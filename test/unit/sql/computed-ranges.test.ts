@@ -80,14 +80,14 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\treturn r?.key.computed === undefined\n",
-				replacement: "\treturn true\n",
+				original: '\treturn r?.key.kind === "computed"\n',
+				replacement: "\treturn r !== undefined\n",
 				why: "A range of a computed key adds no column of it to the table: the read ranges none, the range of the lower bound a filter of the read whole."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\treturn bound.computed === undefined ||\n\t\t\tcomputedKeyType(bound.computed.expr, keyTyping(table)) !== undefined\n",
+					'\t\treturn bound.kind === "column" ||\n\t\t\tcomputedKeyType(bound.computed.expr, keyTyping(table)) !== undefined\n',
 				replacement: "\t\treturn true\n",
 				why: "A hash index is taken to order a computed key: the text's case fold, a value no bound sizes, ranged through a B-tree whose entry is proved to hold no value of it, which the index engine refuses (unboundedText); and a case fold's equality, or its range, ranges the fold the first arm's lookup holds."
 			},
@@ -109,7 +109,7 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 				original:
 					"\tconst armed = conjuncts.flatMap((c) => armsOf(c).flat()).flatMap(candidatesOf)\n",
 				replacement:
-					"\tconst armed = conjuncts.flatMap((c) => armsOf(c).flat()).flatMap(candidatesOf).filter(([, key]) => computedKeyType(key.expr, typing) !== undefined)\n",
+					"\tconst armed = conjuncts.flatMap((c) => armsOf(c).flat()).flatMap(candidatesOf).filter(([, held]) => computedKeyType(held.key.expr, typing) !== undefined)\n",
 				why: "An arm's key no bound sizes is none of the table's: a text's case fold fixed, or the key fixed, is a filter of the read whole, every row of R read, where a hash index on the fold and the key's B-tree serve its arms, a seek of each."
 			},
 			{

@@ -509,9 +509,8 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\t\t\teq: bindings.filter(\n\t\t\t\t\t(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"\n\t\t\t\t),\n',
-				replacement:
-					'\t\t\t\teq: bindings.filter((b) => table.columns.get(b.column)?.column.kind !== "computed"),\n',
+					'\t\t\t\teq: bindings.filter((b) => b.op === "=" && !table.computed.has(b.column)),\n',
+				replacement: "\t\t\t\teq: bindings.filter((b) => !table.computed.has(b.column)),\n",
 				why: "A range's read binds a membership through its GiST index, which searches no array: TimestampSortsupport's ToBin read at its Allen relation bound `anyrange_in IN (Green, Green)` as an index condition of the GiST index of (bool, anyrange_in), where PostgreSQL read it in the Index Only Scan's filter (Law 2, the kept case of its ToBin attachment)."
 			},
 			{

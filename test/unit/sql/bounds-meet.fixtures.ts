@@ -55,6 +55,7 @@ const rTable: BindTable = {
 	keys: [["id"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
+	computed: new Map(),
 	namedFamilies: new Map()
 }
 

@@ -24,6 +24,7 @@ const bound: BindTable = {
 	keys: [["a"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
+	computed: new Map(),
 	namedFamilies: new Map()
 }
 

@@ -195,16 +195,14 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t(key.computed === undefined || btreeColumn(table, key.column) !== undefined)\n",
-				replacement: "\t\ttrue\n",
+					'\t\tkey !== undefined && (key.kind === "column" || btreeColumn(table, key.column) !== undefined)\n',
+				replacement: "\t\tkey !== undefined\n",
 				why: "A set's union is read as a side an index holds: the read of T whole beside its equality, a filter, is the missed-index error, where no index of a bit string serves it."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					'\t\t\tkept.has(key)\n\t\t\t\t? [[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]\n\t\t\t\t: []\n',
-				replacement:
-					'\t\t\t[[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]\n',
+				original: "\t\t\tkept.has(held.key) ? [[name, held] as const] : []\n",
+				replacement: "\t\t\t[[name, held] as const]\n",
 				why: "Every computed key an equality binds is bound: the read of T is keyed at a's text and b's, two values no bound sizes, which no B-tree entry is proved to hold, and coverage refuses the request (UnrepresentableKey, unboundedText), as the positions filter's install was."
 			},
 			{

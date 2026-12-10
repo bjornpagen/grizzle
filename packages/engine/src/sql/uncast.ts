@@ -131,12 +131,10 @@ type ColumnExpr = Extract<Expr, { readonly kind: "column" }>
 
 /**
  * The PostgreSQL types of `table`'s column `column`, every stored column's own (sql/bind.ts BindColumn `types`); none
- * for a computed key's column, which no column of the table stores, nor for a name no column of the table bears.
+ * for a name no column of the table bears, a computed key's (BindTable `computed`) among them.
  */
-export const columnTypes = (table: BindTable, column: string): ColumnPgTypes | undefined => {
-	const c = table.columns.get(column)
-	return c !== undefined && "types" in c ? c.types : undefined
-}
+export const columnTypes = (table: BindTable, column: string): ColumnPgTypes | undefined =>
+	table.columns.get(column)?.types
 
 /**
  * The types of a statement's columns as its writing states them (`uncastComparisons`), each reference read by the

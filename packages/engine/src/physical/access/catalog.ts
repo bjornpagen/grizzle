@@ -394,7 +394,15 @@ const lawCatalogOf = (
 			})
 		)
 		const source = names.relation(relation)
-		const table: BindTable = { relation, columns, keys, hashRow, digests, namedFamilies }
+		const table: BindTable = {
+			relation,
+			columns,
+			computed: new Map(),
+			keys,
+			hashRow,
+			digests,
+			namedFamilies
+		}
 		tables.set(nameKey(source), table)
 		/** A relation whose whole view's name does not fit has none: a role that holds it whole is refused where it is
 		 * named (physical/ddl/names.ts namedRole), so no statement reads one. */
@@ -499,6 +507,7 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> => {
 				keys: [["head"]],
 				hashRow: { kind: "none" },
 				digests: new Map(),
+				computed: new Map(),
 				namedFamilies: new Map()
 			}
 		]
@@ -535,6 +544,7 @@ const keyedTable = (
 	keys: [keyed.key],
 	hashRow: { kind: "none" },
 	digests: new Map(),
+	computed: new Map(),
 	namedFamilies: new Map()
 })
 
@@ -647,6 +657,7 @@ const judgeLogTable = (
 		keys: [],
 		hashRow: { kind: "none" },
 		digests: new Map(),
+		computed: new Map(),
 		namedFamilies: new Map()
 	}
 }
