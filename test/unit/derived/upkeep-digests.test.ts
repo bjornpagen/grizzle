@@ -13,8 +13,9 @@
  * The bound: an upkeep's read of the source row a stored row copies is one probe of the digest's index, O(log n), the
  * text rechecked on the rows of its digest.
  *
- * Oracle: the specification. The installation compiles, and an index of the relation the upkeep reads by the copied
- * value, Attr or Carrier, holds valueDigest where none holds value.
+ * Oracle: the specification. The installation compiles, no index of the relation the upkeep reads by the copied value,
+ * Attr or Carrier, holds value, and one holds valueDigest where the stored row names no key of it; where its kind fixes
+ * the name by Holder's key, Attr's one index is its key, at which the upkeep reads it (seeksOf).
  *
  * Features: a stored relation naming its rows by a token, by its element's kind, and by a token over a stored relation
  * that carries the value's digest by lineage (ir/law.ts digestsOf, StoredDerivedRelation `digests`).
@@ -28,6 +29,7 @@ import {
 	installationOf,
 	type Naming,
 	readOf,
+	seeksOf,
 	shapeGen
 } from "#test/unit/derived/upkeep-digests.fixtures.ts"
 
@@ -56,17 +58,29 @@ export const anUpkeepFindingASourceRowByACopiedTextSeeksItsDigest = property.exh
 				[],
 				`no index of ${read} holds its value, a text no B-tree entry holds`
 			)
-			assert.ok(
-				Arr.some(indexes, (keys) => Arr.contains(keys, "valueDigest")),
-				`an index of ${read} holds valueDigest, which the upkeep seeks: ${Arr.join(
-					Arr.map(indexes, (keys) => `(${Arr.join(keys, ", ")})`),
-					" "
-				)}`
+			const planned = Arr.join(
+				Arr.map(indexes, (keys) => `(${Arr.join(keys, ", ")})`),
+				" "
 			)
+			switch (seeksOf(shape)) {
+				case "valueDigest":
+					assert.ok(
+						Arr.some(indexes, (keys) => Arr.contains(keys, "valueDigest")),
+						`an index of ${read} holds valueDigest, which the upkeep seeks: ${planned}`
+					)
+					break
+				case "key":
+					assert.deepEqual(
+						indexes,
+						[["package", "start", "name"]],
+						`${read}'s one index is its key, at which the upkeep reads it, the name fixed by Holder's key: ${planned}`
+					)
+					break
+			}
 		}),
 	oracle: {
 		kind: "specification",
-		name: "the installation compiles, and an index of the relation the upkeep reads by the copied value holds valueDigest where none holds value"
+		name: "the installation compiles, no index of the relation the upkeep reads by the copied value holds value, and one holds valueDigest, or its key alone where Holder's key fixes the name"
 	},
 	box: "a stored relation copying Attr's value under a token or under its element's kind, or under a token over a stored relation carrying the value's digest, Attr and Node open",
 	kept: [
@@ -83,7 +97,7 @@ export const anUpkeepFindingASourceRowByACopiedTextSeeksItsDigest = property.exh
 				"test/unit/derived/upkeep-digests.test.ts#anUpkeepFindingASourceRowByACopiedTextSeeksItsDigest:-:1"
 			),
 			reason:
-				"Copied names its rows by its element's kind, whose holder names the attribute, as the ledger's declared values (__canonical_66855312) do: refused alike",
+				"Copied names its rows by its element's kind, whose holder names the attribute, as the ledger's declared values (__canonical_66855312) do: refused alike at 9ad07e56; since 0095e502 a closed relation's key is a region fact, so the upkeep reads the name off Holder at the kind and Attr at its key, one row, its value rechecked, and plans no digest index",
 			since: "2026-11-28"
 		},
 		{
@@ -96,6 +110,13 @@ export const anUpkeepFindingASourceRowByACopiedTextSeeksItsDigest = property.exh
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/analysis/theory/unit.ts",
+			original: "\t\t[...relations.values()].map((r) => {\n",
+			replacement:
+				'\t\t[...relations.values()].filter((r) => r.kind === "relation").map((r) => {\n',
+			why: "The region facts hold the keys of ordinary relations alone, so Holder's key fixes no name: the holder case's upkeep reads Attr at its value's digest, where it reads it at its key, and plans an index of valueDigest beside the key."
+		},
 		{
 			file: "packages/engine/src/analysis/theory/navigate.ts",
 			original: "\t\t\tconst query = navigateQuery(source.query, loc, columns, sharing, interned)",

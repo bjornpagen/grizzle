@@ -144,6 +144,15 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 /** The relation whose rows the case's upkeep finds by the copied value: Attr, or Carrier, which carries its digest. */
 export const readOf = (shape: Shape): string => (shape.naming === "carried" ? "Carrier" : "Attr")
 
+/**
+ * The columns the case's upkeep finds the copied row at: its valueDigest beside package and start where the stored row
+ * names no key of it (a token, Graded keyed by the name it grades, or Carrier, keyed by none the token fixes); its key
+ * where the stored row's kind fixes the name by Holder's key, a closed relation's region fact (analysis/theory/unit.ts
+ * regionFactsOf), so the upkeep reads Attr at (package, start, name), one row, and rechecks the value.
+ */
+export const seeksOf = (shape: Shape): "valueDigest" | "key" =>
+	shape.naming === "holder" ? "key" : "valueDigest"
+
 /** Every index of `relation` the installation plans, by its keys' columns. */
 export const indexesOf = (
 	installation: Installation,
