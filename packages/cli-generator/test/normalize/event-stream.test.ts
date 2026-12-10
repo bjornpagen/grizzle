@@ -124,7 +124,8 @@ export const eventContract = property.explore(itemSpace, {
 			file: "packages/cli-generator/src/normalize/event-stream.ts",
 			original:
 				'pointer: member(object, "pointer", refine(string, isJsonPointer, "a JSON Pointer"))',
-			replacement: 'pointer: member(object, "pointer", string)',
+			replacement:
+				'pointer: member(object, "pointer", refine(string, (text: string): text is RetryWhen["pointer"] => text.length >= 0, "a JSON Pointer"))',
 			why: "A retry rule's pointer is read as any text, so a `retryWhen` whose pointer is no JSON Pointer reads as a retry rule instead of a malformed `x-stream`; the property fails."
 		},
 		{
