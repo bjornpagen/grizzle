@@ -346,7 +346,7 @@ const edgeLiterals: ReadonlyArray<TypedLiteral> = [
 	{ kind: "bool", value: false },
 	{ kind: "bool", value: true },
 	...Arr.map(
-		["", " ", "a", "A", "ß", "İ", "é", "é", "😀", "%", "_", "\\", "'", '"', "\t", "NULL"],
+		["", " ", "a", "A", "ß", "İ", "é", "q\u0301", "😀", "%", "_", "\\", "'", '"', "\t", "NULL"],
 		(value): TypedLiteral => ({ kind: "text", value })
 	),
 	...Arr.map(

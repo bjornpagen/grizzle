@@ -42,6 +42,7 @@ import { type Generated, generatedTemplate } from "#test/support/install-migrate
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { servedGenerated } from "#test/support/served-db.ts"
+import { storableTexts } from "#test/support/storable.ts"
 import type { SubstrateCase, TemplateNeed } from "#test/support/substrate/substrate.ts"
 import {
 	baseParams,
@@ -282,11 +283,16 @@ const tagForm: Gen<TagForm> = weighted([
 	[1, constant("no attribute")]
 ])
 
-/** An attribute's text: short, or long, past every key text's bound, which only a query folds. */
-const attributeText: Gen<string> = weighted([
-	[5, shortText],
-	[1, longText]
-])
+/**
+ * An attribute's text: short, or long, past every key text's bound, which only a query folds; in NFC, as every text a
+ * write stores is (storableTexts), so the Kelvin and Ångström signs are written as their NFC images, K and Å.
+ */
+const attributeText: Gen<string> = storableTexts(
+	weighted([
+		[5, shortText],
+		[1, longText]
+	])
+)
 
 export const foldCase: Gen<FoldCase> = (source) => ({
 	rows: source.draw(
@@ -303,7 +309,7 @@ export const foldCase: Gen<FoldCase> = (source) => ({
 			{ min: 1, max: 5 }
 		)
 	),
-	other: source.draw(shortText)
+	other: source.draw(storableTexts(shortText))
 })
 
 /** What a repro case reaches. */

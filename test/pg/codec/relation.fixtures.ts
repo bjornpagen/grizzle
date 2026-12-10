@@ -81,7 +81,7 @@ const factGen = (source: Source) => ({
 		map(element([1, 1 + 2 ** -24, 1 + 2 ** -23, 0.1, 0, -0, Number.NaN]), Math.fround)
 	),
 	u: source.draw(element([uuidA, Str.toUpperCase(uuidA), uuidB])),
-	t: source.draw(element(["é", "é", "E", "e", "𝔘", ""])),
+	t: source.draw(element(["\u00e9", "q\u0301", "E", "e", "𝔘", ""])),
 	s: source.draw(
 		element([
 			{ start: 1, end: 2 },

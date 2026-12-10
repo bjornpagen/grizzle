@@ -44,9 +44,9 @@ import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
  *
  * A column's cells are drawn from one dictionary per kind (int4, int8,
  * bool, a refined text, a closed handle), shared by literals and facts, so a field's cell spells some arm's literal or
- * none: the extremes, 0 and -0, "t" and "true", "1.00" and "-0" as texts, composed and decomposed é. Arms are drawn in
- * any order, so two literal arms of a column meet before a field arm, after it and between, and two heading groups
- * meet.
+ * none: the extremes, 0 and -0, "t" and "true", "1.00" and "-0" as texts, a precomposed é and a letter with a
+ * combining mark. Arms are drawn in any order, so two literal arms of a column meet before a field arm, after it and
+ * between, and two heading groups meet.
  *
  * Two planted shapes, drawn one case in ten: a head literal 1 against a numeric field and against a float field in one
  * heading group. The checker gives a group's column one type in every arm, and a bare head literal takes the type the
@@ -115,7 +115,7 @@ const dictionary: { readonly [K in CellKind]: readonly [Values[K], ...Array<Valu
 	int4: [0, -0, 1, -1, 2, 7, 2147483647, -2147483648],
 	int8: [0n, 1n, -1n, 2n, 7n, 9007199254740993n, 9223372036854775807n, -9223372036854775808n],
 	bool: [true, false],
-	text: ["", "1", "1.00", "-0", "0", "t", "f", "true", "é", "é", "a", "A", "B"],
+	text: ["", "1", "1.00", "-0", "0", "t", "f", "true", "\u00e9", "q\u0301", "a", "A", "B"],
 	handle: handles
 }
 

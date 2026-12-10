@@ -27,10 +27,10 @@ const fullwidthZ = "ｚ"
 
 /**
  * Characters whose code point order no locale and no UTF-16 comparison keeps: an uppercase letter before every
- * lowercase one, a precomposed e acute and an e with its combining acute, which a locale equates, and the fullwidth z
- * before the script A.
+ * lowercase one, a precomposed e acute and a q with a combining acute (storable text is in NFC, so no decomposed e
+ * acute), which a locale orders apart from their code points, and the fullwidth z before the script A.
  */
-const alphabet = ["a", "B", "b", "é", "é", fullwidthZ, scriptA, " "] as const
+const alphabet = ["a", "B", "b", "é", "q\u0301", fullwidthZ, scriptA, " "] as const
 
 const word: Gen<string> = map(array(element(alphabet), { min: 1, max: 2 }), (cs) =>
 	Arr.join(cs, "")

@@ -1,3 +1,4 @@
+import { type Gen, map } from "@bjornpagen/testing/gen"
 import { String as Str } from "effect"
 
 /**
@@ -7,3 +8,10 @@ import { String as Str } from "effect"
  */
 export const isStorableText = (text: string): boolean =>
 	text.isWellFormed() && !Str.includes("\u0000")(text) && Str.normalize("NFC")(text) === text
+
+/**
+ * The texts of `gen` as grizzle stores them: each in NFC, the one form a storable text is in (core/text.ts
+ * validateText), so a generator of texts any write admits draws no text the admission refuses. The one way a fixture
+ * makes its drawn text storable.
+ */
+export const storableTexts = (gen: Gen<string>): Gen<string> => map(gen, Str.normalize("NFC"))
