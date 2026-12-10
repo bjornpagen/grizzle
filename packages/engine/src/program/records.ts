@@ -11,8 +11,9 @@
  *   schema's own declaration of the variant, its arms' checks with it, a closed id a closed
  *   id of its roster, resolved by name in the level that lists the records, a refined text the text of its patterns, a
  *   computed numeric numeric within its bound (numeric.within), numeric of no typmod at numeric's own limits
- *   numeric, an instant a stored instant (instant.stored), which the database draws nothing of, and a search
- *   document a stored one (tsvector). A head literal is stored nowhere: the read writes it again, a union's arms all writing
+ *   numeric, and an instant a stored instant (instant.stored), which the database draws nothing of; a search document
+ *   is stored by no records, its field refused as every caller-written one is (analysis/schema.ts), a search document
+ *   being PostgreSQL's alone. A head literal is stored nowhere: the read writes it again, a union's arms all writing
  *   one literal at a key among them; head literals of several distinct values at one key, a union's, by their type's
  *   equality (scalar/values/convert.ts distinctLiterals), are a column whose values are exactly them (literalsField). A union of several
  *   headings or a column of a domain or a variant the schema does not declare is refused, each naming what it lacks.

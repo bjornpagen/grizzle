@@ -16,7 +16,8 @@ import {
 	heldPairs,
 	Item,
 	type ItemColumn,
-	itemColumns,
+	type StoredColumn,
+	storedColumns,
 	literals,
 	type RecordsCell,
 	Tier
@@ -42,7 +43,7 @@ export const literalKindOf = (value: unknown): LiteralKind => {
 
 /** Each column a case's queries store, and each kind of head literal they write again. */
 export type RecordsFeature =
-	| `stores ${(typeof itemColumns)[number]}`
+	| `stores ${ItemColumn}`
 	| `writes a ${LiteralKind} literal`
 	| `stores a union's ${LiteralKind} literals`
 	| "stores a computed numeric"
@@ -52,7 +53,7 @@ export type RecordsFeature =
  * query's.
  */
 export const recordsSituations: ReadonlyArray<RecordsFeature> = [
-	...Arr.map(itemColumns, (column): RecordsFeature => `stores ${column}`),
+	...Arr.map(storedColumns, (column): RecordsFeature => `stores ${column}`),
 	"stores a computed numeric"
 ]
 
@@ -63,12 +64,12 @@ export const recordsSituations: ReadonlyArray<RecordsFeature> = [
  * fourth one rule of a drawn subset beside `dec + dec`, a computed numeric.
  */
 export const recordsCaseGen: Gen<Arr.NonEmptyReadonlyArray<RecordsCell>> = (source) => {
-	const subset = (): Arr.NonEmptyReadonlyArray<ItemColumn> => {
-		const first = source.draw(element(itemColumns))
-		return [first, ...Arr.filter(itemColumns, (c) => c !== first && source.pick(0, 1) === 1)]
+	const subset = (): Arr.NonEmptyReadonlyArray<StoredColumn> => {
+		const first = source.draw(element(storedColumns))
+		return [first, ...Arr.filter(storedColumns, (c) => c !== first && source.pick(0, 1) === 1)]
 	}
 	return [
-		{ kind: "find", columns: itemColumns, literal: source.draw(element(literals)) },
+		{ kind: "find", columns: storedColumns, literal: source.draw(element(literals)) },
 		{ kind: "find", columns: subset(), literal: source.draw(element([undefined, ...literals])) },
 		{ kind: "union", columns: subset(), literals: source.draw(element(heldPairs)) },
 		{ kind: "sum", columns: subset() }

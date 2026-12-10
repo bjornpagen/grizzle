@@ -2,13 +2,13 @@
  * A query's records (program/records.ts records and recordsQuery) over a box of flat queries: each column of a relation
  * holding a field of every type a column may be stored as, alone; every column; every column beside a head literal of
  * each JavaScript type; every column beside a union's literals, two distinct or one written by both arms; and a column
- * beside a computed numeric. The records'
- * root `FoundRow` holds the owner's field, then one field per column the query finds, each the column's own field, its
- * declaration and its column the query's (the database's instant a stored instant, a generated search document a
- * stored one, both of one declaration, a variant the variant's one declaration, its arm's check with it), a computed
- * numeric stored as numeric within its bound, and no head literal, a union's one literal among them,
- * keyed by the owner's key; and recordsQuery over a level listing the records reads them through the query's own
- * decoder, which binds the read's compiled program in either artifact.
+ * beside a computed numeric. The records' root `FoundRow` holds the owner's field, then one field per column the query
+ * finds, each the column's own field, its declaration and its column the query's (the database's instant a stored
+ * instant of one declaration, a variant the variant's one declaration, its arm's check with it), a computed numeric
+ * stored as numeric within its bound, and no head literal, a union's one literal among them, keyed by the owner's key;
+ * and recordsQuery over a level listing the records reads them through the query's own decoder, which binds the read's
+ * compiled program in either artifact. The records of a query finding a generated search document are refused when
+ * compiled: a records' row is its caller's to write, and a search document is PostgreSQL's alone (analysis/schema.ts).
  *
  * Oracle: the relation the query reads, each stored field's declaration its own field's (schema/relation.ts
  * describeDeclared), a computed numeric's the bound its operands' types prove (sumBound), and its column's form the
@@ -51,6 +51,7 @@ import { bindGroups } from "#compiler/schema/record.ts"
 import { describeDeclared, relationDescOf } from "#compiler/schema/relation.ts"
 import { statementTextsOf } from "#compiler/schema/statements.ts"
 import type { GeneratedRecords } from "#compiler/types/schema/records.ts"
+import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import {
 	attachmentsGen,
 	type Attachments,
@@ -110,6 +111,17 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 						return
 					}
 					const found = records("Found", q, { at: natural }, ["at"])
+					if (cell.kind === "find" && cell.columns.includes("search")) {
+						const level = schema.extend([Rec], "Den", found.relations, found.rules)
+						const refused = compileTemplate(recordsQuery(level, found), level, testCompile)
+						assert.ok(
+							!refused.ok &&
+								refused.error.reason._tag === "UnsupportedOperation" &&
+								Str.includes("is a search document")(refused.error.message),
+							`${what}: a search document, PostgreSQL's alone, is stored by no records`
+						)
+						return
+					}
 					const row = found.row
 					assert.equal(row.name, "FoundRow", what)
 					const fields: Readonly<Record<string, Columned<unknown> | undefined>> = row.fields
@@ -168,9 +180,15 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 				kind: "second-implementation",
 				name: "the relation the query reads: each stored field's declaration its own field's, its column the query's decoder's"
 			},
-			box: "each column of a relation of every stored type alone (the database's instant, a generated search document and a variant of an arm's check among them), every column, every column beside a head literal of each JavaScript type and beside each pair of a union's literals, and a column beside a computed numeric",
+			box: "each column of a relation of every stored type alone (the database's instant and a variant of an arm's check among them), a generated search document alone, refused, every column, every column beside a head literal of each JavaScript type and beside each pair of a union's literals, and a column beside a computed numeric",
 			kept: [],
 			kills: [
+				{
+					file: "packages/engine/src/analysis/schema.ts",
+					original: '\t\tif (searchedOnly(type) && w.kind !== "generated") {',
+					replacement: "\t\tif (searchedOnly(type) && false) {",
+					why: "A caller-written search document is admitted: the records of a query finding the generated search document store it as a field the host writes, and their level compiles."
+				},
 				{
 					file: "packages/engine/src/program/records.ts",
 					original: "\t\tconst values = distinctLiterals(carrier.column.values, conversion)\n",

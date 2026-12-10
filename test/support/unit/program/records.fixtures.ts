@@ -127,11 +127,11 @@ export const Item = relation.generated(
 export const Rec = schema("Rec", [Tier, Cell, Item], [])
 
 /**
- * Item's columns a query's records store: every one, `num`, a numeric of no typmod at numeric's own limits, stored as
- * numeric, `cell`, a variant, stored as the variant's one declaration, `stamped`, the database's instant, stored as
- * a stored instant (instant.stored), and `search`, a generated search document, stored as tsvector, among them.
+ * Item's columns a query finds: every one, `num`, a numeric of no typmod at numeric's own limits, stored as numeric,
+ * `cell`, a variant, stored as the variant's one declaration, and `stamped`, the database's instant, stored as a stored
+ * instant (instant.stored), among them; and `search`, a generated search document, which no records store.
  */
-export const itemColumns = [
+const itemColumns = [
 	"id",
 	"small",
 	"int",
@@ -163,6 +163,15 @@ export const itemColumns = [
 ] as const
 
 export type ItemColumn = (typeof itemColumns)[number]
+
+/** A column a query's records store: every one of Item's but `search`, a search document, PostgreSQL's alone. */
+export type StoredColumn = Exclude<ItemColumn, "search">
+
+/** Item's columns a query's records store, in itemColumns' order (StoredColumn). */
+export const storedColumns: Arr.NonEmptyReadonlyArray<StoredColumn> = [
+	"id",
+	...Arr.filter(itemColumns, (c): c is Exclude<StoredColumn, "id"> => c !== "id" && c !== "search")
+]
 
 /** A head literal of every JavaScript type a head holds: a string, a number, a bigint, a boolean, a Numeric, a Money. */
 export const literals: Arr.NonEmptyReadonlyArray<HeadValue> = [
@@ -259,16 +268,19 @@ export const holdsExactly = (desc: FieldDesc, pair: readonly [HeadValue, HeadVal
 }
 
 /**
- * The columns the box's queries find, compiled under the test compile's lowering audit: every one but `blob`, whose
- * chunked delivery's statement nests the public column names, which the audit's naming rule refuses
+ * The columns the box's queries find together, compiled under the test compile's lowering audit: every stored one
+ * (storedColumns) but `blob`,
+ * whose chunked delivery's statement nests the public column names, which the audit's naming rule refuses
  * (test/support/oracle/verify/sql.ts target, "nested column alias is not a generated c<n>"), a query of any bytes
- * column, reported to main; the round trip on PostgreSQL (test/pg/records) reads it through the served compile.
+ * column, reported to main; the round trip on PostgreSQL (test/pg/records) reads it through the served compile. `search`, a search document, no records
+ * store: a records' row is written by its caller, and a search document is PostgreSQL's alone, its generation's
+ * (analysis/schema.ts), so the records of a query finding one are refused, a cell of its own.
  */
-const auditedColumns: Arr.NonEmptyReadonlyArray<Exclude<ItemColumn, "blob">> = [
+const auditedColumns: Arr.NonEmptyReadonlyArray<Exclude<StoredColumn, "blob">> = [
 	"id",
 	...Arr.filter(
-		itemColumns,
-		(c): c is Exclude<ItemColumn, "blob" | "id"> => c !== "blob" && c !== "id"
+		storedColumns,
+		(c): c is Exclude<StoredColumn, "blob" | "id"> => c !== "blob" && c !== "id"
 	)
 ]
 
@@ -282,6 +294,7 @@ export const recordsBox: Arr.NonEmptyReadonlyArray<RecordsCell> = [
 		columns: [column],
 		literal: undefined
 	})),
+	{ kind: "find", columns: ["search"], literal: undefined },
 	{ kind: "find", columns: auditedColumns, literal: undefined },
 	...Arr.map(literals, (literal): RecordsCell => ({
 		kind: "find",
