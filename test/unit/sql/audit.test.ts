@@ -330,37 +330,36 @@ export const aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBrea
 				kind: "specification",
 				name: "each break refused for exactly the rule it declares, under that rule's reason"
 			},
-			kept: [
+			kept: [],
+			kills: [
 				{
-					token: ReplayToken(
-						"test/unit/sql/audit.test.ts#aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBreaksUnderThatRulesReason@small-stack:-:1.6.1.0.0.1.1.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.1b73.0.0.0.0.0.eg5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
-					),
-					reason:
-						"A semi-join of R0's region by a region of two R0 occurrences, its right side's CTE restricted to its left side's keys by a membership (sql/ast.ts Among), the break's VALUES list in the membership's rows: the SQL audit walked no core's memberships and admitted it (rotating 0x09d4f512, case 825)",
-					since: "2026-12-04"
+					file: "test/support/oracle/verify/sql.ts",
+					original:
+						'\t\t\t\tthis.at("columns", () => this.columnList(selectNames(item.query), "derived table", true))',
+					replacement:
+						'\t\t\t\tthis.at("columns", () => this.columnList(Arr.map(selectNames(item.query), (n) => n ?? (() => { throw new Error("an unnamed output") })()), "derived table", true))',
+					why: "A derived table's columns read by a defecting reading again, as through selectColumns: the break of a derived table delivering an output named by no rule kills the audit instead of being refused as columnList."
 				},
 				{
-					token: ReplayToken(
-						"test/unit/sql/audit.test.ts#aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBreaksUnderThatRulesReason@small-stack:-:1.4.1.0.0.1.1.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.1.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.h.1.0.0.0.0.0.0.0.0.0.0.0.1b73.uca.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
-					),
-					reason:
-						"A break naming no output of a derived table or a query CTE: the audit read the columns through sql/ast.ts selectColumns, which defects on an unnamed output, so the audit died instead of reporting the rule columnList (seed 0x024a7ee3, case 1358, red at bare main 47dc0498)",
-					since: "2026-12-09"
-				}
-			],
-			kills: [
+					file: "test/support/oracle/verify/sql.ts",
+					original:
+						'\t\t\tthis.at("columns", () => this.columnList(selectNames(body), "CTE", true))',
+					replacement:
+						'\t\t\tthis.at("columns", () => this.columnList(Arr.map(selectNames(body), (n) => n ?? (() => { throw new Error("an unnamed output") })()), "CTE", true))',
+					why: "A query CTE's columns read by a defecting reading again: the break of a query CTE delivering an output named by no rule kills the audit instead of being refused as columnList."
+				},
 				{
 					file: "packages/engine/src/sql/ast.ts",
 					original:
 						'\texpr.kind === "column" || expr.kind === "excluded" || expr.kind === "returning"',
 					replacement: '\texpr.kind === "column"',
-					why: "An unaliased EXCLUDED or RETURNING column reference names no output again, where PostgreSQL names it by its column: the kept break of EXCLUDED in a query then leaves its output unnamed, and the audit reports columnList beside the context it plants."
+					why: "An unaliased EXCLUDED or RETURNING column reference names no output again, where PostgreSQL names it by its column: the break of EXCLUDED as a derived table's output then leaves that output unnamed, and the audit reports columnList beside the context it plants."
 				},
 				{
 					file: "test/support/oracle/verify/sql.ts",
 					original: "\t\t\t\t\tthis.among(among, exprCtx)\n",
 					replacement: "",
-					why: "The SQL audit walks no core's memberships: a break in a membership's rows is admitted, and the property fails on its kept case."
+					why: "The SQL audit walks no core's memberships: the break of a membership's rows reading a VALUES list naming a column twice is admitted, and the property fails."
 				},
 				{
 					file: "test/support/oracle/verify/sql.ts",

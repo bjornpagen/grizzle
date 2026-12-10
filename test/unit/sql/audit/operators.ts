@@ -665,6 +665,15 @@ const namesKept = (core: SelectCore, original: SelectCore): SelectCore => {
 		: core
 }
 
+/**
+ * An output no reader reads that PostgreSQL names by no rule (sql/ast.ts targetColumnName): a comparison, never a column
+ * reference, aliased by nothing, which a break appends to a derived table's or a query CTE's outputs.
+ */
+const unnamedTarget: Target = target({
+	kind: "isTrue",
+	expr: eq(lit.int(1, types.integer), lit.int(1, types.integer))
+})
+
 /** A table of statement breaks as written, each name the literal its entry spells: what StatementBreakName unions. */
 const breakTable = <const N extends string>(
 	table: Arr.NonEmptyReadonlyArray<WildOperator & { readonly name: N; readonly rule: BreakRule }>
@@ -744,6 +753,95 @@ const requiredBreakTable = breakTable([
 					})
 				]
 			}
+		}
+	},
+	{
+		name: "a derived table delivering an output named by no rule",
+		rule: "columnList",
+		holes: {
+			...noHoles,
+			select: (q) => {
+				const body = q.body
+				if (body.kind !== "core") {
+					return []
+				}
+				return Arr.flatMap(body.from, (item) => {
+					if (item.kind !== "derived" || item.query.body.kind !== "core") {
+						return []
+					}
+					const inner = item.query.body
+					const derived = {
+						...item,
+						query: {
+							...item.query,
+							body: { ...inner, targets: appendNonEmpty(inner.targets, unnamedTarget) }
+						}
+					}
+					return [
+						{ ...q, body: { ...body, from: Arr.map(body.from, (f) => (f === item ? derived : f)) } }
+					]
+				})
+			}
+		}
+	},
+	{
+		name: "a query CTE delivering an output named by no rule",
+		rule: "columnList",
+		holes: {
+			...noHoles,
+			statement: (s) => {
+				if (s.kind !== "select") {
+					return []
+				}
+				return Arr.flatMap(s.with?.ctes ?? [], (cte, i) => {
+					const query = cte.query
+					if (query.kind !== "select" || query.body.kind !== "core") {
+						return []
+					}
+					const core = query.body
+					return [
+						withCte(s, i, {
+							...cte,
+							query: {
+								...query,
+								body: { ...core, targets: appendNonEmpty(core.targets, unnamedTarget) }
+							}
+						})
+					]
+				})
+			}
+		}
+	},
+	{
+		name: "a membership's rows reading a VALUES list naming a column twice",
+		rule: "columnList",
+		holes: {
+			...noHoles,
+			core: (c) => [
+				{
+					...c,
+					among: [
+						...c.among,
+						{
+							columns: [
+								{
+									expr: lit.int(1, types.integer),
+									key: lit.int(1, types.integer),
+									schema: undefined
+								}
+							],
+							from: [
+								values(
+									freshRelation,
+									["c1", "c1"],
+									[lit.int(1, types.integer), lit.int(2, types.integer)]
+								)
+							],
+							where: undefined
+						}
+					]
+				}
+			]
 		}
 	},
 	{
@@ -1059,6 +1157,59 @@ const requiredBreakTable = breakTable([
 				)
 				const out = firstExpr(s, (e) => (e.kind === "binary" ? and([e, exists(one)]) : undefined))
 				return out === undefined ? [] : [out]
+			}
+		}
+	},
+	{
+		name: "EXCLUDED as a derived table's output",
+		rule: "context",
+		holes: {
+			...noHoles,
+			select: (q) => {
+				const body = q.body
+				if (
+					!isSetQuery(q) ||
+					body.kind !== "core" ||
+					Arr.some(q.with?.ctes ?? [], (c) => c.query.kind !== "select")
+				) {
+					return []
+				}
+				return Arr.flatMap(body.from, (item) => {
+					if (item.kind !== "derived" || item.query.body.kind !== "core") {
+						return []
+					}
+					const inner = item.query.body
+					const targets = inner.targets
+					if (!Arr.isReadonlyArrayNonEmpty(targets)) {
+						return []
+					}
+					return Arr.flatMap(targets, (t, i) => {
+						const name = t.alias
+						if (name === undefined || hasParam(t.expr)) {
+							return []
+						}
+						/** EXCLUDED's column of the output's own name, unaliased: PostgreSQL names it by that column. */
+						const derived = {
+							...item,
+							query: {
+								...item.query,
+								body: {
+									...inner,
+									targets: replaceNonEmpty(targets, i, {
+										expr: { kind: "excluded", column: name },
+										alias: undefined
+									})
+								}
+							}
+						}
+						return [
+							{
+								...q,
+								body: { ...body, from: Arr.map(body.from, (f) => (f === item ? derived : f)) }
+							}
+						]
+					})
+				})
 			}
 		}
 	},
