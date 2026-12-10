@@ -164,14 +164,14 @@ export default g.defineConfig({
 		role: "app_owner",
 		password: () =>
 			Config.Redacted("MIGRATION_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialError({ cause }))
+				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
 			),
 		/** How each login signs in, which `grizzle migrate` sets: here, by a password of its own. */
 		signIn: (role) =>
 			Config.Redacted(`PASSWORD_${role}`).pipe(
 				Effect.mapBoth({
 					onSuccess: (password): g.SignIn => ({ kind: "password", password }),
-					onFailure: (cause) => new g.CredentialError({ cause })
+					onFailure: (cause) => new g.CredentialRefused({ cause })
 				})
 			)
 	}))
@@ -256,7 +256,7 @@ const web = ManagedRuntime.make(
 		login: WebServed,
 		password: () =>
 			Config.Redacted("WEB_DB_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialError({ cause }))
+				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
 			),
 		pool: { max: 10 },
 		verify: (token) =>
@@ -1050,7 +1050,7 @@ Import each entry as a namespace (`import * as g from "@bjornpagen/grizzle"`, `g
 
 | Import | As | What it holds |
 | --- | --- | --- |
-| `@bjornpagen/grizzle` | `g` | Schema, rule, query, ChangeSet, role, login, and workload builders, `defineConfig`, and `CredentialError`. Loads no compiler. |
+| `@bjornpagen/grizzle` | `g` | Schema, rule, query, ChangeSet, role, login, and workload builders, `defineConfig`, `CredentialRefused` and `CredentialUnavailable`. Loads no compiler. |
 | `@bjornpagen/grizzle/runtime` | `gRuntime` | Production runtime: `DbLayer`, `Db`, `LiveSource`, `roleNameOf`, `servedLogin`, and all runtime errors. Loads no compiler or schema. |
 | `@bjornpagen/grizzle/domain` | `gDomain` | `schemaOf` (Effect Schema boundary decoders derived from fields) and `digestOf` (host variant digests). |
 | `@bjornpagen/grizzle/http` | `gHttp` | Serve logins over HTTP/SSE: `httpHandler`, `nodeListener`, `httpRoutes`. |
@@ -1105,7 +1105,7 @@ installations on one cluster):
 
 | `transport.kind` | Fields | Credential |
 | --- | --- | --- |
-| `directTls` | `host`, `port`, `open`, `ca`, `servername` | `password: (role) => Effect<Redacted, CredentialError>` or `bearer` for SASL `OAUTHBEARER` (`oauth`) |
+| `directTls` | `host`, `port`, `open`, `ca`, `servername` | `password: (role) => Effect<Redacted, CredentialFailure>` or `bearer` for SASL `OAUTHBEARER` (`oauth`) |
 | `unixSocket` | `directory`, `port` | None (`pg_hba.conf` `peer` auth over local Unix socket; any password prompt is refused) |
 | `webSocket` | `url` (`wss:`), `open` | None (far-end origin authenticates the upgrade and splices binary frames to the local socket) |
 
@@ -1145,7 +1145,7 @@ export const IndexerLayer = gRuntime.DbLayer.make({
 					region: "us-east-1",
 					username: role
 				}).getAuthToken(),
-			catch: (cause) => new g.CredentialError({ cause })
+			catch: (cause) => new g.CredentialUnavailable({ cause })
 		}).pipe(Effect.map(Redacted.make))
 })
 ```

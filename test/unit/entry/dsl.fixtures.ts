@@ -77,8 +77,8 @@ export const zoneOf = (zones: ReadonlyArray<Zone>, file: string): string =>
 export const isDslZone: (zone: string) => boolean = Str.startsWith("dsl-")
 
 /**
- * The zones the DSL loads beside its own: the browser-safe core, the CredentialError a configuration's password
- * Effect fails with, the value core and grizzle-text.
+ * The zones the DSL loads beside its own: the browser-safe core, the CredentialRefused and CredentialUnavailable a
+ * configuration's credential Effect fails with, the value core and grizzle-text.
  */
 export const besideTheDsl: ReadonlyArray<string> = [
 	"browser-core",

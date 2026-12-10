@@ -4,7 +4,7 @@ import { Buffer } from "node:buffer"
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Context, Effect, Option, Tracer } from "effect"
 import pgDriver from "pg"
-import { CredentialError } from "#adapter/errors/credential.ts"
+import { CredentialRefused } from "#adapter/errors/credential.ts"
 import type { DbConfigShape } from "#adapter/types/layer.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
@@ -114,7 +114,7 @@ export const shelvingConfig = (into: Array<Seen>): DbConfigShape<typeof Shelving
 		Effect.flatMap(seen, (s) => {
 			into.push(s)
 			return Effect.fail(
-				new CredentialError({ cause: "the property's password refuses every attempt" })
+				new CredentialRefused({ cause: "the property's password refuses every attempt" })
 			)
 		}),
 	pool: clusterPool,

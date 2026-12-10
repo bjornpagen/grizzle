@@ -82,14 +82,14 @@ export default g.defineConfig({
 		role: "app_owner",
 		password: () =>
 			Config.Redacted("MIGRATION_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialError({ cause }))
+				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
 			),
 		/** How each login signs in, which `grizzle migrate` sets: here, by a password of its own. */
 		signIn: (role) =>
 			Config.Redacted(`PASSWORD_${role}`).pipe(
 				Effect.mapBoth({
 					onSuccess: (password): g.SignIn => ({ kind: "password", password }),
-					onFailure: (cause) => new g.CredentialError({ cause })
+					onFailure: (cause) => new g.CredentialRefused({ cause })
 				})
 			)
 	}))
@@ -122,10 +122,10 @@ Every setting is required, and nothing else is configurable:
   role that owns the schemas, run under the command line's `FileSystem` and `Path`, so it reads a CA file as any Effect
   does; a failure or defect is refused as `ConnectionFailed`. Only they run it, so `generate`, `check` and `names` read
   no cluster setting and no CA file, and run in CI where no cluster is reachable. Its password is a function of the
-  role signed in as, `(role) => Effect<Redacted, CredentialError>`, called for each connection attempt; over the
+  role signed in as, `(role) => Effect<Redacted, CredentialFailure>` (`CredentialRefused` or `CredentialUnavailable`), called for each connection attempt; over the
   server's Unix socket (`transport: { kind: "unixSocket", directory, port }`) it takes none, and over a WebSocket
   (`transport: { kind: "webSocket", url, open }`) none either. Its `signIn`, `(role) => Effect<SignIn,
-  CredentialError>`, is how each login of the installation signs in, which `migrate` sets ([Login sign-in](#login-sign-in)).
+  CredentialFailure>`, is how each login of the installation signs in, which `migrate` sets ([Login sign-in](#login-sign-in)).
   Its `rolePrefix`, which `DbLayer.make` takes too, is the installation's own, optional: see "Two installations on one
   cluster" below.
 
@@ -672,7 +672,7 @@ export const RdsEtlLayer = gRuntime.DbLayer.make({
 					region: "us-east-1",
 					username: role
 				}).getAuthToken(),
-			catch: (cause) => new g.CredentialError({ cause })
+			catch: (cause) => new g.CredentialUnavailable({ cause })
 		}).pipe(Effect.map(Redacted.make))
 })
 ```

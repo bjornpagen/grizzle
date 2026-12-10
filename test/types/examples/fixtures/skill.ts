@@ -32,14 +32,14 @@ export default g.defineConfig({
 		role: "app_owner",
 		password: () =>
 			Config.Redacted("MIGRATION_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialError({ cause }))
+				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
 			),
 		/** How each login signs in, which `grizzle migrate` sets: here, by a password of its own. */
 		signIn: (role) =>
 			Config.Redacted(`PASSWORD_${role}`).pipe(
 				Effect.mapBoth({
 					onSuccess: (password): g.SignIn => ({ kind: "password", password }),
-					onFailure: (cause) => new g.CredentialError({ cause })
+					onFailure: (cause) => new g.CredentialRefused({ cause })
 				})
 			)
 	}))

@@ -1,5 +1,5 @@
 import { Effect, Layer, type Redacted, Ref, Scope } from "effect"
-import { CredentialError } from "#adapter/errors/credential.ts"
+import { CredentialRefused } from "#adapter/errors/credential.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import { DbLayer, LiveSource } from "#adapter/public/layer.ts"
 import type {
@@ -107,7 +107,7 @@ export const decodersIn = (
 				}
 				const credentials = yield* substrate.login(role).pipe(
 					Scope.provide(scope),
-					Effect.mapError((cause) => new CredentialError({ cause }))
+					Effect.mapError((cause) => new CredentialRefused({ cause }))
 				)
 				yield* Ref.update(issued, (all) => new Map([...all, [role, credentials.password]]))
 				return credentials.password

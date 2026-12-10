@@ -2,7 +2,7 @@ import * as Arr from "effect/Array"
 import * as Data from "effect/Data"
 import * as Rec from "effect/Record"
 import type { RefusedVariable } from "#adapter/connection/environment.ts"
-import type { CredentialError } from "#adapter/errors/credential.ts"
+import type { CredentialRefused, CredentialUnavailable } from "#adapter/errors/credential.ts"
 import type { Law, BrokenLaws, Witness } from "#compiler/plan/change.ts"
 import type {
 	CodecFault,
@@ -31,8 +31,8 @@ import {
  * Every error the public API's channels name (execution.ts) carries what happened as its `reason`: one of the classes
  * here, each a Data.TaggedError, so Effect.catchReason, catchReasons and unwrapReason reach it, and each rendering
  * its own `message`. A reason states only what happened, as data: whatever follows from it (an error's stage) is a
- * getter, never a stored field. `cause` is only a foreign value wrapped: what the password Effect
- * (CredentialError) or the layer's verify (TokenRefused) failed with or threw. The adapter classifies each failure once,
+ * getter, never a stored field. `cause` is only a foreign value wrapped: what a credential Effect
+ * (CredentialRefused, CredentialUnavailable) or the layer's verify (TokenRefused) failed with or threw. The adapter classifies each failure once,
  * where it happens: a connection attempt where pg reports it (wire/session.ts), a statement's answer where its flight
  * drains (wire/batch.ts), a catalog read where its rows are parsed (wire/statement.ts).
  *
@@ -282,13 +282,14 @@ export class NoCancelKey extends Data.TaggedError("NoCancelKey") {
 }
 
 /**
- * How a connection attempt failed, classified once, where pg reports it (adapter/wire/session.ts): the password Effect
- * failed; a socket error code, an unreachable host's ETIMEDOUT and a socket file that is not there (ENOENT) among
+ * How a connection attempt failed, classified once, where pg reports it (adapter/wire/session.ts): the credential Effect
+ * refused the role a credential or could not have one now; a socket error code, an unreachable host's ETIMEDOUT and a socket file that is not there (ENOENT) among
  * them; the server refused the startup; TLS; a connection closed before it was ready; pg's own refusal; a password asked
  * over a Unix socket or a WebSocket; the WebSocket's own failure; or no cancellation key. None carries a password.
  */
 export type ConnectRefusal =
-	| CredentialError
+	| CredentialRefused
+	| CredentialUnavailable
 	| SocketFailed
 	| StartupRefused
 	| TlsRefused
@@ -320,7 +321,8 @@ export type AcquireRefusal = ConnectRefusal | LayerReleased
 
 /** Each tag of a refusal of a session (AcquireRefusal), under itself: the roster is complete by its type. */
 const acquireTags: { readonly [T in AcquireRefusal["_tag"]]: T } = {
-	CredentialError: "CredentialError",
+	CredentialRefused: "CredentialRefused",
+	CredentialUnavailable: "CredentialUnavailable",
 	SocketFailed: "SocketFailed",
 	StartupRefused: "StartupRefused",
 	TlsRefused: "TlsRefused",
@@ -566,8 +568,8 @@ export class TokenMalformed extends Data.TaggedError("TokenMalformed") {
  * A token was refused: the layer's verify judged it and refused it, its `cause` the verifier's own, or verify threw,
  * its `cause` what it threw. The application's verify fails with it where its verifier answered that the token is no
  * good (a bad signature, an expired or revoked session); grizzle builds one only for a verify that throws. It is the
- * reason of an OpenError at stage `token`, never retried: the same token meets the same answer. CredentialError stays
- * the database password failing.
+ * reason of an OpenError at stage `token`, never retried: the same token meets the same answer. CredentialRefused stays
+ * a connection's credential refused, as VerifierUnavailable mirrors CredentialUnavailable.
  */
 export class TokenRefused extends Data.TaggedError("TokenRefused")<{ readonly cause: unknown }> {
 	override get message(): string {

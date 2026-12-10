@@ -44,13 +44,13 @@
  *   run once per connection attempt, under the services of the lease it is opened for: pg is given a function either way (passwordOf), which it calls when the server asks for
  *   a password, since pg reads PGPASSWORD, then a password file, for any password it is given as a falsy value. A
  *   client holds those services only until its connection is set up, so one the server never asked for a password
- *   keeps no lease's context. Its CredentialError fails the attempt at the stage credential, as the failure's reason; a
+ *   keeps no lease's context. Its CredentialRefused or CredentialUnavailable fails the attempt at the stage credential, as the failure's reason; a
  *   defect or an interruption of the Effect is the operation's defect. Over a Unix socket a connection carries no
  *   password, nor over a WebSocket, nor by a bearer token: pg is given a function all the same, which fails the attempt with PasswordAsked
  *   whenever the server asks for one, by any method, so no password is ever sent, and pg reads no PGPASSWORD and no
  *   password file.
  * - Failure. A connection attempt that fails is classified once, here, from what pg reports (failures.ts
- *   ConnectRefusal): the CredentialError, a socket error code, the
+ *   ConnectRefusal): the CredentialRefused or CredentialUnavailable, a socket error code, the
  *   server's refusal of the startup with its ErrorResponse as it gave it, TLS, a connection closed before it was ready,
  *   pg's own refusal, a password asked over a Unix socket, or no cancellation key.
  * - Startup. pg sends user and database, and a login's session its pinned defaults as `options`
@@ -128,7 +128,7 @@ import type {
 	ParsedWebSocket
 } from "#adapter/connection/config.ts"
 import { tlsPolicy } from "#adapter/connection/tls-policy.ts"
-import { CredentialError } from "#adapter/errors/credential.ts"
+import { CredentialRefused, CredentialUnavailable } from "#adapter/errors/credential.ts"
 import {
 	type PolicyLack,
 	BearerChannelUnverified,
@@ -542,7 +542,7 @@ const tlsRaised = (error: unknown): error is object =>
 	!socketErrors.has(error.code)
 
 /**
- * The class of a failed connection attempt, from what pg reported (failures.ts ConnectRefusal): the CredentialError or
+ * The class of a failed connection attempt, from what pg reported (failures.ts ConnectRefusal): the CredentialRefused, CredentialUnavailable or
  * the PasswordAsked the password function rejected with; an error TLS itself raised in the handshake (Handshakes), as
  * TLS with its code; an ErrorResponse, the server's refusal of the startup as it gave it; any other Node error by its
  * code, a system error's under the handshake among them, as the socket's; pg's own failures that carry no code by their
@@ -554,7 +554,8 @@ const connectRefusalOf = (
 	error: unknown
 ): ConnectRefusal => {
 	if (
-		error instanceof CredentialError ||
+		error instanceof CredentialRefused ||
+		error instanceof CredentialUnavailable ||
 		error instanceof PasswordAsked ||
 		error instanceof BearerUnoffered ||
 		error instanceof BearerChannelUnverified ||
@@ -661,7 +662,7 @@ const credentialPassword = (
 /**
  * A network connection's credential function (passwordOf, bearerClient): the configured function called with `role`, the role the
  * session signs in as, and the Effect it returns run under the services `current` holds when pg calls it. A typed
- * failure rejects with the CredentialError, which fails the attempt at the credential stage; a throw of the function, a
+ * failure rejects with the CredentialRefused or CredentialUnavailable, which fails the attempt at the credential stage; a throw of the function, a
  * defect or an interruption of the Effect rejects with a PasswordDefect, the operation's defect.
  */
 const networkPassword = (

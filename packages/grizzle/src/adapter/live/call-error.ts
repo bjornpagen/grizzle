@@ -330,18 +330,21 @@ const socketCallError = (code: string, message: string): CallErrorOf<"unavailabl
 }
 
 /**
- * A session never had, by its cause (failures.ts AcquireRefusal), carrying a failure's own message: the password
- * Effect's failure, `passwordFailed`, pg's own end of the startup or a password asked over a Unix socket, which
+ * A session never had, by its cause (failures.ts AcquireRefusal), carrying a failure's own message: the credential
+ * Effect's refusal, `providerRefused`, pg's own end of the startup or a password asked over a Unix socket, which
  * grizzle ends as pg ends one it cannot answer, `driverRefused`, and TLS's, `tlsUnverified`, are `credentialRefused`;
  * the server's refusal reads by its SQLSTATE (serverCallError) and the socket's by its code (socketCallError), an
- * unreachable host's ETIMEDOUT `timedOut` among them; a connection closed before it was ready, `connectionClosed`, is
- * `unavailable`; a server that sends no cancellation key is `failed`, since every attempt meets it; and a released
- * layer is `unavailable`, `layerReleased`.
+ * unreachable host's ETIMEDOUT `timedOut` among them; the credential Effect's provider unavailable,
+ * `providerUnavailable`, and a connection closed before it was ready, `connectionClosed`, are `unavailable`; a server
+ * that sends no cancellation key is `failed`, since every attempt meets it; and a released layer is `unavailable`,
+ * `layerReleased`.
  */
 const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn<ConnectKind> => {
 	switch (refusal._tag) {
-		case "CredentialError":
-			return credentialRefused("passwordFailed", message)
+		case "CredentialRefused":
+			return credentialRefused("providerRefused", message)
+		case "CredentialUnavailable":
+			return unavailable("providerUnavailable", message)
 		case "StartupRefused":
 			return serverCallError(refusal.error.sqlstate, message)
 		case "SocketFailed":

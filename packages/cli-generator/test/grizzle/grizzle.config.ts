@@ -45,7 +45,7 @@ export default g.defineConfig({
 			rolePrefix,
 			password: () =>
 				Config.Redacted("EOCG_GRIZZLE_PASSWORD").pipe(
-					Effect.mapError((cause) => new g.CredentialError({ cause }))
+					Effect.mapError((cause) => new g.CredentialRefused({ cause }))
 				),
 			signIn: (role: string) =>
 				Config.Redacted("EOCG_GRIZZLE_PASSWORD").pipe(
@@ -54,7 +54,7 @@ export default g.defineConfig({
 							kind: "password",
 							password: loginPasswordOf(owner, role)
 						}),
-						onFailure: (cause) => new g.CredentialError({ cause })
+						onFailure: (cause) => new g.CredentialRefused({ cause })
 					})
 				)
 		} as const

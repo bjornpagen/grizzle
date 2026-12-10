@@ -91,9 +91,9 @@ export const aProgramOverTheAuthoringEntryLoadsTheDslAloneNoCompilerInstallOrRun
 			},
 			{
 				file: "packages/grizzle/src/index.ts",
-				original: 'export { CredentialError } from "#adapter/errors/credential.ts"',
-				replacement: 'export { CredentialError } from "#adapter/public/errors.ts"',
-				why: "CredentialError is read off the runtime's errors, beside which it was defined (adapter/errors/failures.ts): every program loads the runtime's failures and what they name."
+				original: '} from "#adapter/errors/credential.ts"',
+				replacement: '} from "#adapter/public/errors.ts"',
+				why: "CredentialRefused and CredentialUnavailable are read off the runtime's errors, beside which it was defined (adapter/errors/failures.ts): every program loads the runtime's failures and what they name."
 			},
 			{
 				file: "packages/engine/src/public/schema.ts",

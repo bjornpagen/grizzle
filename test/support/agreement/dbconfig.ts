@@ -43,7 +43,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  *   (a CA beside a Unix socket, a directory beside a network host). Each call stands on one line, so its refusal is the
  *   line's, wherever the checker reports it.
  * - The channels the reader cannot see, each a type-only domain stated with its reason (typeOnly): a password is a
- *   function of the role whose Effect yields a Redacted, fails only with CredentialError and needs no service; verify fails only
+ *   function of the role whose Effect yields a Redacted, fails only with CredentialFailure and needs no service; verify fails only
  *   with TokenRefused; and the driver's Client has pipeline mode, which every flight's one round trip needs. Over every
  *   combination of a transport, a password or none, a verify and a driver, the reader admits each config but one
  *   missing the verify a login reading a context needs, a network transport's without a password, and a Unix socket's
@@ -164,7 +164,7 @@ const drivers: Arr.NonEmptyReadonlyArray<Driver> = ["pg", "unpipelined"]
  * reason, and whether a drawn config keeps it.
  */
 const typeOnly = {
-	"a password Effect fails only with CredentialError": (c: ChannelCase) =>
+	"a password Effect fails only with CredentialFailure": (c: ChannelCase) =>
 		c.password !== "otherFailure",
 	"a password Effect needs no service": (c: ChannelCase) => c.password !== "service",
 	"verify fails only with TokenRefused": (c: ChannelCase) => c.verify !== "otherFailure",
@@ -646,10 +646,10 @@ const configHeader: ReadonlyArray<string> = [
 	'export const WebLoginServed = Result.getOrThrow(served<typeof WebLogin>(file, "web"))',
 	"export declare const verifyToken: Verify",
 	"export declare const verifyFailing: (token: string) => Effect.Effect<unknown, Error>",
-	"export declare const constantPassword: Effect.Effect<Redacted.Redacted, CredentialError>",
-	"export declare const credentialPassword: (role: string) => Effect.Effect<Redacted.Redacted, CredentialError>",
+	"export declare const constantPassword: Effect.Effect<Redacted.Redacted, CredentialFailure>",
+	"export declare const credentialPassword: (role: string) => Effect.Effect<Redacted.Redacted, CredentialFailure>",
 	"export declare const failingPassword: (role: string) => Effect.Effect<Redacted.Redacted, Error>",
-	'export declare const servicedPassword: (role: string) => Effect.Effect<Redacted.Redacted, CredentialError, "Vault">',
+	'export declare const servicedPassword: (role: string) => Effect.Effect<Redacted.Redacted, CredentialFailure, "Vault">',
 	'export declare const unpipelined: Omit<typeof pgDriver, "Client"> & { readonly Client: new (config: ClientConfig) => Omit<Client, "pipeline"> }',
 	'export const base = { driver: pgDriver, transport: { kind: "directTls", host: "localhost", port: 5433, open: () => new net.Socket(), ca: "PEM", servername: "localhost" }, database: "work", pool: { max: 1 } } as const',
 	'export const socketBase = { driver: pgDriver, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }, database: "work", pool: { max: 1 } } as const',

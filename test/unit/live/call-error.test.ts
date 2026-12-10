@@ -385,6 +385,12 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 				original: '\tCommitLost: "transport",\n\tDriverFailure: "failed",',
 				replacement: '\tCommitLost: "transport",\n\tDriverFailure: "transport",',
 				why: "A read's DriverFailure reads as `transport`; the session-never-had property fails."
+			},
+			{
+				file: "packages/grizzle/src/adapter/live/call-error.ts",
+				original: '\t\t\treturn unavailable("providerUnavailable", message)\n',
+				replacement: '\t\t\treturn credentialRefused("providerRefused", message)\n',
+				why: "A credential provider's outage reads as a refused credential, never retried, as the one CredentialError did; the session-never-had property fails."
 			}
 		]
 	})

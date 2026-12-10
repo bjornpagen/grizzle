@@ -157,7 +157,8 @@ export const readFailed = (error: ReadError): Effect.Effect<Observation> => {
 			return Effect.succeed({ kind: "resource-bound" })
 		case "UnreadableAnswer":
 			return defect("a read grizzle could not decode", error)
-		case "CredentialError":
+		case "CredentialRefused":
+		case "CredentialUnavailable":
 		case "TlsRefused":
 		case "StartupRefused":
 		case "SocketFailed":

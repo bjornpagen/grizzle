@@ -57,7 +57,7 @@ const web = ManagedRuntime.make(
 		login: WebServed,
 		password: () =>
 			Config.Redacted("WEB_DB_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialError({ cause }))
+				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
 			),
 		pool: { max: 10 },
 		verify: (token) =>
@@ -173,7 +173,7 @@ export const IndexerLayer = gRuntime.DbLayer.make({
 					region: "us-east-1",
 					username: role
 				}).getAuthToken(),
-			catch: (cause) => new g.CredentialError({ cause })
+			catch: (cause) => new g.CredentialUnavailable({ cause })
 		}).pipe(Effect.map(Redacted.make))
 })
 

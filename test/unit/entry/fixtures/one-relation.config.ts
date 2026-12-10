@@ -1,6 +1,6 @@
 /**
  * A grizzle.config.ts over one relation, as README's "Migrations" writes one: its schema, a login whose workload reads
- * the relation, and where migrate connects, whose password function returns an Effect failing with CredentialError.
+ * the relation, and where migrate connects, whose password function returns an Effect failing with CredentialRefused.
  */
 import net from "node:net"
 import * as g from "@bjornpagen/grizzle"
@@ -35,7 +35,7 @@ export default g.defineConfig({
 		role: "app_owner",
 		password: () =>
 			Config.Redacted("MIGRATION_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialError({ cause }))
+				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
 			),
 		signIn: () => Effect.succeed({ kind: "peer" })
 	})

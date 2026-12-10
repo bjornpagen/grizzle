@@ -46,14 +46,14 @@ export default g.defineConfig({
 		role: "app_owner",
 		password: () =>
 			Config.Redacted("MIGRATION_PASSWORD").pipe(
-				Effect.mapError((cause) => new g.CredentialError({ cause }))
+				Effect.mapError((cause) => new g.CredentialRefused({ cause }))
 			),
 		/** How each login signs in, which `grizzle migrate` sets: here, by a password of its own. */
 		signIn: (role) =>
 			Config.Redacted(`PASSWORD_${role}`).pipe(
 				Effect.mapBoth({
 					onSuccess: (password): g.SignIn => ({ kind: "password", password }),
-					onFailure: (cause) => new g.CredentialError({ cause })
+					onFailure: (cause) => new g.CredentialRefused({ cause })
 				})
 			)
 	}))
@@ -859,11 +859,12 @@ and no fix line follows it.
   its `retry`: `"safe"` when the same
   call may succeed run again (`transient`, its `reason` naming the concurrent work that refused it; `unavailable`, its
   `reason` a `{ _tag }` naming why no session could be had for now, the network, the server or a released layer, with
-  the SQLSTATE or socket code of a cause no name classifies; `transport`; `tokenExpired`), `"never"` otherwise
+  the SQLSTATE or socket code of a cause no name classifies, `providerUnavailable` a credential provider's outage;
+  `transport`; `tokenExpired`), `"never"` otherwise
   (`input`; `paramRejected`, its `param` the place whose value PostgreSQL refused by its pattern, a `str.bytes`
   bound among them, `{ kind: "scalar", name }` or `{ kind: "field", name, field }` for a relation parameter's field;
   `tokenRefused`, `refused`, `outsideWorld`, `credentialRefused`, its `reason` naming how the connection was not
-  authenticated: `passwordFailed`, `passwordRefused`, `loginRefused`, `tlsUnverified`, `driverRefused`; `stale`,
+  authenticated: `providerRefused`, `passwordRefused`, `loginRefused`, `tlsUnverified`, `driverRefused`; `stale`,
   `commitUnknown`, `failed`, and over HTTP `route`). A configuration fault is `credentialRefused`; a database
   that is down is `unavailable`. Its `message` is the failure's own words, the server's report
   where the database refused; read facts from the tag's members, never from the message. grizzle runs no call again:

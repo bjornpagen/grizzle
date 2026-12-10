@@ -95,7 +95,7 @@ export const aProgramOverEachRuntimeEntryLoadsModulesOfTheRuntimeZonesAloneNoCom
 					'"packages/grizzle/src/adapter/config/define.ts",\n\t\t\t\t\t"packages/grizzle/src/adapter/public/config.ts"',
 				replacement:
 					'"packages/grizzle/src/adapter/config/define.ts",\n\t\t\t\t\t"packages/grizzle/src/adapter/errors/credential.ts",\n\t\t\t\t\t"packages/grizzle/src/adapter/public/config.ts"',
-				why: "CredentialError is the DSL's adapter's again, as it was: the runtime loads a module of dsl-adapter, whose rule allows the schema, query and ChangeSet builders by value."
+				why: "The credential errors are the DSL's adapter's again, as it was: the runtime loads a module of dsl-adapter, whose rule allows the schema, query and ChangeSet builders by value."
 			}
 		]
 	})

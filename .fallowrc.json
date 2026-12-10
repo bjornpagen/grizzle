@@ -465,8 +465,8 @@
 				]
 			},
 			{
-				// The CredentialError a password Effect fails with, a configuration's and a session's alike, so both the authoring
-				// entry and the runtime load it: its module imports nothing of grizzle's, and it is a zone of its own beside the
+				// The CredentialRefused and CredentialUnavailable a credential Effect fails with, a configuration's and a session's alike, so both the authoring
+				// entry and the runtime load them: their module imports nothing of grizzle's, and it is a zone of its own beside the
 				// DSL's and the runtime's, so neither reaches the other's through it.
 				"name": "credential",
 				"patterns": ["packages/grizzle/src/adapter/errors/credential.ts"]
@@ -1326,7 +1326,7 @@
 				]
 			},
 			{
-				// CredentialError imports nothing of grizzle's, so the DSL and the runtime both load it and reach neither each
+				// The credential errors import nothing of grizzle's, so the DSL and the runtime both load them and reach neither each
 				// other nor anything else through it.
 				"from": "credential",
 				"allow": []
@@ -1968,7 +1968,7 @@
 				"allowTypeOnly": ["laws", "committed-laws"]
 			},
 			{
-				// A session's password Effect fails with the config's CredentialError (credential), which a grizzle.config.ts
+				// A session's password Effect fails with the config's CredentialFailure (credential), which a grizzle.config.ts
 				// names without loading the runtime.
 				"from": "adapter-runtime",
 				"allow": [

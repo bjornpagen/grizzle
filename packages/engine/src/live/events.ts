@@ -27,7 +27,8 @@ import type { BrokenLaws, Witness } from "#compiler/types/changeset/changeset.ts
  * Why a session's connection was not authenticated, either way (`credentialRefused`), each met again by the same call
  * until the connection's configuration changes:
  *
- * - `passwordFailed`: the connection's password Effect failed (CredentialError), so no credential was offered;
+ * - `providerRefused`: the connection's credential Effect, its password or its bearer token, refused the role a
+ *   credential (CredentialRefused), so none was offered;
  * - `passwordRefused`: the server refused the password, SQLSTATE 28P01 (invalid_password);
  * - `loginRefused`: the server refused the login with any other SQLSTATE of class 28 (invalid authorization
  *   specification), 28000 among them: no pg_hba.conf entry admits it, or its role does not exist or may not log in;
@@ -39,7 +40,7 @@ import type { BrokenLaws, Witness } from "#compiler/types/changeset/changeset.ts
  *   a connection over a Unix socket among them, which carries none.
  */
 export const credentialReasons = [
-	"passwordFailed",
+	"providerRefused",
 	"passwordRefused",
 	"loginRefused",
 	"tlsUnverified",
@@ -64,6 +65,8 @@ export type CredentialReason = (typeof credentialReasons)[number]
  * - `serverDown`: the server is shut down by its administrator (57P01 admin_shutdown), after a crash (57P02
  *   crash_shutdown), or accepts no connection now, starting, recovering or stopping (57P03 cannot_connect_now);
  * - `tooManyConnections`: every connection slot the server or the role allows is taken, 53300 too_many_connections;
+ * - `providerUnavailable`: the connection's credential Effect could not have its credential now, its provider
+ *   unavailable (CredentialUnavailable): nothing was sent, and the same call may pass once the provider answers;
  * - `layerReleased`: the DbLayer the Db was opened under, or the live read registered on, was released;
  * - `verifierUnavailable`: the layer's verify could not judge the call's token now (VerifierUnavailable), its
  *   verifier's service down or unreachable: no token was refused, and the same call may pass once it answers;
@@ -84,6 +87,7 @@ export const unavailableCauses = [
 	"connectionClosed",
 	"serverDown",
 	"tooManyConnections",
+	"providerUnavailable",
 	"layerReleased",
 	"verifierUnavailable",
 	"sessionLost",

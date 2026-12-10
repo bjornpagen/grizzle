@@ -1,5 +1,5 @@
 import type { Config, Effect, FileSystem, Path, PlatformError, Redacted } from "effect"
-import type { CredentialError } from "#adapter/errors/credential.ts"
+import type { CredentialFailure } from "#adapter/errors/credential.ts"
 import type { DbConnection } from "#adapter/types/layer.ts"
 import type { AnyLogin, AnySchema } from "#compiler/plan/common.ts"
 
@@ -27,7 +27,7 @@ export type SignIn =
  * the role it signs in as (ConnectionPassword): migrate calls it once for each login of the snapshot it applies, before
  * any file runs, so a secret it cannot read refuses the apply with nothing run.
  */
-export type LoginSignIn = (role: string) => Effect.Effect<SignIn, CredentialError>
+export type LoginSignIn = (role: string) => Effect.Effect<SignIn, CredentialFailure>
 
 /**
  * Where the migration identity connects: exactly a DbLayer's connection (its driver, transport, database and password;

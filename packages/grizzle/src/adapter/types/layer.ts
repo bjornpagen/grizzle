@@ -1,6 +1,6 @@
 import type { Effect, Layer, Redacted, Result } from "effect"
 import type { Token } from "#adapter/db/token.ts"
-import type { CredentialError } from "#adapter/errors/credential.ts"
+import type { CredentialFailure } from "#adapter/errors/credential.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import type { TokenRefused, VerifierUnavailable } from "#adapter/errors/failures.ts"
 import type { AttachedPool, PgDriver, PgSocket, PgWebSocket } from "#adapter/types/driver.ts"
@@ -125,9 +125,12 @@ export interface WebSocketTransport {
  * that role's name for each connection attempt, then runs the Effect it returns, so one connection serves every login
  * of an installation, a credential signed per role (an RDS IAM token) or held per role needs no connection per login,
  * and a rotating one needs no restart. A password the same for every role ignores its argument:
- * `() => Effect.succeed(password)`.
+ * `() => Effect.succeed(password)`. Its Effect fails with CredentialRefused where its provider refused the role a
+ * credential, never retried, and with CredentialUnavailable where its provider could not answer now, retried safely.
  */
-export type ConnectionPassword = (role: string) => Effect.Effect<Redacted.Redacted, CredentialError>
+export type ConnectionPassword = (
+	role: string
+) => Effect.Effect<Redacted.Redacted, CredentialFailure>
 
 /**
  * Where a connection goes and how it authenticates, which a DbLayer's config and the migration connection share: the

@@ -14,7 +14,7 @@ import {
 	type Space
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import { CredentialError } from "#adapter/errors/credential.ts"
+import { CredentialRefused, CredentialUnavailable } from "#adapter/errors/credential.ts"
 import {
 	type ApplyError,
 	ExecutionFailure,
@@ -346,7 +346,8 @@ const expectedOfHandshake = (): Expected => credential("tlsUnverified")
 
 /** Every other way a connection attempt ends, besides a SQLSTATE and a code. */
 type Ended =
-	| "the password Effect failed"
+	| "the credential Effect refused"
+	| "the credential provider unavailable"
 	| "closed before ready"
 	| "pg ended the startup"
 	| "a password asked over a Unix socket or a WebSocket"
@@ -357,7 +358,8 @@ type Ended =
 
 /** What each other end reads as, by docs/errors-and-concurrency.md "Errors and outcomes". */
 const endedOracle: { readonly [E in Ended]: Expected } = {
-	"the password Effect failed": credential("passwordFailed"),
+	"the credential Effect refused": credential("providerRefused"),
+	"the credential provider unavailable": unavailable("providerUnavailable"),
 	"closed before ready": unavailable("connectionClosed"),
 	"pg ended the startup": credential("driverRefused"),
 	"a password asked over a Unix socket or a WebSocket": credential("driverRefused"),
@@ -450,7 +452,8 @@ const handshakeGen: Gen<string> = element(tlsCodes)
 
 /** Every other end. */
 const endings: Arr.NonEmptyReadonlyArray<Ended> = [
-	"the password Effect failed",
+	"the credential Effect refused",
+	"the credential provider unavailable",
 	"closed before ready",
 	"pg ended the startup",
 	"a password asked over a Unix socket or a WebSocket",
@@ -535,8 +538,10 @@ const connectRefusalOf = (
 /** Every other end, as the adapter's class of it. */
 const endedRefusal = (ended: Ended): ConnectRefusal => {
 	switch (ended) {
-		case "the password Effect failed":
-			return new CredentialError({ cause: "the provider resolved nothing" })
+		case "the credential Effect refused":
+			return new CredentialRefused({ cause: "the provider holds no secret for the role" })
+		case "the credential provider unavailable":
+			return new CredentialUnavailable({ cause: "the provider resolved nothing" })
 		case "closed before ready":
 			return new ConnectionClosed()
 		case "pg ended the startup":
@@ -748,7 +753,7 @@ const metAt = (feature: ConnectFeature): Gen<Drawn> => {
 
 /** The drawn cases (failureGen), aimed at each situation (metAt). */
 export const metGen = aimed(metOf(failureGen), {
-	passwordFailed: metAt("passwordFailed"),
+	providerRefused: metAt("providerRefused"),
 	passwordRefused: metAt("passwordRefused"),
 	loginRefused: metAt("loginRefused"),
 	tlsUnverified: metAt("tlsUnverified"),
@@ -760,6 +765,7 @@ export const metGen = aimed(metOf(failureGen), {
 	connectionClosed: metAt("connectionClosed"),
 	serverDown: metAt("serverDown"),
 	tooManyConnections: metAt("tooManyConnections"),
+	providerUnavailable: metAt("providerUnavailable"),
 	layerReleased: metAt("layerReleased"),
 	sessionLost: metAt("sessionLost"),
 	otherSqlstate: metAt("otherSqlstate"),

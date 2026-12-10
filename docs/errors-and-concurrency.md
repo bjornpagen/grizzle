@@ -345,7 +345,8 @@ fails with its `CallError`, by its `_tag`:
 - **`OpenError`**'s `reason` is what happened, a tagged value, so `Effect.catchReason`, `catchReasons` and
   `unwrapReason` reach it; `stage` follows from the reason, and `message` is a sentence naming it. Every error and
   reason class is exported as a value, the class grizzle builds it with, so a test of your code builds the exact value
-  an open fails with, never a cast. Your `password` Effect fails with `CredentialError`, and your `verify` with
+  an open fails with, never a cast. Your `password` or `bearer` Effect fails with `CredentialRefused` where its provider refuses the role a credential, or
+  `CredentialUnavailable` where its provider could not answer now, and your `verify` with
   `TokenRefused` where its verifier refuses the token, or `VerifierUnavailable` where none could judge it now (the
   verifier's service down or unreachable): `OpenError`'s `retry` is `safe` for that one reason and `never` for every
   other, and over HTTP the call's error is `unavailable`, reason `verifierUnavailable`, retried safely, so an outage of
@@ -367,7 +368,8 @@ fails with its `CallError`, by its `_tag`:
   never reached the server.
 - **`credentialRefused`**: no session could be had, and the same call meets the same refusal until the connection's
   configuration changes, so it is never to retry. Its `reason`, a string:
-  - `passwordFailed`: your `password` Effect failed (`CredentialError`), so no password was offered;
+  - `providerRefused`: your `password` or `bearer` Effect refused the role a credential (`CredentialRefused`), so none
+    was offered;
   - `passwordRefused`: the server refused the password, SQLSTATE 28P01;
   - `loginRefused`: the server refused the login with any other SQLSTATE of class 28, 28000 among them: no
     `pg_hba.conf` entry admits it, or its role does not exist or may not log in;
@@ -393,6 +395,8 @@ fails with its `CallError`, by its `_tag`:
   - `serverDown`: 57P01 (admin_shutdown), 57P02 (crash_shutdown) or 57P03 (cannot_connect_now: starting, recovering
     or stopping);
   - `tooManyConnections`: 53300, the server's or the role's connection limit;
+  - `providerUnavailable`: your `password` or `bearer` Effect's provider could not answer now (`CredentialUnavailable`),
+    so nothing was sent;
   - `layerReleased`: the `DbLayer` the Db was opened under, or a live read registered on, was released;
   - `verifierUnavailable`: the layer's `verify` could not judge the call's token now (`VerifierUnavailable`), its
     verifier's service down or unreachable: no token was refused, and the same call may pass once it answers;
@@ -435,8 +439,8 @@ A call's `CallError` is read from the reason that failed it, each reason a class
 | Reason                                                                                                                                                                       | `_tag`          |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
 | the server's `ServerError`, 53200 and 54001 among them; `BeginRefused` and `RollbackRefused`, the server's refusal of a transaction's BEGIN or ROLLBACK, with its report; `StatementTooLarge`, below; `UnreadableAnswer`, rows grizzle cannot read or its compiled proof says the query cannot deliver; `CompileError`; `DriverFailure`, pg's refusal of a query on a connection still standing; `AdviceUnloaded`, a session that does not load `pg_plan_advice` ([Install](../README.md#install)) | `failed`        |
-| `CredentialError`; `StartupRefused` of SQLSTATE class 28; `TlsRefused`; `DriverRefused` | `credentialRefused` |
-| `StartupRefused` of any other SQLSTATE, with the server's report; `SocketFailed`, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
+| `CredentialRefused`; `StartupRefused` of SQLSTATE class 28; `TlsRefused`; `DriverRefused` | `credentialRefused` |
+| `CredentialUnavailable`; `StartupRefused` of any other SQLSTATE, with the server's report; `SocketFailed`, a socket that failed under the TLS handshake among them; `ConnectionClosed`; `LayerReleased`, a layer whose scope has closed | `unavailable`   |
 | `NoCancelKey`                                                                                                                                                                 | `failed`        |
 | `ConnectionLost`, `CommitLost`                                                                                                                                               | `transport`     |
 | `EncodingFailure`; `InputTooLarge`, below; `CallInputRefused`, below                                                                                                         | `input`         |
