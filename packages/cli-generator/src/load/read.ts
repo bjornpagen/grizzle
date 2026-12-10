@@ -21,11 +21,12 @@ const messages = {
 export type LoadCode = keyof typeof messages
 
 /**
- * The loader refused its input. `offset` is a byte offset into the input when one is known.
+ * The loader refused its input at its site: the value refused, by its pointer, at its line, column and byte offset
+ * where the reader knows them.
  */
 export class LoadRefusal extends Data.TaggedError("LoadRefusal")<{
 	readonly diagnostic: Diagnostic
-	readonly offset?: number
+	readonly site: RefusalSite
 }> {}
 
 /**
@@ -79,15 +80,13 @@ export const refuse = (
 	switch (site.kind) {
 		case "unplaced":
 			return makeDiagnostic(fields).pipe(
-				Effect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic })))
+				Effect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site })))
 			)
 		case "placed": {
 			const { position } = site
 
 			return makeDiagnostic({ ...fields, column: position.column, line: position.line }).pipe(
-				Effect.flatMap((diagnostic) =>
-					Effect.fail(new LoadRefusal({ diagnostic, offset: position.offset }))
-				)
+				Effect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site })))
 			)
 		}
 	}

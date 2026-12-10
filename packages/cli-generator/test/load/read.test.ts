@@ -170,8 +170,10 @@ export const refusalKept = property.explore(askedRefusals, {
 		},
 		{
 			file: "packages/cli-generator/src/load/read.ts",
-			original: "Effect.fail(new LoadRefusal({ diagnostic, offset: position.offset }))",
-			replacement: "Effect.fail(new LoadRefusal({ diagnostic }))",
+			original:
+				"line: position.line }).pipe(\n\t\t\t\tEffect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site })))",
+			replacement:
+				"line: position.line }).pipe(\n\t\t\t\tEffect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site: wholeInput })))",
 			why: "A placed refusal loses its byte offset; the property fails."
 		}
 	]

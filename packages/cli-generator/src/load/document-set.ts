@@ -96,7 +96,7 @@ const refuseAt = Effect.fnUntraced(function* refuseAt(
 		specSection: "https://spec.openapis.org/oas/v3.2.1.html#establishing-the-base-uri"
 	})
 
-	return yield* new LoadRefusal({ diagnostic })
+	return yield* new LoadRefusal({ diagnostic, site: { kind: "unplaced", pointer: "" } })
 })
 
 /** Refuses `pair` with `code`, under the document it names (pairDocument). */
@@ -109,13 +109,7 @@ const refusePath = (code: keyof typeof messages, path: string) =>
 
 const withPath = (refusal: LoadRefusal, path: string): Effect.Effect<never, LoadRefusal> =>
 	makeDiagnostic({ ...refusal.diagnostic, hint: path }).pipe(
-		Effect.flatMap((diagnostic) =>
-			Effect.fail(
-				new LoadRefusal(
-					refusal.offset === undefined ? { diagnostic } : { diagnostic, offset: refusal.offset }
-				)
-			)
-		)
+		Effect.flatMap((diagnostic) => Effect.fail(new LoadRefusal({ diagnostic, site: refusal.site })))
 	)
 
 const withPathOf = (path: string) => (refusal: LoadRefusal) => withPath(refusal, path)

@@ -52,14 +52,16 @@ interface Finding {
 	readonly pointer: string
 }
 
-/** The mode of the value read next: the root's, an array item's, or the value of the member whose key was read. */
-const valueMode = (frame: Frame | undefined): ValueMode => {
-	if (frame === undefined) {
-		return rootMode
-	}
-
-	return frame.kind === "array" ? itemMode(frame.mode) : memberMode(frame.mode, frame.key)
-}
+/**
+ * The mode of the value read next, by the innermost open frame: the root's where none is open, an array item's, or the
+ * value of the member whose key was read.
+ */
+const valueMode = (frames: readonly Frame[]): ValueMode =>
+	Option.match(Arr.last(frames), {
+		onNone: () => rootMode,
+		onSome: (frame) =>
+			frame.kind === "array" ? itemMode(frame.mode) : memberMode(frame.mode, frame.key)
+	})
 
 const pointerOf = (frames: readonly Frame[]): string =>
 	formatPointer(Arr.map(frames, (frame) => (frame.kind === "array" ? `${frame.index}` : frame.key)))
@@ -84,19 +86,24 @@ const tokenEnd = (text: string, start: number): number => {
 	return Math.max(end, start + 1)
 }
 
+/** What a scan has met so far: a clean text, or the first finding that refuses it, which later ones never replace. */
+type Scanned = { readonly _tag: "clean" } | { readonly _tag: "refused"; readonly finding: Finding }
+
 interface State {
 	readonly frames: Frame[]
 	readonly text: string
 	cursor: number
-	finding: Finding | undefined
+	scanned: Scanned
 }
 
 const record = (state: State, code: Finding["code"], index: number): void => {
-	state.finding ??= { code, index, pointer: pointerOf(state.frames) }
+	if (state.scanned._tag === "clean") {
+		state.scanned = { _tag: "refused", finding: { code, index, pointer: pointerOf(state.frames) } }
+	}
 }
 
 const open = (state: State, char: "[" | "{"): void => {
-	const mode = valueMode(state.frames.at(-1))
+	const mode = valueMode(state.frames)
 
 	state.frames.push(
 		char === "["
@@ -141,7 +148,7 @@ const token = (state: State): void => {
 	const end = tokenEnd(state.text, state.cursor)
 
 	if (
-		valueMode(state.frames.at(-1)) === "data" &&
+		valueMode(state.frames) === "data" &&
 		isUnsafeNumber(Str.slice(state.cursor, end)(state.text))
 	) {
 		record(state, "DOC-14/unsafe-integer", state.cursor)
@@ -155,11 +162,11 @@ const token = (state: State): void => {
  * the text holds overflows it: the first repeated key, or unsafe integer at a `default`/`enum`/`const` site. It
  * tolerates malformed input; `JSON.parse` judges syntax.
  */
-const scan = (text: string): Finding | undefined => {
+const scan = (text: string): Scanned => {
 	const state: State = {
 		cursor: 0,
-		finding: undefined,
 		frames: [],
+		scanned: { _tag: "clean" },
 		text
 	}
 
@@ -182,7 +189,7 @@ const scan = (text: string): Finding | undefined => {
 		}
 	}
 
-	return state.finding
+	return state.scanned
 }
 
 const codePointCount = (text: string): number => Arr.fromIterable(text).length
@@ -214,15 +221,19 @@ export const parseStrictJson: (
 		onNone: () => refuse(document, "DOC-14/invalid-json", wholeInput),
 		onSome: Effect.succeed
 	})
-	const finding = scan(text)
+	const scanned = scan(text)
 
-	if (finding !== undefined) {
-		return yield* refuse(document, finding.code, {
-			kind: "placed",
-			pointer: finding.pointer,
-			position: locate(text, finding.index, byteBase)
-		})
+	switch (scanned._tag) {
+		case "clean":
+			return value
+		case "refused": {
+			const { finding } = scanned
+
+			return yield* refuse(document, finding.code, {
+				kind: "placed",
+				pointer: finding.pointer,
+				position: locate(text, finding.index, byteBase)
+			})
+		}
 	}
-
-	return value
 })

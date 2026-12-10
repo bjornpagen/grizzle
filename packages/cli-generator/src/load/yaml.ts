@@ -19,14 +19,21 @@ import type { LoadCode, LoadRefusal, Position } from "#load/read.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { formatPointer } from "#model/pointer.ts"
 
-interface Failure {
-	readonly code: LoadCode
-	/**
-	 * Character index into the decoded text, when the failure has a place.
-	 */
-	readonly index?: number
-	readonly pointer: string
-}
+/**
+ * What the YAML reading refused and where: at a character index into the decoded text where the parser names one, or
+ * by its pointer alone.
+ */
+type Failure =
+	| {
+			readonly _tag: "atIndex"
+			readonly code: LoadCode
+			readonly index: number
+			readonly pointer: string
+	  }
+	| { readonly _tag: "atPointer"; readonly code: LoadCode; readonly pointer: string }
+
+/** Where a walk is: still walking, or stopped at its first failure, which later ones never replace. */
+type Walked = { readonly _tag: "walking" } | { readonly _tag: "stopped"; readonly failure: Failure }
 
 /**
  * The one throwing seam: `yaml`'s parser, which can throw on pathological input (design 13.1 R7).
@@ -62,17 +69,29 @@ interface Walk {
 	readonly doc: YamlDocument.Parsed
 	readonly memo: Map<object, Anchored>
 	readonly path: string[]
-	failure: Failure | undefined
+	walked: Walked
 }
 
 const fail = (walk: Walk, code: LoadCode, node: ParsedNode | null): void => {
-	const index = node?.range[0]
-	const pointer = formatPointer(walk.path)
+	if (walk.walked._tag === "walking") {
+		const pointer = formatPointer(walk.path)
 
-	walk.failure ??= index === undefined ? { code, pointer } : { code, index, pointer }
+		walk.walked = {
+			_tag: "stopped",
+			failure:
+				node === null
+					? { _tag: "atPointer", code, pointer }
+					: { _tag: "atIndex", code, index: node.range[0], pointer }
+		}
+	}
 }
 
-const hasJsonTag = (tag: string | undefined): boolean => tag === undefined || jsonTags.has(tag)
+/** Whether a node's tag, where it states one, is a tag JSON has a value for. */
+const hasJsonTag = (node: ParsedNode): boolean => {
+	const { tag } = node
+
+	return tag === undefined || jsonTags.has(tag)
+}
 
 /** A YAML 1.2 core schema integer in base 16 or 8, which JSON spells in base 10. */
 const radixInteger = regex("^0(?:x[0-9a-fA-F]+|o[0-7]+)$", "u")
@@ -111,7 +130,7 @@ const isUnsafeData = (node: Scalar.Parsed, mode: ValueMode): boolean =>
 const scalarOf = (walk: Walk, node: Scalar.Parsed, mode: ValueMode): Json => {
 	const { value } = node
 
-	if (!hasJsonTag(node.tag)) {
+	if (!hasJsonTag(node)) {
 		fail(walk, "DOC-14/yaml-non-json-tag", node)
 	} else if (Predicate.isNumber(value) && !Number.isFinite(value)) {
 		fail(walk, "DOC-14/yaml-non-finite", node)
@@ -170,7 +189,7 @@ const buildSeq = (walk: Walk, node: YAMLSeq.Parsed, mode: ValueMode, child: Chil
 		items.push(child(item, itemMode(mode)))
 		walk.path.pop()
 
-		if (walk.failure !== undefined) {
+		if (walk.walked._tag === "stopped") {
 			break
 		}
 	}
@@ -188,7 +207,7 @@ const buildMap = (walk: Walk, node: YAMLMap.Parsed, mode: ValueMode, child: Chil
 		entries.push([key, child(pair.value, memberMode(mode, key))])
 		walk.path.pop()
 
-		if (walk.failure !== undefined) {
+		if (walk.walked._tag === "stopped") {
 			break
 		}
 	}
@@ -202,7 +221,7 @@ const buildCollection = (
 	mode: ValueMode,
 	child: Child
 ): Json => {
-	if (!hasJsonTag(node.tag)) {
+	if (!hasJsonTag(node)) {
 		fail(walk, "DOC-14/yaml-non-json-tag", node)
 
 		return null
@@ -221,7 +240,7 @@ const build = (walk: Walk, node: ParsedNode | null, mode: ValueMode): Json => {
 		return aliasOf(walk, node, mode)
 	}
 
-	if (node === null || walk.failure !== undefined) {
+	if (node === null || walk.walked._tag === "stopped") {
 		return null
 	}
 
@@ -258,6 +277,7 @@ const errorCodes: ReadonlyMap<string, LoadCode> = new Map([
 
 const failureOf = (error: YAMLError): Failure => ({
 	code: errorCodes.get(error.code) ?? "DOC-14/invalid-yaml",
+	_tag: "atIndex",
 	index: error.pos[0],
 	pointer: ""
 })
@@ -276,25 +296,35 @@ const interpret = (documents: readonly YamlDocument.Parsed[]): Outcome => {
 	const [first, second] = documents
 
 	if (first === undefined) {
-		return { failure: { code: "DOC-14/invalid-yaml", pointer: "" } }
+		return { failure: { _tag: "atPointer", code: "DOC-14/invalid-yaml", pointer: "" } }
 	}
 
 	if (second !== undefined) {
 		return {
-			failure: { code: "DOC-14/yaml-multi-document", index: second.range[0], pointer: "" }
+			failure: {
+				code: "DOC-14/yaml-multi-document",
+				_tag: "atIndex",
+				index: second.range[0],
+				pointer: ""
+			}
 		}
 	}
 
 	const walk: Walk = {
 		active: new Set(),
 		doc: first,
-		failure: undefined,
 		memo: new Map(),
-		path: []
+		path: [],
+		walked: { _tag: "walking" }
 	}
 	const value = build(walk, first.contents, rootMode)
 
-	return walk.failure === undefined ? { value } : { failure: walk.failure }
+	switch (walk.walked._tag) {
+		case "walking":
+			return { value }
+		case "stopped":
+			return { failure: walk.walked.failure }
+	}
 }
 
 const locate = (
@@ -346,15 +376,18 @@ export const parseStrictYaml = (
 					return Effect.succeed(outcome.value)
 				}
 
-				const { code, index, pointer } = outcome.failure
+				const { failure } = outcome
 
-				return refuse(
-					document,
-					code,
-					index === undefined
-						? { kind: "unplaced", pointer }
-						: { kind: "placed", pointer, position: locate(text, lineCounter, index, byteBase) }
-				)
+				switch (failure._tag) {
+					case "atPointer":
+						return refuse(document, failure.code, { kind: "unplaced", pointer: failure.pointer })
+					case "atIndex":
+						return refuse(document, failure.code, {
+							kind: "placed",
+							pointer: failure.pointer,
+							position: locate(text, lineCounter, failure.index, byteBase)
+						})
+				}
 			}
 		})
 	)

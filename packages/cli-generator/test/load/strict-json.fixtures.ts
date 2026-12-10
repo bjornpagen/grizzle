@@ -499,7 +499,10 @@ export const actual = (doc: Document, rendered: Rendered) =>
 								position: Option.all({
 									line: Option.fromUndefinedOr(refusal.diagnostic.line),
 									column: Option.fromUndefinedOr(refusal.diagnostic.column),
-									offset: Option.fromUndefinedOr(refusal.offset)
+									offset:
+										refusal.site.kind === "placed"
+											? Option.some(refusal.site.position.offset)
+											: Option.none()
 								})
 							})
 						})

@@ -782,7 +782,11 @@ export const actualRefusal = (bytes: Uint8Array, expected: Refused) =>
 							column: Option.flatMap(expected.column, () =>
 								Option.fromNullishOr(refusal.diagnostic.column)
 							),
-							offset: Option.flatMap(expected.offset, () => Option.fromNullishOr(refusal.offset))
+							offset: Option.flatMap(expected.offset, () =>
+								refusal.site.kind === "placed"
+									? Option.some(refusal.site.position.offset)
+									: Option.none()
+							)
 						}))
 					)
 			})

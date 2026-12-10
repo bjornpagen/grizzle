@@ -734,8 +734,9 @@ export const refusalFields = (refusal: LoadRefusal) => ({
 	pointer: String(refusal.diagnostic.pointer),
 	line: Option.fromNullishOr(refusal.diagnostic.line),
 	column: Option.fromNullishOr(refusal.diagnostic.column),
-	offset: Option.fromNullishOr(refusal.offset),
-	ownOffset: "offset" in refusal
+	offset:
+		refusal.site.kind === "placed" ? Option.some(refusal.site.position.offset) : Option.none(),
+	ownOffset: refusal.site.kind === "placed"
 })
 
 type RefusalFields = ReturnType<typeof refusalFields>
