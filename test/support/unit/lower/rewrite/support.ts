@@ -167,7 +167,7 @@ export const runFramed = (
 	passes: ReadonlyArray<FramePass>,
 	ctx: PassContext
 ): Engine.Result<LogicalQuery, CompileError> => {
-	let current: Engine.Result<Framed, CompileError> = Engine.ok({ query, held: undefined })
+	let current: Engine.Result<Framed, CompileError> = Engine.ok({ query, held: "none" as const })
 	for (const pass of passes) {
 		current = Engine.flatMap(current, (framed) =>
 			Engine.map(pass.framed(framed, ctx), (out) => {

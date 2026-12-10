@@ -1,26 +1,66 @@
 import { defined, invariant } from "@bjornpagen/grizzle-text/base/invariant"
 import type { Cell } from "#compiler/ir/rel.ts"
 
+/** What first reached a cell in the walk: a cell, by one of its edges, or the roots, by one of them. */
+type Parent = Cell | "roots"
+
 /**
  * A reached cell's place in the kept order (KeptOrder): its label, which orders it among the reached cells, its
- * neighbours there, and the walk's tree it lies in: the cell whose edge first reached it (none for a cell first reached
- * as a root), that edge's index (the root's, for a root), the first cell of its segment (the cells first reached through
- * it, then it: a contiguous run of the order ending at it), and the edges the walk followed out of it.
+ * neighbours there (a place or the order's start before it, a place or its finish after it), and the walk's tree it
+ * lies in: what first reached it (the cell whose edge did, or the roots, for a cell first reached as a root), that
+ * edge's index (the root's, for a root), the first cell of its segment (the cells first reached through it, then it: a
+ * contiguous run of the order ending at it), and the edges the walk followed out of it.
  */
 interface Place {
+	readonly kind: "place"
 	readonly cell: Cell
 	label: number
-	prev: Place | undefined
-	next: Place | undefined
-	parent: Cell | undefined
+	prev: Place | Start
+	next: Place | Finish
+	parent: Parent
 	via: number
 	first: Cell
 	edges: ReadonlyArray<Cell>
 }
 
 /**
- * One frame of a patching run (KeptOrder #run): the roots, or a cell, with the edges it follows and the next one, and the
- * parent and edge that reached it.
+ * The kept order's finish, after its last place: its label is above every place's, so a gap before it ends at the
+ * greatest safe integer.
+ */
+class Finish {
+	readonly kind = "finish"
+	readonly label = Number.MAX_SAFE_INTEGER
+	prev: Place | Start
+
+	constructor(prev: Place | Start) {
+		this.prev = prev
+	}
+}
+
+/**
+ * The kept order's start, before its first place: its label is below every place's, so a gap after it begins at zero.
+ * It holds the order's finish, which an empty order links it to.
+ */
+class Start {
+	readonly kind = "start"
+	readonly label = 0
+	readonly finish = new Finish(this)
+	next: Place | Finish = this.finish
+}
+
+/** Whose edges a frame follows: the roots, or a cell, reached from `parent` at `via`. */
+type Owner =
+	| { readonly kind: "roots" }
+	| { readonly kind: "cell"; readonly cell: Cell; readonly parent: Parent; readonly via: number }
+
+const ROOTS: Owner = { kind: "roots" }
+
+/** What a frame's edges reach a cell from: the frame's cell, or the roots. */
+const parentOf = (owner: Owner): Parent => (owner.kind === "roots" ? "roots" : owner.cell)
+
+/**
+ * One frame of a patching run (KeptOrder #run): its owner, the roots or a cell with the parent and edge that reached it,
+ * with the edges it follows and the next one.
  *
  * - `walked`: a frame the run opened itself, a changed cell or one no block covers, whose segment's first cell is the
  *   first item laid down since it opened (`start`, an index of the run's items), or itself where none was.
@@ -31,21 +71,17 @@ interface Place {
 type Frame =
 	| {
 			readonly kind: "walked"
-			readonly cell: Cell | undefined
+			readonly owner: Owner
 			readonly edges: ReadonlyArray<Cell>
 			next: number
 			readonly start: number
-			readonly parent: Cell | undefined
-			readonly via: number
 	  }
 	| {
 			readonly kind: "kept"
-			readonly cell: Cell | undefined
+			readonly owner: Owner
 			readonly edges: ReadonlyArray<Cell>
 			next: number
 			readonly first: { readonly kind: "before"; readonly cell: Cell } | { readonly kind: "run" }
-			readonly parent: Cell | undefined
-			readonly via: number
 	  }
 
 /**
@@ -57,14 +93,14 @@ type Item =
 	| {
 			readonly kind: "cell"
 			readonly cell: Cell
-			readonly parent: Cell | undefined
+			readonly parent: Parent
 			readonly via: number
 			readonly first: Cell
 	  }
 	| {
 			readonly kind: "block"
 			readonly place: Place
-			readonly parent: Cell | undefined
+			readonly parent: Parent
 			readonly via: number
 	  }
 
@@ -105,7 +141,8 @@ const sameEdges = (a: ReadonlyArray<Cell>, b: ReadonlyArray<Cell>): boolean =>
  */
 export class KeptOrder {
 	readonly #places = new Map<Cell, Place>()
-	#head: Place | undefined
+	/** The order's start, linked to its first place, and through the places to its finish. */
+	readonly #start = new Start()
 	/** The roots the order was walked from. */
 	#roots: ReadonlyArray<Cell>
 	/** What each cell's node reads through its edges now. */
@@ -157,7 +194,7 @@ export class KeptOrder {
 		)
 		const order: Array<Cell> = []
 		const feedback = new Set<Cell>()
-		for (let at = this.#head; at !== undefined; at = at.next) {
+		for (let at = this.#start.next; at.kind === "place"; at = at.next) {
 			order.push(at.cell)
 			if (feeds(at.cell, at.edges, feedback)) {
 				feedback.add(at.cell)
@@ -202,12 +239,12 @@ export class KeptOrder {
 			return []
 		}
 		this.#generation++
-		const head = this.#head
+		const head = this.#start.next
 		const run =
-			head === undefined || this.#backEdges > 0
+			head.kind === "finish" || this.#backEdges > 0
 				? undefined
 				: rootsMoved
-					? this.#run(undefined, head, changed)
+					? this.#run("roots", head, changed)
 					: this.#runFrom(this.#outermost(changed), changed)
 		if (run === undefined) {
 			this.#places.clear()
@@ -251,7 +288,7 @@ export class KeptOrder {
 			if (this.#places.has(root)) {
 				continue
 			}
-			stack.push({ place: this.#fresh(root, undefined, index), start: order.length, next: 0 })
+			stack.push({ place: this.#fresh(root, "roots", index), start: order.length, next: 0 })
 			open.add(root)
 			for (let frame = stack.at(-1); frame !== undefined; frame = stack.at(-1)) {
 				const input = frame.place.edges[frame.next]
@@ -276,21 +313,28 @@ export class KeptOrder {
 				}
 			}
 		}
-		this.#head = order[0]
-		for (const [i, place] of order.entries()) {
-			place.prev = order[i - 1]
-			place.next = order[i + 1]
+		let prev: Place | Start = this.#start
+		for (const place of order) {
+			place.prev = prev
+			prev.next = place
+			prev = place
 		}
+		prev.next = this.#start.finish
+		this.#start.finish.prev = prev
 		this.#relabel()
 	}
 
-	/** A new place for `cell`, reached from `parent` at `via`, over its edges now, before the order links it. */
-	#fresh(cell: Cell, parent: Cell | undefined, via: number): Place {
+	/**
+	 * A new place for `cell`, reached from `parent` at `via`, over its edges now, between the order's start and finish
+	 * until the order links it.
+	 */
+	#fresh(cell: Cell, parent: Parent, via: number): Place {
 		const place: Place = {
+			kind: "place",
 			cell,
 			label: 0,
-			prev: undefined,
-			next: undefined,
+			prev: this.#start,
+			next: this.#start.finish,
 			parent,
 			via,
 			first: cell,
@@ -307,7 +351,7 @@ export class KeptOrder {
 	#relabel(): void {
 		const step = Math.floor(Number.MAX_SAFE_INTEGER / (this.#places.size + 2))
 		let label = 0
-		for (let at = this.#head; at !== undefined; at = at.next) {
+		for (let at = this.#start.next; at.kind === "place"; at = at.next) {
 			label += step
 			at.label = label
 		}
@@ -315,13 +359,13 @@ export class KeptOrder {
 
 	/**
 	 * The run that patches the order for the changed cells `changed` (KeptOrder) from `lo`: the first place of the segment
-	 * of `start`, or, where the roots moved (`start` none), the order's first place. The cells it placed anew or labelled
+	 * of `start`, or, where the roots moved (`start` the roots), the order's first place. The cells it placed anew or labelled
 	 * again; undefined where the walk meets a cell whose walk is open, a cycle a rewrite made, or ends with a kept cell
 	 * the editor's reach still counts as reached though no walk from the roots reaches it (a cycle no root reaches keeps
 	 * its own references), each of which the whole walk orders as topoOrder does.
 	 */
 	#run(
-		start: Place | undefined,
+		start: Place | "roots",
 		lo: Place,
 		changed: ReadonlySet<Cell>
 	): ReadonlyArray<Cell> | undefined {
@@ -329,9 +373,7 @@ export class KeptOrder {
 		const loLabel = lo.label
 		/** Whether a kept cell's walk is open around the run: an ancestor of `start`, its segment holding the run's first place. */
 		const encloses = (place: Place): boolean =>
-			start !== undefined &&
-			place.label > start.label &&
-			this.#placeOf(place.first).label <= loLabel
+			start !== "roots" && place.label > start.label && this.#placeOf(place.first).label <= loLabel
 		const remaining = new Set(changed)
 		/** The kept cells the run ended ahead of the cursor, with the least and greatest of their labels. */
 		const pending = new Set<Place>()
@@ -343,39 +385,32 @@ export class KeptOrder {
 		const dropped: Array<Place> = []
 		const items: Array<Item> = []
 		const stack: Array<Frame> = []
-		/** The first kept place not accounted for yet: reached by the run, or reached by no root now. */
-		let cursor: Place | undefined = lo
+		/**
+		 * The first kept place not accounted for yet (reached by the run, or reached by no root now), or the order's finish
+		 * once every kept place is.
+		 */
+		let cursor: Place | Finish = lo
 		/** The kept frame the run returns to once its stack is empty, the cell that reached the last one it left. */
-		let above: { readonly parent: Cell | undefined; readonly via: number } | undefined
+		let above: { readonly parent: Parent; readonly via: number } | undefined
 
-		if (start === undefined) {
-			stack.push({
-				kind: "walked",
-				cell: undefined,
-				edges: this.#roots,
-				next: 0,
-				start: 0,
-				parent: undefined,
-				via: 0
-			})
+		if (start === "roots") {
+			stack.push({ kind: "walked", owner: ROOTS, edges: this.#roots, next: 0, start: 0 })
 		} else {
 			remaining.delete(start.cell)
 			open.add(start.cell)
 			stack.push({
 				kind: "walked",
-				cell: start.cell,
+				owner: { kind: "cell", cell: start.cell, parent: start.parent, via: start.via },
 				edges: this.#edgesOf(start.cell),
 				next: 0,
-				start: 0,
-				parent: start.parent,
-				via: start.via
+				start: 0
 			})
 			above = { parent: start.parent, via: start.via }
 		}
 
 		/** The cursor moved past every kept cell the run ended ahead of it or no root reaches now. */
 		const settle = (): void => {
-			for (; cursor !== undefined; cursor = cursor.next) {
+			for (; cursor.kind === "place"; cursor = cursor.next) {
 				if (pending.delete(cursor)) {
 					continue
 				}
@@ -411,7 +446,7 @@ export class KeptOrder {
 			if (place === undefined) {
 				return false
 			}
-			if (cursor === undefined || place.label < cursor.label) {
+			if (place.label < cursor.label) {
 				return true
 			}
 			return encloses(place) ? "cycle" : false
@@ -419,7 +454,7 @@ export class KeptOrder {
 		/** Whether the walk would repeat `place`'s kept segment step for step (KeptOrder); a cycle where it holds an open cell. */
 		const block = (place: Place): boolean | "cycle" => {
 			settle()
-			if (cursor === undefined || cursor.cell !== place.first || remaining.has(place.cell)) {
+			if (cursor.kind === "finish" || cursor.cell !== place.first || remaining.has(place.cell)) {
 				return false
 			}
 			const low = cursor.label
@@ -454,23 +489,21 @@ export class KeptOrder {
 		}
 		/**
 		 * Whether the walk is back in step with the kept order (KeptOrder) once the kept cell `place`, reached from `parent`
-		 * at `via`, has ended at the cursor, in the frame `frame` (undefined: the kept frame the run returns to next).
+		 * at `via`, has ended at the cursor, in the frame on top of the stack (none: the kept frame the run returns to next).
 		 */
-		const inStep = (
-			place: Place,
-			parent: Cell | undefined,
-			via: number,
-			frame: Frame | undefined
-		): boolean =>
+		const inStep = (place: Place, parent: Parent, via: number): boolean =>
 			remaining.size === 0 &&
 			pending.size === 0 &&
 			place.parent === parent &&
 			place.via === via &&
-			(frame === undefined ? above !== undefined : frame.kind === "kept")
+			(stack.at(-1)?.kind ?? (above === undefined ? "walked" : "kept")) === "kept"
 		/** The run's items laid down in place of the kept cells from `lo` to the cursor (#splice). */
 		const spliced = (): ReadonlyArray<Cell> => {
 			const bottom = stack[0]
-			const keptAbove = bottom === undefined ? above?.parent : bottom.cell
+			const keptAbove =
+				bottom === undefined
+					? defined(above, "a kept frame the run returns to").parent
+					: parentOf(bottom.owner)
 			return this.#splice(before, cursor, items, dropped, lo.cell, keptAbove)
 		}
 
@@ -481,15 +514,13 @@ export class KeptOrder {
 					break
 				}
 				const parent = above.parent
-				if (parent === undefined) {
+				if (parent === "roots") {
 					stack.push({
 						kind: "kept",
-						cell: undefined,
+						owner: ROOTS,
 						edges: this.#roots,
 						next: above.via + 1,
-						first: { kind: "run" },
-						parent: undefined,
-						via: 0
+						first: { kind: "run" }
 					})
 					above = undefined
 				} else {
@@ -497,12 +528,10 @@ export class KeptOrder {
 					const first = this.#placeOf(place.first)
 					stack.push({
 						kind: "kept",
-						cell: parent,
+						owner: { kind: "cell", cell: parent, parent: place.parent, via: place.via },
 						edges: place.edges,
 						next: above.via + 1,
-						first: first.label < loLabel ? { kind: "before", cell: first.cell } : { kind: "run" },
-						parent: place.parent,
-						via: place.via
+						first: first.label < loLabel ? { kind: "before", cell: first.cell } : { kind: "run" }
 					})
 					above = { parent: place.parent, via: place.via }
 				}
@@ -511,25 +540,22 @@ export class KeptOrder {
 			const input = frame.edges[frame.next]
 			if (input === undefined) {
 				stack.pop()
-				const cell = frame.cell
-				if (cell === undefined) {
+				const owner = frame.owner
+				if (owner.kind === "roots") {
 					break
 				}
+				const cell = owner.cell
 				open.delete(cell)
 				ended.add(cell)
 				items.push({
 					kind: "cell",
 					cell,
-					parent: frame.parent,
-					via: frame.via,
+					parent: owner.parent,
+					via: owner.via,
 					first: this.#firstOf(frame, items, cell)
 				})
 				const place = this.#places.get(cell)
-				if (
-					place !== undefined &&
-					passed(place) &&
-					inStep(place, frame.parent, frame.via, stack.at(-1))
-				) {
+				if (place !== undefined && passed(place) && inStep(place, owner.parent, owner.via)) {
 					return spliced()
 				}
 				continue
@@ -550,9 +576,9 @@ export class KeptOrder {
 					return undefined
 				}
 				if (whole) {
-					items.push({ kind: "block", place, parent: frame.cell, via })
+					items.push({ kind: "block", place, parent: parentOf(frame.owner), via })
 					cursor = place.next
-					if (inStep(place, frame.cell, via, frame)) {
+					if (inStep(place, parentOf(frame.owner), via)) {
 						return spliced()
 					}
 					continue
@@ -562,17 +588,15 @@ export class KeptOrder {
 			open.add(input)
 			stack.push({
 				kind: "walked",
-				cell: input,
+				owner: { kind: "cell", cell: input, parent: parentOf(frame.owner), via },
 				edges: this.#edgesOf(input),
 				next: 0,
-				start: items.length,
-				parent: frame.cell,
-				via
+				start: items.length
 			})
 		}
 		settle()
-		return cursor === undefined
-			? this.#splice(before, undefined, items, dropped, lo.cell, undefined)
+		return cursor.kind === "finish"
+			? this.#splice(before, cursor, items, dropped, lo.cell, "roots")
 			: undefined
 	}
 
@@ -590,18 +614,19 @@ export class KeptOrder {
 	}
 
 	/**
-	 * The run's items laid down between `before` and `after` (none: the order's ends), in place of the kept cells between
-	 * them; `dropped` the kept cells no root reaches now. `loCell` was the first cell of the replaced places, which a kept
-	 * segment holding the run still names as its first: each such cell, from `keptAbove` (the lowest kept cell whose walk
-	 * holds the run) up, takes the run's first cell as its first. The cells placed anew or labelled again.
+	 * The run's items laid down between `before` and `after` (a place, or the order's start or finish), in place of the
+	 * kept cells between them; `dropped` the kept cells no root reaches now. `loCell` was the first cell of the replaced
+	 * places, which a kept segment holding the run still names as its first: each such cell, from `keptAbove` (the lowest
+	 * kept cell whose walk holds the run, or the roots where none does) up, takes the run's first cell as its first. The
+	 * cells placed anew or labelled again.
 	 */
 	#splice(
-		before: Place | undefined,
-		after: Place | undefined,
+		before: Place | Start,
+		after: Place | Finish,
 		items: ReadonlyArray<Item>,
 		dropped: ReadonlyArray<Place>,
 		loCell: Cell,
-		keptAbove: Cell | undefined
+		keptAbove: Parent
 	): ReadonlyArray<Cell> {
 		const moved: Array<Cell> = []
 		const laid: Array<Laid> = []
@@ -622,7 +647,7 @@ export class KeptOrder {
 		}
 		const newFirst = laid[0]?.head.cell
 		if (newFirst !== undefined && newFirst !== loCell) {
-			for (let up = keptAbove; up !== undefined;) {
+			for (let up = keptAbove; up !== "roots";) {
 				const place = this.#placeOf(up)
 				if (place.first !== loCell) {
 					break
@@ -634,24 +659,14 @@ export class KeptOrder {
 		for (const place of dropped) {
 			this.#places.delete(place.cell)
 		}
-		let prev = before
+		let prev: Place | Start = before
 		for (const { head, tail } of laid) {
 			head.prev = prev
-			if (prev === undefined) {
-				this.#head = head
-			} else {
-				prev.next = head
-			}
+			prev.next = head
 			prev = tail
 		}
-		if (prev === undefined) {
-			this.#head = after
-		} else {
-			prev.next = after
-		}
-		if (after !== undefined) {
-			after.prev = prev
-		}
+		prev.next = after
+		after.prev = prev
 		if (!this.#labelled(before, laid, after)) {
 			this.#relabel()
 			return [...this.#places.keys()]
@@ -663,12 +678,8 @@ export class KeptOrder {
 	 * Labels for the places `laid` between `before` and `after`: a block keeps its labels, and the walked cells between two
 	 * blocks take labels spread evenly in the gap between them. False where a gap is too narrow for its cells.
 	 */
-	#labelled(
-		before: Place | undefined,
-		laid: ReadonlyArray<Laid>,
-		after: Place | undefined
-	): boolean {
-		let low = before?.label ?? 0
+	#labelled(before: Place | Start, laid: ReadonlyArray<Laid>, after: Place | Finish): boolean {
+		let low = before.label
 		let gap: Array<Place> = []
 		const spread = (high: number): boolean => {
 			const step = (high - low) / (gap.length + 1)
@@ -691,6 +702,6 @@ export class KeptOrder {
 			}
 			low = tail.label
 		}
-		return spread(after?.label ?? Number.MAX_SAFE_INTEGER)
+		return spread(after.label)
 	}
 }

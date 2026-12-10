@@ -153,11 +153,11 @@ interface RewritePassSpec {
  * that DAG reopens it (DagEditor reopened), where it built the editor's cells, their readers and reach, and the labels
  * they take again, every bit the DAG's alone (metis's suite generate at main 501bb32f: 28.4 s of its 876 s in DagEditor
  * constructions, most of them over a DAG the last frame delivered as it was given). None after a pass that changed the
- * DAG, whose next frame builds an editor over the DAG it delivered.
+ * DAG ("none"), whose next frame builds an editor over the DAG it delivered.
  */
 export interface Framed {
 	readonly query: LogicalQuery
-	readonly held: DagEditor<Rooted> | undefined
+	readonly held: DagEditor<Rooted> | "none"
 }
 
 /**
@@ -175,7 +175,7 @@ export const framePass = (
 ): FramePass => ({
 	name,
 	framed,
-	run: (query, ctx) => Result.map(framed({ query, held: undefined }, ctx), (out) => out.query)
+	run: (query, ctx) => Result.map(framed({ query, held: "none" }, ctx), (out) => out.query)
 })
 
 /**
@@ -186,7 +186,7 @@ export const unframed = (pass: Pass<LogicalQuery, LogicalQuery>): FramePass =>
 	framePass(pass.name, (input, ctx) =>
 		Result.map(pass.run(input.query, ctx), (query) => ({
 			query,
-			held: query.dag === input.query.dag ? input.held : undefined
+			held: query.dag === input.query.dag ? input.held : "none"
 		}))
 	)
 
@@ -205,7 +205,7 @@ export const sequence = (name: string, passes: ReadonlyArray<FramePass>): FrameP
 
 /** The editor a frame edits its input's DAG through: the one the pass before held over it, reopened, else one made now. */
 const editorOf = (input: Framed): DagEditor<Rooted> =>
-	input.held?.reopened() ?? new DagEditor(input.query.dag)
+	input.held === "none" ? new DagEditor(input.query.dag) : input.held.reopened()
 
 /**
  * The frame's end: the edited DAG finished. A frame that changed nothing delivers the DAG it started from, which is
@@ -214,7 +214,7 @@ const editorOf = (input: Framed): DagEditor<Rooted> =>
 const settle = (query: LogicalQuery, editor: DagEditor<Rooted>): Framed =>
 	editor.version === 0
 		? { query, held: editor }
-		: { query: { ...query, dag: editor.finish() }, held: undefined }
+		: { query: { ...query, dag: editor.finish() }, held: "none" }
 
 /** Each compile's physical properties under no placement (compileProps), made once for as long as its context lives. */
 const propsOfCompile = new WeakMap<PassContext, PropsUnder>()

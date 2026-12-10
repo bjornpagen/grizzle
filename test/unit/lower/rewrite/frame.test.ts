@@ -741,8 +741,8 @@ export const howEachCellIsReadIsTheEditorsReachKeptAsEveryEditMovesItAndAStateRe
 				},
 				{
 					file: "packages/engine/src/lower/optimize/demand/editor.ts",
-					original: "\t\tif (epoch !== undefined && !log(epoch).has(key)) {\n",
-					replacement: "\t\tif (epoch !== undefined && epoch === epoch.next) {\n",
+					original: '\t\tif (epoch !== "untaken" && !log(epoch).has(key)) {\n',
+					replacement: '\t\tif (epoch !== "untaken" && epoch === epoch.next) {\n',
 					why: "A change records nothing of what it moves: a state read after a later edit reads the counts as they are now, not as they were when it was taken."
 				},
 				{
@@ -1159,7 +1159,8 @@ export const aRunOfFramesBuildsAnEditorOnlyWhereTheFrameBeforeItChangedTheDAG = 
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/demand/frame.ts",
-				original: "\tinput.held?.reopened() ?? new DagEditor(input.query.dag)",
+				original:
+					'\tinput.held === "none" ? new DagEditor(input.query.dag) : input.held.reopened()',
 				replacement: "\tnew DagEditor(input.query.dag)",
 				why: "Every frame builds its editor's cells again over the DAG the frame before it delivered as it was given."
 			},

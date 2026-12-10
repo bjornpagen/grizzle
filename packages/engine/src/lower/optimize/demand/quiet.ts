@@ -56,19 +56,29 @@ export class QuietCells {
 	readonly #queued = new Map<Cell, number>()
 	/** The cells that asked, drew or read the whole order at the state being judged, queued again once its scan ends. */
 	#again: Array<Cell> = []
-	/** The feedback of the last state taken, whose every quiet verdict read it. */
-	#feedback: ReadonlySet<Cell> | undefined
-	/** The verdict under way, whose reads the editor's readers report (Reads). */
-	#hearing: Hearing | undefined
+	/** The feedback of the last state taken, whose every quiet verdict read it, "untaken" before the first. */
+	#feedback: ReadonlySet<Cell> | "untaken" = "untaken"
+	/** The verdict under way, whose reads the editor's readers report (Reads), "idle" between verdicts. */
+	#hearing: Hearing | "idle" = "idle"
 
 	constructor(editor: DagEditor) {
 		this.#editor = editor
 		const reads: Reads = {
-			subtree: (cell) => this.#hearing?.subtree.add(cell),
-			reach: (cell) => this.#hearing?.reach.add(cell),
+			subtree: (cell) => {
+				const hearing = this.#hearing
+				if (hearing !== "idle") {
+					hearing.subtree.add(cell)
+				}
+			},
+			reach: (cell) => {
+				const hearing = this.#hearing
+				if (hearing !== "idle") {
+					hearing.reach.add(cell)
+				}
+			},
 			whole: () => {
 				const hearing = this.#hearing
-				if (hearing !== undefined) {
+				if (hearing !== "idle") {
 					hearing.whole = true
 				}
 			}
@@ -88,7 +98,7 @@ export class QuietCells {
 	): void {
 		const before = this.#feedback
 		this.#feedback = cells.feedback
-		if (before !== undefined && !sameCells(before, cells.feedback)) {
+		if (before !== "untaken" && !sameCells(before, cells.feedback)) {
 			this.#quiet.clear()
 			this.#bySubtree.clear()
 			this.#byReach.clear()
@@ -224,7 +234,7 @@ export class QuietCells {
 	 * state (QuietCells).
 	 */
 	settledFalse(hearing: Hearing, asked: boolean): void {
-		this.#hearing = undefined
+		this.#hearing = "idle"
 		const cell = hearing.cell
 		invariant(
 			this.#editor.version === hearing.version,
@@ -252,7 +262,7 @@ export class QuietCells {
 	 * The cells that asked are queued again for the next state.
 	 */
 	ended(): void {
-		this.#hearing = undefined
+		this.#hearing = "idle"
 		const again = this.#again
 		this.#again = []
 		for (const cell of again) {

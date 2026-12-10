@@ -226,7 +226,7 @@ export const claimed = (pass: FramePass, analyses: SharedAnalyses): FramePass =>
 		Result.flatMap(pass.framed(input, ctx), (out) =>
 			out.query.dag === input.query.dag
 				? Result.ok(out)
-				: Result.map(annotateQuery(out.query, analyses), (query) => ({ query, held: undefined }))
+				: Result.map(annotateQuery(out.query, analyses), (query) => ({ query, held: "none" }))
 		)
 	)
 
@@ -335,7 +335,7 @@ const planned = (
 	options: OptimizedOptions
 ): Result.Result<Planned, CompileError> => {
 	const pruned = Result.flatMap(
-		rewritePipeline(input.analyses).framed({ query: input.query, held: undefined }, ctx),
+		rewritePipeline(input.analyses).framed({ query: input.query, held: "none" }, ctx),
 		(framed) => lastPruned(framed, ctx, input.analyses)
 	)
 	if (!pruned.ok) {

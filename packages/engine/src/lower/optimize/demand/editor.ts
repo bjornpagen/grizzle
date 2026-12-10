@@ -388,7 +388,8 @@ interface Epoch {
 	readonly references: Map<Cell, number>
 	readonly named: Map<NodeId, number>
 	readonly readers: Map<Cell, ReadonlyMap<Cell, number>>
-	next: Epoch | undefined
+	/** The epoch after it, or "newest" for the newest, which no epoch follows yet. */
+	next: Epoch | "newest"
 }
 
 /**
@@ -406,8 +407,8 @@ class Reach {
 	readonly #readers = new Map<Cell, Map<Cell, number>>()
 	/** What a cell's node reads now. */
 	readonly #shape: (cell: Cell) => NodeShape
-	/** The newest state's epoch, which every change records what it moves in. */
-	#epoch: Epoch | undefined
+	/** The newest state's epoch, which every change records what it moves in, "untaken" before a state is taken. */
+	#epoch: Epoch | "untaken" = "untaken"
 	/** The cells whose references, and the labels whose counts of scope names, the change under way moved. */
 	#movedReferences = new Set<Cell>()
 	#movedNamed = new Set<NodeId>()
@@ -415,7 +416,7 @@ class Reach {
 	constructor(shape: (cell: Cell) => NodeShape, roots: ReadonlyArray<Cell>) {
 		this.#shape = shape
 		for (const root of roots) {
-			this.reached(root, 1, undefined)
+			this.reached(root, 1, "root")
 		}
 		this.drainMoved()
 	}
@@ -454,16 +455,21 @@ class Reach {
 	/** The newest epoch where nothing moved in it yet, which a state taken now shares, else a new one after it. */
 	#open(): Epoch {
 		const open = this.#epoch
-		if (open?.references.size === 0 && open.named.size === 0 && open.readers.size === 0) {
+		if (
+			open !== "untaken" &&
+			open.references.size === 0 &&
+			open.named.size === 0 &&
+			open.readers.size === 0
+		) {
 			return open
 		}
 		const epoch: Epoch = {
 			references: new Map(),
 			named: new Map(),
 			readers: new Map(),
-			next: undefined
+			next: "newest"
 		}
-		if (open !== undefined) {
+		if (open !== "untaken") {
 			open.next = epoch
 		}
 		this.#epoch = epoch
@@ -472,7 +478,7 @@ class Reach {
 
 	/** A value as the state of `from` reads it: the first epoch's from it on that recorded it, none if none did. */
 	static #at<K, V>(from: Epoch, log: (e: Epoch) => Map<K, V>, key: K): V | undefined {
-		for (let e: Epoch | undefined = from; e !== undefined; e = e.next) {
+		for (let e: Epoch | "newest" = from; e !== "newest"; e = e.next) {
 			const was = log(e).get(key)
 			if (was !== undefined) {
 				return was
@@ -495,7 +501,7 @@ class Reach {
 		moved.add(key)
 		const was = counts.get(key) ?? 0
 		const epoch = this.#epoch
-		if (epoch !== undefined && !log(epoch).has(key)) {
+		if (epoch !== "untaken" && !log(epoch).has(key)) {
 			log(epoch).set(key, was)
 		}
 		const now = was + by
@@ -511,7 +517,7 @@ class Reach {
 	#read(cell: Cell, reader: Cell, by: 1 | -1): void {
 		const readers = this.#readers.get(cell)
 		const epoch = this.#epoch
-		if (epoch !== undefined && !epoch.readers.has(cell)) {
+		if (epoch !== "untaken" && !epoch.readers.has(cell)) {
 			epoch.readers.set(cell, new Map(readers ?? []))
 		}
 		const now = (readers?.get(reader) ?? 0) + by
@@ -526,16 +532,14 @@ class Reach {
 	}
 
 	/**
-	 * A reference to `cell` added (`by` 1) or taken away (-1): a root moved (no reader), or an input position of the
-	 * reached cell `reader`. A cell it brings into reach, or takes out of it, brings or takes its own edges and names with
-	 * it, each a step.
+	 * A reference to `cell` added (`by` 1) or taken away (-1): a root moved (`reader` "root"), or an input position of
+	 * the reached cell `reader`. A cell it brings into reach, or takes out of it, brings or takes its own edges and names
+	 * with it, each a step.
 	 */
-	reached(cell: Cell, by: 1 | -1, reader: Cell | undefined): void {
-		const steps: Array<{ readonly cell: Cell; readonly reader: Cell | undefined }> = [
-			{ cell, reader }
-		]
+	reached(cell: Cell, by: 1 | -1, reader: Cell | "root"): void {
+		const steps: Array<{ readonly cell: Cell; readonly reader: Cell | "root" }> = [{ cell, reader }]
 		for (let at = steps.pop(); at !== undefined; at = steps.pop()) {
-			if (at.reader !== undefined) {
+			if (at.reader !== "root") {
 				this.#read(at.cell, at.reader, by)
 			}
 			if (!this.#reachStep(at.cell, by)) {
@@ -645,9 +649,11 @@ export class DagEditor<R extends Roots = Roots> {
 	readonly #reach: Reach
 	/**
 	 * The cells the roots reach in order, kept as the edits change it (KeptOrder), walked when a state of the cells is
-	 * first taken.
+	 * first taken: "unwalked" before.
 	 */
-	#kept: KeptOrder | undefined
+	#kept: { readonly kind: "unwalked" } | { readonly kind: "walked"; readonly order: KeptOrder } = {
+		kind: "unwalked"
+	}
 	/** The cells whose node a change set since the kept order was last patched, which the next patch walks again. */
 	#touched = new Set<Cell>()
 	/**
@@ -925,19 +931,20 @@ export class DagEditor<R extends Roots = Roots> {
 	 * placed anew or labelled again.
 	 */
 	#patched(): { readonly kept: KeptOrder; readonly moved: ReadonlyArray<Cell> } {
-		const known = this.#kept
+		const held = this.#kept
 		const touched = this.#touched
 		this.#touched = new Set()
-		if (known === undefined) {
+		if (held.kind === "unwalked") {
 			const kept = new KeptOrder(
 				this.roots,
 				(cell) => this.#entryOf(cell).shape.edges,
 				(cell) => this.#reach.has(cell)
 			)
-			this.#kept = kept
+			this.#kept = { kind: "walked", order: kept }
 			this.#reopened = false
 			return { kept, moved: kept.cells(kept.generation) }
 		}
+		const known: KeptOrder = held.order
 		const moved = known.patch(this.roots, touched)
 		if (this.#reopened) {
 			this.#reopened = false
@@ -1025,8 +1032,8 @@ export class DagEditor<R extends Roots = Roots> {
 	 * reached then.
 	 */
 	labelAt(cell: Cell): number | undefined {
-		const kept = this.#kept
-		return kept?.has(cell) === true ? kept.label(cell) : undefined
+		const held = this.#kept
+		return held.kind === "walked" && held.order.has(cell) ? held.order.label(cell) : undefined
 	}
 
 	/**
@@ -1211,8 +1218,8 @@ export class DagEditor<R extends Roots = Roots> {
 				continue
 			}
 			this.#moved.set(root, to)
-			this.#reach.reached(to, 1, undefined)
-			this.#reach.reached(from, -1, undefined)
+			this.#reach.reached(to, 1, "root")
+			this.#reach.reached(from, -1, "root")
 		}
 		this.#changed(rewritten)
 	}
