@@ -2,7 +2,7 @@
  * The public-Result program (test/types/api/results.ts): every answer a public reader gives that can refuse with a
  * value, codecText's, rowEvaluator's and each of its items, insertPreview's and a preview's, factsDecoder's and a
  * decode's, and indexesOf's, is
- * Effect's Result of its own success and failure, and neither shape of the engine's own Result (core/result.ts Ok and
+ * Effect's Result of its own success and failure, and neither shape of the engine's own Result (grizzle-text's base/result.ts Ok and
  * Err) is assignable to it, so a caller reads one Result. Each answer is a cell of the box; a batch's cells are one
  * program, checked disarmed. Oracle: the specification, one public Result.
  */

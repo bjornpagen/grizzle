@@ -412,7 +412,7 @@ const engineImports = (
 			name: "effect",
 			allowTypeImports: true,
 			message:
-				"The engine loads no Effect at run time: use its native forms (T | undefined for absence, #compiler/core/result.ts) and import Effect's types with `import type`."
+				"The engine loads no Effect at run time: use its native forms (T | undefined for absence, @bjornpagen/grizzle-text/base/result) and import Effect's types with `import type`."
 		},
 		SCHEMA_IMPORTS.path
 	],

@@ -1788,7 +1788,7 @@ const compileErrorMessage = (reason: CompileReason): string => {
  * refused and its sentence. within(e, path) is the same refusal found inside the value at `path`.
  *
  * It is a plain class with no runtime dependency, an Error so a thrown one keeps its stack, told apart by its `_tag`.
- * Compiler passes return it in a Result (core/result.ts) and never throw it for an expected refusal; the public
+ * Compiler passes return it in a Result (grizzle-text's base/result.ts) and never throw it for an expected refusal; the public
  * builders throw it at the user's call, and the shell carries the same value in Effect's error channel. A defect stays
  * a defect (core/invariant.ts).
  */

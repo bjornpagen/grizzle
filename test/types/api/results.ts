@@ -9,7 +9,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * decode, and indexesOf's index map.
  *
  * The oracle: grizzle answers one Result, Effect's. Each answer is Effect's Result of its own success and failure
- * exactly, and neither shape of the engine's own Result (core/result.ts), Ok or Err, is assignable to it, so a caller
+ * exactly, and neither shape of the engine's own Result (grizzle-text's base/result.ts), Ok or Err, is assignable to it, so a caller
  * that reads one answer by `Result.isSuccess` reads them all, and no answer a caller reads is the engine's `{ ok }`.
  * The schema the answers are read over, a relation with a generated field and a row check, is the batch's own.
  */

@@ -5,7 +5,7 @@ import type { Result as EngineResult } from "#compiler/plan/common.ts"
 
 /**
  * The shell's bridge to the engine's vocabularies. The engine has no runtime Effect: its steps answer its own Result
- * (core/result.ts) and absence is `T | undefined`. The shell carries the same values in Effect.
+ * (grizzle-text's base/result.ts) and absence is `T | undefined`. The shell carries the same values in Effect.
  */
 
 /** An engine step's answer as an Effect: its value, or its refusal in the error channel. */

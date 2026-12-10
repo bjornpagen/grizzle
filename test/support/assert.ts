@@ -20,7 +20,7 @@ import { messageOf } from "#test/support/message.ts"
  * matchers, the collection checks, the narrowers and failureOf, and every reason as a trailing `...why: Why` tuple):
  * each reads a grizzle type, and fails through the door's assertionFailed, so every failed assertion reports alike.
  * - `succeeded`: a Result's success, unwrapped, a failure described by its fields (a CompileError's reason, location and
- *   capability); a Result is the engine's (core/result.ts) or Effect's, which the shell's own steps answer (AnyResult);
+ *   capability); a Result is the engine's (grizzle-text's base/result.ts) or Effect's, which the shell's own steps answer (AnyResult);
  * - `failed`: a Result's failure, unwrapped;
  * - `refused`: a Result's failure of one typed reason, unwrapped and typed by that reason, so its fields read without a
  *   second check (`refused(r, "MalformedArtifact").reason.at`); the reason is a refusal's specification, its prose is
@@ -39,7 +39,7 @@ import { messageOf } from "#test/support/message.ts"
  */
 
 /**
- * A step's answer as the helpers below read it: the engine's Result (core/result.ts), which every compiler pass
+ * A step's answer as the helpers below read it: the engine's Result (grizzle-text's base/result.ts), which every compiler pass
  * answers, or Effect's, which the shell's own steps and Effect Schema's synchronous decoders answer.
  */
 export type AnyResult<A, E> = Engine.Result<A, E> | Result.Result<A, E>

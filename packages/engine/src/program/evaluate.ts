@@ -387,7 +387,7 @@ const verdictOf = (
 	truth.ok ? (truth.value ? verdicts.holds : verdicts.breaks) : truth
 
 /**
- * The answers a caller reads (core/result.ts PublicResult), spelled by `answer`, Effect's Result: a truth and a verdict,
+ * The answers a caller reads (core/public-result.ts PublicResult), spelled by `answer`, Effect's Result: a truth and a verdict,
  * each of its two values spelled once for the evaluator, and every other item where it is computed.
  */
 interface Answers {

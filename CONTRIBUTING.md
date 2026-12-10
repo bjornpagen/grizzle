@@ -18,7 +18,7 @@ document's package and a shell, the local cluster's package, the dev tools and t
   lowering, the installation and the migrations it plans. It has no runtime Effect: it imports from `effect` only with
   `import type`, loads no Node module but `node:crypto`, and reads no clock, randomness, environment or I/O, and nothing
   in it is async. Absence is `T | undefined`, or a named variant where the absence means something; never a sentinel.
-  A pass's expected failure is the engine's Result (`packages/engine/src/core/result.ts`), and the public builders
+  A pass's expected failure is the engine's Result (`packages/text/src/base/result.ts`, re-exported by `packages/engine/src/plan/common.ts`), and the public builders
   throw the one plain `CompileError`.
 - **`packages/openapi`** (`@bjornpagen/grizzle-openapi`) is a login's OpenAPI 3.2 document, the one owner of its
   format: its writer (`src/openapi.ts`), which reads the login's served file and whose text `grizzle generate` writes
