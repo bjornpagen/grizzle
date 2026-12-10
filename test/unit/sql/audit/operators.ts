@@ -843,10 +843,17 @@ const requiredBreakTable = breakTable([
 			...noHoles,
 			statement: dataModifying((cte, body) => {
 				const returning = body.returning
+				/** The target's value in an expression PostgreSQL names no output by: a comparison, never a column reference. */
+				const unnamed = (t: Target): Target =>
+					target(
+						targetColumnName(target(t.expr)) === undefined
+							? t.expr
+							: { kind: "isTrue", expr: eq(t.expr, t.expr) }
+					)
 				return Arr.flatMap(returning, (t, i) =>
-					t.alias === undefined || t.expr.kind === "column"
+					t.alias === undefined
 						? []
-						: [{ ...cte, query: withReturning(body, returning.with(i, target(t.expr))) }]
+						: [{ ...cte, query: withReturning(body, returning.with(i, unnamed(t))) }]
 				)
 			})
 		}

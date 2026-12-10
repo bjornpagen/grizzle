@@ -338,9 +338,24 @@ export const aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBrea
 					reason:
 						"A semi-join of R0's region by a region of two R0 occurrences, its right side's CTE restricted to its left side's keys by a membership (sql/ast.ts Among), the break's VALUES list in the membership's rows: the SQL audit walked no core's memberships and admitted it (rotating 0x09d4f512, case 825)",
 					since: "2026-12-04"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/sql/audit.test.ts#aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBreaksUnderThatRulesReason@small-stack:-:1.4.1.0.0.1.1.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.1.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.h.1.0.0.0.0.0.0.0.0.0.0.0.1b73.uca.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						"A break naming no output of a derived table or a query CTE: the audit read the columns through sql/ast.ts selectColumns, which defects on an unnamed output, so the audit died instead of reporting the rule columnList (seed 0x024a7ee3, case 1358, red at bare main 47dc0498)",
+					since: "2026-12-09"
 				}
 			],
 			kills: [
+				{
+					file: "packages/engine/src/sql/ast.ts",
+					original:
+						'\texpr.kind === "column" || expr.kind === "excluded" || expr.kind === "returning"',
+					replacement: '\texpr.kind === "column"',
+					why: "An unaliased EXCLUDED or RETURNING column reference names no output again, where PostgreSQL names it by its column: the kept break of EXCLUDED in a query then leaves its output unnamed, and the audit reports columnList beside the context it plants."
+				},
 				{
 					file: "test/support/oracle/verify/sql.ts",
 					original: "\t\t\t\t\tthis.among(among, exprCtx)\n",

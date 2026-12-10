@@ -1353,11 +1353,21 @@ export type OperandBody = SelectCore | SetOperation | OperandSelect
 
 /** The name a target delivers its column under: its alias, a bare column's own name, or none for any other. */
 export const targetColumnName = (target: Target): string | undefined =>
-	target.alias ?? (target.expr.kind === "column" ? target.expr.column : undefined)
+	target.alias ?? columnRefName(target.expr)
+
+/**
+ * The name PostgreSQL gives an unaliased output that is a column reference, whatever relation it reads: a column of a
+ * FROM item, EXCLUDED's or RETURNING's old or new row's, each its column's name (FigureColname of a ColumnRef); none for
+ * any other expression.
+ */
+const columnRefName = (expr: Expr): string | undefined =>
+	expr.kind === "column" || expr.kind === "excluded" || expr.kind === "returning"
+		? expr.column
+		: undefined
 
 /**
  * The column names a query body's output carries, position by position, as PostgreSQL derives them: a target's alias,
- * or for an unaliased column reference the column's own name; undefined for any other unaliased target. A set
+ * or for an unaliased column reference, EXCLUDED's and RETURNING's included, the column's own name (columnRefName); undefined for any other unaliased target. A set
  * operation's names are its left arm's, as PostgreSQL takes them. The printer's scope check (sql/scope.ts) holds a set
  * operation's ORDER BY and every reader of a CTE or a derived table to these, and the kernel's audit a set operation's
  * arms' names, so the rename to a public heading (sql/naming.ts) reads the same names.

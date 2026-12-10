@@ -43,7 +43,7 @@ import {
 	type PlStatement,
 	probedColumns,
 	readConditions,
-	selectColumns,
+	selectNames,
 	type SelectCore,
 	type SqlFunction,
 	type SqlStatement,
@@ -429,9 +429,17 @@ class StatementAuditor {
 	 * A column list a stage defines: c<n> names, distinct. An empty list is a relation of no column, which PostgreSQL
 	 * spells by leaving the list out and whose columns nothing reads by name.
 	 */
-	columnList(names: ReadonlyArray<string>, what: string, generated: boolean): ReadonlySet<string> {
+	columnList(
+		names: ReadonlyArray<string | undefined>,
+		what: string,
+		generated: boolean
+	): ReadonlySet<string> {
 		const seen = new Set<string>()
 		for (const [i, name] of names.entries()) {
+			if (name === undefined) {
+				this.report("columnList", `${what} column ${i} has no name`, i)
+				continue
+			}
 			this.ident(name, `${what} column`, i)
 			if (generated && !generatedColumnName.test(name)) {
 				this.report("naming", `${what} column "${name}" is not a generated c<n>`, i)
@@ -1003,8 +1011,8 @@ class StatementAuditor {
 	}
 
 	/**
-	 * A query CTE's columns are its query's output names (sql/ast.ts selectColumns), c<n> names, distinct, none over a
-	 * unit read: a relation of no column, whose columns nothing reads by name. A data-modifying CTE's are its RETURNING
+	 * A query CTE's columns are its query's output names (sql/ast.ts selectNames), each named, c<n> names, distinct, none
+	 * over a unit read: a relation of no column, whose columns nothing reads by name. A data-modifying CTE's are its RETURNING
 	 * targets' names.
 	 *
 	 * PostgreSQL refuses a data-modifying CTE in any WITH but the statement's own: in a derived table, a subquery,
@@ -1014,7 +1022,7 @@ class StatementAuditor {
 	cte(cte: Cte, pl: boolean, topLevel: boolean): void {
 		const body = cte.query
 		if (body.kind === "select") {
-			this.at("columns", () => this.columnList(selectColumns(body), "CTE", true))
+			this.at("columns", () => this.columnList(selectNames(body), "CTE", true))
 			this.at("query", () => {
 				this.select(body, { pl, outermost: false, topLevel: false })
 			})
@@ -1329,7 +1337,7 @@ class StatementAuditor {
 				this.defineRelation(item.alias, "alias")
 				return
 			case "derived": {
-				this.at("columns", () => this.columnList(selectColumns(item.query), "derived table", true))
+				this.at("columns", () => this.columnList(selectNames(item.query), "derived table", true))
 				this.at("query", () => {
 					this.select(item.query, { pl, outermost: false, topLevel: false })
 				})
