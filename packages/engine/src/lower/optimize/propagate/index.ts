@@ -348,22 +348,24 @@ const classValues = (
 			})
 		)
 	)
-	/** The class of `v` at what `held` holds, where there is one. */
-	const held = (v: VarDecl, value: Held | undefined) =>
-		value === undefined ? [] : [[classOf(v), value] as const]
+	/** The class of `v` at what `values` hold `column` at, where they hold it. */
+	const held = (v: VarDecl, values: Values, column: FieldName) => {
+		const value = values.get(column)
+		return value === undefined ? [] : [[classOf(v), value] as const]
+	}
 	/** The class of `v` at the statement value `e` is once read through `valueOf` (closes), where it is one. */
 	const stated = (v: VarDecl, e: ScalarExpr) =>
 		closes(e, valueOf) ? [[classOf(v), valueHeld(readThrough(ed, e, valueOf))] as const] : []
 	const given = [
 		...region.occurrences.flatMap((o) => [
-			...o.bindings.flatMap((b) => held(b.var, of(o.source).get(b.column))),
+			...o.bindings.flatMap((b) => held(b.var, of(o.source), b.column)),
 			...o.constants.flatMap((k) => {
 				const b = o.bindings.find((x) => x.column === k.column)
 				return b === undefined ? [] : stated(b.var, k.expr)
 			})
 		]),
 		...region.correlated.flatMap((c) => stated(c.var, c.expr)),
-		...region.vars.flatMap((v) => held(v, kept.get(v.name)))
+		...region.vars.flatMap((v) => held(v, kept, v.name))
 	]
 	const pairs = given.filter(([at]) => !literal.has(at))
 	return { classOf, values: heldValues(pairs, holds) }
@@ -463,9 +465,9 @@ const valuesOf = (
 			given.push([column, at])
 		}
 	}
-	const carry = (input: Cell, columns: ReadonlyArray<FieldName> | undefined): void => {
+	const carry = (input: Cell, columns: ReadonlyArray<FieldName> | "every"): void => {
 		for (const [column, held] of of(input)) {
-			if (columns === undefined || columns.includes(column)) {
+			if (columns === "every" || columns.includes(column)) {
 				put(column, held, false)
 			}
 		}
@@ -512,7 +514,7 @@ const valuesOf = (
 			break
 		}
 		case "SemiJoin": {
-			carry(node.left, undefined)
+			carry(node.left, "every")
 			if (holds === "joined") {
 				const right = of(node.right)
 				for (const p of pairsOf(node.on, node.left.id, node.right.id)) {
@@ -528,10 +530,10 @@ const valuesOf = (
 		case "MarkJoin":
 		case "Difference":
 		case "Intersect":
-			carry(node.left, undefined)
+			carry(node.left, "every")
 			break
 		case "Take":
-			carry(node.input, undefined)
+			carry(node.input, "every")
 			for (const c of node.correlation) {
 				if (closes(c.expr, valueOf)) {
 					put(c.column, valueHeld(readThrough(ed, c.expr, valueOf)), true)
@@ -545,13 +547,13 @@ const valuesOf = (
 		case "Step":
 		case "OrderedResult":
 		case "Window":
-			carry(node.input, undefined)
+			carry(node.input, "every")
 			break
 		case "Forbid":
-			carry(node.violation, undefined)
+			carry(node.violation, "every")
 			break
 		case "Attach":
-			carry(node.parent, undefined)
+			carry(node.parent, "every")
 			break
 		case "Union": {
 			const [first, ...rest] = unionArms(node.groups).map(of)
