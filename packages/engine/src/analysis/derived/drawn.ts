@@ -53,13 +53,19 @@ export const schemaContainments = (owned: Owned): SchemaContainments => {
 
 /**
  * Each relation's declared containments that read every fact of it, onto any relation, field for field, by its name: a
- * side that selects reads some facts alone, and a pair that reads no field is no field's containment, nor a statement
- * whose every pair reads none. A target side that selects holds its rows among the target's still.
+ * side that selects reads some facts alone, and so does one with a pred term, whose pred(x) is defined only where x is
+ * above zero (scalar/natural.ts predTerm), so a fact at x = 0 is none of its; a pair that reads no field is no field's
+ * containment, nor a statement whose every pair reads none. A target side that selects or reads a pred term holds its
+ * rows among the target's still.
  */
 const wholeContainments = (owned: Owned): ReadonlyMap<string, ReadonlyArray<FieldContainment>> => {
 	const out = new Map<string, Array<FieldContainment>>()
 	for (const { statement: s } of owned.statements) {
-		if (s.kind !== "contained" || s.left.selection.conjuncts.length > 0) {
+		if (
+			s.kind !== "contained" ||
+			s.left.selection.conjuncts.length > 0 ||
+			s.pairs.some((p) => p.left.kind === "pred")
+		) {
 			continue
 		}
 		const pairs = s.pairs.flatMap((p) =>
@@ -88,7 +94,7 @@ export const containmentDependencies = (
 ): ReadonlyArray<ContainedDependency> =>
 	keys.flatMap((key, i) => {
 		const by = key.flatMap((f) => pairs.flatMap((p) => (p.to === f ? [p.from] : [])))
-		return by.length === key.length && pairs.length > by.length
+		return by.length === key.length && pairs.some((p) => !by.includes(p.from))
 			? [{ by, fields: pairs.map((p) => p.from), target, pairs, key, primary: i === 0 }]
 			: []
 	})
@@ -121,13 +127,15 @@ export const declaredDependencies = (
 	)
 
 /**
- * The columns of a node's rows that each row takes, jointly, from one row of `relation`, each at that relation's column
- * (`columns`, the node's column to the relation's), and the declared containments it rides on to reach that relation
- * (`through`), each hop a relation's containment in its target: none where a row of the relation is read itself.
+ * The columns of a node's rows that each row takes, jointly, from one row of `relation`, each at a field of that
+ * relation (`pairs`, each the node's column `from` at the relation's field `to`, a set: a column at two fields where a
+ * containment maps one field onto two, and two columns at one), and the declared containments it rides on to reach
+ * that relation (`through`), each hop a relation's containment in its target: none where a row of the relation is read
+ * itself.
  */
 interface Draw {
 	readonly relation: string
-	readonly columns: ReadonlyMap<FieldName, FieldName>
+	readonly pairs: ReadonlyArray<FieldContainment["pairs"][number]>
 	readonly through: ReadonlyArray<ContainmentHop>
 }
 
@@ -148,33 +156,48 @@ const hopsOf = (
 
 /**
  * `draw` and every draw a declared containment of its relation carries it into, transitively: a row of the relation
- * holds its contained fields as one row of the target, so the columns drawn from those fields are drawn from that row.
+ * holds its contained fields as one row of the target, so the columns drawn from those fields are drawn from that row,
+ * each at every field the containment maps its field onto. Each draw is one fact, a relation and its pairs
+ * (`drawKey`), so two containments into one target, or one relation's containment in itself, carry two draws when
+ * they map other columns; the draws are finitely many sets of pairs, so the walk ends, each met once, by the path
+ * that first reached it.
  */
 const closedDraws = (
 	draw: Draw,
 	containments: ReadonlyMap<string, ReadonlyArray<FieldContainment>>
 ): ReadonlyArray<Draw> => {
 	const out: Array<Draw> = [draw]
-	const seen = new Set<string>([draw.relation])
+	const seen = new Set<string>([drawKey(draw)])
 	for (const at of out) {
 		for (const c of containments.get(at.relation) ?? []) {
-			const columns = new Map(
-				[...at.columns].flatMap(([column, field]) => {
-					const pair = c.pairs.find((p) => p.from === field)
-					return pair === undefined ? [] : [[column, pair.to] as const]
-				})
-			)
-			if (columns.size > 0 && !seen.has(c.to)) {
-				seen.add(c.to)
-				out.push({
-					relation: c.to,
-					columns,
-					through: [...at.through, { relation: at.relation, target: c.to }]
-				})
+			const next: Draw = {
+				relation: c.to,
+				pairs: pairSet(
+					at.pairs.flatMap(({ from, to }) =>
+						c.pairs.flatMap((p) => (p.from === to ? [{ from, to: p.to }] : []))
+					)
+				),
+				through: [...at.through, { relation: at.relation, target: c.to }]
+			}
+			const key = drawKey(next)
+			if (next.pairs.length > 0 && !seen.has(key)) {
+				seen.add(key)
+				out.push(next)
 			}
 		}
 	}
 	return out
+}
+
+/** A draw's pairs as a set: each column at each field once, in the order first met. */
+const pairSet = (
+	pairs: ReadonlyArray<FieldContainment["pairs"][number]>
+): ReadonlyArray<FieldContainment["pairs"][number]> => {
+	const out = new Map<string, FieldContainment["pairs"][number]>()
+	for (const p of pairs) {
+		out.getOrInsert(JSON.stringify([p.from, p.to]), p)
+	}
+	return [...out.values()]
 }
 
 /** The draws of `node`'s rows at `rename`'s columns, each renamed to the column it names, those it names alone kept. */
@@ -183,12 +206,10 @@ const renamedDraws = (
 	rename: (column: FieldName) => ReadonlyArray<FieldName>
 ): ReadonlyArray<Draw> =>
 	draws.flatMap((d) => {
-		const columns = new Map(
-			[...d.columns].flatMap(([column, field]) =>
-				rename(column).map((named) => [named, field] as const)
-			)
+		const pairs = pairSet(
+			d.pairs.flatMap(({ from, to }) => rename(from).map((named) => ({ from: named, to })))
 		)
-		return columns.size > 0 ? [{ relation: d.relation, columns, through: d.through }] : []
+		return pairs.length > 0 ? [{ relation: d.relation, pairs, through: d.through }] : []
 	})
 
 /** The columns two draws of one relation both take from it at the same field: what a row of either arm draws there. */
@@ -196,11 +217,9 @@ const commonDraw = (a: Draw, b: Draw): Draw | undefined => {
 	if (a.relation !== b.relation) {
 		return undefined
 	}
-	const columns = new Map(
-		[...a.columns].filter(([column, field]) => b.columns.get(column) === field)
-	)
-	return columns.size > 0
-		? { relation: a.relation, columns, through: hopsOf(a.through, b.through) }
+	const pairs = a.pairs.filter((p) => b.pairs.some((q) => q.from === p.from && q.to === p.to))
+	return pairs.length > 0
+		? { relation: a.relation, pairs, through: hopsOf(a.through, b.through) }
 		: undefined
 }
 
@@ -215,10 +234,15 @@ interface Drawing {
 
 /** The text that names a draw's relation and its columns at their fields, whatever containments it rides on. */
 const drawKey = (d: Draw): string =>
-	JSON.stringify([d.relation, [...d.columns].toSorted(([a], [b]) => compareStrings(a, b))])
+	JSON.stringify([
+		d.relation,
+		d.pairs
+			.toSorted((a, b) => compareStrings(a.from, b.from) || compareStrings(a.to, b.to))
+			.map((p) => [p.from, p.to])
+	])
 
 /**
- * `draws` as a set: one draw for each relation and each map of columns to its fields, riding on every containment any
+ * `draws` as a set: one draw for each relation and each set of its columns at its fields, riding on every containment any
  * draw it stands for rides on (`hopsOf`). Draws of one relation that one occurrence after another, or one containment
  * path after another, reaches differ in nothing but their hops, and a union meets each arm's draws with what its arms
  * before kept: without the set, its draws were the product of its arms' (a 4-arm union of metis's ops role held 6,098
@@ -295,7 +319,7 @@ const drawsOf = (node: RelNode, drawing: Drawing): ReadonlyArray<Draw> => {
 				? closedDraws(
 						{
 							relation: node.relation,
-							columns: new Map(node.heading.map((c) => [c.name, c.name])),
+							pairs: pairSet(node.heading.map((c) => ({ from: c.name, to: c.name }))),
 							through: []
 						},
 						drawing.containments
@@ -371,10 +395,6 @@ const drawsOf = (node: RelNode, drawing: Drawing): ReadonlyArray<Draw> => {
 const viewDraws = (schema: SchemaContainments, root: RelNode): ReadonlyArray<Draw> =>
 	drawn(root, { containments: schema.declared, known: new Map() })
 
-/** A draw's columns, each paired with the field of its relation it takes. */
-const drawnPairs = (d: Draw): ReadonlyArray<FieldContainment["pairs"][number]> =>
-	[...d.columns].map(([from, to]) => ({ from, to }))
-
 /**
  * The dependencies a derived relation's columns hold, its definition rooted at `root` over `owned`: for each relation
  * every row of the definition draws columns from, jointly, at fields of one of its rows (`drawsOf`), those columns are
@@ -393,7 +413,7 @@ export const viewDependencies = (
 	root: RelNode
 ): ReadonlyArray<ContainedDependency> =>
 	viewDraws(schema, root).flatMap((d) =>
-		containmentDependencies(d.relation, drawnPairs(d), keysOf(schema.owned, d.relation))
+		containmentDependencies(d.relation, d.pairs, keysOf(schema.owned, d.relation))
 	)
 
 /**
@@ -408,7 +428,7 @@ export const viewContainments = (
 	root: RelNode
 ): ReadonlyArray<FieldContainment & { readonly through: ReadonlyArray<ContainmentHop> }> =>
 	viewDraws(schema, root).flatMap((d) => {
-		const pairs = drawnPairs(d)
+		const { pairs } = d
 		return isNonEmpty(pairs)
 			? [{ from: name, to: d.relation, pairs, selection: [], through: d.through }]
 			: []
