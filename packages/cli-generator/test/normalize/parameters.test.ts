@@ -204,12 +204,6 @@ export const parameterRules = property.explore(parameterSpace, {
 			why: "Resolution takes a member it already holds for a new one, so the document set is refused; the property fails (CATCH's evidence, mutant 7f03f8445e)."
 		},
 		{
-			file: "packages/cli-generator/src/normalize/schemas.ts",
-			original: "\t\t\tif (reference !== undefined) {",
-			replacement: "\t\t\tif (reference === undefined) {",
-			why: "A schema's references are rewritten only where there is none, so a parameter's `$ref` schema cannot be imported; the property fails (CATCH's evidence, mutant 8aa3a696a9)."
-		},
-		{
 			file: "packages/cli-generator/src/resolve/index.ts",
 			original:
 				"[\n\t\t\t\t...Arr.sort(retried, byOrder),\n\t\t\t\t...Arr.map(found, (site, index) => ({ order: offset + index, site }))\n\t\t\t]",

@@ -53,8 +53,9 @@ export const dynamicParameter = property.exhaust(finite(dynamicSpace), {
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
-			original: '[method, "operation", "one"]',
-			replacement: '["operation", "one"]',
+			original:
+				',\n\t\t\t...Arr.map(methodMembers(line), (method): Field => [method, "operation", "one"])',
+			replacement: "",
 			why: "An operation's members are no longer walked, so a parameter's `$ref` to an anchor holder is never followed and the parameter is built unchecked; the property fails (CATCH's evidence, mutant 945327cbc8)."
 		},
 		{
@@ -63,6 +64,13 @@ export const dynamicParameter = property.exhaust(finite(dynamicSpace), {
 			replacement:
 				'onSome: () => Result.fail(failure("REF-12/invalid-base", { member: holder, pointer: "/$self" }))',
 			why: "Every document with a base URI is read as having none, so resolution refuses every document; the property fails (CATCH's evidence, mutant 96109f34de)."
+		},
+		{
+			file: "packages/cli-generator/src/normalize/schemas.ts",
+			original:
+				"\t\t\tif (reference !== undefined) {\n\t\t\t\ttargets.push(reference.target)\n\t\t\t}",
+			replacement: "",
+			why: "A schema's `$ref` targets are never scanned, so a parameter that reaches a dynamic keyword through a reference is built unchecked; the property fails (CATCH's evidence, mutant 8aa3a696a9)."
 		}
 	]
 })
