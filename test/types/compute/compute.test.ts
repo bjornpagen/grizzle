@@ -330,9 +330,9 @@ export const compute = agreement(
  * outside its parameter, a fractional otherwise beside an int4 branch, a constant pattern beside a branch's own fault,
  * refused for the pattern first, a literal first beside a quotient TypeScript refuses in no Refusal's words, refused
  * for the quotient, a literal first and a boolean listed in a branch beside a pattern the engine refuses first, refused
- * for the literal, a read of Time.wall, the facts a cast and Type.base carry of a constant and those a cast into a
- * numeric or a domain keeps of a divisor, and the closed reads, the translate, the arithmetic and the pattern the types
- * and the engine once disagreed on.
+ * for the literal, a read of Time.wall, a domain's lexical form, refused by both, the facts a cast and Type.base carry
+ * of a constant and those a cast into a numeric or a domain keeps of a divisor, and the closed reads, the translate,
+ * the arithmetic and the pattern the types and the engine once disagreed on.
  */
 export const computeKeptCases = boxAgreement(computeKept, {
 	box: "every kept scalar case",
@@ -358,6 +358,13 @@ export const computeKeptCases = boxAgreement(computeKept, {
 			original: "\tif (empty !== undefined) {\n",
 			replacement: "\tif (false) {\n",
 			why: 'The agreement reads no text of no admitted value among the engine\'s decisions, so the kept Logic.when(Text.matches(cell.word, Text.pattern("^[0-9]+$")), ...) and the kept word cast under a guard of no bytes, which the engine refuses as a text of no admitted value and the types admit, are held disagreements and fail.'
+		},
+		{
+			file: "packages/engine/src/types/fields/field.ts",
+			original:
+				"\t: Refusal<\"lexicalForm of a type of no domain: a domain's values are fewer than its base's lexical form names\">\n",
+			replacement: "\t: unknown\n",
+			why: "lexicalForm admits a domain by its type, whose lexical form the engine refuses: the kept lexicalForm(Cell.fields.cents) typechecks, where the engine refuses it, and the agreement's program fails."
 		},
 		{
 			file: "packages/engine/src/types/compute/compute.ts",

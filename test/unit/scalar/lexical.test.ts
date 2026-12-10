@@ -208,11 +208,7 @@ export const aFieldsLexicalFormIsItsDeclaredTypesWhateverKindOfFieldItIs = prope
 				const field = lexicalFieldOf(c)
 				const label = `${c.reading} ${Formatter.format(c.target)} ${Formatter.format(c.candidate.text)}`
 				if (c.reading === "drawn") {
-					throwsRefused(
-						() => lexicalForm(field),
-						"UnsupportedOperation",
-						`${label}: natural, a domain`
-					)
+					throwsRefused(() => lexicalForm(field), "Refused", `${label}: natural, a domain`)
 					return
 				}
 				const form = lexicalForm(field)
@@ -574,7 +570,7 @@ export const aLexicalFormsByteBoundRidesOnItsPatternSoItsMatchAndItsFieldProveTh
 			Effect.sync(() => {
 				run.note(route)
 				if (route === "a domain's form") {
-					throwsRefused(domainForm, "UnsupportedOperation", "lexicalForm(natural)")
+					throwsRefused(domainForm, "Refused", "lexicalForm(natural)")
 					return
 				}
 				const checked = checkedIn(schema("FormBytes", [formBytesRelation(route)], []))
@@ -603,9 +599,8 @@ export const aLexicalFormsByteBoundRidesOnItsPatternSoItsMatchAndItsFieldProveTh
 			},
 			{
 				file: "packages/engine/src/public/text.ts",
-				original: "\tconst target = lexicalTargetOf(describeDeclared(type, loc).scalar)\n",
-				replacement:
-					"\tconst target = lexicalTargetOf({ ...describeDeclared(type, loc).scalar, domain: undefined })\n",
+				original: "\tif (scalar.domain !== undefined) {\n",
+				replacement: "\tif (false) {\n",
 				why: "lexicalForm reads a domain as its base, so lexicalForm(natural) is int8's form, whose cast into natural is not total."
 			}
 		]

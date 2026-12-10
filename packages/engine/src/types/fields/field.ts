@@ -296,6 +296,16 @@ export type NotInstant<D> = [D] extends [never]
 			: unknown
 
 /**
+ * The refusal of a type of a domain where lexicalForm(T) reads it: a domain's values are fewer than its base's lexical
+ * form names, so it has no form of its own, and a cast into it is total only where its predicate is proved
+ * (scalar/lexical.ts lexicalTargetOf); nothing for a type of no domain, whose domain is its base (BaseOf), nor for one
+ * the types do not know.
+ */
+export type NoDomainForm<T> = [BaseOf<DomainOf<T>>] extends [DomainOf<T>]
+	? unknown
+	: Refusal<"lexicalForm of a type of no domain: a domain's values are fewer than its base's lexical form names">
+
+/**
  * instant.stored: a field of instant's type its caller writes as it is, a copy of an instant a read delivered, which the
  * database draws nothing of. Its host type is Instant, so a host writes only an instant it read, never a bigint of its
  * own; its domain is InstantDomain, so a term of it meets only another instant's, and no parameter, literal, cast,

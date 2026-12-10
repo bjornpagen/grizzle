@@ -276,7 +276,9 @@ const refusalNotes = {
 	"a pattern for Text.matches is a Pattern, Text.pattern(source), or a term whose every value the schema holds: a literal is any text, no pattern":
 		"refused: a literal pattern",
 	"a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal":
-		"refused: a boolean literal"
+		"refused: a boolean literal",
+	"lexicalForm of a type of no domain: a domain's values are fewer than its base's lexical form names":
+		"refused: a domain's lexical form"
 } as const
 type ComputeRefusal = keyof typeof refusalNotes
 type RefusalNote = (typeof refusalNotes)[ComputeRefusal]
@@ -5734,12 +5736,22 @@ const memberKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "
 ]
 
 /**
+ * The lexical form of a domain, cents, which a domain has none of: the engine refuses it, Refused, as lexicalForm's type
+ * refuses it (NoDomainForm), where the types once admitted any field of a parse's SQL type. The drawn space reaches it
+ * among every field, and its shrunk token replays stale (OPT-E2-TYPES's at main e43dc511: 86 decisions the property
+ * draws no longer), so the box holds it by construction. Every run holds it.
+ */
+const lexicalKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "lexical" }>> = [
+	{ kind: "lexical", field: "cents" }
+]
+
+/**
  * The situations only the kept cases reach, each by construction: every byte guard situation (byteNotes) and digest
  * situation (digestNotes), a translate over a map TypeScript types as string, admitted (mapNotes), a branch reading its
  * subject outside its parameter, refused by both (capturedNotes), a match whose overlap the engine decides, a byte
  * guard no text of its subject is within, which the engine decides, a constant as a match's pattern, refused by both, a
- * fractional otherwise beside an int4 branch, whose integrality the engine decides, and a CASE and a LEAST or GREATEST
- * of an exact value beside a plain one of its family, refused by both.
+ * domain's lexical form, refused by both, a fractional otherwise beside an int4 branch, whose integrality the engine
+ * decides, and a CASE and a LEAST or GREATEST of an exact value beside a plain one of its family, refused by both.
  */
 export const computeKeptRequired: Arr.NonEmptyReadonlyArray<Reached<ComputeNote>> = [
 	...byteNotes,
@@ -5749,6 +5761,7 @@ export const computeKeptRequired: Arr.NonEmptyReadonlyArray<Reached<ComputeNote>
 	"decided: a match's overlap",
 	"decided: a byte bound's cut",
 	"refused: a literal pattern",
+	"refused: a domain's lexical form",
 	engineDecides.integral,
 	...Arr.map(familyNotes, (n) => [n, "refused"] as const)
 ]
@@ -5807,7 +5820,8 @@ export const computeKeptItems = Arr.map(
 			...Arr.map(literalFirstBesideKept, (spec): Drawn => ({
 				spec,
 				reached: new Set<ComputeFeature>(["when", "matches", "cond", "in", "literal first"])
-			}))
+			})),
+			...Arr.map(lexicalKept, (spec): Drawn => ({ spec, reached: new Set(["lexical form"]) }))
 		]
 	),
 	caseOf

@@ -25,6 +25,7 @@ export const refusals = [
 	"a key is one domain's: declare each domain under a key of its own, Symbol(name), as a domain's values are of its key's host type",
 	"a domain's name is apart from natural and instant, grizzle's own types",
 	"a domain's name is one literal, the brand of its values",
+	"lexicalForm of a type of no domain: a domain's values are fewer than its base's lexical form names",
 	"a counted family's count is a drawn natural, as its hidden index is",
 	"a counted family's side is its owner's key",
 	"a search document is PostgreSQL's parse of texts, which searchDocument's generation makes or its caller writes as a read delivered it: no accumulated field is of its type",

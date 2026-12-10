@@ -409,5 +409,11 @@ export const formBytesRelation = (
 	}
 }
 
+/**
+ * natural held as a field of a parse's SQL type alone, as a caller holding it by that type passes it, so lexicalForm's
+ * run-time refusal is reached: its type refuses natural itself (NoDomainForm).
+ */
+const naturalAsParseField: LexicalType = natural
+
 /** lexicalForm of natural, a domain, which has no form. */
-export const domainForm = (): unknown => lexicalForm(natural)
+export const domainForm = (): unknown => lexicalForm(naturalAsParseField)

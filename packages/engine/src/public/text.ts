@@ -1,26 +1,40 @@
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import { unrepresentableKeys, unsupported } from "#compiler/core/errors.ts"
+import { ruleRefused, unrepresentableKeys, unsupported } from "#compiler/core/errors.ts"
 import { captureLoc, childLoc } from "#compiler/core/loc.ts"
+import { baseOf } from "#compiler/ir/scalar.ts"
 import type { CastTargetsBySql } from "#compiler/scalar/compute/registry.ts"
 import { type LexicalTarget, lexicalTargetOf } from "#compiler/scalar/lexical.ts"
 import { Pattern } from "#compiler/scalar/regex/pattern.ts"
 import { describeDeclared } from "#compiler/schema/relation.ts"
 import { textBytesBeside } from "#compiler/schema/representability.ts"
-import type { Field, FieldBase, GeneratedField } from "#compiler/types/fields/field.ts"
+import type {
+	Field,
+	FieldBase,
+	GeneratedField,
+	NoDomainForm
+} from "#compiler/types/fields/field.ts"
 
 /**
  * The lexical target of a field descriptor's type (lexicalForm(T)), a relation's field read as its declared type
- * (schema/relation.ts describeDeclared): a type with no form is refused, UnsupportedOperation, a domain among them,
- * since a domain's values are fewer than its base's form names and a cast into it is total only where its predicate is
- * proved (scalar/lexical.ts lexicalTargetOf).
+ * (schema/relation.ts describeDeclared), judged as its type judges it: a type whose carrier has no form is refused,
+ * UnsupportedOperation (scalar/lexical.ts lexicalTargetOf), as its type refuses its SQL type; a domain over one that
+ * has a form is refused, Refused, as its type refuses it (NoDomainForm), since a domain's values are fewer than its
+ * base's form names and a cast into it is total only where its predicate is proved.
  */
 const lexicalTargetOfType = (type: unknown): LexicalTarget => {
 	const loc = captureLoc("lexicalForm", [])
-	const target = lexicalTargetOf(describeDeclared(type, loc).scalar)
+	const scalar = describeDeclared(type, loc).scalar
+	const target = lexicalTargetOf(baseOf(scalar))
 	if (target === undefined) {
 		throw unsupported(
 			loc,
-			"lexicalForm of a type with a lexical form: int2, int4 or int8, an exact integer, numeric(p, s) with 0 <= s <= p, float8, bool or date, no domain over one"
+			"lexicalForm of a type with a lexical form: int2, int4 or int8, an exact integer, numeric(p, s) with 0 <= s <= p, float8, bool or date"
+		)
+	}
+	if (scalar.domain !== undefined) {
+		throw ruleRefused(
+			loc,
+			"lexicalForm of a type of no domain: a domain's values are fewer than its base's lexical form names"
 		)
 	}
 	return target
@@ -51,7 +65,9 @@ const lexicalForms = new WeakMap<Field<unknown, ParseSql, unknown>, Pattern>()
  * field's form is its declared type's: a drawn natural's is an int8's; a domain has none. A field's form is admitted
  * once, where lexicalForm first reads the field (lexicalForms), and read after.
  */
-export const lexicalForm = (type: Field<unknown, ParseSql, unknown>): Pattern => {
+export const lexicalForm = <T extends Field<unknown, ParseSql, unknown>>(
+	type: T & NoDomainForm<T>
+): Pattern => {
 	const target = lexicalTargetOfType(type)
 	return lexicalForms.getOrInsertComputed(type, () => Pattern.ofForm(target))
 }
