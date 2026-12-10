@@ -38,7 +38,6 @@ import { query, v } from "#compiler/public/query.ts"
 import { mutable, relation as defineRelation, schema, unit } from "#compiler/public/schema.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-import { programWrites } from "#test/support/worlds.ts"
 
 /**
  * R35: realize a described ChangeSet in one statement where one snapshot suffices.
@@ -240,8 +239,8 @@ export default defineGate({
 			const s = yield* Substrate
 			const declared = build("Ledger")
 			const ledger = yield* installWrites(declared, "benchcs", {
-				programs: {},
-				writes: programWrites(declared, { credit: credit(declared), post: post(declared) }),
+				programs: { credit: credit(declared), post: post(declared) },
+				writes: {},
 				logins: () => []
 			})
 			const Ledger = build(ledger.installed.declared)

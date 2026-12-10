@@ -26,7 +26,6 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-import { programWrites } from "#test/support/worlds.ts"
 import { writeAuditViolations } from "#test/support/write-audit.ts"
 
 /** An owner of three families: its items and its books, counted, and its lines, a sequence. */
@@ -281,7 +280,8 @@ export const costText = (c: Cost): string =>
 
 /**
  * The cost of the write of `shape` at `keys` owners on a fresh installation holding the shape's stored state, whose
- * tables autovacuum leaves alone, each statement run under EXPLAIN ANALYZE in its place, its carriers filled as the call
+ * login's workload holds exactly the seed and the write it runs, so each runs against the served writes generate
+ * recorded of it, and whose tables autovacuum leaves alone, each statement run under EXPLAIN ANALYZE in its place, its carriers filled as the call
  * fills them (bench/write/support/writes.ts explainedChange), every statement passing the structural audit.
  */
 export const costOf = (shape: Shape, keys: number) =>
@@ -289,11 +289,11 @@ export const costOf = (shape: Shape, keys: number) =>
 		Effect.gen(function* () {
 			const declared = build("MoveCost")
 			const fx = yield* installWrites(declared, "movecost", {
-				programs: {},
-				writes: programWrites(declared, {
+				programs: {
 					seed: seedOf(declared, shape),
 					write: writeOf(declared, shape, keys)
-				}),
+				},
+				writes: {},
 				logins: () => []
 			})
 			const s = build(fx.installed.declared)

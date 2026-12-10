@@ -274,7 +274,7 @@ const retireDesc = (c: Case): ChangeSetDesc =>
 /** The installation: both members' writes, every relation INSERT, UPDATE and DELETE by their role. */
 const installationOf = (c: Case) => {
 	const served = new ServedWrites(
-		[{ member: { name: "Hold" }, owner: { name: "Claim" } }],
+		[{ member: { name: "Hold" }, owner: { name: "Claim" }, shape: { kind: "counted" } }],
 		new Set()
 	)
 	/** Each relation written as itself. */

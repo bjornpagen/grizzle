@@ -35,7 +35,6 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-import { programWrites } from "#test/support/worlds.ts"
 import { deletesPerRelation, writeAuditViolations } from "#test/support/write-audit.ts"
 
 const Doc = relation(
@@ -283,12 +282,12 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number, besi
 		Effect.gen(function* () {
 			const declared: Schema = build("ReplaceCost")
 			const fx = yield* installWrites(declared, "replacecost", {
-				programs: {},
-				writes: programWrites(declared, {
+				programs: {
 					write: insertOf(declared, [{ doc: 1n, rows, changed: situation, tree }], false)
 						.delete(Doc, [{ doc: 1n, note: 0n }])
 						.delete(Asm, [])
-				}),
+				},
+				writes: {},
 				logins: () => []
 			})
 			const S: Schema = build(fx.installed.declared)

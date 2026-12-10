@@ -439,8 +439,8 @@ export interface InstalledWrite {
  * How an installation's calls write one relation: `direct`, where a role with no change member holds a privilege that
  * writes it, so any write that privilege permits, by SQL grizzle never sees, each such role by name (`roles`, in code
  * point order); or `served`, every write of it a served change member's ChangeSet states, each family write it implies
- * among them: whether one inserts a row of it (`inserts`, an insert of it or of an owner of a family it is the member
- * of, whose rows travel with the owner's), whether one updates one (`updates`, a put of it or of such an owner, or any
+ * among them: whether one inserts a row of it (`inserts`, an insert of it or of an owner of a sequence it is the member
+ * of, whose rows travel nested with the owner's, or a put of an owner of a family it is the member of), whether one updates one (`updates`, a put of it or of such an owner, or any
  * write of a member of a family it owns, which writes its row at the member's group), each deletion of it
  * (ServedDeletion), and each foreign key of it at whose groups some served member reads its rows (`grouped`,
  * GroupedReference), which every served write of it borrows the referenced row's unit at.

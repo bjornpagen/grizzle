@@ -55,7 +55,13 @@ import {
 	type WriteOp
 } from "#compiler/ir/desc.ts"
 import { fieldReads } from "#compiler/ir/expr.ts"
-import { type Family, isSequence, isTreeOf, type TreeShape } from "#compiler/ir/family.ts"
+import {
+	type Family,
+	insertedBy,
+	isSequence,
+	isTreeOf,
+	type TreeShape
+} from "#compiler/ir/family.ts"
 import { familyDrawn, layoutKey } from "#compiler/ir/fill.ts"
 import {
 	type Computed,
@@ -1520,19 +1526,6 @@ const compile = (
 	/** The sequence `name` is a member of, a tree's aside: its members are written only under their owner. */
 	const sequenceOf = (name: string) =>
 		memberFamilies(name, families).find((f) => isSequence(f) && !isTreeOf(f, name))
-	/** The relations an insert into the ordinary relation `name` writes rows of: its own, and every sequence's members its
-	 * nesting reaches. */
-	const insertedBy = (name: StoredRelationName): ReadonlySet<StoredRelationName> => {
-		const written = new Set<StoredRelationName>([name])
-		for (const owner of written) {
-			for (const f of families) {
-				if (f.owner.name === owner && isSequence(f)) {
-					written.add(f.member.name)
-				}
-			}
-		}
-		return written
-	}
 	/**
 	 * The relations a member of a stratum may add rows of, from the relation of the base it writes (`baseWritten`), a
 	 * query entry's target for the entry: an insert's every relation it writes rows of (`insertedBy`), a nested counted
@@ -1543,7 +1536,7 @@ const compile = (
 		const written = baseWritten(checked, member.relation)
 		switch (member.op) {
 			case "insert":
-				return new Set(written.flatMap((name) => [...insertedBy(name)]))
+				return new Set(written.flatMap((name) => [...insertedBy(families, name)]))
 			case "put":
 				return new Set(written)
 			case "delete":
@@ -1713,7 +1706,7 @@ const compile = (
 		if (world.kind === "reality") {
 			return
 		}
-		for (const reached of insertedBy(name)) {
+		for (const reached of insertedBy(families, name)) {
 			if (reached !== name && !world.writes.has(reached)) {
 				throw new Refusal(
 					CompileError.make({

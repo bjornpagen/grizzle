@@ -201,6 +201,12 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 				original: '\t\t\t\tconst p = w.cx.supply.relation(internal("put owner"))\n',
 				replacement: '\t\t\t\tconst p = facts.name + " put owner"\n',
 				why: "Every arm over the put owners' rows reads them under one alias, as the appends' last members once did: owners put defines the alias twice, which the structural audit refuses."
+			},
+			{
+				file: "packages/engine/src/program/isolation/borrows.ts",
+				original: "\t\t...served.relations()\n",
+				replacement: "\t\t...[]\n",
+				why: "Generate records the served writes of the relations a role holds a privilege on alone, as it once did: an Owner's put, which writes the rows of each family Owner owns, writes Book and Line, which no role is granted, so the runtime compile of the installed ChangeSet, reading its writes through the same ServedWrites, finds them unrecorded and refuses the lawful write as UnrecordedWrite."
 			}
 		]
 	})

@@ -165,11 +165,41 @@ export type FoldCarrier =
 export const valuesCarried: FoldCarrier = Object.freeze({ kind: "values" })
 
 /** Whether a family's order is a field, an ordered family's or a tree's, or hidden, a counted family's. */
-export const orderOf = (f: Pick<Family, "shape">): "ordered" | "counted" =>
+export const orderOf = (f: { readonly shape: Pick<MemberShape, "kind"> }): "ordered" | "counted" =>
 	f.shape.kind === "counted" ? "counted" : "ordered"
 
 /** Whether a family is a sequence, ordered or a tree, whose members a write nests in order under their owner. */
-export const isSequence = (f: Pick<Family, "shape">): boolean => orderOf(f) === "ordered"
+export const isSequence = (f: { readonly shape: Pick<MemberShape, "kind"> }): boolean =>
+	orderOf(f) === "ordered"
+
+/** A family as the relations it links read it: its owner, its member and its shape's kind. */
+export interface FamilyLink<N extends string = string> {
+	readonly owner: { readonly name: string }
+	readonly member: { readonly name: N }
+	readonly shape: Pick<MemberShape, "kind">
+}
+
+/**
+ * The relations an insert into `relation` writes rows of: its own, and the members of every sequence (isSequence) its
+ * nesting reaches, at any depth, whose rows travel nested in order under their owner's. A counted family's members
+ * never travel with their owner: its count's upkeep writes the owner's own row. The one reading of what an insert
+ * writes, the write compiler's (write/frontend/compile.ts) and the served writes' an installation records
+ * (program/isolation/borrows.ts ServedWrites).
+ */
+export const insertedBy = <N extends string>(
+	families: ReadonlyArray<FamilyLink<N>>,
+	relation: N
+): ReadonlySet<N> => {
+	const written = new Set<N>([relation])
+	for (const owner of written) {
+		for (const f of families) {
+			if (f.owner.name === owner && isSequence(f)) {
+				written.add(f.member.name)
+			}
+		}
+	}
+	return written
+}
 
 /**
  * Families in one order of what they are, a function of the families alone, never of the order a schema or its law

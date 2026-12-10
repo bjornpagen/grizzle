@@ -54,7 +54,6 @@ import {
 } from "#test/pg/write/merged-reads/merged-reads.fixtures.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
-import { programWrites } from "#test/support/worlds.ts"
 
 /** A delivered row of standing as the property compares it, "id | n", or a failure naming what it is. */
 const rowText = (row: unknown): string =>
@@ -77,10 +76,10 @@ export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetIt
 					k.note(c.standing)
 					const s = yield* Substrate
 					const fx = yield* installWrites(build("MergedReads"), "mergedreads", {
-						programs: {},
-						writes: programWrites(build("MergedReads"), {
+						programs: {
 							change: changeOf(build("MergedReads"), c)
-						}),
+						},
+						writes: {},
 						logins: () => []
 					})
 					const S = build(fx.installed.declared)

@@ -27,7 +27,6 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { carrierReads } from "#test/support/carrier-reads.ts"
-import { programWrites } from "#test/support/worlds.ts"
 
 /** An owner, keyed apart from its items' and Fixed's ids, so it lies in a unit of its own. */
 const Owner = relation("Owner", { owner: int4, v: int8, n: drawn(natural) }, ["owner"])
@@ -280,11 +279,11 @@ export const plannedOf = (sketch: Sketch) =>
 		Effect.gen(function* () {
 			const declared = build("CarrierKeys")
 			const fx = yield* installWrites(declared, "carrierkeys", {
-				programs: {},
-				writes: programWrites(declared, {
+				programs: {
 					seed: seedOf(declared),
 					write: writeOf(declared, sketch)
-				}),
+				},
+				writes: {},
 				logins: () => []
 			})
 			const s = build(fx.installed.declared)

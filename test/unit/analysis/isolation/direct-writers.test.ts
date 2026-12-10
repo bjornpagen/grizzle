@@ -306,8 +306,8 @@ export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNa
 			{
 				file: "packages/engine/src/program/isolation/borrows.ts",
 				original:
-					"\t\t\t\tconst roles = [...(direct.get(relation) ?? [])].toSorted(compareStrings)\n",
-				replacement: "\t\t\t\tconst roles = [...(direct.get(relation) ?? [])]\n",
+					"\t\t\tconst roles = [...(direct.get(relation) ?? [])].toSorted(compareStrings)\n",
+				replacement: "\t\t\tconst roles = [...(direct.get(relation) ?? [])]\n",
 				why: "Direct writers recorded in the order the login declares its roles, zed before admin, make the installation's writes, and the snapshot that records them, move with a reordering of the login that changes no write."
 			},
 			{

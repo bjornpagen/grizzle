@@ -71,7 +71,6 @@ import {
 } from "#test/pg/write/key-sets/key-sets.fixtures.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
-import { programWrites } from "#test/support/worlds.ts"
 
 /** The scales: the stored items' content beyond the call's, eight more items a scale. */
 const scales = [1, 16] as const
@@ -85,8 +84,8 @@ const runAt = (readers: Readers, scale: number) =>
 		Effect.gen(function* () {
 			const s = yield* Substrate
 			const fx = yield* installWrites(build("KeySets"), "keysets", {
-				programs: {},
-				writes: programWrites(build("KeySets"), { change: changeOf(build("KeySets"), readers) }),
+				programs: { change: changeOf(build("KeySets"), readers) },
+				writes: {},
 				logins: () => []
 			})
 			const S = build(fx.installed.declared)

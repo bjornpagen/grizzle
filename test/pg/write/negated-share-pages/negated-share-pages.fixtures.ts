@@ -16,7 +16,6 @@ import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
-import { programWrites } from "#test/support/worlds.ts"
 
 const application = { child: int8, at: int8, op: int4 } as const
 
@@ -134,11 +133,11 @@ export const plannedAt = (size: Size, placement: Placement) =>
 		Effect.gen(function* () {
 			const declared = build("NegatedSharePages")
 			const fx = yield* installWrites(declared.level, "negatedsharepages", {
-				programs: {},
-				writes: programWrites(declared.level, {
+				programs: {
 					seed: seedOf(declared, size),
 					write: writeOf(declared)
-				}),
+				},
+				writes: {},
 				logins: () => []
 			})
 			const built = build(fx.installed.declared)

@@ -35,6 +35,7 @@ import { type LawId, type LoginName, RoleName } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import type { ChangeSetDesc, EqualedDesc } from "#compiler/ir/desc.ts"
+import { type FamilyLink, insertedBy } from "#compiler/ir/family.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { type LawModel, triggerLawsOver } from "#compiler/laws/model/model.ts"
 import type { NamedLogin } from "#compiler/physical/ddl/names.ts"
@@ -61,7 +62,9 @@ import type { LockProof } from "#compiler/write/program/compile.ts"
  * that write (INSERT, UPDATE, DELETE) any role holds on it, as its grant plan holds them over its checked world
  * (physical/ddl/roles.ts grantedPrivileges), and how its calls write it (core/certificate.ts WrittenBy): `direct` where
  * a role none of whose programs is a ChangeSet holds such a privilege, naming each such role in code point order, else
- * every write of it the ChangeSets of the logins' workloads state (servedWrites). What the borrow rules read of the
+ * every write of it the ChangeSets of the logins' workloads state (ServedWrites). Every relation a served ChangeSet
+ * writes is recorded, a privilege held on it or none (a family write its upkeep makes), so each ChangeSet a runtime
+ * compile reads through the same ServedWrites (recordedChanges) finds every write of it held. What the borrow rules read of the
  * logins (installedBorrows), which the snapshot records (deploy/snapshot/types.ts SnapshotDerived `borrows`), so a
  * served compile from the snapshot alone, of one login, proves its members over every login's writes as generate did.
  * A role whose world does not check is the CompileError its check refuses with.
@@ -99,18 +102,20 @@ export const installationWrites = <S extends ParamSource>(
 			}
 		}
 	}
+	const recorded = new Set([
+		...[...writes].flatMap(([relation, held]) => (held.size > 0 ? [relation] : [])),
+		...served.relations()
+	])
 	return Result.ok(
-		[...writes]
-			.filter(([, held]) => held.size > 0)
-			.toSorted(([a], [b]) => compareStrings(a, b))
-			.map(([relation, held]): InstalledWrite => {
-				const roles = [...(direct.get(relation) ?? [])].toSorted(compareStrings)
-				return {
-					relation,
-					privileges: writePrivileges.filter((p) => held.has(p)),
-					by: isNonEmpty(roles) ? { kind: "direct", roles } : served.of(relation)
-				}
-			})
+		[...recorded].toSorted(compareStrings).map((relation): InstalledWrite => {
+			const held = writes.get(relation)
+			const roles = [...(direct.get(relation) ?? [])].toSorted(compareStrings)
+			return {
+				relation,
+				privileges: writePrivileges.filter((p) => held?.has(p) === true),
+				by: isNonEmpty(roles) ? { kind: "direct", roles } : served.of(relation)
+			}
+		})
 	)
 }
 
@@ -154,9 +159,10 @@ const roleTargets =
 
 /**
  * Every write the served ChangeSets state of each relation (core/certificate.ts WrittenBy `served`), gathered member by
- * member: each member's own writes, and the family writes each implies over the law model's families: an insert or a
- * put of an owner inserts (and a put updates and deletes) the rows of each family it owns, at any depth; a delete of an
- * owner deletes them; and any write of a member updates its owner's row at the member's group. A put of a relation
+ * member: each member's own writes, and the family writes each implies over the law model's families: an insert of an
+ * owner inserts the rows of each sequence its nesting reaches (ir/family.ts insertedBy), never a counted family's,
+ * whose count's upkeep writes the owner's own row; a put of an owner inserts, updates and deletes the rows of each
+ * family it owns, at any depth; a delete of an owner deletes them; and any write of a member updates its owner's row at the member's group. A put of a relation
  * inserts and updates it, and deletes rows of it only where its primary key holds a range (`rangeKeyed`): a put leaves
  * a row at each value of the key it writes, the row it finds there kept or its fields outside the key set, so at a key
  * of scalars it makes no row absent at any value of the key, and at a key holding a range it displaces every row of its
@@ -165,6 +171,7 @@ const roleTargets =
  * of by any other write, its own or one implied.
  */
 export class ServedWrites {
+	readonly #families: ReadonlyArray<FamilyLink>
 	readonly #owned = new Map<string, Array<string>>()
 	readonly #ownerOf = new Map<string, Array<string>>()
 	readonly #rangeKeyed: ReadonlySet<string>
@@ -172,13 +179,8 @@ export class ServedWrites {
 	readonly #updates = new Set<string>()
 	readonly #deletes = new Map<string, Array<ServedDeletion>>()
 
-	constructor(
-		families: ReadonlyArray<{
-			readonly member: { readonly name: string }
-			readonly owner: { readonly name: string }
-		}>,
-		ranged: ReadonlySet<string>
-	) {
+	constructor(families: ReadonlyArray<FamilyLink>, ranged: ReadonlySet<string>) {
+		this.#families = families
 		this.#rangeKeyed = ranged
 		for (const f of families) {
 			this.#owned.getOrInsertComputed(f.owner.name, () => []).push(f.member.name)
@@ -225,8 +227,7 @@ export class ServedWrites {
 			}
 			switch (m.op) {
 				case "insert":
-					inserts.add(relation)
-					for (const r of members) {
+					for (const r of insertedBy(this.#families, relation)) {
 						inserts.add(r)
 					}
 					break
