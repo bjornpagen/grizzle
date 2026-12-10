@@ -275,7 +275,7 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			file: "test/support/oracle/write/run.ts",
 			original: "(atCommit || sendsImmediate(pipeline[index], immediate))",
 			replacement: "atCommit",
-			why: "The single-flight property counts only a refusal of COMMIT itself as one at COMMIT, not one of the write's SET CONSTRAINTS ... IMMEDIATE before it (run.ts sendsImmediate): a deferred containment that statement refuses is diagnosed in a second flight ending ROLLBACK, which the property reads as the attempt's second flight, failing the kept insert of G0R1 {0} over no fact of G0R0."
+			why: "The two-flight property counts only a refusal of COMMIT itself as one at COMMIT, not one of the write's SET CONSTRAINTS ... IMMEDIATE before it (run.ts sendsImmediate): a deferred containment that statement refuses is diagnosed in a flight of its own ending ROLLBACK, which the property reads as a third flight of the attempt, failing the kept insert of G0R1 {0} over no fact of G0R0."
 		},
 		{
 			file: "test/support/laws/model.ts",

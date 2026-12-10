@@ -202,8 +202,8 @@ export const draftedAlone = (
  * 3. reads the group's committed state back as the owner, each value as its output-function text parsed to its host
  *    form (domain.ts), so the three sides compare by native equality.
  *
- * Every attempt of step 2 is also held to the single-flight property (batchProblems): the client never decides
- * between COMMIT and ROLLBACK from rows, and sends every statement and its COMMIT without waiting for any result. The
+ * Every attempt of step 2 is also held to the two-flight property (batchProblems): the client never decides
+ * between COMMIT and ROLLBACK from rows: it sends every statement without waiting for any result, then its end alone. The
  * session the attempt runs on logs each flight it sends and what the server answered; a refusal, an abort or a law's
  * violation must come from a statement or the COMMIT that PostgreSQL failed, nothing but ROLLBACK may follow a failed
  * flight, and an applied outcome is every statement succeeding, then a COMMIT that committed.
@@ -535,9 +535,9 @@ const loggedContext = (
 /** One application: its outcome, or its operational failure as a value, and its flights judged. */
 interface Applied {
 	readonly outcome: Result.Result<WriteOutcome, ApplyError>
-	/** The flights the attempt sent, which the single-flight property judged. */
+	/** The flights the attempt sent, which the two-flight property judged. */
 	readonly flights: number
-	/** What the single-flight property found wrong with them (batch.ts batchProblems), each a problem of the case. */
+	/** What the two-flight property found wrong with them (batch.ts batchProblems), each a problem of the case. */
 	readonly flightProblems: ReadonlyArray<string>
 }
 
@@ -570,7 +570,7 @@ export const applyWith = (
 		Effect.map((result): Applied => ({
 			outcome: Result.map(result, (outcome) => outcomeOf(t.ctx.artifacts.described, outcome)),
 			flights: log.length,
-			flightProblems: Arr.map(batchProblems(log, result), (p) => `the single-flight property: ${p}`)
+			flightProblems: Arr.map(batchProblems(log, result), (p) => `the two-flight property: ${p}`)
 		}))
 	)
 }

@@ -47,8 +47,11 @@ export type PgQueryConfig =
 /**
  * A query of pg's own class, submitted to a client, reporting what pg 8.23 query.js emits: each row as it arrives, its
  * cells in column order; then its end, with its command tag, at the ReadyForQuery after it; or its error in place of
- * its end. A query with a row listener and no callback keeps no row (handleRowDescription's _accumulateRows), so its
- * end's result holds none. The listener's type follows the event as pg's own declaration states it.
+ * its end, except an error pg raises building the query's Bind (query.js prepare: a parameter it cannot serialize),
+ * which it emits without sending the query, then writes a Close and a Sync in its place and emits an end, of no
+ * command, at that Sync's ReadyForQuery. A query with a row listener and no callback keeps no row
+ * (handleRowDescription's _accumulateRows), so its end's result holds none. The listener's type follows the event as
+ * pg's own declaration states it.
  */
 export interface PgQuery extends Submittable {
 	on<E extends "row" | "error" | "end">(
@@ -59,6 +62,8 @@ export interface PgQuery extends Submittable {
 				? (error: unknown) => void
 				: (result: PgCompletion) => void
 	): unknown
+	/** Drops every listener of `event`, so pg's later emission of it reaches none (EventEmitter removeAllListeners). */
+	removeAllListeners(event: "end"): unknown
 }
 
 /**

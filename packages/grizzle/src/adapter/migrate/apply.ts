@@ -182,7 +182,8 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  *
  * The command line reads each declared schema's snapshot.json and migration folders and calls applyMigrations with
  * the migration identity's connection: the CLI does the filesystem work, then calls adapter/migrate. Every step sends
- * its statements together, in one flight (session.ts). Before any statement of any folder runs:
+ * its statements together, in one flight (session.ts), a step that commits a transaction its COMMIT alone after them
+ * (wire/batch.ts runCommitting). Before any statement of any folder runs:
  *
  * 1. Input (input.ts), for every schema, before anything is read: each folder's name, meta.json and files read as
  *    drafted; no file controls the transaction itself.
@@ -207,12 +208,12 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  *
  * Then every planned file runs, folder by folder:
  *
- * - a transactional file: one flight, BEGIN ISOLATION LEVEL READ COMMITTED (migrate/session.ts fileTransaction), the
+ * - a transactional file: one transaction, BEGIN ISOLATION LEVEL READ COMMITTED (migrate/session.ts fileTransaction), the
  *   ledger's ACCESS EXCLUSIVE lock, each statement in order, each run of statements a person wrote that no bracket of
  *   the draft's own holds inside a data step's bracket (fileSteps), then the folder's row where the ledger does not
  *   hold it yet (FolderLedger), the folder's row as the file enters it (ledger/ledger.ts enterFile: the target and
  *   meta.json of the draft that runs it, a redraft's among them, and the files started with it) and the file's row,
- *   then COMMIT;
+ *   then, once every one answered, COMMIT alone;
  *   any failure rolls the whole file back, its rows with it;
  * - a no-transaction file (`-- grizzle: no-transaction` first): its folder's row, where the ledger does not hold it
  *   yet, and the folder's row as the file enters it, the file counted started, under the ledger's lock, in a

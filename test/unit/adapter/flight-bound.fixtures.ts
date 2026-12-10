@@ -111,10 +111,11 @@ const messageName = (type: string, body: Buffer): string => {
 }
 
 /**
- * When the server resets the connection from its end: never, or once it has read a COMMIT whole, which it then runs and
- * never answers.
+ * When the server breaks the connection: never; once it has read a COMMIT whole, which it then runs and never answers,
+ * from its end; or, from the client's, as it answers a BEGIN, by shutting the write side of every socket the transport
+ * opened (shutClients), the flight that carried the BEGIN written whole already.
  */
-type ResetAt = "never" | "commit"
+type ResetAt = "never" | "commit" | "opened"
 
 /** Every transaction control a session sends, each a simple Query message (wire/session.ts TxControl). */
 const controls: ReadonlyArray<TxControl> = [
@@ -177,7 +178,11 @@ class WireServer {
 	/** A server listening on the loopback, closed with the scope, its every connection destroyed. */
 	static readonly opened: Effect.Effect<WireServer, never, Scope.Scope> = Effect.acquireRelease(
 		Effect.callback<WireServer>((resume) => {
-			const tcp = createServer()
+			/**
+			 * Half-open: a client that shuts its write side (shutClients) still reads every answer, and no end of the
+			 * server's follows them, so the client's next write fails on its own stream, never on the server's end.
+			 */
+			const tcp = createServer({ allowHalfOpen: true })
 			tcp.listen(0, "127.0.0.1", () => {
 				const address = tcp.address()
 				assert.ok(address !== null && typeof address === "object", "a TCP server listens at a port")
@@ -250,6 +255,9 @@ class WireServer {
 				const control = controlOf(body.toString("utf8", 0, body.length - 1))
 				const tag = control.kind === "begin" ? "BEGIN" : control.end
 				this.open = tag === "BEGIN"
+				if (this.open && this.resetAt === "opened") {
+					this.shutClients()
+				}
 				if (tag === "COMMIT") {
 					this.committed += 1
 					if (this.resetAt === "commit") {
@@ -343,12 +351,13 @@ export const newConnectionBytesOf = (
 }
 
 /**
- * The flight of a call the bound is drawn by, from `wire`, the server's record of the whole call: every runner's one
- * flight, or for statements alone in front of a transaction (runAlongside) its first, every message but the second's,
- * the transaction's end alone, one simple Query, which the first, the longer, never outweighs.
+ * The flight of a call the bound is drawn by, from `wire`, the server's record of the whole call: statements apart's
+ * one flight, or a transaction's first, every message but the second's, the transaction's end alone, one simple Query,
+ * which the first, the longer, never outweighs: statements alone in front of a transaction (runAlongside) and a write
+ * (runCommitting) send their end in a flight of its own.
  */
 export const boundFlightOf = (c: FlightCase, wire: ReadonlyArray<Read>): ReadonlyArray<Read> =>
-	c.runner === "alongside" ? wire.slice(0, -1) : wire
+	c.runner === "apart" ? wire : wire.slice(0, -1)
 
 /** The case's statement text, padded with a trailing comment of `pad`. */
 const textOf = (pad: string): string => `SELECT $1::text AS s -- ${pad}`
@@ -558,14 +567,20 @@ type ResetCase = {
 
 /**
  * How the call's connection breaks: the client's write side shut, so its write fails before any byte of it leaves; the
- * server's reset right before the call, which reaches the client before its write or after it; or the server's reset
- * once it read the call's COMMIT whole and ran it, which it never answers.
+ * server's reset right before the call, which reaches the client before its write or after it; the client's write side
+ * shut once its transaction's first flight was written whole, so the write of its end alone fails before any byte of
+ * it leaves; or the server's reset once it read the call's COMMIT whole and ran it, which it never answers.
  */
-type Reset = "write side shut" | "reset before the flight" | "reset after COMMIT ran"
+type Reset =
+	| "write side shut"
+	| "reset before the flight"
+	| "write side shut before the end"
+	| "reset after COMMIT ran"
 
 const resets: Arr.NonEmptyReadonlyArray<Reset> = [
 	"write side shut",
 	"reset before the flight",
+	"write side shut before the end",
 	"reset after COMMIT ran"
 ]
 
@@ -579,11 +594,11 @@ export type Outcome = "answered" | "ConnectionLost" | "CommitLost"
 
 /**
  * The outcomes each break may leave each call, the oracle's: a write that failed before any byte of it left is a lost
- * connection, since nothing ran; a reset before the flight is that, or, when the write went out before the reset reached
- * the client, a commit of unknown fate wherever the call carries COMMIT, though the server read nothing; and a COMMIT
- * that ran unanswered is a commit of unknown fate, but for statements apart, which meet none and are answered whole,
- * and statements apart in front of a read-only transaction, which fail as a lost connection when the reset reached the
- * client before their answers did.
+ * connection, since nothing ran; so is a reset before the flight, and a write side shut before the end alone, whose
+ * write never left the process, since a write's COMMIT is written only once every
+ * answer of its first flight came, and a read-only transaction's COMMIT commits no write; and a write's COMMIT that ran
+ * unanswered is a commit of unknown fate, but for statements apart, which meet none and are answered whole, and
+ * statements apart in front of a read-only transaction, whose COMMIT commits no write, so its loss is a lost connection.
  */
 export const outcomes: {
 	readonly [B in Reset]: { readonly [R in Runner]: ReadonlyArray<Outcome> }
@@ -597,12 +612,18 @@ export const outcomes: {
 	"reset before the flight": {
 		apart: ["ConnectionLost"],
 		alongside: ["ConnectionLost"],
-		transaction: ["ConnectionLost", "CommitLost"],
-		framed: ["ConnectionLost", "CommitLost"]
+		transaction: ["ConnectionLost"],
+		framed: ["ConnectionLost"]
+	},
+	"write side shut before the end": {
+		apart: ["answered"],
+		alongside: ["ConnectionLost"],
+		transaction: ["ConnectionLost"],
+		framed: ["ConnectionLost"]
 	},
 	"reset after COMMIT ran": {
 		apart: ["answered"],
-		alongside: ["ConnectionLost", "CommitLost"],
+		alongside: ["ConnectionLost"],
 		transaction: ["CommitLost"],
 		framed: ["CommitLost"]
 	}

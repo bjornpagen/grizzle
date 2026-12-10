@@ -903,7 +903,7 @@ one stratum both adds and deletes stays): write the table in one action of one s
   its role's world, fails with its `CallError`, `refused` or `outsideWorld`
   ([Errors and outcomes](errors-and-concurrency.md#errors-and-outcomes)). Its `watch` is that outcome, then the end.
 
-Two writes over the blog, each one transaction and one round trip:
+Two writes over the blog, each one transaction, its statements one round trip and its COMMIT a second:
 
 ```ts
 /** Publish a draft: the new row is read from the old one, in the same transaction. */

@@ -262,8 +262,8 @@ type Flight = ReadonlyArray<PreparedStatement>
  * statement whose step writes Wide, sent under its own text, its admission's placeholders those its served form marks
  * (lower/conservative/types.ts AdmissionParamSlot).
  *
- * Inside Code, the write inserts every fact once and every code once, and the call sends one flight, which sends Wide's
- * insert once, over every fact, binding the whole parameter at its admission's placeholders. Outside it, the call is
+ * Inside Code, the write inserts every fact once and every code once, and the call sends its statements in one flight,
+ * its end alone after them (adapter/wire/batch.ts runCommitting), which sends Wide's insert once, over every fact, binding the whole parameter at its admission's placeholders. Outside it, the call is
  * refused at bind as ParamRejected at `named`'s field, nothing written, and its one execution, sent again alone in a
  * transaction of the write's frame that ends ROLLBACK, is refused by PostgreSQL, the loaded write's own classifier
  * reading the refusal as the parameter's: the Bind admits the whole parameter, before anything of it runs.
@@ -324,10 +324,10 @@ export const runAdmitted = (
 				params: { named: Arr.map(c.named, (code) => ({ code })) },
 				facts: { insert: { Wide: facts } }
 			}).pipe(writeAnswerOf, Effect.result)
-			assert.equal(
-				flights.length,
-				1,
-				`${Formatter.format(c)}: the call sends one flight, ${flights.length} sent`
+			assert.deepEqual(
+				Arr.map(flights, (flight) => flight.length > 0),
+				[true, false],
+				`${Formatter.format(c)}: the call sends its statements in one flight, then its end alone, ${flights.length} sent`
 			)
 			const executions = Arr.flatMap(flights, executionsIn)
 			assert.equal(

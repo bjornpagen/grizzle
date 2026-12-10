@@ -93,11 +93,11 @@ export const situations: Arr.NonEmptyReadonlyArray<ScriptedFeature> = [
 ]
 
 /**
- * Planted: a write's flight whose COMMIT is refused, and one interrupted while it awaits a COMMIT that commits. Each is
- * a write's flight, its prologue, BEGIN and COMMIT answered.
+ * Planted: a write whose COMMIT is refused, one interrupted while its COMMIT, written alone, runs and commits, and a
+ * read interrupted while it awaits its COMMIT. Each is a framed call, its prologue, BEGIN and end answered.
  */
-const writeFlight = (statements: ReadonlyArray<Planned>): FlightCase => ({
-	call: { kind: "framed", frame: "write", prologue: { kind: "answered" }, statements },
+const framedFlight = (frame: FrameName, statements: ReadonlyArray<Planned>): FlightCase => ({
+	call: { kind: "framed", frame, prologue: { kind: "answered" }, statements },
 	begin: "answered",
 	end: "answered"
 })
@@ -118,17 +118,22 @@ const flightCases: ReadonlyArray<{
 	readonly reaches: ReadonlyArray<ScriptedFeature>
 }> = [
 	{
-		why: "a write's flight whose statement dooms its COMMIT",
-		value: writeFlight([
+		why: "a write whose statement dooms its COMMIT",
+		value: framedFlight("write", [
 			{ kind: "rows", label: "s0" },
 			{ kind: "doomed", label: "s1" }
 		]),
-		reaches: ["ending CommitRefused", "interrupted awaiting COMMIT"]
+		reaches: ["ending CommitRefused"]
 	},
 	{
-		why: "a write's flight interrupted while it awaits a COMMIT that commits",
-		value: writeFlight([{ kind: "rows", label: "s0" }]),
-		reaches: ["interrupted awaiting COMMIT", "committed after an interruption"]
+		why: "a write interrupted while its COMMIT, written alone once its statements answered, runs and commits",
+		value: framedFlight("write", [{ kind: "rows", label: "s0" }]),
+		reaches: ["interrupted in flight", "committed after an interruption"]
+	},
+	{
+		why: "a read interrupted while it awaits its COMMIT, which rides its statement's flight",
+		value: framedFlight("read", [{ kind: "rows", label: "s0" }]),
+		reaches: ["interrupted awaiting COMMIT"]
 	},
 	{
 		why: "an alongside call whose end waits in its second flight for a first flight the gate holds: interrupted in its first, the client has sent fewer queries than the call's layout",

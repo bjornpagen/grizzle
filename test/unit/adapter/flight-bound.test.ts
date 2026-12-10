@@ -18,8 +18,10 @@
  * message, COMMIT where it ends a transaction, to the server: the call is ConnectionLost, never CommitLost. Each case
  * breaks the call's connection one way: the client's write side shut, so its write fails at once; the server's reset
  * right before the call, which may reach the client before its write or after; or the server's reset once it read the
- * call's COMMIT whole and ran it, so the call, whose COMMIT is never answered, is CommitLost. The fate is unknown only
- * where COMMIT could have run, as far as the client can tell.
+ * call's COMMIT whole and ran it, so the call, whose COMMIT is never answered, is CommitLost; or the client's write
+ * side shut once its first flight was written, so the write of a write's COMMIT alone (wire/batch.ts runCommitting)
+ * fails before it leaves, ConnectionLost. The fate is unknown only where COMMIT could have run, as far as the client
+ * can tell.
  *
  * Every server is a TCP server on the loopback behind the SSLRequest and verify-full TLS every connection makes, whose
  * certificate authority is the test's own (test/support/memory-tls.ts tlsMaterial), and answers every query as
@@ -174,6 +176,9 @@ export const aFlightWhoseConnectionIsResetIsALostConnectionWhenItsWriteFailedBef
 									case "reset before the flight":
 										subject.server.resetNow()
 										break
+									case "write side shut before the end":
+										subject.server.resetAt = "opened"
+										break
 									case "reset after COMMIT ran":
 										subject.server.resetAt = "commit"
 										break
@@ -204,6 +209,9 @@ export const aFlightWhoseConnectionIsResetIsALostConnectionWhenItsWriteFailedBef
 							case "reset before the flight":
 								assert.deepEqual(read, [], "the server read nothing of the call")
 								assert.equal(ran, 0, "nothing of the call ran")
+								return
+							case "write side shut before the end":
+								assert.equal(ran, 0, "the server read no COMMIT")
 								return
 							case "reset after COMMIT ran":
 								assert.equal(

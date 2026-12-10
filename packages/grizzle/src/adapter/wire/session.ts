@@ -1180,9 +1180,16 @@ const submitConfig = (
 				: { _tag: "unreadable", command: result.command }
 		)
 	})
-	pg.on("error", (error) => {
+	/**
+	 * An error, the query's one answer: an end pg emits after it, at the ReadyForQuery of the Sync it writes in place of
+	 * a query it never sent (types/driver.ts PgQuery), is heard by no one, so a query pg skipped never answers as one
+	 * that ran, and a flight counts one answer per query.
+	 */
+	const failed = (error: unknown): void => {
+		pg.removeAllListeners("end")
 		answer(errorAnswer(spec.driver, error))
-	})
+	}
+	pg.on("error", failed)
 	client.query(pg)
 }
 

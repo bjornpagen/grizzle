@@ -1181,7 +1181,7 @@ order, past its stored members. Whether a group holds a stored member is a fact 
 decides it as it runs: an exact repeat of a stored owner beside an append to its group is drawn in SQL past the stored
 members, as any append to a stored group is. Under a closed owner, whose family is fixed when the owner is inserted,
 a new member of a group that holds stored members is refused on that family's rule in its own statement, witnessed by
-the member's key, in the call's one round trip; a new member of a stored closed owner's group of no member meets the
+the member's key, in the round trip of the call's statements; a new member of a stored closed owner's group of no member meets the
 owner's count, which no write changes, and is refused by the family's count when the write commits.
 A fresh group's members are walked in their key's order, each key field by the host's order of its values, which is
 PostgreSQL's `ORDER BY` of them (test/pg/values/order.test.ts holds the two equal for every type), so a member's hidden

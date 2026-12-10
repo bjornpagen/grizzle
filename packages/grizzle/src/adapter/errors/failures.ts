@@ -816,9 +816,11 @@ export class ReplicationEnded extends Data.TaggedError("ReplicationEnded") {
 
 /**
  * The transport failed (socket error or close), or the server ended the session with a FATAL or PANIC ErrorResponse
- * (pg_terminate_backend's 57P01, a shutdown), after which it closes the connection, before any COMMIT was sent.
+ * (pg_terminate_backend's 57P01, a shutdown), after which it closes the connection, before any COMMIT of a write was
+ * written: a write's COMMIT is written alone, only once every other answer of its transaction came (wire/batch.ts
+ * runCommitting), so a loss before that write, while its statements run or after they answered, is a known rollback.
  * The session is unusable and never reused: retired, or ended with its connection; whether a statement in flight ran is
- * unknown, and nothing committed. A loss after COMMIT was sent is CommitLost, never this.
+ * unknown, and nothing committed. A loss after COMMIT was written is CommitLost, never this.
  *
  * `ended` is how it ended: by the server, with its FATAL or PANIC report, or by the transport, with no report.
  */
@@ -860,10 +862,11 @@ export class RollbackRefused extends Data.TaggedError("RollbackRefused")<{
 }
 
 /**
- * The connection was gone once COMMIT was sent, before any answer decided the transaction: the transport failed, a
- * FATAL ended the session, or a router in front of the server reported the link behind it lost (class 08, PlanetScale's
- * 08006), wherever in the flight that answer landed, since a router answers for queries the server may have run. The
- * transaction may have committed, so it is never retried as unavailable.
+ * The connection was gone once a write's COMMIT was written whole, before its answer decided the transaction: the
+ * transport failed, a FATAL ended the session, or a router in front of the server reported the link behind it lost
+ * (class 08, PlanetScale's 08006). The transaction may have committed, so it is never retried as unavailable. COMMIT is
+ * written alone, once every other answer of its transaction came and none refused (wire/batch.ts runCommitting), so
+ * this is the one failure whose commit is unknown, and only a loss of COMMIT's own flight is it.
  */
 export class CommitLost extends Data.TaggedError("CommitLost") {
 	override get message(): string {

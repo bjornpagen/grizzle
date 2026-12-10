@@ -386,10 +386,11 @@ fails with its `CallError`, by its `_tag`:
   files generate wrote for it; `wireOther`, the call's wire header names another form of its member than the one
   served, so build the client against the served document again.
 - **`commitUnknown`**: COMMIT was sent whole and no answer came that says what the server did, so the change may have
-  committed. That includes a connection that ended after COMMIT left, at any answer of the write: the transport failed,
-  a FATAL report, or a class 08 report such as PlanetScale's proxy's 08006 "no primary available", which a router
-  sends for queries the server may already have run. Read back before running it again. A write the socket failed before COMMIT's last byte left the process is `transport` instead: COMMIT
-  never reached the server.
+  committed. A write's COMMIT is written alone, once every answer of its statements came and none refused, so this is
+  a connection that ended after that write: the transport failed, a FATAL report, or a class 08 report such as
+  PlanetScale's proxy's 08006 "no primary available", which a router sends for queries the server may already have
+  run. Read back before running it again. A write whose connection ended before its COMMIT was written, or whose socket
+  failed before COMMIT's last byte left the process, is `transport` instead: COMMIT never reached the server.
 - **`credentialRefused`**: no session could be had, and the same call meets the same refusal until the connection's
   configuration changes, so it is never to retry. Its `reason` is `{ _tag }`, one of:
   - `providerRefused`: your `password` or `bearer` Effect refused the role a credential (`CredentialRefused`), so none
@@ -589,8 +590,10 @@ column of the page's order, each its column's.
   login's workload can send and proves each site it reads, writes or checks by the borrow rules; a ChangeSet with a
   site no borrow proves is refused, `BorrowRefused`, naming each fault and its fix ([READ COMMITTED
   writes](#read-committed-writes)).
-- **One call, one transaction, one flight.** A call sends BEGIN, its statements and COMMIT in one pipelined flight, each
-  statement once, over every fact of the call; a write that continues stored values (a family edit of a group already
+- **One call, one transaction.** A call sends BEGIN and its statements in one pipelined flight, each statement once,
+  over every fact of the call; a read's end rides that flight, and a write's COMMIT is written alone once every answer
+  of it came and none refused, one round trip more, so a write is never committed past a statement that did not
+  answer, and a connection lost or an interruption before COMMIT is written commits nothing; a write that continues stored values (a family edit of a group already
   stored, or a refill of a value a change leaves stale) reads them inside its own statements. There are no interactive transactions: a read that decides a write is a query inside the ChangeSet, and reads that
   must agree are one query with nested results.
 - **No retries.** A refusal from outside the call's inputs is a `transient` `CallError` (a migration's is `stale`)
@@ -607,11 +610,11 @@ column of the page's order, each its column's.
   statement of the call while it has not ended, the call sends another; a statement a CancelRequest missed runs to its
   own end, whose answer sends the next. The interruption ends only once the server has stopped the statement: its
   locks and snapshot are released, a write's COMMIT has run or never will, and a read after the interruption sees the
-  outcome. The session is never used again. A CancelRequest that cannot reach the server (refused, reset or timed out,
+  outcome. The session is never used again, and a write interrupted before its COMMIT was written is rolled back. A CancelRequest that cannot reach the server (refused, reset or timed out,
   as the operating system reports it) counts it unreachable: the call destroys the connection and ends, and what the
   server then runs of the statement is unknown. A server that goes silent without the operating system noticing is
-  found only by your transport's TCP keepalive (`open`). Treat an interrupted write like `commitUnknown`: if its
-  statements had all finished, it may have committed.
+  found only by your transport's TCP keepalive (`open`). Treat an interrupted write like `commitUnknown`: one
+  interrupted while its COMMIT was in flight may have committed.
 
 ### READ COMMITTED writes
 

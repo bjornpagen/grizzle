@@ -649,10 +649,10 @@ const constraintOf = (name: string | undefined): ReportedConstraint =>
 
 /**
  * A session whose flights note their first refused query into `log`, by the program statement it was, and, with a
- * probe, run it in front of the COMMIT of the attempt's own transaction, a flight that carries a statement of the
- * program: the flight is sent without its COMMIT, the probe runs, and COMMIT follows in a flight of its own whose answer
- * is the held-back query's. The session's stand-up of the write (adapter/apply/stand-up.ts), a transaction of its own
- * that carries none of the program's statements, runs as it is.
+ * probe, run it in front of the COMMIT of the attempt's own transaction, which follows alone the flight that carries
+ * the program's statements, once every one answered and none refused (adapter/wire/batch.ts runCommitting): the probe
+ * runs, then COMMIT, or ROLLBACK where the probe was refused, its answer COMMIT's. The session's stand-up of the write
+ * (adapter/apply/stand-up.ts), a transaction of its own that carries none of the program's statements, runs as it is.
  */
 const observedSession = <S extends Session>(
 	session: S,
@@ -683,16 +683,21 @@ const observedSession = <S extends Session>(
 					}
 		)
 	}
+	/** Whether the flight before carried a statement of the program: the attempt's statements, whose COMMIT follows alone. */
+	let programSent = false
 	const send: Session["send"] = (pipeline, onAnswer, onEnd, onCut) => {
-		const commitAt = pipeline.length - 1
-		const last = pipeline[commitAt]
-		if (
-			beforeCommit.kind === "none" ||
-			last?._tag !== "control" ||
-			last.control.kind !== "end" ||
-			last.control.end !== "COMMIT" ||
-			!Arr.some(pipeline, (query) => query._tag !== "control" && attribute(query).kind === "label")
-		) {
+		const [commit] = pipeline
+		const commitsAlone =
+			pipeline.length === 1 &&
+			commit?._tag === "control" &&
+			commit.control.kind === "end" &&
+			commit.control.end === "COMMIT"
+		const probing = programSent && commitsAlone
+		programSent = Arr.some(
+			pipeline,
+			(query) => query._tag !== "control" && attribute(query).kind === "label"
+		)
+		if (beforeCommit.kind === "none" || !probing) {
 			return session.send(
 				pipeline,
 				(index, answer) => {
@@ -703,48 +708,30 @@ const observedSession = <S extends Session>(
 				onCut
 			)
 		}
-		const probe = beforeCommit.run
-		let clean = true
-		session.send(
-			pipeline.slice(0, commitAt),
-			(index, answer) => {
-				if (answer._tag !== "result") {
-					clean = false
+		const ending = (end: "COMMIT" | "ROLLBACK", failure: ServerError | undefined) =>
+			session.send(
+				[{ _tag: "control", control: { kind: "end", end } }],
+				(...[, answer]) => {
+					const reported: Answer =
+						failure === undefined ? answer : { _tag: "refused", error: failure }
+					note(commit, reported)
+					onAnswer(0, reported)
+				},
+				onEnd,
+				onCut
+			)
+		beforeCommit.run(probeSession(session)).pipe(
+			Effect.match({
+				onSuccess: () => ending("COMMIT", undefined),
+				onFailure: (failure) => {
+					if (failure._tag === "ServerError") {
+						return ending("ROLLBACK", failure)
+					}
+					onAnswer(0, { _tag: "failed" })
+					onEnd()
 				}
-				note(pipeline[index], answer)
-				onAnswer(index, answer)
-			},
-			() => {
-				const ending = (end: "COMMIT" | "ROLLBACK", failure: ServerError | undefined) =>
-					session.send(
-						[{ _tag: "control", control: { kind: "end", end } }],
-						(...[, answer]) => {
-							const reported: Answer =
-								failure === undefined ? answer : { _tag: "refused", error: failure }
-							note(last, reported)
-							onAnswer(commitAt, reported)
-						},
-						onEnd,
-						onCut
-					)
-				if (!clean) {
-					return ending("COMMIT", undefined)
-				}
-				probe(probeSession(session)).pipe(
-					Effect.match({
-						onSuccess: () => ending("COMMIT", undefined),
-						onFailure: (failure) => {
-							if (failure._tag === "ServerError") {
-								return ending("ROLLBACK", failure)
-							}
-							onAnswer(commitAt, { _tag: "failed" })
-							onEnd()
-						}
-					}),
-					Effect.runFork
-				)
-			},
-			onCut
+			}),
+			Effect.runFork
 		)
 	}
 	return { ...session, send }
@@ -1002,72 +989,78 @@ const observedArtifact = (
 	)
 
 /**
- * A session whose closing flight of the attempt, the one that carries a query whose text is one of `texts` and ends its
- * transaction by COMMIT, sends each such query under EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SETTINGS, FORMAT JSON) with
- * its own parameters, noting each plan into `plans`, and ends by ROLLBACK: the statements run where they would, over the
- * state the attempt finds, and leave nothing. Every other flight is sent as it is, the session's stand-up of the write
- * among them (adapter/apply/stand-up.ts), which commits its session objects.
+ * A session whose flight of the attempt that carries a query whose text is one of `texts` sends each such query under
+ * EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SETTINGS, FORMAT JSON) with its own parameters, noting each plan into `plans`,
+ * and whose transaction then ends by ROLLBACK where the write would COMMIT, its COMMIT alone in the flight after its
+ * statements' (adapter/wire/batch.ts runCommitting): the statements run where they would, over the state the attempt
+ * finds, and leave nothing. Every other flight is sent as it is, the session's stand-up of the write among them
+ * (adapter/apply/stand-up.ts), which commits its session objects.
  */
 const explainingSession = <S extends Session>(
 	session: S,
 	texts: ReadonlySet<string>,
 	plans: Array<string>
-): S => ({
-	...session,
-	send: (pipeline, onAnswer, onEnd, onCut) => {
-		const last = pipeline[pipeline.length - 1]
-		const closing =
-			last?._tag === "control" &&
-			last.control.kind === "end" &&
-			last.control.end === "COMMIT" &&
-			Arr.some(
+): S => {
+	/** The attempt's statements were explained, so the COMMIT that follows them alone ends it by ROLLBACK. */
+	let explainedBefore = false
+	return {
+		...session,
+		send: (pipeline, onAnswer, onEnd, onCut) => {
+			const explains = Arr.some(
 				pipeline,
 				(query) =>
 					query._tag !== "control" &&
 					texts.has(query._tag === "prepared" ? query.text.sql : query.sql)
 			)
-		if (!closing) {
-			return session.send(pipeline, onAnswer, onEnd, onCut)
-		}
-		const explained = Arr.map(pipeline, (query): WireQuery => {
-			if (query._tag === "control") {
-				return query.control.kind === "end"
-					? { _tag: "control", control: { kind: "end", end: "ROLLBACK" } }
-					: query
+			const rollsBack = explains || explainedBefore
+			explainedBefore = explains
+			if (!rollsBack) {
+				return session.send(pipeline, onAnswer, onEnd, onCut)
 			}
-			const sql = query._tag === "prepared" ? query.text.sql : query.sql
-			return texts.has(sql)
-				? oneShotStatement(
-						testSql(
-							explainStatementWith(sql, { serialize: { kind: "off" }, wal: false, verbose: false })
-						),
-						query.params
-					)
-				: query
-		})
-		return session.send(
-			explained,
-			(index, answer) => {
-				const query = pipeline[index]
-				if (
-					answer._tag === "result" &&
-					query !== undefined &&
-					query._tag !== "control" &&
-					texts.has(query._tag === "prepared" ? query.text.sql : query.sql)
-				) {
-					for (const row of answer.outcome.rows) {
-						for (const cell of row) {
-							plans.push(cell)
+			const explained = Arr.map(pipeline, (query): WireQuery => {
+				if (query._tag === "control") {
+					return query.control.kind === "end"
+						? { _tag: "control", control: { kind: "end", end: "ROLLBACK" } }
+						: query
+				}
+				const sql = query._tag === "prepared" ? query.text.sql : query.sql
+				return texts.has(sql)
+					? oneShotStatement(
+							testSql(
+								explainStatementWith(sql, {
+									serialize: { kind: "off" },
+									wal: false,
+									verbose: false
+								})
+							),
+							query.params
+						)
+					: query
+			})
+			return session.send(
+				explained,
+				(index, answer) => {
+					const query = pipeline[index]
+					if (
+						answer._tag === "result" &&
+						query !== undefined &&
+						query._tag !== "control" &&
+						texts.has(query._tag === "prepared" ? query.text.sql : query.sql)
+					) {
+						for (const row of answer.outcome.rows) {
+							for (const cell of row) {
+								plans.push(cell)
+							}
 						}
 					}
-				}
-				onAnswer(index, answer)
-			},
-			onEnd,
-			onCut
-		)
+					onAnswer(index, answer)
+				},
+				onEnd,
+				onCut
+			)
+		}
 	}
-})
+}
 
 /**
  * Whether EXPLAIN plans a statement of `label`: every statement but a carrier's fill, which runs as it is, so the

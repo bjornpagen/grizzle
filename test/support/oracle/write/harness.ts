@@ -1217,7 +1217,7 @@ interface Ran {
  *
  * Every statement of each artifact, in the order it runs, passes the kernel's structural audit.
  *
- * The single-flight property judged a logged flight: a logger that recorded nothing would leave it
+ * The two-flight property judged a logged flight: a logger that recorded nothing would leave it
  * vacuous.
  */
 /**

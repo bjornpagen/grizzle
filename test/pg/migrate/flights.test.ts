@@ -1,13 +1,14 @@
 /**
- * Every step of `grizzle migrate` is one flight, counted on the protocol through the tap (test/support/wire-tap.ts).
+ * Every step of `grizzle migrate` is one flight, or two for a transaction that commits, its statements' and its COMMIT
+ * alone (adapter/wire/batch.ts runCommitting), counted on the protocol through the tap (test/support/wire-tap.ts).
  *
  * A step is a list of statements sent together: an apply sends the survey step (the session's role, each schema's
  * owner, apply lock and whether its ledger exists, read off the catalog), the rows of each ledger that exists in a
  * step of their own, one flight per transactional file, one per statement of a no-transaction file and one for its
  * ledger rows, and before them one for its entry, which records the folder stopped within the file under the stale-Db
  * fence before its statements, one per folder recorded
- * alone, then one drift check per schema, the record of its proofs where the folders changed what they prove, and the
- * release of its apply lock. The drift check alone is three flights: whether the ledger and the proofs exist, read off
+ * alone, then one drift check per schema, the record of its proofs where the folders changed what they prove, the
+ * statement that states its tables and indexes counted empty of unknown size, and the release of its apply lock. The drift check alone is three flights: whether the ledger and the proofs exist, read off
  * the catalog, then one REPEATABLE READ transaction over two, the rows of the ledger and the proofs that exist apart in
  * front of its reads of the installed catalog, then the replay of what no proof proves into a scratch schema, its
  * reads, and the ROLLBACK. No statement names a table the catalog does not hold, so the server refuses none, and a

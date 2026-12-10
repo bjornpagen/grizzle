@@ -143,9 +143,9 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights = prop
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: '\t\t\tcase "UnreadableAnswer":',
-				replacement: '\t\t\tcase "BatchRefused":\n\t\t\tcase "UnreadableAnswer":',
-				why: "A statement's refusal in an alongside call's first flight is read through its second flight, whose lost connection then decides: the kept call fails as ConnectionLost, as 071f77302's did; the drawn flights' property fails."
+				original: '\tfailure._tag === "UnreadableAnswer"\n',
+				replacement: '\tfailure._tag === "UnreadableAnswer" || failure._tag === "BatchRefused"\n',
+				why: "A statement's refusal in a call's first flight is read through its second flight, whose lost connection then decides: the kept call fails as ConnectionLost, as 071f77302's did; the drawn flights' property fails."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
@@ -156,16 +156,16 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights = prop
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
-				original: "\t\t\treturn new RollbackRefused({ failure: answer.error })",
-				replacement: "\t\t\treturn new DriverFailure()",
+				original: "\t\t\t\t: new RollbackRefused({ failure: answer.error })",
+				replacement: "\t\t\t\t: new DriverFailure()",
 				why: "A refused ROLLBACK is housed as the driver's failure, the server's report dropped: the model's RollbackRefused is answered DriverFailure; the drawn flights' property fails."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/batch.ts",
 				original:
-					'\t\t\tonSession(session, () => sendPlan(session, [], principal, [], transaction, "closing"))',
-				replacement: '\t\t\tsendPlan(session, [], principal, [], transaction, "closing")',
-				why: "An alongside call's end alone is written over the session its first flight ended: the kept call sends its end over the ended session; the drawn flights' property fails on the flights' texts."
+					'\t\t\tonSession(session, () =>\n\t\t\t\tsendPlan(session, [], asLogin, [], rollbackOf(transaction), "closing")\n\t\t\t)',
+				replacement: '\t\t\tsendPlan(session, [], asLogin, [], rollbackOf(transaction), "closing")',
+				why: "A call's ROLLBACK alone is written over the session its first flight ended: the call sends its end over the ended session; the drawn flights' property fails on the flights' texts."
 			}
 		]
 	}
@@ -204,8 +204,8 @@ export const joinedFlightsSendEveryPartsStatementsInPartOrderAndHandEachPartExac
 				assert.deepEqual(values, expected)
 				assert.equal(
 					session.flights().length,
-					1,
-					"one flight, its frame sent with no statement too"
+					2,
+					"two flights, its frame sent with no statement too: the statements, then the write's COMMIT alone"
 				)
 			}),
 		oracle: {

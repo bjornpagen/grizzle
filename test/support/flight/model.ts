@@ -249,6 +249,16 @@ const frames: { readonly [F in FrameName]: Frame } = {
 /** Whether a frame's transaction can write: its access as the frame begins it, a read's read only. */
 export const frameWrites = (name: FrameName): boolean => frames[name].access === "readWrite"
 
+/** Whether a frame's end may commit a write (wire/batch.ts Committing): a write's COMMIT. */
+const frameCommits = (name: FrameName): boolean =>
+	frameWrites(name) && frames[name].end === "COMMIT"
+
+/**
+ * Whether a call's transaction is sent over two flights (wire/batch.ts runOpened): statements alone in front of it
+ * (runAlongside), or a write's, whose COMMIT is written alone once the first flight drained (runCommitting).
+ */
+const twoFlights = (call: Call): boolean => call.kind === "alongside" || frameCommits(call.frame)
+
 /**
  * How a step of the prologue fails: refused for a reason of no fence's, the fence's refusal (the lock's 55P03 or the
  * guard's 55Z02, a migration running; the guard's 55Z01, another snapshot), FATAL, or the connection lost.
@@ -426,8 +436,8 @@ export type Framed =
 	| { readonly kind: "statement"; readonly label: string }
 	| { readonly kind: "prologue"; readonly params: ReadonlyArray<string> }
 
-/** One query of a flight in `frame` as framingOf states it. */
-const framedSlot = (frame: Transaction, slot: Slot): Framed => {
+/** One query of a flight in `frame` ending with `end`, as framingOf states it. */
+const framedSlot = (frame: Transaction, end: Transaction["end"], slot: Slot): Framed => {
 	switch (slot.role) {
 		case "begin":
 			return { kind: "text", text: beginText(frame) }
@@ -441,7 +451,7 @@ const framedSlot = (frame: Transaction, slot: Slot): Framed => {
 				)
 			}
 		case "end":
-			return { kind: "text", text: frame.end }
+			return { kind: "text", text: end }
 		case "alone":
 		case "statement":
 			return { kind: "statement", label: slot.planned.label }
@@ -449,14 +459,19 @@ const framedSlot = (frame: Transaction, slot: Slot): Framed => {
 }
 
 /**
- * Each flight of a call as framingOf states it, by whether it sends its transaction's end (sendsEnd): a framed call's
- * one flight; statements alone in front of a transaction (runAlongside) send theirs and the transaction's BEGIN and
- * statements in a first flight, and its end in a second where it sends it.
+ * Each flight of a call as framingOf states it, by whether it sends its transaction's end (sendsEnd) and which end it
+ * sends (endOf): a read's or a rollback's one flight; statements alone in front of a transaction (runAlongside) and a
+ * write (runCommitting) send theirs and the transaction's BEGIN and statements in a first flight, and its end in a
+ * second where it sends it.
  */
-export const framingOf = (call: Call, endSent: boolean): ReadonlyArray<ReadonlyArray<Framed>> => {
+export const framingOf = (
+	call: Call,
+	endSent: boolean,
+	end: Transaction["end"]
+): ReadonlyArray<ReadonlyArray<Framed>> => {
 	const frame = frames[call.frame]
-	const framed = Arr.map(layoutOf(call), (slot) => framedSlot(frame, slot))
-	if (call.kind === "framed") {
+	const framed = Arr.map(layoutOf(call), (slot) => framedSlot(frame, end, slot))
+	if (!twoFlights(call)) {
 		return [framed]
 	}
 	const opening = framed.slice(0, -1)
@@ -464,17 +479,65 @@ export const framingOf = (call: Call, endSent: boolean): ReadonlyArray<ReadonlyA
 }
 
 /**
- * Whether an alongside call sends its transaction's end, from its first flight's answers once it has drained, as
- * runAlongside decides it: where the transaction stands open, BEGIN having run and the connection standing, no query of
+ * Whether a call over two flights (twoFlights) was decided by its first flight's answers (runOpened Next `decided`):
+ * an answer alone it cannot read or a lost connection, BEGIN refused, or a step of the prologue or a statement refused
+ * or its connection lost, after which its second flight carries ROLLBACK alone, whose wait cancels nothing.
+ */
+const firstDecides = (call: Call, delivered: ReadonlyArray<Delivered | undefined>): boolean => {
+	const layout = layoutOf(call)
+	return (
+		twoFlights(call) &&
+		Arr.some(layout.slice(0, layout.length - 1), (slot, index) => {
+			const tag = delivered[index]?.answer._tag
+			switch (slot.role) {
+				case "alone":
+					return tag !== "result" && tag !== "refused"
+				case "begin":
+				case "prologue":
+				case "statement":
+					return tag !== "result" && tag !== "unreadable"
+				case "end":
+					return false
+			}
+		})
+	)
+}
+
+/** The delivery that carried the answer at `index`: every query of a completed call has one. */
+const ordinalAt = (delivered: ReadonlyArray<Delivered | undefined>, index: number): number => {
+	const d = delivered[index]
+	if (d === undefined) {
+		throw new Error(`the flight completed with no answer delivered at ${index}`)
+	}
+	return d.ordinal
+}
+
+/**
+ * The end a call sends: a call over two flights its first flight decided, or whose interruption came while that flight
+ * was in flight, rolls back alone (runOpened `ended`); every other its frame's own end.
+ */
+export const endOf = (
+	call: Call,
+	delivered: ReadonlyArray<Delivered | undefined>,
+	interruption: Interruption
+): Transaction["end"] => {
+	const lastOfFirst = layoutOf(call).length - 2
+	const interruptedFirst =
+		interruption.at !== undefined && interruption.at < ordinalAt(delivered, lastOfFirst)
+	return twoFlights(call) && (firstDecides(call, delivered) || interruptedFirst)
+		? "ROLLBACK"
+		: frames[call.frame].end
+}
+
+/**
+ * Whether a call over two flights sends its transaction's end, from its first flight's answers once it has drained, as
+ * runOpened decides it: where the transaction stands open, BEGIN having run and the connection standing, no query of
  * the first flight having failed or ended the session; never where BEGIN did not run, or the first flight ended the
  * session, whose connection's end ended the transaction, since an ended session sends nothing.
  */
-const sendsEnd = (
-	call: Extract<Call, { readonly kind: "alongside" }>,
-	first: ReadonlyArray<Delivered | undefined>
-): boolean => {
-	/** BEGIN follows the statements alone (layoutOf). */
-	const begun = first[call.alone.length]?.answer._tag
+const sendsEnd = (call: Call, first: ReadonlyArray<Delivered | undefined>): boolean => {
+	/** BEGIN follows the statements alone (layoutOf), and leads a framed call. */
+	const begun = first[call.kind === "alongside" ? call.alone.length : 0]?.answer._tag
 	return (
 		(begun === "result" || begun === "unreadable") &&
 		!Arr.some(first, (d) => d?.answer._tag === "failed" || d?.answer._tag === "terminated")
@@ -489,9 +552,9 @@ const unsentEnd: Delivered = { answer: { _tag: "failed" }, ordinal: Number.POSIT
 
 /**
  * A call's answers by its layout's positions (layoutOf) over every flight it sent, and whether it sends its
- * transaction's end, as the model decides it: a framed call's one flight's, its end among them; an alongside call's
- * first flight's, then, where it sends its end (sendsEnd), its second's one answer, the end's, and otherwise the end
- * unsent (unsentEnd), which the server never made.
+ * transaction's end, as the model decides it: a read's or a rollback's one flight's, its end among them; a call over
+ * two flights' (twoFlights) first flight's, then, where it sends its end (sendsEnd), its second's one answer, the end's,
+ * and otherwise the end unsent (unsentEnd), which the server never made.
  */
 export const callAnswers = (
 	call: Call,
@@ -502,7 +565,7 @@ export const callAnswers = (
 	readonly endSent: boolean
 } => {
 	const [first, second] = flights
-	if (call.kind === "framed" || first === undefined) {
+	if (!twoFlights(call) || first === undefined) {
 		return { delivered: first?.delivered ?? [], made: first?.made ?? [], endSent: true }
 	}
 	const endSent = sendsEnd(call, first.delivered)
@@ -803,10 +866,14 @@ const judgeTransaction = (
 	statements: ReadonlyArray<Answer>,
 	end: Answer,
 	frame: Transaction,
-	endSent: boolean
+	commitSent: boolean
 ): { readonly result: FramedResult; readonly retired: boolean } => {
-	/** A transaction whose end its call never sent, the connection lost before it, commits nothing. */
-	const commits = frame.end === "COMMIT" && endSent
+	/**
+	 * Only a write's COMMIT, written alone, may leave its commit unknown (`commitSent`, endOf): a transaction whose end
+	 * its call never sent, the connection lost before it, or whose first flight decided it, which then rolls back alone,
+	 * commits nothing, and a read's or a rollback's end commits no write.
+	 */
+	const commits = frame.access === "readWrite" && commitSent
 	const failure = (f: Failure, retired: boolean) => ({
 		result: { kind: "failure", failure: f } as const,
 		retired
@@ -899,7 +966,7 @@ const judgeTransaction = (
 		case "unreadable":
 			return commits ? failure({ tag: "CommitLost" }, true) : undecided()
 		case "refused":
-			return commits
+			return frame.end === "COMMIT"
 				? failure({ tag: "CommitRefused", sqlstate: end.error.sqlstate }, false)
 				: failure({ tag: "RollbackRefused", sqlstate: end.error.sqlstate }, false)
 		case "terminated":
@@ -911,9 +978,10 @@ const judgeTransaction = (
 
 /**
  * Where an interruption came: none, or before the completed call; while a statement the call waits for was in flight
- * (a statement alone, a transaction's last statement or BEGIN when it has none, or for statements alone in front of
- * a transaction, both its flights, or its first alone where that decided the call); while a write awaited COMMIT's
- * answer, every statement answered; or while the flight drained after a refusal decided it.
+ * (a statement alone, a read's or a rollback's last statement or BEGIN when it has none, or for a call over two flights,
+ * statements alone in front of a transaction or a write, both its flights, or its first alone where that decided the
+ * call); while a read awaited COMMIT's answer, every statement answered; or while the flight drained after a refusal
+ * decided it.
  */
 export type InterruptionPoint = "none" | "in flight" | "awaiting COMMIT" | "draining"
 
@@ -929,49 +997,24 @@ export const interruptionPoint = (
 	const layout = layoutOf(call)
 	const beginAt = Arr.findFirstIndex(layout, (slot) => slot.role === "begin")
 	const endAt = layout.length - 1
-	/**
-	 * Whether an alongside call's first flight decided it before its end (runAlongside Next): an answer alone it cannot
-	 * read or a lost connection, BEGIN refused, or a statement's refusal or lost connection, after which the wait for its
-	 * end, where it sends one, cancels nothing.
-	 */
-	const firstDecides =
-		call.kind === "alongside" &&
-		Arr.some(layout.slice(0, endAt), (slot, index) => {
-			const tag = delivered[index]?.answer._tag
-			switch (slot.role) {
-				case "alone":
-					return tag !== "result" && tag !== "refused"
-				case "begin":
-				case "statement":
-					return tag !== "result" && tag !== "unreadable"
-				case "prologue":
-				case "end":
-					return false
-			}
-		})
-	const awaited =
-		call.kind === "alongside"
-			? firstDecides
-				? endAt - 1
-				: endAt
-			: Option.isNone(beginAt)
-				? 0
-				: endAt - 1
-	const ordinal = (index: number): number => {
-		const d = delivered[index]
-		if (d === undefined) {
-			throw new Error(`the flight completed with no answer delivered at ${index}`)
-		}
-		return d.ordinal
-	}
-	if (at < ordinal(awaited)) {
+	/** A call over two flights waits on its first flight, and its second, whose end it sends, unless the first decided. */
+	const awaited = twoFlights(call)
+		? firstDecides(call, delivered)
+			? endAt - 1
+			: endAt
+		: Option.isNone(beginAt)
+			? 0
+			: endAt - 1
+	if (at < ordinalAt(delivered, awaited)) {
 		return "in flight"
 	}
 	const statementsAnswered = Arr.every(layout, (slot, index) => {
 		const tag = delivered[index]?.answer._tag
 		return slot.role === "end" || tag === "result" || tag === "unreadable"
 	})
-	return frames[call.frame].end === "COMMIT" && statementsAnswered ? "awaiting COMMIT" : "draining"
+	return !twoFlights(call) && frames[call.frame].end === "COMMIT" && statementsAnswered
+		? "awaiting COMMIT"
+		: "draining"
 }
 
 /**
@@ -1078,7 +1121,7 @@ export const expected = (
 			answers.slice(firstStatement, endAt),
 			end,
 			frame,
-			endSent
+			endSent && endOf(c.call, delivered, interruption) === "COMMIT"
 		)
 		const framed = transaction.result
 		if (c.call.kind === "framed") {

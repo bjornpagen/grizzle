@@ -63,12 +63,20 @@ const driftPhases = [
 /** The steps of a drift check: one round trip per phase (driftPhases), the law of a chain of dependent flights. */
 const driftSteps = driftPhases.length
 
+/**
+ * The round trips of a transaction that commits (adapter/wire/batch.ts runCommitting): its statements' flight, then its
+ * COMMIT alone, written once every answer of the first came and none refused.
+ */
+const committed = 2
+
 /** The steps an apply ran, as its report says: the survey step, its ledger's rows where the ledger stood before it,
- * each applied folder's files (a transactional file one flight; a no-transaction file one per statement and one for its
- * rows, and before them one for its entry, the folder recorded stopped within it under the ledger's lock, so that no
- * Db runs while its statements run alone and no redraft resumes over them, its folder's row among it where the ledger
- * does not hold the folder yet) or its row alone, the schema's drift check, the record of its proofs once a
- * folder applied changed what they prove, and the release of its apply lock. */
+ * each applied folder's files (a transactional file one committed transaction; a no-transaction file one step per
+ * statement and a committed transaction for its rows, and before them one for its entry, the folder recorded stopped
+ * within it under the ledger's lock, so that no Db runs while its statements run alone and no redraft resumes over
+ * them, its folder's row among it where the ledger does not hold the folder yet) or its row alone, a committed
+ * transaction, the schema's drift check, the record of its proofs, a committed transaction, once a folder applied
+ * changed what they prove, the statement apart that states the schema's tables and indexes counted empty of unknown
+ * size (adapter/migrate/statistics.ts sizesUnknown), and the release of its apply lock. */
 const stepsOf = (
 	target: CommittedTarget,
 	report: SchemaApplyReport,
@@ -82,7 +90,7 @@ const stepsOf = (
 			`the applied folder ${applied.folder}`
 		)
 		if (folder.files.length === 0) {
-			steps += 1
+			steps += committed
 		}
 		for (const name of applied.files) {
 			const file = defined(
@@ -92,13 +100,16 @@ const stepsOf = (
 			if (file.standing.mode === "apart") {
 				c.note("a no-transaction file")
 			}
-			steps += file.standing.mode === "apart" ? 1 + file.statements.length + 1 : 1
+			steps +=
+				file.standing.mode === "apart" ? committed + file.statements.length + committed : committed
 		}
 	}
 	if (report.applied.length === 0) {
 		c.note("nothing pending")
 	}
-	return steps + ledgerSteps(before) + driftSteps + (report.applied.length === 0 ? 0 : 1) + 1
+	return (
+		steps + ledgerSteps(before) + driftSteps + (report.applied.length === 0 ? 0 : committed) + 1 + 1
+	)
 }
 
 /** The apply of `target` on the tapped session, its ledger `before` it as given: its round trips are exactly the steps

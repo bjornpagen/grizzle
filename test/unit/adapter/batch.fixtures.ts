@@ -19,6 +19,7 @@ import { type CaseSpace, caseGen } from "#test/support/flight/cases.ts"
 import type { Interruption, Timing } from "#test/support/flight/drive.ts"
 import {
 	callAnswers,
+	endOf,
 	type FlightCase,
 	type FlightFeature,
 	type Framed,
@@ -156,7 +157,11 @@ const runOnce = (
 		Arr.map(flight.pipeline, framed)
 	)
 	const answers = callAnswers(c.call, session.flights())
-	assert.deepEqual(sent, framingOf(c.call, answers.endSent), "the flights' queries")
+	assert.deepEqual(
+		sent,
+		framingOf(c.call, answers.endSent, endOf(c.call, answers.delivered, observations.interruption)),
+		"the flights' queries"
+	)
 	assert.equal(session.open(), false, "the server holds no transaction open")
 	assert.equal(session.deliverable(), false, "every answer was read")
 	/**
