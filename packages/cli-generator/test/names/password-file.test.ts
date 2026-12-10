@@ -70,17 +70,17 @@ export const secretFields = property.explore(secretSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/schemas.ts",
-			original: '["requestBody", "requestBody", "one"]',
-			replacement: '["requestBody", "one"]',
+			original: '\t\t\t["requestBody", "requestBody", "one"],\n',
+			replacement: "",
 			why: "Normalize stores no schema for a request body's own sites, so a body's properties plan no field flags; the property fails (CATCH's evidence, mutant 7028d16aeb)."
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
 			original:
-				'\t\tif (kind === "schema") {\n\t\t\tconst own = Option.getOrUndefined(schemaBase(member.line, base, node))\n\t\t\tif (own === undefined) {\n\t\t\t\treturn failure(member.line === "3.2" ? "REF-12/invalid-base" : "REF-11/invalid-base", place)',
+				'\t\tif (kind === "schema") {\n\t\t\tconst own = Option.getOrUndefined(schemaBase(member.line, base, node))\n\t\t\tif (own === undefined) {',
 			replacement:
-				'\t\tif (kind === "schema") {\n\t\t\tconst own = Option.getOrUndefined(schemaBase(member.line, base, node))\n\t\t\tif (own !== undefined) {\n\t\t\t\treturn failure(member.line === "3.2" ? "REF-12/invalid-base" : "REF-11/invalid-base", place)',
-			why: "A schema reference resolves as a non-schema member, so a body reaching a component through `$ref` resolves wrongly; the property fails (CATCH's evidence, mutant 65babfccac)."
+				'\t\tif (kind === "schema") {\n\t\t\tconst own = Option.getOrUndefined(schemaBase(member.line, base, node))\n\t\t\tif (own === undefined || own !== undefined) {',
+			why: "Every schema's own base is refused as invalid, so a body reaching a component through `$ref` resolves to no schema; the property fails (CATCH's evidence, mutant 65babfccac)."
 		}
 	]
 })
