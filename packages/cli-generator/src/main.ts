@@ -13,11 +13,12 @@ import {
 	Stream
 } from "effect"
 import { Argument, CliError, Command, Flag } from "effect/cli"
-import { checkGeneration, frontEnd, generate, readSpec } from "#generate.ts"
-import type { GenerateError, GenerateInput, GenerateResult, SpecSource } from "#generate.ts"
+import { checkGeneration, frontEnd, generate, generation } from "#generate.ts"
+import type { GenerateError, GenerateResult } from "#generate.ts"
 import { makeDocumentSet, parseDocumentPair } from "#load/document-set.ts"
 import type { DocumentSet, EntrySource, RefRoot } from "#load/document-set.ts"
 import type { LoadRefusal } from "#load/index.ts"
+import { readOperatorFile, readStreamBytes } from "#load/read.ts"
 import { fixedDocumentUri, isDocumentUri } from "#model/brands.ts"
 import type { DocumentUri } from "#model/brands.ts"
 import { isDocumentRefusal } from "#model/diagnostic.ts"
@@ -68,15 +69,21 @@ const printDiagnostics = (
 const exit = (lines: readonly string[]): Effect.Effect<never, GeneratorExit, Stdio.Stdio> =>
 	printLines(lines).pipe(Effect.andThen(Effect.fail(new GeneratorExit())))
 
+/** The entry: its retrieval URI, where it is read from, and its bytes. */
 interface Spec {
+	readonly bytes: Uint8Array
 	readonly document: DocumentUri
-	readonly source: SpecSource
+	readonly source: EntrySource
 }
+
+const loadRefused = (refusal: LoadRefusal) => exit([humanLine(refusal.diagnostic)])
 
 /**
  * `-` is stdin; anything else is a path whose retrieval URI is the `file:` URL of its real path,
  * so the entry and a `--ref-root` copy of the same file are one document (design 3.3). A path
- * that has no real path keeps its absolute path; the loader then refuses it as unreadable.
+ * that has no real path keeps its absolute path; the loader then refuses it as unreadable. The entry's bytes are read
+ * here, through the loader's byte limit, before anything else, so an unreadable entry stops the run as an unreadable
+ * member of its set does (documentSetOf).
  */
 const specOf = (argument: string) =>
 	Effect.gen(function* spec() {
@@ -86,8 +93,9 @@ const specOf = (argument: string) =>
 
 		if (argument === "-") {
 			const stdin: Spec = {
+				bytes: yield* readStreamBytes(stdio.stdin, stdinDocument).pipe(Effect.catch(loadRefused)),
 				document: stdinDocument,
-				source: { _tag: "Stream", stream: stdio.stdin }
+				source: { kind: "stdin" }
 			}
 
 			return stdin
@@ -96,9 +104,13 @@ const specOf = (argument: string) =>
 		const absolute = path.resolve(argument)
 		const real = yield* fs.realPath(absolute).pipe(Effect.orElseSucceed(() => absolute))
 		const url = yield* path.toFileUrl(real)
+		const document = yield* fileDocument(url).pipe(
+			Effect.catch(setupFailed("the specification path has no file URL"))
+		)
 		const file: Spec = {
-			document: yield* fileDocument(url),
-			source: { _tag: "File", path: argument }
+			bytes: yield* readOperatorFile(argument, document).pipe(Effect.catch(loadRefused)),
+			document,
+			source: { kind: "file", path: argument }
 		}
 
 		return file
@@ -208,8 +220,6 @@ const refRootFlag = Flag.String("ref-root").pipe(
 	)
 )
 
-const loadRefused = (refusal: LoadRefusal) => exit([humanLine(refusal.diagnostic)])
-
 /**
  * The document set the flags name (design 3.3), beside the entry: a `--document` value that is no `<uri>=<path>` pair
  * stops the run before anything is read, and a member under the entry's resource is the entry's own file or refused
@@ -222,17 +232,10 @@ const documentSetOf = (spec: Spec, documents: readonly string[], refRoot: RefRoo
 				Effect.catch(setupFailed(`--document takes <uri>=<path>, not ${jsonText(value)}`))
 			)
 		)
-		const source: EntrySource =
-			spec.source._tag === "File" ? { kind: "file", path: spec.source.path } : { kind: "stdin" }
-		const entry = { document: spec.document, source }
+		const entry = { document: spec.document, source: spec.source }
 
 		return yield* makeDocumentSet(pairs, { entry, refRoot }).pipe(Effect.catch(loadRefused))
 	})
-
-const runGenerate = (
-	input: GenerateInput,
-	config: { readonly document: DocumentUri; readonly path: string }
-) => generate(input, config)
 
 /**
  * `generate <spec|->`: writes the package (design 3, 8.1). stderr gets one line per diagnostic;
@@ -265,9 +268,7 @@ const generateCommand = Command.make(
 	},
 	(flags) =>
 		Effect.gen(function* generateRun() {
-			const spec = yield* specOf(flags.spec).pipe(
-				Effect.catch(setupFailed("the specification path has no file URL"))
-			)
+			const spec = yield* specOf(flags.spec)
 			const config = yield* configOf(flags.config).pipe(
 				Effect.catch(setupFailed("the author config path has no file URL"))
 			)
@@ -285,7 +286,7 @@ const generateCommand = Command.make(
 				}
 				return
 			}
-			const result: GenerateResult = yield* runGenerate(input, config).pipe(
+			const result: GenerateResult = yield* generate(input, config).pipe(
 				Effect.catch(reportFailure)
 			)
 
@@ -298,12 +299,7 @@ const generateCommand = Command.make(
 
 /** The front end (design 3: load, validate, resolve and check) over the document set; nothing is written. */
 const check = (spec: Spec, documents: DocumentSet) =>
-	Effect.gen(function* checkGen() {
-		const bytes = yield* readSpec(spec).pipe(Effect.catch(loadRefused))
-		const front = yield* frontEnd(spec.document, bytes, documents, [])
-
-		return front.diagnostics
-	})
+	Effect.map(frontEnd(spec.document, spec.bytes, documents, []), (front) => front.diagnostics)
 
 /**
  * `validate <spec|->`: load, validate, resolve and check over the document set, and write nothing.
@@ -314,9 +310,7 @@ const validateCommand = Command.make(
 	{ document: documentFlag, refRoot: refRootFlag, spec: specArgument },
 	(flags) =>
 		Effect.gen(function* validateRun() {
-			const spec = yield* specOf(flags.spec).pipe(
-				Effect.catch(setupFailed("the specification path has no file URL"))
-			)
+			const spec = yield* specOf(flags.spec)
 			const documents = yield* documentSetOf(spec, flags.document, flags.refRoot)
 			const diagnostics = yield* check(spec, documents).pipe(Effect.catch(reportFailure))
 
@@ -329,39 +323,29 @@ const validateCommand = Command.make(
 ).pipe(Command.withDescription("Check an OpenAPI document without writing anything."))
 
 /**
- * `verdict <spec|-> --config <path>`, over the document set `--document` and `--ref-root` name as `generate`'s:
- * generates into a temporary directory that is removed
- * afterwards and prints the verdict class (design 8.2): `accepted`, `partly-refused` or `refused`.
- * stderr gets one line per diagnostic. It exits 1 only when no verdict could be reached.
+ * `verdict <spec|-> --config <path>`, over the document set `--document` and `--ref-root` name as `generate`'s: runs
+ * the generation in memory (generate.ts generation), writing nothing, and prints its verdict class (design 8.2):
+ * `accepted`, `partly-refused` or `refused`. stderr gets one line per diagnostic. It exits 1 only when no verdict could
+ * be reached: an entry or member that cannot be read, an unusable author config, or a generator failure.
  */
 const verdictCommand = Command.make(
 	"verdict",
 	{ config: configFlag, document: documentFlag, refRoot: refRootFlag, spec: specArgument },
 	(flags) =>
 		Effect.gen(function* verdictRun() {
-			const fs = yield* FileSystem.FileSystem
-			const path = yield* Path.Path
-			const spec = yield* specOf(flags.spec).pipe(
-				Effect.catch(setupFailed("the specification path has no file URL"))
-			)
+			const spec = yield* specOf(flags.spec)
 			const config = yield* configOf(flags.config).pipe(
 				Effect.catch(setupFailed("the author config path has no file URL"))
 			)
 			const documents = yield* documentSetOf(spec, flags.document, flags.refRoot)
-			const dir = yield* fs
-				.makeTempDirectoryScoped({ prefix: "openapi-verdict-" })
-				.pipe(Effect.catch(setupFailed("no temporary directory could be made")))
-			const diagnostics = yield* runGenerate(
-				{ ...spec, documents, outDir: path.join(dir, "out"), strict: false },
-				config
-			).pipe(
+			const diagnostics = yield* generation({ ...spec, documents, strict: false }, config).pipe(
 				Effect.map((result) => result.diagnostics),
 				Effect.catch(verdictDiagnostics)
 			)
 
 			yield* printDiagnostics(diagnostics)
 			yield* write("stdout", `${classifyVerdict(diagnostics)}\n`)
-		}).pipe(Effect.scoped)
+		})
 ).pipe(Command.withDescription("Print the verdict class of an OpenAPI document."))
 
 /**

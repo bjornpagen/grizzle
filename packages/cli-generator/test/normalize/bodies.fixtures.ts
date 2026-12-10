@@ -1128,7 +1128,7 @@ export const invalidKeyActual = (
 				document: entryUri,
 				documents: entryAlone,
 				outDir: path.join(scratch, "out"),
-				source: { _tag: "File", path: spec },
+				bytes: yield* fs.readFile(spec),
 				strict: false
 			},
 			{ document: configUri, path: config }

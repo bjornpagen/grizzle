@@ -15,7 +15,7 @@ import {
 	steeredAt,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, FileSystem, JsonPointer, Option, Path, Stream } from "effect"
+import { Array as Arr, Effect, FileSystem, JsonPointer, Option, Path } from "effect"
 import type { Schema } from "effect"
 import { generate } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
@@ -269,10 +269,7 @@ export const outcomeOf = (c: NameCase, dir: string) =>
 				document: fixedDocumentUri("file:///reserved/openapi.json"),
 				documents: entryAlone,
 				outDir: path.join(dir, "out"),
-				source: {
-					_tag: "Stream",
-					stream: Stream.make(new TextEncoder().encode(jsonText(document)))
-				},
+				bytes: new TextEncoder().encode(jsonText(document)),
 				strict: false
 			},
 			{ document: fixedDocumentUri("file:///reserved/author-config.json"), path: configPath }

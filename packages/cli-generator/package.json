@@ -16,9 +16,6 @@
 		"#domain/*": "./src/runtime-src/domain/*",
 		"#*": "./src/*"
 	},
-	"exports": {
-		".": "./src/index.ts"
-	},
 	"bin": {
 		"grizzle-cli-generator": "./src/bin.ts"
 	},

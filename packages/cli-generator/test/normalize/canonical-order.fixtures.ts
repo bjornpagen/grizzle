@@ -302,7 +302,7 @@ export const packageOf = (
 				document: fixedDocumentUri("file:///canon/openapi.json"),
 				documents: entryAlone,
 				outDir: out,
-				source: { _tag: "File", path: specPath },
+				bytes: yield* fs.readFile(specPath),
 				strict: false
 			},
 			{ document: fixedDocumentUri("file:///canon/author-config.json"), path: configPath }

@@ -67,7 +67,7 @@ export const treeOf = (
 				document: fixedDocumentUri("file:///determinism/openapi.json"),
 				documents: entryAlone,
 				outDir: out,
-				source: { _tag: "File", path: specPath },
+				bytes: yield* fs.readFile(specPath),
 				strict: false
 			},
 			{ document: fixedDocumentUri("file:///determinism/author-config.json"), path: configPath }

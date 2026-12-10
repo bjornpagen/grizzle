@@ -1,6 +1,6 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { element, type Gen, oneOf, shuffled } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, FileSystem, JsonPointer, Option, Path, Record, Stream } from "effect"
+import { Array as Arr, Effect, FileSystem, JsonPointer, Option, Path, Record } from "effect"
 import { generate } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri } from "#model/brands.ts"
@@ -184,10 +184,7 @@ export const generated = (dir: string, drawnCase: RefusalCase, strict: boolean) 
 					document: fixedDocumentUri("file:///refusal/openapi.json"),
 					documents: entryAlone,
 					outDir,
-					source: {
-						_tag: "Stream",
-						stream: Stream.make(new TextEncoder().encode(textOf(plantedDocument(drawnCase))))
-					},
+					bytes: new TextEncoder().encode(textOf(plantedDocument(drawnCase))),
 					strict
 				},
 				{ document: fixedDocumentUri("file:///refusal/author-config.json"), path: configPath }

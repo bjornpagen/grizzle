@@ -1,6 +1,6 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Data, Effect, FileSystem, Option, Order } from "effect"
-import type { Path, PlatformError, Stream } from "effect"
+import type { Path } from "effect"
 import type { Digest } from "effect/crypto"
 import { checkSpecText } from "#check/index.ts"
 import { emitApi } from "#emit/api.ts"
@@ -15,8 +15,7 @@ import type { EmittedFile } from "#emit/package.ts"
 import type { PrinterError } from "#emit/printer.ts"
 import type { DocumentSet } from "#load/document-set.ts"
 import { loadBytes } from "#load/index.ts"
-import type { LoadRefusal } from "#load/index.ts"
-import { readOperatorFile, readStreamBytes } from "#load/read.ts"
+import { readOperatorFile } from "#load/read.ts"
 import { decodeAuthorConfig } from "#model/author-config.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import type { DocumentUri } from "#model/brands.ts"
@@ -64,41 +63,32 @@ import type { CheckDifference, WriteNotice, WriteRefused } from "#write/index.ts
 import type { RunLockHeld, RunLockUnavailable } from "#write/lock.ts"
 
 /**
- * Where the specification's bytes come from: a file, or a byte stream such as stdin. Either is
- * read through the loader's byte limit.
+ * One generation: the entry's retrieval URI and its bytes, read by the loader before generation as the set's members
+ * are (load/read.ts), the other documents `$ref` may resolve over, and `--strict`.
  */
-export type SpecSource =
-	| { readonly _tag: "File"; readonly path: string }
-	| {
-			readonly _tag: "Stream"
-			readonly stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>
-	  }
-
-/**
- * One generator run: the specification, its retrieval URI, the other documents `$ref` may resolve
- * over, the output directory and `--strict`.
- */
-export interface GenerateInput {
+interface GenerationInput {
+	readonly bytes: Uint8Array
 	readonly document: DocumentUri
 	/** The document set beside the entry (`--document`, `--ref-root`; design 3.3), empty when the entry is alone. */
 	readonly documents: DocumentSet
-	readonly outDir: string
-	readonly source: SpecSource
 	readonly strict: boolean
+}
+
+/**
+ * One generator run that writes or compares: a generation and its output directory.
+ */
+interface GenerateInput extends GenerationInput {
+	readonly outDir: string
 }
 
 /**
  * The author config file and the URI its diagnostics name.
  */
-export interface GenerateConfig {
+interface GenerateConfig {
 	readonly document: DocumentUri
 	readonly path: string
 }
 
-/**
- * A written run: every diagnostic in diagnostic order, the paths written (sorted), the writer's
- * notices about previous-manifest files, and the report written as `generation-report.json`.
- */
 /** One run's output before it is written or compared: its diagnostics, files and report. */
 interface Generation {
 	readonly diagnostics: readonly Diagnostic[]
@@ -106,6 +96,10 @@ interface Generation {
 	readonly report: GenerationReport
 }
 
+/**
+ * A written run: every diagnostic in diagnostic order, the paths written (sorted), the writer's
+ * notices about previous-manifest files, and the report written as `generation-report.json`.
+ */
 export interface GenerateResult {
 	readonly diagnostics: readonly Diagnostic[]
 	readonly files: readonly string[]
@@ -192,13 +186,6 @@ const refused =
 	(reason: GenerateRefused["reason"]) =>
 	(diagnostics: readonly Diagnostic[]): GenerateRefused =>
 		new GenerateRefused({ diagnostics, reason })
-
-export const readSpec = (
-	input: Readonly<{ document: DocumentUri; source: SpecSource }>
-): Effect.Effect<Uint8Array, LoadRefusal, FileSystem.FileSystem> =>
-	input.source._tag === "File"
-		? readOperatorFile(input.source.path, input.document)
-		: readStreamBytes(input.source.stream, input.document)
 
 const readConfig = (
 	config: GenerateConfig
@@ -520,15 +507,10 @@ interface Analysis {
  * Stages 1 to 6 (design 3): load, validate, resolve, check and normalize. A document-scope
  * refusal at any of them fails with every diagnostic seen so far.
  */
-const analyze = (
-	input: GenerateInput,
-	bytes: Uint8Array,
-	config: AuthorConfig,
-	configDocument: DocumentUri
-) =>
+const analyze = (input: GenerationInput, config: AuthorConfig, configDocument: DocumentUri) =>
 	Effect.gen(function* analyzeGen() {
 		const { document } = input
-		const front = yield* frontEnd(document, bytes, input.documents, [configDocument])
+		const front = yield* frontEnd(document, input.bytes, input.documents, [configDocument])
 		if (front.kind === "refused") {
 			return yield* refused(new DocumentRefused())(front.diagnostics)
 		}
@@ -561,8 +543,8 @@ const analyze = (
 /**
  * A CLI package's generation (design 3, D-AD14): load, validate, resolve over the document set,
  * check, normalize, plan names, emit `domain/`, `api/`, `cli/` and the scaffold, and print
- * `generation-report.json`; `generate` writes them and `checkGeneration` compares them with what
- * the output directory holds. A document-scope refusal stops before emission, so nothing is
+ * `generation-report.json`; `generate` writes them, `checkGeneration` compares them with what
+ * the output directory holds, and the verdict reads its diagnostics alone. A document-scope refusal stops before emission, so nothing is
  * written; an operation or element refusal leaves that element out and keeps the rest; under
  * `strict` any refusal stops the run. Each operation `emitCli` refuses becomes one `EMT-1`
  * diagnostic (design 8.4), so none of its commands is emitted and the report lists it; emitCli runs
@@ -577,8 +559,8 @@ const analyze = (
  * pairs, and it emits no command for an operation the author config skips (design 8.2): the report's `skipped`
  * entries are the plan's.
  */
-const generation = (
-	input: GenerateInput,
+export const generation = (
+	input: GenerationInput,
 	config: GenerateConfig
 ): Effect.Effect<
 	Generation,
@@ -589,15 +571,12 @@ const generation = (
 		const { document } = input
 		const configDocument = config.document
 		const author = yield* readConfig(config)
-		const bytes = yield* readSpec(input).pipe(
-			Effect.mapError((refusal) => refused(new DocumentRefused())([refusal.diagnostic]))
-		)
 		const {
 			api,
 			diagnostics: analyzed,
 			order,
 			validation
-		} = yield* analyze(input, bytes, author.value, configDocument)
+		} = yield* analyze(input, author.value, configDocument)
 		const serversContext = {
 			config: author.value,
 			configDocument,
@@ -659,7 +638,7 @@ const generation = (
 			root: cli.root
 		})
 		const { version } = generatorManifest
-		const documentSha256 = yield* sha256Hex(bytes)
+		const documentSha256 = yield* sha256Hex(input.bytes)
 		const configSha256 = yield* sha256Hex(author.bytes)
 		const report = makeGenerationReport({
 			acceptedServers: acceptedServers(api),

@@ -12,7 +12,6 @@ import {
 	Path,
 	Predicate,
 	Record,
-	Stream,
 	String as Str
 } from "effect"
 import { generate } from "#generate.ts"
@@ -1440,10 +1439,7 @@ export const generatedAt = (dir: string, drawnCase: ConstructCase) =>
 				document: fixedDocumentUri("file:///planted/openapi.json"),
 				documents: entryAlone,
 				outDir,
-				source: {
-					_tag: "Stream",
-					stream: Stream.make(new TextEncoder().encode(textOf(plantedDocument(drawnCase))))
-				},
+				bytes: new TextEncoder().encode(textOf(plantedDocument(drawnCase))),
 				strict: false
 			},
 			{ document: fixedDocumentUri("file:///planted/author-config.json"), path: configPath }

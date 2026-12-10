@@ -6,7 +6,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type FiniteSpace, finite, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, FileSystem, Order, Path, Stream, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Order, Path, String as Str } from "effect"
 import { checkGeneration, generate } from "#generate.ts"
 import { entryAlone } from "#load/document-set.ts"
 import { fixedDocumentUri, isDocumentUri } from "#model/brands.ts"
@@ -33,17 +33,12 @@ const LAYOUTS: Arr.NonEmptyReadonlyArray<Layout> = [
 	{ spec: "openapi.json", config: "config/author-config.json", out: "out", read: "stdin" }
 ]
 
-/** The entry and source of a spec as a layout reads it: its file by its file URL, or standard input as `stdin:`. */
+/** The entry of a spec as a layout reads it, beside its text's bytes: its file by its file URL, or standard input as `stdin:`. */
 const specInput = (layout: Layout, spec: string, text: string) =>
-	layout.read === "file"
-		? Effect.map(documentOf(spec), (document) => ({
-				document,
-				source: { _tag: "File" as const, path: spec }
-			}))
-		: Effect.succeed({
-				document: fixedDocumentUri("stdin:"),
-				source: { _tag: "Stream" as const, stream: Stream.make(new TextEncoder().encode(text)) }
-			})
+	Effect.map(
+		layout.read === "file" ? documentOf(spec) : Effect.succeed(fixedDocumentUri("stdin:")),
+		(document) => ({ bytes: new TextEncoder().encode(text), document })
+	)
 
 /** Every layout once. */
 export const layouts: FiniteSpace<Layout> = finite((source) => source.draw(element(LAYOUTS)))

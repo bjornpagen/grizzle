@@ -177,7 +177,7 @@ export const generateFixture = Effect.fn("cliPackage.generate")(function* (fixtu
 			document: specDocument,
 			documents: entryAlone,
 			outDir: dir,
-			source: { _tag: "File", path: specPath },
+			bytes: yield* fs.readFile(specPath),
 			strict: false
 		},
 		{ document: configDocument, path: configPath }

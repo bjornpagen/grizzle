@@ -269,16 +269,13 @@ const twinDifferences = (json: string, yaml: string, files: readonly string[]) =
 const generateBoth = (request: GenerationRequest) =>
 	Effect.gen(function* generateRun() {
 		const { config, document } = request
+		const fs = yield* FileSystem.FileSystem
 		const into = (target: Target) =>
-			generate(
-				{
-					document,
-					documents: entryAlone,
-					outDir: target.outDir,
-					source: { _tag: "File", path: target.specPath },
-					strict: false
-				},
-				config
+			Effect.flatMap(fs.readFile(target.specPath), (bytes) =>
+				generate(
+					{ bytes, document, documents: entryAlone, outDir: target.outDir, strict: false },
+					config
+				)
 			)
 		const generated = yield* into(request.json)
 		const twinOf = (twinTarget: Target) =>

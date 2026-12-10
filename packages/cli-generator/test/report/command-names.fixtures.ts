@@ -431,7 +431,7 @@ export const outcomeOf = (c: NamesCase, dir: string) =>
 				document,
 				documents: entryAlone,
 				outDir: path.join(dir, "out"),
-				source: { _tag: "File", path: specPath },
+				bytes: yield* fs.readFile(specPath),
 				strict: false
 			},
 			{ document: configDocument, path: configPath }
