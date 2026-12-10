@@ -11,6 +11,7 @@
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Advice } from "#compiler/core/advice.ts"
+import type { BorrowLock } from "#compiler/core/certificate.ts"
 import { type Prepared, prepared } from "#compiler/core/prepared.ts"
 import { type PageVariant, pageVariants } from "#compiler/lower/shapes/page/seek.ts"
 import type { ServedStatement } from "#compiler/runtime/write/flight.ts"
@@ -70,14 +71,20 @@ export interface HeldContext {
 /**
  * One way a call of a program runs: what it is, a read's, a page of a paged read's by its window, or a ChangeSet's
  * variant for the fill contexts it holds (HeldContext, in the order the decision tests them, none for a ChangeSet of
- * no fill context); the advice its transaction is planned under (sql/advice.ts transactionAdvice); and its statements
- * in the order it sends them.
+ * no fill context) with the lock kinds its flight borrows (core/certificate.ts BorrowLock) in the order it takes them,
+ * its served write's ranks (runtime/write/flight.ts ServedWrite `ranks`, which its lock placeholders bind) by rank,
+ * none for a variant that borrows nothing; the advice its transaction is planned under (sql/advice.ts
+ * transactionAdvice); and its statements in the order it sends them.
  */
 export interface CallStatements {
 	readonly call:
 		| { readonly kind: "read" }
 		| { readonly kind: "page"; readonly window: PageVariant }
-		| { readonly kind: "change"; readonly contexts: ReadonlyArray<HeldContext> }
+		| {
+				readonly kind: "change"
+				readonly contexts: ReadonlyArray<HeldContext>
+				readonly locks: ReadonlyArray<BorrowLock>
+		  }
 	readonly advice: Advice
 	readonly statements: NonEmptyReadonlyArray<SentStatement>
 }
@@ -135,6 +142,11 @@ const changeStatements = (change: ServedChange): ReadonlyArray<SentStatement> =>
 		: [])
 ]
 
+/** The lock kinds a ChangeSet variant's flight borrows, its served write's ranks in the order of their ranks (CallStatements
+ * `change`). */
+const borrowedLocks = (change: ServedChange): ReadonlyArray<BorrowLock> =>
+	change.program.ranks.toSorted((a, b) => Number(a.rank - b.rank)).map((r) => r.lock)
+
 /** Each variant of a ChangeSet's decision, the contexts its path holds before it (CallStatements `change`). */
 const variantCalls = (
 	variants: ServedVariants,
@@ -147,7 +159,7 @@ const variantCalls = (
 				? []
 				: [
 						{
-							call: { kind: "change", contexts },
+							call: { kind: "change", contexts, locks: borrowedLocks(variants.change) },
 							advice: variants.change.program.advice,
 							statements: [first, ...rest]
 						}

@@ -45,6 +45,7 @@ export type {
 } from "#adapter/served/planned.ts"
 export type { PhysicalReason as IndexReason } from "#compiler/plan/common.ts"
 export type {
+	BorrowLock,
 	CallStatements,
 	HeldContext,
 	SentStatement,
@@ -124,8 +125,9 @@ export interface ServedCompiler {
 
 /**
  * Each role of a login, by its name, each member of its workload by its name, with every way a call of it runs
- * (CallStatements): a read's statement, a paged read's and each of its windows' pages, a ChangeSet's each variant, with
- * the advice its transaction is planned under and the statements it sends, each with its prepared name and text.
+ * (CallStatements): a read's statement, a paged read's and each of its windows' pages, a ChangeSet's each variant with
+ * the lock kinds it borrows, each with the advice its transaction is planned under and the statements it sends, each
+ * with its prepared name and text.
  */
 export type StatementsLogin = ReadonlyMap<
 	string,
@@ -291,10 +293,11 @@ export const realizedQueriesOf = (
  * statementsOf(login, snapshot, workloads): every way a call of each program of `login` with `workloads` in place of
  * its own runs, read off the served file compileServed serves (StatementsLogin), by each role of the login, by its
  * name, then each member of its workload, by its name: a read's or a key's one statement; a paged read's whole read
- * and each window's page; a ChangeSet's each variant, for the fill contexts it holds; each with the advice its
+ * and each window's page; a ChangeSet's each variant, for the fill contexts it holds, with the lock kinds its flight
+ * borrows in the order it takes them, the ranks its lock placeholders bind (BorrowLock); each with the advice its
  * transaction is planned under and the statements it sends inside it in order (SentStatement), each with the name it is
  * prepared under, its text and what it is, a single statement by its every unit. A test or a budget that plans,
- * explains or counts what a call sends reads it here, never by walking a served file. A call's frame, the login's
+ * explains or counts what a call sends, or asks what it borrows, reads it here, never by walking a served file. A call's frame, the login's
  * fence, prologue and COMMIT, is none of them. It compiles the login under the snapshot as compileServed does, and is
  * refused where compileServed is.
  */
