@@ -121,12 +121,21 @@ interface WMember {
 export type ReadSource = "added" | "removed" | "state"
 
 /**
- * What a read-back attaches to each row: nothing, or, stated "one", the target fact of a deferred containment out of the
- * read's relation, which a read inside the write's transaction reads back as an Option (see the header).
+ * What a read-back attaches to each row: nothing, or the target of a deferred containment out of the read's relation at
+ * the row's contained fields, delivered as its source allows (parentDelivery, see the header).
  */
 type WParent =
 	| { readonly kind: "none" }
-	| { readonly kind: "one"; readonly containment: WContainment }
+	| { readonly kind: "attached"; readonly containment: WContainment }
+
+/**
+ * How an attached read-back delivers its rows' parents, by what its rows are: a row the committed state holds, an added
+ * fact or a fact of the state, has its parent exactly once, since COMMIT refuses a write that leaves the deferred
+ * containment broken, so "one"; a removed fact may lawfully have lost its parent with it, so "array", the one target
+ * fact or none.
+ */
+export const parentDelivery = (source: ReadSource): "one" | "array" =>
+	source === "removed" ? "array" : "one"
 
 /** The slot an attached read-back delivers its parent in, which no generated field (a to d) is named. */
 export const parentSlot = "parent"
@@ -204,9 +213,9 @@ export type WBinding = "passed" | "bound"
  * a served file holds (write/program/served-members.ts servedMembers), since a Db runs only its login's served
  * workload, which the run's installation drafts from them (run.ts installTarget).
  *
- * A read-back of a relation with a deferred containment out of it may attach, stated "one", the containment's target
- * fact to each row, which a read inside the write's transaction reads back as an Option: it runs
- * before COMMIT has checked the deferred laws, so a row may name a target the write removed or never added. Its head
+ * A read-back of a relation with a deferred containment out of it may attach the containment's target fact to each row:
+ * "one" for a row the committed state holds, which COMMIT refuses to leave without its parent, and "array", the one fact
+ * or none, for a removed row, whose parent the write may have removed with it (parentDelivery). Its head
  * is known only at run time, so it is built through the query builder's untyped core (query/build/query.ts
  * queryOver), the entry a JavaScript caller's description goes through.
  *
@@ -283,7 +292,7 @@ interface ReadSketch {
  * The fixed ChangeSets a planted case writes on the planted group (schema.ts Planted), each over facts planted beside
  * the drawn ones (plantedFacts) and realizing one outcome:
  * - "parent present": the change adds a parent fact and, in a later stratum, three child facts at its owner, each
- *   naming it, and reads the added child facts at that owner attaching, stated "one", their parent, present; the parent
+ *   naming it, and reads the added child facts at that owner attaching their parent, present; the parent
  *   is written in a stratum before the children's statement, which the read-back rides, since one statement writing
  *   both would read the parent as it was before it, so the compile would carry the read-back's delta to the end of the
  *   write instead (write/schedule/plan.ts placeReadBacks);
@@ -729,7 +738,7 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 			name: "read0",
 			relation: p.child.name,
 			source: from,
-			parent: { kind: "one", containment: p.containment },
+			parent: { kind: "attached", containment: p.containment },
 			filter: { column: owner, param: "p0" }
 		}
 	]
@@ -1327,13 +1336,13 @@ export const resolveChangeSet =
 				return
 			}
 			const parent: WParent =
-				attached === undefined ? { kind: "none" } : { kind: "one", containment: attached }
+				attached === undefined ? { kind: "none" } : { kind: "attached", containment: attached }
 			/**
 			 * A read of the state, or one attaching a parent, which looks the parent up in the state, reads at one owner; a
 			 * read of the added or removed facts alone reads the call's own rows, whole.
 			 */
 			const filter =
-				source === "state" || parent.kind === "one"
+				source === "state" || parent.kind === "attached"
 					? atOwner(relationIn(group, relation), r.owner)
 					: undefined
 			reads.push({ name: `read${reads.length}`, relation, source, parent, filter })
@@ -1344,7 +1353,7 @@ export const resolveChangeSet =
 			 */
 			const lastStratum = Arr.lastNonEmpty(strata)
 			if (
-				parent.kind === "one" &&
+				parent.kind === "attached" &&
 				source === "removed" &&
 				r.parent.clear &&
 				relationIn(group, parent.containment.to.relation).mutable &&
@@ -1627,8 +1636,14 @@ export const buildChangeSet = (
 							).find(all)
 						})
 				: (d) =>
-						attachedReadBack(schema, rel, group, relation, parent.containment, (r, vars) =>
-							matchedIn(r, sourceOf(d), relation, vars, filter)
+						attachedReadBack(
+							schema,
+							rel,
+							group,
+							relation,
+							parent.containment,
+							parentDelivery(read.source),
+							(r, vars) => matchedIn(r, sourceOf(d), relation, vars, filter)
 						)
 		value = value.read(read.name, readBack)
 	}
@@ -1641,8 +1656,8 @@ export const buildChangeSet = (
 }
 
 /**
- * A read-back of `relation`'s facts `matched` matches at the relation's variables attaching, stated "one", the target
- * fact of `containment` at each row's contained fields: its fields outside the referenced key. Built through the
+ * A read-back of `relation`'s facts `matched` matches at the relation's variables attaching, delivered `delivery`, the
+ * target facts of `containment` at each row's contained fields: its fields outside the referenced key. Built through the
  * untyped core (see the header), whose attachment child receives the parent row's variables by field name.
  */
 const attachedReadBack = (
@@ -1651,6 +1666,7 @@ const attachedReadBack = (
 	group: WGroup,
 	relation: WRelation,
 	containment: WContainment,
+	delivery: "one" | "array",
 	matched: (r: RuleValue, vars: Readonly<Record<string, unknown>>) => RuleValue
 ): QueryValue => {
 	const target = relationIn(group, containment.to.relation)
@@ -1688,7 +1704,7 @@ const attachedReadBack = (
 					}
 					return r.match(rel(target.name), bindings).find(head)
 				}),
-			"one"
+			delivery
 		)
 }
 
@@ -1931,7 +1947,7 @@ export const printChangeSet = (c: WChangeSet): string =>
 			...Arr.map(
 				c.reads,
 				(r) =>
-					`read ${r.name}: ${r.source} ${r.relation}${r.filter === undefined ? "" : ` where ${r.filter.column} = $${r.filter.param}`}${r.parent.kind === "one" ? ` attaching ${r.parent.containment.to.relation} by ${Arr.join(r.parent.containment.from.fields, ", ")} as one` : ""}`
+					`read ${r.name}: ${r.source} ${r.relation}${r.filter === undefined ? "" : ` where ${r.filter.column} = $${r.filter.param}`}${r.parent.kind === "attached" ? ` attaching ${r.parent.containment.to.relation} by ${Arr.join(r.parent.containment.from.fields, ", ")}` : ""}`
 			),
 			`params: { ${Arr.join(
 				Arr.map(

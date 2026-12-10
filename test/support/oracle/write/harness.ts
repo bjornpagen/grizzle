@@ -47,6 +47,7 @@ import {
 	isFact,
 	type MemberOp,
 	type PlantedArm,
+	parentDelivery,
 	parentSlot,
 	plantedChangeSet,
 	plantedFacts,
@@ -283,9 +284,9 @@ export type WriteOracleFeature =
 	| "a deletion described wider than its field"
 	| "outcome outside a domain"
 	| "outcome refused at bind"
-	| "a stated-one read-back with its parent present"
-	| "a stated-one read-back with its parent absent"
-	| "a stated-one read-back over a deferred containment that the write violates"
+	| "an attached read-back with its parent present"
+	| "an attached read-back with its parent absent"
+	| "an attached read-back over a deferred containment that the write violates"
 	| "facts reordered on a second reading"
 	| "a fact respelled on a second reading"
 	| "a read-back refused as crossing statements"
@@ -458,7 +459,7 @@ const parentOf = (
 /** The problems of an attached read-back's parents (see the header) against the committed state. */
 const parentProblems = (
 	group: WGroup,
-	name: string,
+	read: WChangeSet["reads"][number],
 	containment: WContainment,
 	rows: ReadonlyArray<Fact>,
 	state: GroupState
@@ -469,28 +470,40 @@ const parentProblems = (
 		(c) => c.name
 	)
 	const committed = [...entryOf(state.relations, target.name, "the committed relations").values()]
+	/** Whether `child` is the committed target fact `held`, read at the target's fields outside its referenced key. */
+	const isHeld = (child: unknown, held: Fact): boolean =>
+		isFact(child) &&
+		Rec.keys(child).length === others.length &&
+		Arr.every(others, (f) => Rec.has(child, f)) &&
+		keyOf(target, others, child) === keyOf(target, others, held)
 	return Arr.flatMap(rows, (row) => {
 		const parent = row[parentSlot]
 		const held = parentOf(group, containment, row, committed)
-		const label = `read-back ${name}: the row ${printFact(withoutParent(row))}`
-		if (!Option.isOption(parent)) {
-			return [`${label} holds no Option in ${parentSlot}`]
+		const label = `read-back ${read.name}: the row ${printFact(withoutParent(row))}`
+		switch (parentDelivery(read.source)) {
+			case "one":
+				return held === undefined
+					? [`${label} is delivered with a parent "one", the committed state holding none`]
+					: isHeld(parent, held)
+						? []
+						: [`${label} attaches a parent other than the committed ${printFact(held)}`]
+			case "array": {
+				if (!Arr.isArray(parent)) {
+					return [`${label} holds no array in ${parentSlot}`]
+				}
+				const [child, ...more] = parent
+				if (held === undefined) {
+					return child === undefined
+						? []
+						: [`${label} attaches a parent the committed state does not hold`]
+				}
+				return child === undefined
+					? [`${label} attaches none, the committed state holds ${printFact(held)}`]
+					: Arr.isReadonlyArrayNonEmpty(more) || !isHeld(child, held)
+						? [`${label} attaches a parent other than the committed ${printFact(held)}`]
+						: []
+			}
 		}
-		if (held === undefined) {
-			return Option.isSome(parent)
-				? [`${label} attaches a parent the committed state does not hold`]
-				: []
-		}
-		if (Option.isNone(parent)) {
-			return [`${label} attaches none, the committed state holds ${printFact(held)}`]
-		}
-		const child = parent.value
-		return !isFact(child) ||
-			Rec.keys(child).length !== others.length ||
-			!Arr.every(others, (f) => Rec.has(child, f)) ||
-			keyOf(target, others, child) !== keyOf(target, others, held)
-			? [`${label} attaches a parent other than the committed ${printFact(held)}`]
-			: []
 	})
 }
 
@@ -743,7 +756,7 @@ export const judgeWrite = (
 			problems.push(`read-back ${read.name} is missing`)
 			continue
 		}
-		const rows = read.parent.kind === "one" ? Arr.map(delivered, withoutParent) : delivered
+		const rows = read.parent.kind === "attached" ? Arr.map(delivered, withoutParent) : delivered
 		const ids = Arr.map(rows, (row) => identityOf(group, read.relation, row))
 		if (identitySetOf(ids).size !== ids.length) {
 			problems.push(`read-back ${read.name} repeats a row: ${printSet(rows)}`)
@@ -754,11 +767,8 @@ export const judgeWrite = (
 				`read-back ${read.name} (${read.source} ${read.relation}): db ${printSet(rows)}, oracle ${printSet(expectedFacts.values())}`
 			)
 		}
-		if (read.parent.kind === "one") {
-			appendAll(
-				problems,
-				parentProblems(group, read.name, read.parent.containment, delivered, state)
-			)
+		if (read.parent.kind === "attached") {
+			appendAll(problems, parentProblems(group, read, read.parent.containment, delivered, state))
 		}
 	}
 	stateIs(want.state, "final state:")
@@ -1101,10 +1111,11 @@ interface Ran {
  * initial state committed; or, when a stratum adds a value its field's domain refuses, `invariant-rejected` with the
  * domain's laws, keyless, as the adapter classifies the violation by the domain PostgreSQL names: every law the domain
  * types in the tables its statement writes, `some` of them where they are several (expect.ts DomainRefusal); or a law
- * the realization meets first, with the initial state committed. A read-back that attaches, stated "one", the target of a
- * deferred containment reads each row's parent as an Option: Option.some of the target fact the committed state holds
- * at the row's contained fields (its fields outside the referenced key), or Option.none when it holds none; a write
- * that violates that containment is refused at COMMIT with its law, never a defect of the read-back. The two database
+ * the realization meets first, with the initial state committed. A read-back that attaches the target of a deferred
+ * containment reads each row's parent as its source delivers it (changeset.ts parentDelivery): the target fact the
+ * committed state holds at the row's contained fields (its fields outside the referenced key), "one" for an added or
+ * a stated row, which holds one, and for a removed row an array of it or of none where it holds none; a write that
+ * violates that containment is refused at COMMIT with its law, never a defect of the read-back. The two database
  * sides must also agree with each other exactly on an applied outcome.
  *
  * Then the case is read a second time, by the three invariance relations: its facts stored otherwise through a fresh
@@ -1346,11 +1357,11 @@ export const runCase = (
 			note(`put target ${choice.target}`)
 		}
 		/**
-		 * A stated-one read-back, each row it defines with its parent present or absent in the final state, and one over
+		 * An attached read-back, each row it defines with its parent present or absent in the final state, and one over
 		 * a deferred containment a refused write violates.
 		 */
 		const attached = Arr.flatMap(c.reads, (read) =>
-			read.parent.kind === "one" ? [{ read, containment: read.parent.containment }] : []
+			read.parent.kind === "attached" ? [{ read, containment: read.parent.containment }] : []
 		)
 		if (expected.kind === "applied") {
 			const readRows = Arr.flatMap(attached, ({ read, containment }) =>
@@ -1367,8 +1378,8 @@ export const runCase = (
 				)
 				note(
 					parentOf(group, containment, row, target.values()) === undefined
-						? "a stated-one read-back with its parent absent"
-						: "a stated-one read-back with its parent present"
+						? "an attached read-back with its parent absent"
+						: "an attached read-back with its parent present"
 				)
 			}
 		}
@@ -1378,7 +1389,7 @@ export const runCase = (
 					expected.refusals.has(t.laws.containment(x.from.relation, x.from.fields))
 				)
 			) {
-				note("a stated-one read-back over a deferred containment that the write violates")
+				note("an attached read-back over a deferred containment that the write violates")
 			}
 		}
 		if (expected.kind === "applied") {
