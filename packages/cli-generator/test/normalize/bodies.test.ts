@@ -129,11 +129,10 @@ export const bodyAlternatives = property.explore(bodySpace, {
 			why: "Every non-empty text is a media range, so a content key that is no media type becomes an alternative; the property fails."
 		},
 		{
-			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original:
-				'\tisWireName(name)\n\t\t? Result.succeed({ kind: "property", name })\n\t\t: Result.fail(invalidPartName(name, at))',
-			replacement: '\tResult.succeed({ kind: "property", name })',
-			why: "A form or multipart property whose name is no wire name becomes a part, so the alternative design 6.3 refuses with ENC-41 is kept (or dies on its name); the property fails."
+			file: "packages/cli-generator/src/model/brands.ts",
+			original: "text is WireName => wireNamePattern.test(text)",
+			replacement: "text is WireName => true",
+			why: "WireName checks no pattern, so a form or multipart property whose name is no wire name becomes a part, and the alternative design 6.3 refuses with ENC-41 is kept; the property fails."
 		},
 		{
 			file: "packages/cli-generator/src/model/pointer.ts",
