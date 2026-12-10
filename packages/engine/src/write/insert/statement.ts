@@ -439,19 +439,22 @@ export interface Made<B, T extends StatementText> {
  * a primitive by value (a number by SameValueZero, so a part never distinguishes -0 from 0). A request that holds a list
  * of parts before other parts states the list's length first, so requests of different contents never agree.
  */
-export type KeyPart = object | string | number | bigint | boolean | undefined
+export type KeyPart = object | string | number | bigint | boolean
+
+/** What a request has built (`Shared`): nothing yet, or its statement. */
+type SharedBuild<V> = { readonly kind: "unbuilt" } | { readonly kind: "built"; readonly made: V }
 
 /**
  * What one compilation built of one kind of statement, by the request each was built under (Sharing): one level of Maps
  * per part of the request, so no request is spelled as text and two requests are one exactly when they agree part by
- * part. `made` is what was built under the request that leads here, undefined while nothing was.
+ * part. `build` is what was built under the request that leads here (SharedBuild).
  */
 export interface Shared<V> {
-	made: V | undefined
+	build: SharedBuild<V>
 	readonly next: Map<KeyPart, Shared<V>>
 }
 
-const unshared = <V>(): Shared<V> => ({ made: undefined, next: new Map() })
+const unshared = <V>(): Shared<V> => ({ build: { kind: "unbuilt" }, next: new Map() })
 
 /** The statements one write compilation built, for its other lowerings to share: the optimized artifact and the
  * conservative realization each build the insert protocol, the deletions and the carriers' creation, most over the same
@@ -530,8 +533,10 @@ export const buildStatement = <B extends Built<unknown>, T extends StatementText
 				node = known
 			}
 		}
-		made = node.made ?? make()
-		node.made = made
+		const shared: SharedBuild<Made<B, T>> =
+			node.build.kind === "built" ? node.build : { kind: "built", made: make() }
+		node.build = shared
+		made = shared.made
 	}
 	return Object.freeze({ ...made.built, sql: made.sql, params: made.params })
 }
@@ -770,13 +775,12 @@ export const returnedRows = (
 		[]
 	)
 
-/** The SQL type of an input column: its scalar type, and the PostgreSQL type its SQL expression has when the input
- * fixes it (an input array's base type, a carrier's column type). A described member's lowering fixes none: a stored
- * column keeps its domain, a literal is cast to its base (`context.ts` baseTypeRef). */
-export interface InputColumnType {
-	readonly type: ScalarType
-	readonly sqlType: TypeRef | undefined
-}
+/** The SQL type of an input column: its scalar type, and the PostgreSQL type its SQL expression has where the input
+ * fixes it (`fixed`: an input array's base type, a carrier's column type). A described member's lowering fixes none
+ * (`unfixed`): a stored column keeps its domain, a literal is cast to its base (`context.ts` baseTypeRef). */
+export type InputColumnType =
+	| { readonly kind: "fixed"; readonly type: ScalarType; readonly sqlType: TypeRef }
+	| { readonly kind: "unfixed"; readonly type: ScalarType }
 
 /** The value of an input column written into a stored column of type `to`: cast to the column's type, a refined
  * write casting to the domain, whenever the input's SQL type differs from it, or is not
@@ -789,10 +793,12 @@ export const writeValue = (
 	to: ScalarType
 ): Expr => {
 	const column = w.cx.typeRef(to)
-	if (from.sqlType !== undefined) {
-		return sameTypeRef(from.sqlType, column) ? value : cast(value, column)
+	switch (from.kind) {
+		case "fixed":
+			return sameTypeRef(from.sqlType, column) ? value : cast(value, column)
+		case "unfixed":
+			return isDomain(to) || !writeKeeps(w, from.type, to) ? cast(value, column) : value
 	}
-	return isDomain(to) || !writeKeeps(w, from.type, to) ? cast(value, column) : value
 }
 
 /** Whether writing a value of `from`, a type no SQL type fixes, into a column of `to` keeps it (writeValue): their base

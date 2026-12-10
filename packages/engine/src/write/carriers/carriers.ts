@@ -499,7 +499,7 @@ export const memberRows = (w: WriteContext, heading: Heading, node: RelNode): Se
 		const value = columnIn(wrapped.map, c.name)
 		const type = columnType(node.heading, c.name)
 		return {
-			target: target(writeValue(w, value, { type, sqlType: undefined }, c.type)),
+			target: target(writeValue(w, value, { kind: "unfixed", type }, c.type)),
 			type: c.type,
 			keeps: writeKeeps(w, type, c.type)
 		}

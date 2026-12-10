@@ -337,7 +337,7 @@ const castInto = (
 	if (as === "write") {
 		return {
 			value: writeValue(w, value, from, to),
-			type: { type: to, sqlType: w.cx.typeRef(to) }
+			type: { kind: "fixed", type: to, sqlType: w.cx.typeRef(to) }
 		}
 	}
 	/** A domain value compares as its base, so only a base type or typmod that differs is cast. */
@@ -345,7 +345,7 @@ const castInto = (
 	const fromBase = w.cx.baseTypeRef(from.type)
 	return {
 		value: sameTypeRef(fromBase, toBase) ? value : cast(value, toBase),
-		type: { type: to, sqlType: toBase }
+		type: { kind: "fixed", type: to, sqlType: toBase }
 	}
 }
 
@@ -414,7 +414,7 @@ const inputColumns = (
 					return {
 						field,
 						value: col(alias, definition.name),
-						type: { type: typeOf(field), sqlType: definition.type }
+						type: { kind: "fixed", type: typeOf(field), sqlType: definition.type }
 					}
 				}
 			}
@@ -428,7 +428,7 @@ const inputColumns = (
 					return {
 						field,
 						value: col(alias, carrierField(input.carrier, field).column),
-						type: { type, sqlType: w.cx.typeRef(type) }
+						type: { kind: "fixed", type, sqlType: w.cx.typeRef(type) }
 					}
 				}
 			}
@@ -454,7 +454,7 @@ const inputColumns = (
 					return {
 						field,
 						value: col(alias, columnIn(columnOf, field)),
-						type: { type: typeOf(field), sqlType: undefined }
+						type: { kind: "unfixed", type: typeOf(field) }
 					}
 				}
 			}
