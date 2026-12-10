@@ -1,7 +1,7 @@
 /** What the properties of delete-where.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { constant, element, type Gen, shuffled, subarray, weighted } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, shuffled, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order as Ord, Record as Rec } from "effect"
 import { Num } from "#compiler/public/compute.ts"
 import { Money, int8 } from "#compiler/public/fields.ts"
@@ -223,6 +223,7 @@ type Base = (typeof bases)[number]
 
 /** A JavaScript caller's fault, planted at the first key. */
 export const faults = [
+	"an empty selection",
 	"a field its rows do not state",
 	"a variable for a parameter",
 	"a scalar term for a parameter",
@@ -271,7 +272,8 @@ const fieldOf = (name: KeyName, field: string) =>
 const keyGen =
 	(name: KeyName): Gen<Key> =>
 	(source) => {
-		const chosen = source.draw(subarray(Arr.map(fieldsOf(name), (f) => f.field)))
+		const fields = Arr.map(fieldsOf(name), (f) => f.field)
+		const chosen = source.draw(shuffled(fields, { min: 1, max: fields.length }))
 		return {
 			name,
 			fields: Arr.map(chosen, (field): Selected => {
@@ -455,6 +457,8 @@ const selectionOf = (key: Key, fault: Fault | undefined): Readonly<Record<string
 		case "a key of a closed relation":
 		case "a key of no relation":
 			return fields
+		case "an empty selection":
+			return {}
 		case "a field its rows do not state":
 			return { ...fields, zz: uuidOf(1) }
 		case "a variable for a parameter":
@@ -486,7 +490,6 @@ export const recordOf = (
 export type DeleteWhereFeature =
 	| "one key"
 	| "four keys or more"
-	| "an empty selection"
 	| "several fields"
 	| "a literal"
 	| "a parameter two keys share"

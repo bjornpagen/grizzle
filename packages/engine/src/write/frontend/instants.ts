@@ -49,13 +49,14 @@ const placeRefused = (loc: SourceLoc, relation: string, field: string, rule: Pla
 }
 
 /**
- * What a delete removes of its relation's place groups: `groups`, where every field its rows state is a field of the
- * place's group (PlaceHead `child`), so every group it reaches it removes whole and each group left stays gapless
- * from 0; `rows` otherwise, which may leave a gap, and for a relation with no place, where it decides nothing.
+ * What a delete removes of its relation's place groups: `groups`, where every field it states is a field of the
+ * place's group (PlaceHead `child`), the fields a query that selects them equates (ir/desc.ts deleteSelectionOf) or every
+ * field its rows state, so every group it reaches it removes whole and each group left stays gapless from 0; `rows`
+ * otherwise, which may leave a gap, and for a relation with no place, where it decides nothing.
  */
 export type Removal = "rows" | "groups"
 
-/** What a delete of `relation` whose rows state the fields `stated` removes of its place's groups (Removal). */
+/** What a delete of `relation` that states the fields `stated` removes of its place's groups (Removal). */
 export const removalOf = (
 	instants: Instants,
 	relation: RelationInfo,

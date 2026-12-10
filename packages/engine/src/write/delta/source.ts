@@ -1,7 +1,14 @@
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { compareStrings } from "#compiler/core/order.ts"
 import type { Made } from "#compiler/core/phantom.ts"
+import { type DeleteStates, deleteHeading } from "#compiler/core/writings.ts"
+import type { QueryDesc, RelationDesc, StatementDesc, Writing } from "#compiler/ir/desc.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
 import type { SchemaInfo } from "#compiler/query/build/scope.ts"
 import { relationHeading, sourceInfo, sourceValue } from "#compiler/query/build/state.ts"
+import { writableEntry } from "#compiler/schema/entry.ts"
+import type { SchemaContent } from "#compiler/schema/levels.ts"
 import { malformed } from "#compiler/schema/protocol.ts"
 import { namedRelation } from "#compiler/schema/relation.ts"
 import { worldDraftOf } from "#compiler/schema/world.ts"
@@ -85,6 +92,109 @@ export const memberRelationNamed = (name: string, over: BuiltOver, label: string
 	over.kind === "role" && over.entries.get(name)?.kind === "world"
 		? name
 		: declaredWritable(name, over, label)
+
+/** A relation's field, or a query entry's, as a delete states its facts by it: its name and how it is written. */
+interface StatedColumn {
+	readonly name: string
+	readonly writing: Writing
+}
+
+/** Every statement of `content` and of every level below it, in canonical form. */
+const levelStatements = (content: SchemaContent): ReadonlyArray<StatementDesc> => [
+	...content.canonical.map((c) => c.form),
+	...content.bases.flatMap(levelStatements)
+]
+
+/** The content of the level a ChangeSet is built over: a schema's or a fragment's own, a role's base's. */
+const builtContent = (over: BuiltOver): SchemaContent =>
+	over.kind === "role" ? over.base : over.content
+
+/** The fields of the ordinary relation `desc`, each with how it is written, in canonical field order. */
+const relationColumns = (desc: RelationDesc): ReadonlyArray<StatedColumn> => {
+	if (desc.kind !== "relation") {
+		return defect(`a delete's relation is an ordinary relation; ${desc.name} is a ${desc.kind}`)
+	}
+	return Object.entries(desc.fields)
+		.map(([name, decl]) => ({ name, writing: decl.writing }))
+		.toSorted((a, b) => compareStrings(a.name, b.name))
+}
+
+/**
+ * The fields a delete of `name` states its facts by (core/writings.ts deleteHeading), in canonical field order, where
+ * `name` is a relation memberRelationNamed found on `over`: a query entry's head fields, each written as the field of
+ * its target it writes (schema/entry.ts writableEntry); a tree's root fields (ir/desc.ts StatementDesc `tree`); any
+ * other relation's fields a member writes. The write front end checks every delete's head against the same heading,
+ * read off the checked schema, so a query built from these is a delete's query.
+ */
+export const deleteStatedOf = (
+	name: string,
+	over: BuiltOver,
+	label: string
+): ReadonlyArray<string> => {
+	const states = over.kind === "role" ? roleStates(over, name, label) : relationStates(over, name)
+	return deleteHeading(states)
+		.map((c) => c.name)
+		.toSorted(compareStrings)
+}
+
+/** The head fields of the query entry `name` of `over`'s role, defined by `query`, each written as the field of its
+ * target it writes (schema/entry.ts writableEntry). */
+const entryColumns = (
+	over: Extract<BuiltOver, { readonly kind: "role" }>,
+	name: string,
+	query: QueryDesc,
+	label: string
+): ReadonlyArray<StatedColumn> => {
+	const writable = writableEntry(over.desc.base, { name, query })
+	if (!writable.ok) {
+		throw malformed(
+			label,
+			`a query entry its role writes through; ${name} is not writable (${writable.error.reason.kind})`
+		)
+	}
+	const target = relationColumns(
+		defined(over.relations.get(writable.value.target), "a writable entry's target")
+	)
+	return [...writable.value.head].map(([head, { field }]) => ({
+		name: head,
+		writing: defined(
+			target.find((c) => c.name === field),
+			"the target's field an entry's head field writes"
+		).writing
+	}))
+}
+
+/** What a delete through the entry `name` of `over`'s role states its facts by: a query entry's head fields, a whole
+ * entry's its relation's (`relationStates`). */
+const roleStates = (
+	over: Extract<BuiltOver, { readonly kind: "role" }>,
+	name: string,
+	label: string
+): DeleteStates<StatedColumn> => {
+	const entry = over.entries.get(name)
+	return entry?.kind === "world"
+		? { kind: "facts", heading: entryColumns(over, name, entry.query, label) }
+		: relationStates(over, name)
+}
+
+/** What a delete of the relation `name` states its facts by: a tree's root fields, any other's fields. */
+const relationStates = (over: BuiltOver, name: string): DeleteStates<StatedColumn> => {
+	const columns = relationColumns(defined(over.relations.get(name), "a delete's relation"))
+	const [root] = levelStatements(builtContent(over)).flatMap((s) =>
+		s.kind === "tree" && s.member.relation === name ? [s.root] : []
+	)
+	return root === undefined
+		? { kind: "facts", heading: columns }
+		: {
+				kind: "tree",
+				root: mapNonEmpty(root, (field) =>
+					defined(
+						columns.find((c) => c.name === field),
+						"a tree's root field"
+					)
+				)
+			}
+}
 
 /** One side of the delta of `relation`, a source whose variables are minted over `carriers`, the relation's heading. */
 const deltaSource = <C extends Carriers>(

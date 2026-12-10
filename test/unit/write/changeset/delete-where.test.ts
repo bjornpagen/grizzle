@@ -2,15 +2,16 @@
  * ChangeSet#deleteWhere (write/changeset/value.ts) is the delete of the query each of its selections is: over the
  * ChangeSet agreement's Work (test/support/agreement/changeset-schema.ts), and over a role that writes a world entry, a
  * ChangeSet begun empty, after a stratum, or with a parameter bound, given one deleteWhere of a record of relations,
- * each key's selection some of the fields its delete's rows state, each equal to a parameter or a literal, compiles to
- * the plan, statement by statement in both realizations, of the same ChangeSet given one delete of each key's query, in
- * any order, `match(R, x).where(eq(x.f, value), …).find(x)` over the rows as a delete names them, or is refused for the
- * same reason. The oracle is the specification: a field-equality member is the query it states, which the write front
- * end makes of it (write/frontend/equal.ts), so the planner holds the two as one thing. A case may plant one fault a
- * JavaScript caller can make, each refused as MalformedDescription: a field its rows do not state, a variable or a
- * scalar term in place of a parameter, a key of a closed relation or of none, a selection that is no record.
+ * each key's selection at least one of the fields its delete's rows state, each equal to a parameter or a literal, is
+ * one Description (its identity, source locations aside) with the same ChangeSet given one delete of each key's query,
+ * in any order, `match(R, x).where(eq(x.f, value), …).find(x)` over the rows as a delete names them, and compiles to
+ * its plan, statement by statement in both realizations, or is refused for the same reason. The oracle is the
+ * specification: deleteWhere builds the query its selection states (ir/desc.ts selectionQuery). A case
+ * may plant one fault a JavaScript caller can make, each refused as MalformedDescription: a selection of no field, a
+ * field its rows do not state, a variable or a scalar term in place of a parameter, a key of a closed relation or of
+ * none, a selection that is no record.
  *
- * Features: one key, four keys or more, an empty selection, several fields, a literal, a parameter shared by two keys,
+ * Features: one key, four keys or more, several fields, a literal, a parameter shared by two keys,
  * a parameter of the bound name, a unit's delete, a tree's root, a world entry's key, a stratum before, another order, a
  * plan compiled, a compile refused, and each fault.
  */
@@ -20,8 +21,11 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
+import { descIdentity } from "#compiler/ir/desc.ts"
 import { Work } from "#test/support/agreement/changeset-schema.ts"
 import { Wherer } from "#test/support/agreement/delete-where.ts"
+import { succeeded } from "#test/support/assert.ts"
+import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
 	baseOf,
 	caseGen,
@@ -47,7 +51,6 @@ export const changeSetDeleteWhereIsTheDeleteOfEachSelectionsQueryInAnyOrderOnePl
 		situations: [
 			"one key",
 			"four keys or more",
-			"an empty selection",
 			"several fields",
 			"a literal",
 			"a parameter two keys share",
@@ -87,6 +90,11 @@ export const changeSetDeleteWhereIsTheDeleteOfEachSelectionsQueryInAnyOrderOnePl
 						selectionQueryOf(sketch.base === "over the role" ? Wherer : Work, key)
 					)
 				})
+				assert.equal(
+					succeeded(descIdentity(descOf(where))),
+					succeeded(descIdentity(descOf(each))),
+					"one Description"
+				)
 				const plan = planOf(sketch.base, where)
 				assert.deepEqual(plan, planOf(sketch.base, each), "one plan")
 				c.note(plan.kind === "plan" ? "a plan compiled" : "a compile refused")
@@ -103,9 +111,6 @@ export const changeSetDeleteWhereIsTheDeleteOfEachSelectionsQueryInAnyOrderOnePl
 					c.note("a parameter two keys share")
 				}
 				for (const k of sketch.keys) {
-					if (k.fields.length === 0) {
-						c.note("an empty selection")
-					}
 					if (k.fields.length > 1) {
 						c.note("several fields")
 					}
@@ -140,17 +145,22 @@ export const changeSetDeleteWhereIsTheDeleteOfEachSelectionsQueryInAnyOrderOnePl
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a field-equality member is the query its selection states, so deleteWhere is the deletes of its keys' queries"
+			name: "deleteWhere builds the query its selection states, so it is the deletes of its keys' queries"
 		},
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/write/frontend/equal.ts",
-				original:
-					'\t\t\t\t\twhere: names.flatMap((field): ReadonlyArray<ExprDesc> => {\n\t\t\t\t\t\tconst e = fields[field]\n\t\t\t\t\t\treturn e === undefined\n\t\t\t\t\t\t\t? []\n\t\t\t\t\t\t\t: [{ kind: "compare", op: "eq", left: variable(field), right: operand(e) }]\n\t\t\t\t\t}),',
+				file: "packages/engine/src/ir/desc.ts",
+				original: "\t\t\t\t\twhere: stated.flatMap((field): ReadonlyArray<ExprDesc> => {\n",
 				replacement:
-					'\t\t\t\t\twhere: names\n\t\t\t\t\t\t.flatMap((field): ReadonlyArray<ExprDesc> => {\n\t\t\t\t\t\t\tconst e = fields[field]\n\t\t\t\t\t\t\treturn e === undefined\n\t\t\t\t\t\t\t\t? []\n\t\t\t\t\t\t\t\t: [{ kind: "compare", op: "eq", left: variable(field), right: operand(e) }]\n\t\t\t\t\t\t})\n\t\t\t\t\t\t.slice(0, 1),',
-				why: "The front end keeps a field-equality member's first equality alone (write/frontend/equal.ts equalQuery), so a selection of several fields deletes the rows its first field selects."
+					"\t\t\t\t\twhere: stated.slice(0, 1).flatMap((field): ReadonlyArray<ExprDesc> => {\n",
+				why: "deleteWhere's query keeps the equality of the first stated field alone (ir/desc.ts selectionQuery), so a selection of a later field deletes every row: neither one Description nor one plan with the delete of its query."
+			},
+			{
+				file: "packages/engine/src/write/changeset/value.ts",
+				original: "\t\tif (!isNonEmpty(entries)) {\n",
+				replacement: "\t\tif (false) {\n",
+				why: "deleteWhere takes a selection of no field, a delete of every fact of its relation, so the planted empty selection builds and compiles where it is refused."
 			}
 		]
 	})

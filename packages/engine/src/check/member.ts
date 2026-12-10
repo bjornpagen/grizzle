@@ -1,9 +1,9 @@
-import type { MemberColumn, MemberRelation } from "#compiler/check/schema.ts"
+import type { MemberRelation } from "#compiler/check/schema.ts"
 import { refuseWith } from "#compiler/core/canonical.ts"
 import type { MemberWriting } from "#compiler/core/causes.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
+import { memberWrites } from "#compiler/core/writings.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
-import type { Heading } from "#compiler/ir/rel.ts"
 import {
 	isExactValue,
 	isNumericValue,
@@ -11,34 +11,6 @@ import {
 	entersColumn,
 	typeLabel
 } from "#compiler/ir/scalar.ts"
-
-/**
- * Whether a member that adds facts writes a field written so: a caller's field, and an instant, which its rows state
- * from a stored instant or leave out to be stamped; never one PostgreSQL generates, grizzle draws or accumulates, or
- * its insert places (types/changeset UnwrittenFieldsOf).
- */
-const memberWrites = (writing: MemberColumn["writing"]["kind"]): boolean => {
-	switch (writing) {
-		case "caller":
-		case "instant":
-			return true
-		case "generated":
-		case "keyGenerated":
-		case "drawn":
-		case "accumulated":
-		case "place":
-			return false
-	}
-}
-
-/**
- * The fields of a member's relation a member writes (memberWrites), in heading order: the relation's one fact heading
- * (rule 0), every op's, so a fact deleted and added is one fact, and a field-equality member's head
- * (write/frontend/equal.ts). A generated, drawn or accumulated field is a function of the written ones or grizzle's, so
- * no delete matches on it.
- */
-export const writtenHeading = (relation: MemberRelation): Heading =>
-	relation.heading.filter((c) => memberWrites(c.writing.kind))
 
 /** What a member's expected heading is of its relation's: the whole of it, or its written fields, the fields grizzle or
  * PostgreSQL writes omitted. */

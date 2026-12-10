@@ -165,6 +165,7 @@ export const refusals = [
 	"deleteWhere deletes no family's member: grizzle edits a family from the rows a ChangeSet states, so delete a member from an array",
 	"deleteWhere names each relation by a required key: an optional key may delete nothing",
 	"deleteWhere selects by the fields its delete's rows state: a tree's root fields, any other relation's written fields",
+	"deleteWhere selects by at least one field: delete every fact of a relation by a query that selects none",
 	"delta.met names no family's members: their additions are their family statement's, which meets no stored fact at an arbiter key",
 	"drawn(type): natural or a domain over an integer, the types a family's index and count are of",
 	"grizzle mints no ids: key a row by its natural identity, its parent's key and its own name or place, a content digest, a published name and version, or an outside system's id under a domain of its own",

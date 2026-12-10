@@ -476,7 +476,8 @@ export interface GroupRead extends GroupedReference {
 
 /**
  * One served change member's deletion of a relation: `whole`, every row of it whose fields `fields` equal values its
- * call holds once (ChangeSet.deleteWhere), each by its text (EqualedField), with every other relation its ChangeSet
+ * call holds once (a delete by a selection, ir/desc.ts deleteSelectionOf: ChangeSet.deleteWhere's, or a delete of a query of
+ * that shape), each by its text (EqualedField), with every other relation its ChangeSet
  * deletes so and writes no row of (`with`), each at its own such fields, so that once its call commits no row of those
  * is left at those values; or `rows`, any other, some rows of it.
  */

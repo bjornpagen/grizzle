@@ -212,7 +212,7 @@ export const aChangeSetStampsAPlaceItsInsertLeavesOutAndWritesItsRelationByInser
 			kind: "specification",
 			name: "the rules of how a write writes a place, stated per case (places.fixtures.ts writeCases)"
 		},
-		box: "Session's place beside Stage's clock, Mark's place within a group its own clock stamps and Turn's place owning its moves, each case one ChangeSet inserting Session from host rows or a query leaving its place out or stating it, putting or deleting it, deleting whole groups of Session or of Turn by fields of their groups, deleting Turn's rows, inserting Mark, or inserting Session in two strata",
+		box: "Session's place beside Stage's clock, Mark's place within a group its own clock stamps and Turn's place owning its moves, each case one ChangeSet inserting Session from host rows or a query leaving its place out or stating it, putting or deleting it, deleting whole groups of Session or of Turn by fields of their groups, by deleteWhere or by a query selecting them, deleting Session's rows by a query that selects no group, deleting Turn's rows, inserting Mark, or inserting Session in two strata",
 		kept: [],
 		kills: [
 			{
@@ -230,13 +230,19 @@ export const aChangeSetStampsAPlaceItsInsertLeavesOutAndWritesItsRelationByInser
 				why: "Every delete of a place's relation is refused, whole groups and all, so the deletes of Session's whole groups are refused where the rule admits them."
 			},
 			{
+				file: "packages/engine/src/write/frontend/compile.ts",
+				original: '\t\t\t\tselection.kind === "fields" ? [...selection.fields.keys()] : stated\n',
+				replacement: "\t\t\t\tstated\n",
+				why: "A delete by a query removes rows of its groups whatever it selects (ir/desc.ts deleteSelectionOf), so the deletes of Session's whole groups by deleteWhere and by a query selecting its group's field are refused where the rule admits them."
+			},
+			{
 				file: "packages/engine/src/write/frontend/instants.ts",
 				original: '\tif (place !== undefined && removes === "rows") {\n',
 				replacement: "\tif (false) {\n",
 				why: "A family owner's delete of rows of its place's groups goes unrefused, leaving a gap, so the delete of Turn's rows compiles where the rule refuses it."
 			},
 			{
-				file: "packages/engine/src/check/member.ts",
+				file: "packages/engine/src/core/writings.ts",
 				original: '\t\tcase "accumulated":\n\t\tcase "place":\n\t\t\treturn false\n',
 				replacement:
 					'\t\tcase "place":\n\t\t\treturn true\n\t\tcase "accumulated":\n\t\t\treturn false\n',

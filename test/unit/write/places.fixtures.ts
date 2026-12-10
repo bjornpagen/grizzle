@@ -89,6 +89,22 @@ const sessionAt = query(Placed).rule((r) => {
 const turn = query(Placed).rule((r) =>
 	r.find({ child: r.param("child", int4), x: r.param("x", int4) })
 )
+/** Sessions of a child, by a query that selects their group's field `child`: whole groups, as a selection does. */
+const sessionsOfChild = query(Placed).rule((r) => {
+	const { child, item, stage } = v(Session, "session")
+	return r
+		.match(Session, { child, item, stage })
+		.where(r.eq(child, r.param("child", int4)))
+		.find({ child, item, stage })
+})
+/** Sessions whose item equals their child, by a query whose condition is no selection: rows of their groups. */
+const sessionsOfItsChild = query(Placed).rule((r) => {
+	const { child, item, stage } = v(Session, "session")
+	return r
+		.match(Session, { child, item, stage })
+		.where(r.eq(child, item))
+		.find({ child, item, stage })
+})
 /** A mark's fields but its clock and its place. */
 const mark = query(Placed).rule((r) =>
 	r.find({ child: r.param("child", int4), x: r.param("x", int4) })
@@ -164,6 +180,16 @@ const writeCases: readonly [PlaceWriteCase, ...ReadonlyArray<PlaceWriteCase>] = 
 				Session: { child: param("child", int4), item: param("item", int4) }
 			}),
 		verdict: compiled
+	},
+	{
+		name: "a delete of its relation's whole groups, by a query selecting a field of its group",
+		changeSet: () => empty.delete(Session, sessionsOfChild),
+		verdict: compiled
+	},
+	{
+		name: "a delete of its relation's rows, by a query whose condition is no selection",
+		changeSet: () => empty.delete(Session, sessionsOfItsChild),
+		verdict: refusedAt("Session", { kind: "written", op: "delete" })
 	},
 	{
 		name: "a delete of a family owner's whole groups, its members with them",

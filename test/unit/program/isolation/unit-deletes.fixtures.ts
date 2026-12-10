@@ -9,19 +9,17 @@ import { workload } from "#compiler/public/workload.ts"
 import { changeLogin } from "#test/support/change-login.ts"
 
 /**
- * How a deletion of Item names its rows: every row, by a query over Item or by a selection naming no field; the rows at
+ * How a deletion of Item names its rows: every row, by a query over Item; the rows at
  * a field outside the unit's key; the row at the unit's key, bound to the call's parameter; or the rows the call states.
  */
 export type Deletion =
 	| "every row by a query"
-	| "every row by an empty selection"
 	| "the rows at a field outside the unit's key"
 	| "the row at the unit's key"
 	| "the rows the call states"
 
 export const DELETIONS = [
 	"every row by a query",
-	"every row by an empty selection",
 	"the rows at a field outside the unit's key",
 	"the row at the unit's key",
 	"the rows the call states"
@@ -55,8 +53,6 @@ const writerOf = (deletion: Deletion) => {
 	switch (deletion) {
 		case "every row by a query":
 			return { writer, clear: empty.delete(written, every) }
-		case "every row by an empty selection":
-			return { writer, clear: empty.deleteWhere({ Item: {} }) }
 		case "the rows at a field outside the unit's key":
 			return { writer, clear: empty.deleteWhere({ Item: { n: param("n", int4) } }) }
 		case "the row at the unit's key":

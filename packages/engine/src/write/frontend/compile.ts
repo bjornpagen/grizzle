@@ -31,6 +31,7 @@ import { EntryName, type LawId, ParamId, type StoredRelationName } from "#compil
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import * as Order from "#compiler/core/order.ts"
 import { closedChangeRefusals } from "#compiler/core/refusals.ts"
+import { type DeleteStates, deleteHeading } from "#compiler/core/writings.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { rooted } from "#compiler/ir/dag.ts"
@@ -46,8 +47,8 @@ import {
 	identityQuery,
 	memberParamNames,
 	type PlannedChangeSetDesc,
-	type PlannedMemberDesc,
 	type FactsMemberDesc,
+	deleteSelectionOf,
 	type QueryDesc,
 	queryParamNames,
 	type RelationParamSourceDesc,
@@ -129,7 +130,6 @@ import {
 	entryRowsParam,
 	fillQuery
 } from "#compiler/write/frontend/entry.ts"
-import { equalQuery } from "#compiler/write/frontend/equal.ts"
 
 import type { HostChecks, KeyGeneration, StartData } from "#compiler/runtime/write/normalize.ts"
 import type { WitnessEntry } from "#compiler/runtime/write/witness.ts"
@@ -804,7 +804,7 @@ export interface WriteFrontend extends WriteQueries {
 	 * alone, never the restatement's analyses they were read from (`restatedIn`).
 	 */
 	readonly restate: ReadonlyMap<RelNode, RelNode>
-	/** The ChangeSet's Description as planned: each field-equality member made the query it is (write/frontend/equal.ts). */
+	/** The ChangeSet's Description as planned: each query member's query with every query it names inlined. */
 	readonly desc: PlannedChangeSetDesc
 	readonly schema: CheckedSchema
 	readonly laws: LawModel
@@ -1025,8 +1025,8 @@ interface CheckedMember {
 	readonly loc: SourceLoc
 	/** What its delete removes of its relation's place groups (write/frontend/instants.ts Removal). */
 	readonly removes: Removal
-	/** Its Description as the planner reads it: a field-equality member's its query's. */
-	readonly planned: PlannedMemberDesc
+	/** Its Description as the planner reads it: a query member's with every query it names inlined. */
+	readonly planned: FactsMemberDesc
 	readonly source:
 		| {
 				readonly kind: "enumerated"
@@ -2085,35 +2085,42 @@ const compile = (
 					`an insert into ${relation.name}, which owns a sequence, ${entry.kind !== "whole" ? "through a query entry" : "by a query"}: a sequence's members are written nested in order under their owner, so insert ${relation.name} whole from an array`
 				)
 			}
+			/** The facts a member states: a query entry's, or its relation's. */
+			const facts: MemberRelation = entry.kind === "entry" ? entry.member : relation
+			/** What a delete states its facts by (core/writings.ts DeleteStates): a unit delete of a tree whole, its root
+			 * fields. */
+			const states: DeleteStates<MemberColumn> =
+				entry.kind === "whole" && unitDelete && tree !== undefined
+					? {
+							kind: "tree",
+							root: rootFieldsOf(defined(treeShapeOf(relation.name), "a tree's shape"))
+						}
+					: { kind: "facts", heading: facts.heading }
+			/** The relation a member's head is checked against: a delete's, the heading it states its facts by. */
 			const written: MemberRelation =
-				entry.kind === "entry"
-					? entry.member
-					: unitDelete && tree !== undefined
-						? {
-								name: relation.name,
-								heading: rootFieldsOf(defined(treeShapeOf(relation.name), "a tree's shape"))
-							}
-						: relation
+				member.op === "delete" ? { name: facts.name, heading: deleteHeading(states) } : facts
+			/** The fields a member's facts state, by name. */
+			const stated = (states.kind === "tree" ? states.root : states.heading).map((c) => c.name)
 			const source = member.member
-			/** What a delete of the member removes of its relation's place groups, by the fields its rows state: a
-			 * field-equality member's equated fields, any other member's written heading. */
-			const removes = removalOf(
-				laws.theory.instants,
-				relation,
-				source.kind === "equal" ? Object.keys(source.fields) : written.heading.map((c) => c.name)
-			)
 			if (source.kind === "array") {
 				return {
 					op: member.op,
 					target,
 					loc,
-					removes,
+					removes: removalOf(laws.theory.instants, relation, stated),
 					planned: { op: member.op, relation: member.relation, member: source, loc },
 					source: { kind: "enumerated", member: source }
 				}
 			}
-			const describedQuery =
-				source.kind === "query" ? inlinedIn(source.query) : equalQuery(written, source.fields, loc)
+			const describedQuery = inlinedIn(source.query)
+			/** What a delete by the query removes of its relation's place groups: whole groups where it selects only fields of
+			 * them (ir/desc.ts deleteSelectionOf), its rows otherwise. */
+			const selection = deleteSelectionOf(describedQuery, written.name)
+			const removes = removalOf(
+				laws.theory.instants,
+				relation,
+				selection.kind === "fields" ? [...selection.fields.keys()] : stated
+			)
 			const query = unwrap(
 				checkMember(
 					checked,

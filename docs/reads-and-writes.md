@@ -721,8 +721,10 @@ ChangeSet.empty(Blog)               a write over a schema, or over a role: Chang
   `rows: InsertAllRowsOf<typeof Credits>` writes grants and debits at once.
 - **`deleteWhere`** removes, of each table the record names by its key, the rows whose named fields equal the given
   values, each a parameter, `param(name, descriptor)`, or a literal of the field's type: `DELETE FROM t WHERE post = $1`,
-  and the conjunction for several fields; `{}` removes every row. It is the delete of the query that matches the table's
-  rows and keeps those, so it plans, refuses and is proved as that delete does: a tree's selection names its root
+  and the conjunction for several fields. A selection names at least one field: a record of none is a type error and
+  refused, and a delete of every row is a query's. It builds the delete of the query that matches the table's rows and
+  keeps those, one Description with `delete(t, query)` of that query, so it plans, refuses and is proved as that
+  delete does: a tree's selection names its root
   fields and removes whole trees, an owner's removes every row nested under it, and a family's member, whose delete is
   its family's edit, is a type error. A field names only the rows the table's delete states (`Written<R>`, or a tree's
   root), and a value is a parameter or a literal, never a variable, a typed constant or a scalar term, so a delete
@@ -1175,8 +1177,9 @@ and no count for a write to read.
   (`UnfillableField`, `stamped`). Two owners of one call in one group would take one place, so they meet at the owner's
   primary key, which the host holds at the group, and the call is refused there before any statement.
 - **Written by inserts, and deleted by whole groups.** A put would state a place, so none writes a relation with a
-  place (`written`). A delete removes whole groups, and leaves every group gapless: every field its rows state is a field
-  of the group, as `deleteWhere({ Claim: { root } })` states only `root` of a group `(root, step)`, so each group it
+  place (`written`). A delete removes whole groups, and leaves every group gapless: a delete by a query that matches the
+  relation once and only equates fields of the group to parameters or literals, as `deleteWhere({ Claim: { root } })`
+  builds over `root` of a group `(root, step)`, or a delete whose rows state only fields of the group, so each group it
   reaches goes whole, a family owner's members with it, and its statement deletes each removed group's head with it,
   so an insert into the group again stamps 0; a delete whose rows state any other field, a row of a group rather than
   the group, is refused (`written`). A role that deletes from a place's relation holds SELECT and DELETE on the place's

@@ -34,7 +34,12 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { type LawId, type LoginName, RoleName } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
-import type { ChangeSetDesc, EqualedDesc } from "#compiler/ir/desc.ts"
+import {
+	type ChangeSetDesc,
+	type DeleteSelection,
+	type SelectedValue,
+	deleteSelectionOf
+} from "#compiler/ir/desc.ts"
 import { type FamilyLink, insertedBy } from "#compiler/ir/family.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { type LawModel, triggerLawsOver } from "#compiler/laws/model/model.ts"
@@ -120,22 +125,24 @@ export const installationWrites = <S extends ParamSource>(
 }
 
 /**
- * A field-equality member's fields as a whole deletion states them (EqualedField), in field order: a literal by its
- * canonical text (core/canonical.ts canonicalTextOf), which spells every literal a selection holds, a bigint, a Numeric
- * and a Money among them, one text per value.
+ * A delete's selected fields (ir/desc.ts DeleteSelection) as a whole deletion states them (EqualedField),
+ * in field order: a literal by its canonical text (core/canonical.ts canonicalTextOf), which spells every literal a
+ * selection holds, a bigint, a Numeric and a Money among them, one text per value.
  */
-const equaledFields = (
-	fields: Readonly<Record<string, EqualedDesc>>
-): ReadonlyArray<EqualedField> =>
-	Object.entries(fields)
+const equaledFields = (fields: ReadonlyMap<string, SelectedValue>): ReadonlyArray<EqualedField> =>
+	[...fields]
 		.map(([field, e]): EqualedField => ({
 			field,
 			value: e.kind === "param" ? `:${e.name}` : `literal ${canonicalTextOf(e.value)}`
 		}))
 		.toSorted((a, b) => compareStrings(a.field, b.field))
 
+/** The fields a whole deletion by `selection` states (equaledFields): a selection's, none for any other query. */
+const wholeFields = (selection: DeleteSelection): ReadonlyArray<EqualedField> =>
+	selection.kind === "fields" ? equaledFields(selection.fields) : []
+
 /**
- * The relation a name a ChangeSet writes stands for (ServedWrites member), and how a field-equality deletion through it
+ * The relation a name a ChangeSet writes stands for (ServedWrites member), and how a selection's deletion through it
  * deletes: `whole`, every row of the relation at its fields' values, through the relation itself; or `rows`, through a
  * query entry, the rows of its target the entry holds there, never every row at its fields' values.
  */
@@ -167,7 +174,7 @@ const roleTargets =
  * a row at each value of the key it writes, the row it finds there kept or its fields outside the key set, so at a key
  * of scalars it makes no row absent at any value of the key, and at a key holding a range it displaces every row of its
  * scalars whose range overlaps its own, each at another value of the key. A whole deletion (ServedDeletion `whole`) is a
- * field-equality delete; its `with`, every other such delete of its ChangeSet of a relation the ChangeSet writes no row
+ * delete by a selection of fields (ir/desc.ts deleteSelectionOf); its `with`, every other such delete of its ChangeSet of a relation the ChangeSet writes no row
  * of by any other write, its own or one implied.
  */
 export class ServedWrites {
@@ -245,8 +252,8 @@ export class ServedWrites {
 					break
 				case "delete": {
 					const fields =
-						m.member.kind === "equal" && target.deletion === "whole"
-							? equaledFields(m.member.fields)
+						m.member.kind === "query" && target.deletion === "whole"
+							? wholeFields(deleteSelectionOf(m.member.query, m.relation))
 							: []
 					if (isNonEmpty(fields)) {
 						whole.push({ relation, fields })

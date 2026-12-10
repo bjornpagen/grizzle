@@ -38,7 +38,7 @@ import {
 } from "#compiler/core/function.ts"
 import { type Handle, handleFaultText, parseHandle } from "#compiler/core/identity.ts"
 import { LoginName, RoleName } from "#compiler/core/ids.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
+import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings, type Direction, directions } from "#compiler/core/order.ts"
 import { deepFreeze, isList, isPlainRecord, isRecord, mapRecord } from "#compiler/core/record.ts"
 import { type CanonicalSet, tupleKeyedSet } from "#compiler/core/set.ts"
@@ -2362,26 +2362,14 @@ export type LoginDesc<L = Located> = L & {
 }
 
 /**
- * What a field-equality member equates one field of its relation to: a parameter, by its name and declared type, or a
- * literal, whose type the checker reads from the field it meets, as a head literal's (query/build/terms.ts
- * literalTerm).
- */
-export type EqualedDesc =
-	| { readonly kind: "param"; readonly name: string; readonly type: FieldDesc }
-	| { readonly kind: "literal"; readonly value: LiteralDesc }
-
-/**
  * ChangeSets. An array member names the slot its facts travel in; the facts are values,
- * outside the Description and outside template identity. A query member is its query. A field-equality member,
- * `equal`, is the facts of its relation whose named fields equal what it equates them to, each a parameter or a
- * literal: the query that matches the relation's facts as its member writes them and keeps those whose fields are
- * equal, which the write front end makes of it where it knows the member's heading (write/frontend/equal.ts), so
- * the planner holds it as the query member it is (PlannedMemberDesc).
+ * outside the Description and outside template identity. A query member is its query: a ChangeSet's deleteWhere
+ * builds the query of each selection (write/changeset/value.ts), so a delete by a selection is one Description with
+ * the delete of its query.
  */
 type MemberSourceDesc<L = Located> =
 	| { readonly kind: "array"; readonly slot: string }
 	| { readonly kind: "query"; readonly query: QueryDesc<L> }
-	| { readonly kind: "equal"; readonly fields: Readonly<Record<string, EqualedDesc>> }
 
 /**
  * An insert's host rows that leave out the fields the call computes (ChangeSet.insertAllComputed), travelling in
@@ -2420,44 +2408,175 @@ export type MemberDesc<L = Located> = L &
 		  }
 	)
 
-/** A write member of facts as the planner's slots read it: an insert's computed rows (ComputedSourceDesc) an array of
- * its slot, its record read apart (write/frontend/compile.ts strataComputed). */
+/** A write member of facts as the planner's slots and statements read it: an insert's computed rows (ComputedSourceDesc)
+ * an array of its slot, its record read apart (write/frontend/compile.ts strataComputed), and a query member's query
+ * with every query it names inlined. */
 export type FactsMemberDesc<L = Located> = L & {
 	readonly op: WriteOp
 	readonly relation: string
 	readonly member: MemberSourceDesc<L>
 }
 
-/** A member as the planner reads it: an array or a query, a field-equality member made its query. */
-export type PlannedMemberDesc<L = Located> = L & {
-	readonly op: WriteOp
-	readonly relation: string
-	readonly member: Exclude<MemberSourceDesc<L>, { readonly kind: "equal" }>
+/** A value a selection equates a field to: a parameter, or a literal. */
+export type SelectedValue = Extract<ExprDesc, { readonly kind: "param" | "literal" }>
+
+/**
+ * What a delete's query selects of the relation it deletes from, read off the query's shape alone:
+ *
+ * - `fields`: one rule matching the relation once, its head each field the match binds at its own variable, and its
+ *   every condition, a binding or an equality, a field the match binds equal to a parameter or a literal, so it deletes
+ *   every fact of the relation at those fields' values, whatever its other fields hold (each field once, in the order
+ *   the query first equates it; none for a delete of every fact);
+ * - `query`: any other query, whose facts its rules decide.
+ *
+ * A delete that selects only a place's group fields removes whole groups (write/frontend/instants.ts removalOf), and a
+ * whole deletion is granted by the fields it selects (program/isolation/borrows.ts): each a fact of the shape, never of
+ * how the selection was spelled.
+ */
+export type DeleteSelection =
+	| { readonly kind: "fields"; readonly fields: ReadonlyMap<string, SelectedValue> }
+	| { readonly kind: "query" }
+
+const asQuery: DeleteSelection = { kind: "query" }
+
+/** A value a selection may equate a field to: a parameter or a literal; undefined for any other term. */
+const selectedValue = (e: ExprDesc): SelectedValue | undefined =>
+	e.kind === "param" || e.kind === "literal" ? e : undefined
+
+/** The one rule of a rules stage of one arm, under any names `.named()` gives it; undefined for any other stage. */
+const oneRule = (stage: QueryStageDesc): RuleDesc | undefined => {
+	switch (stage.kind) {
+		case "named":
+			return oneRule(stage.input)
+		case "rules":
+			return stage.arms.length === 1 ? stage.arms[0] : undefined
+		case "recursive":
+		case "union":
+		case "attach":
+		case "order":
+		case "take":
+		case "approx":
+			return undefined
+	}
 }
 
-/** The parameters a field-equality member's fields name, by name. */
-export const equalParamNames = (
-	fields: Readonly<Record<string, EqualedDesc>>
-): ReadonlySet<string> =>
-	new Set(Object.values(fields).flatMap((e) => (e.kind === "param" ? [e.name] : [])))
+/** What a delete of `relation` by `query` selects of it (DeleteSelection). */
+export const deleteSelectionOf = (query: QueryDesc, relation: string): DeleteSelection => {
+	const rule = oneRule(query.stage)
+	if (rule === undefined) {
+		return asQuery
+	}
+	const [match, ...others] = rule.matches
+	if (
+		others.length > 0 ||
+		rule.interiors.length > 0 ||
+		rule.attach.length > 0 ||
+		match?.source.kind !== "relation" ||
+		match.source.name !== relation
+	) {
+		return asQuery
+	}
+	/** Each variable the match binds, by the one field it binds it at. */
+	const fieldOf = new Map<string, string>()
+	const fields = new Map<string, SelectedValue>()
+	/** Equates `field` to `value`, false where the field already equals another value. */
+	const select = (field: string, value: SelectedValue): boolean => {
+		if (fields.has(field)) {
+			return false
+		}
+		fields.set(field, value)
+		return true
+	}
+	for (const [field, term] of Object.entries(match.bindings)) {
+		if (term.kind === "var") {
+			if (fieldOf.has(term.var)) {
+				return asQuery
+			}
+			fieldOf.set(term.var, field)
+			continue
+		}
+		const value = selectedValue(term)
+		if (value === undefined || !select(field, value)) {
+			return asQuery
+		}
+	}
+	for (const [field, term] of Object.entries(rule.head)) {
+		if (term.kind !== "var" || fieldOf.get(term.var) !== field) {
+			return asQuery
+		}
+	}
+	for (const condition of rule.where) {
+		if (condition.kind !== "compare" || condition.op !== "eq") {
+			return asQuery
+		}
+		const [variable, other] =
+			condition.left.kind === "var"
+				? [condition.left, condition.right]
+				: [condition.right, condition.left]
+		const field = variable.kind === "var" ? fieldOf.get(variable.var) : undefined
+		const value = selectedValue(other)
+		if (field === undefined || value === undefined || !select(field, value)) {
+			return asQuery
+		}
+	}
+	return { kind: "fields", fields }
+}
 
-/** A field-equality member's fields with each parameter whose name `rename` maps spelled by its image, frozen as a
- * decoded Description is; ChangeSet.bind uses it as it uses renameQueryParams. */
-export const renameEqualParams = (
-	fields: Readonly<Record<string, EqualedDesc>>,
-	rename: ReadonlyMap<string, string>
-): Readonly<Record<string, EqualedDesc>> =>
-	Object.freeze(
-		Object.fromEntries(
-			Object.entries(fields).map(([field, e]): readonly [string, EqualedDesc] => [
-				field,
-				e.kind === "param" ? Object.freeze({ ...e, name: rename.get(e.name) ?? e.name }) : e
-			])
-		)
-	)
+/**
+ * The query of a delete of `relation` by `fields`, each field equated to its value, over `stated`, the fields its
+ * delete states its facts by in canonical order (core/writings.ts deleteHeading): one rule matching the relation once,
+ * each stated field a variable of the scope `equal` it binds and heads, kept where each selected field equals its value,
+ * in `stated`'s order,
+ *
+ *   query(S).rule((r) => { const equal = v(R, "equal"); return r.match(R, { f: equal.f, … }).where(r.eq(equal.f, p), …).find({ f: equal.f, … }) })
+ *
+ * so it is the query a caller writes for the selection, one Description with it, and its selection (`deleteSelectionOf`) is
+ * `fields`. Every selected field is one of `stated`.
+ */
+export const selectionQuery = (
+	relation: string,
+	stated: ReadonlyArray<string>,
+	fields: ReadonlyMap<string, SelectedValue>,
+	loc: SourceLoc
+): QueryDesc => {
+	const id = (field: string): string => `equal.${field}`
+	const variable = (field: string): ExprDesc => ({ kind: "var", var: id(field) })
+	return {
+		stage: {
+			kind: "rules",
+			loc,
+			arms: [
+				{
+					loc,
+					vars: stated.map((field) => ({
+						id: id(field),
+						origin: { relation, field },
+						loc: childLoc(loc, field)
+					})),
+					matches: [
+						{
+							loc,
+							source: { kind: "relation", name: relation },
+							bindings: Object.fromEntries(stated.map((field) => [field, variable(field)]))
+						}
+					],
+					where: stated.flatMap((field): ReadonlyArray<ExprDesc> => {
+						const value = fields.get(field)
+						return value === undefined
+							? []
+							: [{ kind: "compare", op: "eq", left: variable(field), right: value }]
+					}),
+					head: Object.fromEntries(stated.map((field) => [field, variable(field)])),
+					interiors: [],
+					attach: []
+				}
+			]
+		}
+	}
+}
 
-/** The parameters a member needs, by name: a query's and a computed record's (queryParamNames), a field-equality
- * member's, an array's none, its facts being values. */
+/** The parameters a member needs, by name: a query's and a computed record's (queryParamNames), an array's none, its
+ * facts being values. */
 export const memberParamNames = (member: InsertSourceDesc): ReadonlySet<string> => {
 	switch (member.kind) {
 		case "array":
@@ -2465,8 +2584,6 @@ export const memberParamNames = (member: InsertSourceDesc): ReadonlySet<string> 
 		case "query":
 		case "computed":
 			return queryParamNames(member.query)
-		case "equal":
-			return equalParamNames(member.fields)
 	}
 }
 
@@ -2507,9 +2624,9 @@ export interface BoundRowsDesc<L = Located> {
 	readonly rows: RowsDesc<L>
 }
 
-/** A ChangeSet's Description as the planner reads it: every member a PlannedMemberDesc (write/frontend/compile.ts). */
+/** A ChangeSet's Description as the planner reads it: every member a FactsMemberDesc (write/frontend/compile.ts). */
 export interface PlannedChangeSetDesc<L = Located> {
-	readonly strata: ReadonlyArray<{ readonly members: ReadonlyArray<PlannedMemberDesc<L>> }>
+	readonly strata: ReadonlyArray<{ readonly members: ReadonlyArray<FactsMemberDesc<L>> }>
 	readonly reads: ReadonlyArray<ReadBackDesc<L>>
 	readonly bindings: ReadonlyArray<string>
 	readonly boundRows: Readonly<Record<string, BoundRowsDesc<L>>>
@@ -4913,17 +5030,10 @@ const loginDescShape: S.Shape<LoginDesc> = S.located(
 	)
 )
 
-/** What a field-equality member equates a field to: a parameter by name and declared type, or a literal. */
-const equaledDescShape: S.Shape<EqualedDesc> = S.tagged<EqualedDesc>()("kind", {
-	param: S.struct({ name, type: fieldDescShape }),
-	literal: S.struct({ value: literalDescShape })
-})
-
-/** A write member's source: an array, a query or a field-equality member. */
+/** A write member's source: an array or a query. */
 const writeSourceShape = S.tagged<MemberSourceDesc>()("kind", {
 	array: S.struct({ slot: name }),
-	query: S.struct({ query: unorderedQueryShape }),
-	equal: S.struct({ fields: S.recordShape(equaledDescShape, name) })
+	query: S.struct({ query: unorderedQueryShape })
 })
 
 /** A write member of `op`: its relation and its source. */
@@ -4933,7 +5043,6 @@ const writeMemberShape = S.structWith({ relation: name, member: writeSourceShape
 const insertSourceShape = S.tagged<InsertSourceDesc>()("kind", {
 	array: S.struct({ slot: name }),
 	query: S.struct({ query: unorderedQueryShape }),
-	equal: S.struct({ fields: S.recordShape(equaledDescShape, name) }),
 	computed: S.struct({ slot: name, query: unorderedQueryShape })
 })
 
@@ -4945,15 +5054,14 @@ const memberDescShape: S.Shape<MemberDesc> = S.located(
 	})
 )
 
-/** Whether a member's facts travel in a slot of their own: an array's and an insert's computed rows', never a query's
- * or a field-equality member's, whose facts its statement reads. */
+/** Whether a member's facts travel in a slot of their own: an array's and an insert's computed rows', never a query's,
+ * whose facts its statement reads. */
 export const enumeratedMember = (member: MemberDesc["member"]): boolean => {
 	switch (member.kind) {
 		case "array":
 		case "computed":
 			return true
 		case "query":
-		case "equal":
 			return false
 	}
 }

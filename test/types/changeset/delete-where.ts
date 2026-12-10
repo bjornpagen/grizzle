@@ -67,6 +67,7 @@ const directiveOf = (c: DeleteWhereCase): string => {
 		case "a field outside its rows":
 			return "// @ts-expect-error -- refusal: deleteWhere selects by the fields its delete's rows state: a tree's root fields, any other relation's written fields"
 		case "none":
+			return "// @ts-expect-error -- refusal: deleteWhere selects by at least one field: delete every fact of a relation by a query that selects none"
 		case "parameters":
 		case "literals":
 		case "a parameter of another type":

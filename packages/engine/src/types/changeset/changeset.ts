@@ -1237,7 +1237,7 @@ type SelectionOf<S, R, Fields, Last extends Stratum> = [R] extends [never]
 					SelectedMember<S, R>,
 					Holding<
 						PutBesideDoomed<Last["puts"], DoomedBy<S, R>>,
-						SelectedFields<Fields, DeletedRow<S, R>, R>
+						SelectedSome<Fields, SelectedFields<Fields, DeletedRow<S, R>, R>>
 					>
 				>
 			>
@@ -1251,6 +1251,15 @@ type SelectedMember<S, R> =
 	IsFamilyMember<S, R> extends true
 		? Refusal<"deleteWhere deletes no family's member: grizzle edits a family from the rows a ChangeSet states, so delete a member from an array">
 		: unknown
+
+/**
+ * A selection that requires at least one field: Then; refused where the record may hold none, no key at all or every
+ * key optional, which would delete every fact of the relation, a delete a query that selects nothing states.
+ */
+type SelectedSome<Fields, Then> =
+	Partial<Fields> extends Fields
+		? Refusal<"deleteWhere selects by at least one field: delete every fact of a relation by a query that selects none">
+		: Then
 
 /**
  * A selection's fields as its relation R takes them: each a field of the rows its delete names, Row, equal to what it

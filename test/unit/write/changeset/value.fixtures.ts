@@ -1148,7 +1148,7 @@ const usedParams = (desc: ChangeSetDesc): ReadonlySet<string> =>
 		...Arr.flatMap(desc.reads, (r) => [...queryParamNames(r.query)])
 	])
 
-const kindRank = { array: 0, query: 1, equal: 2, computed: 3 } as const
+const kindRank = { array: 0, query: 1, computed: 2 } as const
 
 /**
  * The real value read back into the canonical form, and held to the invariants the form does not show: members sorted
@@ -1179,11 +1179,7 @@ const readBackValue = (value: ChangeSetValue): Canon => {
 			op: m.op,
 			kind: kindRank[m.member.kind],
 			identity:
-				m.member.kind === "query" || m.member.kind === "computed"
-					? identityOf(m.member.query)
-					: m.member.kind === "equal"
-						? identityOf(m.member.fields)
-						: ""
+				m.member.kind === "query" || m.member.kind === "computed" ? identityOf(m.member.query) : ""
 		}))
 		assertThat(
 			sortKeys,
@@ -1231,8 +1227,6 @@ const readBackValue = (value: ChangeSetValue): Canon => {
 								)
 							)
 							break
-						case "equal":
-							return assert.fail("a field-equality member, which no step of the program makes")
 						case "computed":
 							return assert.fail("an insert's computed fields, which no step of the program makes")
 					}

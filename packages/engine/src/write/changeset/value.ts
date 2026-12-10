@@ -1,5 +1,6 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	canonicalOf,
@@ -29,17 +30,16 @@ import {
 	type ChangeSetDesc,
 	decodeDesc,
 	descIdentity,
-	type EqualedDesc,
-	equalParamNames,
 	type MemberDesc,
 	type QueryDesc,
 	queryParamNames,
 	type ReadBackDesc,
+	type SelectedValue,
+	selectionQuery,
 	boundRowsLoc,
 	boundRowsQuery,
 	type RowsDesc,
 	passedThrough,
-	renameEqualParams,
 	renameQueryParams,
 	renameRowsParams,
 	rowsParamNames,
@@ -81,7 +81,12 @@ import type {
 import type { ParamValue } from "#compiler/types/core/phantom.ts"
 import type { Decoders, OrderedBase, QueryBase } from "#compiler/types/query/query.ts"
 import { type BuiltOver, builtOverOf } from "#compiler/write/changeset/levels.ts"
-import { delta, memberRelation, memberRelationNamed } from "#compiler/write/delta/source.ts"
+import {
+	delta,
+	deleteStatedOf,
+	memberRelation,
+	memberRelationNamed
+} from "#compiler/write/delta/source.ts"
 
 /** What any member does: a write member's op, which an array holds. */
 type SlotOp = MemberDesc["op"]
@@ -100,17 +105,6 @@ type MemberState =
 			readonly relation: string
 			readonly query: QueryDesc
 			/** The identity digest of the query (ir/desc.ts descIdentity), which orders and deduplicates query members. */
-			readonly identity: IdentityDigest
-			readonly params: ReadonlySet<string>
-			readonly desc: MemberDesc
-	  }
-	| {
-			readonly kind: "equal"
-			readonly op: WriteOp
-			readonly relation: string
-			/** Each field it selects by, and the parameter or literal the field equals. */
-			readonly fields: Readonly<Record<string, EqualedDesc>>
-			/** The identity digest of its fields, which orders and deduplicates field-equality members. */
 			readonly identity: IdentityDigest
 			readonly params: ReadonlySet<string>
 			readonly desc: MemberDesc
@@ -381,12 +375,11 @@ export const parseChangeSet = (value: unknown): ParsedChangeSet | undefined => c
 
 const kindRank: Readonly<Record<MemberState["kind"], number>> = {
 	array: 0,
-	query: 1,
-	equal: 2
+	query: 1
 }
 
-/** A member its statement reads the facts of, a query or a field-equality member, held by its identity digest. */
-type Described = Extract<MemberState, { readonly kind: "query" | "equal" }>
+/** A member its statement reads the facts of, a query, held by its identity digest. */
+type Described = Extract<MemberState, { readonly kind: "query" }>
 
 /** An array member. */
 type ArrayState = Extract<MemberState, { readonly kind: "array" }>
@@ -450,8 +443,7 @@ const canonicalStratum = (members: ReadonlyArray<MemberState>): ReadonlyArray<Me
 				)
 				break
 			}
-			case "query":
-			case "equal": {
+			case "query": {
 				const identity = textsId([m.kind, groupKey(m), m.identity])
 				if (!texts.has(identity)) {
 					texts.set(identity, true)
@@ -533,6 +525,23 @@ const arrayDesc = (m: ArrayState, slot: string, loc: SourceLoc): MemberDesc => {
 	})
 }
 
+/** A query member of `op` on `relation`, its query a decoded Description and its location kept: its Description, and
+ * the identity digest of its query, which orders and deduplicates it. */
+const queryMember = (
+	op: WriteOp,
+	relation: string,
+	query: QueryDesc,
+	loc: SourceLoc
+): Extract<MemberState, { readonly kind: "query" }> => ({
+	kind: "query",
+	op,
+	relation,
+	query,
+	identity: identityOf(query),
+	params: queryParamNames(query),
+	desc: queryMemberDesc(op, relation, query, loc)
+})
+
 /** The Description of a query member, its query a decoded Description and its location kept. */
 const queryMemberDesc = (
 	op: WriteOp,
@@ -541,23 +550,6 @@ const queryMemberDesc = (
 	loc: SourceLoc
 ): MemberDesc =>
 	Object.freeze({ op, relation, member: Object.freeze({ kind: "query", query }), loc })
-
-/** A field-equality member of `op` on `relation`, its fields decoded parts and its location kept: its Description and
- * the identity digest of its fields, which order and deduplicate it. */
-const equalState = (
-	op: WriteOp,
-	relation: string,
-	fields: Readonly<Record<string, EqualedDesc>>,
-	loc: SourceLoc
-): Extract<MemberState, { readonly kind: "equal" }> => ({
-	kind: "equal",
-	op,
-	relation,
-	fields,
-	identity: identityOf(fields),
-	params: equalParamNames(fields),
-	desc: Object.freeze({ op, relation, member: Object.freeze({ kind: "equal", fields }), loc })
-})
 
 /** An array member at the slot of the `s`-th stratum its op, relation and rows name: itself when it is there already. */
 const atSlot = (m: ArrayState, s: number): ArrayState => {
@@ -678,18 +670,6 @@ const freshName = (origin: string, taken: ReadonlySet<string>): string => {
 	}
 }
 
-/** A member a query describes, its query `query`: its identity, its parameters and its Description with it. */
-const withMemberQuery = (
-	m: Extract<MemberState, { readonly kind: "query" }>,
-	query: QueryDesc
-): MemberState => ({
-	...m,
-	query,
-	identity: identityOf(query),
-	params: queryParamNames(query),
-	desc: queryMemberDesc(m.op, m.relation, query, m.desc.loc)
-})
-
 /** Rows a record computes fields of, the record's query `query`: its identity and its parameters with it. */
 const computedRows = (query: QueryDesc): ComputedRows => ({
 	kind: "computed",
@@ -725,10 +705,8 @@ const renameMember = (
 						{ ...m, op: "insert", rows: computedRows(renameQueryParams(m.rows.query, rename)) },
 						s
 					)
-		case "equal":
-			return equalState(m.op, m.relation, renameEqualParams(m.fields, rename), m.desc.loc)
 		case "query":
-			return withMemberQuery(m, renameQueryParams(m.query, rename))
+			return queryMember(m.op, m.relation, renameQueryParams(m.query, rename), m.desc.loc)
 	}
 }
 
@@ -1261,11 +1239,10 @@ const heldFacts = (facts: ReadonlyArray<unknown>, label: string): ReadonlyArray<
 			)
 
 /**
- * The identity digest of a decoded part of a member's Description: a query, or a field-equality member's fields (ir/desc.ts
- * descIdentity), each frozen part it shares with what any ChangeSet, owned schema or navigation read digested once for the
- * process.
+ * The identity digest of a member's query (ir/desc.ts descIdentity), each frozen part it shares with what any ChangeSet,
+ * owned schema or navigation read digested once for the process.
  */
-const identityOf = (desc: QueryDesc | Readonly<Record<string, EqualedDesc>>): IdentityDigest => {
+const identityOf = (desc: QueryDesc): IdentityDigest => {
 	const identity = orThrow(descIdentity(desc))
 	return identity
 }
@@ -1307,17 +1284,7 @@ const memberState = (
 			)
 		}
 		requireLevel(built.schema.over, state.over, label)
-		const query = publicDesc(built, label)
-		const identity = identityOf(query)
-		return {
-			kind: "query",
-			op,
-			relation: name,
-			query,
-			identity,
-			params: queryParamNames(query),
-			desc: queryMemberDesc(op, name, query, keptLoc(loc))
-		}
+		return queryMember(op, name, publicDesc(built, label), keptLoc(loc))
 	}
 	throw malformed(label, "a member: an array of facts or a query")
 }
@@ -1455,18 +1422,19 @@ const addInsertsComputed = <
 }
 
 /**
- * What a field-equality member equates one field to, from a JavaScript caller's value: a parameter term, by its name
- * and declared type, or a JavaScript value, a literal whose type the checker reads from the field it meets
- * (schema/literal.ts untypedLiteral, as a head literal's). Any other term, a variable, a scalar term or a typed
- * constant, would read something other than the field's own equality to a value the caller names, and is refused.
+ * What a selection equates one field to, from a JavaScript caller's value (ir/desc.ts SelectedValue): a
+ * parameter term, by its name and declared type, or a JavaScript value, a literal whose type the checker reads from the
+ * field it meets (schema/literal.ts untypedLiteral, as a head literal's). Any other term, a variable, a scalar term or
+ * a typed constant, would read something other than the field's own equality to a value the caller names, and is
+ * refused.
  */
-const equaledOf = (value: unknown, label: string): EqualedDesc => {
+const selectedOf = (value: unknown, label: string): SelectedValue => {
 	const expr = termExpr(value)
 	if (expr !== undefined) {
 		if (expr.kind !== "param") {
 			throw malformed(
 				label,
-				"a parameter (param(name, descriptor)) or a literal: a field-equality member compares each field with a value the caller names, never with a variable or a computed term"
+				"a parameter (param(name, descriptor)) or a literal: a selection compares each field with a value the caller names, never with a variable or a computed term"
 			)
 		}
 		return Object.freeze({ kind: "param", name: expr.name, type: expr.type })
@@ -1478,9 +1446,11 @@ const equaledOf = (value: unknown, label: string): EqualedDesc => {
 }
 
 /**
- * deleteWhere: under each key a field-equality member, a delete of the facts of the relation the key names whose fields
- * equal what its record equates them to, in the record's order, into one ChangeSet made once. Its fields' names and
- * the relation's are the write front end's to judge, where it knows the member's heading (write/frontend/equal.ts).
+ * deleteWhere: under each key a delete of the query its selection is (ir/desc.ts selectionQuery), the
+ * facts of the relation the key names whose fields equal what its record equates them to, in the record's order, into
+ * one ChangeSet made once: the same member, one Description, as delete(R, q) of that query. A selection names at least
+ * one field, each one the fields its delete states its facts by (write/delta/source.ts deleteStatedOf), and any other
+ * is refused: a delete of every fact of a relation is a query that selects nothing, spelled as one.
  */
 const addDeletesWhere = <S, P, W extends string, Rd, Done extends Strata, Last extends Stratum, A>(
 	state: ChangeSetState,
@@ -1491,19 +1461,33 @@ const addDeletesWhere = <S, P, W extends string, Rd, Done extends Strata, Last e
 		selections,
 		label,
 		"a record of field equalities by relation name"
-	).reduce<Scope>((at, [key, fields]) => {
+	).reduce<Scope>((at, [key, record]) => {
 		const name = memberRelationNamed(key, state.over, label)
-		const equaled = Object.freeze(
-			Object.fromEntries(
-				recordEntries(fields, label, `a record of ${name}'s fields to parameters or literals`).map(
-					([field, value]) => [field, equaledOf(value, `${label} ${name}.${field}`)] as const
-				)
+		const stated = deleteStatedOf(name, state.over, label)
+		const entries = recordEntries(
+			record,
+			label,
+			`a record of ${name}'s fields to parameters or literals`
+		)
+		if (!isNonEmpty(entries)) {
+			throw malformed(
+				`${label} ${name}`,
+				`a selection of at least one of the fields its delete states (${stated.join(", ")}): delete every fact of ${name} by a query that selects none`
 			)
-		)
-		return scopeWith(
-			at,
-			equalState("delete", name, equaled, keptLoc(captureLoc(`delete ${name}`, [])))
-		)
+		}
+		const fields = new Map<string, SelectedValue>()
+		for (const [field, value] of entries) {
+			if (!stated.includes(field)) {
+				throw malformed(
+					`${label} ${name}.${field}`,
+					`a field its delete states (${stated.join(", ")}); ${field} is none of them`
+				)
+			}
+			fields.set(field, selectedOf(value, `${label} ${name}.${field}`))
+		}
+		const loc = keptLoc(captureLoc(`delete ${name}`, []))
+		const query = orThrow(decodeDesc("query", selectionQuery(name, stated, fields, loc)))
+		return scopeWith(at, queryMember("delete", name, query, loc))
 	}, scopeOf(state))
 	return make(label, state.over, scope.strata, scope.reads, scope.bound)
 }
@@ -1699,9 +1683,6 @@ const scalarParams = (state: ChangeSetState): ReadonlySet<string> => {
 				break
 			case "query":
 				add(scalarParamNames(m.query))
-				break
-			case "equal":
-				add(m.params)
 		}
 	}
 	for (const r of state.reads) {

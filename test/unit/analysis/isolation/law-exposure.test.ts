@@ -46,7 +46,7 @@ import { inputField } from "#compiler/core/certificate.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
-import type { ChangeSetDesc, MemberDesc } from "#compiler/ir/desc.ts"
+import { type ChangeSetDesc, type MemberDesc, selectionQuery } from "#compiler/ir/desc.ts"
 import { ServedWrites } from "#compiler/program/isolation/borrows.ts"
 import { wild } from "#test/support/kernel/naming.ts"
 
@@ -242,12 +242,19 @@ const changeSet = (members: ReadonlyArray<MemberDesc>): ChangeSetDesc => ({
 	boundRows: {}
 })
 
+/** A delete of `relation`'s facts whose root equals the parameter `param`, a selection of the root alone
+ * (ir/desc.ts deleteSelectionOf). */
 const deleteAt = (relation: string, param: string): MemberDesc => ({
 	op: "delete",
 	relation,
 	member: {
-		kind: "equal",
-		fields: { root: { kind: "param", name: param, type: { kind: "sha256" } } }
+		kind: "query",
+		query: selectionQuery(
+			relation,
+			["root", "step"],
+			new Map([["root", { kind: "param", name: param, type: { kind: "sha256" } }]]),
+			loc
+		)
 	},
 	loc
 })
