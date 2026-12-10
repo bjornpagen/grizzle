@@ -328,7 +328,7 @@ const sameKeyArm = (
 				and(mapNonEmpty(head.pk, (f) => typedEq(f.type, head.inCol(f), r4Col(f), w.names)))
 			)
 		],
-		undefined
+		[]
 	)
 }
 
@@ -349,7 +349,7 @@ const guardedPut = (
 	}
 	const guarded = refusalGuard(w.cx, { schema: w.names.schema, verdicts: rv, arms: arms(rv) })
 	return {
-		...returnedRows("keyed", deliver(rv), [cteRef(rv)], guarded.guard()),
+		...returnedRows("keyed", deliver(rv), [cteRef(rv)], [guarded.guard()]),
 		with: { kind: "ctes", ctes: concatNonEmpty(ctes, [verdictCte, guarded.cte]), recursive: false }
 	}
 }
@@ -485,7 +485,7 @@ export const buildUpsert = <T extends StatementText>(
 					"keyed",
 					written.map((f) => target(inCol(f))),
 					[cteRef(r1)],
-					probe?.gate()
+					probe === undefined ? [] : [probe.gate()]
 				),
 				mapNonEmpty(pk, (f) => asc(inCol(f)))
 			),
@@ -502,15 +502,17 @@ export const buildUpsert = <T extends StatementText>(
 							value: { kind: "excluded", column: column(f) }
 						}))
 					),
-					where: factNe(
-						{
-							fields: payload,
-							typeOf: (f) => f.type,
-							left: (f) => col(r3, column(f)),
-							right: (f) => ({ kind: "excluded", column: column(f) })
-						},
-						w.names
-					),
+					where: [
+						factNe(
+							{
+								fields: payload,
+								typeOf: (f) => f.type,
+								left: (f) => col(r3, column(f)),
+								right: (f) => ({ kind: "excluded", column: column(f) })
+							},
+							w.names
+						)
+					],
 					region: { kind: "rows", of: `the put's rows of ${relation.name} at its input's keys` }
 				}
 			},
@@ -559,7 +561,7 @@ export const buildUpsert = <T extends StatementText>(
 		if (probe === undefined || cU === undefined) {
 			return {
 				ast: {
-					...returnedRows("keyed", text(r2), [cteRef(r2)], undefined),
+					...returnedRows("keyed", text(r2), [cteRef(r2)], []),
 					with: { kind: "ctes", recursive: false, ctes }
 				},
 				result,
@@ -580,7 +582,7 @@ export const buildUpsert = <T extends StatementText>(
 					targetAs(lit.int(0, types.integer), cU)
 				],
 				[cteRef(r2)],
-				undefined
+				[]
 			),
 			provedCore(
 				"keyed",
@@ -591,7 +593,7 @@ export const buildUpsert = <T extends StatementText>(
 					target(probe.object)
 				],
 				[cteRef(probe.refusal)],
-				undefined
+				[]
 			)
 		])
 		const ast = guardedPut(
@@ -668,7 +670,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 		if (c9 === undefined || check === undefined) {
 			return {
 				ast: {
-					...returnedRows("keyed", text(r2), [cteRef(r2)], undefined),
+					...returnedRows("keyed", text(r2), [cteRef(r2)], []),
 					with: { kind: "ctes", recursive: false, ctes }
 				},
 				result,
@@ -684,7 +686,7 @@ export const buildUpdateFrom = <T extends StatementText>(
 					targetAs(lit.bool(false), c9)
 				],
 				[cteRef(r2)],
-				undefined
+				[]
 			),
 			sameKeyArm(w, head, check, [fresh, old])
 		])
@@ -791,7 +793,7 @@ export const buildReplace = <T extends StatementText>(
 				table: w.names.relation(relation.name),
 				alias: r3,
 				using: [cteRef(r1)],
-				where: reach(r3),
+				where: [reach(r3)],
 				returning: [...deleted].map(([key, c]) => targetAs(storedColumn(r3, key), c))
 			})
 		)
@@ -804,7 +806,7 @@ export const buildReplace = <T extends StatementText>(
 						"oneRow",
 						[targetAs(countStar(), w.cx.supply.column(internal("deletions")))],
 						[cteRef(r2)],
-						undefined
+						[]
 					)
 				)
 			)
@@ -861,7 +863,7 @@ export const buildReplace = <T extends StatementText>(
 									]
 								}
 							],
-							undefined
+							[]
 						)
 					),
 					mapNonEmpty(pk, (f) => asc(col(d, deletedAt(fieldColumnKey(f)))))
@@ -880,7 +882,7 @@ export const buildReplace = <T extends StatementText>(
 					const f = payloadAt.get(key)
 					return f === undefined ? undefined : inCol(f)
 				},
-				reach: () => ({ from: [cteRef(r1)], where: reach(t) })
+				reach: () => ({ from: [cteRef(r1)], where: [reach(t)] })
 			})
 		)
 		const both = w.cx.supply.relation(internal("re-placed facts"))
@@ -909,7 +911,7 @@ export const buildReplace = <T extends StatementText>(
 								]
 							}
 						],
-						undefined
+						[]
 					)
 				)
 			)
@@ -938,7 +940,7 @@ export const buildReplace = <T extends StatementText>(
 		if (check === undefined) {
 			return {
 				ast: {
-					...returnedRows("keyed", text(both), [cteRef(both)], undefined),
+					...returnedRows("keyed", text(both), [cteRef(both)], []),
 					with: { kind: "ctes", recursive: false, ctes }
 				},
 				result,
@@ -955,7 +957,7 @@ export const buildReplace = <T extends StatementText>(
 					targetAs(lit.bool(false), c9)
 				],
 				[cteRef(both)],
-				undefined
+				[]
 			),
 			sameKeyArm(w, head, check, [fresh, old])
 		])

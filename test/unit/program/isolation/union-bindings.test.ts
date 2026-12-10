@@ -57,7 +57,7 @@ const unionOfArms = (column: boolean): OperandSelect =>
 			core(
 				[targetAs(col("r", "c_id"), "v")],
 				[table("app", "r", "r")],
-				eq(col("r", "c_a"), param(1, types.integer))
+				[eq(col("r", "c_a"), param(1, types.integer))]
 			),
 			core(
 				[
@@ -67,7 +67,7 @@ const unionOfArms = (column: boolean): OperandSelect =>
 					)
 				],
 				[table("app", "r", "s")],
-				eq(col("s", "c_a"), param(2, types.integer))
+				[eq(col("s", "c_a"), param(2, types.integer))]
 			)
 		])
 	)
@@ -79,7 +79,7 @@ const inserting = (c: Case): Insert => {
 			core(
 				[targetAs(col("u", "v"), "c_id")],
 				[c.cte ? cteRefAs("k", "u") : derived(unionOfArms(c.column), "u", false)],
-				undefined
+				[]
 			)
 		)
 	)

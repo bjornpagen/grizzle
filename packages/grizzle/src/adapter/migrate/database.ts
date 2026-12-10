@@ -63,7 +63,7 @@ const databasesNamed: CatalogQuery<DatabaseLocale> = (() => {
 					C.asText(C.catalogCall("pg_encoding_to_char", [d.col("encoding")]))
 				],
 				[d.item],
-				C.any(C.asText(d.col("datname")), C.arrayParam(1, "text"))
+				[C.any(C.asText(d.col("datname")), C.arrayParam(1, "text"))]
 			)
 		),
 		what: "a database's locale",
@@ -100,10 +100,10 @@ const sessionsEnded = (() => {
 				])
 			],
 			[a.item],
-			C.and([
+			[
 				C.any(C.asText(a.col("datname")), C.arrayParam(1, "text")),
 				C.inList(a.col("backend_type"), [C.text("client backend"), C.text("walsender")])
-			])
+			]
 		)
 	)
 })()

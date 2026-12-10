@@ -123,18 +123,18 @@ const statementOf = (w: Where): OperandSelect =>
 				{ kind: "cte", name: deltaName, alias: "r1", rows: "operand" },
 				table("headed_unmoved", "s", "r2")
 			],
-			exprOf(w)
+			[exprOf(w)]
 		)
 	)
 
-/** The WHERE of a statement's one core; none where it has none or its body is no core. */
-const whereOf = (statement: OperandSelect): Expr | undefined =>
-	statement.body.kind === "core" ? statement.body.where : undefined
+/** The WHERE of a statement's one core, its conjuncts; none where its body is no core. */
+const whereOf = (statement: OperandSelect): ReadonlyArray<Expr> =>
+	statement.body.kind === "core" ? statement.body.where : []
 
 /** The WHERE `w` makes, and the WHERE headed's statement over it holds. */
 export const wheresOf = (
 	w: Where
-): { readonly written: Expr | undefined; readonly headed: Expr | undefined } => {
+): { readonly written: ReadonlyArray<Expr>; readonly headed: ReadonlyArray<Expr> } => {
 	const statement = statementOf(w)
 	return { written: whereOf(statement), headed: whereOf(headed(statement, selections())) }
 }

@@ -116,7 +116,7 @@ export const keyOrderedSource = (
 				"keyed",
 				columns.map((c) => target(col(name, c))),
 				[derived(namedQuery({ ...rows, orderBy: key }, columns), name, false)],
-				undefined
+				[]
 			)
 		)
 	}
@@ -749,7 +749,7 @@ export const returnedRows = (
 	rows: RowsProof,
 	columns: ReadonlyArray<ReturnedColumn>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): Select =>
 	textRows(
 		{

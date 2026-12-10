@@ -744,10 +744,10 @@ export class Transform {
 	/** A core whose projection is rebuilt, its FROM, WHERE, memberships, GROUP BY and HAVING rebuilt after it. */
 	#frame<C extends SelectCore>(c: C): C {
 		const from = this.fromItems(c.from)
-		const where = c.where === undefined ? undefined : this.expr(c.where)
+		const where = this.exprs(c.where)
 		const among = mapList(c.among, (a) => this.among(a))
 		const groupBy = this.exprs(c.groupBy)
-		const having = c.having === undefined ? undefined : this.expr(c.having)
+		const having = this.exprs(c.having)
 		return from === c.from &&
 			where === c.where &&
 			among === c.among &&
@@ -772,7 +772,7 @@ export class Transform {
 			return key === c.key ? c : { ...c, key }
 		})
 		const from = this.fromItems(a.from)
-		const where = a.where === undefined ? undefined : this.expr(a.where)
+		const where = this.exprs(a.where)
 		return columns === a.columns && from === a.from && where === a.where
 			? a
 			: { columns, from, where }
@@ -918,15 +918,12 @@ export class Transform {
 			case "doNothing":
 				return a
 			case "doSelect": {
-				if (a.where === undefined) {
-					return a
-				}
-				const where = this.expr(a.where)
+				const where = this.exprs(a.where)
 				return where === a.where ? a : { ...a, where }
 			}
 			case "doUpdate": {
 				const set = this.assignments(a.set)
-				const where = a.where === undefined ? undefined : this.expr(a.where)
+				const where = this.exprs(a.where)
 				if (set === a.set && where === a.where) {
 					return a
 				}
@@ -987,7 +984,7 @@ export class Transform {
 		const table = this.name(u.table, "relation")
 		const set = this.assignments(u.set)
 		const from = this.fromItems(u.from)
-		const where = u.where === undefined ? undefined : this.expr(u.where)
+		const where = this.exprs(u.where)
 		const returning = this.targets(u.returning)
 		if (
 			w === u.with &&
@@ -1006,7 +1003,7 @@ export class Transform {
 		const w = this.with(d.with)
 		const table = this.table(d.table)
 		const using = this.fromItems(d.using)
-		const where = d.where === undefined ? undefined : this.expr(d.where)
+		const where = this.exprs(d.where)
 		const returning = this.targets(d.returning)
 		if (
 			w === d.with &&
@@ -1021,7 +1018,7 @@ export class Transform {
 	}
 
 	mergeWhen(w: MergeWhen): MergeWhen {
-		const condition = w.condition === undefined ? undefined : this.expr(w.condition)
+		const condition = this.exprs(w.condition)
 		switch (w.match) {
 			case "MATCHED":
 			case "NOT MATCHED BY SOURCE": {
@@ -1261,7 +1258,7 @@ export class Transform {
 		const name = this.bareName(s.table.schema, s.name, "relation")
 		const table = this.name(s.table, "relation")
 		const keys = mapNonEmptyKept(s.keys, (k) => this.indexKey(k))
-		const where = s.where === undefined ? undefined : this.expr(s.where)
+		const where = this.exprs(s.where)
 		if (name === s.name && table === s.table && keys === s.keys && where === s.where) {
 			return s
 		}
@@ -1771,7 +1768,7 @@ export const conditionsRewritten = (
 	new Transform({
 		...identityHooks,
 		core: (core) => {
-			const where = core.where === undefined ? undefined : rewrite(core.where, core.from)
+			const where = mapList(core.where, (e) => rewrite(e, core.from))
 			const from = core.from.map((item): FromItem => {
 				if (item.kind !== "joins") {
 					return item
@@ -2137,7 +2134,7 @@ class Visit {
 		}
 		this.targets(c.targets)
 		this.fromItems(c.from)
-		this.#maybe(c.where)
+		this.exprs(c.where)
 		for (const a of c.among) {
 			for (const column of a.columns) {
 				this.expr(column.expr)
@@ -2145,7 +2142,7 @@ class Visit {
 			this.#amongRows(a)
 		}
 		this.exprs(c.groupBy)
-		this.#maybe(c.having)
+		this.exprs(c.having)
 	}
 
 	/**
@@ -2160,7 +2157,7 @@ class Visit {
 			this.expr(column.key)
 		}
 		this.fromItems(a.from)
-		this.#maybe(a.where)
+		this.exprs(a.where)
 	}
 
 	orderItems(items: ReadonlyArray<OrderItem>): undefined {
@@ -2437,12 +2434,12 @@ class Visit {
 			case "doNothing":
 				return
 			case "doSelect": {
-				this.#maybe(a.where)
+				this.exprs(a.where)
 				return
 			}
 			case "doUpdate": {
 				this.assignments(a.set)
-				this.#maybe(a.where)
+				this.exprs(a.where)
 				return
 			}
 		}
@@ -2468,14 +2465,14 @@ class Visit {
 		this.#with(u.with)
 		this.assignments(u.set)
 		this.fromItems(u.from)
-		this.#maybe(u.where)
+		this.exprs(u.where)
 		this.targets(u.returning)
 	}
 
 	delete(d: Delete): undefined {
 		this.#with(d.with)
 		this.fromItems(d.using)
-		this.#maybe(d.where)
+		this.exprs(d.where)
 		this.targets(d.returning)
 	}
 
@@ -2484,7 +2481,7 @@ class Visit {
 		this.fromItem(m.using)
 		this.expr(m.on)
 		for (const w of m.whens) {
-			this.#maybe(w.condition)
+			this.exprs(w.condition)
 			const action = w.action
 			switch (action.kind) {
 				case "update":
@@ -2539,7 +2536,7 @@ export const aggregatesAll = (core: SelectCore): boolean => {
 	if (core.groupBy.length > 0) {
 		return false
 	}
-	if (core.having !== undefined) {
+	if (core.having.length > 0) {
 		return true
 	}
 	let found = false

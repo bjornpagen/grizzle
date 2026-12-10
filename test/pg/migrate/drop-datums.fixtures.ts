@@ -152,7 +152,7 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 							"keyed",
 							[target(col("t", "c"))],
 							[table(schema, "t", "t")],
-							apart(col("t", "c"))
+							[apart(col("t", "c"))]
 						)
 					)
 				}
@@ -182,7 +182,7 @@ export const createsOf = (kind: DropKind, schema: string): ReadonlyArray<WholeSt
 					name: "t_tg",
 					table: n.table,
 					events: [{ kind: "insert" }],
-					when: undefined,
+					when: [],
 					function: n.trigger
 				}
 			]

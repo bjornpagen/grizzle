@@ -630,7 +630,7 @@ const setBody = (tree: SetTree, alias: () => string): Built => {
 							columns: ["c1"]
 						}
 					],
-					undefined
+					[]
 				),
 				key: col(r, "c1")
 			}
@@ -674,7 +674,7 @@ export const setCaseGen: Gen<SetCase> = (source) => {
 	const query: OperandSelect =
 		body.kind === "select" ? (wrapped ? operandSelect(body) : body) : operandSelect(body)
 	const statement: Select = select(
-		distinctCore([targetAs(col("r0", "c1"), "c1")], [derived(query, "r0", false)], undefined)
+		distinctCore([targetAs(col("r0", "c1"), "c1")], [derived(query, "r0", false)], [])
 	)
 	return { statement, rows: Arr.sort([...distinct(setRows(tree))], Order.Number) }
 }
@@ -781,7 +781,7 @@ export const aggregateCaseGen: Gen<AggregateCase> = (source) => {
 							columns: ["c1", "c2"]
 						}
 					],
-					undefined
+					[]
 				),
 				groupBy: [col("r1", "c1")]
 			}),
@@ -975,7 +975,7 @@ export const resolveRelational = (sketch: RelationalSketch): RelationalCase => {
 							[
 								{ kind: "joins", first: r1From, steps: [{ kind: "cross", source: r2Values("r2") }] }
 							],
-							undefined
+							[]
 						)
 					),
 					orderBy: [asc(col("r1", "c1")), asc(col("r2", "c1"))]
@@ -1029,7 +1029,7 @@ export const resolveRelational = (sketch: RelationalSketch): RelationalCase => {
 								targetAs(cast({ ...countStar(), over }, types.text), "c3")
 							],
 							[r1From],
-							undefined
+							[]
 						)
 					),
 					orderBy: [asc(col("r1", "c1"))]

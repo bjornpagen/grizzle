@@ -211,7 +211,7 @@ const fillOf = (staged: StagedSlot): OwnPlaced => {
 			"input",
 			columns.map((c) => target(col(alias, c.definition.name))),
 			[arrays({ kind: "columns", columns: read, ordinal: undefined }, alias)],
-			undefined
+			[]
 		)
 	)
 	const stash = { kind: "internal", purpose: "staged slot fill" } as const
@@ -370,7 +370,7 @@ const restaged = (p: OwnPlaced, staged: ReadonlyMap<ParamId, StagedSlot>): OwnPl
 							)
 						),
 						[carrierRead(head.carrier, scan)],
-						undefined
+						[]
 					)
 				),
 				columns.map((c) => c.definition.name)

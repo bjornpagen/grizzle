@@ -62,7 +62,7 @@ const updateOf = (table: string, region: UpdateRegion): Update => ({
 	alias: "t",
 	set: assignments(ungenerated, "t", [{ column: "c", value: lit.bool(true) }]),
 	from: [],
-	where: undefined,
+	where: [],
 	returning: [targetAs(col("t", "c"), "c")],
 	region
 })
@@ -78,8 +78,8 @@ const mergeOf = (target: string, region: UpdateRegion): Merge => {
 		using: table("s", "src", "u"),
 		on: eq(col("t", "k"), col("u", "k")),
 		whens: [
-			{ match: "MATCHED", condition: col("u", "c"), action: { kind: "update", set } },
-			{ match: "MATCHED", condition: undefined, action: { kind: "update", set } }
+			{ match: "MATCHED", condition: [col("u", "c")], action: { kind: "update", set } },
+			{ match: "MATCHED", condition: [], action: { kind: "update", set } }
 		],
 		returning: [targetAs(col("t", "c"), "c")],
 		region
@@ -88,7 +88,7 @@ const mergeOf = (target: string, region: UpdateRegion): Merge => {
 
 /** A SELECT of no column under a WITH of `parts`. */
 const withParts = (parts: NonEmptyReadonlyArray<Cte>): SqlStatement => ({
-	...select(provedCore("keyed", unitTargets, [], undefined)),
+	...select(provedCore("keyed", unitTargets, [], [])),
 	with: { kind: "ctes", recursive: false, ctes: parts }
 })
 

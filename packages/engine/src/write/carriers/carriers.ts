@@ -304,7 +304,7 @@ export const carrierStash = (
 				)
 			)
 		: [stated(undefined, countStar())]
-	return provedSelect("oneRow", targets, [from], undefined)
+	return provedSelect("oneRow", targets, [from], [])
 }
 
 /**
@@ -340,7 +340,7 @@ export const emptyStash = (carrier: WriteCarrier): Select =>
 			)
 		),
 		[],
-		undefined
+		[]
 	)
 
 /** The names a carrier's fill riding a statement reads its one row under: its alias, and a column per setting. */
@@ -357,12 +357,7 @@ export interface RidingNames {
  * among them.
  */
 export const ridingStash = (stash: Select, names: RidingNames): Select => ({
-	...provedSelect(
-		"keyed",
-		[],
-		[derived(namedQuery(stash, names.stashed), names.stash, false)],
-		undefined
-	),
+	...provedSelect("keyed", [], [derived(namedQuery(stash, names.stashed), names.stash, false)], []),
 	offset: rowCount(lit.int(1, types.bigint))
 })
 
@@ -450,7 +445,7 @@ const keyedFacts = (read: FactsRead): SetCore =>
 		"keyed",
 		read.columns.map((c) => c.target),
 		[read.from],
-		undefined
+		[]
 	)
 
 /**
@@ -473,8 +468,8 @@ const factDifference = (w: WriteContext, left: FactsRead, right: FactsRead): Sel
 		kind: "setOp",
 		op: "EXCEPT",
 		arms: [
-			provedCore("keyed", leftOperand.targets, [left.from], undefined),
-			provedCore("keyed", rightOperand.targets, [right.from], undefined)
+			provedCore("keyed", leftOperand.targets, [left.from], []),
+			provedCore("keyed", rightOperand.targets, [right.from], [])
 		]
 	})
 	return select(
@@ -482,7 +477,7 @@ const factDifference = (w: WriteContext, left: FactsRead, right: FactsRead): Sel
 			"keyed",
 			columns.map((c) => target(col(alias, c))),
 			[derived(namedQuery(difference, [...columns, ...signs]), alias, false)],
-			undefined
+			[]
 		)
 	)
 }
@@ -511,13 +506,13 @@ export const memberRows = (w: WriteContext, heading: Heading, node: RelNode): Se
 	})
 	const targets = columns.map((c) => c.target)
 	if (isSetQuery(lowered) && columns.every((c) => c.keeps)) {
-		return select(keyedSet(targets, [wrapped.item], undefined, "a described member's rows"))
+		return select(keyedSet(targets, [wrapped.item], [], "a described member's rows"))
 	}
 	if (isNonEmpty(columns)) {
-		return select(factSet(columns, [wrapped.item], undefined))
+		return select(factSet(columns, [wrapped.item], []))
 	}
-	const unit = w.cx.wrap(select(distinctCore(unitTargets, [wrapped.item], undefined)), [], origin)
-	return select(keyedSet([], [unit.item], undefined, "a described member's row of no column"))
+	const unit = w.cx.wrap(select(distinctCore(unitTargets, [wrapped.item], [])), [], origin)
+	return select(keyedSet([], [unit.item], [], "a described member's row of no column"))
 }
 
 const fillQuery = (w: WriteContext, carrier: WriteCarrier, source: CarrierSource): Select => {
@@ -570,7 +565,7 @@ export const stashesOf = <F extends { readonly carrier: WriteCarrier }>(
 		"oneRow",
 		stashes.flatMap(({ alias, columns }) => columns.map((c) => target(col(alias, c)))),
 		stashes.map(({ query, alias, columns }) => derived(namedQuery(query, columns), alias, false)),
-		undefined
+		[]
 	)
 }
 

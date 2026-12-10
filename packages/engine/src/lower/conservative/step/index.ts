@@ -40,7 +40,7 @@ import { withAmong } from "#compiler/sql/identity.ts"
 export const fencedRead = (
 	targets: ReadonlyArray<Target>,
 	input: FromItem,
-	where: Expr | undefined,
+	where: ReadonlyArray<Expr>,
 	among: ReadonlyArray<Among>
 ): OperandSelect => ({
 	...operandSelect(withAmong(keyedRead(targets, [input], where), among)),
@@ -65,7 +65,7 @@ export const headingRead = (
 	heading: Heading,
 	map: ColumnMap,
 	input: FromItem,
-	where: Expr | undefined,
+	where: ReadonlyArray<Expr>,
 	among: ReadonlyArray<Among>
 ): OperandSelect =>
 	isNonEmpty(heading)
@@ -87,7 +87,7 @@ export const headingRead = (
  */
 const lowerStep: NodeLowerer<"Step"> = (node, cx, env) => {
 	const input = cx.source(node.input, env)
-	return headingRead(node.heading, input.map, input.item, undefined, [])
+	return headingRead(node.heading, input.map, input.item, [], [])
 }
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */

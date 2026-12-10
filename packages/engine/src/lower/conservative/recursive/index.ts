@@ -194,7 +194,7 @@ const lowerRecursive: NodeLowerer<"Recursive"> = (node, cx, env) => {
 						const type = terms.baseTypeRef(c.type)
 						return target(asColumn(cast(columnIn(source.map, c.name), type), type))
 					})
-		return core(targets, [source.item], undefined)
+		return core(targets, [source.item], [])
 	}
 	const base = term(node.base)
 	const step = term(node.step)
@@ -202,7 +202,7 @@ const lowerRecursive: NodeLowerer<"Recursive"> = (node, cx, env) => {
 	const alias = cx.relationAlias(origin)
 	const map = namedMap(alias, named)
 	return {
-		...provedSelect("keyed", headingTargets(node.heading, map), [cteRefAs(cte, alias)], undefined),
+		...provedSelect("keyed", headingTargets(node.heading, map), [cteRefAs(cte, alias)], []),
 		with: {
 			kind: "ctes",
 			recursive: true,

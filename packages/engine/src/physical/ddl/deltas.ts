@@ -46,7 +46,6 @@ import type {
 } from "#compiler/sql/ast.ts"
 import { clauseFree, selectColumns, transitionTables } from "#compiler/sql/ast.ts"
 import {
-	and,
 	asc,
 	call,
 	col,
@@ -251,7 +250,7 @@ const rowsInto = (
 	target: string,
 	values: NonEmptyReadonlyArray<Expr>,
 	from: ReadonlyArray<FromSource>,
-	where: Expr | undefined,
+	where: ReadonlyArray<Expr>,
 	before: Expr | undefined
 ): PlStatement => {
 	const rows = aggregated(schema, delta, deltaRowOf(schema, delta, values))
@@ -310,14 +309,16 @@ export const captured = (
 ): PlStatement => {
 	const unchanged =
 		other === undefined
-			? undefined
-			: notExists(
-					simpleSelect(
-						[],
-						[{ kind: "transition", table: other, alias: "r2" }],
-						and(mapNonEmpty(imageOf(relation, side), (c) => eq(col("r2", c), col("r1", c))))
+			? []
+			: [
+					notExists(
+						simpleSelect(
+							[],
+							[{ kind: "transition", table: other, alias: "r2" }],
+							mapNonEmpty(imageOf(relation, side), (c) => eq(col("r2", c), col("r1", c)))
+						)
 					)
-				)
+				]
 	const values = mapNonEmpty(side.delta.columns, (c) => col("r1", c.name))
 	const [first, ...rest] =
 		side.side === "added"
@@ -360,7 +361,7 @@ export const eventRow = (
 		delta.name,
 		[defined(first, "an event row's value"), ...rest],
 		[],
-		undefined,
+		[],
 		undefined
 	)
 }
@@ -430,7 +431,7 @@ export const loggedRows = (
 				rows: "operand"
 			}
 		],
-		and([eq(col("r1", "c2"), tag), eq(col("r2", "ctid"), col("r1", "c1"))]),
+		[eq(col("r1", "c2"), tag), eq(col("r2", "ctid"), col("r1", "c1"))],
 		undefined
 	)
 
@@ -499,7 +500,7 @@ const nettedFrom = (
 			)
 		],
 		[unnested(deltaVariable(news.delta), "r1")],
-		undefined
+		[]
 	)
 	return rowsInto(
 		schema,
@@ -507,12 +508,12 @@ const nettedFrom = (
 		delta.name,
 		mapNonEmpty(delta.row, (_, at) => col("r2", `c${at + 1}`)),
 		[derived(counts, "r2", false)],
-		and([
+		[
 			added
 				? gt(col("r2", sum), lit.int(0, types.bigint))
 				: lt(col("r2", sum), lit.int(0, types.bigint)),
 			eq(col("r2", rank), lit.int(1, types.bigint))
-		]),
+		],
 		undefined
 	)
 }
@@ -783,7 +784,7 @@ export const selectionsMade = (
 			s.variable,
 			attributesAt(s.delta, "r1"),
 			[unnested(deltaVariable(s.delta), "r1")],
-			and(s.conditions),
+			s.conditions,
 			undefined
 		)
 	/** The variables of the `at`-th grouped pass: its group's key, by its column's type, and its rows. */
@@ -807,7 +808,7 @@ export const selectionsMade = (
 							k.selection.variable,
 							attributesAt(delta, "r1"),
 							[unnested(rows, "r1")],
-							and(k.rest),
+							k.rest,
 							undefined
 						)
 					: { kind: "assign", target: k.selection.variable, value: rows }
@@ -826,7 +827,7 @@ export const selectionsMade = (
 							alias: `c${k + 1}`
 						})),
 						[],
-						undefined
+						[]
 					)
 				),
 				into: emptied
@@ -845,7 +846,7 @@ export const selectionsMade = (
 							}
 						],
 						[unnested(deltaVariable(delta), "r1")],
-						isIn(col("r1", column), [first0.values[0], ...ws.map((w) => w.values[0])])
+						[isIn(col("r1", column), [first0.values[0], ...ws.map((w) => w.values[0])])]
 					),
 					groupBy: [col("r1", column)]
 				}),
@@ -1046,10 +1047,10 @@ const passThrough = (
 	if (
 		!clauseFree(query) ||
 		core.kind !== "core" ||
-		core.where !== undefined ||
+		core.where.length > 0 ||
 		core.among.length > 0 ||
 		core.groupBy.length > 0 ||
-		core.having !== undefined ||
+		core.having.length > 0 ||
 		(core.distinct !== false && core.distinct !== true)
 	) {
 		return undefined
@@ -1158,7 +1159,7 @@ export const headed = (statement: OperandSelect, selections: DeltaSelections): O
 			if (held.size === 0) {
 				return core
 			}
-			const conjuncts = core.where === undefined ? [] : conjunctsOf(core.where)
+			const conjuncts = core.where.flatMap(conjunctsOf)
 			const into = new Map<FromSource, Array<Expr>>()
 			const kept = conjuncts.filter((conjunct) => {
 				for (const [source, read] of held) {
@@ -1192,7 +1193,7 @@ export const headed = (statement: OperandSelect, selections: DeltaSelections): O
 							}
 						: replaced(item)
 				),
-				where: isNonEmpty(kept) ? and(kept) : undefined
+				where: kept
 			}
 		}
 	}).select(statement)

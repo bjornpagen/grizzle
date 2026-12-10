@@ -46,11 +46,11 @@ export const tableExists: CatalogQuery<boolean> = {
 		C.query(
 			[C.asText(C.countStar)],
 			[C.inNamespace(relations.item, namespaces, relations.col("relnamespace"))],
-			C.and([
+			[
 				C.eq(namespaces.col("nspname"), C.param(1, "text")),
 				C.eq(relations.col("relname"), C.param(2, "name")),
 				C.eq(relations.col("relkind"), C.letter("r"))
-			])
+			]
 		)
 	),
 	what: "a table count of 0 or 1",

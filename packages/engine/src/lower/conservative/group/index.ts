@@ -371,7 +371,7 @@ const lowerGroup: NodeLowerer<"Group"> = (node, cx, env) => {
 		)
 	)
 	return select({
-		...core(targets.length === 0 ? [target(lit.bool(true))] : targets, [read.from], undefined),
+		...core(targets.length === 0 ? [target(lit.bool(true))] : targets, [read.from], []),
 		...groupingOf(node, read)
 	})
 }
@@ -430,7 +430,7 @@ export const groupRead = (
 	return {
 		kind: "aggregateOnly",
 		from: derived(
-			namedQuery(operandSelect(keyedRead(targets, [input.item], undefined)), [
+			namedQuery(operandSelect(keyedRead(targets, [input.item], [])), [
 				...boundColumns.map((b) => b.column),
 				presentColumn
 			]),

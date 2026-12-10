@@ -24,7 +24,6 @@ import type { FieldBinding } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Expr, OperandSelect } from "#compiler/sql/ast.ts"
 import {
-	and,
 	col,
 	core,
 	eq,
@@ -111,7 +110,7 @@ const statementOf = (order: Order) =>
 			core(
 				[one],
 				[table("app", "r", "r0"), table("app", "r", "r1")],
-				and([
+				[
 					eq(col("r0", "c_a"), param(1, types.integer)),
 					eq(col("r1", "c_a"), param(2, types.integer)),
 					order.polarity.test(
@@ -119,11 +118,11 @@ const statementOf = (order: Order) =>
 							core(
 								[one],
 								Arr.map(order.from, (alias) => table("app", "s", alias)),
-								and(nonEmpty(order.equalities, "the clique's equalities"))
+								nonEmpty(order.equalities, "the clique's equalities")
 							)
 						)
 					)
-				])
+				]
 			)
 		)
 	)

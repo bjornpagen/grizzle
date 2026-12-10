@@ -287,7 +287,7 @@ const adviceLoadedColumn: C.CatalogExpr = C.asText(
 		C.query(
 			[C.bool(true)],
 			[loadedModules.item],
-			C.eq(loadedModules.col(loadedModuleColumns[0]), C.text(planAdviceModule))
+			[C.eq(loadedModules.col(loadedModuleColumns[0]), C.text(planAdviceModule))]
 		)
 	)
 )
@@ -306,7 +306,7 @@ const sessionRead: CatalogQuery<SessionRow> = {
 				...lockTableColumns
 			],
 			[],
-			undefined
+			[]
 		)
 	),
 	what: "a role name, nine settings, a loaded library and two privileges",
@@ -342,7 +342,7 @@ const sessionRead: CatalogQuery<SessionRow> = {
 
 /** The settings that size the server's lock table (locks.ts), read after a refusal. */
 const lockTableRead: CatalogQuery<LockTableSettings> = {
-	sql: emitCatalog(C.query(lockTableColumns, [], undefined)),
+	sql: emitCatalog(C.query(lockTableColumns, [], [])),
 	what: "six settings",
 	row: (cells) => Option.getOrUndefined(lockTableOf(cells))
 }
@@ -383,7 +383,7 @@ const schemaOwner: CatalogQuery<string> = {
 		C.query(
 			[C.asText(C.catalogCall("pg_get_userbyid", [namespace.col("nspowner")]))],
 			[namespace.item],
-			C.eq(namespace.col("nspname"), C.param(1, "text"))
+			[C.eq(namespace.col("nspname"), C.param(1, "text"))]
 		)
 	),
 	what: "a role name",
@@ -414,7 +414,7 @@ const guardedTables: CatalogQuery<string> = (() => {
 							c.col("relnamespace")
 						)
 					],
-					C.any(g.col("tgname"), C.arrayParam(1, "text"))
+					[C.any(g.col("tgname"), C.arrayParam(1, "text"))]
 				)
 			)
 		),
@@ -437,11 +437,11 @@ const installedRechecks: CatalogQuery<ObjectName> = (() => {
 			C.query(
 				[C.asText(n.col("nspname")), C.asText(f.col("proname"))],
 				[f.item, n.item],
-				C.and([
+				[
 					C.eq(f.col("pronamespace"), n.col("oid")),
 					C.eq(C.asText(f.col("proname")), C.param(2, "text")),
 					C.any(n.col("nspname"), C.arrayParam(1, "text"))
-				])
+				]
 			)
 		),
 		what: "a data step's re-check",

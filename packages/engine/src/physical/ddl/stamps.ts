@@ -266,7 +266,7 @@ export const headFill = (
 		return core(
 			[...source.key, source.value].map((f) => target(col(stored, f.column))),
 			[table(relation.schema, relation.name, stored)],
-			undefined
+			[]
 		)
 	}
 	return {
@@ -294,7 +294,7 @@ export const headFill = (
 								false
 							)
 						],
-						undefined
+						[]
 					),
 					keys
 				)
@@ -360,7 +360,7 @@ const stampFunction = (
 					{ column: at, value: advanced },
 					{ column: headStamper, value: thisTransaction }
 				]),
-				where: undefined,
+				where: [],
 				region: { kind: "rows", of: "the stamped head at its key" }
 			}
 		},
@@ -382,7 +382,7 @@ const stampFunction = (
 								rows: "operand"
 							}
 						],
-						undefined
+						[]
 					)
 				),
 				orderBy: children.map(asc)
@@ -412,7 +412,7 @@ const stampFunction = (
 							"keyed",
 							columns.map((_, i) => target(col(stamped, childColumn(i)))),
 							[cteRef(stamped)],
-							undefined
+							[]
 						),
 						with: {
 							kind: "ctes",

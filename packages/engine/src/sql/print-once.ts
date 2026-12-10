@@ -287,10 +287,10 @@ const subqueryForm = (q: OperandSelect): "read" | "pulled" | "derivation" => {
 	if (
 		clauseFree(q) &&
 		body.kind === "core" &&
-		body.where === undefined &&
+		body.where.length === 0 &&
 		body.among.length === 0 &&
 		body.groupBy.length === 0 &&
-		body.having === undefined &&
+		body.having.length === 0 &&
 		(body.distinct === false || body.distinct === true) &&
 		body.targets.every((t) => plainTarget(t.expr))
 	) {
@@ -309,7 +309,7 @@ const subqueryForm = (q: OperandSelect): "read" | "pulled" | "derivation" => {
 		body.kind === "core" &&
 		body.from.length === 0 &&
 		q.with.kind === "none" &&
-		body.where === undefined &&
+		body.where.length === 0 &&
 		body.among.length === 0 &&
 		body.targets.every((t) => plainTarget(t.expr))
 	) {

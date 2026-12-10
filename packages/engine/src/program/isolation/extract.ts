@@ -756,22 +756,22 @@ interface Arbitration {
 /** The parts of one core the walk reads. */
 interface CoreParts {
 	readonly from: ReadonlyArray<FromItem>
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	/** The memberships the core holds beside its WHERE (sql/ast.ts Among). */
 	readonly among: ReadonlyArray<Among>
-	readonly having: Expr | undefined
+	readonly having: ReadonlyArray<Expr>
 	readonly values: ReadonlyArray<Expr>
 	readonly grouped: boolean
 	readonly groups: boolean
 }
 
 /** The conjuncts of a condition: an AND's arguments, flattened, or the condition itself. */
-const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> => {
-	if (e === undefined) {
-		return []
-	}
-	return e.kind === "and" ? e.args.flatMap(conjunctsOf) : [e]
-}
+const conjunctsIn = (e: Expr): ReadonlyArray<Expr> =>
+	e.kind === "and" ? e.args.flatMap(conjunctsIn) : [e]
+
+/** The conjuncts of a filter, the list of its own conjuncts (sql/ast.ts CoreFrame `where`), each flattened. */
+const conjunctsOf = (filter: ReadonlyArray<Expr>): ReadonlyArray<Expr> =>
+	filter.flatMap(conjunctsIn)
 
 const orderExprs = (items: ReadonlyArray<OrderItem>): ReadonlyArray<Expr> =>
 	items.map((o) => o.expr)
@@ -893,9 +893,9 @@ const oneRowOf = (s: Insert): boolean => {
 		q.offset.kind === "none" &&
 		q.fence === "none" &&
 		!isNonEmpty(body.from) &&
-		body.where === undefined &&
+		body.where.length === 0 &&
 		body.among.length === 0 &&
-		body.having === undefined &&
+		body.having.length === 0 &&
 		!body.targets.some((t) => yieldsSet(t.expr))
 	)
 }
@@ -907,18 +907,18 @@ const oneRowOf = (s: Insert): boolean => {
  * and a row of the core comes through it only where it met one, so no row is said to come through it.
  */
 type JoinedSource =
-	| { readonly join: "inner"; readonly source: FromSource; readonly on: Expr | undefined }
-	| { readonly join: "left"; readonly source: FromSource; readonly on: Expr }
+	| { readonly join: "inner"; readonly source: FromSource; readonly on: ReadonlyArray<Expr> }
+	| { readonly join: "left"; readonly source: FromSource; readonly on: ReadonlyArray<Expr> }
 
 /** A join step's source with its join (JoinedSource). */
 const stepSource = (step: JoinStep): JoinedSource => {
 	switch (step.kind) {
 		case "on":
-			return { join: "inner", source: step.source, on: step.on }
+			return { join: "inner", source: step.source, on: [step.on] }
 		case "cross":
-			return { join: "inner", source: step.source, on: undefined }
+			return { join: "inner", source: step.source, on: [] }
 		case "left":
-			return { join: "left", source: step.source, on: step.on }
+			return { join: "left", source: step.source, on: [step.on] }
 	}
 }
 
@@ -926,8 +926,8 @@ const stepSource = (step: JoinStep): JoinedSource => {
 const sourcesOf = (from: ReadonlyArray<FromItem>): ReadonlyArray<JoinedSource> =>
 	from.flatMap((item): ReadonlyArray<JoinedSource> =>
 		item.kind === "joins"
-			? [{ join: "inner", source: item.first, on: undefined }, ...item.steps.map(stepSource)]
-			: [{ join: "inner", source: item, on: undefined }]
+			? [{ join: "inner", source: item.first, on: [] }, ...item.steps.map(stepSource)]
+			: [{ join: "inner", source: item, on: [] }]
 	)
 
 /** The conditions of a FROM's inner joins, which key every source's read. */
@@ -963,10 +963,10 @@ const projectionOf = (source: FromSource): Projection | undefined => {
 	if (
 		!clauseFree(q) ||
 		body.kind !== "core" ||
-		body.where !== undefined ||
+		body.where.length > 0 ||
 		body.among.length > 0 ||
 		body.groupBy.length > 0 ||
-		body.having !== undefined ||
+		body.having.length > 0 ||
 		body.distinct !== false
 	) {
 		return undefined
@@ -1038,7 +1038,7 @@ const bodyFiltered = (body: OperandBody): boolean => {
  */
 const coreFiltered = (body: BodyCore): boolean =>
 	body.groupBy.length === 0 &&
-	body.having === undefined &&
+	body.having.length === 0 &&
 	typeof body.distinct === "boolean" &&
 	![...body.targets.map((t) => t.expr), ...conjunctsOf(body.where)].some(holdsRows)
 
@@ -1217,7 +1217,7 @@ const callRow = (q: OperandSelect): boolean => {
 		q.with.kind !== "none" ||
 		body.kind !== "core" ||
 		body.groupBy.length > 0 ||
-		body.having !== undefined ||
+		body.having.length > 0 ||
 		body.among.length > 0
 	) {
 		return false
@@ -1643,7 +1643,7 @@ const plainCore = (q: OperandSelect): SelectCore | undefined => {
 	return q.with.kind === "none" &&
 		body.kind === "core" &&
 		!isNonEmpty(body.groupBy) &&
-		body.having === undefined &&
+		body.having.length === 0 &&
 		!body.targets.some((t) => aggregating(t.expr))
 		? body
 		: undefined
@@ -1690,7 +1690,7 @@ const foundStated = (q: OperandSelect, ctes: Ctes, scope: Scope, statement: Stat
  */
 const coreStated = (
 	sources: ReadonlyArray<JoinedSource>,
-	where: Expr | undefined,
+	where: ReadonlyArray<Expr>,
 	among: ReadonlyArray<Among>,
 	ctes: Ctes,
 	seen: Scope,
@@ -2025,7 +2025,7 @@ interface HeldLiteral {
  * one among them, which keeps a group no row of which holds it.
  */
 const heldLiterals = (
-	having: Expr | undefined,
+	having: ReadonlyArray<Expr>,
 	named: ReadonlyMap<string, Named>
 ): ReadonlyArray<HeldLiteral> =>
 	conjunctsOf(having).flatMap((c) => {
@@ -2308,7 +2308,7 @@ const constantFalse = (e: Expr): boolean =>
  */
 const rowlessFrom = (
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined,
+	where: ReadonlyArray<Expr>,
 	pushed: ReadonlyArray<Expr>,
 	ctes: Ctes,
 	carriers: ReadonlySet<string>,
@@ -2316,7 +2316,7 @@ const rowlessFrom = (
 ): boolean => {
 	const sources = sourcesOf(from)
 	return (
-		[...conjunctsOf(where), ...innerConditions(sources), ...pushed.flatMap(conjunctsOf)].some(
+		[...conjunctsOf(where), ...innerConditions(sources), ...conjunctsOf(pushed)].some(
 			constantFalse
 		) || sources.some((s) => s.join === "inner" && emptySource(s.source, ctes, carriers, seen))
 	)
@@ -2989,15 +2989,17 @@ export class Walk<Top extends Arrival> {
 					this.expr(e, valued(inner))
 				}
 			}
-			if (action?.kind === "doSelect" && action.where !== undefined) {
-				this.expr(action.where, { ...after, condition: true })
+			if (action?.kind === "doSelect") {
+				for (const e of action.where) {
+					this.expr(e, { ...after, condition: true })
+				}
 			}
 			if (action?.kind === "doUpdate") {
 				for (const a of action.set) {
 					this.expr(a.value, valued(after))
 				}
-				if (action.where !== undefined) {
-					this.expr(action.where, { ...after, condition: true })
+				for (const e of action.where) {
+					this.expr(e, { ...after, condition: true })
 				}
 			}
 		})
@@ -3053,7 +3055,7 @@ export class Walk<Top extends Arrival> {
 					from,
 					where: s.where,
 					among: [],
-					having: undefined,
+					having: [],
 					values: [...s.set.map((a) => a.value), ...s.returning.map((t) => t.expr)],
 					grouped: false,
 					groups: false
@@ -3072,7 +3074,7 @@ export class Walk<Top extends Arrival> {
 					from: [writeTarget(s), ...s.using],
 					where: s.where,
 					among: [],
-					having: undefined,
+					having: [],
 					values: s.returning.map((t) => t.expr),
 					grouped: false,
 					groups: false
@@ -3111,7 +3113,7 @@ export class Walk<Top extends Arrival> {
 				this.#assigns(write.at[0], assignmentsOf(w), s.alias, scope, inner.ctes)
 			}
 		}
-		const on = [...conjunctsOf(s.on), ...innerConditions(using)]
+		const on = [...conjunctsIn(s.on), ...innerConditions(using)]
 		const bySource = s.whens.some((w) => w.match === "NOT MATCHED BY SOURCE")
 		this.#feedingWrites(at, () => {
 			for (const { source } of using) {
@@ -3150,8 +3152,8 @@ export class Walk<Top extends Arrival> {
 				this.expr(e, { ...here, condition: true })
 			}
 			for (const w of s.whens) {
-				if (w.condition !== undefined) {
-					this.expr(w.condition, { ...here, condition: true })
+				for (const e of w.condition) {
+					this.expr(e, { ...here, condition: true })
 				}
 				for (const a of assignmentsOf(w)) {
 					this.expr(a.value, valued(here))
@@ -3212,7 +3214,7 @@ export class Walk<Top extends Arrival> {
 						...(typeof body.distinct === "boolean" ? [] : body.distinct.on),
 						...order
 					],
-					grouped: body.groupBy.length > 0 || body.having !== undefined,
+					grouped: body.groupBy.length > 0 || body.having.length > 0,
 					groups: body.groupBy.length > 0
 				},
 				c,
@@ -3542,7 +3544,7 @@ export class Walk<Top extends Arrival> {
 		])
 		const conditions = [
 			...columns.map((c) => eq(probedKeyAt(inner, c.key), c.value)),
-			...filter.flatMap(conjunctsOf)
+			...conjunctsOf(filter)
 		]
 		const read = this.#table({
 			kind: "table",
@@ -3629,7 +3631,7 @@ export class Walk<Top extends Arrival> {
 					false
 				)
 			],
-			undefined
+			[]
 		)
 		const source: DerivedSource = { kind: "derived", query, alias: found.alias, lateral: false }
 		return this.#query(
@@ -4173,7 +4175,7 @@ export class Statement {
 	 * 2's, as a binding of all three's union would say.
 	 */
 	#heldNames(
-		having: Expr | undefined,
+		having: ReadonlyArray<Expr>,
 		sources: ReadonlyArray<JoinedSource>,
 		ctes: Ctes,
 		scope: Scope

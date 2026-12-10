@@ -147,7 +147,7 @@ import type {
 	OrderItem,
 	Select
 } from "#compiler/sql/ast.ts"
-import { binary, conjunction, keyedSet, select, unitRow } from "#compiler/sql/build.ts"
+import { binary, keyedSet, select, unitRow } from "#compiler/sql/build.ts"
 import { type Emitting, sentText } from "#compiler/sql/emit.ts"
 
 /**
@@ -374,7 +374,7 @@ const conservativeKit = <F extends PageFill>(
 		group: (plan, g) => {
 			const rel = setOperation("UNION", armCores(cx, g.arms, g.heading, emptyEnv))
 			return filteredGroup(cx, plan, rel, g.heading, (targets, from, where) =>
-				select(factSetCore(targetFacts(g.heading, targets), [from], where))
+				select(factSetCore(targetFacts(g.heading, targets), [from], [where]))
 			)
 		},
 		order: (order, heading) => completedSegments(order, heading),
@@ -440,7 +440,7 @@ const optimizedKit = <F extends PageFill>(
 				groupRows(cx, plan.union, g, emptyEnv, facts),
 				g.heading,
 				(targets, from, where) =>
-					select(keyedSet(targets, [from], where, "a page group's filtered rows"))
+					select(keyedSet(targets, [from], [where], "a page group's filtered rows"))
 			),
 		order: (order, heading, origin, originHeading) =>
 			orderSegmentsOf(
@@ -576,12 +576,7 @@ const heldWindow = (
 	const rows = cx.wrap(held, source.heading, { kind: "node", node: source.origin.id })
 	return {
 		...select(
-			keyedSet(
-				headingTargets(source.heading, rows.map),
-				[rows.item],
-				undefined,
-				"a window's held rows"
-			)
+			keyedSet(headingTargets(source.heading, rows.map), [rows.item], [], "a window's held rows")
 		),
 		orderBy: order(rows.map)
 	}
@@ -624,7 +619,7 @@ const driverRows = (cx: LowerContext, driver: WindowDriver, values: ColumnMap): 
 					})
 				]
 	)
-	const where = conjunction([
+	const where = [
 		...driver.values.points.map((f) =>
 			cx.equal(
 				typeOfColumn(driver, f.column),
@@ -640,7 +635,7 @@ const driverRows = (cx: LowerContext, driver: WindowDriver, values: ColumnMap): 
 			)
 		),
 		...ends
-	])
+	]
 	const named: ColumnMap = new Map(
 		driver.columns.map((c) => [c.heading, columnIn(base.map, c.column)])
 	)

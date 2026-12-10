@@ -754,7 +754,7 @@ const removing = (
 									)
 								],
 								[cteRefAs(r.cte, r.alias)],
-								undefined
+								[]
 							)
 						),
 						with: {
@@ -1096,7 +1096,7 @@ const performed = (fn: ObjectName, args: ReadonlyArray<Expr>): PlStatement => ({
 			}
 		],
 		[],
-		undefined
+		[]
 	)
 })
 
@@ -1589,7 +1589,7 @@ export const addRules = (
 						"keyed",
 						heading.map((_, i) => ({ expr: col(rowsAlias, `c${i + 1}`), alias: undefined })),
 						[derived(namedQuery(rows, columnsAt(heading.length)), rowsAlias, false)],
-						undefined
+						[]
 					)
 				}
 			}
@@ -1631,7 +1631,7 @@ export const addRules = (
 				table,
 				alias: "r1",
 				using: [derived(namedQuery(headed(tids, selections), columnsAt(1)), ids, false)],
-				where: eq(col("r1", "ctid"), col(ids, "c1")),
+				where: [eq(col("r1", "ctid"), col(ids, "c1"))],
 				returning: []
 			}
 		})
@@ -1720,7 +1720,7 @@ export const addRules = (
 						),
 						{ kind: "table", table, alias: seekAlias }
 					],
-					and([
+					[
 						...mapNonEmpty(u.stored.fields, (field, j) =>
 							eq(col(seekAlias, columnOf(field)), col(regionAlias, `c${j + 1}`))
 						),
@@ -1734,14 +1734,16 @@ export const addRules = (
 										false
 									)
 								],
-								and(
-									mapNonEmpty(heading, (field, i) =>
-										eq(col(seekAlias, columnOf(field)), col(foundAlias, `c${i + 1}`))
+								[
+									and(
+										mapNonEmpty(heading, (field, i) =>
+											eq(col(seekAlias, columnOf(field)), col(foundAlias, `c${i + 1}`))
+										)
 									)
-								)
+								]
 							)
 						)
-					])
+					]
 				)
 			)
 			return {
@@ -1793,11 +1795,13 @@ export const addRules = (
 						),
 						{ kind: "table", table, alias: rowAlias }
 					],
-					and(
-						mapNonEmpty(fact, (field, i) =>
-							eq(col(rowAlias, columnOf(field)), col(lostAlias, `c${i + 1}`))
+					[
+						and(
+							mapNonEmpty(fact, (field, i) =>
+								eq(col(rowAlias, columnOf(field)), col(lostAlias, `c${i + 1}`))
+							)
 						)
-					)
+					]
 				)
 			)
 			return {
@@ -1968,7 +1972,7 @@ export const addRules = (
 								false
 							)
 						],
-						undefined
+						[]
 					)
 				)
 			}
@@ -2016,11 +2020,11 @@ export const addRules = (
 								targetAs(cast(sum, types.bigint), changeColumn)
 							],
 							[derived(namedQuery(unioned, columnsAt(width)), unionAlias, false)],
-							undefined
+							[]
 						),
 						groupColumns
 					),
-					having: binary("<>", sum, lit.int(0, types.bigint))
+					having: [binary("<>", sum, lit.int(0, types.bigint))]
 				})
 				const changeItem = derived(namedQuery(change, columnsAt(width)), changeAlias, false)
 				const changed = col(changeAlias, changeColumn)
@@ -2050,7 +2054,7 @@ export const addRules = (
 						using: [
 							derived(namedQuery(headed(change, selections), columnsAt(width)), changeAlias, false)
 						],
-						where: and(atGroups("r1")),
+						where: atGroups("r1"),
 						returning: [
 							targetAs(
 								composite(
@@ -2087,7 +2091,7 @@ export const addRules = (
 									rows: "operand"
 								}
 							],
-							gt(col("r1", count), lit.int(0, types.bigint))
+							[gt(col("r1", count), lit.int(0, types.bigint))]
 						)
 					),
 					heading
@@ -2099,7 +2103,7 @@ export const addRules = (
 								"keyed",
 								heading.map((_, i) => targetAs(col(changeAlias, `c${i + 1}`), `c${i + 1}`)),
 								[changeItem],
-								gt(changed, lit.int(0, types.bigint))
+								[gt(changed, lit.int(0, types.bigint))]
 							)
 						),
 						selections
@@ -2148,12 +2152,12 @@ export const addRules = (
 								),
 								{ kind: "table", table, alias: heldAlias }
 							],
-							and([
+							[
 								...mapNonEmpty(form.groups, (g) =>
 									eq(col(heldAlias, columnOf(g)), col(leftAlias, at(heading, g)))
 								),
 								eq(col(heldAlias, count), lit.int(0, types.bigint))
-							])
+							]
 						)
 					),
 					`r${names + 4}`
@@ -2521,7 +2525,7 @@ export const addRules = (
 							rows: "operand"
 						}
 					],
-					and(mapNonEmpty(imageOf("added"), (c) => eq(col("r1", c), col("r2", c))))
+					mapNonEmpty(imageOf("added"), (c) => eq(col("r1", c), col("r2", c)))
 				)
 			)
 		/** Each rule's block of each side it reads (identity.rowProbeBlock): its function, and the selections it takes. */
@@ -2747,7 +2751,7 @@ export const addRules = (
 						name: identifierOf(identity.rowProbeTrigger()),
 						table: installed,
 						events: [e0, ...es],
-						when: undefined,
+						when: [],
 						function: fn
 					}
 				],
@@ -3132,7 +3136,7 @@ export const addRules = (
 										"oneRow",
 										[{ expr: variable(judgeNames.netted), alias: undefined }],
 										[],
-										undefined
+										[]
 									)
 								}
 							],
@@ -3193,7 +3197,7 @@ export const addRules = (
 										"oneRow",
 										deltas.map((d) => ({ expr: variable(d.name), alias: undefined })),
 										[],
-										undefined
+										[]
 									)
 								}
 							],
@@ -3296,14 +3300,16 @@ export const addRules = (
 											query: simpleSelect(
 												[{ expr: col(`r${i + 1}`, d.name), alias: undefined }],
 												[{ kind: "table", table: rowsOfTable(t), alias: `r${i + 1}` }],
-												eq(col(`r${i + 1}`, "ctid"), {
-													kind: "subscript",
-													array: variable(judgeNames.nettedTids),
-													index: call("array_position", [
-														variable(judgeNames.nettedTags),
-														tagLiteral(t)
-													])
-												})
+												[
+													eq(col(`r${i + 1}`, "ctid"), {
+														kind: "subscript",
+														array: variable(judgeNames.nettedTids),
+														index: call("array_position", [
+															variable(judgeNames.nettedTags),
+															tagLiteral(t)
+														])
+													})
+												]
 											)
 										},
 										lit.text("{}", deltaArrayType(b.schema, d))
@@ -3311,7 +3317,7 @@ export const addRules = (
 									alias: undefined
 								})),
 								[],
-								undefined
+								[]
 							),
 							into: mapNonEmpty([first, ...rest], ({ d }) => d.name)
 						}
@@ -3358,7 +3364,7 @@ export const addRules = (
 										rows: "set"
 									}
 								],
-								undefined
+								[]
 							),
 							into: mapNonEmpty(deltas, (d) => d.name)
 						}
@@ -3482,7 +3488,7 @@ export const addRules = (
 						}
 					],
 					[],
-					undefined
+					[]
 				)
 			),
 			into: [judgeNames.netted]
@@ -3633,7 +3639,7 @@ export const addRules = (
 									rows: "operand"
 								}
 							],
-							undefined
+							[]
 						)
 					),
 					orderBy: [asc(col("r1", "c1"))]
@@ -3656,10 +3662,10 @@ export const addRules = (
 											rows: "operand"
 										}
 									],
-									and([
+									[
 										ge(col("r1", "c1"), variable(judgeNames.lo)),
 										lt(col("r1", "c1"), variable(judgeNames.hi))
-									])
+									]
 								)
 							),
 							orderBy: [asc(col("r1", "c1"))]
@@ -3743,7 +3749,7 @@ export const addRules = (
 								rows: "operand"
 							}
 						],
-						where: eq(col(rowAlias, "ctid"), col(walkedAlias, "c1")),
+						where: [eq(col(rowAlias, "ctid"), col(walkedAlias, "c1"))],
 						id: col(idAlias, "c1"),
 						rank: loggedRank(col(idAlias, "c1"))
 					}
@@ -3761,7 +3767,7 @@ export const addRules = (
 				query: core(
 					[{ expr: col(alias, defined(borrowed, "the borrow's column")), alias: undefined }],
 					[derived(namedQuery(taken, columns), alias, false)],
-					undefined
+					[]
 				)
 			}
 		]
@@ -3825,7 +3831,7 @@ export const addRules = (
 							alias: "r1"
 						}
 					],
-					undefined
+					[]
 				),
 				[col("r1", "c2")]
 			)
@@ -3883,7 +3889,7 @@ export const addRules = (
 					name: identifierOf(identity.ruleJudge()),
 					table: log.table,
 					events: [{ kind: "insert" }],
-					when: anchored,
+					when: [anchored],
 					function: objectName(b.schema, b.name(identity.ruleJudge()))
 				}
 			],
@@ -4124,7 +4130,7 @@ const slotRead = (log: JudgeLog): PlStatement => ({
 		with: { kind: "none" },
 		table: log.table,
 		alias: { kind: "as", name: "r1" },
-		onConflict: slotConflict({ kind: "doSelect", where: undefined }),
+		onConflict: slotConflict({ kind: "doSelect", where: [] }),
 		returning: [
 			{ expr: col("r1", "ctid"), alias: undefined },
 			{ expr: col("r1", judgeLogColumns.last), alias: undefined }
@@ -4158,7 +4164,9 @@ const anchorMoved = (log: JudgeLog, moveInto: string): PlStatement => ({
 			set: assignments(ungenerated, "r1", [
 				{ column: judgeLogColumns.moved, value: lit.bool(true) }
 			]),
-			where: eq(call("num_nonnulls", [col("r1", judgeLogColumns.last)]), lit.int(0, types.integer)),
+			where: [
+				eq(call("num_nonnulls", [col("r1", judgeLogColumns.last)]), lit.int(0, types.integer))
+			],
 			region: { kind: "rows", of: "the judge log's slot of the transaction" }
 		}),
 		returning: [{ expr: col("r1", "ctid"), alias: undefined }],
@@ -4284,10 +4292,10 @@ const walked = (
 									"oneRow",
 									row("r2"),
 									[{ kind: "table", table: log.table, alias: "r2" }],
-									and([
+									[
 										eq(col("r2", "ctid"), variable(judgeNames.head)),
 										past(variable(judgeNames.head))
-									])
+									]
 								),
 								provedCore(
 									"keyed",
@@ -4296,7 +4304,7 @@ const walked = (
 										{ kind: "cte", name: "r1", alias: "r3", rows: "operand" },
 										{ kind: "table", table: log.table, alias: "r4" }
 									],
-									and([eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))])
+									[eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))]
 								)
 							]
 						},
@@ -4328,7 +4336,7 @@ const walked = (
 				}
 			],
 			[{ kind: "cte", name: "r1", alias: "r5", rows: "operand" }],
-			undefined
+			[]
 		),
 		orderBy: [],
 		limit: { kind: "all" },
@@ -4395,7 +4403,7 @@ const walked = (
 										rows: "operand"
 									}
 								],
-								undefined
+								[]
 							)
 						),
 						body: markedDue
@@ -4430,7 +4438,7 @@ const deletedAtTids = (table: ObjectName, tids: Expr): PlStatement => ({
 				rows: "operand"
 			}
 		],
-		where: eq(col("r1", "ctid"), col("r2", "c1")),
+		where: [eq(col("r1", "ctid"), col("r2", "c1"))],
 		returning: []
 	}
 })
@@ -4571,10 +4579,10 @@ const logged = (
 			rows: "operand"
 		})
 		const arm = (side: JudgedSide): SetOperand =>
-			core([targetAs(lockOf("r1"), "c1")], [from(side)], undefined)
+			core([targetAs(lockOf("r1"), "c1")], [from(side)], [])
 		const [l0, l1, ...ls] = logging
 		return l1 === undefined
-			? select(distinctCore([targetAs(lockOf("r1"), "c1")], [from(l0)], undefined))
+			? select(distinctCore([targetAs(lockOf("r1"), "c1")], [from(l0)], []))
 			: select(setOperation("UNION", [arm(l0), arm(l1), ...ls.map(arm)]))
 	}
 	/** The statements that read the rows' lock ids into `__locks`, and the log's column and value of them. */
@@ -4603,7 +4611,7 @@ const logged = (
 									}
 								],
 								[derived(namedQuery(lockIdsOf(own.locks.of), ["c1"]), "r2", false)],
-								undefined
+								[]
 							),
 							into: [captureNames.locks]
 						}
@@ -4656,10 +4664,9 @@ const logged = (
 				alias: { kind: "as", name: "r1" },
 				onConflict: slotConflict({
 					kind: "doSelect",
-					where: gt(
-						call("num_nonnulls", [col("r1", judgeLogColumns.last)]),
-						lit.int(0, types.integer)
-					)
+					where: [
+						gt(call("num_nonnulls", [col("r1", judgeLogColumns.last)]), lit.int(0, types.integer))
+					]
 				}),
 				returning: [
 					{ expr: col("r1", "ctid"), alias: undefined },
@@ -4691,7 +4698,7 @@ const logged = (
 									{ column: judgeLogColumns.last, value: variable(captureNames.row) }
 								]),
 								from: [],
-								where: eq(col("r1", "ctid"), variable(captureNames.slot)),
+								where: [eq(col("r1", "ctid"), variable(captureNames.slot))],
 								returning: [],
 								region: { kind: "rows", of: "the judge log's slot of the transaction" }
 							}

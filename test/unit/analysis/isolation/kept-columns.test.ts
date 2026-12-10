@@ -295,7 +295,7 @@ const updating = (itself: boolean): Update => ({
 		{ column: "c_b", value: itself ? col("t", "c_b") : param(2, types.integer) }
 	]),
 	from: [],
-	where: undefined,
+	where: [],
 	returning: [],
 	region: { kind: "rows", of: "the update's rows" }
 })

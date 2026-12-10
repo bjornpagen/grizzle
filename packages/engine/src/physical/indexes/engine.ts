@@ -1456,7 +1456,7 @@ const createIndex = (
 		unique: false,
 		concurrently: false,
 		include: [],
-		where: predicate?.expr
+		where: predicate === undefined ? [] : [predicate.expr]
 	}
 	const object = b.add(
 		{

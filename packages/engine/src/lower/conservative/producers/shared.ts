@@ -62,7 +62,7 @@ export const producedQuery = (
 	heading: Heading,
 	targets: NonEmptyReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): OperandSelect => {
 	switch (rows) {
 		case "distinct":

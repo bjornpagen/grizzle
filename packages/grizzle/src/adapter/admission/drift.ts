@@ -496,11 +496,11 @@ const notExtensionMember = (
 			C.catalogCore(
 				[C.countStar],
 				[x.item],
-				C.and([
+				[
 					C.eq(x.col("classid"), C.catalogRegclass(catalog)),
 					C.eq(x.col("objid"), oid),
 					C.eq(x.col("deptype"), C.letter("e"))
-				])
+				]
 			),
 			C.plan(["x"], [["x", "pg_depend_depender_index"]])
 		),
@@ -563,7 +563,7 @@ const collationOf = (names: C.Levels, oid: C.CatalogExpr): C.CatalogExpr => {
 		C.catalogCore(
 			[quoted(cn.col("nspname"))],
 			[cn.item],
-			C.eq(cn.col("oid"), co.col("collnamespace"))
+			[C.eq(cn.col("oid"), co.col("collnamespace"))]
 		),
 		C.plan(["cn"], [["cn", "pg_namespace_oid_index"]])
 	)
@@ -572,7 +572,7 @@ const collationOf = (names: C.Levels, oid: C.CatalogExpr): C.CatalogExpr => {
 		C.catalogCore(
 			[C.concat([C.text("collation "), namespace, C.text("."), quoted(co.col("collname"))])],
 			[co.item],
-			C.eq(co.col("oid"), oid)
+			[C.eq(co.col("oid"), oid)]
 		),
 		C.plan(["co"], [["co", "pg_collation_oid_index"]])
 	)
@@ -642,7 +642,7 @@ const containerOf = (names: C.Levels, oid: C.CatalogExpr): C.CatalogExpr => {
 	const r = C.from("pg_class", "r")
 	return C.pinnedScalar(
 		names,
-		C.catalogCore([containerIdent(r)], [r.item], C.eq(r.col("oid"), oid)),
+		C.catalogCore([containerIdent(r)], [r.item], [C.eq(r.col("oid"), oid)]),
 		C.plan(["r"], [["r", "pg_class_oid_index"]])
 	)
 }
@@ -670,11 +670,11 @@ const relationIdent = (names: C.Levels, c: C.CatalogSource): C.CatalogExpr => {
 						C.eq(t.col("oid"), k.col("conrelid"))
 					)
 				],
-				C.and([
+				[
 					C.eq(i.col("indexrelid"), c.col("oid")),
 					C.eq(k.col("conindid"), c.col("oid")),
 					C.inList(k.col("contype"), C.letters(["p", "u", "x"]))
-				])
+				]
 			),
 			C.plan(
 				["i", "k", "t"],
@@ -709,7 +709,7 @@ const relationWithin = (names: C.Levels, c: C.CatalogSource): C.CatalogExpr => {
 			C.catalogCore(
 				[containerOf(names, i.col("indrelid"))],
 				[i.item],
-				C.eq(i.col("indexrelid"), c.col("oid"))
+				[C.eq(i.col("indexrelid"), c.col("oid"))]
 			),
 			C.plan(["i"], [["i", "pg_index_indexrelid_index"]])
 		)
@@ -722,12 +722,12 @@ const relationWithin = (names: C.Levels, c: C.CatalogSource): C.CatalogExpr => {
 				...C.catalogCore(
 					[containerOf(names, d.col("refobjid"))],
 					[d.item],
-					C.and([
+					[
 						C.eq(d.col("classid"), C.catalogRegclass("pg_class")),
 						C.eq(d.col("objid"), c.col("oid")),
 						C.eq(d.col("refclassid"), C.catalogRegclass("pg_class")),
 						C.inList(d.col("deptype"), C.letters(["a", "i"]))
-					])
+					]
 				),
 				orderBy: [d.col("refobjid")],
 				limit: 1
@@ -778,14 +778,14 @@ const relationArmsOf = (names: C.Levels): NonEmptyReadonlyArray<C.PinnedArm> => 
 	]
 	return [
 		C.pinned(
-			C.catalogCore(row(m), [m.item], undefined),
+			C.catalogCore(row(m), [m.item], []),
 			C.plan(["m_member", "m"], [["m", "pg_class_oid_index"]])
 		),
 		C.pinned(
 			C.catalogCore(
 				row(c),
 				[C.join(t.item, c.item, C.eq(c.col("oid"), t.col("typrelid")))],
-				C.eq(t.col("typtype"), C.letter("c"))
+				[C.eq(t.col("typtype"), C.letter("c"))]
 			),
 			C.plan(
 				["t_member", "t", "c"],
@@ -805,7 +805,7 @@ const relationArmsOf = (names: C.Levels): NonEmptyReadonlyArray<C.PinnedArm> => 
 						C.eq(c.col("oid"), i.col("indexrelid"))
 					)
 				],
-				undefined
+				[]
 			),
 			C.plan(
 				["m_member", "m", "i", "c"],
@@ -875,7 +875,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 			C.catalogCore(
 				[C.catalogCall("pg_get_constraintdef", [nn.col("oid")])],
 				[nn.item],
-				C.and([C.eq(nn.col("contype"), C.letter("n")), on(nn)])
+				[C.eq(nn.col("contype"), C.letter("n")), on(nn)]
 			),
 			C.plan(["nn"], [["nn", index]])
 		)
@@ -887,10 +887,10 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 			C.catalogCore(
 				[C.text("not valid")],
 				[i.item],
-				C.and([
+				[
 					C.eq(i.col("indexrelid"), c.col("oid")),
 					C.not(C.and([i.col("indisvalid"), i.col("indisready"), i.col("indislive")]))
-				])
+				]
 			),
 			C.plan(["i"], [["i", "pg_index_indexrelid_index"]])
 		)
@@ -916,7 +916,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[q.item],
-				C.eq(q.col("seqrelid"), c.col("oid"))
+				[C.eq(q.col("seqrelid"), c.col("oid"))]
 			),
 			C.plan(["q"], [["q", "pg_sequence_seqrelid_index"]])
 		)
@@ -947,13 +947,13 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 							])
 						)
 					],
-					C.and([
+					[
 						C.eq(c.col("relkind"), C.letter("S")),
 						C.eq(d.col("classid"), C.catalogRegclass("pg_class")),
 						C.eq(d.col("objid"), c.col("oid")),
 						C.eq(d.col("refclassid"), C.catalogRegclass("pg_class")),
 						C.inList(d.col("deptype"), C.letters(["a", "i"]))
-					])
+					]
 				),
 				orderBy: [o.col("relname"), oa.col("attname")],
 				limit: 1
@@ -987,7 +987,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[d.item],
-				C.and([C.eq(d.col("adrelid"), a.col("attrelid")), C.eq(d.col("adnum"), a.col("attnum"))])
+				[C.eq(d.col("adrelid"), a.col("attrelid")), C.eq(d.col("adnum"), a.col("attnum"))]
 			),
 			C.plan(["d"], [["d", "pg_attrdef_adrelid_adnum_index"]])
 		)
@@ -1006,7 +1006,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 						C.and([C.eq(sa.col("attrelid"), x.col("stxrelid")), C.eq(sa.col("attnum"), u.col("n"))])
 					)
 				],
-				undefined
+				[]
 			),
 			C.plan(["u", "a"], [["a", "pg_attribute_relid_attnum_index"]])
 		)
@@ -1018,7 +1018,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 			C.catalogCore(
 				[labelled("from ", quoted(r.col("relname")))],
 				[r.item],
-				C.eq(r.col("oid"), x.col("stxrelid"))
+				[C.eq(r.col("oid"), x.col("stxrelid"))]
 			),
 			C.plan(["r"], [["r", "pg_class_oid_index"]])
 		)
@@ -1041,7 +1041,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					)
 				],
 				[o.item],
-				undefined
+				[]
 			),
 			C.plan(["o"], [])
 		)
@@ -1065,7 +1065,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					parts([owner(n.col("nspowner"))])
 				],
 				[n.item],
-				inSchema(n)
+				[inSchema(n)]
 			),
 			C.plan(["n"], [["n", "pg_namespace_nspname_index"]])
 		),
@@ -1102,7 +1102,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[relations],
-				c.col("own")
+				[c.col("own")]
 			),
 			C.plan(["c"], [])
 		),
@@ -1115,7 +1115,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					C.asText(c.col("relreplident"))
 				],
 				[relations],
-				C.and([C.inList(c.col("relkind"), C.letters(["r", "p", "m"])), c.col("own")])
+				[C.inList(c.col("relkind"), C.letters(["r", "p", "m"])), c.col("own")]
 			),
 			C.plan(["c"], [])
 		),
@@ -1134,7 +1134,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[relations],
-				C.and([C.inList(c.col("relkind"), C.letters(["r", "p"])), c.col("own")])
+				[C.inList(c.col("relkind"), C.letters(["r", "p"])), c.col("own")]
 			),
 			C.plan(["c"], [])
 		),
@@ -1163,12 +1163,12 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[C.join(relations, a.item, C.eq(a.col("attrelid"), c.col("oid")))],
-				C.and([
+				[
 					C.inList(c.col("relkind"), C.letters(["r", "p", "f", "c"])),
 					C.gt(a.col("attnum"), C.literal(0n, "smallint")),
 					C.not(a.col("attisdropped")),
 					c.col("own")
-				])
+				]
 			),
 			C.plan(["c", "a"], [["a", "pg_attribute_relid_attnum_index"]])
 		),
@@ -1181,7 +1181,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					C.catalogCall("pg_get_constraintdef", [k.col("oid")])
 				],
 				[C.join(relations, k.item, C.eq(k.col("conrelid"), c.col("oid")))],
-				C.and([C.notInList(k.col("contype"), C.letters(["n", "t"])), c.col("own")])
+				[C.notInList(k.col("contype"), C.letters(["n", "t"])), c.col("own")]
 			),
 			C.plan(["c", "k"], [["k", "pg_constraint_conrelid_contypid_conname_index"]])
 		),
@@ -1194,10 +1194,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					C.catalogCall("pg_get_constraintdef", [k.col("oid")])
 				],
 				[C.join(types.item, k.item, C.eq(k.col("contypid"), t.col("oid")))],
-				C.and([
-					C.ne(k.col("contype"), C.letter("n")),
-					notExtensionMember(names, "pg_type", t.col("oid"))
-				])
+				[C.ne(k.col("contype"), C.letter("n")), notExtensionMember(names, "pg_type", t.col("oid"))]
 			),
 			C.plan(
 				["t_member", "t", "k"],
@@ -1232,7 +1229,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[types.item],
-				notExtensionMember(names, "pg_type", t.col("oid"))
+				[notExtensionMember(names, "pg_type", t.col("oid"))]
 			),
 			C.plan(["t_member", "t"], [["t", "pg_type_oid_index"]])
 		),
@@ -1278,7 +1275,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[C.namespaceMembers("pg_proc", "p").item],
-				notExtensionMember(names, "pg_proc", p.col("oid"))
+				[notExtensionMember(names, "pg_proc", p.col("oid"))]
 			),
 			C.plan(["p_member", "p"], [["p", "pg_proc_oid_index"]])
 		),
@@ -1297,7 +1294,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[C.join(relations, g.item, C.eq(g.col("tgrelid"), c.col("oid")))],
-				C.not(g.col("tgisinternal"))
+				[C.not(g.col("tgisinternal"))]
 			),
 			C.plan(["c", "g"], [["g", "pg_trigger_tgrelid_tgname_index"]])
 		),
@@ -1320,7 +1317,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[C.namespaceMembers("pg_statistic_ext", "x").item],
-				undefined
+				[]
 			),
 			C.plan(["x_member", "x"], [["x", "pg_statistic_ext_oid_index"]])
 		),
@@ -1348,7 +1345,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[C.join(relations, policy.item, C.eq(policy.col("polrelid"), c.col("oid")))],
-				undefined
+				[]
 			),
 			C.plan(["c", "p"], [["p", "pg_policy_polrelid_polname_index"]])
 		),
@@ -1361,7 +1358,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					C.catalogCall("pg_get_ruledef", [rule.col("oid"), C.bool(false)])
 				],
 				[C.join(relations, rule.item, C.eq(rule.col("ev_class"), c.col("oid")))],
-				C.and([C.ne(rule.col("rulename"), C.literal("_RETURN", "name")), c.col("own")])
+				[C.ne(rule.col("rulename"), C.literal("_RETURN", "name")), c.col("own")]
 			),
 			C.plan(["c", "r"], [["r", "pg_rewrite_rel_rulename_index"]])
 		)
@@ -1402,7 +1399,7 @@ const adviseCatalogReads = (advice: string): EmittedText =>
 		C.query(
 			[C.catalogCall("set_config", [C.text(adviceSettingName), C.text(advice), C.bool(true)])],
 			[],
-			undefined
+			[]
 		)
 	)
 
@@ -1440,11 +1437,11 @@ const sourcesQuery: CatalogQuery<readonly [string, string, string]> = (() => {
 						])
 					],
 					[C.inNamespace(C.namespaceMembers("pg_proc", "p").item, n, p.col("pronamespace"))],
-					C.and([
+					[
 						C.eq(p.col("prokind"), C.letter("f")),
 						stringBodied(p.col("prosrc")),
 						notExtensionMember(names, "pg_proc", p.col("oid"))
-					])
+					]
 				)
 			)
 		),
@@ -1486,7 +1483,7 @@ const sourceMismatches = (
 
 /** A name as PostgreSQL prints it. */
 const quotedIdent: CatalogQuery<string> = {
-	sql: emitCatalog(C.query([C.catalogCall("quote_ident", [C.param(1, "text")])], [], undefined)),
+	sql: emitCatalog(C.query([C.catalogCall("quote_ident", [C.param(1, "text")])], [], [])),
 	what: "a quoted name",
 	row: ([printed]) => printed
 }
@@ -1500,7 +1497,7 @@ const extensionSchema: CatalogQuery<string> = {
 		C.query(
 			[C.asText(extensionNamespaces.col("nspname"))],
 			[C.inNamespace(extensions.item, extensionNamespaces, extensions.col("extnamespace"))],
-			C.eq(extensions.col("extname"), C.param(1, "text"))
+			[C.eq(extensions.col("extname"), C.param(1, "text"))]
 		)
 	),
 	what: "a schema name",
@@ -1540,7 +1537,7 @@ const publicationQuery: CatalogQuery<string> = {
 				])
 			],
 			[publications.item],
-			C.eq(publications.col("pubname"), C.param(1, "name"))
+			[C.eq(publications.col("pubname"), C.param(1, "name"))]
 		)
 	),
 	what: "a publication's description",
@@ -1562,10 +1559,10 @@ const publishedTablesQuery: CatalogQuery<readonly [string, string, string]> = {
 						C.query(
 							[C.joinedSet(C.collateC(C.asText(publishedColumns.col("attname"))), C.text(", "))],
 							[publishedColumns.item],
-							C.and([
+							[
 								C.eq(publishedColumns.col("attrelid"), publishedTables.col("oid")),
 								C.any(publishedColumns.col("attnum"), published.col("prattrs"))
-							])
+							]
 						)
 					),
 					C.text("whole")
@@ -1586,7 +1583,7 @@ const publishedTablesQuery: CatalogQuery<readonly [string, string, string]> = {
 					publishedTables.col("relnamespace")
 				)
 			],
-			C.eq(publications.col("pubname"), C.param(1, "name"))
+			[C.eq(publications.col("pubname"), C.param(1, "name"))]
 		)
 	),
 	what: "a published table's schema, its name and its description",
@@ -2042,14 +2039,14 @@ const environmentQuery: CatalogQuery<ServerEnvironment> = (() => {
 									)
 								],
 								[x.item],
-								undefined
+								[]
 							)
 						),
 						C.text("")
 					])
 				],
 				[],
-				undefined
+				[]
 			)
 		),
 		what: "the server's version, its role and its extensions",

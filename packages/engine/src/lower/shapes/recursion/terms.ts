@@ -49,7 +49,7 @@ const plainCore = (query: OperandSelect): PlainCore | undefined => {
 	if (body.kind !== "core") {
 		return undefined
 	}
-	if (body.distinct !== false || body.groupBy.length > 0 || body.having !== undefined) {
+	if (body.distinct !== false || body.groupBy.length > 0 || body.having.length > 0) {
 		return undefined
 	}
 	return body
@@ -119,7 +119,7 @@ export const stateTerm = (
 		rec.heading.length === 0
 			? headingTargets(rec.heading, source.map)
 			: stateTargets(cx, rec, source.map)
-	return core(targets, [source.item], undefined)
+	return core(targets, [source.item], [])
 }
 
 /** The column list of a recursion's CTE: one fresh c<n> per state column, or the unit marker. */

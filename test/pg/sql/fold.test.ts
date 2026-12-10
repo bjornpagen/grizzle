@@ -104,8 +104,8 @@ export const aFoldedStatementAnswersItsUnfoldedTwinsNamesAndRowsAndItsTextAddsNo
 			},
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
-				original: "\t\t: { ...core, where: conjunction(where), among }\n",
-				replacement: "\t\t: { ...core, where: undefined, among }\n",
+				original: "\t\t: { ...core, where, among }\n",
+				replacement: "\t\t: { ...core, where: [], among }\n",
 				why: "A level whose set of conjuncts merges two guards loses the conjuncts it keeps: the filter a flatten conjoined beside them is gone from the twin, whose rows then hold the rows the filter leaves out."
 			},
 			{

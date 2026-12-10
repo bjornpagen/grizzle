@@ -1,3 +1,4 @@
+import { appendNonEmpty, isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Array as Arr, Data, Option, Order, Result, String as Str } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { type Action, actionOf } from "#compiler/deploy/diff/plan.ts"
@@ -29,7 +30,7 @@ import {
 	type Update,
 	type WithClause
 } from "#compiler/sql/ast.ts"
-import { conjunction, domainPredicate, namedType, types } from "#compiler/sql/build.ts"
+import { and, domainPredicate, namedType, nestedConjuncts, types } from "#compiler/sql/build.ts"
 import { printObjectName, printType } from "#compiler/sql/print.ts"
 import {
 	identityHooks,
@@ -2572,10 +2573,7 @@ class Model {
 					const both = joined(left, r)
 					return step.kind === "cross" ||
 						truthOf(
-							evaluate(
-								conjunction([...readConditions(step.source), step.on]) ?? step.on,
-								this.#scope(both)
-							)
+							evaluate(and(appendNonEmpty(readConditions(step.source), step.on)), this.#scope(both))
 						) === true
 						? [both]
 						: []
@@ -2735,16 +2733,13 @@ class Model {
 	 * function over every row the WHERE keeps (windowColumn), computed once per call; DISTINCT keeps each row once. A
 	 * grouped core is Unevaluable. */
 	#core(c: SelectCore, ctes: Ctes): Relation {
-		if (c.having !== undefined) {
+		if (c.having.length > 0) {
 			return unevaluable("a HAVING")
 		}
-		const where = conjunction([
-			...levelConditions(c.from),
-			...(c.where === undefined ? [] : [c.where])
-		])
+		const where = [...levelConditions(c.from), ...nestedConjuncts(c.where)]
 		const rows = Arr.filter(
 			this.#fromRows(c.from, ctes),
-			(row) => where === undefined || truthOf(evaluate(where, this.#scope(row))) === true
+			(row) => !isNonEmpty(where) || truthOf(evaluate(and(where), this.#scope(row))) === true
 		)
 		if (c.groupBy.length > 0 || Arr.some(c.targets, (t) => callsAggregate(t.expr))) {
 			return this.#grouped(c, rows)
@@ -2909,16 +2904,13 @@ class Model {
 			}
 		}
 		const from = this.#fromRows(s.from, ctes)
-		const where = conjunction([
-			...levelConditions(s.from),
-			...(s.where === undefined ? [] : [s.where])
-		])
+		const where = [...levelConditions(s.from), ...nestedConjuncts(s.where)]
 		const updated: Array<readonly [Map<string, Cell>, ReadonlyArray<readonly [string, Cell]>]> = []
 		for (const [at, row] of t.rows.entries()) {
 			const target = bound(s.alias, this.#read(t.columns, row, at))
 			const matches = Arr.filter(from, (r) => {
 				const both = joined(target, r)
-				return where === undefined || truthOf(evaluate(where, this.#scope(both))) === true
+				return !isNonEmpty(where) || truthOf(evaluate(and(where), this.#scope(both))) === true
 			})
 			const [match, ...more] = matches
 			if (match === undefined) {
@@ -3809,7 +3801,7 @@ class Model {
 					...keys,
 					...s.include,
 					...Arr.flatMap(s.keys, (k) => (k.key.kind === "expr" ? columnsOf(k.key.expr) : [])),
-					...(s.where === undefined ? [] : columnsOf(s.where))
+					...Arr.flatMap(s.where, columnsOf)
 				]
 				for (const c of reads) {
 					if (!columns.includes(c)) {
@@ -3822,7 +3814,7 @@ class Model {
 					unique: s.unique,
 					keys,
 					reads,
-					bindable: s.unique && s.where === undefined && keys.length === s.keys.length,
+					bindable: s.unique && s.where.length === 0 && keys.length === s.keys.length,
 					owner: { kind: "free" }
 				})
 				return

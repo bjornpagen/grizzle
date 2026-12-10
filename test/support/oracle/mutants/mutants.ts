@@ -20,8 +20,6 @@ import type {
 } from "#compiler/sql/ast.ts"
 import { ctesOfWith } from "#compiler/sql/ast.ts"
 import {
-	and,
-	conjunction,
 	core as coreOf,
 	exists,
 	lit,
@@ -359,7 +357,7 @@ const witnessVisitor = (analysis: KeyAnalysis): StatementVisitor => {
 				/** A membership over the witness's columns restricts its rows, so it moves into the probe with them. */
 				const probe = operandSelect(
 					withAmong(
-						coreOf([target(lit.int(1, types.integer))], [witness], conjunction(moved)),
+						coreOf([target(lit.int(1, types.integer))], [witness], moved),
 						Arr.filter(core.among, (m) => amongReads(m, witness.alias))
 					)
 				)
@@ -375,7 +373,7 @@ const witnessVisitor = (analysis: KeyAnalysis): StatementVisitor => {
 						groupBy: core.groupBy,
 						having: core.having,
 						from: others,
-						where: and(Arr.append(kept, exists(probe))),
+						where: Arr.append(kept, exists(probe)),
 						among: Arr.filter(core.among, (m) => !amongReads(m, witness.alias))
 					}
 				}

@@ -49,7 +49,6 @@ import {
 	cast,
 	col,
 	columnDefinition,
-	conjunction,
 	countStar,
 	cteRefAs,
 	cUtf8Collation,
@@ -422,7 +421,7 @@ const queryArm = (
 			? source.draw(array(predicate(q, scans), { min: 0, max: 3 }))
 			: []
 		const targets = Arr.map(typed, (t, i) => targetAs(t.expr, `c${i + 1}`))
-		const where = conjunction(predicates)
+		const where = predicates
 		return {
 			core: Arr.isReadonlyArrayNonEmpty(targets)
 				? q.on("distinct")
@@ -928,7 +927,7 @@ const countQuery = (d: Draw, env: Env): Select => {
 			"oneRow",
 			[targetAs(countStar(), "c1")],
 			from.items,
-			d.keep("where") ? exprOf(d, inner, "boolean", 0) : undefined
+			d.keep("where") ? [exprOf(d, inner, "boolean", 0)] : []
 		)
 	)
 }
@@ -1029,12 +1028,12 @@ const arraysEntry = (d: Draw): Entry => {
 const unitQuery = (d: Draw, env: Env): Select =>
 	d.span("unit query", () => {
 		if (d.keep("zero width")) {
-			return select(provedCore("oneRow", [], [], undefined))
+			return select(provedCore("oneRow", [], [], []))
 		}
 		const from = fromOf(d, env)
 		const inner: Env = { ...env, visible: [...from.rels, ...env.visible] }
 		const where = d.keep("where") ? exprOf(d, inner, "boolean", 0) : undefined
-		return select(provedCore("certified", [], from.items, where))
+		return select(provedCore("certified", [], from.items, where === undefined ? [] : [where]))
 	})
 
 /** A derived table of no column over a query of no target, `(SELECT ...) AS r`: no column list, nothing to read. */
@@ -1307,7 +1306,7 @@ const repeatable = (e: Expr): boolean => {
 		return false
 	}
 	let bindsAlias = false
-	visitSelect(select(provedCore("oneRow", [target(e)], [], undefined)), {
+	visitSelect(select(provedCore("oneRow", [target(e)], [], [])), {
 		...inertVisitor,
 		fromItem: () => {
 			bindsAlias = true
@@ -1340,10 +1339,10 @@ const projected = (
 	where: Expr | undefined
 ): SetCore =>
 	Arr.isReadonlyArrayNonEmpty(leading)
-		? distinctOnCore(leading, targets, from, where)
+		? distinctOnCore(leading, targets, from, where === undefined ? [] : [where])
 		: d.keep("distinct")
-			? distinctCore(targets, from, where)
-			: provedCore("certified", targets, from, where)
+			? distinctCore(targets, from, where === undefined ? [] : [where])
+			: provedCore("certified", targets, from, where === undefined ? [] : [where])
 
 /** A query core with outputs of `outputs` when given, its decisions one region. */
 const coreOf = (
@@ -1390,7 +1389,7 @@ const coreBody = (
 			filter: d.keep("count filter") ? exprOf(d, { ...env, visible: own }, "boolean", 1) : undefined
 		}
 		return {
-			core: provedCore("oneRow", aliased([count]), from.items, where),
+			core: provedCore("oneRow", aliased([count]), from.items, where === undefined ? [] : [where]),
 			types: ["bigint"],
 			orderable: repeatable(count) ? [count] : [],
 			leading: []
@@ -1416,7 +1415,11 @@ const coreBody = (
 				? undefined
 				: binary(d.from(comparisons), havingAggregate, d.literal("bigint"))
 		return {
-			core: { ...projection, groupBy: Arr.map(keys, (k) => k.expr), having },
+			core: {
+				...projection,
+				groupBy: Arr.map(keys, (k) => k.expr),
+				having: having === undefined ? [] : [having]
+			},
 			types: wanted,
 			orderable,
 			leading
@@ -1519,12 +1522,12 @@ const ctesOf = (d: Draw, env: Env, recursive: boolean): Scoped | undefined => {
 				kind: "setOp",
 				op: "UNION",
 				arms: [
-					provedCore("oneRow", [targetAs(lit.int(1, types.bigint), "c1")], [], undefined),
+					provedCore("oneRow", [targetAs(lit.int(1, types.bigint), "c1")], [], []),
 					provedCore(
 						"certified",
 						[targetAs(binary("+", counter, lit.int(1, types.bigint)), "c1")],
 						[cteRefAs(name, step)],
-						binary("<", counter, lit.int(d.count(1, 4), types.bigint))
+						[binary("<", counter, lit.int(d.count(1, 4), types.bigint))]
 					)
 				]
 			}),
@@ -1757,8 +1760,8 @@ const insertOf = (
 	const excludedKey: Expr = { kind: "excluded", column: key.name }
 	const condition = (): Pick<Extract<ConflictAction, { readonly kind: "doUpdate" }>, "where"> =>
 		d.keep("where")
-			? { where: binary("=", col(rel.alias, key.name), excludedKey) }
-			: { where: undefined }
+			? { where: [binary("=", col(rel.alias, key.name), excludedKey)] }
+			: { where: [] }
 	const assignable = nonEmpty(others)
 	const actions: Arr.NonEmptyArray<() => ConflictAction> = [() => ({ kind: "doNothing" })]
 	if (assignable !== undefined) {
@@ -1841,7 +1844,7 @@ const updateOf = (
 			alias: rel.alias,
 			set,
 			from: from === undefined ? [] : from.items,
-			where,
+			where: where === undefined ? [] : [where],
 			returning: returned === undefined ? [] : returned.returning,
 			region: { kind: "rows", of: "a drawn statement's rows" }
 		},
@@ -1878,7 +1881,7 @@ const deleteOf = (
 			table: { schema: t.schema, name: t.name },
 			alias: rel.alias,
 			using: using === undefined ? [] : using.items,
-			where,
+			where: where === undefined ? [] : [where],
 			returning: returned === undefined ? [] : returned.returning
 		},
 		returned
@@ -1924,13 +1927,21 @@ const mergeOf = (
 		const condition = !last || d.keep("where") ? exprOf(d, sees, "boolean", 0) : undefined
 		if (match === "NOT MATCHED") {
 			if (d.from([false, true])) {
-				return { match, condition, action: { kind: "doNothing" } }
+				return {
+					match,
+					condition: condition === undefined ? [] : [condition],
+					action: { kind: "doNothing" }
+				}
 			}
 			return d.keep("zero width")
-				? { match, condition, action: { kind: "insertDefault" } }
+				? {
+						match,
+						condition: condition === undefined ? [] : [condition],
+						action: { kind: "insertDefault" }
+					}
 				: {
 						match,
-						condition,
+						condition: condition === undefined ? [] : [condition],
 						action: {
 							kind: "insert",
 							row: Arr.map(t.columns, (c): Assignment => ({
@@ -1943,7 +1954,7 @@ const mergeOf = (
 		const action = d.from(["update", "delete", "nothing"] as const)
 		return {
 			match,
-			condition,
+			condition: condition === undefined ? [] : [condition],
 			action:
 				action === "update"
 					? {

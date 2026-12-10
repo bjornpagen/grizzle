@@ -125,9 +125,9 @@ export const aWriteThroughAColumnGrantedQueryEntryReadsAndWritesOnlyWhatItsGrant
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\tconst drivenWhere = conjunction(where.map((x) => rename.expr(x)))\n",
+				original: "\t\t\tconst drivenWhere = where.map((x) => rename.expr(x))\n",
 				replacement:
-					"\t\t\tconst drivenWhere = conjunction([eq(col(alias, tupleId), col(alias, tupleId)), ...where.map((x) => rename.expr(x))])\n",
+					"\t\t\tconst drivenWhere = [eq(col(alias, tupleId), col(alias, tupleId)), ...where.map((x) => rename.expr(x))]\n",
 				why: "The target read at its tuple id again, a system column PostgreSQL checks against the table's SELECT, which a column-granted writer does not hold: generate refuses the writer's put and delete (sql/grants.ts, an internal compiler error), where they were refused 42501 in production, permission denied for table note, as test/pg/live/errors' edit was."
 			}
 		]

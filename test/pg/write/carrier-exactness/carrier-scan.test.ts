@@ -84,7 +84,7 @@ export const aCarrierReadPerRowOfAnotherRelationIsOneFunctionScan = property.exh
 					)
 					yield* session.values(`ANALYZE ${table}`, [])
 					const values = printStatement(
-						provedSelect("keyed", [target(col("r", "c2"))], [carrierRead(carrier, "r")], undefined)
+						provedSelect("keyed", [target(col("r", "c2"))], [carrierRead(carrier, "r")], [])
 					)
 					const rows = yield* session.values(
 						`EXPLAIN (FORMAT JSON) SELECT t.k, (SELECT pg_catalog.count(*) FROM (${values}) AS q WHERE q."c2" = t.k) FROM ${table} AS t`,
@@ -167,7 +167,7 @@ export const aCarrierReadIsPlannedApartUnderTheAliasItsReaderReadsItBy = propert
 							? carrierRead(carrier, "r")
 							: carrierReading(carrier.name, [value], "r")
 					const read = printStatement(
-						provedSelect("keyed", [target(col("r", value.name))], [item], undefined)
+						provedSelect("keyed", [target(col("r", value.name))], [item], [])
 					)
 					yield* session.values(
 						"SELECT pg_catalog.set_config('pg_plan_advice.advice', $1::text, true)",

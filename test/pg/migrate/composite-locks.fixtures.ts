@@ -81,7 +81,7 @@ const tableQuery = (schema: string): Select =>
 			"keyed",
 			[target(col("t", "n")), target(col("t", "v")), target(col("t", "e"))],
 			[table(schema, "t", "t")],
-			undefined
+			[]
 		)
 	)
 
@@ -240,7 +240,7 @@ export const statementOf = (situation: CompositeSituation, schema: string): SqlS
 				columns: ["r"],
 				barrier: false,
 				query: select(
-					provedCore("keyed", [target(lit.text("(1)", typeIn(schema, "r1", false)))], [], undefined)
+					provedCore("keyed", [target(lit.text("(1)", typeIn(schema, "r1", false)))], [], [])
 				)
 			}
 		case "rows":

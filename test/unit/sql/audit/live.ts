@@ -28,7 +28,7 @@ import { check, relation, schema } from "#compiler/public/schema.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import type { Expr, Select, SqlStatement } from "#compiler/sql/ast.ts"
-import { and, eq, lit, types } from "#compiler/sql/build.ts"
+import { eq, lit, nestedConjuncts, types } from "#compiler/sql/build.ts"
 import { costChosen, emitText } from "#compiler/sql/emit.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
@@ -218,9 +218,7 @@ const negativeZero: Expr = eq(lit.float(-0, types.double), lit.float(0, types.do
 const plantedQuery = (query: Select, pick: number): SqlStatement => {
 	const [first, ...rest] = oneHole(query, {
 		...noHoles,
-		core: (c) => [
-			{ ...c, where: c.where === undefined ? negativeZero : and([c.where, negativeZero]) }
-		]
+		core: (c) => [{ ...c, where: [...nestedConjuncts(c.where), negativeZero] }]
 	})
 	if (first === undefined) {
 		throw new Error("a generated query holds no core")

@@ -1,7 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Expr, FromItem, OperandSelect, OrderItem } from "#compiler/sql/ast.ts"
 import {
-	and,
 	asc,
 	binary,
 	desc,
@@ -51,7 +50,7 @@ export const orderedProbe = (p: OrderedProbe): Expr => {
 		...simpleSelect(
 			[target(p.take)],
 			[p.from],
-			and([...p.prefix, binary(p.cut.op, p.order, p.cut.bound)])
+			[...p.prefix, binary(p.cut.op, p.order, p.cut.bound)]
 		),
 		orderBy: [walks[p.cut.op](p.order)],
 		limit: rowCount(lit.int(1, types.bigint))

@@ -143,7 +143,7 @@ export interface LeftRows {
 	readonly at: Read
 	readonly reach: () => {
 		readonly from: ReadonlyArray<FromItem>
-		readonly where: Expr | undefined
+		readonly where: ReadonlyArray<Expr>
 	}
 }
 
@@ -222,7 +222,7 @@ const updatedRows =
 				const f = field.get(key)
 				return set.get(f === undefined ? key : w.names.column(relation.name, f.name))
 			},
-			reach: () => ({ from: b.from, where: b.where })
+			reach: () => ({ from: b.from, where: [b.where] })
 		}
 	}
 
@@ -255,7 +255,7 @@ export const updateWithCopies = (
 			alias: at.alias,
 			set: assignments(w.generation(name), at.alias, b.set),
 			from: b.from,
-			where: b.where,
+			where: [b.where],
 			returning: at.returning,
 			region: at.region
 		})
@@ -350,7 +350,7 @@ const changedOf = (
 						)
 					],
 					[cteRefAs(left.cte, c0)],
-					or(moved)
+					[or(moved)]
 				)
 			)
 		)
@@ -532,18 +532,20 @@ const copyArm = (w: WriteContext, relation: RelationInfo, c: CopyInto): KeyArm =
 				at: (pair) => col(h, defined(c.changed.group[family.group.indexOf(pair)], "a copied key"))
 			}
 		],
-		where: or(
-			mapNonEmpty(c.fired.copies, (copy, i) =>
-				not(
-					factFieldEq(
-						copy.type,
-						col(m, installed(w, name, copy.from)),
-						col(h, defined(c.changed.copies[i], "a copied value")),
-						w.names
+		where: [
+			or(
+				mapNonEmpty(c.fired.copies, (copy, i) =>
+					not(
+						factFieldEq(
+							copy.type,
+							col(m, installed(w, name, copy.from)),
+							col(h, defined(c.changed.copies[i], "a copied value")),
+							w.names
+						)
 					)
 				)
 			)
-		),
+		],
 		key: storedKey(w, { kind: "key", relation }, m)
 	}
 }
@@ -704,7 +706,7 @@ const copyWrite = (
 			alias: m,
 			set: assignments(w.generation(name), m, b.set),
 			from: b.from,
-			where: b.where,
+			where: [b.where],
 			returning: [],
 			region: { kind: "rows", of: `the members of ${name} of the owners ${held.owners}` }
 		})

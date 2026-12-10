@@ -128,12 +128,12 @@ export const aKeyedReadSqlBuildTsKeyedReadClaimsItsKeyExactlyOverASourceThatStat
 				({ source }) =>
 					Effect.sync(() => {
 						const s = keyedSourceOf(source)
-						const body = keyedRead([targetAs(read("r2"), "c1")], [s.from], undefined)
+						const body = keyedRead([targetAs(read("r2"), "c1")], [s.from], [])
 						assert.equal(isSetBody(body), statesSet(source), source)
 						const outer = distinctCore(
 							[targetAs(read("r5"), "c1")],
 							[derived(operandSelect(body), "r5", false)],
-							undefined
+							[]
 						)
 						const violations = rowsViolations(statementOf(outer, s.cte))
 						assert.equal(violations.length, 0, Arr.join(violations, "; "))
@@ -193,7 +193,7 @@ export const theRowsAuditOracleVerifyRowsTsRefusesABoundThatCountsRepeatedRowsLI
 							distinctCore(
 								[targetAs(read("r2"), "c1")],
 								[derived(bounded(query, bound), "r2", false)],
-								undefined
+								[]
 							)
 						)
 						const counted = body === "operand" && (bound === "LIMIT 2" || bound === "OFFSET 1")
@@ -245,11 +245,11 @@ export const theRowsAuditOracleVerifyRowsTsHoldsAOneRowClaimToItsShapeOrALIMIT1O
 					Effect.sync(() => {
 						const c =
 							shape === "no FROM"
-								? core([target(lit.int(1, types.integer))], [], undefined)
+								? core([target(lit.int(1, types.integer))], [], [])
 								: core(
 										[targetAs(shape === "an aggregate" ? countStar() : read("r1"), "c1")],
 										[table("w", "t", "r1")],
-										undefined
+										[]
 									)
 						const query = select(proved("oneRow", c))
 						const statement = limited
@@ -308,7 +308,7 @@ export const theRowsAuditOracleVerifyRowsTsHoldsAGroupsClaimToEachGROUPBYExpress
 								core(
 									Arr.map(shown, (t, i) => targetAs(targetExpr(t), `c${i + 1}`)),
 									[table("w", "t", "r1")],
-									undefined
+									[]
 								),
 								Arr.map(by, (column) => groupColumn(column))
 							)

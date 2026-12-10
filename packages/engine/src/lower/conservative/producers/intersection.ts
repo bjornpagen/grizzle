@@ -45,6 +45,6 @@ export const intersectionQuery = (
 		node.heading,
 		appendNonEmpty(carriedTargets(node, input.map), target(binary("*", a, b))),
 		[input.item],
-		binary("&&", a, b)
+		[binary("&&", a, b)]
 	)
 }

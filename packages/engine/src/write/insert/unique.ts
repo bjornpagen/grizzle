@@ -27,7 +27,6 @@ import {
 	asc,
 	call,
 	col,
-	conjunction,
 	countStar,
 	cte,
 	cteRef,
@@ -447,7 +446,7 @@ const requestedFacts = (
 									distinctCore(
 										mapNonEmpty(carried, (f) => target(col(input, inputs.of(f)))),
 										[cteRef(input)],
-										undefined
+										[]
 									)
 								),
 								distinctColumns.columns
@@ -498,7 +497,7 @@ const requestedFacts = (
 						"keyed",
 						here.map((f) => target(value(f))),
 						[from],
-						undefined
+						[]
 					)
 				),
 				layerColumns.columns
@@ -520,7 +519,7 @@ const requestedFacts = (
 							"keyed",
 							fields.map((f) => target(value(f))),
 							[from],
-							undefined
+							[]
 						)
 					),
 					columns.columns
@@ -623,7 +622,7 @@ const pairedFacts = (
 					"keyed",
 					mapNonEmpty(fields, (f) => target(read.at(f))),
 					[cteRef(requested.name)],
-					conjunction(withinRow(w.cx, check, read.at))
+					withinRow(w.cx, check, read.at)
 				)
 			),
 			distinctColumns.columns
@@ -648,7 +647,7 @@ const pairedFacts = (
 									target({ ...countStar(), over: windowOf(check.equal.map(unique.at), []) })
 								],
 								[distinctFacts],
-								undefined
+								[]
 							)
 						),
 						[...countedColumns.columns, facts]
@@ -711,7 +710,7 @@ const pairedFacts = (
 													})
 												],
 												[distinctFacts],
-												undefined
+												[]
 											)
 										),
 										[...reachedColumns.columns, reach]
@@ -720,7 +719,7 @@ const pairedFacts = (
 									false
 								)
 							],
-							undefined
+							[]
 						)
 					),
 					[...neighbouredColumns.columns, before, after]
@@ -888,12 +887,9 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 		target(lit.int(objects.indexOf(b.branch.object) + 1, types.integer))
 	/** A branch's rows: the requested fact's fields, then `tail`. */
 	const coreOf = (b: Branch, tail: ReadonlyArray<Target>): SetCore =>
-		provedCore(
-			"keyed",
-			[...fields.map((f) => target(b.rows.of(f))), ...tail],
-			b.rows.from,
+		provedCore("keyed", [...fields.map((f) => target(b.rows.of(f))), ...tail], b.rows.from, [
 			b.rows.where
-		)
+		])
 	const refusal = w.cx.supply.relation(internal("unique refusal"))
 	const refused = fieldColumns(fields, () => w.cx.supply.column(internal("refused fact column")))
 	const objectCol = w.cx.supply.column(internal("unique object"))
@@ -941,7 +937,7 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 				"keyed",
 				[...fields.map((f) => target(allCol(f))), target(col(all, probedObject))],
 				[cteRef(all)],
-				undefined
+				[]
 			),
 			orderBy: [
 				asc(col(all, probedBranch)),
@@ -957,7 +953,7 @@ export const buildProbe = (w: WriteContext, spec: ProbeSpec): ProbeSql | undefin
 		refusal,
 		refusalValue: (f) => col(refusal, refused.of(f)),
 		object: col(refusal, objectCol),
-		gate: () => notExists(simpleSelect(one, [cteRef(refusal)], undefined)),
+		gate: () => notExists(simpleSelect(one, [cteRef(refusal)], [])),
 		arms: (object, value) => probeArms(objects, spec.refusing, object, value)
 	}
 }

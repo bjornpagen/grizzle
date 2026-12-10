@@ -4,7 +4,7 @@ import type { RelationInfo } from "#compiler/ir/law.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
 import { columnIn } from "#compiler/lower/conservative/context.ts"
 import type { Cte, Select, StatementText } from "#compiler/sql/ast.ts"
-import { col, conjunction, cteRef, provedSelect, target } from "#compiler/sql/build.ts"
+import { col, cteRef, provedSelect, target } from "#compiler/sql/build.ts"
 import { namedBody, type NameSupply } from "#compiler/sql/naming.ts"
 import {
 	type CarrierColumn,
@@ -163,7 +163,7 @@ export const deltaCte = (
 				"keyed",
 				named.heading.map((c) => target(col(cte, columnIn(byName, c.name)))),
 				[cteRef(cte)],
-				conjunction(returned.conditions)
+				returned.conditions
 			),
 			named.heading.map((c) => c.column)
 		)
@@ -198,7 +198,7 @@ export const carriedStash = (
 						"keyed",
 						carrier.heading.map((c) => target(col(named.cte, deltaColumn(named, c.name)))),
 						[cteRef(named.cte)],
-						undefined
+						[]
 					),
 					names
 				),
@@ -253,7 +253,7 @@ export const familyAddedCte = (
 					)
 				),
 				[cteRef(returning.cte)],
-				undefined
+				[]
 			),
 			named.heading.map((c) => c.column)
 		)

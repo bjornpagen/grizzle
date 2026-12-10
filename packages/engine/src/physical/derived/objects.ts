@@ -361,7 +361,7 @@ const viewObjects = (
 				keys: mapNonEmpty(plan.columns, (f) => columnKey(b.names.column(name, f))),
 				concurrently: false,
 				include: [],
-				where: undefined
+				where: []
 			}
 			return {
 				plan,

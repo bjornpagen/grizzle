@@ -252,7 +252,7 @@ export const deliveredRows = (
 					steps: [{ kind: "cross", source: series }]
 				}
 			],
-			undefined
+			[]
 		),
 		orderBy: [],
 		limit: { kind: "all" },

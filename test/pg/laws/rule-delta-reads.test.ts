@@ -92,8 +92,8 @@ export const aCommitsJudgePassesOverADeltaOnceForTheColumnItsSelectionsFixAndEac
 			{
 				file: "packages/engine/src/physical/ddl/deltas.ts",
 				original:
-					'\t\t\t\t\t\tisIn(col("r1", column), [first0.values[0], ...ws.map((w) => w.values[0])])\n',
-				replacement: "\t\t\t\t\t\tundefined\n",
+					'\t\t\t\t\t\t[isIn(col("r1", column), [first0.values[0], ...ws.map((w) => w.values[0])])]\n',
+				replacement: "\t\t\t\t\t\t[]\n",
 				why: "The grouped pass groups every row, so a row of a kind no rule reads makes a group no WHEN of the CASE lists, and its CASE_NOT_FOUND refuses a lawful write; the property fails."
 			}
 		]

@@ -77,14 +77,14 @@ const filling = select(
 						core(
 							[targetAs(col("r", "c_a"), "c")],
 							[table("app", "r", "r")],
-							eq(col("r", "c_id"), param(1, types.integer))
+							[eq(col("r", "c_id"), param(1, types.integer))]
 						)
 					),
 					"s",
 					false
 				)
 			],
-			undefined
+			[]
 		)
 	)
 )
@@ -104,11 +104,7 @@ const inserting = (through: boolean): Insert => ({
 			? select(
 					proved(
 						"keyed",
-						core(
-							[targetAs(col("k", "c1"), "c_id")],
-							[carrierReading(CARRIER, COLUMNS, "k")],
-							undefined
-						)
+						core([targetAs(col("k", "c1"), "c_id")], [carrierReading(CARRIER, COLUMNS, "k")], [])
 					)
 				)
 			: select(
@@ -117,15 +113,17 @@ const inserting = (through: boolean): Insert => ({
 						core(
 							[targetAs(param(2, types.bigint), "c_id")],
 							[],
-							notExists(
-								operandSelect(
-									core(
-										[targetAs(lit.int(1, types.integer), "one")],
-										[carrierReading(CARRIER, COLUMNS, "k")],
-										eq(col("k", "c1"), param(2, types.bigint))
+							[
+								notExists(
+									operandSelect(
+										core(
+											[targetAs(lit.int(1, types.integer), "one")],
+											[carrierReading(CARRIER, COLUMNS, "k")],
+											[eq(col("k", "c1"), param(2, types.bigint))]
+										)
 									)
 								)
-							)
+							]
 						)
 					)
 				)

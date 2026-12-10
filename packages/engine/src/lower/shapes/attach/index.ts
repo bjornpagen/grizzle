@@ -58,7 +58,6 @@ import type {
 import {
 	col,
 	cteRefAs,
-	conjunction,
 	derived,
 	countStar,
 	distinctCore,
@@ -119,13 +118,8 @@ const childRows = (
 	const where = correlationEqualities(cx, attach, child.heading, source.map, parentMap)
 	return select(
 		facts.childUniquePerParent(attach).kind === "unproved"
-			? factSetCore(headingFacts(child.heading, source.map), [source.item], conjunction(where))
-			: provedCore(
-					"certified",
-					headingTargets(child.heading, source.map),
-					[source.item],
-					conjunction(where)
-				)
+			? factSetCore(headingFacts(child.heading, source.map), [source.item], where)
+			: provedCore("certified", headingTargets(child.heading, source.map), [source.item], where)
 	)
 }
 
@@ -162,7 +156,7 @@ const fusedAttachment = (
 	return {
 		kind: "array",
 		query: {
-			...select(keyedSet([target(element)], [wrapped.item], undefined, "an attachment's array")),
+			...select(keyedSet([target(element)], [wrapped.item], [], "an attachment's array")),
 			orderBy
 		}
 	}
@@ -187,7 +181,7 @@ const fusedBreach = (
 	const counted = cx.wrap(rows, attach.child.heading, { kind: "node", node: attach.id })
 	const count: Expr = {
 		kind: "subquery",
-		query: simpleSelect([target(countStar())], [counted.item], undefined)
+		query: simpleSelect([target(countStar())], [counted.item], [])
 	}
 	return {
 		from: parent.item,
@@ -246,7 +240,14 @@ export const withFusedAttachments = (
 			: subject.breach(cx, [first, ...rest])
 	return {
 		query: {
-			...select(keyedSet(targets, [source.item], raised?.guard(), "a fused attachment's rows")),
+			...select(
+				keyedSet(
+					targets,
+					[source.item],
+					raised === undefined ? [] : [raised.guard()],
+					"a fused attachment's rows"
+				)
+			),
 			with: raised === undefined ? { kind: "none" } : withOf([raised.cte]),
 			orderBy
 		},
@@ -350,7 +351,7 @@ const keyedRows = (
 		correlated.flatMap((c) => (held.includes(c.entry) ? [] : [c.equality]))
 	)
 	return withLeading(
-		select(factSetCore(headingFacts(child.heading, source.map), [source.item], conjunction(where))),
+		select(factSetCore(headingFacts(child.heading, source.map), [source.item], where)),
 		ctes
 	)
 }
@@ -445,7 +446,7 @@ export const pipelinedAttachment = (
 							distinctCore(
 								mapNonEmpty(prefix, (c) => target(keysAgain.column(c.parent))),
 								[keysAgain.item],
-								undefined
+								[]
 							)
 						),
 						columns
@@ -477,11 +478,7 @@ export const pipelinedAttachment = (
 					materialized: "MATERIALIZED",
 					query: namedQuery(
 						select(
-							factSetCore(
-								headingFacts(child.heading, source.map),
-								[prefixRows, source.item],
-								undefined
-							)
+							factSetCore(headingFacts(child.heading, source.map), [prefixRows, source.item], [])
 						),
 						cteColumns
 					)
@@ -547,7 +544,7 @@ export const pipelinedAttachment = (
 			? factSetCore(
 					[...headingFacts(parentColumns, parentMap), ...headingFacts(child.heading, part.child)],
 					part.from,
-					conjunction(part.where)
+					part.where
 				)
 			: provedCore(
 					"certified",
@@ -556,7 +553,7 @@ export const pipelinedAttachment = (
 						headingTargets(child.heading, part.child)
 					),
 					part.from,
-					conjunction(part.where)
+					part.where
 				)
 	return {
 		query: withLeading(

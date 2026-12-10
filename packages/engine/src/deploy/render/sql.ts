@@ -228,7 +228,7 @@ const zoneCheck = (zones: NonEmptyReadonlyArray<string>): PlBlock => {
 						alias: undefined
 					})),
 					[],
-					undefined
+					[]
 				)
 			}
 		]

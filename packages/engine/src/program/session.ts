@@ -18,7 +18,7 @@ const settingText = (name: string): C.CatalogExpr =>
 			C.query(
 				[pgSettings.col("setting")],
 				[pgSettings.item],
-				C.eq(pgSettings.col("name"), C.text(name))
+				[C.eq(pgSettings.col("name"), C.text(name))]
 			)
 		)
 	)
@@ -40,7 +40,7 @@ const reapWindowRead: EmittedText = emitCatalog(
 			settingText("idle_session_timeout")
 		],
 		[],
-		undefined
+		[]
 	)
 )
 

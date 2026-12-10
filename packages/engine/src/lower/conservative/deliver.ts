@@ -80,7 +80,6 @@ import type {
 import {
 	and,
 	col,
-	conjunction,
 	countStar,
 	cteRef,
 	derived,
@@ -392,7 +391,7 @@ const keysOf = (
 ): Select => {
 	const source = cx.wrap(query, heading, origin)
 	const targets = headingTargets(demand, source.map)
-	return select(keySetCore(keys(demand.map((c) => c.name)), targets, [source.item], undefined))
+	return select(keySetCore(keys(demand.map((c) => c.name)), targets, [source.item], []))
 }
 
 /**
@@ -462,7 +461,7 @@ export const checkedAttachment = (
 						false
 					)
 				],
-				undefined
+				[]
 			),
 			[...columns.map((c) => c.kept), count]
 		)
@@ -478,7 +477,7 @@ export const checkedAttachment = (
 			"keyed",
 			columns.map((c) => target(col(rv, c.kept))),
 			[cteRef(rv)],
-			raised.guard()
+			[raised.guard()]
 		),
 		with: { kind: "ctes", ctes: [kept, raised.cte], recursive: false }
 	}
@@ -558,9 +557,7 @@ export class Delivery<Own extends PageParamSlot = never> {
 	): Select {
 		const source = this.cx.wrap(rel, heading, { kind: "node", node: origin.id })
 		return {
-			...select(
-				keyedSet(headingTargets(heading, source.map), [source.item], undefined, "a delivery")
-			),
+			...select(keyedSet(headingTargets(heading, source.map), [source.item], [], "a delivery")),
 			orderBy: heading.length === 0 ? [] : orderItemsIn(order, heading, source.map)
 		}
 	}
@@ -798,14 +795,12 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 				setOperation("UNION", armCores(this.cx, group.arms, group.heading, emptyEnv)),
 				group.heading,
 				(targets, from, where) =>
-					select(factSetCore(targetFacts(group.heading, targets), [from], where))
+					select(factSetCore(targetFacts(group.heading, targets), [from], [where]))
 			)
 			if (take !== undefined) {
 				const bounded = this.cx.wrap(rows, group.heading, { kind: "node", node: take.id })
 				rows = {
-					...select(
-						factSetCore(headingFacts(group.heading, bounded.map), [bounded.item], undefined)
-					),
+					...select(factSetCore(headingFacts(group.heading, bounded.map), [bounded.item], [])),
 					orderBy: completedOrderItems(
 						defined(take.orders[gi], "a heading group's order"),
 						group.heading,
@@ -894,9 +889,8 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 		const parentMap = new Map<string, Expr>(parentExprs.map((p) => [p.name, p.expr]))
 		const env: Env = envOf(spine.nodes.map((n) => [n.id, parentMap] as const))
 		const source = cx.sourceAs(attach.child, env, true)
-		const where = conjunction(
-			correlationEqualities(cx, attach, child.heading, source.map, parentMap)
-		)
+		const where = correlationEqualities(cx, attach, child.heading, source.map, parentMap)
+
 		const from = [parent.item, source.item]
 		const parentFacts = parentExprs.map((p) => ({ target: target(p.expr), type: p.type }))
 		const order: DeliveredOrder =

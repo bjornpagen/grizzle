@@ -63,6 +63,7 @@ import {
 	exists,
 	firstNonNull,
 	lit,
+	nestedConjuncts,
 	not,
 	objectName,
 	operandSelect,
@@ -1536,7 +1537,7 @@ const projectionOf = (
 		core(
 			Arr.map(COLUMNS, (c) => targetAs(col(inner, ROTATED[c]), c)),
 			[{ kind: "table", table: TABLES[rel], alias: inner }],
-			undefined
+			[]
 		)
 	)
 	return form === "plain" ? q : { ...q, limit: rowCount(lit.int(1, types.integer)) }
@@ -1556,7 +1557,7 @@ const stackedOf = (
 		core(
 			Arr.map(COLUMNS, (c) => targetAs(col(middle, ROTATED[c]), c)),
 			[derived(projectionOf(rel, `${alias}t`, "plain"), middle, false)],
-			first === undefined ? undefined : and([first, ...rest])
+			first === undefined ? [] : [and([first, ...rest])]
 		)
 	)
 }
@@ -1660,16 +1661,26 @@ const aggregateParts = (
 ): {
 	readonly target: Expr
 	readonly groupBy: ReadonlyArray<Expr>
-	readonly having: Expr | undefined
+	readonly having: ReadonlyArray<Expr>
 } => {
-	const plain = (target: Expr) => ({ target, groupBy: [], having: undefined })
+	const plain = (
+		target: Expr
+	): {
+		readonly target: Expr
+		readonly groupBy: ReadonlyArray<Expr>
+		readonly having: ReadonlyArray<Expr>
+	} => ({
+		target,
+		groupBy: [],
+		having: []
+	})
 	switch (a.kind) {
 		case "none":
 			return plain(ONE)
 		case "groupBy":
-			return { target: column, groupBy: [column], having: undefined }
+			return { target: column, groupBy: [column], having: [] }
 		case "having":
-			return { target: ONE, groupBy: [], having: eq(ONE, ONE) }
+			return { target: ONE, groupBy: [], having: [eq(ONE, ONE)] }
 		case "countStar":
 			return plain(countStar())
 		case "nested":
@@ -1841,7 +1852,11 @@ const buildCore = (
 				? and([w0, and(wRest)])
 				: and([w0, ...wRest])
 	return {
-		...core([targetAs(parts.target, OWN_COLUMN), ...projected], items, whereExpr),
+		...core(
+			[targetAs(parts.target, OWN_COLUMN), ...projected],
+			items,
+			whereExpr === undefined ? [] : [whereExpr]
+		),
 		groupBy: parts.groupBy,
 		having: parts.having
 	}
@@ -1885,7 +1900,7 @@ const mergeWhen = (w: WhenSpec): MergeWhen => {
 		case "NOT MATCHED BY SOURCE":
 			return {
 				match: w.match,
-				condition,
+				condition: condition === undefined ? [] : [condition],
 				action:
 					w.action === "update"
 						? {
@@ -1899,7 +1914,7 @@ const mergeWhen = (w: WhenSpec): MergeWhen => {
 		case "NOT MATCHED":
 			return {
 				match: w.match,
-				condition,
+				condition: condition === undefined ? [] : [condition],
 				action:
 					w.action === "insert"
 						? { kind: "insert", row: [{ column: "c_id", value: ONE }] }
@@ -1939,11 +1954,11 @@ const buildDml = (
 										conflict.action === "doNothing"
 											? { kind: "doNothing" }
 											: conflict.action === "doSelect"
-												? { kind: "doSelect", where: undefined }
+												? { kind: "doSelect", where: [] }
 												: {
 														kind: "doUpdate",
 														set: assignments(ungenerated, "t", [{ column: "c_a", value: ONE }]),
-														where: undefined,
+														where: [],
 														region: { kind: "rows", of: "a drawn upsert's rows" }
 													}
 								},
@@ -2021,12 +2036,10 @@ const buildDml = (
 }
 
 /** An UPDATE's or a DELETE's WHERE, its target's `keyed` column bound to `$8` before its FROM's conditions. */
-const keyedWhere = (where: Expr | undefined, keyed: Column | undefined): Expr | undefined => {
-	const key = keyed === undefined ? [] : [eq(col("t", keyed), param(8, types.integer))]
-	const rest = where === undefined ? [] : [where]
-	const all = [...key, ...rest]
-	return Arr.isReadonlyArrayNonEmpty(all) ? and(all) : undefined
-}
+const keyedWhere = (where: ReadonlyArray<Expr>, keyed: Column | undefined): ReadonlyArray<Expr> => [
+	...(keyed === undefined ? [] : [eq(col("t", keyed), param(8, types.integer))]),
+	...nestedConjuncts(where)
+]
 
 /**
  * The query CTE an INSERT proposes alone, by its index among the statement's query CTEs (Dml `proposes`), with the query

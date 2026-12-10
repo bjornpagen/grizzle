@@ -434,8 +434,8 @@ export const aReadWhoseAttachmentsReadOneCallAtTheirParentsKeyAnswersWhatEachFie
 			{
 				file: "packages/engine/src/lower/conservative/call/index.ts",
 				original:
-					"\t\t\t\tconjunction(\n\t\t\t\t\tevaluation.keys.map((k) => cx.equal(k.type, col(at, k.column), valueAt(k.name)))\n\t\t\t\t),\n",
-				replacement: "\t\t\t\tundefined,\n",
+					"\t\t\t\tevaluation.keys.map((k) => cx.equal(k.type, col(at, k.column), valueAt(k.name))),\n",
+				replacement: "\t\t\t\t[],\n",
 				why: "An attachment reads the evaluation of every session, never at its own parent's key: with two sessions of items each session's attachment holds both sessions' rows."
 			}
 		]

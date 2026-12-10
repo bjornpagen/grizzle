@@ -184,7 +184,7 @@ export const sideStatement = (side: Side): SqlStatement => {
 	return select(
 		proved(
 			"keyed",
-			core([targetAs(THREE, "x")], [table("app", "w", "w")], eq(col("w", column), compared))
+			core([targetAs(THREE, "x")], [table("app", "w", "w")], [eq(col("w", column), compared)])
 		)
 	)
 }

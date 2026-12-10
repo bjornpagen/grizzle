@@ -82,19 +82,25 @@ const bodyQuery = (c: Case, key: Expr | undefined): OperandSelect => {
 			core(
 				[targetAs(col("s", "c_b"), "b")],
 				[table("app", "r", "r"), table("app", "s", "s")],
-				keyed === undefined ? joined : and([keyed, joined])
+				[keyed === undefined ? joined : and([keyed, joined])]
 			)
 		)
 	}
 	const inner: OperandSelect = {
-		...operandSelect(core([targetAs(col("r", "c_a"), "v")], [table("app", "r", "r")], keyed)),
+		...operandSelect(
+			core(
+				[targetAs(col("r", "c_a"), "v")],
+				[table("app", "r", "r")],
+				keyed === undefined ? [] : [keyed]
+			)
+		),
 		fence: "barrier"
 	}
 	return operandSelect(
 		core(
 			[targetAs(col("s", "c_b"), "b")],
 			[derived(inner, "d", false), table("app", "s", "s")],
-			eq(col("s", "c_id"), col("d", "v"))
+			[eq(col("s", "c_id"), col("d", "v"))]
 		)
 	)
 }
@@ -128,10 +134,10 @@ const statementOf = (c: Case): Select => {
 					core(
 						[ONE],
 						[table("app", "w", "w1"), table("app", "w", "w2")],
-						and([
+						[
 							eq(col("w1", "c_id"), param(1, types.integer)),
 							eq(col("w2", "c_id"), param(2, types.integer))
-						])
+						]
 					)
 				)
 			)
@@ -145,13 +151,13 @@ const statementOf = (c: Case): Select => {
 							targetAs(qualifiedCall(F, [param(2, types.integer)]), "b")
 						],
 						[],
-						undefined
+						[]
 					)
 				)
 			)
 		case "view":
 			return select(
-				proved("keyed", core([ONE], [table("app", "v", "v1"), table("app", "v", "v2")], undefined))
+				proved("keyed", core([ONE], [table("app", "v", "v1"), table("app", "v", "v2")], []))
 			)
 	}
 }

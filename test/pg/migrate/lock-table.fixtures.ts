@@ -106,7 +106,7 @@ const refused: BatchStatement = oneShotStatement(
 		C.query(
 			[C.text("refused")],
 			[C.fromObject({ schema: "pg_catalog", name: "grizzle_absent_relation" }, "z").item],
-			undefined
+			[]
 		)
 	),
 	[]

@@ -170,8 +170,8 @@ export const aTextSplitAtItsLastSeparatorIsTheTextAroundJavaScriptsLastIndexOfAn
 			},
 			{
 				file: "packages/engine/src/lower/conservative/call/index.ts",
-				original: '\t\tbinary(">", read(0), lit.int(0, types.integer)),',
-				replacement: "\t\tundefined,",
+				original: '\t\t[binary(">", read(0), lit.int(0, types.integer))],',
+				replacement: "\t\t[],",
 				why: "A text that holds no separator keeps a row, an empty text before and its text past its first character after, where it has none."
 			},
 			{

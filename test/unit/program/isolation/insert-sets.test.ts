@@ -59,7 +59,7 @@ const inserting = (v: Value): Insert =>
 							core(
 								[targetAs(param(1, types.integer), "c_id"), targetAs(col("r", "c_id"), "c_a")],
 								[table("app", "r", "r")],
-								eq(col("r", "c_b"), param(3, types.integer))
+								[eq(col("r", "c_b"), param(3, types.integer))]
 							)
 						)
 					)

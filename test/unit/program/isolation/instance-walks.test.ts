@@ -68,7 +68,7 @@ const reading = (from: string | undefined): OperandSelect =>
 		core(
 			[targetAs(col("q", "c_id"), "c_id")],
 			[from === undefined ? table("app", "r", "q") : cteRefAs(from, "q")],
-			undefined
+			[]
 		)
 	)
 
@@ -90,18 +90,16 @@ const inserting = (last: string, negated: boolean, w: Insert["with"]): Insert =>
 					[targetAs(col("q", "c_id"), "c_id")],
 					[cteRefAs(last, "q")],
 					negated
-						? not(
-								exists(
-									operandSelect(
-										core(
-											[targetAs(lit.int(1, types.integer), "one")],
-											[cteRefAs(last, "n")],
-											undefined
+						? [
+								not(
+									exists(
+										operandSelect(
+											core([targetAs(lit.int(1, types.integer), "one")], [cteRefAs(last, "n")], [])
 										)
 									)
 								)
-							)
-						: undefined
+							]
+						: []
 				)
 			)
 		)

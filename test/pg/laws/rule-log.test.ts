@@ -114,9 +114,9 @@ export const twoSerializableWritersOfDocumentsOfTheirOwnBothCommitTheirJudgesRea
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t\t\t\t\t\tand([eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))])\n',
+					'\t\t\t\t\t\t\t\t\t[eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))]\n',
 				replacement:
-					'\t\t\t\t\t\t\t\t\tand([eq(col("r4", judgeLogColumns.prev), col("r3", "c1")), past(col("r3", "c3"))])\n',
+					'\t\t\t\t\t\t\t\t\t[eq(col("r4", judgeLogColumns.prev), col("r3", "c1")), past(col("r3", "c3"))]\n',
 				why: "The claim reads the log by each row's link column, which no index holds, so PostgreSQL scans the delta log under a predicate lock on the whole relation, which the other writer's capture writes into: one of the two fails 40001; the property fails."
 			}
 		]

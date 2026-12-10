@@ -10,7 +10,6 @@ import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { Expr, FromSource, Select } from "#compiler/sql/ast.ts"
 import {
-	and,
 	binary,
 	col,
 	definedCte,
@@ -143,12 +142,6 @@ const clauseExpr = (c: Clause): Expr =>
 		? eq(col(entryAlias(c.from), c.fromColumn), col(entryAlias(c.to), c.toColumn))
 		: binary("<", col(entryAlias(c.from), c.fromColumn), col(entryAlias(c.to), c.toColumn))
 
-/** A conjunction of `conjuncts`, none of none. */
-const whereOf = (conjuncts: ReadonlyArray<Expr>): Expr | undefined => {
-	const [first, ...rest] = conjuncts
-	return first === undefined ? undefined : rest.length === 0 ? first : and([first, ...rest])
-}
-
 /**
  * The CTE every entry reads: every row's a and e of T as x and y, an integer and a domain over integer, each of an
  * identity equality, so an `=` with $1 fixes it (sql/bind.ts bindsAtValue); a set, T's a its key.
@@ -157,7 +150,7 @@ const cteQuery = select(
 	keyedSet(
 		[targetAs(col("t", "a"), "x"), targetAs(col("t", "e"), "y")],
 		[table("app", "t", "t")],
-		undefined,
+		[],
 		"T's rows"
 	)
 )
@@ -179,8 +172,8 @@ export const treeStatement = (c: TreeCase): Select => {
 								Arr.map(columns, (column) => targetAs(col(`q${at}`, column), column)),
 								[definedRefAs(cte, `q${at}`)],
 								e.kind === "perValue" && e.reads !== undefined
-									? binary("<", col(`q${at}`, "x"), col(entryAlias(e.reads), "x"))
-									: undefined,
+									? [binary("<", col(`q${at}`, "x"), col(entryAlias(e.reads), "x"))]
+									: [],
 								"an entry's rows of the CTE"
 							)
 						),
@@ -194,10 +187,10 @@ export const treeStatement = (c: TreeCase): Select => {
 			keyedSet(
 				[target(col(entryAlias(0), "x"))],
 				Arr.map(c.entries, entry),
-				whereOf([
+				[
 					...Arr.map(c.clauses, clauseExpr),
 					...Arr.map(c.fixed, (f) => eq(col(entryAlias(f.at), f.column), param(1, types.integer)))
-				]),
+				],
 				"a level of the CTE's scans"
 			)
 		),

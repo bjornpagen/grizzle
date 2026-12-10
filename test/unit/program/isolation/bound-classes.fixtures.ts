@@ -84,7 +84,7 @@ const valuesSource: FromSource = {
 const carrierQuery = (carrier: Carrier): OperandSelect => {
 	const two = targetAs(param(2, types.integer), "v")
 	if (carrier === "a plain query") {
-		return operandSelect(core([two], [], undefined))
+		return operandSelect(core([two], [], []))
 	}
 	if (carrier === "a UNION whose arm reads LATERAL at a source left of it") {
 		const read = {
@@ -92,25 +92,25 @@ const carrierQuery = (carrier: Carrier): OperandSelect => {
 				core(
 					[targetAs(col("u", "c_id"), "v")],
 					[{ kind: "table", table: objectName("app", "r"), alias: "u" }],
-					eq(col("u", "c_id"), col("q", "y"))
+					[eq(col("u", "c_id"), col("q", "y"))]
 				)
 			),
 			fence: "barrier" as const
 		}
 		return operandSelect(
 			setOp("UNION", [
-				core([two], [], undefined),
+				core([two], [], []),
 				core(
 					[targetAs(col("e", "v"), "v")],
 					[
 						derived(
-							operandSelect(core([targetAs(param(2, types.integer), "y")], [], undefined)),
+							operandSelect(core([targetAs(param(2, types.integer), "y")], [], [])),
 							"q",
 							false
 						),
 						derived(read, "e", true)
 					],
-					undefined
+					[]
 				)
 			])
 		)
@@ -120,18 +120,16 @@ const carrierQuery = (carrier: Carrier): OperandSelect => {
 			core(
 				[targetAs(col("w", "x"), "v")],
 				[{ ...valuesSource, alias: "w" }],
-				eq(col("w", "x"), param(2, types.integer))
+				[eq(col("w", "x"), param(2, types.integer))]
 			)
 		)
 	}
 	return {
-		...operandSelect(core([targetAs(col("kk", "v"), "v")], [cteRefAs("k", "kk")], undefined)),
+		...operandSelect(core([targetAs(col("kk", "v"), "v")], [cteRefAs("k", "kk")], [])),
 		with: {
 			kind: "ctes",
 			recursive: false,
-			ctes: [
-				{ name: "k", materialized: "planner", query: operandSelect(core([two], [], undefined)) }
-			]
+			ctes: [{ name: "k", materialized: "planner", query: operandSelect(core([two], [], [])) }]
 		}
 	}
 }
@@ -181,7 +179,7 @@ export const statementOf = (c: Case): Select => {
 					valuesSource,
 					derived(carrierQuery(c.carrier), "d", false)
 				],
-				first === undefined ? undefined : and([first, ...rest])
+				first === undefined ? [] : [and([first, ...rest])]
 			)
 		)
 	)

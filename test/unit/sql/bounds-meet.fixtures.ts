@@ -149,7 +149,7 @@ export const unionOf = (b: Bounds): Select => {
 	const compared = (bound: Bound) =>
 		binary(bound.op satisfies BinaryOperator, col("r0", column), constants[bound.rank])
 	const read = (alias: string, where: Expr) =>
-		core([targetAs(col(alias, "k"), "k")], [table("app", "r", alias)], where)
+		core([targetAs(col(alias, "k"), "k")], [table("app", "r", alias)], [where])
 	return select(
 		keyedSet(
 			[target(col("d", "k"))],
@@ -172,7 +172,7 @@ export const unionOf = (b: Bounds): Select => {
 					false
 				)
 			],
-			undefined,
+			[],
 			"a reader of a union of two reads of R"
 		)
 	)
@@ -183,8 +183,11 @@ const statesFalse = (e: Expr): boolean =>
 	e.kind === "literal" && e.value.kind === "bool" && !e.value.value
 
 /** The conjuncts of `e`, an AND's every argument, nested ANDs flattened. */
-const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
-	e === undefined ? [] : e.kind === "and" ? Arr.flatMap(e.args, conjunctsIn) : [e]
+const conjunctIn = (e: Expr): ReadonlyArray<Expr> =>
+	e.kind === "and" ? Arr.flatMap(e.args, conjunctIn) : [e]
+
+const conjunctsIn = (filter: ReadonlyArray<Expr>): ReadonlyArray<Expr> =>
+	Arr.flatMap(filter, conjunctIn)
 
 /**
  * The conditions a read holds: its WHERE's conjuncts, its read of R's conditions (readConditions), which print as
@@ -277,12 +280,12 @@ export const rangeStatementOf = (o: Or): Select => {
 		keyedSet(
 			[target(col("r", "id"))],
 			[table("app", "r", "r")],
-			and([
+			[
 				eq(col("r", "k"), lit.int(1, types.integer)),
 				binary(">=", x, low),
 				binary("<=", x, high),
 				or(arms)
-			]),
+			],
 			"a read of R"
 		)
 	)

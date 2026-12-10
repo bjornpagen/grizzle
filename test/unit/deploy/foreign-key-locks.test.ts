@@ -118,7 +118,7 @@ const update = (table: ObjectName, key: string, column: string): SqlStatement =>
 	alias: table.name,
 	set: assignments(ungenerated, table.name, [{ column, value: one }]),
 	from: [],
-	where: atOne(table, key),
+	where: [atOne(table, key)],
 	returning: [],
 	region: { kind: "rows", of: `the row of ${table.name} keyed 1` }
 })
@@ -142,7 +142,7 @@ const remove = (table: ObjectName, key: string): SqlStatement => ({
 	table,
 	alias: table.name,
 	using: [],
-	where: atOne(table, key),
+	where: [atOne(table, key)],
 	returning: []
 })
 

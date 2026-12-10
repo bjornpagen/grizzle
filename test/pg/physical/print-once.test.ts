@@ -79,7 +79,7 @@ const statementOf = (k: number): string => {
 				core(
 					[targetAs(col(`r${100000 + 2 * i}`, "a"), `c${1000 + 2 * i}`)],
 					[table("pg_temp", "print_once", `r${100000 + 2 * i}`)],
-					undefined
+					[]
 				)
 			)
 		})
@@ -90,7 +90,7 @@ const statementOf = (k: number): string => {
 				core(
 					[targetAs(col(`r${100001 + 2 * i}`, `c${1000 + 2 * i}`), `c${1001 + 2 * i}`)],
 					[cteRefAs(plain, `r${100001 + 2 * i}`)],
-					undefined
+					[]
 				)
 			)
 		})
@@ -100,7 +100,7 @@ const statementOf = (k: number): string => {
 		throw new Error("a statement of at least one pair")
 	}
 	return printStatement({
-		...provedSelect("oneRow", [target(lit.int(1, types.integer))], [], undefined),
+		...provedSelect("oneRow", [target(lit.int(1, types.integer))], [], []),
 		with: { kind: "ctes", recursive: false, ctes: [first, ...rest] }
 	})
 }

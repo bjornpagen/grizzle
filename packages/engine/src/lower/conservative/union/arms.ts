@@ -150,8 +150,8 @@ export const armCores = (
 	return mapNonEmpty(read, (arm) => {
 		const { targets } = columns(arm)
 		return readsSet(arm.source.item)
-			? provedCore("keyed", targets, [arm.source.item], undefined)
-			: core(targets, [arm.source.item], undefined)
+			? provedCore("keyed", targets, [arm.source.item], [])
+			: core(targets, [arm.source.item], [])
 	})
 }
 

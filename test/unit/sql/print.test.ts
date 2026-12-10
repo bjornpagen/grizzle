@@ -301,7 +301,7 @@ export const identifiersTypesAndLiteralsAFloatLiteralOfEveryDoubleSurvivesTheSna
 			>,
 			check: (_, c: Case<FloatFeature>) => (x) =>
 				Effect.sync(() => {
-					const s = provedSelect("oneRow", [target(lit.float(x, types.double))], [], undefined)
+					const s = provedSelect("oneRow", [target(lit.float(x, types.double))], [], [])
 					const written = succeeded(writeJsonText(s), "the snapshot writer writes a float literal")
 					const read = succeeded(
 						decodeFormat(written),

@@ -29,7 +29,7 @@ const readState = (cx: LowerContext, rec: NodeOf<"Recursive">, cte: StateCte): S
 		"keyed",
 		headingTargets(rec.heading, namedMap(alias, cte.columns)),
 		[cteRefAs(cte.name, alias)],
-		undefined
+		[]
 	)
 }
 

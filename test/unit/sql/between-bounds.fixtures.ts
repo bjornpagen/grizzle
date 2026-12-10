@@ -9,7 +9,6 @@ import type { Expr, Select } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
 import type { BindColumn, BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
 import {
-	and,
 	col,
 	eq,
 	keyedSet,
@@ -117,10 +116,10 @@ export const statementOf = (placing: Placing): Select => {
 		keyedSet(
 			[target(col("r", "id"))],
 			[table("app", "r", "r"), table("app", "s", "s")],
-			and([
+			[
 				eq(col("r", "k"), param(1, types.integer)),
 				{ kind: "between", expr: col("r", "x"), low, high, not: false }
-			]),
+			],
 			"a read of R then S"
 		)
 	)
@@ -199,7 +198,7 @@ export const vectorStatementOf = (range: VectorRange): Select => {
 		keyedSet(
 			[target(col("r", "id"))],
 			[table("app", "r", "r")],
-			and([eq(col("r", "k"), param(1, types.integer)), ...comparisons]),
+			[eq(col("r", "k"), param(1, types.integer)), ...comparisons],
 			"a read of R"
 		)
 	)

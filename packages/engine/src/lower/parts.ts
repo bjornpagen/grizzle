@@ -141,7 +141,7 @@ export const taggedParts = (
 				...padding.map((e) => target(e))
 			],
 			[cteRef(p.name)],
-			undefined
+			[]
 		)
 	})
 	return { body: unionAll("disjoint", arms), width }

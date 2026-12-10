@@ -143,7 +143,7 @@ import {
 	builtinType,
 	call,
 	col,
-	conjunction,
+	nestedConjuncts,
 	core,
 	derived,
 	distinctConjuncts,
@@ -638,7 +638,7 @@ const ownRead = (written: string, enclosing: (a: string) => boolean): ((e: Expr)
 
 /** The conjuncts of an entry's ON (`conjunctsOf`), an inner or a LEFT join's; none for an item's or a cross join's. */
 const onConjuncts = (entry: Entry): Array<Expr> =>
-	entry.join === "on" || entry.join === "left" ? [...conjunctsOf(entry.on)] : []
+	entry.join === "on" || entry.join === "left" ? [...conjunctsOf([entry.on])] : []
 
 /**
  * The negator of each builtin comparison of two scalars (pg_operator `oprnegate`), by which PostgreSQL reads a NOT of
@@ -776,15 +776,17 @@ const asCompared = (e: Expr): Expr => {
 		: { ...e, left: comparedOperand(e.left), right: comparedOperand(e.right) }
 }
 
-const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
-	e === undefined
-		? []
-		: e.kind === "and"
-			? e.args.flatMap(conjunctsIn)
-			: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])
+/** The AND of `conjuncts`, TRUE for none: a condition that must be stated, a join's ON or an arm's, of its conjuncts. */
+const allOf = (conjuncts: ReadonlyArray<Expr>): Expr =>
+	isNonEmpty(conjuncts) ? and(conjuncts) : lit.bool(true)
+
+const conjunctsIn = (e: Expr): ReadonlyArray<Expr> =>
+	e.kind === "and"
+		? e.args.flatMap(conjunctsIn)
+		: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])
 
 /**
- * The conjuncts of a condition, each AND's arguments in turn, each as PostgreSQL reads it (`asRead`), each once
+ * The conjuncts of a filter (its own conjuncts), each AND's arguments in turn, each as PostgreSQL reads it (`asRead`), each once
  * (sql/build.ts distinctConjuncts, one that holds a sublink or a VOLATILE call, `opaque`, every time): a conjunct a
  * lowering states twice binds one read once, never an index condition and a filter of one column beside it (Law 2).
  * Each is taken once before its level reads it at the values it fixes (Binder `#fixedLevel`), which knows the `=`
@@ -792,8 +794,8 @@ const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
  * `e0.x = e2.x` fixes e2.x and reads `$1 = e2.x`, and a second, e2.x fixed by the first, reads `$1 = $1`, a fix
  * restated (`restatesFix`).
  */
-const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> =>
-	distinctConjuncts(conjunctsIn(e), opaque)
+const conjunctsOf = (filter: ReadonlyArray<Expr>): ReadonlyArray<Expr> =>
+	distinctConjuncts(filter.flatMap(conjunctsIn), opaque)
 
 /**
  * The arms a read reads a conjunct by (Binder `#armed`), each arm's conjuncts (`conjunctsOf`), as PostgreSQL reads an
@@ -807,7 +809,7 @@ const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> =>
  * one its table holds.
  */
 const armsOf = (c: Expr): ReadonlyArray<ReadonlyArray<Expr>> =>
-	c.kind === "or" ? c.args.map(conjunctsOf) : []
+	c.kind === "or" ? c.args.map((arm) => conjunctsOf([arm])) : []
 
 /**
  * A column of `alias`, read in `table`, a side of a comparison is as PostgreSQL reads it: through a collation, which
@@ -1416,7 +1418,7 @@ const outputsDroppable = (query: OperandSelect): boolean =>
 	query.body.kind === "core" &&
 	query.body.distinct === false &&
 	query.body.groupBy.length === 0 &&
-	query.body.having === undefined &&
+	query.body.having.length === 0 &&
 	query.orderBy.length === 0
 
 /** A target of a derived table held unread (readBy): the table's alias, the column the target names, its expression. */
@@ -1778,10 +1780,10 @@ const impliedMembership = (b: Binding, by: Binding, written: string, here: Env):
 		!clauseFree(q) ||
 		body.kind !== "core" ||
 		(body.distinct !== true && body.distinct !== false) ||
-		body.where !== undefined ||
+		body.where.length > 0 ||
 		body.among.length > 0 ||
 		body.groupBy.length > 0 ||
-		body.having !== undefined
+		body.having.length > 0
 	) {
 		return false
 	}
@@ -2489,7 +2491,7 @@ const admits = (e: Expr): boolean => {
  * (`foldedText`); else itself.
  */
 const asCondition = (e: Expr): readonly [] | readonly [Expr] =>
-	foldedConstant(e) === true ? foldedText(true, e) : [e]
+	foldedConstant(e) === true ? foldedText(true, [e]) : [e]
 
 /**
  * Whether a binding of `alias`'s column gates a point a `<>` of the column excludes (`excludedPoints`), its array's
@@ -2521,17 +2523,17 @@ const gatedBinding = (
 	alias: string,
 	elements: string
 ): Binding => {
-	const gate = (item: Expr): Expr | undefined =>
-		conjunction(points.flatMap((p) => asCondition(readAs(p.conjunct, alias, b.column, item))))
+	const gate = (item: Expr): ReadonlyArray<Expr> =>
+		points.flatMap((p) => asCondition(readAs(p.conjunct, alias, b.column, item)))
 	const gated = (item: Expr): Expr => {
 		const when = gate(item)
-		return when === undefined
-			? item
-			: {
+		return isNonEmpty(when)
+			? {
 					kind: "case",
-					whens: [{ when, result: item }],
+					whens: [{ when: and(when), result: item }],
 					else: { kind: "nullif", expr: item, absent: item }
 				}
+			: item
 	}
 	switch (b.op) {
 		case "=": {
@@ -2870,8 +2872,7 @@ interface Split {
  * row the OR admits is read by the first arm that holds it alone. No index holds it (test/support/advice.ts
  * indexable), a filter of each later arm's scan.
  */
-const excludedArm = (arm: ReadonlyArray<Expr>): Expr =>
-	not({ kind: "isTrue", expr: conjunction(arm) ?? lit.bool(true) })
+const excludedArm = (arm: ReadonlyArray<Expr>): Expr => not({ kind: "isTrue", expr: allOf(arm) })
 
 /**
  * The index order a level's LIMIT states of `table`'s read under `written` (OrderIntent), where its ORDER BY orders that
@@ -3264,7 +3265,7 @@ const innerHoisted = (entries: ReadonlyArray<Entry>, where: Array<Expr>): Readon
 		if (own === undefined) {
 			return entry
 		}
-		const conjuncts = conjunctsOf(entry.on)
+		const conjuncts = conjunctsOf([entry.on])
 		const kept = conjuncts.filter((c) => freeQualifiersOf(c).has(own))
 		if (kept.length === conjuncts.length) {
 			return entry
@@ -3274,10 +3275,9 @@ const innerHoisted = (entries: ReadonlyArray<Entry>, where: Array<Expr>): Readon
 				where.push(c)
 			}
 		}
-		const on = conjunction(kept)
-		return on === undefined
-			? { join: "cross", source: entry.source }
-			: { join: "on", source: entry.source, on }
+		return isNonEmpty(kept)
+			? { join: "on", source: entry.source, on: and(kept) }
+			: { join: "cross", source: entry.source }
 	})
 
 /**
@@ -3843,7 +3843,7 @@ interface JoinUnit {
  */
 const levelJoins = (
 	bound: NonEmptyReadonlyArray<BoundEntry>,
-	where: Expr | undefined,
+	where: ReadonlyArray<Expr>,
 	antis: ReadonlyArray<AntiJoin>,
 	hashes: (equality: Expr) => boolean
 ): JoinMember<AccessIndexRequest> => {
@@ -3870,7 +3870,7 @@ const levelJoins = (
 		)
 	const ownConditions = (b: BoundEntry): ReadonlyArray<Expr> => [
 		...readConditions(b.source),
-		...(b.step.join === "cross" ? [] : conjunctsOf(b.step.on))
+		...(b.step.join === "cross" ? [] : conjunctsOf([b.step.on]))
 	]
 	const innerClauses = [
 		...conjunctsOf(where),
@@ -4222,7 +4222,7 @@ const foldOf = (
 	const delivered = new Set(taken.targets.map((t) => own(t.expr)))
 	const whereReads: Array<string> = []
 	for (const condition of [
-		...(taken.where === undefined ? [] : [taken.where]),
+		...taken.where,
 		...taken.among.flatMap((a) => a.columns.map((c) => c.expr))
 	]) {
 		eachColumn(condition, (table, column) => {
@@ -4244,7 +4244,7 @@ const projectionFolded = (
 	body: SelectCore,
 	fold: ProjectionFold,
 	targets: ReadonlyArray<Target>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): SelectCore => {
 	switch (fold) {
 		case "plain":
@@ -4300,7 +4300,7 @@ const takenThrough = (
 		source.lateral !== false ||
 		more.length > 0 ||
 		taken.groupBy.length > 0 ||
-		taken.having !== undefined ||
+		taken.having.length > 0 ||
 		taken.distinct !== false
 	) {
 		return undefined
@@ -4314,7 +4314,7 @@ const takenThrough = (
 		inner.offset.kind !== "none" ||
 		body.kind !== "core" ||
 		body.groupBy.length > 0 ||
-		body.having !== undefined
+		body.having.length > 0
 	) {
 		return undefined
 	}
@@ -4364,8 +4364,8 @@ const takenThrough = (
 			ordered.push({ ...o, expr })
 		}
 	}
-	const where = taken.where === undefined ? undefined : through(taken.where)
-	if (taken.where !== undefined && where === undefined) {
+	const where = taken.where.map(through)
+	if (!isDefinedEach(where)) {
 		return undefined
 	}
 	const among: Array<Among> = []
@@ -4379,10 +4379,7 @@ const takenThrough = (
 		}
 		among.push({ ...a, columns: read })
 	}
-	const conditions = conjunction([
-		...(body.where === undefined ? [] : [body.where]),
-		...(where === undefined ? [] : [where])
-	])
+	const conditions = [...nestedConjuncts(body.where), ...nestedConjuncts(where)]
 	const folded = withAmong(projectionFolded(body, fold, targets, conditions), among)
 	return takenThrough(folded, ordered, one) ?? { core: folded, orderBy: ordered }
 }
@@ -4432,11 +4429,7 @@ const appendMember = (q: OperandSelect): boolean => {
 		return false
 	}
 	const body = foldedCore(simple, true)
-	if (
-		simpleCore({ ...q, body }) === undefined ||
-		body.where !== undefined ||
-		body.among.length > 0
-	) {
+	if (simpleCore({ ...q, body }) === undefined || body.where.length > 0 || body.among.length > 0) {
 		return false
 	}
 	const [entry, ...others] = entriesOf(body.from)
@@ -4489,7 +4482,7 @@ const wrapper = (q: OperandSelect, named: boolean, fence: Fence): OperandSelect 
 			: targetAs(col(wrapperAlias, n), output)
 	})
 	const apart = fenceStated(inner, fence) ? inner : { ...inner, fence }
-	return operandSelect(keyedRead(targets, [derived(apart, wrapperAlias, false)], undefined))
+	return operandSelect(keyedRead(targets, [derived(apart, wrapperAlias, false)], []))
 }
 
 /**
@@ -4903,7 +4896,7 @@ const provingComparisons: { readonly [P in Prover]: ReadonlySet<Comparison> } = 
  * (`emptyArm`), and PostgreSQL plans no read of it. Of these PostgreSQL proves the first alone, where the text stands
  * as written (Prover `postgres`): the bounds read are the prover's comparisons' (`provingComparisons`).
  */
-const contradictoryClass = (where: Expr | undefined, prover: Prover): boolean => {
+const contradictoryClass = (where: ReadonlyArray<Expr>, prover: Prover): boolean => {
 	const conjuncts = conjunctsOf(where)
 	return orderingOf(
 		conjuncts,
@@ -5112,7 +5105,7 @@ const orderingOf = (
  * Whether a WHERE holds a conjunct PostgreSQL folds to false or NULL (`foldedConstant`), which no row holds: a rule's
  * `true = false` the lowering folded already to `false` (Rel0x0's second rule, `Bool = true AND Bool = false`).
  */
-const constantFalse = (where: Expr | undefined): boolean =>
+const constantFalse = (where: ReadonlyArray<Expr>): boolean =>
 	conjunctsOf(where).some((c) => {
 		const value = foldedConstant(c)
 		return value === false || value === null
@@ -5147,7 +5140,10 @@ const unplanned = <B extends OperandBody>(b: B): B | typeof noRow =>
  * with it, a slot the statement declares and its text never uses: `x = 0 AND (x = 0 OR y = $5)` read at its binding's
  * `x = 0` folds true, and was stated nowhere.
  */
-const foldedText = (value: boolean, condition: Expr | undefined): readonly [] | readonly [Expr] => {
+const foldedText = (
+	value: boolean,
+	condition: ReadonlyArray<Expr>
+): readonly [] | readonly [Expr] => {
 	const placeholders = placeholderReadings(operandSelect(core([], [], condition))).map(
 		(p) => p.read
 	)
@@ -5163,8 +5159,7 @@ const foldedText = (value: boolean, condition: Expr | undefined): readonly [] | 
  * The WHERE of a level its own conditions prove empty: its conditions read as false (`foldedText`), so PostgreSQL plans
  * a Result of a false one-time filter.
  */
-const emptyWhere = (where: Expr | undefined): Expr | undefined =>
-	conjunction(foldedText(false, where))
+const emptyWhere = (where: ReadonlyArray<Expr>): ReadonlyArray<Expr> => foldedText(false, where)
 
 /**
  * A body read beneath a level its conditions prove empty: every core of it, each arm of a set operation's among them,
@@ -5248,7 +5243,7 @@ const plannedBeneathBody = (b: OperandBody): boolean => {
 }
 
 /** Whether a WHERE states the literal `false` among its conjuncts, a level that reads no row. */
-const statesFalse = (where: Expr | undefined): boolean =>
+const statesFalse = (where: ReadonlyArray<Expr>): boolean =>
 	conjunctsOf(where).some((c) => c.kind === "literal" && c.value.kind === "bool" && !c.value.value)
 
 /**
@@ -5288,7 +5283,7 @@ const emptyArm = (b: OperandBody, prover: Prover): boolean => {
  * WHERE, `w.tag IN (1, 3, 4, 2)` over a derived table delivering `0::smallint` as `tag` among them. A derived table
  * whose query is no plain core (a set operation, a grouping, a LIMIT or OFFSET but a fence) delivers no constant here.
  */
-const throughConstants = (c: SelectCore): Expr | undefined => {
+const throughConstants = (c: SelectCore): ReadonlyArray<Expr> => {
 	const constants = new Map<string, Map<string, Expr>>()
 	for (const e of entriesOf(c.from)) {
 		const q = e.source.kind === "derived" && e.join !== "left" ? e.source.query : undefined
@@ -5298,7 +5293,7 @@ const throughConstants = (c: SelectCore): Expr | undefined => {
 			q.limit.kind !== "all" ||
 			q.offset.kind !== "none" ||
 			q.body.groupBy.length > 0 ||
-			q.body.having !== undefined
+			q.body.having.length > 0
 		) {
 			continue
 		}
@@ -5317,15 +5312,13 @@ const throughConstants = (c: SelectCore): Expr | undefined => {
 	}
 	return constants.size === 0
 		? c.where
-		: c.where === undefined
-			? undefined
-			: new Transform({
-					...identityHooks,
-					expr: (x) =>
-						x.kind === "column" && x.table !== undefined
-							? (constants.get(x.table)?.get(x.column) ?? x)
-							: x
-				}).expr(c.where)
+		: new Transform({
+				...identityHooks,
+				expr: (x) =>
+					x.kind === "column" && x.table !== undefined
+						? (constants.get(x.table)?.get(x.column) ?? x)
+						: x
+			}).exprs(c.where)
 }
 
 /** The arms of a set operation, each its own conditions prove empty to `prover` (`emptyArm`) taking no row. */
@@ -5433,12 +5426,12 @@ const pushedCore = (
 	if (value === true) {
 		return {
 			...body,
-			where: conjunction([...conjunctsOf(body.where), ...foldedText(true, substituted)])
+			where: [...conjunctsOf(body.where), ...foldedText(true, [substituted])]
 		}
 	}
 	const pushed: SelectCore = {
 		...body,
-		where: conjunction(distinctConjuncts([...conjunctsOf(body.where), substituted], opaque))
+		where: distinctConjuncts([...conjunctsOf(body.where), substituted], opaque)
 	}
 	/**
 	 * Whether the pushed conjunct proves the arm empty, which is then read empty here, where the proof is made
@@ -6186,7 +6179,7 @@ class Binder {
 	 */
 	#stepOf(entry: Entry, ons: ReadonlyArray<Expr>, self: Env): Step {
 		return entry.join === "on" || entry.join === "left"
-			? { join: entry.join, on: conjunction(ons.map((c) => this.expr(c, self))) ?? lit.bool(true) }
+			? { join: entry.join, on: allOf(ons.map((c) => this.expr(c, self))) }
 			: { join: "cross" }
 	}
 
@@ -6339,7 +6332,7 @@ class Binder {
 				core(
 					t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
 					[source],
-					undefined
+					[]
 				)
 			),
 			source.alias,
@@ -6750,15 +6743,18 @@ class Binder {
 				case "cross":
 					return entry
 				case "on": {
-					const on = conjunction(conjuncts.flatMap((c) => read(c, fixes)))
-					return on === undefined
-						? { join: "cross", source: entry.source }
-						: { join: "on", source: entry.source, on }
+					const on = conjuncts.flatMap((c) => read(c, fixes))
+					return isNonEmpty(on)
+						? { join: "on", source: entry.source, on: and(on) }
+						: { join: "cross", source: entry.source }
 				}
 				case "left": {
 					const own = levelFixes([entry], conjuncts, free, typing)
-					const on = conjunction(conjuncts.flatMap((c) => read(c, own)))
-					return { join: "left", source: entry.source, on: on ?? lit.bool(true) }
+					return {
+						join: "left",
+						source: entry.source,
+						on: allOf(conjuncts.flatMap((c) => read(c, own)))
+					}
 				}
 			}
 		}
@@ -6851,10 +6847,10 @@ class Binder {
 		const frame = {
 			kind: "core",
 			from: fromOf(bound),
-			where: !empty ? conjunction(conjuncts) : emptyWhere(c.where),
+			where: !empty ? conjuncts : emptyWhere(c.where),
 			among: [],
 			groupBy: rename.exprs(c.groupBy),
-			having: c.having === undefined ? undefined : rename.expr(c.having)
+			having: rename.exprs(c.having)
 		} as const
 		if (!empty) {
 			this.#level(name, bound, frame.where, antis)
@@ -6924,7 +6920,7 @@ class Binder {
 	#level(
 		name: PlanName | undefined,
 		bound: ReadonlyArray<BoundEntry>,
-		where: Expr | undefined,
+		where: ReadonlyArray<Expr>,
 		antis: ReadonlyArray<AntiJoin>
 	): void {
 		const [catalog] = bound.flatMap((b) => (b.item.scan.kind === "catalog" ? [b.item.alias] : []))
@@ -6964,7 +6960,7 @@ class Binder {
 			body.kind !== "core" ||
 			body.distinct !== false ||
 			body.groupBy.length > 0 ||
-			body.having !== undefined ||
+			body.having.length > 0 ||
 			body.among.some((a) => a.columns.length > 1) ||
 			!body.targets.every((t) => overRowsOf(t.expr) === undefined && !returnsSet(t.expr))
 		) {
@@ -7373,7 +7369,7 @@ class Binder {
 		 */
 		const implied = impliedBy(stating, stating, written, here)
 		for (const b of implied) {
-			take(b.conjunct, ...foldedText(true, b.conjunct))
+			take(b.conjunct, ...foldedText(true, [b.conjunct]))
 		}
 		/**
 		 * The read's own bindings, its level's conjuncts' (`stated`), each beside the points its level excludes its column
@@ -7564,7 +7560,7 @@ class Binder {
 				: ordered
 		this.#ownRows.set(alias, accessRows(shaping))
 		for (const p of points.filter((q) => q.outside)) {
-			take(p.conjunct, ...foldedText(true, p.conjunct))
+			take(p.conjunct, ...foldedText(true, [p.conjunct]))
 		}
 		if (split !== undefined) {
 			for (const c of split.taken) {
@@ -7602,7 +7598,7 @@ class Binder {
 			 * filter above the seeks, never a condition of their reads.
 			 */
 			const seek = (conditions: ReadonlyArray<Expr>): SetOperand => {
-				const read = core(targets, [{ ...source }], conjunction([...conditions, ...rest]))
+				const read = core(targets, [{ ...source }], [...conditions, ...rest])
 				return taking === undefined
 					? read
 					: {
@@ -7617,7 +7613,7 @@ class Binder {
 				alias: written,
 				lateral: false
 			}
-			const on = conjunction(ons) ?? lit.bool(true)
+			const on = allOf(ons)
 			return this.derivedEntry(
 				entry.join === "on" || entry.join === "left"
 					? { join: entry.join, source: seeks, on }
@@ -7638,7 +7634,7 @@ class Binder {
 				core(
 					t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
 					[{ ...source }],
-					apart
+					[apart]
 				)
 			)
 			return {
@@ -8546,13 +8542,13 @@ class Binder {
 		table: Extract<FromSource, { readonly kind: "table" }>["table"],
 		written: string,
 		items: ReadonlyArray<FromItem>,
-		condition: Expr | undefined,
+		condition: ReadonlyArray<Expr>,
 		env: Env,
 		name: PlanName
 	): {
 		readonly alias: Alias
 		readonly items: ReadonlyArray<FromItem>
-		readonly where: Expr | undefined
+		readonly where: ReadonlyArray<Expr>
 		readonly env: Env
 	} {
 		const depth = env.depth + 1
@@ -8615,7 +8611,7 @@ class Binder {
 			}
 			here = withRelation(here, written, alias, depth, place)
 			const rename = this.renamer(here)
-			const tidWhere = conjunction(where.map((x) => rename.expr(x)))
+			const tidWhere = where.map((x) => rename.expr(x))
 			this.#level(
 				name,
 				[...qualifiersOf(atTid.value)].some(earlier) ? [...bound, tidRead] : [tidRead, ...bound],
@@ -8643,7 +8639,7 @@ class Binder {
 			for (const b of implied) {
 				const at = where.indexOf(b.conjunct)
 				if (at >= 0) {
-					where.splice(at, 1, ...foldedText(true, b.conjunct))
+					where.splice(at, 1, ...foldedText(true, [b.conjunct]))
 				}
 			}
 			const kept = bindings.filter((b) => !implied.includes(b))
@@ -8654,7 +8650,7 @@ class Binder {
 			}
 			here = withRelation(here, written, alias, depth, place)
 			const rename = this.renamer(here)
-			const drivenWhere = conjunction(where.map((x) => rename.expr(x)))
+			const drivenWhere = where.map((x) => rename.expr(x))
 			this.#level(
 				name,
 				[
@@ -8724,7 +8720,7 @@ class Binder {
 						}
 		here = withRelation(here, written, alias, depth, place)
 		const rename = this.renamer(here)
-		const targetWhere = conjunction(where.map((x) => rename.expr(x)))
+		const targetWhere = where.map((x) => rename.expr(x))
 		this.#level(
 			name,
 			[
@@ -8825,7 +8821,7 @@ class Binder {
 				},
 				{ ...source, method: "hash" }
 			],
-			undefined,
+			[],
 			[]
 		)
 		const [using] = fromOf([source])
@@ -8978,7 +8974,7 @@ class Binder {
 					}
 				}
 				const probe = operandSelect(
-					core([target(lit.int(1, types.integer))], [derived(s.query, s.alias, false)], undefined)
+					core([target(lit.int(1, types.integer))], [derived(s.query, s.alias, false)], [])
 				)
 				const bound = this.#planned(
 					queryParallelism(s.query),

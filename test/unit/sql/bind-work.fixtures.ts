@@ -57,7 +57,7 @@ const levelOf = (n: number): Select => {
 		keyedSet(
 			[target(col(aliasOf(0), "a"))],
 			Array.from({ length: n }, (_, i) => table("app", "t", aliasOf(i))),
-			first === undefined ? undefined : rest.length === 0 ? first : and([first, ...rest]),
+			first === undefined ? [] : [rest.length === 0 ? first : and([first, ...rest])],
 			"a level of T's reads"
 		)
 	)

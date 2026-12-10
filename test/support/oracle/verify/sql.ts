@@ -1184,8 +1184,7 @@ class StatementAuditor {
 				})
 			}
 		})
-		if (core.where !== undefined) {
-			const where = core.where
+		for (const where of core.where) {
 			this.at("where", () => {
 				this.expr(where, exprCtx)
 			})
@@ -1198,8 +1197,7 @@ class StatementAuditor {
 			}
 		})
 		this.exprs(core.groupBy, exprCtx, "groupBy")
-		if (core.having !== undefined) {
-			const having = core.having
+		for (const having of core.having) {
 			this.at("having", () => {
 				this.expr(having, exprCtx)
 			})
@@ -1212,8 +1210,8 @@ class StatementAuditor {
 					})
 				})
 			}
-			if (core.having !== undefined) {
-				this.ungroupedAggregates(core.having, "having")
+			for (const having of core.having) {
+				this.ungroupedAggregates(having, "having")
 			}
 		}
 	}
@@ -1590,11 +1588,12 @@ class StatementAuditor {
 				if (action.kind === "doUpdate") {
 					this.assignments(action.set, ctx)
 				}
-				if (action.kind !== "doNothing" && action.where !== undefined) {
-					const where = action.where
-					this.at("where", () => {
-						this.expr(where, ctx)
-					})
+				if (action.kind !== "doNothing") {
+					for (const where of action.where) {
+						this.at("where", () => {
+							this.expr(where, ctx)
+						})
+					}
 				}
 			})
 		}
@@ -1633,8 +1632,7 @@ class StatementAuditor {
 		this.writeItems(update.alias, update.from, "from", pl)
 		const ctx = queryContext(pl, plainScope)
 		this.assignments(update.set, ctx)
-		if (update.where !== undefined) {
-			const where = update.where
+		for (const where of update.where) {
 			this.at("where", () => {
 				this.expr(where, ctx)
 			})
@@ -1654,8 +1652,7 @@ class StatementAuditor {
 		this.tableName(del.table, "table")
 		this.writeItems(del.alias, del.using, "using", pl)
 		const ctx = queryContext(pl, plainScope)
-		if (del.where !== undefined) {
-			const where = del.where
+		for (const where of del.where) {
 			this.at("where", () => {
 				this.expr(where, ctx)
 			})
@@ -1685,8 +1682,7 @@ class StatementAuditor {
 			for (const [i, when] of merge.whens.entries()) {
 				this.at(i, () => {
 					const inner = ctx
-					if (when.condition !== undefined) {
-						const condition = when.condition
+					for (const condition of when.condition) {
 						this.at("condition", () => {
 							this.expr(condition, inner)
 						})
@@ -2443,8 +2439,8 @@ class StatementAuditor {
 				this.at("include", () => {
 					this.baseColumns(statement.include, "included column")
 				})
-				if (statement.where !== undefined) {
-					this.ddlExpr(statement.where, "where")
+				for (const where of statement.where) {
+					this.ddlExpr(where, "where")
 				}
 				return
 			case "dropIndex":

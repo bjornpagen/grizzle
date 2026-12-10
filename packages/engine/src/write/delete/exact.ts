@@ -22,7 +22,6 @@ import {
 	and,
 	binary,
 	col,
-	conjunction,
 	cte,
 	cteRef,
 	operandSelect,
@@ -117,7 +116,7 @@ const deletion = (
 		table: w.names.relation(relation.name),
 		alias: r3,
 		using: match.using,
-		where: conjunction(match.where),
+		where: match.where,
 		returning: returned.pairs.map((p) => targetAs(stored(p.field), p.column))
 	}
 	const columns = factHeading(outFields)
@@ -125,7 +124,7 @@ const deletion = (
 		"keyed",
 		returned.pairs.map((p) => returnedColumn(col(r2, p.column), p.field.type, p.column)),
 		[cteRef(r2)],
-		undefined
+		[]
 	)
 	const result: DeleteResult = {
 		kind: "delete",

@@ -56,7 +56,7 @@ const lowerContext: NodeLowerer<"Context"> = (node, cx) => {
 			"oneRow",
 			source.columns.map((c) => target(col(source.alias, c.column.name))),
 			[source],
-			undefined
+			[]
 		)
 	)
 }

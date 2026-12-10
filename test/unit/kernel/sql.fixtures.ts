@@ -446,11 +446,11 @@ const kernelTable = (name: "order" | "line item" | "tag", alias: string): FromSo
 const bigintOf = (n: number): Expr => lit.int(n, types.bigint)
 
 /** The unit query, `SELECT` of no target and no FROM: one row of no column. */
-const unitQuery: Select = select(provedCore("oneRow", [], [], undefined))
+const unitQuery: Select = select(provedCore("oneRow", [], [], []))
 
 /** `SELECT r1.label AS c1 FROM kernel.tag AS r1`, each label once: tag's one column is its key. */
 const tagLabels = (alias: string): SetCore =>
-	provedCore("keyed", [targetAs(at(alias, "label"), "c1")], [kernelTable("tag", alias)], undefined)
+	provedCore("keyed", [targetAs(at(alias, "label"), "c1")], [kernelTable("tag", alias)], [])
 
 /** A query of tag's labels with the clauses `more` states. */
 const labelsWith = (more: Partial<Select>): Select => ({ ...select(tagLabels("r1")), ...more })
@@ -462,7 +462,7 @@ const deleteTag = (where: Expr | undefined, using: ReadonlyArray<FromItem>): Del
 	table: objectName("kernel", "tag"),
 	alias: "r1",
 	using,
-	where,
+	where: where === undefined ? [] : [where],
 	returning: []
 })
 
@@ -486,7 +486,7 @@ const updateLineItems = (alias: string, returning: ReadonlyArray<Target>): Updat
 	alias,
 	set: assignments(ungenerated, alias, [{ column: "order", value: at(alias, "order") }]),
 	from: [],
-	where: undefined,
+	where: [],
 	returning,
 	region: { kind: "rows", of: "every line item" }
 })
@@ -499,16 +499,14 @@ const mergeTag = (returning: ReadonlyArray<Target>): Merge => ({
 	alias: "r1",
 	using: kernelTable("tag", "r2"),
 	on: eq(at("r1", "label"), at("r2", "label")),
-	whens: [{ match: "MATCHED", condition: undefined, action: { kind: "delete" } }],
+	whens: [{ match: "MATCHED", condition: [], action: { kind: "delete" } }],
 	returning,
 	region: { kind: "rows", of: "every tag" }
 })
 
 /** A query of tag's labels under a WITH of the one CTE `r9` (`recursive` as stated), the CTE read as r8. */
 const readingCte = (body: Cte["query"], materialized: Cte["materialized"]): Select => ({
-	...select(
-		provedCore("certified", [targetAs(at("r8", "c1"), "c1")], [cteRefAs("r9", "r8")], undefined)
-	),
+	...select(provedCore("certified", [targetAs(at("r8", "c1"), "c1")], [cteRefAs("r9", "r8")], [])),
 	with: { kind: "ctes", recursive: false, ctes: [{ name: "r9", materialized, query: body }] }
 })
 
@@ -519,7 +517,7 @@ const setOf = (op: "UNION" | "INTERSECT" | "EXCEPT"): Select =>
 		op,
 		arms: [
 			tagLabels("r1"),
-			provedCore("certified", [target(at("r2", "select"))], [kernelTable("order", "r2")], undefined)
+			provedCore("certified", [target(at("r2", "select"))], [kernelTable("order", "r2")], [])
 		]
 	})
 
@@ -530,7 +528,7 @@ const labelsBeside = (expr: Expr): Select =>
 			"certified",
 			[targetAs(at("r1", "label"), "c1"), targetAs(expr, "c2")],
 			[kernelTable("tag", "r1")],
-			undefined
+			[]
 		)
 	)
 
@@ -539,9 +537,7 @@ const text = (value: string): Expr => lit.text(value, types.text)
 
 /** The recursive CTE counting 1, 2, 3: its seed and its step, the step bounded by a comparison. */
 const countingCte: Select = {
-	...select(
-		provedCore("certified", [targetAs(at("r3", "c1"), "c1")], [cteRefAs("r1", "r3")], undefined)
-	),
+	...select(provedCore("certified", [targetAs(at("r3", "c1"), "c1")], [cteRefAs("r1", "r3")], [])),
 	with: {
 		kind: "ctes",
 		recursive: true,
@@ -553,12 +549,12 @@ const countingCte: Select = {
 					kind: "setOp",
 					op: "UNION",
 					arms: [
-						provedCore("oneRow", [targetAs(bigintOf(1), "c1")], [], undefined),
+						provedCore("oneRow", [targetAs(bigintOf(1), "c1")], [], []),
 						provedCore(
 							"certified",
 							[targetAs(binary("+", at("r2", "c1"), bigintOf(1)), "c1")],
 							[cteRefAs("r1", "r2")],
-							binary("<", at("r2", "c1"), bigintOf(3))
+							[binary("<", at("r2", "c1"), bigintOf(3))]
 						)
 					]
 				})
@@ -569,7 +565,7 @@ const countingCte: Select = {
 
 /** A query of a value under a WITH of one CTE of no column, the unit query, read as r2. */
 const cteOfNoColumn: Select = {
-	...select(distinctCore([targetAs(lit.bool(true), "c1")], [cteRefAs("r1", "r2")], undefined)),
+	...select(distinctCore([targetAs(lit.bool(true), "c1")], [cteRefAs("r1", "r2")], [])),
 	with: {
 		kind: "ctes",
 		recursive: false,
@@ -603,7 +599,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 			"certified",
 			[targetAs(at("r2", "c1"), "c1")],
 			[derived(select(tagLabels("r1")), "r2", false)],
-			undefined
+			[]
 		)
 	),
 	"from values": deleteTag(undefined, [
@@ -623,14 +619,14 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 							"certified",
 							[targetAs(at("r1", "label"), "c1")],
 							[kernelTable("order", "r2")],
-							undefined
+							[]
 						)
 					),
 					"r3",
 					true
 				)
 			],
-			undefined
+			[]
 		)
 	),
 	join: select(
@@ -643,7 +639,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 					eq(at("r1", "select"), at("r2", "label"))
 				)
 			],
-			undefined
+			[]
 		)
 	),
 	"cross join": select(
@@ -656,22 +652,22 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 					steps: [{ kind: "cross", source: kernelTable("tag", "r2") }]
 				}
 			],
-			undefined
+			[]
 		)
 	),
 	"group by": select(
-		grouped(core([targetAs(at("r1", "label"), "c1")], [kernelTable("tag", "r1")], undefined), [
+		grouped(core([targetAs(at("r1", "label"), "c1")], [kernelTable("tag", "r1")], []), [
 			at("r1", "label")
 		])
 	),
 	having: select({
-		...grouped(core([targetAs(at("r1", "label"), "c1")], [kernelTable("tag", "r1")], undefined), [
+		...grouped(core([targetAs(at("r1", "label"), "c1")], [kernelTable("tag", "r1")], []), [
 			at("r1", "label")
 		]),
-		having: binary("<=", countStar(), bigintOf(7))
+		having: [binary("<=", countStar(), bigintOf(7))]
 	}),
 	distinct: select(
-		distinctCore([targetAs(at("r1", "label"), "c1")], [kernelTable("tag", "r1")], undefined)
+		distinctCore([targetAs(at("r1", "label"), "c1")], [kernelTable("tag", "r1")], [])
 	),
 	"distinct on": {
 		...select(
@@ -679,7 +675,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 				[at("r1", "id")],
 				[targetAs(at("r1", "id"), "c1")],
 				[kernelTable("line item", "r1")],
-				undefined
+				[]
 			)
 		),
 		orderBy: [asc(at("r1", "id"))]
@@ -694,7 +690,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 		rows: "certified",
 		arms: [
 			tagLabels("r1"),
-			distinctCore([target(at("r2", "select"))], [kernelTable("order", "r2")], undefined)
+			distinctCore([target(at("r2", "select"))], [kernelTable("order", "r2")], [])
 		]
 	}),
 	intersect: setOf("INTERSECT"),
@@ -706,7 +702,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 					"certified",
 					[targetAs(at("r2", 'say "hi"'), "c1")],
 					[kernelTable("line item", "r2")],
-					undefined
+					[]
 				)
 			)
 		),
@@ -715,12 +711,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 	"scalar subquery": labelsBeside({
 		kind: "subquery",
 		query: select(
-			provedCore(
-				"oneRow",
-				[targetAs(countStar(), "c1")],
-				[kernelTable("line item", "r2")],
-				undefined
-			)
+			provedCore("oneRow", [targetAs(countStar(), "c1")], [kernelTable("line item", "r2")], [])
 		)
 	}),
 	"in list": deleteTag(
@@ -754,14 +745,14 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 		[]
 	),
 	"count(*)": select(
-		provedCore("oneRow", [targetAs(countStar(), "c1")], [kernelTable("order", "r1")], undefined)
+		provedCore("oneRow", [targetAs(countStar(), "c1")], [kernelTable("order", "r1")], [])
 	),
 	"aggregate sum": select(
 		grouped(
 			core(
 				[targetAs(at("r1", "amount"), "c1"), targetAs(call("sum", [at("r1", "amount")]), "c2")],
 				[kernelTable("order", "r1")],
-				undefined
+				[]
 			),
 			[at("r1", "amount")]
 		)
@@ -774,7 +765,7 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
 					targetAs({ ...call("mode", []), withinGroup: [asc(at("r1", 'say "hi"'))] }, "c2")
 				],
 				[kernelTable("line item", "r1")],
-				undefined
+				[]
 			),
 			[at("r1", "id")]
 		)

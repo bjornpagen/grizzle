@@ -27,7 +27,7 @@ import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import { orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { Expr, Select, SelectCore, With } from "#compiler/sql/ast.ts"
-import { and, col, core, cteRefAs, provedCore, select, target } from "#compiler/sql/build.ts"
+import { col, core, cteRefAs, provedCore, select, target } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 
 /**
@@ -204,14 +204,10 @@ export const seededAttachment = (
 	const restrict = mapNonEmpty(decision.origin, (c) =>
 		cx.equal(columnType(rec.heading, c.child), columnIn(base.map, c.child), parent.column(c.parent))
 	)
-	const seed: SelectCore = core(
-		stateTargets(cx, rec, base.map),
-		[parent.item, base.item],
-		and(restrict)
-	)
+	const seed: SelectCore = core(stateTargets(cx, rec, base.map), [parent.item, base.item], restrict)
 	/** The step: uncorrelated to any parent, it reads only the feedback and the stored relations. */
 	const stepSource = terms.source(rec.step, emptyEnv)
-	const step: SelectCore = core(stateTargets(cx, rec, stepSource.map), [stepSource.item], undefined)
+	const step: SelectCore = core(stateTargets(cx, rec, stepSource.map), [stepSource.item], [])
 	const body: Select = select({ kind: "setOp", op: "UNION", arms: [seed, step] })
 
 	/** The delivered rows: each origin column as its parent key, then the child's heading. */
@@ -234,7 +230,7 @@ export const seededAttachment = (
 	)
 	/** Each parent key column read as the origin column the decision delivers it from. */
 	const originMap: ColumnMap = new Map(decision.keys.map((k) => [k.parent.name, originOf(k)]))
-	const scanned = provedCore("keyed", targets, [cteRefAs(cte, scan)], undefined)
+	const scanned = provedCore("keyed", targets, [cteRefAs(cte, scan)], [])
 	const recursion: With = {
 		kind: "ctes",
 		recursive: true,

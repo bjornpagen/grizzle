@@ -108,7 +108,7 @@ const built = (
 			own?.kind === "volatile"
 				? qualifiedCall(random, [])
 				: col(at, i > 0 && previous?.readByNext === true ? columnOf(i - 1) : "a")
-		return operandSelect(core([targetAs(value, columnOf(i))], [from], undefined))
+		return operandSelect(core([targetAs(value, columnOf(i))], [from], []))
 	}
 	const ctes: Array<Cte> = []
 	Arr.forEach(shape.ctes, (c, i) => {
@@ -129,7 +129,7 @@ const built = (
 		Array.from({ length: c.bodyReads }, (_, k) => read(i, `r${300 + 3 * i + k}`, query))
 	)
 	const [first, ...rest] = ctes
-	const body = distinctCore([target(col("r0", "x"))], [table("s", "t", "r0"), ...from], undefined)
+	const body = distinctCore([target(col("r0", "x"))], [table("s", "t", "r0"), ...from], [])
 	return {
 		...select(body),
 		with:

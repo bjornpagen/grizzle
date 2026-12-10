@@ -95,7 +95,6 @@ import {
 	call,
 	col,
 	columnDefinition,
-	conjunction,
 	core,
 	cteRead,
 	type DefinedCte,
@@ -328,7 +327,7 @@ const unitedArms = (keys: Keyed, at: (arm: Keys) => OperandSelect): OperandSelec
 interface SourceRows {
 	readonly targets: NonEmptyReadonlyArray<Target>
 	readonly from: ReadonlyArray<FromSource>
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 }
 
 /**
@@ -389,13 +388,11 @@ export class KeyedLowering {
 				fencedRead(
 					headingTargetsOf(heading, rows.map),
 					rows.item,
-					conjunction(
-						equalitiesTo(
-							cx,
-							heading,
-							rows.map,
-							keyRows.named.map((n) => ({ column: n.name, value: col(keyRows.alias, n.column) }))
-						)
+					equalitiesTo(
+						cx,
+						heading,
+						rows.map,
+						keyRows.named.map((n) => ({ column: n.name, value: col(keyRows.alias, n.column) }))
 					),
 					[]
 				),
@@ -403,9 +400,7 @@ export class KeyedLowering {
 				origin,
 				true
 			)
-			return select(
-				factSetCore(headingFacts(heading, atKey.map), [keyRows.item, atKey.item], undefined)
-			)
+			return select(factSetCore(headingFacts(heading, atKey.map), [keyRows.item, atKey.item], []))
 		})
 	}
 
@@ -434,9 +429,7 @@ export class KeyedLowering {
 			const placed = pushedInto(node, equalities, "once", freshCtes())
 			const within = heldEnv(restrictedEnv(env, placed.restricted), placed.held)
 			const rows = cx.wrapAs(this.#keyed(node, cx, within, equalities), heading, origin, true)
-			return select(
-				factSetCore(headingFacts(heading, rows.map), [keyRows.item, rows.item], undefined)
-			)
+			return select(factSetCore(headingFacts(heading, rows.map), [keyRows.item, rows.item], []))
 		})
 	}
 
@@ -504,7 +497,7 @@ export class KeyedLowering {
 			keyedSet(
 				columns.map((c) => target(col(alias, c.definition.name))),
 				[arrays({ kind: "carried", columns }, alias)],
-				undefined,
+				[],
 				"a copy's rows its driver's row carries"
 			)
 		)
@@ -530,9 +523,7 @@ export class KeyedLowering {
 			...outputNames(cx.narrowing.heading(driver)).map((name) => target(columnIn(rows.map, name))),
 			...carried.flatMap((a) => a.targets)
 		]
-		const query = operandSelect(
-			keyedRead(targets, [rows.item, ...carried.map((a) => a.item)], undefined)
-		)
+		const query = operandSelect(keyedRead(targets, [rows.item, ...carried.map((a) => a.item)], []))
 		const name = cx.relationAlias(origin)
 		const columns = cx.supply.columns(targets.map(() => origin))
 		scope.ctes.add({ name, materialized: "MATERIALIZED", query: namedQuery(query, columns) })
@@ -567,9 +558,7 @@ export class KeyedLowering {
 			? query
 			: ((): OperandSelect => {
 					const repeated = cx.wrap(query, heading, origin)
-					return select(
-						factSetCore(headingFacts(heading, repeated.map), [repeated.item], undefined)
-					)
+					return select(factSetCore(headingFacts(heading, repeated.map), [repeated.item], []))
 				})()
 		const copy = cx.wrap(distinct, heading, origin)
 		const alias = cx.relationAlias(origin)
@@ -590,7 +579,7 @@ export class KeyedLowering {
 		)
 		return {
 			item: derived(
-				namedQuery(select(provedCore("oneRow", aggregates, [copy.item], undefined)), columns),
+				namedQuery(select(provedCore("oneRow", aggregates, [copy.item], [])), columns),
 				alias,
 				true
 			),
@@ -716,7 +705,7 @@ export class KeyedLowering {
 			unproved,
 			mapNonEmpty(unionColumns, (c) => target(col(alias, c))),
 			[union],
-			undefined
+			[]
 		)
 	}
 
@@ -905,7 +894,7 @@ export class KeyedLowering {
 						fencedRead(
 							mapNonEmpty(names, (c) => target(columnIn(r.map, c))),
 							r.item,
-							conjunction(kept.conditions),
+							kept.conditions,
 							kept.among
 						),
 						named.map((n) => n.column)
@@ -926,6 +915,6 @@ export class KeyedLowering {
 				defined(atSlot.get(k.slot), "a key's slot, bound by an atom of its source").expr
 			)
 		})
-		return { targets, from, where: conjunction(where) }
+		return { targets, from, where }
 	}
 }

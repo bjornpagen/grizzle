@@ -68,7 +68,7 @@ export const aRegionsFromStartsAtTheRestrictedOccurrenceAndJoinsEachLaterOneToOn
 						regionCoreOf(statement, path.edges),
 						() => new Error("a core reads every occurrence")
 					)
-					const where = conjuncts(found.core.where)
+					const where = Arr.flatMap(found.core.where, (e) => conjuncts(e))
 					for (const [i, alias] of found.aliases.entries()) {
 						const before = new Set(found.aliases.slice(0, i))
 						assert.ok(

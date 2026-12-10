@@ -107,7 +107,7 @@ const readOf = (schema: string, name: string, chunkLength: number): string => {
 				"keyed",
 				[targetAs(col(r, "id"), "id"), targetAs(col(r, "body"), "body")],
 				[table(schema, name, r)],
-				undefined
+				[]
 			),
 			orderBy: [],
 			limit: { kind: "all" },

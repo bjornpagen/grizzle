@@ -65,7 +65,7 @@ const amongOf = (
 		schema: undefined
 	})),
 	from: [table("app", rows.relation, rows.alias)],
-	where: undefined
+	where: []
 })
 
 /**
@@ -84,7 +84,7 @@ export const amongStatementOf = (c: AmongCase): Select => {
 						targetAs(col("t1", "f"), "f")
 					],
 					[table("app", "t", "t1")],
-					undefined
+					[]
 				),
 				[amongOf("t1", tColumns(c.inner), { relation: "s", alias: "s2", keys: sColumns(c.inner) })]
 			)
@@ -101,7 +101,7 @@ export const amongStatementOf = (c: AmongCase): Select => {
 					target(col("d", "f"))
 				],
 				[table("app", "s", "s1"), derived(step, "d", true)],
-				undefined,
+				[],
 				"a read of S beside its step's rows of T"
 			),
 			[amongOf("d", tColumns(c.outer), { relation: "t", alias: "t9", keys: tColumns(c.outer) })]

@@ -463,8 +463,8 @@ const resolvedIn = (
 	}).expr(e)
 
 /** The conjuncts of a condition, an AND's each. */
-const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> =>
-	e === undefined ? [] : e.kind === "and" ? Arr.flatMap(e.args, conjunctsOf) : [e]
+const conjunctsOf = (filter: ReadonlyArray<Expr>): ReadonlyArray<Expr> =>
+	Arr.flatMap(filter, (e) => (e.kind === "and" ? conjunctsOf(e.args) : [e]))
 
 /** Each equality of `level`'s WHERE, its two operands as it states them. */
 const equalitiesOf = (level: SelectCore): ReadonlyArray<readonly [Expr, Expr]> =>

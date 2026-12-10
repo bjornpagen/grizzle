@@ -95,7 +95,6 @@ import {
 	col,
 	columnDefinition,
 	core,
-	conjunction,
 	cteRead,
 	cteRefAs,
 	type DefinedCte,
@@ -183,7 +182,7 @@ interface Held {
 /** The relations an expression reads through its column references, at any depth. */
 const relationsRead = (e: Expr): ReadonlySet<string> => {
 	const out = new Set<string>()
-	visitSelect(operandSelect(core([target(e)], [], undefined)), {
+	visitSelect(operandSelect(core([target(e)], [], [])), {
 		...inertVisitor,
 		expr: (x) => {
 			if (x.kind === "column" && x.table !== undefined) {
@@ -1546,7 +1545,7 @@ export class LowerContext {
 		node: RelNode,
 		targets: NonEmptyReadonlyArray<Target>,
 		from: ReadonlyArray<FromItem>,
-		where: Expr | undefined
+		where: ReadonlyArray<Expr>
 	): SetCore {
 		const columns = this.narrowing.heading(node).flatMap((c, at) => {
 			const read = targets[at]
@@ -1571,7 +1570,7 @@ export class LowerContext {
 			kind: "node",
 			node: node.id
 		})
-		return select(this.setOf(node, headingTargets(node.heading, all.map), [all.item], undefined))
+		return select(this.setOf(node, headingTargets(node.heading, all.map), [all.item], []))
 	}
 
 	/** Whether `node` is on the fact spine of the write this lowers (factSpine): none is, off a write's members. */
@@ -1617,10 +1616,7 @@ export class LowerContext {
 		const rows = this.wrap(query, heading, { kind: "node", node: node.id })
 		const r = equalitiesOver(this, heading, rows.map, restriction)
 		return operandSelect(
-			withAmong(
-				keyedRead(headingTargets(heading, rows.map), [rows.item], conjunction(r.conditions)),
-				r.among
-			)
+			withAmong(keyedRead(headingTargets(heading, rows.map), [rows.item], r.conditions), r.among)
 		)
 	}
 
@@ -2078,7 +2074,7 @@ export const restrictedBy = (
 				schema: operatorSchemaOf(cx.names, m.column.type)
 			})),
 			from: [cteRefAs(g.rows.cte, h)],
-			where: undefined
+			where: []
 		}
 	})
 	return { conditions, among }
@@ -2140,7 +2136,7 @@ export const distinctSelect = (
 	targets: NonEmptyReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
 	where: ReadonlyArray<Expr>
-): Select => select(distinctCore(targets, from, conjunction(where)))
+): Select => select(distinctCore(targets, from, where))
 
 /** A heading's columns read through `map` as columns of a set of facts (ir/compare.ts FactColumn): each one's target and type. */
 export const headingFacts = (heading: Heading, map: ColumnMap): ReadonlyArray<FactColumn> =>
@@ -2163,7 +2159,7 @@ export const targetFacts = (
 export const factSetCore = (
 	columns: ReadonlyArray<FactColumn>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): SetCore =>
 	isNonEmpty(columns) ? factSet(columns, from, where) : distinctCore(unitTargets, from, where)
 
@@ -2176,7 +2172,7 @@ export const factSetSelect = (
 	heading: Heading,
 	map: ColumnMap,
 	from: ReadonlyArray<FromItem>
-): Select => select(factSetCore(headingFacts(heading, map), from, undefined))
+): Select => select(factSetCore(headingFacts(heading, map), from, []))
 
 /**
  * The rows of `node` over the sources `from` where `where` holds, delivered by `targets`, which hold every column of
@@ -2193,5 +2189,5 @@ export const wholeSelect = (
 	where: ReadonlyArray<Expr>
 ): Select =>
 	from.every(readsSet)
-		? provedSelect("keyed", targets, from, conjunction(where))
-		: select(cx.setOf(node, targets, from, conjunction(where)))
+		? provedSelect("keyed", targets, from, where)
+		: select(cx.setOf(node, targets, from, where))

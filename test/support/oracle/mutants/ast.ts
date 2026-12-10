@@ -23,7 +23,7 @@ import type {
 	Target
 } from "#compiler/sql/ast.ts"
 import { readConditions, ctesOfWith } from "#compiler/sql/ast.ts"
-import { amongRows, setQueryOf, withArms } from "#compiler/sql/build.ts"
+import { amongRows, and, setQueryOf, withArms } from "#compiler/sql/build.ts"
 import { emit, costChosen } from "#compiler/sql/emit.ts"
 
 /** The node each relation alias of a statement names. */
@@ -132,9 +132,9 @@ class Rewriter {
 
 	core(c: SelectCore, ctx: VisitContext): SelectCore {
 		const from = mapArray(c.from, (f) => this.from(f, ctx))
-		const where = c.where === undefined ? undefined : this.expr(c.where, ctx)
+		const where = mapArray(c.where, (e) => this.expr(e, ctx))
 		const among = mapArray(c.among, (m) => this.among(m, ctx))
-		const having = c.having === undefined ? undefined : this.expr(c.having, ctx)
+		const having = mapArray(c.having, (e) => this.expr(e, ctx))
 		const target = (t: Target): Target => {
 			const e = this.expr(t.expr, ctx)
 			return e === t.expr ? t : { ...t, expr: e }
@@ -170,7 +170,7 @@ class Rewriter {
 			return expr === c.expr ? c : { ...c, expr }
 		})
 		const from = mapArray(m.from, (f) => this.from(f, topLevelContext))
-		const where = m.where === undefined ? undefined : this.expr(m.where, topLevelContext)
+		const where = mapArray(m.where, (e) => this.expr(e, topLevelContext))
 		const columns = mapNonEmptyArray(valued, (c) => {
 			const key = this.expr(c.key, topLevelContext)
 			return key === c.key ? c : { ...c, key }
@@ -341,9 +341,14 @@ export const withoutDistinct = (query: OperandSelect): OperandSelect | undefined
 		: undefined
 }
 
-/** The conjuncts of a WHERE: the operands of a top-level AND, or the condition itself. */
-export const conjuncts = (where: Expr | undefined): ReadonlyArray<Expr> =>
-	where === undefined ? [] : where.kind === "and" ? where.args : [where]
+/** The conjuncts of a WHERE as its AND states them: the AND's operands, or the one condition itself; none of none. */
+export const conjuncts = (where: ReadonlyArray<Expr>): ReadonlyArray<Expr> => {
+	if (!Arr.isReadonlyArrayNonEmpty(where)) {
+		return []
+	}
+	const e = and(where)
+	return e.kind === "and" ? e.args : [e]
+}
 
 /** Whether a CASE's whens read a column of `alias` (readsAlias), in a when or a result. */
 const whensRead = (
@@ -472,10 +477,10 @@ const bodyReads = (b: OperandBody, alias: string): boolean => {
 			return (
 				Arr.some(b.targets, (t) => readsAlias(t.expr, alias)) ||
 				Arr.some(b.from, (f) => fromReads(f, alias)) ||
-				(b.where !== undefined && readsAlias(b.where, alias)) ||
+				Arr.some(b.where, (w) => readsAlias(w, alias)) ||
 				Arr.some(b.among, (m) => amongReads(m, alias)) ||
 				Arr.some(b.groupBy, (g) => readsAlias(g, alias)) ||
-				(b.having !== undefined && readsAlias(b.having, alias))
+				Arr.some(b.having, (h) => readsAlias(h, alias))
 			)
 		case "setOp":
 			return Arr.some(b.arms, (arm) => bodyReads(arm, alias))

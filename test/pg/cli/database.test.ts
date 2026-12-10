@@ -65,8 +65,8 @@ export const aDeploymentsDatabaseIsMadeCopiedAndDroppedItsRolesWithTheLastDataba
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/orphans.ts",
-				original: "\t\t\t\tC.notExists(\n",
-				replacement: "\t\t\t\tC.exists(\n",
+				original: "\t\t\t\t\tC.notExists(\n",
+				replacement: "\t\t\t\t\tC.exists(\n",
 				why: "The first drop drops the roles the other database still depends on, which PostgreSQL refuses (2BP01)."
 			},
 			{

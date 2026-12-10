@@ -85,7 +85,7 @@ const lockAt = (): PlStatement => ({
 			})
 		],
 		[],
-		undefined
+		[]
 	)
 })
 
@@ -124,7 +124,7 @@ export const borrowFunctionDdl = (schema: string): readonly [CreateFunction, Rev
 										rows: "operand"
 									}
 								],
-								undefined
+								[]
 							)
 						),
 						orderBy: [asc(col("r1", "c1"))]

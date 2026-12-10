@@ -643,10 +643,10 @@ const noRow = (body: OperandBody): boolean => {
 			return (body.op === "UNION" || body.op === "UNION ALL") && Arr.every(body.arms, noRow)
 		case "core":
 			return (
-				(statesFalse(body.where) ||
+				(Arr.some(body.where, statesFalse) ||
 					Arr.some(innerSources(body.from), (s) => s.kind === "derived" && noRow(s.query.body))) &&
 				(Arr.isReadonlyArrayNonEmpty(body.groupBy) ||
-					(body.having === undefined &&
+					(body.having.length === 0 &&
 						!Arr.some(body.targets, (t) => overRowsOf(t.expr) === "aggregate")))
 			)
 	}
@@ -725,7 +725,7 @@ const allenBesideMembership = (node: unknown): boolean =>
 				(e.kind === "and"
 					? Arr.some(e.args, member)
 					: e.kind === "inList" && e.expr.kind === "column" && allens.has(e.expr.table ?? ""))
-			return member(core.where)
+			return Arr.some(core.where, member)
 		}
 	)
 

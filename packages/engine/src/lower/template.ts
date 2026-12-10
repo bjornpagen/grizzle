@@ -188,7 +188,7 @@ export const executableQueryFrom = (
 					false
 				)
 			],
-			undefined
+			[]
 		),
 		orderBy
 	}

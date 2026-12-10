@@ -171,7 +171,7 @@ export const namedStatements: readonly [NamedStatement, ...Array<NamedStatement>
 						"a"
 					)
 				],
-				undefined
+				[]
 			)
 		),
 		binds: 1
@@ -265,7 +265,7 @@ export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceh
 				core(
 					[],
 					[arrays({ kind: "count", count: positionalValue(1) }, "a")],
-					unreadable(not(col("a", "c")))
+					[unreadable(not(col("a", "c")))]
 				)
 			)
 		)
@@ -276,14 +276,8 @@ export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceh
 			operandSelect(
 				core(
 					[target(param(1, types.integer))],
-					[
-						derived(
-							unreadable(operandSelect(core([target(col("t", "c"))], [], undefined))),
-							"d",
-							false
-						)
-					],
-					undefined
+					[derived(unreadable(operandSelect(core([target(col("t", "c"))], [], []))), "d", false)],
+					[]
 				)
 			)
 		)
@@ -293,8 +287,8 @@ export const firstPlaceholders: readonly [FirstPlaceholder, ...Array<FirstPlaceh
 		expr: exists(
 			operandSelect(
 				setOperation("UNION", [
-					core([target(param(1, types.integer))], [], undefined),
-					unreadable(core([target(col("t", "c"))], [], undefined))
+					core([target(param(1, types.integer))], [], []),
+					unreadable(core([target(col("t", "c"))], [], []))
 				])
 			)
 		)

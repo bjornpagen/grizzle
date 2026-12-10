@@ -425,7 +425,7 @@ export const sourcedRefusalGuard = (
 				targetAs(r.detail, detail)
 			],
 			[a.from],
-			a.when
+			a.when === undefined ? [] : [a.when]
 		)
 	}
 	/** One arm sorts by its DETAIL, which holds the key, so the sort is never a constant one the planner drops; several
@@ -455,6 +455,7 @@ export const sourcedRefusalGuard = (
 	])
 	return {
 		cte: cte(rw, query),
-		guard: () => notExists(simpleSelect([target(lit.int(1, types.integer))], [cteRef(rw)], refuse))
+		guard: () =>
+			notExists(simpleSelect([target(lit.int(1, types.integer))], [cteRef(rw)], [refuse]))
 	}
 }

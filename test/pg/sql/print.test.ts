@@ -98,7 +98,7 @@ export const printedSQLOnPostgreSQL19ReadsACatalogReadOfSeveralArmsAsTheSetUnion
 
 					const read = C.union(
 						nonEmpty(
-							Arr.map(texts, (text) => C.catalogCore([C.text(text)], [], undefined)),
+							Arr.map(texts, (text) => C.catalogCore([C.text(text)], [], [])),
 							"a read's arms"
 						)
 					)
@@ -535,7 +535,7 @@ export const printedSQLOnPostgreSQL19RaisesEveryGeneratedRAISEWithTheSQLSTATEMes
 							)
 						],
 						[],
-						undefined
+						[]
 					)
 					const raised = yield* expectSqlstate(admin.query(sql(invoke), []), code ?? "P0001")
 					assert.equal(raised.message, message)

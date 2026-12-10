@@ -134,14 +134,14 @@ const filling = select(
 						core(
 							[targetAs(col("r", "c_a"), "c")],
 							[table("app", "r", "r")],
-							eq(col("r", "c_id"), param(1, types.integer))
+							[eq(col("r", "c_id"), param(1, types.integer))]
 						)
 					),
 					"s",
 					false
 				)
 			],
-			undefined
+			[]
 		)
 	)
 )
@@ -152,7 +152,7 @@ const noR: Expr = notExists(
 		core(
 			[targetAs(lit.int(1, types.integer), "one")],
 			[table("app", "r", "r")],
-			eq(col("r", "c_id"), param(1, types.integer))
+			[eq(col("r", "c_id"), param(1, types.integer))]
 		)
 	)
 )
@@ -181,7 +181,7 @@ const valuesOf = (rows: ValuesTarget["source"]["rows"]): Insert => ({
 })
 
 /** `$1` as app.w's c_id, one row of no FROM. */
-const callsValue = core([targetAs(param(1, types.bigint), "c_id")], [], undefined)
+const callsValue = core([targetAs(param(1, types.bigint), "c_id")], [], [])
 
 /** `$2 > 0`, a filter of the call's values alone. */
 const positive: Expr = gt(param(2, types.bigint), lit.int(0, types.integer))
@@ -209,21 +209,23 @@ const insertingOf = (source: Source): Insert => {
 		case "two VALUES rows":
 			return valuesOf([[param(1, types.bigint)], [param(2, types.bigint)]])
 		case "past a filter of the call's values":
-			return insertOf(["c_id"], select(proved("oneRow", core(callsValue.targets, [], positive))), {
-				kind: "none"
-			})
+			return insertOf(
+				["c_id"],
+				select(proved("oneRow", core(callsValue.targets, [], [positive]))),
+				{
+					kind: "none"
+				}
+			)
 		case "a set-returning function's rows":
 			return insertOf(
 				["c_id"],
-				select(proved("keyed", core([targetAs(col("g", "x"), "c_id")], [seriesRows], undefined))),
+				select(proved("keyed", core([targetAs(col("g", "x"), "c_id")], [seriesRows], []))),
 				{ kind: "none" }
 			)
 		case "a set-returning function's values":
 			return insertOf(
 				["c_id"],
-				select(
-					proved("keyed", core([targetAs(cast(series, types.bigint), "c_id")], [], undefined))
-				),
+				select(proved("keyed", core([targetAs(cast(series, types.bigint), "c_id")], [], []))),
 				{ kind: "none" }
 			)
 		case "a schema function's value":
@@ -243,14 +245,14 @@ const insertingOf = (source: Source): Insert => {
 								)
 							],
 							[],
-							undefined
+							[]
 						)
 					)
 				),
 				{ kind: "none" }
 			)
 		case "past HAVING":
-			return insertOf(["c_id"], select(proved("oneRow", { ...callsValue, having: positive })), {
+			return insertOf(["c_id"], select(proved("oneRow", { ...callsValue, having: [positive] })), {
 				kind: "none"
 			})
 		case "past LIMIT":
@@ -274,7 +276,7 @@ const insertingOf = (source: Source): Insert => {
 						core(
 							[targetAs(col("r", "c_id"), "c_id")],
 							[table("app", "r", "r")],
-							eq(col("r", "c_id"), param(1, types.integer))
+							[eq(col("r", "c_id"), param(1, types.integer))]
 						)
 					])
 				),
@@ -292,7 +294,7 @@ const insertingOf = (source: Source): Insert => {
 								targetAs(binary("+", param(2, types.bigint), lit.int(1, types.integer)), "c_a")
 							],
 							[],
-							undefined
+							[]
 						)
 					)
 				),
@@ -307,7 +309,7 @@ const insertingOf = (source: Source): Insert => {
 						core(
 							[targetAs(param(1, types.bigint), "c_id")],
 							[table("app", "r", "r")],
-							eq(col("r", "c_id"), param(1, types.integer))
+							[eq(col("r", "c_id"), param(1, types.integer))]
 						)
 					)
 				),
@@ -322,7 +324,7 @@ const insertingOf = (source: Source): Insert => {
 						core(
 							[targetAs(param(2, types.bigint), "c_id")],
 							[carrierReading(CARRIER, CARRIED, "k")],
-							undefined
+							[]
 						)
 					)
 				),
@@ -331,22 +333,20 @@ const insertingOf = (source: Source): Insert => {
 		case "past NOT EXISTS":
 			return insertOf(
 				["c_id"],
-				select(proved("oneRow", core([targetAs(param(1, types.bigint), "c_id")], [], noR))),
+				select(proved("oneRow", core([targetAs(param(1, types.bigint), "c_id")], [], [noR]))),
 				{ kind: "none" }
 			)
 		case "a CTE's row past NOT EXISTS":
 			return insertOf(
 				["c_id"],
-				select(
-					proved("keyed", core([targetAs(col("q", "x"), "c_id")], [cteRefAs("q", "q")], undefined))
-				),
+				select(proved("keyed", core([targetAs(col("q", "x"), "c_id")], [cteRefAs("q", "q")], []))),
 				{
 					kind: "ctes",
 					recursive: false,
 					ctes: [
 						cte(
 							"q",
-							select(proved("oneRow", core([targetAs(param(1, types.bigint), "x")], [], noR)))
+							select(proved("oneRow", core([targetAs(param(1, types.bigint), "x")], [], [noR])))
 						)
 					]
 				}
@@ -375,7 +375,7 @@ const insertingOf = (source: Source): Insert => {
 									"i"
 								)
 							],
-							undefined
+							[]
 						)
 					)
 				),
@@ -492,13 +492,13 @@ export const anInsertProposesItsKeyForCertainOnlyWhereItsSourceIsOneRowOfTheCall
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: "\t\tbody.where === undefined &&\n",
+					original: "\t\tbody.where.length === 0 &&\n",
 					replacement: "",
 					why: "A WHERE taken for none: `SELECT $1 WHERE $2 > 0` proposes its key for certain and proposes none where $2 is 0, and so does one past NOT EXISTS where the row it probes stands (NEGATION's claimStart, the publication case)."
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: "\t\tbody.among.length === 0 &&\n\t\tbody.having === undefined &&\n",
+					original: "\t\tbody.among.length === 0 &&\n\t\tbody.having.length === 0 &&\n",
 					replacement: "\t\tbody.among.length === 0 &&\n",
 					why: "A HAVING taken for none: `SELECT $1 HAVING $2 > 0` proposes its key for certain, and its one group proposes none where $2 is 0."
 				},

@@ -80,14 +80,14 @@ const filling = (column: boolean) =>
 									)
 								],
 								[table("app", "r", "r")],
-								eq(col("r", "c_id"), param(1, types.integer))
+								[eq(col("r", "c_id"), param(1, types.integer))]
 							)
 						),
 						"s",
 						false
 					)
 				],
-				undefined
+				[]
 			)
 		)
 	)
@@ -106,7 +106,7 @@ const reading = select(
 				),
 				table("app", "w", "w")
 			],
-			eq(col("w", "c_a"), col("k", "c"))
+			[eq(col("w", "c_a"), col("k", "c"))]
 		)
 	)
 )

@@ -60,6 +60,6 @@ export const differenceQuery = (
 		node.heading,
 		appendNonEmpty(carriedTargets(node, input.map), target(col(alias, piece))),
 		[input.item, pieces],
-		undefined
+		[]
 	)
 }

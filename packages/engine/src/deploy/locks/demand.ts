@@ -1143,7 +1143,7 @@ const learn = (
 						k.key.kind === "column" ? [k.key.column] : exprColumns([k.key.expr])
 					),
 					...s.include,
-					...exprColumns(s.where === undefined ? [] : [s.where])
+					...exprColumns(s.where)
 				])
 			)
 			return []
@@ -2618,8 +2618,8 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 					locks.add([target("operatorClass", named(k.opclass))])
 				}
 			}
-			if (s.where !== undefined || s.keys.some((k) => k.key.kind === "expr")) {
-				locks.names(exprNames(s.where === undefined ? [] : [s.where]), "stored")
+			if (s.where.length > 0 || s.keys.some((k) => k.key.kind === "expr")) {
+				locks.names(exprNames(s.where), "stored")
 				locks.add(toastedCatalog("pg_index"))
 			}
 			return

@@ -204,7 +204,7 @@ const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr
 		case "an equality of e cast to its domain's base with a sub-select of a value":
 			return eq(cast(col(alias, "e"), types.integer), {
 				kind: "subquery",
-				query: operandSelect(core([target(x)], [], undefined))
+				query: operandSelect(core([target(x)], [], []))
 			})
 	}
 }
@@ -220,7 +220,7 @@ export const equalityStatement = (c: EqualityCase): Select | Delete => {
 				keyedSet(
 					[target(col("t", "b"))],
 					[s, table("app", "t", "t")],
-					conjunctOf(c.form, k, w),
+					[conjunctOf(c.form, k, w)],
 					"a read of T after S"
 				)
 			)
@@ -229,7 +229,7 @@ export const equalityStatement = (c: EqualityCase): Select | Delete => {
 				keyedSet(
 					[target(col("t", "b"))],
 					[table("app", "t", "t")],
-					conjunctOf(c.form, lit.int(1, types.integer), lit.int(2, types.integer)),
+					[conjunctOf(c.form, lit.int(1, types.integer), lit.int(2, types.integer))],
 					"a read of T"
 				)
 			)
@@ -240,7 +240,7 @@ export const equalityStatement = (c: EqualityCase): Select | Delete => {
 				table: objectName("app", "t"),
 				alias: "t",
 				using: [s],
-				where: conjunctOf(c.form, k, w),
+				where: [conjunctOf(c.form, k, w)],
 				returning: []
 			}
 	}
@@ -579,10 +579,10 @@ export const missedPairStatement = (pair: MissedPair): Select =>
 		keyedSet(
 			[target(col("t", "b"))],
 			[table("app", "s", "s"), table("app", "t", "t"), table("app", "t", "t2")],
-			and([
+			[
 				conjunctOver("t", pair.first, col("s", "k"), col("s", "w")),
 				conjunctOver("t2", pair.second, col("s", "k"), col("s", "w"))
-			]),
+			],
 			"two reads of T after S"
 		)
 	)

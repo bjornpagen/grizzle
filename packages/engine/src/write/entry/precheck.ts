@@ -316,12 +316,7 @@ export const buildEntryCheck = (
 			const output = w.cx.supply.column({ kind: "internal", purpose: "outside-world refusal" })
 			return {
 				ast: {
-					...provedSelect(
-						"oneRow",
-						[targetAs(cast(refuse, types.text), output)],
-						[from],
-						undefined
-					),
+					...provedSelect("oneRow", [targetAs(cast(refuse, types.text), output)], [from], []),
 					limit: rowCount(lit.int(1, types.integer))
 				},
 				role: "probe",
@@ -366,7 +361,7 @@ export const buildEntryCheck = (
 					})
 				],
 				[from],
-				undefined
+				[]
 			)
 		}
 		const arms: NonEmptyReadonlyArray<RefusalArm> = [
@@ -402,7 +397,7 @@ export const buildEntryCheck = (
 					"oneRow",
 					[targetAs(lit.text("true", types.text), output)],
 					[cteRef(rv)],
-					guarded.guard()
+					[guarded.guard()]
 				),
 				limit: rowCount(lit.int(1, types.integer)),
 				with: { kind: "ctes", recursive: false, ctes: [verdicts, guarded.cte] }
@@ -501,7 +496,7 @@ export const buildEntryAdmission = (
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
 					[from],
-					not(and(mapNonEmpty(conditions, (c) => c.holds(typed))))
+					[not(and(mapNonEmpty(conditions, (c) => c.holds(typed))))]
 				)
 			)
 		}
@@ -518,14 +513,10 @@ export const buildEntryAdmission = (
 					: [universal(b, conditions)]
 			})
 			const where = [...own, ...universals]
-			return carrierStash(
-				a.carrier,
-				simpleSelect(targets, [from], isNonEmpty(where) ? and(where) : undefined),
-				{
-					alias: w.cx.supply.relation(origin),
-					columns: a.carrier.heading.map(() => w.cx.supply.column(origin))
-				}
-			)
+			return carrierStash(a.carrier, simpleSelect(targets, [from], where), {
+				alias: w.cx.supply.relation(origin),
+				columns: a.carrier.heading.map(() => w.cx.supply.column(origin))
+			})
 		}
 		return {
 			ast: stashesOf(w, origin, admitted, stash),

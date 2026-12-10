@@ -1081,7 +1081,7 @@ export class StatementSharing {
 			keyedSet(
 				carrier.columns.map((c) => target(col(alias, c))),
 				[sourceItem(carrier, alias)],
-				undefined,
+				[],
 				"a carried sub-query's rows"
 			)
 		)

@@ -86,7 +86,7 @@ const firstArm = (c: Case): OperandCore =>
 	core(
 		[targetAs(col("a", "ctid"), "t")],
 		[table("app", "w", "a")],
-		c.first === "at c_id = $1" ? at("a", "c_id", 1) : and([at("a", "c_id", 1), at("a", "c_a", 2)])
+		[c.first === "at c_id = $1" ? at("a", "c_id", 1) : and([at("a", "c_id", 1), at("a", "c_a", 2)])]
 	)
 
 const secondArm = (second: Exclude<Second, "none">): OperandCore =>
@@ -94,12 +94,12 @@ const secondArm = (second: Exclude<Second, "none">): OperandCore =>
 		[targetAs(col("b", "ctid"), "t")],
 		[table("app", second === "R at c_id = $2" ? "r" : "w", "b")],
 		second === "W at c_id = $2" || second === "R at c_id = $2"
-			? at("b", "c_id", 2)
+			? [at("b", "c_id", 2)]
 			: second === "W at c_id = $1"
-				? at("b", "c_id", 1)
+				? [at("b", "c_id", 1)]
 				: second === "W at c_a = $2"
-					? at("b", "c_a", 2)
-					: undefined
+					? [at("b", "c_a", 2)]
+					: []
 	)
 
 const unionOf = (c: Case): CteBody => {
@@ -109,7 +109,7 @@ const unionOf = (c: Case): CteBody => {
 	return c.shape === "the arms"
 		? arms
 		: select(
-				grouped(core([targetAs(col("y", "t"), "t")], [derived(arms, "y", false)], undefined), [
+				grouped(core([targetAs(col("y", "t"), "t")], [derived(arms, "y", false)], []), [
 					col("y", "t")
 				])
 			)
@@ -133,7 +133,7 @@ const statementOf = (c: Case): Delete =>
 				table: objectName("app", "w"),
 				alias: "d",
 				using: [cteRefAs("u", "x"), ...joinedTo(c)],
-				where: atTheRow(c, "d"),
+				where: [atTheRow(c, "d")],
 				returning: []
 			}
 		: {
@@ -149,7 +149,7 @@ const statementOf = (c: Case): Delete =>
 								core(
 									[targetAs(col("d", "ctid"), "t")],
 									[table("app", "w", "d"), cteRefAs("u", "x"), ...joinedTo(c)],
-									atTheRow(c, "d")
+									[atTheRow(c, "d")]
 								)
 							)
 						)
@@ -158,7 +158,7 @@ const statementOf = (c: Case): Delete =>
 				table: objectName("app", "w"),
 				alias: "e",
 				using: [cteRefAs("v", "x")],
-				where: eq(col("e", "ctid"), col("x", "t")),
+				where: [eq(col("e", "ctid"), col("x", "t"))],
 				returning: []
 			}
 

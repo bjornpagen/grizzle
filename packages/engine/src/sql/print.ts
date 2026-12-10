@@ -1,5 +1,6 @@
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	appendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -108,10 +109,11 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	amongCondition,
-	conjunction,
+	and,
 	cUtf8Collation,
 	domainPredicate,
 	mapTargets,
+	nestedConjuncts,
 	noNegativeZeroOver,
 	types,
 	zeroSignTerm
@@ -1342,23 +1344,34 @@ const printJoinStep = (step: JoinStep): string => {
 
 /** The ON of a join step whose source is `source`: a bound read's conditions, then the step's own. */
 const stepCondition = (source: FromSource, on: Expr): Expr =>
-	defined(conjunction([...readConditions(source), on]), "a join step's condition")
+	and(appendNonEmpty(readConditions(source), on))
+
+/** `keyword` and the AND of `conjuncts`, on a line of `out`: no line for the empty list, which keeps every row. */
+const filterLine = (
+	out: Lines,
+	keyword: "WHERE" | "HAVING",
+	conjuncts: ReadonlyArray<Expr>
+): void => {
+	if (isNonEmpty(conjuncts)) {
+		out.line(`${keyword} ${exprText(and(conjuncts))}`)
+	}
+}
 
 /** The WHERE of a level over `from`: its bound reads' conditions its WHERE states (sql/ast.ts levelConditions), then
  * its own `where`. */
-const levelWhere = (from: ReadonlyArray<FromItem>, where: Expr | undefined): Expr | undefined =>
-	conjunction([...levelConditions(from), ...(where === undefined ? [] : [where])])
+const levelWhere = (
+	from: ReadonlyArray<FromItem>,
+	where: ReadonlyArray<Expr>
+): ReadonlyArray<Expr> => [...levelConditions(from), ...nestedConjuncts(where)]
 
 /**
  * The WHERE of a core: its level's (`levelWhere`), then the condition of each membership it holds (sql/build.ts
  * amongCondition), in order.
  */
-const coreWhere = (core: SelectCore): Expr | undefined =>
-	conjunction([
-		...levelConditions(core.from),
-		...(core.where === undefined ? [] : [core.where]),
-		...core.among.map(amongCondition)
-	])
+const coreWhere = (core: SelectCore): ReadonlyArray<Expr> => [
+	...levelWhere(core.from, core.where),
+	...core.among.map(amongCondition)
+]
 
 /** A probed key bound to its driving row's value: `"<inner>"."<column>" = <value>`, or its computed key's expression
  * under `inner` (`probedKeyAt`), at its operator. */
@@ -1404,8 +1417,8 @@ const printDriven = (
 	tail: string
 ): string => {
 	const read = columns.map((c) => `${quoteIdent(inner)}.${quoteIdent(c.read)}`).join(", ")
-	const where = conjunction(conditions)
-	return `LATERAL (SELECT ${read} FROM ${aliasedTable(table, inner)} ${where === undefined ? "" : `WHERE ${exprText(where)} `}${tail}) AS ${quoteIdent(alias)}(${printIdentList(mapNonEmpty(columns, (c) => c.as))})`
+	const where = isNonEmpty(conditions) ? `WHERE ${exprText(and(conditions))} ` : ""
+	return `LATERAL (SELECT ${read} FROM ${aliasedTable(table, inner)} ${where}${tail}) AS ${quoteIdent(alias)}(${printIdentList(mapNonEmpty(columns, (c) => c.as))})`
 }
 
 const printFrom = (items: ReadonlyArray<FromItem>): string => items.map(printFromItem).join(", ")
@@ -1467,10 +1480,10 @@ const passedThrough = (core: SelectCore, named: boolean): SelectCore | undefined
 	if (
 		source?.kind !== "derived" ||
 		more.length > 0 ||
-		core.where !== undefined ||
+		core.where.length > 0 ||
 		core.among.length > 0 ||
 		core.groupBy.length > 0 ||
-		core.having !== undefined ||
+		core.having.length > 0 ||
 		typeof core.distinct === "object"
 	) {
 		return undefined
@@ -1482,7 +1495,7 @@ const passedThrough = (core: SelectCore, named: boolean): SelectCore | undefined
 		body.kind !== "core" ||
 		body.distinct !== false ||
 		body.groupBy.length > 0 ||
-		body.having !== undefined
+		body.having.length > 0
 	) {
 		return undefined
 	}
@@ -1581,16 +1594,11 @@ const coreClauses = (
 	if (core.from.length > 0) {
 		out.line(`FROM ${printFrom(core.from)}`)
 	}
-	const where = coreWhere(core)
-	if (where !== undefined) {
-		out.line(`WHERE ${exprText(where)}`)
-	}
+	filterLine(out, "WHERE", coreWhere(core))
 	if (core.groupBy.length > 0) {
 		out.line(`GROUP BY ${core.groupBy.map((e) => clauseItem(e).text).join(", ")}`)
 	}
-	if (core.having !== undefined) {
-		out.line(`HAVING ${exprText(core.having)}`)
-	}
+	filterLine(out, "HAVING", core.having)
 }
 
 /** The clauses that follow a query body, which a SELECT and a PERFORM both carry, and the body they order. */
@@ -1869,12 +1877,6 @@ const returningLine = (out: Lines, returning: ReadonlyArray<Target>): void => {
 	}
 }
 
-const conflictWhere = (out: Lines, where: Expr | undefined): void => {
-	if (where !== undefined) {
-		out.line(`WHERE ${exprText(where)}`)
-	}
-}
-
 const conflictLines = (out: Lines, conflict: OnConflict): void => {
 	if (conflict.kind === "none") {
 		return
@@ -1889,10 +1891,10 @@ const conflictLines = (out: Lines, conflict: OnConflict): void => {
 			return out.line(`${head} DO NOTHING`)
 		case "doSelect":
 			out.line(`${head} DO SELECT`)
-			return conflictWhere(out.nested(), action.where)
+			return filterLine(out.nested(), "WHERE", action.where)
 		case "doUpdate":
 			out.line(`${head} DO UPDATE SET ${printAssignments(action.set)}`)
-			return conflictWhere(out.nested(), action.where)
+			return filterLine(out.nested(), "WHERE", action.where)
 	}
 }
 
@@ -1918,10 +1920,7 @@ const updateBlock = (out: Lines, update: Update): void => {
 	if (update.from.length > 0) {
 		out.line(`FROM ${printFrom(update.from)}`)
 	}
-	const where = levelWhere(update.from, update.where)
-	if (where !== undefined) {
-		out.line(`WHERE ${exprText(where)}`)
-	}
+	filterLine(out, "WHERE", levelWhere(update.from, update.where))
 	returningLine(out, update.returning)
 }
 
@@ -1930,10 +1929,7 @@ const deleteBlock = (out: Lines, del: Delete): void => {
 	if (del.using.length > 0) {
 		out.line(`USING ${printFrom(del.using)}`)
 	}
-	const where = levelWhere(del.using, del.where)
-	if (where !== undefined) {
-		out.line(`WHERE ${exprText(where)}`)
-	}
+	filterLine(out, "WHERE", levelWhere(del.using, del.where))
 	returningLine(out, del.returning)
 }
 
@@ -1956,13 +1952,13 @@ const mergeActionText = (action: MergeWhen["action"]): string => {
 }
 
 const mergeWhenLine = (when: MergeWhen): string => {
-	const condition = when.condition === undefined ? "" : ` AND ${exprText(when.condition)}`
+	const condition = isNonEmpty(when.condition) ? ` AND ${exprText(and(when.condition))}` : ""
 	return `WHEN ${when.match}${condition} THEN ${mergeActionText(when.action)}`
 }
 
 const mergeBlock = (out: Lines, merge: Merge): void => {
 	out.line(`MERGE INTO ${aliasedTable(merge.table, merge.alias)}`)
-	if (levelWhere([merge.using], undefined) !== undefined) {
+	if (levelWhere([merge.using], []).length > 0) {
 		defect(
 			"a MERGE's source bound by a seek of its own: the binding pass puts a bound source in a derived table, since an ON condition of the source alone makes its row not matched rather than unread"
 		)
@@ -2874,7 +2870,7 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 		case "createIndex": {
 			const include =
 				statement.include.length > 0 ? ` INCLUDE (${printIdentList(statement.include)})` : ""
-			const where = statement.where === undefined ? "" : ` WHERE ${exprText(statement.where)}`
+			const where = isNonEmpty(statement.where) ? ` WHERE ${exprText(and(statement.where))}` : ""
 			return out.line(
 				`CREATE ${statement.unique ? "UNIQUE " : ""}INDEX ${statement.concurrently ? "CONCURRENTLY " : ""}${quoteIdent(statement.name)} ON ${printObjectName(statement.table)} USING ${statement.method} (${statement.keys.map(printIndexKey).join(", ")})${include}${where}`
 			)
@@ -2970,9 +2966,9 @@ const writeCommand = (out: Lines, statement: SqlStatement): void => {
 			)
 			clauses.line("DEFERRABLE INITIALLY DEFERRED")
 			clauses.line(
-				statement.when === undefined
-					? "FOR EACH ROW"
-					: `FOR EACH ROW WHEN (${exprText(statement.when)})`
+				isNonEmpty(statement.when)
+					? `FOR EACH ROW WHEN (${exprText(and(statement.when))})`
+					: "FOR EACH ROW"
 			)
 			return clauses.line(`EXECUTE FUNCTION ${printObjectName(statement.function)}()`)
 		}
@@ -3370,6 +3366,12 @@ const catalogFrom = (item: CatalogFrom): string => {
 	}
 }
 
+/** A catalog WHERE's or HAVING's conjuncts as its text: the one alone, or each joined by AND. */
+const catalogConjunction = (conjuncts: NonEmptyReadonlyArray<CatalogExpr>): string =>
+	conjuncts.length === 1
+		? catalogExpr(conjuncts[0]).text
+		: catalogExpr({ kind: "and", args: conjuncts }).text
+
 /** One arm of a catalog read, its INTO variables after its targets, as PL/pgSQL's SELECT INTO writes them. */
 const catalogCoreText = (core: CatalogCore, into: ReadonlyArray<string>): string => {
 	const clauses = [
@@ -3378,14 +3380,14 @@ const catalogCoreText = (core: CatalogCore, into: ReadonlyArray<string>): string
 	if (core.from.length > 0) {
 		clauses.push(`FROM ${core.from.map(catalogFrom).join(", ")}`)
 	}
-	if (core.where !== undefined) {
-		clauses.push(`WHERE ${catalogExpr(core.where).text}`)
+	if (isNonEmpty(core.where)) {
+		clauses.push(`WHERE ${catalogConjunction(core.where)}`)
 	}
 	if (core.groupBy.length > 0) {
 		clauses.push(`GROUP BY ${catalogExprs(core.groupBy)}`)
 	}
-	if (core.having !== undefined) {
-		clauses.push(`HAVING ${catalogExpr(core.having).text}`)
+	if (isNonEmpty(core.having)) {
+		clauses.push(`HAVING ${catalogConjunction(core.having)}`)
 	}
 	if (core.orderBy.length > 0) {
 		clauses.push(`ORDER BY ${catalogExprs(core.orderBy)}`)

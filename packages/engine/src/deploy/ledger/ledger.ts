@@ -791,7 +791,7 @@ const enterUpdate = (schema: string): Update => {
 			{ column: "started", value: value("started") }
 		]),
 		from: [],
-		where: eq(col(ledger, "folder"), value("folder")),
+		where: [eq(col(ledger, "folder"), value("folder"))],
 		returning: [],
 		region: { kind: "rows", of: "the ledger's row of the folder $1" }
 	}
@@ -833,7 +833,7 @@ const recordHead = (schema: string): Insert => {
 					head,
 					mapNonEmpty(ledgerHeadValueColumns, (column) => ({ column, value: excluded(column) }))
 				),
-				where: undefined,
+				where: [],
 				region: { kind: "rows", of: "the ledger's head" }
 			}
 		},
@@ -919,7 +919,7 @@ const rowsRead = <C extends string>(
 			"keyed",
 			readColumns(columns, alias),
 			[table(name.schema, name.name, alias)],
-			undefined
+			[]
 		),
 		orderBy: by.map((c) => asc(col(alias, c)))
 	}
@@ -932,7 +932,7 @@ const clearProofs = (schema: string): Delete => ({
 	table: proofsName(schema),
 	alias: proofsTableName,
 	using: [],
-	where: undefined,
+	where: [],
 	returning: []
 })
 
@@ -966,7 +966,7 @@ const recordProofs = (schema: string): Insert => {
 					targetAs(columnKinds[proofColumns.kinds[c]].fromText(col(a1, c)), c)
 				),
 				[source],
-				undefined
+				[]
 			)
 		},
 		onConflict: { kind: "none" },
@@ -991,7 +991,7 @@ const sessionCall = (schema: string, name: string, args: ReadonlyArray<Expr>): E
 
 /** A login session's seal of `schema` (LedgerStatements `seal`, physical/ddl/session.ts): its one call, as the login. */
 export const sealQuery = (schema: string): Select =>
-	provedSelect("oneRow", [targetAs(sessionCall(schema, sessionSealName, []), "c1")], [], undefined)
+	provedSelect("oneRow", [targetAs(sessionCall(schema, sessionSealName, []), "c1")], [], [])
 
 /**
  * A Db transaction's prologue statement over the ledger of `schema` (LedgerStatements `enter`): the guard's call, the
@@ -1019,7 +1019,7 @@ export const enterQuery = (schema: string): Select =>
 			targetAs(localSetting(adviceSettingName, enterParameters.number("advice")), "c4")
 		],
 		[],
-		undefined
+		[]
 	)
 
 /** The statements the apply runner, admission and every Db transaction run against a schema's ledger (LedgerStatements),
@@ -1035,7 +1035,7 @@ export const ledgerStatements = (schema: string): Result.Result<LedgerStatements
 				"oneRow",
 				[targetAs(localSetting(adviceSettingName, adviceParameters.number("advice")), "c1")],
 				[],
-				undefined
+				[]
 			),
 			adviceParameters
 		),

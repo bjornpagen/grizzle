@@ -156,8 +156,8 @@ export const aTextsPiecesAtASeparatorAreJavaScriptsSplitOfItAndItsRestAfterAPref
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/call/index.ts",
-				original: '\t\tbinary(">", read(1), lit.int(1, types.bigint)),',
-				replacement: "\t\tundefined,",
+				original: '\t\t[binary(">", read(1), lit.int(1, types.bigint))],',
+				replacement: "\t\t[],",
 				why: "The empty piece before the separator written ahead of the text is kept, at place -1, so every text's pieces hold one more."
 			},
 			{

@@ -309,7 +309,7 @@ const coreFeatures = (core: SelectCore): ReadonlyArray<ShapeFeature> => [
 		: ([core.distinct === true ? "distinct" : "distinct on"] as const)),
 	...(core.targets.length === 0 ? (["core of no target"] as const) : []),
 	...(core.groupBy.length === 0 ? [] : (["group by"] as const)),
-	...(core.having === undefined ? [] : (["having"] as const))
+	...(core.having.length === 0 ? [] : (["having"] as const))
 ]
 
 const cteFeatures = (cte: Cte): ReadonlyArray<ShapeFeature> => [

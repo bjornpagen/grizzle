@@ -86,8 +86,8 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\t\tgt(col("r1", count), lit.int(0, types.bigint))\n',
-				replacement: "\t\t\t\t\t\tundefined\n",
+				original: '\t\t\t\t\t\t[gt(col("r1", count), lit.int(0, types.bigint))]\n',
+				replacement: "\t\t\t\t\t\t[]\n",
 				why: "Every group the change took put back, those it left at zero too: a pull whose last test of a kind was taken still counts zero at the kind, where KindTally's definition holds no row."
 			},
 			{
@@ -98,8 +98,8 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\thaving: binary("<>", sum, lit.int(0, types.bigint))\n',
-				replacement: "\t\t\t\thaving: undefined\n",
+				original: '\t\t\t\thaving: [binary("<>", sum, lit.int(0, types.bigint))]\n',
+				replacement: "\t\t\t\thaving: []\n",
 				why: "A group whose rows a write left as many as they were written again: a re-kinded test rewrites its pull's TestTally row at the count it held, a change every watch of the pull hears."
 			},
 			{
@@ -196,8 +196,8 @@ export const aCountsUpkeepReadsEachWrittenRowOnceAndOneStoredRowPerGroupHoweverM
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\twhere: and(atGroups("r1")),\n',
-				replacement: '\t\t\t\t\twhere: and([headNonEmpty(atGroups("r1"))]),\n',
+				original: '\t\t\t\t\twhere: atGroups("r1"),\n',
+				replacement: '\t\t\t\t\twhere: [headNonEmpty(atGroups("r1"))],\n',
 				why: "A group's stored row read at its first field alone: the change of a pull's count reads, and takes out, every pull of the store, 2,049 rows a write where one bounds it."
 			}
 		]

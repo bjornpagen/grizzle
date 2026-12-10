@@ -202,7 +202,7 @@ export const headStampsCte = (
 								core(
 									aggregated.map((a) => targetAs(a.value, a.column)),
 									[derived(namedQuery(children, names.child), distinct, false)],
-									undefined
+									[]
 								)
 							),
 							arrays,
@@ -220,7 +220,7 @@ export const headStampsCte = (
 							rows: "operand"
 						}
 					],
-					undefined
+					[]
 				)
 			),
 			[...names.child, names.at]
@@ -275,7 +275,7 @@ export const callValuesCte = (w: WriteContext, values: CallValues): Cte => ({
 					target(written(w, lowerExpr(w.cx, expr, emptyEnv), field.type))
 				),
 				[],
-				undefined
+				[]
 			)
 		),
 		values.computed.fields.map(({ field }) => callColumn(values, field.name))
@@ -363,7 +363,7 @@ export const stampedInput = (
 				distinctCore(
 					mapNonEmpty(key, (f) => target(inCol(f))),
 					[key.some((f) => calledOf(f) !== undefined) ? withCalls : cteRef(input)],
-					undefined
+					[]
 				)
 			)
 		)
@@ -398,7 +398,7 @@ export const stampedInput = (
 				return target(g === undefined ? inCol(f) : col(g.name, g.at))
 			}),
 			[from],
-			undefined
+			[]
 		)
 	)
 	return appendNonEmpty([...calls.map((c) => callValuesCte(w, c)), ...stampCtes], {
@@ -446,7 +446,7 @@ export const placeReleases = (
 						distinctCore(
 							mapNonEmpty(group, (f) => target(col(from, removed.column(f)))),
 							[cteRefAs(removed.cte, from)],
-							undefined
+							[]
 						)
 					),
 					columns
@@ -455,14 +455,16 @@ export const placeReleases = (
 				false
 			)
 		],
-		where: and(
-			mapNonEmpty(group, (f, i) =>
-				eq(
-					col(held, w.names.column(relation.name, f.name)),
-					col(groups, defined(columns[i], "a released group's column"))
+		where: [
+			and(
+				mapNonEmpty(group, (f, i) =>
+					eq(
+						col(held, w.names.column(relation.name, f.name)),
+						col(groups, defined(columns[i], "a released group's column"))
+					)
 				)
 			)
-		),
+		],
 		returning: []
 	}
 	return [cte(w.cx.supply.relation(internal("place release")), release)]

@@ -31,7 +31,6 @@ import {
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Cte, Delete, Expr, OperandCore } from "#compiler/sql/ast.ts"
 import {
-	and,
 	call,
 	col,
 	core,
@@ -83,8 +82,8 @@ const keysetOf = (k: Keyset, i: number): Cte =>
 				[targetAs(col(`w${i}`, "c_id"), "c_id")],
 				[table("app", "w", `w${i}`)],
 				Option.match(slotOf(k), {
-					onNone: () => undefined,
-					onSome: (slot) => eq(col(`w${i}`, "c_id"), param(slot, types.integer))
+					onNone: () => [],
+					onSome: (slot) => [eq(col(`w${i}`, "c_id"), param(slot, types.integer))]
 				})
 			)
 		)
@@ -95,7 +94,7 @@ const taggedArm = (i: number): OperandCore =>
 	core(
 		[target(col(`t${i}`, "c_id")), target(lit.int(i, types.integer))],
 		[cteRefAs(`k${i}`, `t${i}`)],
-		undefined
+		[]
 	)
 
 /** bool_or(u.tag = <i>), written as the case writes it */
@@ -116,14 +115,14 @@ const keptOf = (c: Case): Cte => {
 				core(
 					[targetAs(col("u", "key"), "key")],
 					[derived(namedQuery(operandSelect(operandUnionAll(arms)), ["key", "tag"]), "u", false)],
-					undefined
+					[]
 				),
 				[col("u", "key")]
 			),
-			having: and([
+			having: [
 				...Arr.map(c.all, (_, i) => holds(c, i)),
 				...Arr.map(c.none, (_, j) => not(holds(c, c.all.length + j)))
-			])
+			]
 		})
 	)
 }
@@ -138,7 +137,7 @@ const statementOf = (c: Case): Delete => ({
 	table: objectName("app", "w"),
 	alias: "d",
 	using: [cteRefAs("ks", "x")],
-	where: eq(col("d", "c_id"), col("x", "key")),
+	where: [eq(col("d", "c_id"), col("x", "key"))],
 	returning: []
 })
 

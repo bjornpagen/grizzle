@@ -264,7 +264,7 @@ const lowerApproximateNearest: NodeLowerer<"ApproximateNearest"> = (node, cx, en
 		}))
 	)
 	return {
-		...select(factSetCore(headingFacts(node.heading, input.map), [input.item], undefined)),
+		...select(factSetCore(headingFacts(node.heading, input.map), [input.item], [])),
 		orderBy: items,
 		limit: rowCount(cx.boundExpr(node.take))
 	}

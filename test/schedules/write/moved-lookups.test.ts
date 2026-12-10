@@ -299,9 +299,9 @@ export const aLockKeyedByALookupIsHeldAtTheKeyItFindsUnderEveryLock = property.e
 			},
 			{
 				file: "packages/engine/src/write/borrow/statement.ts",
-				original: "\t\t\t\ta.exclusive ? col(borrowed, exclusive) : undefined\n",
+				original: "\t\t\t\ta.exclusive ? [col(borrowed, exclusive)] : []\n",
 				replacement:
-					'\t\t\t\ta.exclusive ? { kind: "not", expr: col(borrowed, exclusive) } : undefined\n',
+					'\t\t\t\ta.exclusive ? [{ kind: "not", expr: col(borrowed, exclusive) }] : []\n',
 				why: "A guard refusing a lookup's key where the call holds it exclusively: every bump is refused as its lookup moved, raced or not, so A's second call is refused too."
 			}
 		]

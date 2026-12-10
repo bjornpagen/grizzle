@@ -68,7 +68,7 @@ export const everyWriteIsJudgedInItsTransactionAtItsStatementAfterSetConstraints
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t{\n\t\t\t\t\tkind: "createConstraintTrigger",\n\t\t\t\t\tname: identifierOf(identity.ruleJudge()),\n\t\t\t\t\ttable: log.table,\n\t\t\t\t\tevents: [{ kind: "insert" }],\n\t\t\t\t\twhen: anchored,\n\t\t\t\t\tfunction: objectName(b.schema, b.name(identity.ruleJudge()))\n\t\t\t\t}\n',
+					'\t\t\t\t{\n\t\t\t\t\tkind: "createConstraintTrigger",\n\t\t\t\t\tname: identifierOf(identity.ruleJudge()),\n\t\t\t\t\ttable: log.table,\n\t\t\t\t\tevents: [{ kind: "insert" }],\n\t\t\t\t\twhen: [anchored],\n\t\t\t\t\tfunction: objectName(b.schema, b.name(identity.ruleJudge()))\n\t\t\t\t}\n',
 				replacement: "",
 				why: "The log stands without its trigger: no judge fires, so a breaking insert commits, deferred and immediate alike."
 			}

@@ -334,7 +334,7 @@ const testOf = (statement: SqlStatement): TestForm => {
 	if (read === undefined || others.length > 0) {
 		return "neither"
 	}
-	const own = test.where !== undefined
+	const own = test.where.length > 0
 	if (read.kind === "cte") {
 		const held = ctesIn(statement).get(read.name)
 		return own && held !== undefined && amongAnother(held)
@@ -349,7 +349,7 @@ const testOf = (statement: SqlStatement): TestForm => {
 	}
 	const inner = read.query.body
 	const held = Arr.some(sentQueries(only.query), (q) => q.with.kind === "ctes")
-	return !own && !held && inner.kind === "core" && inner.where !== undefined
+	return !own && !held && inner.kind === "core" && inner.where.length > 0
 		? "a probe per left row"
 		: "neither"
 }
@@ -491,8 +491,8 @@ export const anExistenceTestProbesARightSideThatHoldsNoSetPerLeftRowAndHoldsOneT
 				},
 				{
 					file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
-					original: "\t\t\tconjunction([...condition(cx.inSublink(), r.map, noPair), ...own])\n",
-					replacement: "\t\t\tundefined\n",
+					original: "[r.item], [...condition(cx.inSublink(), r.map, noPair), ...own])\n",
+					replacement: "[r.item], [])\n",
 					why: "The test meets the right side's CTE under no pair: it asks whether the right side holds any row at the left side's keys at all, not at the row's, and the property fails."
 				},
 				{
@@ -678,7 +678,7 @@ const leftSidesHeldAt = (statement: SqlStatement): ReadonlyArray<HeldAt> => {
 		)
 		const body = c.query.body
 		const conditions = [
-			...(body.where === undefined ? [] : conjunctsOf(body.where)),
+			...Arr.flatMap(body.where, conjunctsOf),
 			...Arr.flatMap(body.from, (f) =>
 				f.kind === "joins" ? [] : Arr.flatMap(readConditions(f), conjunctsOf)
 			)

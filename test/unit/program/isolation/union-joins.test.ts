@@ -64,7 +64,7 @@ const arm = (alias: "r" | "s", column: boolean, slot: number) =>
 	core(
 		[targetAs(column ? col(alias, "c_id") : param(3, types.integer), "v")],
 		[table("app", alias, alias)],
-		eq(col(alias, "c_a"), param(slot, types.integer))
+		[eq(col(alias, "c_a"), param(slot, types.integer))]
 	)
 
 const valueOf = (v: Value): Expr => {
@@ -76,7 +76,7 @@ const valueOf = (v: Value): Expr => {
 			core(
 				[targetAs(v === "an aggregate" ? countStar() : col("s2", "c_b"), "x")],
 				[table("app", "s", "s2")],
-				v === "uncorrelated" ? at : and([at, keyedAt])
+				[v === "uncorrelated" ? at : and([at, keyedAt])]
 			)
 		)
 	}
@@ -96,7 +96,7 @@ const updating = (c: Case): Update => ({
 			false
 		)
 	],
-	where: eq(col("t", "c_id"), col("u", "v")),
+	where: [eq(col("t", "c_id"), col("u", "v"))],
 	returning: [],
 	region: { kind: "rows", of: "the box's update" }
 })

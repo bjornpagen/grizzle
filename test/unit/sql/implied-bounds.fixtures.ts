@@ -10,7 +10,6 @@ import type { BinaryOperator, Expr, FromItem, FromSource, Select } from "#compil
 import { nameKey } from "#compiler/sql/ast.ts"
 import type { BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
 import {
-	and,
 	col,
 	eq,
 	ge,
@@ -124,7 +123,7 @@ export const statementOf = (placing: Placing): Select => {
 		keyedSet(
 			[target(col("r", "id"))],
 			[table("app", "r", "r"), table("app", other, other)],
-			and(conditions),
+			conditions,
 			"a read of R then another relation"
 		)
 	)

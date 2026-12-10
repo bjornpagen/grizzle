@@ -92,10 +92,10 @@ const statementOf = (c: Case): Select => {
 		core(
 			[ONE],
 			[...(c.shadowed ? [table("app", "w", "q")] : []), list, table("app", "r", "r")],
-			eq(col("r", "c_id"), col("v", "x"))
+			[eq(col("r", "c_id"), col("v", "x"))]
 		)
 	)
-	return select(proved("keyed", core([ONE], [table("app", "s", "q")], exists(inner))))
+	return select(proved("keyed", core([ONE], [table("app", "s", "q")], [exists(inner)])))
 }
 
 /** What a read binds `field` to, none where it binds it to nothing. */

@@ -45,6 +45,6 @@ export const endsQuery = (
 		node.heading,
 		appendNonEmpty(carriedTargets(node, input.map), target(call(constructor, [start, end]))),
 		[input.item],
-		binary("<", start, end)
+		[binary("<", start, end)]
 	)
 }

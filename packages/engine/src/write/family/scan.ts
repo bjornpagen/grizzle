@@ -463,7 +463,7 @@ export const scanOf = (lowering: ScanLowering, spec: ScanSpec): Scan => {
 				})
 			],
 			from,
-			where
+			[where]
 		)
 	const zero = lit.int(0, types.bigint)
 	const r0 = lowering.relation(internal("scan base row"))
@@ -541,7 +541,7 @@ export const scanOf = (lowering: ScanLowering, spec: ScanSpec): Scan => {
 					...ready.map(({ expr, name: n }) => targetAs(expr, n))
 				],
 				[derived(below, at, false)],
-				undefined
+				[]
 			)
 		)
 		for (const { c } of ready) {
@@ -555,7 +555,7 @@ export const scanOf = (lowering: ScanLowering, spec: ScanSpec): Scan => {
 			"keyed",
 			[slot, first, count, ...through, ...columns.values()].map((n) => targetAs(col(top, n), n)),
 			[derived(below, top, false)],
-			undefined
+			[]
 		)
 	)
 	return {
@@ -1030,7 +1030,7 @@ const chainLayer = (
 		"keyed",
 		drawnAt(first, undefined),
 		[cteRefAs(rows, first)],
-		eq(col(first, layout.slot), col(first, layout.first))
+		[eq(col(first, layout.slot), col(first, layout.first))]
 	)
 	const stepped = provedCore(
 		"keyed",
@@ -1054,7 +1054,7 @@ const chainLayer = (
 				])
 			)
 		],
-		undefined
+		[]
 	)
 	return {
 		...select(
@@ -1062,7 +1062,7 @@ const chainLayer = (
 				"keyed",
 				columns.map((n) => targetAs(col(top, n), n)),
 				[cteRefAs(name, top)],
-				undefined
+				[]
 			)
 		),
 		with: {

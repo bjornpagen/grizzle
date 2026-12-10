@@ -108,8 +108,8 @@ export const queries = (s: Select): ReadonlyArray<OperandSelect> => {
 		for (const t of b.targets) {
 			visitExpr(t.expr)
 		}
-		if (b.where !== undefined) {
-			visitExpr(b.where)
+		for (const w of b.where) {
+			visitExpr(w)
 		}
 	}
 	const visitFrom = (f: NonNullable<SelectCore["from"]>[number]): void => {

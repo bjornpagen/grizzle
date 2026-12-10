@@ -11,7 +11,7 @@ export const stackDepthColumn: C.CatalogExpr = C.asText(
 		C.query(
 			[settings.col("setting")],
 			[settings.item],
-			C.eq(settings.col("name"), C.text("max_stack_depth"))
+			[C.eq(settings.col("name"), C.text("max_stack_depth"))]
 		)
 	)
 )

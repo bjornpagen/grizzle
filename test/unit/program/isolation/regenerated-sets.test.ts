@@ -153,7 +153,7 @@ const updating = (v: Value): Update => ({
 	alias: "t",
 	set: assignments(ungenerated, "t", [assignmentOf(v)]),
 	from: [],
-	where: eq(col("t", "c_id"), param(1, types.integer)),
+	where: [eq(col("t", "c_id"), param(1, types.integer))],
 	returning: [],
 	region: { kind: "rows", of: "the box's update" }
 })

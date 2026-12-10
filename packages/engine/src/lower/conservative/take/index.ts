@@ -10,7 +10,7 @@ import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { completedOrderItems, rankedOrder } from "#compiler/lower/conservative/take/order.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { Expr, OrderItem } from "#compiler/sql/ast.ts"
-import { conjunction, select, rowCount } from "#compiler/sql/build.ts"
+import { select, rowCount } from "#compiler/sql/build.ts"
 
 /**
  * Take: the first k tuples of a set under a completed total order, a set again.
@@ -45,9 +45,7 @@ const lowerTake: NodeLowerer<"Take"> = (node, cx, env) => {
 		input.map
 	)
 	return {
-		...select(
-			factSetCore(headingFacts(node.heading, input.map), [input.item], conjunction(correlation))
-		),
+		...select(factSetCore(headingFacts(node.heading, input.map), [input.item], correlation)),
 		orderBy,
 		limit: rowCount(cx.boundExpr(node.bound))
 	}

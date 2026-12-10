@@ -88,7 +88,7 @@ const writtenOf = (s: Shape): CteBody => {
 				table: objectName("app", "w"),
 				alias: "t",
 				using: [],
-				where,
+				where: [where],
 				returning
 			}
 		: {
@@ -103,7 +103,7 @@ const writtenOf = (s: Shape): CteBody => {
 						: [])
 				]),
 				from: [],
-				where,
+				where: [where],
 				returning,
 				region: { kind: "rows", of: "the owner's write" }
 			}
@@ -112,7 +112,7 @@ const writtenOf = (s: Shape): CteBody => {
 const statementOf = (s: Shape): SqlStatement => {
 	const read = s.path === "directly" ? "written" : "changed"
 	return {
-		...select(proved("oneRow", core([targetAs(lit.int(1, types.integer), "one")], [], undefined))),
+		...select(proved("oneRow", core([targetAs(lit.int(1, types.integer), "one")], [], []))),
 		with: {
 			kind: "ctes",
 			recursive: false,
@@ -126,7 +126,7 @@ const statementOf = (s: Shape): SqlStatement => {
 								select(
 									proved(
 										"keyed",
-										core([targetAs(col("w", "k"), "k")], [cteRefAs("written", "w")], undefined)
+										core([targetAs(col("w", "k"), "k")], [cteRefAs("written", "w")], [])
 									)
 								)
 							)
@@ -138,7 +138,7 @@ const statementOf = (s: Shape): SqlStatement => {
 					alias: "m",
 					set: assignments(ungenerated, "m", [{ column: "c_b", value: col("c", "k") }]),
 					from: [cteRefAs(read, "c")],
-					where: eq(col("m", "c_id"), col("c", "k")),
+					where: [eq(col("m", "c_id"), col("c", "k"))],
 					returning: [],
 					region: { kind: "rows", of: "the copy write" }
 				})

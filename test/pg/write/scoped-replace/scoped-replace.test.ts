@@ -58,8 +58,8 @@ export const aScopedReplaceReadsItsScopeAndItsInputHoweverManyRowsItsRelationHol
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])\n",
-				replacement: "\t\t\t: [asCompared(asRead(e))]\n",
+				original: "\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])\n",
+				replacement: "\t\t: [asCompared(asRead(e))]\n",
 				why: "A row equality read as no binding: the scope's deletion joins R to the rows it removes by `(R.s, R.a, R.c) = (…)`, and reads R whole for them, every scope's facts at every replace."
 			}
 		]

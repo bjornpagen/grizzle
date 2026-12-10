@@ -125,14 +125,14 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])\n",
-				replacement: "\t\t\t: [asCompared(asRead(e))]\n",
+				original: "\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])\n",
+				replacement: "\t\t: [asCompared(asRead(e))]\n",
 				why: "No conjunct is read column by column: a row equality, a NOT of a row inequality and an IS TRUE each bind nothing, T read whole beside them, as scoped-replace's deletion read R whole at its `(R.s, R.a, R.c) = (…)`."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])\n",
-				replacement: "\t\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asRead(e)])\n",
+				original: "\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])\n",
+				replacement: "\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asRead(e)])\n",
 				why: "A comparison reads its operands as written: a column's identity of arithmetic, `a + 0` or a float's canonical `a + 0::float8` (describe's steered case, `field_0 + '0'::double precision = c8`), is an expression no binding reads, and the keyed read is the missed-index error where an index of the column serves it."
 			},
 			{

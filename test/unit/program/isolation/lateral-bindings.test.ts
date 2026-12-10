@@ -19,7 +19,6 @@ import { Array as Arr, Effect } from "effect"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { FromItem } from "#compiler/sql/ast.ts"
 import {
-	and,
 	col,
 	core,
 	countStar,
@@ -43,7 +42,7 @@ const statementOf = (inner: boolean, aggregate: boolean) => {
 			core(
 				[targetAs(aggregate ? countStar() : col("r", "c_a"), "x")],
 				[table("app", "r", "r")],
-				and([eq(col("w", "c_a"), col("r", "c_a")), eq(col("r", "c_b"), param(1, types.integer))])
+				[eq(col("w", "c_a"), col("r", "c_a")), eq(col("r", "c_b"), param(1, types.integer))]
 			)
 		),
 		"l",
@@ -61,7 +60,7 @@ const statementOf = (inner: boolean, aggregate: boolean) => {
 					targetAs({ kind: "literal", value: { kind: "int", value: 1n }, type: types.integer }, "y")
 				],
 				from,
-				undefined
+				[]
 			)
 		)
 	)

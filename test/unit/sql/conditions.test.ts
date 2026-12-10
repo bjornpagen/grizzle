@@ -71,8 +71,7 @@ export const everyConditionOfAQueryIsRewrittenOnceBesideItsCoresFrom = property.
 		},
 		{
 			file: "packages/engine/src/sql/transform.ts",
-			original:
-				"\t\t\tconst where = core.where === undefined ? undefined : rewrite(core.where, core.from)\n",
+			original: "\t\t\tconst where = mapList(core.where, (e) => rewrite(e, core.from))\n",
 			replacement: "\t\t\tconst where = core.where\n",
 			why: "The WHERE left as it was."
 		},

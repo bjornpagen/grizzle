@@ -122,11 +122,11 @@ const coreOf = (shape: NarrowShape): SelectCore => {
 	const from = [table("s", "T0", t)]
 	switch (shape.core) {
 		case "plain":
-			return core(targets, from, undefined)
+			return core(targets, from, [])
 		case "distinct":
-			return distinctCore(targets, from, undefined)
+			return distinctCore(targets, from, [])
 		case "grouped":
-			return grouped(core(targets, from, undefined), [col(t, "x"), col(t, "y")])
+			return grouped(core(targets, from, []), [col(t, "x"), col(t, "y")])
 	}
 }
 
@@ -153,7 +153,7 @@ const readerTargets = (shape: NarrowShape): ReadonlyArray<Target> => {
 export const narrowStatementOf = (shape: NarrowShape): Select => {
 	const source: FromSource =
 		shape.holder === "cte" ? cteRefAs("q", "d") : derived(listedOf(shape), "d", false)
-	const reader = select(provedCore("certified", readerTargets(shape), [source], undefined))
+	const reader = select(provedCore("certified", readerTargets(shape), [source], []))
 	return shape.holder === "cte"
 		? {
 				...reader,

@@ -533,7 +533,7 @@ const armOf = (b: DrawnBorrow): BorrowArm => {
 		kind: "keyed",
 		lock: { kind: "unit", unit: b.kind },
 		exclusive: b.exclusive,
-		keys: { from: [], where: undefined, fields: nonEmptyList(lockKeys(b), "a unit's key") }
+		keys: { from: [], where: [], fields: nonEmptyList(lockKeys(b), "a unit's key") }
 	}
 }
 
@@ -572,7 +572,7 @@ const idsSql = (race: BorrowRace): string => {
 		)
 	)
 	return emitText(
-		provedSelect("oneRow", nonEmptyList(targets, "the race's borrows"), [], undefined),
+		provedSelect("oneRow", nonEmptyList(targets, "the race's borrows"), [], []),
 		supply.map(),
 		costChosen
 	).text

@@ -40,7 +40,6 @@ import type { Cte, Expr, FromSource, OperandSelect, Select } from "#compiler/sql
 import {
 	and,
 	col,
-	conjunction,
 	cteRefAs,
 	type DefinedCte,
 	definedRefAs,
@@ -140,10 +139,7 @@ export const existenceTest = (
 					node,
 					headingTargets(node.heading, left.map),
 					[left.item, right.item],
-					conjunction([
-						...conditionAt(cx, env, node, left.map, right.map, node.on, noPair),
-						...kept.conditions
-					])
+					[...conditionAt(cx, env, node, left.map, right.map, node.on, noPair), ...kept.conditions]
 				),
 				kept.among
 			)
@@ -153,7 +149,7 @@ export const existenceTest = (
 		if (at === undefined) {
 			const inside = cx.inSublink()
 			const right = inside.source(node.right, rightEnv)
-			return simpleSelect(one, [right.item], conjunction(condition(inside, right.map, noPair)))
+			return simpleSelect(one, [right.item], condition(inside, right.map, noPair))
 		}
 		/** Each pair the right side is read at, and its entry of the restriction (its right column at the left row's). */
 		const entries = at.pairs.map((p) => ({
@@ -178,18 +174,12 @@ export const existenceTest = (
 				one,
 				[
 					cx.wrap(
-						headingRead(
-							heading,
-							right.map,
-							right.item,
-							conjunction(condition(inside, right.map, held)),
-							[]
-						),
+						headingRead(heading, right.map, right.item, condition(inside, right.map, held), []),
 						heading,
 						{ kind: "node", node: node.id }
 					).item
 				],
-				undefined
+				[]
 			),
 			placed.ctes
 		)
@@ -224,7 +214,7 @@ const testedSet = (
 	kept: ReadonlyArray<Expr>
 ): ReturnType<LowerContext["setOf"]> => {
 	if (node.kind !== "MarkJoin") {
-		return cx.setOf(node, headingTargets(node.heading, left), from, conjunction([test, ...kept]))
+		return cx.setOf(node, headingTargets(node.heading, left), from, [test, ...kept])
 	}
 	const targets = node.heading.map((c) =>
 		target(c.name === node.mark ? test : columnIn(left, c.name))
@@ -233,7 +223,7 @@ const testedSet = (
 		node,
 		defined(isNonEmpty(targets) ? targets : undefined, "a mark join's heading holds its mark"),
 		from,
-		conjunction(kept)
+		kept
 	)
 }
 
@@ -345,11 +335,7 @@ const atLeftKeys = (
 		const own = read.map((name) =>
 			cx.equal(columnType(node.heading, name), columnIn(at, name), columnIn(l.map, name))
 		)
-		return simpleSelect(
-			one,
-			[r.item],
-			conjunction([...condition(cx.inSublink(), r.map, noPair), ...own])
-		)
+		return simpleSelect(one, [r.item], [...condition(cx.inSublink(), r.map, noPair), ...own])
 	}
 	return withLeading(
 		select(testedSet(cx, node, l.map, [l.item], existenceOf(cx, env, node, l.map, witness), [])),
@@ -386,7 +372,7 @@ const heldAt = (
 	return withLeading(
 		operandSelect(
 			withAmong(
-				keyedRead(headingTargets(heading, rows.map), [rows.item], conjunction(kept.conditions)),
+				keyedRead(headingTargets(heading, rows.map), [rows.item], kept.conditions),
 				kept.among
 			)
 		),
@@ -398,7 +384,7 @@ const heldAt = (
 const wholeRead = (cx: LowerContext, env: Env, node: RelNode): OperandSelect => {
 	const rows = cx.source(node, env)
 	return operandSelect(
-		keyedRead(headingTargets(cx.narrowing.heading(node), rows.map), [rows.item], undefined)
+		keyedRead(headingTargets(cx.narrowing.heading(node), rows.map), [rows.item], [])
 	)
 }
 
@@ -462,7 +448,7 @@ const perKey = (
 			distinctCore(
 				mapNonEmpty(named, (n) => targetAs(col(leftAlias, keys.key(n.name)), n.column)),
 				[cteRefAs(keys.cte, leftAlias)],
-				undefined
+				[]
 			)
 		),
 		keysAlias,
@@ -484,7 +470,7 @@ const perKey = (
 	)
 	const read = cx.wrapAs(
 		withLeading(
-			headingRead(heading, right.map, right.item, conjunction(kept.conditions), kept.among),
+			headingRead(heading, right.map, right.item, kept.conditions, kept.among),
 			placed.ctes
 		),
 		heading,
@@ -495,7 +481,7 @@ const perKey = (
 		keyedRead(
 			[...headingTargets(heading, read.map), ...named.map((n) => target(columnIn(at, n.name)))],
 			[tuples, read.item],
-			undefined
+			[]
 		)
 	)
 }

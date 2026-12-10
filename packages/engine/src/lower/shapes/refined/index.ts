@@ -275,7 +275,7 @@ const constantValidations = (
 				"keyed",
 				[targetAs(cast(col("r1", "c1"), g.domain), "value")],
 				[{ kind: "values", rows: mapNonEmpty(g.rows, (r) => [r]), alias: "r1", columns: ["c1"] }],
-				undefined
+				[]
 			)
 		)
 	})

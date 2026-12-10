@@ -264,8 +264,8 @@ export const aVariantRoundTrips = property.explore(space, {
 		{
 			file: "packages/engine/src/lower/conservative/call/index.ts",
 			original:
-				'\t\t\teq(\n\t\t\t\t{ kind: "attribute", record: value, attribute: variantTagAttribute },\n\t\t\t\tlit.int(arm.code, types.smallint)\n\t\t\t),\n',
-			replacement: "\t\t\tlit.bool(true),\n",
+				'\t\t\t[\n\t\t\t\teq(\n\t\t\t\t\t{ kind: "attribute", record: value, attribute: variantTagAttribute },\n\t\t\t\t\tlit.int(arm.code, types.smallint)\n\t\t\t\t)\n\t\t\t],\n',
+			replacement: "\t\t\t[lit.bool(true)],\n",
 			why: "An arm's source keeps every cell, not only its arm's: a cell of another arm delivers a row of absent fields, where the source holds none."
 		}
 	]

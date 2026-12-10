@@ -24,7 +24,6 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import {
-	and,
 	col,
 	core,
 	eq,
@@ -63,23 +62,23 @@ const joinedOf = (n: number) => {
 			core(
 				[one],
 				[table("app", "r", "r0")],
-				and([
+				[
 					eq(col("r0", "c_a"), param(1, types.integer)),
 					exists(
 						operandSelect(
 							core(
 								[one],
 								Arr.map(inner, (alias) => table("app", "s", alias)),
-								and([
+								[
 									eq(col("s1", "c_a"), col("r0", "c_a")),
 									...Array.from({ length: n - 2 }, (_, i) =>
 										eq(col(`s${String(i + 1)}`, "c_a"), col(`s${String(i + 2)}`, "c_a"))
 									)
-								])
+								]
 							)
 						)
 					)
-				])
+				]
 			)
 		)
 	)

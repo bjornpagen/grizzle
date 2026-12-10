@@ -72,7 +72,7 @@ const statementOf = (c: Case): Select => {
 							derived(
 								{
 									...operandSelect(
-										core([targetAs(col("r", "c_a"), "v")], [table("app", "r", "r")], keyed)
+										core([targetAs(col("r", "c_a"), "v")], [table("app", "r", "r")], [keyed])
 									),
 									fence: "barrier"
 								},
@@ -80,7 +80,7 @@ const statementOf = (c: Case): Select => {
 								false
 							)
 						],
-						undefined
+						[]
 					)
 				),
 				"e",
@@ -91,11 +91,11 @@ const statementOf = (c: Case): Select => {
 	const reading = core(
 		[targetAs(col("w", "c_b"), "v")],
 		[table("app", "w", "w")],
-		eq(col("w", "c_a"), outer)
+		[eq(col("w", "c_a"), outer)]
 	)
 	const reader: OperandSelect = c.cte
 		? {
-				...operandSelect(core([targetAs(col("kk", "v"), "v")], [cteRefAs("k", "kk")], undefined)),
+				...operandSelect(core([targetAs(col("kk", "v"), "v")], [cteRefAs("k", "kk")], [])),
 				with: {
 					kind: "ctes",
 					recursive: false,
@@ -109,7 +109,7 @@ const statementOf = (c: Case): Select => {
 			core(
 				[targetAs(lit.int(1, types.integer), "one")],
 				[driver, derived(reader, "l", true)],
-				c.distinct ? undefined : keyed
+				c.distinct ? [] : [keyed]
 			)
 		)
 	)
@@ -215,7 +215,7 @@ const HOPS: ReadonlyArray<Hop> = [
 		name: "l.x through a LATERAL",
 		from: (driver) => [
 			driver,
-			derived(operandSelect(core([targetAs(col("g", "v"), "x")], [], undefined)), "l", true)
+			derived(operandSelect(core([targetAs(col("g", "v"), "x")], [], [])), "l", true)
 		],
 		x: col("l", "x")
 	}
@@ -240,12 +240,12 @@ const carryingOf = (c: Carrying): Select =>
 				[
 					table("app", "w", "w"),
 					derived(
-						operandSelect(core([targetAs(c.hop.x, "x")], c.hop.from(c.driver.source), undefined)),
+						operandSelect(core([targetAs(c.hop.x, "x")], c.hop.from(c.driver.source), [])),
 						"d",
 						false
 					)
 				],
-				eq(col("w", "c_a"), col("d", "x"))
+				[eq(col("w", "c_a"), col("d", "x"))]
 			)
 		)
 	)

@@ -462,9 +462,12 @@ export const orderedLimit = (
 	limit: Expr
 ): RowCount => (isNonEmpty(orderBy) ? accessed({ kind: "ordered", use }, limit) : rowCount(limit))
 
-/** The conjunction of the predicates as a WHERE or HAVING clause: none (undefined) when there is no predicate. */
-export const conjunction = (predicates: ReadonlyArray<Expr>): Expr | undefined =>
-	isNonEmpty(predicates) ? and(predicates) : undefined
+/**
+ * A filter's conjuncts as one conjunct of a wider filter: their AND, which the printer parenthesizes beside the wider
+ * filter's other conjuncts by precedence, none for the empty list, which keeps every row.
+ */
+export const nestedConjuncts = (conjuncts: ReadonlyArray<Expr>): ReadonlyArray<Expr> =>
+	isNonEmpty(conjuncts) ? [and(conjuncts)] : []
 
 /** Two rows compared place by place, `(l1, l2) op (r1, r2)`, each of `pairs` the items at one place. */
 export const compareRows = (
@@ -830,7 +833,7 @@ export const derived = (query: OperandSelect, alias: string, lateral: Lateral): 
 
 /** The unit relation's one row under `alias`: `(SELECT) AS alias`, one row of no column, which VALUES cannot spell. */
 export const unitRow = (alias: string): FromSource =>
-	derived(select(provedCore("oneRow", [], [], undefined)), alias, false)
+	derived(select(provedCore("oneRow", [], [], [])), alias, false)
 
 /** `first JOIN source ON on`: a join chain of one step. */
 export const join = (first: FromSource, source: FromSource, on: Expr): FromItem => ({
@@ -851,12 +854,12 @@ export const arrays = (source: ArraysSource, alias: string): FromSource => ({
 
 /**
  * SELECT <targets> [FROM <from>] [WHERE <where>] whose rows may repeat: an operand (sql/ast.ts OperandCore), with no
- * DISTINCT, GROUP BY or HAVING; an empty FROM and an undefined WHERE are none.
+ * DISTINCT, GROUP BY or HAVING; an empty FROM is none, and `where` is the WHERE's conjuncts, the empty list none.
  */
 export const core = (
 	targets: ReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): OperandCore => ({
 	kind: "core",
 	distinct: false,
@@ -866,7 +869,7 @@ export const core = (
 	where,
 	among: [],
 	groupBy: [],
-	having: undefined
+	having: []
 })
 
 /**
@@ -877,7 +880,7 @@ export const provedCore = (
 	rows: RowsProof,
 	targets: ReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): Extract<SetCore, { readonly distinct: false }> => ({
 	kind: "core",
 	distinct: false,
@@ -887,7 +890,7 @@ export const provedCore = (
 	where,
 	among: [],
 	groupBy: [],
-	having: undefined
+	having: []
 })
 
 /** An operand core read as a set under its proof (sql/ast.ts RowsProof), every clause kept. */
@@ -1013,7 +1016,7 @@ export const amongCondition = (among: Among): Expr => {
 			core(
 				[target(lit.int(1, types.integer))],
 				among.from,
-				and(among.where === undefined ? matched : [among.where, ...matched])
+				isNonEmpty(among.where) ? [and(among.where), ...matched] : matched
 			)
 		)
 	)
@@ -1040,7 +1043,7 @@ export const mapTargets = <C extends SelectCore>(c: C, f: (t: Target, i: number)
 export const distinctCore = (
 	targets: NonEmptyReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): SetCore => ({
 	kind: "core",
 	distinct: true,
@@ -1049,7 +1052,7 @@ export const distinctCore = (
 	where,
 	among: [],
 	groupBy: [],
-	having: undefined
+	having: []
 })
 
 /** SELECT DISTINCT ON (<on>) <targets> [FROM <from>] [WHERE <where>]: at least one key and one target. */
@@ -1057,7 +1060,7 @@ export const distinctOnCore = (
 	on: NonEmptyReadonlyArray<Expr>,
 	targets: NonEmptyReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): SetCore => ({
 	kind: "core",
 	distinct: { on },
@@ -1066,7 +1069,7 @@ export const distinctOnCore = (
 	where,
 	among: [],
 	groupBy: [],
-	having: undefined
+	having: []
 })
 
 /**
@@ -1238,7 +1241,7 @@ const fromReadsSets = (from: ReadonlyArray<FromItem>): boolean =>
 export const keyedRead = (
 	targets: ReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): SelectCore =>
 	fromReadsSets(from) ? provedCore("keyed", targets, from, where) : core(targets, from, where)
 
@@ -1249,7 +1252,7 @@ export const keyedRead = (
 export const keyedSet = (
 	targets: ReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined,
+	where: ReadonlyArray<Expr>,
 	what: string
 ): SetCore => {
 	if (!fromReadsSets(from)) {
@@ -1289,9 +1292,9 @@ export const cteRead = (alias: string, defined: DefinedCte): OperandSelect => {
 	const from = [definedRefAs(defined, alias)]
 	switch (defined.rows) {
 		case "set":
-			return select(provedCore("keyed", targets, from, undefined))
+			return select(provedCore("keyed", targets, from, []))
 		case "operand":
-			return operandSelect(core(targets, from, undefined))
+			return operandSelect(core(targets, from, []))
 	}
 }
 
@@ -1358,7 +1361,7 @@ export const operandUnionAll = (arms: NonEmptyReadonlyArray<SetOperand>): Operan
 export const simpleSelect = (
 	targets: ReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): OperandSelect => operandSelect(core(targets, from, where))
 
 /** SELECT <targets> [FROM <from>] [WHERE <where>] as a full query, under the proof that no row repeats. */
@@ -1366,7 +1369,7 @@ export const provedSelect = (
 	rows: RowsProof,
 	targets: ReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): Select => select(provedCore(rows, targets, from, where))
 
 /**
@@ -1386,7 +1389,7 @@ export const calledAlone = (fn: ObjectName): Select =>
 			}
 		],
 		[],
-		undefined
+		[]
 	)
 
 /**

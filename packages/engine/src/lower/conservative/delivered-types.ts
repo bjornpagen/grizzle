@@ -247,6 +247,6 @@ export const deliveredOver = (
 	item: FromSource,
 	installed: ReadonlyMap<StoredColumnKey, TypeRef>
 ): ((e: Expr) => TypeRef | undefined) => {
-	const delivered = new Delivered(operandSelect(core(unitTargets, [item], undefined)), installed)
+	const delivered = new Delivered(operandSelect(core(unitTargets, [item], [])), installed)
 	return (e) => delivered.expr(e, new Set())
 }

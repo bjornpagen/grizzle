@@ -84,9 +84,8 @@ export const aJoinTheStatementsPartsReadJoinedToACarriedPartIsComputedOnceAtTheK
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keyed.ts",
-				original:
-					"\t\t\tfactSetCore(headingFacts(heading, atKey.map), [keyRows.item, atKey.item], undefined)\n",
-				replacement: "\t\t\tfactSetCore(headingFacts(heading, rows.map), [rows.item], undefined)\n",
+				original: "factSetCore(headingFacts(heading, atKey.map), [keyRows.item, atKey.item], [])",
+				replacement: "factSetCore(headingFacts(heading, rows.map), [rows.item], [])",
 				why: "The keyed share's part holds the join whole, every item's labels, no LATERAL per key of its key set: the join materialized whole, unrestricted."
 			}
 		]

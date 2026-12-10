@@ -186,7 +186,7 @@ const vectorLibraryLoad = (vectorSchema: TypeSchema): Select =>
 			)
 		],
 		[],
-		undefined
+		[]
 	)
 
 /**
@@ -412,7 +412,7 @@ const wholeView = (
 				"keyed",
 				columns.map((c) => target(c.value)),
 				[table(source.schema, source.name, alias)],
-				undefined
+				[]
 			)
 		},
 		reads: read === undefined ? [] : [read],

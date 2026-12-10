@@ -75,9 +75,9 @@ export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheLogAnd
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\t\t\t\t\t\tand([eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))])\n',
+					'\t\t\t\t\t\t\t\t\t[eq(col("r4", "ctid"), col("r3", "c3")), past(col("r3", "c3"))]\n',
 				replacement:
-					'\t\t\t\t\t\t\t\t\tand([eq(col("r4", judgeLogColumns.prev), col("r3", "c1")), past(col("r3", "c3"))])\n',
+					'\t\t\t\t\t\t\t\t\t[eq(col("r4", judgeLogColumns.prev), col("r3", "c1")), past(col("r3", "c3"))]\n',
 				why: "The claim follows each link the wrong way, from a row to the rows that link to it, so it claims the transaction's newest delta row alone and leaves the rest in the log past its judge and its COMMIT; the property fails."
 			},
 			{

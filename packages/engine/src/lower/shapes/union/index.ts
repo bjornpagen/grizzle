@@ -39,7 +39,6 @@ import {
 import {
 	asOperand,
 	asSetArm,
-	conjunction,
 	core,
 	operandSelect,
 	operandUnionAll,
@@ -57,7 +56,7 @@ import { withAmong } from "#compiler/sql/identity.ts"
  * rows are those of.
  */
 interface RestrictedArm extends ArmSource {
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	readonly among: ReadonlyArray<Among>
 }
 
@@ -81,7 +80,7 @@ const restrictedArm = (
 		source.map,
 		restriction.filter((e) => !held.includes(e))
 	)
-	return { node, source, where: conjunction(kept.conditions), among: kept.among }
+	return { node, source, where: kept.conditions, among: kept.among }
 }
 
 /**
@@ -284,8 +283,8 @@ export const armBoundedUnion = (
 	const bounded = (arm: (typeof arms)[number][number]): Select => ({
 		...select(
 			facts.keyedBy(arm.node, columns) === undefined
-				? factSetCore(targetFacts(union.heading, arm.targets), [arm.source.item], undefined)
-				: provedCore("certified", arm.targets, [arm.source.item], undefined)
+				? factSetCore(targetFacts(union.heading, arm.targets), [arm.source.item], [])
+				: provedCore("certified", arm.targets, [arm.source.item], [])
 		),
 		...orderedBy(
 			orderItemsOf(order, union.heading, arm.delivered, { leading: [], total, fixed: [] }),
@@ -313,8 +312,8 @@ export const groupRows = (
 		const source = cx.source(only, env)
 		return select(
 			facts.unique(only) === undefined
-				? factSetCore(headingFacts(g.heading, source.map), [source.item], undefined)
-				: provedCore("certified", headingTargets(g.heading, source.map), [source.item], undefined)
+				? factSetCore(headingFacts(g.heading, source.map), [source.item], [])
+				: provedCore("certified", headingTargets(g.heading, source.map), [source.item], [])
 		)
 	}
 	const form: ArmForm =

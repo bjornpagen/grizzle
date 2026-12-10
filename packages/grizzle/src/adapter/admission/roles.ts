@@ -68,10 +68,10 @@ const settingsOf = (role: C.CatalogExpr): CatalogQuery<StoredSetting> => ({
 				C.asText(settingTexts.col("setting"))
 			],
 			[C.crossJoin(settingRows.item, settingTexts.item)],
-			C.and([
+			[
 				C.eq(settingRows.col("setrole"), C.roleOid(role)),
 				C.inList(settingRows.col("setdatabase"), [noOid, C.currentDatabaseOid(C.levels())])
-			])
+			]
 		)
 	),
 	what: "a setting's scope and its name=value",
@@ -213,7 +213,7 @@ const judgedMembers = (): C.CatalogCte =>
 const judgedRelation: C.PinnedArm = (() => {
 	const m = C.namespaceMembers("pg_class", "m")
 	return C.pinned(
-		C.catalogCore([m.col("oid"), m.col("relkind")], [m.item], undefined),
+		C.catalogCore([m.col("oid"), m.col("relkind")], [m.item], []),
 		C.plan(["m_member", "m"], [["m", "pg_class_oid_index"]])
 	)
 })()
@@ -269,10 +269,10 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 			C.catalogCore(
 				[C.text("schema"), n.col("oid"), none, schema.col("t")],
 				[C.crossJoin(n.item, schema.item)],
-				C.and([
+				[
 					C.any(n.col("nspname"), names),
 					C.catalogCall("has_schema_privilege", [granteeOid(), n.col("oid"), schema.col("t")])
-				])
+				]
 			),
 			C.plan(["n"], [["n", "pg_namespace_nspname_index"]])
 		)
@@ -283,10 +283,10 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 			C.catalogCore(
 				[C.text("table"), c.col("oid"), none, table.col("t")],
 				[C.crossJoin(c.item, table.item)],
-				C.and([
+				[
 					C.inList(c.col("relkind"), privilegedRelations),
 					C.catalogCall("has_table_privilege", [granteeOid(), c.col("oid"), table.col("t")])
-				])
+				]
 			),
 			C.plan(["c"], [])
 		),
@@ -307,7 +307,7 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 						column.item
 					)
 				],
-				C.and([
+				[
 					C.inList(c.col("relkind"), privilegedRelations),
 					C.catalogCall("has_column_privilege", [
 						granteeOid(),
@@ -316,7 +316,7 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 						column.col("t")
 					]),
 					C.not(C.catalogCall("has_table_privilege", [granteeOid(), c.col("oid"), column.col("t")]))
-				])
+				]
 			),
 			C.plan(["c", "a", "p"], [["a", "pg_attribute_relid_attnum_index"]])
 		),
@@ -324,10 +324,10 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 			C.catalogCore(
 				[C.text("sequence"), c.col("oid"), none, sequence.col("t")],
 				[C.crossJoin(c.item, sequence.item)],
-				C.and([
+				[
 					C.eq(c.col("relkind"), C.letter("S")),
 					C.catalogCall("has_sequence_privilege", [granteeOid(), c.col("oid"), sequence.col("t")])
-				])
+				]
 			),
 			C.plan(["c"], [])
 		),
@@ -335,7 +335,7 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 			C.catalogCore(
 				[C.text("type"), t.col("oid"), none, type.col("t")],
 				[C.crossJoin(t.item, type.item)],
-				C.catalogCall("has_type_privilege", [granteeOid(), t.col("oid"), type.col("t")])
+				[C.catalogCall("has_type_privilege", [granteeOid(), t.col("oid"), type.col("t")])]
 			),
 			C.plan(["t_member", "t", "p"], [["t", "pg_type_oid_index"]])
 		),
@@ -343,7 +343,7 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 			C.catalogCore(
 				[C.text("function"), f.col("oid"), none, fn.col("t")],
 				[C.crossJoin(f.item, fn.item)],
-				C.catalogCall("has_function_privilege", [granteeOid(), f.col("oid"), fn.col("t")])
+				[C.catalogCall("has_function_privilege", [granteeOid(), f.col("oid"), fn.col("t")])]
 			),
 			C.plan(["f_member", "f", "p"], [["f", "pg_proc_oid_index"]])
 		),
@@ -351,11 +351,11 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 			C.catalogCore(
 				[C.text("database"), d.col("oid"), none, C.asText(x.col("privilege_type"))],
 				[C.crossJoin(d.item, x.item)],
-				C.and([
+				[
 					C.eq(d.col("datname"), C.catalogCall("current_database", [])),
 					C.eq(x.col("grantee"), granteeOid()),
 					C.any(C.asText(x.col("privilege_type")), typesArray("database"))
-				])
+				]
 			),
 			C.plan(["d"], [["d", "pg_database_datname_index"]])
 		)
@@ -374,7 +374,7 @@ const relationOid = (names: C.Levels, e: C.CatalogSource): C.CatalogExpr => {
 	const n = C.from("pg_namespace", "n")
 	const namespace = C.pinnedScalar(
 		names,
-		C.catalogCore([n.col("oid")], [n.item], C.eq(n.col("nspname"), e.col("schema"))),
+		C.catalogCore([n.col("oid")], [n.item], [C.eq(n.col("nspname"), e.col("schema"))]),
 		C.plan(["n"], [["n", "pg_namespace_nspname_index"]])
 	)
 	return C.pinnedScalar(
@@ -382,7 +382,7 @@ const relationOid = (names: C.Levels, e: C.CatalogSource): C.CatalogExpr => {
 		C.catalogCore(
 			[c.col("oid")],
 			[c.item],
-			C.and([C.eq(c.col("relname"), e.col("name")), C.eq(c.col("relnamespace"), namespace)])
+			[C.eq(c.col("relname"), e.col("name")), C.eq(c.col("relnamespace"), namespace)]
 		),
 		C.plan(["c"], [["c", "pg_class_relname_nsp_index"]])
 	)
@@ -457,7 +457,7 @@ const heldWhere = (names: C.Levels, h: C.CatalogSource, part: "schema" | "name")
 	const namespaceName = (oid: C.CatalogExpr): C.CatalogExpr =>
 		C.pinnedScalar(
 			names,
-			C.catalogCore([C.asText(n.col("nspname"))], [n.item], C.eq(n.col("oid"), oid)),
+			C.catalogCore([C.asText(n.col("nspname"))], [n.item], [C.eq(n.col("oid"), oid)]),
 			C.plan(["n"], [["n", "pg_namespace_oid_index"]])
 		)
 	const of = (
@@ -471,7 +471,7 @@ const heldWhere = (names: C.Levels, h: C.CatalogSource, part: "schema" | "name")
 			C.catalogCore(
 				[part === "schema" ? namespaceName(o.col(namespace)) : C.asText(o.col(name))],
 				[o.item],
-				C.eq(o.col("oid"), h.col("oid"))
+				[C.eq(o.col("oid"), h.col("oid"))]
 			),
 			C.plan(["o"], [["o", oidIndex[catalog]]])
 		)
@@ -535,7 +535,7 @@ const privilegesSelect = (): {
 			e.col("name")
 		],
 		[e.item],
-		undefined
+		[]
 	)
 	const missing = C.catalogCore(
 		[
@@ -561,7 +561,7 @@ const privilegesSelect = (): {
 			x.col("name")
 		],
 		[x.item],
-		C.notExists(C.anyRow([h.item], samePrivilege(h, x)))
+		[C.notExists(C.anyRow([h.item], samePrivilege(h, x)))]
 	)
 	const unexpected = C.catalogCore(
 		[
@@ -573,7 +573,7 @@ const privilegesSelect = (): {
 			heldWhere(names, h, "name")
 		],
 		[h.item],
-		C.notExists(C.anyRow([x.item], samePrivilege(x, h)))
+		[C.notExists(C.anyRow([x.item], samePrivilege(x, h)))]
 	)
 	const select = C.withCtes(
 		[
@@ -586,7 +586,7 @@ const privilegesSelect = (): {
 				C.query(
 					[u.col("f"), u.col("o"), u.col("c"), u.col("p"), u.col("s"), u.col("n")],
 					[u.item],
-					undefined
+					[]
 				)
 			),
 			C.cte(
@@ -661,11 +661,11 @@ export const publicDatabaseQuery: CatalogQuery<PrivilegeDifference> = (() => {
 			C.query(
 				[C.asText(x.col("privilege_type")), databaseName],
 				[C.crossJoin(d.item, x.item)],
-				C.and([
+				[
 					C.eq(d.col("datname"), C.catalogCall("current_database", [])),
 					C.eq(x.col("grantee"), noOid),
 					C.any(C.asText(x.col("privilege_type")), typesArray("database"))
-				])
+				]
 			)
 		),
 		what: "a privilege type and a database name",
@@ -759,7 +759,7 @@ export const membershipsQuery: CatalogQuery<HeldGrant> = {
 			...C.catalogCore(
 				grantTargets(granted),
 				[C.join(members.item, granted.item, C.eq(granted.col("oid"), members.col("roleid")))],
-				C.eq(members.col("member"), C.roleOid(C.param(1, "text")))
+				[C.eq(members.col("member"), C.roleOid(C.param(1, "text")))]
 			),
 			groupBy: [granted.col("rolname")]
 		})
@@ -773,7 +773,7 @@ const member = C.from("pg_roles", "u")
 /** The owner of the schema named by `name`, NULL when there is none. */
 const schemaOwnerOid = (name: C.CatalogExpr): C.CatalogExpr => {
 	const n = C.from("pg_namespace", "n")
-	return C.scalar(C.query([n.col("nspowner")], [n.item], C.eq(n.col("nspname"), name)))
+	return C.scalar(C.query([n.col("nspowner")], [n.item], [C.eq(n.col("nspname"), name)]))
 }
 
 /** A member of a role and its options over every grant (HeldGrant), and whether it is the migration identity, the
@@ -801,7 +801,7 @@ export const membersQuery: CatalogQuery<HeldMember> = {
 					)
 				],
 				[C.join(members.item, member.item, C.eq(member.col("oid"), members.col("member")))],
-				C.eq(members.col("roleid"), C.roleOid(C.param(1, "text")))
+				[C.eq(members.col("roleid"), C.roleOid(C.param(1, "text")))]
 			),
 			groupBy: [member.col("rolname")]
 		})
@@ -926,7 +926,7 @@ export const attributesQuery: CatalogQuery<RoleAttributes> = {
 				C.asText(roles.col("rolbypassrls"))
 			],
 			[roles.item],
-			C.eq(roles.col("rolname"), C.param(1, "text"))
+			[C.eq(roles.col("rolname"), C.param(1, "text"))]
 		)
 	),
 	what: "a role's attributes",
@@ -1017,7 +1017,7 @@ export const policiesQuery: CatalogQuery<ExpectedPolicy> = {
 			C.query(
 				[C.asText(classes.col("relname")), C.asText(policies.col("polname"))],
 				[C.join(classes.item, policies.item, C.eq(policies.col("polrelid"), classes.col("oid")))],
-				C.any(C.roleOid(C.param(1, "text")), policies.col("polroles"))
+				[C.any(C.roleOid(C.param(1, "text")), policies.col("polroles"))]
 			)
 		)
 	),
@@ -1120,7 +1120,7 @@ export const defaultPrivilegesQuery = (): CatalogQuery<StoredDefaultGrant> => {
 		sql: emitCatalog(
 			C.withCtes(
 				[
-					C.cte("o", ["oid"], C.query([r.col("oid")], [r.item], C.eq(r.col("rolname"), owner))),
+					C.cte("o", ["oid"], C.query([r.col("oid")], [r.item], [C.eq(r.col("rolname"), owner)])),
 					C.cte(
 						"acls",
 						["scope", "objects", "acl"],
@@ -1134,19 +1134,19 @@ export const defaultPrivilegesQuery = (): CatalogQuery<StoredDefaultGrant> => {
 											C.query(
 												[d.col("defaclacl")],
 												[d.item],
-												C.and([owned, global, C.eq(d.col("defaclobjtype"), t.col("k"))])
+												[owned, global, C.eq(d.col("defaclobjtype"), t.col("k"))]
 											)
 										),
 										C.catalogCall("acldefault", [t.col("k"), o.col("oid")])
 									])
 								],
 								[C.crossJoin(o.item, t.item)],
-								undefined
+								[]
 							),
 							C.catalogCore(
 								[C.text(""), d.col("defaclobjtype"), d.col("defaclacl")],
 								[C.join(d.item, o.item, owned)],
-								C.and([global, C.notInList(d.col("defaclobjtype"), C.letters(["f", "T"]))])
+								[global, C.notInList(d.col("defaclobjtype"), C.letters(["f", "T"]))]
 							),
 							C.catalogCore(
 								[C.asText(n.col("nspname")), d.col("defaclobjtype"), d.col("defaclacl")],
@@ -1157,7 +1157,7 @@ export const defaultPrivilegesQuery = (): CatalogQuery<StoredDefaultGrant> => {
 										C.eq(n.col("oid"), d.col("defaclnamespace"))
 									)
 								],
-								C.any(C.asText(n.col("nspname")), schemas)
+								[C.any(C.asText(n.col("nspname")), schemas)]
 							)
 						])
 					)
@@ -1173,7 +1173,7 @@ export const defaultPrivilegesQuery = (): CatalogQuery<StoredDefaultGrant> => {
 						C.asText(x.col("privilege_type"))
 					],
 					[C.crossJoin(C.crossJoin(a.item, x.item), o.item)],
-					C.ne(x.col("grantee"), o.col("oid"))
+					[C.ne(x.col("grantee"), o.col("oid"))]
 				)
 			)
 		),

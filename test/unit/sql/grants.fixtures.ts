@@ -123,7 +123,7 @@ export const statementOf = (shape: Shape): SqlStatement => {
 				"keyed",
 				[target(col("r", shape.column))],
 				[readOf(shape.kind === "read" ? table : view)],
-				undefined
+				[]
 			)
 			return read
 		}
@@ -137,7 +137,7 @@ export const statementOf = (shape: Shape): SqlStatement => {
 					{ column: shape.column, value: lit.int(1, types.integer) }
 				]),
 				from: [],
-				where: undefined,
+				where: [],
 				returning: [],
 				region: { kind: "rows", of: "the drawn update's rows" }
 			}
@@ -150,7 +150,7 @@ export const statementOf = (shape: Shape): SqlStatement => {
 				table,
 				alias: "r",
 				using: [],
-				where: undefined,
+				where: [],
 				returning: []
 			}
 			return deletion

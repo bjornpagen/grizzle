@@ -102,7 +102,7 @@ export const keySetCore = (
 	proof: KeySetProof,
 	targets: NonEmptyReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): SetCore =>
 	proof.kind === "proved"
 		? provedCore("certified", targets, from, where)

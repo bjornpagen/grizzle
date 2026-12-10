@@ -41,5 +41,5 @@ export const inputSetLowerer =
 		if (facts.realization(node) === "distinct" && facts.unique(node) === undefined) {
 			return factSetSelect(node.heading, map, [item])
 		}
-		return select(provedCore("input", headingTargets(node.heading, map), [item], undefined))
+		return select(provedCore("input", headingTargets(node.heading, map), [item], []))
 	}

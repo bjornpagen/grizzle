@@ -66,7 +66,7 @@ const selectOf = (entries: number) =>
 		"oneRow",
 		upTo(entries, (i) => target(lit.int(i, types.integer))),
 		[],
-		undefined
+		[]
 	)
 
 /** SELECT 1 WHERE $1 = 0 OR ... OR $n = 0: a statement of `params` placeholders. */
@@ -75,12 +75,14 @@ const placeholders = (params: number) =>
 		"oneRow",
 		[target(lit.int(1, types.integer))],
 		[],
-		or(
-			nonEmptyList(
-				upTo(params, (i): Expr => eq(param(i + 1, types.integer), lit.int(0, types.integer))),
-				"the parameters"
+		[
+			or(
+				nonEmptyList(
+					upTo(params, (i): Expr => eq(param(i + 1, types.integer), lit.int(0, types.integer))),
+					"the parameters"
+				)
 			)
-		)
+		]
 	)
 
 /** The limits a compile meets: a table's columns, a select list's entries and a statement's placeholders. */

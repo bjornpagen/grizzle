@@ -115,7 +115,7 @@ export const unmatchedQueryOf = (
 					simpleSelect(
 						[target(lit.int(1, types.integer))],
 						[table(targetTable.schema, targetTable.name, matched)],
-						and(appendNonEmpty(key.pairs.slice(1).map(meets), meets(key.pairs[0])))
+						appendNonEmpty(key.pairs.slice(1).map(meets), meets(key.pairs[0]))
 					)
 				)
 			: not(
@@ -127,12 +127,14 @@ export const unmatchedQueryOf = (
 								query: simpleSelect(
 									[target(call("range_agg", [theirs(key.range.target)]))],
 									[table(targetTable.schema, targetTable.name, matched)],
-									and(
-										appendNonEmpty(
-											key.pairs.map(meets),
-											binary("&&", theirs(key.range.target), own(key.range.source))
+									[
+										and(
+											appendNonEmpty(
+												key.pairs.map(meets),
+												binary("&&", theirs(key.range.target), own(key.range.source))
+											)
 										)
-									)
+									]
 								)
 							},
 							own(key.range.source)
@@ -153,14 +155,14 @@ export const unmatchedQueryOf = (
 				"keyed",
 				[target(detail)],
 				[table(source.schema, source.name, row)],
-				and([
+				[
 					binary(
 						"=",
 						call("num_nonnulls", [...referencing]),
 						lit.int(referencing.length, types.integer)
 					),
 					unmatched
-				])
+				]
 			)
 		),
 		orderBy: primary.map((f) => asc(f.expr)),

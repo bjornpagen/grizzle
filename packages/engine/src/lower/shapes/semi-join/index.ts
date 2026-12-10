@@ -22,7 +22,7 @@ import type { AtLeft } from "#compiler/lower/conservative/semi-join/exists.ts"
 import { headingRead } from "#compiler/lower/conservative/step/index.ts"
 import { pushedInto } from "#compiler/lower/shapes/share/keyed.ts"
 import type { Select } from "#compiler/sql/ast.ts"
-import { col, conjunction, derived, select, targetAs } from "#compiler/sql/build.ts"
+import { col, derived, select, targetAs } from "#compiler/sql/build.ts"
 import type { NameOrigin } from "#compiler/sql/naming.ts"
 
 /**
@@ -58,7 +58,7 @@ export const drivenSemiJoin = (
 				keys(on.map((p) => p.right)),
 				mapNonEmpty(pairs, (p) => targetAs(columnIn(right.map, p.right), p.column)),
 				[right.item],
-				undefined
+				[]
 			)
 		),
 		keysAlias,
@@ -71,9 +71,7 @@ export const drivenSemiJoin = (
 		pairs.map((p) => ({ column: p.left, value: equalTo(col(keysAlias, p.column)) })),
 		origin
 	)
-	return select(
-		cx.setOf(node, headingTargets(node.heading, read.map), [keySet, read.item], undefined)
-	)
+	return select(cx.setOf(node, headingTargets(node.heading, read.map), [keySet, read.item], []))
 }
 
 /**
@@ -101,7 +99,7 @@ export const readPerDrivingRow = (
 	)
 	return cx.wrapAs(
 		withLeading(
-			headingRead(heading, source.map, source.item, conjunction(kept.conditions), kept.among),
+			headingRead(heading, source.map, source.item, kept.conditions, kept.among),
 			placed.ctes
 		),
 		heading,

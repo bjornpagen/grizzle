@@ -1,4 +1,5 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { guarantees } from "#compiler/check/refinement/index.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { regroupedFacts } from "#compiler/ir/compare.ts"
@@ -37,7 +38,7 @@ import {
 	type Target,
 	type WithClause
 } from "#compiler/sql/ast.ts"
-import { cast, mapTargets, sameTypeRef, setBodyOf, withArms } from "#compiler/sql/build.ts"
+import { and, cast, mapTargets, sameTypeRef, setBodyOf, withArms } from "#compiler/sql/build.ts"
 
 /**
  * What the trace finds of one definition of a delivered value: proved inside its refinement; unproved; or a declared
@@ -224,7 +225,7 @@ export class Tracer {
 	): ReadonlyArray<Verdict> {
 		switch (body.kind) {
 			case "core": {
-				if (body.where !== undefined && isFalse(body.where)) {
+				if (isNonEmpty(body.where) && isFalse(and(body.where))) {
 					return []
 				}
 				const t = body.targets[position]

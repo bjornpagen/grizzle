@@ -87,7 +87,7 @@ const admittedTargets = (
 		const rows = arrays(arraysSource(slots), supply.relation(internal("admitted rows")))
 		return admitted({
 			kind: "subquery",
-			query: operandSelect(core([{ expr: countStar(), alias: undefined }], [rows], undefined))
+			query: operandSelect(core([{ expr: countStar(), alias: undefined }], [rows], []))
 		})
 	})
 }
@@ -108,7 +108,7 @@ export const admissionCte = (
 		name: supply.relation(internal("admission")),
 		materialized: "planner",
 		query: namedQuery(
-			operandSelect(core(targets, [], undefined)),
+			operandSelect(core(targets, [], [])),
 			targets.map(() => supply.column(internal("admitted parameter")))
 		)
 	}

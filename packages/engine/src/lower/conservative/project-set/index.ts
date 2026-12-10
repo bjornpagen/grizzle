@@ -53,7 +53,7 @@ const lowerProjectSet: NodeLowerer<"ProjectSet"> = (node, cx, env) => {
 		: unitTargets
 	return keepsEveryColumn(cx, node)
 		? wholeSelect(cx, node, [input.item], targets, [])
-		: select(cx.setOf(node, targets, [input.item], undefined))
+		: select(cx.setOf(node, targets, [input.item], []))
 }
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */

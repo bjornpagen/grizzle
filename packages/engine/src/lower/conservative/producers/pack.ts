@@ -65,7 +65,7 @@ export const packQuery = (
 	const members = simpleSelect(
 		concatNonEmpty(carriedTargets(node, input.map), grouping),
 		[input.item],
-		undefined
+		[]
 	)
 	/** The member columns: one per carried column, the range, and the unit marker of an ungrouped pack. */
 	const memberCarriedColumns = node.carried.map(() => cx.supply.column(origin))
@@ -81,7 +81,7 @@ export const packQuery = (
 				target(call("range_agg", [col(memberAlias, memberRangeColumn)]))
 			],
 			[derived(namedQuery(members, memberColumns), memberAlias, false)],
-			undefined
+			[]
 		),
 		rows: ungrouped ? "oneRow" : "grouped",
 		groupBy: ungrouped ? memberPresentColumns.map((c) => col(memberAlias, c)) : carried
@@ -109,6 +109,6 @@ export const packQuery = (
 			target(col(componentAlias, component))
 		),
 		[derived(namedQuery(grouped, groupColumns), groupAlias, false), components],
-		undefined
+		[]
 	)
 }

@@ -56,7 +56,7 @@ const inserting = (column: boolean): Insert => ({
 						)
 					],
 					[table("app", "r", "r")],
-					eq(col("r", "c_a"), param(1, types.integer))
+					[eq(col("r", "c_a"), param(1, types.integer))]
 				)
 			)
 		)

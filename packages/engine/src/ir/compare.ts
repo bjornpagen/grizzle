@@ -218,7 +218,7 @@ const zeroSigns = (columns: ReadonlyArray<FactColumn>): ReadonlyArray<Expr> =>
 export const factSet = (
 	columns: NonEmptyReadonlyArray<FactColumn>,
 	from: ReadonlyArray<FromItem>,
-	where: Expr | undefined
+	where: ReadonlyArray<Expr>
 ): SetCore => {
 	const targets = mapNonEmpty(columns, (c) => c.target)
 	const signs = zeroSigns(columns.filter((c) => !noNegativeZeroOver(c.target.expr, from)))

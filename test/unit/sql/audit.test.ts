@@ -478,8 +478,7 @@ export const aStatementBrokenAtOneSiteIsAdmittedWhenTheRewriteIsFaithfulAndPrint
 			kills: [
 				{
 					file: "test/unit/sql/audit/operators.ts",
-					original:
-						"\t\tArr.some(printed.body.where.query.orderBy, (item) => !isConstant(item.expr))\n",
+					original: "\t\tArr.some(where.query.orderBy, (item) => !isConstant(item.expr))\n",
 					replacement: "\t\tArr.some(q.orderBy, (item) => !isConstant(item.expr))\n",
 					why: "The ORDER BY removal's guard reads a query's items as written, before the print pulls its sub-queries up: a column of a derived table whose target is a constant is a term to it, the print leaves the constant out, and the kept case fails."
 				},

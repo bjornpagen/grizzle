@@ -318,15 +318,16 @@ export type CatalogFrom =
 	| { readonly kind: "crossJoin"; readonly left: CatalogFrom; readonly right: CatalogFrom }
 
 /**
- * One arm of a catalog read: an empty FROM, GROUP BY or ORDER BY is none, and an undefined WHERE, HAVING or LIMIT is
- * none. Its own ORDER BY, ascending, and LIMIT parenthesize it inside a UNION.
+ * One arm of a catalog read: an empty FROM, GROUP BY or ORDER BY is none, and an undefined LIMIT is none. Its WHERE and
+ * HAVING are each the list of their conjuncts, the empty list none (every row). Its own ORDER BY, ascending, and LIMIT
+ * parenthesize it inside a UNION.
  */
 export interface CatalogCore {
 	readonly targets: NonEmptyReadonlyArray<CatalogExpr>
 	readonly from: ReadonlyArray<CatalogFrom>
-	readonly where: CatalogExpr | undefined
+	readonly where: ReadonlyArray<CatalogExpr>
 	readonly groupBy: ReadonlyArray<CatalogExpr>
-	readonly having: CatalogExpr | undefined
+	readonly having: ReadonlyArray<CatalogExpr>
 	readonly orderBy: ReadonlyArray<CatalogExpr>
 	readonly limit: number | undefined
 }
@@ -547,15 +548,15 @@ const rdsIamMembership = (role: string): DoStatement => {
 								eq(r.col("oid"), m.col("member"))
 							)
 						],
-						and([
+						[
 							eq(g.col("rolname"), literal("rds_iam", "name")),
 							eq(r.col("rolname"), literal(role, "name"))
-						])
+						]
 					)
 				)
 			],
 			[],
-			undefined
+			[]
 		),
 		into: [memberVariable]
 	}
@@ -597,7 +598,7 @@ const verifierRead = (role: string): DoStatement => {
 		query: catalogCore(
 			[carrier.col(signInColumns[1])],
 			[carrier.item],
-			eq(carrier.col(signInColumns[0]), text(role))
+			[eq(carrier.col(signInColumns[0]), text(role))]
 		),
 		into: [verifierVariable]
 	}
@@ -747,7 +748,7 @@ export const namespacesNamed = (names: CatalogExpr): CatalogExpr => {
 		query(
 			[cast(catalogCall("to_regnamespace", [catalogCall("quote_ident", [u.col("name")])]), "oid")],
 			[u.item],
-			undefined
+			[]
 		)
 	)
 }
@@ -780,10 +781,7 @@ export const namespaceMemberCte = (namespaces: CatalogExpr): CatalogCte => {
 		query(
 			[d.col("classid"), d.col("objid")],
 			[d.item],
-			and([
-				eq(d.col("refclassid"), catalogRegclass("pg_namespace")),
-				any(d.col("refobjid"), namespaces)
-			])
+			[eq(d.col("refclassid"), catalogRegclass("pg_namespace")), any(d.col("refobjid"), namespaces)]
 		)
 	)
 }
@@ -1052,19 +1050,19 @@ export const catalogRegclass = (relation: CatalogRelation): CatalogExpr =>
 	regclass({ schema: "pg_catalog", name: relation })
 
 /**
- * SELECT <targets> [FROM <from>] [WHERE <where>]: no GROUP BY, HAVING, ORDER BY or LIMIT. A caller that needs one
- * spreads the core and states it.
+ * SELECT <targets> [FROM <from>] [WHERE <where>]: no GROUP BY, HAVING, ORDER BY or LIMIT, `where` the WHERE's
+ * conjuncts. A caller that needs one spreads the core and states it.
  */
 export const catalogCore = (
 	targets: NonEmptyReadonlyArray<CatalogExpr>,
 	items: ReadonlyArray<CatalogFrom>,
-	where: CatalogExpr | undefined
+	where: ReadonlyArray<CatalogExpr>
 ): CatalogCore => ({
 	targets,
 	from: items,
 	where,
 	groupBy: [],
-	having: undefined,
+	having: [],
 	orderBy: [],
 	limit: undefined
 })
@@ -1079,11 +1077,11 @@ export const union = (arms: NonEmptyReadonlyArray<CatalogCore>): CatalogSelect =
 /** A read of one arm, with no CTE. */
 export const select = (arm: CatalogCore): CatalogSelect => union([arm])
 
-/** SELECT <targets> [FROM <from>] [WHERE <where>] as a read. */
+/** SELECT <targets> [FROM <from>] [WHERE <where>] as a read, `where` the WHERE's conjuncts. */
 export const query = (
 	targets: NonEmptyReadonlyArray<CatalogExpr>,
 	items: ReadonlyArray<CatalogFrom>,
-	where: CatalogExpr | undefined
+	where: ReadonlyArray<CatalogExpr>
 ): CatalogSelect => select(catalogCore(targets, items, where))
 
 /** A CTE of its name, its columns and its query. */
@@ -1104,7 +1102,7 @@ export const withCtes = (
 
 /** SELECT 1 FROM <from> WHERE <where>: the read an EXISTS tests. */
 export const anyRow = (items: ReadonlyArray<CatalogFrom>, where: CatalogExpr): CatalogSelect =>
-	query([literal(1n, "integer")], items, where)
+	query([literal(1n, "integer")], items, [where])
 
 /** The current database's oid, at a level `names` mints. */
 export const currentDatabaseOid = (names: Levels): CatalogExpr => {
@@ -1114,7 +1112,7 @@ export const currentDatabaseOid = (names: Levels): CatalogExpr => {
 		catalogCore(
 			[b.col("oid")],
 			[b.item],
-			eq(b.col("datname"), catalogCall("current_database", []))
+			[eq(b.col("datname"), catalogCall("current_database", []))]
 		),
 		plan(["b"], [["b", "pg_database_datname_index"]])
 	)
@@ -1123,7 +1121,7 @@ export const currentDatabaseOid = (names: Levels): CatalogExpr => {
 /** The oid of the role named by `name`, NULL when there is none. */
 export const roleOid = (name: CatalogExpr): CatalogExpr => {
 	const r = from("pg_roles", "r")
-	return scalar(query([r.col("oid")], [r.item], eq(r.col("rolname"), name)))
+	return scalar(query([r.col("oid")], [r.item], [eq(r.col("rolname"), name)]))
 }
 
 /** The statement that sets the closed search path for the rest of the transaction. */
@@ -1208,10 +1206,10 @@ export const holdsReplicationRight = (role: CatalogSource): CatalogExpr => {
 			query(
 				[bool(true)],
 				[join(m.item, g.item, eq(g.col("oid"), m.col("roleid")))],
-				and([
+				[
 					eq(m.col("member"), role.col("oid")),
 					eq(g.col("rolname"), literal("rds_replication", "name"))
-				])
+				]
 			)
 		)
 	])
@@ -1271,12 +1269,12 @@ export const replicationRightBlock = (role: string, given: ReplicationGiven): Do
 							query(
 								[bool(true)],
 								[r.item],
-								and([eq(r.col("rolname"), literal(role, "name")), holdsReplicationRight(r)])
+								[eq(r.col("rolname"), literal(role, "name")), holdsReplicationRight(r)]
 							)
 						)
 					],
 					[],
-					undefined
+					[]
 				),
 				into: [heldVariable]
 			},
@@ -1396,10 +1394,10 @@ export const databaseAccessCopied = (template: string, copy: string): DoBlock =>
 						)
 					],
 					[crossJoin(d.item, x.item)],
-					and([
+					[
 						eq(d.col("datname"), literal(template, "name")),
 						not(eq(x.col("grantee"), d.col("datdba")))
-					])
+					]
 				),
 				into: ["granting"]
 			},
@@ -1481,7 +1479,7 @@ export const guardBracketBlock = (bracket: GuardBracket): DoBlock => {
 									c.col("relnamespace")
 								)
 							],
-							and([any(g.col("tgname"), names), scope])
+							[any(g.col("tgname"), names), scope]
 						),
 						into: ["recorded", "dropping"]
 					},
@@ -1554,7 +1552,7 @@ export const guardBracketBlock = (bracket: GuardBracket): DoBlock => {
 									p.col("pronamespace")
 								)
 							],
-							undefined
+							[]
 						),
 						into: ["restoring"]
 					},
@@ -1685,11 +1683,11 @@ export const captureSwapBlock = (swap: SwapCaptures): DoBlock => {
 							p.col("pronamespace")
 						)
 					],
-					and([
+					[
 						any(g.col("tgname"), names),
 						eq(g.col("tgnargs"), literal(1n, "integer")),
 						inScope(swap.scope, g.col("tgrelid"), n.col("nspname"))
-					])
+					]
 				),
 				into: ["swapping"]
 			},
@@ -1724,7 +1722,7 @@ export const databaseLock: Select = provedSelect(
 		)
 	],
 	[],
-	undefined
+	[]
 )
 
 /** A catalog index a pinned read probes (ArmPlan). */
@@ -1900,9 +1898,9 @@ const fromSublinks = (item: CatalogFrom): ReadonlyArray<PinnedScalar> => {
 const coreSublinks = (core: CatalogCore): ReadonlyArray<PinnedScalar> => [
 	...core.targets.flatMap(sublinksOf),
 	...core.from.flatMap(fromSublinks),
-	...(core.where === undefined ? [] : sublinksOf(core.where)),
+	...core.where.flatMap(sublinksOf),
 	...core.groupBy.flatMap(sublinksOf),
-	...(core.having === undefined ? [] : sublinksOf(core.having)),
+	...core.having.flatMap(sublinksOf),
 	...core.orderBy.flatMap(sublinksOf)
 ]
 

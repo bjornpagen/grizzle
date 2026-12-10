@@ -90,9 +90,7 @@ const clusterRoles = C.from("pg_roles", "r")
 
 /** Every role of the cluster, by name. */
 const roleNames: CatalogQuery<string> = {
-	sql: emitCatalog(
-		C.query([C.asText(clusterRoles.col("rolname"))], [clusterRoles.item], undefined)
-	),
+	sql: emitCatalog(C.query([C.asText(clusterRoles.col("rolname"))], [clusterRoles.item], [])),
 	what: "a role name",
 	row: ([name]) => name
 }
@@ -105,7 +103,7 @@ const schemasNamed: CatalogQuery<string> = {
 		C.query(
 			[C.asText(namespaces.col("nspname"))],
 			[namespaces.item],
-			C.any(C.asText(namespaces.col("nspname")), C.arrayParam(1, "text"))
+			[C.any(C.asText(namespaces.col("nspname")), C.arrayParam(1, "text"))]
 		)
 	),
 	what: "a schema name",
@@ -133,7 +131,7 @@ const publicationsOf: CatalogQuery<string> = (() => {
 						c.col("relnamespace")
 					)
 				],
-				C.any(C.asText(n.col("nspname")), C.arrayParam(1, "text"))
+				[C.any(C.asText(n.col("nspname")), C.arrayParam(1, "text"))]
 			)
 		),
 		what: "a publication name",
@@ -182,10 +180,10 @@ const droppedSlots = (slots: ReadonlyArray<string>): BatchStatement => {
 			C.query(
 				[C.catalogCall("pg_drop_replication_slot", [s.col("slot_name")])],
 				[s.item],
-				C.and([
+				[
 					C.eq(s.col("database"), C.catalogCall("current_database", [])),
 					C.any(C.asText(s.col("slot_name")), C.arrayParam(1, "text"))
-				])
+				]
 			)
 		),
 		[textArrayParam(slots)]

@@ -98,7 +98,7 @@ const scan: Gen<SelectCore> = (s) =>
 	core(
 		[target(col("r1", "id"))],
 		[table("audit", "order", "r1")],
-		eq(col("r1", "select"), s.draw(textLiteral))
+		[eq(col("r1", "select"), s.draw(textLiteral))]
 	)
 
 /** The options a RAISE may take, in the order it states them. */
@@ -174,7 +174,7 @@ const statementAt = (depth: number): Gen<PlStatement> =>
 							"keyed",
 							[target(col("r1", "id"))],
 							[table("audit", "order", "r1")],
-							undefined
+							[]
 						),
 						body: s.draw(statements(depth - 1))
 					})
@@ -575,12 +575,12 @@ export const clauseQuery = (
 	switch (c.clause) {
 		case "GROUP BY":
 			return {
-				select: select(grouped(core(targets, from, undefined), items)),
+				select: select(grouped(core(targets, from, []), items)),
 				printed: { "ORDER BY": 0, "GROUP BY": items.length, "DISTINCT ON": 0 }
 			}
 		case "DISTINCT ON":
 			return {
-				select: select(distinctOnCore(items, targets, from, undefined)),
+				select: select(distinctOnCore(items, targets, from, [])),
 				printed: { "ORDER BY": 0, "GROUP BY": 0, "DISTINCT ON": items.length }
 			}
 		case "ORDER BY": {
@@ -590,20 +590,20 @@ export const clauseQuery = (
 				case "core":
 					return {
 						select: {
-							...select(provedCore("certified", targets, from, undefined)),
+							...select(provedCore("certified", targets, from, [])),
 							orderBy: ordered
 						},
 						printed: { "ORDER BY": columns, "GROUP BY": 0, "DISTINCT ON": 0 }
 					}
 				case "distinct":
 					return {
-						select: { ...select(distinctCore(targets, from, undefined)), orderBy: ordered },
+						select: { ...select(distinctCore(targets, from, [])), orderBy: ordered },
 						printed: { "ORDER BY": columns, "GROUP BY": 0, "DISTINCT ON": 0 }
 					}
 				case "distinct on":
 					return {
 						select: {
-							...select(distinctOnCore([other], targets, from, undefined)),
+							...select(distinctOnCore([other], targets, from, [])),
 							orderBy: [asc(other), ...ordered]
 						},
 						printed: { "ORDER BY": 1 + columns, "GROUP BY": 0, "DISTINCT ON": 1 }
@@ -611,7 +611,7 @@ export const clauseQuery = (
 				case "distinct on naming it":
 					return {
 						select: {
-							...select(distinctOnCore(items, targets, from, undefined)),
+							...select(distinctOnCore(items, targets, from, [])),
 							orderBy: ordered
 						},
 						printed: { "ORDER BY": items.length, "GROUP BY": 0, "DISTINCT ON": items.length }
@@ -621,8 +621,8 @@ export const clauseQuery = (
 						select: {
 							...select(
 								setOperation("UNION", [
-									provedCore("certified", targets, from, undefined),
-									provedCore("certified", targets, from, undefined)
+									provedCore("certified", targets, from, []),
+									provedCore("certified", targets, from, [])
 								])
 							),
 							orderBy: Arr.map(itemsOver(output), asc)

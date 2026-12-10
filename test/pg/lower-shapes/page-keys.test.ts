@@ -261,8 +261,8 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 		},
 		{
 			file: "packages/engine/src/lower/shapes/page/compile.ts",
-			original: "\t\t...ends\n\t])\n",
-			replacement: "\t])\n",
+			original: "\t\t...ends\n\t]\n",
+			replacement: "\t]\n",
 			why: "A part's take reads past its interval: the queue's steps available later than now are taken first from its last row, which D at their keys drops after the limit, and the window holds fewer rows than the baseline's."
 		},
 		{

@@ -301,7 +301,7 @@ const plannerSelect = (p: Perturbation): EmittedText => {
 				)
 			}),
 			[],
-			undefined
+			[]
 		),
 		emptyNameMap,
 		costChosen

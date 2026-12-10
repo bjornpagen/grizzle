@@ -463,7 +463,7 @@ const storedRead = (
 	const [inner, ...more] = body.from
 	const read =
 		scanOf(body) ??
-		(inner !== undefined && more.length === 0 && inner.kind !== "joins" && body.where === undefined
+		(inner !== undefined && more.length === 0 && inner.kind !== "joins" && body.where.length === 0
 			? storedRead(inner)
 			: undefined)
 	if (read === undefined) {
@@ -490,7 +490,7 @@ const scanOf = (
 		scan.kind === "table" &&
 		typeof scan.table !== "string" &&
 		unitTables.has(scan.table.name) &&
-		core.where === undefined &&
+		core.where.length === 0 &&
 		Arr.every(core.targets, (t) => t.expr.kind === "column" && t.expr.table === scan.alias)
 		? { table: scan.table.name, alias: scan.alias, child: "child" }
 		: undefined
@@ -503,7 +503,7 @@ const renames = (core: SelectCore): boolean => {
 		inner !== undefined &&
 		more.length === 0 &&
 		inner.kind === "derived" &&
-		core.where === undefined &&
+		core.where.length === 0 &&
 		storedRead(inner) !== undefined &&
 		Arr.every(core.targets, (t) => t.expr.kind === "column" && t.expr.table === inner.alias)
 	)
@@ -572,7 +572,7 @@ const bodyCores = (body: OperandBody): ReadonlyArray<SelectCore> | undefined => 
  */
 const keepsRows = (core: SelectCore): boolean =>
 	core.groupBy.length === 0 &&
-	core.having === undefined &&
+	core.having.length === 0 &&
 	typeof core.distinct === "boolean" &&
 	Arr.every(core.targets, (t) => {
 		const u = uncast(t.expr)
@@ -581,7 +581,7 @@ const keepsRows = (core: SelectCore): boolean =>
 
 /** The conditions a core states of the sources it joins inner or crosswise: its WHERE's and each inner join's ON's. */
 const innerConditionsOf = (core: SelectCore): ReadonlyArray<Expr> => [
-	...conjunctsOf(core.where),
+	...Arr.flatMap(core.where, conjunctsOf),
 	...Arr.flatMap(core.from, (item) =>
 		item.kind === "joins"
 			? Arr.flatMap(item.steps, (s) => (s.kind === "on" ? conjunctsOf(s.on) : []))
@@ -686,7 +686,7 @@ const unboundIn = (
 	}
 	const { sources, on } = sourcesOf(core.from)
 	const conditions = [
-		...conjunctsOf(core.where),
+		...Arr.flatMap(core.where, conjunctsOf),
 		...Arr.flatMap(on, (c) => conjunctsOf(c)),
 		...carried
 	]
@@ -864,7 +864,10 @@ const childReadsIn = (
 		return []
 	}
 	const { sources, on } = sourcesOf(core.from)
-	const conditions = [...conjunctsOf(core.where), ...Arr.flatMap(on, (c) => conjunctsOf(c))]
+	const conditions = [
+		...Arr.flatMap(core.where, conjunctsOf),
+		...Arr.flatMap(on, (c) => conjunctsOf(c))
+	]
 	return Arr.flatMap(sources, (source) => {
 		const read = storedRead(source)
 		if (read === undefined) {

@@ -64,7 +64,6 @@ import {
 	cast,
 	col,
 	composite,
-	conjunction,
 	type DefinedCte,
 	definedCte,
 	definedRefAs,
@@ -128,7 +127,7 @@ const calledItem = (
 		)
 		return {
 			kind: "array",
-			query: select(keyedSet([target(element)], [rows.item], undefined, "a call's rows argument"))
+			query: select(keyedSet([target(element)], [rows.item], [], "a call's rows argument"))
 		}
 	})
 	const alias = cx.relationAlias(originOf(node))
@@ -196,7 +195,7 @@ const calledRows = (
 				type: c.type
 			})),
 			from,
-			conjunction(where)
+			where
 		)
 	)
 }
@@ -300,7 +299,7 @@ export const evaluationQuery = (node: NodeOf<"Call">, cx: LowerContext, env: Env
 			keyedSet(
 				mapNonEmpty(attributes, (a) => target(a)),
 				[item],
-				check,
+				[check],
 				"a call's one row"
 			)
 		)
@@ -403,9 +402,7 @@ export const parentEvaluations = (
 			keyedSet(
 				evaluation.attributes.map((c) => target(col(at, c))),
 				[from],
-				conjunction(
-					evaluation.keys.map((k) => cx.equal(k.type, col(at, k.column), valueAt(k.name)))
-				),
+				evaluation.keys.map((k) => cx.equal(k.type, col(at, k.column), valueAt(k.name))),
 				"a call's one row at its parent's values"
 			)
 		)
@@ -457,7 +454,7 @@ const definedParentEvaluation = (
 				...evaluated.map((c) => target(col(at, c)))
 			],
 			[keys.item, derived(namedQuery(evaluationQuery(read, cx, env), evaluated), at, true)],
-			undefined,
+			[],
 			"a call's one row at each of its parents' keys"
 		)
 	)
@@ -627,7 +624,7 @@ const splitItem = (
 const splitRows = (
 	node: NodeOf<"Call">,
 	item: FromSource,
-	where: Expr | undefined,
+	where: ReadonlyArray<Expr>,
 	delivered: (name: string) => Expr,
 	what: string
 ): OperandSelect => {
@@ -679,7 +676,7 @@ const lowerTokens = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandS
 	return splitRows(
 		node,
 		item,
-		undefined,
+		[],
 		(name) => {
 			if (name === tokensHeading.at) {
 				return placeFromZero(read(1))
@@ -726,7 +723,7 @@ const lowerPieces = (
 	return splitRows(
 		node,
 		item,
-		binary(">", read(1), lit.int(1, types.bigint)),
+		[binary(">", read(1), lit.int(1, types.bigint))],
 		(name) => {
 			if (name === piecesHeading.at) {
 				return binary("-", read(1), lit.int(2, types.bigint))
@@ -768,7 +765,7 @@ const lowerRest = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSel
 	return splitRows(
 		node,
 		item,
-		call("starts_with", [text, prefix]),
+		[call("starts_with", [text, prefix])],
 		(name) => {
 			if (name === restHeading.rest) {
 				return read(0)
@@ -800,7 +797,7 @@ const lowerDecodedPath = (node: NodeOf<"Call">, cx: LowerContext, env: Env): Ope
 	return splitRows(
 		node,
 		item,
-		undefined,
+		[],
 		(name) => {
 			if (name === decodedPathHeading.path) {
 				return read(0)
@@ -837,7 +834,7 @@ const lowerResolvedWithin = (node: NodeOf<"Call">, cx: LowerContext, env: Env): 
 	return splitRows(
 		node,
 		item,
-		undefined,
+		[],
 		(name) => {
 			if (name === resolvedWithinHeading.target) {
 				return read(0)
@@ -881,7 +878,7 @@ const lowerSplitLast = (
 	return splitRows(
 		node,
 		item,
-		binary(">", read(0), lit.int(0, types.integer)),
+		[binary(">", read(0), lit.int(0, types.integer))],
 		(name) => {
 			if (name === splitLastHeading.before) {
 				return call("left", [text, { kind: "negate", expr: read(0) }])
@@ -932,7 +929,7 @@ const lowerSrcset = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandS
 	return splitRows(
 		node,
 		item,
-		undefined,
+		[],
 		(name) => {
 			switch (name) {
 				case srcsetHeading.at:
@@ -979,7 +976,7 @@ const lowerSrcsetTrail = (node: NodeOf<"Call">, cx: LowerContext, env: Env): Ope
 	return splitRows(
 		node,
 		item,
-		undefined,
+		[],
 		(name) => {
 			if (name === srcsetTrailHeading.trail) {
 				return read(0)
@@ -1051,7 +1048,7 @@ const lowerSeries = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandS
 	if (column?.name !== seriesHeading.at || more.length > 0) {
 		defect("a series' heading, its element")
 	}
-	return select(keyedSet([target(col(alias, element))], [item], undefined, "a series' rows"))
+	return select(keyedSet([target(col(alias, element))], [item], [], "a series' rows"))
 }
 
 /**
@@ -1100,10 +1097,12 @@ const lowerArm = (
 				})
 			),
 			[],
-			eq(
-				{ kind: "attribute", record: value, attribute: variantTagAttribute },
-				lit.int(arm.code, types.smallint)
-			),
+			[
+				eq(
+					{ kind: "attribute", record: value, attribute: variantTagAttribute },
+					lit.int(arm.code, types.smallint)
+				)
+			],
 			"an arm's rows"
 		)
 	)

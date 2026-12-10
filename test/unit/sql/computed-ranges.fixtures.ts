@@ -191,7 +191,7 @@ export const statementOf = (read: ComputedRange): Select => {
 		keyedSet(
 			[target(col("r", "k"))],
 			[table("app", "r", "r")],
-			rest.length === 0 ? only : and(conjuncts),
+			[rest.length === 0 ? only : and(conjuncts)],
 			"a read of R"
 		)
 	)

@@ -214,12 +214,6 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t? e.args.flatMap(conjunctsIn)\n",
-				replacement: "\t\t\t? [e]\n",
-				why: "A conjunction read as one conjunct, so an equality stated inside an r.and binds nothing, and a read stating a text of no byte bound equal to a value in one is admitted, read whole, where the rule refuses it."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
 				original: '\tif (c.kind === "inList" && !c.not) {\n',
 				replacement: '\tif (c.kind === "inList" && c.not) {\n',
 				why: "A membership read as no lookup, so a read looking a text of no byte bound up by an r.in is admitted, read whole, where the rule refuses it."

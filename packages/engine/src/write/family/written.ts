@@ -335,7 +335,7 @@ const slotFacts = (
 						)
 					),
 					[arrays(arraysSource(slots), raw)],
-					undefined
+					[]
 				)
 			)
 		)
@@ -358,7 +358,7 @@ export const taggedRows = (
 		0
 	)
 	const arms = mapNonEmpty(returnings, (r, tag): SetArm => {
-		const rows = returnedRows("keyed", r.columns, [cteRef(r.cte)], undefined)
+		const rows = returnedRows("keyed", r.columns, [cteRef(r.cte)], [])
 		const partName = w.cx.supply.relation(internal("family write part"))
 		const partColumns = r.columns.map(() =>
 			w.cx.supply.column(internal("family write part column"))
@@ -374,7 +374,7 @@ export const taggedRows = (
 				)
 			],
 			[cteRef(partName)],
-			undefined
+			[]
 		)
 	})
 	const [firstCte, ...restCtes] = ctes
@@ -543,10 +543,10 @@ export const seamRows = (
 						targetAs(p.successor(m, g), columnAt(shaped, key))
 					],
 					[cteRefAs(p.s.groups.name, g), tableAs(w, name, m)],
-					and([
+					[
 						...p.isSeam(m, g),
 						not(typedEq(p.f.count.type, col(m, p.next), p.successor(m, g), w.names))
-					])
+					]
 				)
 			)
 		)
@@ -575,7 +575,7 @@ export const keyedSource = (
 					at: (f) => col(r, columnAt(shaped, fieldColumnKey(f)))
 				}
 			],
-			where: undefined,
+			where: [],
 			key: storedKey(w, { kind: "key", relation }, s)
 		},
 		row: s,
@@ -684,7 +684,7 @@ export const seamUpdate = (
 			),
 			region: held.region,
 			from: [cteRefAs(held.name, h)],
-			where: and(joinedAtKey(w, name, t, { name: held.name, at: h }, held.keys)),
+			where: joinedAtKey(w, name, t, { name: held.name, at: h }, held.keys),
 			returning: []
 		})
 	)
@@ -935,7 +935,7 @@ const seedOf = (
 						)
 					],
 					[cteRefAs(groups.name, g), member.source],
-					undefined
+					[]
 				)
 			)
 		)

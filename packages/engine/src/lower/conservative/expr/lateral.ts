@@ -303,23 +303,21 @@ const projected = (c: SelectCore, target: (t: Target) => Target): CoreProjection
  */
 const bindCore = (c: SelectCore, supply: NameSupply, originals: Originals): SelectCore => {
 	const grouped =
-		c.groupBy.length > 0 ||
-		c.having !== undefined ||
-		c.targets.some((t) => holds(t.expr, aggregates))
+		c.groupBy.length > 0 || c.having.length > 0 || c.targets.some((t) => holds(t.expr, aggregates))
 	const binder = new CoreBinder(supply, grouped, originals)
 	const place: Place = grouped ? "group" : "row"
 	const bound = (): readonly [
 		CoreProjection,
-		Expr | undefined,
+		ReadonlyArray<Expr>,
 		ReadonlyArray<Among>,
 		ReadonlyArray<Expr>,
-		Expr | undefined
+		ReadonlyArray<Expr>
 	] => [
 		projected(c, (t) => {
 			const expr = binder.expr(t.expr, place)
 			return expr === t.expr ? t : { ...t, expr }
 		}),
-		c.where === undefined ? undefined : binder.expr(c.where, "row"),
+		c.where.map((w) => binder.expr(w, "row")),
 		c.among.map((a) => ({
 			...a,
 			columns: mapNonEmpty(a.columns, (column) => ({
@@ -328,7 +326,7 @@ const bindCore = (c: SelectCore, supply: NameSupply, originals: Originals): Sele
 			}))
 		})),
 		c.groupBy.map((g) => binder.expr(g, "key")),
-		c.having === undefined ? undefined : binder.expr(c.having, "group")
+		c.having.map((h) => binder.expr(h, "group"))
 	]
 	bound()
 	if (binder.laterals.length === 0) {

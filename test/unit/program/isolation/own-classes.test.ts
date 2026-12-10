@@ -21,7 +21,6 @@ import type { ReadBinding } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Expr, FromItem } from "#compiler/sql/ast.ts"
 import {
-	and,
 	col,
 	core,
 	countStar,
@@ -40,7 +39,7 @@ import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 /** The statement of one case: r read or not, its equality with w's a first or last. */
 const statementOf = (stored: boolean, storedFirst: boolean) => {
 	const own = derived(
-		operandSelect(core([targetAs(countStar(), "x")], [table("app", "s", "s")], undefined)),
+		operandSelect(core([targetAs(countStar(), "x")], [table("app", "s", "s")], [])),
 		"d",
 		false
 	)
@@ -62,7 +61,7 @@ const statementOf = (stored: boolean, storedFirst: boolean) => {
 					targetAs({ kind: "literal", value: { kind: "int", value: 1n }, type: types.integer }, "y")
 				],
 				from,
-				and([eq(col("w", "c_b"), param(1, types.integer)), ...equalities])
+				[eq(col("w", "c_b"), param(1, types.integer)), ...equalities]
 			)
 		)
 	)

@@ -647,7 +647,7 @@ export const withBoundary = (cx: LowerContext, node: RelNode, query: OperandSele
 	}
 	const heading = cx.narrowing.heading(node)
 	const source = cx.wrap(query, heading, { kind: "node", node: node.id })
-	return select(cx.setOf(node, headingTargets(heading, source.map), [source.item], undefined))
+	return select(cx.setOf(node, headingTargets(heading, source.map), [source.item], []))
 }
 
 /**
@@ -1568,7 +1568,7 @@ export class OptimizedDelivery<
 				keyedSet(
 					columns.map((c) => target(col(alias, c))),
 					[derived(namedQuery(held.rows(), columns), alias, false)],
-					undefined,
+					[],
 					"an attachment's held rows"
 				)
 			),
@@ -1625,7 +1625,7 @@ export class OptimizedDelivery<
 				groupRows(cx, union, group, emptyEnv, this.facts),
 				group.heading,
 				(targets, from, where) =>
-					select(keyedSet(targets, [from], where, "a heading group's filtered rows"))
+					select(keyedSet(targets, [from], [where], "a heading group's filtered rows"))
 			)
 			if (take !== undefined) {
 				const bounded = cx.wrap(rows, group.heading, { kind: "node", node: take.id })
@@ -1640,7 +1640,7 @@ export class OptimizedDelivery<
 						keyedSet(
 							headingTargets(group.heading, bounded.map),
 							[bounded.item],
-							undefined,
+							[],
 							"a heading group's bounded rows"
 						)
 					),

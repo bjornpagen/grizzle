@@ -322,7 +322,7 @@ const shapedArm = (w: WriteContext, relation: RelationInfo, shaped: Shaped): Key
 	return {
 		held: { cte: shaped.name, alias: r },
 		hops: [],
-		where: undefined,
+		where: [],
 		key: shapedKey(relation, shaped, r)
 	}
 }
@@ -345,7 +345,7 @@ interface OverlaidColumn<R> {
  */
 interface Overlay<R> {
 	readonly from: FromItem
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	readonly reached: R
 	readonly row: ReadonlyMap<string, Expr>
 }
@@ -392,7 +392,7 @@ const overlaid = <R>(
 	/** The arm of the rows of `from` that `where` holds of, each column's value in `row`, tagged `i`. */
 	const arm = (
 		from: FromItem,
-		where: Expr | undefined,
+		where: ReadonlyArray<Expr>,
 		row: (column: OverlaidColumn<R>) => Expr,
 		i: number
 	) =>
@@ -438,7 +438,7 @@ const overlaid = <R>(
 												j
 											)
 										),
-										arm(cteRefAs(name, b), undefined, (column) => col(b, column.name), own)
+										arm(cteRefAs(name, b), [], (column) => col(b, column.name), own)
 									)
 								)
 							),
@@ -448,11 +448,11 @@ const overlaid = <R>(
 						false
 					)
 				],
-				undefined
+				[]
 			),
 			[...key]
 		),
-		having: call("bool_or", [eq(col(u, tag), lit.int(own, types.integer))])
+		having: [call("bool_or", [eq(col(u, tag), lit.int(own, types.integer))])]
 	})
 }
 
@@ -864,7 +864,7 @@ const leftByPut = (
 						)
 					],
 					[reachFrom(w, { held: { cte: facts.name, alias: r }, hops: left.hops })],
-					undefined
+					[]
 				)
 			)
 		)
@@ -964,7 +964,7 @@ const refilled = (
 						? col(root, columnAt(factsOf(way), fieldColumnKey(g.owner)))
 						: col(atLevel(level - 1), w.names.column(family.owner.name, g.owner.name))
 			})),
-			where: undefined,
+			where: [],
 			key: storedKey(w, { kind: "key", relation }, atLevel(way.hops.length - 1))
 		}
 	}
@@ -1049,7 +1049,7 @@ const refilled = (
 							hops: [atKeyset(k, keyset, s)]
 						})
 					],
-					undefined
+					[]
 				)
 			)
 		)
@@ -1143,7 +1143,7 @@ const readEdit = (
 						at: (f) => col(p, columnAt(puts, fieldColumnKey(f)))
 					}
 				],
-				where: groups === undefined ? undefined : not(groups),
+				where: groups === undefined ? [] : [not(groups)],
 				key: shapedKey(relation, puts, p)
 			}
 		]
@@ -1165,7 +1165,7 @@ const readEdit = (
 							targetAs(col(s, installed(w, name, columnOf(k))), columnAt(removed, k))
 						),
 						[storedAtKeys(w, ctes, relation, s, arms)],
-						undefined
+						[]
 					)
 				)
 			)
@@ -1208,7 +1208,7 @@ const readEdit = (
 								])
 							)
 						],
-						undefined
+						[]
 					)
 				)
 			)
@@ -1227,7 +1227,7 @@ interface DeferringFacts {
 	/** The facts, under an alias of their own. */
 	readonly from: FromSource
 	/** Which of them name such a group, or none where every one does. */
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	/** The key of the group each names, a value of each of the family's group fields. */
 	readonly keys: NonEmptyReadonlyArray<Expr>
 }
@@ -1259,7 +1259,7 @@ const deferringFacts = (
 			const keys = mapNonEmpty(family.group, (g) =>
 				col(x, columnAt(d.facts, fieldColumnKey(g.owner)))
 			)
-			return [{ from: cteRefAs(d.facts.name, x), where: undefined, keys }]
+			return [{ from: cteRefAs(d.facts.name, x), where: [], keys }]
 		}
 		if (d.relation !== memberName) {
 			return []
@@ -1276,7 +1276,7 @@ const deferringFacts = (
 			simpleSelect(
 				[target(one)],
 				[tableAs(w, memberName, y)],
-				and([
+				[
 					keyAt,
 					...keyedAmong(w, memberName, y, d.facts.name, shapedHeld(member.relation, d.facts)),
 					...compared.map((field) =>
@@ -1287,13 +1287,13 @@ const deferringFacts = (
 							w.names
 						)
 					)
-				])
+				]
 			)
 		)
 		const keys = mapNonEmpty(family.group, (g) =>
 			col(x, columnAt(d.facts, fieldColumnKey(g.member)))
 		)
-		return [{ from: cteRefAs(d.facts.name, x), where: stored, keys }]
+		return [{ from: cteRefAs(d.facts.name, x), where: [stored], keys }]
 	})
 }
 
@@ -1379,7 +1379,7 @@ const redraw = (
 				targetAs(lit.bool(true), touched.removed)
 			],
 			[cteRefAs(removed.name, r0)],
-			undefined
+			[]
 		)
 	}
 	/** The fields the family's values read that the rows of `updated` hold, each with its column there: those an update
@@ -1413,18 +1413,20 @@ const redraw = (
 					])
 				)
 			],
-			or(
-				mapNonEmpty(held, ({ field, column }) =>
-					not(
-						factFieldEq(
-							field.type,
-							col(u0, column),
-							col(s0, w.names.column(name, field.name)),
-							w.names
+			[
+				or(
+					mapNonEmpty(held, ({ field, column }) =>
+						not(
+							factFieldEq(
+								field.type,
+								col(u0, column),
+								col(s0, w.names.column(name, field.name)),
+								w.names
+							)
 						)
 					)
 				)
-			)
+			]
 		)
 	}
 	/** Each removed member's touched slots, and each updated member's where the rows hold a field the family's values
@@ -1549,7 +1551,7 @@ const redraw = (
 		return [
 			{
 				from,
-				where: undefined,
+				where: [],
 				reached,
 				row: new Map([
 					...group,
@@ -1610,7 +1612,7 @@ const redraw = (
 										])
 									)
 								],
-								undefined
+								[]
 							),
 							[...tGroup, storedCount, ...storedFields.map((f) => f.at(o0))]
 						)
@@ -1659,7 +1661,7 @@ const redraw = (
 				simpleSelect(
 					[target(one)],
 					[cteRefAs(removed.name, x)],
-					and([
+					[
 						sameGroupExprs(w.names, family, groupOf(x, removed), g, groups.group),
 						fieldsEq(
 							w,
@@ -1667,7 +1669,7 @@ const redraw = (
 							(f) => col(x, columnAt(removed, fieldColumnKey(f))),
 							(f) => col(m, w.names.column(name, f.name))
 						)
-					])
+					]
 				)
 			)
 		})
@@ -1726,11 +1728,11 @@ const redraw = (
 					"keyed",
 					rowTargets(m1, g1, col(m1, index)),
 					[join(cteRefAs(groups.name, g1), tableAs(w, name, m1), memberInGroup(m1, g1))],
-					and([
+					[
 						ge(col(m1, index), col(g1, groups.first)),
 						lt(col(m1, index), col(g1, groups.kept)),
 						...notRemoved(m1, g1)
-					])
+					]
 				)
 				arms.push(inPlace)
 				/** Each kept member at or above the kept count, moved into a freed slot below it: the highest into the least. */
@@ -1775,7 +1777,7 @@ const redraw = (
 									)
 								],
 								[join(cteRefAs(groups.name, g2), tableAs(w, name, m2), memberInGroup(m2, g2))],
-								and([ge(col(m2, index), col(g2, groups.kept)), ...notRemoved(m2, g2)])
+								[ge(col(m2, index), col(g2, groups.kept)), ...notRemoved(m2, g2)]
 							)
 						)
 					)
@@ -1809,7 +1811,7 @@ const redraw = (
 										sameGroupExprs(w.names, family, fGroup, g3, groups.group)
 									)
 								],
-								and([col(t2, touched.removed), lt(col(t2, touched.slot), col(g3, groups.kept))])
+								[col(t2, touched.removed), lt(col(t2, touched.slot), col(g3, groups.kept))]
 							)
 						)
 					)
@@ -1879,7 +1881,7 @@ const redraw = (
 								]
 							}
 						],
-						undefined
+						[]
 					)
 				)
 			} else {
@@ -1898,7 +1900,7 @@ const redraw = (
 							)
 						),
 						[join(cteRefAs(groups.name, g1), tableAs(w, name, m1), memberInGroup(m1, g1))],
-						and([ge(col(m1, index), col(g1, groups.first)), ...notRemoved(m1, g1)])
+						[ge(col(m1, index), col(g1, groups.first)), ...notRemoved(m1, g1)]
 					)
 				)
 			}
@@ -1936,7 +1938,7 @@ const redraw = (
 					const reached: UpdatedRow = { at: (k) => col(x, columnAt(u, k)) }
 					return {
 						from: cteRefAs(u.name, x),
-						where: undefined,
+						where: [],
 						reached,
 						/** The updated member's row: its key and every column as the stratum leaves it, its copy of each owner
 						 * column the rows read from the member's copies (`copied`). */
@@ -2035,7 +2037,7 @@ const deleteOf = (
 			table: w.names.relation(name),
 			alias: t,
 			using: [cteRefAs(keyset.name, k)],
-			where: and([keyedAt(w, k, keyset, t), ...keysetAmong(w, keyset, t)]),
+			where: [keyedAt(w, k, keyset, t), ...keysetAmong(w, keyset, t)],
 			returning: returned.map((x) => targetAs(col(t, w.names.column(name, x.field.name)), x.alias))
 		})
 	)
@@ -2056,11 +2058,11 @@ const barrierOf = (w: WriteContext, ctes: Array<Cte>, deletions: ReadonlyArray<s
 	const column = w.cx.supply.column(internal("deletions"))
 	const [first, ...rest] = deletions.map((d): Expr => ({
 		kind: "subquery",
-		query: simpleSelect([target(countStar())], [cteRef(d)], undefined)
+		query: simpleSelect([target(countStar())], [cteRef(d)], [])
 	}))
 	const total =
 		first === undefined ? lit.int(0, types.bigint) : rest.reduce((a, b) => binary("+", a, b), first)
-	ctes.push(cte(name, select(provedCore("oneRow", [targetAs(total, column)], [], undefined))))
+	ctes.push(cte(name, select(provedCore("oneRow", [targetAs(total, column)], [], []))))
 	return name
 }
 
@@ -2113,7 +2115,7 @@ const writtenOf = (
 				target(lit.int(i, types.integer))
 			],
 			[cteRefAs(src.name, a)],
-			undefined
+			[]
 		)
 	})
 	/** The source whose value of a column a written row takes: the scan of the family that draws it, else none. */
@@ -2161,7 +2163,7 @@ const writtenOf = (
 									])
 						],
 						[derived(namedQuery(operandSelect(operandUnionAll(arms)), [...values, tag]), d, false)],
-						undefined
+						[]
 					),
 					member.layout.key.map((_, i) => valueAt(i))
 				)
@@ -2231,7 +2233,7 @@ const writesOf = (
 									steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
 								}
 							],
-							replacing.kind === "sequence" ? replacedAt(a) : undefined
+							replacing.kind === "sequence" ? [replacedAt(a)] : []
 						)
 					)
 				},
@@ -2395,7 +2397,7 @@ const recountLasts = (
 						])
 					)
 				],
-				here(g1)
+				[here(g1)]
 			),
 			provedCore(
 				"keyed",
@@ -2416,7 +2418,7 @@ const recountLasts = (
 						])
 					)
 				],
-				and([
+				[
 					here(g2),
 					not({
 						kind: "isTrue",
@@ -2425,7 +2427,7 @@ const recountLasts = (
 							col(g2, r.groups.first)
 						)
 					})
-				])
+				]
 			),
 			provedCore(
 				"keyed",
@@ -2435,7 +2437,7 @@ const recountLasts = (
 					...ends.map((e) => targetAs(endStart(w, family, e, owner), columnAt(last, e.key)))
 				],
 				[cteRefAs(r.groups.name, g3)],
-				and([here(g3), eq(col(g3, r.groups.kept), lit.int(0, bigint))])
+				[here(g3), eq(col(g3, r.groups.kept), lit.int(0, bigint))]
 			)
 		]
 		ctes.push(cte(last.name, select(unionAll("disjoint", arms))))
@@ -2464,7 +2466,7 @@ const recountArm = (w: WriteContext, owner: RelationInfo, x: Last): KeyArm => {
 					)
 			}
 		],
-		where: undefined,
+		where: [],
 		key: storedKey(w, { kind: "key", relation: owner }, owned)
 	}
 }
@@ -2841,7 +2843,7 @@ const redrawArm = (w: WriteContext, relation: RelationInfo, r: WholeRedraw): Key
 					col(h, defined(scanGroup(family, r.scan)[family.group.indexOf(pair)], "a redrawn group"))
 			}
 		],
-		where: eq(col(m, installed(w, relation.name, family.shape.index)), col(h, r.scan.slot)),
+		where: [eq(col(m, installed(w, relation.name, family.shape.index)), col(h, r.scan.slot))],
 		key: storedKey(w, { kind: "key", relation }, m)
 	}
 }
@@ -3234,7 +3236,7 @@ const mergedRows = (
 							]
 						}
 					],
-					undefined
+					[]
 				)
 			)
 		)
@@ -3267,7 +3269,7 @@ const mergedLeft = (
 			at: (key) => (merged.set.has(key) ? col(r, columnAt(merged.rows, key)) : undefined),
 			reach: () => ({
 				from: [cteRefAs(merged.rows.name, r)],
-				where: and([
+				where: [
 					...joinedAtKey(
 						w,
 						relation.name,
@@ -3276,7 +3278,7 @@ const mergedLeft = (
 						shapedHeld(relation, merged.rows)
 					),
 					...(merged.replaced === undefined ? [] : [not(col(r, merged.replaced))])
-				])
+				]
 			})
 		}
 	})
@@ -3335,7 +3337,7 @@ const mergedWrite = (
 									steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
 								}
 							],
-							col(a, flag)
+							[col(a, flag)]
 						)
 					)
 				},
@@ -3419,23 +3421,25 @@ const mergedWrite = (
 						simpleSelect(
 							[target(one)],
 							[cteRefAs(update, u)],
-							and(
-								mapNonEmpty(relation.primary.fields, (f) =>
-									typedEq(f.type, col(u, updatedKey(f)), factKey(f), w.names)
+							[
+								and(
+									mapNonEmpty(relation.primary.fields, (f) =>
+										typedEq(f.type, col(u, updatedKey(f)), factKey(f), w.names)
+									)
 								)
-							)
+							]
 						)
 					),
 					notExists(
 						simpleSelect(
 							[target(one)],
 							[cteRefAs(rows.name, r)],
-							and([
+							[
 								...mapNonEmpty(relation.primary.fields, (f) =>
 									typedEq(f.type, col(r, columnAt(rows, fieldColumnKey(f))), factKey(f), w.names)
 								),
 								not(col(r, updated))
-							])
+							]
 						)
 					)
 				]),
@@ -3473,7 +3477,7 @@ const mergedWrite = (
 					steps: [{ kind: "cross", source: afterDeletions(w, barrier) }]
 				}
 			],
-			where: and([
+			where: [
 				...mapNonEmpty(relation.primary.fields, (f) =>
 					typedEq(
 						f.type,
@@ -3489,7 +3493,7 @@ const mergedWrite = (
 						not(factFieldEq(s.type, col(t2, s.column), col(a2, columnAt(rows, s.key)), w.names))
 					)
 				)
-			]),
+			],
 			returning: parts.flatMap((p) => [
 				...p.returned.returning,
 				targetAs(col(a2, p.flag), p.alias)
@@ -3523,9 +3527,11 @@ const mergedWrite = (
 							return targetAs(col(u, alias), alias)
 						}),
 						[cteRefAs(update, u)],
-						guarded === undefined || p !== factsPart
-							? col(u, p.alias)
-							: and([col(u, p.alias), guarded.guard()])
+						[
+							guarded === undefined || p !== factsPart
+								? col(u, p.alias)
+								: and([col(u, p.alias), guarded.guard()])
+						]
 					)
 				)
 			)

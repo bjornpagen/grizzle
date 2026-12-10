@@ -15,7 +15,6 @@ import { liveSecretColumn } from "#compiler/sql/ast.ts"
 import type { CatalogSelect } from "#compiler/sql/catalog.ts"
 import {
 	advisoryKey,
-	and,
 	arrayParam,
 	catalogCall,
 	asText,
@@ -64,10 +63,10 @@ const slotState = (): CatalogSelect => {
 			)
 		],
 		[slot.item],
-		and([
+		[
 			eq(slot.col("slot_name"), param(1, "name")),
 			eq(slot.col("database"), catalogCall("current_database", []))
-		])
+		]
 	)
 }
 
@@ -120,11 +119,7 @@ export const servedLiveOf = (
 		tables: source.tables,
 		listen: prepared(emitCatalog({ kind: "listen", channel: publication })),
 		secret: preparedRead(
-			query(
-				[catalogCall("encode", [secret.col(liveSecretColumn), text("hex")])],
-				[secret.item],
-				undefined
-			)
+			query([catalogCall("encode", [secret.col(liveSecretColumn), text("hex")])], [secret.item], [])
 		),
 		lock: emitCatalog(
 			query(
@@ -134,17 +129,14 @@ export const servedLiveOf = (
 					])
 				],
 				[],
-				undefined
+				[]
 			)
 		),
 		senderTimeout: emitCatalog(
 			query(
 				[settings.col("setting")],
 				[settings.item],
-				and([
-					eq(settings.col("name"), text("wal_sender_timeout")),
-					eq(settings.col("unit"), text("ms"))
-				])
+				[eq(settings.col("name"), text("wal_sender_timeout")), eq(settings.col("unit"), text("ms"))]
 			)
 		),
 		createSlot: createSlotTemplate,
@@ -157,16 +149,12 @@ export const servedLiveOf = (
 					positionText(catalogCall("pg_current_wal_lsn", []))
 				],
 				[],
-				undefined
+				[]
 			)
 		),
-		snapshot: preparedRead(query([asText(catalogCall("pg_current_snapshot", []))], [], undefined)),
+		snapshot: preparedRead(query([asText(catalogCall("pg_current_snapshot", []))], [], [])),
 		fanout: preparedRead(
-			query(
-				[catalogCall("pg_notify", [text(publication), payloads.col("p")])],
-				[payloads.item],
-				undefined
-			)
+			query([catalogCall("pg_notify", [text(publication), payloads.col("p")])], [payloads.item], [])
 		)
 	}
 }

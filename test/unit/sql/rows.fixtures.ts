@@ -46,11 +46,11 @@ export const read = (alias: string): Expr => col(alias, "c1")
 
 /** A table's column c1 under `alias`, a set of rows only by a DISTINCT, and a plain read of it, whose rows may repeat. */
 export const distinctRead = (alias: string): SetCore =>
-	distinctCore([targetAs(read(alias), "c1")], [table("w", "t", alias)], undefined)
+	distinctCore([targetAs(read(alias), "c1")], [table("w", "t", alias)], [])
 
 /** A plain read of a table's column c1 under `alias`, whose rows may repeat. */
 export const plainRead = (alias: string): OperandCore =>
-	core([targetAs(read(alias), "c1")], [table("w", "t", alias)], undefined)
+	core([targetAs(read(alias), "c1")], [table("w", "t", alias)], [])
 
 /** The sources a reader reads: a table, a derived table or a CTE of a set or of an operand that may repeat rows. */
 export const sources = [
@@ -115,13 +115,13 @@ export const readerOf = (r: Reader, from: FromSource): SetCore => {
 		case "keyed":
 		case "certified":
 		case "input":
-			return provedCore(r, c1, [from], undefined)
+			return provedCore(r, c1, [from], [])
 		case "distinct":
-			return distinctCore(c1, [from], undefined)
+			return distinctCore(c1, [from], [])
 		case "count per group":
-			return grouped(core([...c1, targetAs(countStar(), "c2")], [from], undefined), [read("r2")])
+			return grouped(core([...c1, targetAs(countStar(), "c2")], [from], []), [read("r2")])
 		case "min per group":
-			return grouped(core([...c1, targetAs(call("min", [read("r2")]), "c2")], [from], undefined), [
+			return grouped(core([...c1, targetAs(call("min", [read("r2")]), "c2")], [from], []), [
 				read("r2")
 			])
 		case "under EXISTS":
@@ -129,12 +129,12 @@ export const readerOf = (r: Reader, from: FromSource): SetCore => {
 				"oneRow",
 				[
 					targetAs(
-						exists(operandSelect(core([target(lit.int(1, types.integer))], [from], undefined))),
+						exists(operandSelect(core([target(lit.int(1, types.integer))], [from], []))),
 						"c1"
 					)
 				],
 				[],
-				undefined
+				[]
 			)
 	}
 }

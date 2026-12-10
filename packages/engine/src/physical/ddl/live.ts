@@ -8,7 +8,6 @@ import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import type { ObjectName, PublishedTable, Select } from "#compiler/sql/ast.ts"
 import {
-	and,
 	call,
 	col,
 	eq,
@@ -218,12 +217,12 @@ export const dropLiveSlot = (stem: Identifier<"liveSource">): Select => {
 		"keyed",
 		[target(call("pg_drop_replication_slot", [col("s", "slot_name")]))],
 		[fromTable("pg_catalog", "pg_replication_slots", "s")],
-		and([
+		[
 			eq(col("s", "database"), call("current_database", [])),
 			eq(
 				call("left", [col("s", "slot_name"), lit.int(BigInt(lead.length), types.integer)]),
 				lit.text(lead, types.text)
 			)
-		])
+		]
 	)
 }

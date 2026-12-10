@@ -31,16 +31,7 @@ import {
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import type { AggregateOverload } from "#compiler/scalar/aggregate.ts"
 import type { Expr, OperandSelect } from "#compiler/sql/ast.ts"
-import {
-	cast,
-	conjunction,
-	core,
-	lit,
-	sameTypeRef,
-	select,
-	target,
-	types
-} from "#compiler/sql/build.ts"
+import { cast, core, lit, sameTypeRef, select, target, types } from "#compiler/sql/build.ts"
 import { withAmong } from "#compiler/sql/identity.ts"
 
 /**
@@ -219,7 +210,7 @@ export const keyedGroup = (
 			core(
 				targets.length === 0 ? [target(lit.bool(true))] : targets,
 				[read.from],
-				conjunction(restricted.conditions)
+				restricted.conditions
 			),
 			restricted.among
 		),

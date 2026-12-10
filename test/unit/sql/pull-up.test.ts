@@ -23,6 +23,7 @@
  * substituted, an ORDER BY read through, and each reason a sub-query stays one, a computed target read twice among them.
  */
 
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
@@ -30,6 +31,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { Expr, FromSource, Select, SelectCore, SetCore } from "#compiler/sql/ast.ts"
 import {
+	and,
 	col,
 	core,
 	cteRef,
@@ -237,7 +239,7 @@ const copiesReaderOf = (shape: CopiesShape): SetCore => {
 	const via = (as: string): string => (byName ? "c" : as)
 	const readerOf = (as: string, alias: string): FromSource =>
 		derived(
-			operandSelect(core([targetAs(col(via(as), "a"), "a")], [reference(as)], undefined)),
+			operandSelect(core([targetAs(col(via(as), "a"), "a")], [reference(as)], [])),
 			alias,
 			false
 		)
@@ -246,36 +248,42 @@ const copiesReaderOf = (shape: CopiesShape): SetCore => {
 			return distinctCore(
 				[targetAs(col("p", "a"), "pa"), targetAs(col("q", "a"), "qa")],
 				[readerOf("c1", "p"), readerOf("c2", "q")],
-				undefined
+				[]
 			)
 		case "a NOT EXISTS correlated with the other copy":
 			return distinctCore(
 				[targetAs(col("p", "a"), "pa")],
 				[readerOf("c1", "p")],
-				notExists(operandSelect(core([], [readerOf("c2", "q")], eq(col("q", "a"), col("p", "a")))))
+				[
+					notExists(
+						operandSelect(core([], [readerOf("c2", "q")], [eq(col("q", "a"), col("p", "a"))]))
+					)
+				]
 			)
 		case "a NOT EXISTS's sub-query reading the other copy":
 			return distinctCore(
 				[targetAs(col(via("c1"), "a"), "pa")],
 				[reference("c1")],
-				notExists(
-					operandSelect(
-						core(
-							[],
-							[
-								reference("c2"),
-								derived(
-									operandSelect(
-										core([targetAs(col(via("c1"), "a"), "a")], [table("s", "u", "w")], undefined)
-									),
-									"q",
-									false
-								)
-							],
-							eq(col("q", "a"), col(via("c2"), "a"))
+				[
+					notExists(
+						operandSelect(
+							core(
+								[],
+								[
+									reference("c2"),
+									derived(
+										operandSelect(
+											core([targetAs(col(via("c1"), "a"), "a")], [table("s", "u", "w")], [])
+										),
+										"q",
+										false
+									)
+								],
+								[eq(col("q", "a"), col(via("c2"), "a"))]
+							)
 						)
 					)
-				)
+				]
 			)
 	}
 }
@@ -293,9 +301,7 @@ const copiesStatementOf = (shape: CopiesShape): Select => ({
 			{
 				name: "c",
 				materialized: "NOT MATERIALIZED",
-				query: operandSelect(
-					core([targetAs(col("x", "a"), "a")], [table("s", "t", "x")], undefined)
-				)
+				query: operandSelect(core([targetAs(col("x", "a"), "a")], [table("s", "t", "x")], []))
 			}
 		]
 	}
@@ -341,8 +347,8 @@ const existsConditions = (statement: Select): ReadonlyArray<Expr> => {
 	transformStatement(statement, {
 		...identityHooks,
 		expr: (e: Expr) => {
-			if (e.kind === "exists" && e.query.body.kind === "core" && e.query.body.where !== undefined) {
-				conditions.push(e.query.body.where)
+			if (e.kind === "exists" && e.query.body.kind === "core" && isNonEmpty(e.query.body.where)) {
+				conditions.push(and(e.query.body.where))
 			}
 			return e
 		}
@@ -419,8 +425,13 @@ export const noFlattenPrintsOneNameTwiceInOneFromListNorCapturesACorrelationTwoC
 	})
 
 /** The conjuncts of a level's WHERE, an AND's each; none where it has none. */
-const conjunctsOf = (where: Expr | undefined): ReadonlyArray<Expr> =>
-	where === undefined ? [] : where.kind === "and" ? where.args : [where]
+const conjunctsOf = (where: ReadonlyArray<Expr>): ReadonlyArray<Expr> => {
+	if (!Arr.isReadonlyArrayNonEmpty(where)) {
+		return []
+	}
+	const e = and(where)
+	return e.kind === "and" ? e.args : [e]
+}
 
 /**
  * A level's memberships and its WHERE's conjuncts are sets (sql/ast.ts CoreFrame; sql/identity.ts withAmong;

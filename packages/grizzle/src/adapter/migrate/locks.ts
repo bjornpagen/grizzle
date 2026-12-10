@@ -72,7 +72,7 @@ export const lockTableColumns: Arr.NonEmptyReadonlyArray<C.CatalogExpr> = Arr.ma
 				C.query(
 					[serverSettings.col("setting")],
 					[serverSettings.item],
-					C.eq(serverSettings.col("name"), C.text(name))
+					[C.eq(serverSettings.col("name"), C.text(name))]
 				)
 			)
 		)

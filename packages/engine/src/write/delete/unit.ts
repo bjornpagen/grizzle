@@ -95,7 +95,6 @@ import {
 	binary,
 	call,
 	col,
-	conjunction,
 	core,
 	cte,
 	cteRefAs,
@@ -349,7 +348,7 @@ export const unitSql = (
 				return {
 					held: { cte: read.shape.name, alias: n },
 					hops: [atAdded(relation, read, n, m)],
-					where: conjunction(sameAsAdded(relation, read, n, m)),
+					where: sameAsAdded(relation, read, n, m),
 					key: storedKey(w, { kind: "key", relation }, m),
 					row: rowOf(m)
 				}
@@ -382,7 +381,7 @@ export const unitSql = (
 			return {
 				held: { cte: keys.name, alias },
 				hops: [],
-				where: undefined,
+				where: [],
 				key: ownerKeyOf(family, (f) => col(alias, keysetColumn(keys, f)))
 			}
 		}
@@ -390,7 +389,7 @@ export const unitSql = (
 		return {
 			held: { cte: keys.name, alias },
 			hops: [atKeyset(alias, keys, s)],
-			where: undefined,
+			where: [],
 			key: ownerKeyOf(family, (f) => stored(s, relation, f))
 		}
 	}
@@ -411,7 +410,7 @@ export const unitSql = (
 		return {
 			held: { cte: groups.name, alias: k },
 			hops: [{ kind: "group", family, alias: m, at: (g) => col(k, keysetColumn(groups, g.owner)) }],
-			where: undefined,
+			where: [],
 			key: storedKey(w, { kind: "key", relation }, m),
 			row: rowOf(m)
 		}
@@ -442,7 +441,7 @@ export const unitSql = (
 			{
 				held: { cte: owner.removed.name, alias: r },
 				hops: [],
-				where: undefined,
+				where: [],
 				key: mapNonEmpty(owner.removed.columns, (column) => col(r, column))
 			},
 			groupArm(
@@ -457,9 +456,11 @@ export const unitSql = (
 				return {
 					held: { cte: read.shape.name, alias: n },
 					hops: [],
-					where: notExists(
-						reachedRows(w, atAdded(relation, read, n, m), sameAsAdded(relation, read, n, m))
-					),
+					where: [
+						notExists(
+							reachedRows(w, atAdded(relation, read, n, m), sameAsAdded(relation, read, n, m))
+						)
+					],
 					key: ownerKeyOf(family, (f) => col(n, columnAt(read.shape, fieldColumnKey(f))))
 				}
 			})
@@ -507,7 +508,7 @@ export const unitSql = (
 					targetAs(broken(col(f, flagged.flag), s), at)
 				],
 				[flaggedRowsAt(w, flagged, f, s)],
-				undefined
+				[]
 			)
 		)
 		return rowsSelected(
@@ -519,7 +520,7 @@ export const unitSql = (
 					"keyed",
 					[...keys.map((c) => target(col(o, c))), target(col(o, tid))],
 					[derived(inner, o, false)],
-					not(col(o, at))
+					[not(col(o, at))]
 				)
 			)
 		)
@@ -610,7 +611,7 @@ export const unitSql = (
 					)
 				],
 				[flaggedRowsAt(w, flagged, f, x)],
-				undefined
+				[]
 			)
 		)
 		const reached = select(
@@ -635,7 +636,7 @@ export const unitSql = (
 					)
 				],
 				[derived(locally, n, false)],
-				undefined
+				[]
 			)
 		)
 		return rowsSelected(
@@ -647,7 +648,7 @@ export const unitSql = (
 					"keyed",
 					[...keys.map((c) => target(col(o, c))), target(col(o, tid))],
 					[derived(reached, o, false)],
-					le(col(o, reach), col(o, start))
+					[le(col(o, reach), col(o, start))]
 				)
 			)
 		)
@@ -803,13 +804,15 @@ export const unitSql = (
 						]
 					}
 				],
-				notExists(
-					simpleSelect(
-						[target(lit.int(1, types.integer))],
-						[cteRefAs(kept.name, k)],
-						eq(col(k, kept.row), col(d, doomedKeys.row))
+				[
+					notExists(
+						simpleSelect(
+							[target(lit.int(1, types.integer))],
+							[cteRefAs(kept.name, k)],
+							[eq(col(k, kept.row), col(d, doomedKeys.row))]
+						)
 					)
-				)
+				]
 			)
 		})
 		const x = w.cx.supply.relation(internal(`broken group of ${relation.name}`))
@@ -845,7 +848,7 @@ export const unitSql = (
 								]
 							}
 						],
-						brokenAt(i, o)
+						[brokenAt(i, o)]
 					)
 				]
 			})
@@ -889,7 +892,7 @@ export const unitSql = (
 						]
 					}
 				],
-				brokenAt(prefixTag, n)
+				[brokenAt(prefixTag, n)]
 			)
 		}
 		const prefixReaches =
@@ -916,7 +919,7 @@ export const unitSql = (
 										]
 									}
 								],
-								brokenAt(i, o)
+								[brokenAt(i, o)]
 							)
 						}),
 						...successors(relation, prefix).flatMap((after) => [
@@ -948,7 +951,7 @@ export const unitSql = (
 					]
 				}
 			],
-			undefined
+			[]
 		)
 		const o = w.cx.supply.relation(internal(`whole kept ${relation.name}`))
 		const r = w.cx.supply.relation(internal(`whole kept stored ${relation.name}`))
@@ -966,7 +969,7 @@ export const unitSql = (
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
 					[cteRefAs(broken, y)],
-					and([eq(col(y, f), tagOf(tag)), eq(col(y, t), rowOf(at))])
+					[eq(col(y, f), tagOf(tag)), eq(col(y, t), rowOf(at))]
 				)
 			)
 		}
@@ -999,10 +1002,10 @@ export const unitSql = (
 								]
 							}
 						],
-						and([
+						[
 							...mapNonEmpty(owners, ({ alias }, i) => unbrokenAt(i, alias)),
 							...(prefix === undefined ? [] : [unbrokenAt(prefixTag, r)])
-						])
+						]
 					)
 				),
 				with: {
@@ -1111,7 +1114,7 @@ export const unitSql = (
 						{
 							held,
 							hops: [{ kind: "root", relation: unit.relation, tree: match.shape, alias: t, at }],
-							where: undefined,
+							where: [],
 							key,
 							row: rowOf(t)
 						}
@@ -1132,16 +1135,18 @@ export const unitSql = (
 							held,
 							hops: [{ kind: "stated", relation: unit.relation, alias: t, at }],
 							where: isNonEmpty(rest)
-								? factEq(
-										{
-											fields: rest,
-											typeOf: (f) => f.type,
-											left: (f) => stored(t, unit.relation, f),
-											right: at
-										},
-										w.names
-									)
-								: undefined,
+								? [
+										factEq(
+											{
+												fields: rest,
+												typeOf: (f) => f.type,
+												left: (f) => stored(t, unit.relation, f),
+												right: at
+											},
+											w.names
+										)
+									]
+								: [],
 							key,
 							row: rowOf(t)
 						}
@@ -1162,7 +1167,7 @@ export const unitSql = (
 				hops: [
 					{ kind: "group", family, alias: m, at: (g) => col(k, keysetColumn(owner, g.owner)) }
 				],
-				where: undefined,
+				where: [],
 				key: storedKey(
 					w,
 					tree === undefined
@@ -1186,7 +1191,7 @@ export const unitSql = (
 				{
 					held: { cte: roots.name, alias: r },
 					hops: [atKeyset(r, roots, t)],
-					where: undefined,
+					where: [],
 					key: storedKey(w, { kind: "key", relation: member.relation }, t),
 					row: rowOf(t)
 				}
@@ -1209,7 +1214,7 @@ export const unitSql = (
 				table: w.names.relation(relation.name),
 				alias: t,
 				using: [cteRefAs(found.removed.name, k)],
-				where: conjunction([rowAt(k, found.removed, t), rowsAmong(w, found.removed, t)]),
+				where: [rowAt(k, found.removed, t), rowsAmong(w, found.removed, t)],
 				returning: returned.map((x) => targetAs(stored(t, relation, x.field), x.alias))
 			})
 		)

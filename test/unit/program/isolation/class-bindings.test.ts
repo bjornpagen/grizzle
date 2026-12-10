@@ -15,7 +15,7 @@ import { boolean, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
-import { col, core, eq, and, proved, select, table, targetAs, types } from "#compiler/sql/build.ts"
+import { col, core, eq, proved, select, table, targetAs, types } from "#compiler/sql/build.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 const PAIRS = { "s = w": ["s", "w"], "w = r": ["w", "r"] } as const
@@ -57,7 +57,7 @@ export const aColumnWhoseClassHoldsOnlyStoredColumnsIsBoundToEachOfThem = proper
 								)
 							],
 							Arr.map(READS, (alias) => table("app", alias, alias)),
-							and(Arr.map(order, (p) => eq(col(PAIRS[p][0], "c_a"), col(PAIRS[p][1], "c_a"))))
+							Arr.map(order, (p) => eq(col(PAIRS[p][0], "c_a"), col(PAIRS[p][1], "c_a")))
 						)
 					)
 				)

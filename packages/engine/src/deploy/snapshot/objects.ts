@@ -656,7 +656,7 @@ export const constraintColumns = (c: TableConstraint): ReadonlyArray<string> => 
 const indexColumns = (s: CreateIndex): ReadonlyArray<string> => [
 	...s.keys.flatMap((k) => (k.key.kind === "column" ? [k.key.column] : ownColumns(k.key.expr))),
 	...s.include,
-	...(s.where === undefined ? [] : ownColumns(s.where))
+	...s.where.flatMap(ownColumns)
 ]
 
 /** A key or CHECK object, read through its view. */

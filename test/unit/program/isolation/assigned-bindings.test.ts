@@ -19,7 +19,7 @@ import { Array as Arr, Effect, Option } from "effect"
 import type { AssignedValue, ReadBinding } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Expr, Update } from "#compiler/sql/ast.ts"
-import { and, binary, col, eq, lit, objectName, param, table, types } from "#compiler/sql/build.ts"
+import { binary, col, eq, lit, objectName, param, table, types } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
@@ -45,10 +45,10 @@ const updating = (v: Value): Update => ({
 	alias: "t",
 	set: assignments(ungenerated, "t", [{ column: "c_a", value: valueOf(v) }]),
 	from: [table("app", "r", "r")],
-	where: and([
+	where: [
 		eq(col("t", "c_id"), param(1, types.integer)),
 		eq(col("r", "c_id"), param(2, types.integer))
-	]),
+	],
 	returning: [],
 	region: { kind: "rows", of: "the box's update" }
 })

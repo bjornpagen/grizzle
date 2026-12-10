@@ -78,7 +78,7 @@ const deleteOf = (table: OracleTable, row: DirectRow): SqlStatement => ({
 	kind: "delete",
 	table: table.name,
 	alias: "r1",
-	where: keyOf(table, row),
+	where: [keyOf(table, row)],
 	with: { kind: "none" },
 	using: [],
 	returning: []
@@ -96,7 +96,7 @@ const updateOf = (table: OracleTable, row: DirectRow): SqlStatement => {
 		table: table.name,
 		alias: "r1",
 		set: assignments(ungenerated, "r1", set),
-		where: keyOf(table, row),
+		where: [keyOf(table, row)],
 		with: { kind: "none" },
 		from: [],
 		returning: [],

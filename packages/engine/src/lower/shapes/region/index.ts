@@ -93,7 +93,6 @@ import type {
 import {
 	amongColumnsMapped,
 	col,
-	conjunction,
 	core,
 	cteRefAs,
 	definedCte,
@@ -102,6 +101,7 @@ import {
 	distinctCore,
 	keyedRead,
 	lit,
+	nestedConjuncts,
 	operandSelect,
 	select,
 	target,
@@ -135,10 +135,10 @@ const aliasesRead = (body: OperandBody, within: ReadonlySet<string>): ReadonlySe
 }
 
 const exprReads = (e: Expr, within: ReadonlySet<string>): ReadonlySet<string> =>
-	aliasesRead(core([target(e)], [], undefined), within)
+	aliasesRead(core([target(e)], [], []), within)
 
 const itemReads = (item: FromItem, within: ReadonlySet<string>): ReadonlySet<string> =>
-	aliasesRead(core([target(lit.bool(true))], [item], undefined), within)
+	aliasesRead(core([target(lit.bool(true))], [item], []), within)
 
 /** A SQL conjunction's terms, nested conjunctions flattened. */
 const sqlConjuncts = (e: Expr): ReadonlyArray<Expr> =>
@@ -577,10 +577,7 @@ const regionSelect = (
 	const [first, ...others] = parts.occurrences
 	if (first === undefined || !isNonEmpty(others) || evaluating.size > 0) {
 		return select(
-			withAmong(
-				cx.setOf(node, parts.targets, parts.from, conjunction(parts.conditions)),
-				parts.among
-			)
+			withAmong(cx.setOf(node, parts.targets, parts.from, parts.conditions), parts.among)
 		)
 	}
 	const within = new Set(parts.occurrences.map((o) => o.alias))
@@ -605,7 +602,7 @@ const regionSelect = (
 				node,
 				parts.targets,
 				steps.map((o) => o.item),
-				conjunction(termsIn(steps.map((o) => o.alias)).map((t) => t.expr))
+				termsIn(steps.map((o) => o.alias)).map((t) => t.expr)
 			),
 			parts.among
 		)
@@ -1139,7 +1136,7 @@ const keySetOf = (
 							...carried.map((k) => ({ target: target(col(alias, k.as)), type: k.type }))
 						],
 						[cteRefAs(name, alias), rows.item],
-						undefined
+						[]
 					)
 				)
 				return {
@@ -1230,7 +1227,7 @@ const fencedAt = (
 	const heading = cx.narrowing.heading(source)
 	const kept = equalitiesOver(cx, heading, rows.map, equalities)
 	return cx.wrapAs(
-		headingRead(heading, rows.map, rows.item, conjunction(kept.conditions), kept.among),
+		headingRead(heading, rows.map, rows.item, kept.conditions, kept.among),
 		heading,
 		{ kind: "node", node: source.id },
 		true
@@ -1411,7 +1408,7 @@ const chainedSelect = (
 	placed: ReadonlyArray<ChainedPart>,
 	rows: (
 		from: ReadonlyArray<FromItem>,
-		where: Expr | undefined,
+		where: ReadonlyArray<Expr>,
 		among: ReadonlyArray<Among>,
 		rename: (e: Expr) => Expr
 	) => Select
@@ -1478,10 +1475,10 @@ const chainedSelect = (
 						body: withAmong(
 							{
 								...body,
-								where: conjunction([
-									...(body.where === undefined ? [] : [body.where]),
+								where: [
+									...nestedConjuncts(body.where),
 									...inside.map((e) => transformExpr(e, inPlace.hooks))
-								])
+								]
 							},
 							among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, inPlace.hooks)))
 						),
@@ -1501,7 +1498,7 @@ const chainedSelect = (
 			fencedRead(
 				columns.map((c) => target(col(inner, c))),
 				{ ...item, alias: inner },
-				conjunction(inside.map((e) => transformExpr(e, atInner))),
+				inside.map((e) => transformExpr(e, atInner)),
 				among.map((a) => amongColumnsMapped(a, (e) => transformExpr(e, atInner)))
 			),
 			alias,
@@ -1552,7 +1549,7 @@ const chainedSelect = (
 					keyedRead(
 						carried.map((c) => target(col(c.alias, c.column))),
 						from.map((f) => renameItem(f.item)),
-						conjunction(pending.map(rename))
+						pending.map(rename)
 					),
 					pendingAmong.map((a) => amongColumnsMapped(a, rename))
 				)
@@ -1607,7 +1604,7 @@ const chainedSelect = (
 								)
 							),
 							[cteRefAs(held, keyAlias)],
-							undefined
+							[]
 						)
 					),
 					keySet.keys.map((k) => k.as)
@@ -1639,7 +1636,7 @@ const chainedSelect = (
 	}
 	return rows(
 		from.map((f) => renameItem(f.item)),
-		conjunction(pending.map(rename)),
+		pending.map(rename),
 		pendingAmong.map((a) => amongColumnsMapped(a, rename)),
 		rename
 	)

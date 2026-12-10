@@ -82,10 +82,10 @@ const coreOver = (rel: "r" | "s", form: Form) => {
 	const targets = [targetAs(targetOver(rel, form), "x")] as const
 	const from = [table("app", rel, rel)]
 	return form.core === 1
-		? distinctCore(targets, from, undefined)
+		? distinctCore(targets, from, [])
 		: form.core === 2
-			? grouped(core(targets, from, undefined), [col(rel, "c_a")])
-			: core(targets, from, undefined)
+			? grouped(core(targets, from, []), [col(rel, "c_a")])
+			: core(targets, from, [])
 }
 
 /** The derived table's query of one form. */
@@ -109,7 +109,7 @@ const statementOf = (form: Form) =>
 			core(
 				[targetAs(one(1n), "y")],
 				[derived(queryOf(form), "d", false)],
-				eq(col("d", "x"), param(1, types.integer))
+				[eq(col("d", "x"), param(1, types.integer))]
 			)
 		)
 	)

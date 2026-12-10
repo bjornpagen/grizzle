@@ -74,10 +74,10 @@ export const attributeGrantColumn: C.CatalogExpr = C.asText(
 		C.query(
 			[C.bool(true)],
 			[self.item],
-			C.and([
+			[
 				C.eq(self.col("rolname"), C.currentUser),
 				C.or([self.col("rolsuper"), self.col("rolreplication")])
-			])
+			]
 		)
 	)
 )
@@ -88,14 +88,14 @@ export const membershipGrantColumn: C.CatalogExpr = C.asText(
 		C.query(
 			[C.bool(true)],
 			[rdsReplication.item],
-			C.and([
+			[
 				C.eq(rdsReplication.col("rolname"), C.literal("rds_replication", "name")),
 				C.catalogCall("pg_has_role", [
 					C.currentUser,
 					rdsReplication.col("oid"),
 					C.text("USAGE WITH ADMIN OPTION")
 				])
-			])
+			]
 		)
 	)
 )

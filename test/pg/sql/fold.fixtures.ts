@@ -179,7 +179,7 @@ interface FoldCase {
 }
 
 /** The guard a twin's every core over a derived table holds: WHERE TRUE, which keeps every row and no fold reads through. */
-const guard = (twin: boolean): Expr | undefined => (twin ? lit.bool(true) : undefined)
+const guard = (twin: boolean): ReadonlyArray<Expr> => (twin ? [lit.bool(true)] : [])
 
 /**
  * The statement a sketch draws, or its twin (`twin`): its levels innermost first, each a core over the one below as a
@@ -204,8 +204,8 @@ export const foldCase = (sketch: FoldSketch, twin: boolean): FoldCase => {
 				}
 			],
 			sketch.filter === undefined
-				? undefined
-				: ne(col("r0", "c1"), lit.int(sketch.filter, types.integer))
+				? []
+				: [ne(col("r0", "c1"), lit.int(sketch.filter, types.integer))]
 		)
 	const targetsOf =
 		(level: Level) =>
@@ -257,7 +257,7 @@ export const foldCase = (sketch: FoldSketch, twin: boolean): FoldCase => {
 								"the CTE's columns"
 							),
 							[cteRef(w)],
-							undefined
+							[]
 						)
 					),
 					with: {
@@ -329,7 +329,7 @@ const seeded = sql(
 				)
 			],
 			[],
-			undefined
+			[]
 		)
 	)
 )

@@ -334,8 +334,8 @@ export const aFreshCountedGroupDrawnByTheHostIsStoredAsTheFamilysScanDrawsItAndA
 			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
-				original: "\t\tisFresh(lit.bool(true), keptAt(hostGroup))",
-				replacement: "\t\tundefined",
+				original: "\t\t[isFresh(lit.bool(true), keptAt(hostGroup))]",
+				replacement: "\t\t[]",
 				why: "The host's members stand for every group the host drew, a group holding stored members among them, which the scan draws too: an exact repeat's appended member is drawn twice; the append is refused."
 			},
 			{

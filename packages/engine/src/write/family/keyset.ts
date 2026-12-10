@@ -159,7 +159,7 @@ export const reachedRows = (
 	hop: Hop,
 	filter: ReadonlyArray<Expr>
 ): OperandSelect =>
-	simpleSelect([target(one)], [hopSource(w, hop)], and([...bindings(w, hop), ...filter]))
+	simpleSelect([target(one)], [hopSource(w, hop)], [...bindings(w, hop), ...filter])
 
 /**
  * Rows a statement holds and the hops that reach stored rows from them: `<held> JOIN <hop> ON <bindings> JOIN ...`,
@@ -225,7 +225,7 @@ export const heldAmong = (
  * it).
  */
 export interface KeyArm extends Reach {
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	readonly key: NonEmptyReadonlyArray<Expr>
 }
 
@@ -365,7 +365,7 @@ const tagged = <K extends Keyset>(
 		key: NonEmptyReadonlyArray<Expr>
 	) => {
 		readonly targets: ReadonlyArray<Target>
-		readonly having: Expr | undefined
+		readonly having: ReadonlyArray<Expr>
 	}
 ): Select => {
 	const [first] = keysets
@@ -377,7 +377,7 @@ const tagged = <K extends Keyset>(
 		return core(
 			[...columnsOf(keyset).map((c) => target(col(k, c))), target(lit.int(i, types.integer))],
 			[cteRefAs(keyset.name, k)],
-			undefined
+			[]
 		)
 	}
 	const keyExprs = mapNonEmpty(key, (c) => col(u, c))
@@ -394,7 +394,7 @@ const tagged = <K extends Keyset>(
 					false
 				)
 			],
-			undefined
+			[]
 		),
 		groupBy: [...keyExprs],
 		having: chosen.having
@@ -444,7 +444,7 @@ export const keysetWhere = (
 					w,
 					keysets,
 					(k) => k.columns,
-					(holds, key) => ({ targets: key.map((e) => target(e)), having: having(holds) })
+					(holds, key) => ({ targets: key.map((e) => target(e)), having: [having(holds)] })
 				),
 				[...columns]
 			)
@@ -479,7 +479,7 @@ export const rowsWhere = (
 			namedBody(
 				tagged(w, keysets, rowColumns, (holds, key) => ({
 					targets: key.map((e) => target(e)),
-					having: having(holds)
+					having: [having(holds)]
 				})),
 				[...columns, row]
 			)
@@ -515,7 +515,7 @@ export const flaggedRows = (
 			namedBody(
 				tagged(w, [of, holds], rowColumns, (held, key) => ({
 					targets: [...key.map((e) => target(e)), target(held(1))],
-					having: undefined
+					having: []
 				})),
 				[...columns, row, flag]
 			)
@@ -800,13 +800,13 @@ export const mergedSources = (
 									false
 								)
 							],
-							undefined
+							[]
 						),
 						[...keyExprs]
 					),
 					having: isNonEmpty(absent)
-						? not(call("bool_or", [ge(col(d, tag), lit.int(sources.length, types.integer))]))
-						: undefined
+						? [not(call("bool_or", [ge(col(d, tag), lit.int(sources.length, types.integer))]))]
+						: []
 				}),
 				[
 					...columns,

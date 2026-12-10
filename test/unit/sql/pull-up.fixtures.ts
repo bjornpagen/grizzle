@@ -28,7 +28,6 @@ import {
 	binary,
 	call,
 	col,
-	conjunction,
 	core,
 	cteRefAs,
 	derived,
@@ -183,11 +182,7 @@ const innerWhere = (kind: ItemKind, i: number): Expr | undefined =>
 const roundsInner = (i: number): FromItem =>
 	derived(
 		operandSelect(
-			core(
-				named([target(xPlusOne(i)), target(col(innerOf(i), "y"))]),
-				[tableOf(i, innerOf(i))],
-				undefined
-			)
+			core(named([target(xPlusOne(i)), target(col(innerOf(i), "y"))]), [tableOf(i, innerOf(i))], [])
 		),
 		nestedOf(i),
 		false
@@ -204,8 +199,14 @@ const queryOf = (kind: ItemKind, i: number): OperandSelect => {
 			return operandSelect(
 				core(
 					named([target(col(n, "c0")), target(col(n, "c1"))]),
-					[derived(operandSelect(core(targets, from, where)), n, false)],
-					undefined
+					[
+						derived(
+							operandSelect(core(targets, from, where === undefined ? [] : [where])),
+							n,
+							false
+						)
+					],
+					[]
 				)
 			)
 		case "rounds":
@@ -213,24 +214,36 @@ const queryOf = (kind: ItemKind, i: number): OperandSelect => {
 				core(
 					named([target(col(n, "c0")), target(col(n, "c1")), target(col(n, "c0"))]),
 					[roundsInner(i)],
-					undefined
+					[]
 				)
 			)
 		case "keptOverBare":
 			return operandSelect(
 				distinctCore(
 					[target(col(n, "c0")), target(col(n, "c1"))],
-					[derived(operandSelect(core(targets, from, where)), n, false)],
-					undefined
+					[
+						derived(
+							operandSelect(core(targets, from, where === undefined ? [] : [where])),
+							n,
+							false
+						)
+					],
+					[]
 				)
 			)
 		case "ordered":
-			return { ...operandSelect(core(targets, from, where)), orderBy: [asc(col(innerOf(i), "x"))] }
+			return {
+				...operandSelect(core(targets, from, where === undefined ? [] : [where])),
+				orderBy: [asc(col(innerOf(i), "x"))]
+			}
 		case "distinct":
-			return operandSelect(distinctCore(targets, from, where))
+			return operandSelect(distinctCore(targets, from, where === undefined ? [] : [where]))
 		case "grouped":
 			return operandSelect(
-				grouped(core(targets, from, where), [col(innerOf(i), "x"), col(innerOf(i), "y")])
+				grouped(core(targets, from, where === undefined ? [] : [where]), [
+					col(innerOf(i), "x"),
+					col(innerOf(i), "y")
+				])
 			)
 		case "table":
 		case "plain":
@@ -243,7 +256,7 @@ const queryOf = (kind: ItemKind, i: number): OperandSelect => {
 		case "unreadParam":
 		case "aggregatedOwn":
 		case "aggregatedOuter":
-			return operandSelect(core(targets, from, where))
+			return operandSelect(core(targets, from, where === undefined ? [] : [where]))
 	}
 }
 
@@ -320,7 +333,7 @@ const flatOf = (shape: ReaderShape, printing: Printing, kind: ItemKind, i: numbe
 							distinctCore(
 								[targetAs(col(innerOf(i), "x"), "c0"), targetAs(col(innerOf(i), "y"), "c1")],
 								[tableOf(i, innerOf(i))],
-								undefined
+								[]
 							)
 						),
 						aliasOf(i),
@@ -369,10 +382,10 @@ const readerOf = (shape: ReaderShape, flat: (kind: ItemKind, i: number) => Flat)
 			? [targetAs({ kind: "column", table: undefined, column: "c0" }, "u")]
 			: [])
 	]
-	const where = conjunction([
+	const where = [
 		...Arr.flatMap(items, (item) => item.wheres),
 		...(shape.where && first !== undefined ? [eq(first.read(0), lit.int(2, types.integer))] : [])
-	])
+	]
 	return {
 		...select(
 			provedCore(
@@ -402,7 +415,7 @@ const statementOf = (shape: ReaderShape, reader: Select): Select => {
 			"certified",
 			Arr.map(names, (n) => targetAs(col("w", n), n)),
 			[table("s", "O", "o"), derived(reader, "w", true)],
-			undefined
+			[]
 		)
 	)
 }
@@ -545,24 +558,24 @@ export type TwiceShape = (typeof twiceShapes)[number]
 const amongKeys = (expr: Expr, alias: string): Among => ({
 	columns: [{ expr, key: col(alias, "k"), schema: undefined }],
 	from: [cteRefAs("l", alias)],
-	where: undefined
+	where: []
 })
 
 /**
  * The condition a flatten's shape states of `column` at the sub-query and again at its reader: an equality, an EXISTS
  * correlated with it, or a comparison with a VOLATILE call; none for a membership's shape, which states a membership.
  */
-const twiceCondition = (shape: TwiceShape, column: Expr): Expr | undefined => {
+const twiceCondition = (shape: TwiceShape, column: Expr): ReadonlyArray<Expr> => {
 	switch (shape) {
 		case "an equality a flatten brings in":
-			return eq(column, one)
+			return [eq(column, one)]
 		case "a sub-link a flatten brings in":
-			return exists(operandSelect(core([], [table("s", "u", "w")], eq(col("w", "k"), column))))
+			return [exists(operandSelect(core([], [table("s", "u", "w")], [eq(col("w", "k"), column)])))]
 		case "a VOLATILE call a flatten brings in":
-			return binary("<", qualifiedCall(random, []), column)
+			return [binary("<", qualifiedCall(random, []), column)]
 		case "a membership two builders state":
 		case "a membership a flatten brings in":
-			return undefined
+			return []
 	}
 }
 
@@ -582,7 +595,7 @@ export const twiceStatementOf = (shape: TwiceShape): Select => {
 		shape === "a membership two builders state"
 			? withAmong(
 					withAmong(
-						distinctCore([target(col("t", "k"))], [table("s", "t", "t")], undefined),
+						distinctCore([target(col("t", "k"))], [table("s", "t", "t")], []),
 						keyed(col("t", "k"), "l1")
 					),
 					keyed(col("t", "k"), "l2")
@@ -619,9 +632,7 @@ export const twiceStatementOf = (shape: TwiceShape): Select => {
 				{
 					name: "l",
 					materialized: "MATERIALIZED",
-					query: operandSelect(
-						core([targetAs(col("v", "k"), "k")], [table("s", "u", "v")], undefined)
-					)
+					query: operandSelect(core([targetAs(col("v", "k"), "k")], [table("s", "u", "v")], []))
 				}
 			]
 		}

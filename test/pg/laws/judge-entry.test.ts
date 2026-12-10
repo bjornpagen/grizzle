@@ -86,8 +86,8 @@ export const aCommitPlansWhatItsWrittenTablesReachOfTheJudgeHoweverManyTablesItJ
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\twhen: anchored,\n",
-				replacement: "\t\t\t\t\twhen: undefined,\n",
+				original: "\t\t\t\t\twhen: [anchored],\n",
+				replacement: "\t\t\t\t\twhen: [],\n",
 				why: "Every row the log takes queues the judge, each capture's and the head, so a deferred transaction of two captures runs it three times at its COMMIT; the property fails."
 			}
 		]

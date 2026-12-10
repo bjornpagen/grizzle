@@ -27,7 +27,6 @@ import { bindingText, type FieldBinding } from "#compiler/analysis/isolation/fac
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Delete, Expr, FromItem } from "#compiler/sql/ast.ts"
 import {
-	and,
 	col,
 	core,
 	cte,
@@ -88,14 +87,14 @@ const ctidsOf = (read: First | Second, alias: string) =>
 			[targetAs(col(alias, "ctid"), "t")],
 			[table("app", read === "R at c_id = $1" || read === "R at c_id = $2" ? "r" : "w", alias)],
 			read === "W at c_id = $1" || read === "R at c_id = $1"
-				? at(alias, "c_id", 1)
+				? [at(alias, "c_id", 1)]
 				: read === "W at c_id = $1 and c_a = $2"
-					? and([at(alias, "c_id", 1), at(alias, "c_a", 2)])
+					? [at(alias, "c_id", 1), at(alias, "c_a", 2)]
 					: read === "W at c_id = $2" || read === "R at c_id = $2"
-						? at(alias, "c_id", 2)
+						? [at(alias, "c_id", 2)]
 						: read === "W at c_a = $2"
-							? at(alias, "c_a", 2)
-							: undefined
+							? [at(alias, "c_a", 2)]
+							: []
 		)
 	)
 
@@ -109,9 +108,7 @@ const statementOf = (c: Case): Delete => {
 					expr: col("d", "ctid"),
 					array: {
 						kind: "array",
-						query: select(
-							distinctCore([targetAs(col("y", "t"), "t")], [cteRefAs("v", "y")], undefined)
-						)
+						query: select(distinctCore([targetAs(col("y", "t"), "t")], [cteRefAs("v", "y")], []))
 					},
 					schema: undefined
 				}
@@ -127,7 +124,7 @@ const statementOf = (c: Case): Delete => {
 		table: objectName("app", "w"),
 		alias: "d",
 		using,
-		where: and(c.order === "u's first" ? [ofU, ofV] : [ofV, ofU]),
+		where: c.order === "u's first" ? [ofU, ofV] : [ofV, ofU],
 		returning: []
 	}
 }

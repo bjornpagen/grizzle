@@ -47,7 +47,7 @@ export const theAuditsChecksOfValuesGeneratedAnIdentifierIsNonemptyWithoutNULWel
 					name.isWellFormed() &&
 					utf8(name) <= 63
 				const found = rules(
-					select(distinctCore([target(col("r1", name))], [table("w", "t", "r1")], undefined))
+					select(distinctCore([target(col("r1", name))], [table("w", "t", "r1")], []))
 				).includes("identifier")
 				assert.equal(found, !valid, Formatter.format(name))
 			}),

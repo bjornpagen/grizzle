@@ -124,7 +124,7 @@ export const forwardBranchRuleUpkeep: PlFunction = plFunction("__upkeep_forward_
 				core(
 					[target(col("r1957", "c12")), target(col("r1958", "c12"))],
 					[cteRefAs("r1954", "r1957"), cteRefAs("r1954", "r1958"), cteRefAs("r1955", "r1959")],
-					undefined
+					[]
 				)
 			),
 			with: {
@@ -147,7 +147,7 @@ export const forwardBranchRuleUpkeep: PlFunction = plFunction("__upkeep_forward_
 										rows: "operand"
 									}
 								],
-								undefined
+								[]
 							)
 						)
 					},
@@ -158,7 +158,7 @@ export const forwardBranchRuleUpkeep: PlFunction = plFunction("__upkeep_forward_
 							core(
 								[targetAs(col("r529", "end"), "c674")],
 								[table("source_digests", "node", "r529")],
-								undefined
+								[]
 							)
 						)
 					}

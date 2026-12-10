@@ -137,7 +137,6 @@ import {
 	call,
 	cast,
 	col,
-	conjunction,
 	countStar,
 	cte,
 	cteRefAs,
@@ -649,7 +648,11 @@ const scanOver = (
 	supply: NameSupply,
 	family: Family,
 	name: string,
-	source: { readonly from: FromSource; readonly alias: string; readonly where: Expr | undefined },
+	source: {
+		readonly from: FromSource
+		readonly alias: string
+		readonly where: ReadonlyArray<Expr>
+	},
 	slots: Slots,
 	through: ReadonlyArray<string>,
 	drawn: ReadonlyArray<FillColumn>,
@@ -747,7 +750,7 @@ const memberDerivation = (
 		new NameSupply(freshNames),
 		family,
 		"__rows",
-		{ from: { kind: "table", table, alias: "m" }, alias: "m", where: undefined },
+		{ from: { kind: "table", table, alias: "m" }, alias: "m", where: [] },
 		{
 			slot: drawIndex
 				? binary(
@@ -780,7 +783,7 @@ const memberDerivation = (
 				...set.map((d) => targetAs(col("s", d.scanned), d.value))
 			],
 			[cteRefAs(scan.cte.name, "s")],
-			undefined
+			[]
 		),
 		set: mapNonEmpty(set, ({ column, value }) => ({ column, value })),
 		reads: cellsOf(table, [...key, ...group, ...(drawIndex ? [] : [index]), ...reads.map(columnOf)])
@@ -858,10 +861,10 @@ interface Carried {
 const streamed = (spec: {
 	readonly table: ObjectName
 	readonly targetKey: NonEmptyReadonlyArray<Expr>
-	readonly targetWhere: Expr | undefined
+	readonly targetWhere: ReadonlyArray<Expr>
 	readonly source: ObjectName
 	readonly sourceKey: NonEmptyReadonlyArray<Expr>
-	readonly sourceWhere: Expr | undefined
+	readonly sourceWhere: ReadonlyArray<Expr>
 	readonly values: NonEmptyReadonlyArray<Carried>
 }): Core => {
 	const arm = (
@@ -870,7 +873,7 @@ const streamed = (spec: {
 		key: NonEmptyReadonlyArray<Expr>,
 		source: boolean,
 		value: (c: Carried) => Expr,
-		where: Expr | undefined
+		where: ReadonlyArray<Expr>
 	): SetCore =>
 		provedCore(
 			"keyed",
@@ -910,7 +913,7 @@ const streamed = (spec: {
 					...spec.values.map((c) => targetAs(firstOf(c.name), c.name))
 				],
 				[stream],
-				undefined
+				[]
 			)
 		),
 		"w",
@@ -923,7 +926,7 @@ const streamed = (spec: {
 			...spec.values.map((c) => targetAs(col("w", c.name), c.name))
 		],
 		[partitioned],
-		and([col("w", metName), not(col("w", sourceName))])
+		[col("w", metName), not(col("w", sourceName))]
 	)
 }
 
@@ -989,10 +992,10 @@ const ownerDerivation = (
 		core: streamed({
 			table,
 			targetKey: groupAt(family, "owner", "t"),
-			targetWhere: undefined,
+			targetWhere: [],
 			source: memberTable,
 			sourceKey: groupAt(family, "member", "s"),
-			sourceWhere: lastOf(family, "s"),
+			sourceWhere: [lastOf(family, "s")],
 			values: carried.values
 		}),
 		set: carried.drawn,
@@ -1076,7 +1079,7 @@ const treeDerivation = (
 	const arm = (
 		meets: NonEmptyReadonlyArray<string>,
 		child: bigint,
-		where: Expr | undefined
+		where: ReadonlyArray<Expr>
 	): SetCore =>
 		provedCore(
 			"keyed",
@@ -1091,7 +1094,7 @@ const treeDerivation = (
 			where
 		)
 	const roles = derived(
-		select(unionAll("disjoint", [arm(owner, 0n, undefined), arm(parent, 1n, not(isRoot))])),
+		select(unionAll("disjoint", [arm(owner, 0n, []), arm(parent, 1n, [not(isRoot)])])),
 		"e",
 		false
 	)
@@ -1115,7 +1118,7 @@ const treeDerivation = (
 					)
 				],
 				[roles],
-				undefined
+				[]
 			)
 		),
 		"w",
@@ -1155,7 +1158,7 @@ const treeDerivation = (
 					targetAs({ ...countStar(), over: window(siblings, []) }, countName)
 				],
 				[met],
-				col("w", "__self")
+				[col("w", "__self")]
 			)
 		)
 	)
@@ -1167,7 +1170,7 @@ const treeDerivation = (
 			supply,
 			family,
 			name,
-			{ from: cteRefAs(rankedName, "r"), alias: "r", where },
+			{ from: cteRefAs(rankedName, "r"), alias: "r", where: [where] },
 			{
 				slot: col("r", slotName),
 				count: col("r", countName)
@@ -1202,7 +1205,7 @@ const treeDerivation = (
 							)
 						],
 						[cteRefAs(scan.cte.name, "s")],
-						undefined
+						[]
 					)
 				)
 			)
@@ -1229,7 +1232,7 @@ const treeDerivation = (
 				...set.map((d) => targetAs(col("d", d.value), d.value))
 			],
 			[cteRefAs("__drawn", "d")],
-			undefined
+			[]
 		),
 		set,
 		reads: cellsOf(table, [
@@ -1297,7 +1300,7 @@ const parentDerivation = (
 				targetAs(lit.bool(step > 0n), "__opens")
 			],
 			[{ kind: "table", table, alias: "t" }],
-			undefined
+			[]
 		)
 	const levels = cte(
 		levelsName,
@@ -1318,7 +1321,7 @@ const parentDerivation = (
 					)
 				],
 				[derived(select(unionAll("disjoint", [bound(start, 1n), bound(end, -1n)])), "e", false)],
-				undefined
+				[]
 			)
 		)
 	)
@@ -1332,7 +1335,7 @@ const parentDerivation = (
 				targetAs(lit.bool(candidate === 0n), "__child")
 			],
 			[cteRefAs(levelsName, "l")],
-			col("l", "__opens")
+			[col("l", "__opens")]
 		)
 	const roles = cte(
 		rolesName,
@@ -1365,7 +1368,7 @@ const parentDerivation = (
 						false
 					)
 				],
-				undefined
+				[]
 			)
 		)
 	)
@@ -1394,7 +1397,7 @@ const parentDerivation = (
 					)
 				],
 				[cteRefAs(rolesName, "r")],
-				undefined
+				[]
 			)
 		)
 	)
@@ -1405,7 +1408,7 @@ const parentDerivation = (
 			"keyed",
 			[targetAs(col("h", rowColumn), rowColumn), targetAs(col("h", "__parent"), "__parent")],
 			[cteRefAs(headsName, "h")],
-			col("h", "__child")
+			[col("h", "__child")]
 		),
 		set: [{ column: shape.parent.column, value: "__parent" }],
 		reads: cellsOf(table, [...key, ...root, start, end])
@@ -1437,10 +1440,10 @@ const treeEndDerivation = (
 		core: streamed({
 			table,
 			targetKey: groupAt(family, "owner", "t"),
-			targetWhere: undefined,
+			targetWhere: [],
 			source: table,
 			sourceKey: groupAt(family, "member", "s"),
-			sourceWhere: and(appendNonEmpty(nonRoot(names, family, "s"), lastOf(family, "s"))),
+			sourceWhere: [...nonRoot(names, family, "s"), lastOf(family, "s")],
 			values: carried.values
 		}),
 		set: carried.drawn,
@@ -1630,18 +1633,18 @@ const copyDerivation = (
 	)
 	const along = ((): {
 		readonly targetKey: NonEmptyReadonlyArray<Expr>
-		readonly targetWhere: Expr | undefined
+		readonly targetWhere: ReadonlyArray<Expr>
 		readonly sourceKey: NonEmptyReadonlyArray<Expr>
-		readonly sourceWhere: Expr | undefined
+		readonly sourceWhere: ReadonlyArray<Expr>
 		readonly reads: ReadonlyArray<Cell>
 	} => {
 		switch (copy.axis) {
 			case "last":
 				return {
 					targetKey: groupAt(family, "owner", "t"),
-					targetWhere: undefined,
+					targetWhere: [],
 					sourceKey: groupAt(family, "member", "s"),
-					sourceWhere: and(appendNonEmpty(nonRoot(names, family, "s"), lastOf(family, "s"))),
+					sourceWhere: [...nonRoot(names, family, "s"), lastOf(family, "s")],
 					reads: [
 						...cellsOf(copy.source, [...owners, ...copied]),
 						...cellsOf(copy.target, [...members, index, family.next, ...rooted, ...values])
@@ -1650,9 +1653,9 @@ const copyDerivation = (
 			case "owner":
 				return {
 					targetKey: groupAt(family, "member", "t"),
-					targetWhere: conjunction(nonRoot(names, family, "t")),
+					targetWhere: nonRoot(names, family, "t"),
 					sourceKey: groupAt(family, "owner", "s"),
-					sourceWhere: undefined,
+					sourceWhere: [],
 					reads: [
 						...cellsOf(copy.source, [...members, ...rooted, ...copied]),
 						...cellsOf(copy.target, [...owners, ...values])
@@ -1818,7 +1821,7 @@ const treeChainDerivation = (
 			})
 		],
 		[{ kind: "table", table, alias: "t" }],
-		isRoot("t")
+		[isRoot("t")]
 	)
 	const children = provedCore(
 		"keyed",
@@ -1838,7 +1841,7 @@ const treeChainDerivation = (
 				])
 			)
 		],
-		undefined
+		[]
 	)
 	const set = mapNonEmpty(chain, (c, n) => ({ column: columnOf(c.from), value: chainName(n) }))
 	return {
@@ -1863,7 +1866,7 @@ const treeChainDerivation = (
 				...set.map((d) => targetAs(col("d", d.value), d.value))
 			],
 			[cteRefAs(chainTable, "d")],
-			undefined
+			[]
 		),
 		set,
 		reads: cellsOf(table, [...members, ...owners, ...inputs])
@@ -1907,7 +1910,7 @@ const placeDerivation = (place: PlaceHead, by: LawField, table: ObjectName): Der
 				)
 			],
 			[{ kind: "table", table, alias: "k" }],
-			undefined
+			[]
 		),
 		set: [{ column: place.field.column, value }],
 		reads: cellsOf(table, [...group, by.column])
@@ -1927,10 +1930,10 @@ const carriedDerivation = (carry: Carry): Derivation => {
 		core: streamed({
 			table: carry.table,
 			targetKey: mapNonEmpty(carry.targetKey, (c) => col("t", c)),
-			targetWhere: undefined,
+			targetWhere: [],
 			source: carry.source,
 			sourceKey: mapNonEmpty(carry.sourceKey, (c) => col("s", c)),
-			sourceWhere: undefined,
+			sourceWhere: [],
 			values: carried.values
 		}),
 		set: carried.drawn,
@@ -2147,17 +2150,19 @@ const staged = (
 		}
 	}
 	const unique = dedupeNonEmpty(columns)
-	const where = ((): Expr | undefined => {
+	const where = ((): ReadonlyArray<Expr> => {
 		switch (rows.kind) {
 			case "every":
-				return undefined
+				return []
 			case "changed":
-				return imageDiffers(
-					mapNonEmpty(
-						unique,
-						(c) => [cast(valueOf(c), rows.base(c)), cast(col("k", c), rows.base(c))] as const
+				return [
+					imageDiffers(
+						mapNonEmpty(
+							unique,
+							(c) => [cast(valueOf(c), rows.base(c)), cast(col("k", c), rows.base(c))] as const
+						)
 					)
-				)
+				]
 		}
 	})()
 	return select(
@@ -2370,7 +2375,7 @@ const passes = (
 					false
 				)
 			],
-			where: eq(col("t", rowColumn), col("b", rowColumn)),
+			where: [eq(col("t", rowColumn), col("b", rowColumn))],
 			returning: [],
 			region: { kind: "rows", of: `the backfilled rows of ${table.name}` }
 		}
@@ -2457,10 +2462,10 @@ const keyChecks = (
 						"grouped",
 						columns.map((c, i) => targetAs(c, `__k${i}`)),
 						[{ kind: "table", table: key.table, alias: "k" }],
-						undefined
+						[]
 					),
 					groupBy: columns,
-					having: binary(">", countStar(), lit.int(1n, types.bigint))
+					having: [binary(">", countStar(), lit.int(1n, types.bigint))]
 				})
 			})
 		}

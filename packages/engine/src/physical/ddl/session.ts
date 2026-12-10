@@ -338,7 +338,7 @@ export const sessionSealDdl = (schema: string): readonly [PlFunction, Revoke] =>
 									rows: "operand"
 								}
 							],
-							undefined
+							[]
 						)
 					}
 				},
@@ -358,7 +358,7 @@ export const sessionSealDdl = (schema: string): readonly [PlFunction, Revoke] =>
 									{ column: startedColumn, value: { kind: "excluded", column: startedColumn } },
 									{ column: secretColumn, value: { kind: "excluded", column: secretColumn } }
 								]),
-								where: ne(col("r2", startedColumn), { kind: "excluded", column: startedColumn }),
+								where: [ne(col("r2", startedColumn), { kind: "excluded", column: startedColumn })],
 								region: { kind: "rows", of: "the backend's row of the sealed sessions" }
 							}
 						},
@@ -419,7 +419,7 @@ export const claimsEntryDdl = (schema: string): readonly [PlFunction, Revoke] =>
 									query: simpleSelect(
 										[target(eq(col("r1", secretColumn), key))],
 										[row.from],
-										row.at
+										[row.at]
 									)
 								},
 								lit.bool(false)
@@ -443,7 +443,7 @@ export const claimsEntryDdl = (schema: string): readonly [PlFunction, Revoke] =>
 								)
 							],
 							[],
-							undefined
+							[]
 						)
 					}
 				]
@@ -492,7 +492,7 @@ export const claimsReaderDdl = (schema: string): readonly [PlFunction, Revoke] =
 									})
 								],
 								[row.from],
-								row.at
+								[row.at]
 							)
 						}
 					}

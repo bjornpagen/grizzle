@@ -39,7 +39,6 @@ import { str } from "#compiler/public/text.ts"
 import { answered, paged } from "#compiler/public/workload.ts"
 import type { CreateStoredTable, Delete } from "#compiler/sql/ast.ts"
 import {
-	and,
 	col,
 	core,
 	derived as derivedTable,
@@ -1299,7 +1298,7 @@ const storedDifference = (create: CreateStoredTable): ReadonlyArray<string> => {
 			core(
 				Arr.map(create.columns, (c) => targetAs(col(alias, c), c)),
 				[table(create.name.schema, create.name.name, alias)],
-				undefined
+				[]
 			)
 		)
 	const removed: Delete = {
@@ -1308,13 +1307,15 @@ const storedDifference = (create: CreateStoredTable): ReadonlyArray<string> => {
 		table: create.name,
 		alias: "t",
 		using: [],
-		where: exists(
-			simpleSelect(
-				[],
-				[derivedTable(select(setOperation("EXCEPT", [held("s"), create.query])), "x", false)],
-				and(mapNonEmpty(create.columns, (c) => eq(col("x", c), col("t", c))))
+		where: [
+			exists(
+				simpleSelect(
+					[],
+					[derivedTable(select(setOperation("EXCEPT", [held("s"), create.query])), "x", false)],
+					mapNonEmpty(create.columns, (c) => eq(col("x", c), col("t", c)))
+				)
 			)
-		),
+		],
 		returning: []
 	}
 	const fill = fillStatement(create)

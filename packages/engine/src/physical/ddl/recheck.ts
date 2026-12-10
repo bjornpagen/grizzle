@@ -164,18 +164,20 @@ const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge 
 		whens: [
 			{
 				match: "NOT MATCHED",
-				condition: undefined,
+				condition: [],
 				action: {
 					kind: "insert",
 					row: mapNonEmpty(create.columns, (c) => ({ column: c, value: from(c) }))
 				}
 			},
-			{ match: "NOT MATCHED BY SOURCE", condition: undefined, action: { kind: "delete" } },
+			{ match: "NOT MATCHED BY SOURCE", condition: [], action: { kind: "delete" } },
 			...(isNonEmpty(rest)
 				? [
 						{
 							match: "MATCHED",
-							condition: imageDiffers(mapNonEmpty(rest, (c) => [col(target, c), from(c)] as const)),
+							condition: [
+								imageDiffers(mapNonEmpty(rest, (c) => [col(target, c), from(c)] as const))
+							],
 							action: {
 								kind: "update",
 								set: assignments(

@@ -80,7 +80,7 @@ export const aDescriptionReachesEveryObjectItsSchemasNamespaceColumnsHold = prop
 			{
 				file: "packages/grizzle/src/adapter/admission/drift.ts",
 				original:
-					'\t\t\tC.catalogCore(\n\t\t\t\trow(c),\n\t\t\t\t[C.join(t.item, c.item, C.eq(c.col("oid"), t.col("typrelid")))],\n\t\t\t\tC.eq(t.col("typtype"), C.letter("c"))\n\t\t\t),\n',
+					'\t\t\tC.catalogCore(\n\t\t\t\trow(c),\n\t\t\t\t[C.join(t.item, c.item, C.eq(c.col("oid"), t.col("typrelid")))],\n\t\t\t\t[C.eq(t.col("typtype"), C.letter("c"))]\n\t\t\t),\n',
 				replacement: "",
 				why: "A description reaches no composite type's relation, so a stray CREATE TYPE ... AS is never drift."
 			},
@@ -120,9 +120,9 @@ export const aCatalogReadExaminesItsSchemasRowsAndNoneOfTheDatabasesOthers = pro
 			{
 				file: "packages/grizzle/src/adapter/admission/drift.ts",
 				original:
-					'\t\t\t\t[C.namespaceMembers("pg_proc", "p").item],\n\t\t\t\tnotExtensionMember(names, "pg_proc", p.col("oid"))',
+					'\t\t\t\t[C.namespaceMembers("pg_proc", "p").item],\n\t\t\t\t[notExtensionMember(names, "pg_proc", p.col("oid"))]',
 				replacement:
-					'\t\t\t\t[C.inNamespace(p.item, n, p.col("pronamespace"))],\n\t\t\t\tC.and([inSchema(n), notExtensionMember(names, "pg_proc", p.col("oid"))])',
+					'\t\t\t\t[C.inNamespace(p.item, n, p.col("pronamespace"))],\n\t\t\t\t[inSchema(n), notExtensionMember(names, "pg_proc", p.col("oid"))]',
 				why: "A description reads its schema's functions by a scan of pg_proc, every function of the database."
 			},
 			{

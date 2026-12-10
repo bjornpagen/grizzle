@@ -221,6 +221,68 @@ const probeNamesFound = everyNode((node) =>
 	node["kind"] === "whenFound" && !Object.hasOwn(node, "alias") ? { ...node, alias: "found" } : node
 )
 
+/**
+ * A recorded filter as the list of its conjuncts (sql/ast.ts CoreFrame `where`): none, which a record omits, the empty
+ * list; an AND its arguments; any other condition itself, alone. So the AND of the list is the condition recorded.
+ */
+const conjunctsRecorded = (filter: unknown): ReadonlyArray<unknown> => {
+	if (filter === undefined) {
+		return []
+	}
+	return isPlainRecord(filter) && filter["kind"] === "and" && isList(filter["args"])
+		? filter["args"]
+		: [filter]
+}
+
+/**
+ * Each recorded filter the list of its conjuncts (`conjunctsRecorded`): a core's WHERE and HAVING (sql/ast.ts
+ * CoreFrame), a catalog read's (sql/catalog.ts CatalogCore), a membership's WHERE (Among), an ON CONFLICT action's, an
+ * UPDATE's and a DELETE's WHERE, a MERGE WHEN's condition, an index's WHERE and a constraint trigger's WHEN, where each
+ * held one condition or none.
+ */
+const filtersAsConjuncts = everyNode((node) => {
+	const kind = node["kind"]
+	const lists = (members: ReadonlyArray<string>): Readonly<Record<string, unknown>> => ({
+		...node,
+		...Object.fromEntries(members.map((m) => [m, conjunctsRecorded(node[m])]))
+	})
+	if (kind === "core" && Object.hasOwn(node, "among") && Object.hasOwn(node, "groupBy")) {
+		return lists(["where", "having"])
+	}
+	if (
+		kind === undefined &&
+		Object.hasOwn(node, "targets") &&
+		Object.hasOwn(node, "groupBy") &&
+		Object.hasOwn(node, "orderBy")
+	) {
+		return lists(["where", "having"])
+	}
+	const columns = node["columns"]
+	if (
+		kind === undefined &&
+		isList(columns) &&
+		columns.length > 0 &&
+		isList(node["from"]) &&
+		columns.every((c) => isPlainRecord(c) && Object.hasOwn(c, "expr") && Object.hasOwn(c, "key"))
+	) {
+		return lists(["where"])
+	}
+	if (kind === "doSelect" || kind === "doUpdate" || kind === "createIndex") {
+		return lists(["where"])
+	}
+	if (
+		(kind === "update" || kind === "delete") &&
+		Object.hasOwn(node, "alias") &&
+		Object.hasOwn(node, "returning")
+	) {
+		return lists(["where"])
+	}
+	if (Object.hasOwn(node, "match") && Object.hasOwn(node, "action")) {
+		return lists(["condition"])
+	}
+	return kind === "createConstraintTrigger" ? lists(["when"]) : node
+})
+
 /** The member each lock kind names its unit or relation by (core/certificate.ts BorrowLock), by the kind. */
 const lockNamedBy: Readonly<Record<string, string>> = {
 	unit: "unit",
@@ -563,6 +625,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane OPT-SQL-CLAUSES named each state of the clauses a statement may leave out (sql/ast.ts): a WITH none or its CTEs, a LIMIT all or its count, an OFFSET none or its count, a fence none or its own, an INSERT's alias its table's name or its AS, and its ON CONFLICT none or its arbiter, where an absent member stood for the first: each recorded statement states them",
 		step: clausesNamed
+	},
+	{
+		pin: "657a86191f79647a2cdad026c9c7fe438a127009",
+		from: "14:210ffeb09c48de9ac42227cb678916982c175288a394ad81e3616d7f1e804921",
+		to: "14:cb0f5c6744b3868d062e64dad95f9ae3bc688f184300ade98e7523cde5145c6b",
+		change:
+			"lane OPT-SQL-WHERE made each filter of a statement the list of its conjuncts (sql/ast.ts CoreFrame `where`), a core's WHERE and HAVING, a catalog read's, a membership's WHERE, an ON CONFLICT action's, an UPDATE's and a DELETE's WHERE, a MERGE WHEN's condition, an index's WHERE and a constraint trigger's WHEN, where an absent member stood for none: each recorded filter is its AND's arguments, its one condition alone, or the empty list",
+		step: filtersAsConjuncts
 	}
 ]
 

@@ -886,7 +886,7 @@ export const partSelects = (program: ProgramStatement): ReadonlyArray<Select> =>
 					"keyed",
 					Arr.map(cteColumns(cte), (c) => target(col(cte.name, c))),
 					[cteRef(cte.name)],
-					undefined
+					[]
 				)
 			),
 			with: { kind: "ctes", recursive: false, ctes: [cte] }
@@ -965,7 +965,7 @@ export const partStatement = (program: ProgramStatement, tag: number): Select =>
 				"keyed",
 				Arr.map(cteColumns(cte), (c) => target(col(cte.name, c))),
 				[cteRef(cte.name)],
-				undefined
+				[]
 			)
 		),
 		with: ast.with

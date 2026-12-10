@@ -81,8 +81,8 @@ export const anOrderedProbeReadsExactlyTheValueNearestItsBoundPastItsCutOrNone =
 			},
 			{
 				file: "packages/engine/src/sql/ordered-probe.ts",
-				original: "\t\t\tand([...p.prefix, binary(p.cut.op, p.order, p.cut.bound)])\n",
-				replacement: '\t\t\tand([...p.prefix, binary("<=", p.order, p.cut.bound)])\n',
+				original: "\t\t\t[...p.prefix, binary(p.cut.op, p.order, p.cut.bound)]\n",
+				replacement: '\t\t\t[...p.prefix, binary("<=", p.order, p.cut.bound)]\n',
 				why: "A probe that cuts at most its bound whatever its cut: a strict cut reads a value at the bound, a cut above it reads values below."
 			}
 		]

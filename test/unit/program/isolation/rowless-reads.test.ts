@@ -74,7 +74,7 @@ const one = (n: number): Expr => param(n, types.integer)
 
 /** `SELECT r.c_a AS x FROM app.r AS r WHERE false`. */
 const none = operandSelect(
-	core([targetAs(col("r", "c_a"), "x")], [table("app", "r", "r")], lit.bool(false))
+	core([targetAs(col("r", "c_a"), "x")], [table("app", "r", "r")], [lit.bool(false)])
 )
 
 /** The CTEs of a case: `e`, and the CTE `f` of no row it is joined with where it yields none by the join. */
@@ -91,7 +91,7 @@ const ctesOf = (y: Yields): NonEmptyReadonlyArray<Cte> => {
 						core(
 							[targetAs(col("s", "c_a"), "x")],
 							[table("app", "s", "s"), cteRefAs("f", "f")],
-							eq(col("s", "c_id"), col("f", "x"))
+							[eq(col("s", "c_id"), col("f", "x"))]
 						)
 					)
 				)
@@ -101,7 +101,7 @@ const ctesOf = (y: Yields): NonEmptyReadonlyArray<Cte> => {
 				cte(
 					"e",
 					operandSelect(
-						core([targetAs(countStar(), "x")], [table("app", "r", "r")], lit.bool(false))
+						core([targetAs(countStar(), "x")], [table("app", "r", "r")], [lit.bool(false)])
 					)
 				)
 			]
@@ -113,7 +113,7 @@ const ctesOf = (y: Yields): NonEmptyReadonlyArray<Cte> => {
 						core(
 							[targetAs(col("r", "c_a"), "x")],
 							[table("app", "r", "r")],
-							eq(col("r", "c_b"), one(2))
+							[eq(col("r", "c_b"), one(2))]
 						)
 					)
 				)
@@ -130,7 +130,7 @@ const statementOf = (c: Case) => {
 				return core(
 					[targetAs(lit.int(1, types.integer), "y")],
 					[cteRefAs("e", "e1"), w],
-					eq(col("w", "c_id"), one(1))
+					[eq(col("w", "c_id"), one(1))]
 				)
 			case "union":
 				return core(
@@ -140,15 +140,15 @@ const statementOf = (c: Case) => {
 						derived(
 							operandSelect(
 								operandUnionAll([
-									core([targetAs(one(1), "v")], [], undefined),
-									core([targetAs(col("e2", "x"), "v")], [cteRefAs("e", "e2")], undefined)
+									core([targetAs(one(1), "v")], [], []),
+									core([targetAs(col("e2", "x"), "v")], [cteRefAs("e", "e2")], [])
 								])
 							),
 							"u",
 							false
 						)
 					],
-					eq(col("w", "c_a"), col("u", "v"))
+					[eq(col("w", "c_a"), col("u", "v"))]
 				)
 			case "coalesce":
 				return core(
@@ -166,11 +166,7 @@ const statementOf = (c: Case) => {
 													{
 														kind: "subquery",
 														query: operandSelect(
-															core(
-																[targetAs(col("e3", "x"), "x")],
-																[cteRefAs("e", "e3")],
-																undefined
-															)
+															core([targetAs(col("e3", "x"), "x")], [cteRefAs("e", "e3")], [])
 														)
 													},
 													one(1)
@@ -180,14 +176,14 @@ const statementOf = (c: Case) => {
 										)
 									],
 									[],
-									undefined
+									[]
 								)
 							),
 							"d",
 							false
 						)
 					],
-					eq(col("w", "c_a"), col("d", "v"))
+					[eq(col("w", "c_a"), col("d", "v"))]
 				)
 		}
 	})()

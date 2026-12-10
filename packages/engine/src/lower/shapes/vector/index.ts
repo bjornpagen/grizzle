@@ -55,7 +55,6 @@ import {
 	call,
 	cast,
 	col,
-	conjunction,
 	derived,
 	lit,
 	provedCore,
@@ -241,7 +240,7 @@ const fenceOf = (
 		"keyed",
 		outputs.map((o) => targetAs(col(stream, o.fresh), o.name)),
 		[anchor, derived(ordered, stream, true)],
-		undefined
+		[]
 	)
 	return { fence, ordered, distance }
 }
@@ -565,7 +564,7 @@ export const approximateLowerer =
 					? factSetCore(
 							node.heading.map((c) => ({ target: target(expr(c.name)), type: c.type })),
 							[input.item],
-							conjunction(where)
+							where
 						)
 					: provedCore(
 							"certified",
@@ -573,7 +572,7 @@ export const approximateLowerer =
 								? mapNonEmpty(node.heading, (c) => target(expr(c.name)))
 								: unitTargets,
 							[input.item],
-							conjunction(where)
+							where
 						)
 			),
 			orderBy,
@@ -666,7 +665,7 @@ const queryVectorSql = (
 						)
 					],
 					read.from,
-					conjunction(read.where)
+					read.where
 				),
 				column
 			}
@@ -708,7 +707,7 @@ const eligibility = (
 				return simpleSelect(
 					[target(lit.int(1, types.integer))],
 					[right.item],
-					conjunction(condition(inside, right.map, noPair))
+					condition(inside, right.map, noPair)
 				)
 			}
 			conditions.push(existenceOf(cx, env, u, outputs, witness))

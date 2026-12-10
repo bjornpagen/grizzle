@@ -82,7 +82,6 @@ import { arraysSource, relationColumns, unchecked } from "#compiler/lower/conser
 import type { ArraySlot, LockRank, RelationColumn } from "#compiler/lower/conservative/types.ts"
 import type { UnprintedSql, Expr, FromItem } from "#compiler/sql/ast.ts"
 import {
-	and,
 	arrays,
 	cast,
 	col,
@@ -299,7 +298,7 @@ const keyReader = (
 			const arms = mapNonEmpty(all, (key) => {
 				const arm = reader()
 				const values = mapNonEmpty(key, (f) => arm.value(f.source))
-				return core(values.map(target), arm.from, whereOf(arm.where))
+				return core(values.map(target), arm.from, arm.where)
 			})
 			from.push(derived(namedQuery(operandSelect(operandUnionAll(arms)), names), alias, false))
 			return mapNonEmpty(names, (n) => col(alias, n))
@@ -310,7 +309,7 @@ const keyReader = (
 			const arms = mapNonEmpty(all, (key) => {
 				const arm = reader()
 				const values = mapNonEmpty(key, (f) => arm.value(f.source))
-				return distinctCore(mapNonEmpty(values, target), arm.from, whereOf(arm.where))
+				return distinctCore(mapNonEmpty(values, target), arm.from, arm.where)
 			})
 			from.push(derived(namedQuery(operandSelect(setOp("UNION", arms)), names), alias, false))
 			return mapNonEmpty(names, (n) => col(alias, n))
@@ -469,14 +468,11 @@ const lookupColumns = (
 }
 
 /** The conditions of an arm's FROM: none, or their conjunction. */
-const whereOf = (conditions: ReadonlyArray<Expr>): Expr | undefined =>
-	isNonEmpty(conditions) ? and(conditions) : undefined
-
 /** The keys of one site of a borrow as its arm reads them: its source's rows, filtered by `where`, each the key
  * `values` read over it, in the key's order. */
 interface SiteValues {
 	readonly from: ReadonlyArray<FromItem>
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	readonly values: NonEmptyReadonlyArray<Expr>
 }
 
@@ -489,14 +485,14 @@ const siteValues = (lookupOf: LookupOf, reader: ArmReader, site: KeySite): SiteV
 		case "bound": {
 			/** Read first: reading a source adds the FROM items and conditions it reads to the arm's. */
 			const values = reader.keys(site.keys)
-			return { from: [...reader.from], where: whereOf(reader.where), values }
+			return { from: [...reader.from], where: reader.where, values }
 		}
 		case "learned":
 		case "held": {
 			const made = lookupOf(site, () => reader.keySet(site.keys))
 			return {
 				from: [...reader.from, made.item],
-				where: and(concatNonEmpty(reader.where, made.at)),
+				where: concatNonEmpty(reader.where, made.at),
 				values: mapNonEmpty(site.columns, (c) => made.column(c))
 			}
 		}

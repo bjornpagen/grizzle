@@ -181,7 +181,7 @@ const callOf = (c: Called): Expr =>
  * its body makes its entry (physical/planned/graph.ts `executed`), where the bare call is a simple expression. */
 const executedOf = (c: Called): Expr => ({
 	kind: "subquery",
-	query: operandSelect(core([target(callOf(c))], [], undefined))
+	query: operandSelect(core([target(callOf(c))], [], []))
 })
 
 const statementOf = (s: Stmt): PlStatement => {
@@ -189,7 +189,7 @@ const statementOf = (s: Stmt): PlStatement => {
 		case "perform":
 			return {
 				kind: "perform",
-				query: core([target(callOf(s.call))], [], undefined)
+				query: core([target(callOf(s.call))], [], [])
 			}
 		case "raise":
 			return {
@@ -263,7 +263,7 @@ const attachedOf = (t: number, k: number, a: Attachment): ReadonlyArray<SqlState
 							events: mapNonEmpty(a.events, (event) =>
 								event === "update" ? { kind: "update", columns: ["c"] } : { kind: event }
 							),
-							when: undefined,
+							when: [],
 							function: triggerName(k)
 						}
 					]

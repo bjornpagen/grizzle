@@ -76,7 +76,7 @@ const q: Cte = {
 		core(
 			[targetAs(col("r", "c_a"), "c")],
 			[table("app", "r", "r")],
-			eq(col("r", "c_id"), param(1, types.integer))
+			[eq(col("r", "c_id"), param(1, types.integer))]
 		)
 	)
 }
@@ -107,12 +107,12 @@ const filling = (d: Drawn): Cte => ({
 				d.fill === "directly"
 					? cteRefAs("q", "s")
 					: derived(
-							operandSelect(core([targetAs(col("x", "c"), "c")], [cteRefAs("q", "x")], undefined)),
+							operandSelect(core([targetAs(col("x", "c"), "c")], [cteRefAs("q", "x")], [])),
 							"s",
 							false
 						)
 			],
-			undefined
+			[]
 		)
 	)
 })
@@ -121,9 +121,7 @@ const filling = (d: Drawn): Cte => ({
 const through: Cte = {
 	name: "g",
 	materialized: "planner",
-	query: operandSelect(
-		core([targetAs(lit.int(1, types.integer), "one")], [cteRefAs("f", "f")], undefined)
-	)
+	query: operandSelect(core([targetAs(lit.int(1, types.integer), "one")], [cteRefAs("f", "f")], []))
 }
 
 /** The body's FROM: f once, f twice, or g. */
@@ -144,7 +142,7 @@ const statementOf = (d: Drawn): SqlStatement => {
 	if (d.body === "a select") {
 		return {
 			...select(
-				proved("oneRow", core([targetAs(lit.int(1, types.integer), "one")], sitesOf(d), undefined))
+				proved("oneRow", core([targetAs(lit.int(1, types.integer), "one")], sitesOf(d), []))
 			),
 			with: w
 		}
@@ -160,7 +158,7 @@ const statementOf = (d: Drawn): SqlStatement => {
 		source: {
 			kind: "query",
 			query: select(
-				proved("oneRow", core([targetAs(param(2, types.bigint), "c_id")], sitesOf(d), undefined))
+				proved("oneRow", core([targetAs(param(2, types.bigint), "c_id")], sitesOf(d), []))
 			)
 		}
 	}

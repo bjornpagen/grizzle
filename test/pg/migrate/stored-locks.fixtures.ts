@@ -68,13 +68,17 @@ const storedQuery = (schema: string): Select =>
 			"keyed",
 			[target(col("t", "c"))],
 			[table(schema, "t", "t")],
-			qualifiedCall({ kind: "qualified", schema, name: "f", volatility: "STABLE" }, [col("t", "c")])
+			[
+				qualifiedCall({ kind: "qualified", schema, name: "f", volatility: "STABLE" }, [
+					col("t", "c")
+				])
+			]
 		)
 	)
 
 /** S2's definition and fill: every row of S, whose own definition no query of S runs. */
 const stackedQuery = (schema: string): Select =>
-	select(provedCore("keyed", [target(col("s", "c"))], [table(schema, "s", "s")], undefined))
+	select(provedCore("keyed", [target(col("s", "c"))], [table(schema, "s", "s")], []))
 
 /** The CREATE TABLE AS of S. */
 const createStored = (schema: string): WholeStatement => ({
@@ -256,7 +260,7 @@ const installationOf = (situation: StoredSituation, schema: string): ReadonlyArr
 							table: n.written,
 							alias: "w",
 							using: [],
-							where: undefined,
+							where: [],
 							returning: []
 						}
 					}
@@ -324,7 +328,7 @@ export const statementOf = (situation: StoredSituation, schema: string): SqlStat
 				table: n.table,
 				alias: "t",
 				using: [],
-				where: undefined,
+				where: [],
 				returning: []
 			}
 		case "validate":
@@ -349,7 +353,7 @@ export const statementOf = (situation: StoredSituation, schema: string): SqlStat
 								table: n.table,
 								alias: "t",
 								using: [],
-								where: undefined,
+								where: [],
 								returning: [target(col("t", "c"))]
 							}
 						}
@@ -358,7 +362,7 @@ export const statementOf = (situation: StoredSituation, schema: string): SqlStat
 				table: n.stored,
 				alias: "s",
 				using: [],
-				where: undefined,
+				where: [],
 				returning: []
 			}
 	}

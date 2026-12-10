@@ -3530,7 +3530,7 @@ class Differ {
 			keys: mapNonEmpty(key.columns, (k) => columnKey(k.column)),
 			concurrently: false,
 			include: [],
-			where: undefined
+			where: []
 		})
 		if (follows !== undefined) {
 			this.unbind(follows)

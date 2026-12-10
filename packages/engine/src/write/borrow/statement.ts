@@ -142,7 +142,7 @@ interface KeyedArm {
  */
 export interface LoggedIds {
 	readonly from: ReadonlyArray<FromItem>
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	readonly id: Expr
 	readonly rank: Expr
 }
@@ -157,7 +157,7 @@ export type LockTerms = (lock: BorrowLock, fact: LockFact) => Expr
 /** The keys of a borrow arm: its source's rows, filtered by `where`, each the key `fields` read over it. */
 export interface BorrowKeys {
 	readonly from: ReadonlyArray<FromItem>
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	readonly fields: NonEmptyReadonlyArray<LockKey>
 }
 
@@ -213,7 +213,7 @@ const takenLocks = (
 						targetAs(terms(a, "rank"), rank)
 					],
 					[],
-					undefined
+					[]
 				)
 			case "logged":
 				return core(
@@ -238,7 +238,7 @@ const takenLocks = (
 					false
 				)
 			],
-			undefined
+			[]
 		),
 		[col(each, id), col(each, rank)]
 	)
@@ -307,7 +307,7 @@ export const borrowQuery = (
 					target(col(taken.locks, carried))
 				],
 				[taken.from],
-				undefined
+				[]
 			),
 			[col(taken.locks, carried)]
 		)
@@ -344,7 +344,7 @@ const recordedBorrowQuery = (
 			recorded(borrowedSettings.exclusive, exclusive, "the borrowed modes")
 		],
 		[taken.from],
-		undefined
+		[]
 	)
 }
 
@@ -419,7 +419,7 @@ const borrowedRows = (name: string, alias: string, id: string, exclusive: string
 					alias
 				)
 			],
-			undefined
+			[]
 		)
 	)
 
@@ -449,7 +449,7 @@ export const buildGuard = (
 			const held = core(
 				[target(col(borrowed, id))],
 				[cteRef(borrowed)],
-				a.exclusive ? col(borrowed, exclusive) : undefined
+				a.exclusive ? [col(borrowed, exclusive)] : []
 			)
 			return {
 				rank: refusalRank.change,
@@ -465,7 +465,7 @@ export const buildGuard = (
 					"oneRow",
 					[targetAs(lit.text("true", types.text), w.cx.supply.column(internal("checked")))],
 					[],
-					guarded.guard()
+					[guarded.guard()]
 				),
 				with: { kind: "ctes", recursive: false, ctes: [recorded, guarded.cte] }
 			},

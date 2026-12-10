@@ -132,10 +132,10 @@ export const sameKeyCte = (
 						"grouped",
 						pk.map((f) => target(inCol(f))),
 						[cteRef(r1)],
-						undefined
+						[]
 					),
 					groupBy: pk.map(inCol),
-					having: gt(countStar(), lit.int(1, types.integer))
+					having: [gt(countStar(), lit.int(1, types.integer))]
 				}),
 				orderBy: pk.map((f) => asc(inCol(f))),
 				limit: rowCount(lit.int(1, types.integer))
@@ -146,7 +146,7 @@ export const sameKeyCte = (
 
 /** The gate the same-key check `r4` puts on a statement's writes: no key two of its input's facts share. */
 export const noSharedKey = (r4: string): Expr =>
-	notExists(simpleSelect([target(lit.int(1, types.integer))], [cteRef(r4)], undefined))
+	notExists(simpleSelect([target(lit.int(1, types.integer))], [cteRef(r4)], []))
 
 /** Nothing proved: the statement deduplicates the input and checks it for same-key pairs. */
 export const unproved: InputProof = Object.freeze({
@@ -541,7 +541,7 @@ export const keyGeneratedRead = (
 							...passed.map((c) => target(col(scanned, c)))
 						],
 						[cteRef(scanned)],
-						undefined
+						[]
 					)
 				),
 				[...into.columns.columns, ...passed]
@@ -564,10 +564,10 @@ export const readOperand = (
 	const { from, targets, types: columnTypes } = readTargets(w, input, options, at)
 	const columns = factColumns(targets, columnTypes)
 	if (compared === "rows" || !isNonEmpty(columns)) {
-		return { body: core(targets, [from], undefined), signs: 0 }
+		return { body: core(targets, [from], []), signs: 0 }
 	}
 	const operand = factOperand(columns)
-	return { body: core(operand.targets, [from], undefined), signs: operand.signs }
+	return { body: core(operand.targets, [from], []), signs: operand.signs }
 }
 
 /** An input's columns read at `targets`, each of its type in `columnTypes`, in order, as facts' columns (ir/compare.ts
@@ -627,11 +627,11 @@ const inputSet = (
 ): SetCore => {
 	switch (input.kind) {
 		case "relation":
-			return provedCore("input", targets, [from], undefined)
+			return provedCore("input", targets, [from], [])
 		case "carrier":
 		case "described":
 			return input.proof.distinct
-				? provedCore("certified", targets, [from], undefined)
+				? provedCore("certified", targets, [from], [])
 				: factsOf(targets, columnTypes, from)
 	}
 }
@@ -644,9 +644,7 @@ const factsOf = (
 	from: FromItem
 ): SetCore => {
 	const columns = factColumns(targets, columnTypes)
-	return isNonEmpty(columns)
-		? factSet(columns, [from], undefined)
-		: distinctCore(targets, [from], undefined)
+	return isNonEmpty(columns) ? factSet(columns, [from], []) : distinctCore(targets, [from], [])
 }
 
 /** Reads an input under a fresh alias, uncast: the FROM item and each field as read, for a statement that only compares

@@ -121,7 +121,6 @@ import {
 	call,
 	cast,
 	col,
-	conjunction,
 	core,
 	cte,
 	cteRef,
@@ -839,7 +838,7 @@ const withDrawn = (
 							)
 						)
 					],
-					undefined
+					[]
 				)
 			)
 		)
@@ -904,7 +903,7 @@ const appendedOf = (
 			"input",
 			[...appended.columns.keys()].map((k) => targetAs(value(a, k), columnAt(appended, k))),
 			[cteRefAs(facts.name, a)],
-			not(repeated())
+			[not(repeated())]
 		)
 	}
 	const fieldOf = (field: { readonly name: string; readonly type: ScalarType }) => {
@@ -979,7 +978,7 @@ const appendedOf = (
 									)
 								],
 								[last.source],
-								undefined
+								[]
 							)
 						},
 						c.field.type
@@ -1195,7 +1194,7 @@ const stampedSources = (
 								? withCalls(x, r)
 								: cteRefAs(x.rows.name, r)
 						],
-						undefined
+						[]
 					)
 				]
 			})
@@ -1215,7 +1214,7 @@ const stampedSources = (
 						false
 					)
 				],
-				undefined
+				[]
 			)
 		)
 		ctes.push(headStampsCte(w, head, names, children))
@@ -1284,7 +1283,7 @@ const stampedSources = (
 							})
 						],
 						[from],
-						undefined
+						[]
 					)
 				)
 			)
@@ -1368,7 +1367,7 @@ const filledRowsCte = (
 						)
 					),
 					[arrays(arraysSource(placeholders), raw)],
-					undefined
+					[]
 				)
 			)
 		)
@@ -1402,7 +1401,7 @@ const unionOf = (
 								"input",
 								keys.map((k) => targetAs(col(a, columnAt(shape, k)), columnAt(union, k))),
 								[cteRefAs(shape.name, a)],
-								undefined
+								[]
 							)
 						})
 					)
@@ -1539,7 +1538,7 @@ const appendScan = (
 									)
 								],
 								[cteRefAs(owners.name, n)],
-								undefined
+								[]
 							)
 						)
 					)
@@ -1636,7 +1635,7 @@ const appendScan = (
 					query: simpleSelect(
 						[target(binary("+", last.at(index), lit.int(1, bigint)))],
 						[last.source],
-						undefined
+						[]
 					)
 				}
 			]
@@ -1684,7 +1683,7 @@ const appendScan = (
 							? cteRefAs(groupRead.host.keys.name, g0)
 							: cteRefAs(appended.name, g0)
 					],
-					groupRead.kind === "ranked" ? appendedSide(groupRead.host, g0) : undefined
+					groupRead.kind === "ranked" ? [appendedSide(groupRead.host, g0)] : []
 				)
 			)
 		)
@@ -1753,7 +1752,7 @@ const appendScan = (
 									}
 								),
 								[cteRefAs(copies.name, h)],
-								undefined
+								[]
 							)
 						}),
 						provedCore(
@@ -1766,7 +1765,7 @@ const appendScan = (
 								(k) => col(fallenRow, columnAt(fallen, k))
 							),
 							[cteRefAs(fallen.name, fallenRow)],
-							undefined
+							[]
 						)
 					])
 				)
@@ -1812,7 +1811,7 @@ const appendScan = (
 							})
 						],
 						[cteRefAs(sides.name, s)],
-						undefined
+						[]
 					)
 				)
 			)
@@ -1835,17 +1834,17 @@ const appendScan = (
 							)
 						],
 						[cteRefAs(ranked, r)],
-						eq(col(r, rankedTag), lit.int(sources.length, types.integer))
+						[eq(col(r, rankedTag), lit.int(sources.length, types.integer))]
 					)
 				)
 			)
 		)
 	}
 	/** Whether the group read as `g` is one the scan draws: every group but a fresh one, which the host drew whole. */
-	const scanDraws = (g: string): Expr | undefined =>
+	const scanDraws = (g: string): ReadonlyArray<Expr> =>
 		groupRead.kind === "ranked"
-			? not(isFresh(col(g, groupRead.drawn.groups), col(g, groups.kept)))
-			: undefined
+			? [not(isFresh(col(g, groupRead.drawn.groups), col(g, groups.kept)))]
+			: []
 	/** The appended rows at their slots, each with its group's first drawn slot, its new count and its owner's columns,
 	 * drawn from each group's kept count: its seed the stored member before it. */
 	const scanned =
@@ -1978,7 +1977,7 @@ const ownerLeft = (
 			query: simpleSelect(
 				[target(cast(ownerRow.at(at), w.cx.baseTypeRef(type)))],
 				[ownerRow.source],
-				undefined
+				[]
 			)
 		}
 	}
@@ -1995,13 +1994,15 @@ const ownerLeft = (
 				query: simpleSelect(
 					[target(cast(col(p, columnAt(facts, fieldColumnKey(f))), base))],
 					[cteRefAs(facts.name, p)],
-					sameGroupExprs(
-						w.names,
-						family,
-						keys,
-						p,
-						mapNonEmpty(family.group, (g) => columnAt(facts, fieldColumnKey(g.owner)))
-					)
+					[
+						sameGroupExprs(
+							w.names,
+							family,
+							keys,
+							p,
+							mapNonEmpty(family.group, (g) => columnAt(facts, fieldColumnKey(g.owner)))
+						)
+					]
 				)
 			}
 		}
@@ -2054,7 +2055,7 @@ const wholeRows = (
 	family: Family,
 	appended: Shaped,
 	groups: AppendedGroups,
-	scanDraws: (g: string) => Expr | undefined,
+	scanDraws: (g: string) => ReadonlyArray<Expr>,
 	ownerReads: OwnerReads,
 	settled: NonEmptyReadonlyArray<ColumnKey>,
 	payload: (field: LawField) => ReadonlyArray<Shaped>,
@@ -2188,7 +2189,7 @@ const wholeRows = (
 			...groupTargets(g1)
 		],
 		[cteRefAs(whole.name, g1), stored.source],
-		undefined
+		[]
 	)
 	const a = w.cx.supply.relation(internal("whole appended row"))
 	const g2 = w.cx.supply.relation(internal("whole appended group"))
@@ -2218,7 +2219,7 @@ const wholeRows = (
 				sameGroupExprs(w.names, family, aGroup, g2, whole.group)
 			)
 		],
-		undefined
+		[]
 	)
 	const uGroup = mapNonEmpty(family.group, (g) =>
 		col(u.alias, defined(u.columns.get(fieldColumnKey(g.member)), "a group field column"))
@@ -2267,7 +2268,7 @@ const wholeRows = (
 					false
 				)
 			],
-			undefined
+			[]
 		)
 	)
 }
@@ -2452,7 +2453,7 @@ const hostDrawnOf = (
 				targetAs(lit.int(tag, types.integer), sides.tag)
 			],
 			[cteRefAs(shape.name, alias)],
-			undefined
+			[]
 		)
 	}
 	ctes.push(
@@ -2489,7 +2490,7 @@ const hostDrawnOf = (
 						)
 					],
 					[cteRefAs(sides.name, s)],
-					undefined
+					[]
 				)
 			)
 		)
@@ -2543,7 +2544,7 @@ const withHostDrawn = (
 		"keyed",
 		columns.map((c) => targetAs(col(sc, c), c)),
 		[cteRefAs(scanned.name, sc)],
-		undefined
+		[]
 	)
 	const fromHost = provedCore(
 		"keyed",
@@ -2554,7 +2555,7 @@ const withHostDrawn = (
 			...[...union.columns].map(([k, c]) => targetAs(drawnType.has(k) ? drawnAt(k) : hostAt(k), c))
 		],
 		[cteRefAs(members.name, h)],
-		isFresh(lit.bool(true), keptAt(hostGroup))
+		[isFresh(lit.bool(true), keptAt(hostGroup))]
 	)
 	ctes.push(cte(union.name, select(unionAll("disjoint", [fromScan, fromHost]))))
 	return union
@@ -2633,7 +2634,7 @@ const candidatesOf = (
 			return firstNonNull([
 				{
 					kind: "subquery",
-					query: simpleSelect([target(value(s))], [cteRefAs(scan.name, s)], at(s))
+					query: simpleSelect([target(value(s))], [cteRefAs(scan.name, s)], [at(s)])
 				},
 				col(a, columnAt(d.appended, key))
 			])
@@ -2684,7 +2685,7 @@ const candidatesOf = (
 						)
 					),
 					[from],
-					undefined
+					[]
 				)
 			)
 		)
@@ -2760,12 +2761,12 @@ const joinedArms = (
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
 					[cteRefAs(e.scan.name, b)],
-					and([
+					[
 						joins(b, e.scan),
 						...mapNonEmpty(keyAt(b, e.scan), (x, i) =>
 							typedEq(x.field.type, x.expr, defined(key[i], "a key column").expr, w.names)
 						)
-					])
+					]
 				)
 			)
 		})
@@ -2807,7 +2808,7 @@ const candidatesUnion = (
 								targetAs(col(a, defined(c.columns[i], "a candidate column")), out)
 							),
 							[cteRefAs(c.name, a)],
-							undefined
+							[]
 						)
 					})
 				)
@@ -2850,7 +2851,7 @@ const insertOf = (
 				"keyed",
 				from.columns.map((c) => target(col(from.name, c))),
 				[cteRef(from.name)],
-				conjunction(gates())
+				gates()
 			)
 		)
 	ctes.push(
@@ -2920,7 +2921,7 @@ const appendLasts = (
 					)
 				],
 				[cteRefAs(scan.name, sc)],
-				eq(col(sc, scan.slot), binary("-", col(sc, scan.count), lit.int(1, bigint)))
+				[eq(col(sc, scan.slot), binary("-", col(sc, scan.count), lit.int(1, bigint)))]
 			)
 		})
 		for (const facts of puts) {
@@ -2946,7 +2947,7 @@ const appendLasts = (
 						simpleSelect(
 							[target(one)],
 							[cteRefAs(scan.name, sc)],
-							sameGroupExprs(w.names, family, putKey, sc, scanGroup(family, scan))
+							[sameGroupExprs(w.names, family, putKey, sc, scanGroup(family, scan))]
 						)
 					)
 				})
@@ -2975,7 +2976,7 @@ const appendLasts = (
 							)
 						],
 						[cteRefAs(facts.name, p), stored.source],
-						conjunction(appended(putKey))
+						appended(putKey)
 					)
 				}),
 				overPuts((p, putKey) =>
@@ -2987,10 +2988,10 @@ const appendLasts = (
 							...ends.map((e) => targetAs(endStart(w, family, e, name), columnAt(last, e.key)))
 						],
 						[cteRefAs(facts.name, p)],
-						and([
-							not(exists(simpleSelect([target(one)], [lastOf(putKey).source], undefined))),
+						[
+							not(exists(simpleSelect([target(one)], [lastOf(putKey).source], []))),
 							...appended(putKey)
-						])
+						]
 					)
 				)
 			)
@@ -3096,7 +3097,7 @@ const recountOf = (
 					)
 				],
 				[cteRefAs(x.last.name, l)],
-				undefined
+				[]
 			)
 		})
 		ctes.push(cte(sides, select(unionAll("disjoint", arms))))
@@ -3141,7 +3142,7 @@ const recountOf = (
 							])
 						],
 						[cteRefAs(sides, s)],
-						undefined
+						[]
 					)
 				)
 			)

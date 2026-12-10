@@ -213,7 +213,7 @@ const viewSql = (
 				"keyed",
 				Arr.map(view.fields, (f) => target(col("v", f.column))),
 				[table(view.schema, view.name, "v")],
-				where
+				where === undefined ? [] : [where]
 			)
 		)
 		return { sql, reads: { kind: "rows", fields: view.fields } }
@@ -252,7 +252,7 @@ const tableSql = (
 				"keyed",
 				Arr.map(fields, (f) => target(col("r", f.column))),
 				[table(t.name.schema, t.name.name, "r")],
-				where
+				where === undefined ? [] : [where]
 			)
 		)
 		return { sql, reads: { kind: "rows", fields } }
@@ -311,18 +311,18 @@ const onConflictSql = (
 		 * primary key's columns to their own, the one update such a writer can state (an empty SET is no statement).
 		 */
 		const updated = Arr.isReadonlyArrayNonEmpty(payload) ? payload : key
-		const where = (filter: ViewFilter): Effect.Effect<Expr | undefined> =>
+		const where = (filter: ViewFilter): Effect.Effect<ReadonlyArray<Expr>> =>
 			filter.kind === "none"
-				? Effect.undefined
+				? Effect.succeed([])
 				: Option.match(
 						Arr.findFirst(read, (f) => f.field === filter.field),
 						{
 							onNone: () =>
 								Effect.die(new Error(`the table of ${relation} has no field ${filter.field}`)),
 							onSome: (f) =>
-								Effect.succeed(
+								Effect.succeed([
 									raising(col("r", f.column), columnText(names.codes, f.domain, filter.value))
-								)
+								])
 						}
 					)
 		const action =
@@ -476,7 +476,7 @@ export const directSql = (
 							)
 						],
 						[],
-						undefined
+						[]
 					)
 				)
 				return { sql, reads: none }
@@ -511,7 +511,7 @@ export const directSql = (
 					kind: "delete",
 					table: t.name,
 					alias: "r",
-					where: yield* matching(names, t, statement.key),
+					where: [yield* matching(names, t, statement.key)],
 					with: { kind: "none" },
 					using: [],
 					returning: []
@@ -534,7 +534,7 @@ export const directSql = (
 					table: t.name,
 					alias: "r",
 					set: assignments(ungenerated, "r", set),
-					where: yield* matching(names, t, statement.key),
+					where: [yield* matching(names, t, statement.key)],
 					with: { kind: "none" },
 					from: [],
 					returning: [],

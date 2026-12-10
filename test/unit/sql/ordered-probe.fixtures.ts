@@ -64,13 +64,14 @@ export const probeReads = (probe: Expr, values: ReadonlyArray<number>): Readonly
 	}
 	const query: OperandSelect = probe.query
 	const body = query.body
-	if (body.kind !== "core" || body.where === undefined) {
+	if (body.kind !== "core" || body.where.length === 0) {
 		throw new Error("a probe reads one core with a WHERE")
 	}
 	const cut = defined(
-		Arr.findFirst(conjunctsOf(body.where), (e) => e.kind === "binary" && cutOps.has(e.op)).pipe(
-			Option.getOrUndefined
-		),
+		Arr.findFirst(
+			Arr.flatMap(body.where, conjunctsOf),
+			(e) => e.kind === "binary" && cutOps.has(e.op)
+		).pipe(Option.getOrUndefined),
 		"the probe's cut"
 	)
 	if (cut.kind !== "binary") {

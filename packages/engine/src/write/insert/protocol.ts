@@ -27,7 +27,6 @@ import {
 	and,
 	asc,
 	col,
-	conjunction,
 	continuedAll,
 	cte,
 	cteRef,
@@ -534,7 +533,7 @@ export const buildInsert = <T extends StatementText>(
 				"keyed",
 				[...fields.map((f) => target(inCol(f))), ...unread.map((f) => target(requested(f)))],
 				[cteRef(r1)],
-				conjunction(gates)
+				gates
 			),
 			mapNonEmpty(pk, (f) => asc(inCol(f)))
 		)
@@ -548,7 +547,7 @@ export const buildInsert = <T extends StatementText>(
 				: {
 						kind: "columns",
 						columns: mapNonEmpty(pk, column),
-						action: { kind: "doSelect", where: undefined }
+						action: { kind: "doSelect", where: [] }
 					}
 		/** Whether OLD is a stored row: `old.k = new.k` over the arbiter key's first field, which no key leaves NULL, is
 		 * NULL on a row the INSERT inserted, whose OLD is all NULL, and true on one its DO SELECT met. */
@@ -655,7 +654,7 @@ export const buildInsert = <T extends StatementText>(
 						...keyRequested(requested)
 					],
 					[cteRef(r1), owner.source],
-					conjunction(r4 === undefined ? [] : [noSharedKey(r4)])
+					r4 === undefined ? [] : [noSharedKey(r4)]
 				)
 			]
 		}
@@ -683,7 +682,7 @@ export const buildInsert = <T extends StatementText>(
 							and(mapNonEmpty(pk, (f) => same(f, inCol(f), r4Col(f))))
 						) satisfies FromItem
 					],
-					undefined
+					[]
 				)
 			]
 		}
@@ -715,7 +714,7 @@ export const buildInsert = <T extends StatementText>(
 						and(mapNonEmpty(pk, (f) => same(f, inCol(f), col(r2, retCol(f)))))
 					)
 				],
-				undefined
+				[]
 			)
 			return unionAll("disjoint", [left, ...withheld(cv), ...paired(cv)])
 		}
@@ -737,7 +736,7 @@ export const buildInsert = <T extends StatementText>(
 								...pk.map((f) => target(unique.probe.refusalValue(f)))
 							],
 							[cteRef(unique.probe.refusal)],
-							undefined
+							[]
 						)
 					)
 		const rv = w.cx.supply.relation(internal("verdicts"))
@@ -852,7 +851,7 @@ export const buildInsert = <T extends StatementText>(
 					"keyed",
 					outFields.map((f) => returnedColumn(verdictAt(f), f.type, retCol(f))),
 					[cteRef(rv)],
-					conjunction([...(guarded === undefined ? [] : [guarded.guard()]), ...inserted])
+					[...(guarded === undefined ? [] : [guarded.guard()]), ...inserted]
 				),
 				with: { kind: "ctes", recursive: false, ctes }
 			},

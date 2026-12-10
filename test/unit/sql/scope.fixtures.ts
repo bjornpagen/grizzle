@@ -45,10 +45,10 @@ const nesting = (n: number): Select => {
 		const own = col(`r${i}`, "a")
 		const here = eq(own, outer)
 		return operandSelect(
-			core([], [read(`r${i}`)], i < n + 1 ? and([here, exists(level(i + 1))]) : here)
+			core([], [read(`r${i}`)], [i < n + 1 ? and([here, exists(level(i + 1))]) : here])
 		)
 	}
-	return over([read("r1")], exists(level(2)))
+	return over([read("r1")], [exists(level(2))])
 }
 
 /** `n` LATERAL derived tables after r1, each reading r1. */
@@ -57,10 +57,10 @@ const width = (n: number): Select =>
 		[
 			read("r1"),
 			...Array.from({ length: n }, (_, i) =>
-				derived(operandSelect(core([targetAs(outer, "c1")], [], undefined)), `r${i + 2}`, true)
+				derived(operandSelect(core([targetAs(outer, "c1")], [], [])), `r${i + 2}`, true)
 			)
 		],
-		undefined
+		[]
 	)
 
 /** A join chain of r1 and `n` sources after it, each joined on its own column and r1's. */
@@ -75,7 +75,7 @@ const chain = (n: number): Select => {
 		first === undefined
 			? [read("r1")]
 			: [{ kind: "joins", first: table("s", "t", "r1"), steps: [first, ...rest] }],
-		undefined
+		[]
 	)
 }
 
@@ -88,15 +88,11 @@ const ctes = (n: number): Select => {
 		defined.push({
 			name: `r${i + 2}`,
 			materialized: "MATERIALIZED",
-			query: operandSelect(
-				core([targetAs(col(alias, i === 0 ? "a" : "c1"), "c1")], [from], undefined)
-			)
+			query: operandSelect(core([targetAs(col(alias, i === 0 ? "a" : "c1"), "c1")], [from], []))
 		})
 	}
 	const [first, ...rest] = defined
-	const body = select(
-		distinctCore([target(col("r1", "c1"))], [cteRefAs(`r${n + 1}`, "r1")], undefined)
-	)
+	const body = select(distinctCore([target(col("r1", "c1"))], [cteRefAs(`r${n + 1}`, "r1")], []))
 	return first === undefined
 		? body
 		: { ...body, with: { kind: "ctes", recursive: false, ctes: [first, ...rest] } }

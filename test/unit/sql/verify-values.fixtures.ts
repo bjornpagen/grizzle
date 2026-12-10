@@ -13,8 +13,7 @@ export const rules = (statement: SqlStatement): ReadonlyArray<string> =>
 	Arr.map(auditStatementViolations(statement), (v) => v.rule)
 
 /** A one-row query selecting `e`. */
-export const selecting = (e: Expr): SqlStatement =>
-	provedSelect("oneRow", [target(e)], [], undefined)
+export const selecting = (e: Expr): SqlStatement => provedSelect("oneRow", [target(e)], [], [])
 
 /** A numeric literal spelled `text` as drawn, built as the AST holds it: lit.decimal spells only a value's parts. */
 export const decimalSpelled = (text: string): Expr => ({

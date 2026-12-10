@@ -1231,18 +1231,18 @@ export interface ContextColumn {
 export type RowsProof = "oneRow" | "grouped" | "keyed" | "certified" | "input" | "facts"
 
 /**
- * What every core holds besides its projection. An empty FROM, GROUP BY or `among` is none, an undefined WHERE or
- * HAVING none. Each membership of `among` (Among) is a conjunct of its WHERE. `among` is a set, each membership once by
+ * What every core holds besides its projection. An empty FROM, GROUP BY or `among` is none. Its WHERE and HAVING are
+ * each the list of their conjuncts, the empty list none. Each membership of `among` (Among) is a conjunct of its WHERE. `among` is a set, each membership once by
  * its identity (sql/identity.ts distinctAmong), as every builder of one makes it (sql/identity.ts withAmong,
  * sql/pull-up.ts flattened), so no level restates a membership it holds.
  */
 interface CoreFrame {
 	readonly kind: "core"
 	readonly from: ReadonlyArray<FromItem>
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	readonly among: ReadonlyArray<Among>
 	readonly groupBy: ReadonlyArray<Expr>
-	readonly having: Expr | undefined
+	readonly having: ReadonlyArray<Expr>
 }
 
 /**
@@ -1270,7 +1270,7 @@ export interface AmongColumn {
 export interface Among {
 	readonly columns: NonEmptyReadonlyArray<AmongColumn>
 	readonly from: ReadonlyArray<FromItem>
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 }
 
 /**
@@ -1619,11 +1619,11 @@ export interface DoNothing {
 
 export type ConflictAction =
 	| DoNothing
-	| { readonly kind: "doSelect"; readonly where: Expr | undefined }
+	| { readonly kind: "doSelect"; readonly where: ReadonlyArray<Expr> }
 	| {
 			readonly kind: "doUpdate"
 			readonly set: Assignments
-			readonly where: Expr | undefined
+			readonly where: ReadonlyArray<Expr>
 			readonly region: UpdateRegion
 	  }
 
@@ -1691,7 +1691,7 @@ export interface Update {
 	readonly alias: string
 	readonly set: Assignments
 	readonly from: ReadonlyArray<FromItem>
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	/** May name old."c" and new."c". */
 	readonly returning: ReadonlyArray<Target>
 	readonly region: UpdateRegion
@@ -1722,7 +1722,7 @@ export interface Delete {
 	readonly table: ObjectName
 	readonly alias: string
 	readonly using: ReadonlyArray<FromItem>
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 	readonly returning: ReadonlyArray<Target>
 }
 
@@ -1747,18 +1747,18 @@ type MergeAction = MergeUpdate | MergeInsert | { readonly kind: "delete" } | DoN
 
 /**
  * What a WHEN clause may do follows from its match. A target row (MATCHED, and NOT MATCHED BY SOURCE, which has no
- * source row) is updated, deleted or left; a source row without a target (NOT MATCHED) is inserted or left. An
- * undefined condition is none.
+ * source row) is updated, deleted or left; a source row without a target (NOT MATCHED) is inserted or left. Its
+ * condition is the list of its conjuncts, the empty list none.
  */
 export type MergeWhen =
 	| {
 			readonly match: "MATCHED" | "NOT MATCHED BY SOURCE"
-			readonly condition: Expr | undefined
+			readonly condition: ReadonlyArray<Expr>
 			readonly action: Exclude<MergeAction, MergeInsert>
 	  }
 	| {
 			readonly match: "NOT MATCHED"
-			readonly condition: Expr | undefined
+			readonly condition: ReadonlyArray<Expr>
 			readonly action: MergeInsert | DoNothing
 	  }
 
@@ -2163,7 +2163,7 @@ export interface IndexKey {
 	readonly direction: "ASC" | "DESC"
 }
 
-/** An empty INCLUDE is none, and an undefined WHERE is a full index. */
+/** An empty INCLUDE is none, and an empty WHERE, the list of its conjuncts, is a full index. */
 export interface CreateIndex {
 	readonly kind: "createIndex"
 	readonly name: string
@@ -2174,7 +2174,7 @@ export interface CreateIndex {
 	readonly method: IndexMethod
 	readonly keys: NonEmptyReadonlyArray<IndexKey>
 	readonly include: ReadonlyArray<string>
-	readonly where: Expr | undefined
+	readonly where: ReadonlyArray<Expr>
 }
 
 export interface DropIndex {
@@ -2393,7 +2393,7 @@ export interface CreateJudgeRows {
  * CREATE CONSTRAINT TRIGGER <name> AFTER <events> ON <table> DEFERRABLE INITIALLY DEFERRED FOR EACH ROW [WHEN (<when>)]
  * EXECUTE FUNCTION <function>(): the rule judge's log's trigger (physical/ddl/rules.ts addRules) or a clock's move
  * guard (physical/ddl/clocked.ts), which PostgreSQL queues for every row an event of it touched, where `when` holds of
- * it if it states one, evaluated as the event happens, never deferred, and fires at COMMIT, or at the end of the
+ * it if it states one (its conjuncts, the empty list none), evaluated as the event happens, never deferred, and fires at COMMIT, or at the end of the
  * statement that queued it once SET CONSTRAINTS ALL IMMEDIATE holds.
  */
 export interface CreateConstraintTrigger {
@@ -2401,7 +2401,7 @@ export interface CreateConstraintTrigger {
 	readonly name: string
 	readonly table: ObjectName
 	readonly events: NonEmptyReadonlyArray<TriggerEvent>
-	readonly when: Expr | undefined
+	readonly when: ReadonlyArray<Expr>
 	readonly function: ObjectName
 }
 

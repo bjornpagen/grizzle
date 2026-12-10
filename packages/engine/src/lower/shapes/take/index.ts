@@ -18,7 +18,7 @@ import { orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
 import { armBoundedUnion } from "#compiler/lower/shapes/union/index.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
-import { conjunction, orderedLimit, provedCore, select } from "#compiler/sql/build.ts"
+import { orderedLimit, provedCore, select } from "#compiler/sql/build.ts"
 
 /**
  * A correlation is outer when its expression reads a column of some node; one fixed only by parameters and literals is
@@ -131,13 +131,8 @@ const takeLowerer =
 		return {
 			...select(
 				unique === undefined
-					? factSetCore(headingFacts(node.heading, input.map), [input.item], conjunction(where))
-					: provedCore(
-							"certified",
-							headingTargets(node.heading, input.map),
-							[input.item],
-							conjunction(where)
-						)
+					? factSetCore(headingFacts(node.heading, input.map), [input.item], where)
+					: provedCore("certified", headingTargets(node.heading, input.map), [input.item], where)
 			),
 			orderBy,
 			limit: orderedLimit("take seek", orderBy, cx.boundExpr(node.bound))

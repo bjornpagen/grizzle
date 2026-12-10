@@ -655,7 +655,7 @@ const redefinedView = (view: CreateView, database: string): Effect.Effect<string
 		"keyed",
 		Arr.map(view.columns, (c) => target(col(alias, c))),
 		[derived(namedQuery(view.query, view.columns), alias, false)],
-		lit.bool(true)
+		[lit.bool(true)]
 	)
 	const [created] = filledStatements([{ ...view, query }], database)
 	return created === undefined

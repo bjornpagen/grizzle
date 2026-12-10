@@ -132,7 +132,7 @@ const computedEquality: Expr = eq(
 
 /** R's k at `where`, under the alias `r`. */
 const readAt = (where: Expr): Select =>
-	select(keyedSet([target(col("r", "k"))], [table("app", "r", "r")], where, "a read of R"))
+	select(keyedSet([target(col("r", "k"))], [table("app", "r", "r")], [where], "a read of R"))
 
 /** The statement of a read: R's k at its conjuncts. */
 export const statementOf = (read: RangeRead): Select => {

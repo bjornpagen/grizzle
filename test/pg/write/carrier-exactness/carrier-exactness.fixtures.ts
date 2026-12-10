@@ -366,7 +366,7 @@ export const statementsOf = (
 				"keyed",
 				[target(col("x", "ord")), target(col("x", "v"))],
 				[{ kind: "table", table, alias: "x" }],
-				undefined
+				[]
 			),
 			{ alias: "s", columns: ["ord", "v"] }
 		)
@@ -376,7 +376,7 @@ export const statementsOf = (
 			"keyed",
 			[target(col("r", "c1")), target(cast(col("r", "c2"), types.text))],
 			[carrierRead(carrier, "r")],
-			undefined
+			[]
 		)
 	)
 	const expected = `SELECT s.ord, CAST(s.v AS text) FROM ${quoteIdent(schema)}."src" AS s`

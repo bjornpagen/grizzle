@@ -240,7 +240,7 @@ export const signInFactsRead: CatalogQuery<Omit<SignInFacts, "unalterable">> = {
 						C.query(
 							[C.bool(true)],
 							[rdsIamRole.item],
-							C.eq(rdsIamRole.col("rolname"), C.literal("rds_iam", "name"))
+							[C.eq(rdsIamRole.col("rolname"), C.literal("rds_iam", "name"))]
 						)
 					)
 				),
@@ -255,7 +255,7 @@ export const signInFactsRead: CatalogQuery<Omit<SignInFacts, "unalterable">> = {
 				)
 			],
 			[],
-			undefined
+			[]
 		)
 	),
 	what: "a positive integer and two Booleans",
@@ -289,7 +289,7 @@ const migratorSuper: C.CatalogExpr = C.exists(
 	C.query(
 		[C.bool(true)],
 		[migrator.item],
-		C.and([C.eq(migrator.col("rolname"), C.currentUser), migrator.col("rolsuper")])
+		[C.eq(migrator.col("rolname"), C.currentUser), migrator.col("rolsuper")]
 	)
 )
 
@@ -316,7 +316,7 @@ export const unalterableRead: CatalogQuery<UnalterableLogin> = {
 				)
 			],
 			[standing.item],
-			C.and([
+			[
 				C.any(C.asText(standing.col("rolname")), C.arrayParam(1, "text")),
 				C.or([
 					C.and([standing.col("rolsuper"), C.not(migratorSuper)]),
@@ -328,7 +328,7 @@ export const unalterableRead: CatalogQuery<UnalterableLogin> = {
 						])
 					)
 				])
-			])
+			]
 		)
 	),
 	what: "a role name and a right",

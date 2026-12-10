@@ -124,12 +124,12 @@ const stampedHere = (
 		simpleSelect(
 			[],
 			[table(name.schema, name.name, head)],
-			and([
+			[
 				...mapNonEmpty(values, (v, i) =>
 					eq(col(head, defined(columns[i], "a head column at each stamped field")), v)
 				),
 				eq(col(head, headStamper), thisTransaction)
-			])
+			]
 		)
 	)
 }
@@ -159,7 +159,7 @@ const insertTest = (b: InstallBuilder, clock: Clock): PlStatement => {
 							distinctCore(
 								mapNonEmpty(fields, (f) => target(col(rows, f.column))),
 								[{ kind: "transition", table: transitionTables.news, alias: rows }],
-								undefined
+								[]
 							)
 						),
 						named
@@ -168,14 +168,16 @@ const insertTest = (b: InstallBuilder, clock: Clock): PlStatement => {
 					false
 				)
 			],
-			not(
-				stampedHere(
-					b,
-					clock,
-					head,
-					mapNonEmpty(named, (c) => col(distinct, c))
+			[
+				not(
+					stampedHere(
+						b,
+						clock,
+						head,
+						mapNonEmpty(named, (c) => col(distinct, c))
+					)
 				)
-			)
+			]
 		)
 	)
 	return {
@@ -267,7 +269,7 @@ export const addClockGuards = (b: InstallBuilder): void => {
 					name: clockMoveTriggerName,
 					table: tableName,
 					events: [{ kind: "update", columns: movedColumns(clocks) }],
-					when: undefined,
+					when: [],
 					function: fn
 				}),
 				triggerNamed: identity.clockMoveTrigger()

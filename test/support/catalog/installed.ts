@@ -624,7 +624,7 @@ const triggerOf = (
 					Arr.flatMap(s.events, (e) => (e.kind === "update" ? e.columns : [])),
 					Order.String
 				),
-				qualified: s.when !== undefined
+				qualified: s.when.length > 0
 			}
 		])
 	}

@@ -191,7 +191,7 @@ export const roleWorldViews = (input: WorldViewsInput): ReadonlyArray<WorldView>
 						"keyed",
 						columns.map((c) => target(c.value)),
 						[reading.from],
-						undefined
+						[]
 					)
 		const ordinal = at + 1
 		const body = bindView(definition, ordinal, input.catalog)

@@ -202,7 +202,7 @@ const adviceLoaded = (alias: string): Expr =>
 					rows: "operand"
 				}
 			],
-			eq(col(alias, "c1"), lit.text(planAdviceModule, types.text))
+			[eq(col(alias, "c1"), lit.text(planAdviceModule, types.text))]
 		)
 	)
 
@@ -302,7 +302,7 @@ export const snapshotGuardDdl = (schema: string): readonly [PlFunction, Revoke] 
 					})
 				],
 				[table(schema, ledgerHeadTableName, head)],
-				undefined
+				[]
 			)
 		},
 		verdictText("migrated")

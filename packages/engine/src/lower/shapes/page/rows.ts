@@ -31,7 +31,6 @@ import type { DeliveredOrder } from "#compiler/runtime/lower/tree.ts"
 import type { Expr, FromItem, OperandSelect, OrderItem, Select, Offset } from "#compiler/sql/ast.ts"
 import {
 	binary,
-	conjunction,
 	countStar,
 	exists,
 	keyedSet,
@@ -122,7 +121,12 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 		const orderBy = ordered(source.map)
 		return {
 			...select(
-				keyedSet(headingTargets(spec.heading, source.map), [source.item], where, "a page's rows")
+				keyedSet(
+					headingTargets(spec.heading, source.map),
+					[source.item],
+					where === undefined ? [] : [where],
+					"a page's rows"
+				)
 			),
 			orderBy,
 			limit: orderedLimit("page seek", orderBy, limit),
@@ -156,7 +160,7 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 			const all = cx.wrap(select(seeks), spec.heading, spec.origin)
 			return {
 				...select(
-					keyedSet(headingTargets(spec.heading, all.map), [all.item], undefined, "a page's seeks")
+					keyedSet(headingTargets(spec.heading, all.map), [all.item], [], "a page's seeks")
 				),
 				orderBy: ordered(all.map),
 				limit: rowCount(limit)
@@ -239,7 +243,7 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 			keyedSet(
 				headingTargets(spec.driverHeading, w.map),
 				[spec.values.item, w.item],
-				undefined,
+				[],
 				"a driven window's merged parts"
 			)
 		),
@@ -252,12 +256,7 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 	const declared = spec.order(d.map, spec.heading)
 	return {
 		...select(
-			keyedSet(
-				headingTargets(spec.heading, d.map),
-				[m.item, d.item],
-				undefined,
-				"a driven window's rows"
-			)
+			keyedSet(headingTargets(spec.heading, d.map), [m.item, d.item], [], "a driven window's rows")
 		),
 		orderBy: fetchOrder(spec.direction, declared)
 	}
@@ -289,7 +288,7 @@ const groupsByComparators = (
 			return keyedSet(
 				spec.comparators.map((c) => target(comparatorColumn(source.map, c))),
 				[source.item],
-				undefined,
+				[],
 				"a page group's first rows"
 			)
 		})
@@ -340,14 +339,14 @@ export const retainedGroupRows = (cx: LowerContext, spec: RetainedGroupSpec): Se
 	)
 	const predecessors: Expr = {
 		kind: "subquery",
-		query: select(provedCore("oneRow", [target(countStar())], [all.item], precedes))
+		query: select(provedCore("oneRow", [target(countStar())], [all.item], [precedes]))
 	}
 	return select(
 		provedCore(
 			"keyed",
 			headingTargets(spec.own.heading, kept.map),
 			[kept.item],
-			lt(predecessors, spec.size)
+			[lt(predecessors, spec.size)]
 		)
 	)
 }
@@ -401,7 +400,7 @@ export const positionedGroupRows = (cx: LowerContext, spec: PositionedGroupSpec)
 				"keyed",
 				spec.comparators.map((c) => target(comparatorColumn(all.map, c))),
 				[all.item],
-				undefined
+				[]
 			)
 		),
 		orderBy: completedOrderItems(order, comparatorHeading, all.map),
@@ -413,15 +412,13 @@ export const positionedGroupRows = (cx: LowerContext, spec: PositionedGroupSpec)
 		simpleSelect(
 			[target(lit.int(1, types.integer))],
 			[w.item],
-			conjunction(
-				spec.comparators.map((c) =>
-					factFieldEq(c.type, comparatorColumn(w.map, c), comparatorColumn(kept.map, c), cx.names)
-				)
+			spec.comparators.map((c) =>
+				factFieldEq(c.type, comparatorColumn(w.map, c), comparatorColumn(kept.map, c), cx.names)
 			)
 		)
 	)
 	return {
-		...select(provedCore("keyed", headingTargets(spec.own.heading, kept.map), [kept.item], held)),
+		...select(provedCore("keyed", headingTargets(spec.own.heading, kept.map), [kept.item], [held])),
 		orderBy: orderItemsIn(spec.order, spec.own.heading, kept.map)
 	}
 }

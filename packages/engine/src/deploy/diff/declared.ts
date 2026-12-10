@@ -1978,7 +1978,7 @@ const withColumns = (
 									: { kind: "expr", expr: exprIn(into, k.key.expr) }
 						})),
 						include: s.include.map(nameIn(into)),
-						where: s.where === undefined ? undefined : exprIn(into, s.where)
+						where: s.where.map((w) => exprIn(into, w))
 					}
 		}
 		case "grantColumns": {

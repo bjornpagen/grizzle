@@ -51,15 +51,7 @@ import {
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { Expr, FromSource, Target } from "#compiler/sql/ast.ts"
-import {
-	col,
-	conjunction,
-	derived,
-	select,
-	target,
-	targetAs,
-	unitTargets
-} from "#compiler/sql/build.ts"
+import { col, derived, select, target, targetAs, unitTargets } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 
 type Region = NodeOf<"MatchRegion">
@@ -497,7 +489,7 @@ const lowerMatchRegion: NodeLowerer<"MatchRegion"> = (node, cx, env) => {
 	const parts = regionParts(node, cx, env, regionEvaluations(cx, node, env), placementReads)
 	return bindsEveryColumn(cx, node)
 		? wholeSelect(cx, node, parts.from, parts.targets, parts.conditions)
-		: select(cx.setOf(node, parts.targets, parts.from, conjunction(parts.conditions)))
+		: select(cx.setOf(node, parts.targets, parts.from, parts.conditions))
 }
 
 /**

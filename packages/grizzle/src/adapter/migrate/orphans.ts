@@ -56,15 +56,17 @@ export const orphanedRoles: CatalogQuery<string> = (() => {
 			C.query(
 				[C.asText(r.col("rolname"))],
 				[r.item],
-				C.notExists(
-					C.anyRow(
-						[s.item],
-						C.and([
-							C.eq(s.col("refclassid"), C.regclass({ schema: "pg_catalog", name: "pg_authid" })),
-							C.eq(s.col("refobjid"), r.col("oid"))
-						])
+				[
+					C.notExists(
+						C.anyRow(
+							[s.item],
+							C.and([
+								C.eq(s.col("refclassid"), C.regclass({ schema: "pg_catalog", name: "pg_authid" })),
+								C.eq(s.col("refobjid"), r.col("oid"))
+							])
+						)
 					)
-				)
+				]
 			)
 		),
 		what: "a role name",

@@ -95,8 +95,8 @@ export const aRangeFromItsEndsAgreesWithTheReferenceInBothArtifactsOverEveryEndp
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/producers/ends.ts",
-				original: '\t\tbinary("<", start, end)\n',
-				replacement: "\t\tundefined\n",
+				original: '\t\t[binary("<", start, end)]\n',
+				replacement: "\t\t[]\n",
 				why: "The guard dropped: a binding whose end is not after its start meets the range constructor, which makes the empty range of an equal pair and refuses a reversed one (22000), where it yields no row."
 			},
 			{

@@ -207,7 +207,7 @@ const lowerWindowNative: NodeLowerer<"Window"> = (node, cx, env) => {
 		...headingTargets(heading, source.map),
 		...chain.map((w) => target(windowCall(cx, w, source.map, scope)))
 	]
-	return operandSelect(keyedRead(targets, [source.item], undefined))
+	return operandSelect(keyedRead(targets, [source.item], []))
 }
 
 /** The OrderedSetAggregate plug-in. */
@@ -224,11 +224,7 @@ const lowerOrderedSetAggregateNative: NodeLowerer<"OrderedSetAggregate"> = (node
 		const heading = cx.narrowing.heading(inputNode)
 		const names = heading.map((c) => c.name)
 		const carried = operandSelect(
-			keyedRead(
-				[...headingTargets(heading, input.map), target(lit.bool(true))],
-				[input.item],
-				undefined
-			)
+			keyedRead([...headingTargets(heading, input.map), target(lit.bool(true))], [input.item], [])
 		)
 		const named = cx.freshColumns(names, origin)
 		const presentColumn = cx.supply.column(origin)
@@ -264,7 +260,7 @@ const lowerOrderedSetAggregateNative: NodeLowerer<"OrderedSetAggregate"> = (node
 	const keyExprs = node.keys.map((k) => columnIn(map, k))
 	const targets = [...keyExprs.map((e) => target(e)), ...aggregates().map((a) => target(a))]
 	return select({
-		...core(targets, [from], undefined),
+		...core(targets, [from], []),
 		rows: present === undefined ? "grouped" : "oneRow",
 		groupBy: present === undefined ? keyExprs : [present]
 	})

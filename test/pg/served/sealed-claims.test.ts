@@ -214,8 +214,8 @@ export const noSqlOfASealedSessionStatesItsClaimsSoEveryForgeryIsRefusedAndOnlyT
 			{
 				file: "packages/engine/src/physical/ddl/session.ts",
 				original:
-					'where: ne(col("r2", startedColumn), { kind: "excluded", column: startedColumn }),',
-				replacement: "where: undefined,",
+					'where: [ne(col("r2", startedColumn), { kind: "excluded", column: startedColumn })],',
+				replacement: "where: [],",
 				why: "A sealed session is sealed again: the second seal is not refused (55Z05), and returns a fresh secret to any SQL of it."
 			},
 			{

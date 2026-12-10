@@ -347,7 +347,10 @@ const scansOf = (
 					? arrays(from)?.columnOf
 					: undefined
 		const outputs = selectColumns(item.query)
-		const conditions = [...readConditions(from), ...conjunctsIn(item.query.body.where)]
+		const conditions = [
+			...readConditions(from),
+			...Arr.flatMap(item.query.body.where, (e) => conjunctsIn(e))
+		]
 		const targets = item.query.body.targets
 		const literals = Arr.filter(targets, (t) => t.expr.kind === "literal").length
 		/** The columns of the table each target that is no column reads, an aggregate's arguments, none of a literal. */

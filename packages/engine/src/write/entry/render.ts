@@ -250,17 +250,19 @@ export const renderProbes = (
 			simpleSelect(
 				[target(lit.bool(true))],
 				[table(options.table.schema, options.table.name, probeRow)],
-				and(
-					appendNonEmpty(
-						[
-							...within(probed, stored),
-							...within(probed, given),
-							...u.equal.map((f) => typedEq(f.type, stored(f), given(f), options.names)),
-							...(u.kind === "range" ? [binary("&&", stored(u.range), given(u.range))] : [])
-						],
-						outside
+				[
+					and(
+						appendNonEmpty(
+							[
+								...within(probed, stored),
+								...within(probed, given),
+								...u.equal.map((f) => typedEq(f.type, stored(f), given(f), options.names)),
+								...(u.kind === "range" ? [binary("&&", stored(u.range), given(u.range))] : [])
+							],
+							outside
+						)
 					)
-				)
+				]
 			)
 		)
 	})

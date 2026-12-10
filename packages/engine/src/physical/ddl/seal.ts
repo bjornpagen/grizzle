@@ -85,7 +85,6 @@ import {
 	transitionTables
 } from "#compiler/sql/ast.ts"
 import {
-	and,
 	binary,
 	col,
 	distinctCore,
@@ -232,7 +231,7 @@ const founding = (
 			distinctCore(
 				[...mapNonEmpty(keys, (k) => target(col(rows, k))), target(thisTransaction)],
 				[from],
-				undefined
+				[]
 			)
 		)
 	}
@@ -275,7 +274,7 @@ const guardBody = (
 		simpleSelect(
 			[],
 			[inserted, table(into.schema, into.name, founded)],
-			and([
+			[
 				...mapNonEmpty(foundingKeys, (k, i) =>
 					eq(
 						col(founded, k),
@@ -283,7 +282,7 @@ const guardBody = (
 					)
 				),
 				binary("<>", col(founded, founderColumn), thisTransaction)
-			])
+			]
 		)
 	)
 	return [

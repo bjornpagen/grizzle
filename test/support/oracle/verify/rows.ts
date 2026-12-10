@@ -152,8 +152,7 @@ const countsRepeats = (e: Expr): boolean => anyCall(e, countsRepeat)
 
 /** Whether a core's rows change with how many times a row of its FROM repeats, beyond which rows it holds. */
 const observesRepeats = (c: SelectCore): boolean =>
-	Arr.some(c.targets, (t) => countsRepeats(t.expr)) ||
-	(c.having !== undefined && countsRepeats(c.having))
+	Arr.some(c.targets, (t) => countsRepeats(t.expr)) || Arr.some(c.having, countsRepeats)
 
 /**
  * What a core asks of the rows its FROM reads: a set when its proof is a claim about those rows (`keyed`, `input`,

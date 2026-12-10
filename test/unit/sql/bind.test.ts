@@ -1327,7 +1327,7 @@ export const aReadOfTheSystemCatalogIsPlannedAsOneAloneAtItsLevel = property.exh
 							place === "alone"
 								? [table("pg_catalog", "pg_class", "c")]
 								: [table("pg_catalog", "pg_class", "c"), table("app", "t", "t")],
-							undefined,
+							[],
 							"a read of pg_class"
 						)
 					)
@@ -1888,6 +1888,12 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t? e.args.flatMap(conjunctsIn)\n",
+				replacement: "\t\t? [e]\n",
+				why: "A conjunction read as one conjunct: an OR's arm that is an AND is one condition of its arm, so the arm's conditions are never read at the value its level fixes, and the arm the fix makes false is read as written."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
 				original: "pg is ColumnPgTypes => pg?.identity === true\n",
 				replacement: "pg is ColumnPgTypes => pg !== undefined\n",
 				why: "A float's column is read at its value: `g = $1::double precision AND b > g` read `b > $1::double precision`, where a row's g = -0 the value 0 equals, each read apart by an operator that tells them apart."
@@ -1987,8 +1993,8 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\tdistinctConjuncts(conjunctsIn(e), opaque)\n",
-				replacement: "\tconjunctsIn(e)\n",
+				original: "\tdistinctConjuncts(filter.flatMap(conjunctsIn), opaque)\n",
+				replacement: "\tfilter.flatMap(conjunctsIn)\n",
 				why: "An ON's conjunct stated twice is read twice: S joined on `b > e AND b > e` beside `e = $1` reads `b > $1` twice, b read by two conditions where one bounds it, an index condition and a filter of one column (Law 2)."
 			}
 		]
@@ -2130,7 +2136,7 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\tfor (const p of points.filter((q) => q.outside)) {\n\t\t\ttake(p.conjunct, ...foldedText(true, p.conjunct))\n\t\t}\n",
+					"\t\tfor (const p of points.filter((q) => q.outside)) {\n\t\t\ttake(p.conjunct, ...foldedText(true, [p.conjunct]))\n\t\t}\n",
 				replacement: "",
 				why: "A point the range holds out stays the read's filter: `b > 100 AND b <> 0` reads b in its index condition and again in its filter at each row the index finds (Law 2), a check the range already proves."
 			}
@@ -3089,20 +3095,20 @@ export const aConditionTheBindingReadsAsTrueKeepsEveryPlaceholderItReads = prope
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\tfoldedConstant(e) === true ? foldedText(true, e) : [e]\n",
+				original: "\tfoldedConstant(e) === true ? foldedText(true, [e]) : [e]\n",
 				replacement: "\tfoldedConstant(e) === true ? [] : [e]\n",
 				why: "The condition its binding folds true leaves the text with $1, which nothing else reads: a parameter slot the text no longer uses, which PostgreSQL cannot type."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\tfoldedConstant(e) === true ? foldedText(true, e) : [e]\n",
+				original: "\tfoldedConstant(e) === true ? foldedText(true, [e]) : [e]\n",
 				replacement: "\tfoldedConstant(e) === true ? [e] : [e]\n",
 				why: "The condition its binding folds true stays a filter, `1 = 1 OR a = $1` read again at each row the seek at e = 1 reaches."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\treturn {\n\t\t\t...body,\n\t\t\twhere: conjunction([...conjunctsOf(body.where), ...foldedText(true, substituted)])\n\t\t}\n",
+					"\t\treturn {\n\t\t\t...body,\n\t\t\twhere: [...conjunctsOf(body.where), ...foldedText(true, [substituted])]\n\t\t}\n",
 				replacement: "\t\treturn body\n",
 				why: "The reader's conjunct every arm folds true leaves the text with $1, which nothing else reads: a parameter slot the text no longer uses, which PostgreSQL cannot type."
 			},
@@ -3596,14 +3602,15 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: '\tnot({ kind: "isTrue", expr: conjunction(arm) ?? lit.bool(true) })\n',
-					replacement: "\tnot(conjunction(arm) ?? lit.bool(true))\n",
+					original: 'not({ kind: "isTrue", expr: allOf(arm) })\n',
+					replacement: "not(allOf(arm))\n",
 					why: "A later arm excludes the arms before it by their NOT: T read at b = $1 OR e > $3 reads a row of b NULL and e = 1, at $3 = 0, in no seek, its first arm NULL there and the NOT of it NULL, where the OR holds it by its second arm."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: '\tc.kind === "or" ? c.args.map(conjunctsOf) : []\n',
-					replacement: '\tc.kind === "or" && !opaque(c) ? c.args.map(conjunctsOf) : []\n',
+					original: '\tc.kind === "or" ? c.args.map((arm) => conjunctsOf([arm])) : []\n',
+					replacement:
+						'\tc.kind === "or" && !opaque(c) ? c.args.map((arm) => conjunctsOf([arm])) : []\n',
 					why: "An OR holding a sublink is read whole: T read at b = $1 OR b = ANY (ARRAY(SELECT k FROM S)) is a Seq Scan of every row, where its arms are two seeks of b's index, the ARRAY(...) an InitPlan its level fixes, read as a parameter's array is."
 				}
 			]

@@ -34,7 +34,6 @@ import type { ReadBinding } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Expr, Select, Target } from "#compiler/sql/ast.ts"
 import {
-	and,
 	binary,
 	col,
 	cteRefAs,
@@ -104,12 +103,12 @@ const statementOf = (c: Case, joined: boolean): Select => {
 		? distinctCore(
 				[targetAs(col("r", "c_a"), "v"), targetAs(col("r", "c_b"), "u")],
 				[table("app", "r", "r")],
-				eq(col("r", "c_id"), param(1, types.integer))
+				[eq(col("r", "c_id"), param(1, types.integer))]
 			)
 		: distinctCore(
 				[targetAs(param(1, types.integer), "v"), targetAs(param(2, types.integer), "u")],
 				[],
-				undefined
+				[]
 			)
 	const keyed = keyedColumns(c.form)
 	const value = (column: "v" | "u"): Expr =>
@@ -118,7 +117,7 @@ const statementOf = (c: Case, joined: boolean): Select => {
 		distinctCore(
 			Arr.map(keyed, ([, column]) => targetAs(value(column), column)),
 			[cteRefAs("k", "h")],
-			undefined
+			[]
 		)
 	)
 	const target: Arr.NonEmptyReadonlyArray<Target> = [targetAs(col("w", "c_id"), "id")]
@@ -126,28 +125,36 @@ const statementOf = (c: Case, joined: boolean): Select => {
 		? distinctCore(
 				target,
 				[table("app", "w", "w"), derived(values, "j", false)],
-				and(Arr.map(keyed, ([column, at]) => eq(col("w", column), col("j", at))))
+				Arr.map(keyed, ([column, at]) => eq(col("w", column), col("j", at)))
 			)
 		: c.form === "an array"
-			? distinctCore(target, [table("app", "w", "w")], {
-					kind: "equalsAny",
-					expr: col("w", "c_a"),
-					array: { kind: "array", query: values },
-					schema: undefined
-				})
+			? distinctCore(
+					target,
+					[table("app", "w", "w")],
+					[
+						{
+							kind: "equalsAny",
+							expr: col("w", "c_a"),
+							array: { kind: "array", query: values },
+							schema: undefined
+						}
+					]
+				)
 			: c.form === "an existence test at a" || c.form === "an existence test at a and b"
 				? distinctCore(
 						target,
 						[table("app", "w", "w")],
-						exists(
-							simpleSelect(
-								[targetAs(lit.int(1, types.integer), "one")],
-								[derived(values, "j", false)],
-								and(Arr.map(keyed, ([column, at]) => eq(col("j", at), col("w", column))))
+						[
+							exists(
+								simpleSelect(
+									[targetAs(lit.int(1, types.integer), "one")],
+									[derived(values, "j", false)],
+									Arr.map(keyed, ([column, at]) => eq(col("j", at), col("w", column)))
+								)
 							)
-						)
+						]
 					)
-				: withAmong(distinctCore(target, [table("app", "w", "w")], undefined), [
+				: withAmong(distinctCore(target, [table("app", "w", "w")], []), [
 						{
 							columns: Arr.map(keyed, ([column, at]) => ({
 								expr: col("w", column),
@@ -155,7 +162,7 @@ const statementOf = (c: Case, joined: boolean): Select => {
 								schema: undefined
 							})),
 							from: [cteRefAs("k", "h")],
-							where: undefined
+							where: []
 						}
 					])
 	return {

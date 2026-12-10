@@ -1,5 +1,5 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
 	clauseFree,
 	type Among,
@@ -19,7 +19,7 @@ import {
 	type Target,
 	targetColumnName
 } from "#compiler/sql/ast.ts"
-import { conjunction, distinctConjuncts, operandSelect } from "#compiler/sql/build.ts"
+import { and, distinctConjuncts, operandSelect } from "#compiler/sql/build.ts"
 import { distinctAmong } from "#compiler/sql/identity.ts"
 import { freeRelations } from "#compiler/sql/scope.ts"
 import {
@@ -149,7 +149,7 @@ export const simpleCore = (q: OperandSelect): SelectCore | undefined => {
 		body.kind === "core" &&
 		body.distinct === false &&
 		body.groupBy.length === 0 &&
-		body.having === undefined &&
+		body.having.length === 0 &&
 		body.targets.every((t) => simpleTarget(t.expr))
 		? body
 		: undefined
@@ -427,8 +427,18 @@ const substitutionHooks = (by: Substitution): AstHooks => ({
 		e.kind === "column" && e.table !== undefined ? (by.get(e.table)?.get(e.column) ?? e) : e
 })
 
-/** A predicate's conjuncts: an AND's operands, any other predicate itself. */
-const conjuncts = (e: Expr): ReadonlyArray<Expr> => (e.kind === "and" ? e.args : [e])
+/**
+ * A WHERE's conjuncts as its AND states them: its operands where it is an AND, the condition itself where it is none,
+ * none for the empty list. A list of one condition is that condition, an AND of several its own operands, as the AND
+ * that prints the list (sql/build.ts and) reads them.
+ */
+const conjuncts = (where: ReadonlyArray<Expr>): ReadonlyArray<Expr> => {
+	if (!isNonEmpty(where)) {
+		return []
+	}
+	const e = and(where)
+	return e.kind === "and" ? e.args : [e]
+}
 
 /** A core and its query's clauses (`Clauses`), as a flatten reads and rewrites them. */
 interface Reader {
@@ -462,7 +472,7 @@ const flattened = ({
 		for (const inner of flat.core.from) {
 			from.push(inner)
 		}
-		for (const conjunct of flat.core.where === undefined ? [] : conjuncts(flat.core.where)) {
+		for (const conjunct of conjuncts(flat.core.where)) {
 			wheres.push(conjunct)
 		}
 		for (const among of flat.core.among) {
@@ -472,7 +482,7 @@ const flattened = ({
 	if (by.size === 0) {
 		return undefined
 	}
-	const where = conjunction([...wheres, ...(core.where === undefined ? [] : conjuncts(core.where))])
+	const where = [...wheres, ...conjuncts(core.where)]
 	const substitution = new Transform(substitutionHooks(by))
 	return {
 		reader: {
@@ -509,12 +519,12 @@ const opaque = (e: Expr): boolean =>
  * already, so a level that restates nothing keeps its text.
  */
 const asSet = (core: SelectCore): SelectCore => {
-	const all = core.where === undefined ? [] : conjuncts(core.where)
+	const all = conjuncts(core.where)
 	const where = distinctConjuncts(all, opaque)
 	const among = distinctAmong(core.among)
 	return where.length === all.length && among.length === core.among.length
 		? core
-		: { ...core, where: conjunction(where), among }
+		: { ...core, where, among }
 }
 
 /**

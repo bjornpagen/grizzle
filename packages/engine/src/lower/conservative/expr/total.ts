@@ -429,7 +429,7 @@ const isAtom = (e: Expr): boolean =>
  * the copies' own bindings again, so nesting would cost exponential planning time.
  */
 const operandRow = (operands: NonEmptyReadonlyArray<Expr>): Select => ({
-	...select(provedCore("oneRow", mapNonEmpty(operands, target), [], undefined)),
+	...select(provedCore("oneRow", mapNonEmpty(operands, target), [], [])),
 	fence: "barrier"
 })
 
@@ -461,7 +461,7 @@ const bindOperands = <F extends Expr | undefined>(
 				"oneRow",
 				[target(body)],
 				[derived(namedQuery(operandRow(sqlArgs), names), operandsAlias, false)],
-				undefined
+				[]
 			)
 		)
 	}

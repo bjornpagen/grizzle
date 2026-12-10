@@ -66,7 +66,7 @@ const arm = (alias: "r" | "s", column: boolean, slot: number) =>
 	core(
 		[targetAs(column ? col(alias, "c_id") : param(3, types.integer), "v")],
 		[table("app", alias, alias)],
-		eq(col(alias, "c_a"), param(slot, types.integer))
+		[eq(col(alias, "c_a"), param(slot, types.integer))]
 	)
 
 const carrier = (c: Case): OperandSelect =>
@@ -79,7 +79,7 @@ const inserting = (c: Case): Insert => {
 			core(
 				[targetAs(col("u", "v"), "c_id")],
 				[c.cte ? cteRefAs("k", "u") : derived(carrier(c), "u", false)],
-				undefined
+				[]
 			)
 		)
 	)

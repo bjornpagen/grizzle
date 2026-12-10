@@ -145,7 +145,7 @@ const withColumnTypes = (
 		outer.kind === "core" &&
 		outer.distinct === false &&
 		outer.groupBy.length === 0 &&
-		outer.having === undefined
+		outer.having.length === 0
 	) {
 		if (outer.targets.length !== heading.length) {
 			return Result.err(
@@ -166,7 +166,7 @@ const withColumnTypes = (
 					"keyed",
 					heading.map((c, i): Target => targetAs(closed(reading.read(i), closings[i]), c.name)),
 					[reading.from],
-					undefined
+					[]
 				)
 			),
 			nameMap: reading.nameMap

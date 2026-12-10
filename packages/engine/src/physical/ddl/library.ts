@@ -175,7 +175,7 @@ const tableOf = (
 			core(
 				columns.map(([name, value]) => targetAs(value, relation.column(name))),
 				sources,
-				undefined
+				[]
 			)
 		),
 		relation.alias,
@@ -595,7 +595,7 @@ const resolveReferenceDefinition = (): LibraryBody => {
 		body: {
 			kind: "subquery",
 			query: operandSelect(
-				core([targetAs(target, names.column(internal("resolved reference")))], sources, undefined)
+				core([targetAs(target, names.column(internal("resolved reference")))], sources, [])
 			)
 		}
 	}
@@ -618,7 +618,7 @@ const resolvedWithinDefinition = (): LibraryBody => {
 				"oneRow",
 				[targetAs(target, names.column(internal("target within the base")))],
 				[],
-				not(climbed)
+				[not(climbed)]
 			)
 		)
 	}
@@ -628,11 +628,7 @@ const resolvedWithinDefinition = (): LibraryBody => {
 		body: {
 			kind: "subquery",
 			query: operandSelect(
-				core(
-					[targetAs(within, names.column(internal("targets within the base")))],
-					sources,
-					undefined
-				)
+				core([targetAs(within, names.column(internal("targets within the base")))], sources, [])
 			)
 		}
 	}
@@ -675,9 +671,7 @@ const cutDefinition = (fn: "cutBefore" | "cutFrom"): LibraryBody => {
 		returns: types.text,
 		body: {
 			kind: "subquery",
-			query: operandSelect(
-				core([targetAs(cut, names.column(internal("cut")))], [series], undefined)
-			)
+			query: operandSelect(core([targetAs(cut, names.column(internal("cut")))], [series], []))
 		}
 	}
 }
@@ -917,7 +911,7 @@ const decodedPathDefinition = (): LibraryBody => {
 					)
 				],
 				[decoded.source],
-				undefined
+				[]
 			),
 			groupBy: [d("one")]
 		}),
@@ -956,18 +950,18 @@ const decodedPathDefinition = (): LibraryBody => {
 				"oneRow",
 				[targetAs(w("path"), names.column(internal("decoded path")))],
 				[whole],
-				and([
+				[
 					w("ok"),
 					notExists(
 						operandSelect(
 							core(
 								[targetAs(integer(1), names.column(internal("written dot segment")))],
 								[segments],
-								writtenDot
+								[writtenDot]
 							)
 						)
 					)
-				])
+				]
 			)
 		)
 	}
@@ -981,7 +975,7 @@ const decodedPathDefinition = (): LibraryBody => {
 					"oneRow",
 					[targetAs(decodedArray, names.column(internal("decoded paths")))],
 					[],
-					undefined
+					[]
 				)
 			)
 		}
@@ -1405,7 +1399,7 @@ const xsdPatternDefinition = (): LibraryBody => {
 						targetAs(counted.read("n"), charactersNames.column("n"))
 					],
 					[counted.source, split],
-					undefined
+					[]
 				),
 				groupBy: [counted.read("n")]
 			})
@@ -1423,7 +1417,7 @@ const xsdPatternDefinition = (): LibraryBody => {
 			targetAs(text(""), readNames.column("lo"))
 		],
 		[],
-		undefined
+		[]
 	)
 	const cell = binary(
 		"+",
@@ -1546,7 +1540,7 @@ const xsdPatternDefinition = (): LibraryBody => {
 				true
 			).source
 		],
-		and([le(r("i"), charactersNames.read("n")), ne(r("s"), state("refused"))])
+		[le(r("i"), charactersNames.read("n")), ne(r("s"), state("refused"))]
 	)
 	const read = cte(readNames.alias, operandSelect(operandUnionAll([start, following])))
 	const last: OperandSelect = {
@@ -1559,7 +1553,7 @@ const xsdPatternDefinition = (): LibraryBody => {
 					)
 				],
 				[cteRef(readNames.alias)],
-				undefined
+				[]
 			)
 		),
 		with: { kind: "ctes", recursive: true, ctes: [characters, read] },

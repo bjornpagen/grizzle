@@ -29,7 +29,6 @@ import type { DrivenColumn, Expr, FromSource, ProbeColumn } from "#compiler/sql/
 import {
 	binary,
 	col,
-	conjunction,
 	cteRefAs,
 	distinctCore,
 	exists,
@@ -254,7 +253,7 @@ const checked = (
 		simpleSelect(
 			[target(lit.int(1, types.integer))],
 			[source],
-			conjunction(equal.map((e) => factFieldEq(e.type, at(e.column), e.value, w.names)))
+			equal.map((e) => factFieldEq(e.type, at(e.column), e.value, w.names))
 		)
 	)
 
@@ -373,7 +372,7 @@ export const amongHeld = (
 		expr: stored,
 		array: {
 			kind: "array",
-			query: select(distinctCore([target(value(h))], [cteRefAs(held, h)], undefined))
+			query: select(distinctCore([target(value(h))], [cteRefAs(held, h)], []))
 		},
 		schema
 	}

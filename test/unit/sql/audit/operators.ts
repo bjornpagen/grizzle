@@ -46,6 +46,7 @@ import {
 	eq,
 	exists,
 	lit,
+	nestedConjuncts,
 	numericType,
 	operandSelect,
 	param,
@@ -844,7 +845,7 @@ const requiredBreakTable = breakTable([
 									[lit.int(1, types.integer), lit.int(2, types.integer)]
 								)
 							],
-							where: undefined
+							where: []
 						}
 					]
 				}
@@ -1160,7 +1161,7 @@ const requiredBreakTable = breakTable([
 					return []
 				}
 				const one = select(
-					provedCore("oneRow", [targetAs(lit.int(1, types.integer), "c1")], [], undefined)
+					provedCore("oneRow", [targetAs(lit.int(1, types.integer), "c1")], [], [])
 				)
 				const out = firstExpr(s, (e) => (e.kind === "binary" ? and([e, exists(one)]) : undefined))
 				return out === undefined ? [] : [out]
@@ -1503,10 +1504,7 @@ const requiredBreakTable = breakTable([
 					}
 					const lacking = when.match === "NOT MATCHED" ? w.alias : source
 					const reference: Expr = { kind: "column", table: lacking, column: storedColumn }
-					const condition =
-						when.condition === undefined
-							? eq(reference, reference)
-							: and([when.condition, eq(reference, reference)])
+					const condition = reading(when.condition, reference)
 					const [first, ...rest] = w.whens
 					const replaced = { ...when, condition }
 					return [
@@ -1702,7 +1700,7 @@ const requiredBreakTable = breakTable([
 				}
 				const holds =
 					Arr.some(c.targets, (t) => holdsNullOnEmpty(t.expr)) ||
-					(c.having !== undefined && holdsNullOnEmpty(c.having))
+					Arr.some(c.having, holdsNullOnEmpty)
 				return holds ? [{ ...c, groupBy: [] }] : []
 			}
 		}
@@ -1950,7 +1948,7 @@ const withDelete = (q: OperandSelect, table: ObjectName): OperandSelect => {
 		returning: [targetAs(lit.int(1, types.bigint), "c1")],
 		with: { kind: "none" },
 		using: [],
-		where: undefined
+		where: []
 	}
 	const cte: Cte = { name: freshRelation, query: del, materialized: "planner" }
 	return {
@@ -2001,8 +1999,10 @@ const columnOfItem = (item: FromItem): Expr | undefined => {
 }
 
 /** A condition `where` narrowed by `reference = reference`, which reads the reference and nothing else. */
-const reading = (where: Expr | undefined, reference: Expr): Expr =>
-	where === undefined ? eq(reference, reference) : and([where, eq(reference, reference)])
+const reading = (where: ReadonlyArray<Expr>, reference: Expr): ReadonlyArray<Expr> => [
+	...nestedConjuncts(where),
+	eq(reference, reference)
+]
 
 /** The column references of FROM entries, each of an entry that has one (columnOfItem), in order. */
 const entryColumns = (items: ReadonlyArray<FromItem>): ReadonlyArray<Expr> =>
@@ -2096,7 +2096,7 @@ const chainReferences = (c: SelectCore): ReadonlyArray<SelectCore> => {
 				{
 					kind: "on",
 					source: values(freshRelation, [freshColumn], [lit.int(1, types.integer)]),
-					on: reading(undefined, reference)
+					on: eq(reference, reference)
 				}
 			]
 		}
@@ -2119,10 +2119,7 @@ const siblingReferences = (c: SelectCore, lateral: boolean): ReadonlyArray<Selec
 			return []
 		}
 		const body = item.query.body
-		const where =
-			body.where === undefined
-				? eq(reference, reference)
-				: and([body.where, eq(reference, reference)])
+		const where = reading(body.where, reference)
 		const rewritten: FromItem = {
 			...item,
 			lateral,
@@ -2187,12 +2184,15 @@ const isConstant = (e: Expr): boolean =>
  * the flatten reads through, is no constant there.
  */
 const ordersByTerm = (q: OperandSelect): boolean => {
-	const printed = pulledUpStatement(select(distinctCore([target(lit.bool(true))], [], exists(q))))
+	const printed = pulledUpStatement(select(distinctCore([target(lit.bool(true))], [], [exists(q)])))
+	if (printed.kind !== "select" || printed.body.kind !== "core") {
+		return false
+	}
+	const [where, ...more] = printed.body.where
 	return (
-		printed.kind === "select" &&
-		printed.body.kind === "core" &&
-		printed.body.where?.kind === "exists" &&
-		Arr.some(printed.body.where.query.orderBy, (item) => !isConstant(item.expr))
+		more.length === 0 &&
+		where?.kind === "exists" &&
+		Arr.some(where.query.orderBy, (item) => !isConstant(item.expr))
 	)
 }
 

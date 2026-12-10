@@ -836,12 +836,7 @@ class ScopeWalk {
 			this.#exprs(core.distinct.on, query, "distinct")
 		}
 		this.#targets(core.targets, "targets")
-		if (core.where !== undefined) {
-			const where = core.where
-			this.#at("where", () => {
-				this.#expr(where, query)
-			})
-		}
+		this.#exprs(core.where, query, "where")
 		this.#at("among", () => {
 			for (const [i, among] of core.among.entries()) {
 				this.#at(i, () => {
@@ -851,12 +846,7 @@ class ScopeWalk {
 		})
 		this.#levelReads(core.from, "from")
 		this.#exprs(core.groupBy, query, "groupBy")
-		if (core.having !== undefined) {
-			const having = core.having
-			this.#at("having", () => {
-				this.#expr(having, query)
-			})
-		}
+		this.#exprs(core.having, query, "having")
 		return frame
 	}
 
@@ -1011,11 +1001,8 @@ class ScopeWalk {
 				if (action.kind === "doUpdate") {
 					this.#assignments(action.set, "set")
 				}
-				if (action.kind !== "doNothing" && action.where !== undefined) {
-					const where = action.where
-					this.#at("where", () => {
-						this.#expr(where, query)
-					})
+				if (action.kind !== "doNothing") {
+					this.#exprs(action.where, query, "where")
 				}
 			})
 		}
@@ -1144,12 +1131,7 @@ class ScopeWalk {
 		const ctes = this.#with(update.with)
 		const frame = this.#writeFrame(update.alias, update.from, "from")
 		this.#assignments(update.set, "set")
-		if (update.where !== undefined) {
-			const where = update.where
-			this.#at("where", () => {
-				this.#expr(where, query)
-			})
-		}
+		this.#exprs(update.where, query, "where")
 		this.#levelReads(update.from, "from")
 		this.#targets(update.returning, "returning")
 		this.#close(frame)
@@ -1159,12 +1141,7 @@ class ScopeWalk {
 	#delete(del: Delete): void {
 		const ctes = this.#with(del.with)
 		const frame = this.#writeFrame(del.alias, del.using, "using")
-		if (del.where !== undefined) {
-			const where = del.where
-			this.#at("where", () => {
-				this.#expr(where, query)
-			})
-		}
+		this.#exprs(del.where, query, "where")
 		this.#levelReads(del.using, "using")
 		this.#targets(del.returning, "returning")
 		this.#close(frame)
@@ -1208,12 +1185,7 @@ class ScopeWalk {
 			for (const [i, when] of merge.whens.entries()) {
 				this.#at(i, () => {
 					side(when.match)
-					if (when.condition !== undefined) {
-						const condition = when.condition
-						this.#at("condition", () => {
-							this.#expr(condition, query)
-						})
-					}
+					this.#exprs(when.condition, query, "condition")
 					const action = when.action
 					if (action.kind === "update") {
 						this.#assignments(action.set, "set")
@@ -1556,9 +1528,7 @@ class ScopeWalk {
 						}
 					}
 				})
-				if (statement.where !== undefined) {
-					this.#ddl(statement.where, undefined, "where")
-				}
+				this.#exprs(statement.where, ddl(undefined), "where")
 				return
 			case "createPolicy": {
 				const frame = new Frame()

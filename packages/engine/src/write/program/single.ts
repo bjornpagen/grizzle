@@ -576,7 +576,7 @@ export const ridingFamilyStatement = (
 				...pad(width - own.columns.length)
 			],
 			[cteRef(own.name)],
-			undefined
+			[]
 		)
 	)
 	/** The family's own arm, padded to the riders' width. */

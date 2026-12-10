@@ -100,7 +100,7 @@ export const aDeliveryAtChunkBoundariesReadsBackEveryRowStoredInTheStatementsOrd
 									"keyed",
 									Arr.map(["id", "a", "b", "t"], (field) => targetAs(col(r, column(field)), field)),
 									[table(stored.schema, stored.name, r)],
-									undefined
+									[]
 								),
 								orderBy: d.ordered ? [desc(col(r, column("id")))] : [],
 								limit:
