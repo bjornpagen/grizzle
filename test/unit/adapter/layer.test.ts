@@ -386,7 +386,7 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 			},
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
-				original: '\tVerifierUnavailable: "unavailable",',
+				original: '\tVerifierUnavailable: { kind: "unavailable", cause: "verifierUnavailable" },',
 				replacement: '\tVerifierUnavailable: "tokenRefused",',
 				why: "An unavailable verifier reads over HTTP as a refused token, never retried: a call met while the verifier is down fails for good."
 			},

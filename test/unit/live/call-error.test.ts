@@ -335,8 +335,8 @@ export const aCauseALiveSourceMeetsAtItsListenerAndAtItsLeaderReadsAsOneKindFail
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
-				original: "\t\t\treturn messageErrors[sourceFailures[reason._tag]](message)\n",
-				replacement: '\t\t\treturn unavailable("leaderFailed", message)\n',
+				original: "\treturn readAs(leaderReading[reason._tag], message)\n",
+				replacement: '\treturn unavailable("leaderFailed", message)\n',
 				why: "The leader reads a cause every candidacy meets again as unavailable leaderFailed, retry safe, where the listener reads it failed, as call-error.ts did; the property fails."
 			}
 		]

@@ -8,7 +8,7 @@
  * AcquireRefusal), by the SQLSTATE or the socket's code it carries and never by its words: a connection that was not
  * authenticated is `credentialRefused`, and one that may be had later `unavailable`, each with its reason.
  */
-import { Record as Rec } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 import type {
 	ApplyError,
 	ExecutionReason,
@@ -28,6 +28,7 @@ import type {
 import { isAcquireRefusal } from "#adapter/errors/failures.ts"
 import type { LeaderReason } from "#adapter/live/leader.ts"
 import type { SourceLoss, SourceRefusal } from "#adapter/live/source.ts"
+import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type {
 	CallErrorIn,
 	CallErrorKind,
@@ -57,7 +58,7 @@ type MessageKind = {
 }[CallErrorKind]
 
 /** Each kind of CallError whose payload is a message alone, with the error of it carrying a failure's own message. */
-const messageErrors: { readonly [K in MessageKind]: (message: string) => CallErrorOf<K> } = {
+const messageErrors: { readonly [K in MessageKind]: (message: string) => CallErrorIn<K> } = {
 	route: (message) => callError("route", { message }),
 	input: (message) => callError("input", { message }),
 	tokenRefused: (message) => callError("tokenRefused", { message }),
@@ -84,8 +85,65 @@ const isServerReport = (reason: { readonly _tag: string }): reason is ServerRepo
 	reason._tag === "BeginRefused" ||
 	reason._tag === "RollbackRefused"
 
-/** A source's reading: each tag of what fails there, with the kind of CallError it reads as, one of the source's. */
-type Reading<Tag extends string, S extends FailureSource> = { readonly [T in Tag]: FailureKind<S> }
+/** The causes of each kind whose reason names its cause alone, which a table entry names where it reads. */
+interface CauseOf {
+	readonly unavailable: UnavailableCause
+}
+
+/**
+ * How a failure reads as a kind whose reason names its cause (CauseOf), by that cause: so a table entry that reads as
+ * `unavailable` names its cause where it reads, never the function that builds the error.
+ */
+type Caused<P extends keyof CauseOf = keyof CauseOf> = {
+	readonly [Q in P]: { readonly kind: Q; readonly cause: CauseOf[Q] }
+}[P]
+
+/** Each kind whose reason names its cause (CauseOf): its error for a cause, carrying a failure's own message. */
+const causedErrors: {
+	readonly [Q in keyof CauseOf]: (cause: CauseOf[Q], message: string) => CallErrorIn<Q>
+} = {
+	unavailable: (cause, message) => callError("unavailable", { message, reason: { _tag: cause } })
+}
+
+/** The error a caused entry (Caused) reads as, carrying a failure's own message. */
+const causedError = <P extends keyof CauseOf>(caused: Caused<P>, message: string): CallErrorIn<P> =>
+	causedErrors[caused.kind](caused.cause, message)
+
+/**
+ * How a failure reads among the kinds K: a kind, or a kind whose reason names its cause by that cause (Caused); an
+ * `unavailable` failure always names its cause where it reads. A kind whose payload is no message alone, `refused`,
+ * `paramRejected` or `transient`, is built where its failure is read.
+ */
+type ReadsAs<K extends CallErrorKind> =
+	| Exclude<K, "unavailable">
+	| Caused<Extract<K, keyof CauseOf>>
+
+/**
+ * A source's reading: each tag of what fails there (Tag, a union its owner's failures close), with how it reads
+ * (ReadsAs), among the source's kinds.
+ */
+type Reading<Tag extends string, S extends FailureSource> = {
+	readonly [T in Tag]: ReadsAs<FailureKind<S>>
+}
+
+/** The kind a reading's entry reads as. */
+const kindOf = (reads: CallErrorKind | Caused): CallErrorKind =>
+	typeof reads === "string" ? reads : reads.kind
+
+/**
+ * The kinds a source's table reads its failures as, each entry's (kindOf): each entry is held to its source's kinds
+ * where its table is written (Reading), so this is a view of them.
+ */
+const kindsOf = (
+	table: Readonly<Record<string, CallErrorKind | Caused>>
+): ReadonlyArray<CallErrorKind> => Arr.map(Rec.values(table), kindOf)
+
+/** The error a table's entry reads a failure as, carrying the failure's own message. */
+const readAs = <K extends MessageKind, P extends keyof CauseOf>(
+	reads: K | Caused<P>,
+	message: string
+): CallErrorIn<K> | CallErrorIn<P> =>
+	typeof reads === "string" ? messageErrors[reads](message) : causedError(reads, message)
 
 /**
  * The HTTP door's refusals, before any member runs (http/request.ts, http/handler.ts): a request line no route serves;
@@ -118,7 +176,7 @@ const openReading = {
 	RoleOutsideLayers: "route",
 	TokenMalformed: "tokenRefused",
 	TokenRefused: "tokenRefused",
-	VerifierUnavailable: "unavailable",
+	VerifierUnavailable: { kind: "unavailable", cause: "verifierUnavailable" },
 	PayloadRefused: "tokenRefused",
 	ClaimRefused: "tokenRefused",
 	ExpiryRefused: "tokenRefused",
@@ -191,48 +249,91 @@ const applyReading = {
 >
 
 /**
- * The causes a live source meets that every next attempt meets again, at its listener or its leader alike, since the
+ * What a live source's listener fails with or loses its source by, beyond a refused connection (connectCallError), the
+ * server's report (serverCallError), a lost connection (lostCallError) and its leader's failure (leaderCallError):
+ * its own causes (listenerReading).
+ */
+type ListenerTag = Exclude<
+	(SourceRefusal | SourceLoss)["_tag"],
+	AcquireRefusal["_tag"] | "ServerError" | "ConnectionLost" | "LeaderFailed"
+>
+
+/**
+ * What the process's candidacy for the installation's live leader fails with, beyond a refused connection
+ * (connectCallError), the server's report of a refusal of a statement, of a fan-out's statement, of its BEGIN, its
+ * COMMIT or its ROLLBACK (serverCallError) and a lost connection (lostCallError): its own causes (leaderReading).
+ */
+type LeaderTag = Exclude<
+	LeaderReason["_tag"],
+	| AcquireRefusal["_tag"]
+	| "ServerError"
+	| "BatchRefused"
+	| "BeginRefused"
+	| "CommitRefused"
+	| "RollbackRefused"
+	| "ConnectionLost"
+>
+
+/**
+ * What ends a live read's subscription besides its source (live/subscriptions.ts): its layer's release, a layer whose
+ * login's served file holds no live source, and its token's expiry.
+ */
+export type WatchEnd = "SourceClosed" | "Unsourced" | "TokenExpired"
+
+/**
+ * The causes a live source meets at its listener and at its leader alike, each read once, here, by both, since the
  * next candidacy reads the same secret and setting and replays the same WAL from the slot's confirmed position, so
  * each is `failed`: an answer no format reads, a secret that is no key, a statement past a bound, pg's refusal of a
- * query on a connection still standing (DriverFailure), a wal_sender_timeout that is no count of milliseconds, a
- * replicated message no format reads or a change no route reads, and a candidacy's defect (LeaderDied).
+ * query on a connection still standing (DriverFailure).
  */
 const sourceFailures = {
 	UnreadableAnswer: "failed",
 	DriverFailure: "failed",
 	SecretUnreadable: "failed",
 	InputTooLarge: "failed",
-	StatementTooLarge: "failed",
+	StatementTooLarge: "failed"
+} as const satisfies Reading<Extract<ListenerTag, LeaderTag>, "watch">
+
+/**
+ * A live source's listener's own causes (ListenerTag): those it meets as its leader does (sourceFailures); a
+ * migration of the installation, `stale`; its listening session's end, `unavailable`, `sessionLost`; the
+ * installation's slot invalidated, `unavailable`, `slotInvalidated`, which its leader makes again.
+ */
+const listenerReading = {
+	...sourceFailures,
+	SourceMigrated: "stale",
+	ListenerLost: { kind: "unavailable", cause: "sessionLost" },
+	SourceInvalidated: { kind: "unavailable", cause: "slotInvalidated" }
+} as const satisfies Reading<ListenerTag, "watch">
+
+/**
+ * The live leader's candidacy's own causes (LeaderTag): those it meets as its listener does (sourceFailures); a
+ * wal_sender_timeout that is no count of milliseconds, a replicated message no format reads or a change no route reads,
+ * and a candidacy's defect (LeaderDied), which every candidacy meets again, `failed`; a fan-out's COMMIT whose answer
+ * was lost, or a replication stream silent past its deadline, `unavailable`, `sessionLost`, a session of the leader
+ * lost; and a stream the server ended, `unavailable`, `leaderFailed`, since the next candidacy streams afresh.
+ */
+const leaderReading = {
+	...sourceFailures,
 	SenderTimeoutUnreadable: "failed",
 	MessageUnreadable: "failed",
 	ChangesUnroutable: "failed",
-	LeaderDied: "failed"
-} as const satisfies Reading<string, "watch">
+	LeaderDied: "failed",
+	CommitLost: { kind: "unavailable", cause: "sessionLost" },
+	ReplicationSilent: { kind: "unavailable", cause: "sessionLost" },
+	ReplicationEnded: { kind: "unavailable", cause: "leaderFailed" }
+} as const satisfies Reading<LeaderTag, "watch">
 
 /**
- * What ends a live read's subscription (live/subscriptions.ts) as a kind of its own, besides its source's refusal of a
- * connection and its server's refusals (sourceCallError) and the causes that leave it unavailable (watchUnavailable):
- * a cause its source meets again (sourceFailures), `failed`; a migration of the installation, `stale`; a layer whose
- * login's served file holds no live source, `failed`; and its token's expiry, `tokenExpired`.
+ * What ends a live read's subscription besides its source (WatchEnd): its layer's release, `unavailable`,
+ * `layerReleased`; a layer whose login's served file holds no live source, `failed`; its token's expiry,
+ * `tokenExpired`.
  */
-const watchReading = {
-	...sourceFailures,
-	SourceMigrated: "stale",
+const watchEndReading = {
+	SourceClosed: { kind: "unavailable", cause: "layerReleased" },
 	Unsourced: "failed",
 	TokenExpired: "tokenExpired"
-} as const satisfies Reading<string, "watch">
-
-/**
- * What ends a live read's subscription and leaves it `unavailable`, which a client calls again, by its reason: its
- * listening session's end, `sessionLost`; the installation's slot invalidated, `slotInvalidated`, which its leader
- * makes again; its layer's release, `layerReleased`. A connection its source
- * lost reads by who ended it (lostCallError).
- */
-const watchUnavailable = {
-	ListenerLost: "sessionLost",
-	SourceInvalidated: "slotInvalidated",
-	SourceClosed: "layerReleased"
-} as const satisfies { readonly [tag: string]: UnavailableCause }
+} as const satisfies Reading<WatchEnd, "watch">
 
 /**
  * A ChangeSet's application that is a refusal, by its outcome's kind (types/db.ts ApplyOutcome): the laws', `refused`
@@ -241,7 +342,10 @@ const watchUnavailable = {
 export const outcomeReading = {
 	"invariant-rejected": "refused",
 	"outside-world": "outsideWorld"
-} as const satisfies Reading<string, "outcome">
+} as const satisfies Reading<
+	Exclude<ApplyOutcome<unknown>["kind"], "accepted" | "no-change">,
+	"outcome"
+>
 
 /** The kinds a refusal of a session reads as (connectCallError), under themselves: complete by their type. */
 const connectKindRoster: { readonly [K in ConnectKind]: K } = {
@@ -264,13 +368,18 @@ const connectKinds: ReadonlyArray<ConnectKind> = Rec.values(connectKindRoster)
  * source that opens a session, the kinds a refusal of one reads as (connectKinds): what the document's error union of
  * an answer is held to (test/unit/live/openapi.test.ts).
  */
-export const readings: { readonly [S in FailureSource]: ReadonlyArray<FailureKind<S>> } = {
-	door: Rec.values(doorReading),
-	open: Rec.values(openReading),
-	read: [...Rec.values(readReading), ...connectKinds],
-	watch: [...Rec.values(watchReading), ...connectKinds],
-	apply: [...Rec.values(applyReading), ...connectKinds],
-	outcome: Rec.values(outcomeReading)
+export const readings: { readonly [S in FailureSource]: ReadonlyArray<CallErrorKind> } = {
+	door: kindsOf(doorReading),
+	open: kindsOf(openReading),
+	read: [...kindsOf(readReading), ...connectKinds],
+	watch: [
+		...kindsOf(listenerReading),
+		...kindsOf(leaderReading),
+		...kindsOf(watchEndReading),
+		...connectKinds
+	],
+	apply: [...kindsOf(applyReading), ...connectKinds],
+	outcome: kindsOf(outcomeReading)
 }
 
 /** The error `unavailable` for the named cause `cause`, carrying a failure's own message. */
@@ -394,41 +503,28 @@ const lostCallError = (lost: ConnectionLost, message: string): CallErrorIn<Conne
 /**
  * The failure of the process's candidacy for the installation's live leader, by its cause: a refused connection as
  * connectCallError reads it; the server's refusal of a statement, of a fan-out's statement, of its BEGIN, its COMMIT
- * or its ROLLBACK by its SQLSTATE (serverCallError); a connection lost as lostCallError reads it; a fan-out's COMMIT whose answer was lost,
- * or a replication stream silent past its deadline, `sessionLost`, a session of the leader lost; a cause every
- * candidacy meets again (sourceFailures), `failed`, as the listener's; and a stream the server ended, `leaderFailed`,
- * since the next candidacy streams afresh.
+ * or its ROLLBACK by its SQLSTATE (serverCallError); a connection lost as lostCallError reads it; and its own causes
+ * as leaderReading reads them.
  */
 const leaderCallError = (reason: LeaderReason, message: string): CallErrorIn<ConnectKind> => {
 	if (isAcquireRefusal(reason)) {
 		return connectCallError(reason, message)
 	}
-	switch (reason._tag) {
-		case "ServerError":
-			return serverCallError(reason.sqlstate, message)
-		case "BatchRefused":
-		case "BeginRefused":
-		case "CommitRefused":
-		case "RollbackRefused":
-			return serverCallError(reason.failure.sqlstate, message)
-		case "ConnectionLost":
-			return lostCallError(reason, message)
-		case "CommitLost":
-		case "ReplicationSilent":
-			return unavailable("sessionLost", message)
-		case "DriverFailure":
-		case "LeaderDied":
-		case "UnreadableAnswer":
-		case "InputTooLarge":
-		case "StatementTooLarge":
-		case "MessageUnreadable":
-		case "ChangesUnroutable":
-		case "SecretUnreadable":
-		case "SenderTimeoutUnreadable":
-			return messageErrors[sourceFailures[reason._tag]](message)
-		case "ReplicationEnded":
-			return unavailable("leaderFailed", message)
+	if (reason._tag === "ServerError") {
+		return serverCallError(reason.sqlstate, message)
 	}
+	if (
+		reason._tag === "BatchRefused" ||
+		reason._tag === "BeginRefused" ||
+		reason._tag === "CommitRefused" ||
+		reason._tag === "RollbackRefused"
+	) {
+		return serverCallError(reason.failure.sqlstate, message)
+	}
+	if (reason._tag === "ConnectionLost") {
+		return lostCallError(reason, message)
+	}
+	return readAs(leaderReading[reason._tag], message)
 }
 
 /** The HTTP door's refusal `refusal` (doorReading), carrying its own message. */
@@ -440,8 +536,8 @@ export const doorRefusal = <T extends keyof typeof doorReading>(
 /**
  * What ends a live read's subscription by its change source's refusal or loss, carrying `message`: a refused
  * connection (connectCallError), the server's refusal by its SQLSTATE (serverCallError), a lost connection by who
- * ended it (lostCallError), the leader's failure by its cause (leaderCallError), a cause that leaves it unavailable
- * (watchUnavailable), or one of a kind of its own (watchReading).
+ * ended it (lostCallError), the leader's failure by its cause (leaderCallError), or its listener's own cause as
+ * listenerReading reads it.
  */
 export const sourceCallError = (
 	reason: SourceRefusal | SourceLoss,
@@ -450,49 +546,25 @@ export const sourceCallError = (
 	if (isAcquireRefusal(reason)) {
 		return connectCallError(reason, message)
 	}
-	switch (reason._tag) {
-		case "ServerError":
-			return serverCallError(reason.sqlstate, message)
-		case "LeaderFailed":
-			return leaderCallError(reason.reason, message)
-		case "ConnectionLost":
-			return lostCallError(reason, message)
-		case "ListenerLost":
-		case "SourceInvalidated":
-			return unavailable(watchUnavailable[reason._tag], message)
-		case "UnreadableAnswer":
-		case "DriverFailure":
-		case "SecretUnreadable":
-		case "InputTooLarge":
-		case "StatementTooLarge":
-		case "SourceMigrated":
-			return messageErrors[watchReading[reason._tag]](message)
+	if (reason._tag === "ServerError") {
+		return serverCallError(reason.sqlstate, message)
 	}
+	if (reason._tag === "LeaderFailed") {
+		return leaderCallError(reason.reason, message)
+	}
+	if (reason._tag === "ConnectionLost") {
+		return lostCallError(reason, message)
+	}
+	return readAs(listenerReading[reason._tag], message)
 }
 
-/**
- * What ends a live read's subscription besides its source, carrying its own message: its layer's release,
- * `unavailable`, `layerReleased` (watchUnavailable); a layer whose login's served file holds no live source, or its
- * token's expiry (watchReading).
- */
-export const watchEnded = (
-	ended: "SourceClosed" | "Unsourced" | "TokenExpired",
-	message: string
-): FailureOf<"watch"> =>
-	ended === "SourceClosed"
-		? unavailable(watchUnavailable[ended], message)
-		: messageErrors[watchReading[ended]](message)
+/** What ends a live read's subscription besides its source (WatchEnd), as watchEndReading reads it, carrying its own message. */
+export const watchEnded = (ended: WatchEnd, message: string): FailureOf<"watch"> =>
+	readAs(watchEndReading[ended], message)
 
-/** The call error a Db's opening fails a served call with, its message the failure's. */
-export const openCallError = (error: OpenError): FailureOf<"open"> => {
-	const reading = openReading[error.reason._tag]
-	return reading === "unavailable"
-		? callError("unavailable", { message: error.message, reason: verifierUnavailable })
-		: messageErrors[reading](error.message)
-}
-
-/** Why a call's Db did not open for now, its layer's verify unable to judge its token (VerifierUnavailable). */
-const verifierUnavailable = { _tag: "verifierUnavailable" } as const
+/** The call error a Db's opening fails a served call with, as openReading reads its reason, its message the failure's. */
+export const openCallError = (error: OpenError): FailureOf<"open"> =>
+	readAs(openReading[error.reason._tag], error.message)
 
 /** The witness of a refusal PostgreSQL raised by a domain, which states no row. */
 const unreported = { kind: "unreported" } as const
