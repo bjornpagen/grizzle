@@ -59,8 +59,8 @@ export const aDeploymentsDatabaseIsMadeCopiedAndDroppedItsRolesWithTheLastDataba
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\tif (Arr.isReadonlyArrayNonEmpty(fresh)) {\n",
-				replacement: "\tif (Arr.isReadonlyArrayNonEmpty(fresh) && fresh.length < 0) {\n",
+				original: '\tconst fresh = Arr.filter(planned, (p) => p.ledger === "absent")\n',
+				replacement: "\tconst fresh = Arr.filter(planned, () => false)\n",
 				why: "Migrate adopts no orphaned role: the first file of the installation the database holds no ledger of creates a role that stands, which PostgreSQL refuses (42710)."
 			},
 			{

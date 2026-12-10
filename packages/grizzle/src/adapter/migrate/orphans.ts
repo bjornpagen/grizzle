@@ -5,7 +5,7 @@
  * CONNECT on it (sql/catalog.ts signInBlock). They are left by a database dropped beneath the installation, by
  * dropDatabase once the database is gone (database.ts) or by an operator's DROP DATABASE, and both readers drop them in
  * one transaction: dropDatabase after its drop, and migrate before the first file of an installation whose ledger the
- * database does not hold (apply.ts), whose files create every role of it again, which PostgreSQL refuses for a role
+ * database does not hold (apply.ts, whose survey flight reads them, no step of its own), whose files create every role of it again, which PostgreSQL refuses for a role
  * that stands (42710).
  */
 import { Array as Arr, Effect, Order } from "effect"
@@ -48,7 +48,7 @@ export const installationRolesAmong = (
 }
 
 /** The cluster's roles that no row of pg_shdepend names: none of them owns or holds anything in any database. */
-const orphanedRoles: CatalogQuery<string> = (() => {
+export const orphanedRoles: CatalogQuery<string> = (() => {
 	const r = C.from("pg_roles", "r")
 	const s = C.from("pg_shdepend", "s")
 	return {
@@ -85,8 +85,41 @@ export type OrphansFailure =
 const orphansStage: MigrationStage = { kind: "orphans" }
 
 /**
- * The orphaned roles of the installation at `levels` under the session's role space, read on the session and dropped
- * in one transaction of it: the roles dropped, in code point order, none where there were none.
+ * The orphaned roles of the installation at `levels` under the session's role space among `orphans`, the answer of
+ * orphanedRoles, dropped in one transaction of the session: the roles dropped, in code point order, none where there
+ * were none, and then no step is sent.
+ */
+export const orphansDroppedOf = (
+	session: MigrationSession,
+	levels: ReadonlySet<Identifier<"schema">>,
+	orphans: ReadonlyArray<string>
+): Effect.Effect<ReadonlyArray<string>, OrphansFailure> => {
+	const roles = Arr.map(
+		installationRolesAmong(session.installation.roles, levels, orphans),
+		(r) => r.role
+	)
+	return Arr.isReadonlyArrayNonEmpty(roles)
+		? session
+				.transaction([
+					{
+						stage: orphansStage,
+						statement: oneShotStatement(emitCatalog({ kind: "dropRoles", roles }), [])
+					}
+				])
+				.pipe(
+					Effect.as(roles),
+					Effect.mapError((failure): OrphansFailure => ({
+						kind: "refused",
+						roles,
+						failure: decidingFailure(failure)
+					}))
+				)
+		: Effect.succeed(roles)
+}
+
+/**
+ * The orphaned roles of the installation at `levels`, read on the session in a step of their own and dropped
+ * (orphansDroppedOf): dropDatabase's, on the maintenance database's session, once the database is gone.
  */
 export const orphansDropped = (
 	session: MigrationSession,
@@ -97,27 +130,5 @@ export const orphansDropped = (
 			Effect.fromResult(apartRows(orphanedRoles, sentAnswer(answers, 0)))
 		),
 		Effect.mapError((failure): OrphansFailure => ({ kind: "unread", failure })),
-		Effect.flatMap((orphans) => {
-			const roles = Arr.map(
-				installationRolesAmong(session.installation.roles, levels, orphans),
-				(r) => r.role
-			)
-			return Arr.isReadonlyArrayNonEmpty(roles)
-				? session
-						.transaction([
-							{
-								stage: orphansStage,
-								statement: oneShotStatement(emitCatalog({ kind: "dropRoles", roles }), [])
-							}
-						])
-						.pipe(
-							Effect.as(roles),
-							Effect.mapError((failure): OrphansFailure => ({
-								kind: "refused",
-								roles,
-								failure: decidingFailure(failure)
-							}))
-						)
-				: Effect.succeed(roles)
-		})
+		Effect.flatMap((orphans) => orphansDroppedOf(session, levels, orphans))
 	)

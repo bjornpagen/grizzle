@@ -108,7 +108,7 @@ import {
 	lockTableOf,
 	type LockTableSettings
 } from "#adapter/migrate/locks.ts"
-import { orphansDropped } from "#adapter/migrate/orphans.ts"
+import { orphanedRoles, orphansDroppedOf } from "#adapter/migrate/orphans.ts"
 import { type ApplyPlan, planApply, runFiles } from "#adapter/migrate/plan.ts"
 import {
 	apartRow,
@@ -562,7 +562,8 @@ const schemaReads = (checked: Checked): ReadonlyArray<BatchStatement> => {
  * libraries (sessionRead), then its role's own stored settings (admission/roles.ts ownSettingsQuery), then what the
  * logins' sign-in reads of the server (sign-in.ts signInFactsRead), then which of the targets' logins standing the
  * migration identity may not alter (unalterableRead), then what every proof digest digests of the server
- * (admission/drift.ts environmentRead), which bounds each schema's drift replay.
+ * (admission/drift.ts environmentRead), which bounds each schema's drift replay, then the cluster's roles nothing depends
+ * on (orphans.ts orphanedRoles), which an installation the database holds no ledger of adopts.
  */
 const sessionReads = (
 	checked: ReadonlyArray<Checked>
@@ -573,7 +574,8 @@ const sessionReads = (
 	oneShotStatement(unalterableRead.sql, [
 		textArrayParam(Arr.dedupe(Arr.flatMap(checked, (c) => c.logins)))
 	]),
-	environmentRead
+	environmentRead,
+	oneShotStatement(orphanedRoles.sql, [])
 ]
 
 /**
@@ -694,6 +696,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		readonly planned: ReadonlyArray<Planned>
 		readonly given: C.ReplicationGiven
 		readonly signIn: SignInFacts
+		readonly orphans: ReadonlyArray<string>
 	},
 	MigrateError,
 	Scope.Scope
@@ -747,6 +750,12 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 	const signIn = yield* Effect.fromResult(
 		signInFactsOf(sentAnswer(answers, 2), sentAnswer(answers, 3))
 	)
+	const orphans = yield* apartRows(orphanedRoles, sentAnswer(answers, 5)).pipe(
+		Result.mapError((failure) =>
+			stopped(new OrphansUnadopted({ orphans: { kind: "unread", failure } }))
+		),
+		Effect.fromResult
+	)
 	const server = yield* serverEnvironment(sentAnswer(answers, 4)).pipe(
 		Result.mapError((failure) => stopped(new RoleUnread({ failure }))),
 		Effect.fromResult
@@ -799,7 +808,7 @@ const surveyAll = Effect.fn("surveyAll")(function* (
 		planned.push(schemaPlan)
 	}
 	yield* lockTableHolds(planned, lockTable)
-	return { planned, given, signIn }
+	return { planned, given, signIn, orphans }
 })
 
 /** An apply's transaction by the locks it holds, as its folders state them (LockedTransaction). */
@@ -1723,7 +1732,7 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 	session: MigrationSession,
 	checked: ReadonlyArray<Checked>
 ): Effect.fn.Return<ReadonlyArray<SchemaApplyReport>, MigrateError, Scope.Scope> {
-	const { planned, given, signIn } = yield* surveyAll(session, checked)
+	const { planned, given, signIn, orphans } = yield* surveyAll(session, checked)
 	const signIns = yield* resolveSignIns(
 		session,
 		Arr.flatMap(checked, (c) => c.logins),
@@ -1731,12 +1740,11 @@ const applyChecked = Effect.fn("applyChecked")(function* (
 	)
 	/** The targets the database holds no ledger of: only their roles can stand with nothing depending on them. */
 	const fresh = Arr.filter(planned, (p) => p.ledger === "absent")
-	if (Arr.isReadonlyArrayNonEmpty(fresh)) {
-		yield* orphansDropped(
-			session,
-			new Set(Arr.flatMap(fresh, (p) => Arr.map(p.checked.snapshot.levels, (l) => l.schema)))
-		).pipe(Effect.mapError((orphans) => stopped(new OrphansUnadopted({ orphans }))))
-	}
+	yield* orphansDroppedOf(
+		session,
+		new Set(Arr.flatMap(fresh, (p) => Arr.map(p.checked.snapshot.levels, (l) => l.schema))),
+		orphans
+	).pipe(Effect.mapError((failure) => stopped(new OrphansUnadopted({ orphans: failure }))))
 	const reports: Array<SchemaApplyReport> = []
 	for (const p of planned) {
 		const report = yield* runPlan(session, p)
