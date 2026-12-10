@@ -1114,6 +1114,9 @@ class Differ {
 	readonly recreatedFunctions = new Set<NameKey>()
 	/** Each head's stamp function, by its identity, its head's change dropped (`head`), which its visit creates again. */
 	readonly headsDropped = new Set<string>()
+	/** Each table this migration creates, new or dropped and created again, by its name, with the slot its creation is
+	 * drafted in: the slot its TRUNCATE guard is created in, right after it (truncateGuard). */
+	readonly tablesCreated = new Map<NameKey, Slot>()
 	/** Every object of the previous installation, in its install order, with its fate. */
 	readonly previous: ReadonlyArray<Previous>
 	/** Every object of the target, in its install order, with what it is to this migration. */
@@ -2318,8 +2321,10 @@ class Differ {
 				return
 			case "head":
 				if (before === "anew") {
+					this.tablesCreated.set(nameKey(v.create.table), "structure.heads")
 					this.sql("structure.heads", [...o.ddl, ...this.headFillOf(v.create.table)])
 				} else if (!sameRecord(before, o) || this.headJoined(before, o, v.create.table)) {
+					this.tablesCreated.set(nameKey(v.create.table), "structure.heads")
 					this.head(before, v.create.table, o.ddl)
 				}
 				return
@@ -2337,6 +2342,9 @@ class Differ {
 				}
 				return
 			case "founding":
+				if (before === "anew" || !sameRecord(before, o)) {
+					this.tablesCreated.set(nameKey(v.create.table), "structure.foundings")
+				}
 				if (before === "anew") {
 					this.sql("structure.foundings", [...o.ddl, ...this.foundingFillOf(v.create.table)])
 				} else if (!sameRecord(before, o)) {
@@ -2349,6 +2357,9 @@ class Differ {
 				return
 			case "ruleLog":
 			case "ruleRows":
+				if (before === "anew" || !sameRecord(before, o)) {
+					this.tablesCreated.set(nameKey(v.create.table), "validate")
+				}
 				if (before === "anew") {
 					this.sql("validate", o.ddl)
 				} else if (!sameRecord(before, o)) {
@@ -2425,34 +2436,31 @@ class Differ {
 					this.sql("validate", o.ddl)
 				}
 				return
-			case "immutableGuard":
+			case "immutableGuard": {
+				/** The TRUNCATE guard's function stands in Setup, before every table it guards; a closed relation's row guard's
+				 * in Validate. */
+				const slot = o.phase === "setup" ? "setup" : "validate"
 				if (before === "anew") {
-					this.sql("validate", o.ddl)
+					this.sql(slot, o.ddl)
 				} else if (!sameRecord(before, o)) {
 					this.sql(
-						"validate",
+						slot,
 						o.ddl.filter((s) => s.kind !== "revoke")
 					)
 				}
 				return
-			case "immutableTrigger":
-			case "lawTrigger":
-				if (before === "anew") {
-					this.sql("validate", o.ddl)
-				} else if (!sameRecord(before, o)) {
-					this.sql("validate", [
-						{
-							kind: "lockTable",
-							tables: [v.create.table],
-							mode: "SHARE ROW EXCLUSIVE",
-							wait: "wait"
-						}
-					])
-					this.sql("validate.retrigger", [
-						{ kind: "dropTrigger", name: v.create.name, table: v.create.table, ifExists: false },
-						...o.ddl
-					])
+			}
+			case "immutableTrigger": {
+				const created = this.tablesCreated.get(nameKey(v.create.table))
+				if (v.create.on === "truncate" && created !== undefined) {
+					this.sql(created, o.ddl)
+					return
 				}
+				this.trigger(o, v.create, before)
+				return
+			}
+			case "lawTrigger":
+				this.trigger(o, v.create, before)
 				return
 			case "liveSecret":
 				if (before === "anew") {
@@ -2577,6 +2585,31 @@ class Differ {
 			...ddl,
 			...this.headFillOf(table)
 		])
+	}
+
+	/** A trigger of a table that may hold rows, a rule's or a guard's: created in Validate where it is new, and where it
+	 * changes, dropped and created again under its table's SHARE ROW EXCLUSIVE, taken first in Validate. */
+	trigger(
+		o: ManifestObject,
+		create: { readonly name: string; readonly table: ObjectName },
+		before: Prior
+	): void {
+		if (before === "anew") {
+			this.sql("validate", o.ddl)
+		} else if (!sameRecord(before, o)) {
+			this.sql("validate", [
+				{
+					kind: "lockTable",
+					tables: [create.table],
+					mode: "SHARE ROW EXCLUSIVE",
+					wait: "wait"
+				}
+			])
+			this.sql("validate.retrigger", [
+				{ kind: "dropTrigger", name: create.name, table: create.table, ifExists: false },
+				...o.ddl
+			])
+		}
 	}
 
 	/**
@@ -2949,6 +2982,7 @@ class Differ {
 		if (plan === undefined) {
 			const created: CreatedTable = { create: v.create, inline: [] }
 			this.created.set(nameKey(v.create.table), created)
+			this.tablesCreated.set(nameKey(v.create.table), "structure")
 			this.drafting.push({ kind: "created", table: created })
 			return
 		}
@@ -3867,10 +3901,12 @@ class Differ {
 	 * the backfill writes the last row it reads and after every fill and refill of a table it reads (`stored`,
 	 * storedOrder), so the migration that creates a view leaves it its definition's rows. */
 	view(v: Installed & { readonly kind: "storedTable" }, before: Prior): void {
-		if (before === "anew") {
-			this.sql("structure.views", v.object.ddl)
-			this.stored.push({ draft: actionOf(fillStatement(v.create)), writes: [v.create.name] })
+		if (before !== "anew") {
+			return
 		}
+		this.tablesCreated.set(nameKey(v.create.name), "structure.views")
+		this.sql("structure.views", v.object.ddl)
+		this.stored.push({ draft: actionOf(fillStatement(v.create)), writes: [v.create.name] })
 	}
 
 	index(v: Installed & { readonly kind: "index" | "uniqueIndex" }, before: Prior): void {

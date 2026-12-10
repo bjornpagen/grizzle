@@ -280,9 +280,11 @@ const stoppedFile = (refused: MigrateError): string => {
  * never only the ones its own steps write, so Sets' guard is disabled there and enabled again after it. Written just
  * before the slot (`before`), after the draft lifted its guards, the step stands in no bracket the draft re-checks, so
  * the runner brackets it inside the draft's own (adapter/migrate/apply.ts fileSteps), each bracket's lifting recorded
- * apart, and Sets' guard stands again after the folder.
+ * apart, and Sets' guard stands again after the folder. Where the next version also adds Added, a relation the
+ * installation has no table of yet (`truncating`), the step at the slot is a TRUNCATE of Added: its TRUNCATE guard
+ * stands from the step that creates it, in the draft's own Structure (physical/ddl/immutable.ts addTruncateGuards).
  */
-export const draftedSlot = (where: "at" | "before") =>
+export const draftedSlot = (where: "at" | "before" | "truncating") =>
 	Effect.gen(function* () {
 		const pair = closedBuilder(parsedName("Pair"), ["Left", "Right"], "ordered", [])
 		const versionOf = (name: string, grown: boolean): Version => {
@@ -290,7 +292,14 @@ export const draftedSlot = (where: "at" | "before") =>
 			const Other = grown
 				? relation("Other", { id: int4, n: int4 }, ["id"])
 				: relation("Other", { id: int4 }, ["id"])
-			const declared: Record<string, AnyRelation | AnyClosed> = { Pair: pair, Sets, Other }
+			const added: Record<string, AnyRelation> =
+				grown && where === "truncating" ? { Added: relation("Added", { id: int4 }, ["id"]) } : {}
+			const declared: Record<string, AnyRelation | AnyClosed> = {
+				Pair: pair,
+				Sets,
+				Other,
+				...added
+			}
 			const base = schema(name, Rec.values(declared), [])
 			const writer = role(
 				base,
@@ -321,11 +330,14 @@ export const draftedSlot = (where: "at" | "before") =>
 			m.folders.length + 1,
 			noDeclarations
 		)
-		const step = `UPDATE ${table} SET ${members} = X'00'::bit(8) WHERE ${id} = 1;`
+		const step =
+			where === "truncating"
+				? `TRUNCATE ${printObjectName({ schema: m.names.relation("Sets").schema, name: "added" })};`
+				: `UPDATE ${table} SET ${members} = X'00'::bit(8) WHERE ${id} = 1;`
 		const slotted = Arr.findFirstIndex(next.folder.files, holdsDataStepSlot)
 		assert.ok(Option.isSome(slotted), "the draft holds a data-step slot")
 		const folder =
-			where === "at"
+			where === "at" || where === "truncating"
 				? writtenAtDataStepSlot(next.folder, [step])
 				: {
 						...next.folder,

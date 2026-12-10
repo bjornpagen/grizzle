@@ -21,6 +21,7 @@ export const dataSteps = dictionary([
 	"truncated alone",
 	"at a draft's slot",
 	"just before a draft's slot",
+	"truncating a table its draft adds",
 	"in a stopped draft's file",
 	"before a roster shrink",
 	"before a level drop",

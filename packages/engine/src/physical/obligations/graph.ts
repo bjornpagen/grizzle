@@ -644,7 +644,24 @@ export class ObligationGraph {
 		spec: ObjectSpec<P>,
 		after: ReadonlyArray<Node<Before<NoInfer<P>>>>
 	): Node<P> {
-		const node = new GraphNode(spec, after)
+		return this.#inserted(new GraphNode(spec, after))
+	}
+
+	/**
+	 * Adds an object in the phase of the object `beside`, created after it and after the Setup objects `after`, so it is
+	 * drafted in its phase's slot, never in a later phase's:
+	 * an object that stands with the one it belongs to, in whatever phase that one is created (a table's TRUNCATE guard,
+	 * physical/ddl/immutable.ts addTruncateGuards).
+	 */
+	addBeside<P extends DeployPhase>(
+		beside: Node<P>,
+		spec: Omit<ObjectSpec<P>, "phase">,
+		after: ReadonlyArray<Node<"setup">>
+	): Node<P> {
+		return this.#inserted(new GraphNode({ ...spec, phase: beside.phase }, [beside, ...after]))
+	}
+
+	#inserted<P extends DeployPhase>(node: GraphNode<P>): Node<P> {
 		if (this.#nodes.has(node.text)) {
 			defect(`physical: two objects of the identity ${node.text}`)
 		}

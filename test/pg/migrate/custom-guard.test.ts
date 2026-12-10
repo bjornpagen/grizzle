@@ -82,6 +82,23 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 						yield* Effect.orDie(expectSqlstate(d.ownerUpdate, sqlstates.insufficientPrivilege))
 						return
 					}
+					if (step === "truncating a table its draft adds") {
+						const d = yield* draftedSlot("truncating")
+						const drafted = yield* Effect.result(d.migrate)
+						assert.ok(drafted._tag === "Failure", "the draft's data step truncating Added stops it")
+						const reason = drafted.failure.reason
+						assert.ok(
+							reason._tag === "StatementFailed" &&
+								reason.failure._tag === "ServerError" &&
+								reason.failure.sqlstate === sqlstates.insufficientPrivilege &&
+								reason.failure.constraint._tag === "Named" &&
+								reason.failure.constraint.name === truncateTriggerName,
+							`the TRUNCATE guard of the table the draft adds refuses it in the draft's own Structure: ${drafted.failure.message}`
+						)
+						const kept = yield* d.held
+						assert.deepEqual(kept, ["11000000"], "the folder rolled back, Sets' row as before")
+						return
+					}
 					if (step === "in a stopped draft's file") {
 						const d = yield* stoppedDraftRepaired
 						const repaired = yield* Effect.result(d.migrate)
@@ -230,6 +247,13 @@ export const aCustomDataStepWritesAGuardedTableInsideItsTransactionsBracketItsGu
 		box: "each way a custom data step runs",
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: '\t\t\t\tif (v.create.on === "truncate" && created !== undefined) {\n',
+				replacement:
+					'\t\t\t\tif (v.create.on === "truncate" && created !== undefined && false) {\n',
+				why: "A table new in a migration takes its TRUNCATE guard in Validate, after every data step: the draft's own data step at its slot truncates the table it adds, unrefused."
+			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/apply.ts",
 				original: '\t\tfailure.constraint._tag === "Unnamed" &&\n',

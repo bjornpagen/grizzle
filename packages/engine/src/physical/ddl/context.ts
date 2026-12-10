@@ -594,6 +594,21 @@ export class InstallBuilder {
 		spec: ObjectSpec<P>,
 		after: ReadonlyArray<Node<Before<NoInfer<P>>>>
 	): Node<P> {
+		return this.graph.add({ ...spec, ddl: this.#prepared(spec) }, after)
+	}
+
+	/** Adds an object in the phase of `beside`, after it (obligations/graph.ts ObligationGraph addBeside). */
+	addBeside<P extends DeployPhase>(
+		beside: Node<P>,
+		spec: Omit<ObjectSpec<P>, "phase">,
+		after: ReadonlyArray<Node<"setup">>
+	): Node<P> {
+		return this.graph.addBeside(beside, { ...spec, ddl: this.#prepared(spec) }, after)
+	}
+
+	/** An object's statements as the graph holds them, each row function hoisted, its columns counted and its
+	 * evaluated table recorded. */
+	#prepared(spec: Omit<ObjectSpec<DeployPhase>, "phase">): ReadonlyArray<ManifestStatement> {
 		const ddl = spec.ddl.map((statement) => this.#withRowFunctions(statement, spec.reasons))
 		for (const statement of ddl) {
 			this.#countColumns(statement)
@@ -602,7 +617,7 @@ export class InstallBuilder {
 				this.#evaluatedOn.getOrInsertComputed(table.name, () => []).push(statement)
 			}
 		}
-		return this.graph.add({ ...spec, ddl }, after)
+		return ddl
 	}
 
 	/**

@@ -9,7 +9,7 @@ import type { RelationInfo } from "#compiler/ir/law.ts"
 import type { DeployPhase, PhysicalKind, PhysicalReason } from "#compiler/ir/products.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { definerTrigger, triggerRefusal } from "#compiler/physical/ddl/definer.ts"
-import { type Before, enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
+import { enforcement, type Node, type ObjectSpec } from "#compiler/physical/obligations/graph.ts"
 import type {
 	CreateImmutableGuardTrigger,
 	EmittedText,
@@ -296,20 +296,18 @@ export const addImmutableGuards = (b: InstallBuilder): void => {
 			},
 			[table]
 		)
-		addGuardTrigger(b, "rows", table, fn, reasons, fnNode)
+		b.add({ ...guardTrigger("rows", table, fn, reasons), phase: "validate" }, [fnNode, table])
 	}
 }
 
-/** The guard trigger firing on `on` (guardIdentity) on the table `table`, a node of the graph's, its function `fn`, the
- * node `fnNode`'s, created in Validate after both. */
-const addGuardTrigger = (
-	b: InstallBuilder,
+/** The guard trigger firing on `on` (guardIdentity) on the table `table`, a node of the graph's, running `fn`, as an
+ * object of the graph short of its phase, which its caller states. */
+const guardTrigger = (
 	on: GuardFiring,
-	table: Node<Before<"validate">>,
+	table: Node<DeployPhase>,
 	fn: ObjectName,
-	reasons: ReadonlyArray<PhysicalReason>,
-	fnNode: Node<"validate">
-): void => {
+	reasons: ReadonlyArray<PhysicalReason>
+): Omit<ObjectSpec<DeployPhase>, "phase"> => {
 	const ident = table.ident
 	if (ident.kind !== "table") {
 		return defect(`physical: a guard on ${table.text}, which is no table`)
@@ -321,26 +319,13 @@ const addGuardTrigger = (
 		function: fn,
 		on
 	}
-	b.add(
-		{
-			kind: "immutableTrigger",
-			ident: {
-				kind: "trigger",
-				schema: ident.schema,
-				relation: ident.name,
-				name: guardIdentity(on)
-			},
-			ddl: [trigger],
-			reasons,
-			phase: "validate"
-		},
-		[fnNode, table]
-	)
+	return {
+		kind: "immutableTrigger",
+		ident: { kind: "trigger", schema: ident.schema, relation: ident.name, name: guardIdentity(on) },
+		ddl: [trigger],
+		reasons
+	}
 }
-
-/** Whether `node` stands by Validate, where a guard is created after it: every table does. */
-const byValidate = (node: Node<DeployPhase>): node is Node<Before<"validate">> =>
-	node.phase !== "publish"
 
 /**
  * The kinds of table a law, a capture, a row probe, the rule judge or an upkeep reads (addTruncateGuards): a relation's,
@@ -380,8 +365,12 @@ const judgedTables: ReadonlySet<PhysicalKind> = new Set<PhysicalKind>([
  * standing, one of a containment's target its sources unmet, and one of a stored relation's table its reads empty, each
  * committed. The guard is no closed relation's alone and no data step lifts it (GuardLift `dataStep`): a migration's data
  * step, the owner's, which holds TRUNCATE, empties a table by DELETE, which its captures log and its re-check reads,
- * every law over the rows judged at its COMMIT. It is added once every such table is, after the install's extensions,
- * which make the stored tables, and the rule judge, which makes its log and rows.
+ * every law over the rows judged at its COMMIT. The function stands in Setup, and each trigger is created with its
+ * table, in its table's phase, after it (ObligationGraph addBeside), and a migration drafts it in the slot that creates
+ * the table (deploy/diff/diff.ts tablesCreated): a table new in a migration is guarded through
+ * every data step of that migration, its Structure's among them, and the trigger on a table just created waits on no
+ * other transaction. The guards are added once every such table is, after the install's extensions, which make the
+ * stored tables, and the rule judge, which makes its log and rows.
  */
 export const addTruncateGuards = (b: InstallBuilder): void => {
 	b.name(guardIdentity("truncate"))
@@ -407,22 +396,13 @@ export const addTruncateGuards = (b: InstallBuilder): void => {
 			ident: b.qualified("function", named),
 			ddl,
 			reasons,
-			phase: "validate"
+			phase: "setup"
 		},
 		[]
 	)
 	for (const table of b.graph.nodes()) {
 		if (judgedTables.has(table.kind)) {
-			addGuardTrigger(
-				b,
-				"truncate",
-				byValidate(table)
-					? table
-					: defect(`physical: the table ${table.text} stands only in Publish`),
-				fn,
-				reasons,
-				fnNode
-			)
+			b.addBeside(table, guardTrigger("truncate", table, fn, reasons), [fnNode])
 		}
 	}
 }
