@@ -175,6 +175,9 @@ const definedAliases = (
 				case "read":
 					stored(item.table, item.alias)
 					return
+				case "view":
+					defined.add(item.alias)
+					return
 				case "probe":
 					stored(item.table, item.inner)
 					defined.add(item.alias)

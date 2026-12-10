@@ -238,6 +238,13 @@ const storedAt = (
 	}
 }
 
+/**
+ * The defect of a bound view in a statement the isolation facts read: they read each statement as the lowering states
+ * it, before the binding pass (sql/bind.ts), which alone reads a world or an apart view as a view (FromSource `view`).
+ */
+const boundView =
+	"a bound view in a statement the isolation facts read, which reads each statement before its binding"
+
 /** The name of a source nameOf finds a stored table's: a table's, a renaming projection's or a probe's. */
 const storedOf = (source: FromSource, names: ExtractNames): Stored => {
 	switch (source.kind) {
@@ -245,6 +252,8 @@ const storedOf = (source: FromSource, names: ExtractNames): Stored => {
 		case "read":
 		case "probe":
 			return storedAt(source, source.table, undefined, names)
+		case "view":
+			return defect(boundView)
 		case "derived": {
 			const projection = projectionOf(source)
 			if (projection === undefined) {
@@ -1252,6 +1261,8 @@ const nameOf = (source: FromSource): readonly [string, "table" | OwnRows["rows"]
 		case "table":
 		case "read":
 			return [source.alias, "table"]
+		case "view":
+			return defect(boundView)
 		case "cte":
 			return [source.alias ?? source.name, "many"]
 		case "context":
@@ -1750,6 +1761,7 @@ const derivedStated = (
 				: statesNothing
 		case "table":
 		case "read":
+		case "view":
 		case "probe":
 		case "cte":
 		case "enclosing":
@@ -3454,6 +3466,8 @@ export class Walk<Top extends Arrival> {
 				return defect(
 					"a bound read in a statement the isolation facts read: they read each statement as the lowering states it, before the binding pass (sql/bind.ts)"
 				)
+			case "view":
+				return defect(boundView)
 			case "table":
 				return this.#table({
 					kind: "table",

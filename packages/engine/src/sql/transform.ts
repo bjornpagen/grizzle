@@ -566,6 +566,10 @@ export class Transform {
 				const access = this.levelAccess(item.access)
 				return table === item.table && access === item.access ? item : { ...item, table, access }
 			}
+			case "view": {
+				const view = this.table(item.view)
+				return view === item.view ? item : { ...item, view }
+			}
 			case "probe": {
 				const table = this.name(item.table, "relation")
 				const by = this.probeBy(item.by)
@@ -2184,6 +2188,7 @@ class Visit {
 		this.#v.fromItem(item)
 		switch (item.kind) {
 			case "table":
+			case "view":
 			case "cte":
 			case "enclosing":
 			case "transition":

@@ -56,6 +56,8 @@ export const originIn = (from: ReadonlyArray<FromItem>, ref: Expr): StoredColumn
 			return typeof source.table === "string"
 				? undefined
 				: { table: source.table, column: ref.column }
+		case "view":
+			return { table: source.view, column: ref.column }
 		case "derived": {
 			const at = selectColumns(source.query).indexOf(ref.column)
 			return at < 0 ? undefined : deliveredAt(source.query, at)

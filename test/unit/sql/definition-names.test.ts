@@ -41,6 +41,7 @@ const flipped = (source: FromSource): FromSource => {
 			return { ...source, rows: source.rows === "set" ? "operand" : "set" }
 		case "table":
 		case "read":
+		case "view":
 		case "probe":
 		case "transition":
 		case "enclosing":

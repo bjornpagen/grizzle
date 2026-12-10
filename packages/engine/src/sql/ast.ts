@@ -963,8 +963,8 @@ export type FromSource =
 	| {
 			/**
 			 * A stored table or a view read in its level as the lowering states it, the logical read: its binding, if any, is
-			 * a conjunct of its level's WHERE or ON. The binding pass (sql/bind.ts) makes every one a `read` or a `probe`, so
-			 * no bound statement holds one.
+			 * a conjunct of its level's WHERE or ON. The binding pass (sql/bind.ts) makes every one a `read` or a `probe`, a
+			 * world view's or an apart view's a `view`, so no bound statement holds one.
 			 */
 			readonly kind: "table"
 			readonly table: ObjectName
@@ -980,6 +980,17 @@ export type FromSource =
 			readonly table: ObjectName
 			readonly alias: string
 			readonly access: LevelAccess
+	  }
+	| {
+			/**
+			 * A view read in its level, bound (sql/bind.ts): a world view's instance or an apart view, printed `<view> AS
+			 * "<alias>"`, which PostgreSQL plans from the view's installed text, the reader's conjuncts pushed past its
+			 * barrier where they are leak-free; its plan item the rows PostgreSQL reads by a plan of its own choosing
+			 * (sql/plan.ts PlanScan `rows`), never a scan grizzle states.
+			 */
+			readonly kind: "view"
+			readonly view: ObjectName
+			readonly alias: string
 	  }
 	| {
 			/**

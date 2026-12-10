@@ -112,6 +112,7 @@ const aliasOf = (item: FromSource): string => {
 		case "arrays":
 		case "table":
 		case "read":
+		case "view":
 		case "probe":
 		case "values":
 		case "context":

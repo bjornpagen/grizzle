@@ -188,6 +188,7 @@ const fromFeature = (item: FromSource): ReadonlyArray<ShapeFeature> => {
 	switch (item.kind) {
 		case "table":
 		case "read":
+		case "view":
 		case "probe":
 		case "enclosing":
 		case "transition":

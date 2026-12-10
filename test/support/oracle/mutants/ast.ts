@@ -217,6 +217,7 @@ class Rewriter {
 			case "arrays":
 			case "table":
 			case "read":
+			case "view":
 			case "probe":
 			case "values":
 			case "context":
@@ -471,6 +472,7 @@ const fromReads = (f: FromItem, alias: string): boolean => {
 		case "enclosing":
 		case "transition":
 		case "table":
+		case "view":
 			return false
 		case "read":
 			return readsOwnAccess(f, alias)

@@ -1747,6 +1747,7 @@ const bodyReadsNoTable = (body: Expr): boolean => {
 					return
 				case "table":
 				case "read":
+				case "view":
 				case "probe":
 				case "transition":
 				case "enclosing":

@@ -230,6 +230,7 @@ const aliasesOf = (item: FromItem): ReadonlyArray<string> => {
 	switch (item.kind) {
 		case "table":
 		case "read":
+		case "view":
 		case "probe":
 		case "enclosing":
 		case "transition":
@@ -2015,6 +2016,7 @@ const columnOfItem = (item: FromItem): Expr | undefined => {
 	switch (item.kind) {
 		case "table":
 		case "read":
+		case "view":
 			return at(item.alias, storedColumn)
 		case "derived":
 			return at(item.alias, selectColumns(item.query)[0])

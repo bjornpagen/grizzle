@@ -122,6 +122,7 @@ const storedReadOf = (
 			return { table: source.table, alias: source.alias }
 		case "probe":
 			return { table: source.table, alias: source.inner }
+		case "view":
 		case "arrays":
 		case "context":
 		case "cte":

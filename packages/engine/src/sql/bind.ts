@@ -26,6 +26,8 @@
  *   (a unit delete's, write/delete/unit.ts; an upkeep's, under the judge's borrows), so no other transaction moves the
  *   row between the probe and the write; or the inner of a nested loop over those items, by the index its bindings
  *   lead (`written`).
+ * A world view's or an apart view's read is a view (FromSource `view`), its rows PostgreSQL's to plan from the view's
+ * text, a world's reader's conjuncts pushed past its barrier (Binder `#world`).
  * Every other item of a level (a derived table, a CTE's scan, a function's, arrays' or VALUES rows) is planned apart
  * under its alias: a derived table PostgreSQL would pull up is fenced (sql/ast.ts Fence: a barrier, OFFSET 0, in a
  * served statement's text; apart, an unread WITH, in a world view's body, Binder `#fence`), each conjunct of its reader that reads
@@ -5267,8 +5269,8 @@ const entryBeneathEmpty = (e: Entry): Entry =>
  * plans apart before any level (subselect.c SS_process_ctes); a probe and a context source, whose level the binding
  * states and advises apart whatever its reader's conditions (`#driven`, Binder `entry`); a function's call, rows as
  * arrays and a VALUES list, whose expressions PostgreSQL preprocesses with the level's own before it excludes any
- * relation (planner.c preprocess_expression), a sublink among them planned whatever the level; and a bound read, which
- * only the binding makes.
+ * relation (planner.c preprocess_expression), a sublink among them planned whatever the level; and a bound read or a
+ * bound view, which only the binding makes.
  */
 const plannedBeneath = (source: FromSource): boolean => {
 	switch (source.kind) {
@@ -5285,6 +5287,7 @@ const plannedBeneath = (source: FromSource): boolean => {
 		case "arrays":
 		case "values":
 		case "read":
+		case "view":
 			return false
 	}
 }
@@ -7133,14 +7136,14 @@ class Binder {
 					case "world":
 						return rows(
 							{
-								...source,
-								table: this.#world(entry, source.alias, where, outer, alias, view.view),
+								kind: "view",
+								view: this.#world(entry, source.alias, where, outer, alias, view.view),
 								alias
 							},
 							"set"
 						)
 					case "apart":
-						return rows({ ...source, alias }, "set")
+						return rows({ kind: "view", view: source.table, alias }, "set")
 					case "whole":
 					case undefined:
 						return this.tableEntry(entry, source, place, where, ordering, here, outer, alias, order)
@@ -7166,7 +7169,8 @@ class Binder {
 			case "probe":
 				return this.statedProbe(source, here, alias, step())
 			case "read":
-				return defect("a read source the lowering stated, which the binding alone makes")
+			case "view":
+				return defect(`a ${source.kind} source the lowering stated, which the binding alone makes`)
 			case "enclosing": {
 				const name =
 					here.ctes.get(source.name) ??

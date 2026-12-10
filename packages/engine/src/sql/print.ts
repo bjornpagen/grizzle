@@ -1305,6 +1305,8 @@ const printFromItem = (item: FromItem): string => {
 		case "table":
 		case "read":
 			return aliasedTable(item.table, item.alias)
+		case "view":
+			return aliasedTable(item.view, item.alias)
 		case "probe":
 			return printDriven(
 				item.table,

@@ -2538,6 +2538,8 @@ class Model {
 				const t = this.#table(source.table)
 				return Arr.map(t.rows, (row, at) => bound(source.alias, this.#read(t.columns, row, at)))
 			}
+			case "view":
+				return unevaluable("a view's rows")
 			case "derived": {
 				const r = this.#select(source.query, ctes)
 				return Arr.map(r.rows, (row) =>
@@ -2610,6 +2612,8 @@ class Model {
 							source.alias,
 							Arr.map(this.#table(source.table).columns, (c) => c.name)
 						)
+			case "view":
+				return unevaluable("a view's rows")
 			case "derived":
 				return nulls(source.alias, selectColumns(source.query))
 			case "cte": {

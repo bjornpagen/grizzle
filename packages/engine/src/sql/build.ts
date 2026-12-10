@@ -1201,6 +1201,7 @@ export const readsSet = (source: FromSource): boolean => {
 	switch (source.kind) {
 		case "table":
 		case "read":
+		case "view":
 		case "transition":
 		case "enclosing":
 		case "context":

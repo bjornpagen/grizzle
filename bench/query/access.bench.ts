@@ -248,6 +248,7 @@ const definedBy = (
 	switch (item.kind) {
 		case "table":
 		case "read":
+		case "view":
 		case "enclosing":
 		case "transition":
 			return { aliases: [item.alias], columns: [] }

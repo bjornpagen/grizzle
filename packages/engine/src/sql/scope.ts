@@ -197,6 +197,7 @@ const sourceColumns = (
 	switch (source.kind) {
 		case "table":
 		case "read":
+		case "view":
 		case "transition":
 			return undefined
 		case "probe":
@@ -905,6 +906,7 @@ class ScopeWalk {
 		switch (source.kind) {
 			case "table":
 			case "read":
+			case "view":
 			case "transition":
 			case "context":
 				break

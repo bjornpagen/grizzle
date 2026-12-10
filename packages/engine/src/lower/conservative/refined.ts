@@ -78,6 +78,7 @@ const collectItems = (items: ReadonlyArray<FromItem>, into: Map<string, FromSour
 				continue
 			case "table":
 			case "read":
+			case "view":
 			case "probe":
 			case "enclosing":
 			case "transition":
@@ -353,6 +354,8 @@ export class Tracer {
 						: "unproved"
 				]
 			}
+			case "view":
+				return ["unproved"]
 			case "probe": {
 				const driven = item.columns.find((c) => c.as === column)
 				const stored =

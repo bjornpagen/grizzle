@@ -1340,6 +1340,10 @@ class StatementAuditor {
 				this.tableName(item.table, "table")
 				this.defineTableRelation(item.alias, "alias")
 				return
+			case "view":
+				this.tableName(item.view, "view")
+				this.defineTableRelation(item.alias, "alias")
+				return
 			case "read": {
 				this.tableName(item.table, "table")
 				this.defineRelation(item.alias, "alias")

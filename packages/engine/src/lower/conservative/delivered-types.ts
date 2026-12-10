@@ -73,6 +73,7 @@ class Delivered {
 				switch (item.kind) {
 					case "table":
 					case "read":
+					case "view":
 					case "probe":
 					case "enclosing":
 					case "transition":
@@ -182,6 +183,8 @@ class Delivered {
 				return typeof item.table === "string"
 					? undefined
 					: this.#installed.get(storedColumnKey(nameKey(item.table), column))
+			case "view":
+				return undefined
 			case "probe": {
 				const driven = item.columns.find((c) => c.as === column)
 				return driven === undefined

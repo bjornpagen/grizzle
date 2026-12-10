@@ -2922,6 +2922,14 @@ export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConju
 						const read = castWorldRead(steps, comparison)
 						const text = printStatement(read.statement)
 						const bound = bindSelect(read.statement, new AdviceScope(), read.catalog)
+						const body = bound.statement.body
+						const sources: ReadonlyArray<string> =
+							body.kind === "core" ? Arr.map(body.from, (item) => item.kind) : []
+						assert.deepEqual(
+							sources,
+							["view"],
+							`the world view's read is bound as a view, no logical table left in the bound statement\n${text}`
+						)
 						const sought = Arr.map(
 							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
 							(r) => Arr.map(keysInOrder(r.keys), (k) => keyTermText(k.column))
@@ -2974,6 +2982,12 @@ export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConju
 					replacement:
 						'\tconst ref = e.kind === "column" && e.table === alias ? { column: e.column } : undefined\n',
 					why: "A cast to the column's own type, of which PostgreSQL's parser makes no node, is no binding: the world-model's Share read at `user::<its own text domain> = $1`, pushed past its world view's barrier, is the missed-index internal compiler error."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\t\t\t\t\t\t\t\tkind: "view",\n\t\t\t\t\t\t\t\tview: this.#world(',
+					replacement: '\t\t\t\t\t\t\t\tkind: "table",\n\t\t\t\t\t\t\t\ttable: this.#world(',
+					why: "A world view's read bound as the logical table it was: the bound statement holds a `table`, which the binding's output states none of, its view's instance read by the arm the binding alone was to make every read of."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",

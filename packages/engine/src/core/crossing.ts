@@ -804,6 +804,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane R3-TEXT gave a Text.matches guard its pattern's byte bound (ir/desc.ts GuardDesc matches bytes, neon-r3 pub-text-fields#4) and typed a pattern's spelling and an installation's spellings as admitted (ir/pattern.ts AdmittedSpelling, dup-regex-languages#3), which moved the record's type and no record: no committed record holds a guard, since every position the host evaluates records none and every position read in SQL records the SQL it prints or a digest, and a recorded spelling is the text it was",
 		step: unchanged
+	},
+	{
+		pin: "b260f280d8fc621fd62ad5fc92655b989bf3423c",
+		from: "14:10a04e65f3bdb1aeea3a8ce3e1cd02313e69a39dba3b8fcccf566034e968920e",
+		to: "14:147f0b30def718cb1f7dca149151c92a1a706fe6881d580dea685e89c4661af8",
+		change:
+			"lane R2-SQL-BIND-3 (neon-r2 sql-bind#4) bound a world view's and an apart view's read as a view of its own (sql/ast.ts FromSource `view`), where the bound statement held it as the logical table it was, which moved the record's type and no record: a view's read prints as the table's did, and no recorded statement holds a world or an apart view's read",
+		step: unchanged
 	}
 ]
 
