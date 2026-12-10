@@ -17,12 +17,14 @@
  * `\` in it escaped by a backslash, so a quoted empty text is the empty string and only an attribute left unwritten is
  * NULL.
  */
-const recordAttribute = (text: string): string =>
+export const recordAttribute = (text: string): string =>
 	`"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`
 
-/** A record literal of `attributes`, each quoted (recordAttribute), an absent one, NULL, left unwritten. */
-export const recordText = (attributes: ReadonlyArray<string | undefined>): string =>
-	`(${attributes.map((a) => (a === undefined ? "" : recordAttribute(a))).join(",")})`
+/** A NULL attribute of a record literal: left unwritten, where a value's is quoted (recordAttribute). */
+export const nullAttribute = ""
+
+/** A record literal of `attributes`, each as written: a value's quoted (recordAttribute), a NULL's left unwritten. */
+export const recordText = (attributes: ReadonlyArray<string>): string => `(${attributes.join(",")})`
 
 /** The code unit of a double quote, a backslash, a comma and a closing parenthesis. */
 const quote = 0x22

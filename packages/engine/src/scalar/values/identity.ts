@@ -68,7 +68,7 @@ import {
 	type RangeValue,
 	rangeText
 } from "#compiler/scalar/values/range.ts"
-import { recordText } from "#compiler/scalar/values/record.ts"
+import { nullAttribute, recordAttribute, recordText } from "#compiler/scalar/values/record.ts"
 import { toUuid } from "#compiler/scalar/values/uuid.ts"
 import { admitEncodable, isVector, Vector } from "#compiler/scalar/values/vector.ts"
 
@@ -641,16 +641,15 @@ const canonicalTexts: CanonicalTexts = {
  */
 const variantText = (value: VariantValue, spec: SpecExtras["variant"]): string => {
 	const arm = defined(spec.arms.get(value.tag), "an admitted variant's arm")
-	const attributes: Array<string | undefined> = Array.from(
-		{ length: spec.attributes },
-		() => undefined
-	)
-	attributes[0] = String(codeOf(spec.roster, value.tag))
+	const attributes: Array<string> = Array.from({ length: spec.attributes }, () => nullAttribute)
+	attributes[0] = recordAttribute(String(codeOf(spec.roster, value.tag)))
 	for (const field of arm.fields) {
 		const held = value[field.name]
-		attributes[field.at] = canonicalText(field.spec, hostOf(field.spec.carrier, held))
+		attributes[field.at] = recordAttribute(
+			canonicalText(field.spec, hostOf(field.spec.carrier, held))
+		)
 		if (field.kind === "float") {
-			attributes[field.zero] = Object.is(held, -0) ? "t" : "f"
+			attributes[field.zero] = recordAttribute(Object.is(held, -0) ? "t" : "f")
 		}
 	}
 	return recordText(attributes)

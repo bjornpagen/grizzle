@@ -244,9 +244,9 @@ export const aVariantRoundTrips = property.explore(space, {
 		},
 		{
 			file: "packages/engine/src/scalar/values/identity.ts",
-			original: "\tattributes[0] = String(codeOf(spec.roster, value.tag))\n",
+			original: "\tattributes[0] = recordAttribute(String(codeOf(spec.roster, value.tag)))\n",
 			replacement:
-				"\tattributes[0] = String(spec.roster.size - 1 - codeOf(spec.roster, value.tag))\n",
+				"\tattributes[0] = recordAttribute(String(spec.roster.size - 1 - codeOf(spec.roster, value.tag)))\n",
 			why: "Two arms' codes swapped in the record text a value is written by: a value is written under another arm's tag, which its domain refuses or reads back as another arm."
 		},
 		{
