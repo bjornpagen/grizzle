@@ -574,8 +574,8 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
  * - `FoldOverProjection`: an aggregate, `aggregate` as its author wrote it (the head's first, where it holds several),
  *   whose rule matches `source` without binding every field of one of its keys, so it would read a projection of its
  *   facts; `key` is the key to bind.
- * - `QueriedOwnerAppend`: a write at `at` of `owner` from a query, its `op` an insert or a put, which may insert an
- *   owner of `family`, in a ChangeSet that appends `member` to that family.
+ * - `QueriedOwnerAppend`: a write at `at` of the owner of `family` from a query, its `op` an insert or a put, which may
+ *   insert an owner of `family`, in a ChangeSet that appends `member` to that family.
  * - `UnstatedKey`: a put or a delete, `op`, of `relation`, whose `key` holds the fields `unstated`, which grizzle writes
  *   and no fact states: its primary key, which names no row then, or a declared key a put's same-key check compares.
  * - `MissingDiscriminant`, `AttachedParentUnbound`, `AttachedPage`, `DescribedHeadingMismatch`, `DomainLiteral`:
@@ -628,9 +628,9 @@ const levelReachText = (reach: LevelReach, relation: string, below: string): str
  *   it, a clock outside its primary key, or as a ChangeSet writes it.
  * - `PlaceRefused`: place field `field` of `relation` breaks the rule `rule` (PlaceRule): as the schema declares it,
  *   outside the end of its primary key or ordered by no key, or as a ChangeSet writes it.
- * - `CascadedCopyAppend`: a write at `at` of `member`, an `op`, edits `family`, whose copy `copy` reads `owner`'s
- *   `through`, which `owner` copies from `changed`, a relation the same stratum puts from a query: grizzle never sees
- *   the query's rows, so it cannot draw the copy the put's change reaches `owner` with.
+ * - `CascadedCopyAppend`: a write at `at` of `member`, an `op`, edits `family`, whose copy `copy` reads its owner's
+ *   `through`, which the owner copies from `changed`, a relation the same stratum puts from a query: grizzle never sees
+ *   the query's rows, so it cannot draw the copy the put's change reaches the owner with.
  * - `StaleDerivedRead`: a write at `at` of `member`, an `op`, changes `changed` on rows already stored, by a put of its
  *   relation or by an edit of a family it owns or is a member of, and the cascade carries the change on into `copies`,
  *   in order; the value `reader`, which a family draws from the last of them, reads it, and grizzle cannot draw it
@@ -710,20 +710,17 @@ export type CompileReason =
 			readonly source: string
 			readonly key: ReadonlyArray<string>
 	  }
-	| {
+	| ({
 			readonly _tag: "UnstatedKey"
 			readonly at: SourceLoc
-			readonly op: "put" | "delete"
 			readonly relation: string
-			readonly key: UnstatedKeyOf
 			readonly unstated: ReadonlyArray<string>
-	  }
+	  } & UnstatedKeyOf)
 	| {
 			readonly _tag: "QueriedOwnerAppend"
 			readonly at: SourceLoc
 			readonly op: "insert" | "put"
-			readonly owner: string
-			readonly family: { readonly owner: string; readonly count: string }
+			readonly family: FamilyName
 			readonly member: string
 	  }
 	| { readonly _tag: "MissingDiscriminant"; readonly at: SourceLoc; readonly capability: string }
@@ -877,7 +874,6 @@ export type CompileReason =
 			readonly member: string
 			readonly family: FamilyName
 			readonly copy: string
-			readonly owner: string
 			readonly through: string
 			readonly changed: string
 	  }
@@ -1090,19 +1086,25 @@ const foldOverProjectionText = (
  * ChangeSet states; a query's facts are the statement's alone, so its owner would be inserted at its starts: name the
  * two ways to state the owner first.
  */
-const queriedOwnerAppendText = (
-	op: "insert" | "put",
-	owner: string,
-	family: { readonly owner: string; readonly count: string },
-	member: string
-): string =>
-	`${op === "put" ? "a put of" : "an insert into"} ${owner} from a query, which may insert an owner of the family ${family.owner}.${family.count}, in a ChangeSet that appends ${member} to that family: an inserted owner holds its final count and ends in its own row, which grizzle fills only from the facts a ChangeSet states, so state ${owner}'s facts in this ChangeSet from an array, or ${op} ${owner} in a ChangeSet that ChangeSet.sequence runs before the one that appends`
+const queriedOwnerAppendText = (op: "insert" | "put", family: FamilyName, member: string): string =>
+	`${op === "put" ? "a put of" : "an insert into"} ${family.owner} from a query, which may insert an owner of the family ${family.owner}.${family.count}, in a ChangeSet that appends ${member} to that family: an inserted owner holds its final count and ends in its own row, which grizzle fills only from the facts a ChangeSet states, so state ${family.owner}'s facts in this ChangeSet from an array, or ${op} ${family.owner} in a ChangeSet that ChangeSet.sequence runs before the one that appends`
 
-/** The key an UnstatedKey names, by its fields: the relation's primary key, or a key a `key` statement declares. */
-interface UnstatedKeyOf {
-	readonly kind: "primary" | "declared"
-	readonly fields: ReadonlyArray<string>
-}
+/**
+ * The write an UnstatedKey refuses and the key it names, by its fields: a delete's primary key, or a put's primary key
+ * or a key a `key` statement declares, which only a put's same-key check compares.
+ */
+export type UnstatedKeyOf =
+	| {
+			readonly op: "delete"
+			readonly key: { readonly kind: "primary"; readonly fields: ReadonlyArray<string> }
+	  }
+	| {
+			readonly op: "put"
+			readonly key: {
+				readonly kind: "primary" | "declared"
+				readonly fields: ReadonlyArray<string>
+			}
+	  }
 
 /**
  * A put names each row by its primary key, and a family's edit names each member by it, so a primary key holding a field
@@ -1110,9 +1112,8 @@ interface UnstatedKeyOf {
  * same-key check compares its facts at every declared key too, so a declared key holding one is compared by no fact.
  */
 const unstatedKeyText = (
-	op: "put" | "delete",
+	{ op, key }: UnstatedKeyOf,
 	relation: string,
-	key: UnstatedKeyOf,
 	unstated: ReadonlyArray<string>
 ): string => {
 	const fields = `(${key.fields.join(", ")})`
@@ -1273,9 +1274,9 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "FoldOverProjection":
 			return foldOverProjectionText(reason.aggregate, reason.source, reason.key)
 		case "UnstatedKey":
-			return unstatedKeyText(reason.op, reason.relation, reason.key, reason.unstated)
+			return unstatedKeyText(reason, reason.relation, reason.unstated)
 		case "QueriedOwnerAppend":
-			return queriedOwnerAppendText(reason.op, reason.owner, reason.family, reason.member)
+			return queriedOwnerAppendText(reason.op, reason.family, reason.member)
 		case "DuplicateIdentity":
 			return duplicateText(reason.duplicate)
 		case "OutsideRole":
@@ -1321,7 +1322,7 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "UnwritableRelation":
 			return unwritableRelationText(reason.relation, reason.cause)
 		case "CascadedCopyAppend":
-			return `${reason.op === "put" ? "a put of" : reason.op === "insert" ? "an insert into" : "a delete of"} ${reason.member} edits the family ${reason.family.owner}.${reason.family.count}, whose copy ${reason.copy} reads ${reason.owner}'s ${reason.through}, which ${reason.owner} copies from ${reason.changed}; the same stratum puts ${reason.changed} from a query, whose rows grizzle never sees, so it cannot draw the copy the change reaches ${reason.owner} with: put ${reason.changed} from an array, or in a ChangeSet applied before this one`
+			return `${reason.op === "put" ? "a put of" : reason.op === "insert" ? "an insert into" : "a delete of"} ${reason.member} edits the family ${reason.family.owner}.${reason.family.count}, whose copy ${reason.copy} reads ${reason.family.owner}'s ${reason.through}, which ${reason.family.owner} copies from ${reason.changed}; the same stratum puts ${reason.changed} from a query, whose rows grizzle never sees, so it cannot draw the copy the change reaches ${reason.family.owner} with: put ${reason.changed} from an array, or in a ChangeSet applied before this one`
 		case "StaleDerivedRead":
 			return staleDerivedReadText(reason)
 		case "UnorderableStratum":

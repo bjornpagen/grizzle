@@ -99,7 +99,6 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 												refusals,
 												(r) =>
 													r.op === reason.op &&
-													r.owner === reason.owner &&
 													r.family.owner === reason.family.owner &&
 													r.family.count === reason.family.count &&
 													r.member === reason.member

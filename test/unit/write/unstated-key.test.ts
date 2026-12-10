@@ -167,8 +167,8 @@ export const aWriteThatNamesRowsByAPrimaryKeyRefusesAPutOrADeleteWhosePrimaryKey
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
 				original:
-					'\t\t{ kind: "primary", law: primary },\n\t\t...(op === "put" ? declared.map((law) => ({ kind: "declared" as const, law })) : [])',
-				replacement: '\t\t{ kind: "primary", law: primary }',
+					'\t\t\t\t\t...declared.map((law): ReadKey => ({\n\t\t\t\t\t\tlaw,\n\t\t\t\t\t\tnamed: (fields) => ({ op, key: { kind: "declared", fields } })\n\t\t\t\t\t}))\n',
+				replacement: "",
 				why: "A put's same-key checks read its primary key alone (write/frontend/compile.ts refuseUnstatedKey), so a declared key holding the index refuses nothing."
 			}
 		]

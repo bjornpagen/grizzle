@@ -132,13 +132,12 @@ interface Member {
 type CallFacts = Readonly<Record<string, Readonly<Record<string, ReadonlyArray<unknown>>>>>
 
 /**
- * A refusal the served compile names for an owner's write from a query (QueriedOwnerAppend): the write's op, its
- * owner, a counted family the owner owns, by its owner and count, and that family's member, whose rows the write's
+ * A refusal the served compile names for an owner's write from a query (QueriedOwnerAppend): the write's op, a
+ * counted family the written owner owns, by its owner and count, and that family's member, whose rows the write's
  * stratum adds.
  */
 interface OwnerAppend {
 	readonly op: "insert" | "put"
-	readonly owner: string
 	readonly family: { readonly owner: string; readonly count: string }
 	readonly member: string
 }
@@ -244,7 +243,6 @@ const ownerAppends = (
 			? [
 					{
 						op,
-						owner: m.relation.name,
 						family: { owner: m.relation.name, count: countName(k) },
 						member
 					}
@@ -544,7 +542,10 @@ export const changeSetOf = (
 	const joined = (m: Member, stratum: ReadonlyArray<Member>): boolean =>
 		familyOnly(spec, m) || Arr.isReadonlyArrayNonEmpty(ownerAppends(spec, m, stratum))
 	const served = servedOf(spec, value, strata, joined)
-	const writes = Arr.dedupeWith(served.appends, (a, b) => a.op === b.op && a.owner === b.owner)
+	const writes = Arr.dedupeWith(
+		served.appends,
+		(a, b) => a.op === b.op && a.family.owner === b.family.owner
+	)
 	return {
 		changes: served.changes,
 		facts: served.facts,
@@ -553,7 +554,7 @@ export const changeSetOf = (
 		queried: Arr.flatMap(writes, (write): ReadonlyArray<Queried> => {
 			const ofWrite = Arr.filter(
 				served.appends,
-				(a) => a.op === write.op && a.owner === write.owner
+				(a) => a.op === write.op && a.family.owner === write.family.owner
 			)
 			return Arr.isReadonlyArrayNonEmpty(ofWrite)
 				? [
@@ -563,7 +564,8 @@ export const changeSetOf = (
 								value,
 								strata,
 								(m, stratum) =>
-									!(m.op === write.op && m.relation.name === write.owner) && joined(m, stratum)
+									!(m.op === write.op && m.relation.name === write.family.owner) &&
+									joined(m, stratum)
 							).changes,
 							refusals: ofWrite
 						}

@@ -25,7 +25,7 @@ import { CheckSession, checkMember, checkReadBack, checkRelation } from "#compil
 import type { MemberColumn, MemberRelation } from "#compiler/check/schema.ts"
 import { catchRefusal, Refusal, refuse, unwrap } from "#compiler/core/canonical.ts"
 import type { FilledLater } from "#compiler/core/causes.ts"
-import { CompileError, ruleRefused } from "#compiler/core/errors.ts"
+import { CompileError, ruleRefused, type UnstatedKeyOf } from "#compiler/core/errors.ts"
 import type { IdentityDigest } from "#compiler/core/fingerprint.ts"
 import { EntryName, type LawId, ParamId, type StoredRelationName } from "#compiler/core/ids.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
@@ -875,21 +875,31 @@ const refuseUnstatedKey = (member: FactsMemberDesc, relation: WrittenRelation): 
 		return
 	}
 	const [primary, ...declared] = relation.keyLaws
-	const read: ReadonlyArray<{ readonly kind: "primary" | "declared"; readonly law: KeyLaw }> = [
-		{ kind: "primary", law: primary },
-		...(op === "put" ? declared.map((law) => ({ kind: "declared" as const, law })) : [])
-	]
-	for (const { kind, law } of read) {
+	/** A key the write names its rows by, with the refusal that names it by its fields. */
+	interface ReadKey {
+		readonly law: KeyLaw
+		readonly named: (fields: ReadonlyArray<string>) => UnstatedKeyOf
+	}
+	const read: ReadonlyArray<ReadKey> =
+		op === "put"
+			? [
+					{ law: primary, named: (fields) => ({ op, key: { kind: "primary", fields } }) },
+					...declared.map((law): ReadKey => ({
+						law,
+						named: (fields) => ({ op, key: { kind: "declared", fields } })
+					}))
+				]
+			: [{ law: primary, named: (fields) => ({ op, key: { kind: "primary", fields } }) }]
+	for (const { law, named } of read) {
 		const unstated = law.fields.filter((f) => !determined(f))
 		if (isNonEmpty(unstated)) {
 			throw new Refusal(
 				CompileError.make({
 					_tag: "UnstatedKey",
 					at: member.loc,
-					op,
 					relation: relation.name,
-					key: { kind, fields: law.fields.map((f) => f.name) },
-					unstated: unstated.map((f) => f.name)
+					unstated: unstated.map((f) => f.name),
+					...named(law.fields.map((f) => f.name))
 				})
 			)
 		}
@@ -1745,7 +1755,6 @@ const compile = (
 				_tag: "QueriedOwnerAppend",
 				at: member.loc,
 				op,
-				owner: relation.name,
 				family: appended.id,
 				member: appended.member.name
 			})

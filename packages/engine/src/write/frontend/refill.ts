@@ -351,7 +351,6 @@ export const stratumRefill = (
 				member: member.name,
 				family: queriedWay.hop.family.id,
 				copy: columnKey(copy.from),
-				owner: queriedWay.hop.family.owner.name,
 				through: columnKey(copy.to),
 				changed: queriedWay.changed.relation.name
 			})

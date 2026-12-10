@@ -113,19 +113,17 @@ export const anOwnerOfCountedFamiliesReadFromAQueryIsRefusedBesideAnInsertOrPutO
 				assert.deepEqual(
 					{
 						op: reason.op,
-						owner: reason.owner,
 						family: reason.family,
 						member: reason.member,
 						at: reason.at
 					},
 					{
 						op,
-						owner: "Ledger",
 						family: { owner: "Ledger", count: "n" },
 						member: "Entry",
 						at: defined(Option.getOrUndefined(write), "the owners' write").loc
 					},
-					"the refusal names the write, the owner, its family and the member, at the owner's write"
+					"the refusal names the write, the owner's family and the member, at the owner's write"
 				)
 			}),
 		oracle: {
