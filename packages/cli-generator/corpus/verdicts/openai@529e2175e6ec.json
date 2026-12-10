@@ -9,7 +9,7 @@
   "counts": {
     "informational": 374,
     "nonStandard": 0,
-    "notices": 505,
+    "notices": 532,
     "operations": {
       "generated": 371,
       "refused": 17,
@@ -29,11 +29,16 @@
   },
   "generator": {
     "config": "corpus/config/openai.json",
-    "configSha256": "494d5699a5f2dc2a0323a0e2ada9edca3d90b2fe8d809c143b7a19362b68fb11",
+    "configSha256": "f853d4eb766dda0a2048b5e9033ae982fd362229002505496c77100c39c7338c",
     "version": "0.0.0"
   },
   "nonStandard": [],
   "notices": [
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/AddUploadPartRequest/properties/data/format",
+      "row": "SCH-54"
+    },
     {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/AdminApiKey/properties/created_at/format",
@@ -440,11 +445,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/ComputerUseApprovalResponseParamBrowserAuthentication/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/ContainerFileResource/properties/created_at/format",
       "row": "SCH-54"
@@ -463,11 +463,6 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/ConversationResource/properties/created_at/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/CreateAssistantRequest/properties/tool_resources/anyOf/0/properties/file_search/oneOf",
-      "row": "SCO-09"
     },
     {
       "code": "FMT-02/int64-range",
@@ -516,6 +511,41 @@
     },
     {
       "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateContainerFileBody/properties/file/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateContentProvenanceBody/properties/file/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateFileRequest/properties/file/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateImageEditRequest/properties/image/anyOf/0/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateImageEditRequest/properties/image/anyOf/1/items/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateImageEditRequest/properties/mask/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateImageVariationRequest/properties/image/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/CreateModerationRequest/properties/input/oneOf/2/items/oneOf/0/properties/image_url/properties/url/format",
       "row": "SCH-54"
     },
@@ -535,6 +565,26 @@
       "row": "SCH-62"
     },
     {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateSkillBody/properties/files/oneOf/0/items/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateSkillBody/properties/files/oneOf/1/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateSkillVersionBody/properties/files/oneOf/0/items/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateSkillVersionBody/properties/files/oneOf/1/format",
+      "row": "SCH-54"
+    },
+    {
       "code": "SCH-62/nullable-no-effect",
       "pointer": "/components/schemas/CreateThreadAndRunRequest/properties/response_format/nullable",
       "row": "SCH-62"
@@ -550,9 +600,9 @@
       "row": "SCH-62"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/CreateThreadRequest/properties/tool_resources/anyOf/0/properties/file_search/oneOf",
-      "row": "SCO-09"
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateTranscriptionRequest/properties/file/format",
+      "row": "SCH-54"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -566,13 +616,43 @@
     },
     {
       "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateTranslationRequest/properties/file/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/CreateTranslationResponseVerboseJson/properties/duration/format",
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/CreateVectorStoreFileBatchRequest/anyOf",
-      "row": "SCO-09"
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateVideoCharacterBody/properties/video/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateVideoEditMultipartBody/properties/video/oneOf/0/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateVideoExtendMultipartBody/properties/video/oneOf/1/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateVideoMultipartBody/properties/input_reference/oneOf/0/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateVoiceConsentRequest/properties/recording/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateVoiceFromConsentRequest/properties/audio_sample/format",
+      "row": "SCH-54"
     },
     {
       "code": "SCH-37/not-asserted",
@@ -950,11 +1030,6 @@
       "row": "SCH-37"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/LiveDecisionInputItemParam/oneOf/0/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-37/not-asserted",
       "pointer": "/components/schemas/LiveDecisionStoredCustomToolCallParam/properties/name/pattern",
       "row": "SCH-37"
@@ -973,11 +1048,6 @@
       "code": "SCH-37/not-asserted",
       "pointer": "/components/schemas/LiveDecisionStoredFunctionCallParam/properties/namespace/anyOf/0/pattern",
       "row": "SCH-37"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/LiveDecisionStoredInputItemParam/oneOf/0/oneOf",
-      "row": "SCO-09"
     },
     {
       "code": "SCH-37/not-asserted",
@@ -1980,11 +2050,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/UpdateProjectServiceTierSettingsBody/anyOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-62/nullable-no-effect",
       "pointer": "/components/schemas/UpdateVectorStoreRequest/properties/expires_after/allOf/1/nullable",
       "row": "SCH-62"
@@ -2300,6 +2365,11 @@
       "row": "SCH-54"
     },
     {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/markup/format",
+      "row": "SCH-54"
+    },
+    {
       "code": "FMT-02/int64-range",
       "pointer": "/paths/~1agents/get/parameters/0/schema",
       "row": "FMT-02"
@@ -2385,6 +2455,16 @@
       "row": "SCH-54"
     },
     {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1agents~1sessions~1{session_id}~1artifacts~1{artifact_id}~1content/get/responses/200/content/application~1octet-stream/schema/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "OPR-06/renamed",
+      "pointer": "/paths/~1agents~1sessions~1{session_id}~1events/post",
+      "row": "OPR-06"
+    },
+    {
       "code": "FMT-02/int64-range",
       "pointer": "/paths/~1agents~1sessions~1{session_id}~1items/get/parameters/1/schema",
       "row": "FMT-02"
@@ -2465,6 +2545,41 @@
       "row": "SCH-54"
     },
     {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1audio~1speech/post/responses/200/content/application~1octet-stream/schema/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1audio~1speech/post/responses/200/content/audio~1aac/schema/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1audio~1speech/post/responses/200/content/audio~1flac/schema/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1audio~1speech/post/responses/200/content/audio~1mpeg/schema/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1audio~1speech/post/responses/200/content/audio~1opus/schema/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1audio~1speech/post/responses/200/content/audio~1pcm/schema/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1audio~1speech/post/responses/200/content/audio~1wav/schema/format",
+      "row": "SCH-54"
+    },
+    {
       "code": "RQB-03/unnamed-property",
       "pointer": "/paths/~1audio~1transcriptions/post/requestBody/content/multipart~1form-data",
       "row": "RQB-03"
@@ -2475,9 +2590,14 @@
       "row": "RQB-03"
     },
     {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1audio~1voices/post/requestBody/content/application~1json",
-      "row": "RQB-03"
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1containers~1{container_id}~1files~1{file_id}~1content/get/responses/200/content/*~1*/schema/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1files~1{file_id}~1content/get/responses/200/content/application~1octet-stream/schema/format",
+      "row": "SCH-54"
     },
     {
       "code": "RQB-03/unnamed-property",
@@ -2495,19 +2615,14 @@
       "row": "SCH-37"
     },
     {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1live~1sessions~1{session_id}~1content/get/responses/200/content/audio~1wav/schema/format",
+      "row": "SCH-54"
+    },
+    {
       "code": "TAG-02/renamed",
       "pointer": "/paths/~1organization~1groups/get/tags/0",
       "row": "TAG-02"
-    },
-    {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1organization~1workload_identity_providers/post/requestBody/content/application~1json",
-      "row": "RQB-03"
-    },
-    {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1realtime~1calls~1{call_id}~1accept/post/requestBody/content/application~1json",
-      "row": "RQB-03"
     },
     {
       "code": "RQB-03/unnamed-property",
@@ -2515,6 +2630,11 @@
       "row": "RQB-03"
     },
     {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1skills~1{skill_id}~1content/get/responses/200/content/application~1zip/schema/format",
+      "row": "SCH-54"
+    },
+    {
       "code": "RQB-03/folded",
       "pointer": "/paths/~1skills~1{skill_id}~1versions/post/requestBody/content/multipart~1form-data",
       "row": "RQB-03"
@@ -2523,6 +2643,11 @@
       "code": "RQB-03/unnamed-property",
       "pointer": "/paths/~1skills~1{skill_id}~1versions/post/requestBody/content/multipart~1form-data",
       "row": "RQB-03"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1skills~1{skill_id}~1versions~1{version}~1content/get/responses/200/content/application~1zip/schema/format",
+      "row": "SCH-54"
     },
     {
       "code": "FMT-02/int64-range",
@@ -2558,6 +2683,16 @@
       "code": "RQB-03/unnamed-property",
       "pointer": "/paths/~1videos~1extensions/post/requestBody/content/multipart~1form-data",
       "row": "RQB-03"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1videos~1{video_id}~1content/get/responses/200/content/image~1webp/schema/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1videos~1{video_id}~1content/get/responses/200/content/video~1mp4/schema/format",
+      "row": "SCH-54"
     }
   ],
   "refusals": [

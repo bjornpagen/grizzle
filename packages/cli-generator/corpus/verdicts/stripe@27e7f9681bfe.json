@@ -9,7 +9,7 @@
   "counts": {
     "informational": 5,
     "nonStandard": 0,
-    "notices": 1393,
+    "notices": 1388,
     "operations": {
       "generated": 669,
       "refused": 34,
@@ -17,7 +17,7 @@
     },
     "refusals": {
       "document": 0,
-      "element": 430,
+      "element": 467,
       "field": 914,
       "operation": 34
     }
@@ -1854,7 +1854,7 @@
   },
   "generator": {
     "config": "corpus/config/stripe.json",
-    "configSha256": "f13cb222d57fcab496328341f63444770fda30bdb40b2635c17251bc4570a54a",
+    "configSha256": "326b6f49845cda42d33eca9a4982b4f9c239f5ce4082b16d79018d48a53d6cff",
     "version": "0.0.0"
   },
   "nonStandard": [],
@@ -4763,11 +4763,6 @@
       "code": "OPR-10/body-ignored",
       "pointer": "/paths/~1v1~1billing~1feedback_options~1{id}/get/requestBody",
       "row": "OPR-10"
-    },
-    {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1v1~1billing~1meter_event_adjustments/post/requestBody/content/application~1x-www-form-urlencoded",
-      "row": "RQB-03"
     },
     {
       "code": "S30-26/not-asserted",
@@ -7835,9 +7830,9 @@
       "row": "S30-09"
     },
     {
-      "code": "PRM-02/folded",
+      "code": "PRM-01/constant",
       "pointer": "/paths/~1v1~1tax~1locations/get/parameters/4",
-      "row": "PRM-02"
+      "row": "PRM-01"
     },
     {
       "code": "OPR-10/body-ignored",
@@ -7848,11 +7843,6 @@
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1v1~1tax~1locations/get/responses/200/content/application~1json/schema/properties/url/pattern",
       "row": "S30-09"
-    },
-    {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1v1~1tax~1locations/post/requestBody/content/application~1x-www-form-urlencoded",
-      "row": "RQB-03"
     },
     {
       "code": "OPR-10/body-ignored",
@@ -7973,11 +7963,6 @@
       "code": "OPR-10/body-ignored",
       "pointer": "/paths/~1v1~1terminal~1readers~1{reader}/get/requestBody",
       "row": "OPR-10"
-    },
-    {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1v1~1terminal~1readers~1{reader}~1set_reader_display/post/requestBody/content/application~1x-www-form-urlencoded",
-      "row": "RQB-03"
     },
     {
       "code": "S30-26/not-asserted",
@@ -8510,11 +8495,6 @@
       "row": "OPR-10"
     },
     {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1v2~1billing~1meter_event_adjustments/post/requestBody/content/application~1json",
-      "row": "RQB-03"
-    },
-    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1v2~1billing~1meter_event_stream/post/requestBody/content/application~1json/schema/properties/events/items/properties/timestamp/format",
       "row": "S30-26"
@@ -8695,11 +8675,6 @@
       "row": "S30-26"
     },
     {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1v2~1money_management~1financial_addresses/post/requestBody/content/application~1json",
-      "row": "RQB-03"
-    },
-    {
       "code": "STY-26/explode-no-effect",
       "pointer": "/paths/~1v2~1money_management~1inbound_transfers/get/parameters/0",
       "row": "STY-26"
@@ -8843,6 +8818,12 @@
       "pointer": "/paths/~1v1~1account_sessions/post",
       "row": "OPR-09",
       "scope": "operation"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1account_sessions/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
     },
     {
       "code": "PRM-27/compound-nested",
@@ -9529,6 +9510,12 @@
       "scope": "element"
     },
     {
+      "code": "PRM-27/non-object-schema",
+      "pointer": "/paths/~1v1~1billing_portal~1configurations/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
       "code": "PRM-27/compound-nested",
       "pointer": "/paths/~1v1~1billing_portal~1configurations~1{configuration}/get/parameters/1",
       "row": "PRM-27",
@@ -9665,6 +9652,18 @@
       "pointer": "/paths/~1v1~1billing~1credit_grants/post",
       "row": "OPR-09",
       "scope": "operation"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1billing~1credit_grants/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1billing~1credit_grants/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
     },
     {
       "code": "PRM-27/compound-nested",
@@ -10363,6 +10362,12 @@
       "scope": "element"
     },
     {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1customer_sessions/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
       "code": "PRM-27/non-object-schema",
       "pointer": "/paths/~1v1~1customers/get/parameters/0",
       "row": "PRM-27",
@@ -10685,6 +10690,12 @@
       "pointer": "/paths/~1v1~1customers~1{customer}~1funding_instructions/post",
       "row": "OPR-09",
       "scope": "operation"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1customers~1{customer}~1funding_instructions/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
     },
     {
       "code": "PRM-27/compound-nested",
@@ -11306,6 +11317,12 @@
     },
     {
       "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1financial_connections~1sessions/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
       "pointer": "/paths/~1v1~1financial_connections~1sessions~1{session}/get/parameters/0",
       "row": "PRM-27",
       "scope": "element"
@@ -11339,6 +11356,12 @@
       "pointer": "/paths/~1v1~1forwarding~1requests/post",
       "row": "OPR-09",
       "scope": "operation"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1forwarding~1requests/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
     },
     {
       "code": "PRM-27/compound-nested",
@@ -12014,6 +12037,30 @@
     },
     {
       "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1issuing~1cardholders/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1issuing~1cardholders/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1issuing~1cardholders/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1issuing~1cardholders/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
       "pointer": "/paths/~1v1~1issuing~1cardholders~1{cardholder}/get/parameters/1",
       "row": "PRM-27",
       "scope": "element"
@@ -12305,6 +12352,12 @@
       "pointer": "/paths/~1v1~1link_account_sessions/post",
       "row": "OPR-09",
       "scope": "operation"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1link_account_sessions/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
     },
     {
       "code": "PRM-27/compound-nested",
@@ -12683,6 +12736,60 @@
       "pointer": "/paths/~1v1~1payment_links/post",
       "row": "OPR-09",
       "scope": "operation"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_links/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_links/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_links/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_links/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_links/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_links/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_links/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_links/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_links/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
     },
     {
       "code": "PRM-27/compound-nested",
@@ -13747,6 +13854,18 @@
       "scope": "element"
     },
     {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_records~1report_payment/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1payment_records~1report_payment/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
       "code": "PRM-27/non-object-schema",
       "pointer": "/paths/~1v1~1payment_records~1report_payment/post/requestBody/content/application~1x-www-form-urlencoded",
       "row": "PRM-27",
@@ -14069,6 +14188,18 @@
       "pointer": "/paths/~1v1~1product_catalog~1trial_offers/post",
       "row": "OPR-09",
       "scope": "operation"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1product_catalog~1trial_offers/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1product_catalog~1trial_offers/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
     },
     {
       "code": "PRM-27/compound-nested",
@@ -15500,6 +15631,12 @@
     },
     {
       "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1subscriptions~1{subscription}~1migrate/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
       "pointer": "/paths/~1v1~1subscriptions~1{subscription}~1pause/post/requestBody/content/application~1x-www-form-urlencoded/encoding/bill_for",
       "row": "PRM-27",
       "scope": "field"
@@ -15614,6 +15751,12 @@
     },
     {
       "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1tax~1calculations/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
       "pointer": "/paths/~1v1~1tax~1calculations~1{calculation}/get/parameters/1",
       "row": "PRM-27",
       "scope": "element"
@@ -15653,6 +15796,18 @@
       "pointer": "/paths/~1v1~1tax~1registrations/post",
       "row": "OPR-09",
       "scope": "operation"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1tax~1registrations/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1tax~1registrations/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
     },
     {
       "code": "PRM-27/non-object-schema",
@@ -16490,6 +16645,36 @@
     },
     {
       "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1three_d_secure~1authentications/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1three_d_secure~1authentications/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1three_d_secure~1authentications/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1three_d_secure~1authentications/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/non-object-schema",
+      "pointer": "/paths/~1v1~1three_d_secure~1authentications/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
       "pointer": "/paths/~1v1~1three_d_secure~1authentications~1{authentication}/get/parameters/1",
       "row": "PRM-27",
       "scope": "element"
@@ -16988,6 +17173,18 @@
     },
     {
       "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1webhook_endpoints/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/compound-nested",
+      "pointer": "/paths/~1v1~1webhook_endpoints/post/requestBody/content/application~1x-www-form-urlencoded",
+      "row": "PRM-27",
+      "scope": "element"
+    },
+    {
+      "code": "PRM-27/non-object-schema",
       "pointer": "/paths/~1v1~1webhook_endpoints/post/requestBody/content/application~1x-www-form-urlencoded",
       "row": "PRM-27",
       "scope": "element"

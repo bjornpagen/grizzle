@@ -9,7 +9,7 @@
   "counts": {
     "informational": 5,
     "nonStandard": 1016,
-    "notices": 2421,
+    "notices": 2416,
     "operations": {
       "generated": 702,
       "refused": 1,
@@ -1860,7 +1860,7 @@
   },
   "generator": {
     "config": "corpus/config/stripe-brackets.json",
-    "configSha256": "a2e1bc7c1a9ca71f09a9d3fc631a2e47bb89722ea5d940653af2ee9bc84e3e4b",
+    "configSha256": "be86635af93d9960514944103eb41ce8f2a6aaee6ad22b72a301c0a1b4249615",
     "version": "0.0.0"
   },
   "nonStandard": [
@@ -10452,11 +10452,6 @@
       "row": "PRM-27"
     },
     {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1v1~1billing~1meter_event_adjustments/post/requestBody/content/application~1x-www-form-urlencoded",
-      "row": "RQB-03"
-    },
-    {
       "code": "PRM-27/bracket-author-choice",
       "pointer": "/paths/~1v1~1billing~1meter_event_adjustments/post/requestBody/content/application~1x-www-form-urlencoded/encoding/expand",
       "row": "PRM-27"
@@ -17087,9 +17082,9 @@
       "row": "PRM-27"
     },
     {
-      "code": "PRM-02/folded",
+      "code": "PRM-01/constant",
       "pointer": "/paths/~1v1~1tax~1locations/get/parameters/4",
-      "row": "PRM-02"
+      "row": "PRM-01"
     },
     {
       "code": "OPR-10/body-ignored",
@@ -17100,11 +17095,6 @@
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1v1~1tax~1locations/get/responses/200/content/application~1json/schema/properties/url/pattern",
       "row": "S30-09"
-    },
-    {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1v1~1tax~1locations/post/requestBody/content/application~1x-www-form-urlencoded",
-      "row": "RQB-03"
     },
     {
       "code": "PRM-27/bracket-author-choice",
@@ -17415,11 +17405,6 @@
       "code": "PRM-27/bracket-author-choice",
       "pointer": "/paths/~1v1~1terminal~1readers~1{reader}~1refund_payment/post/requestBody/content/application~1x-www-form-urlencoded/encoding/expand",
       "row": "PRM-27"
-    },
-    {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1v1~1terminal~1readers~1{reader}~1set_reader_display/post/requestBody/content/application~1x-www-form-urlencoded",
-      "row": "RQB-03"
     },
     {
       "code": "PRM-27/bracket-author-choice",
@@ -18627,11 +18612,6 @@
       "row": "PRM-27"
     },
     {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1v2~1billing~1meter_event_adjustments/post/requestBody/content/application~1json",
-      "row": "RQB-03"
-    },
-    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1v2~1billing~1meter_event_stream/post/requestBody/content/application~1json/schema/properties/events/items/properties/timestamp/format",
       "row": "S30-26"
@@ -18890,11 +18870,6 @@
       "code": "STY-26/explode-no-effect",
       "pointer": "/paths/~1v2~1money_management~1financial_accounts~1{id}/get/parameters/1",
       "row": "STY-26"
-    },
-    {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1v2~1money_management~1financial_addresses/post/requestBody/content/application~1json",
-      "row": "RQB-03"
     },
     {
       "code": "STY-26/explode-no-effect",

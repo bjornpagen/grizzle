@@ -9,7 +9,7 @@
   "counts": {
     "informational": 18740,
     "nonStandard": 0,
-    "notices": 8688,
+    "notices": 8621,
     "operations": {
       "generated": 3755,
       "refused": 12,
@@ -17,7 +17,7 @@
     },
     "refusals": {
       "document": 0,
-      "element": 15,
+      "element": 14,
       "field": 0,
       "operation": 22
     }
@@ -225,7 +225,7 @@
   },
   "generator": {
     "config": "corpus/config/cloudflare.json",
-    "configSha256": "75d460134b751446fed3fb15de4ff06fc1d295cccfa5ca908767be800c9754f4",
+    "configSha256": "8ab0756634d08550d4e519f2491301cfa08f3f855321cc56914bf5657db435e0",
     "version": "0.0.0"
   },
   "nonStandard": [],
@@ -541,11 +541,6 @@
       "row": "S30-26"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/requestBodies/rulesets_Rule/content/application~1json/schema/allOf/1",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/components/requestBodies/rulesets_Rule/content/application~1json/schema/allOf/1/properties/position/oneOf/0/allOf/1/properties/before/pattern",
       "row": "S30-09"
@@ -559,11 +554,6 @@
       "code": "RQB-03/folded",
       "pointer": "/components/requestBodies/rulesets_UrlNormalization/content/application~1json",
       "row": "RQB-03"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/components/requestBodies/snippets_Snippet/content/multipart~1form-data/schema",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -664,11 +654,6 @@
       "code": "S30-16/not-asserted",
       "pointer": "/components/responses/rulesets_RulesetOrDryRun/content/application~1json/schema/allOf/1/properties/errors/enum",
       "row": "S30-16"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/responses/rulesets_RulesetOrDryRun/content/application~1json/schema/allOf/1/properties/result",
-      "row": "SCO-09"
     },
     {
       "code": "S30-16/not-asserted",
@@ -804,26 +789,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/components/schemas/access_aaguid/format",
       "row": "S30-26"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/access_app_request/anyOf/1/allOf/2",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/access_app_request/anyOf/2/allOf/2",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/access_app_request/anyOf/3/allOf/2",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/access_app_request/anyOf/4/allOf/2",
-      "row": "SCO-09"
     },
     {
       "code": "S30-09/not-asserted",
@@ -2244,11 +2209,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/components/schemas/cloudflare-pipelines_PipelineNode/properties/parallelism/format",
       "row": "S30-26"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/cloudflare-pipelines_SourceField/allOf/1",
-      "row": "SCO-09"
     },
     {
       "code": "S30-26/not-asserted",
@@ -4576,16 +4536,6 @@
       "row": "S30-09"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/email-sending_EmailBuilder/allOf/0",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/email-sending_EmailBuilder/allOf/1",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/components/schemas/email-sending_EmailSendResponse/properties/delivered/items/pattern",
       "row": "S30-09"
@@ -5261,11 +5211,6 @@
       "row": "S30-26"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/lists_item-response-single/allOf/1",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/components/schemas/lists_name/pattern",
       "row": "S30-09"
@@ -5469,11 +5414,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/components/schemas/magic-visibility-pcaps_pcaps_stop_requested/format",
       "row": "S30-26"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/magic_app_config_add_single_request/allOf/1",
-      "row": "SCO-09"
     },
     {
       "code": "S30-26/not-asserted",
@@ -6096,11 +6036,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/components/schemas/organizations-api_Organization/properties/meta",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/components/schemas/organizations-api_OrganizationID/pattern",
       "row": "S30-09"
@@ -6126,11 +6061,6 @@
       "row": "S30-26"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/pages_deployment_config_values_request/properties/env_vars/additionalProperties/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-26/not-asserted",
       "pointer": "/components/schemas/pages_deployment_id/format",
       "row": "S30-26"
@@ -6139,11 +6069,6 @@
       "code": "S30-09/not-asserted",
       "pointer": "/components/schemas/pages_domain_name/pattern",
       "row": "S30-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/pages_env_vars/additionalProperties/oneOf",
-      "row": "SCO-09"
     },
     {
       "code": "S30-26/not-asserted",
@@ -7399,16 +7324,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/components/schemas/realtimekit_Recording/properties/stopped_time/format",
       "row": "S30-26"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/realtimekit_StorageConfig/oneOf",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/realtimekit_StorageConfig/oneOf/2/oneOf",
-      "row": "SCO-09"
     },
     {
       "code": "S30-09/not-asserted",
@@ -8806,11 +8721,6 @@
       "row": "S30-26"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/waf-product-api-bundle_api-response-single-2/allOf/1/properties/result",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/components/schemas/waf-product-api-bundle_custom-topic/properties/label/pattern",
       "row": "S30-09"
@@ -9031,19 +8941,9 @@
       "row": "S30-26"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/workers_namespace-script-and-version-settings-item/properties/bindings/allOf/1",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-26/not-asserted",
       "pointer": "/components/schemas/workers_placement_info/allOf/1/properties/last_analyzed_at/format",
       "row": "S30-26"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/workers_script-and-version-settings-item/properties/bindings/allOf/1",
-      "row": "SCO-09"
     },
     {
       "code": "S30-09/not-asserted",
@@ -9059,16 +8959,6 @@
       "code": "S30-09/not-asserted",
       "pointer": "/components/schemas/workers_tag/pattern",
       "row": "S30-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/workers_version-item-full/allOf/1/properties/resources/properties/bindings/allOf/0",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/workers_version-item-full/allOf/1/properties/resources/properties/bindings/allOf/1",
-      "row": "SCO-09"
     },
     {
       "code": "S30-26/not-asserted",
@@ -9956,11 +9846,6 @@
       "row": "TAG-02"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1access~1apps/post/responses/201/content/application~1json/schema/allOf/1/properties/result",
-      "row": "SCO-09"
-    },
-    {
       "code": "OPR-06/folded",
       "pointer": "/paths/~1accounts~1{account_id}~1access~1apps~1{app_id}/delete",
       "row": "OPR-06"
@@ -9969,11 +9854,6 @@
       "code": "OPR-06/folded",
       "pointer": "/paths/~1accounts~1{account_id}~1access~1apps~1{app_id}/get",
       "row": "OPR-06"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1access~1apps~1{app_id}/put/responses/200/content/application~1json/schema/allOf/1/properties/result",
-      "row": "SCO-09"
     },
     {
       "code": "OPR-06/folded",
@@ -15496,11 +15376,6 @@
       "row": "RQB-03"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1accessibilityTree/post/requestBody/content/application~1json/schema/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-21/not-asserted",
       "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1accessibilityTree/post/requestBody/content/application~1json/schema/oneOf/0/not",
       "row": "S30-21"
@@ -15529,11 +15404,6 @@
       "code": "HDR-15/header-percent-encoding",
       "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1accessibilityTree/post/responses/429/headers/Retry-After",
       "row": "HDR-15"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1content/post/requestBody/content/application~1json/schema/oneOf",
-      "row": "SCO-09"
     },
     {
       "code": "S30-21/not-asserted",
@@ -15731,11 +15601,6 @@
       "row": "S30-26"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1json/post/requestBody/content/application~1json/schema/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-21/not-asserted",
       "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1json/post/requestBody/content/application~1json/schema/oneOf/0/not",
       "row": "S30-21"
@@ -15764,11 +15629,6 @@
       "code": "HDR-15/header-percent-encoding",
       "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1json/post/responses/429/headers/Retry-After",
       "row": "HDR-15"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1links/post/requestBody/content/application~1json/schema/oneOf",
-      "row": "SCO-09"
     },
     {
       "code": "S30-21/not-asserted",
@@ -15801,11 +15661,6 @@
       "row": "HDR-15"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1markdown/post/requestBody/content/application~1json/schema/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-21/not-asserted",
       "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1markdown/post/requestBody/content/application~1json/schema/oneOf/0/not",
       "row": "S30-21"
@@ -15834,11 +15689,6 @@
       "code": "HDR-15/header-percent-encoding",
       "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1markdown/post/responses/429/headers/Retry-After",
       "row": "HDR-15"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1pdf/post/requestBody/content/application~1json/schema/oneOf",
-      "row": "SCO-09"
     },
     {
       "code": "S30-21/not-asserted",
@@ -15886,11 +15736,6 @@
       "row": "TAG-02"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1scrape/post/requestBody/content/application~1json/schema/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-21/not-asserted",
       "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1scrape/post/requestBody/content/application~1json/schema/oneOf/0/not",
       "row": "S30-21"
@@ -15921,11 +15766,6 @@
       "row": "HDR-15"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1screenshot/post/requestBody/content/application~1json/schema/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "S30-21/not-asserted",
       "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1screenshot/post/requestBody/content/application~1json/schema/oneOf/0/not",
       "row": "S30-21"
@@ -15954,11 +15794,6 @@
       "code": "HDR-15/header-percent-encoding",
       "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1screenshot/post/responses/429/headers/Retry-After",
       "row": "HDR-15"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1browser-rendering~1snapshot/post/requestBody/content/application~1json/schema/oneOf",
-      "row": "SCO-09"
     },
     {
       "code": "S30-21/not-asserted",
@@ -16486,6 +16321,11 @@
       "row": "S30-26"
     },
     {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1accounts~1{account_id}~1cloudforce-one~1events~1dataset~1{dataset_id}~1indicators/delete/x-fern-sdk-group-name",
+      "row": "TAG-02"
+    },
+    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1accounts~1{account_id}~1cloudforce-one~1events~1dataset~1{dataset_id}~1indicators/get/parameters/1/schema/format",
       "row": "S30-26"
@@ -16869,6 +16709,11 @@
       "code": "OPR-06/folded",
       "pointer": "/paths/~1accounts~1{account_id}~1cloudforce-one~1events~1tag-categories~1{category_uuid}/get",
       "row": "OPR-06"
+    },
+    {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1accounts~1{account_id}~1cloudforce-one~1events~1tags/get/x-fern-sdk-group-name",
+      "row": "TAG-02"
     },
     {
       "code": "OPR-06/folded",
@@ -18371,9 +18216,19 @@
       "row": "OPR-06"
     },
     {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1accounts~1{account_id}~1cloudforce-one~1v2~1threat-signals~1skills~1{skill_id}~1tag-categories/get/parameters/1",
+      "row": "PRM-01"
+    },
+    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1accounts~1{account_id}~1cloudforce-one~1v2~1threat-signals~1skills~1{skill_id}~1tag-categories/get/responses/200/content/application~1json/schema/properties/result/properties/category_uuids/items/format",
       "row": "S30-26"
+    },
+    {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1accounts~1{account_id}~1cloudforce-one~1v2~1threat-signals~1skills~1{skill_id}~1tag-categories/put/parameters/1",
+      "row": "PRM-01"
     },
     {
       "code": "S30-26/not-asserted",
@@ -19571,11 +19426,6 @@
       "row": "OPR-06"
     },
     {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1accounts~1{account_id}~1devices~1networks/post/requestBody/content/application~1json",
-      "row": "RQB-03"
-    },
-    {
       "code": "OPR-06/folded",
       "pointer": "/paths/~1accounts~1{account_id}~1devices~1networks~1{network_id}/delete",
       "row": "OPR-06"
@@ -19588,11 +19438,6 @@
     {
       "code": "RQB-03/folded",
       "pointer": "/paths/~1accounts~1{account_id}~1devices~1networks~1{network_id}/put/requestBody/content/application~1json",
-      "row": "RQB-03"
-    },
-    {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1accounts~1{account_id}~1devices~1override_codes/post/requestBody/content/application~1json",
       "row": "RQB-03"
     },
     {
@@ -24061,11 +23906,6 @@
       "row": "S30-26"
     },
     {
-      "code": "TAG-02/renamed",
-      "pointer": "/paths/~1accounts~1{account_id}~1realtime~1kit~1{app_id}~1analytics~1livestreams~1daywise/get/x-fern-sdk-group-name",
-      "row": "TAG-02"
-    },
-    {
       "code": "OPR-06/folded",
       "pointer": "/paths/~1accounts~1{account_id}~1realtime~1kit~1{app_id}~1analytics~1livestreams~1overall/get",
       "row": "OPR-06"
@@ -24089,6 +23929,11 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1accounts~1{account_id}~1realtime~1kit~1{app_id}~1analytics~1livestreams~1overall/get/parameters/3/schema/format",
       "row": "S30-26"
+    },
+    {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1accounts~1{account_id}~1realtime~1kit~1{app_id}~1analytics~1livestreams~1overall/get/x-fern-sdk-group-name",
+      "row": "TAG-02"
     },
     {
       "code": "S30-26/not-asserted",
@@ -24896,6 +24741,11 @@
       "row": "TAG-02"
     },
     {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1accounts~1{account_id}~1security-center~1insights~1partner-count/get/parameters/1",
+      "row": "PRM-01"
+    },
+    {
       "code": "TAG-02/renamed",
       "pointer": "/paths/~1accounts~1{account_id}~1security-center~1insights~1scans/get/x-fern-sdk-group-name",
       "row": "TAG-02"
@@ -24916,9 +24766,24 @@
       "row": "OPR-06"
     },
     {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1accounts~1{account_id}~1security-center~1partners~1{partner}~1settings/get/parameters/1",
+      "row": "PRM-01"
+    },
+    {
       "code": "TAG-02/renamed",
       "pointer": "/paths/~1accounts~1{account_id}~1security-center~1partners~1{partner}~1settings/get/x-fern-sdk-group-name",
       "row": "TAG-02"
+    },
+    {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1accounts~1{account_id}~1security-center~1partners~1{partner}~1settings/post/parameters/1",
+      "row": "PRM-01"
+    },
+    {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1accounts~1{account_id}~1security-center~1partners~1{partner}~1shadow-zones/get/parameters/1",
+      "row": "PRM-01"
     },
     {
       "code": "HDR-15/header-percent-encoding",
@@ -24934,6 +24799,11 @@
       "code": "HDR-15/header-percent-encoding",
       "pointer": "/paths/~1accounts~1{account_id}~1security-center~1partners~1{partner}~1shadow-zones/get/responses/200/headers/X-Next-Cursor",
       "row": "HDR-15"
+    },
+    {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1accounts~1{account_id}~1security-center~1partners~1{partner}~1shadow-zones~1{domain}~1hosts/get/parameters/1",
+      "row": "PRM-01"
     },
     {
       "code": "HDR-15/header-percent-encoding",
@@ -25071,11 +24941,6 @@
       "row": "RQB-03"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1storage~1kv~1namespaces~1{namespace_id}~1bulk~1get/post/responses/200/content/application~1json/schema/allOf/1/properties/result",
-      "row": "SCO-09"
-    },
-    {
       "code": "TAG-02/renamed",
       "pointer": "/paths/~1accounts~1{account_id}~1storage~1kv~1namespaces~1{namespace_id}~1keys/get/x-fern-sdk-group-name",
       "row": "TAG-02"
@@ -25119,6 +24984,11 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1accounts~1{account_id}~1stream/get/parameters/14/schema/format",
       "row": "S30-26"
+    },
+    {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1accounts~1{account_id}~1stream/post/parameters/0",
+      "row": "PRM-01"
     },
     {
       "code": "PRM-32/header-percent-encoding",
@@ -25342,7 +25212,7 @@
     },
     {
       "code": "TAG-02/renamed",
-      "pointer": "/paths/~1accounts~1{account_id}~1teamnet~1routes/get/x-fern-sdk-group-name",
+      "pointer": "/paths/~1accounts~1{account_id}~1teamnet~1routes~1ip~1{ip}/get/x-fern-sdk-group-name",
       "row": "TAG-02"
     },
     {
@@ -25956,11 +25826,6 @@
       "row": "S30-09"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1workers~1observability~1shared~1query/post/requestBody/content/application~1json/schema/properties/parameters/properties/filters/items/allOf/1",
-      "row": "SCO-09"
-    },
-    {
       "code": "TAG-02/renamed",
       "pointer": "/paths/~1accounts~1{account_id}~1workers~1observability~1shared~1query/post/x-fern-sdk-group-name",
       "row": "TAG-02"
@@ -25976,19 +25841,9 @@
       "row": "RQB-03"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1workers~1observability~1telemetry~1keys/post/requestBody/content/application~1json/schema/properties/filters/items/allOf/1",
-      "row": "SCO-09"
-    },
-    {
       "code": "TAG-02/renamed",
       "pointer": "/paths/~1accounts~1{account_id}~1workers~1observability~1telemetry~1keys/post/x-fern-sdk-group-name",
       "row": "TAG-02"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1workers~1observability~1telemetry~1live-tail/post/requestBody/content/application~1json/schema/properties/filters/items/allOf/1",
-      "row": "SCO-09"
     },
     {
       "code": "S30-26/not-asserted",
@@ -26001,19 +25856,9 @@
       "row": "S30-09"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1workers~1observability~1telemetry~1query/post/requestBody/content/application~1json/schema/properties/parameters/properties/filters/items/allOf/1",
-      "row": "SCO-09"
-    },
-    {
       "code": "RQB-03/folded",
       "pointer": "/paths/~1accounts~1{account_id}~1workers~1observability~1telemetry~1values/post/requestBody/content/application~1json",
       "row": "RQB-03"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1accounts~1{account_id}~1workers~1observability~1telemetry~1values/post/requestBody/content/application~1json/schema/properties/filters/items/allOf/1",
-      "row": "SCO-09"
     },
     {
       "code": "PRM-02/folded",
@@ -27051,6 +26896,11 @@
       "row": "OPR-06"
     },
     {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1analytics~1sql/get/x-fern-sdk-group-name",
+      "row": "TAG-02"
+    },
+    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1analytics~1sql~1introspection/get/parameters/0/schema/pattern",
       "row": "S30-09"
@@ -27326,6 +27176,11 @@
       "row": "TAG-02"
     },
     {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1radar~1agent_readiness~1summary~1{dimension}/get/parameters/0",
+      "row": "PRM-01"
+    },
+    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1agent_readiness~1summary~1{dimension}/get/parameters/1/schema/format",
       "row": "S30-26"
@@ -27471,11 +27326,6 @@
       "row": "S30-09"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ai~1bots~1timeseries/get/responses/200/content/application~1json/schema/properties/result",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ai~1bots~1timeseries/get/responses/200/content/application~1json/schema/properties/result/additionalProperties/properties/timestamps/items/format",
       "row": "S30-26"
@@ -27514,6 +27364,11 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ai~1bots~1timeseries/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
+    },
+    {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1radar~1ai~1bots~1timeseries/get/x-fern-sdk-group-name",
+      "row": "TAG-02"
     },
     {
       "code": "S30-09/not-asserted",
@@ -27559,11 +27414,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ai~1bots~1timeseries_groups~1user_agent/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ai~1bots~1timeseries_groups~1user_agent/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -27624,11 +27474,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ai~1bots~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ai~1bots~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -27841,11 +27686,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ai~1inference~1timeseries_groups~1model/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1ai~1inference~1timeseries_groups~1model/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -27906,11 +27746,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ai~1inference~1timeseries_groups~1task/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1ai~1inference~1timeseries_groups~1task/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -27964,11 +27799,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ai~1inference~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ai~1inference~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -28044,11 +27874,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ai~1markdown_for_agents~1timeseries/get/parameters/4/schema/items/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ai~1markdown_for_agents~1timeseries/get/responses/200/content/application~1json/schema/properties/result",
-      "row": "S30-24"
     },
     {
       "code": "S30-26/not-asserted",
@@ -28581,11 +28406,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1as112~1timeseries/get/responses/200/content/application~1json/schema/properties/result",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1as112~1timeseries/get/responses/200/content/application~1json/schema/properties/result/additionalProperties/properties/timestamps/items/format",
       "row": "S30-26"
@@ -28906,11 +28726,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1as112~1timeseries_groups~1query_type/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1as112~1timeseries_groups~1query_type/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -28966,11 +28781,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1as112~1timeseries_groups~1response_codes/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1as112~1timeseries_groups~1response_codes/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -29024,11 +28834,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1as112~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1as112~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -29721,11 +29526,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer3~1timeseries/get/responses/200/content/application~1json/schema/properties/result",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer3~1timeseries/get/responses/200/content/application~1json/schema/properties/result/additionalProperties/properties/timestamps/items/format",
       "row": "S30-26"
@@ -29971,11 +29771,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer3~1timeseries_groups~1industry/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer3~1timeseries_groups~1industry/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -30161,11 +29956,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer3~1timeseries_groups~1vector/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer3~1timeseries_groups~1vector/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -30221,11 +30011,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer3~1timeseries_groups~1vertical/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer3~1timeseries_groups~1vertical/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -30279,11 +30064,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer3~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer3~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -31021,11 +30801,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1http_method/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1http_method/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -31151,11 +30926,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1industry/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1industry/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -31271,11 +31041,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1managed_rules/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1managed_rules/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -31329,11 +31094,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1mitigation_product/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1mitigation_product/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -31391,11 +31151,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1vertical/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1vertical/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -31449,11 +31204,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1attacks~1layer7~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -31559,6 +31309,11 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1attacks~1layer7~1top~1attacks/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
+    },
+    {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1radar~1attacks~1layer7~1top~1attacks/get/x-fern-sdk-group-name",
+      "row": "TAG-02"
     },
     {
       "code": "S30-09/not-asserted",
@@ -31901,11 +31656,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1bgp~1routes~1upstreams~1{asn}~1timeseries/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1bgp~1routes~1upstreams~1{asn}~1timeseries/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -32136,6 +31886,11 @@
       "row": "S30-09"
     },
     {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1radar~1bgp~1top~1prefixes/get/x-fern-sdk-group-name",
+      "row": "TAG-02"
+    },
+    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1bots~1crawlers~1summary~1{dimension}/get/parameters/2/schema/items/pattern",
       "row": "S30-09"
@@ -32241,11 +31996,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1bots~1crawlers~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1bots~1crawlers~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -32319,11 +32069,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1bots~1timeseries/get/parameters/4/schema/items/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1bots~1timeseries/get/responses/200/content/application~1json/schema/properties/result",
-      "row": "S30-24"
     },
     {
       "code": "S30-26/not-asserted",
@@ -32409,11 +32154,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1bots~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1bots~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -32591,11 +32331,6 @@
       "row": "S30-09"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ct~1timeseries/get/responses/200/content/application~1json/schema/properties/result",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ct~1timeseries/get/responses/200/content/application~1json/schema/properties/result/additionalProperties/properties/timestamps/items/format",
       "row": "S30-26"
@@ -32684,11 +32419,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ct~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ct~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/anyOf/0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -33406,6 +33136,11 @@
       "row": "S30-26"
     },
     {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1radar~1dns~1summary~1{dimension}/get/x-fern-sdk-group-name",
+      "row": "TAG-02"
+    },
+    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1dns~1timeseries/get/parameters/2/schema/items/pattern",
       "row": "S30-09"
@@ -33424,11 +33159,6 @@
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1dns~1timeseries/get/parameters/19/schema/items/pattern",
       "row": "S30-09"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1dns~1timeseries/get/responses/200/content/application~1json/schema/properties/result",
-      "row": "S30-24"
     },
     {
       "code": "S30-26/not-asserted",
@@ -33966,11 +33696,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1dns~1timeseries_groups~1query_type/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1dns~1timeseries_groups~1query_type/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -34029,11 +33754,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1dns~1timeseries_groups~1response_code/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1dns~1timeseries_groups~1response_code/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -34179,11 +33899,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1dns~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1dns~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -35114,11 +34829,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1email~1routing~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1email~1routing~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -36301,11 +36011,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1email~1security~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1email~1security~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -37201,11 +36906,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1http~1timeseries/get/responses/200/content/application~1json/schema/properties/result",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1http~1timeseries/get/responses/200/content/application~1json/schema/properties/result/additionalProperties/properties/timestamps/items/format",
       "row": "S30-26"
@@ -37356,11 +37056,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1http~1timeseries_groups~1browser/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1http~1timeseries_groups~1browser/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -37414,11 +37109,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1http~1timeseries_groups~1browser_family/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1http~1timeseries_groups~1browser_family/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -37726,11 +37416,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1http~1timeseries_groups~1os/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1http~1timeseries_groups~1os/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -37919,11 +37604,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1http~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1http~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -39401,11 +39081,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1leaked_credential_checks~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1leaked_credential_checks~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -39616,11 +39291,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1netflows~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1netflows~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -39801,11 +39471,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1origins~1timeseries/get/responses/200/content/application~1json/schema/properties/result",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1origins~1timeseries/get/responses/200/content/application~1json/schema/properties/result/additionalProperties/properties/timestamps/items/format",
       "row": "S30-26"
@@ -39891,11 +39556,6 @@
       "row": "S30-26"
     },
     {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1origins~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
-    },
-    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1origins~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0/additionalProperties/items/pattern",
       "row": "S30-09"
@@ -39909,6 +39569,11 @@
       "code": "OPR-06/folded",
       "pointer": "/paths/~1radar~1origins~1{slug}/get",
       "row": "OPR-06"
+    },
+    {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1radar~1post_quantum~1origin~1summary~1{dimension}/get/parameters/0",
+      "row": "PRM-01"
     },
     {
       "code": "S30-09/not-asserted",
@@ -39966,6 +39631,11 @@
       "row": "TAG-02"
     },
     {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1radar~1post_quantum~1origin~1timeseries_groups~1{dimension}/get/parameters/0",
+      "row": "PRM-01"
+    },
+    {
       "code": "S30-09/not-asserted",
       "pointer": "/paths/~1radar~1post_quantum~1origin~1timeseries_groups~1{dimension}/get/parameters/2/schema/items/pattern",
       "row": "S30-09"
@@ -40009,11 +39679,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1post_quantum~1origin~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1post_quantum~1origin~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -40129,11 +39794,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1quality~1iqi~1timeseries_groups/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1quality~1iqi~1timeseries_groups/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -40431,6 +40091,11 @@
       "row": "S30-26"
     },
     {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1radar~1ranking~1domain~1{domain}/get/x-fern-sdk-group-name",
+      "row": "TAG-02"
+    },
+    {
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ranking~1internet_services~1categories/get/parameters/2/schema/items/format",
       "row": "S30-26"
@@ -40479,11 +40144,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ranking~1internet_services~1timeseries_groups/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ranking~1internet_services~1timeseries_groups/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -40584,11 +40244,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1ranking~1timeseries_groups/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1ranking~1timeseries_groups/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -40934,11 +40589,6 @@
       "code": "S30-26/not-asserted",
       "pointer": "/paths/~1radar~1tlds~1performance~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/meta/properties/lastUpdated/format",
       "row": "S30-26"
-    },
-    {
-      "code": "S30-24/not-asserted",
-      "pointer": "/paths/~1radar~1tlds~1performance~1timeseries_groups~1{dimension}/get/responses/200/content/application~1json/schema/properties/result/properties/serie_0",
-      "row": "S30-24"
     },
     {
       "code": "S30-09/not-asserted",
@@ -41496,11 +41146,6 @@
       "row": "RQB-03"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1zones~1{zone_id}~1access~1apps/post/responses/201/content/application~1json/schema/allOf/1/properties/result",
-      "row": "SCO-09"
-    },
-    {
       "code": "OPR-06/folded",
       "pointer": "/paths/~1zones~1{zone_id}~1access~1apps~1{app_id}/delete",
       "row": "OPR-06"
@@ -41509,11 +41154,6 @@
       "code": "OPR-06/folded",
       "pointer": "/paths/~1zones~1{zone_id}~1access~1apps~1{app_id}/get",
       "row": "OPR-06"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1zones~1{zone_id}~1access~1apps~1{app_id}/put/responses/200/content/application~1json/schema/allOf/1/properties/result",
-      "row": "SCO-09"
     },
     {
       "code": "OPR-06/folded",
@@ -41809,6 +41449,11 @@
       "code": "OPR-06/folded",
       "pointer": "/paths/~1zones~1{zone_id}~1api_gateway~1settings~1schema_validation/get",
       "row": "OPR-06"
+    },
+    {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1zones~1{zone_id}~1api_gateway~1settings~1schema_validation/get/x-fern-sdk-group-name",
+      "row": "TAG-02"
     },
     {
       "code": "TAG-02/renamed",
@@ -42641,6 +42286,11 @@
       "row": "OPR-06"
     },
     {
+      "code": "TAG-02/renamed",
+      "pointer": "/paths/~1zones~1{zone_id}~1logs~1explorer~1query~1sql/get/x-fern-sdk-group-name",
+      "row": "TAG-02"
+    },
+    {
       "code": "OPR-06/folded",
       "pointer": "/paths/~1zones~1{zone_id}~1logs~1rayids~1{ray_id}/get",
       "row": "OPR-06"
@@ -42901,6 +42551,16 @@
       "row": "OPR-06"
     },
     {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1zones~1{zone_id}~1precursor/parameters/0",
+      "row": "PRM-01"
+    },
+    {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1zones~1{zone_id}~1precursor/parameters/0",
+      "row": "PRM-01"
+    },
+    {
       "code": "PRM-32/header-percent-encoding",
       "pointer": "/paths/~1zones~1{zone_id}~1precursor/parameters/0",
       "row": "PRM-32"
@@ -43096,6 +42756,11 @@
       "row": "TAG-02"
     },
     {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1zones~1{zone_id}~1security-center~1insights~1partner-count/get/parameters/1",
+      "row": "PRM-01"
+    },
+    {
       "code": "TAG-02/renamed",
       "pointer": "/paths/~1zones~1{zone_id}~1security-center~1insights~1scans/get/x-fern-sdk-group-name",
       "row": "TAG-02"
@@ -43104,6 +42769,11 @@
       "code": "OPR-06/folded",
       "pointer": "/paths/~1zones~1{zone_id}~1security-center~1insights~1{issue_id}~1audit-log/get",
       "row": "OPR-06"
+    },
+    {
+      "code": "PRM-01/constant",
+      "pointer": "/paths/~1zones~1{zone_id}~1security-center~1partners~1{partner}~1shadow-hosts/get/parameters/1",
+      "row": "PRM-01"
     },
     {
       "code": "HDR-15/header-percent-encoding",
@@ -43426,11 +43096,6 @@
       "row": "OPR-06"
     },
     {
-      "code": "RQB-03/folded",
-      "pointer": "/paths/~1zones~1{zone_id}~1ssl~1certificate_packs~1order/post/requestBody/content/application~1json",
-      "row": "RQB-03"
-    },
-    {
       "code": "OPR-06/folded",
       "pointer": "/paths/~1zones~1{zone_id}~1ssl~1certificate_packs~1quota/get",
       "row": "OPR-06"
@@ -43672,12 +43337,6 @@
     }
   ],
   "refusals": [
-    {
-      "code": "DOC-23/alias-cycle",
-      "pointer": "/components/schemas/cloudforce-one-events_FieldDefinition/properties/element/allOf/0",
-      "row": "DOC-23",
-      "scope": "element"
-    },
     {
       "code": "DSC-09/property-not-required",
       "pointer": "/components/schemas/mq_consumer-response/discriminator/propertyName",

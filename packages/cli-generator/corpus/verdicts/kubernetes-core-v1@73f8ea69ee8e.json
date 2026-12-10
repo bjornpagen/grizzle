@@ -2,24 +2,24 @@
   "commandSources": {
     "config": 0,
     "fern": 0,
-    "fold": 248,
+    "fold": 247,
     "forge": 0
   },
   "corpusVersion": 1,
   "counts": {
     "informational": 495,
     "nonStandard": 0,
-    "notices": 407,
+    "notices": 406,
     "operations": {
-      "generated": 248,
-      "refused": 0,
+      "generated": 247,
+      "refused": 1,
       "total": 248
     },
     "refusals": {
       "document": 0,
       "element": 0,
       "field": 0,
-      "operation": 0
+      "operation": 1
     }
   },
   "coverage": {
@@ -204,7 +204,7 @@
   },
   "generator": {
     "config": "corpus/config/kubernetes-core-v1.json",
-    "configSha256": "c581308b9386543d6d92f039abcd25e8c940e2e3eca4a0e2cf5141c21768e717",
+    "configSha256": "ccbf1763a51087567e830d39bed47e6390989d51f29809b5a32476608b209d50",
     "version": "0.0.0"
   },
   "nonStandard": [],
@@ -1251,11 +1251,6 @@
     },
     {
       "code": "PRM-02/folded",
-      "pointer": "/paths/~1api~1v1~1namespaces~1{namespace}~1pods~1{name}~1log/parameters/5",
-      "row": "PRM-02"
-    },
-    {
-      "code": "PRM-02/folded",
       "pointer": "/paths/~1api~1v1~1namespaces~1{namespace}~1pods~1{name}~1portforward/parameters/1",
       "row": "PRM-02"
     },
@@ -2245,7 +2240,14 @@
       "row": "PRM-02"
     }
   ],
-  "refusals": [],
+  "refusals": [
+    {
+      "code": "PRM-02/flag-collision",
+      "pointer": "/paths/~1api~1v1~1namespaces~1{namespace}~1pods~1{name}~1log/parameters/1",
+      "row": "PRM-02",
+      "scope": "operation"
+    }
+  ],
   "spec": {
     "id": "kubernetes-core-v1",
     "openapi": "3.0.0",
@@ -2254,5 +2256,5 @@
   "twinEquality": {
     "checked": false
   },
-  "verdict": "accepted"
+  "verdict": "partly-refused"
 }

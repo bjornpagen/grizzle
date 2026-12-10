@@ -9,7 +9,7 @@
   "counts": {
     "informational": 4933,
     "nonStandard": 0,
-    "notices": 12599,
+    "notices": 12578,
     "operations": {
       "generated": 1255,
       "refused": 4,
@@ -17,7 +17,7 @@
     },
     "refusals": {
       "document": 0,
-      "element": 7,
+      "element": 6,
       "field": 0,
       "operation": 4
     }
@@ -29,7 +29,7 @@
   },
   "generator": {
     "config": "corpus/config/github-3.1.json",
-    "configSha256": "6ae0237a2644f6ff5ad997d19046da417afa4c12971d9cd79977b73325352d17",
+    "configSha256": "1c489c6cfa34f83382c98d3f389a31474bd9af84f1f152cf48fba2f13c223af7",
     "version": "0.0.0"
   },
   "nonStandard": [],
@@ -143,11 +143,6 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/actions-hosted-runner/properties/last_active_on/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/actions-policy/properties/conditions/anyOf",
-      "row": "SCO-09"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -635,11 +630,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/code-quality-setup-update/anyOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-45/read-only-required",
       "pointer": "/components/schemas/code-scanning-alert/required",
       "row": "SCH-45"
@@ -1030,11 +1020,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/commit/properties/author/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/commit/properties/comments_url/format",
       "row": "SCH-54"
@@ -1048,11 +1033,6 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/commit/properties/commit/properties/url/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/commit/properties/committer/oneOf",
-      "row": "SCO-09"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -1515,11 +1495,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/copilot-seat-details/properties/assigning_team/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/copilot-seat-details/properties/created_at/format",
       "row": "SCH-54"
@@ -1663,16 +1638,6 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/custom-property/properties/url/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/custom-property-set-payload/properties/default_value",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/custom-property-value/properties/value",
-      "row": "SCO-09"
     },
     {
       "code": "SCH-45/read-only-required",
@@ -2720,11 +2685,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/installation/properties/account/anyOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/installation/properties/created_at/format",
       "row": "SCH-54"
@@ -2763,11 +2723,6 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/integration/properties/html_url/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCH-13/not-asserted",
-      "pointer": "/components/schemas/integration/properties/permissions",
-      "row": "SCH-13"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -3043,11 +2998,6 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/issue-field-value/properties/single_select_option/properties/id/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/issue-field-value/properties/value/anyOf",
-      "row": "SCO-09"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -5080,11 +5030,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/repository-ruleset/properties/conditions/anyOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/repository-ruleset/properties/created_at/format",
       "row": "SCH-54"
@@ -5440,11 +5385,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/rule-suite/properties/rule_evaluations/items/properties/metadata/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/rule-suites/items/properties/pushed_at/format",
       "row": "SCH-54"
@@ -5528,11 +5468,6 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/secret-scanning-custom-pattern/properties/updated_at/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/secret-scanning-custom-pattern-to-update/anyOf",
-      "row": "SCO-09"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -13665,21 +13600,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/webhook-issues-field-added/properties/changes/properties/issue_field_value/properties/from/properties/value/anyOf",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/webhook-issues-field-added/properties/issue_field_value/properties/value/anyOf",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/webhook-issues-field-removed/properties/issue_field_value/properties/value/anyOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/webhook-issues-labeled/properties/issue/properties/assignee/properties/avatar_url/format",
       "row": "SCH-54"
@@ -18878,16 +18798,6 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/webhook-project-card-moved/properties/project_card/allOf/0/properties/url/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/webhook-projects-v2-item-edited/properties/changes/oneOf/0/properties/field_value/properties/from/oneOf",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/webhook-projects-v2-item-edited/properties/changes/oneOf/0/properties/field_value/properties/to/oneOf",
-      "row": "SCO-09"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -62615,11 +62525,6 @@
       "row": "SCH-37"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1orgs~1{org}~1campaigns/post/requestBody/content/application~1json/schema/oneOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/paths/~1orgs~1{org}~1campaigns/post/requestBody/content/application~1json/schema/properties/contact_link/format",
       "row": "SCH-54"
@@ -62780,11 +62685,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1repos~1{owner}~1{repo}~1code-scanning~1alerts~1{alert_number}/patch/requestBody/content/application~1json/schema/anyOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/paths/~1repos~1{owner}~1{repo}~1code-scanning~1sarifs/post/requestBody/content/application~1json/schema/properties/checkout_uri/format",
       "row": "SCH-54"
@@ -62895,6 +62795,11 @@
       "row": "SCH-54"
     },
     {
+      "code": "OPR-06/renamed",
+      "pointer": "/paths/~1repos~1{owner}~1{repo}~1issues~1{issue_number}~1events/get",
+      "row": "OPR-06"
+    },
+    {
       "code": "SCH-54/not-asserted",
       "pointer": "/paths/~1repos~1{owner}~1{repo}~1milestones/post/requestBody/content/application~1json/schema/properties/due_on/format",
       "row": "SCH-54"
@@ -62908,16 +62813,6 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/paths/~1repos~1{owner}~1{repo}~1notifications/put/requestBody/content/application~1json/schema/properties/last_read_at/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1repos~1{owner}~1{repo}~1pages/post/requestBody/content/application~1json/schema/anyOf",
-      "row": "SCO-09"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1repos~1{owner}~1{repo}~1pages/put/requestBody/content/application~1json/schema/anyOf",
-      "row": "SCO-09"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -62940,9 +62835,9 @@
       "row": "OPR-06"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/paths/~1repos~1{owner}~1{repo}~1secret-scanning~1alerts~1{alert_number}/patch/requestBody/content/application~1json/schema/anyOf",
-      "row": "SCO-09"
+      "code": "SCH-54/not-asserted",
+      "pointer": "/paths/~1repos~1{owner}~1{repo}~1releases~1{release_id}~1assets/post/requestBody/content/application~1octet-stream/schema/format",
+      "row": "SCH-54"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -63053,12 +62948,6 @@
       "code": "DSC-09/property-not-required",
       "pointer": "/paths/~1repos~1{owner}~1{repo}~1check-runs/post/requestBody/content/application~1json/schema/discriminator/propertyName",
       "row": "DSC-09",
-      "scope": "element"
-    },
-    {
-      "code": "OPR-10/body-refused",
-      "pointer": "/paths/~1repos~1{owner}~1{repo}~1contents~1{path}/get/requestBody",
-      "row": "OPR-10",
       "scope": "element"
     },
     {

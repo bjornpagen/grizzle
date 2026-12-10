@@ -717,13 +717,6 @@
 			"post_publicNewSuppressionZoneSending": {
 				"command": "post-public-new-suppression-zone-sending"
 			},
-			"put_FlowsUpdate": {
-				"fields": {
-					"/version": {
-						"flag": "body-version"
-					}
-				}
-			},
 			"put_LetterTemplateUpdate": {
 				"fields": {
 					"/body": {

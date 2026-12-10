@@ -9,7 +9,7 @@
   "counts": {
     "informational": 58,
     "nonStandard": 0,
-    "notices": 251,
+    "notices": 250,
     "operations": {
       "generated": 142,
       "refused": 0,
@@ -29,7 +29,7 @@
   },
   "generator": {
     "config": "corpus/config/resend.json",
-    "configSha256": "e337f170369f516b7d9494f3b6ff0705ca061f5be0ee857fdc1d57f3672b3edc",
+    "configSha256": "6ca7f0a2297577483be15e0d29deb7bfad56afbd2e6b972927d84d6b622a83c8",
     "version": "0.0.0"
   },
   "nonStandard": [],
@@ -37,6 +37,11 @@
     {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/AddInboxThreadLabelsOptions/properties/labels/items/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/Attachment/properties/content/format",
       "row": "SCH-54"
     },
     {
@@ -72,6 +77,11 @@
     {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/ContactUpdatedEvent/properties/created_at/format",
+      "row": "SCH-54"
+    },
+    {
+      "code": "SCH-54/not-asserted",
+      "pointer": "/components/schemas/CreateContactImportOptions/properties/file/format",
       "row": "SCH-54"
     },
     {
@@ -173,11 +183,6 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/EmailFailedEvent/properties/created_at/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCH-13/not-asserted",
-      "pointer": "/components/schemas/EmailMetricsDataRow",
-      "row": "SCH-13"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -715,11 +720,6 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/ReplyInboxThreadEmailOptions/anyOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/ReplyInboxThreadEmailResponseSuccess/properties/id/format",
       "row": "SCH-54"
@@ -810,19 +810,9 @@
       "row": "SCH-54"
     },
     {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/UpdateInboxAgentOptions/anyOf",
-      "row": "SCO-09"
-    },
-    {
       "code": "SCH-54/not-asserted",
       "pointer": "/components/schemas/UpdateInboxAgentResponseSuccess/properties/id/format",
       "row": "SCH-54"
-    },
-    {
-      "code": "SCO-09/union-not-asserted",
-      "pointer": "/components/schemas/UpdateInboxDraftOptions/anyOf",
-      "row": "SCO-09"
     },
     {
       "code": "SCH-54/not-asserted",
@@ -1263,6 +1253,11 @@
       "code": "SCH-54/not-asserted",
       "pointer": "/paths/~1webhooks~1{webhook_id}/patch/parameters/0/schema/format",
       "row": "SCH-54"
+    },
+    {
+      "code": "OPR-06/renamed",
+      "pointer": "/paths/~1webhooks~1{webhook_id}~1events/get",
+      "row": "OPR-06"
     },
     {
       "code": "SCH-54/not-asserted",

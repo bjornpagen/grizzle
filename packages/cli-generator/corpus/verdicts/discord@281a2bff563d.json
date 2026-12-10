@@ -29,7 +29,7 @@
   },
   "generator": {
     "config": "corpus/config/discord.json",
-    "configSha256": "22a52cfe67c55d2b55a19375ed355873839f402aeb317dadd3dc974f756f0917",
+    "configSha256": "b435e73475d6b7f24058760a466ce006e668240322551c18db96b5fb879c27bb",
     "version": "0.0.0"
   },
   "nonStandard": [],
