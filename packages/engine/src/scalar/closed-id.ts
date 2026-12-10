@@ -5,19 +5,11 @@ import type { ClosedSubsetFault } from "#compiler/core/causes.ts"
 import { heldCodeColumn } from "#compiler/core/decoder.ts"
 import { type CompileError, malformedBy, ruleRefused } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
-import { type HeldName, parseDerivedName } from "#compiler/core/identity.ts"
+import type { HeldName } from "#compiler/core/identity.ts"
 import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { isList } from "#compiler/core/record.ts"
-import { isValidText } from "#compiler/core/text.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
-import {
-	codeHandles,
-	handlesInOrder,
-	isZoneName,
-	Roster,
-	type RosterHandles,
-	rosterOrders
-} from "#compiler/ir/scalar.ts"
+import { codeHandles, type Roster, type RosterHandles } from "#compiler/ir/scalar.ts"
 import { carrierSql, defineField, type ScalarEnv } from "#compiler/scalar/registry.ts"
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -29,74 +21,6 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
  */
 export interface ClosedRoster extends RosterHandles {
 	readonly closed: HeldName
-}
-
-/**
- * The roster the caller's value holds, read once, each refusal at `label`, the constructor that reads it: everything
- * after it reads the admitted copy only.
- */
-const readRoster = (closed: unknown, label: string): Result.Result<ClosedRoster, CompileError> => {
-	if (!isRecord(closed) || closed["kind"] !== "closed") {
-		return Result.err(
-			malformedBy(captureLoc(label, []), { kind: "declaration", fault: { kind: "closedRelation" } })
-		)
-	}
-	const { name, handles, order } = closed
-	const stated = rosterOrders.find((o) => o === order)
-	if (stated === undefined) {
-		return Result.err(
-			malformedBy(captureLoc(label, []), {
-				kind: "declaration",
-				fault: { kind: "rosterOrder", orders: rosterOrders }
-			})
-		)
-	}
-	const closedName =
-		typeof name === "string" && isValidText(name) ? parseDerivedName(name) : undefined
-	if (closedName === undefined || !closedName.ok) {
-		return Result.err(
-			malformedBy(captureLoc(label, []), { kind: "declaration", fault: { kind: "closedName" } })
-		)
-	}
-	if (!isList(handles)) {
-		return Result.err(
-			malformedBy(captureLoc(label, []), { kind: "declaration", fault: { kind: "rosterList" } })
-		)
-	}
-	const seen = new Set<string>()
-	const roster: ReadonlyArray<unknown> = handles
-	for (const handle of roster) {
-		if (typeof handle !== "string" || handle.length === 0 || !isValidText(handle)) {
-			return Result.err(
-				malformedBy(captureLoc(label, []), {
-					kind: "declaration",
-					fault: { kind: "rosterHandles" }
-				})
-			)
-		}
-		if (seen.has(handle)) {
-			return Result.err(
-				malformedBy(captureLoc(label, []), {
-					kind: "declaration",
-					fault: { kind: "rosterRepeats" }
-				})
-			)
-		}
-		if (stated === "zones" && !isZoneName(handle)) {
-			return Result.err(
-				malformedBy(captureLoc(label, []), { kind: "declaration", fault: { kind: "zoneHandles" } })
-			)
-		}
-		seen.add(handle)
-	}
-	const admitted: ReadonlyArray<string> = [...seen]
-	return Result.ok(
-		Object.freeze({
-			closed: closedName.value,
-			order: stated,
-			handles: Object.freeze(handlesInOrder(stated, admitted))
-		})
-	)
 }
 
 /**
@@ -199,33 +123,6 @@ const subsetOf = (
 }
 
 /**
- * The roster a JavaScript look-alike of a closed relation holds, admitted for the constructor `label` names, closedId,
- * bit or a variant: a JavaScript caller can pass anything. Reading its value can run its code (a proxy's traps, a
- * getter), so it is read once through hostRead, and a value whose reading throws is refused like any other value that
- * is no closed relation, each refusal at `label`. Its environment types the roster it read.
- */
-export const lookAlikeRoster = (closed: unknown, label: string): RosterParts => {
-	const roster = orThrow(
-		hostRead(
-			() =>
-				malformedBy(captureLoc(label, []), {
-					kind: "declaration",
-					fault: { kind: "unreadableClosed" }
-				}),
-			() => readRoster(closed, label)
-		)
-	)
-	return {
-		roster,
-		env: {
-			kind: "builder",
-			roster: (name) =>
-				name === roster.closed ? Roster.of(name, roster.order, roster.handles) : undefined
-		}
-	}
-}
-
-/**
  * The roster closed.ordered(name, handles) or closed.unordered(name, handles) built: the name, order and handles its
  * admission read, and the roster it typed once, under the declared name its build admitted (schema/relation.ts
  * admitRoster), which its environment resolves.
@@ -236,7 +133,7 @@ export const builtRoster = (roster: RosterHandles, typed: Roster): RosterParts =
 })
 
 /**
- * The parts of a closed id over the roster its admission read, `admitted` (lookAlikeRoster, builtRoster), holding the
+ * The parts of a closed id over the roster its admission read, `admitted` (builtRoster), holding the
  * subset `rest` states, the arguments after the roster: none, or the subset the caller states (readSubset).
  */
 export const closedIdParts = (

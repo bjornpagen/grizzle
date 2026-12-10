@@ -32,7 +32,6 @@ import { bigint } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
 import { Array as Arr, Option, Record } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { trusted } from "#compiler/core/trusted.ts"
 import { vectorMaxDimensions, integerRanges } from "#compiler/ir/carriers.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import { type RosterOrder, rosterOrders, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -366,12 +365,13 @@ export const closedIdCaseGen = (source: Source) => {
 }
 
 /**
- * The forgeries of a closed relation closedId refuses: each breaks one rule of what a closed relation is (kind
- * "closed", a nonempty storable name, a roster order, a roster of distinct nonempty storable string handles, none
- * among them),
- * or is no closed relation at all.
+ * The forgeries of a closed relation closedId refuses: a copy of one closed.ordered or closed.unordered built, as it is
+ * or breaking one rule of what a closed relation is (kind "closed", a nonempty storable name, a roster order, a roster
+ * of distinct nonempty storable string handles), or no closed relation at all. Only a build is a roster: a copy holds
+ * its every member and is none.
  */
 type ClosedRule =
+	| "a copy"
 	| "not closed"
 	| "no roster order"
 	| "empty name"
@@ -385,6 +385,12 @@ type ClosedRule =
 export const forgeries: Arr.NonEmptyReadonlyArray<
 	Corruption<ReturnType<typeof liveClosed>, "MalformedDescription", ClosedRule>
 > = [
+	{
+		rule: "a copy",
+		from: "wild",
+		weight: 1,
+		sites: (live) => at({ ...live }, "the closed relation")
+	},
 	{
 		rule: "not closed",
 		from: "wild",
@@ -447,46 +453,3 @@ export const forgedGen = (source: Source) =>
 
 /** What a forged closed relation was: live, or the rule it broke. */
 export type ForgeryFeature = CorruptedFeature<ClosedRule>
-
-/** A constructor over a roster: closedId of every handle or of one, a variant of every handle or of one, and bit. */
-export type RosterConstructor =
-	| "closedId"
-	| "closedId of a subset"
-	| "variant"
-	| "variant of a subset"
-	| "bit"
-
-export const rosterConstructors: Arr.NonEmptyReadonlyArray<RosterConstructor> = [
-	"closedId",
-	"closedId of a subset",
-	"variant",
-	"variant of a subset",
-	"bit"
-]
-
-/** A closed relation and a constructor over it. */
-export const rosterCallGen = (source: Source) => ({
-	live: source.draw(closedGen),
-	constructor: source.draw(element(rosterConstructors))
-})
-
-/**
- * A JavaScript look-alike of the closed relation `live`: its kind, name and order, and its handles a getter's, live's at
- * the first read and, at every read after, live's reversed after a handle of no roster's, so a constructor reading the
- * roster again after its admission meets handles it never admitted. `reads` counts the getter's reads.
- */
-export const shiftingRoster = <R extends ReturnType<typeof liveClosed>>(
-	live: R
-): { readonly roster: R; readonly reads: () => number } => {
-	let reads = 0
-	const roster = {
-		kind: "closed",
-		name: live.name,
-		order: live.order,
-		get handles(): ReadonlyArray<string> {
-			reads += 1
-			return reads === 1 ? live.handles : ["Later", ...Arr.reverse(live.handles)]
-		}
-	}
-	return { roster: trusted<R>(roster), reads: () => reads }
-}

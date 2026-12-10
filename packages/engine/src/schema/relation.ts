@@ -9,14 +9,14 @@ import { nominal } from "#compiler/core/brand.ts"
 import { builder } from "#compiler/core/builder.ts"
 import { orThrow, sameContent } from "#compiler/core/canonical.ts"
 import { bitsColumn, codeColumn } from "#compiler/core/decoder.ts"
-import type { CompileError } from "#compiler/core/errors.ts"
+import { type CompileError, malformedBy } from "#compiler/core/errors.ts"
 import {
 	type Handle,
 	handleFaultText,
 	type HeldName,
 	parseHandle
 } from "#compiler/core/identity.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
+import { captureLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { builtMark, fieldMark, unstatedMark } from "#compiler/core/phantom.ts"
 import { hasProperties, isList, isPlainRecord } from "#compiler/core/record.ts"
@@ -64,7 +64,6 @@ import {
 	type ClosedRoster,
 	closedIdField,
 	closedIdParts,
-	lookAlikeRoster,
 	type RosterParts
 } from "#compiler/scalar/closed-id.ts"
 import { handleTerm } from "#compiler/scalar/compute/builders.ts"
@@ -1021,15 +1020,19 @@ export const namedClosedBuilder = <
 
 /**
  * The roster `value` is, admitted for the constructor `label` names, closedId, bit or a variant: one closed.ordered or
- * closed.unordered built, read off what its build admitted and the roster it typed (scalar/closed-id.ts builtRoster), or
- * a JavaScript look-alike's, admitted by closedId's own core, its every refusal at `label` (scalar/closed-id.ts
- * lookAlikeRoster).
+ * closed.unordered built, read off what its build admitted and the roster it typed (scalar/closed-id.ts builtRoster).
+ * Anything else, a JavaScript look-alike or a copy of a built one among them, is no roster: its build is the one door
+ * a roster's name and handles pass (admitRoster), so its refusal is at `label`, MalformedDescription.
  */
 export const closedRosterOf = (value: unknown, label: string): RosterParts => {
 	const built = ownedEntry(value, "closed")
-	return built === undefined
-		? lookAlikeRoster(value, label)
-		: builtRoster({ order: built.desc.order, handles: built.desc.handles }, built.content)
+	if (built === undefined) {
+		throw malformedBy(captureLoc(label, []), {
+			kind: "declaration",
+			fault: { kind: "closedRelation" }
+		})
+	}
+	return builtRoster({ order: built.desc.order, handles: built.desc.handles }, built.content)
 }
 
 /**

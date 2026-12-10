@@ -2876,10 +2876,7 @@ const builderFaultText = (f: BuilderFault): string => {
 /**
  * A scalar declaration malformed (Malformation `declaration`, scalar/closed-id.ts, domain.ts, registry.ts, range.ts,
  * vector.ts, pg.ts and search.ts), each with the facts its sentence names:
- * - `closedRelation`, `rosterOrder`, `closedName`, `rosterList`, `rosterHandles`, `rosterRepeats`, `zoneHandles`,
- *   `unreadableClosed`: no closed relation, one of no order of `orders`, of a name no derived name spells, of no list
- *   of handles, of handles not storable or repeated, a zone roster's handles no IANA names, or one a refusing proxy
- *   hides;
+ * - `closedRelation`: no closed relation closed.ordered or closed.unordered built;
  * - `subset`: a closed id's subset malformed (ClosedSubsetFault);
  * - `predicateCallback`, `predicateBuilt`, `provesObject`, `provesFact`, `domainName`, `domainArity`: a domain's
  *   predicate no callback or none built from Logic, its proves no object or naming no fact, its name no declared name,
@@ -2896,13 +2893,6 @@ const builderFaultText = (f: BuilderFault): string => {
  */
 export type DeclarationFault =
 	| { readonly kind: "closedRelation" }
-	| { readonly kind: "rosterOrder"; readonly orders: ReadonlyArray<string> }
-	| { readonly kind: "closedName" }
-	| { readonly kind: "rosterList" }
-	| { readonly kind: "rosterHandles" }
-	| { readonly kind: "rosterRepeats" }
-	| { readonly kind: "zoneHandles" }
-	| { readonly kind: "unreadableClosed" }
 	| { readonly kind: "subset"; readonly subset: ClosedSubsetFault }
 	| { readonly kind: "predicateCallback" }
 	| { readonly kind: "predicateBuilt" }
@@ -2962,20 +2952,6 @@ const declarationFaultText = (f: DeclarationFault): string => {
 	switch (f.kind) {
 		case "closedRelation":
 			return "a closed relation, built by closed.ordered(name, handles) or closed.unordered(name, handles)"
-		case "rosterOrder":
-			return `a closed relation of a roster order, one of ${f.orders.join(", ")}`
-		case "closedName":
-			return "a closed relation whose name is nonempty ASCII letters, digits and underscores, not starting with an underscore"
-		case "rosterList":
-			return "a closed relation with a roster of handles, a list"
-		case "rosterHandles":
-			return "roster handles that are nonempty storable strings"
-		case "rosterRepeats":
-			return "roster handles without repeats"
-		case "zoneHandles":
-			return "a zone roster's handles, each a time zone's IANA name in its Area/Location form"
-		case "unreadableClosed":
-			return "a closed relation whose properties can be read: no refusing proxy"
 		case "subset":
 			return closedSubsetFaultText(f.subset)
 		case "predicateCallback":

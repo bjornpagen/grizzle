@@ -195,13 +195,6 @@ const builderFaultKinds: { readonly [K in BuilderFault["kind"]]: K } = {
 /** Every arm of DeclarationFault (MalformedDescription declaration), complete by its type. */
 const declarationFaultKinds: { readonly [K in DeclarationFault["kind"]]: K } = {
 	closedRelation: "closedRelation",
-	rosterOrder: "rosterOrder",
-	closedName: "closedName",
-	rosterList: "rosterList",
-	rosterHandles: "rosterHandles",
-	rosterRepeats: "rosterRepeats",
-	zoneHandles: "zoneHandles",
-	unreadableClosed: "unreadableClosed",
 	subset: "subset",
 	predicateCallback: "predicateCallback",
 	predicateBuilt: "predicateBuilt",
@@ -2006,50 +1999,6 @@ export const refusalTexts: ReadonlyArray<RefusalText> = [
 		},
 		sentence:
 			"a closed relation, built by closed.ordered(name, handles) or closed.unordered(name, handles)"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: {
-				kind: "declaration",
-				fault: { kind: "rosterOrder", orders: ["ordered", "unordered"] }
-			}
-		},
-		sentence: "a closed relation of a roster order, one of ordered, unordered"
-	},
-	{
-		reason: { kind: "malformation", what: { kind: "declaration", fault: { kind: "closedName" } } },
-		sentence:
-			"a closed relation whose name is nonempty ASCII letters, digits and underscores, not starting with an underscore"
-	},
-	{
-		reason: { kind: "malformation", what: { kind: "declaration", fault: { kind: "rosterList" } } },
-		sentence: "a closed relation with a roster of handles, a list"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "declaration", fault: { kind: "rosterHandles" } }
-		},
-		sentence: "roster handles that are nonempty storable strings"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "declaration", fault: { kind: "rosterRepeats" } }
-		},
-		sentence: "roster handles without repeats"
-	},
-	{
-		reason: { kind: "malformation", what: { kind: "declaration", fault: { kind: "zoneHandles" } } },
-		sentence: "a zone roster's handles, each a time zone's IANA name in its Area/Location form"
-	},
-	{
-		reason: {
-			kind: "malformation",
-			what: { kind: "declaration", fault: { kind: "unreadableClosed" } }
-		},
-		sentence: "a closed relation whose properties can be read: no refusing proxy"
 	},
 	{
 		reason: {
