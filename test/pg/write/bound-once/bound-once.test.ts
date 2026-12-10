@@ -376,9 +376,8 @@ export const aBindingNoStratumAtOrAfterItsPartWritesIsEvaluatedOnceAfterTheWrite
 			},
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original: "\tfor (const { input } of bound) {\n\t\tfillAt(input, strata.length)\n",
-				replacement:
-					"\tfor (const { input } of bound.filter(() => false)) {\n\t\tfillAt(input, strata.length)\n",
+				original: "\tfor (const { input } of bound) {\n\t\tfill(input)\n",
+				replacement: "\tfor (const { input } of bound.filter(() => false)) {\n\t\tfill(input)\n",
 				why: "A carried binding no stratum at or after its part writes is never filled: the two read-backs read a carrier nothing filled."
 			},
 			{

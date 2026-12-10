@@ -89,7 +89,8 @@ export const aShareOfStatementsRealizedOneAfterAnotherIsHeldAtItsKeysWhereNoStat
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/share/statements.ts",
-				original: "\t\tconst shares = keyedShares(index, whole, [], fixed, [...computedWhole])\n",
+				original:
+					"\t\tconst shares = keyedShares(index, roots, whole, [], fixed, [...computedWhole])\n",
 				replacement: "\t\tconst shares = whole\n",
 				why: "Every share of a stratum realized one after another is computed whole, as before: the parts RunOut holds none of, which the put and the insertion read alike, bind the stage alone at the learned sittings, and the reads of Clock and Budget leave unit Learner's child unbound."
 			}

@@ -385,6 +385,7 @@ export const planStatementShares = (
 				const choice = unwrap(chooseShares(index, roots, held, (node) => index.cteKey(node)))
 				return keyedShares(
 					index,
+					roots,
 					choice.shares,
 					joinedShares(index, choice.reads, choice.shares),
 					restricting.fixed,
@@ -597,8 +598,9 @@ const joinedShares = (
 
 /**
  * The carried sub-queries of a planning, `whole` and the joins `joined` (joinedShares), each held at the keys every
- * read of its copies reads them at (keys.ts KeyAnalysis over the program's DAG, its roots and `computedWhole` whole:
- * magic sets, each share's copies one computation) where its reads key it at a column the statement's values leave free
+ * read of its copies by the planning's statements reads them at (keys.ts KeyAnalysis over the nodes the statements,
+ * rooted at `roots`, read, those roots and `computedWhole` whole: magic sets, each share's copies one computation),
+ * never at a read of another stratum's, where its reads key it at a column the statement's values leave free
  * (keys.ts beyondValues), every read restricts it, and no cycle closes (keyedOrder):
  * computed once at its key set's rows, a union's each arm at them, a fold's below its aggregate, a join's LATERAL per
  * key into it (keyed.ts KeyedLowering body); a join of `joined` so carried at its keys, where each read restated it
@@ -610,6 +612,7 @@ const joinedShares = (
  */
 const keyedShares = (
 	index: ShareIndex,
+	roots: ReadonlyArray<RelNode>,
 	whole: ReadonlyArray<CarriedShare>,
 	joined: ReadonlyArray<CarriedShare>,
 	fixed: FixedOf,
@@ -617,9 +620,12 @@ const keyedShares = (
 ): ReadonlyArray<CarriedShare> => {
 	const carried = new Set(whole.flatMap((share) => share.copies))
 	const shares = [...whole, ...joined]
+	/** What the planning's statements read: a read of another stratum's statement is evaluated in another state, over no
+	 * part of these statements, so no key set holds its keys. */
+	const read = new Set(roots.flatMap((root) => reach(index, root, () => false, noneOpaque)))
 	const analysis = new KeyAnalysis(
-		topoOrder(index.dag),
-		new Map([...index.dag.roots, ...computedWhole].map((r) => [r, wholeKeys] as const)),
+		topoOrder(index.dag).filter((node) => read.has(node)),
+		new Map([...roots, ...computedWhole].map((r) => [r, wholeKeys] as const)),
 		shares.map((share) => share.copies),
 		fixed,
 		new Lookups((node) => carried.has(node)),
@@ -689,9 +695,9 @@ const sequentialShares = (
 		}
 		return [...relations]
 	}
-	const computedWhole = new Set<RelNode>(roots)
+	const computedWhole = new Set<RelNode>()
 	for (;;) {
-		const shares = keyedShares(index, whole, [], fixed, [...computedWhole])
+		const shares = keyedShares(index, roots, whole, [], fixed, [...computedWhole])
 		const changing = shares.filter((share) => {
 			const relations = relationsOf(share.restriction)
 			return readers(share).some((root) => relations.some((relation) => changedAt(root, relation)))

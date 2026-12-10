@@ -30,19 +30,27 @@ type Stopped = "the stop alone" | "the stop and its proctor"
  * stamp, two readers, so `acting` is carried (write/frontend/compile.ts). */
 type Acting = "its event alone" | "its event and its stamp after it"
 
-export type Feature = `${Stopped}, ${Acting}` | "acting carried, filled before its own stratum"
+/** What the abandonment binds `acting` to: the sitting the call names, or the stop the stop's own facts just wrote at
+ * it, a relation the stop's stratum writes, read in the state the stop leaves. */
+type Bound = "the named sitting" | "the named stop"
+
+export type Feature = `${Stopped}, ${Acting}, ${Bound}`
 
 export interface Drawn {
 	readonly stopped: Stopped
 	readonly acting: Acting
+	readonly bound: Bound
 }
 
 export const drawnGen: Gen<Drawn> = element<Drawn>(
 	Arr.flatMap(["the stop alone", "the stop and its proctor"] as const, (stopped) =>
-		Arr.map(["its event alone", "its event and its stamp after it"] as const, (acting) => ({
-			stopped,
-			acting
-		}))
+		Arr.flatMap(["its event alone", "its event and its stamp after it"] as const, (acting) =>
+			Arr.map(["the named sitting", "the named stop"] as const, (bound) => ({
+				stopped,
+				acting,
+				bound
+			}))
+		)
 	)
 )
 
@@ -129,16 +137,24 @@ const namedSitting = query(Views).rule((r) => {
 	return r.match(Sitting, { child, n }).find({ child, n })
 })
 
+/** The stop the call names by its child and number, which the stop's own facts write a stratum before the abandonment. */
+const namedStop = query(Views).rule((r) => {
+	const n = r.param("n", natural)
+	const child = r.param("child", int8)
+	return r.match(Stop, { child, n }).find({ child, n })
+})
+
 /** The case's ChangeSet, metis's proctoring stop: its own facts, then, sequenced after them, the abandonment. */
 const changeOf = (drawn: Drawn) => {
+	const acting = drawn.bound === "the named sitting" ? namedSitting : namedStop
 	if (drawn.stopped === "the stop alone") {
 		return drawn.acting === "its event alone"
-			? ChangeSet.sequence(stop, ended.bind({ acting: namedSitting }))
-			: ChangeSet.sequence(stop, endedThenStamped.bind({ acting: namedSitting }))
+			? ChangeSet.sequence(stop, ended.bind({ acting }))
+			: ChangeSet.sequence(stop, endedThenStamped.bind({ acting }))
 	}
 	return drawn.acting === "its event alone"
-		? ChangeSet.sequence(stopAndProctor, ended.bind({ acting: namedSitting }))
-		: ChangeSet.sequence(stopAndProctor, endedThenStamped.bind({ acting: namedSitting }))
+		? ChangeSet.sequence(stopAndProctor, ended.bind({ acting }))
+		: ChangeSet.sequence(stopAndProctor, endedThenStamped.bind({ acting }))
 }
 
 /** What generate compiles of the case's change: its statements in their order and its faults, `statement, relation|kind`. */
