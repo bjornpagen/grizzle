@@ -164,6 +164,13 @@ export const theCanonicalDfaOfAnAlternationOfWordsHoldsExactlyItsWordsInOneState
 				original: "\t\t\tcords.split()\n",
 				replacement: "",
 				why: "The cords are never split by the blocks their transitions enter, so a cord splits the states only by the atom they step on; states of different right languages stay one class, and the property fails."
+			},
+			{
+				file: "packages/text/src/regex/dfa.ts",
+				original: "\t\t\tout.push(codePointsText(prefix))",
+				replacement:
+					"\t\t\tout.push(codePointsText(prefix))\n\t\t\tout.push(codePointsText(prefix))",
+				why: "A finite language's members list each member twice (regex/dfa.ts membersWithin; it survived on text membership's claimed facts, which no repeat breaks): an alternation's members are its words twice over; the property fails."
 			}
 		]
 	})

@@ -152,6 +152,12 @@ export const readingAPrintedAREBackRecognizesTheLanguageOfThePatternItWasPrinted
 				original: "flat.push(item)",
 				replacement: "{}",
 				why: "Operator mutant 0ff7887c3d at packages/text/src/regex/ir.ts:238 in push: `flat.push(item)` becomes `{}`; the property fails (the census, lane TESTPOLICY2)."
+			},
+			{
+				file: "packages/text/src/regex/print.ts",
+				original: "\t\t\t\t\treturn setText(dialect, atom.node.set)\n",
+				replacement: "\t\t\t\t\treturn dialect.anchors.start\n",
+				why: "A set's atom printed as the start anchor (regex/print.ts atomText; the census's operator mutant 72e8ee7434 swapped the set and anchor arms, which does not type, and survived in its typed form on describeQuery, which prints no pattern): a pattern's class prints as `^`, so its ARE read back recognizes another language; the property fails."
 			}
 		]
 	})

@@ -240,6 +240,14 @@ export const theRFC3986URIReferenceGrammarAsOnePatternIsAdmittedAndAcceptsExactl
 				replacement:
 					'this.edge(from, to, noCounts, (t, counts) => ({ kind: "end", to: t, counts }))\n\t\t\t\treturn\n\t\t\tcase "end":\n\t\t\t\tthis.edge(from, to, noCounts, (t, counts) => ({ kind: "start", to: t, counts }))\n\t\t\t\treturn',
 				why: "Census mutant 7ce1806494 (packages/text/src/regex/nfa.ts, the builder's assertion edges), restated on the counting automaton: a `^` is built as a `$` edge and a `$` as a `^` edge; the property fails (the census, lane TESTPOLICY2; restated by lane TEXTSPEC)."
+			},
+			{
+				file: "packages/text/src/regex/parse.ts",
+				original:
+					'\t\tif (this.#is("?", 0)) {\n\t\t\tthis.#pos += 1\n\t\t\treturn { min: 0, max: 1 }',
+				replacement:
+					'\t\tif (this.#is("?", 0)) {\n\t\t\tthis.#pos += 1\n\t\t\treturn { min: 0, max: 2 }',
+				why: "`?` parsed as at most twice (regex/parse.ts #quantifier; the census's operator mutant 881b240abf, `this.#pos += 1` become `{}`, left the `?` unread to be quantified again without end, so no module that reads a pattern loaded, and it stood on worlds.test.ts, which judges no pattern's language): the grammar accepts strings ECMAScript's RegExp refuses; the property fails."
 			}
 		]
 	})

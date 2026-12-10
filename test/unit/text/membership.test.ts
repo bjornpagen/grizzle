@@ -181,6 +181,12 @@ export const hostNFAMembershipEqualsECMAScriptOnGeneratedPatterns = property.exp
 				replacement:
 					"[this.#configs.plain(this.nfa.start), ...targets], {\n\t\t\tatStart: false,\n\t\t\tatEnd: true",
 				why: "The host's search reads `$` as holding past every code point, not only at the text's end; the membership properties fail."
+			},
+			{
+				file: "packages/text/src/regex/ir.ts",
+				original: '\t\tif (max !== "unbounded" && max < min) {',
+				replacement: '\t\tif (max !== "unbounded" && max <= min) {',
+				why: "A repetition of as many most as least counts is the empty language (regex/ir.ts repeat; the census's operator mutant bb62591850, `<` become `>=`, made every bounded repetition empty, so no module that reads a pattern loaded, and this form survived on the physical soundness property and on the RFC 3986 grammar, which holds no exact count): `a{2}` matches nothing the host reads, where ECMAScript's RegExp matches `aa`; the property fails."
 			}
 		]
 	}
@@ -282,15 +288,7 @@ export const everyClaimedFactHoldsOnTheSamplesTautologiesAcceptFiniteLanguagesAr
 				}),
 		oracle: { kind: "second-implementation", name: "ECMAScript's RegExp test (jsMatcher)" },
 		kept: [],
-		kills: [
-			{
-				file: "packages/text/src/regex/dfa.ts",
-				original: "\t\t\tout.push(codePointsText(prefix))",
-				replacement:
-					"\t\t\tout.push(codePointsText(prefix))\n\t\t\tout.push(codePointsText(prefix))",
-				why: "A finite language's members list each member twice; the claimed facts property fails."
-			}
-		]
+		kills: []
 	})
 
 /** Every claimed fact holds on the samples equal canonical keys never disagree. Its budget is its suite's before it was a property (test/unit/text/membership.test.ts at 4ca3036a): 2000 runs and 2000 steered cases. */

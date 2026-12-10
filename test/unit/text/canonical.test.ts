@@ -75,6 +75,12 @@ export const theCanonicalTextAndOrderWritesEachParsedPatternsIRAsJSONStringifyWr
 				replacement:
 					"\t\tconst compare = (a: LiveNode, b: LiveNode): number => compareCanonical(b, a, this.#pieces)",
 				why: "The builder compares an alternation's arms in descending order; the order property fails."
+			},
+			{
+				file: "packages/text/src/regex/ir.ts",
+				original: '\t\t\treturn listed(`{"kind":"seq","items":[`, node.items)\n',
+				replacement: '\t\t\treturn listed(`{"kind":"alt","arms":[`, node.items)\n',
+				why: "A sequence's canonical text is an alternation's of its items (regex/ir.ts writtenPieces; the census's operator mutant dd852114e7 swapped the seq and alt arms, which does not type, and survived in its typed form on the reference evaluator's set algebra, which writes no pattern's text): `ab` is written as `a|b`; the property fails."
 			}
 		]
 	})
