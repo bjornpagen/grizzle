@@ -1,0 +1,55 @@
+{
+	"slice": "t-text-nfc",
+	"status": "exhausted",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Breaks",
+			"note": "own-1: every host input door (parsers.text, literals, closed rows via storedAdmission, wire parse, claims) refuses NUL, lone surrogates and non-NFC through validateText, but the database has no NFC check, so a generated/derived text (Text.concat, Text.lower, Text.translate) or a direct writer stores non-NFC text. NUL and lone surrogates cannot reach storage (PostgreSQL text and UTF-8 hold neither)."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "validateText refuses only non-strings, NUL, lone surrogates and non-NFC; isNfc's fast path (every unit below U+0300 is NFC_QC Yes, ccc 0) is exact, else normalize('NFC') === text. A lone combining mark or noncharacter is NFC and admitted. Unicode-version coupling recorded as own-2."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "Byte bounds are octet_length(VALUE) <= N in PostgreSQL alone (membership.ts octetsTest); the host checks no byte bound. structuralBounds counts maxUtf8Width per set, an upper bound of PostgreSQL's UTF-8 bytes; grizzle-text utf8Length counts 1/2/3/4 bytes per scalar as PostgreSQL stores them."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "No database NFC check: a generated, derived or direct write stores text in no NFC, which grizzle then refuses to take back",
+			"location": "packages/engine/src/physical/ddl/column-checks.ts :: forms; packages/engine/src/text/membership.ts :: textDomainDefinition; packages/engine/src/core/text.ts :: validateText",
+			"verdict": "PROVED",
+			"severity": "data",
+			"evidence": "The NFC rule is enforced only at the host's input doors (core/text.ts validateText, reached from scalar/values/identity.ts parsers.text, scalar/literal.ts, live/wire.ts text.parse, claims). The database holds no NFC check: column-checks.ts forms lists vectorNorm, dateRange, integerNumeric, exactNumeric, boundedNumeric, closedSubset and range forms only, a text domain checks only its pattern and octets (membership.ts), and no `IS NFC NORMALIZED`/normalize appears anywhere in packages/engine/src. e50eae03 landed the host half; the database half decided 2026-11-28 never landed and is not in docs/open-work.md. A generated field is a STORED generated column PostgreSQL computes (physical/ddl/tables.ts, sql/print.ts GENERATED ALWAYS AS ... STORED), and the host's own generation (runtime/write/fill.ts generation -> identity.ts heldValue -> hostOf(isString)) checks no NFC either. Text.concat, Text.lower, Text.translate (and a stored derived head that concatenates) are admitted in generated fields (types/compute/compute.ts TextApi) and are not NFC-closed: concat('e', U+0301) = 'e\\u0301' (NFC 'é' U+00E9), lower('\\u0130\\u0301') = 'i\\u0301' (NFC 'í'), both inputs NFC and admitted (node: 'e\\u0301'.normalize('NFC') !== itself; '\\u0130\\u0301' is NFC). So PostgreSQL stores a text in no NFC; it decodes trusted on read (live/wire.ts text.decode trustedString), and handing it back as a parameter, fact or key is refused textNotNfc; two canonically equivalent texts can be two keys of one UNIQUE. Any direct SQL writer stores non-NFC text the same way. Likelihood on real QTI content is low (needs a text part that begins with a combining mark or a case-mapped letter before one), but the settled invariant 'every text grizzle stores is NFC' does not hold.",
+			"disposition": "Land",
+			"files": [
+				"packages/engine/src/physical/ddl/column-checks.ts",
+				"packages/engine/src/physical/ddl/value-check.ts",
+				"packages/engine/src/physical/ddl/tables.ts",
+				"packages/engine/src/text/membership.ts",
+				"packages/engine/src/core/identity.ts",
+				"docs/schema.md"
+			],
+			"fix": "Make NFC a storage form of every text column (and variant arm text field and stored derived head): a named CHECK `(col IS NFC NORMALIZED) IS TRUE` in column-checks.ts forms, generationProves false, so PostgreSQL holds every writer, generated columns included, and the host's door stays the early refusal; a generated text whose term is not NFC-closed then refuses its write by that CHECK, its law named. Deletes the gap between the host rule and the database rather than adding host normalization (never normalize: settled).",
+			"witness": "test/pg: relation.generated R {id int4 key, a, b: str.bytes(64)} with ab = generated(text, Text.concat(r.a, r.b)); insert {id: 1, a: 'e', b: '\\u0301'}; at main the insert is accepted and `SELECT ab IS NFC NORMALIZED FROM R` is false (red); after the fix the insert is refused by the NFC CHECK. Kill: drop the text form from forms."
+		},
+		{
+			"id": "own-2",
+			"title": "The host judges NFC by the runtime's ICU tables, PostgreSQL by its own: equal only while the two Unicode versions are",
+			"location": "packages/engine/src/core/text.ts :: isNfc",
+			"verdict": "PROVED",
+			"severity": "other",
+			"evidence": "isNfc calls String.prototype.normalize('NFC') (V8/ICU); PostgreSQL normalizes by its compiled tables (common/unicode_norm). At this pin they agree: node v26.15.0 process.versions.unicode 17.0 (ICU 78.2) and PG 19.0 PG_UNICODE_VERSION \"17.0\" (~/.local/opt/postgresql/19.0/include/server/common/unicode_version.h). Nothing checks they stay equal: a consumer's Node of another Unicode version would admit or refuse NFC for characters new in one version differently from a database CHECK (own-1's fix). No failure is reachable today, as the database checks nothing.",
+			"disposition": "Record",
+			"files": ["packages/engine/src/core/text.ts", "packages/engine/src/physical/ddl/roles.ts"],
+			"fix": "With own-1, session/installation verification compares PostgreSQL's unicode_version() with process.versions.unicode and refuses a mismatch, so host and database judge NFC by one table.",
+			"witness": "A unit test asserting the verification refuses a session whose unicode_version() differs from the host's (stubbed)."
+		}
+	]
+}

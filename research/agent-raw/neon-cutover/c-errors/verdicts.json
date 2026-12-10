@@ -1,0 +1,39 @@
+{
+	"slice": "c-errors",
+	"status": "none (v2 exhausted)",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "CommitLost (CommitUnknown, not retryable) wherever COMMIT may have run; ConnectionLost only where it provably did not (cut write, FATAL before COMMIT, no COMMIT carried); settledEnd turns a non-COMMIT answer into CommitLost. Hole: localized severity (own-1)."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "Laws only from class 23 naming installation constraints or grizzle's 40Z01/42Z01; 40P01 transient; no 40001; statement 55P03/57014 ExecutionFailure; fence 55P03 StaleSnapshot; connection loss TransportFailure/CommitUnknown."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "PostgreSQL redacts native violation DETAIL without column SELECT or under RLS; grizzle's law refusals decode to the submitted key and are witnessed from the call's own facts."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "FATAL/PANIC told from a refusal by the localized severity, so under a translated lc_messages a PANIC answering COMMIT reads as CommitRefused",
+			"location": "packages/grizzle/src/adapter/wire/failure.ts :: serverFailure",
+			"verdict": "PROVED",
+			"severity": "other",
+			"evidence": "serverFailure tests error.severity in {FATAL, PANIC}; pg-protocol 1.16.1 parser keeps only S (localized), drops V; lc_messages is the owner's (engine physical/ddl/startup.ts). Translated PANIC at COMMIT -> refused -> batch.ts failureAt CommitRefused. Only a post-commit PANIC is harmful (sync-rep termination sends no message).",
+			"disposition": "Record",
+			"files": [
+				"packages/grizzle/src/adapter/wire/failure.ts",
+				"packages/grizzle/src/adapter/wire/batch.ts"
+			],
+			"fix": "Read termination from the wire (an ErrorResponse followed by the connection's end, the drained session's ended state) or the untranslated V field; delete the fatalSeverities set.",
+			"witness": "serverFailure/failureAt with severity 'PANIK', code XX000, at a COMMIT flight's end whose session ends: expect CommitLost; red at main (CommitRefused)."
+		}
+	]
+}

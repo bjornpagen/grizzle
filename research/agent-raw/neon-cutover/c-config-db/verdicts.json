@@ -1,0 +1,23 @@
+{
+	"slice": "c-config-db",
+	"status": "none (v2 exhausted)",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "Bundle-only SecureContext under the one policy; explicit ssl object (env never read), rejectUnauthorized, identity pinned to servername, direct TLS with ALPN, post-handshake policy re-check; unixSocket/webSocket carry no pg TLS by kind, wss: required."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "Secrets are functions read once, Redacted until pg's callback; refusals quote no secret; token only in SASL after verified TLS; URL userinfo refused."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "Role/claims/advice SET LOCAL per transaction, claims tagged by transaction start and the session's seal secret; only an open transaction released to the pool carries them (c-batch#own-1), and the next fence fails first."
+		}
+	],
+	"findings": []
+}
