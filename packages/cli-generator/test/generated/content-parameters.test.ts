@@ -119,7 +119,7 @@ export const contentParameters = property.explore(runs, {
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
 			original: "\t\t\t: value\n\t})",
-			replacement: "\t\t\t: JSON.stringify(value)\n\t})",
+			replacement: `\t\t\t: yield* jsonText(\`parameter \${name}\`, value)\n\t})`,
 			why: "Text content is sent as its JSON text, quoted, so a header carries its value in quotes and a cookie's quotes are refused as no cookie-octet; the property fails."
 		}
 	]
