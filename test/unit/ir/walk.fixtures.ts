@@ -163,7 +163,7 @@ const sourceOf = (inner: Gen<InferredExpr>, imported: Imported): Gen<InferredSou
 			context: {
 				name: "Session",
 				fields: { x: integer },
-				source: { kind: "token", claim: undefined }
+				source: { kind: "token", at: { kind: "topLevel" } }
 			}
 		}),
 		constant({ kind: "row", heading: { x: integer } }),

@@ -1289,14 +1289,22 @@ export interface RowSourceDesc {
 
 /**
  * Where a context's one fact comes from, which its declaration states once: `token`, the claims the layer's verify
- * returns for the Db's token, read from the payload's top level or from the nested claim object `claim` names; or
+ * returns for the Db's token, read where `at` says (ClaimLocation); or
  * `attested`, the facts the server itself states where it opens the Db (Db.open's `attested`, an HTTP handler's
  * `attest` of its request), which no token, request body or other client input reaches. A context is of one source,
  * so no claim of a client's stands for a fact its server attests.
  */
 export type ContextFactSource =
-	| { readonly kind: "token"; readonly claim: string | undefined }
+	| { readonly kind: "token"; readonly at: ClaimLocation }
 	| { readonly kind: "attested" }
+
+/**
+ * Where a token context's fields are read in the verified payload: `topLevel`, the payload's own top level; or
+ * `claimObject`, the nested object the payload holds under `claim`, whose absence is no fact of the context.
+ */
+export type ClaimLocation =
+	| { readonly kind: "topLevel" }
+	| { readonly kind: "claimObject"; readonly claim: string }
 
 /** The kinds of a context's source (ContextFactSource). */
 export type ContextFactSourceKind = ContextFactSource["kind"]
@@ -3917,11 +3925,15 @@ const contextFieldsCapability =
 	"a context of at least one field, each text, uuid, bool, int2, int4 or int8, inet, cidr, a domain over one, or a closed handle"
 
 /**
- * A context's source (ContextFactSource): a token's, with the nested claim object its fields are read from, or
- * attested.
+ * A context's source (ContextFactSource): a token's, with where its fields are read (ClaimLocation), or attested.
  */
+const claimLocationShape: S.Shape<ClaimLocation> = S.tagged<ClaimLocation>()("kind", {
+	topLevel: S.struct({}),
+	claimObject: S.struct({ claim: name })
+})
+
 const contextSourceShape: S.Shape<ContextFactSource> = S.tagged<ContextFactSource>()("kind", {
-	token: S.structStated({}, { claim: name }, {}),
+	token: S.struct({ at: claimLocationShape }),
 	attested: S.struct({})
 })
 

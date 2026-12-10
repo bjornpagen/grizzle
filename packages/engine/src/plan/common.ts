@@ -144,6 +144,7 @@ export {
 export {
 	type AttachDesc,
 	type ContextDesc,
+	type ClaimLocation,
 	type ContextFactSource,
 	descText,
 	type FieldDesc,

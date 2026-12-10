@@ -14,6 +14,7 @@ import {
 	PayloadRefused
 } from "#adapter/errors/failures.ts"
 import type {
+	ClaimLocation,
 	Codebook,
 	ContextDesc,
 	ContextFactSource,
@@ -204,24 +205,39 @@ type ClaimObject =
 
 const absentClaim: ClaimObject = { kind: "absent" }
 
-/** Where a token context reads its facts: the payload's top level, or the claim object of that name. */
-type ClaimAt = { readonly kind: "top" } | { readonly kind: "claim"; readonly claim: string }
-
-const topClaims: ClaimAt = { kind: "top" }
+/** A token context as its facts are read: its name, where its fields are read (ClaimLocation), and its fields. */
+interface TokenContext {
+	readonly name: string
+	readonly at: ClaimLocation
+	readonly fields: TypedContext["fields"]
+}
 
 /**
- * The members a context reads, from the payload as read (PayloadRead): its top level, or the claim object its `at`
- * names, read once into its own enumerable members, or absent where the payload holds none. A claim object that is no
- * object, a list among them, or whose reading throws, refuses the context.
+ * The members a context reads, from the payload as read (PayloadRead), where its location says (ClaimLocation): its
+ * top level, or the claim object it names (nestedClaim).
  */
 const claimObject = (
-	context: { readonly name: string; readonly at: ClaimAt },
+	context: TokenContext,
 	payload: PayloadRead
 ): Result.Result<ClaimObject, ClaimRefused> => {
-	if (context.at.kind === "top") {
-		return Result.succeed({ kind: "present", members: payload.top })
+	switch (context.at.kind) {
+		case "topLevel":
+			return Result.succeed({ kind: "present", members: payload.top })
+		case "claimObject":
+			return nestedClaim(context.name, context.at.claim, payload)
 	}
-	const claim = context.at.claim
+}
+
+/**
+ * The claim object `claim` names, for the context `context`, read once into its own enumerable members and shared by
+ * every context that names it, or absent where the payload holds none. A claim object that is no object, a list among
+ * them, or whose inspection or reading throws, refuses the context.
+ */
+const nestedClaim = (
+	context: string,
+	claim: string,
+	payload: PayloadRead
+): Result.Result<ClaimObject, ClaimRefused> => {
 	const known = payload.claims.get(claim)
 	if (known !== undefined) {
 		return Result.succeed(known)
@@ -231,11 +247,12 @@ const claimObject = (
 		payload.claims.set(claim, absentClaim)
 		return Result.succeed(absentClaim)
 	}
-	if (!Predicate.isObject(found)) {
-		return Result.fail(notAnObject(context.name))
-	}
 	return Result.map(
-		readHost(notAnObject(context.name), () => Result.succeed(ownMembers(found))),
+		readHost(notAnObject(context), () =>
+			Predicate.isObject(found)
+				? Result.succeed(ownMembers(found))
+				: Result.fail(notAnObject(context))
+		),
 		(members) => {
 			const read: ClaimObject = { kind: "present", members }
 			payload.claims.set(claim, read)
@@ -255,11 +272,10 @@ type Fact = ReadonlyArray<{
 }>
 
 const contextFact = (
-	context: TypedContext,
-	at: ClaimAt,
+	context: TokenContext,
 	payload: PayloadRead
 ): Result.Result<Fact | undefined, ClaimRefused> =>
-	Result.flatMap(claimObject({ name: context.name, at }, payload), (read) => {
+	Result.flatMap(claimObject(context, payload), (read) => {
 		if (read.kind === "absent") {
 			return Result.succeed(undefined)
 		}
@@ -325,16 +341,15 @@ export interface SourceFacts {
 /** No facts: a Db opened without a token, or whose server attests none. */
 export const noFacts: SourceFacts = Object.freeze({ members: [] })
 
-/** The token contexts among a role's, each with the claim object its facts are read from. */
-const tokenContexts = (
-	contexts: ReadonlyArray<TypedContext>
-): ReadonlyArray<{ readonly context: TypedContext; readonly at: ClaimAt }> =>
-	Arr.flatMap(contexts, (context) => {
-		if (context.source.kind !== "token") {
-			return []
+/** The token contexts among a role's, each with where its facts are read (TokenContext). */
+const tokenContexts = (contexts: ReadonlyArray<TypedContext>): ReadonlyArray<TokenContext> =>
+	Arr.flatMap(contexts, (context): ReadonlyArray<TokenContext> => {
+		switch (context.source.kind) {
+			case "token":
+				return [{ name: context.name, at: context.source.at, fields: context.fields }]
+			case "attested":
+				return []
 		}
-		const { claim } = context.source
-		return [{ context, at: claim === undefined ? topClaims : { kind: "claim", claim } }]
 	})
 
 /**
@@ -350,14 +365,14 @@ export const tokenFacts = (
 > => {
 	const sorted = Arr.sort(
 		tokenContexts(contexts),
-		Order.mapInput(Order.String, (c: { readonly context: TypedContext }) => c.context.name)
+		Order.mapInput(Order.String, (c: TokenContext) => c.name)
 	)
 	return Result.gen(function* () {
 		const top = yield* topLevel(payload)
 		const read: PayloadRead = { top, claims: new Map() }
 		const members: Array<readonly [string, ReadonlyArray<ClaimValue>]> = []
-		for (const { context, at } of sorted) {
-			const fact = yield* contextFact(context, at, read)
+		for (const context of sorted) {
+			const fact = yield* contextFact(context, read)
 			if (fact !== undefined) {
 				members.push([
 					context.name,

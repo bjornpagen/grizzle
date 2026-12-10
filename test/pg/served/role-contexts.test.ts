@@ -158,8 +158,10 @@ export const aFullRolesDeclaredContextsAreWhatItsServedDbDecodesFromTheTokenSoAP
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/db/claims.ts",
-				original: '\tif (context.at.kind === "top") {\n',
-				replacement: '\tif (context.at.kind === "top" || context.at.kind === "claim") {\n',
+				original:
+					'\t\tcase "claimObject":\n\t\t\treturn nestedClaim(context.name, context.at.claim, payload)\n',
+				replacement:
+					'\t\tcase "claimObject":\n\t\t\treturn Result.succeed({ kind: "present", members: payload.top })\n',
 				why: "every context is read from the token's top level, so Acting reads the student's own sub: an act records the student, and a token without an act claim records one too."
 			}
 		]

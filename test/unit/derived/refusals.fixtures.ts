@@ -465,7 +465,7 @@ export const mutated = (
 			const context = {
 				name: `Session${m.claim}`,
 				fields: { sub: { kind: "uuid" as const } },
-				source: { kind: "token" as const, claim: undefined }
+				source: { kind: "token" as const, at: { kind: "topLevel" as const } }
 			}
 			const defective = chained(
 				replaced(

@@ -554,8 +554,9 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 			{
 				file: "packages/grizzle/src/adapter/db/claims.ts",
 				original:
-					'\t\tif (context.source.kind !== "token") {\n\t\t\treturn []\n\t\t}\n\t\tconst { claim } = context.source\n\t\treturn [{ context, at: claim === undefined ? topClaims : { kind: "claim", claim } }]\n',
-				replacement: "\t\treturn [{ context, at: topClaims }]\n",
+					'\t\t\tcase "token":\n\t\t\t\treturn [{ name: context.name, at: context.source.at, fields: context.fields }]\n',
+				replacement:
+					'\t\t\tcase "token":\n\t\t\t\treturn [{ name: context.name, at: { kind: "topLevel" }, fields: context.fields }]\n',
 				why: "Every context, Origin among them, is read from the token's top level, so a token stating Origin's fact reads networks a client chose."
 			},
 			{

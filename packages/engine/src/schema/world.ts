@@ -237,7 +237,10 @@ export const admitContext = <S extends ContextFactSourceKind>(
 }
 
 /** The source of a context whose fields are a token's top-level claims. */
-const topLevelClaims: SourceOf<"token"> = Object.freeze({ kind: "token", claim: undefined })
+const topLevelClaims: SourceOf<"token"> = Object.freeze({
+	kind: "token",
+	at: Object.freeze({ kind: "topLevel" as const })
+})
 
 /** The source of a context whose fact its server attests (ir/desc.ts ContextFactSource `attested`). */
 const attestedSource: SourceOf<"attested"> = Object.freeze({ kind: "attested" })
@@ -277,7 +280,13 @@ export const contextClaimBuilder = <
 		name,
 		fields,
 		admitContext("context.claim", name, fields, extra, (label): SourceOf<"token"> =>
-			Object.freeze({ kind: "token", claim: requireName(claim, label, "a claim object name") })
+			Object.freeze({
+				kind: "token",
+				at: Object.freeze({
+					kind: "claimObject" as const,
+					claim: requireName(claim, label, "a claim object name")
+				})
+			})
 		)
 	)
 

@@ -412,7 +412,7 @@ export const aPayloadThatIsNoObjectAndAnExpPastMillisecondsAreRefusedWhateverCon
 					case "payload": {
 						const topLevel = Arr.some(
 							refusal.contexts,
-							(context) => context.source.kind === "token" && context.source.claim === undefined
+							(context) => context.source.kind === "token" && context.source.at.kind === "topLevel"
 						)
 						c.note(
 							refusal.contexts.length === 0

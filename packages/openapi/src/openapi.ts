@@ -25,6 +25,7 @@ import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import {
 	asJson,
 	canonicalEquals,
+	type ClaimLocation,
 	type CompileError,
 	compareStrings,
 	type DocumentWire,
@@ -470,6 +471,16 @@ const deedWords: { readonly [K in Deed["kind"]]: string } = {
  * by what they do, each one's names its operation's; and whether its calls need a bearer token, with the contexts it
  * reads from the token's claims.
  */
+/** Where a role's token context `context` is read from, in words. */
+const claimedFrom = (context: string, at: ClaimLocation): string => {
+	switch (at.kind) {
+		case "topLevel":
+			return `the context ${context} from the claims' top level`
+		case "claimObject":
+			return `the context ${context} from the claim ${at.claim}`
+	}
+}
+
 const roleDescription = (
 	role: ServedRoleForm,
 	programs: ReadonlyArray<Operation["program"]>
@@ -479,13 +490,7 @@ const roleDescription = (
 		return count === 0 ? [] : [`${count} ${deedWords[kind]}`]
 	})
 	const claimed = role.contexts.flatMap((context) =>
-		context.source.kind === "token"
-			? [
-					context.source.claim === undefined
-						? `the context ${context.name} from the claims' top level`
-						: `the context ${context.name} from the claim ${context.source.claim}`
-				]
-			: []
+		context.source.kind === "token" ? [claimedFrom(context.name, context.source.at)] : []
 	)
 	const attested = role.contexts.flatMap((context) =>
 		context.source.kind === "attested" ? [context.name] : []

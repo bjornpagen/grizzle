@@ -117,11 +117,11 @@ export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefus
 					c.claim
 						? admitContext("context.claim", "Claims", fields, [], () => ({
 								kind: "token",
-								claim: "o"
+								at: { kind: "claimObject", claim: "o" }
 							}))
 						: admitContext("context.claims", "Claims", fields, [], () => ({
 								kind: "token",
-								claim: undefined
+								at: { kind: "topLevel" }
 							}))
 				const refusedAt = Arr.findFirstIndex(c.fields, (f) => !claimable(f.field))
 				for (const f of c.fields) {
@@ -158,7 +158,7 @@ export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefus
 								] as const
 						)
 					),
-					source: { kind: "token", claim: undefined }
+					source: { kind: "token", at: { kind: "topLevel" } }
 				})
 				if (Arr.every(c.fields, (f) => f.field.kind === "drawn" || claimDescribed(f.field.type))) {
 					succeeded(described, "a description of claim types")

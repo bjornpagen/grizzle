@@ -651,6 +651,22 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ### Open soundness questions (no failing case)
 
+- **CLAIM-UNDEFINED-ABSENT.** The host claims decoder (`adapter/db/claims.ts` nestedClaim, expiryOf) reads a
+  payload's own property whose value is `undefined` as absent: `{ act: undefined }` gives the claim object `act` no
+  fact, and `{ exp: undefined }` a Db that never expires, where a present field of a claim object holding `undefined`
+  is refused (contextFact tests `has` first) and an attested fact's member likewise (attestedFacts). JSON states no
+  `undefined`, so only a verify that builds its payload in JavaScript reaches it. Fix: read presence by `has`, so a
+  present `undefined` claim object is notAnObject and a present `undefined` `exp` ExpiryRefused, one rule with the
+  fields'.
+- **CLAIM-EXP-OBJECT.** `context.claim(name, claim, fields)` (`schema/world.ts` contextClaimBuilder) admits any
+  claim name, `exp` among them, but the decoder reads the top-level `exp` as the Db's expiry, a number, and a claim
+  object as an object, so a context reading its fields from the claim object `exp` holds no fact under any payload
+  the decoder admits. Fix: refuse a claim object named by a top-level claim the decoder reads otherwise (`exp`) where
+  the context is declared.
+- **CONTEXT-FACT-UNDEFINED.** `adapter/db/claims.ts` contextFact answers a context with no fact as `undefined`
+  (`Fact | undefined`), a "nothing found" spelled as absence; the decoder's ClaimObject already names `absent`. Fix: a
+  tagged result (a fact, or none) that tokenFacts switches on, under the optional-members ratchet.
+
 - **CLOSED-PATTERN-ADMITTED.** A closed relation's str.pattern values are admitted where the relation is checked
   (`check/closed.ts` payloadPatterns), but its rows keep each as a text literal (`analysis/schema.ts` #cells), so the
   ARE dictionary its constants plan (`physical/ddl/constants.ts` plannedAre) prints each through

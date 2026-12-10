@@ -774,6 +774,42 @@ const aliasesNamed = everyNode((node) => {
 })
 
 /**
+ * Each recorded token context's source states where its fields are read (ir/desc.ts ClaimLocation): a source of the
+ * format it leaves, a record of exactly its `kind`, `token`, and its claim object's name or none, reads that claim
+ * object, or the payload's top level where it named none. A node of any other keys, a source of this format among
+ * them, is kept as it stands; a recorded claim that is no text is refused, as no snapshot of that format records one.
+ */
+const tokenLocated = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> => {
+	const refused: Array<unknown> = []
+	const stepped = everyNode((node) => {
+		if (
+			node["kind"] !== "token" ||
+			!Object.keys(node).every((key) => key === "kind" || key === "claim")
+		) {
+			return node
+		}
+		const claim = node["claim"]
+		if (claim === undefined) {
+			return { kind: "token", at: { kind: "topLevel" } }
+		}
+		if (typeof claim !== "string") {
+			refused.push(claim)
+			return node
+		}
+		return { kind: "token", at: { kind: "claimObject", claim } }
+	})(record)
+	return refused.length === 0
+		? stepped
+		: Result.err(
+				malformedArtifact(
+					"snapshot",
+					["context", "source", "claim"],
+					"a token context's claim object's name, a text, before its location"
+				)
+			)
+}
+
+/**
  * meta.json's format, fixed: the one every installation holding data was drafted at, and this grizzle's, which
  * crossing.test.ts holds core/format.ts formatOf `meta` to. An applied folder is held by the digest of its meta.json's
  * text, which the ledger records and `grizzle check` and migrate compare every folder's with, so no crossing can write
@@ -1118,6 +1154,14 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		change:
 			"lane F-PUT-2 derived each mutable relation's heap fill (physical/ddl/fill.ts): a table some served write updates in place, where an update may change no column an index reads, holds an object of a new kind, heapFill, ALTER TABLE ... SET (fillfactor = <n>), which moved the record's type and no record: no record of an earlier format holds one, and generate derives them again",
 		step: unchanged
+	},
+	{
+		pin: "a6bd7d3544fb8bc49b0b6e7c43c5ccfdc281b310",
+		from: "14:f4b36ffc0b65ceda9bdd9879b7a8e1b80b065cb269aa7c342d534be9dfb6d22d",
+		to: "14:43d966be8b999889c7d7035eea04086ce19847374da7e5db30ca4ef9545428b3",
+		change:
+			"lane R2-SHELL-WIRE (neon-r3 docs-access#7) made a token context's location a variant (ir/desc.ts ClaimLocation): its source holds `at`, { kind: topLevel } or { kind: claimObject, claim }, where it held `claim` or none",
+		step: tokenLocated
 	}
 ]
 
