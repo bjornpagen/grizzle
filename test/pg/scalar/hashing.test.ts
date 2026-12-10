@@ -1,6 +1,6 @@
 /**
  * A variant's hashing capability on PostgreSQL 19: grizzle's type of a variant (scalar/registry.ts variantCapabilities)
- * and the capabilities its Description declares (descCapabilities) hold hashing exactly where PostgreSQL implements a
+ * and the capabilities its Description declares (declaredCapabilities) hold hashing exactly where PostgreSQL implements a
  * recursive UNION over the composite the variant is stored as, a domain over its tag and its arms' fields, which it
  * does only where every attribute's type has a hash function. A set's arm field, a bit string of no hash operator class,
  * leaves it unhashable, so a recursion whose state column is such a variant is refused at compile (unhashableState),
@@ -16,7 +16,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { capsOf } from "#compiler/ir/scalar.ts"
-import { descCapabilities } from "#compiler/scalar/registry.ts"
+import { declaredCapabilities } from "#compiler/scalar/registry.ts"
 import {
 	type HashingFeature,
 	hashedUnionSql,
@@ -52,7 +52,7 @@ export const aVariantHashesExactlyWherePostgreSQLImplementsARecursiveUnionOverTh
 					const union = yield* Effect.result(db.values(hashedUnionSql("pg_temp.d"), []))
 					const desc = variantDesc(drawn)
 					const typed = capsOf(scalarOf(desc, rosters)).includes("hashing")
-					const declared = descCapabilities(desc).includes("hashing")
+					const declared = declaredCapabilities(desc).includes("hashing")
 					const label = Formatter.format(Arr.map(drawn, (fields) => Arr.map(fields, (f) => f.sql)))
 					assert.equal(
 						typed,
@@ -86,8 +86,9 @@ export const aVariantHashesExactlyWherePostgreSQLImplementsARecursiveUnionOverTh
 			},
 			{
 				file: "packages/engine/src/scalar/registry.ts",
-				original: '\t\t\t\t\tarm.fields.every((f) => descCapabilities(f.desc).includes("hashing"))',
-				replacement: "\t\t\t\t\ttrue",
+				original:
+					'\t\t\t\t\t\tarm.fields.every((f) => declaredCapabilities(f.desc).includes("hashing"))',
+				replacement: "\t\t\t\t\t\ttrue",
 				why: "A variant's Description declares hashing over a set's arm field, which its type does not hold."
 			}
 		]

@@ -29,7 +29,6 @@ import {
 import { deepFreeze, hasProperties } from "#compiler/core/record.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import {
-	bareDesc,
 	type DomainFieldDesc,
 	type ExprDesc,
 	type FieldDesc,
@@ -1049,52 +1048,72 @@ const subsetIn = (
 }
 
 /**
- * The capability set of the type a FieldDesc declares, read off its carrier alone, before its rosters or a domain's
- * predicate are resolved: a domain's is its base's, as scalarAt gives it, and a range's its range carrier's. What a
- * declaration may take part in, a key or a law's side, is read here, off the capability set, never off a kind's name.
+ * The capabilities a declaration reads before its rosters or a domain's predicate are resolved: whether its type
+ * compares equal, so a key or a law's side may hold it, and whether it hashes. Rosters and endpoints never move either
+ * (an unordered or zone roster drops ordering and minMax alone, and every range carrier holds both), so they are read
+ * off the FieldDesc; a capability a roster or an endpoint decides is never stated before scalarAt resolves it.
  */
-export const descCapabilities = (desc: FieldDesc): CapabilitySet => {
+export type DeclaredCapability = "equality" | "hashing"
+
+const declaredOf = (caps: CapabilitySet): ReadonlyArray<DeclaredCapability> =>
+	caps.filter((c): c is DeclaredCapability => c === "equality" || c === "hashing")
+
+/** The declared capabilities every one of `carriers` holds. */
+const declaredOfEvery = (
+	carriers: NonEmptyReadonlyArray<CapabilitySet>
+): ReadonlyArray<DeclaredCapability> =>
+	declaredOf(carriers[0]).filter((c) => carriers.every((caps) => caps.includes(c)))
+
+/** A closed id's, of an ordered roster or an unordered one alike. */
+const closedIdDeclared = declaredOfEvery([capabilitiesOf("code"), unorderedCodeCapabilities])
+
+/** A range's, of any endpoint. */
+const rangeDeclared = declaredOfEvery([
+	capabilitiesOf("range4"),
+	capabilitiesOf("range8"),
+	capabilitiesOf("rangeDate")
+])
+
+/**
+ * The declared capabilities of the type a FieldDesc declares (DeclaredCapability): a domain's are its base's, a
+ * variant's equality its own and its hashing where every arm field's type hashes, as variantCapabilities gives it.
+ */
+export const declaredCapabilities = (desc: FieldDesc): ReadonlyArray<DeclaredCapability> => {
 	switch (desc.kind) {
 		case "pg":
-			return capsOf(pgTypes[desc.type])
+			return declaredOf(capsOf(pgTypes[desc.type]))
 		case "numeric":
 		case "computedNumeric":
-			return capabilitiesOf("numeric")
+			return declaredOf(capabilitiesOf("numeric"))
 		case "exact":
-			return capabilitiesOf(desc.carrier)
+			return declaredOf(capabilitiesOf(desc.carrier))
 		case "uuid":
-			return capabilitiesOf("uuid")
+			return declaredOf(capabilitiesOf("uuid"))
 		case "bytea":
-			return capabilitiesOf("bytes")
+			return declaredOf(capabilitiesOf("bytes"))
 		case "sha256":
-			return capabilitiesOf("sha256")
+			return declaredOf(capabilitiesOf("sha256"))
 		case "text":
 		case "pattern":
-			return capabilitiesOf("text")
+			return declaredOf(capabilitiesOf("text"))
 		case "closedId":
-			return capabilitiesOf("code")
+			return closedIdDeclared
 		case "bit":
-			return capabilitiesOf("bits")
+			return declaredOf(capabilitiesOf("bits"))
 		case "vector":
-			return capabilitiesOf("vector")
+			return declaredOf(capabilitiesOf("vector"))
 		case "search":
-			return capabilitiesOf("tsvector")
-		case "range": {
-			const endpoint = bareDesc(desc.endpoint)
-			return capabilitiesOf(
-				endpoint.kind === "pg" && endpoint.type === "date"
-					? "rangeDate"
-					: endpoint.kind === "pg" && endpoint.type === "int8"
-						? "range8"
-						: "range4"
-			)
-		}
+			return declaredOf(capabilitiesOf("tsvector"))
+		case "range":
+			return rangeDeclared
 		case "domain":
-			return descCapabilities(desc.base)
+			return declaredCapabilities(desc.base)
 		case "variant":
-			return variantCapabilities(
-				desc.arms.every((arm) =>
-					arm.fields.every((f) => descCapabilities(f.desc).includes("hashing"))
+			return declaredOf(
+				variantCapabilities(
+					desc.arms.every((arm) =>
+						arm.fields.every((f) => declaredCapabilities(f.desc).includes("hashing"))
+					)
 				)
 			)
 	}

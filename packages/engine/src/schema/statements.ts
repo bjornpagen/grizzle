@@ -21,7 +21,7 @@ import {
 	type UnitFieldDesc
 } from "#compiler/ir/desc.ts"
 import { isNaturalDesc } from "#compiler/scalar/natural.ts"
-import { descCapabilities } from "#compiler/scalar/registry.ts"
+import { declaredCapabilities } from "#compiler/scalar/registry.ts"
 import {
 	builderLoc,
 	frozenCopy,
@@ -327,7 +327,7 @@ const admitUnit = (
 				"a unit's field is a value its caller writes, which no field grizzle writes is"
 			)
 		).desc
-		if (!descCapabilities(type).includes("equality")) {
+		if (!declaredCapabilities(type).includes("equality")) {
 			throw builderRefusal(at, "a unit's field is of a type a key holds, one with equality")
 		}
 		return { field: requireName(field, at, "a field name"), type }

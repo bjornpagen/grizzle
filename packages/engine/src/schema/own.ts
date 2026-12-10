@@ -115,7 +115,7 @@ import type { DeclaredKey } from "#compiler/ir/rel.ts"
 import { Roster } from "#compiler/ir/scalar.ts"
 import { compatible } from "#compiler/scalar/compute/types.ts"
 import { isNaturalDesc, naturalDescriptor } from "#compiler/scalar/natural.ts"
-import { descCapabilities, scalarTypeOf } from "#compiler/scalar/registry.ts"
+import { declaredCapabilities, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import {
 	type DeclaredEntries,
 	derivedStatement,
@@ -291,7 +291,7 @@ export interface OwnedVariant {
  * - a side term pred of a field that is not natural, a selection or row check that reads anything but its own row,
  *   and a key over a closed relation (MalformedDescription);
  * - a key over a field of a type with no equality, and a side that reads one, as bytes is (UnsupportedOperation,
- *   scalar/registry.ts descCapabilities);
+ *   scalar/registry.ts declaredCapabilities);
  * - a family, tree, fold or mutable statement over anything but ordinary relations (a derived relation's
  *   rows are its definition's, which no write draws), its slots' owner one with a field of its count, and a roster
  *   (MalformedDescription); a key's, a check's or a containment's side may read a derived relation, its terms and
@@ -1289,7 +1289,7 @@ const ownKey = <Primary extends boolean, Named extends "primaryKey" | "key">(
 					`a key over fields of ${name}; ${field} is not one`
 				)
 			}
-			if (!descCapabilities(decl.type).includes("equality")) {
+			if (!declaredCapabilities(decl.type).includes("equality")) {
 				return refuse(
 					"UnsupportedOperation",
 					loc,
@@ -2102,7 +2102,7 @@ class Owner {
 		)
 		for (const t of side.terms) {
 			const desc = entry.heading[t.field]
-			if (desc !== undefined && !descCapabilities(desc).includes("equality")) {
+			if (desc !== undefined && !declaredCapabilities(desc).includes("equality")) {
 				refuse(
 					"UnsupportedOperation",
 					s.desc.loc,
