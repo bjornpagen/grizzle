@@ -736,7 +736,11 @@ const nameCommand = (
 	collector: Collector
 ): Named | undefined => {
 	const { commandHint: hint, namePointer: pointer, operation } = candidate
-	const name = commandName(operation, candidate.namer, candidate.chain.at(-1)?.label)
+	const name = commandName(
+		operation,
+		candidate.namer,
+		Arr.map(candidate.chain, (node) => node.label)
+	)
 	if (Result.isFailure(name)) {
 		collector.report(
 			operation,

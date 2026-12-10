@@ -372,10 +372,13 @@ const sourced = (
  */
 const foldOperationId = (
 	operationId: string,
-	groupLabel: string | undefined
+	groupLabels: readonly string[]
 ): Result.Result<Folded<string>, EmptyFold> => {
 	const idWords = words(operationId)
-	const group = groupLabel === undefined ? [] : Arr.map(words(groupLabel), Str.toLowerCase)
+	const group = Option.match(Arr.last(groupLabels), {
+		onNone: () => [],
+		onSome: (label) => Arr.map(words(label), Str.toLowerCase)
+	})
 	const leads =
 		group.length > 0 &&
 		idWords.length > group.length &&
@@ -389,7 +392,7 @@ const foldOperationId = (
 /** The name without a naming key: the `operationId` fold, else the route form. */
 const foldedDefault = (
 	operation: Operation,
-	groupLabel: string | undefined
+	groupLabels: readonly string[]
 ): Result.Result<SourcedName, EmptyFold> => {
 	if (operation.operationId === undefined) {
 		const route = Str.replaceAll(expression, " by $1 ")(operation.key.path)
@@ -397,7 +400,7 @@ const foldedDefault = (
 		return sourced(foldKebab(`${operation.key.method} ${route}`), "route")
 	}
 
-	return sourced(foldOperationId(operation.operationId, groupLabel), "operationId")
+	return sourced(foldOperationId(operation.operationId, groupLabels), "operationId")
 }
 
 /**
@@ -408,12 +411,13 @@ const foldedDefault = (
  * else the fold of its own `operationId`, never the operation's. An author-config alias takes its
  * own method, else the operation's `operationId` fold or route form. An extension or config name
  * folds without the drop. The route form applies only without an `operationId`, never when its fold
- * is empty. `groupLabel` is the unfolded name of the command's innermost group.
+ * is empty. `groupLabels` are the unfolded names of the command's groups, outermost first, none at the root: the
+ * group-word drop compares the innermost.
  */
 export const commandName = (
 	operation: Operation,
 	namer: Namer,
-	groupLabel: string | undefined
+	groupLabels: readonly string[]
 ): Result.Result<SourcedName, EmptyFold> => {
 	if (namer._tag === "Alias") {
 		const { alias } = namer
@@ -422,14 +426,14 @@ export const commandName = (
 			return sourced(foldKebab(method), alias.forge?.method === undefined ? "x-fern" : "x-forge")
 		}
 
-		return sourced(foldOperationId(alias.operationId ?? "", groupLabel), "operationId")
+		return sourced(foldOperationId(alias.operationId ?? "", groupLabels), "operationId")
 	}
 
 	if (namer._tag === "ConfigAlias") {
 		const { method } = namer.alias
 
 		return method === undefined
-			? foldedDefault(operation, groupLabel)
+			? foldedDefault(operation, groupLabels)
 			: sourced(foldKebab(method), "config")
 	}
 
@@ -447,7 +451,7 @@ export const commandName = (
 		return sourced(foldKebab(naming.fern.method), "x-fern")
 	}
 
-	return foldedDefault(operation, groupLabel)
+	return foldedDefault(operation, groupLabels)
 }
 
 /**
