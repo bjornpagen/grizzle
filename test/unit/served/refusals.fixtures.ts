@@ -198,27 +198,16 @@ const refusalsGen =
 								schema,
 								dataType: c.owner
 							},
-							at: writingTables(artifacts, written, new Set(Arr.map(c.uses, (u) => u.table))),
+							at:
+								c.uses.length === 0
+									? [...written]
+									: writingTables(artifacts, written, new Set(Arr.map(c.uses, (u) => u.table))),
 							feature: shared
 								? "a domain shared with a relation the role does not write, narrowed alike"
 								: undefined
 						}
 					]
 				}
-				case "unstoredDomainConstraint":
-					return [
-						{
-							reported: {
-								...nothingReported,
-								sqlstate: sqlstates.checkViolation,
-								constraint: c.name,
-								schema,
-								dataType: c.owner
-							},
-							at: [...written],
-							feature: undefined
-						}
-					]
 			}
 		})
 		const relations = Arr.filter([...artifacts.checked.relations.values()], (r) =>

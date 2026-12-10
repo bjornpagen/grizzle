@@ -136,7 +136,7 @@ export { memberFactsOf } from "#compiler/runtime/write/members.ts"
 export { outcomeKind } from "#compiler/runtime/write/net.ts"
 export { interpretRows, keyWitness, witnessDecoder } from "#compiler/runtime/write/outcome.ts"
 export { readChangeDetail, readLawDetail } from "#compiler/runtime/write/refusal.ts"
-export { constraintLawsOf, usesLaws } from "#compiler/runtime/write/laws.ts"
+export { usesLaws } from "#compiler/runtime/write/laws.ts"
 export { inForce, writeBatching } from "#compiler/runtime/write/transport.ts"
 export {
 	aboveJudgement,

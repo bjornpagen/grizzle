@@ -361,27 +361,24 @@ export type TableConstraintLaw =
 	  }
 
 /**
- * A domain's entry of the constraint-to-LawId map: its CHECK's identifier and the domain that owns it. PostgreSQL's
- * report of a domain violation names no table or column, so a domain that types stored columns lists each with that
- * use's law, and its laws are exactly its uses' laws, each once, in use order: a text domain one law per stored field
- * it types, a declared domain the law each column's domain chain names it by (runtime/write/laws.ts
- * constraintLawsOf). A domain no stored column types (a
- * context field's or a parameter's domain) carries the laws of the domains its definition holds. The installation,
- * which names each domain by its definition, emits these.
+ * A domain's entry of the constraint-to-LawId map: its CHECK's identifier, the domain that owns it, every law a
+ * violation of it can report, each once, in code point order of their identities (canonicalLaws), and the stored
+ * columns it types, each with that use's law. PostgreSQL's report of a domain violation names no table or column, so
+ * a host judging a write's refusal narrows the laws to the uses of the tables the statement wrote, and names every law
+ * where it wrote none: a value cast to the domain elsewhere (a parameter, a context field, a carrier) can break any of
+ * them. A text domain's laws are its uses' (one pattern law per stored field it types, and a text domain no stored
+ * field types lists no entry), a variant domain's likewise; a declared domain's are the laws of every declared domain
+ * of its definition, since domains of one definition share one installed domain, and its uses, possibly none (a
+ * context field's or a parameter's domain), each name the law of the domain its column's chain names it by, one of
+ * them. The installation, which names each domain by its definition, emits these.
  */
-export type DomainConstraintLaw =
-	| {
-			readonly kind: "domainConstraint"
-			readonly name: ConstraintName
-			readonly owner: DomainName
-			readonly uses: NonEmptyReadonlyArray<DomainUse>
-	  }
-	| {
-			readonly kind: "unstoredDomainConstraint"
-			readonly name: ConstraintName
-			readonly owner: DomainName
-			readonly laws: NonEmptyReadonlyArray<ConstraintLawOf>
-	  }
+export interface DomainConstraintLaw {
+	readonly kind: "domainConstraint"
+	readonly name: ConstraintName
+	readonly owner: DomainName
+	readonly laws: NonEmptyReadonlyArray<ConstraintLawOf>
+	readonly uses: ReadonlyArray<DomainUse>
+}
 
 /** One entry of the constraint-to-LawId map: a table's constraint or trigger, or a domain's CHECK. */
 export type ConstraintLaw = TableConstraintLaw | DomainConstraintLaw
@@ -390,7 +387,7 @@ export type ConstraintLaw = TableConstraintLaw | DomainConstraintLaw
  * A set of laws as a constraint's entry and the constraint map hold it: each once, in code point order of its
  * identities, one order whatever order the schema states the laws in.
  */
-const canonicalLaws = <L>(
+export const canonicalLaws = <L>(
 	laws: NonEmptyReadonlyArray<L>,
 	idOf: (law: L) => LawId
 ): NonEmptyReadonlyArray<L> => {
@@ -402,12 +399,9 @@ const canonicalLaws = <L>(
 	]
 }
 
-/** Every law a violation of `c` can break, by identity: a domain's that types stored columns its uses', any other's
- * its own. */
+/** Every law a violation of `c` can break, by identity. */
 const lawIdsOf = (c: ConstraintLaw): NonEmptyReadonlyArray<LawId> =>
-	c.kind === "domainConstraint"
-		? mapNonEmpty(c.uses, (use) => use.law.law)
-		: mapNonEmpty(c.laws, (l) => l.law)
+	mapNonEmpty(c.laws, (l) => l.law)
 
 /** One kind of owner's constraint names to their laws, each set canonical (canonicalLaws), frozen as the map holds it. */
 const frozenOwners = (

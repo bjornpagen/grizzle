@@ -3,6 +3,7 @@ import {
 	headNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
+	type NonEmptyReadonlyArray,
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
@@ -34,6 +35,8 @@ import {
 	type ConstraintLaw,
 	type ConstraintLawOf,
 	type CycleSource,
+	canonicalLaws,
+	type DomainConstraintLaw,
 	levelLaws,
 	conservativeLaws,
 	constraintLawMap,
@@ -98,7 +101,7 @@ import {
 } from "#compiler/physical/ddl/roles.ts"
 import { sealConstraintLaws } from "#compiler/physical/ddl/seal.ts"
 import { recordedLaw } from "#compiler/runtime/law-entry.ts"
-import { constraintLawsOf } from "#compiler/runtime/write/laws.ts"
+import { usesLaws } from "#compiler/runtime/write/laws.ts"
 import { type DeclaredEntries, derivedStatement } from "#compiler/schema/declared-entries.ts"
 import { installationsOf, type Owned } from "#compiler/schema/own.ts"
 import type { AboveLaw, RecordedLaw } from "#compiler/types/changeset/changeset.ts"
@@ -447,6 +450,22 @@ const armTyped = (v: FieldVariantLaw, holds: (t: ScalarType) => boolean): boolea
 	v.variant.arms.some((arm) => arm.fields.some((f) => holds(f.type)))
 
 /**
+ * The constraint of a domain whose every law is a stored column's, a text domain's or a variant domain's: its uses'
+ * (usesLaws).
+ */
+const usesConstraint = (
+	name: DomainConstraintLaw["name"],
+	owner: DomainConstraintLaw["owner"],
+	uses: NonEmptyReadonlyArray<DomainUse>
+): DomainConstraintLaw => ({
+	kind: "domainConstraint",
+	name,
+	owner,
+	laws: usesLaws(uses),
+	uses
+})
+
+/**
  * Each variant domain's constraint, with each stored field's column it types and that field's variant law
  * (variantUse), in canonical use order, by variant name. A variant no stored field holds lists no constraint, as a
  * text domain no stored field types lists none.
@@ -462,12 +481,11 @@ const variantDomainConstraintLaws = (
 			}
 			const named = identity.variantDomain(name)
 			return [
-				{
-					kind: "domainConstraint",
-					name: identifierOf(identity.domainCheck(named)),
-					owner: identifierOf(named),
-					uses: sortNonEmpty(mapNonEmpty(held, variantUse), canonicalUse)
-				}
+				usesConstraint(
+					identifierOf(identity.domainCheck(named)),
+					identifierOf(named),
+					sortNonEmpty(mapNonEmpty(held, variantUse), canonicalUse)
+				)
 			]
 		})
 
@@ -524,14 +542,7 @@ const textDomainConstraintLaws = (
 		if (!isNonEmpty(uses)) {
 			return []
 		}
-		return [
-			{
-				kind: "domainConstraint",
-				name: domain.constraint,
-				owner: domain.name,
-				uses: sortNonEmpty(uses, canonicalUse)
-			}
-		]
+		return [usesConstraint(domain.constraint, domain.name, sortNonEmpty(uses, canonicalUse))]
 	})
 }
 
@@ -607,14 +618,13 @@ const domainConstraintLaws = (
 		].toSorted(canonicalUse)
 		const name = identifierOf(identity.domainCheck(named))
 		const owner = identifierOf(named)
-		return isNonEmpty(uses)
-			? { kind: "domainConstraint", name, owner, uses }
-			: {
-					kind: "unstoredDomainConstraint",
-					name,
-					owner,
-					laws: mapNonEmpty(sharing, described)
-				}
+		return {
+			kind: "domainConstraint",
+			name,
+			owner,
+			laws: canonicalLaws(mapNonEmpty(sharing, described), (l) => l.law),
+			uses
+		}
 	})
 }
 
@@ -848,7 +858,7 @@ export const planInstallation = (
 			described: new Map<LawId, RecordedLaw>([
 				...theoryLaws.map((l): readonly [LawId, RecordedLaw] => [l.law, l.described]),
 				...constraintLaws.flatMap((c) =>
-					constraintLawsOf(c).map((l): readonly [LawId, RecordedLaw] => [l.law, l.described])
+					c.laws.map((l): readonly [LawId, RecordedLaw] => [l.law, l.described])
 				)
 			])
 		}

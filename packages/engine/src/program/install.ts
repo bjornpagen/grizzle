@@ -266,7 +266,6 @@ export const installationMapOf = (schema: AnySchema): InstallationMap => {
 				break
 			}
 			case "domainConstraint":
-			case "unstoredDomainConstraint":
 				break
 		}
 	}

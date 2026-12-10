@@ -183,8 +183,9 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 							? c.uses
 							: []
 					)
-					const unstored = Arr.flatMap(N.installation.constraintLaws, (c) =>
-						c.kind === "unstoredDomainConstraint" &&
+					/** The laws src's installation records for the domain's CHECK: every domain's of its definition. */
+					const recorded = Arr.flatMap(N.installation.constraintLaws, (c) =>
+						c.kind === "domainConstraint" &&
 						c.owner === domain.domain &&
 						c.name === domain.constraint
 							? c.laws
@@ -194,39 +195,32 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 						{ kind: "domain", name: domain.domain },
 						domain.constraint
 					)
-					const [first] = stored
-					if (first === undefined) {
-						assert.ok(
-							Arr.some(unstored, (l) => l.law === domain.law),
-							`${domainName}'s domain, typing no stored column, carries its law`
-						)
-						assert.ok(
-							Arr.every(reported, (law) => Arr.some(unstored, (l) => l.law === law)),
-							`${domainName}'s domain names only laws it carries`
-						)
-					} else {
-						for (const use of stored) {
-							const typed = declaredColumn(N.model.owned, use.table, use.column)
-							if (typed.desc.kind !== "domain") {
-								return assert.fail(
-									`${typed.relation}.${typed.field} uses ${domain.domain} with no domain`
-								)
-							}
-							const owner = N.domain(typed.desc.name)
-							assert.equal(owner.domain, domain.domain, `${typed.relation}.${typed.field}`)
-							assert.equal(
-								use.law.law,
-								owner.law,
-								`${typed.relation}.${typed.field} states its own domain's law under the domain's CHECK`
+					assert.ok(
+						Arr.some(recorded, (l) => l.law === domain.law),
+						`${domainName}'s domain carries its law`
+					)
+					assertThat<ReadonlyArray<LawId>>(
+						reported,
+						allOf([isSortedBy(Order.String), setOf(Arr.dedupe(Arr.map(recorded, (l) => l.law)))]),
+						`${domainName}'s domain names every law it carries, each once, in code point order`
+					)
+					for (const use of stored) {
+						const typed = declaredColumn(N.model.owned, use.table, use.column)
+						if (typed.desc.kind !== "domain") {
+							return assert.fail(
+								`${typed.relation}.${typed.field} uses ${domain.domain} with no domain`
 							)
 						}
-						assertThat<ReadonlyArray<LawId>>(
-							reported,
-							allOf([
-								isSortedBy(Order.String),
-								setOf(Arr.dedupe(Arr.map(stored, (use) => use.law.law)))
-							]),
-							`${domainName}'s domain names every law its uses state, ${first.law.law} among them, each once, in code point order`
+						const owner = N.domain(typed.desc.name)
+						assert.equal(owner.domain, domain.domain, `${typed.relation}.${typed.field}`)
+						assert.equal(
+							use.law.law,
+							owner.law,
+							`${typed.relation}.${typed.field} states its own domain's law under the domain's CHECK`
+						)
+						assert.ok(
+							Arr.contains(reported, use.law.law),
+							`${typed.relation}.${typed.field}'s law is among the laws the domain's CHECK names`
 						)
 					}
 				}

@@ -20,6 +20,7 @@ import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import type { ServableWrite } from "#compiler/plan/change.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { ServedStatement } from "#compiler/runtime/write/flight.ts"
+import { usesLaws } from "#compiler/runtime/write/laws.ts"
 import type { CutText } from "#compiler/runtime/write/parted.ts"
 import type {
 	ServedMember,
@@ -368,10 +369,10 @@ export const raisedBy = (
 					return [c]
 				}
 				const [first, ...rest] = Arr.filter(c.uses, (u) => tables.has(u.table))
-				return first === undefined ? [] : [{ ...c, uses: [first, ...rest] }]
+				return first === undefined
+					? []
+					: [{ ...c, laws: usesLaws([first, ...rest]), uses: [first, ...rest] }]
 			}
-			case "unstoredDomainConstraint":
-				return met.has(c.owner) ? [c] : []
 		}
 	})
 	const reading = new Set(
@@ -409,13 +410,15 @@ export const constraintText = (c: ConstraintLaw): string => {
 	switch (c.kind) {
 		case "constraint":
 		case "trigger":
-		case "unstoredDomainConstraint":
 			return `${c.kind} ${c.owner} ${c.name}: ${Arr.join(
 				Arr.map(c.laws, (l) => l.law),
 				" "
 			)}`
 		case "domainConstraint":
 			return `${c.kind} ${c.owner} ${c.name}: ${Arr.join(
+				Arr.map(c.laws, (l) => l.law),
+				" "
+			)}; ${Arr.join(
 				Arr.map(c.uses, (u) => `${u.table}.${u.column}=${u.law.law}`),
 				" "
 			)}`

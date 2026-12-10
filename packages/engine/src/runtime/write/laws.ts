@@ -1,6 +1,11 @@
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	mapNonEmpty,
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { LawId } from "#compiler/core/ids.ts"
-import type { ConstraintLaw, ConstraintLawOf, DomainUse } from "#compiler/laws/model/model.ts"
+import { compareStrings } from "#compiler/core/order.ts"
+import type { ConstraintLawOf, DomainUse } from "#compiler/laws/model/model.ts"
 
 /** `items` each once by its law (`lawOf`), the first of each law kept, in their order. */
 export const onceByLaw = <T>(
@@ -20,18 +25,17 @@ export const onceByLaw = <T>(
 	return once
 }
 
-/** The laws of the columns `uses` a domain types, each once, in use order. */
+/**
+ * The laws of the columns `uses` a domain types, each once, in code point order of their identities, the order a
+ * constraint's entry holds its laws in.
+ */
 export const usesLaws = (
 	uses: NonEmptyReadonlyArray<DomainUse>
 ): NonEmptyReadonlyArray<ConstraintLawOf> =>
-	onceByLaw(
-		mapNonEmpty(uses, (u) => u.law),
-		(l) => l.law
+	sortNonEmpty(
+		onceByLaw(
+			mapNonEmpty(uses, (u) => u.law),
+			(l) => l.law
+		),
+		(a, b) => compareStrings(a.law, b.law)
 	)
-
-/**
- * Every law a violation of `c` can report, with its description: a domain's that types stored columns its uses' laws
- * (usesLaws), and any other's its own.
- */
-export const constraintLawsOf = (c: ConstraintLaw): NonEmptyReadonlyArray<ConstraintLawOf> =>
-	c.kind === "domainConstraint" ? usesLaws(c.uses) : c.laws

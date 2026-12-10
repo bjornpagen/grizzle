@@ -504,9 +504,9 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 			{
 				file: "packages/grizzle/src/adapter/witness/classify.ts",
 				original:
-					"const refused = (l: DescribedLaw): RefusedLaw => ({ law: namedLaw(l.described), id: l.law, by })",
+					"\tArr.map(laws, (l): RefusedLaw => ({ law: namedLaw(l.described), id: l.law, by }))",
 				replacement:
-					'const refused = (l: DescribedLaw): RefusedLaw => ({ law: { ...namedLaw(l.described), entry: { ...namedLaw(l.described).entry, source: "" } }, id: l.law, by })',
+					'\tArr.map(laws, (l): RefusedLaw => ({ law: { ...namedLaw(l.described), entry: { ...namedLaw(l.described).entry, source: "" } }, id: l.law, by }))',
 				why: "A native refusal drops the source of each law it names."
 			},
 			{

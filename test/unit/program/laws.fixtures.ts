@@ -737,10 +737,10 @@ export const reportsCheckAs = (
 	law: Extract<Law, { readonly kind: "check" }>,
 	name: string
 ): boolean => {
-	const found = keyLawsOf(installation).lawsOf(admittedIdentifier(name), {
-		kind: "table",
-		name: installation.names.relation(law.relation).name
-	})
+	const found = keyLawsOf(installation).tableLaws(
+		admittedIdentifier(name),
+		installation.names.relation(law.relation).name
+	)
 	return (
 		found?.kind === "object" && Arr.some(found.laws, (l) => sameLaw(namedLaw(l.described), law))
 	)
@@ -758,15 +758,17 @@ export const reportable = (installation: Installation): ReadonlyArray<Identified
 	const map = keyLawsOf(installation)
 	const installed = (name: ObjectName): boolean => map.schemas.has(name.schema)
 	const native = (owner: ConstraintOwner, constraint: string): ReadonlyArray<IdentifiedLaw> => {
-		const found = map.lawsOf(admittedIdentifier(constraint), owner)
+		const found =
+			owner.kind === "table"
+				? map.tableLaws(admittedIdentifier(constraint), owner.name)
+				: map.domainLaws(admittedIdentifier(constraint), owner.name)
 		if (found === undefined) {
 			return []
 		}
 		switch (found.kind) {
 			case "object":
-				return Arr.map(found.laws, (l) => ({ law: namedLaw(l.described), id: l.law }))
 			case "domain":
-				return Arr.map(found.uses, (u) => ({ law: namedLaw(u.law.described), id: u.law.law }))
+				return Arr.map(found.laws, (l) => ({ law: namedLaw(l.described), id: l.law }))
 			case "aboveCheck":
 				return [{ law: namedAbove(found.law.described), id: found.law.law }]
 			case "above":

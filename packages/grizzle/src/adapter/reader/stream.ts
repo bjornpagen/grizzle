@@ -14,6 +14,7 @@ import {
 	type PreparedStatement,
 	runFramed
 } from "#adapter/wire/batch.ts"
+import { rosterDomainBreak } from "#adapter/witness/classify.ts"
 import {
 	type FailureOf,
 	type AnsweredListEvent,
@@ -22,7 +23,7 @@ import {
 	type RowKey
 } from "#compiler/live/index.ts"
 import type { Row } from "#compiler/plan/common.ts"
-import type { Advice } from "#compiler/plan/runtime.ts"
+import { type Advice, defect } from "#compiler/plan/runtime.ts"
 
 /**
  * A read call as the stream of its events (live/events.ts), the one stream a read's every answer is: a call's once and
@@ -105,25 +106,34 @@ export const listEvents: ShapeEvents<AnsweredListEvent<DecodedRow>> = {
 /**
  * How a read surfaces its flight's failure (wire/batch.ts asReadFailure), the server's refusal by a domain
  * the statement cast a value to read as what it refused (db/context.ts domain): a parameter's value outside its pattern
- * as ParamRejected, a value a domain's or a pattern's domain refuses as LawRejected with the laws it discharges.
+ * as ParamRejected, a value a domain's or a pattern's domain refuses as LawRejected with the laws it discharges, and a
+ * roster domain's refusal as grizzle's defect, which the read dies of.
  */
 const readFailureOf =
 	(ctx: Pick<ServedDbContext, "domain">) =>
-	(failure: FlightFailure): ReadError => {
+	(failure: FlightFailure): Effect.Effect<never, ReadError> => {
 		const error = asReadFailure(failure)
 		if (error._tag !== "ReadFailure" || error.reason._tag !== "ServerError") {
-			return error
+			return Effect.fail(error)
 		}
 		const refusal = ctx.domain(error.reason)
 		if (refusal === undefined) {
-			return error
+			return Effect.fail(error)
 		}
-		return new ReadFailure({
-			reason:
-				refusal.kind === "param"
-					? new ParamRejected({ param: refusal.param, patterns: refusal.patterns })
-					: new LawRejected({ refused: refusal.refused })
-		})
+		switch (refusal.kind) {
+			case "defect":
+				return Effect.sync(() => defect(rosterDomainBreak(refusal, "a read's statement")))
+			case "param":
+				return Effect.fail(
+					new ReadFailure({
+						reason: new ParamRejected({ param: refusal.param, patterns: refusal.patterns })
+					})
+				)
+			case "laws":
+				return Effect.fail(
+					new ReadFailure({ reason: new LawRejected({ refused: refusal.refused }) })
+				)
+		}
 	}
 
 /**
@@ -145,7 +155,7 @@ const runRead = (
 				call.open(emit),
 				(reason) => new ReadFailure({ reason })
 			)
-			yield* Effect.mapError(
+			yield* Effect.catch(
 				runFramed(session, dbReadFrame(ctx, call.advice), [opened.statement]),
 				readFailureOf(ctx)
 			)

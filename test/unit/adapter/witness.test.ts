@@ -514,8 +514,8 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 							return {
 								kind: "rejected",
 								laws: Arr.map(
-									n.kind === "domainConstraint"
-										? usesLaws(coercing.length > 0 ? coercing : n.uses)
+									n.kind === "domainConstraint" && Arr.isReadonlyArrayNonEmpty(coercing)
+										? usesLaws(coercing)
 										: n.laws,
 									(l) => namedLaw(l.described)
 								),
@@ -585,8 +585,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 											? "rejected under a table constraint"
 											: "rejected under a domain constraint"
 									)
-									const every =
-										entry.kind === "domainConstraint" ? usesLaws(entry.uses) : entry.laws
+									const every = entry.laws
 									if (entry.kind === "domainConstraint" && every.length > 1) {
 										k.note(
 											meaning.laws.length < every.length

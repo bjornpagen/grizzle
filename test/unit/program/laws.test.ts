@@ -71,7 +71,6 @@ import { previewOver } from "#compiler/program/preview.ts"
 import { sameLaw } from "#compiler/public/changeset.ts"
 import { type AnyRelation } from "#compiler/public/schema.ts"
 import { derivedEntry, derivedLaw } from "#compiler/runtime/law-entry.ts"
-import { constraintLawsOf } from "#compiler/runtime/write/laws.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
 import type { OwnLaw } from "#compiler/types/changeset/changeset.ts"
 import { throwsRefused } from "#test/support/assert.ts"
@@ -527,8 +526,8 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 				}
 				for (const cl of installation.constraintLaws) {
 					if (
-						(cl.kind === "domainConstraint" || cl.kind === "unstoredDomainConstraint") &&
-						Arr.filter(constraintLawsOf(cl), (l) => l.described.kind === "domain").length > 1
+						cl.kind === "domainConstraint" &&
+						Arr.filter(cl.laws, (l) => l.described.kind === "domain").length > 1
 					) {
 						k.note("two domains of one domain")
 					}

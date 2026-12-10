@@ -229,7 +229,6 @@ export const refusalReader = (
 				break
 			}
 			case "domainConstraint":
-			case "unstoredDomainConstraint":
 				break
 		}
 	}

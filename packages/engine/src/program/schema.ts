@@ -53,6 +53,7 @@ import type { SchemaEvaluation } from "#compiler/program/evaluate.ts"
 import type { BuiltSchema, SchemaInput } from "#compiler/program/input.ts"
 import type { SchemaLaws } from "#compiler/program/laws.ts"
 import type { FamilyInserts } from "#compiler/program/preview.ts"
+import { usesLaws } from "#compiler/runtime/write/laws.ts"
 import type { DeclaredEntries } from "#compiler/schema/declared-entries.ts"
 import { type Owned, own } from "#compiler/schema/own.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
@@ -428,7 +429,7 @@ export interface Raisable {
  * is a foreign key `into` names under its table; a rule's trigger under every table it names it on wherever its law is
  * `raised`, a law that reads a written table, since its judge names one table of the rule, a whole rule its unit's
  * holder (physical/ddl/rules.ts raiseOf), which need not be one the write wrote; a domain's CHECK whole where its domain
- * is one of `cast`, and otherwise with its uses narrowed to `tables`, kept while one stays.
+ * is one of `cast`, and otherwise with its uses narrowed to `tables` and its laws to theirs, kept while one stays.
  */
 const raisableConstraint = (
 	c: ConstraintLaw,
@@ -447,10 +448,8 @@ const raisableConstraint = (
 				return [c]
 			}
 			const uses = c.uses.filter((u) => tables.has(u.table))
-			return isNonEmpty(uses) ? [{ ...c, uses }] : []
+			return isNonEmpty(uses) ? [{ ...c, laws: usesLaws(uses), uses }] : []
 		}
-		case "unstoredDomainConstraint":
-			return cast.has(c.owner) ? [c] : []
 	}
 }
 

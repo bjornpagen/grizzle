@@ -2,8 +2,8 @@ import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import * as Arr from "effect/Array"
 import type { ServerError } from "#adapter/errors/failures.ts"
 import {
+	type DomainLaws,
 	type KeyLaws,
-	type NativeLaws,
 	type RosterDomain,
 	reportedOwner
 } from "#adapter/witness/keylaw.ts"
@@ -114,8 +114,9 @@ type ViolationFields = Pick<
  *     that types one column of the tables the failing statement writes;
  *   - a domain several columns share (a text domain types every field of its pattern, each its own law, and domains
  *     of one definition share one): the laws of the columns it types in the tables the failing statement writes, which
- *     are the only values that statement coerced to it, or every column's where it writes none of them (a COMMIT, or a
- *     statement into a carrier), `some` of them where they are several and the host judges no stated fact whole;
+ *     are the only values that statement coerced to it, or every law of the domain where it writes none of them (a
+ *     statement into a carrier, which casts a value elsewhere, and a read's parameter), the laws of every declared
+ *     domain of its definition, `some` of them where they are several and the host judges no stated fact whole;
  *   - `some` of the laws merged into one object, a family's axis foreign key carrying several containments: which pair
  *     of its columns failed is in PostgreSQL's DETAIL alone, which the classifier never reads.
  *
@@ -259,32 +260,32 @@ const nativeObject = (constraint: ConstraintName, owner: ConstraintOwner): Refus
 		? { kind: "constraint", table: owner.name, name: constraint }
 		: { kind: "domain", domain: owner.name, name: constraint }
 
-/** The columns of the tables `written` a native violation's domain types: none for an object that types none. */
-const coercedUses = (native: NativeLaws, written: ReadonlySet<RelationIdent>) =>
-	native.kind === "domain" ? Arr.filter(native.uses, (use) => written.has(use.table)) : []
+/** The domain's own laws (DomainLaws `domain`). */
+type OwnDomainLaws = Extract<DomainLaws, { readonly kind: "domain" }>
+
+/** The columns of the tables `written` a domain types. */
+const coercedUses = (native: OwnDomainLaws, written: ReadonlySet<RelationIdent>) =>
+	Arr.filter(native.uses, (use) => written.has(use.table))
+
+/** The laws a table object's violation can name, each refused by `by`, the object that reported it: every law it discharges. */
+const objectLaws = (
+	laws: Arr.NonEmptyReadonlyArray<DescribedLaw>,
+	by: RefusingObject
+): Arr.NonEmptyReadonlyArray<RefusedLaw> =>
+	Arr.map(laws, (l): RefusedLaw => ({ law: namedLaw(l.described), id: l.law, by }))
 
 /**
- * The laws a native violation can name (see the header), each refused by `by`, the object that reported it: a domain's,
- * of the columns it types in the tables `written`, when it types any there, and of every column it types otherwise,
- * each law once; every law any other object discharges.
+ * The laws a domain's violation can name (see the header), each refused by `by`, the domain that reported it: of the
+ * columns it types in the tables `written`, when it types any there, and every law of the domain otherwise (a COMMIT,
+ * a read, or a value it casts elsewhere), each law once.
  */
-const nativeLaws = (
-	native: Extract<NativeLaws, { readonly kind: "object" | "domain" }>,
+const domainLaws = (
+	native: OwnDomainLaws,
 	written: ReadonlySet<RelationIdent>,
 	by: RefusingObject
 ): Arr.NonEmptyReadonlyArray<RefusedLaw> => {
-	const refused = (l: DescribedLaw): RefusedLaw => ({ law: namedLaw(l.described), id: l.law, by })
-	switch (native.kind) {
-		case "object":
-			return Arr.map(native.laws, refused)
-		case "domain": {
-			const coerced = coercedUses(native, written)
-			return Arr.map(
-				usesLaws(Arr.isReadonlyArrayNonEmpty(coerced) ? coerced : native.uses),
-				refused
-			)
-		}
-	}
+	const coerced = coercedUses(native, written)
+	return objectLaws(Arr.isReadonlyArrayNonEmpty(coerced) ? usesLaws(coerced) : native.laws, by)
 }
 
 /** A refusal's laws in canonical order: by their identities, each a law's identity name, in code point order. */
@@ -437,18 +438,35 @@ export interface ReportedNames {
 }
 
 /**
- * A refusal by a domain of the installation as a read meets it, never judged against a stated row: a parameter's
- * pattern domain's, the parameter and its pattern; or a domain's or a pattern's domain's, the laws it discharges,
- * each refused by the domain, `every` where it discharges one and `some` where several.
+ * A 23514 on a domain of the installation, before any law of it is read: a roster's domain, grizzle's defect, or a
+ * parameter's pattern domain of `params`, the parameter and its pattern; none for any other domain, whose laws decide.
+ */
+const castRefusal = (
+	laws: KeyLaws,
+	params: ReadonlyMap<string, ServedParamDomain>,
+	domain: DomainName
+): Extract<Violation, { readonly kind: "defect" | "param" }> | undefined => {
+	const roster = laws.rosterDomainOf(domain)
+	if (roster !== undefined) {
+		return { kind: "defect", domain, roster }
+	}
+	const param = params.get(domain)
+	return param === undefined ? undefined : { kind: "param", ...param }
+}
+
+/**
+ * A refusal by a domain of the installation as a read meets it, never judged against a stated row: a roster's domain,
+ * grizzle's defect; a parameter's pattern domain's, the parameter and its pattern; or a domain's or a pattern's
+ * domain's, every law it discharges, each refused by the domain, `every` where it discharges one and `some` where
+ * several; or a level above's domain's, its laws as that level names them.
  */
 export type DomainRefusal =
-	| ({ readonly kind: "param" } & ServedParamDomain)
+	| Extract<Violation, { readonly kind: "defect" | "param" }>
 	| { readonly kind: "laws"; readonly refused: BrokenLaws }
 
 /**
- * The refusal of a 23514 PostgreSQL reports on a domain of the installation in the schemas `laws` names (DomainRefusal):
- * a parameter's pattern domain of `params`, or a domain whose laws `laws` holds; none for any other failure, a roster's
- * domain among them, whose codes the parse admits only live.
+ * The refusal of a 23514 PostgreSQL reports on a domain of the installation in the schemas `laws` names (DomainRefusal);
+ * none for any other failure.
  */
 export const domainRefusal =
 	(laws: KeyLaws, params: ReadonlyMap<string, ServedParamDomain>) =>
@@ -460,20 +478,32 @@ export const domainRefusal =
 		if (owner?.kind !== "domain") {
 			return undefined
 		}
-		const param = params.get(owner.name)
-		if (param !== undefined) {
-			return { kind: "param", ...param }
+		const cast = castRefusal(laws, params, owner.name)
+		if (cast !== undefined) {
+			return cast
 		}
 		const constraint = failure.constraint
-		const native = constraint === undefined ? undefined : laws.lawsOf(constraint, owner)
-		return constraint === undefined || native?.kind !== "domain"
-			? undefined
-			: {
+		const native = constraint === undefined ? undefined : laws.domainLaws(constraint, owner.name)
+		if (constraint === undefined || native === undefined) {
+			return undefined
+		}
+		const by = nativeObject(constraint, owner)
+		switch (native.kind) {
+			case "domain":
+				return {
 					kind: "laws",
-					refused: canonicalRefusal(
-						objectRefused(nativeLaws(native, new Set(), nativeObject(constraint, owner)))
-					)
+					refused: canonicalRefusal(objectRefused(domainLaws(native, new Set(), by)))
 				}
+			case "above":
+				return {
+					kind: "laws",
+					refused: canonicalRefusal({
+						kind: "above",
+						own: "unjudged",
+						above: Arr.map(native.laws, (law) => aboveRefused(law, by))
+					})
+				}
+		}
 	}
 
 /** The key a witness query's DETAIL names, a law refusal's (write/refusal.ts lawKeyDetail), as `decoder` reads it. */
@@ -505,13 +535,9 @@ export const violationClassifier =
 		 */
 		const owner = reportedOwner(failure, laws.schemas)
 		if (failure.sqlstate === sqlstates.checkViolation && owner?.kind === "domain") {
-			const roster = laws.rosterDomainOf(owner.name)
-			if (roster !== undefined) {
-				return { kind: "defect", domain: owner.name, roster }
-			}
-			const param = names.params.get(owner.name)
-			if (param !== undefined) {
-				return { kind: "param", ...param }
+			const cast = castRefusal(laws, names.params, owner.name)
+			if (cast !== undefined) {
+				return cast
 			}
 		}
 		if (failure.sqlstate === sqlstates.notNullViolation) {
@@ -537,11 +563,38 @@ export const violationClassifier =
 		if (owner === undefined) {
 			return undefined
 		}
-		const native = laws.lawsOf(constraint, owner)
+		const by = nativeObject(constraint, owner)
+		const tables = new Set(Arr.map(written.relations, (relation) => laws.tableOf(relation)))
+		if (owner.kind === "domain") {
+			const native = laws.domainLaws(constraint, owner.name)
+			if (native === undefined) {
+				return undefined
+			}
+			switch (native.kind) {
+				case "above":
+					return aboveRejection(
+						Arr.map(native.laws, (law) => aboveRefused(law, by)),
+						ownUnjudged
+					)
+				case "domain": {
+					const judged = written.judge({
+						kind: "domain",
+						domain: owner.name,
+						name: constraint,
+						uses: coercedUses(native, tables)
+					})
+					return {
+						kind: "rejected",
+						refused: refusedBy(judged.laws, domainLaws(native, tables, by)),
+						witness: judged.witness
+					}
+				}
+			}
+		}
+		const native = laws.tableLaws(constraint, owner.name)
 		if (native === undefined) {
 			return undefined
 		}
-		const by = nativeObject(constraint, owner)
 		switch (native.kind) {
 			case "aboveCheck":
 				return aboveRejection([aboveRefused(native.law, by)], written.above(native.table))
@@ -550,23 +603,11 @@ export const violationClassifier =
 					Arr.map(native.laws, (law) => aboveRefused(law, by)),
 					ownUnjudged
 				)
-			case "object":
-			case "domain": {
-				const tables = new Set(Arr.map(written.relations, (relation) => laws.tableOf(relation)))
-				const broken = nativeLaws(native, tables, by)
-				const judged = written.judge(
-					owner.kind === "table"
-						? { kind: "constraint", owner: owner.name, name: constraint }
-						: {
-								kind: "domain",
-								domain: owner.name,
-								name: constraint,
-								uses: coercedUses(native, tables)
-							}
-				)
+			case "object": {
+				const judged = written.judge({ kind: "constraint", owner: owner.name, name: constraint })
 				return {
 					kind: "rejected",
-					refused: refusedBy(judged.laws, broken),
+					refused: refusedBy(judged.laws, objectLaws(native.laws, by)),
 					witness: judged.witness
 				}
 			}

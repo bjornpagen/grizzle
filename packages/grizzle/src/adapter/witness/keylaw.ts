@@ -47,10 +47,10 @@ export const reportedOwner = (
  * (types/changeset Law), so a violation reads its law and the law's description in one step.
  *
  * Every table constraint, unique index and domain constraint maps, under the table or domain that owns it, to every
- * law its violation can report (NativeLaws): one native object can discharge several, as a family's axis foreign key
- * does every containment merged into it, and a domain that types stored columns states each column's law, its laws
- * its uses': a text domain each field's pattern law, a declared domain the law of the domain each column's chain
- * names it by; a declared domain that types no stored column states each domain of its definition's law. A native
+ * law its violation can report (TableLaws, DomainLaws): one native object can discharge several, as a family's axis foreign key
+ * does every containment merged into it, and a domain states every law its refusal can name beside each stored column
+ * it types with that column's law (DomainLaws): a text domain each field's pattern law, a declared domain the law of
+ * every declared domain of its definition, each column the law of the domain its chain names it by. A native
  * violation names its constraint beside the table or data type it is on, so a name is read only under that owner:
  * two tables may each hold a row check of one name. A violation is read only when the owner it reports lies in the
  * installation's schema. The installation lists those constraints, each with its laws described where it is built
@@ -74,8 +74,10 @@ export const reportedOwner = (
 export interface KeyLaws {
 	/** The PostgreSQL schemas the installation's levels live in: a native violation's reported schema must be one. */
 	readonly schemas: ReadonlySet<string>
-	/** The laws a reported constraint's violation can report, under the reported owner. */
-	readonly lawsOf: (constraint: ConstraintName, owner: ConstraintOwner) => NativeLaws | undefined
+	/** The laws a reported table constraint's violation can report, under the table it reports. */
+	readonly tableLaws: (constraint: ConstraintName, table: RelationIdent) => TableLaws | undefined
+	/** The laws a reported domain constraint's violation can report, under the domain it reports. */
+	readonly domainLaws: (constraint: ConstraintName, domain: DomainName) => DomainLaws | undefined
 	/** The table a stored relation of the installation is, by its declared name: what a write statement writes. */
 	readonly tableOf: (relation: StoredRelationName) => RelationIdent
 	/** Every law of the Db's own theory by the constraint name a write statement's refusal raises it under (SQLSTATE
@@ -109,27 +111,41 @@ export type HostRefusal =
 	| { readonly kind: "generated"; readonly relation: StoredRelationName; readonly field: string }
 
 /**
- * Every law one native constraint's violation can report: of the Db's own levels, an object's that types no stored
- * column (a table constraint, a domain no stored column types), each described, in the order the installation lists
- * them, or a domain's that types stored columns, each column with its law (a text domain's one law per field), its laws
- * theirs, which decide among them by the table the violating statement wrote and, on the host, by the column of the
- * stated row that breaks it; or the laws of the levels above its object serves, as those levels name them: one row
- * check over the relation of `table`, the table it is installed on, whose refusal the host judges against its own
- * CHECKs there (runtime/write/witness.ts aboveJudgement), or any other object's, a foreign key's, a key's index under
- * every law it serves or a rule over a query's trigger, each once, in code point order of their identities.
+ * Every law one native constraint on a table can report: of the Db's own levels, a table constraint's or a trigger's,
+ * each described, in the order the installation lists them; or the laws of the levels above its object serves, as
+ * those levels name them: one row check over the relation of `table`, the table it is installed on, whose refusal the
+ * host judges against its own CHECKs there (runtime/write/witness.ts aboveJudgement), or any other object's, a foreign
+ * key's, a key's index under every law it serves or a rule over a query's trigger, each once, in code point order of
+ * their identities.
  */
-export type NativeLaws =
+export type TableLaws =
 	| { readonly kind: "object"; readonly laws: Arr.NonEmptyReadonlyArray<DescribedLaw> }
-	| { readonly kind: "domain"; readonly uses: Arr.NonEmptyReadonlyArray<DomainUse> }
 	| {
 			readonly kind: "aboveCheck"
 			readonly law: DescribedLaw<LawId, AboveLaw<RecordedLaw>>
 			readonly table: RelationIdent
 	  }
+	| AboveLaws
+
+/**
+ * Every law one domain constraint can report: of the Db's own levels, the domain's (DomainConstraintLaw), every law
+ * its refusal can name and the stored columns it types, each with its law, possibly none, which decide among them by
+ * the table the violating statement wrote and, on the host, by the column of the stated row that breaks it; or the
+ * laws of the levels above it serves, as those levels name them.
+ */
+export type DomainLaws =
 	| {
-			readonly kind: "above"
-			readonly laws: Arr.NonEmptyReadonlyArray<DescribedLaw<LawId, AboveLaw<RecordedLaw>>>
+			readonly kind: "domain"
+			readonly laws: Arr.NonEmptyReadonlyArray<DescribedLaw>
+			readonly uses: ReadonlyArray<DomainUse>
 	  }
+	| AboveLaws
+
+/** The laws of the levels above an object serves, each once, in code point order of their identities. */
+interface AboveLaws {
+	readonly kind: "above"
+	readonly laws: Arr.NonEmptyReadonlyArray<DescribedLaw<LawId, AboveLaw<RecordedLaw>>>
+}
 
 /**
  * A domain the installation types a roster's values by: its code domain, a closed id's, or its bits domain, a set's,
@@ -199,8 +215,8 @@ const ownedBy = <O, K, V>(byOwner: Map<O, Map<K, V>>, owner: O): Map<K, V> => {
  * compile over the tables it draws from a role's artifacts.
  */
 export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook): KeyLaws => {
-	const tables = new Map<RelationIdent, Map<ConstraintName, NativeLaws>>()
-	const domains = new Map<DomainName, Map<ConstraintName, NativeLaws>>()
+	const tables = new Map<RelationIdent, Map<ConstraintName, TableLaws>>()
+	const domains = new Map<DomainName, Map<ConstraintName, DomainLaws>>()
 	/** Each table constraint's name by its table and each law it discharges, the first the installation lists. */
 	const discharging = new Map<RelationIdent, Map<LawId, ConstraintName>>()
 	for (const c of data.constraintLaws) {
@@ -217,10 +233,7 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 				ownedBy(tables, c.owner).set(c.name, { kind: "object", laws: c.laws })
 				break
 			case "domainConstraint":
-				ownedBy(domains, c.owner).set(c.name, { kind: "domain", uses: c.uses })
-				break
-			case "unstoredDomainConstraint":
-				ownedBy(domains, c.owner).set(c.name, { kind: "object", laws: c.laws })
+				ownedBy(domains, c.owner).set(c.name, { kind: "domain", laws: c.laws, uses: c.uses })
 				break
 		}
 	}
@@ -250,32 +263,38 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 		Arr.map([...data.tables], ([relation, table]) => [table, relation] as const)
 	)
 	/**
-	 * The laws above the Db's level an object's violation names under `owner`, among `ids`, the laws it serves: one row
-	 * check over a written table's relation, judged against the table's own CHECKs, or every law of the levels above
-	 * it serves, which types no column; none where it serves no law of theirs.
+	 * The laws of the levels above the Db's own an object's violation names under `owner`, the laws it serves; none
+	 * where it serves no law of theirs.
 	 */
-	const aboveLaws = (
-		owner: ConstraintOwner,
-		ids: Arr.NonEmptyReadonlyArray<LawId>
-	): NativeLaws | undefined => {
+	const aboveLaws = (owner: ConstraintOwner, constraint: ConstraintName): AboveLaws | undefined => {
+		const ids = lawsOfConstraint(above.constraints, owner, constraint)
 		const laws = Arr.flatMap(
-			ids,
+			ids ?? [],
 			(id): ReadonlyArray<DescribedLaw<LawId, AboveLaw<RecordedLaw>>> => {
 				const described = above.laws.get(id)
 				return described === undefined ? [] : [{ law: id, described }]
 			}
 		)
-		if (!Arr.isReadonlyArrayNonEmpty(laws)) {
+		return Arr.isReadonlyArrayNonEmpty(laws) ? { kind: "above", laws } : undefined
+	}
+	/**
+	 * The laws above the Db's level a table object's violation names on `table`: one row check over the table's
+	 * relation, judged against the table's own CHECKs, or every law of the levels above it serves.
+	 */
+	const aboveTableLaws = (
+		table: RelationIdent,
+		constraint: ConstraintName
+	): TableLaws | undefined => {
+		const found = aboveLaws({ kind: "table", name: table }, constraint)
+		if (found === undefined) {
 			return undefined
 		}
-		const [law, ...rest] = laws
-		const relation = owner.kind === "table" ? relationOf.get(owner.name) : undefined
+		const [law, ...rest] = found.laws
 		return rest.length === 0 &&
-			owner.kind === "table" &&
 			law.described.law.kind === "check" &&
-			law.described.law.relation === relation
-			? { kind: "aboveCheck", law, table: owner.name }
-			: { kind: "above", laws }
+			law.described.law.relation === relationOf.get(table)
+			? { kind: "aboveCheck", law, table }
+			: found
 	}
 	const tableOf = (relation: StoredRelationName): RelationIdent => {
 		const table = data.tables.get(relation)
@@ -313,17 +332,11 @@ export const keyLawsOf = (data: ServedKeyLaws, above: LawsAbove, codes: Codebook
 	}
 	return {
 		schemas: new Set([...data.schemas, ...above.schemas]),
-		lawsOf: (constraint, owner) => {
-			const own =
-				owner.kind === "table"
-					? tables.get(owner.name)?.get(constraint)
-					: domains.get(owner.name)?.get(constraint)
-			if (own !== undefined) {
-				return own
-			}
-			const ids = lawsOfConstraint(above.constraints, owner, constraint)
-			return ids === undefined ? undefined : aboveLaws(owner, ids)
-		},
+		tableLaws: (constraint, table) =>
+			tables.get(table)?.get(constraint) ?? aboveTableLaws(table, constraint),
+		domainLaws: (constraint, domain) =>
+			domains.get(domain)?.get(constraint) ??
+			aboveLaws({ kind: "domain", name: domain }, constraint),
 		tableOf,
 		raised: new Map(
 			Arr.map(data.theoryLaws, (l): readonly [ConstraintName, DescribedLaw] => [l.law, l])
