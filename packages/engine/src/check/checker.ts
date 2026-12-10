@@ -84,7 +84,7 @@ import {
 	readingOf,
 	statedReading
 } from "#compiler/ir/clock.ts"
-import { deliverySpine, groupHeadings, relNode } from "#compiler/ir/dag.ts"
+import { deliverySpine, groupHeadings, heterogeneousUnion, relNode } from "#compiler/ir/dag.ts"
 import {
 	bareHeadField,
 	bindTerms,
@@ -1891,8 +1891,7 @@ export class Checker {
 		carried: (arm: RelNode) => ReadonlySet<FieldName>
 	): RelNode {
 		for (const arm of arms) {
-			const ends = deliverySpine(arm).arms?.union
-			if (ends !== undefined && ends.groups.length > 1) {
+			if (heterogeneousUnion(deliverySpine(arm)) !== undefined) {
 				refuse(
 					"UnsupportedOperation",
 					loc,

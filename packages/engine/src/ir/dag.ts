@@ -289,21 +289,30 @@ export interface DeliverySpine {
 		readonly child: DeliverySpine
 	}>
 	readonly ordered: ReadonlyArray<NodeOf<"OrderedResult">>
-	/** The union of several arms the walk ends at, and each arm's own spine; undefined where it ends elsewhere. */
-	readonly arms:
-		| { readonly union: NodeOf<"Union">; readonly spines: NonEmptyReadonlyArray<DeliverySpine> }
-		| undefined
+	/** Where the walk ends: at a union of several arms, with each arm's own spine, or at a node computing its rows. */
+	readonly end:
+		| {
+				readonly kind: "union"
+				readonly union: NodeOf<"Union">
+				readonly spines: NonEmptyReadonlyArray<DeliverySpine>
+		  }
+		| { readonly kind: "rows" }
 }
+
+/**
+ * The union of several heading groups a spine ends at, whose rows under their heading are the spine's, each group a
+ * statement of its own; none where the spine ends elsewhere, or at a union of one heading group.
+ */
+export const heterogeneousUnion = (spine: DeliverySpine): NodeOf<"Union"> | undefined =>
+	spine.end.kind === "union" && spine.end.union.groups.length > 1 ? spine.end.union : undefined
 
 /**
  * The headings of the heading groups of the rows `node` delivers, in group order: a union of several groups', where its
  * delivery spine ends at one (deliverySpine), each group a statement of its own; else its own heading.
  */
 export const groupHeadings = (node: RelNode): NonEmptyReadonlyArray<Heading> => {
-	const union = deliverySpine(node).arms?.union
-	return union !== undefined && union.groups.length > 1
-		? mapNonEmpty(union.groups, (g) => g.heading)
-		: [node.heading]
+	const union = heterogeneousUnion(deliverySpine(node))
+	return union === undefined ? [node.heading] : mapNonEmpty(union.groups, (g) => g.heading)
 }
 
 /**
@@ -329,14 +338,14 @@ export const deliverySpine = (root: RelNode): DeliverySpine => {
 			const arms = [first, ...more, ...groups.flatMap((g) => g.arms)] as const
 			if (arms.length > 1) {
 				const spines = mapNonEmpty(arms, (arm) => deliverySpine(arm))
-				return { nodes, attachments, ordered, arms: { union: node, spines } }
+				return { nodes, attachments, ordered, end: { kind: "union", union: node, spines } }
 			}
 			next = first
 		} else {
 			next = keptRowsOf(node)?.input
 		}
 		if (next === undefined) {
-			return { nodes, attachments, ordered, arms: undefined }
+			return { nodes, attachments, ordered, end: { kind: "rows" } }
 		}
 		nodes.push(next)
 		node = next

@@ -111,11 +111,11 @@ const rowsOrigin = (dag: RootedDag, role: RowsRole): RelNode => {
 	if (role.kind === "main") {
 		return rows
 	}
-	const union = deliverySpine(rows).arms?.union
-	if (union === undefined) {
+	const { end } = deliverySpine(rows)
+	if (end.kind === "rows") {
 		throw new Error(`heading group ${role.group} of a program over no heterogeneous union`)
 	}
-	return union
+	return end.union
 }
 
 /** One program to judge: its statement's parts and tree, the DAG it lowers and the placement it lowers under. */

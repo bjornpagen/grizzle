@@ -7,7 +7,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { unwrap } from "#compiler/core/canonical.ts"
-import { type DeliverySpine, deliverySpine } from "#compiler/ir/dag.ts"
+import { type DeliverySpine, deliverySpine, heterogeneousUnion } from "#compiler/ir/dag.ts"
 import {
 	type CompletedOrder,
 	type GroupOrders,
@@ -307,15 +307,6 @@ export const filteredGroup = (
 }
 
 /**
- * The union of several heading groups a spine ends at, whose rows under their heading are the spine's, or undefined
- * where the spine ends elsewhere.
- */
-const heterogeneousUnion = (spine: DeliverySpine): NodeOf<"Union"> | undefined => {
-	const union = spine.arms?.union
-	return union !== undefined && union.groups.length > 1 ? union : undefined
-}
-
-/**
  * Delivered rows as a later statement reads them: their heading, and the set of values they hold of a few of its
  * columns, computed again in that statement.
  */
@@ -600,10 +591,10 @@ export class Delivery<Own extends PageParamSlot = never> {
 
 	/** Refuses an attachment on an arm of the union of several arms a spine ends at, an arm's own union first. */
 	#refuseArmAttachments(s: DeliverySpine): void {
-		if (s.arms === undefined) {
+		if (s.end.kind === "rows") {
 			return
 		}
-		const { union, spines } = s.arms
+		const { union, spines } = s.end
 		for (const arm of spines) {
 			this.#refuseArmAttachments(arm)
 			if (arm.attachments.length > 0) {
