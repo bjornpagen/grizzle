@@ -46,8 +46,12 @@
  * restated, a folder is complete exactly when every file of it is recorded, so the ledger reads it complete and the
  * guard admits a Db at the target then, and while it is unfinished the ledger holds it partial with its files before
  * the last recorded and the guard refuses every Db; a hand edit reaching the snapshot's state by another route (a
- * comment, a statement with no effect, a scratch index built and dropped) is admitted, and an index the snapshot does
- * not hold is refused at `drift` after its files committed, for an object the catalog holds beyond the snapshot.
+ * comment, a statement with no effect, a scratch index built and dropped) is admitted, and one changing it is refused at
+ * `drift` after its files committed, by the mismatch drift names: an index the snapshot does not hold, unexpected; a
+ * privilege it grants a role revoked, on a table or a function's EXECUTE, missing; an object it holds stated anew under
+ * its name, differs: an index no constraint backs rebuilt over one column more (aimed at a walk holding one,
+ * migrate-gen/support.ts containedFieldDraw), a CHECK's predicate rewritten, a validated constraint added again NOT
+ * VALID. Each edit picks its object among the installation's catalog at the walk's end.
  *
  * Features: each stop, each kind of point, a resume of a partial folder, one past a recorded file, and of a folder no
  * file of which committed, a later migration after the resumed one, the partial folder's absence refused, and each
@@ -190,6 +194,25 @@ export const aMigrationStoppedPartWayThroughInterruptedOrRefusedIsResumedToTheEn
 						'\tfor (const [key, have] of installed) {\n\t\tif (!expected.has(key)) {\n\t\t\tout.push({ kind: "unexpected", fact: fact(have) })\n\t\t}\n\t}\n',
 					replacement: "",
 					why: "The drift check reports what the snapshot requires and the catalog lacks, never what the catalog holds beyond it, so the custom folder's extra index is admitted."
+				},
+				{
+					file: "packages/grizzle/src/adapter/admission/roles.ts",
+					original: "\t\tC.union([missing, unexpected])\n",
+					replacement: "\t\tC.union([unexpected])\n",
+					why: "The privilege check reports what a role holds beyond the snapshot, never what it lacks, so the custom folder's grant narrowed and its EXECUTE grant deleted are admitted."
+				},
+				{
+					file: "packages/grizzle/src/adapter/admission/drift.ts",
+					original: '\t\t\t\t\t\t\t\tresult: C.catalogCall("pg_get_indexdef", [c.col("oid")])\n',
+					replacement: '\t\t\t\t\t\t\t\tresult: C.text("index")\n',
+					why: "An index is described by its kind alone, never its definition, so the custom folder's index rebuilt under its name over one column more is admitted."
+				},
+				{
+					file: "packages/grizzle/src/adapter/admission/drift.ts",
+					original:
+						'\t\t\t\t\tcontainerIdent(c),\n\t\t\t\t\tC.catalogCall("pg_get_constraintdef", [k.col("oid")])\n',
+					replacement: '\t\t\t\t\tcontainerIdent(c),\n\t\t\t\t\tC.asText(k.col("contype"))\n',
+					why: "A table's constraint is described by its type alone, never its definition, so the custom folder's CHECK rewritten and its constraint added again NOT VALID are admitted."
 				},
 				{
 					file: "packages/engine/src/physical/ddl/ledger.ts",

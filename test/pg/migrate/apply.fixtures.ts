@@ -2,7 +2,13 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
-import { assert, defined, nonEmpty, unorderedEqual } from "@bjornpagen/testing/assert"
+import {
+	assert,
+	assertVariant,
+	defined,
+	nonEmpty,
+	unorderedEqual
+} from "@bjornpagen/testing/assert"
 import {
 	boolean,
 	constant,
@@ -20,10 +26,10 @@ import {
 	Formatter,
 	Number as Num,
 	Option,
-	Record as Rec,
 	String as Str,
 	Struct
 } from "effect"
+import type { DriftMismatch } from "#adapter/admission/drift.ts"
 import { applyLockKey } from "#adapter/migrate/apply-lock.ts"
 import type { AppliedEdit, MigrateError } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
@@ -41,7 +47,7 @@ import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { catalogExpr } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { readCatalog } from "#test/support/catalog/read.ts"
+import { type Catalog, readCatalog } from "#test/support/catalog/read.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -56,13 +62,13 @@ import {
 	parsedTimestamp
 } from "#test/support/migrate/kit.ts"
 import {
+	containedFieldDraw,
 	declarationsAlong,
 	fieldAddedDraw,
 	judgedContainmentBreak,
 	judgedContainmentDraw,
 	keyAddedDraw,
 	lawfulWalkDrawGen,
-	planOf,
 	type RenamedDraw,
 	type RenamedPath,
 	versionsOf
@@ -231,27 +237,51 @@ const refusalGen: Gen<Refusal> = oneOf<Refusal>([
 /** How the custom folder a case applies after its walk ends ends: every file of it run, or its last file failing. */
 type Ending = "every file runs" | "the last file fails"
 
-/** The hand edits a reviewer may make of the custom folder: those that reach the snapshot's state by another route (a
- * comment, a statement with no effect, a scratch index built and dropped), and an index the snapshot does not hold,
- * which changes it. */
-const handEdits = [
-	"a comment",
-	"a statement with no effect",
-	"a scratch index built and dropped",
-	"an extra index"
-] as const
+/**
+ * The hand edits a reviewer may make of the custom folder, each with its documented outcome: one that reaches the
+ * snapshot's state by another route (a comment, a statement with no effect, a scratch index built and dropped) is
+ * admitted; one that changes it is refused at `drift` after its files committed, by the mismatch drift names it
+ * (adapter/admission/drift.ts DriftMismatch): an index the snapshot does not hold, `unexpected`; a privilege the
+ * snapshot grants revoked, on a table or a function's EXECUTE, `missing`; and an object the snapshot holds stated anew
+ * under its name, `differs`: an index rebuilt over one column more, a CHECK's predicate rewritten, a validated
+ * constraint added again NOT VALID. A reviewer edits a custom folder's statements, so none is a drafted file's slot
+ * rewritten (render/folder.ts recordedStanding), which `input` refuses before drift is reached.
+ */
+const handEditOutcomes = {
+	"a comment": "admitted",
+	"a statement with no effect": "admitted",
+	"a scratch index built and dropped": "admitted",
+	"an extra index": "unexpected",
+	"a grant narrowed": "missing",
+	"an EXECUTE grant deleted": "missing",
+	"an index widened": "differs",
+	"a CHECK rewritten": "differs",
+	"a constraint left NOT VALID": "differs"
+} as const satisfies Readonly<Record<string, "admitted" | DriftMismatch["kind"]>>
 
-type HandEditKind = (typeof handEdits)[number]
+type HandEditKind = keyof typeof handEditOutcomes
 
-/** A reviewer's hand edit of the custom folder (handEdits), appended to the file `file` picks, an index on the column
- * `column` picks of the table `table` picks among the last version's; or none. */
+/** The outcome of every custom folder's edit, none admitted as the folder is. */
+const outcomes = { none: "admitted", ...handEditOutcomes } as const
+
+const handEdits = Struct.keys(handEditOutcomes)
+
+/** The kinds every walk's catalog can make: an index no constraint backs, which "an index widened" rebuilds, is only a
+ * walk's holding a foreign key no key leads, which its aim draws (containedFieldDraw). */
+const everyWalkMakes = nonEmpty(
+	Arr.filter(handEdits, (kind) => kind !== "an index widened"),
+	"a kind every walk makes"
+)
+
+/** A reviewer's hand edit of the custom folder (handEditOutcomes), appended to the file `file` picks, over the object
+ * `object` picks among the catalog's of its kind and its part `part` picks (handEditText); or none. */
 type HandEdit =
 	| { readonly kind: "none" }
 	| {
 			readonly kind: HandEditKind
 			readonly file: number
-			readonly table: number
-			readonly column: number
+			readonly object: number
+			readonly part: number
 	  }
 
 const handEditOf =
@@ -259,18 +289,18 @@ const handEditOf =
 	(s) => ({
 		kind: s.draw(kind),
 		file: s.draw(pickGen),
-		table: s.draw(pickGen),
-		column: s.draw(pickGen)
+		object: s.draw(pickGen),
+		part: s.draw(pickGen)
 	})
 
 const handEditGen: Gen<HandEdit> = oneOf<HandEdit>([
 	constant({ kind: "none" }),
-	handEditOf(element(handEdits))
+	handEditOf(element(everyWalkMakes))
 ])
 
 /** The feature a hand edit reaches: admitted where it reaches the snapshot's state, refused where it changes it. */
 const handEditFeature = (kind: HandEditKind) =>
-	`${kind} ${kind === "an extra index" ? "refused" : "admitted"}` as const
+	`${kind} ${handEditOutcomes[kind] === "admitted" ? "admitted" : "refused"}` as const
 
 type HandEditFeature = ReturnType<typeof handEditFeature>
 
@@ -335,11 +365,13 @@ interface ApplyCase {
 	readonly custom: CustomFolder
 }
 
-/** The case aimed at a hand edit of `kind`: its custom folder edited so, every file of it run. */
+/** The case aimed at a hand edit of `kind`: its custom folder edited so, every file of it run, at the walk of a contained
+ * field, whose catalog holds an object every kind edits, an index no constraint backs among them (everyWalkMakes). */
 const handEditAimed =
 	(kind: HandEditKind) =>
 	(c: ApplyCase, source: Parameters<Gen<ApplyCase>>[0]): ApplyCase => ({
 		...c,
+		draw: containedFieldDraw,
 		custom: {
 			...c.custom,
 			ending: "every file runs",
@@ -487,7 +519,12 @@ const aims = {
 	"a comment admitted": handEditAimed("a comment"),
 	"a statement with no effect admitted": handEditAimed("a statement with no effect"),
 	"a scratch index built and dropped admitted": handEditAimed("a scratch index built and dropped"),
-	"an extra index refused": handEditAimed("an extra index")
+	"an extra index refused": handEditAimed("an extra index"),
+	"a grant narrowed refused": handEditAimed("a grant narrowed"),
+	"an EXECUTE grant deleted refused": handEditAimed("an EXECUTE grant deleted"),
+	"an index widened refused": handEditAimed("an index widened"),
+	"a CHECK rewritten refused": handEditAimed("a CHECK rewritten"),
+	"a constraint left NOT VALID refused": handEditAimed("a constraint left NOT VALID")
 } as const satisfies {
 	readonly [F in Feature]?: (c: ApplyCase, source: Parameters<Gen<ApplyCase>>[0]) => ApplyCase
 }
@@ -1069,50 +1106,161 @@ const unreviewedFirstInstall = (
 	)
 }
 
-/** The statements a hand edit appends, in `schema`, its index on `table`'s `column`. */
+/** The `pick`-th of `list`, taken modulo its length; an empty list is a defect of the walk, which holds no `what`. */
+const nth = <A>(list: ReadonlyArray<A>, pick: number, what: string): A =>
+	defined(list[pick % list.length], `the walk's catalog holds ${what}`)
+
+/** A constraint a hand edit states anew under its name, by the statement that alters what it lies on: a table's, or a
+ * domain's. */
+interface Restated {
+	readonly on: "TABLE" | "DOMAIN"
+	readonly object: string
+	readonly name: string
+	readonly definition: string
+}
+
+/** Every validated constraint of the catalog a statement of a file may add again: a table's CHECK or foreign key, or a
+ * domain's CHECK. */
+const restatable = (catalog: Catalog): ReadonlyArray<Restated & { readonly kind: "c" | "f" }> => [
+	...Arr.flatMap(catalog.tables, (t) =>
+		Arr.flatMap(t.constraints, (x) =>
+			(x.type === "c" || x.type === "f") && x.validated
+				? [
+						{
+							on: "TABLE",
+							object: t.name,
+							name: x.name,
+							definition: x.definition,
+							kind: x.type
+						} as const
+					]
+				: []
+		)
+	),
+	...Arr.flatMap(catalog.domains, (d) =>
+		Arr.flatMap(d.constraints, (x) =>
+			x.validated && Str.startsWith("CHECK (")(x.definition)
+				? [
+						{
+							on: "DOMAIN",
+							object: d.name,
+							name: x.name,
+							definition: x.definition,
+							kind: "c"
+						} as const
+					]
+				: []
+		)
+	)
+]
+
+/** `r` dropped and added again as `definition`, in `schema`. */
+const restatedAs = (schema: string, r: Restated, definition: string): string => {
+	const alter = `ALTER ${r.on} ${quoteIdent(schema)}.${quoteIdent(r.object)}`
+	return `${alter} DROP CONSTRAINT ${quoteIdent(r.name)};\n${alter} ADD CONSTRAINT ${quoteIdent(r.name)} ${definition};`
+}
+
+/**
+ * The statements the hand edit `edit` appends, in `schema`, over the objects `catalog` holds, the snapshot's state at
+ * the walk's end: an index on a picked table's picked column; a picked privilege a role of the installation holds on a
+ * table, or EXECUTE on a function, revoked; a picked btree index no constraint backs, not unique and total, rebuilt
+ * under its name over a picked column of its table more; a picked CHECK, a table's or a domain's, added again with its
+ * predicate rewritten (`AND true`, which every row it held still meets); or a picked validated CHECK or foreign key added
+ * again NOT VALID.
+ */
 const handEditText = (
-	kind: HandEditKind,
+	edit: Exclude<HandEdit, { readonly kind: "none" }>,
 	schema: string,
-	table: string,
-	column: string
+	catalog: Catalog
 ): string => {
-	const on = `${quoteIdent(schema)}.${quoteIdent(table)} (${quoteIdent(column)})`
-	switch (kind) {
+	const qualified = (name: string) => `${quoteIdent(schema)}.${quoteIdent(name)}`
+	const roles = new Set(Arr.map(catalog.roles, (r) => r.name))
+	const table = nth(catalog.tables, edit.object, "a table")
+	const on = `${qualified(table.name)} (${quoteIdent(nth(table.columns, edit.part, `a column of ${table.name}`).name)})`
+	switch (edit.kind) {
 		case "a comment":
 			return "-- reviewed"
 		case "a statement with no effect":
 			return "SELECT 1;"
 		case "a scratch index built and dropped":
-			return `CREATE INDEX "scratch" ON ${on};\nDROP INDEX ${quoteIdent(schema)}."scratch";`
+			return `CREATE INDEX "scratch" ON ${on};\nDROP INDEX ${qualified("scratch")};`
 		case "an extra index":
 			return `CREATE INDEX "extra" ON ${on};`
+		case "a grant narrowed": {
+			const g = nth(
+				Arr.flatMap(catalog.tables, (t) =>
+					Arr.flatMap(t.grants, (x) => (roles.has(x.grantee) ? [{ table: t.name, ...x }] : []))
+				),
+				edit.object,
+				"a privilege a role holds on a table"
+			)
+			return `REVOKE ${g.privilege} ON TABLE ${qualified(g.table)} FROM ${quoteIdent(g.grantee)};`
+		}
+		case "an EXECUTE grant deleted": {
+			const g = nth(
+				Arr.flatMap(catalog.functions, (f) =>
+					Arr.flatMap(f.grants, (x) =>
+						roles.has(x.grantee) && x.privilege === "EXECUTE" ? [{ f, grantee: x.grantee }] : []
+					)
+				),
+				edit.object,
+				"EXECUTE a role holds on a function"
+			)
+			return `REVOKE EXECUTE ON FUNCTION ${quoteIdent(g.f.schema)}.${quoteIdent(g.f.name)}(${g.f.args}) FROM ${quoteIdent(g.grantee)};`
+		}
+		case "an index widened": {
+			const widened = nth(
+				Arr.flatMap(catalog.indexes, (i) => {
+					const extra = Arr.filter(
+						Arr.flatMap(catalog.tables, (t) => (t.name === i.table ? t.columns : [])),
+						(x) => !i.columns.includes(x.name)
+					)
+					return Option.isNone(i.constraint) &&
+						Option.isNone(i.predicate) &&
+						!i.unique &&
+						i.method === "btree" &&
+						Arr.isReadonlyArrayNonEmpty(extra)
+						? [{ i, extra }]
+						: []
+				}),
+				edit.object,
+				"a btree index no constraint backs, not unique and total, beside a column of its table outside it"
+			)
+			const columns = [
+				...widened.i.columns,
+				nth(widened.extra, edit.part, "a column outside it").name
+			]
+			return `DROP INDEX ${qualified(widened.i.name)};\nCREATE INDEX ${quoteIdent(widened.i.name)} ON ${qualified(widened.i.table)} (${Arr.join(Arr.map(columns, quoteIdent), ", ")});`
+		}
+		case "a CHECK rewritten": {
+			const r = nth(
+				Arr.filter(restatable(catalog), (x) => x.kind === "c"),
+				edit.object,
+				"a validated CHECK"
+			)
+			return restatedAs(schema, r, `CHECK (${Str.slice("CHECK ".length)(r.definition)} AND true)`)
+		}
+		case "a constraint left NOT VALID": {
+			const r = nth(restatable(catalog), edit.object, "a validated CHECK or foreign key")
+			return restatedAs(schema, r, `${r.definition} NOT VALID`)
+		}
 	}
 }
 
-/** `files` with the hand edit `edit` appended to the one it picks, its index on a table of `tables` it picks. */
+/** `files` with the hand edit `edit` appended to the one it picks, over the objects of `catalog` (handEditText). */
 const handEdited = (
 	files: Arr.NonEmptyReadonlyArray<FolderTexts["files"][number]>,
 	edit: HandEdit,
 	schema: string,
-	tables: Arr.NonEmptyReadonlyArray<{
-		readonly name: string
-		readonly columns: Arr.NonEmptyReadonlyArray<string>
-	}>
+	catalog: Catalog
 ): FolderTexts["files"] => {
 	if (edit.kind === "none") {
 		return files
 	}
-	const table = defined(tables[edit.table % tables.length], "a table of the last version")
-	const column = defined(table.columns[edit.column % table.columns.length], "a column of it")
 	const at = edit.file % files.length
 	return Arr.map(files, (f, i) =>
 		i === at
-			? {
-					...f,
-					text: chunked(
-						`${joined(f.text)}\n${handEditText(edit.kind, schema, table.name, column)}\n`
-					)
-				}
+			? { ...f, text: chunked(`${joined(f.text)}\n${handEditText(edit, schema, catalog)}\n`) }
 			: f
 	)
 }
@@ -1146,17 +1294,9 @@ const customApplied = (
 				timestamp: draftedAt(w.steps.length + 1)
 			})
 		)
-		/** The last version's tables, each with its columns, every one of which holds a column. */
-		const tables = nonEmpty(
-			Arr.flatMap(
-				Rec.values(planOf(Arr.lastNonEmpty(versionsOf(w.path)).version, w.schema).tables),
-				(table) => {
-					const columns = Arr.map(table.columns, (x) => x.column)
-					return Arr.isReadonlyArrayNonEmpty(columns) ? [{ name: table.name.name, columns }] : []
-				}
-			),
-			"the last version's tables"
-		)
+		/** The installation's catalog at the walk's end, the snapshot's state, whose objects the hand edit picks from. */
+		const installed = yield* readCatalog((yield* Substrate).admin, [w.schema])
+		assertVariant(installed, "kind", "present", "the walk's installation")
 		const folder: FolderTexts = {
 			name: custom.name,
 			metaText: custom.metaText,
@@ -1167,7 +1307,7 @@ const customApplied = (
 				})),
 				c.edit,
 				w.schema,
-				tables
+				installed.catalog
 			)
 		}
 		const target: TextTarget = { ...ended, folders: [...ended.folders, folder] }
@@ -1179,16 +1319,17 @@ const customApplied = (
 				(place.kind === "file" || place.kind === "statement") && place.file === stepName(last),
 				"the failing file, the custom folder's last"
 			)
-		} else if (c.edit.kind === "an extra index") {
+		} else if (outcomes[c.edit.kind] === "admitted") {
+			yield* apply(m, target, noFurther)
+		} else {
 			const e = yield* refusal(apply(m, target, noFurther))
 			assert.equal(e.stage, "drift", e.message)
 			const reason = e.reason
 			assert.ok(
-				reason._tag === "Drifted" && Arr.some(reason.mismatches, (x) => x.kind === "unexpected"),
-				`refused for an object the snapshot does not hold: ${e.message}`
+				reason._tag === "Drifted" &&
+					Arr.some(reason.mismatches, (x) => x.kind === outcomes[c.edit.kind]),
+				`refused for the mismatch ${outcomes[c.edit.kind]}: ${e.message}`
 			)
-		} else {
-			yield* apply(m, target, noFurther)
 		}
 		if (!stops && c.edit.kind !== "none") {
 			notes.note(handEditFeature(c.edit.kind))

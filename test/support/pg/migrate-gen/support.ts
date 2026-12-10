@@ -4141,6 +4141,36 @@ export const keyAddedDraw: RenamedDraw = {
 	)
 }
 
+/** R0 keyed by a, and R1 keyed by a, whose field b R0's key contains where `contained`: a containment PostgreSQL checks
+ * as a foreign key from R1's b, which no key of R1 leads, so its draft builds an index over b that no constraint backs. */
+const containedFieldSchema = (contained: boolean): GenSchema => ({
+	...statedSchema([ints("R0", ["a"], ["a"]), ints("R1", ["a", "b"], ["a"])], []),
+	containments: contained ? [containedIn("R1", "b", "R0", "a")] : []
+})
+
+/**
+ * A walk whose migration contains R1's b in R0's key (containedFieldSchema), R0 holding the row 1 and R1 the row (1, 1):
+ * from then on it holds an index no constraint backs, which a reviewer's hand edit may rebuild under its name.
+ */
+export const containedFieldDraw: RenamedDraw = {
+	kind: "stated",
+	path: plantedRename(
+		{
+			a: containedFieldSchema(false),
+			b: containedFieldSchema(true),
+			c: containedFieldSchema(true)
+		},
+		{ R0: [one(1n)], R1: [two(1n, 1n)] },
+		{
+			a: ownFields({ R0: ["a"], R1: ["a", "b"] }),
+			b: ownFields({ R0: ["a"], R1: ["a", "b"] }),
+			c: ownFields({ R0: ["a"], R1: ["a", "b"] })
+		},
+		false,
+		{ toB: [], toC: [] }
+	)
+}
+
 /** Each successor of a path beside its predecessor. */
 const transitionsOf = (
 	p: RenamedPath
