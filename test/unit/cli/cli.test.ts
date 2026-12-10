@@ -1,5 +1,5 @@
 /**
- * The `grizzle` command line without a database: argument parsing, folder timestamps and the lean configuration file.
+ * The `grizzle` command line without a database: argument parsing and the lean configuration file.
  * What its commands write is the project suite's (project.test.ts).
  *
  * - The grammar, generated: every line of it (generate and every command of CommandName beside it, check, migrate,
@@ -7,9 +7,6 @@
  *   --name, and --schema, in any order and as `--flag value` or `--flag=value`) is read as exactly what it says; one
  *   fault injected into a line, a --name of no folder name's shape among them, is a usage error naming that fault;
  *   --help or -h anywhere prints the usage.
- * - Folder timestamps, generated against day arithmetic of the proleptic Gregorian calendar: a timestamp is the UTC second as fourteen digits,
- *   read back as the second it names and as nothing when its digits name none; a new folder's is the second after its
- *   committed chain's last folder's, the epoch's for a chain of none, read off no clock.
  * - The configuration, generated: defineConfig({
  	installations: () => Promise.resolve({ schemas: schemas, logins: logins }),
  	migrations,
@@ -27,11 +24,11 @@
  *   default, or whose default is any value but a configuration grizzle runs, built by defineConfig or not, is refused,
  *   writing nothing.
  *
- * Oracles: the grammar's meaning of each line and the fault each injection plants (specifications); day arithmetic of
- * the proleptic Gregorian calendar (a second implementation); the configuration's documented settings resolved by hand;
+ * Oracles: the grammar's meaning of each line and the fault each injection plants (specifications); the configuration's
+ * documented settings resolved by hand;
  * and the exit statuses run.ts documents.
  *
- * Features: each line of the grammar and each fault, --help, -h and no argument, the timestamps' calendar edges, each
+ * Features: each line of the grammar and each fault, --help, -h and no argument, each
  * configuration fault, and each way the bin's loading ends.
  */
 import { inspect } from "node:util"
@@ -42,21 +39,11 @@ import { word } from "@bjornpagen/testing/dictionary"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import {
-	Array as Arr,
-	DateTime,
-	Effect,
-	FileSystem,
-	Formatter,
-	Option,
-	Result,
-	String as Str
-} from "effect"
+import { Array as Arr, Effect, FileSystem, Formatter, Option, Result, String as Str } from "effect"
 import { parseArgs } from "#cli/args.ts"
 import { migrationConnection } from "#cli/connection.ts"
 import { SchemaChoiceRefused } from "#cli/errors.ts"
 import { cliFix } from "#cli/refusals.ts"
-import { formatTimestamp, nextTimestamp, parseTimestamp } from "#cli/timestamp.ts"
 import {
 	maxIdentifierBytes,
 	maxRolePrefixBytes,
@@ -64,9 +51,7 @@ import {
 	type RoleSpace,
 	prefixedSpaceOf
 } from "#compiler/core/identity.ts"
-import { parseFolderTimestamp } from "#compiler/plan/migration.ts"
 import { refusedAt, succeeded } from "#test/support/assert.ts"
-import { digitsOf, millisOf, secondOfDigits } from "#test/support/calendar.ts"
 import {
 	bin,
 	configName,
@@ -98,13 +83,10 @@ import {
 	optionsTaken,
 	modelSchemas,
 	namedBy,
-	nextOf,
 	prefixOf,
 	resolvedSchemas,
 	sketchSpace,
 	spelledSpace,
-	type StampFeature,
-	stampingSpace,
 	statusOf,
 	stemUnderPrefix,
 	valueOf
@@ -249,81 +231,6 @@ export const theCommandLineGeneratedPrintsTheUsageForHelpOrHAnywhereAndForNoArgu
 				original: "\t\tif (isHelp(arg)) {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false",
 				replacement: "\t\tif (!isHelp(arg)) {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true",
 				why: "Operator mutant (quantifier) in usage.ts helpAsked, once args.ts parseArgs's: `some` becomes `every`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			}
-		]
-	})
-
-/**
- * Folder timestamps, generated, are the UTC second as fourteen digits, read back as the second they name, and a new
- * folder's is the second after its committed chain's last folder's, the epoch's for a chain of none, refused past year
- * 9999: a function of the chain alone, which reads no clock.
- *
- * Budget: its rotating stream runs its suite's 400 independent cases from before the conversion (unit/cli/timestamps,
- * Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (stampingSpace), so its steered phase is one
- * case per situation, derived, where the runner's cap of 200 stood since a timestamp past year 9999 went unreached at
- * TEST_SEED=1 (2026-11-16 08:21Z).
- */
-export const folderTimestampsGeneratedAreTheUTCSecondAsFourteenDigitsReadBackAsTheSecondTheyNameAndANewFoldersIsTheSecondAfterItsChainsLastFolders =
-	property.explore(stampingSpace, {
-		needs: {},
-		check: (_, c: Case<StampFeature>) => (s) =>
-			Effect.sync(() => {
-				if (s.at.month === 2 && s.at.day === 29) {
-					c.note("February 29")
-				}
-				const digits = digitsOf(s.at)
-				assert.equal<string>(
-					succeeded(formatTimestamp(DateTime.makeUnsafe(millisOf(s.at))), "a second's timestamp"),
-					digits,
-					"the UTC second's digits"
-				)
-				for (const text of s.nonsense) {
-					c.note("a text naming no second")
-					assert.ok(Option.isNone(parseTimestamp(text)), `${text} names no second`)
-				}
-				for (const text of [digits, ...Arr.map(s.chain, digitsOf), ...s.nonsense]) {
-					assert.deepEqual(
-						Option.map(parseTimestamp(text), DateTime.toEpochMillis),
-						secondOfDigits(text),
-						`${text} reads as the second it names, or none`
-					)
-				}
-				const chain = Arr.map(
-					s.chain,
-					(f) => defined(parseFolderTimestamp(digitsOf(f)), "a committed folder's second").parts
-				)
-				assert.deepEqual<Option.Option<string>>(
-					Result.getSuccess(nextTimestamp(chain)),
-					nextOf(s, c),
-					Formatter.format(s)
-				)
-			}),
-		oracle: {
-			kind: "second-implementation",
-			name: "day arithmetic of the Gregorian calendar, and the documented rule: one second past the chain's last folder's, the epoch for none"
-		},
-		budget: { floor: 100 },
-		kept: [],
-		kills: [
-			{
-				file: "packages/grizzle/src/cli/timestamp.ts",
-				original: "\t\t\tonNone: () => chainStart,",
-				replacement: "\t\t\tonNone: () => DateTime.nowUnsafe(),",
-				why: "A schema's first folder is stamped with the clock's second, as before DRAFTDET, where the chain of none gives the epoch."
-			},
-			{
-				file: "packages/grizzle/src/cli/timestamp.ts",
-				original: "\t\t\tonSome: (last) => DateTime.add(instantOf(last), timestampResolution)",
-				replacement: "\t\t\tonSome: (last) => instantOf(last)",
-				why: "A new folder's timestamp repeats its chain's last folder's."
-			},
-			{
-				file: "packages/text/src/text.ts",
-				original:
-					"export const isAsciiDigit = (unit: number): boolean => unit >= 0x30 && unit <= 0x39",
-				replacement:
-					"export const isAsciiDigit = (unit: number): boolean => unit < 0x30 && unit <= 0x39",
-				why: "Operator mutant (comparison) at packages/grizzle/src/cli/clock.ts:50 in isDigit: `>=` becomes `<`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
 		]
 	})

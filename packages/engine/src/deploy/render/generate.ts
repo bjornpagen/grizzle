@@ -19,6 +19,7 @@ import {
 	type Swap
 } from "#compiler/deploy/diff/plan.ts"
 import { runnerRows } from "#compiler/deploy/ledger/ledger.ts"
+import type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import { fileLockSets, migrationCatalog, StandingIndexes } from "#compiler/deploy/locks/demand.ts"
 import { planFiles } from "#compiler/deploy/phases/files.ts"
 import {
@@ -36,7 +37,6 @@ import {
 	type FolderLaws,
 	type FolderNaming,
 	folderName,
-	type FolderTimestamp,
 	type MigrationFolder,
 	type MigrationName,
 	provedRecord,
@@ -87,11 +87,11 @@ export interface DraftInput {
 	readonly abandoned: ReadonlyArray<AbandonedSchema>
 }
 
-/** A draft and how `grizzle generate` names its folder: by `--name` or after its change, and the CLI's timestamp. */
+/** A draft and how `grizzle generate` names its folder: by `--name` or after its change, and its ordinal. */
 interface GenerateInput extends DraftInput {
 	readonly naming: FolderNaming
-	/** The second after the committed chain's last folder's (the CLI's cli/timestamp.ts). */
-	readonly timestamp: FolderTimestamp
+	/** The successor of the committed chain's last folder's (ledger/ordinal.ts ordinalAfter). */
+	readonly ordinal: FolderOrdinal
 }
 
 /** What a draft changes: nothing, so the folder holds no file and the snapshot is the previous one; or the schema or
@@ -117,7 +117,7 @@ interface DraftOf<F> extends SnapshotFile {
 /** A draft before its folder is named: the folder's meta.json and files, as `grizzle check` drafts it. */
 export type MigrationDraft = DraftOf<Omit<DraftedFolder, "name">>
 
-/** A draft whose folder is named `<timestamp>_<name>`, as `grizzle generate` writes it. */
+/** A draft whose folder is named `<ordinal>_<name>`, as `grizzle generate` writes it. */
 export type GenerateResult = DraftOf<DraftedFolder>
 
 /** One table's constraint names to their laws (FolderConstraintLaws), each also under every name `swaps` builds it
@@ -418,46 +418,49 @@ const drafted = <F>(planned: PlannedDraft, rendered: RenderedFolder<F>): DraftOf
 const draftOf = (planned: PlannedDraft): Result.Result<MigrationDraft, CompileError> =>
 	Result.map(renderFolder(planned), (rendered) => drafted(planned, rendered))
 
-/** The name a draft's folder is named by: the name `--name` gives, or the one derived from its change. */
+/** The name a draft's folder of the ordinal `ordinal` is named by: the name `--name` gives, or the one derived from its
+ * change, cut to the room the ordinal leaves. */
 const draftName = (
 	naming: FolderNaming,
 	previous: InstallationState,
-	snapshot: DeploySnapshot
+	snapshot: DeploySnapshot,
+	ordinal: FolderOrdinal
 ): MigrationName => {
 	switch (naming.kind) {
 		case "named":
 			return naming.name
 		case "derived":
-			return derivedMigrationName(previous, snapshot)
+			return derivedMigrationName(previous, snapshot, ordinal)
 	}
 }
 
 /**
- * A planned draft's folder rendered (renderFolder) and named `<timestamp>_<name>` by `naming`, with its decision record:
- * what `grizzle generate` writes once the served files the plan's snapshot compiles are written.
- * The caller supplies the timestamp, the committed chain's next (the CLI's cli/timestamp.ts), so the folder is a
- * function of its input alone.
+ * A planned draft's folder rendered (renderFolder) and named `<ordinal>_<name>` by `naming`, with its decision record:
+ * what `grizzle generate` writes once the served files the plan's snapshot compiles are written; refused where the
+ * name does not fit one file name (folder.ts folderName). The caller supplies the ordinal, the committed chain's next
+ * (ledger/ordinal.ts ordinalAfter), so the folder is a function of its input alone.
  */
 export const renderMigration = (
 	planned: PlannedDraft,
 	naming: FolderNaming,
-	timestamp: FolderTimestamp
+	ordinal: FolderOrdinal
 ): Result.Result<RenderedFolder<DraftedFolder>, CompileError> =>
-	Result.map(renderFolder(planned), (rendered) => ({
-		folder: {
-			name: folderName(timestamp, draftName(naming, planned.rendering.previous, planned.snapshot)),
-			...rendered.folder
-		},
-		record: rendered.record
-	}))
+	Result.flatMap(
+		folderName(ordinal, draftName(naming, planned.rendering.previous, planned.snapshot, ordinal)),
+		(name) =>
+			Result.map(renderFolder(planned), (rendered) => ({
+				folder: { name, ...rendered.folder },
+				record: rendered.record
+			}))
+	)
 
-/** `grizzle generate` as a pure function: the plan (planMigration), its folder rendered and named `<timestamp>_<name>`
+/** `grizzle generate` as a pure function: the plan (planMigration), its folder rendered and named `<ordinal>_<name>`
  * (renderMigration). It returns the folder and the new snapshot; the CLI writes both. */
 export const generateMigration = (
 	input: GenerateInput
 ): Result.Result<GenerateResult, CompileError> =>
 	Result.flatMap(planMigration(input), (planned) =>
-		Result.map(renderMigration(planned, input.naming, input.timestamp), (rendered) =>
+		Result.map(renderMigration(planned, input.naming, input.ordinal), (rendered) =>
 			drafted(planned, rendered)
 		)
 	)
@@ -467,10 +470,10 @@ export const generateMigration = (
 export const customMigration = (input: {
 	readonly snapshot: DeploySnapshot
 	readonly name: MigrationName
-	readonly timestamp: FolderTimestamp
+	readonly ordinal: FolderOrdinal
 }): Result.Result<MigrationFolder, CompileError> =>
 	catchRefusal(() => {
-		const name = folderName(input.timestamp, input.name)
+		const name = unwrap(folderName(input.ordinal, input.name))
 		const root = snapshotRoot(input.snapshot)
 		const state = installedState(input.snapshot)
 		const meta: CustomMeta = {

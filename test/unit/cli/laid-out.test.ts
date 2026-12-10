@@ -255,7 +255,7 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 						text: text(t)
 					}))
 					const folder: MigrationFolder = {
-						name: defined(parseFolderName("20261123000000_init"), "a folder's name").name,
+						name: defined(parseFolderName("1_init"), "a folder's name").name,
 						meta: {
 							kind: "custom",
 							schemaName: "s",

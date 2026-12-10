@@ -171,7 +171,7 @@ const draftTo = (from: SwapCase, to: Successor) => {
 		generate({
 			installation: before,
 			name: "first",
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			previous: fromEmpty,
 			declared: noDeclarations
 		})
@@ -182,7 +182,7 @@ const draftTo = (from: SwapCase, to: Successor) => {
 			previous: fromSnapshot(first.snapshot),
 			installation: after,
 			name: to,
-			timestamp: draftedAt(2),
+			ordinal: draftedAt(2),
 			declared: noDeclarations
 		})
 	)

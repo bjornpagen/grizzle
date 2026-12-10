@@ -37,6 +37,7 @@ import { type Identity, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { trusted } from "#compiler/core/trusted.ts"
+import type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import { codebookOf, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
@@ -66,7 +67,7 @@ import {
 	parsedSchemaName
 } from "#test/support/kernel/naming.ts"
 import { decodersIn, type SourcedLayer, servedSourcedLayer } from "#test/support/live-layer.ts"
-import { fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
+import { draftedAt, fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { clusterConnection, clusterPool, loginPassword, type SqlError } from "#test/support/pg.ts"
@@ -473,7 +474,7 @@ const versionPlanOf = (
 
 /**
  * The snapshot.json of a release of `base` alone, without its worlds and logins, drafted for the installation
- * `installation` as `name` at `timestamp`: what no ledger target of a realization is. Drafted once, by the first open
+ * `installation` as `name` at `ordinal`: what no ledger target of a realization is. Drafted once, by the first open
  * that is handed it (Effect.cached), so a world none of whose opens names that release drafts none: the draft is a
  * whole generate of the base.
  */
@@ -481,21 +482,21 @@ const releaseSnapshot = (
 	base: Built["base"],
 	installation: Identity<"schema">,
 	name: string,
-	timestamp: string
+	ordinal: FolderOrdinal
 ): Effect.Effect<Effect.Effect<Fingerprinted>> =>
-	Effect.cached(Effect.suspend(() => releaseDraft(base, installation, name, timestamp)))
+	Effect.cached(Effect.suspend(() => releaseDraft(base, installation, name, ordinal)))
 
 /** releaseSnapshot's draft, run when it is first read. */
 const releaseDraft = (
 	base: Built["base"],
 	installation: Identity<"schema">,
 	name: string,
-	timestamp: string
+	ordinal: FolderOrdinal
 ): Effect.Effect<Fingerprinted> => {
 	const draft = generate({
 		installation: installationOf(base, { kind: "installed", installation }),
 		name,
-		timestamp,
+		ordinal,
 		previous: fromEmpty,
 		declared: noDeclarations
 	})
@@ -544,13 +545,13 @@ export const worldPlanOf = (
 				declared.base,
 				identity.schema(parsedSchemaName(installed.declared)),
 				"earlier",
-				"20261012000000"
+				draftedAt(0)
 			),
 			foreign: yield* releaseSnapshot(
 				declared.base,
 				identity.schema(parsedSchemaName(`${installed.declared}_foreign`)),
 				"foreign",
-				"20261013000000"
+				draftedAt(1)
 			)
 		}
 	})

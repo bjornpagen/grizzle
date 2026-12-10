@@ -426,7 +426,7 @@ const stepFiles = (migrated: Installed): ReadonlyArray<StepFile> => {
 		generate({
 			installation,
 			name: "install",
-			timestamp: draftedAt(0),
+			ordinal: draftedAt(0),
 			previous: fromEmpty,
 			declared: noDeclarations
 		}),

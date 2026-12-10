@@ -520,7 +520,7 @@ const drafted = (
 	const g = generate({
 		installation: compile(desc, { ...asDrafted, codes: installedCodes(codes.value) }),
 		name: `step_${ordinal}`,
-		timestamp: draftedAt(ordinal),
+		ordinal: draftedAt(ordinal),
 		previous,
 		declared
 	})

@@ -50,6 +50,7 @@ const advance = (state: LedgerState, folder: ParsedFolder): LedgerState => {
 	const done: CompleteFolder = {
 		kind: "complete",
 		folder: folder.name,
+		ordinal: folder.ordinal,
 		source: metaSource(folder.meta),
 		target: metaTarget(folder.meta),
 		meta: folder.metaDigest,
@@ -118,14 +119,14 @@ const appliedEdits = (target: ParsedTarget, state: LedgerState): ReadonlyArray<A
  * Which files `grizzle migrate` runs, decided before any of them runs.
  *
  * The ledger's state (ledger/ledger.ts ledgerState) says which folders completed, the database's latest target, and
- * the one folder a failed apply left partial. Folders are taken in name order, which is creation order,
+ * the one folder a failed apply left partial. Folders are taken in ordinal order, which is the chain's order,
  * and each one is decided against the state the earlier ones leave (decideFolder):
  *
  * - a completed folder is skipped;
  * - the partial folder resumes at its first file without a row: a rerun after a failure resumes at the failed file. A
  *   partial folder redrafted since it started, its meta.json another, resumes under the redraft when its source is the
  *   one the ledger records and its meta.json records every completed file as it ran (decide.ts);
- * - a new folder runs every file, but only when no folder is partial, when it sorts after every recorded folder, and
+ * - a new folder runs every file, but only when no folder is partial, when its ordinal is past every recorded one, and
  *   when its source fingerprint is the latest target, which the folders before it in this apply advance; otherwise
  *   the whole apply is refused before any statement runs.
  *

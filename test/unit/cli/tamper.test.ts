@@ -4,7 +4,7 @@
  *
  * A case takes a committed directory of one or two drafted migrations and tampers with one entry, the newest or the
  * oldest folder where the tampering applies to either: the snapshot's files replaced by another schema's or removed,
- * or manifest.json removed from beside snapshot.json; a folder renamed out of `<YYYYMMDDHHMMSS>_<name>`, removed, or
+ * or manifest.json removed from beside snapshot.json; a folder renamed out of `<ordinal>_<name>`, removed, or
  * holding a directory; a meta.json removed, malformed, naming another schema, or breaking the chain (a source that is
  * no previous target), one as the format before this grizzle's wrote it (no format, sealed under the domain `meta`),
  * or that one relabelled with this grizzle's format under its seal; a fork, a second folder at a folder's second as two lines of work on one chain draft it, a custom
@@ -92,7 +92,7 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 					"test/unit/cli/tamper.test.ts#aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesByTheReasonNamingTheEntryAndWritesNothingAndCheckReportsIt:3ffff.0:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
-					"under the fork check dropped (its kill), shrunk in 18 candidates: two folders at one second, the first a custom migration of the chain's first folder, 19700101000001_a beside 19700101000001_add_customer_tier_and_more, whose source is its target, so the chain links and generate drafts on the forked chain; it replaces the case first found beside the empty chain, which a custom migration no longer stands on (CustomBeforeInstall)",
+					"under the fork check dropped (its kill), shrunk in 18 candidates: two folders of one ordinal, the first a custom migration of the chain's first folder, 2_a beside 2_add_customer_tier_and_more, whose source is its target, so the chain links and generate drafts on the forked chain; it replaces the case first found beside the empty chain, which a custom migration no longer stands on (CustomBeforeInstall)",
 				since: "2026-12-10"
 			}
 		],
@@ -123,13 +123,13 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 			},
 			{
 				file: "packages/grizzle/src/cli/committed.ts",
-				original: "\treturn previous === undefined\n",
-				replacement: "\treturn true\n",
-				why: "Two folders of one second are no fork: a custom migration forked before a folder, sorting first, its source its target, links, and generate drafts on the forked chain; a copy of a folder sorting after it is refused only as a broken chain."
+				original: "\t\t\t\tbefore?.ordinal === ordinal\n",
+				replacement: "\t\t\t\tfalse\n",
+				why: "Two folders of one ordinal are no fork: a custom migration forked before a folder, sorting first, its source its target, links, and generate drafts on the forked chain; a copy of a folder sorting after it is refused only as a broken chain."
 			},
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
-				original: "\t\t? { name: brandFolderName(name), timestamp, migration }\n",
+				original: "\t\t? { name: brandFolderName(name), ordinal: split.ordinal, migration }\n",
 				replacement: "\t\t? undefined\n",
 				why: "Operator mutant (boolean-return) in deploy/render/folder.ts parseFolderName, once isFolderName's: no directory's name reads as a folder's; the property fails (lane CATCH, grizzle 0baff5d6)."
 			},

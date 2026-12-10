@@ -96,7 +96,7 @@ export const attnums = property.exhaust(finite(int(1, slack + past)), {
 						installation: compile(wide(m.declared, [...second, ...columns]), {
 							...asDrafted
 						}),
-						timestamp: draftedAt(3),
+						ordinal: draftedAt(3),
 						previous: fromSnapshot(m.snapshot),
 						declared: noDeclarations,
 						name: "step_3"

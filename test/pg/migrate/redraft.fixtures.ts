@@ -22,6 +22,7 @@ import {
 	draftedStatements
 } from "#compiler/deploy/diff/plan.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
+import { parseFolderName } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { isNoTransaction, noTransactionMarker } from "#compiler/deploy/render/markers.ts"
 import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
@@ -425,7 +426,7 @@ const draftOf = (
 	const g = succeeded(
 		generate({
 			installation,
-			timestamp: draftedAt(ordinal),
+			ordinal: draftedAt(ordinal),
 			previous: from,
 			declared,
 			name: `step_${ordinal}`
@@ -680,6 +681,7 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 				{
 					kind: "complete",
 					folder: held.name,
+					ordinal: defined(parseFolderName(held.name), "the held folder's name").ordinal,
 					source: regeneration.g.folder.meta.source,
 					target,
 					meta: sha256ChunksHex(held.metaText),

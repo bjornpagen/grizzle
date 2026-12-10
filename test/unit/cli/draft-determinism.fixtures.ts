@@ -10,7 +10,9 @@ import {
 	weighted,
 	steeredAt
 } from "@bjornpagen/testing/gen"
+import { matching } from "@bjornpagen/testing/pattern"
 import type { Case } from "@bjornpagen/testing/property"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import {
@@ -25,7 +27,6 @@ import {
 	type RunPair,
 	runPairGen
 } from "#test/support/bin-runs.ts"
-import { digitsOf, millisOf, type Second, secondAt, secondGen } from "#test/support/calendar.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
 import {
@@ -41,10 +42,11 @@ const schemaName = "DraftDet"
 /** The schema's directory under a project, `migrations/<its PostgreSQL schema>`. */
 const schemaDir = `migrations/${identifierOf(identity.schema(parsedSchemaName(schemaName)))}`
 
-/** How the committed chain's one folder is named when the second folder is drafted on it. */
+/** How the committed chain's one folder is named when the second folder is drafted on it: as drafted, its ordinal 1,
+ * or renumbered to another ordinal, its numeral's text. */
 type Committed =
 	| { readonly kind: "as drafted" }
-	| { readonly kind: "by a clock"; readonly second: Second }
+	| { readonly kind: "renumbered"; readonly ordinal: string }
 
 /** The second folder: the shop's next version drafted, or a custom folder of the committed snapshot. */
 type SecondFolder = "drafted" | "custom"
@@ -52,7 +54,7 @@ type SecondFolder = "drafted" | "custom"
 /**
  * A case: two runs' processes, each in a time zone and a locale of its own and a project at a path of its own, their
  * configuration file of one name, which draft the shop from nothing and then a second folder on the committed chain; the first folder named by `--name` or
- * after its change, the chain's one folder renamed to a second a clock once wrote, or not, and the second project's
+ * after its change, the chain's one folder renumbered to another ordinal, or not, and the second project's
  * migrations directory holding a hidden directory with a snapshot.json beside the schema's, or not.
  */
 interface Drafting {
@@ -63,10 +65,13 @@ interface Drafting {
 	readonly hidden: boolean
 }
 
-/** A second a clock wrote a folder at: any second the calendar's edges favour, its year short of 9999's last second. */
-const clockSecondGen: Gen<Second> = map(secondGen, (s) =>
-	s.year === 9999 ? { ...s, year: 9998 } : s
-)
+/** An ordinal the committed chain's one folder is renumbered to: a short one, one before a power of ten, or one past a
+ * double's exact range, as a chain a clock once named holds it. */
+const renumberedGen: Gen<string> = weighted([
+	[2, matching(regex("^[2-9][0-9]{0,3}$"))],
+	[1, matching(regex("^9{1,20}$"))],
+	[1, matching(regex("^[1-9][0-9]{15,30}$"))]
+])
 
 const draftingGen: Gen<Drafting> = (source) => ({
 	pair: source.draw(runPairGen),
@@ -74,7 +79,7 @@ const draftingGen: Gen<Drafting> = (source) => ({
 	committed: source.draw(
 		weighted<Committed>([
 			[1, constant({ kind: "as drafted" })],
-			[1, map(clockSecondGen, (second) => ({ kind: "by a clock", second }))]
+			[1, map(renumberedGen, (ordinal) => ({ kind: "renumbered", ordinal }))]
 		])
 	),
 	second: source.draw(element(["drafted", "custom"] as const)),
@@ -87,20 +92,20 @@ const fromCwd = (cwd: Cwd): Gen<Drafting> =>
 
 /**
  * Two runs drafting one source, each drawn on its own (draftingGen), or, for a witness while a situation is pending, a
- * drafting aimed at it: its first folder named, its second custom or drafted, its chain's folder renamed to a clock's
- * second or left as drafted, a run from each directory, or a project nested under a segment with a space.
+ * drafting aimed at it: its first folder named, its second custom or drafted, its chain's folder renumbered or left as
+ * drafted, a run from each directory, or a project nested under a segment with a space.
  */
 export const draftingSpace = steeredAt(draftingGen, {
 	"a folder named by --name": map(draftingGen, (d) => ({ ...d, named: true })),
 	"a custom second folder": map(draftingGen, (d) => ({ ...d, second: "custom" as const })),
 	"a drafted second folder": map(draftingGen, (d) => ({ ...d, second: "drafted" as const })),
-	"a second folder after the epoch's": map(draftingGen, (d) => ({
+	"a second folder after the first's": map(draftingGen, (d) => ({
 		...d,
 		committed: { kind: "as drafted" as const }
 	})),
-	"a second folder after a clock's second": (source): Drafting => ({
+	"a second folder after a renumbered one": (source): Drafting => ({
 		...source.draw(draftingGen),
-		committed: { kind: "by a clock", second: source.draw(clockSecondGen) }
+		committed: { kind: "renumbered", ordinal: source.draw(renumberedGen) }
 	}),
 	"run from the project": fromCwd("the project"),
 	"run from the workspace": fromCwd("the workspace"),
@@ -121,8 +126,8 @@ export const draftingSpace = steeredAt(draftingGen, {
 
 export type DraftFeature =
 	| "a folder named by --name"
-	| "a second folder after the epoch's"
-	| "a second folder after a clock's second"
+	| "a second folder after the first's"
+	| "a second folder after a renumbered one"
 	| "a custom second folder"
 	| "a drafted second folder"
 	| "a hidden directory with a snapshot.json"
@@ -130,8 +135,8 @@ export type DraftFeature =
 
 export const draftFeatures: Arr.NonEmptyReadonlyArray<DraftFeature> = [
 	"a folder named by --name",
-	"a second folder after the epoch's",
-	"a second folder after a clock's second",
+	"a second folder after the first's",
+	"a second folder after a renumbered one",
 	"a custom second folder",
 	"a drafted second folder",
 	"run from the project",
@@ -145,8 +150,8 @@ export const draftFeatures: Arr.NonEmptyReadonlyArray<DraftFeature> = [
 const draftNotes = (d: Drafting): ReadonlyArray<DraftFeature> => [
 	...(d.named ? (["a folder named by --name"] as const) : []),
 	d.committed.kind === "as drafted"
-		? "a second folder after the epoch's"
-		: "a second folder after a clock's second",
+		? "a second folder after the first's"
+		: "a second folder after a renumbered one",
 	d.second === "custom" ? "a custom second folder" : "a drafted second folder",
 	...(d.hidden ? (["a hidden directory with a snapshot.json"] as const) : []),
 	...runNotes(d.pair)
@@ -196,7 +201,7 @@ const treeOf = (p: Project) =>
 		return files
 	})
 
-/** The folders a project's schema directory holds, in name order. */
+/** The folders a project's schema directory holds, in their ordinals' order. */
 const foldersOf = (p: Project) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -204,8 +209,8 @@ const foldersOf = (p: Project) =>
 		return migrationFolders(entries)
 	})
 
-/** The two projects' trees are one, byte for byte, and their newest folder is stamped `stamp`: its name. */
-const sameDraft = (a: Project, b: Project, stamp: string, step: string) =>
+/** The two projects' trees are one, byte for byte, and their newest folder is of the ordinal `ordinal`: its name. */
+const sameDraft = (a: Project, b: Project, ordinal: string, step: string) =>
 	Effect.gen(function* () {
 		const treeA = yield* treeOf(a)
 		const treeB = yield* treeOf(b)
@@ -213,17 +218,17 @@ const sameDraft = (a: Project, b: Project, stamp: string, step: string) =>
 		const folders = yield* foldersOf(a)
 		const newest = defined(Option.getOrUndefined(Arr.last(folders)), `${step}: a folder`)
 		assert.ok(
-			Str.startsWith(`${stamp}_`)(newest),
-			`${step}: the folder ${newest} is stamped ${stamp}, the committed chain's next`
+			Str.startsWith(`${ordinal}_`)(newest),
+			`${step}: the folder ${newest} is of the ordinal ${ordinal}, the committed chain's next`
 		)
 		return newest
 	})
 
 /**
  * Drafts the shop from nothing in two projects, each run in its own process, time zone and locale from where its case
- * runs it, and then a second folder on the committed chain, the one folder renamed to a clock's second first where the
- * case says: after each, the two projects' trees are one, byte for byte, folder names included, the newest folder
- * stamped the epoch, then the second after the chain's one folder's.
+ * runs it, and then a second folder on the committed chain, the one folder renumbered first where the case says: after
+ * each, the two projects' trees are one, byte for byte, folder names included, the newest folder of the ordinal 1,
+ * then of the one after the chain's one folder's, counted as an integer.
  */
 export const draftTwice = (checkout: string, d: Drafting, c: Case<DraftFeature>) =>
 	Effect.scoped(
@@ -244,17 +249,15 @@ export const draftTwice = (checkout: string, d: Drafting, c: Case<DraftFeature>)
 			for (const p of [a, b]) {
 				yield* binIn(checkout, p, "generate", firstArgv, [], {})
 			}
-			const first = yield* sameDraft(a, b, digitsOf(secondAt(0)), "the first folder")
+			const first = yield* sameDraft(a, b, "1", "the first folder")
 			const committed =
-				d.committed.kind === "as drafted"
-					? first
-					: `${digitsOf(d.committed.second)}${Str.slice(14)(first)}`
+				d.committed.kind === "as drafted" ? first : `${d.committed.ordinal}${Str.slice(1)(first)}`
 			if (committed !== first) {
 				for (const p of [a, b]) {
 					yield* fs.rename(`${p.dir}/${schemaDir}/${first}`, `${p.dir}/${schemaDir}/${committed}`)
 				}
 			}
-			const after = d.committed.kind === "as drafted" ? secondAt(0) : d.committed.second
+			const after = d.committed.kind === "as drafted" ? 1n : BigInt(d.committed.ordinal)
 			const secondArgv = d.second === "custom" ? ["--custom", "--name", "second"] : []
 			for (const p of [a, b]) {
 				if (d.second === "drafted") {
@@ -262,6 +265,6 @@ export const draftTwice = (checkout: string, d: Drafting, c: Case<DraftFeature>)
 				}
 				yield* binIn(checkout, p, "generate", secondArgv, [], {})
 			}
-			yield* sameDraft(a, b, digitsOf(secondAt(millisOf(after) + 1000)), "the second folder")
+			yield* sameDraft(a, b, String(after + 1n), "the second folder")
 		})
 	)

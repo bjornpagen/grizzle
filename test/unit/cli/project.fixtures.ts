@@ -29,7 +29,6 @@ import type { Case } from "@bjornpagen/testing/property"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
 import {
 	Array as Arr,
-	DateTime,
 	Effect,
 	FileSystem,
 	Option,
@@ -45,7 +44,6 @@ import { parseArgs } from "#cli/args.ts"
 import { check } from "#cli/check.ts"
 import type { CliError } from "#cli/errors.ts"
 import type { refusalText } from "#cli/refusals.ts"
-import { formatTimestamp } from "#cli/timestamp.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import {
@@ -53,10 +51,10 @@ import {
 	type Declarations,
 	noDeclarations
 } from "#compiler/deploy/diff/plan.ts"
-import { fileNameMaxBytes, maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
+import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
+import type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import {
 	type FolderNaming,
-	type FolderTimestamp,
 	metaFileName,
 	type MigrationName,
 	parseFolderName
@@ -92,7 +90,8 @@ import {
 	draftCodes,
 	loginFileFindings,
 	migrationFolders,
-	parsedMigrationName
+	parsedMigrationName,
+	parsedOrdinal
 } from "#test/support/migrate/kit.ts"
 import {
 	cliOver,
@@ -137,8 +136,8 @@ type FolderName =
 
 /** A folder a schema's directory holds, as the model knows it. */
 interface FolderModel {
-	/** Its timestamp, in seconds after the Unix epoch. */
-	readonly second: number
+	/** Its ordinal, its place in its schema's chain from 1. */
+	readonly ordinal: number
 	readonly name: FolderName
 	readonly kind: "drafted" | "custom"
 	/** Its unresolved placeholder lines. */
@@ -559,15 +558,23 @@ type Refusal =
 	| "RosterReordered"
 	| "UndeclaredDrop"
 	| "CustomBeforeInstall"
+	| "FolderNameTooLong"
 	| "a refusal the model has no name for"
 
-/** The longest migration name, at the file name limit once its timestamp prefixes it. */
-const longestName = parsedMigrationName(
-	Arr.join(
-		upTo(maxMigrationNameLength, () => "a"),
-		""
+/** A name of `bytes` letters. */
+const lettersName = (bytes: number): MigrationName =>
+	parsedMigrationName(
+		Arr.join(
+			upTo(bytes, () => "a"),
+			""
+		)
 	)
-)
+
+/** The longest migration name a schema's first folder holds: the file name limit once its ordinal, 1, and `_` lead it. */
+const longestName = lettersName(fileNameMaxBytes - "1_".length)
+
+/** A migration name a byte past the longest: no folder's name holds it, a schema's first's neither. */
+const tooLongName = lettersName(fileNameMaxBytes - "1_".length + 1)
 
 const nameGen: Gen<MigrationName> = weighted([
 	[4, map(element(["init", "add_tier", "note-2", "v2"]), parsedMigrationName)],
@@ -619,12 +626,16 @@ const declarationsOf = (m: Model, p: GenerateParameters): ReadonlyArray<string> 
 				neededOf(defined(m.schemas[i], "a selected schema"))
 			)
 
-/** A schema's next folder's timestamp: one second past its newest folder's, the epoch for its first. */
-const stampOf = (s: SchemaState): number =>
+/** A schema's next folder's ordinal: one past its newest folder's, 1 for its first. */
+const ordinalOf = (s: SchemaState): number =>
 	Option.match(Arr.last(s.folders), {
-		onNone: () => 0,
-		onSome: (f) => f.second + 1
+		onNone: () => 1,
+		onSome: (f) => f.ordinal + 1
 	})
+
+/** Whether a generate names a schema's next folder past one file name: a --name its ordinal leaves too little room. */
+const nameTooLong = (s: SchemaState, p: GenerateParameters): boolean =>
+	p.naming.kind !== "derived" && `${ordinalOf(s)}_${p.naming.name}`.length > fileNameMaxBytes
 
 /** What generate does to one selected schema: nothing, a custom folder, or a draft. */
 const generatedFor = (m: Model, s: SchemaState, p: GenerateParameters): SchemaState => {
@@ -634,7 +645,7 @@ const generatedFor = (m: Model, s: SchemaState, p: GenerateParameters): SchemaSt
 			folders: [
 				...s.folders,
 				{
-					second: stampOf(s),
+					ordinal: ordinalOf(s),
 					name: { kind: "given", name: p.naming.name },
 					kind: "custom",
 					placeholders: 0,
@@ -659,7 +670,7 @@ const generatedFor = (m: Model, s: SchemaState, p: GenerateParameters): SchemaSt
 		folders: [
 			...s.folders,
 			{
-				second: stampOf(s),
+				ordinal: ordinalOf(s),
 				name:
 					p.naming.kind === "named" ? { kind: "given", name: p.naming.name } : { kind: "derived" },
 				kind: "drafted",
@@ -703,6 +714,11 @@ const judgeGenerate = (m: Model, p: GenerateParameters): Verdict<Model, Refusal>
 			if (!p.declare && neededOf(s).length > 0) {
 				return refused("UndeclaredDrop")
 			}
+		}
+		const drafts =
+			p.naming.kind === "custom" || s.committed === undefined || !sameSpec(s.committed, s.current)
+		if (drafts && nameTooLong(s, p)) {
+			return refused("FolderNameTooLong")
 		}
 	}
 	return accepted({
@@ -872,6 +888,7 @@ export type ProjectFeature =
 	| "a draft named after its change"
 	| "a folder named at the file name limit"
 	| "a custom folder"
+	| "a folder past the tenth"
 	| "two schemas drafted at once"
 	| "--schema by its declared name"
 	| "--schema by its PostgreSQL schema"
@@ -961,9 +978,9 @@ const configOf = (m: Model) => {
 	})
 }
 
-/** The timestamp of a folder `second` seconds after the Unix epoch, as the command line writes it. */
-const stampText = (second: number): FolderTimestamp =>
-	succeeded(formatTimestamp(DateTime.makeUnsafe(second * 1000)), "a model folder's timestamp")
+/** The ordinal of a folder of the model's ordinal `ordinal`, as the command line writes it: the one grammar's of a
+ * folder's name. */
+const ordinalText = (ordinal: number): FolderOrdinal => parsedOrdinal(String(ordinal))
 
 const directoryOf = (r: Workspace, s: SchemaState): string =>
 	`${r.dir}/migrations/${identOf(s.current.name)}`
@@ -1036,7 +1053,7 @@ const sqlFilesOf = (folder: string) =>
 		)
 	})
 
-/** Every schema's folders on disk are the model's: as many, each named by its timestamp and its given name. */
+/** Every schema's folders on disk are the model's: as many, each named by its ordinal and its given name. */
 const confirmFolders = (r: Workspace, m: Model) =>
 	Effect.forEach(m.schemas, (s) =>
 		Effect.map(foldersOnDisk(r, s), (names) => {
@@ -1048,11 +1065,11 @@ const confirmFolders = (r: Workspace, m: Model) =>
 			for (const [name, f] of Arr.zip(names, s.folders)) {
 				assert.ok(parseFolderName(name) !== undefined, `${name} is a folder's name`)
 				assert.ok(
-					Str.startsWith(`${stampText(f.second)}_`)(name),
-					`${name} is stamped ${stampText(f.second)}`
+					Str.startsWith(`${ordinalText(f.ordinal)}_`)(name),
+					`${name} is of the ordinal ${f.ordinal}`
 				)
 				if (f.name.kind === "given") {
-					assert.equal(name, `${stampText(f.second)}_${f.name.name}`)
+					assert.equal(name, `${ordinalText(f.ordinal)}_${f.name.name}`)
 				}
 			}
 		})
@@ -1105,10 +1122,16 @@ const answerOf = (ran: CliRun): Answer<Refusal> => {
 	) {
 		return refused(reason._tag)
 	}
+	if (reason._tag !== "DraftRefused") {
+		return refused("a refusal the model has no name for")
+	}
+	const compiled = reason.error.reason
 	return refused(
-		reason._tag === "DraftRefused" && reason.error.reason._tag === "UndeclaredDrop"
+		compiled._tag === "UndeclaredDrop"
 			? "UndeclaredDrop"
-			: "a refusal the model has no name for"
+			: compiled._tag === "ResourceBound" && compiled.bound.kind === "folderNameBytes"
+				? "FolderNameTooLong"
+				: "a refusal the model has no name for"
 	)
 }
 
@@ -1125,7 +1148,7 @@ const oracleDraft = (
 	spec: SchemaSpec,
 	previousText: Option.Option<SnapshotFiles>,
 	naming: FolderNaming,
-	timestamp: FolderTimestamp,
+	ordinal: FolderOrdinal,
 	declared: Declarations,
 	abandoned: ReadonlyArray<AbandonedSchema>
 ) => {
@@ -1162,7 +1185,7 @@ const oracleDraft = (
 			installation,
 			declared,
 			naming,
-			timestamp,
+			ordinal,
 			abandoned: Option.isSome(previousText) ? [] : abandoned
 		})
 	)
@@ -1261,9 +1284,12 @@ const runGenerate = (
 			const onDisk = yield* foldersOnDisk(r, s)
 			const name = Arr.lastNonEmpty(nonEmpty(onDisk, "a folder on disk"))
 			const dir = `${directoryOf(r, s)}/${name}`
-			const timestamp = stampText(folder.second)
+			const ordinal = ordinalText(folder.ordinal)
 			if (Str.length(name) === fileNameMaxBytes) {
 				r.c.note("a folder named at the file name limit")
+			}
+			if (folder.ordinal > 10) {
+				r.c.note("a folder past the tenth")
 			}
 			if (folder.kind === "custom") {
 				r.c.note("a custom folder")
@@ -1278,7 +1304,7 @@ const runGenerate = (
 							folder.name.kind === "given"
 								? folder.name.name
 								: assert.fail("a custom folder is named"),
-						timestamp
+						ordinal
 					})
 				)
 				assert.equal(name, custom.name)
@@ -1296,7 +1322,7 @@ const runGenerate = (
 				folder.name.kind === "given"
 					? { kind: "named", name: folder.name.name }
 					: { kind: "derived" },
-				timestamp,
+				ordinal,
 				declarations,
 				abandoned
 			)
@@ -1607,9 +1633,23 @@ const namedStep = generateWith(
 /** A draft named after its change. */
 const derivedStep = generateWith(constant({ kind: "derived" }), { kind: "none" }, true)
 
-/** A draft named by --name with the longest name, at the file name limit once its timestamp prefixes it. */
+/** A draft named by --name with the longest name, at the file name limit once its ordinal prefixes it. */
 const longestStep = generateWith(
 	constant({ kind: "named", name: longestName }),
+	{ kind: "none" },
+	true
+)
+
+/** A draft named by --name a byte past the longest name: no folder holds it. */
+const tooLongStep = generateWith(
+	constant({ kind: "named", name: tooLongName }),
+	{ kind: "none" },
+	true
+)
+
+/** A custom folder named `seed`, which every ordinal's room holds. */
+const seedStep = generateWith(
+	constant({ kind: "custom", name: parsedMigrationName("seed") }),
 	{ kind: "none" },
 	true
 )
@@ -1707,6 +1747,19 @@ const scriptOf: Readonly<Record<ProjectFeature, Arr.NonEmptyReadonlyArray<Script
 	"a draft named after its change": [derivedStep],
 	"a folder named at the file name limit": [longestStep],
 	"a custom folder": [draftStep, customStep],
+	"a folder past the tenth": [
+		draftStep,
+		seedStep,
+		seedStep,
+		seedStep,
+		seedStep,
+		seedStep,
+		seedStep,
+		seedStep,
+		seedStep,
+		seedStep,
+		seedStep
+	],
 	"two schemas drafted at once": [editStep(addSchema), draftStep],
 	"--schema by its declared name": [editStep(addSchema), chosenStep("declared")],
 	"--schema by its PostgreSQL schema": [editStep(addSchema), chosenStep("ident")],
@@ -1728,6 +1781,7 @@ const scriptOf: Readonly<Record<ProjectFeature, Arr.NonEmptyReadonlyArray<Script
 	"generate refused: RosterReordered": [...reorderedScript, draftStep],
 	"generate refused: UndeclaredDrop": [draftStep, editStep(renameRelation), undeclaredStep],
 	"generate refused: CustomBeforeInstall": [customStep],
+	"generate refused: FolderNameTooLong": [tooLongStep],
 	"check passes": [draftStep, checkStep],
 	"check finds placeholder": [...placeholderScript, checkStep],
 	"check finds unresolvedLoss": [...abandonedScript, checkStep],
@@ -1756,6 +1810,7 @@ export const programSpace = aimed(programsGen, {
 		scriptOf["a folder named at the file name limit"]
 	),
 	"a custom folder": scripted(scriptOf["a custom folder"]),
+	"a folder past the tenth": scripted(scriptOf["a folder past the tenth"]),
 	"two schemas drafted at once": scripted(scriptOf["two schemas drafted at once"]),
 	"--schema by its declared name": scripted(scriptOf["--schema by its declared name"]),
 	"--schema by its PostgreSQL schema": scripted(scriptOf["--schema by its PostgreSQL schema"]),
@@ -1777,6 +1832,7 @@ export const programSpace = aimed(programsGen, {
 	"generate refused: CustomBeforeInstall": scripted(
 		scriptOf["generate refused: CustomBeforeInstall"]
 	),
+	"generate refused: FolderNameTooLong": scripted(scriptOf["generate refused: FolderNameTooLong"]),
 	"check passes": scripted(scriptOf["check passes"]),
 	"check finds placeholder": scripted(scriptOf["check finds placeholder"]),
 	"check finds unresolvedLoss": scripted(scriptOf["check finds unresolvedLoss"]),

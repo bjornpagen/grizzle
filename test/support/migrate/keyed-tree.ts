@@ -182,7 +182,7 @@ export const docTree = (): DocTree => {
 			previous: fromEmpty,
 			installation: compile(docTreeOf([]), asDrafted),
 			name: "first",
-			timestamp: draftedAt(0),
+			ordinal: draftedAt(0),
 			declared: noDeclarations
 		}),
 		"the stored tree drafts from nothing"

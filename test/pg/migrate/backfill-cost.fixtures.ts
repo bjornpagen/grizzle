@@ -129,7 +129,7 @@ const keyedDraft = (tree: DocTree) =>
 			previous: fromSnapshot(tree.snapshot),
 			installation: compile(keyedTreeOf(), asDrafted),
 			name: "keyed",
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			declared: {
 				writes: [],
 				renames: [],

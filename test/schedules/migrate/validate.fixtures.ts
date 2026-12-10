@@ -261,7 +261,7 @@ export const prepare = (
 				installation,
 				name: "tighten",
 				/** After the installing folders, on the tests' one clock (migrate/kit.ts draftedAt). */
-				timestamp: draftedAt(done.folders.length)
+				ordinal: draftedAt(done.folders.length)
 			})
 		)
 		/** Every folder the schema has, the installing one as it ran, then the new one. */

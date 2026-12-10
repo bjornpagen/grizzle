@@ -4,4 +4,4 @@
  * `grizzle --help`, which the bin answers from the usage before it loads the command line, loads none of the engine
  * beside it.
  */
-export { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
+export { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"

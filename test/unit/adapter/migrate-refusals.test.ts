@@ -36,7 +36,7 @@ const stopTheLeader = "stop the leaders of the deployment before this one"
 const refusedWith = (sqlstate: Sqlstate): StatementFailed =>
 	new StatementFailed({
 		schema: "s",
-		folder: "20260101000000_f",
+		folder: "1_f",
 		file: "01-setup.sql",
 		statement: 1,
 		failure: new ServerError({

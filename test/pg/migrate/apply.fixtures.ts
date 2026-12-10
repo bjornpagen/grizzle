@@ -59,7 +59,7 @@ import {
 	generate,
 	noDeclarations,
 	parsedMigrationName,
-	parsedTimestamp
+	parsedOrdinal
 } from "#test/support/migrate/kit.ts"
 import {
 	containedFieldDraw,
@@ -917,7 +917,10 @@ const refusedThere = (
 			}
 			case "a pending folder sorted early": {
 				notes.note("a pending folder sorted before an applied one")
-				const early = folderName(parsedTimestamp("20000101000000"), parsedMigrationName("early"))
+				const early = succeeded(
+					folderName(parsedOrdinal("1"), parsedMigrationName("early")),
+					"the early folder's name"
+				)
 				yield* refusedAt("order", m, {
 					...target,
 					folders: [...applied.folders, { ...next, name: early }]
@@ -1011,7 +1014,7 @@ const refusedThere = (
 						customMigration({
 							snapshot,
 							name: parsedMigrationName("data_step"),
-							timestamp: draftedAt(k + 2)
+							ordinal: draftedAt(k + 2)
 						})
 					),
 					files: [
@@ -1077,7 +1080,7 @@ const recordedBeforeTheLedger = (w: DraftedWalk, m: MigrationSession, notes: Cas
 			customMigration({
 				snapshot: { ...first.snapshot, fingerprint: emptyFingerprint(w.schema) },
 				name: parsedMigrationName("too_early"),
-				timestamp: parsedTimestamp("20000101000000")
+				ordinal: parsedOrdinal("1")
 			})
 		)
 		const e = yield* refusal(
@@ -1107,7 +1110,7 @@ const unreviewedFirstInstall = (
 			previous: fromEmptyBeside([abandoned]),
 			installation: defined(w.steps[0], "the first install").installation,
 			name: "step_1",
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			declared: declarationsAlong(first, first, false)
 		})
 	)
@@ -1306,7 +1309,7 @@ const customApplied = (
 			customMigration({
 				snapshot: ended.snapshot,
 				name: parsedMigrationName("ordinals"),
-				timestamp: draftedAt(w.steps.length + 1)
+				ordinal: draftedAt(w.steps.length + 1)
 			})
 		)
 		/** The installation's catalog at the walk's end, the snapshot's state, whose objects the hand edit picks from. */

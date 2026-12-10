@@ -64,7 +64,7 @@ const readingsOf = (target: Target, cast: boolean) => {
 	const drafted = succeeded(
 		generate({
 			installation,
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			previous: fromEmpty,
 			declared: noDeclarations,
 			name: "casts"

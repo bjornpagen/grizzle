@@ -86,11 +86,9 @@ export {
 	parseMigrationName,
 	readMeta,
 	recordedStanding,
-	parseFolderName,
-	parseFolderTimestamp,
-	timestampOf
+	parseFolderName
 } from "#compiler/deploy/render/folder.ts"
-export { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
+export { compareOrdinals, ordinalAfter } from "#compiler/deploy/ledger/ordinal.ts"
 export {
 	findMarkers,
 	isNoTransaction,

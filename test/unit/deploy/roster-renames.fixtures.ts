@@ -154,7 +154,7 @@ const draftedBetween = (first: SchemaDesc, second: SchemaDesc, declared: Declara
 	const { snapshot } = succeeded(
 		generate({
 			installation: compile(first, asDrafted),
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			previous: fromEmpty,
 			declared: noDeclarations,
 			name: "installed"
@@ -164,7 +164,7 @@ const draftedBetween = (first: SchemaDesc, second: SchemaDesc, declared: Declara
 	const { plan } = succeeded(
 		generate({
 			installation: compile(second, { ...asDrafted, codes: installedCodes(codes) }),
-			timestamp: draftedAt(2),
+			ordinal: draftedAt(2),
 			previous: fromSnapshot(snapshot),
 			declared,
 			name: "renamed"

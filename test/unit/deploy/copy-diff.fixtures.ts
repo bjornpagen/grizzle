@@ -586,7 +586,7 @@ const drafted = (c: CopyCase): Drafted => {
 	const initial = succeeded(
 		generate({
 			installation: first,
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			previous: fromEmpty,
 			declared: noDeclarations,
 			name: "first"
@@ -599,7 +599,7 @@ const drafted = (c: CopyCase): Drafted => {
 		draft: succeeded(
 			generate({
 				installation: second,
-				timestamp: draftedAt(2),
+				ordinal: draftedAt(2),
 				previous: fromSnapshot(initial.snapshot),
 				declared: declaredOf(c),
 				name: "second"

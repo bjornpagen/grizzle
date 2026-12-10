@@ -22,7 +22,6 @@ import {
 	type Steered,
 	steeredAtList
 } from "@bjornpagen/testing/gen"
-import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { GrizzleConfig, MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type { CommandLine, GenerateMode, SchemaChoice } from "#cli/args.ts"
@@ -42,20 +41,11 @@ import {
 	maxRolePrefixBytes
 } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
+import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
 import { type FolderNaming, type MigrationName } from "#compiler/deploy/render/folder.ts"
 import type { RolePrefix } from "#compiler/plan/runtime.ts"
 import { login, role, schema } from "#compiler/public/schema.ts"
 import { defineConfig } from "#index.ts"
-import {
-	daysIn,
-	digitsOf,
-	edged,
-	millisOf,
-	type Second,
-	secondAt,
-	secondGen
-} from "#test/support/calendar.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { noDeclarations, parsedMigrationName } from "#test/support/migrate/kit.ts"
@@ -164,9 +154,9 @@ const valueGen: Gen<string> = map(array(element(valueParts), { min: 1, max: 3 })
 	Arr.join(parts, "")
 )
 
-/** The longest migration name, at the file name limit once its timestamp prefixes it. */
+/** A name as long as a whole file name: the parser bounds no name, whose room is its folder's ordinal's question. */
 const longestName = Arr.join(
-	upTo(maxMigrationNameLength, () => "a"),
+	upTo(fileNameMaxBytes, () => "a"),
 	""
 )
 
@@ -184,8 +174,7 @@ const nameGen: Gen<MigrationName> = map(
 
 /**
  * A name of no folder name's shape, none starting with `-`: a drawn name broken once, by a character outside lowercase
- * ASCII, digits and the separators set into it, a separator leading or trailing it or doubled inside it, or a byte
- * more than the longest.
+ * ASCII, digits and the separators set into it, or a separator leading or trailing it or doubled inside it.
  */
 const malformedGen: Gen<string> = (source) => {
 	const name: string = source.draw(nameGen)
@@ -197,8 +186,7 @@ const malformedGen: Gen<string> = (source) => {
 			map(characterOf(["A", "Z", " ", "é", "=", ".", "/"]), (ch) => `${before}${ch}${after}`),
 			constant(`_${name}`),
 			map(characterOf(["_", "-"]), (separator) => `${name}${separator}`),
-			map(characterOf(["_", "-"]), (separator) => `${before}_${separator}${after}`),
-			constant(`${longestName}a`)
+			map(characterOf(["_", "-"]), (separator) => `${before}_${separator}${after}`)
 		])
 	)
 }
@@ -644,173 +632,6 @@ export const helpGen: Gen<Help> = weighted<Help>([
 		}
 	]
 ])
-
-/**
- * Fourteen digits that name no second: a drawn second with one field pushed out of its range, a month or a day of 0, a
- * month past 12, a day past its month's last, an hour past 23, a minute or a second past 59, or a year below 1000,
- * whose digits lead with a zero. The oracle reads every one (secondOfDigits).
- */
-const nonsenseGen: Gen<string> = (source) => {
-	const s = source.draw(secondGen)
-	const broken = source.draw(
-		oneOf<Second>([
-			map(oneOf([constant(0), int(13, 99)]), (month) => ({ ...s, month })),
-			map(oneOf([constant(0), int(daysIn(s.year, s.month) + 1, 99)]), (day) => ({ ...s, day })),
-			map(int(24, 99), (hour) => ({ ...s, hour })),
-			map(int(60, 99), (minute) => ({ ...s, minute })),
-			map(int(60, 99), (second) => ({ ...s, second })),
-			map(int(0, 999), (year) => ({ ...s, year }))
-		])
-	)
-	return digitsOf(broken)
-}
-
-/** The seconds of a chain drafted from nothing, from the epoch, as many as its folders: the command line's own chains. */
-const draftedChainGen: Gen<ReadonlyArray<Second>> = map(int(1, 3), (folders) =>
-	upTo(folders, (i) => secondAt(i * 1000))
-)
-
-/**
- * A committed chain whose last folder is at a second `lastGen` draws, and up to two folders before it, each a second or
- * up to a year before the next, as a chain whose folders the command line once named by its clock holds them.
- */
-const chainEndingGen =
-	(lastGen: Gen<Second>): Gen<ReadonlyArray<Second>> =>
-	(source) => {
-		const last = millisOf(source.draw(lastGen))
-		const gaps = source.draw(array(oneOf([constant(1), int(2, 366 * 86_400)]), { min: 0, max: 2 }))
-		const [, earlier] = Arr.mapAccum(gaps, last, (at, gap) => [at - gap * 1000, at - gap * 1000])
-		return [...Arr.map(Arr.reverse(earlier), secondAt), secondAt(last)]
-	}
-
-/** A year's last second: the next one rolls the year over, and 9999's names no second of four digits. */
-const yearEndGen: Gen<Second> = map(edged(1970, 9999, [9999]), (year) => ({
-	year,
-	month: 12,
-	day: 31,
-	hour: 23,
-	minute: 59,
-	second: 59
-}))
-
-interface Stamping {
-	/** A second, whose fourteen digits the command line writes and reads back. */
-	readonly at: Second
-	/** The committed chain's folders' seconds, in chain order, strictly increasing. */
-	readonly chain: ReadonlyArray<Second>
-	/** Fourteen digits naming no second, which no folder's name holds: read as no timestamp. */
-	readonly nonsense: ReadonlyArray<string>
-}
-
-/**
- * A second `atGen` draws, beside a committed chain, of no folder, drafted from nothing or ending at any second or at a
- * year's last, a February 29 when `atGen` draws one, and up to two texts naming no second.
- */
-const stampingOf = (atGen: Gen<Second>): Gen<Stamping> =>
-	stampingWith(
-		atGen,
-		(at) =>
-			weighted<ReadonlyArray<Second>>([
-				[1, constant([])],
-				[1, draftedChainGen],
-				[2, chainEndingGen(oneOf([constant(at), secondGen]))],
-				[1, chainEndingGen(yearEndGen)]
-			]),
-		0
-	)
-
-/** A second `atGen` draws, beside the chain `chainOf` draws for it, and `fewest` to two texts naming no second. */
-const stampingWith =
-	(
-		atGen: Gen<Second>,
-		chainOf: (at: Second) => Gen<ReadonlyArray<Second>>,
-		fewest: number
-	): Gen<Stamping> =>
-	(source) => {
-		const at = source.draw(atGen)
-		return {
-			at,
-			chain: source.draw(chainOf(at)),
-			nonsense: source.draw(array(nonsenseGen, { min: fewest, max: 2 }))
-		}
-	}
-
-/** A leap year from 1972 to 9996: a year of four, a century's only where it is the fourth, moved back four otherwise. */
-const leapYearGen: Gen<number> = map(int(1972 / 4, 9996 / 4), (quarter) =>
-	quarter % 25 === 0 && quarter % 100 !== 0 ? 4 * quarter - 4 : 4 * quarter
-)
-
-/** A second of a leap day, its time's edges drawn often. */
-const leapDayGen: Gen<Second> = (source) => ({
-	year: source.draw(leapYearGen),
-	month: 2,
-	day: 29,
-	hour: source.draw(edged(0, 23, [0, 23])),
-	minute: source.draw(edged(0, 59, [0, 59])),
-	second: source.draw(edged(0, 59, [0, 59]))
-})
-
-export type StampFeature =
-	| "no folder"
-	| "a chain drafted from nothing"
-	| "a text naming no second"
-	| "a day rolled over"
-	| "a year rolled over"
-	| "a timestamp past year 9999"
-	| "February 29"
-
-/** A day's last second, whose next rolls the day over. */
-const dayEndGen: Gen<Second> = map(secondGen, (s) => ({ ...s, hour: 23, minute: 59, second: 59 }))
-
-/** 9999's last second, whose next is past year 9999. */
-const lastSecond: Second = { year: 9999, month: 12, day: 31, hour: 23, minute: 59, second: 59 }
-
-/**
- * Any second, aimed at each situation (nextOf): a chain of no folder; one drafted from nothing; a text naming no second
- * beside it; a chain ending at a day's last second, at a year's, at 9999's; and, for February 29, a second of a leap day.
- */
-export const stampingSpace = aimed<Stamping, StampFeature>(stampingOf(secondGen), {
-	"no folder": stampingWith(secondGen, () => constant([]), 0),
-	"a chain drafted from nothing": stampingWith(secondGen, () => draftedChainGen, 0),
-	"a text naming no second": stampingWith(secondGen, (at) => chainEndingGen(constant(at)), 1),
-	"a day rolled over": stampingWith(secondGen, () => chainEndingGen(dayEndGen), 0),
-	"a year rolled over": stampingWith(secondGen, () => chainEndingGen(yearEndGen), 0),
-	"a timestamp past year 9999": stampingWith(
-		secondGen,
-		() => chainEndingGen(constant(lastSecond)),
-		0
-	),
-	"February 29": stampingOf(leapDayGen)
-})
-
-/**
- * What a new folder's timestamp is by the oracle: the second after the chain's last folder's, by day arithmetic, or the
- * epoch's for a chain of none; none past year 9999, whose year no four digits write.
- */
-export const nextOf = (s: Stamping, c: Case<StampFeature>): Option.Option<string> => {
-	const last = Arr.last(s.chain)
-	if (Option.isNone(last)) {
-		c.note("no folder")
-		return Option.some(digitsOf(secondAt(0)))
-	}
-	if (Arr.every(s.chain, (f, i) => millisOf(f) === i * 1000)) {
-		c.note("a chain drafted from nothing")
-	}
-	const millis = millisOf(last.value)
-	const next = secondAt(millis + 1000)
-	const was = secondAt(millis)
-	if (next.day !== was.day) {
-		c.note("a day rolled over")
-	}
-	if (next.year !== was.year) {
-		c.note("a year rolled over")
-	}
-	if (next.year > 9999) {
-		c.note("a timestamp past year 9999")
-		return Option.none()
-	}
-	return Option.some(digitsOf(next))
-}
 
 /** The declared schemas a configuration draws from, each the shop fixture under its own name. */
 const schemaNames = ["CfgA", "CfgB", "CfgC"] as const

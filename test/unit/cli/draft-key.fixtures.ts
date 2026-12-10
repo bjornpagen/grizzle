@@ -285,11 +285,11 @@ const treeAt = (base: string) =>
 		const fs = yield* FileSystem.FileSystem
 		const project = `${base}/project`
 		const grizzle = `${base}/grizzle`
-		yield* fs.makeDirectory(`${project}/${schemaDir}/19700101000000_init`, { recursive: true })
+		yield* fs.makeDirectory(`${project}/${schemaDir}/1_init`, { recursive: true })
 		yield* writeProject(project, "grizzle.config.ts", 1)
 		yield* fs.writeFileString(`${project}/${lockfileName}`, "lockfileVersion: '9.0'\n")
 		yield* fs.writeFileString(`${project}/${schemaDir}/snapshot.json`, "{}\n")
-		yield* fs.writeFileString(`${project}/${schemaDir}/19700101000000_init/meta.json`, "{}\n")
+		yield* fs.writeFileString(`${project}/${schemaDir}/1_init/meta.json`, "{}\n")
 		for (const p of grizzlePackages) {
 			yield* fs.makeDirectory(`${grizzle}/packages/${p}/src`, { recursive: true })
 			yield* fs.writeFileString(`${grizzle}/packages/${p}/package.json`, `{ "name": "${p}" }\n`)
@@ -366,7 +366,7 @@ const changedTree = (context: DraftContext, d: Changed) =>
 			case "migrations":
 				yield* d.which % 2 === 0
 					? append(`${project}/${schemaDir}/snapshot.json`)
-					: fs.writeFileString(`${project}/${schemaDir}/19700101000000_init/01-setup.sql`, d.text)
+					: fs.writeFileString(`${project}/${schemaDir}/1_init/01-setup.sql`, d.text)
 				return context
 			case "grizzle": {
 				const p = defined(grizzlePackages[d.which % grizzlePackages.length], "a package")

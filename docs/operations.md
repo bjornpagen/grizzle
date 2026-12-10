@@ -209,11 +209,12 @@ that holds no ledger of the installation drops those roles before its first file
 `adopt` where the drop is refused; nothing ran). A live installation's roles are never among them: each holds a
 privilege in its database, each login its `CONNECT`. No name is ever spliced: each is a quoted identifier.
 
-`--name` is lowercase ASCII letters and digits in words joined by `_` or `-`, at most 240 characters, so that the folder `<timestamp>_<name>` fits
-one file name (NAME_MAX, 255 bytes); without it, a drafted folder is named after its change. The timestamp is the
-committed chain's, never a clock's: a schema's first folder is `19700101000000`, each later one the second after the
-newest folder's, so two drafts on one chain (two lines of work merged) share a timestamp, which `generate`, `check` and
-`migrate` refuse as a forked chain. `--schema` is accepted only when the config lists several schemas, and required
+`--name` is lowercase ASCII letters and digits in words joined by `_` or `-`, and the folder `<ordinal>_<name>` it names
+fits one file name (NAME_MAX, 255 bytes), or `generate` refuses it; without it, a drafted folder is named after its
+change, cut to fit. The ordinal is the folder's place in the committed chain, never a clock's reading: a schema's first
+folder is `1_init`, each later one's ordinal the newest folder's plus one, written with no leading zero (a folder named
+`01_x` is no folder), and folders run in their ordinals' order (`ls` lists `10_x` before `2_y`). So two drafts on one
+chain (two lines of work merged) share an ordinal, which `generate`, `check` and `migrate` refuse as a forked chain. `--schema` is accepted only when the config lists several schemas, and required
 there with `--custom`, `--rename`, `--drop` or `--writes`. `--phases`, which `check` takes too, reports each phase of
 the run on stderr as it starts and ends, and changes nothing else the command writes or prints. Exit codes: 0 ok, 1
 refused, 2 usage error, 130 interrupted.
@@ -224,7 +225,7 @@ deploy.
 
 - **Drafted from a snapshot, never from a live database.** `generate` compares your schemas, their roles and logins,
   and every login's workloads with the committed snapshot, and writes the new snapshot and a folder
-  `migrations/<root>/<timestamp>_<name>/` of numbered SQL files and a `meta.json`, `<root>` the PostgreSQL schema of
+  `migrations/<root>/<ordinal>_<name>/` of numbered SQL files and a `meta.json`, `<root>` the PostgreSQL schema of
   the installation's root level. A snapshot is two files in `migrations/<root>/`, one value under the one fingerprint
   `snapshot.json` records: `snapshot.json` (the fingerprint, the levels, the constraints' laws and the rosters' codes)
   and `manifest.json`, the rest. Beside them, `served/<login>.json` holds each login's workloads compiled under the

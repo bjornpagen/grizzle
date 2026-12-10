@@ -156,7 +156,7 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
 		{
 			sql: statements.value.recordFolder.text,
 			params: statements.value.recordFolder.bind<string | number>({
-				folder: "20261023000000_flight",
+				folder: "1_flight",
 				source: digestHexOf("flight-source"),
 				target: flightSnapshot,
 				files: 0,
@@ -167,7 +167,7 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
 		{
 			sql: statements.value.recordHead.text,
 			params: statements.value.recordHead.bind<string | number>({
-				folder: "20261023000000_flight",
+				folder: "1_flight",
 				target: flightSnapshot,
 				recorded: 0,
 				files: 0

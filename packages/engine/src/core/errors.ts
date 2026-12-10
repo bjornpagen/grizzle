@@ -243,6 +243,12 @@ export type CompileBound =
 	  }
 	| { readonly kind: "selectList"; readonly limit: number; readonly needed: number }
 	| { readonly kind: "statementBytes"; readonly limit: number; readonly needed: number }
+	| {
+			readonly kind: "folderNameBytes"
+			readonly folder: string
+			readonly limit: number
+			readonly needed: number
+	  }
 	| { readonly kind: "statementParams"; readonly limit: number; readonly needed: number }
 	| { readonly kind: "numericDigits"; readonly limit: number; readonly needed: number }
 	| {
@@ -279,6 +285,8 @@ const boundText = (bound: CompileBound): string => {
 			return `a select list of at most ${bound.limit} entries, PostgreSQL's limit (needed ${bound.needed})`
 		case "statementBytes":
 			return `a statement of at most ${bound.limit} UTF-8 bytes, PostgreSQL's longest protocol message (needed ${bound.needed})`
+		case "folderNameBytes":
+			return `a migration folder's name <ordinal>_<name> of at most ${bound.limit} bytes, the file system's NAME_MAX; ${bound.folder} is ${bound.needed}: give a shorter --name`
 		case "statementParams":
 			return `a statement of at most ${bound.limit} placeholders, what a PostgreSQL Bind message counts (needed ${bound.needed})`
 		case "numericDigits":

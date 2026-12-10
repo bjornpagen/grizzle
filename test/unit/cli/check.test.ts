@@ -9,7 +9,7 @@ import { check } from "#cli/check.ts"
  *
  * - **The faults:** snapshot.json unreadable; a folder's meta.json unreadable, or off the chain (its source no previous
  *   target); a statement that controls the transaction; a no-transaction marker below a file's first line; a file of no
- *   `NN-<words>.sql` name; a folder of no `<YYYYMMDDHHMMSS>_<name>` name, whose meta.json, `{}`, records no format; a
+ *   `NN-<words>.sql` name; a folder of no `<ordinal>_<name>` name, whose meta.json, `{}`, records no format; a
  *   placeholder marker left; a statement naming a variable no installation fills; a drafted file whose first line says
  *   it runs in another mode than its draft does; a stray entry beside the folders.
  * - **The model:** each fault is its own finding at its own entry, but for what the documented chain walk implies: the

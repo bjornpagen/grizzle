@@ -28,6 +28,7 @@ import {
 	decodeMeta,
 	metaFileName,
 	type MigrationMeta,
+	parseFolderName,
 	writeMeta
 } from "#compiler/deploy/render/folder.ts"
 import { manifestFileName, snapshotFileName } from "#compiler/deploy/snapshot/types.ts"
@@ -365,7 +366,7 @@ interface Committed {
 /**
  * The folder a line of work forked from `committed` before the newest of its two folders drafts beside it, copied into
  * the schema directory `into`, and its name: the custom migration `a` of the chain before that folder, which the
- * command line drafts at that chain's next second, the newest folder's own, its source its target.
+ * command line drafts at that chain's next ordinal, the newest folder's own, its source its target.
  */
 const customFork = (committed: Committed, into: string) =>
 	Effect.scoped(
@@ -432,7 +433,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				return tampered
 			}
 			case "folder misnamed": {
-				const misnamed = Str.slice(15)(folder)
+				const misnamed: string = defined(parseFolderName(folder), "a drafted folder").migration
 				yield* fs.rename(`${schema}/${folder}`, `${schema}/${misnamed}`)
 				const tampered: Tampered = {
 					stage: "snapshot",
@@ -548,7 +549,7 @@ const tamper = (c: Case, dir: string, committed: Committed) =>
 				return tampered
 			}
 			case "a fork, a draft second": {
-				const second = `${Str.slice(0, 15)(folder)}zz`
+				const second = `${defined(parseFolderName(folder), "a drafted folder").ordinal}_zz`
 				yield* fs.copy(`${schema}/${folder}`, `${schema}/${second}`)
 				const tampered: Tampered = {
 					stage: "snapshot",

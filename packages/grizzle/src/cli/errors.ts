@@ -17,7 +17,6 @@ import {
 	formatRefusal,
 	isCompileError,
 	manifestFileName,
-	maxMigrationNameLength,
 	maxRolePrefixBytes,
 	metaFileName,
 	nominal,
@@ -336,12 +335,13 @@ export class ArgumentsRefused extends Data.TaggedError("ArgumentsRefused")<{
 	}
 }
 
-/** The migration name `--name` gives, `migration`, is not of a folder name's shape (args.ts). */
+/** The migration name `--name` gives, `migration`, is not of a folder name's shape (args.ts); whether it fits its
+ * folder's name is its ordinal's question too, refused where the folder is named (folder.ts folderName). */
 export class MigrationNameRefused extends Data.TaggedError("MigrationNameRefused")<{
 	readonly migration: string
 }> {
 	override get message(): string {
-		return `migration name ${Formatter.format(this.migration)} is not lowercase ASCII letters and digits joined by _ or -, at most ${maxMigrationNameLength} characters`
+		return `migration name ${Formatter.format(this.migration)} is not lowercase ASCII letters and digits joined by _ or -`
 	}
 }
 
@@ -961,7 +961,7 @@ export class SnapshotForeign extends Data.TaggedError("SnapshotForeign")<{
  * What breaks a schema's committed chain besides a folder's name (cli/committed.ts committedChain): a folder whose
  * meta.json does not read or is another schema's, as the one judge of a meta.json says (adapter/migrate/input.ts
  * ownMeta; one of another format is MetaFormat, refused at its own stage first), and the first folder named
- * `<YYYYMMDDHHMMSS>_<name>` whose source is not its predecessor's target, the empty snapshot's for the first
+ * `<ordinal>_<name>` whose source is not its predecessor's target, the empty snapshot's for the first
  * (`brokenChain`).
  */
 export type ChainFault =
@@ -969,7 +969,7 @@ export type ChainFault =
 	| { readonly kind: "brokenChain"; readonly folder: string }
 
 /**
- * Why a draft cannot continue a schema's committed chain: a folder not named `<YYYYMMDDHHMMSS>_<name>` (`misnamed`), a
+ * Why a draft cannot continue a schema's committed chain: a folder not named `<ordinal>_<name>` (`misnamed`), a
  * folder of the second the folder named before it, `previous`, names, two drafts on one chain (`forked`,
  * cli/committed.ts FolderPlace), a ChainFault, or a whole chain that does not reach snapshot.json's fingerprint
  * `snapshot`: no folder at all (`unreached`), or a newest folder reaching `reached` (`diverged`).
@@ -999,9 +999,9 @@ export class ChainRefused extends Data.TaggedError("ChainRefused")<{
 		const directory = this.directory
 		switch (fault.kind) {
 			case "misnamed":
-				return `${directory}/${fault.folder} is not named <YYYYMMDDHHMMSS>_<name>`
+				return `${directory}/${fault.folder} is not named <ordinal>_<name>`
 			case "forked":
-				return `${directory}/${fault.folder} has the timestamp of ${fault.previous}: two migrations drafted on one chain, a fork`
+				return `${directory}/${fault.folder} has the ordinal of ${fault.previous}: two migrations drafted on one chain, a fork`
 			case "unreadableMeta":
 			case "foreignMeta":
 				return `${directory}/${fault.folder}/${metaFaultText(fault, { schemaName: this.root, schema: this.ident })}`

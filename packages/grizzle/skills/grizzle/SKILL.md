@@ -321,19 +321,21 @@ output keys by; CONTRIBUTING "Drafts and their key"), `grizzle check <config>`, 
 the cluster), `grizzle uninstall <config>` (drops one installation's schemas, every row they hold, and its roles, in
 one transaction); each of these five takes `--schema <schema>`, one committed installation, accepted only when the
 migrations directory commits several, and required there by `uninstall`. Flags come anywhere after the command, as `--flag value`
-or `--flag=value`. A name is lowercase words joined by `_` or `-`, at most 240 characters, so that the folder
-`<timestamp>_<name>` fits one file name (NAME_MAX, 255 bytes). Without `--name`, a drafted folder is named after its
-change (`init`, `add_task_note`, `<first change>_and_more`); a custom one needs `--name`. The timestamp is the committed
-chain's, never a clock's: a schema's first folder is `19700101000000`, each later one the second after the newest
-folder's, so a draft is a function of the source and the committed chain, byte for byte, wherever and whenever it runs,
-and two drafts on one chain share a timestamp, which generate, check and migrate refuse as a forked chain. `--schema`
+or `--flag=value`. A name is lowercase words joined by `_` or `-`, and the folder
+`<ordinal>_<name>` it names fits one file name (NAME_MAX, 255 bytes), or generate refuses it. Without `--name`, a
+drafted folder is named after its change (`init`, `add_task_note`, `<first change>_and_more`), cut to fit; a custom one
+needs `--name`. The ordinal is the folder's place in the committed chain, never a clock's reading: a schema's first
+folder is `1_init`, each later one's ordinal the newest folder's plus one, with no leading zero, and folders run in
+their ordinals' order (`ls` lists `10_x` before `2_y`). So a draft is a function of the source and the committed chain,
+byte for byte, wherever and whenever it runs, and two drafts on one chain share an ordinal, which generate, check and
+migrate refuse as a forked chain. `--schema`
 is accepted only when the config lists several installations, each by its top level's name; there it is required with
 `--custom`, `--rename`, `--drop` or `--writes`. Exit codes: 0 ok, 1
 refused, 2 usage error, 130 interrupted.
 
 ## Reading a draft
 
-`migrations/<root>/<timestamp>_<name>/` holds `NN-<phase>.sql` files and `meta.json`, `<root>` the PostgreSQL schema
+`migrations/<root>/<ordinal>_<name>/` holds `NN-<phase>.sql` files and `meta.json`, `<root>` the PostgreSQL schema
 of the installation's root level; one migration covers every level. Each file is one
 transaction, so a migration is several small files, in order. A migration is plain ordered SQL: what the schema no
 longer has is dropped in the same migration, as declared, and a declared rename or a type change happens in place. A
@@ -683,7 +685,7 @@ schema or workload that does not compile) are `check`'s alone.
 | meta.json does not decode as a migration's meta.json, or names another schema | restore it from git |
 | broken chain: this migration does not start where the previous one ends | restore the folder's meta.json and the folders before it from git; never hand-edit meta.json |
 | broken chain: the newest migration does not reach snapshot.json | restore snapshot.json, manifest.json and the migration folders from git, the ones generate wrote together |
-| a migration folder is named <YYYYMMDDHHMMSS>_<name> | rename the folder, or move it out of the migrations directory |
+| a migration folder is named <ordinal>_<name> | rename the folder, or move it out of the migrations directory |
 | forked chain: two migrations share a timestamp, so both were drafted on one chain | keep one of the two and the snapshot.json its line reached, delete the other, and run grizzle generate again for its change (--custom --name for a custom migration's) |
 | a migration file is named NN-<words>.sql, one per NN | fix the file: rename it to NN-<words>.sql with an NN of its own |
 | a migration file runs as one transaction, or each statement alone with -- grizzle: no-transaction, and never controls the transaction itself | fix the file: delete the transaction control; SAVEPOINT and ROLLBACK TO are allowed |

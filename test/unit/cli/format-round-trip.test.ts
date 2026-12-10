@@ -159,7 +159,7 @@ export const aGeneratedSnapshotReadsBackAsItWasWrittenAndASecondGenerateOverItDr
 						succeeded(
 							generate({
 								installation,
-								timestamp: draftedAt(ordinal),
+								ordinal: draftedAt(ordinal),
 								previous,
 								declared: noDeclarations,
 								name: "literals"

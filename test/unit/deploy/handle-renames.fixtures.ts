@@ -252,7 +252,7 @@ const renamedOver = (r: HandleRenaming, derives: boolean) => {
 	const { snapshot } = succeeded(
 		generate({
 			installation: installed,
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			previous: fromEmpty,
 			declared: noDeclarations,
 			name: "installed"
@@ -289,7 +289,7 @@ export const renamedDraft = (
 	const { plan } = succeeded(
 		generate({
 			installation: renamed,
-			timestamp: draftedAt(2),
+			ordinal: draftedAt(2),
 			previous: fromSnapshot(snapshot),
 			declared,
 			name: "renamed"

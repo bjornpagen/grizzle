@@ -62,7 +62,6 @@ import {
 	type LoadedConfig
 } from "#cli/installations.ts"
 import { phasedEffect } from "#cli/phases.ts"
-import { nextTimestamp } from "#cli/timestamp.ts"
 import { RoleViews, type ServableRole } from "#compiler/plan/change.ts"
 import {
 	type Codebook,
@@ -91,7 +90,7 @@ import {
 	jsonText,
 	wellFormed
 } from "#compiler/plan/common.ts"
-import { installedState } from "#compiler/plan/migrate.ts"
+import { installedState, ordinalAfter } from "#compiler/plan/migrate.ts"
 import {
 	type AbandonedSchema,
 	planWorkload,
@@ -111,7 +110,7 @@ import {
 	type MigrationDraft,
 	type MigrationFolder,
 	planMigration,
-	type FolderTimestamp,
+	type FolderOrdinal,
 	type PlannedDraft,
 	type ProgramFootprints,
 	renderMigration,
@@ -188,16 +187,16 @@ type Written =
  * For each configured schema (or the one `--schema` names), the command reads the committed snapshot and folders
  * (committed.ts), compiles the schema with every installer extension a deployment needs, its derived relations, its logins' workloads' access paths and statistics and its logins' worlds, and hands the
  * installation, the previous snapshot, each workload program's access and the access requests, the name and the
- * timestamp to the pure generator (compiler/deploy/render/generate.ts). The generator diffs the snapshots and renders
- * the phased files and meta.json; this command supplies the timestamp, the committed chain's next (timestamp.ts), and
- * writes the result (files.ts):
+ * ordinal to the pure generator (compiler/deploy/render/generate.ts). The generator diffs the snapshots and renders
+ * the phased files and meta.json; this command supplies the ordinal, the committed chain's next (folder.ts
+ * ordinalAfter), and writes the result (files.ts):
  *
  * - a schema whose target equals its previous snapshot drafts nothing and keeps its snapshot's files, unless the derived
  *   runtime facts snapshot.json records are not the ones the compile derives, or it records none (build.ts
  *   derivedHolds), or manifest.json's record is not the compile's (build.ts recordHolds): then both files are written
  *   again from the compile's snapshot, with no folder, since neither the facts nor the record's layout of the content
  *   is part of the fingerprinted content;
- * - otherwise the folder `<migrations>/<schema>/<timestamp>_<name>/` is written whole, then manifest.json and
+ * - otherwise the folder `<migrations>/<schema>/<ordinal>_<name>/` is written whole, then manifest.json and
  *   snapshot.json are replaced by the new snapshot's. A folder may hold no SQL file when only the snapshot changed, such as a workload program whose
  *   access moved onto an index that already exists. Its name is `--name`, else derived from the change (compiler/deploy/render/naming.ts).
  *
@@ -952,30 +951,24 @@ interface DraftStaged extends SnapshotFile {
 }
 
 /**
- * A planned draft's folder rendered and named by `naming` and the next folder's timestamp, `next` (the pure generator's
+ * A planned draft's folder rendered and named by `naming` and the next folder's ordinal, `next` (the pure generator's
  * renderMigration, the `render` phase) and staged (stagedFolder), its texts and its decision record dropped once
- * written; none where the draft changes nothing, whose folder generate writes no file of, so names no timestamp.
+ * written; none where the draft changes nothing, whose folder generate writes no file of.
  */
 const renderedFolder = Effect.fn("renderedFolder")(function* (
 	schema: ConfiguredSchema,
 	staging: Staging,
 	planned: PlannedDraft,
 	naming: FolderNaming,
-	next: NextTimestamp,
+	next: FolderOrdinal,
 	phases: Phases
 ): Effect.fn.Return<DraftStaged["drafted"], CliError, FileSystem.FileSystem | Path.Path> {
 	if (planned.change === "none") {
 		return { kind: "none" }
 	}
-	const folder = yield* next.pipe(
-		Effect.fromResult,
-		Effect.flatMap((timestamp) =>
-			fromEngine(
-				phased(phases, { name: "render", of: [] }, () =>
-					renderMigration(planned, naming, timestamp)
-				)
-			)
-		),
+	const folder = yield* fromEngine(
+		phased(phases, { name: "render", of: [] }, () => renderMigration(planned, naming, next))
+	).pipe(
 		Effect.mapError(draftRefused(schema.declared, "draft")),
 		Effect.flatMap((rendered) => stagedFolder(schema, staging, rendered.folder))
 	)
@@ -1000,7 +993,7 @@ const stagedOver =
 		staging: Staging,
 		committed: LoginPaths,
 		naming: FolderNaming,
-		next: NextTimestamp,
+		next: FolderOrdinal,
 		phases: Phases
 	) =>
 	(
@@ -1326,12 +1319,6 @@ const stagedServed = Effect.fn("stagedServed")(function* (
 })
 
 /**
- * The timestamp a schema's next folder takes, the second after its chain's last (timestamp.ts nextTimestamp), or its
- * refusal past year 9999, which only a draft that makes a folder meets: one that changes nothing names no timestamp.
- */
-type NextTimestamp = Result.Result<FolderTimestamp, CompileError>
-
-/**
  * Whether a draft that changes nothing writes the snapshot's files again: one crossed from an older format, which its
  * files record (committed.ts DraftedCommitted), or one whose derived facts or record are not the compile's
  * (build.ts derivedHolds, recordHolds); never the empty snapshot, which is no file.
@@ -1353,8 +1340,8 @@ const rewritten = (
 }
 
 /**
- * What a schema's draft reads of its directory: what it commits (committed.ts draftedCommitted), the timestamp its
- * next folder takes (NextTimestamp), and the paths of its login files. The committed folders' texts are read to hold
+ * What a schema's draft reads of its directory: what it commits (committed.ts draftedCommitted), the ordinal its
+ * next folder takes (ledger/ordinal.ts ordinalAfter), and the paths of its login files. The committed folders' texts are read to hold
  * the chain to the snapshot and held no longer than that.
  */
 const committedState = Effect.fn("committedState")(function* (
@@ -1364,7 +1351,7 @@ const committedState = Effect.fn("committedState")(function* (
 	const tree = yield* readSchemaTree(schema.declared, schemaDirectory(listing, schema))
 	const committed = yield* draftedCommitted(schema, tree)
 	const chain = yield* continuedChain(schema, tree, committed.snapshot)
-	const next: NextTimestamp = nextTimestamp(chain.timestamps)
+	const next = ordinalAfter(chain.ordinals)
 	return { committed, next, logins: tree.logins }
 })
 
@@ -1389,11 +1376,9 @@ const draftFor = Effect.fn("draftFor")(function* (
 		if (previous.kind === "empty") {
 			return yield* cliError(new CustomBeforeInstall({ declared: schema.declared }))
 		}
-		const folder = yield* next.pipe(
-			Effect.fromResult,
-			Effect.flatMap((timestamp) =>
-				fromEngine(customMigration({ snapshot: previous, name: mode.name, timestamp }))
-			),
+		const folder = yield* fromEngine(
+			customMigration({ snapshot: previous, name: mode.name, ordinal: next })
+		).pipe(
 			Effect.mapError(draftRefused(schema.declared, "custom")),
 			Effect.flatMap((made) => stagedFolder(schema, staging, made))
 		)

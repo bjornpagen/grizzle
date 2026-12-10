@@ -3,13 +3,12 @@ import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-tex
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { isAsciiDigit, isAsciiDigits } from "@bjornpagen/grizzle-text/text"
-import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
 import { catchRefusal, everyProperty, unwrap } from "#compiler/core/canonical.ts"
 import {
 	type CompileError,
 	malformedArtifact,
-	malformedDescription,
+	resourceBound,
 	unsupportedMigration
 } from "#compiler/core/errors.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
@@ -21,13 +20,12 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
+import { fileNameMaxBytes, folderSeparator } from "#compiler/deploy/ledger/layout.ts"
 import {
-	folderSeparator,
-	maxMigrationNameLength,
-	type TimestampParts,
-	timestampLength,
-	timestampWidths
-} from "#compiler/deploy/ledger/layout.ts"
+	fitsFileName,
+	type FolderOrdinal,
+	splitFolderName
+} from "#compiler/deploy/ledger/ordinal.ts"
 import {
 	holdsPlaceholder,
 	isWords,
@@ -40,7 +38,6 @@ import {
 	writtenAs
 } from "#compiler/deploy/render/markers.ts"
 import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
-import { daysInMonth } from "#compiler/ir/date.ts"
 import { decodeFormatted } from "#compiler/ir/format-codec.ts"
 import type { FolderConstraintLaws } from "#compiler/ir/products.ts"
 
@@ -49,8 +46,8 @@ export const metaFileName = "meta.json"
 declare const migrationNameBrand: unique symbol
 
 /**
- * A migration folder's name after its timestamp: lowercase ASCII letters and digits in words joined by `_` or `-`, at
- * most maxMigrationNameLength bytes. Minted only here: by parseMigrationName, from the name `--name` gives, and by
+ * A migration folder's name after its ordinal: lowercase ASCII letters and digits in words joined by `_` or `-`, one
+ * byte each; the folder's whole name holds it within one file name (folderName). Minted only here: by parseMigrationName, from the name `--name` gives, and by
  * changeMigrationName, initMigrationName and updateMigrationName, for a name derived from the change
  * (render/naming.ts derivedMigrationName).
  */
@@ -726,16 +723,16 @@ interface MigrationFile {
 	readonly text: TextChunks
 }
 
-/** A migration folder `migrations/<schema>/<timestamp>_<name>/` and its meta.json.
+/** A migration folder `migrations/<schema>/<ordinal>_<name>/` and its meta.json.
  *
  * Each declared schema has its own directory `migrations/<schema>/`, holding its snapshot.json and its folders.
  * A folder holds the drafted `NN-<phase>.sql` files and `meta.json`, which records
  * the snapshot fingerprints the folder starts from and reaches (metaSource, metaTarget): `grizzle migrate` refuses a
  * folder whose source is not the database's latest applied target before any statement runs, and records both in the
  * ledger.
- * The CLI supplies the timestamp, the second after the chain's last folder's (the Unix epoch for a schema's first), so a
- * draft is a function of its source and its committed chain: fourteen digits, `YYYYMMDDHHMMSS` in UTC, so folders sort
- * in chain order by name. meta.json also records the folder's kind:
+ * The CLI supplies the ordinal, the successor of the chain's last folder's (1 for a schema's first: ordinalAfter), so a
+ * draft is a function of its source and its committed chain, and folders take their chain order by their ordinals
+ * (compareOrdinals). meta.json also records the folder's kind:
  * drafted, its source and its target, or a custom migration, its one snapshot, and the laws its statements' refusals
  * name (`laws`, FolderLaws), by which `grizzle migrate` names the law a refused constraint reports, each folder by its
  * own. A drafted folder records the renames,
@@ -759,104 +756,11 @@ export interface DraftedFolder extends MigrationFolder {
 }
 
 /**
- * The least year a timestamp's four digits name: one below it writes a leading zero, which names no four-digit year.
- *
- * @formatConstant a timestamp's four-digit year
- */
-const leastYear = 1000
-
-/**
- * The greatest hour, minute and second of a UTC day, past which a field names no time of day: a timestamp writes no
- * leap second.
- *
- * @formatConstant a UTC day's hours, minutes and seconds
- */
-const dayTimeMax = { hour: 23, minute: 59, second: 59 } as const
-
-declare const folderTimestampBrand: unique symbol
-
-/**
- * A migration folder's timestamp, its name's first timestampLength characters: fourteen ASCII digits YYYYMMDDHHMMSS
- * naming a UTC second. Minted only here, by parseFolderTimestamp, which reads it off a text, and timestampOf, which writes it
- * of a second's fields, so every holder of one holds a second (FolderTimestamp `parts`).
- */
-export type FolderTimestamp = string & { readonly [folderTimestampBrand]: true }
-
-const folderTimestamp = nominal<string, FolderTimestamp>()
-
-/** A timestamp read once: its text, and the UTC second it names, its fields. */
-export interface Timestamp {
-	readonly text: FolderTimestamp
-	readonly parts: TimestampParts
-}
-
-/**
- * The UTC second a timestamp names, its fields read off its digits, or none for a text that names none: fourteen ASCII
- * digits YYYYMMDDHHMMSS, a year from leastYear (four digits, no leading zero), a month, a day of that month in that year
- * of the proleptic Gregorian calendar (ir/date.ts daysInMonth), an hour, a minute and a second of a day. The one grammar
- * of a folder's timestamp: a folder's name holds one by it (parseFolderName), and a second's fields write one by it
- * (timestampOf).
- */
-export const parseFolderTimestamp = (text: string): Timestamp | undefined => {
-	if (text.length !== timestampLength || !isAsciiDigits(text, 0, text.length)) {
-		return undefined
-	}
-	let at = 0
-	/** The next field's value, `width` digits on from the last field read. */
-	const next = (width: number): number => {
-		const value = Number(text.slice(at, at + width))
-		at += width
-		return value
-	}
-	const parts: TimestampParts = {
-		year: next(timestampWidths.year),
-		month: next(timestampWidths.month),
-		day: next(timestampWidths.day),
-		hour: next(timestampWidths.hour),
-		minute: next(timestampWidths.minute),
-		second: next(timestampWidths.second)
-	}
-	const days = daysInMonth(parts.year, parts.month)
-	return parts.year >= leastYear &&
-		days !== undefined &&
-		parts.day >= 1 &&
-		parts.day <= days &&
-		parts.hour <= dayTimeMax.hour &&
-		parts.minute <= dayTimeMax.minute &&
-		parts.second <= dayTimeMax.second
-		? { text: folderTimestamp(text), parts }
-		: undefined
-}
-
-/** `value` in at least `width` digits, a leading zero padding it. */
-const padded = (value: number, width: number): string => String(value).padStart(width, "0")
-
-/**
- * The timestamp of a second's fields: each field's value in its width's digits, a leading zero padding it, read back by
- * the one grammar (parseFolderTimestamp); refused for fields naming no second a timestamp writes, a year past 9999 among them,
- * whose digits are more than four.
- */
-export const timestampOf = (
-	parts: TimestampParts
-): Result.Result<FolderTimestamp, CompileError> => {
-	const text = `${padded(parts.year, timestampWidths.year)}${padded(parts.month, timestampWidths.month)}${padded(parts.day, timestampWidths.day)}${padded(parts.hour, timestampWidths.hour)}${padded(parts.minute, timestampWidths.minute)}${padded(parts.second, timestampWidths.second)}`
-	const read = parseFolderTimestamp(text)
-	return read !== undefined
-		? Result.ok(read.text)
-		: Result.err(
-				malformedDescription(
-					SourceLoc("migration folder", []),
-					`a timestamp YYYYMMDDHHMMSS naming a UTC second, not ${JSON.stringify(text)}`
-				)
-			)
-}
-
-/**
- * The migration name `name` is, parsed: lowercase ASCII letters and digits in words joined by `_` or `-`, at most
- * maxMigrationNameLength bytes; none for a name of no folder name's shape.
+ * The migration name `name` is, parsed: lowercase ASCII letters and digits in words joined by `_` or `-`; none for a
+ * name of no folder name's shape. Whether it fits a folder's name is its ordinal's question too (folderName).
  */
 export const parseMigrationName = (name: string): MigrationName | undefined =>
-	isWords(name) && utf8Length(name) <= maxMigrationNameLength ? migrationName(name) : undefined
+	isWords(name) ? migrationName(name) : undefined
 
 /** The name of a schema's first migration, from the empty snapshot. */
 export const initMigrationName: MigrationName = migrationName("init")
@@ -887,19 +791,26 @@ const words = (text: string): string => {
 /** What the name of a migration that does more than its first change ends with. */
 const andMore = "_and_more"
 
+/** The bytes a migration name may take in a folder of the ordinal `ordinal`: one file name's, less the ordinal's ASCII
+ * digits and the separator. */
+const nameRoom = (ordinal: FolderOrdinal): number =>
+	fileNameMaxBytes - ordinal.length - folderSeparator.length
+
 /**
- * The name of a migration led by one change: `verb`, then the words of `object`, what it changes, cut to fit
- * maxMigrationNameLength, then `_and_more` when `more` changes follow. The verb leads, so the words are never none, and
- * the cut leaves no `_` at its end.
+ * The name of a migration led by one change, in a folder of the ordinal `ordinal`: `verb`, then the words of `object`,
+ * what it changes, cut to fit the room the ordinal leaves (nameRoom), never shorter than the verb, then `_and_more` when
+ * `more` changes follow. The verb leads, so the words are never none, and the cut leaves no `_` at its end; an ordinal
+ * that leaves no room for the verb is refused where the folder is named (folderName).
  */
 export const changeMigrationName = (
 	verb: ChangeVerb,
 	object: string,
-	more: boolean
+	more: boolean,
+	ordinal: FolderOrdinal
 ): MigrationName => {
 	const head = words(`${verb}_${object}`)
 	const suffix = more ? andMore : ""
-	const room = maxMigrationNameLength - suffix.length
+	const room = Math.max(nameRoom(ordinal) - suffix.length, verb.length)
 	const cut = head.length <= room ? head : head.slice(0, room)
 	return migrationName(`${cut.endsWith("_") ? cut.slice(0, -1) : cut}${suffix}`)
 }
@@ -907,40 +818,51 @@ export const changeMigrationName = (
 declare const folderNameBrand: unique symbol
 
 /**
- * A migration folder's name, `<timestamp>_<name>`: a timestamp (FolderTimestamp), the separator, and a migration name
- * (MigrationName). Minted only here, by folderName, of a timestamp and a name, and parseFolderName, which reads both off
- * a directory's name.
+ * A migration folder's name, `<ordinal>_<name>`: an ordinal (FolderOrdinal), the separator, and a migration name
+ * (MigrationName), at most one file name's bytes (fileNameMaxBytes). Minted only here, by folderName, of an ordinal and
+ * a name, and parseFolderName, which reads both off a directory's name.
  */
 export type FolderName = string & { readonly [folderNameBrand]: true }
 
 const brandFolderName = nominal<string, FolderName>()
 
-/** The folder name of a migration: its timestamp, then `_`, then its name. */
-export const folderName = (timestamp: FolderTimestamp, name: MigrationName): FolderName =>
-	brandFolderName(`${timestamp}${folderSeparator}${name}`)
+/** The folder name of a migration: its ordinal, then `_`, then its name; refused where it is longer than one file name,
+ * a `--name` the ordinal leaves too little room. */
+export const folderName = (
+	ordinal: FolderOrdinal,
+	name: MigrationName
+): Result.Result<FolderName, CompileError> => {
+	const folder = `${ordinal}${folderSeparator}${name}`
+	return fitsFileName(folder)
+		? Result.ok(brandFolderName(folder))
+		: Result.err(
+				resourceBound(SourceLoc("migration folder", []), {
+					kind: "folderNameBytes",
+					folder,
+					limit: fileNameMaxBytes,
+					needed: folder.length
+				})
+			)
+}
 
-/** A migration folder's name read once: the name, the timestamp it starts with, and the migration name after it. */
+/** A migration folder's name read once: the name, the ordinal it starts with, and the migration name after it. */
 export interface ParsedFolderName {
 	readonly name: FolderName
-	readonly timestamp: Timestamp
+	readonly ordinal: FolderOrdinal
 	readonly migration: MigrationName
 }
 
 /**
- * A directory's name read as a migration folder's, `<YYYYMMDDHHMMSS>_<name>`, its timestamp by the one grammar of one
- * (parseFolderTimestamp) and its name by the one grammar of a migration's (parseMigrationName), the bound of its bytes
- * included; or none for a name of no folder: a hand-made folder whose digits name no second, or whose name is no
- * migration's, is no folder, refused by name where a chain is read (cli/committed.ts, adapter/migrate/input.ts).
+ * A directory's name read as a migration folder's, `<ordinal>_<name>`, its ordinal and the whole's bound by the
+ * layout's one grammar (ledger/ordinal.ts splitFolderName) and its name by a migration name's (parseMigrationName); or none for a name of no folder: a
+ * hand-made folder whose ordinal has a leading zero, or whose name is no migration's, is no folder, refused by name
+ * where a chain is read (cli/committed.ts, adapter/migrate/input.ts) and where the ledger is (ledger.ts ledgerState).
  */
 export const parseFolderName = (name: string): ParsedFolderName | undefined => {
-	const nameStart = timestampLength + folderSeparator.length
-	if (name.slice(timestampLength, nameStart) !== folderSeparator) {
-		return undefined
-	}
-	const timestamp = parseFolderTimestamp(name.slice(0, timestampLength))
-	const migration = parseMigrationName(name.slice(nameStart))
-	return timestamp !== undefined && migration !== undefined
-		? { name: brandFolderName(name), timestamp, migration }
+	const split = splitFolderName(name)
+	const migration = split === undefined ? undefined : parseMigrationName(split.rest)
+	return split !== undefined && migration !== undefined
+		? { name: brandFolderName(name), ordinal: split.ordinal, migration }
 		: undefined
 }
 

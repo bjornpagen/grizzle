@@ -141,7 +141,7 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 					previous: fromSnapshot(tree.snapshot),
 					installation: compile(docTreeOf([besideNode]), asDrafted),
 					name: "declared",
-					timestamp: draftedAt(1),
+					ordinal: draftedAt(1),
 					declared: {
 						renames: [],
 						drops: [],

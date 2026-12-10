@@ -212,7 +212,7 @@ export const judge = (c: DrawingsCase): void => {
 	const initial = succeeded(
 		generate({
 			installation: first,
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			previous: fromEmpty,
 			declared: noDeclarations,
 			name: "first"
@@ -222,7 +222,7 @@ export const judge = (c: DrawingsCase): void => {
 	const draft = succeeded(
 		generate({
 			installation: second,
-			timestamp: draftedAt(2),
+			ordinal: draftedAt(2),
 			previous: fromSnapshot(initial.snapshot),
 			declared: noDeclarations,
 			name: "second"

@@ -29,6 +29,7 @@ import {
 	metaSource,
 	metaTarget,
 	type MigrationFolder,
+	parseFolderName,
 	writeMeta
 } from "#compiler/deploy/render/folder.ts"
 import { generateMigration, type GenerateResult } from "#compiler/deploy/render/generate.ts"
@@ -169,7 +170,7 @@ const abandoning = succeeded(
 		declared: noDeclarations,
 		abandoned: [{ schema: "Store", directory: "store" }],
 		naming: { kind: "named", name: parsedMigrationName("step_1") },
-		timestamp: draftedAt(1)
+		ordinal: draftedAt(1)
 	})
 )
 
@@ -479,6 +480,8 @@ type InputFault =
 
 interface InputCase {
 	readonly versions: number
+	/** The ordinal the first version's folder is renumbered to, each next version's one more. */
+	readonly first: number
 	readonly order: ReadonlyArray<number>
 	readonly reviewed: ReadonlyArray<boolean>
 	readonly fault: InputFault
@@ -487,7 +490,7 @@ interface InputCase {
 /** A fault of each kind, at a drawn folder `at` picks. */
 const faultArms = (at: number): { readonly [K in InputFaultKind]: Gen<InputFault> } => ({
 	folderName: map(
-		element(["init", "2026_x", "20261024000000", "", "20261024000000_Step"]),
+		element(["init", "02026_x", "0_x", "20261024000000", "", "20261024000000_Step"]),
 		(name) => ({
 			kind: "folderName",
 			at,
@@ -544,6 +547,7 @@ const inputCaseGen: Gen<InputCase> = (source) => {
 	const versions = source.draw(int(1, shopChain.length))
 	return {
 		versions,
+		first: source.draw(int(1, 12)),
 		order: source.draw(shuffled(indices(versions), { min: versions, max: versions })),
 		reviewed: source.draw(array(boolean, { min: versions, max: versions })),
 		fault: source.draw(
@@ -555,10 +559,12 @@ const inputCaseGen: Gen<InputCase> = (source) => {
 	}
 }
 
-/** A case of `versions` of the chain, handed over in a drawn order, its order out of name order where `outOfOrder`. */
+/** A case of `versions` of the chain from the ordinal `first` draws, handed over in a drawn order, its order out of
+ * chain order where `outOfOrder`. */
 const inputCaseOf =
 	(
 		versions: Gen<number>,
+		first: Gen<number>,
 		outOfOrder: boolean,
 		fault: (versions: number) => Gen<InputFault>,
 		reviewed: Gen<boolean>
@@ -569,6 +575,7 @@ const inputCaseOf =
 		const identity = Arr.every(order, (position, i) => position === i)
 		return {
 			versions: count,
+			first: source.draw(first),
 			order: outOfOrder && identity ? Arr.reverse(order) : order,
 			reviewed: source.draw(array(reviewed, { min: count, max: count })),
 			fault: source.draw(fault(count))
@@ -580,86 +587,112 @@ const noFault = (): Gen<InputFault> => constant({ kind: "none" })
 /** The situations the input property must reach: an order, a file outside a transaction, each fault. */
 export const inputSituations: Arr.NonEmptyReadonlyArray<InputFeature> = [
 	"folders handed over out of order",
+	"ordinals across a power of ten",
 	"a file outside a transaction",
 	"refused marker",
 	...Arr.map(inputFaultKinds, (kind) => `refused ${kind}` as const)
 ]
 
 /**
- * The input cases, aimed at each situation: two versions or more out of name order (a drawn order in name
- * order reversed), no fault; every version, whose drafts hold the file outside a transaction, no fault; and one version
+ * The input cases, aimed at each situation: two versions or more out of chain order (a drawn order in chain
+ * order reversed), no fault; every version renumbered from an ordinal that puts the last past 9, no fault; every version, whose drafts hold the file outside a transaction, no fault; and one version
  * or more with a fault of each kind.
  */
 export const inputSpace = steeredAt<InputCase, InputFeature>(inputCaseGen, {
 	"folders handed over out of order": inputCaseOf(
 		int(2, shopChain.length),
+		int(1, 12),
 		true,
+		noFault,
+		constant(true)
+	),
+	"ordinals across a power of ten": inputCaseOf(
+		constant(shopChain.length),
+		int(10 - shopChain.length + 1, 9),
+		false,
 		noFault,
 		constant(true)
 	),
 	"a file outside a transaction": inputCaseOf(
 		constant(shopChain.length),
+		int(1, 12),
 		false,
 		noFault,
 		constant(true)
 	),
-	"refused marker": inputCaseOf(int(2, shopChain.length), false, noFault, constant(false)),
+	"refused marker": inputCaseOf(
+		int(2, shopChain.length),
+		int(1, 12),
+		false,
+		noFault,
+		constant(false)
+	),
 	"refused folderName": inputCaseOf(
 		int(1, shopChain.length),
+		int(1, 12),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).folderName),
 		boolean
 	),
 	"refused repeatedFolder": inputCaseOf(
 		int(1, shopChain.length),
+		int(1, 12),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).repeatedFolder),
 		boolean
 	),
 	"refused metaFormat": inputCaseOf(
 		int(1, shopChain.length),
+		int(1, 12),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).metaFormat),
 		boolean
 	),
 	"refused unreadableMeta": inputCaseOf(
 		int(1, shopChain.length),
+		int(1, 12),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).unreadableMeta),
 		boolean
 	),
 	"refused foreignMeta": inputCaseOf(
 		int(1, shopChain.length),
+		int(1, 12),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).foreignMeta),
 		boolean
 	),
 	"refused repeatedFile": inputCaseOf(
 		int(1, shopChain.length),
+		int(1, 12),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).repeatedFile),
 		boolean
 	),
 	"refused metaAmongFiles": inputCaseOf(
 		int(1, shopChain.length),
+		int(1, 12),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).metaAmongFiles),
 		boolean
 	),
 	"refused fileNames": inputCaseOf(
 		int(1, shopChain.length),
+		int(1, 12),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).fileNames),
 		boolean
 	),
 	"refused transactionControl": inputCaseOf(
 		int(1, shopChain.length),
+		int(1, 12),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).transactionControl),
 		boolean
 	),
 	"refused modeChanged": inputCaseOf(
 		int(1, shopChain.length),
+		int(1, 12),
 		false,
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff))).modeChanged),
 		boolean
@@ -707,9 +740,12 @@ export const plantedFolders = (
 			const meta = succeeded(
 				writeMeta({
 					...defined(
-						Arr.findFirst(shopChain, (g) => g.folder.name === folder.name).pipe(
-							Option.getOrUndefined
-						),
+						Arr.findFirst(
+							shopChain,
+							(g) =>
+								parseFolderName(g.folder.name)?.migration ===
+								parseFolderName(folder.name)?.migration
+						).pipe(Option.getOrUndefined),
 						"the folder's draft"
 					).folder.meta,
 					schema: "other"
@@ -790,6 +826,7 @@ export const plantedFolders = (
 
 export type InputFeature =
 	| "folders handed over out of order"
+	| "ordinals across a power of ten"
 	| "a file outside a transaction"
 	| "refused marker"
 	| `refused ${InputFaultKind}`
@@ -1245,6 +1282,7 @@ export const recordedOf = (
 	files: number
 ): FolderRecord => ({
 	folder: folder.name,
+	ordinal: folder.ordinal,
 	source: metaSource(folder.meta),
 	target: metaTarget(folder.meta),
 	meta: folder.metaDigest,

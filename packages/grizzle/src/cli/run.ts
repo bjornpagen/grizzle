@@ -336,8 +336,8 @@ const refusedReport = ({ refusal: e, root }: Refused): RefusedReport => {
  * Its phases, where the command line asks (`--phases`), are written to `meter` as each starts and ends, apart from the
  * report (phases.ts), which they leave as it is.
  *
- * Output is stable plain text. No command reads a clock for what it writes: a new folder's timestamp is its committed
- * chain's next (timestamp.ts), so a draft is a function of its inputs (draft-inputs.ts). Its traces run untimed: it
+ * Output is stable plain text. No command reads a clock for what it writes: a new folder's ordinal is its committed
+ * chain's next (ledger/ordinal.ts ordinalAfter), so a draft is a function of its inputs (draft-inputs.ts). Its traces run untimed: it
  * hands them to no tracer and reports its phases by its own meter, so the times Effect's tracer reads at each trace's
  * start and end would be read for nothing, and untimed a draft reads no clock at all. No command reads the
  * environment for where to connect: migrate, drift, roles and uninstall connect with the configuration's connection

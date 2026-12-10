@@ -37,7 +37,7 @@ import {
 } from "#adapter/migrate/input.ts"
 import { planApply, runFiles } from "#adapter/migrate/plan.ts"
 import type { CompleteFolder, LedgerState } from "#compiler/deploy/ledger/ledger.ts"
-import { metaTarget } from "#compiler/deploy/render/folder.ts"
+import { metaTarget, parseFolderName } from "#compiler/deploy/render/folder.ts"
 import { emptyFingerprint } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
@@ -140,8 +140,8 @@ export const transactionControlInAMigrationFileRefusesExactlyTheStatementsPostgr
 	})
 
 /**
- * The input check before any connection orders the folders by name and the files by ordinal with each one's mode, and
- * refuses each fault planted in them at stage input, naming it.
+ * The input check before any connection orders the folders by their ordinals, 10 after 9, and the files by ordinal with
+ * each one's mode, and refuses each fault planted in them at stage input, naming it.
  *
  * Budget: its rotating stream runs its suite's 150 independent cases from before the conversion
  * (unit/adapter/migrate-input, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (inputSpace), so
@@ -154,9 +154,18 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 		check: (_, k: Case<InputFeature>) => (c) =>
 			Effect.sync(() => {
 				const drafts = Arr.take(shopChain, c.versions)
+				/** The folder name of the version at `i`, renumbered to its place from the case's first ordinal. */
+				const renumbered = (i: number) => {
+					const drafted = defined(drafts[i], "a version's draft").folder.name
+					const migration = defined(parseFolderName(drafted), "a draft's folder name").migration
+					return defined(parseFolderName(`${c.first + i}_${migration}`), "a renumbered name").name
+				}
 				const handed = Arr.map(c.order, (i) => {
 					const g = defined(drafts[i], "a version's draft")
-					return source(g.folder, c.reviewed[i] === true ? reviewedText : unedited)
+					return {
+						...source(g.folder, c.reviewed[i] === true ? reviewedText : unedited),
+						name: renumbered(i)
+					}
 				})
 				const snapshot = defined(
 					Arr.last(drafts).pipe(Option.getOrUndefined),
@@ -208,11 +217,14 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 							(file) => [file.name, file.ordinal, file.standing.mode === "apart"] as const
 						)
 					})),
-					Arr.map(drafts, (g) => ({
-						name: g.folder.name,
+					Arr.map(drafts, (g, at) => ({
+						name: renumbered(at),
 						files: Arr.map(draftFiles(g), (d, i) => [d.name, i + 1, !d.transaction] as const)
 					}))
 				)
+				if (String(c.first).length < String(c.first + drafts.length - 1).length) {
+					k.note("ordinals across a power of ten")
+				}
 				if (Arr.some(c.order, (position, i) => position !== i)) {
 					k.note("folders handed over out of order")
 				}
@@ -226,11 +238,17 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the chain's drafts in name order, each fault's refusal planted at its folder"
+			name: "the chain's drafts in ordinal order, each fault's refusal planted at its folder"
 		},
 		budget: { floor: 38, steered: inputSituations.length },
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/migrate/input.ts",
+				original: "\t\t[...parsed].sort((a, b) => compareOrdinals(a.ordinal, b.ordinal))\n",
+				replacement: "\t\t[...parsed].sort((a, b) => (a.name < b.name ? -1 : 1))\n",
+				why: "The folders taken in their names' code point order, as before ordinals: a chain's 10th folder runs before its 9th."
+			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/input.ts",
 				original: '\t\t\treason._tag === "ArtifactFormat"\n\t\t\t\t? { kind: "metaFormat"',

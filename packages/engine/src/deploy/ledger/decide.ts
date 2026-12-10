@@ -1,7 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/deploy/ledger/ledger.ts"
+import { compareOrdinals, type FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import {
 	metaSource,
 	metaTarget,
@@ -10,12 +10,13 @@ import {
 } from "#compiler/deploy/render/folder.ts"
 
 /**
- * A pending folder as `grizzle migrate` read it, decided before any statement runs: its name, its meta.json as read and
- * the SHA-256 of its text, and its SQL files in ordinal order, each with how it stands against the meta.json, read
- * once of its statements where its text was read (RecordedStanding).
+ * A pending folder as `grizzle migrate` read it, decided before any statement runs: its name and the ordinal it starts
+ * with, its meta.json as read and the SHA-256 of its text, and its SQL files in ordinal order, each with how it stands
+ * against the meta.json, read once of its statements where its text was read (RecordedStanding).
  */
 export interface FolderToApply {
 	readonly name: string
+	readonly ordinal: FolderOrdinal
 	readonly meta: ReadMeta
 	readonly metaDigest: string
 	readonly files: ReadonlyArray<{
@@ -32,8 +33,8 @@ export interface FolderToApply {
  * and the folder's file at its place, or none past its last); it was redrafted
  * after it started, and its meta.json does not record a file that completed as it ran (`redrafted`), or the folder
  * stopped within a no-transaction file, some of whose statements may have committed under the draft that ran them
- * (`redraftUnverifiable`, naming the file it would resume at); another folder is partially applied, and resumes first (`partialFirst`); it sorts before the
- * latest applied folder (`sortsBefore`); or it starts from another snapshot than the database's latest applied target
+ * (`redraftUnverifiable`, naming the file it would resume at); another folder is partially applied, and resumes first
+ * (`partialFirst`); its ordinal is not past the latest applied folder's (`sortsBefore`); or it starts from another snapshot than the database's latest applied target
  * (`source`).
  */
 export type FolderRefusal =
@@ -141,7 +142,7 @@ const resumed = (partial: PartialFolder, folder: FolderToApply): FolderDecision 
 /**
  * How a pending folder continues the chain the ledger's state `state` records: a complete folder is applied when its
  * row names its meta.json's fingerprints; the partial folder resumes (resumed); a new folder starts when no folder is
- * partial, when it sorts after every recorded folder, and when its source is the latest target.
+ * partial, when its ordinal is past every recorded folder's, and when its source is the latest target.
  */
 export const decideFolder = (state: LedgerState, folder: FolderToApply): FolderDecision => {
 	const complete = state.complete.find((f) => f.folder === folder.name)
@@ -156,10 +157,11 @@ export const decideFolder = (state: LedgerState, folder: FolderToApply): FolderD
 			? resumed(state.partial, folder)
 			: refused({ kind: "partialFirst", partial: state.partial.folder })
 	}
-	/** Folders apply in name order, which is their creation order: the latest target and the partial
-	 * folder are both read by name, so a new folder that sorts before a recorded one is out of order. */
+	/** Folders apply in ordinal order, which is their chain's order: the latest target and the partial folder are both
+	 * read in it (ledger.ts ledgerState), so a new folder whose ordinal is not past a recorded one's is out of order, one
+	 * of a recorded ordinal a fork of the chain. */
 	const last = state.complete.at(-1)
-	if (last !== undefined && compareCodePoints(folder.name, last.folder) <= 0) {
+	if (last !== undefined && compareOrdinals(folder.ordinal, last.ordinal) <= 0) {
 		return refused({ kind: "sortsBefore", applied: last.folder })
 	}
 	if (metaSource(folder.meta) !== state.latest) {

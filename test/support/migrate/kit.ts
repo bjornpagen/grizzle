@@ -1,18 +1,21 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { Array as Arr, DateTime, Formatter, Order, String as Str } from "effect"
+import { Array as Arr, Formatter, Order, String as Str } from "effect"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { type LoginFileKind, loginFileKinds, loginFiles } from "#cli/files.ts"
 import type { refusalText } from "#cli/refusals.ts"
-import { formatTimestamp } from "#cli/timestamp.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { handleRenames } from "#compiler/deploy/diff/declared.ts"
 import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
 import {
-	type FolderTimestamp,
+	compareOrdinals,
+	type FolderOrdinal,
+	ordinalAfter
+} from "#compiler/deploy/ledger/ordinal.ts"
+import {
 	type MigrationName,
-	parseMigrationName,
-	parseFolderTimestamp
+	parseFolderName,
+	parseMigrationName
 } from "#compiler/deploy/render/folder.ts"
 import {
 	customMigration,
@@ -154,18 +157,20 @@ export const draftCodes = (
 		)
 	})
 
-/** 2026-10-13T00:00:00Z, the second the harnesses' histories start at (draftedAt). */
-const epoch = 1_791_849_600_000
 /**
- * The timestamp of a history's `ordinal`-th folder: that many seconds after the harnesses' start, formatted as the CLI
- * formats a timestamp, so a history's folder names sort in drafting order, each a second after the one before, as the
- * CLI names a chain's folders (cli/timestamp.ts nextTimestamp). It is every harness's one stand-in for the CLI's
- * timestamps: an installed history drafts its folder of step k, from 0, at ordinal k (test/support/install-migrate.ts
- * draftVersion), so a fixture that drafts past an installed history's folders, at an ordinal past theirs, sorts after
- * them by construction.
+ * The ordinal of a history's folder at `place`, from 0: the chain's first ordinal stepped `place` times by the CLI's
+ * own successor (ledger/ordinal.ts ordinalAfter), so a history's folders take their drafting order, each one past the one
+ * before, as the CLI names a chain's folders. It is every harness's one stand-in for the CLI's ordinals: an installed
+ * history drafts its folder of step k, from 0, at place k (test/support/install-migrate.ts draftVersion), so a fixture
+ * that drafts past an installed history's folders, at a place past theirs, sorts after them by construction.
  */
-export const draftedAt = (ordinal: number): FolderTimestamp =>
-	succeeded(formatTimestamp(DateTime.makeUnsafe(epoch + ordinal * 1000)), "a harness timestamp")
+export const draftedAt = (place: number): FolderOrdinal => {
+	let ordinal = ordinalAfter([])
+	for (let step = 0; step < place; step++) {
+		ordinal = ordinalAfter([ordinal])
+	}
+	return ordinal
+}
 
 /**
  * A custom migration (`grizzle generate --custom`, deploy/render/generate.ts customMigration) over `snapshot`, drafted at
@@ -181,7 +186,7 @@ export const customDataStep = (
 		customMigration({
 			snapshot,
 			name: parsedMigrationName(`data_${ordinal}`),
-			timestamp: draftedAt(ordinal)
+			ordinal: draftedAt(ordinal)
 		}),
 		"a custom migration"
 	)
@@ -222,13 +227,21 @@ export const besideFolders: ReadonlySet<string> = new Set([
 	...Arr.map(loginFileKinds, (kind) => loginFiles[kind].directory)
 ])
 
-/** The migration folders among a schema directory's `entries`, in name order, which is drafting order: every entry
- * but the snapshot's files, the login files' directories (`besideFolders`) and a hidden one, which no generator
- * writes. */
+/** The migration folders among a schema directory's `entries`, in their ordinals' order, which is drafting order
+ * (ledger/ordinal.ts compareOrdinals), a name of no folder after them in name order: every entry but the snapshot's files, the
+ * login files' directories (`besideFolders`) and a hidden one, which no generator writes. */
 export const migrationFolders = (entries: ReadonlyArray<string>): Array<string> =>
 	Arr.sort(
 		Arr.filter(entries, (n) => !besideFolders.has(n) && !Str.startsWith(".")(n)),
-		Order.String
+		Order.make((a: string, b: string) => {
+			const ordinalA = parseFolderName(a)?.ordinal
+			const ordinalB = parseFolderName(b)?.ordinal
+			if (ordinalA === undefined || ordinalB === undefined) {
+				return ordinalA === ordinalB ? Order.String(a, b) : ordinalA === undefined ? 1 : -1
+			}
+			const order = compareOrdinals(ordinalA, ordinalB)
+			return order === 0 ? Order.String(a, b) : order < 0 ? -1 : 1
+		})
 	)
 
 /**
@@ -273,14 +286,14 @@ export const loginFileFindings = (state: LoginFilesState): ReadonlyArray<LoginFi
 		return kind === undefined ? [] : [{ kind, file }]
 	})
 
-/** A folder timestamp a test gives, read as a folder's name's is (folder.ts parseFolderTimestamp): one naming no second is a
- * defect of the test. */
-export const parsedTimestamp = (text: string): FolderTimestamp => {
-	const parsed = parseFolderTimestamp(text)
+/** A folder ordinal a test gives, read as a folder's name's is (folder.ts parseFolderName): one of no canonical numeral is
+ * a defect of the test. */
+export const parsedOrdinal = (text: string): FolderOrdinal => {
+	const parsed = parseFolderName(`${text}_ordinal`)
 	if (parsed === undefined) {
-		throw new Error(`the test names a timestamp ${Formatter.format(text)}, naming no second`)
+		throw new Error(`the test names an ordinal ${Formatter.format(text)}, of no canonical numeral`)
 	}
-	return parsed.text
+	return parsed.ordinal
 }
 
 /** A migration name a test gives, parsed as `--name` is (folder.ts parseMigrationName): one it refuses is a defect of
@@ -296,10 +309,10 @@ export const parsedMigrationName = (name: string): MigrationName => {
 }
 
 /** A draft as `grizzle generate` makes it, every input stated: the snapshot it continues, the renames and drops it declares (noDeclarations for none, `--rename` and `--drop`) and its folder name, its
- * timestamp read as a folder's is (parsedTimestamp) and its name parsed as `--name` is (parsedMigrationName). */
+ * ordinal (draftedAt) and its name parsed as `--name` is (parsedMigrationName). */
 interface DraftInput {
 	readonly installation: Installation
-	readonly timestamp: string
+	readonly ordinal: FolderOrdinal
 	readonly previous: Previous
 	readonly declared: Declarations
 	readonly name: string
@@ -317,7 +330,7 @@ export const generate = (input: DraftInput): Result.Result<GenerateResult, Compi
 		installation: input.installation,
 		declared: input.declared,
 		naming: { kind: "named", name: parsedMigrationName(input.name) },
-		timestamp: parsedTimestamp(input.timestamp),
+		ordinal: input.ordinal,
 		abandoned: input.previous.kind === "empty" ? input.previous.abandoned : []
 	})
 
@@ -357,7 +370,7 @@ export const draftChain = (
 		const g = succeeded(
 			generate({
 				installation: compile(s.desc, { ...s.options, codes: installedCodes(codes) }),
-				timestamp: draftedAt(i + 1),
+				ordinal: draftedAt(i + 1),
 				previous: from,
 				declared: s.declared,
 				name: `step_${i + 1}`

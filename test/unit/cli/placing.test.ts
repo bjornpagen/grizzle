@@ -48,9 +48,9 @@ const failedAt = (place: Place) =>
 				}
 			}
 			return {
-				refused: yield* Effect.flip(commitFolder("s", staging, "19700101000000_init", placed)),
+				refused: yield* Effect.flip(commitFolder("s", staging, "1_init", placed)),
 				placed: [`${directory}/earlier`],
-				at: `${staging.scratch}/19700101000000_init`
+				at: `${staging.scratch}/1_init`
 			}
 		})
 	)

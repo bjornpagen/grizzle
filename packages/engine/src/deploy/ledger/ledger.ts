@@ -4,7 +4,6 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
-import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
@@ -18,6 +17,11 @@ import {
 	type StatementParameters
 } from "#compiler/core/parameters.ts"
 import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
+import {
+	compareOrdinals,
+	type FolderOrdinal,
+	splitFolderName
+} from "#compiler/deploy/ledger/ordinal.ts"
 import type { Installed } from "#compiler/deploy/snapshot/objects.ts"
 import type { PhysicalObject } from "#compiler/ir/products.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
@@ -297,7 +301,7 @@ export const fileNameDomainDdl = (schema: string): CreateDomain => ({
  *   CREATE DOMAIN "<schema>"."__ledger_file_name" AS text COLLATE pg_catalog.pg_c_utf8
  *     CONSTRAINT "check" CHECK (VALUE IS NOT DISTINCT FROM NULL OR (octet_length(VALUE) <= 255) IS TRUE)
  *   CREATE TABLE "<schema>"."<ledger>" (
- *     "folder" "<schema>"."__ledger_file_name" NOT NULL,     -- <timestamp>_<name>
+ *     "folder" "<schema>"."__ledger_file_name" NOT NULL,     -- <ordinal>_<name>
  *     "source" "<schema>"."__sha256" NOT NULL,               -- the folder's source snapshot fingerprint
  *     "target" "<schema>"."__sha256" NOT NULL,               -- the folder's target snapshot fingerprint
  *     "files" integer NOT NULL,                               -- how many SQL files the folder holds
@@ -1093,11 +1097,12 @@ interface RecordedFile {
 	readonly digest: string
 }
 
-/** What the ledger records of a folder, complete or partial: its fingerprints, the digest of its meta.json, and its
- * files that completed by ordinal, what an apply compares the folder's texts with, so an applied file edited afterwards
- * is refused. */
+/** What the ledger records of a folder, complete or partial: its name and the ordinal it starts with, its fingerprints,
+ * the digest of its meta.json, and its files that completed by ordinal, what an apply compares the folder's texts with,
+ * so an applied file edited afterwards is refused. */
 interface FolderFacts {
 	readonly folder: string
+	readonly ordinal: FolderOrdinal
 	readonly source: SchemaFingerprint
 	readonly target: SchemaFingerprint
 	readonly meta: string
@@ -1119,7 +1124,7 @@ export interface PartialFolder extends FolderFacts {
 	readonly stopped: "betweenFiles" | "withinFile"
 }
 
-/** The ledger as an apply reads it: the folders every file of which completed, in name order, and the latest one's
+/** The ledger as an apply reads it: the folders every file of which completed, in ordinal order, and the latest one's
  * target, or the schema's empty snapshot when none did; and, `partial`, the one folder a failed apply left with some
  * files completed and some not, which sorts after every complete one. */
 export type LedgerState =
@@ -1135,13 +1140,22 @@ export type LedgerState =
 			readonly partial: PartialFolder
 	  }
 
-/** Rows by their folder's name, in code point order. */
-const byFolder = (a: { readonly folder: string }, b: { readonly folder: string }): number =>
-	compareCodePoints(a.folder, b.folder)
+/** A folder's row with the ordinal its name starts with (ordinal.ts splitFolderName), refused where its name holds no
+ * ordinal: the runner records only names a chain's read parsed, so another is damage no apply leaves behind. */
+const parsedRow = (
+	row: LedgerFolderRow
+): { readonly row: LedgerFolderRow; readonly ordinal: FolderOrdinal } => {
+	const parsed = splitFolderName(row.folder)
+	if (parsed === undefined) {
+		throw new Refusal(malformedArtifact("ledger", [row.folder], "a migration folder's name"))
+	}
+	return { row, ordinal: parsed.ordinal }
+}
 
 /** The ledger's state from its folders' and its files' rows: which folders completed, the database's latest target,
- * and the partial folder if any. The tables' keys hold one row of each folder and of each file of it, its files'
- * foreign key a row of each file's folder. A folder whose source is not the target of the complete folder before it (the
+ * and the partial folder if any, the folders in their ordinals' order (ordinal.ts compareOrdinals). The tables'
+ * keys hold one row of each folder and of each file of it, its files' foreign key a row of each file's folder. A row
+ * whose name is no folder's, a folder whose source is not the target of the complete folder before it (the
  * empty snapshot's for the first), one that records more files than it holds, or a partial folder that another folder
  * follows, is damage no apply leaves behind, refused as MalformedArtifact. */
 export const ledgerState = (
@@ -1152,8 +1166,10 @@ export const ledgerState = (
 	catchRefusal(() => {
 		const filesOf = Map.groupBy(files, (f) => f.folder)
 		const complete: Array<CompleteFolder> = []
-		const sorted = folders.toSorted(byFolder)
-		for (const [at, row] of sorted.entries()) {
+		const sorted = folders
+			.map(parsedRow)
+			.toSorted(mapInput(compareOrdinals, (r: { readonly ordinal: FolderOrdinal }) => r.ordinal))
+		for (const [at, { row, ordinal }] of sorted.entries()) {
 			const latest = complete.at(-1)?.target ?? empty
 			if (row.source !== latest) {
 				throw new Refusal(
@@ -1169,6 +1185,7 @@ export const ledgerState = (
 				.map((r): RecordedFile => ({ ordinal: r.ordinal, file: r.file, digest: r.digest }))
 			const facts: FolderFacts = {
 				folder: row.folder,
+				ordinal,
 				source: row.source,
 				target: row.target,
 				meta: row.meta,

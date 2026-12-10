@@ -24,7 +24,7 @@ import type {
 	LedgerState,
 	PartialFolder
 } from "#compiler/deploy/ledger/ledger.ts"
-import { metaFileName } from "#compiler/deploy/render/folder.ts"
+import { metaFileName, parseFolderName } from "#compiler/deploy/render/folder.ts"
 
 interface Folder {
 	readonly name: string
@@ -36,12 +36,13 @@ interface Folder {
 }
 
 /**
- * The damage planted into a ledger's rows, by the index of the folder it damages: its source another than the latest
- * complete folder's target, its file count below the files the ledger records of it, or its last file's row removed
- * with a folder after it.
+ * The damage planted into a ledger's rows, by the index of the folder it damages: its name's ordinal written with a
+ * leading zero, a name of no folder; its source another than the latest complete folder's target, its file count below
+ * the files the ledger records of it, or its last file's row removed with a folder after it.
  */
 type Damage =
 	| { readonly kind: "none" }
+	| { readonly kind: "a misnamed folder"; readonly folder: number }
 	| { readonly kind: "a broken chain"; readonly folder: number }
 	| { readonly kind: "an over-full folder"; readonly folder: number }
 	| { readonly kind: "partial before another"; readonly folder: number }
@@ -62,6 +63,7 @@ export type LedgerFeature =
 	| "a partial folder"
 	| "a partial folder of its folder row alone"
 	| "three complete folders"
+	| "folders on both sides of ten"
 	| Exclude<Damage["kind"], "none">
 
 /** The schema's empty snapshot, the latest target before any folder completes. */
@@ -74,8 +76,21 @@ const reached = (n: number): SchemaFingerprint =>
 /** A fingerprint no folder reaches, which a broken chain's folder states as its source. */
 const stranger = SchemaFingerprint(Str.repeat(64)("f"))
 
-/** A folder's name: its timestamp, `step` seconds into a day, and a name; names sort as the steps do. */
-const folderName = (step: number): string => `20261012${Str.padStart(6, "0")(String(step))}_step`
+/** A folder's name: its ordinal, one past `step`, and a name; ordinals order as the steps do, and their names' code
+ * points do not past 9, so a ledger read in name order is read out of its chain's. */
+const folderName = (step: number): string => `${step + 1}_step`
+
+/** The ordinal a folder's name starts with, read by the one grammar of a folder's name. */
+const ordinalOf = (name: string) => defined(parseFolderName(name), "a folder's name").ordinal
+
+/** The name a misnamed folder's row holds in place of `name`: its ordinal written with a leading zero. */
+const misnamed = (name: string): string => `0${name}`
+
+/** The name a refusal of the ledger `l`'s damage names: the damaged folder's, as its row holds it. */
+export const damagedName = (l: Ledger, folder: number): string => {
+	const name = defined(l.folders[folder], "the damaged folder").name
+	return l.damage.kind === "a misnamed folder" ? misnamed(name) : name
+}
 
 const folderGen =
 	(name: string, partial: boolean): Gen<Folder> =>
@@ -168,6 +183,9 @@ const damageGen = (folders: ReadonlyArray<Folder>): Gen<Damage> => {
 	const withFiles = Arr.flatMap(folders, (f, i) => (f.completed > 0 ? [i] : []))
 	const followed = Arr.filter(withFiles, (i) => i < folders.length - 1)
 	const none: Weighted<Damage> = [3, constant({ kind: "none" })]
+	const names: ReadonlyArray<Weighted<Damage>> = Arr.isReadonlyArrayNonEmpty(all)
+		? [[1, map(element(all), (folder): Damage => ({ kind: "a misnamed folder", folder }))]]
+		: []
 	const broken: ReadonlyArray<Weighted<Damage>> = Arr.isReadonlyArrayNonEmpty(all)
 		? [[1, map(element(all), (folder): Damage => ({ kind: "a broken chain", folder }))]]
 		: []
@@ -182,7 +200,7 @@ const damageGen = (folders: ReadonlyArray<Folder>): Gen<Damage> => {
 				]
 			]
 		: []
-	return weighted([none, ...broken, ...overFull, ...partial])
+	return weighted([none, ...names, ...broken, ...overFull, ...partial])
 }
 
 const ledgerGen: Gen<Ledger> = (source) => {
@@ -245,7 +263,8 @@ const noDamage = (): Gen<Damage> => constant({ kind: "none" })
  * The ledger that reaches `feature` on every draw (notesOf): no folder; a first folder custom of no file, or of files;
  * a lone folder partial, or partial at its folder row; three folders complete or more; a folder of a drawn place whose
  * source breaks the chain; and a first folder of files, complete, damaged by its file count below its files recorded,
- * or by its last file's row removed with a folder after it.
+ * or by its last file's row removed with a folder after it; and folders 9, 10 and 11, whose names' code points order
+ * them apart from their ordinals.
  */
 const ledgerAt = (feature: LedgerFeature): Gen<Ledger> => {
 	const drafted = (name: string) => folderGen(name, false)
@@ -272,6 +291,17 @@ const ledgerAt = (feature: LedgerFeature): Gen<Ledger> => {
 			return ledgerOf(rowAloneGen, { min: 0, max: 0 }, boolean, noDamage)
 		case "three complete folders":
 			return ledgerOf(drafted, { min: 2, max: 3 }, constant(false), noDamage)
+		case "folders on both sides of ten":
+			return (source) => {
+				const folders = Array.from({ length: 3 }, (_, i) =>
+					source.draw(folderGen(folderName(8 + i), false))
+				)
+				return { folders, damage: { kind: "none" }, ...source.draw(ordersGen(folders)) }
+			}
+		case "a misnamed folder":
+			return ledgerOf(drafted, { min: 0, max: 3 }, boolean, (folders) =>
+				map(int(0, folders.length - 1), (folder): Damage => ({ kind: "a misnamed folder", folder }))
+			)
 		case "a broken chain":
 			return ledgerOf(drafted, { min: 0, max: 3 }, boolean, (folders) =>
 				map(int(0, folders.length - 1), (folder): Damage => ({ kind: "a broken chain", folder }))
@@ -295,6 +325,8 @@ export const ledgerSpace = aimed(ledgerGen, {
 	"a partial folder": ledgerAt("a partial folder"),
 	"a partial folder of its folder row alone": ledgerAt("a partial folder of its folder row alone"),
 	"three complete folders": ledgerAt("three complete folders"),
+	"folders on both sides of ten": ledgerAt("folders on both sides of ten"),
+	"a misnamed folder": ledgerAt("a misnamed folder"),
 	"a broken chain": ledgerAt("a broken chain"),
 	"an over-full folder": ledgerAt("an over-full folder"),
 	"partial before another": ledgerAt("partial before another")
@@ -314,6 +346,8 @@ export const plantedRows = (l: Ledger): Rows => {
 			folders: Arr.map(rows.folders, (r) => (r.folder === f.name ? change(r) : r))
 		})
 		switch (d.kind) {
+			case "a misnamed folder":
+				return folderRow((r) => ({ ...r, folder: misnamed(r.folder) }))
 			case "a broken chain":
 				return folderRow((r) => ({ ...r, source: stranger }))
 			case "an over-full folder":
@@ -341,6 +375,7 @@ export const modelState = (folders: ReadonlyArray<Folder>): LedgerState => {
 		f,
 		facts: {
 			folder: f.name,
+			ordinal: ordinalOf(f.name),
 			source,
 			target,
 			meta: `${f.name}/${metaFileName}`,
@@ -391,7 +426,12 @@ export const notesOf = (l: Ledger): ReadonlyArray<LedgerFeature> => {
 				"a partial folder of its folder row alone",
 				Option.exists(partial, (f) => f.completed === 0)
 			],
-			["three complete folders", l.folders.length - (Option.isSome(partial) ? 1 : 0) >= 3]
+			["three complete folders", l.folders.length - (Option.isSome(partial) ? 1 : 0) >= 3],
+			[
+				"folders on both sides of ten",
+				Arr.some(l.folders, (f) => Str.startsWith("9_")(f.name)) &&
+					Arr.some(l.folders, (f) => Str.startsWith("10_")(f.name))
+			]
 		] satisfies ReadonlyArray<readonly [LedgerFeature, boolean]>,
 		([feature, holds]) => (holds ? [feature] : [])
 	)

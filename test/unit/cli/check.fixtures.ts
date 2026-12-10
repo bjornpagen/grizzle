@@ -129,11 +129,11 @@ const ident = identifierOf(identity.schema(parsedSchemaName("ChkAll")))
 
 const schemaDir = `migrations/${ident}`
 
-/** The first folder the command line drafts, at the epoch, the second of a chain of none (cli/timestamp.ts). */
-const init = "19700101000000_init"
+/** The first folder the command line drafts, of the ordinal 1, a chain of none's next (ledger/ordinal.ts ordinalAfter). */
+const init = "1_init"
 
-/** The custom folder it drafts after init, a second later. */
-const seed = "19700101000001_seed"
+/** The custom folder it drafts after init, of the next ordinal. */
+const seed = "2_seed"
 
 /** The files of init the faults edit, by name, as its draft numbers them: its Setup, Structure and Publish files. */
 interface Layout {

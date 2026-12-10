@@ -1,6 +1,6 @@
 import { lastNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { Array as Arr, Effect, type FileSystem, Option, type Path, Result } from "effect"
+import { Array as Arr, Effect, type FileSystem, Option, Order, type Path, Result } from "effect"
 import { readDraftedFrom, readSnapshot } from "#adapter/boundary/snapshot.ts"
 import type { MetaFault } from "#adapter/migrate/errors.ts"
 import { ownMeta } from "#adapter/migrate/input.ts"
@@ -24,6 +24,7 @@ import {
 import { listMigrations, readSchemaTree, type SchemaTree } from "#cli/files.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
 import {
+	compareOrdinals,
 	emptyFingerprint,
 	emptySnapshot,
 	levelsRoot,
@@ -31,7 +32,7 @@ import {
 	metaTarget,
 	parseFolderName
 } from "#compiler/plan/migrate.ts"
-import type { ReadMeta, TimestampParts } from "#compiler/plan/migration.ts"
+import type { FolderOrdinal, ReadMeta } from "#compiler/plan/migration.ts"
 import type {
 	CommittedSnapshot,
 	Crossing,
@@ -235,36 +236,56 @@ type FolderMeta =
 	| { readonly kind: "unlinked" | "sound"; readonly meta: ReadMeta }
 
 /**
- * Where a folder's name places it: by the second its `<YYYYMMDDHHMMSS>_<name>` names (`placed`, deploy/render/folder.ts
- * parseFolderName); nowhere, as a fork (`forked`), where the folder named before it, `previous`, names that second too; or
- * nowhere (`misnamed`), a name of no folder, a hand-made one whose digits name no second among them.
+ * Where a folder's name places it: by the ordinal its `<ordinal>_<name>` starts with (`placed`, deploy/render/folder.ts
+ * parseFolderName); nowhere, as a fork (`forked`), where the folder before it in chain order, `previous`, has that
+ * ordinal too; or nowhere (`misnamed`), a name of no folder, a hand-made one whose ordinal has a leading zero among them.
  *
- * A chain's seconds strictly increase: a new folder's is the second after its chain's last folder's (timestamp.ts
- * nextTimestamp), so two folders of one second are two drafts on one chain, a fork, whose order only their names would
- * decide, and whose links a custom migration first, its source its target, would let pass as one chain.
+ * A chain's ordinals strictly increase: a new folder's is its chain's last folder's successor (ledger/ordinal.ts ordinalAfter),
+ * so two folders of one ordinal are two drafts on one chain, a fork, whose order only their names would decide, and
+ * whose links a custom migration first, its source its target, would let pass as one chain.
  */
 type FolderPlace =
-	| { readonly kind: "placed"; readonly timestamp: TimestampParts }
+	| { readonly kind: "placed"; readonly ordinal: FolderOrdinal }
 	| { readonly kind: "forked"; readonly previous: string }
 	| { readonly kind: "misnamed" }
 
-/**
- * Where the folder named `name` is placed (FolderPlace), `named` each second the folders before it in folder order name,
- * by the last of them naming it, which it then names itself where its name names a second. Folder order is timestamp
- * order, so the folders naming one second are consecutive among those naming any: a folder whose second is named
- * already is forked from the last folder before it.
- */
-const placeIn = (named: Map<string, string>, name: string): FolderPlace => {
-	const folder = parseFolderName(name)
-	if (folder === undefined) {
-		return { kind: "misnamed" }
+/** Named folders by their ordinals (ledger/ordinal.ts compareOrdinals). */
+const chainOrder = Order.make(
+	(a: { readonly ordinal: FolderOrdinal }, b: { readonly ordinal: FolderOrdinal }) => {
+		const order = compareOrdinals(a.ordinal, b.ordinal)
+		return order < 0 ? -1 : order > 0 ? 1 : 0
 	}
-	const second = folder.timestamp.text
-	const previous = named.get(second)
-	named.set(second, name)
-	return previous === undefined
-		? { kind: "placed", timestamp: folder.timestamp.parts }
-		: { kind: "forked", previous }
+)
+
+/**
+ * Where each folder is placed (FolderPlace), in chain order: every misnamed folder first, in the listing's order, then
+ * the named ones by their ordinals (ledger/ordinal.ts compareOrdinals), the listing's order between two of one ordinal, each
+ * of the ordinal of the folder before it a fork of that one.
+ */
+const placed = <F extends { readonly name: string }>(
+	folders: ReadonlyArray<F>
+): ReadonlyArray<{ readonly folder: F; readonly place: FolderPlace }> => {
+	const read = Arr.map(folders, (folder) => ({ folder, parsed: parseFolderName(folder.name) }))
+	const misnamed = Arr.flatMap(read, ({ folder, parsed }) =>
+		parsed === undefined ? [{ folder, place: { kind: "misnamed" } satisfies FolderPlace }] : []
+	)
+	const named = Arr.sort(
+		Arr.flatMap(read, ({ folder, parsed }) =>
+			parsed === undefined ? [] : [{ folder, ordinal: parsed.ordinal }]
+		),
+		chainOrder
+	)
+	return [
+		...misnamed,
+		...Arr.map(named, ({ folder, ordinal }, i) => {
+			const before = named[i - 1]
+			const place: FolderPlace =
+				before?.ordinal === ordinal
+					? { kind: "forked", previous: before.folder.name }
+					: { kind: "placed", ordinal }
+			return { folder, place }
+		})
+	]
 }
 
 /** A committed folder, read once: where its name places it in chain order, and its meta.json, as the chain judges it. */
@@ -282,10 +303,10 @@ interface FileText {
 }
 
 /**
- * The committed chain as one walk reads it: every folder, read once, in folder order, and the fingerprint the link walk
- * reaches. The walk judges the links of the placed folders in timestamp order, from the empty snapshot, up to the first
- * whose meta.json is not this schema's link from the fingerprint it reached; a misnamed or forked folder has no place in
- * it.
+ * The committed chain as one walk reads it: every folder, read once, in chain order (placed), and the fingerprint the
+ * link walk reaches. The walk judges the links of the placed folders in ordinal order, from the empty snapshot, up to
+ * the first whose meta.json is not this schema's link from the fingerprint it reached; a misnamed or forked folder has
+ * no place in it.
  */
 interface CommittedChain<F extends FileText = FileText> {
 	readonly folders: ReadonlyArray<ReadFolder<F>>
@@ -344,17 +365,16 @@ export const committedChain = <F extends FileText>(
 	schema: Installation,
 	folders: ReadonlyArray<MetaFolder<F>>
 ): CommittedChain<F> => {
-	const named = new Map<string, string>()
-	const read = Arr.map(folders, (f): ReadFolderInput<F> => ({
+	const read = Arr.map(placed(folders), ({ folder: f, place }): ReadFolderInput<F> => ({
 		name: f.name,
-		place: placeIn(named, f.name),
+		place,
 		meta: f.meta,
 		files: f.files
 	}))
 	const owner = { schemaName: schema.root, schema: schema.ident }
 	const judged = Arr.map(read, (f) => ({ ...f, judged: ownMeta(f.meta, owner) }))
-	/** The placed folders are in folder order, which is their timestamps' order, the timestamp leading the name. */
-	const placed = Arr.filter(judged, (f) => f.place.kind === "placed")
+	/** The placed folders, in their ordinals' order. */
+	const chain = Arr.filter(judged, (f) => f.place.kind === "placed")
 	/**
 	 * The walk from the placed folder at `at`, which the fingerprint `reached` must link: the place among the placed
 	 * folders where it stops, past the last where every one links, and what it reached.
@@ -363,7 +383,7 @@ export const committedChain = <F extends FileText>(
 		at: number,
 		reached: string
 	): { readonly stop: number; readonly reached: string } => {
-		const folder = placed[at]
+		const folder = chain[at]
 		const meta =
 			folder === undefined || Result.isFailure(folder.judged) ? undefined : folder.judged.success
 		return meta === undefined || metaSource(meta) !== reached
@@ -371,7 +391,7 @@ export const committedChain = <F extends FileText>(
 			: walk(at + 1, metaTarget(meta))
 	}
 	const walked = walk(0, emptyFingerprint(schema.ident))
-	const stop = placed[walked.stop]
+	const stop = chain[walked.stop]
 	const reached = walked.reached
 	return {
 		folders: Arr.map(judged, (f) => ({
@@ -386,9 +406,9 @@ export const committedChain = <F extends FileText>(
 	}
 }
 
-/** A schema's committed chain read whole (wholeChain): its folders' timestamps, its folders, and what its links reach. */
+/** A schema's committed chain read whole (wholeChain): its folders' ordinals, its folders, and what its links reach. */
 interface WholeChain {
-	readonly timestamps: ReadonlyArray<TimestampParts>
+	readonly ordinals: ReadonlyArray<FolderOrdinal>
 	readonly folders: ReadonlyArray<CommittedFolder>
 	readonly reached: string
 }
@@ -442,8 +462,8 @@ const wholeChain = Effect.fn("wholeChain")(function* (
 		f.meta.kind === "fault" ? [] : [{ name: f.name, meta: f.meta.meta, files: f.files }]
 	)
 	return {
-		timestamps: Arr.flatMap(chain.folders, (f) =>
-			f.place.kind === "placed" ? [f.place.timestamp] : []
+		ordinals: Arr.flatMap(chain.folders, (f) =>
+			f.place.kind === "placed" ? [f.place.ordinal] : []
 		),
 		folders,
 		reached: chain.reached
@@ -460,12 +480,12 @@ export const continuedChain = Effect.fn("continuedChain")(function* (
 	snapshot: PriorSnapshot
 ): Effect.fn.Return<
 	{
-		readonly timestamps: ReadonlyArray<TimestampParts>
+		readonly ordinals: ReadonlyArray<FolderOrdinal>
 		readonly folders: ReadonlyArray<CommittedFolder>
 	},
 	CliError
 > {
-	const { timestamps, folders, reached } = yield* wholeChain(schema, tree)
+	const { ordinals, folders, reached } = yield* wholeChain(schema, tree)
 	if (reached !== snapshot.fingerprint) {
 		const newest = Arr.last(folders)
 		return yield* cliError(
@@ -485,7 +505,7 @@ export const continuedChain = Effect.fn("continuedChain")(function* (
 			})
 		)
 	}
-	return { timestamps, folders }
+	return { ordinals, folders }
 })
 
 /**

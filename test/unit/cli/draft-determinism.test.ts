@@ -6,17 +6,15 @@
  * input of the draft), in another time zone and another locale (TZ, LANG and LC_ALL), one after the other, writes one
  * tree byte for byte, folder names included; and so
  * does a second folder drafted on the committed chain, a draft of the source's next version or a custom folder, the
- * chain's one folder named as drafted or renamed to a second a clock once wrote, as a chain the command line named by
- * its clock before holds it. One project's migrations directory may hold a hidden directory with a snapshot.json, which
+ * chain's one folder named as drafted or renumbered to another ordinal. One project's migrations directory may hold a hidden directory with a snapshot.json, which
  * no command reads (cli/files.ts listMigrations), where a visible one would be an abandoned schema's.
  *
  * Oracle: the two runs agree with each other on every byte of every file under the migrations directory, and each
- * newest folder's timestamp is the documented rule's (cli/timestamp.ts nextTimestamp): the epoch, 19700101000000, for
- * a chain of none, and the second after the chain's last folder's, by the calendar's day arithmetic
- * (test/support/calendar.ts), a second implementation.
+ * newest folder's ordinal is the documented rule's (ledger/ordinal.ts ordinalAfter): 1 for a chain of none, and the chain's
+ * last folder's plus one, counted as a bigint, a second implementation.
  *
- * Features: the first folder named by --name or after its change, the second after the epoch's folder or after a
- * clock's second, drafted or custom, and each directory a run runs from.
+ * Features: the first folder named by --name or after its change, the second after the first folder or after a
+ * renumbered one, drafted or custom, and each directory a run runs from.
  */
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { type Reached } from "@bjornpagen/testing/features"
@@ -32,7 +30,7 @@ import {
 /**
  * One source drafted twice, from nothing and then on its committed chain, by two processes at two paths, from two
  * directories, in two time zones and two locales, one after the other, writes one tree byte for byte, folder names
- * included, each newest folder stamped its chain's next second.
+ * included, each newest folder of its chain's next ordinal.
  *
  * Budget: every case runs the bin four times, about ten seconds each on a loaded machine (33 to 42 s a case,
  * toolchain-test runs of 2026-11-26 at an allowance of 4); two independent cases, each two of the three directories a
@@ -47,18 +45,18 @@ export const oneSourceDraftedTwiceFromNothingAndOnItsCommittedChainByTwoProcesse
 			Effect.flatMap(resources.checkout, (checkout) => draftTwice(checkout, d, c)),
 		oracle: {
 			kind: "second-implementation",
-			name: "the two runs agree byte for byte, and each newest folder's timestamp is the documented rule's by the calendar's day arithmetic: the epoch for a chain of none, the second after the chain's last folder's"
+			name: "the two runs agree byte for byte, and each newest folder's ordinal is the documented rule's, counted as a bigint: 1 for a chain of none, the chain's last folder's plus one"
 		},
 		budget: { floor: 1, steered: draftFeatures.length },
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/cli/timestamp.ts",
+				file: "packages/engine/src/deploy/ledger/ordinal.ts",
 				original:
-					"\t\t\tonNone: () => chainStart,\n\t\t\tonSome: (last) => DateTime.add(instantOf(last), timestampResolution)",
+					"\treturn last === undefined ? firstOrdinal : folderOrdinal(String(BigInt(last) + 1n))\n",
 				replacement:
-					"\t\t\tonNone: () => DateTime.nowUnsafe(),\n\t\t\tonSome: (last) =>\n\t\t\t\tDateTime.max(DateTime.nowUnsafe(), DateTime.add(instantOf(last), timestampResolution))",
-				why: "The clock put back in nextTimestamp, as before DRAFTDET: a folder is the current UTC second or the second after its chain's last, whichever is later, so two drafts of one source at two times are named apart."
+					"\treturn last === undefined ? firstOrdinal : folderOrdinal(String(Date.now()))\n",
+				why: "The clock put back in the next ordinal: a folder named by when it was drafted, so two drafts of one source at two times are named apart."
 			},
 			{
 				file: "packages/grizzle/src/cli/files.ts",

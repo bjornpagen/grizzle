@@ -37,6 +37,7 @@ import {
 	ambientOwner,
 	templateAmbientOwner
 } from "#test/support/ambient.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { checkInstallation } from "#test/support/catalog/installed.ts"
 import { chunked, joined, jsonOf } from "#test/support/chunked.ts"
 import { type FixtureSchema, filledSql } from "#test/support/compile.ts"
@@ -598,7 +599,7 @@ export const draftVersion = (
 			generate({
 				installation: plan.installation,
 				name: installName,
-				timestamp: draftedAt(at.step),
+				ordinal: draftedAt(at.step),
 				previous: at.previous,
 				declared: version.declarations
 			})
@@ -968,7 +969,10 @@ const draftedCompiled = (
 				return { draft: drafted, entries: served }
 			})
 		)
-		const folderAt = folderName(draftedAt(at.step), parsedMigrationName(installName))
+		const folderAt = succeeded(
+			folderName(draftedAt(at.step), parsedMigrationName(installName)),
+			"a version's folder name"
+		)
 		const generated: GenerateResult = { ...draft, folder: { name: folderAt, ...draft.folder } }
 		const plan = yield* installedPlan(schema, draft.installation, at.installation, codes)
 		return {

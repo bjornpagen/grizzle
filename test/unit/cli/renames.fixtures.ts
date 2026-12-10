@@ -596,7 +596,7 @@ export const standingDraft = (standing: HandleStanding) => {
 	const { snapshot } = succeeded(
 		generate({
 			installation: installed,
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			previous: fromEmpty,
 			declared: noDeclarations,
 			name: "installed"

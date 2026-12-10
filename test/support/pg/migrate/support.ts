@@ -753,7 +753,7 @@ export const drafted = (
 			previous,
 			installation,
 			name: `step_${i + 1}`,
-			timestamp: draftedAt(i + 1),
+			ordinal: draftedAt(i + 1),
 			declared
 		})
 		if (!g.ok) {

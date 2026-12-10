@@ -237,8 +237,8 @@ const interpolated = (statement: string, spell: (name: string) => string): strin
 /** Each variable of a drafted statement: a colon no colon precedes, before a double quote, and its name. */
 const variables = regex('(?<!:):"([^"]*)"', "g")
 
-/** A drafted folder's name: its 14-digit timestamp, then its name. */
-const folderName = regex("^[0-9]{14}_")
+/** A drafted folder's name: its ordinal, a numeral of no leading zero, then its name. */
+const folderName = regex("^[1-9][0-9]*_")
 
 /** A CREATE ROLE statement's role, as it is written. */
 const createdRole = regex("^\\s*CREATE ROLE (\\S+)", "m")

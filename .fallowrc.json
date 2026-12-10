@@ -207,7 +207,7 @@
 				"name": "committed-deploy",
 				"patterns": [
 					"packages/engine/src/deploy/admission/roles.ts",
-					"packages/engine/src/deploy/ledger/{layout,ledger}.ts",
+					"packages/engine/src/deploy/ledger/{layout,ledger,ordinal}.ts",
 					"packages/engine/src/deploy/snapshot/{objects,read,recorded,served,types}.ts"
 				]
 			},

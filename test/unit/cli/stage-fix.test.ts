@@ -381,7 +381,7 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		migrateStop(
 			new FileCommitRefused({
 				schema: "s",
-				folder: "20260101000000_f",
+				folder: "1_f",
 				file: "01-setup.sql",
 				failure: refused,
 				laws: []
@@ -395,7 +395,7 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		migrateStop(
 			new TransactionFailed({
 				schema: "s",
-				folder: "20260101000000_f",
+				folder: "1_f",
 				file: "01-setup.sql",
 				failure: lost
 			})
@@ -446,7 +446,7 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		migrateStop(
 			new StatementFailed({
 				schema: "s",
-				folder: "20260101000000_f",
+				folder: "1_f",
 				file: "01-setup.sql",
 				statement: 1,
 				failure: serverError(
@@ -480,7 +480,7 @@ const sharedRefusals: readonly [SharedRefusal, ...Array<SharedRefusal>] = [
 		migrateStop(
 			new RecordFailed({
 				schema: "s",
-				at: { kind: "folder", folder: "20260101000000_f" },
+				at: { kind: "folder", folder: "1_f" },
 				failure: serverError(sqlstates.undefinedTable, undefined)
 			})
 		),

@@ -335,7 +335,7 @@ export const runCase = (c: LiteralCase, note: (feature: LiteralFeature) => void)
 				previous: fromEmpty,
 				installation,
 				name: "literals",
-				timestamp: draftedAt(1),
+				ordinal: draftedAt(1),
 				declared: noDeclarations
 			}),
 			"the case's schema drafts"

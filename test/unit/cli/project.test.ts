@@ -10,8 +10,9 @@
  * "Refusals"):
  *
  * - `generate` drafts a folder for each selected schema whose code differs from what its snapshot.json was generated
- *   from, `<timestamp>_<name>`, the timestamp one second past the schema's newest folder, the epoch for its first, the name
- *   `--name`'s or the change's; and nothing for a schema that did not change. Each field added to a relation that
+ *   from, `<ordinal>_<name>`, the ordinal one past the schema's newest folder's, 1 for its first, the name `--name`'s or
+ *   the change's, refused where that folder's name is longer than one file name; and nothing for a schema that did not
+ *   change. Each field added to a relation that
  *   already stood is a placeholder, its marker line and its value's line; a schema's first draft beside the directory
  *   of a schema the configuration no longer lists starts under the loss of its rows. `--custom --name` writes an empty
  *   folder of the committed snapshot, and is refused before the schema's first draft (CustomBeforeInstall). `--schema`, by a declared name or a PostgreSQL schema, chooses one of several
@@ -21,7 +22,7 @@
  *   usage error, 1 otherwise.
  * - What generate writes is exactly what the pure generator drafts (deploy/render/generate.ts) from the committed
  *   snapshot read before it, the schema compiled with its login, the declared renames and drops, the name and the
- *   timestamp, byte for byte: every file, meta.json and snapshot.json.
+ *   ordinal, byte for byte: every file, meta.json and snapshot.json.
  * - `check` finds, for each schema: an unresolved placeholder per marker line and value line, an undecided loss, and
  *   then, against the committed snapshot, a roster reordered, else an undeclared drop, else an ungenerated change beside
  *   its login's served file, missing before the schema's first draft and stale after, since the snapshot it compiles
@@ -80,10 +81,23 @@ export const theLoopOverAGeneratedProjectEveryCommandsExitStatusRefusalAndFolder
 				why: "generate --custom writes a folder before the schema's first draft, at the empty snapshot, which no migrate can apply: its run records into a ledger no file created."
 			},
 			{
-				file: "packages/grizzle/src/cli/timestamp.ts",
-				original: "\t\t\tonSome: (last) => DateTime.add(instantOf(last), timestampResolution)",
-				replacement: "\t\t\tonSome: (last) => instantOf(last)",
-				why: "A folder's timestamp repeats the newest folder's."
+				file: "packages/engine/src/deploy/ledger/ordinal.ts",
+				original:
+					"\treturn last === undefined ? firstOrdinal : folderOrdinal(String(BigInt(last) + 1n))\n",
+				replacement: "\treturn last === undefined ? firstOrdinal : last\n",
+				why: "A folder's ordinal repeats the newest folder's."
+			},
+			{
+				file: "packages/grizzle/src/cli/committed.ts",
+				original: "\t\tchainOrder\n\t)\n",
+				replacement: "\t\tOrder.make(() => 0)\n\t)\n",
+				why: "The committed chain read in its listing's order, as before ordinals: past its tenth folder, 10 lists before 2, and the next folder takes the ordinal of one the chain holds."
+			},
+			{
+				file: "packages/engine/src/deploy/render/folder.ts",
+				original: "\treturn fitsFileName(folder)\n",
+				replacement: "\treturn true\n",
+				why: "A --name its ordinal leaves too little room drafts a folder no file system holds, where generate refused it."
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/input.ts",

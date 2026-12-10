@@ -46,7 +46,7 @@ import type { SnapshotFiles } from "#compiler/plan/serve.ts"
  * The migrations directory on disk.
  *
  * Each declared schema has its own directory `<migrations>/<schema>/`, `<schema>` its PostgreSQL schema identifier,
- * holding the snapshot's two files, `snapshot.json` and `manifest.json`, one folder `<YYYYMMDDHHMMSS>_<name>/` per
+ * holding the snapshot's two files, `snapshot.json` and `manifest.json`, one folder `<ordinal>_<name>/` per
  * migration, each with its `meta.json` and its `NN-<phase>.sql` files, and two directories of per-login files for each
  * login of the configuration over the schema (loginFiles): `served/`, the login's workload compiled under the snapshot
  * (adapter/served/compile.ts), `<login>.json`, which its application serves, and its served module, `<login>.ts`,
@@ -80,7 +80,8 @@ export interface SchemaTree {
 	readonly directory: string
 	/** What the directory holds of its snapshot (TreeSnapshot). */
 	readonly snapshot: TreeSnapshot
-	/** Every migration folder, in name order, parsed as it is read (adapter/migrate/input.ts folderSource). */
+	/** Every migration folder, in the listing's order, parsed as it is read (adapter/migrate/input.ts folderSource); a
+	 * chain reads them in their ordinals' order (committed.ts). */
 	readonly folders: ReadonlyArray<FolderSource>
 	/**
 	 * The path of each login's file of each kind (loginFiles), by its login's declared name, the stem of its name; none

@@ -302,7 +302,7 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 				const installed = succeeded(
 					generate({
 						installation,
-						timestamp: draftedAt(1),
+						ordinal: draftedAt(1),
 						previous: fromEmpty,
 						declared: noDeclarations,
 						name: "installed"
@@ -322,7 +322,7 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 				const draft = succeeded(
 					generate({
 						installation: compile(overV(shape), { ...asDrafted, codes: installedCodes(codes) }),
-						timestamp: draftedAt(2),
+						ordinal: draftedAt(2),
 						previous: fromSnapshot(installed.snapshot),
 						declared: renamed,
 						name: "renamed"

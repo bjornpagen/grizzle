@@ -140,11 +140,11 @@ export const refusalText = {
 		fix: "restore snapshot.json, manifest.json and the migration folders from git, the ones generate wrote together"
 	},
 	folderName: {
-		problem: "a migration folder is named <YYYYMMDDHHMMSS>_<name>",
+		problem: "a migration folder is named <ordinal>_<name>",
 		fix: "rename the folder, or move it out of the migrations directory"
 	},
 	forkedChain: {
-		problem: "forked chain: two migrations share a timestamp, so both were drafted on one chain",
+		problem: "forked chain: two migrations share an ordinal, so both were drafted on one chain",
 		fix: "keep one of the two and the snapshot.json its line reached, delete the other, and run grizzle generate again for its change (--custom --name for a custom migration's)"
 	},
 	fileName: {

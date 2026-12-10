@@ -1,5 +1,4 @@
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { Array as Arr, Brand, Record as Rec, Result, String as Str } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import {
@@ -16,6 +15,7 @@ import {
 	findMarkers,
 	levelsRoot,
 	isNoTransaction,
+	compareOrdinals,
 	leadingTokens,
 	lossDecisions,
 	lossText,
@@ -32,6 +32,7 @@ import {
 } from "#compiler/plan/migrate.ts"
 import type {
 	FolderName,
+	FolderOrdinal,
 	InstallationNames,
 	ReadMeta,
 	RecordedStanding,
@@ -44,14 +45,14 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  * What `grizzle migrate` is given, checked before it connects.
  *
  * The command line owns the filesystem: it reads `migrations/<schema>/snapshot.json`
- * and every folder `migrations/<schema>/<timestamp>_<name>/`, its meta.json and its `NN-<phase>.sql` files, and hands
+ * and every folder `migrations/<schema>/<ordinal>_<name>/`, its meta.json and its `NN-<phase>.sql` files, and hands
  * them over as text. The runner applies exactly those texts: it never reads a file, and what it records
  * is the SHA-256 of the text it ran.
  *
  * Each declared schema's snapshot and folders are parsed once, offline, before anything connects (committedTarget),
  * every fault of every folder found at once, which `grizzle check` reports and `grizzle migrate` refuses alike:
  *
- * - each folder is named `<14 digits>_<words>` (render/folder.ts), names are distinct, and its meta.json reads as
+ * - each folder is named `<ordinal>_<words>` (render/folder.ts parseFolderName), names are distinct, and its meta.json reads as
  *   this schema's (readMeta); its files are `NN-<words>.sql`, one per ordinal, applied in ordinal
  *   order (orderFolderFiles);
  * - each file's statements are read with the drafted files' own splitter (render/markers.ts splitStatements), and a
@@ -72,7 +73,7 @@ import type { DeploySnapshot } from "#compiler/plan/serve.ts"
  * A folder as the command line read it: its texts.
  */
 export interface FolderTexts {
-	/** `<timestamp>_<name>`. */
+	/** `<ordinal>_<name>`. */
 	readonly name: string
 	/** meta.json's text, as its chunks (grizzle-text TextChunks), as every text of the folder is held. */
 	readonly metaText: TextChunks
@@ -147,6 +148,7 @@ export interface FileOf<S> {
 /** A committed folder as its parse proved it, its files' statements held as `S` (FileOf). */
 export interface FolderOf<S> {
 	readonly name: FolderName
+	readonly ordinal: FolderOrdinal
 	readonly meta: ReadMeta
 	readonly metaDigest: string
 	/** In ordinal order. */
@@ -159,7 +161,7 @@ export type ParsedFolder = FolderOf<MigrationText>
 
 /**
  * One schema's committed installation as its one offline parse proved it (committedTarget): its snapshot and every
- * folder, in name order, which is creation order, each file's statements read for their variables, its digest, its
+ * folder, in ordinal order, which is the chain's order, each file's statements read for their variables, its digest, its
  * ordinal and its standing, with no fault of any. `grizzle check` reports that parse's faults, and `grizzle migrate`
  * and `grizzle drift` take only this, which binding to a connection fills (filledTarget): no command parses a committed
  * file twice, and none reaches a connection with a file the check would refuse.
@@ -177,7 +179,7 @@ const committed = Brand.nominal<CommittedTarget>()
 export interface ParsedTarget {
 	readonly schema: string
 	readonly snapshot: DeploySnapshot
-	/** In name order, which is creation order. */
+	/** In ordinal order, which is the chain's order. */
 	readonly folders: ReadonlyArray<ParsedFolder>
 }
 
@@ -426,7 +428,7 @@ const committedFolder = (
 			name:
 				parsedName === undefined
 					? refusedBy({ kind: "folderName", folder })
-					: Result.succeed(parsedName.name),
+					: Result.succeed(parsedName),
 			once: repeated ? refusedBy({ kind: "repeatedFolder", folder }) : Result.void,
 			fileOnce:
 				fileNames.size === source.files.length
@@ -467,7 +469,8 @@ const committedFolder = (
 					)
 				),
 				(files): FolderOf<VariableStatement> => ({
-					name: proved.name,
+					name: proved.name.name,
+					ordinal: proved.name.ordinal,
 					meta: proved.recorded,
 					metaDigest: source.metaDigest,
 					files
@@ -478,7 +481,7 @@ const committedFolder = (
 
 /**
  * A schema's committed folders, as the command line read them, parsed once, offline, under the schema `owner` their
- * meta.json must be the meta of, in name order, which is creation order: each folder as committedFolder parses it, or
+ * meta.json must be the meta of, in ordinal order, which is the chain's order: each folder as committedFolder parses it, or
  * every fault of every folder. It is the one parse of committed files, which `grizzle check` reports every fault of
  * (cli/files-check.ts) and committedTarget proves a target by.
  */
@@ -493,7 +496,7 @@ export const committedFolders = (
 		seen.add(source.name)
 	}
 	return Result.map(gathered(folders), (parsed) =>
-		[...parsed].sort((a, b) => compareCodePoints(a.name, b.name))
+		[...parsed].sort((a, b) => compareOrdinals(a.ordinal, b.ordinal))
 	)
 }
 

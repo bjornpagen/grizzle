@@ -1689,9 +1689,9 @@ export const rekeyAims = {
  * fold's.
  */
 /**
- * The instant the re-key's folder is drafted at, its name's timestamp: the history's version 1 at ordinal 1 of the tests'
- * one clock (test/support/migrate/kit.ts draftedAt, install-migrate.ts draftVersion), where its install is version 0.
- * The history names every version's folder by its clock alone, so the instant tells the re-key's folder apart.
+ * The ordinal of the re-key's folder: the history's version 1 at place 1 of the tests' chain (test/support/migrate/kit.ts
+ * draftedAt, install-migrate.ts draftVersion), where its install is version 0. The history names every version's
+ * folder by its place alone, so the ordinal tells the re-key's folder apart.
  */
 const rekeyFolderAt = draftedAt(1)
 

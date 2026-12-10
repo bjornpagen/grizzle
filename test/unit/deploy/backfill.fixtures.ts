@@ -109,7 +109,7 @@ const declaredMigrationOf = (
 	const firstDraft = succeeded(
 		generate({
 			installation: first,
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			previous: fromEmpty,
 			declared: noDeclarations,
 			name: "first"
@@ -119,7 +119,7 @@ const declaredMigrationOf = (
 	const secondDraft = succeeded(
 		generate({
 			installation: second,
-			timestamp: draftedAt(2),
+			ordinal: draftedAt(2),
 			previous: fromSnapshot(firstDraft.snapshot),
 			declared,
 			name: "second"
@@ -140,7 +140,7 @@ const successorOf = (m: Migration, to: DeploySubject, declared: Declarations): M
 		secondDraft: succeeded(
 			generate({
 				installation: second,
-				timestamp: draftedAt(3),
+				ordinal: draftedAt(3),
 				previous: fromSnapshot(m.secondDraft.snapshot),
 				declared,
 				name: "third"
@@ -1416,7 +1416,7 @@ const keyedTree = (() => {
 				previous: fromSnapshot(tree.snapshot),
 				installation,
 				name: "keyed",
-				timestamp: draftedAt(1),
+				ordinal: draftedAt(1),
 				declared: {
 					writes: [],
 					renames: [],
@@ -1822,7 +1822,7 @@ export const judgeClocked = (c: Clocked): void => {
 		const first = succeeded(
 			generate({
 				installation: compile(signedBefore("user and email"), asDrafted),
-				timestamp: draftedAt(1),
+				ordinal: draftedAt(1),
 				previous: fromEmpty,
 				declared: noDeclarations,
 				name: "first"
@@ -1830,7 +1830,7 @@ export const judgeClocked = (c: Clocked): void => {
 		)
 		const drafted = generate({
 			installation: compile(signedAfter(c.head), asDrafted),
-			timestamp: draftedAt(2),
+			ordinal: draftedAt(2),
 			previous: fromSnapshot(first.snapshot),
 			declared: noDeclarations,
 			name: "second"

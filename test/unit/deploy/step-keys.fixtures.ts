@@ -246,7 +246,7 @@ const draftedReads = (
 	const drafted = succeeded(
 		generate({
 			installation,
-			timestamp: draftedAt(2),
+			ordinal: draftedAt(2),
 			previous: from,
 			declared: noDeclarations,
 			name: "step_2"

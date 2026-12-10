@@ -4,7 +4,8 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Formatter, Option, Record as Rec } from "effect"
 import { checkedSchema } from "#compiler/analysis/schema.ts"
 import { identity, parseSchemaName } from "#compiler/core/identity.ts"
-import { initMigrationName, timestampOf } from "#compiler/deploy/render/folder.ts"
+import { ordinalAfter } from "#compiler/deploy/ledger/ordinal.ts"
+import { initMigrationName } from "#compiler/deploy/render/folder.ts"
 import { generateMigration } from "#compiler/deploy/render/generate.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
@@ -238,10 +239,7 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 				previous: emptySnapshot({ schemaName: owned.name, schema: installation.names.schema }),
 				installation,
 				naming: { kind: "named", name: initMigrationName },
-				timestamp: ok(
-					timestampOf({ year: 2026, month: 10, day: 12, hour: 0, minute: 0, second: 1 }),
-					"timestampOf"
-				),
+				ordinal: ordinalAfter([]),
 				abandoned: [],
 				declared: { writes: [], renames: [], drops: [] }
 			}),

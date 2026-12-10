@@ -88,7 +88,7 @@ export type CheckFinding = FindingOf & {
  * `grizzle migrate` runs the findings about the committed files alone, which compile nothing (checkFiles), before it
  * connects:
  *
- * - an illegal entry or file: a stray entry in the schema's directory, a folder not named `<YYYYMMDDHHMMSS>_<name>`, a
+ * - an illegal entry or file: a stray entry in the schema's directory, a folder not named `<ordinal>_<name>`, a
  *   file not named `NN-<words>.sql` or two files of one ordinal, a statement that controls the transaction, or a
  *   `-- grizzle: no-transaction` marker below a file's first line, where it means nothing;
  * - an unreadable snapshot.json or meta.json: a snapshot that does not decode, or of another schema, and a meta.json

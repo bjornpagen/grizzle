@@ -523,7 +523,7 @@ const renamedOver = (
 	const { plan } = succeeded(
 		generate({
 			installation,
-			timestamp: draftedAt(2),
+			ordinal: draftedAt(2),
 			previous: fromSnapshot(first.snapshot),
 			declared,
 			name: "renamed"
@@ -602,7 +602,7 @@ const installedOver = (schema: SchemaDesc, bound: number): Installed => {
 	const { snapshot } = succeeded(
 		generate({
 			installation,
-			timestamp: draftedAt(1),
+			ordinal: draftedAt(1),
 			previous: fromEmpty,
 			declared: noDeclarations,
 			name: "installed"
@@ -627,7 +627,7 @@ export const respelledOver = (
 	const { change } = succeeded(
 		generate({
 			installation,
-			timestamp: draftedAt(2),
+			ordinal: draftedAt(2),
 			previous: fromSnapshot(first.snapshot),
 			declared: noDeclarations,
 			name: "respelled"

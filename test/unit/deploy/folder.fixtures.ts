@@ -30,7 +30,7 @@ import { admittedIdentifier } from "#compiler/core/identity.ts"
 import { type LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
-import { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
+import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
 import {
 	type DraftedFile,
 	type DraftedStep,
@@ -45,7 +45,6 @@ import { closed, mutable, relation, schema, unit } from "#compiler/public/schema
 import { str } from "#compiler/public/text.ts"
 import { placeholderToken } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { daysIn, digitsOf, type Second, secondGen, secondOfDigits } from "#test/support/calendar.ts"
 import { Id } from "#test/support/ids.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 
@@ -53,69 +52,39 @@ const words = regex("^[a-z0-9]+(?:[_-][a-z0-9]+)*$")
 
 export const isWordsOracle = (text: string): boolean => words.test(text)
 
-/**
- * The values just past a second's field: a year of three digits (written 0999, before the four-digit years), month 00
- * or 13, day 00 or one past its month's last, hour 24, minute or second 60.
- */
-const pastValues = (s: Second, field: keyof Second): Arr.NonEmptyReadonlyArray<number> => {
-	switch (field) {
-		case "year":
-			return [999]
-		case "month":
-			return [0, 13]
-		case "day":
-			return [0, daysIn(s.year, s.month) + 1]
-		case "hour":
-			return [24]
-		case "minute":
-		case "second":
-			return [60]
-	}
-}
-
-/** A second's fourteen digits with one of `fields` moved just past its range (pastValues), every other field its own. */
-const pastRangeGen =
-	(fields: Arr.NonEmptyReadonlyArray<keyof Second>): Gen<string> =>
-	(source) => {
-		const s = source.draw(secondGen)
-		const field = source.draw(element(fields))
-		return digitsOf({ ...s, [field]: source.draw(element(pastValues(s, field))) })
-	}
+/** A canonical numeral of a positive integer: no leading zero, of one to five digits or of past a double's exact range. */
+const canonicalGen: Gen<string> = weighted([
+	[4, matching(regex("^[1-9][0-9]{0,4}$"))],
+	[1, matching(regex("^[1-9][0-9]{15,40}$"))]
+])
 
 /**
- * Fourteen ASCII digits, or a near miss: a second's digits with one field just past its range (pastRangeGen), a digit
- * too few or too many, or one character that is no ASCII digit.
+ * An ordinal's numeral, or a near miss: a canonical numeral (canonicalGen), one written with leading zeros, zero, none,
+ * or one character in it that is no ASCII digit.
  */
-/** A second's fourteen digits. */
-const secondDigitsGen: Gen<string> = (source) => digitsOf(source.draw(secondGen))
-
-/** Fourteen digits naming no second: a second's with its month, day, hour, minute or second just past its range. */
-const noSecondGen: Gen<string> = pastRangeGen(["month", "day", "hour", "minute", "second"])
-
-const timestampGen: Gen<string> = weighted([
-	[4, (source) => digitsOf(source.draw(secondGen))],
-	[2, pastRangeGen(["year", "month", "day", "hour", "minute", "second"])],
-	[4, matching(regex("^[0-9]{14}$"))],
-	[1, matching(regex("^[0-9]{13}$|^[0-9]{15}$"))],
+const ordinalTextGen: Gen<string> = weighted([
+	[6, canonicalGen],
+	[2, (source) => `${source.draw(matching(regex("^0{1,3}$")))}${source.draw(canonicalGen)}`],
+	[1, element(["0", "00", ""])],
 	[
 		2,
 		(source) => {
-			const digits = source.draw(matching(regex("^[0-9]{14}$")))
-			const at = source.draw(int(0, 13))
-			const ch = source.draw(element(["a", "-", "_", " ", "٣", "+"]))
+			const digits = source.draw(canonicalGen)
+			const at = source.draw(int(0, digits.length - 1))
+			const ch = source.draw(element(["a", "-", " ", "٣", "+", "."]))
 			return `${Str.slice(0, at)(digits)}${ch}${Str.slice(at + 1)(digits)}`
 		}
 	]
 ])
 
-/** The longest migration name, the bound a name is drawn around. */
-export const nameBound = maxMigrationNameLength
+/** The longest folder name, the bound a name is drawn around: one file name's bytes. */
+export const nameBound = fileNameMaxBytes
 
 /** Lowercase words: one to four, each of one to six ASCII letters and digits, joined by `_` or `-`. */
 const plainWordsGen: Gen<string> = matching(regex("^[a-z0-9]{1,6}(?:[_-][a-z0-9]{1,6}){0,3}$"))
 
 /** Lowercase words, or a near miss: empty, a separator first, last or doubled, an uppercase letter, a space, a dot, a
- * letter outside ASCII; and names around maxMigrationNameLength: one letter short of it, at it, and one past it. */
+ * letter outside ASCII; and names of a folder name's whole bound, which an ordinal before them takes past it. */
 const wordsGen: Gen<string> = weighted([
 	[4, plainWordsGen],
 	[
@@ -127,77 +96,110 @@ const wordsGen: Gen<string> = weighted([
 			return where === "start" ? `${odd}${w}` : where === "end" ? `${w}${odd}` : `${w}${odd}${w}`
 		}
 	],
-	[1, string(codePoint(0x61, 0x7a), { min: nameBound - 1, max: nameBound + 1 })]
+	[1, string(codePoint(0x61, 0x7a), { min: nameBound - 8, max: nameBound })]
 ])
 
-/** The separator after a folder name's timestamp: its own `_`, or a near miss. */
+/** The separator after a folder name's ordinal: its own `_`, or a near miss. */
 const folderSeparatorGen: Gen<string> = weighted([
 	[3, constant("_")],
 	[1, constant("-")],
 	[1, constant("")],
 	[1, constant(" ")],
-	[1, constant("__")],
 	[1, constant("x")]
 ])
 
 const folderNameGen: Gen<string> = (source) =>
-	`${source.draw(timestampGen)}${source.draw(folderSeparatorGen)}${source.draw(wordsGen)}`
+	`${source.draw(ordinalTextGen)}${source.draw(folderSeparatorGen)}${source.draw(wordsGen)}`
 
-/** The month nearest each month one past its range. */
-const nearestMonth: Readonly<Record<string, string>> = { "00": "01", "13": "12" }
-
-/** Whether fourteen digits' month is one past its range, 00 or 13, and its other fields a second's at the nearest month. */
-export const monthPastRange = (digits: string): boolean =>
-	Option.exists(Rec.get(nearestMonth, Str.slice(4, 6)(digits)), (nearest) =>
-		Option.isSome(secondOfDigits(`${Str.slice(0, 4)(digits)}${nearest}${Str.slice(6)(digits)}`))
-	)
+/** A name of `bytes` letters. */
+const lettersGen = (bytes: number): Gen<string> =>
+	string(codePoint(0x61, 0x7a), { min: bytes, max: bytes })
 
 /**
- * The folder names the grammar's property draws: folderNameGen, and while no case has reached it, a folder name whose
- * timestamp's month is one past its range, its other fields a second's (monthPastRange), which a drawn near miss reaches
- * about one name in two hundred; and a second's digits before a name a byte past maxMigrationNameLength, which the words
- * grammar admits and the bound refuses.
+ * The folder names the grammar's property draws: folderNameGen, aimed at each situation: a folder's name; no folder's;
+ * a canonical ordinal and words that fill the bound exactly, and a byte past it, which the words grammar admits and the
+ * bound refuses; and an ordinal written with a leading zero before plain words.
  */
 export const folderNameSpace = steeredAt(folderNameGen, {
-	"a name past the bound": (source) =>
-		`${source.draw(secondDigitsGen)}_${source.draw(string(codePoint(0x61, 0x7a), { min: nameBound + 1, max: nameBound + 1 }))}`,
-	"a month one past its range": (source) =>
-		`${source.draw(pastRangeGen(["month"]))}_${source.draw(plainWordsGen)}`,
-	"a folder name": (source) => `${source.draw(secondDigitsGen)}_${source.draw(plainWordsGen)}`,
-	"no folder name": (source) => `${source.draw(timestampGen)}-${source.draw(plainWordsGen)}`,
-	"fourteen digits naming no second": (source) =>
-		`${source.draw(noSecondGen)}_${source.draw(plainWordsGen)}`
+	"a folder name": (source) => `${source.draw(canonicalGen)}_${source.draw(plainWordsGen)}`,
+	"no folder name": (source) => `${source.draw(ordinalTextGen)}-${source.draw(plainWordsGen)}`,
+	"a name at the bound": (source) => {
+		const ordinal = source.draw(canonicalGen)
+		return `${ordinal}_${source.draw(lettersGen(nameBound - ordinal.length - 1))}`
+	},
+	"a name past the bound": (source) => {
+		const ordinal = source.draw(canonicalGen)
+		return `${ordinal}_${source.draw(lettersGen(nameBound - ordinal.length))}`
+	},
+	"an ordinal with a leading zero": (source) =>
+		`0${source.draw(canonicalGen)}_${source.draw(plainWordsGen)}`
 })
 
 /** The situations of a drawn folder name, each reached by its aim in folderNameSpace on every draw. */
 export const folderNameSituations = [
 	"a folder name",
 	"no folder name",
+	"a name at the bound",
 	"a name past the bound",
-	"fourteen digits naming no second",
-	"a month one past its range"
+	"an ordinal with a leading zero"
 ] as const
 
-/** A timestamp drawn with a name: [timestamp, name], each drawn as timestampGen and wordsGen draw them. */
-const stampedNameGen: Gen<readonly [string, string]> = (source) =>
-	[source.draw(timestampGen), source.draw(wordsGen)] as const
-
-/** What a timestamp drawn with a name reaches: the name admitted or refused, and a timestamp refused under it. */
-export type StampedNameFeature = "a name admitted" | "a name refused" | "a timestamp refused"
-
 /**
- * The timestamps drawn with names, aimed at each situation: plain words, which the words grammar admits and the name
- * bound does too (four words of six bytes at most); plain words with a space between, which it refuses; and plain words
- * after fourteen digits naming no second, which folderName refuses.
+ * A chain's ordinals and a name, drawn: a chain of zero to forty folders whose first ordinal is a canonical numeral
+ * (canonicalGen), each next one more, so a chain crosses a power of ten (9 to 10, 99 to 100) and passes a double's exact
+ * range; and a migration name, words or a near miss (wordsGen).
  */
-export const stampedNameSpace = aimed(stampedNameGen, {
-	"a name admitted": (source) => [source.draw(timestampGen), source.draw(plainWordsGen)] as const,
-	"a name refused": (source) =>
-		[
-			source.draw(timestampGen),
-			`${source.draw(plainWordsGen)} ${source.draw(plainWordsGen)}`
-		] as const,
-	"a timestamp refused": (source) => [source.draw(noSecondGen), source.draw(plainWordsGen)] as const
+interface OrdinalCase {
+	readonly first: bigint
+	readonly length: number
+	readonly name: string
+}
+
+const ordinalCaseGen: Gen<OrdinalCase> = (source) => ({
+	first: BigInt(
+		source.draw(
+			weighted([
+				[3, constant("1")],
+				[2, element(["8", "9", "98", "99", "9007199254740990"])],
+				[2, canonicalGen]
+			])
+		)
+	),
+	length: source.draw(int(0, 40)),
+	name: source.draw(wordsGen)
+})
+
+/** What a chain drawn with a name reaches. */
+export type OrdinalFeature =
+	| "a chain of none"
+	| "a chain across a power of ten"
+	| "a name admitted"
+	| "a name refused"
+	| "a folder name past the bound refused"
+
+/** The chains drawn with names, aimed at each situation (OrdinalFeature). */
+export const ordinalSpace = aimed(ordinalCaseGen, {
+	"a chain of none": (source) => ({ first: 1n, length: 0, name: source.draw(plainWordsGen) }),
+	"a chain across a power of ten": (source) => ({
+		first: BigInt(source.draw(element(["8", "9", "98", "99", "999999999999999999998"]))),
+		length: source.draw(int(3, 40)),
+		name: source.draw(plainWordsGen)
+	}),
+	"a name admitted": (source) => ({
+		first: 1n,
+		length: source.draw(int(1, 12)),
+		name: source.draw(plainWordsGen)
+	}),
+	"a name refused": (source) => ({
+		first: 1n,
+		length: source.draw(int(1, 12)),
+		name: `${source.draw(plainWordsGen)} ${source.draw(plainWordsGen)}`
+	}),
+	"a folder name past the bound refused": (source) => ({
+		first: 1n,
+		length: source.draw(int(1, 12)),
+		name: source.draw(lettersGen(nameBound - 1))
+	})
 })
 
 /** The phases a drafted file is named after. */

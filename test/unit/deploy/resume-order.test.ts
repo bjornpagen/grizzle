@@ -28,6 +28,7 @@ import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { decideFolder, type FolderToApply } from "#compiler/deploy/ledger/decide.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import type { ReadMeta } from "#compiler/deploy/render/folder.ts"
+import { parsedOrdinal } from "#test/support/migrate/kit.ts"
 
 /** A folder's file as the runner holds it: its ordinal and its name. */
 interface File {
@@ -107,7 +108,8 @@ const stateOf = (c: ResumeCase): LedgerState => ({
 	complete: [],
 	partial: {
 		kind: "partial",
-		folder: "20260101000000_shop",
+		folder: "1_shop",
+		ordinal: parsedOrdinal("1"),
 		source: snapshot,
 		target: snapshot,
 		meta: metaDigest,
@@ -122,7 +124,8 @@ const stateOf = (c: ResumeCase): LedgerState => ({
 })
 
 const folderOf = (c: ResumeCase): FolderToApply => ({
-	name: "20260101000000_shop",
+	name: "1_shop",
+	ordinal: parsedOrdinal("1"),
 	meta,
 	metaDigest,
 	files: Arr.map(c.now, (f) => ({
@@ -233,7 +236,8 @@ export const aRedraftResumesExactlyWhereItsFolderStoppedBetweenTwoFiles = proper
 					} as const
 				}))
 				const redraft: FolderToApply = {
-					name: "20260101000000_shop",
+					name: "1_shop",
+					ordinal: parsedOrdinal("1"),
 					meta,
 					metaDigest: Str.repeat(64)("3"),
 					files

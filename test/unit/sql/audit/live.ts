@@ -45,6 +45,7 @@ import { noHoles, oneHole, selectGen, statementGen } from "#test/support/kernel/
 import {
 	type DeploySubject,
 	draftCodes,
+	draftedAt,
 	fromEmpty,
 	fromSnapshot,
 	generate,
@@ -492,7 +493,7 @@ const draftedMigrations = (
 				installation: installationOf(desc, codes),
 				declared,
 				name: `step_${i + 1}`,
-				timestamp: `2026101200000${i}`
+				ordinal: draftedAt(i)
 			}),
 			"the drafter drafts the step"
 		)

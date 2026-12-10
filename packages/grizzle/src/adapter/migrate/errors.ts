@@ -768,7 +768,7 @@ export const inputFaultText = (schema: string, fault: InputFault): string => {
 		case "repeatedSchema":
 			return `schema ${schema} is given twice; each declared schema has one snapshot and one migrations directory`
 		case "folderName":
-			return `migration folder ${Formatter.format(fault.folder)} is not named <YYYYMMDDHHMMSS>_<name>`
+			return `migration folder ${Formatter.format(fault.folder)} is not named <ordinal>_<name>`
 		case "repeatedFolder":
 			return `migration folder ${fault.folder} is given twice`
 		case "metaFormat":
@@ -1062,7 +1062,7 @@ export class FolderRefused extends Data.TaggedError("FolderRefused")<{
 			case "partialFirst":
 				return `folder ${refusal.partial} is partially applied; it resumes before ${this.folder} runs`
 			case "sortsBefore":
-				return `folder ${this.folder} sorts before the applied folder ${refusal.applied}; a new folder follows every applied one`
+				return `folder ${this.folder} has an ordinal at or before the applied folder ${refusal.applied}'s; a new folder follows every applied one`
 			case "source":
 				return `folder ${this.folder} starts from snapshot ${refusal.source}, but the database's latest applied target is ${refusal.latest}`
 		}

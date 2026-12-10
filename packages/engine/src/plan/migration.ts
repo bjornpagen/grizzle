@@ -54,7 +54,6 @@ export {
 	type FolderLaws,
 	type FolderNaming,
 	type FolderName,
-	type FolderTimestamp,
 	lossDecisions,
 	lossText,
 	metaFileName,
@@ -70,12 +69,9 @@ export {
 	type StandingFault,
 	type StatementOrigin,
 	parseFolderName,
-	type ParsedFolderName,
-	parseFolderTimestamp,
-	type Timestamp,
-	timestampOf
+	type ParsedFolderName
 } from "#compiler/deploy/render/folder.ts"
-export { timestampLength, type TimestampParts } from "#compiler/deploy/ledger/layout.ts"
+export type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 export {
 	generatedFileMaxBytes,
 	isEntryOf,

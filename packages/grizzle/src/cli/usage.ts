@@ -1,4 +1,4 @@
-import { maxMigrationNameLength } from "#compiler/plan/usage.ts"
+import { fileNameMaxBytes } from "#compiler/plan/usage.ts"
 
 /**
  * The command line's usage, which the bin answers without loading the command line (bin.ts): what `--help` prints and
@@ -46,8 +46,9 @@ PostgreSQL schema), accepted only when the directory commits several, and requir
 
 Options of generate and draft-key, as --flag value or --flag=value, anywhere after the command:
   --custom          an empty folder for data steps, named by --name
-  --name <name>     the folder's name: lowercase words joined by _ or -, at most ${maxMigrationNameLength} characters;
-                    without it a drafted folder is named after its change
+  --name <name>     the folder's name: lowercase words joined by _ or -, the folder's whole name
+                    <ordinal>_<name> at most ${fileNameMaxBytes} bytes; without it a drafted folder is
+                    named after its change
   --schema <name>   only this configured schema (its declared name or PostgreSQL schema);
                     accepted only when the configuration declares several schemas, and required
                     there with --custom, --rename, --drop or --writes

@@ -163,8 +163,8 @@ export const rosterMigrations = property.explore(steered(runGen), {
 	kills: [
 		{
 			file: "test/support/install-migrate.ts",
-			original: "\t\t\t\ttimestamp: draftedAt(at.step),\n",
-			replacement: "\t\t\t\ttimestamp: draftedAt(at.step + 86_400),\n",
+			original: "\t\t\t\tordinal: draftedAt(at.step),\n",
+			replacement: "\t\t\t\tordinal: draftedAt(at.step + 86_400),\n",
 			why: "An installed history drafted on a clock of its own, a day after the one its fixtures draft on (537c8739e's installInstant): the kept growth's step folder sorts before the install folder and the migration is refused at its order stage."
 		},
 		{

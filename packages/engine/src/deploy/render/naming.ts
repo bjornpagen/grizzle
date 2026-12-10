@@ -9,6 +9,7 @@ import {
 	compareStrings,
 	mapInput
 } from "#compiler/core/order.ts"
+import type { FolderOrdinal } from "#compiler/deploy/ledger/ordinal.ts"
 import {
 	type ChangeVerb,
 	changeMigrationName,
@@ -219,10 +220,12 @@ const inside = (inner: GraphIdent, outer: GraphIdent): boolean => {
  * first by verb (add, drop, change), then by kind (a table before its columns, indexes and grants), then by name.
  *
  * A schema's first migration, from the empty snapshot, is `init`, and a migration whose change names no object is
- * `update`. The name is a MigrationName, as any `--name` is (folder.ts changeMigrationName). */
+ * `update`. The name is a MigrationName, as any `--name` is, cut to the room its folder's ordinal, `ordinal`, leaves it
+ * (folder.ts changeMigrationName). */
 export const derivedMigrationName = (
 	previous: InstallationState,
-	next: DeploySnapshot
+	next: DeploySnapshot,
+	ordinal: FolderOrdinal
 ): MigrationName => {
 	if (previous.manifest.objects.length === 0) {
 		return initMigrationName
@@ -281,5 +284,5 @@ export const derivedMigrationName = (
 		return updateMigrationName
 	}
 	const [first] = named
-	return changeMigrationName(first.verb, label(first.parsed), named.length > 1)
+	return changeMigrationName(first.verb, label(first.parsed), named.length > 1, ordinal)
 }

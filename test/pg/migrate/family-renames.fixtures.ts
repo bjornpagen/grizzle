@@ -964,7 +964,7 @@ const migrateHistory = <A>(
 						previous,
 						installation,
 						name: `step_${i + 1}`,
-						timestamp: draftedAt(2 * (i + 1)),
+						ordinal: draftedAt(2 * (i + 1)),
 						declared: version.declared
 					}),
 					`step ${i + 1} drafts`
