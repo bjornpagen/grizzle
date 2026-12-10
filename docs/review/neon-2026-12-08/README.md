@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main 60239aa9: 339 fixed, 41 wrong, 6 open.
+the tables below read the last such line of each finding at main 42629e3a: 345 fixed, 41 wrong, 0 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -208,8 +208,8 @@ the tables below read the last such line of each finding at main 60239aa9: 339 f
 | [tests-support.1](tests-support.1.md) | N-TEST-SUPPORT | 7 | 6 | 1 | 0 | 7 | 0 | 0 |
 | [tests-support.4](tests-support.4.md) | N-TEST-SUPPORT | 5 | 4 | 1 | 0 | 5 | 0 | 0 |
 | [theory-rest.1](theory-rest.1.md) | N-THEORY | 8 | 1 | 6 | 1 | 7 | 1 | 0 |
-| [theory-rest.4](theory-rest.4.md) | N-CHECKED-SCHEMA | 6 | 3 | 3 | 0 | 4 | 0 | 2 |
-| [theory-rest.5](theory-rest.5.md) | N-CHECKED-SCHEMA | 8 | 1 | 7 | 0 | 4 | 0 | 4 |
+| [theory-rest.4](theory-rest.4.md) | N-CHECKED-SCHEMA | 6 | 3 | 3 | 0 | 6 | 0 | 0 |
+| [theory-rest.5](theory-rest.5.md) | N-CHECKED-SCHEMA | 8 | 1 | 7 | 0 | 8 | 0 | 0 |
 | [theory-rest.6](theory-rest.6.md) | N-CHECKED-SCHEMA | 6 | 1 | 3 | 2 | 5 | 1 | 0 |
 | [write-plan.4](write-plan.4.md) | N-WRITE-PLAN | 7 | 2 | 5 | 0 | 7 | 0 | 0 |
 | [write-runtime.1](write-runtime.1.md) | N-WRITE-RUNTIME | 2 | 0 | 2 | 0 | 1 | 1 | 0 |
@@ -220,7 +220,7 @@ the tables below read the last such line of each finding at main 60239aa9: 339 f
 | Lane | Calls | Findings | Fixed | Wrong | Open |
 |---|---|---|---|---|---|
 | N-BORROWS | borrows.4, seals.2-r2 | 8 | 6 | 2 | 0 |
-| N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 13 | 1 | 6 |
+| N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 19 | 1 | 0 |
 | N-CHECKER | checker.1 | 8 | 7 | 1 | 0 |
 | N-CLI-GENERATE | cli.2 | 2 | 2 | 0 | 0 |
 | N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 16 | 0 | 0 |
@@ -343,7 +343,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-support.1-r3#8](tests-support.1-r3.md) | Judge work metric blind to CTE Scan loops; scannedTableOf suffix heuristic | ADAPTED | S-TEST | N-TEST-SUPPORT | small | 3 | fixed 1b5d730b |
 | [theory-rest.1#2](theory-rest.1.md) | Installation-held stored relations counted as mutable upkeep holders; partial region members | ADAPTED | S-ISO | N-THEORY | small | 3 | fixed d8ee05e7 |
 | [theory-rest.4#6](theory-rest.4.md) | ClosedTable rebuilt per write compile; nested LawField scans | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | fixed 298c320b |
-| [theory-rest.5#3](theory-rest.5.md) | Constructor closures retain reality build locals; per-world dummy fields | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | open |
+| [theory-rest.5#3](theory-rest.5.md) | Constructor closures retain reality build locals; per-world dummy fields | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | fixed ef145f5b |
 | [theory-rest.6#2](theory-rest.6.md) | queryFieldType prototype lookup and duplicated domain-collision logic | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 3 | fixed 298c320b |
 | [write-plan.4#1](write-plan.4.md) | Single-statement name counters floored at ownStatement, not the running start | ADAPTED | S-WRITE | N-WRITE-PLAN | small | 3 | fixed d03d5e66 |
 | [write-plan.4#2](write-plan.4.md) | builtEnd re-implements singleStatement's write-part naming | ACCEPTED | S-WRITE | N-WRITE-PLAN | small | 3 | fixed d03d5e66 |
@@ -541,14 +541,14 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [theory-rest.1#5](theory-rest.1.md) | theoryEvidence non-exhaustive dispatch, dead constant fields, hardcoded coverage false | ADAPTED | S-ISO | N-THEORY | small | 4 | fixed 73e852fd |
 | [theory-rest.1#6](theory-rest.1.md) | ruleStatement duplicates lawStatement's check arm and side spelling | ACCEPTED | S-ISO | N-THEORY | small | 4 | fixed 2e0a01a4 |
 | [theory-rest.1#7](theory-rest.1.md) | #capabilities misses vector domains and returns untyped strings | ADAPTED | S-ISO | N-THEORY | small | 4 | fixed 73e852fd |
-| [theory-rest.4#1](theory-rest.4.md) | claimedRows positional zip may silently truncate the scope prefix | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
-| [theory-rest.4#2](theory-rest.4.md) | Split CheckedSchema into RealitySchema and RoleSchema classes | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.4#1](theory-rest.4.md) | claimedRows positional zip may silently truncate the scope prefix | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed ef145f5b |
+| [theory-rest.4#2](theory-rest.4.md) | Split CheckedSchema into RealitySchema and RoleSchema classes | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed ef145f5b |
 | [theory-rest.4#3](theory-rest.4.md) | ordinaryOf turns trusted ownership invariants into user MalformedDescription refusals | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed bddd0860 |
 | [theory-rest.4#4](theory-rest.4.md) | FilteredEntry intersection hack and entryRows per-call object copy | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed bddd0860 |
 | [theory-rest.4#5](theory-rest.4.md) | unwrittenRead relies on pass order; GenerationRow conflates undefined meanings | ACCEPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed 298c320b |
-| [theory-rest.5#2](theory-rest.5.md) | Role mishandles anonymous canonical relations; split served-table predicates | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
-| [theory-rest.5#4](theory-rest.5.md) | Parallel canonicalNamed, holdings and definitions maps; eager forms in committedRows | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
-| [theory-rest.5#5](theory-rest.5.md) | formedLevel = 0 sentinel and per-level rescans of namedDerived | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | open |
+| [theory-rest.5#2](theory-rest.5.md) | Role mishandles anonymous canonical relations; split served-table predicates | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed ef145f5b |
+| [theory-rest.5#4](theory-rest.5.md) | Parallel canonicalNamed, holdings and definitions maps; eager forms in committedRows | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed ef145f5b |
+| [theory-rest.5#5](theory-rest.5.md) | formedLevel = 0 sentinel and per-level rescans of namedDerived | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed dc640690 |
 | [theory-rest.5#6](theory-rest.5.md) | #slot misattributes owner-key diagnostics and re-parses owner rows | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed bddd0860 |
 | [theory-rest.5#7](theory-rest.5.md) | Generated leaves re-typed; within rebuilds closedReads from scratch | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed 298c320b |
 | [theory-rest.5#8](theory-rest.5.md) | #declaredPredicates types predicate-less domain bases and re-lowers nested predicates | ADAPTED | S-MODEL | N-CHECKED-SCHEMA | small | 4 | fixed bddd0860 |
