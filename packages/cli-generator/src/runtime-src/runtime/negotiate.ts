@@ -52,9 +52,30 @@ const concreteOf = (text: string): Option.Option<Concrete> =>
  * Plain optional strings: the declared choices are listed in help, and a refused value is never
  * echoed.
  */
-export const contentTypeFlag = Flag.String("content-type").pipe(Flag.optional)
+/**
+ * What the operator said of a media type: nothing, so the operation's declaration decides it, or the one type
+ * `--content-type` or `--accept` names, as given.
+ */
+export type MediaChoice =
+	| { readonly _tag: "Declared" }
+	| { readonly _tag: "Named"; readonly value: string }
 
-export const acceptFlag = Flag.String("accept").pipe(Flag.optional)
+/**
+ * The choice of an operation that has no `--accept`, or of a run that gave none: its declaration decides.
+ */
+export const byDeclaration: MediaChoice = { _tag: "Declared" }
+
+const named = (value: string): MediaChoice => ({ _tag: "Named", value })
+
+const mediaFlag = (name: string) =>
+	Flag.String(name).pipe(
+		Flag.optional,
+		Flag.map(Option.match({ onNone: () => byDeclaration, onSome: named }))
+	)
+
+export const contentTypeFlag = mediaFlag("content-type")
+
+export const acceptFlag = mediaFlag("accept")
 
 const isRange = (key: string): boolean => Str.endsWith("/*")(essence(key))
 
@@ -78,7 +99,7 @@ const matchDeclared = (declared: readonly string[], concrete: Concrete): Option.
 const refuse = (flag: string, reason: string) =>
 	Effect.fail(new UsageError({ flag, message: `${flag} ${reason}` }))
 
-const named = (value: string): string => Str.toLowerCase(Str.trim(value))
+const folded = (value: string): string => Str.toLowerCase(Str.trim(value))
 
 /**
  * `--content-type` chooses among the declared request keys; the default is the first JSON-family
@@ -87,14 +108,14 @@ const named = (value: string): string => Str.toLowerCase(Str.trim(value))
  */
 export const selectRequestMedia = (
 	media: MediaDeclaration,
-	chosen: Option.Option<string>
+	chosen: MediaChoice
 ): Effect.Effect<RequestMedia, UsageError> =>
 	Option.match(Arr.head(media.request), {
 		onNone: () =>
 			refuse(contentTypeFlagName, "does not apply: the operation declares no request media"),
-		onSome: (first) =>
-			Option.match(chosen, {
-				onNone: () => {
+		onSome: (first) => {
+			switch (chosen._tag) {
+				case "Declared": {
 					const key =
 						media.request.length === 1
 							? first
@@ -103,9 +124,9 @@ export const selectRequestMedia = (
 					return isRange(key)
 						? refuse(contentTypeFlagName, "must name a concrete media type for this operation")
 						: Effect.succeed({ contentType: key, key })
-				},
-				onSome: (value) =>
-					concreteOf(named(value)).pipe(
+				}
+				case "Named": {
+					return concreteOf(folded(chosen.value)).pipe(
 						Option.flatMap((concrete) =>
 							Option.map(matchDeclared(media.request, concrete), (key) => ({
 								contentType: isRange(key) ? concrete.type : key,
@@ -118,7 +139,9 @@ export const selectRequestMedia = (
 							onSome: Effect.succeed
 						})
 					)
-			})
+				}
+			}
+		}
 	})
 
 /**
@@ -128,21 +151,21 @@ export const selectRequestMedia = (
  */
 export const accept = (
 	media: MediaDeclaration,
-	chosen: Option.Option<string>
+	chosen: MediaChoice
 ): Effect.Effect<Option.Option<string>, UsageError> => {
 	const declared = Arr.dedupe(Arr.flatten(Rec.values(media.responses)))
 
-	return Option.match(chosen, {
-		onNone: () => {
+	switch (chosen._tag) {
+		case "Declared": {
 			const json = Arr.filter(declared, isJsonFamily)
 			const listed = json.length > 0 && json.length < declared.length ? json : declared
 
 			return Effect.succeed(
 				Arr.isReadonlyArrayNonEmpty(listed) ? Option.some(Arr.join(listed, ", ")) : Option.none()
 			)
-		},
-		onSome: (value) =>
-			concreteOf(named(value)).pipe(
+		}
+		case "Named": {
+			return concreteOf(folded(chosen.value)).pipe(
 				Option.filter((concrete) => Option.isSome(matchDeclared(declared, concrete))),
 				Option.match({
 					onNone: () =>
@@ -150,7 +173,8 @@ export const accept = (
 					onSome: (concrete) => Effect.succeedSome(concrete.type)
 				})
 			)
-	})
+		}
+	}
 }
 
 /**

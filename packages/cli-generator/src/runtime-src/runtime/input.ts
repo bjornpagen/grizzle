@@ -1323,7 +1323,7 @@ export const rangeBody =
  */
 export const selectBody = <A extends Choosers<A>>(options: {
 	readonly alternatives: A
-	readonly chosen: Option.Option<string>
+	readonly chosen: Negotiate.MediaChoice
 	readonly foreign?: NoInfer<{ readonly [P in keyof A & string]?: ForeignFlags }>
 	readonly media: MediaDeclaration
 }): Effect.Effect<

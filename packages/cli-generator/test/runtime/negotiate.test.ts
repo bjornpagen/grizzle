@@ -40,6 +40,13 @@ const negotiated = <A>(
  * replaces seventeen example cases (negotiate's selectRequestMedia, accept and dispatchResponse); its budget is 68
  * drawn negotiations, its floor 17, steered up to 68.
  */
+
+/** A drawn flag value as the flag parses it: no value leaves the choice to the declaration. */
+const choiceOf = Option.match({
+	onNone: () => Negotiate.byDeclaration,
+	onSome: (value: string): Negotiate.MediaChoice => ({ _tag: "Named", value })
+})
+
 export const mediaNegotiation = property.explore(negotiationSpace, {
 	needs: {},
 	situations: [
@@ -70,11 +77,11 @@ export const mediaNegotiation = property.explore(negotiationSpace, {
 			c.noteAll(negotiationFeatures(media))
 			const declaration = declarationOf(media)
 			const [chosen, chosenMessage] = yield* negotiated(
-				Negotiate.selectRequestMedia(declaration, media.contentType)
+				Negotiate.selectRequestMedia(declaration, choiceOf(media.contentType))
 			)
 			assert.deepEqual(chosen, requestMediaModel(media))
 			const [accepted, acceptMessage] = yield* negotiated(
-				Negotiate.accept(declaration, media.accept)
+				Negotiate.accept(declaration, choiceOf(media.accept))
 			)
 			assert.deepEqual(accepted, acceptModel(media))
 			assert.equal(

@@ -90,6 +90,7 @@ import type { RetryDecision } from "#runtime/client.ts"
 import { asCliError, printStderr } from "#runtime/input.ts"
 import type { MediaDeclaration } from "#runtime/negotiate.ts"
 import { accept as acceptValue, dispatchResponse } from "#runtime/negotiate.ts"
+import type { MediaChoice } from "#runtime/negotiate.ts"
 import type { ScrubEntry } from "#runtime/redact.ts"
 import {
 	dropTrailingFragment,
@@ -2289,8 +2290,7 @@ const printDryRun = (
  * (`Auth.redactedNames`) are the entry's to provide, with its other layers.
  */
 export const send =
-	(meta: OperationMeta, accept: Option.Option<string>) =>
-	(request: HttpClientRequest.HttpClientRequest) =>
+	(meta: OperationMeta, accept: MediaChoice) => (request: HttpClientRequest.HttpClientRequest) =>
 		Effect.gen(function* sendRequest() {
 			const operation = displayName(meta)
 			if (meta.deprecated === true) {

@@ -29,6 +29,7 @@ import * as Auth from "#runtime-src/runtime/auth.ts"
 import * as BaseUrl from "#runtime-src/runtime/base-url.ts"
 import { Transport } from "#runtime-src/runtime/client.ts"
 import * as Input from "#runtime-src/runtime/input.ts"
+import * as Negotiate from "#runtime-src/runtime/negotiate.ts"
 import * as Output from "#runtime-src/runtime/output.ts"
 import { runCredentialsLayer } from "#runtime-src/runtime/redact.ts"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
@@ -150,7 +151,7 @@ const actionOf = (step: Step) =>
 					: [],
 				path: Serialize.path("/users", []),
 				query: []
-			}).pipe(Effect.flatMap(Output.send(metaOf(step.sent.method), Option.none())))
+			}).pipe(Effect.flatMap(Output.send(metaOf(step.sent.method), Negotiate.byDeclaration)))
 		: Effect.fail(new UsageError({ message: "invalid body" }))
 
 /**

@@ -23,6 +23,7 @@ import * as Auth from "#runtime-src/runtime/auth.ts"
 import * as BaseUrl from "#runtime-src/runtime/base-url.ts"
 import * as Client from "#runtime-src/runtime/client.ts"
 import * as Input from "#runtime-src/runtime/input.ts"
+import * as Negotiate from "#runtime-src/runtime/negotiate.ts"
 import * as Output from "#runtime-src/runtime/output.ts"
 import { RunCredentials, type ScrubEntry } from "#runtime-src/runtime/redact.ts"
 import { receiving } from "#test/support/stdio.ts"
@@ -188,7 +189,7 @@ export const sendIn = (world: SendWorld) =>
 			)
 			const exit = yield* Effect.exit(
 				world.request.pipe(
-					Output.send(world.operation, Option.none()),
+					Output.send(world.operation, Negotiate.byDeclaration),
 					Output.finalCatch([], { envPrefix: PREFIX }),
 					Effect.provideContext(context)
 				)

@@ -49,6 +49,7 @@ import type { Credential } from "#runtime-src/runtime/auth.ts"
 import * as BaseUrl from "#runtime-src/runtime/base-url.ts"
 import { Transport } from "#runtime-src/runtime/client.ts"
 import * as Input from "#runtime-src/runtime/input.ts"
+import * as Negotiate from "#runtime-src/runtime/negotiate.ts"
 import {
 	ClientPolicy,
 	dryRunSetting,
@@ -1079,7 +1080,10 @@ export const targetedIn = (dir: ScratchDir, targeting: Targeting) =>
 				query: []
 			})
 			const exit = yield* Effect.exit(
-				request.pipe(Effect.flatMap(send(created, Option.none())), Effect.provideContext(context))
+				request.pipe(
+					Effect.flatMap(send(created, Negotiate.byDeclaration)),
+					Effect.provideContext(context)
+				)
 			)
 			const exists = yield* Effect.orDie(fs.exists(target))
 			const content = exists

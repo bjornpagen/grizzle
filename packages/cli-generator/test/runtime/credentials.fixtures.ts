@@ -49,6 +49,7 @@ import * as Auth from "#runtime-src/runtime/auth.ts"
 import * as BaseUrl from "#runtime-src/runtime/base-url.ts"
 import { Transport } from "#runtime-src/runtime/client.ts"
 import * as Input from "#runtime-src/runtime/input.ts"
+import * as Negotiate from "#runtime-src/runtime/negotiate.ts"
 import * as Output from "#runtime-src/runtime/output.ts"
 import { RunCredentials, type ScrubEntry } from "#runtime-src/runtime/redact.ts"
 import * as Serialize from "#runtime-src/runtime/serialize.ts"
@@ -1843,7 +1844,7 @@ export const actualCalled = (drawn: Call) =>
 		})
 		const claim = yield* claimOf
 		const exit = yield* Output.finalCatch([], { envPrefix: "EXAMPLE" })(
-			request.pipe(Effect.flatMap(Output.send(meta, Option.none())))
+			request.pipe(Effect.flatMap(Output.send(meta, Negotiate.byDeclaration)))
 		).pipe(
 			Effect.provideService(BaseUrl.Servers, {
 				envPrefix: "EXAMPLE",

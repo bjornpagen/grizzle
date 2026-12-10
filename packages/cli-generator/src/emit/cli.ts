@@ -1889,7 +1889,11 @@ const operationParts = (
 		const built = inputs.length === 0 ? builder : call(builder, [obj(inputs)])
 		const send = fn(
 			"Effect.flatMap",
-			fn("Output.send", meta, choices.accepts ? runtimeFlag("accept") : fn("Option.none"))
+			fn(
+				"Output.send",
+				meta,
+				choices.accepts ? runtimeFlag("accept") : path("Negotiate.byDeclaration")
+			)
 		)
 		const stopPoint = choices.follows
 			? [fn("Effect.provideService", path("Sse.StopPoint"), runtimeFlag("follow"))]
