@@ -8,7 +8,8 @@
  * region keyed by id among them: a sort or a hash PostgreSQL ran over rows that already held each key once.
  *
  * The box, exhausted (key-set-sources.fixtures.ts): a fold of transactions per account read at the accounts of the
- * asked region, at the accounts the asked person holds (one holding per account and person) or at the accounts granted
+ * asked region, at the accounts the asked person holds (one holding per account and person; the person a variable the
+ * read equates to the parameter, or the parameter in the holding's match, a constant no slot binds) or at the accounts granted
  * to the asked person (one grant per account, person and date); and the transactions of a region's accounts or of the
  * accounts granted to a person, a semi-join the accounts drive.
  *
@@ -38,6 +39,7 @@ export const aKeySetDeduplicatesExactlyWhereItsRowsMayRepeatAKey = property.exha
 		situations: [
 			"a fold read at a region's accounts",
 			"a fold read at the accounts a person holds",
+			"a fold read at the accounts the person its match names holds",
 			"a fold read at the accounts granted to a person",
 			"the transactions of a region's accounts",
 			"the transactions of the accounts granted to a person"

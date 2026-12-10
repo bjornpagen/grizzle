@@ -37,13 +37,15 @@ const counts = query(Ledger).rule((r) => {
  * region, a semi-join they drive (lower/shapes/semi-join drivenSemiJoin, its keys the right side's rows the physical
  * analysis keys, shapes/index.ts rowKeysOf), or at the accounts the asked person holds or is granted, beside each
  * holding or grant, the fold computed at a key set of the statement (lower/shapes/share/keyed.ts #keySetCte, the set's
- * source read at the person and keyed by #sourceKeys); and the transactions of a region's accounts or of the accounts
+ * source read at the person and keyed by #sourceKeys), the person a variable the read equates to its parameter or
+ * the parameter itself in the holding's match, a constant of the read no slot binds; and the transactions of a region's accounts or of the accounts
  * granted to a person, a semi-join they drive. A holding is one per account and person, so the accounts one person
  * holds are each one holding; a grant is one per date too, so one account may be granted to a person twice.
  */
 export type Read =
 	| "a fold read at a region's accounts"
 	| "a fold read at the accounts a person holds"
+	| "a fold read at the accounts the person its match names holds"
 	| "a fold read at the accounts granted to a person"
 	| "the transactions of a region's accounts"
 	| "the transactions of the accounts granted to a person"
@@ -63,6 +65,7 @@ interface Box {
 export const boxGen: Gen<Box> = element<Box>([
 	{ read: "a fold read at a region's accounts" },
 	{ read: "a fold read at the accounts a person holds" },
+	{ read: "a fold read at the accounts the person its match names holds" },
 	{ read: "a fold read at the accounts granted to a person" },
 	{ read: "the transactions of a region's accounts" },
 	{ read: "the transactions of the accounts granted to a person" }
@@ -88,6 +91,15 @@ const queryOf = (read: Read) => {
 					.match(Holding, { account, person, since })
 					.match(counts, { account, k })
 					.where(r.eq(person, r.param("person", int4)))
+					.find({ account, since, k })
+			})
+		case "a fold read at the accounts the person its match names holds":
+			return query(Ledger).rule((r) => {
+				const { account, since } = v(Holding, "h")
+				const { k } = v(counts, "c")
+				return r
+					.match(Holding, { account, person: r.param("person", int4), since })
+					.match(counts, { account, k })
 					.find({ account, since, k })
 			})
 		case "a fold read at the accounts granted to a person":
